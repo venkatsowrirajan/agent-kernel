@@ -25,6 +25,8 @@ type RepoChange struct {
 	ReviewRoundsSet       bool
 	Follow                string // on or off: follow PR lanes' PRs once delivered, or "" to leave it
 	FollowRounds          int    // the automatic fix rounds a followed PR gets, when positive
+	PRReplies             string
+	ReplyAgeSeconds       *int64
 }
 
 // RepoChecks shows a repo's check settings, after applying ch. The settings
@@ -62,9 +64,16 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			return "", err
 		}
 	}
+	if ch.PRReplies != "" && ch.PRReplies != "auto" && ch.PRReplies != "ask" && ch.PRReplies != "off" {
+		return "", errors.New("pr_replies is auto, ask or off")
+	}
+	if ch.ReplyAgeSeconds != nil && *ch.ReplyAgeSeconds < 0 {
+		return "", errors.New("reply_age_seconds must be nonnegative (0 disables reminders)")
+	}
 	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 ||
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
-		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet
+		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
+		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil
 	var rc devlane.RepoConfig
 	if changed {
 		rc, err = devlane.UpdateRepoConfigChecked(s, now, root, func(rc *devlane.RepoConfig) error {
@@ -108,6 +117,12 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			}
 			if ch.FollowRounds > 0 {
 				rc.FollowRounds = ch.FollowRounds
+			}
+			if ch.PRReplies != "" {
+				rc.PRReplies = ch.PRReplies
+			}
+			if ch.ReplyAgeSeconds != nil {
+				rc.ReplyAgeSeconds = *ch.ReplyAgeSeconds
 			}
 			return nil
 		})
@@ -156,6 +171,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if s.RepoFileErr != nil {
 		fmt.Fprintf(&b, "warning: %v\n", s.RepoFileErr)
 	}
+	fmt.Fprintf(&b, "pr_replies: %s\nunanswered thread reminder age: %ds (0 is off)\n", rc.Replies(), rc.ReplyAgeSeconds)
 	if changed {
 		b.WriteString("saved. Lanes of this repo that verify from now on use it, unless the lane has its own setting " +
 			"(set_lane_checks).\n")

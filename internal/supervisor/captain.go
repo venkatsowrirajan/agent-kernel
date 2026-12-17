@@ -557,6 +557,8 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("answer the review limit question: ship anyway, give it N more rounds, or fail")
 	}
 	switch kind {
+	case CmdApproveReplies:
+		return sv.approveReplies(l)
 	case CmdSteer:
 		return sv.steer(ev, l, c.Text)
 	case CmdSetChecks:
@@ -1070,7 +1072,11 @@ func removeChecked(l *store.Lane) error {
 		return reject("ignored paths in the worktree hold git repos (%s), whose work the kernel doesn't check; "+
 			"once the user has checked nothing in them is needed, discard the lane to remove it", repos)
 	}
-	if err := devlane.ProviderFor(l).Release(context.Background(), devlane.LeaseOf(l), false); err != nil {
+	lease := devlane.LeaseOf(l)
+	if devlane.DecodeFollowSeen(l.FollowSeen).Adopted {
+		lease.Branch = ""
+	}
+	if err := devlane.ProviderFor(l).Release(context.Background(), lease, false); err != nil {
 		if devlane.Locked(devlane.LaneWorktree(l)) {
 			return reject("the worktree is locked; unlock it with git worktree unlock %s, then clean up again, "+
 				"or discard the lane to remove it anyway", l.Worktree)

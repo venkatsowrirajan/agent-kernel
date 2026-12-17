@@ -70,6 +70,8 @@ type RepoChecksArg struct {
 	Review                string              `json:"review,omitempty" jsonschema:"on to review every dev lane of this repo with a fresh worker before delivery; off (the default) to review only lanes that ask"`
 	Follow                string              `json:"follow,omitempty" jsonschema:"on (the default) to follow each PR the kernel opens for this repo until it merges or closes; off to stop at the open PR, except for lanes that ask"`
 	FollowRounds          int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
+	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post and resolve fix and no_change threads after a verified push. ask: queue replies for approve_pr_replies. off: never post"`
+	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
 }
 
 type FollowArg struct {
@@ -237,6 +239,11 @@ func NewServer(c *Service, version string) *mcp.Server {
 		func(_ context.Context, _ *mcp.CallToolRequest, in AdoptArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Adopt(in.Repo, in.PR))
 		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "approve_pr_replies", Annotations: change,
+		Description: "Approve the queued review-thread replies shown by show_lane or needs_attention for a repo using pr_replies=ask. Call only after the user approves those replies. Posts and resolves only after verifying the pushed head."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in LaneArg) (*mcp.CallToolResult, any, error) {
+			return text(c.Command(supervisor.CmdApproveReplies, in.Lane, supervisor.Command{}))
+		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "submit_task", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false)},
 		Description: "Start a background task (a lane) on a local git repo. A worker does it on its own branch and worktree. harness, model and reasoning_effort select its launch settings over repo and environment defaults. Environment defaults come from the supervisor, not a connected front end. review_harness, review_model and review_reasoning_effort select an isolated reviewer independently. For a dev lane (the default), when it is done the kernel delivers the branch by the delivery option: by default it pushes the branch and opens a PR. It never merges. For kind=report the worker investigates or answers a question and finishes with its findings. Nothing is committed, pushed or opened. Returns the lane id at once. Use needs_attention later for questions and results. Starts the kernel's supervisor if none is running. Before the first submit on a repo in a conversation, call list_memory with the repo: a note there may set delivery or base. The worker's brief carries those notes, so leave them out of task."},
@@ -257,7 +264,8 @@ func NewServer(c *Service, version string) *mcp.Server {
 			ch := RepoChange{Checks: in.Checks, Auto: in.Auto, Off: in.Off,
 				TimeoutMinutes: in.TimeoutMinutes, Review: in.Review, Follow: in.Follow, FollowRounds: in.FollowRounds,
 				ReviewReasoningEffort: in.ReviewReasoningEffort,
-				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels}
+				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels,
+				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds}
 			if in.ReviewRounds != nil {
 				ch.ReviewRounds, ch.ReviewRoundsSet = *in.ReviewRounds, true
 			}

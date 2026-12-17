@@ -207,6 +207,16 @@ func Attention(s *store.Store, now, busyStale int64) (items []AttentionItem, bus
 func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items []AttentionItem, busy int, err error) {
 	for i := range views {
 		v := &views[i]
+		effs, err := store.LaneEffects(s.DB, v.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, e := range effs {
+			if e.Kind == "thread_reply" && e.Status == "approval" {
+				items = append(items, AttentionItem{Key: fmt.Sprintf("pr_replies:%d", e.ID), Kind: "pr_replies", Lane: v,
+					Judge: &JudgeItem{Lead: "review-thread reply awaits approve_pr_replies", Words: e.Detail}})
+			}
+		}
 		kind := ""
 		switch lane.State(v.State) {
 		case lane.Parked:
