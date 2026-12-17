@@ -907,6 +907,19 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
+	if kind == lane.KindDev && delivery == devlane.DeliverPR {
+		ctx, cancel := context.WithTimeout(sv.runCtx(), forgeTimeout)
+		pr, err := sv.cfg.Forge.FindPR(ctx, root, base)
+		cancel()
+		if err != nil {
+			return outcome{}, fmt.Errorf("reading the base branch's PR before submitting: %w", err)
+		}
+		if pr != nil && pr.State == "OPEN" {
+			seen := devlane.DecodeFollowSeen(l.FollowSeen)
+			seen.BasePRURL = pr.URL
+			l.FollowSeen = seen.Encode()
+		}
+	}
 	detail := fmt.Sprintf("%s lane, %s onto %s, delivery %s", kind, root, base, delivery)
 	if c.PR > 0 {
 		detail += fmt.Sprintf(", PR #%d", c.PR)
@@ -920,7 +933,11 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if hasVerify(c) {
 		detail += "; checks " + laneChecks(l)
 	}
-	return outcome{"queued lane " + l.ID, func(tx *sql.Tx) error {
+	notice, err := basePRNotice(sv.S.DB, l)
+	if err != nil {
+		return outcome{}, err
+	}
+	return outcome{"queued lane " + l.ID + notice, func(tx *sql.Tx) error {
 		if err := store.InsertLane(tx, l); err != nil {
 			return err
 		}
