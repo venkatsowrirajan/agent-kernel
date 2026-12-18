@@ -221,7 +221,7 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 		for _, e := range effs {
 			if (e.Kind == "thread_reply" || e.Kind == "reply") && e.Status == "approval" {
 				items = append(items, AttentionItem{Key: fmt.Sprintf("pr_replies:%d", e.ID), Kind: "pr_replies", Lane: v,
-					Judge: &JudgeItem{Lead: "PR reply awaits approve_pr_replies", Words: e.Detail}})
+					Judge: &JudgeItem{Lead: fmt.Sprintf("reply_id %d: PR reply awaits approve_pr_replies", e.ID), Words: e.Detail}})
 			}
 		}
 		kind := ""
