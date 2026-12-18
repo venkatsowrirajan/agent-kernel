@@ -204,13 +204,20 @@ func (f *factory) Release(_ context.Context, l *store.Lane, force bool) (string,
 	if !force {
 		return f.sv.cleanWorktree(l)
 	}
-	if err := devlane.ProviderFor(l).Release(context.Background(), devlane.LeaseOf(l), true); errors.Is(err, devlane.ErrWontRemove) {
+	lease := devlane.LeaseOf(l)
+	if devlane.DecodeFollowSeen(l.FollowSeen).Adopted {
+		lease.Branch = ""
+	}
+	if err := devlane.ProviderFor(l).Release(context.Background(), lease, true); errors.Is(err, devlane.ErrWontRemove) {
 		// The detail can name a file the worker made.
 		detail := strings.TrimPrefix(err.Error(), devlane.ErrWontRemove.Error()+": ")
 		return "", reject("%v (%s); remove %s by hand, then discard again",
 			devlane.ErrWontRemove, strconv.Quote(detail), l.Worktree)
 	} else if err != nil {
 		return "", err
+	}
+	if lease.Branch == "" {
+		return "worktree discarded; adopted branch kept; lane closed", nil
 	}
 	return "worktree and branch discarded; lane closed", nil
 }
