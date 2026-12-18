@@ -76,6 +76,19 @@ fi
 sub=${2:-}
 shift 2
 head='' base='' title='' body=''
+if [ "$sub" = edit ]; then
+  url=${1:?fake-gh: PR URL required}
+  shift
+  for record in "$dir"/prs/*; do
+    case $record in *.title|*.body|*.head|*.base) continue ;; esac
+    [ -f "$record" ] || continue
+    read -r num state < "$record"
+    if [ "$url" = "$prs/$num" ]; then
+      head=${record##*/}
+      break
+    fi
+  done
+fi
 while [ $# -gt 0 ]; do
   case $1 in
     --head) head=$2; shift 2 ;;
@@ -94,8 +107,9 @@ case $sub in
     if [ -f "$dir/prs/$key" ]; then
       read -r num state < "$dir/prs/$key"
       oid=$(git ls-remote origin "refs/heads/$head" | cut -f1)
-      printf '[{"number":%s,"url":"%s/%s","state":"%s","headRefOid":"%s"}]\n' \
-        "$num" "$prs" "$num" "$state" "$oid"
+      jq -cn --argjson number "$num" --arg state "$state" --arg oid "$oid" --arg url "$prs/$num" \
+        --rawfile title "$dir/prs/$key.title" --rawfile body "$dir/prs/$key.body" \
+        '[{number:$number,url:$url,state:$state,headRefOid:$oid,title:$title,body:$body}]'
     else
       echo '[]'
     fi ;;
@@ -114,11 +128,14 @@ case $sub in
     git ls-remote --exit-code origin "refs/heads/$head" >/dev/null || { echo "fake-gh: $head not pushed" >&2; exit 1; }
     num=$(( $(find "$dir/prs" -type f ! -name "*.title" ! -name "*.body" ! -name "*.head" ! -name "*.base" | wc -l) + 1 ))
     echo "$num OPEN" > "$dir/prs/$key"
-    printf '%s\n' "$title" > "$dir/prs/$key.title"
-    printf '%s\n' "$body" > "$dir/prs/$key.body"
+    printf '%s' "$title" > "$dir/prs/$key.title"
+    printf '%s' "$body" > "$dir/prs/$key.body"
     printf '%s\n' "$head" > "$dir/prs/$key.head"
     printf '%s\n' "$base" > "$dir/prs/$key.base"
     echo "$prs/$num base=$base" >&2
     echo "$prs/$num" ;;
+  edit)
+    printf '%s' "$title" > "$dir/prs/$key.title"
+    printf '%s' "$body" > "$dir/prs/$key.body" ;;
   *) echo "fake-gh: unsupported: pr $sub" >&2; exit 2 ;;
 esac

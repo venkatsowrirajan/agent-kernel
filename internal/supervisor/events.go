@@ -189,6 +189,12 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 			}
 			l.Summary = d.Note
 			l.ReviewCycle.Optional = nil
+			// A rewrite of the description needs a fresh review even when
+			// the commit has not changed.
+			if d.PRTitle != nil || d.PRBody != nil {
+				l.ReviewedHead = ""
+			}
+			l.PRTitle, l.PRBody = d.PRTitle, d.PRBody
 			if err := sv.sideFindings(tx, l, r, d.SideFindings); err != nil {
 				return err
 			}
