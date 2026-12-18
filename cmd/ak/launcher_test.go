@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkata91/agent-kernel/internal/supervisor"
 	"github.com/venkata91/agent-kernel/internal/testenv"
 )
 
@@ -82,6 +84,20 @@ cp "$FAKE_GO_BIN" "$3"
 
 func (e *launchEnv) start(t *testing.T, extra ...string) *lclient {
 	t.Helper()
+	// Keep the final WAL checkpoint outside the client's EOF deadline: fsync
+	// on a busy shared disk can stall even after the MCP session has ended.
+	if err := os.MkdirAll(e.akHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(supervisor.DBPath(e.akHome))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	cmd := exec.Command("bash", e.script, "-no-autostart")
 	cmd.Env = append(append([]string{}, e.env...), extra...)
 	cmd.Dir = e.dir
