@@ -287,6 +287,7 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 		}
 		l.Feedback, l.VerifyStep = "", ""
 		resetReviewBudget(l)
+		l.PRTitle, l.PRBody = nil, nil
 		if st.Kind == app.Follow {
 			return sv.followOn(tx, l, summary, d.Head)
 		}
