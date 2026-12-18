@@ -269,6 +269,18 @@ func (s *Store) addColumns() error {
 				}
 			}
 		}
+		p, err := GetPresence(tx)
+		if err != nil {
+			return err
+		}
+		if p.Mode == Away && p.AwayID == 0 {
+			if err := StartAway(tx, &p); err != nil {
+				return err
+			}
+			if err := SetPresence(tx, p); err != nil {
+				return err
+			}
+		}
 		// After the columns, so an older database has them. The scorecard
 		// reads a lane's reviews and questions by these.
 		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS lanes_review ON lanes(review_of, pack);
@@ -322,7 +334,7 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(skillsGuard); err != nil {
 			return err
 		}
-		_, err := tx.Exec(reviewerSkillsGuard)
+		_, err = tx.Exec(reviewerSkillsGuard)
 		return err
 	})
 }
