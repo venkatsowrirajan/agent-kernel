@@ -674,10 +674,10 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		if err != nil {
 			return outcome{}, err
 		}
-		return outcome{result, move("", func(*sql.Tx) error {
+		return outcome{result, move("", func(tx *sql.Tx) error {
 			l.WorktreeState = "removed"
 			l.FollowRound, l.FollowBrief = "", ""
-			return nil
+			return sv.retirePRReplies(tx, l)
 		})}, nil
 
 	case CmdDiscard:
@@ -699,7 +699,10 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			l.WorktreeState = "removed"
 			l.FollowRound, l.FollowBrief = "", ""
 			l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
-			return store.CloseDecisions(tx, sv.now(), l.ID, "")
+			if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
+				return err
+			}
+			return sv.retirePRReplies(tx, l)
 		})}, nil
 	}
 	return outcome{}, reject("unknown command %q", kind)
