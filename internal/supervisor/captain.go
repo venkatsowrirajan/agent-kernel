@@ -58,7 +58,7 @@ type Command struct {
 	Event    int64   `json:"event,omitempty"`
 	ReplyIDs []int64 `json:"reply_ids,omitempty"`
 	Mandate  string  `json:"mandate,omitempty"`
-	Session  string  `json:"session,omitempty"`
+	Session  string  `json:"session,omitempty"` // captain MCP session; empty for the CLI
 	// Checks are the lane's own check commands, over the repo's settings and
 	// detection; NoChecks runs none. Auto (set_checks only) drops the lane's
 	// own setting. Review is on or off, or (set_checks only) repo for the
@@ -479,7 +479,7 @@ func Send(s *store.Store, now int64, kind, laneID string, c Command) (int64, err
 		if err != nil {
 			return err
 		}
-		if p.Mode == store.Away && audited {
+		if p.Mode == store.Away && audited && (c.Session != "" || c.Mandate != "") {
 			action := kind
 			switch kind {
 			case CmdAnswer:
