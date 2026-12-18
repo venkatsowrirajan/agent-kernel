@@ -51,3 +51,9 @@ The MCP tool `bearings` takes optional `repo` and `since`. The CLI is `ak bearin
 The snapshot uses one short read transaction and only the poller's stored forge reads. It neither contacts the forge nor starts a supervisor. A missing read says "never read"; every successful read includes its timestamp and age, even when older than an hour, and a failed later poll leaves its error visible beside the cached facts. "Ready to merge" requires an open, mergeable PR and green CI by the poller's rules. When review is enabled, it also requires the kernel reviewer's approval of the current head, not a judge override. With review off, its state is "none", not "pending". Readiness remains advice for the user, not authorization to merge.
 
 `internal/bearings.Snapshot` is a plain reusable function, separate from CLI and MCP rendering, so a dashboard can consume the same four-section projection.
+
+## PR titles and descriptions
+
+The worker writes the PR title and description for reviewers in your voice. It uses the write-like-me skill when available, otherwise `$WRITE_LIKE_ME_RULES` or `~/write-like-me.md`. The description explains what changed and why in prose, followed by a "Testing Done" section with the exact commands run. The kernel adds only `Opened by agent-kernel for lane X.` at the end. Your task brief and the worker's status note stay out of it.
+
+Before checks or review, the kernel rejects empty fields, em-dashes, semicolons in prose and a description over 65536 characters including the footer. Fenced code blocks and inline code may contain semicolons. The worker gets the reasons and rewrites within the same retry budget as failed checks. An optional review sees the title and description with the diff. After a follow-up code fix, the worker can update both fields, which the kernel edits after pushing, or leave the description alone.

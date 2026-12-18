@@ -21,7 +21,7 @@ import (
 // made. Its verdict comes back to the lane it reviews as kernel.reviewed.
 
 // startReview starts a review of l at head.
-func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string) (app.Step, app.Change, error) {
+func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, title, body *string) (app.Step, app.Change, error) {
 	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
 	if err != nil {
 		return app.Step{}, nil, err
@@ -52,6 +52,7 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string) (
 	if rotating {
 		c.ReviewCycle.Models, c.ReviewCycle.Rounds = models, limit
 	}
+	c.PRTitle, c.PRBody = title, body
 	return app.Step{Kind: app.Wait, Result: "review started in lane " + id}, func(tx *sql.Tx) error {
 		if !l.ReviewCycle.Retry {
 			l.ReviewCycle.Next++
