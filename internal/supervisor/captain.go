@@ -908,21 +908,22 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
-	warning := ""
 	if kind == lane.KindDev && delivery == devlane.DeliverPR {
-		ctx, cancel := context.WithTimeout(sv.runCtx(), forgeTimeout)
-		pr, err := sv.cfg.Forge.FindPR(ctx, root, base)
-		cancel()
-		if err != nil {
-			warning = ". Base PR lookup failed, so its follow status is unknown: " + clipLine(err.Error(), 400)
-			sv.logf("lane %s: %s", l.ID, warning)
-		} else if pr != nil && pr.State == "OPEN" {
-			seen := devlane.DecodeFollowSeen(l.FollowSeen)
-			seen.BasePRURL = pr.URL
-			l.FollowSeen = seen.Encode()
-		}
+		return sv.commandIO(ev, func(ctx context.Context) (outcome, error) {
+			warning := ""
+			pr, err := sv.cfg.Forge.FindPR(ctx, root, base)
+			if err != nil {
+				warning = ". Base PR lookup failed, so its follow status is unknown: " + clipLine(err.Error(), 400)
+				sv.logf("lane %s: %s", l.ID, warning)
+			} else if pr != nil && pr.State == "OPEN" {
+				seen := devlane.DecodeFollowSeen(l.FollowSeen)
+				seen.BasePRURL = pr.URL
+				l.FollowSeen = seen.Encode()
+			}
+			return sv.recordSubmit(ev, c, l, warning)
+		})
 	}
-	return sv.recordSubmit(ev, c, l, warning)
+	return sv.recordSubmit(ev, c, l, "")
 }
 
 func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, warning string) (outcome, error) {
