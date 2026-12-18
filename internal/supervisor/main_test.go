@@ -27,3 +27,13 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(testenv.WithTmux(m))
 }
+
+var forgeTestSlots = make(chan struct{}, 4)
+
+// Environment-changing and supervisor-restart tests stay serial.
+func parallelForgeTest(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	forgeTestSlots <- struct{}{}
+	t.Cleanup(func() { <-forgeTestSlots })
+}

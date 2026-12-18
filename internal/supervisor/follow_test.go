@@ -224,6 +224,7 @@ func TestFollowSummaryReplyModes(t *testing.T) {
 }
 
 func TestFollowSummaryReplyDoesNotPostAfterPREnds(t *testing.T) {
+	parallelForgeTest(t)
 	for _, state := range []string{"MERGED", "CLOSED"} {
 		t.Run(state, func(t *testing.T) {
 			e, ff := newFollowEnv(t)
@@ -299,7 +300,7 @@ func TestFollowSummaryReplyAutoToAsk(t *testing.T) {
 // quoted as data; its fix is pushed after the checks and the worker's
 // summary is posted on the PR as an automated reply, once.
 func TestFollowReviewRound(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.ad.Capability.PickReasoningEffort = true
 	e.repoChecks(devlane.RepoConfig{ReasoningEffort: "high"})
@@ -425,7 +426,7 @@ func TestFollowCommentNoChange(t *testing.T) {
 // The login replies are posted as is cached per repo account: changing a
 // repo's account reads it again, since gh now posts as another login.
 func TestFollowLoginByAccount(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, _, _ := e.following(ff)
 	logins := func() int {
@@ -455,7 +456,7 @@ func TestFollowLoginByAccount(t *testing.T) {
 // conversation comments than a read keeps, lose none: what a round didn't
 // hand over waits for the next.
 func TestFollowManyComments(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.repoChecks(devlane.RepoConfig{FollowRounds: 5})
 	l, head, _ := e.following(ff)
@@ -527,7 +528,7 @@ func TestFollowHandledSurvivesRestart(t *testing.T) {
 // same failure read on an older head, as a read racing the fix's push may
 // see, starts none.
 func TestFollowCIRound(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
@@ -561,7 +562,7 @@ func TestFollowCIRound(t *testing.T) {
 
 // Two failing runs with the same name are two failures, each with its log.
 func TestFollowCISameName(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
@@ -585,7 +586,7 @@ func TestFollowCISameName(t *testing.T) {
 // A conflict with the base starts a rebase round; the rebased branch
 // replaces the PR's with the force-with-lease rule.
 func TestFollowConflictRound(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
@@ -622,7 +623,7 @@ func TestFollowConflictRound(t *testing.T) {
 // Once the rounds are used up the kernel stops acting and asks the user;
 // resuming the lane gives it a fresh limit and acts on what waited.
 func TestFollowRoundLimit(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.repoChecks(devlane.RepoConfig{FollowRounds: 1})
 	l, head, _ := e.following(ff)
@@ -669,7 +670,7 @@ func TestFollowRoundLimit(t *testing.T) {
 // queued lane again but keeps its PR: a retry whose PR closed meanwhile
 // pushes nothing and opens no new PR.
 func TestFollowRetryAfterParkedPRClosed(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.repoChecks(devlane.RepoConfig{FollowRounds: 1})
 	l, head, _ := e.following(ff)
@@ -717,7 +718,7 @@ func TestFollowRetryAfterParkedPRClosed(t *testing.T) {
 // A lane cancelled mid-round and then discarded or cleaned up is closed and
 // keeps no round, which would hold off an older ak for good.
 func TestFollowRoundClearedOnClose(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	for _, cmd := range []string{CmdDiscard, CmdCleanup} {
 		t.Run(cmd, func(t *testing.T) {
 			e, ff := newFollowEnv(t)
@@ -743,7 +744,7 @@ func TestFollowRoundClearedOnClose(t *testing.T) {
 // A lane parked on its PR is read at the poller's pace, not following's,
 // and its failing runs' logs aren't read again on every read.
 func TestFollowParkedReads(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.repoChecks(devlane.RepoConfig{FollowRounds: 1})
 	l, head, _ := e.following(ff)
@@ -785,7 +786,7 @@ func TestFollowParkedReads(t *testing.T) {
 
 // A merge raises a news item and cleans up through the guards.
 func TestFollowMergeCleansUp(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
@@ -815,7 +816,7 @@ func TestFollowMergeCleansUp(t *testing.T) {
 
 // A guard that refuses the cleanup leaves the lane and says why.
 func TestFollowMergeCleanupRefused(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, r := e.following(ff)
 	e.commit(r, "unpushed.txt") // not on origin: the landed guard refuses
@@ -836,7 +837,7 @@ func TestFollowMergeCleanupRefused(t *testing.T) {
 
 // A PR closed without merging raises an item and changes nothing.
 func TestFollowClosedUnmerged(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
@@ -891,7 +892,7 @@ func TestFollowClosedUnmerged(t *testing.T) {
 // and its PR unread; follow starts it for such a lane, taking what the PR
 // already says as seen.
 func TestFollowOptOut(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.repoChecks(devlane.RepoConfig{NoFollow: true})
 	id := e.submit("Add hello.txt")
@@ -952,7 +953,7 @@ func TestFollowOptOut(t *testing.T) {
 
 // follow off stops following and leaves the lane done.
 func TestFollowOff(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, _, _ := e.following(ff)
 	e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOff})
@@ -964,7 +965,7 @@ func TestFollowOff(t *testing.T) {
 // A supervisor from before following can't follow a PR, so the commands
 // that ask for it are refused while one runs.
 func TestFollowRefusedByOldSupervisor(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("x")
 	if _, err := e.sv.S.DB.Exec(`UPDATE leader SET follow_epoch = 0`); err != nil {
@@ -986,7 +987,7 @@ func TestFollowRefusedByOldSupervisor(t *testing.T) {
 
 // A steer to a followed lane is a round of its own.
 func TestFollowSteer(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, _, _ := e.following(ff)
 	e.send(CmdSteer, l.ID, Command{Text: "also add a newline"})
@@ -1109,7 +1110,7 @@ func TestFollowCrashAfterPostMerged(t *testing.T) { testFollowCrashAfterPost(t, 
 
 // A failed post is retried on the next read.
 func TestFollowPostRetried(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
@@ -1137,7 +1138,7 @@ func TestFollowPostRetried(t *testing.T) {
 // A PR that merges or closes while a round runs ends following: the round
 // pushes nothing, so a deleted branch stays deleted, and opens no new PR.
 func TestFollowRoundPREnded(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	for _, state := range []string{"CLOSED", "MERGED"} {
 		t.Run(state, func(t *testing.T) {
 			e, ff := newFollowEnv(t)
@@ -1180,7 +1181,7 @@ func TestFollowRoundPREnded(t *testing.T) {
 // push finds no PR for the branch and opens none, and the retried delivery
 // reads the close and ends following.
 func TestFollowRoundPRClosedRace(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	l, head, _ := e.following(ff)
 	st := green(l, head)
