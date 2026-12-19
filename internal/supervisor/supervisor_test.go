@@ -2401,7 +2401,6 @@ func TestCleanupOfUnrecordedWorktree(t *testing.T) {
 // A submit that draws a taken lane id draws again rather than returning the
 // earlier lane as its own.
 func TestSubmitRedrawsTakenID(t *testing.T) {
-	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	ids := []string{"lsame", "lsame", "lother"}
 	t.Cleanup(func(f func() string) func() { return func() { newLaneID = f } }(newLaneID))
