@@ -22,6 +22,7 @@ type ThreadComment struct {
 
 type PRThread struct {
 	ID       string          `json:"id"`
+	PRState  string          `json:"pr_state,omitempty"`
 	Path     string          `json:"path"`
 	Line     int             `json:"line"`
 	Resolved bool            `json:"resolved"`
@@ -38,6 +39,7 @@ func (t PRThread) Token() string {
 
 type PRThreadForge interface {
 	ReviewThreads(context.Context, string, string) ([]PRThread, error)
+	// ReviewThread also reads the owning PR's current state before a write.
 	ReviewThread(ctx context.Context, dir, prURL, threadID string) (PRThread, error)
 	ReplyThread(ctx context.Context, dir, prURL, threadID, body string) error
 	ResolveThread(ctx context.Context, dir, prURL, threadID string) error
@@ -59,6 +61,7 @@ type reviewThreadData struct {
 	}
 	PullRequest struct {
 		Number     int
+		State      string
 		Repository struct{ NameWithOwner string }
 	}
 }
@@ -67,7 +70,7 @@ func (x reviewThreadData) thread() (PRThread, error) {
 	if x.ID == "" || x.Comments.PageInfo.HasNextPage {
 		return PRThread{}, fmt.Errorf("thread %s is missing or has more than 100 comments. Its read is incomplete", x.ID)
 	}
-	t := PRThread{ID: x.ID, Path: x.Path, Line: x.Line, Resolved: x.IsResolved}
+	t := PRThread{ID: x.ID, PRState: x.PullRequest.State, Path: x.Path, Line: x.Line, Resolved: x.IsResolved}
 	for _, c := range x.Comments.Nodes {
 		t.Comments = append(t.Comments, ThreadComment{ID: c.ID, Author: c.Author.Login,
 			Body: clipText(c.Body, maxCommentText), UpdatedAt: c.UpdatedAt, ReplyTag: replyOf(c.Body)})
@@ -155,7 +158,7 @@ func (g GH) ReviewThread(ctx context.Context, dir, prURL, threadID string) (PRTh
 		return PRThread{}, err
 	}
 	const query = `query($thread:ID!){node(id:$thread){... on PullRequestReviewThread{
-id path line isResolved pullRequest{number repository{nameWithOwner}}
+id path line isResolved pullRequest{number state repository{nameWithOwner}}
 comments(first:100){pageInfo{hasNextPage} nodes{id body updatedAt author{login}}}}}}`
 	out, err := g.run(ctx, dir, "api", "--hostname", host, "graphql", "-f", "query="+query,
 		"-f", "thread="+threadID, "--jq", ".data.node")
@@ -171,6 +174,11 @@ comments(first:100){pageInfo{hasNextPage} nodes{id body updatedAt author{login}}
 	}
 	if x.ID != threadID || x.PullRequest.Number != n || !strings.EqualFold(x.PullRequest.Repository.NameWithOwner, repo) {
 		return PRThread{}, fmt.Errorf("thread %s is absent from PR %s", threadID, prURL)
+	}
+	switch x.PullRequest.State {
+	case "OPEN", "MERGED", "CLOSED":
+	default:
+		return PRThread{}, fmt.Errorf("thread %s has unknown PR state %q", threadID, x.PullRequest.State)
 	}
 	return x.thread()
 }

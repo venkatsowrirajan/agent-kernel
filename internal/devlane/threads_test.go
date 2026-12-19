@@ -69,29 +69,35 @@ func TestReviewThreadsRefusesIncompleteConversation(t *testing.T) {
 
 func TestReviewThreadReadsOnlyTheOwnedConversation(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		body string
-		ok   bool
+		name  string
+		body  string
+		state string
 	}{
-		{"owned", `{"id":"thread-1","path":"a.go","line":3,"pullRequest":{"number":12,"repository":{"nameWithOwner":"o/r"}},
-"comments":{"nodes":[{"id":"c1","body":"missing guard","author":{"login":"reviewer"}}]}}`, true},
-		{"missing", `null`, false},
-		{"foreign PR", `{"id":"thread-1","pullRequest":{"number":13,"repository":{"nameWithOwner":"o/r"}}}`, false},
-		{"foreign repo", `{"id":"thread-1","pullRequest":{"number":12,"repository":{"nameWithOwner":"o/other"}}}`, false},
-		{"incomplete", `{"id":"thread-1","pullRequest":{"number":12,"repository":{"nameWithOwner":"o/r"}},
-"comments":{"pageInfo":{"hasNextPage":true}}}`, false},
+		{"owned", `{"id":"thread-1","path":"a.go","line":3,"pullRequest":{"number":12,"state":"OPEN","repository":{"nameWithOwner":"o/r"}},
+"comments":{"nodes":[{"id":"c1","body":"missing guard","author":{"login":"reviewer"}}]}}`, "OPEN"},
+		{"closed", `{"id":"thread-1","pullRequest":{"number":12,"state":"CLOSED","repository":{"nameWithOwner":"o/r"}}}`, "CLOSED"},
+		{"merged", `{"id":"thread-1","pullRequest":{"number":12,"state":"MERGED","repository":{"nameWithOwner":"o/r"}}}`, "MERGED"},
+		{"missing state", `{"id":"thread-1","pullRequest":{"number":12,"repository":{"nameWithOwner":"o/r"}}}`, ""},
+		{"missing", `null`, ""},
+		{"foreign PR", `{"id":"thread-1","pullRequest":{"number":13,"state":"OPEN","repository":{"nameWithOwner":"o/r"}}}`, ""},
+		{"foreign repo", `{"id":"thread-1","pullRequest":{"number":12,"state":"OPEN","repository":{"nameWithOwner":"o/other"}}}`, ""},
+		{"incomplete", `{"id":"thread-1","pullRequest":{"number":12,"state":"OPEN","repository":{"nameWithOwner":"o/r"}},
+"comments":{"pageInfo":{"hasNextPage":true}}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gh, log := fakeGH(t, map[string]string{".data.node": tc.body})
 			thread, err := gh.ReviewThread(t.Context(), t.TempDir(), "https://github.example/o/r/pull/12", "thread-1")
-			if (err == nil) != tc.ok {
-				t.Fatalf("owned complete conversation=%v: %+v: %v", tc.ok, thread, err)
+			if (err == nil) != (tc.state != "") {
+				t.Fatalf("owned complete conversation state=%q: %+v: %v", tc.state, thread, err)
 			}
-			if tc.ok && (thread.ID != "thread-1" || len(thread.Comments) != 1 || thread.Comments[0].Author != "reviewer") {
+			if tc.state != "" && (thread.ID != "thread-1" || thread.PRState != tc.state) {
+				t.Fatalf("wrong thread or PR state: %+v", thread)
+			}
+			if tc.name == "owned" && (len(thread.Comments) != 1 || thread.Comments[0].Author != "reviewer") {
 				t.Fatalf("incomplete conversation: %+v", thread)
 			}
 			b, err := os.ReadFile(log)
-			if err != nil || !strings.Contains(string(b), "node(id:$thread)") ||
+			if err != nil || !strings.Contains(string(b), "node(id:$thread)") || !strings.Contains(string(b), "number state repository") ||
 				strings.Contains(string(b), "reviewThreads(") || !strings.Contains(string(b), "--hostname github.example") {
 				t.Fatalf("read was not targeted at this host's thread: %s: %v", b, err)
 			}

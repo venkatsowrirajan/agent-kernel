@@ -48,6 +48,11 @@ func (f *threadForge) ReviewThread(ctx context.Context, dir, url, id string) (de
 	}
 	for _, thread := range threads {
 		if thread.ID == id {
+			f.mu.Lock()
+			if st := f.st[url]; st != nil {
+				thread.PRState = st.State
+			}
+			f.mu.Unlock()
 			return thread, nil
 		}
 	}
@@ -124,6 +129,49 @@ func (e *env) replySelection(id string) Command {
 		}
 	}
 	return cmd
+}
+
+func TestThreadReplyRetiresWhenPREndsBeforeNextPoll(t *testing.T) {
+	parallelForgeTest(t)
+	for _, state := range []string{"CLOSED", "MERGED"} {
+		for _, phase := range []string{"before_post", "before_resolve"} {
+			t.Run(state+"/"+phase, func(t *testing.T) {
+				e, f, l, head := newThreadEnv(t)
+				e.repoChecks(devlane.RepoConfig{PRReplies: "ask"})
+				r := e.launches(2)
+				e.hook(r, adapter.HookBusy)
+				e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+					ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+				e.tick()
+				approval := e.replySelection(l.ID)
+				if len(approval.ReplyIDs) != 1 {
+					t.Fatalf("expected one queued thread reply: %+v", approval)
+				}
+				wantPosts := 0
+				if phase == "before_post" {
+					st := green(l, head)
+					st.State = state
+					f.set(l.PRURL, st)
+				} else {
+					wantPosts = 1
+					f.beforeReply = func() { f.st[l.PRURL].State = state }
+				}
+				e.send(CmdApproveReplies, l.ID, approval)
+				e.tick()
+				if got := e.lane(l.ID); got.FollowEnd != "" {
+					t.Fatal("test polled the ended PR before executing the approved reply")
+				}
+				if posts := f.posts(); len(posts) != wantPosts || len(f.resolved) != 0 {
+					t.Fatalf("%s PR received a late write at %s: posts=%q resolutions=%v", state, phase, posts, f.resolved)
+				}
+				var status string
+				if err := e.sv.S.DB.QueryRow(`SELECT status FROM effects WHERE lane_id = ? AND kind = 'thread_reply'`, l.ID).
+					Scan(&status); err != nil || status != "skipped" {
+					t.Fatalf("ended PR's reply was not durably retired: %q: %v", status, err)
+				}
+			})
+		}
+	}
 }
 
 func TestThreadReplyScheduling(t *testing.T) {

@@ -140,6 +140,16 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 	if e.Status == "done" || e.Status == "skipped" || e.Status == "superseded" {
 		return nil
 	}
+	openPR := func(state string) (bool, error) {
+		switch state {
+		case "OPEN":
+			return true, nil
+		case "CLOSED", "MERGED":
+			return false, store.FinishEffect(sv.S.DB, sv.now(), e.ID, "skipped", p.Head, e.Detail)
+		default:
+			return false, fmt.Errorf("PR %s has unknown state %q. No thread write made", l.PRURL, state)
+		}
+	}
 	f, ok := sv.cfg.Forge.(devlane.PRThreadForge)
 	if !ok {
 		return fmt.Errorf("forge cannot reply to review threads")
@@ -154,6 +164,9 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 	}
 	thread, err := f.ReviewThread(ctx, l.Repo, l.PRURL, p.Thread)
 	if err != nil {
+		return err
+	}
+	if open, err := openPR(thread.PRState); err != nil || !open {
 		return err
 	}
 	replied := false
@@ -188,6 +201,9 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 	}
 	thread, err = f.ReviewThread(ctx, l.Repo, l.PRURL, p.Thread)
 	if err != nil {
+		return err
+	}
+	if open, err := openPR(thread.PRState); err != nil || !open {
 		return err
 	}
 	if !thread.Resolved {
