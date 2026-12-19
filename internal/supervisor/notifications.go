@@ -182,6 +182,15 @@ func (sv *Supervisor) notificationDue(l *store.Lane, now int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if rc.Replies() != "off" {
+		var pending bool
+		err := sv.S.DB.QueryRow(`SELECT EXISTS (
+			SELECT 1 FROM effects WHERE lane_id = ? AND kind = 'reply' AND status IN ('intent', 'approved')
+		)`, l.ID).Scan(&pending)
+		if err != nil || pending {
+			return pending, err
+		}
+	}
 	if rc.ReplyAgeSeconds > 0 {
 		for _, at := range seen.Raised {
 			if now-at >= rc.ReplyAgeSeconds {

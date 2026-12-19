@@ -42,6 +42,67 @@ func (e *env) notificationTick() {
 	e.forgeTick()
 }
 
+func TestNotificationsRetrySummaryOnFollowCadence(t *testing.T) {
+	parallelForgeTest(t)
+	for _, mode := range []string{"auto", "ask"} {
+		t.Run(mode, func(t *testing.T) {
+			e, ff := newFollowEnv(t)
+			l, head, _ := e.following(ff)
+			e.repoChecks(devlane.RepoConfig{PRReplies: mode})
+			f := &notificationForge{threadForge: &threadForge{followForge: ff}}
+			e.sv.cfg.Forge, e.cfg.Forge = f, f
+			st := green(l, head)
+			st.Comments = []devlane.PRNote{{ID: 5, Author: "reviewer", Body: "Is this guarded?"}}
+			f.set(l.PRURL, st)
+			if err := store.ReopenForgePR(e.sv.S.DB, l.ID); err != nil {
+				t.Fatal(err)
+			}
+			e.notificationTick()
+			f.mu.Lock()
+			f.postErr = errors.New("HTTP 502")
+			f.mu.Unlock()
+			e.round(ff, l, e.launches(2), "", "Already guarded.")
+			if mode == "ask" {
+				e.send(CmdApproveReplies, l.ID, e.replySelection(l.ID))
+				e.notificationTick()
+			}
+			var status string
+			wantStatus := "intent"
+			if mode == "ask" {
+				wantStatus = "approved"
+			}
+			if err := e.sv.S.DB.QueryRow(`SELECT status FROM effects WHERE lane_id = ? AND kind = 'reply'`, l.ID).
+				Scan(&status); err != nil || status != wantStatus {
+				t.Fatalf("failed summary was not pending: %q: %v", status, err)
+			}
+			read, err := store.GetForgePR(e.sv.S.DB, l.ID)
+			if err != nil || read.LastError != "" || read.NextAt <= e.clk.Now() {
+				t.Fatalf("PR read did not succeed independently of the failed post: %+v: %v", read, err)
+			}
+			f.mu.Lock()
+			f.postErr = nil
+			f.mu.Unlock()
+			before := f.count()
+			e.clk.Add(e.sv.cfg.FollowEvery - 1)
+			e.notificationTick()
+			if f.count() != before || len(f.posts()) != 0 {
+				t.Fatal("summary retried before the follow interval")
+			}
+			e.clk.Add(1)
+			e.notificationTick()
+			if posts := f.posts(); len(posts) != 1 || !strings.Contains(posts[0], "Already guarded.") {
+				t.Fatalf("pending summary waited for the sweep with an unchanged feed: %q", posts)
+			}
+			before = f.count()
+			e.clk.Add(e.sv.cfg.FollowEvery)
+			e.notificationTick()
+			if f.count() != before || len(f.posts()) != 1 {
+				t.Fatal("completed summary kept forcing reads or duplicated its reply")
+			}
+		})
+	}
+}
+
 func TestNotificationsKeepPendingCIAndMovedHeadsOnFollowCadence(t *testing.T) {
 	parallelForgeTest(t)
 	for _, mode := range []string{"run", "check", "moved"} {
