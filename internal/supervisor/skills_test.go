@@ -402,7 +402,7 @@ func TestReportSkillsAdapters(t *testing.T) {
 				}
 				head := git(t, e.repo, "rev-parse", "HEAD")
 				git(t, e.repo, "push", "-q", "origin", "HEAD:refs/pull/7/head")
-				id, _, err := Submit(e.sv.S, e.clk.Now(), Command{Task: "Review it", Repo: e.repo, Kind: lane.KindReport, PR: 7})
+				id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "Review it", Repo: e.repo, Kind: lane.KindReport, PR: 7})
 				if err != nil {
 					t.Fatal(err)
 				}
