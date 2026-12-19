@@ -657,7 +657,10 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			}
 			if kind == CmdCancel {
 				l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
-				return store.CloseDecisions(tx, sv.now(), l.ID, "")
+				if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
+					return err
+				}
+				return sv.retirePRReplies(tx, l)
 			}
 			return nil
 		})}, nil
