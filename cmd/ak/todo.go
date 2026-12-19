@@ -18,8 +18,11 @@ const todoUsage = `usage: ak todo COMMAND [flags] [args]
   ls [-repo DIR|KEY] [-all]   list open todos; -all includes done ones
   done ID                   mark a todo done, keeping its completion time
 
-A todo is ready with no blocker, when its blocker lane is closed, or when
-the stored forge read says its blocker PR URL merged. Other blockers wait.
+A todo is ready with no blocker, when its blocker lane's PR merged (even if
+cleanup was refused), when a non-PR lane was cleaned up after successful
+delivery, or when the stored forge read says its blocker PR URL merged.
+Other closed lanes are "ended without landing", not ready. Other blockers wait.
+PR URLs accept a trailing slash; owner/repo#N names a PR on github.com.
 `
 
 func todoCmd(args []string) error {

@@ -646,14 +646,20 @@ func (c *Service) FormatBrief(b *Brief) string {
 	section("answered since then", b.Answered, at)
 	section("the kernel's judge since then", b.Judged, at)
 	section("problems workers noticed outside their tasks since then", b.SideFindings, at)
+	readyTodos := false
+	for _, todo := range b.Todos {
+		readyTodos = readyTodos || todo.Ready
+	}
 	if len(b.Todos) > 0 {
 		w.WriteString("\nopen captain todos:\n")
-		w.WriteString(formatTodos(b.Todos))
+		w.WriteString(formatTodos(b.Todos, b.Now))
+	}
+	if readyTodos {
 		fmt.Fprintf(&w, "next: discuss ready work with the user; %s marks work done at their word. Readiness never starts a lane.\n",
 			c.tool("done_todo"))
 	}
 
-	waiting := len(b.Open) > 0 || len(b.Todos) > 0
+	waiting := len(b.Open) > 0 || readyTodos
 	for _, it := range append(b.Landed[:len(b.Landed):len(b.Landed)], b.Stopped...) {
 		waiting = waiting || it.Next != ""
 	}

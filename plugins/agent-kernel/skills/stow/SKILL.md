@@ -71,12 +71,15 @@ scheme. User notes default pinned, repo notes aging. Pass `until` for a fact
 that stops holding at a known point. That is a label, not a watched dependency.
 Use a todo for open work, rather than disguising it as a perishable fact.
 
-A todo's blocker is the exact lane id, the full PR URL, or a short free-text
-condition. No blocker means ready now. A lane blocker becomes ready when that
-lane is closed, not merely delivered. A PR blocker becomes ready only when the
+A todo's blocker is the exact lane id, the full PR URL (`owner/repo#N` also
+works for GitHub), or a short free-text condition. No blocker means ready now.
+A lane blocker becomes ready when its PR merged, even if cleanup was refused,
+or when a non-PR lane was cleaned up after successful delivery. Other closed
+lanes show "ended without landing", not ready. A PR blocker becomes ready only when the
 kernel's stored forge read says merged, not when a worker claims it merged or
 when the PR merely closed. Unknown PRs and free-text blockers remain waiting.
-Saving a todo does not start a lane, poll a PR, or promise automatic execution.
+Verified repo and PR renames preserve todos. Saving a todo does not start a lane,
+poll a PR, or promise automatic execution.
 Do not duplicate a completed todo unless the user explicitly reopened the work.
 
 ## 3. Propose, then wait for yes

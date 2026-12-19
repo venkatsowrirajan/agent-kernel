@@ -3,8 +3,10 @@ package captain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
+	"github.com/venkata91/agent-kernel/internal/devlane"
 	"github.com/venkata91/agent-kernel/internal/memory"
 	"github.com/venkata91/agent-kernel/internal/store"
 )
@@ -29,13 +31,17 @@ func (c *Service) todoRepo(repo string) (string, error) {
 	if repo == "" {
 		return "", nil
 	}
+	canonical, err := store.MemoryRepo(c.S.DB, repo)
+	if err != nil {
+		return "", err
+	}
 	items, err := store.ListTodos(c.S.DB, "", true)
 	if err != nil {
 		return "", err
 	}
 	for _, item := range items {
-		if item.Repo == repo {
-			return repo, nil
+		if item.Repo == canonical {
+			return canonical, nil
 		}
 	}
 	return c.memoryRepo(repo)
@@ -46,11 +52,12 @@ func (c *Service) AddTodo(repo, text, blocker string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	blocker = strings.TrimSpace(blocker)
+	blocker = strings.Join(strings.Fields(blocker), " ")
 	if blocker != "" {
 		if blocker, err = memory.CheckText(blocker); err != nil {
 			return "", fmt.Errorf("blocker: %w", err)
 		}
+		blocker = normalizeTodoBlocker(blocker)
 	}
 	repo, err = c.todoRepo(repo)
 	if err != nil {
@@ -78,26 +85,45 @@ func (c *Service) ListTodos(repo string, all bool) (string, error) {
 		}
 		return "no open captain todos.", nil
 	}
-	return formatTodos(items), nil
+	return formatTodos(items, c.now()), nil
 }
 
-func formatTodos(items []store.Todo) string {
+var todoPRRef = regexp.MustCompile(`^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]*)$`)
+
+func normalizeTodoBlocker(blocker string) string {
+	candidate := blocker
+	if m := todoPRRef.FindStringSubmatch(blocker); m != nil {
+		candidate = "https://github.com/" + m[1] + "/pull/" + m[2]
+	}
+	scheme, _, _ := strings.Cut(candidate, "://")
+	if scheme != "https" && scheme != "http" {
+		return blocker
+	}
+	if host, repo, n, err := devlane.ParsePRURL(candidate); err == nil {
+		return fmt.Sprintf("%s://%s/%s/pull/%d", scheme, strings.ToLower(host), repo, n)
+	}
+	return blocker
+}
+
+func formatTodos(items []store.Todo, now int64) string {
 	var b strings.Builder
 	for _, item := range items {
 		state := "waiting"
 		switch {
 		case item.DoneAt != 0:
-			state = fmt.Sprintf("done at %d", item.DoneAt)
+			state = "done at " + clock(item.DoneAt, now)
 		case item.Ready:
 			state = "ready"
+		case item.EndedWithoutLanding:
+			state = "ended without landing"
 		}
-		fmt.Fprintf(&b, "- #%d (%s; created at %d)", item.ID, state, item.CreatedAt)
+		fmt.Fprintf(&b, "- #%d (%s; created at %s)", item.ID, state, clock(item.CreatedAt, now))
 		if item.Repo != "" {
 			fmt.Fprintf(&b, " repo %q", item.Repo)
 		}
-		fmt.Fprintf(&b, " %s\n", item.Text)
+		fmt.Fprintf(&b, " %s\n", strings.ReplaceAll(item.Text, "\n", "\n  "))
 		if item.Blocker != "" {
-			fmt.Fprintf(&b, "  blocker: %s\n", item.Blocker)
+			fmt.Fprintf(&b, "  blocker: %s\n", strings.ReplaceAll(item.Blocker, "\n", "\n    "))
 		}
 	}
 	return b.String()
