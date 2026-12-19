@@ -226,7 +226,7 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 	job := sv.deliveries[ev.ID]
 	if job == nil {
 		for _, j := range sv.deliveries {
-			if j.lane == l.ID && !j.ended() {
+			if j.lane == l.ID && !j.forgeWrite && !j.ended() {
 				return app.Step{}, nil, reject("lane %s is delivering already", l.ID)
 			}
 		}

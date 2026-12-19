@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/venkata91/agent-kernel/internal/adapter"
 	"github.com/venkata91/agent-kernel/internal/devlane"
@@ -172,6 +174,74 @@ func TestThreadReplyRetiresWhenPREndsBeforeNextPoll(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSlowThreadReplyDoesNotDropLaterDelivery(t *testing.T) {
+	parallelForgeTest(t)
+	e, f, l, head := newThreadEnv(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	var first sync.Once
+	f.beforeRead = func(ctx context.Context) error {
+		pause := false
+		first.Do(func() { pause = true })
+		if pause {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	p := threadReply{Thread: "thread-1", Token: f.threads[0].Token(), Head: head,
+		Key:  "earlier-thread-reply:" + l.ID,
+		Body: devlane.FollowReply(l.ID, 0, "Earlier round's reply.", "", nil)}
+	if _, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{
+		Source: "kernel", Type: "kernel.thread_reply", LaneID: l.ID, DedupKey: p.Key, Payload: p,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.tickOnce()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("earlier reply did not start")
+	}
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.commit(r, "fixed.txt")
+	nextHead := git(t, l.Worktree, "rev-parse", "HEAD")
+	f.set(l.PRURL, green(l, nextHead))
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "Fixed the missing guard.",
+		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "fix", Reply: "Fixed the guard."}}})
+	for {
+		e.tickOnce()
+		var delivery *deliverJob
+		for _, j := range e.sv.deliveries {
+			if j.lane == l.ID && !j.forgeWrite {
+				delivery = j
+				break
+			}
+		}
+		if delivery == nil {
+			break
+		}
+		select {
+		case <-delivery.done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("later delivery waited on the unrelated reply job")
+		}
+	}
+	e.want(l.ID, "following")
+	if got := git(t, e.origin, "rev-parse", l.Branch); got != nextHead {
+		t.Fatalf("later delivery was consumed without pushing: got %s, want %s", got, nextHead)
+	}
+	unblock()
+	e.tick()
+	e.want(l.ID, "following")
 }
 
 func TestThreadReplyScheduling(t *testing.T) {
