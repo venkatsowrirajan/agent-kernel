@@ -115,6 +115,9 @@ nodes{id body updatedAt author{login}}}}}}}}`
 		"-f", "query="+query, "-f", "owner="+owner, "-f", "repo="+name, "-F", "number="+strconv.Itoa(n),
 		"--jq", `.data.repository.pullRequest.reviewThreads`)
 	if err != nil {
+		if rateLimited(err.Error()) {
+			err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+		}
 		return nil, err
 	}
 	vals, err := jsonValues(out)
@@ -157,6 +160,9 @@ comments(first:100){pageInfo{hasNextPage} nodes{id body updatedAt author{login}}
 	out, err := g.run(ctx, dir, "api", "--hostname", host, "graphql", "-f", "query="+query,
 		"-f", "thread="+threadID, "--jq", ".data.node")
 	if err != nil {
+		if rateLimited(err.Error()) {
+			err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+		}
 		return PRThread{}, err
 	}
 	var x reviewThreadData
@@ -185,6 +191,9 @@ func (g GH) threadMutation(ctx context.Context, dir, prURL, action, query string
 	}
 	out, err := g.run(ctx, dir, append([]string{"api", "--hostname", host, "graphql", "-f", "query=" + query}, args...)...)
 	if err != nil {
+		if rateLimited(err.Error()) {
+			err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+		}
 		return err
 	}
 	var result struct {

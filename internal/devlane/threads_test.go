@@ -1,10 +1,40 @@
 package devlane
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestThreadAPIRateLimits(t *testing.T) {
+	for _, message := range []string{"API rate limit exceeded (HTTP 403)", "HTTP 429", "permission denied"} {
+		t.Run(message, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "gh")
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '"+message+"' >&2\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			g := GH{Bin: bin}
+			url := "https://github.example/o/r/pull/12"
+			for name, call := range map[string]func() error{
+				"threads": func() error { _, err := g.ReviewThreads(t.Context(), dir, url); return err },
+				"thread":  func() error { _, err := g.ReviewThread(t.Context(), dir, url, "thread-1"); return err },
+				"reply":   func() error { return g.ReplyThread(t.Context(), dir, url, "thread-1", "Already handled.") },
+				"resolve": func() error { return g.ResolveThread(t.Context(), dir, url, "thread-1") },
+			} {
+				t.Run(name, func(t *testing.T) {
+					err := call()
+					if err == nil || !strings.Contains(err.Error(), message) ||
+						errors.Is(err, ErrRateLimited) != (message != "permission denied") {
+						t.Fatalf("incorrect thread API error classification: %v", err)
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestReviewThreadPagesAndEditedCommentTokens(t *testing.T) {
 	gh, log := fakeGH(t, map[string]string{
