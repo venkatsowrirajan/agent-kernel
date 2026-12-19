@@ -286,6 +286,8 @@ func TestHerdrBoardDialError(t *testing.T) {
 // A viewer whose attach ends at once isn't counted as shown, and says why.
 func TestHerdrBoardViewerEndsAtOnce(t *testing.T) {
 	b, dir := fakeHerdr(t)
+	// Long enough for the fake viewer to exit even under load.
+	b.Settle = 2 * time.Second
 	b.Env = append(b.Env, "AK_FAKE_HC_STANDIN=exit 1")
 	n, err := b.Sync(context.Background(), []BoardWindow{{Lane: "l1", Session: "ak-l1-1", Name: "l1", Backend: "tmux"}})
 	if n != 0 || err == nil || !strings.Contains(err.Error(), "viewer of l1 ended at once") {

@@ -255,7 +255,7 @@ func TestBoardCloseStopsAStalledCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	bs := startBoard(targetTmux, session.Board{Socket: "unused", Private: "unused"}, t.Logf)
+	bs := startBoard(targetTmux, session.Board{Socket: "unused", Private: "unused"}, boardStatus, t.Logf)
 	bs.request([]session.BoardWindow{{Lane: "l1", Session: "ak-l1-1", Name: "l1"}}, false)
 	deadline := time.Now().Add(5 * time.Second)
 	for {

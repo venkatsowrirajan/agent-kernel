@@ -112,7 +112,15 @@ func (c *Service) SetBoard(v, target string) (string, error) {
 			return "", err
 		case !running:
 			b.WriteString("supervisor: not running; the board fills in once one runs.\n")
-		case known && (v == "" || target == "herdr" || strings.HasPrefix(status, "on, but workers run on")):
+		case known && target == "herdr":
+			// A status from before the board was last switched on, such as
+			// "off", is stale until the supervisor's next tick.
+			if strings.HasPrefix(status, "on, ") {
+				b.WriteString("supervisor: " + status + "\n")
+			} else {
+				b.WriteString("supervisor: picks the change up on its next tick.\n")
+			}
+		case known && (v == "" || strings.HasPrefix(status, "on, but workers run on")):
 			b.WriteString("supervisor: " + status + "\n")
 		case !known:
 			b.WriteString("supervisor: an older build that keeps no " + target + " board; restarting it fixes that.\n")

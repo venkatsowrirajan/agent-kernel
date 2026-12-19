@@ -66,15 +66,15 @@ type boardSync struct {
 	clearGen int    // the gen of a removal not yet seen to succeed, or 0
 }
 
-func startBoard(target string, b boarder, logf func(string, ...any)) *boardSync {
+// startBoard starts the goroutine of one target. describe words what a
+// sync found.
+func startBoard(target string, b boarder, describe func(n int, err error) string,
+	logf func(string, ...any)) *boardSync {
 	bs := &boardSync{target: target, b: b, logf: logf, kick: make(chan struct{}, 1), stop: make(chan struct{}),
-		stopped: make(chan struct{}), describe: boardStatus, statusMeta: store.BoardStatusMeta,
+		stopped: make(chan struct{}), describe: describe, statusMeta: store.BoardStatusMeta,
 		cleanupMeta: store.BoardCleanupMeta}
 	if target == targetHerdr {
 		bs.statusMeta, bs.cleanupMeta = store.BoardHerdrStatusMeta, store.BoardHerdrCleanupMeta
-		if hb, ok := b.(session.Herdr); ok {
-			bs.describe = func(n int, err error) string { return herdrStatus(hb, n, err) }
-		}
 	}
 	bs.ctx, bs.cancel = context.WithCancel(context.Background())
 	go bs.loop()
@@ -290,8 +290,8 @@ func (sv *Supervisor) openBoard() error {
 	// Recorded at once, so ak board tells this supervisor from an older
 	// build that keeps no board.
 	first := "on, the first update is on its way"
-	start := func(target string, b boarder) error {
-		bs := startBoard(target, b, sv.logf)
+	start := func(target string, b boarder, describe func(int, error) string) error {
+		bs := startBoard(target, b, describe, sv.logf)
 		sv.boards = append(sv.boards, bs)
 		if err := store.SetMeta(sv.S.DB, bs.statusMeta, fmt.Sprintf("%d:%s", sv.epoch, first)); err != nil {
 			return err
@@ -300,7 +300,8 @@ func (sv *Supervisor) openBoard() error {
 		return nil
 	}
 	if sv.cfg.Herdr != nil {
-		if err := start(targetHerdr, *sv.cfg.Herdr); err != nil {
+		hb := *sv.cfg.Herdr
+		if err := start(targetHerdr, hb, func(n int, err error) string { return herdrStatus(hb, n, err) }); err != nil {
 			return err
 		}
 	}
@@ -308,7 +309,7 @@ func (sv *Supervisor) openBoard() error {
 	case sv.cfg.Board == nil:
 		return nil
 	case sv.cfg.Backend == "tmux":
-		return start(targetTmux, *sv.cfg.Board)
+		return start(targetTmux, *sv.cfg.Board, boardStatus)
 	}
 	note := fmt.Sprintf("workers run on %s here; the tmux board mirrors tmux sessions only, so it shows nothing "+
 		"(ak board on -target herdr shows them in Herdr)", sv.cfg.Backend)

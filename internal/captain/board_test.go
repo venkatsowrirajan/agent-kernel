@@ -2,6 +2,7 @@ package captain
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/venkata91/agent-kernel/internal/store"
@@ -73,6 +74,15 @@ func TestSetBoardTarget(t *testing.T) {
 	}
 	store.SetMeta(s.DB, store.BoardHerdrStatusMeta, fmt.Sprintf("%d:off, but removing the board's windows failed; retrying: boom", l.Epoch))
 	c.ok("set_board", nil, "target tmux", "supervisor (herdr): off, but removing")
+	// Switched back on, the Herdr board's "off" from before is stale until
+	// the supervisor's next tick, so it isn't shown.
+	c.ok("set_board", map[string]any{"board": "on", "target": "herdr"}, "target herdr")
+	store.SetMeta(s.DB, store.BoardHerdrStatusMeta, fmt.Sprintf("%d:off", l.Epoch))
+	out := c.ok("set_board", nil, "target herdr", "supervisor: picks the change up on its next tick")
+	if strings.Contains(out, "supervisor: off") {
+		t.Fatalf("stale status shown:\n%s", out)
+	}
+	c.ok("set_board", map[string]any{"board": "on", "target": "tmux"}, "target tmux")
 	// Without a target, on takes AK_BOARD_TARGET, else the last target.
 	c.ok("set_board", map[string]any{"board": "off"}, "board: off")
 	c.ok("set_board", map[string]any{"board": "on"}, "target tmux")
