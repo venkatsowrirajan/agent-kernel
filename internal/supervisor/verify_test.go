@@ -714,6 +714,7 @@ func TestDeliverOffTick(t *testing.T) {
 	release := e.holdPR(a)
 	defer release()
 	e.commit(ra, "a.txt")
+	e.commit(rb, "b.txt")
 	e.declare(ra, worker.Declaration{Kind: worker.Complete})
 	start := time.Now()
 	e.tickOnce()
@@ -723,7 +724,6 @@ func TestDeliverOffTick(t *testing.T) {
 	e.want(a, "verifying")
 
 	e.hook(rb, adapter.HookBusy)
-	e.commit(rb, "b.txt")
 	e.declare(rb, worker.Declaration{Kind: worker.Complete})
 	for i := 0; i < 100 && e.lane(b).State != "done"; i++ {
 		e.tickOnce()
