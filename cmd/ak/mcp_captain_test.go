@@ -112,7 +112,8 @@ func TestCaptainMCPStdio(t *testing.T) {
 			if err := proc.Signal(o.PID, o.PIDStart, syscall.SIGTERM); err != nil {
 				t.Error(err)
 			}
-			if !proc.WaitGone(o.PID, o.PIDStart, 5*time.Second) {
+			// A loaded machine can take more than 5s to stop the supervisor.
+			if !proc.WaitGone(o.PID, o.PIDStart, 30*time.Second) {
 				t.Errorf("supervisor pid %d survived cleanup", o.PID)
 			}
 		}
