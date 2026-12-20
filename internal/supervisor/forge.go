@@ -69,6 +69,7 @@ type followJob struct {
 	answered map[string]bool
 	posted   []store.Effect   // reply effects now on the PR
 	failed   []failedEffect   // thread effects that failed, for the captain
+	skipped  []store.Effect   // resolves left undone: the thread has feedback the worker hasn't seen
 	logs     map[int64]string // by run id
 	notes    []string         // what failed, for the log
 }
@@ -267,6 +268,11 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 		if job.follow != nil {
 			for _, e := range job.follow.posted {
 				if err := store.FinishEffect(tx, now, e.ID, "done", l.PRURL, e.Detail); err != nil {
+					return err
+				}
+			}
+			for _, e := range job.follow.skipped {
+				if err := store.FinishEffect(tx, now, e.ID, "skipped", "", e.Detail); err != nil {
 					return err
 				}
 			}
@@ -911,6 +917,16 @@ func parseThreadKey(e store.Effect, laneID string) (int, int64, bool) {
 func (fj *followJob) answer(ctx context.Context, f devlane.PRFollower, dir, prURL string, st *devlane.PRStatus) {
 	retry := func(err error) bool { return errors.Is(err, devlane.ErrRateLimited) || ctx.Err() != nil }
 	failedReply := map[string]bool{}
+	// A thread with a comment no round has handed over yet stays open: the
+	// worker's resolve answered older feedback, and the next round hands
+	// this one over.
+	unread := map[int64]bool{}
+	reviews, _ := devlane.FindNotes(st, fj.seen, fj.login, 0)
+	for _, r := range reviews {
+		for _, c := range r.Comments {
+			unread[c.Thread()] = true
+		}
+	}
 	for _, e := range fj.threads {
 		round, thread, ok := parseThreadKey(e, fj.lane.ID)
 		if !ok {
@@ -942,6 +958,10 @@ func (fj *followJob) answer(ctx context.Context, f devlane.PRFollower, dir, prUR
 			continue
 		case !fj.answered[reply]:
 			continue // its reply waits for the next read
+		case unread[thread]:
+			fj.skipped = append(fj.skipped, e)
+			fj.notes = append(fj.notes, fmt.Sprintf("left thread %d open: it has a comment the worker hasn't seen yet", thread))
+			continue
 		}
 		if err := f.ResolveThread(ctx, dir, prURL, thread); err != nil {
 			if retry(err) {

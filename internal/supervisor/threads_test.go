@@ -223,3 +223,48 @@ func TestFollowThreadReplyFails(t *testing.T) {
 		t.Fatalf("audits %+v", audits)
 	}
 }
+
+// A reviewer's follow-up in a thread while the round runs keeps that thread
+// open, even if the worker marked it resolve: the worker hasn't read it yet,
+// and the next round hands it over.
+func TestFollowThreadFollowUpStaysOpen(t *testing.T) {
+	e, ff := newFollowEnv(t)
+	l, head, r := e.threadRound(ff)
+	ff.mu.Lock()
+	st := green(l, head)
+	st.Reviews = append(ff.st[l.PRURL].Reviews, devlane.PRReview{ID: 43, Author: "reviewer", State: "COMMENTED",
+		CommitID: head, Comments: []devlane.PRComment{{ID: 150, Author: "reviewer", ReplyTo: 101, Path: "hello.txt",
+			Line: 1, Body: "and the test name too"}}})
+	ff.mu.Unlock()
+	ff.set(l.PRURL, st)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "nothing to change",
+		ThreadReplies: []store.ThreadReply{
+			{ID: 101, Body: "It already reads greeting.", Resolve: true},
+			{ID: 102, Body: "The test reads it.", Resolve: true},
+		}})
+	e.tick()
+	e.waitForge()
+	e.forgeTick()
+	posts, resolves := e.threadState(ff)
+	if len(posts) != 2 || !slices.Equal(resolves, []int64{102}) {
+		t.Fatalf("posts %+v, resolves %v: thread 101 has unread feedback", posts, resolves)
+	}
+	effs, err := store.LaneEffects(e.sv.S.DB, l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range effs {
+		if x.Kind == effThreadResolve && strings.HasSuffix(x.IdemKey, ":101") && x.Status != "skipped" {
+			t.Fatalf("resolve of 101: %+v", x)
+		}
+	}
+	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, "> and the test name too") {
+		t.Fatalf("follow-up not handed over:\n%s", p)
+	}
+	// The skipped resolve isn't retried once the next round has the comment.
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	if _, rs := e.threadState(ff); !slices.Equal(rs, []int64{102}) {
+		t.Fatalf("resolves %v", rs)
+	}
+}
