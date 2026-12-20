@@ -125,6 +125,38 @@ func TestTodoBlockerNormalization(t *testing.T) {
 	}
 }
 
+func TestTodoFollowingOffMerge(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	svc := &Service{S: s, Clock: func() int64 { return 100 }}
+	c := connect(t, svc)
+	const pr = "https://github.com/o/r/pull/7"
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l1", State: "done", Delivery: "pr", Follow: "off", PRURL: pr}); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("add_todo", map[string]any{"text": "After merge", "blocker": "l1"}, "saved todo #1")
+	c.ok("list_todos", nil, "#1 (waiting")
+	if err := store.SaveForgePR(s.DB, &store.ForgePR{LaneID: "l1", PRURL: pr, ReadAt: 100, Status: `{"state":"MERGED"}`}); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("list_todos", nil, "#1 (ready")
+	if _, err := s.DB.Exec(`UPDATE lanes SET state = 'closed' WHERE id = 'l1'`); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("list_todos", nil, "#1 (ready")
+	b, err := svc.CatchUp("", true)
+	if err != nil || len(b.Todos) != 1 || !b.Todos[0].Ready || b.Todos[0].EndedWithoutLanding {
+		t.Fatalf("merged following-off todo: %+v %v", b, err)
+	}
+	out := svc.FormatBrief(b)
+	if !strings.Contains(out, "#1 (ready") || strings.Contains(out, "ended without landing") {
+		t.Fatalf("merged following-off catch-up:\n%s", out)
+	}
+}
+
 func TestTodoTools(t *testing.T) {
 	home := t.TempDir()
 	s, err := store.Open(filepath.Join(home, "ak.db"))

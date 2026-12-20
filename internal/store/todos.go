@@ -39,6 +39,9 @@ func ListTodos(q Q, repo string, all bool) ([]Todo, error) {
 	rows, err := q.Query(`WITH blockers AS (
 		SELECT t.*, l.state AS lane_state,
 			CASE WHEN l.follow_end = 'merged' THEN 1
+			WHEN EXISTS (SELECT 1 FROM forge_prs f WHERE f.lane_id = l.id AND f.pr_url = l.pr_url
+				AND f.read_at > 0 AND CASE WHEN json_valid(f.status)
+					THEN json_extract(f.status, '$.state') = 'MERGED' ELSE 0 END) THEN 1
 			WHEN l.state = 'closed' AND l.delivery != 'pr' AND EXISTS (
 				SELECT 1 FROM audit a WHERE a.lane_id = l.id AND a.action = 'cleanup'
 					AND a.before = 'done' AND a.after = 'closed') THEN 1

@@ -52,6 +52,44 @@ func TestTodoLaneLanding(t *testing.T) {
 	}
 }
 
+func TestTodoLaneStoredPRLanding(t *testing.T) {
+	const pr = "https://github.com/o/r/pull/7"
+	for _, state := range []string{"done", "closed"} {
+		for _, tt := range []struct {
+			name, url, status string
+			readAt            int64
+			ready             bool
+		}{
+			{"merged", pr, `{"state":"MERGED"}`, 20, true},
+			{"open", pr, `{"state":"OPEN"}`, 20, false},
+			{"closed without merge", pr, `{"state":"CLOSED"}`, 20, false},
+			{"unread", pr, `{"state":"MERGED"}`, 0, false},
+			{"invalid snapshot", pr, `invalid`, 20, false},
+			{"different PR", "https://github.com/o/r/pull/8", `{"state":"MERGED"}`, 20, false},
+		} {
+			t.Run(state+"/"+tt.name, func(t *testing.T) {
+				s := open(t)
+				if err := InsertLane(s.DB, &Lane{ID: "l1", State: state, Delivery: "pr", Follow: "off", PRURL: pr}); err != nil {
+					t.Fatal(err)
+				}
+				if err := SaveForgePR(s.DB, &ForgePR{LaneID: "l1", PRURL: tt.url, Status: tt.status, ReadAt: tt.readAt}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := AddTodo(s.DB, "Follow up after merge", "", "l1", 10); err != nil {
+					t.Fatal(err)
+				}
+				items, err := ListTodos(s.DB, "", false)
+				if err != nil || len(items) != 1 || items[0].Ready != tt.ready {
+					t.Fatalf("want ready %v: %+v %v", tt.ready, items, err)
+				}
+				if want := state == "closed" && !tt.ready; items[0].EndedWithoutLanding != want {
+					t.Fatalf("want ended without landing %v: %+v", want, items[0])
+				}
+			})
+		}
+	}
+}
+
 func TestTodoBlockerPRRename(t *testing.T) {
 	s := open(t)
 	const old, current = "https://github.com/old/r/pull/7", "https://github.com/new/r/pull/7"
