@@ -791,7 +791,7 @@ func openStore(t *testing.T) *store.Store {
 func (f *fixture) newLane(t *testing.T, s *store.Store, id, wt string) *store.Lane {
 	l := &store.Lane{ID: id, Pack: "dev", Title: "Add " + id, Task: "do " + id, Repo: f.repo, BaseBranch: "main",
 		Branch: "ak/" + id, Worktree: wt, WorktreeState: "present", State: "verifying"}
-	title, body := "Add "+id, "Added "+id+".\n\n## Testing Done\n\n- `go test ./...`"
+	title, body := "Add the requested file", "The requested file is included.\n\n## Testing Done\n\n- `go test ./...`"
 	l.PRTitle, l.PRBody = &title, &body
 	if err := store.InsertLane(s.DB, l); err != nil {
 		t.Fatal(err)
