@@ -42,6 +42,84 @@ func (e *env) notificationTick() {
 	e.forgeTick()
 }
 
+func TestNotificationsRespectForgeHold(t *testing.T) {
+	parallelForgeTest(t)
+	e, tf, l, _ := newThreadEnv(t)
+	f := &notificationForge{threadForge: tf, notifications: devlane.PRNotifications{ETag: "completed"}}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	key, _, err := notificationKey(e.sv.S.DB, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	<-e.sv.notificationJobs[key].done
+	e.sv.forgeResult(devlane.ErrRateLimited)
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := readNotificationState(e.sv.S.DB, key)
+	if err != nil || state.ETag != "completed" {
+		t.Fatalf("hold discarded a completed read: %+v: %v", state, err)
+	}
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.sv.notificationJobs) != 0 {
+		t.Fatal("notification read started during the shared forge hold")
+	}
+	e.clk.Add(forgeHoldMin)
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if e.sv.notificationJobs[key] == nil {
+		t.Fatal("notification read did not resume after the hold")
+	}
+}
+
+func TestNotificationErrorsSetSharedForgeHold(t *testing.T) {
+	parallelForgeTest(t)
+	for _, limited := range []bool{true, false} {
+		t.Run(map[bool]string{true: "rate limit", false: "ordinary error"}[limited], func(t *testing.T) {
+			e, tf, l, _ := newThreadEnv(t)
+			f := &notificationForge{threadForge: tf, err: errors.New("network unavailable")}
+			if limited {
+				f.err = devlane.ErrRateLimited
+			}
+			e.sv.cfg.Forge, e.cfg.Forge = f, f
+			key, _, err := notificationKey(e.sv.S.DB, l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetMeta(e.sv.S.DB, key, `{"ETag":"saved","Since":"2026-01-01T00:00:00Z"}`); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.sv.pollNotifications(); err != nil {
+				t.Fatal(err)
+			}
+			<-e.sv.notificationJobs[key].done
+			if err := store.ReopenForgePR(e.sv.S.DB, l.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.sv.pollForge(); err != nil {
+				t.Fatal(err)
+			}
+			if limited && (e.sv.forgeHold != e.clk.Now()+forgeHoldMin || len(e.sv.forgeJobs) != 0) {
+				t.Fatalf("notification limit did not stop PR reads: hold %d, jobs %d", e.sv.forgeHold, len(e.sv.forgeJobs))
+			}
+			if !limited && e.sv.forgeHold != 0 {
+				t.Fatal("ordinary notification error paused the forge")
+			}
+			state, err := readNotificationState(e.sv.S.DB, key)
+			if err != nil || state.ETag != "saved" || state.Since != "2026-01-01T00:00:00Z" || !state.Fallback {
+				t.Fatalf("failed notification read lost its cursors or fallback: %+v: %v", state, err)
+			}
+		})
+	}
+}
+
 func TestNotificationsRetrySummaryOnFollowCadence(t *testing.T) {
 	parallelForgeTest(t)
 	for _, mode := range []string{"auto", "ask"} {

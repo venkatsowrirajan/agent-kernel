@@ -33,6 +33,9 @@ func (g GH) Notifications(ctx context.Context, dir, host, etag, since string) (P
 	out, err := g.runOutput(ctx, dir, args...)
 	status := strings.Fields(strings.SplitN(out, "\n", 2)[0])
 	if err != nil && (len(status) < 2 || !strings.HasPrefix(status[0], "HTTP/") || status[1] != "304") {
+		if rateLimited(err.Error()) || len(status) > 1 && strings.HasPrefix(status[0], "HTTP/") && status[1] == "429" {
+			err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+		}
 		return PRNotifications{}, err
 	}
 	return parseNotifications(out, host, etag, since)

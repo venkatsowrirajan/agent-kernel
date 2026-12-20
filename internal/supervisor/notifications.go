@@ -93,6 +93,7 @@ func (sv *Supervisor) pollNotifications() error {
 		if sv.runCtx().Err() != nil {
 			continue
 		}
+		sv.forgeResult(j.err)
 		if j.err != nil {
 			sv.logf("PR notifications unavailable, using full reads: %v", j.err)
 		}
@@ -120,6 +121,9 @@ func (sv *Supervisor) pollNotifications() error {
 		if err != nil {
 			return err
 		}
+	}
+	if sv.now() < sv.forgeHold || sv.runCtx().Err() != nil {
+		return nil
 	}
 	for key, lanes := range groups {
 		if len(sv.notificationJobs) >= forgeParallel {

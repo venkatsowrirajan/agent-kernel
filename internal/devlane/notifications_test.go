@@ -1,11 +1,35 @@
 package devlane
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestNotificationRateLimitErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, message string
+		limited               bool
+	}{
+		{"secondary limit", "403 Forbidden", "API rate limit exceeded", true},
+		{"too many requests", "429 Too Many Requests", "HTTP error", true},
+		{"permission denied", "403 Forbidden", "Resource not accessible", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "gh")
+			script := "#!/bin/sh\nprintf 'HTTP/2.0 " + tc.status + "\\n\\n{}\\n'\necho '" + tc.message + "' >&2\nexit 1\n"
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			_, err := (GH{Bin: bin}).Notifications(t.Context(), t.TempDir(), "github.example", "", "")
+			if err == nil || errors.Is(err, ErrRateLimited) != tc.limited {
+				t.Fatalf("rate limit classification: %v", err)
+			}
+		})
+	}
+}
 
 func TestConditionalNotifications(t *testing.T) {
 	gh, log := fakeGH(t, map[string]string{

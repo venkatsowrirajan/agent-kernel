@@ -221,7 +221,7 @@ func (sv *Supervisor) forgeResult(err error) {
 	case errors.Is(err, devlane.ErrRateLimited) && now >= sv.forgeHold:
 		sv.forgeHoldFor = min(max(sv.forgeHoldFor*2, forgeHoldMin), forgeHoldMax)
 		sv.forgeHold = now + sv.forgeHoldFor
-		sv.logf("forge rate limit: no PR reads or thread replies for %ds", sv.forgeHoldFor)
+		sv.logf("forge rate limit: no forge reads or thread replies for %ds", sv.forgeHoldFor)
 	case err == nil:
 		sv.forgeHoldFor = 0
 	}

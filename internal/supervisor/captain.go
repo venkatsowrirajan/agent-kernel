@@ -1023,6 +1023,7 @@ func leftBehind(effs []store.Effect, branch string) string {
 // after a merge. A refusal comes back as a reject; l.WorktreeState says
 // whether there was a worktree.
 func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
+	sv.stopDeliveries(l.ID)
 	if HasWorktree(l) {
 		l.WorktreeState = "present"
 	}

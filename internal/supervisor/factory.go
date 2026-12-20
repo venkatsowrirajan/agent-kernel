@@ -198,6 +198,7 @@ func (f *factory) Stop(_ context.Context, l *store.Lane, ev lane.Event, eventID 
 // Release removes the lane's worktree: once the guards show nothing would be
 // lost, or with force, the branch too.
 func (f *factory) Release(_ context.Context, l *store.Lane, force bool) (string, error) {
+	f.sv.stopDeliveries(l.ID)
 	if err := f.sv.stopPrep(l.ID); err != nil {
 		return "", reject("%v; try again", err)
 	}

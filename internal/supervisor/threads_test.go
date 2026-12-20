@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,13 +20,15 @@ import (
 
 type threadForge struct {
 	*followForge
-	threads     []devlane.PRThread
-	resolved    []string
-	order       []string
-	remote      string
-	resolveErr  error
-	beforeReply func()
-	beforeRead  func(context.Context) error
+	threads       []devlane.PRThread
+	resolved      []string
+	order         []string
+	remote        string
+	resolveErr    error
+	beforeReply   func()
+	beforeRead    func(context.Context) error
+	beforePost    func(context.Context) error
+	beforeResolve func(context.Context) error
 }
 
 func (f *threadForge) ReviewThreads(ctx context.Context, _, _ string) ([]devlane.PRThread, error) {
@@ -62,6 +65,11 @@ func (f *threadForge) ReviewThread(ctx context.Context, dir, url, id string) (de
 }
 
 func (f *threadForge) ReplyThread(ctx context.Context, dir, url, thread, body string) error {
+	if f.beforePost != nil {
+		if err := f.beforePost(ctx); err != nil {
+			return err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.postErr != nil {
@@ -82,6 +90,11 @@ func (f *threadForge) ReplyThread(ctx context.Context, dir, url, thread, body st
 }
 
 func (f *threadForge) ResolveThread(ctx context.Context, dir, url, thread string) error {
+	if f.beforeResolve != nil {
+		if err := f.beforeResolve(ctx); err != nil {
+			return err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.resolveErr != nil {
@@ -116,6 +129,105 @@ func newThreadEnv(t *testing.T) (*env, *threadForge, *store.Lane, string) {
 	e.clk.Add(e.sv.cfg.FollowEvery)
 	e.forgeTick()
 	return e, f, l, head
+}
+
+func TestCleanupWaitsForThreadWrites(t *testing.T) {
+	parallelForgeTest(t)
+	for _, command := range []string{CmdCleanup, CmdDiscard} {
+		for _, phase := range []string{"reply", "resolve"} {
+			t.Run(command+"/"+phase, func(t *testing.T) {
+				e, f, l, _ := newThreadEnv(t)
+				started, cancelled := make(chan struct{}), make(chan struct{})
+				finish := e.release()
+				block := func(ctx context.Context) error {
+					close(started)
+					select {
+					case <-ctx.Done():
+						close(cancelled)
+						<-finish
+						return ctx.Err()
+					case <-finish:
+						return context.Canceled
+					}
+				}
+				if phase == "reply" {
+					f.beforePost = block
+				} else {
+					f.beforeResolve = block
+				}
+				if command == CmdCleanup {
+					git(t, e.repo, "merge", "--ff-only", l.Branch)
+					git(t, e.repo, "push", "origin", "main")
+					f.forge.mu.Lock()
+					f.forge.prs[l.Branch].State = "MERGED"
+					f.forge.mu.Unlock()
+				}
+				r := e.launches(2)
+				e.hook(r, adapter.HookBusy)
+				e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+					ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+				waitFor(t, "a thread write after push verification", func() bool {
+					select {
+					case <-started:
+						return true
+					default:
+						e.tickOnce()
+						return false
+					}
+				})
+				if _, err := Send(e.sv.S, e.clk.Now(), command, l.ID, Command{}); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan error, 1)
+				go func() { done <- e.sv.Tick(); close(done) }()
+				t.Cleanup(func() {
+					e.unblock(finish)
+					select {
+					case <-done:
+					case <-time.After(5 * time.Second):
+						t.Error("cleanup tick did not finish")
+					}
+				})
+				select {
+				case <-cancelled:
+				case err := <-done:
+					t.Fatalf("cleanup returned without cancelling its thread write: %v", err)
+				case <-time.After(5 * time.Second):
+					t.Fatal("cleanup did not cancel its thread write")
+				}
+				if _, err := os.Stat(l.Worktree); err != nil {
+					t.Fatalf("worktree removed before the cancelled write ended: %v", err)
+				}
+				select {
+				case err := <-done:
+					t.Fatalf("cleanup did not await the cancelled write: %v", err)
+				default:
+				}
+				e.unblock(finish)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				e.tick()
+				e.want(l.ID, "closed")
+				effects, err := store.LaneEffects(e.sv.S.DB, l.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, effect := range effects {
+					if effect.Kind == "thread_reply" && effect.Status != "skipped" {
+						t.Fatalf("retired reply status was overwritten: %+v", effect)
+					}
+				}
+				posts := 0
+				if phase == "resolve" {
+					posts = 1
+				}
+				if len(f.posts()) != posts || len(f.resolved) != 0 {
+					t.Fatalf("write continued after cleanup: posts %q, resolved %v", f.posts(), f.resolved)
+				}
+			})
+		}
+	}
 }
 
 func (e *env) replySelection(id string) Command {
