@@ -34,7 +34,10 @@ func DescriptionReject(l *store.Lane) Reject {
 	if err != nil {
 		log.Printf("lane %s: skipping PR template check: %v", l.ID, err)
 	} else if template != nil && l.PRBody != nil {
-		text := prTemplateWritingText(*template, *l.PRBody)
+		text, parseErr := prTemplateWritingText(*template, *l.PRBody)
+		if parseErr != nil {
+			return descriptionReject(append(reasons, parseErr.Error()))
+		}
 		bodyForWriting = &text
 	}
 	for _, field := range []struct {
@@ -47,7 +50,10 @@ func DescriptionReject(l *store.Lane) Reject {
 		if strings.ContainsRune(*field.text, '\u2014') {
 			reasons = append(reasons, field.name+" contains an em-dash (U+2014)")
 		}
-		if proseSemicolon(*field.text) {
+		semicolon, parseErr := proseSemicolon(*field.text)
+		if parseErr != nil {
+			reasons = append(reasons, field.name+": "+parseErr.Error())
+		} else if semicolon {
 			reasons = append(reasons, field.name+" contains a semicolon in prose")
 		}
 	}
@@ -57,6 +63,10 @@ func DescriptionReject(l *store.Lane) Reject {
 	if err == nil && template != nil && l.PRBody != nil {
 		reasons = append(reasons, prTemplateReasons(*template, *l.PRBody)...)
 	}
+	return descriptionReject(reasons)
+}
+
+func descriptionReject(reasons []string) Reject {
 	if len(reasons) == 0 {
 		return Reject{}
 	}
@@ -64,14 +74,18 @@ func DescriptionReject(l *store.Lane) Reject {
 		"\nRewrite pr_title and pr_body, then report complete again.", Reason: "PR description check failed"}
 }
 
-func proseSemicolon(text string) bool {
+func proseSemicolon(text string) (bool, error) {
 	// Strip fenced blocks before matching inline spans, whose delimiters
 	// must be backtick runs of the same length.
 	var prose strings.Builder
-	for _, line := range markdownProseLines(text) {
+	lines, err := markdownProseLines(text)
+	if err != nil {
+		return false, err
+	}
+	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			if inlineProseSemicolon(prose.String()) {
-				return true
+				return true, nil
 			}
 			prose.Reset()
 			continue
@@ -79,15 +93,31 @@ func proseSemicolon(text string) bool {
 		prose.WriteString(line)
 		prose.WriteByte('\n')
 	}
-	return inlineProseSemicolon(prose.String())
+	return inlineProseSemicolon(prose.String()), nil
 }
 
-func markdownProseLines(text string) []string {
+func markdownProseLines(text string) ([]string, error) {
 	// Keep line positions so template headings can be matched to the source.
 	lines := markdownLines(text)
+	// Footnote-like lines panic in the pinned parser. Only fenced-block
+	// positions matter here, so neutralize them in the parsing copy.
+	doc, err := parseMarkdown(strings.ReplaceAll(strings.Join(lines, "\n"), "[^", "[_"))
+	if err != nil {
+		return nil, err
+	}
+	blankMarkdownFences(lines, doc.Blocks)
+	return lines, nil
+}
+
+func parseMarkdown(text string) (doc *markdown.Document, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			doc = nil
+			err = fmt.Errorf("Markdown parser panicked: %v", recovered)
+		}
+	}()
 	var parser markdown.Parser
-	blankMarkdownFences(lines, parser.Parse(strings.Join(lines, "\n")).Blocks)
-	return lines
+	return parser.Parse(text), nil
 }
 
 func blankMarkdownFences(lines []string, blocks []markdown.Block) {

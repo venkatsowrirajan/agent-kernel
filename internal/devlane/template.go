@@ -85,12 +85,18 @@ func prTemplateBrief(dir string) string {
 }
 
 func prTemplateReasons(template, body string) []string {
-	prose, comment, unclosed := prTemplateProse(body)
+	prose, comment, unclosed, err := prTemplateProse(body)
+	if err != nil {
+		return []string{"pr_body: " + err.Error()}
+	}
 	if unclosed {
 		return []string{"pr_body contains an unclosed HTML comment"}
 	}
 	headings := prTemplateHeadings(prose)
-	templateProse, _, _ := prTemplateProse(template)
+	templateProse, _, _, err := prTemplateProse(template)
+	if err != nil {
+		return []string{"PR template: " + err.Error()}
+	}
 	var missing, reasons []string
 	next := 0
 	for _, required := range prTemplateHeadings(templateProse) {
@@ -109,21 +115,31 @@ func prTemplateReasons(template, body string) []string {
 	return reasons
 }
 
-func prTemplateWritingText(template, body string) string {
-	templateProse, _, _ := prTemplateProse(template)
+func prTemplateWritingText(template, body string) (string, error) {
+	templateProse, _, _, err := prTemplateProse(template)
+	if err != nil {
+		return "", fmt.Errorf("PR template: %w", err)
+	}
 	required := prTemplateHeadings(templateProse)
-	bodyProse, _, _ := prTemplateProse(body)
+	bodyProse, _, _, err := prTemplateProse(body)
+	if err != nil {
+		return "", fmt.Errorf("pr_body: %w", err)
+	}
 	lines := markdownLines(body)
 	for i, line := range strings.Split(bodyProse, "\n") {
 		if heading, ok := prTemplateHeading(line); ok && slices.Contains(required, heading) {
 			lines[i] = ""
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), nil
 }
 
-func prTemplateProse(text string) (string, bool, bool) {
-	text = strings.Join(markdownProseLines(text), "\n")
+func prTemplateProse(text string) (string, bool, bool, error) {
+	lines, err := markdownProseLines(text)
+	if err != nil {
+		return "", false, false, err
+	}
+	text = strings.Join(lines, "\n")
 	var prose strings.Builder
 	comment := false
 	for i := 0; i < len(text); {
@@ -143,7 +159,7 @@ func prTemplateProse(text string) (string, bool, bool) {
 			comment = true
 			end := strings.Index(text[i+4:], "-->")
 			if end < 0 {
-				return prose.String(), true, true
+				return prose.String(), true, true, nil
 			}
 			end += i + 7
 			prose.WriteString(strings.Repeat("\n", strings.Count(text[i:end], "\n")))
@@ -153,7 +169,7 @@ func prTemplateProse(text string) (string, bool, bool) {
 		prose.WriteByte(text[i])
 		i++
 	}
-	return prose.String(), comment, false
+	return prose.String(), comment, false, nil
 }
 
 func prTemplateHeadings(prose string) []string {
