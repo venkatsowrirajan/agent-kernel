@@ -104,16 +104,22 @@ func TestOriginCheckTimeoutAndCache(t *testing.T) {
 	// logged its call, as a timeout would. A cached check never runs gh.
 	hung := func() string {
 		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
 		e.sv.ctx = ctx
+		exited := make(chan struct{})
 		go func() {
+			defer close(exited)
 			select {
 			case <-logged:
 				cancel()
 			case <-ctx.Done():
 			}
 		}()
-		return e.sv.originMoved(l)
+		why := e.sv.originMoved(l)
+		// Wait for the watcher to go, or it could take the next call's log
+		// line and leave that call to its hour-long timeout.
+		cancel()
+		<-exited
+		return why
 	}
 	if why := hung(); why == "" {
 		t.Fatal("hung identity check accepted the origin")
