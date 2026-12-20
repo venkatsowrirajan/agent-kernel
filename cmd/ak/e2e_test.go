@@ -261,7 +261,7 @@ func endToEnd(t *testing.T, extraEnv []string, banner, sessions func(home string
 		t.Fatalf("PR %q", v.PRURL)
 	}
 	if b, _ := os.ReadFile(filepath.Join(d.tmp, "gh", "prs", "ak_"+id+".body")); !strings.Contains(string(b), "## Testing Done") ||
-		!strings.Contains(string(b), "Opened by agent-kernel for lane "+id+".") || strings.Contains(string(b), "## Task") {
+		strings.Contains(string(b), "Opened by agent-kernel") || strings.Contains(string(b), "## Task") {
 		t.Fatalf("PR body:\n%s", b)
 	}
 	if out := run(bin, "attention", "-wait", "-since", since, "-timeout", "30s"); !strings.Contains(out, id+"  following") ||

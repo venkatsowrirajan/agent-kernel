@@ -33,6 +33,12 @@ func DescriptionReject(l *store.Lane) Reject {
 	if l.PRBody == nil || strings.TrimSpace(*l.PRBody) == "" {
 		reasons = append(reasons, "pr_body is empty")
 	}
+	if l.PRTitle != nil {
+		reasons = append(reasons, internalDescriptionReasons(l, "pr_title", *l.PRTitle)...)
+	}
+	if l.PRBody != nil {
+		reasons = append(reasons, internalDescriptionReasons(l, "pr_body", *l.PRBody)...)
+	}
 	bodyForWriting := l.PRBody
 	template, err := readPRTemplate(l.Worktree)
 	if err != nil {
@@ -61,8 +67,8 @@ func DescriptionReject(l *store.Lane) Reject {
 			reasons = append(reasons, field.name+" contains a semicolon in prose")
 		}
 	}
-	if l.PRBody != nil && utf8.RuneCountInString(*l.PRBody)+utf8.RuneCountInString(prFooter(l)) > PRBodyCap {
-		reasons = append(reasons, fmt.Sprintf("pr_body exceeds the %d-character cap including the footer", PRBodyCap))
+	if l.PRBody != nil && utf8.RuneCountInString(*l.PRBody) > PRBodyCap {
+		reasons = append(reasons, fmt.Sprintf("pr_body exceeds the %d-character cap", PRBodyCap))
 	}
 	if err == nil && template != nil && l.PRBody != nil {
 		reasons = append(reasons, prTemplateReasons(*template, *l.PRBody)...)
@@ -85,8 +91,4 @@ func proseSemicolon(text string) (bool, error) {
 
 func markdownLines(text string) []string {
 	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
-}
-
-func prFooter(l *store.Lane) string {
-	return fmt.Sprintf("\n\nOpened by agent-kernel for lane %s.", l.ID)
 }
