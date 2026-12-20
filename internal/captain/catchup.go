@@ -116,8 +116,8 @@ type Brief struct {
 	Mode         string      `json:"mode"`
 	ModeSince    int64       `json:"mode_since,omitempty"`
 	Instructions string      `json:"away_instructions,omitempty"`
-	Landed       []BriefItem `json:"landed"`    // done since, or cleaned up since
-	Stopped      []BriefItem `json:"stopped"`   // failed, cancelled, blocked, stale, paused or discarded since
+	Landed       []BriefItem `json:"landed"`    // done, delivered or cleaned up since, its PR not closed unmerged
+	Stopped      []BriefItem `json:"stopped"`   // failed, cancelled, blocked, stale, paused, discarded or PR closed unmerged since
 	Questions    []BriefItem `json:"questions"` // every open worker question
 	Open         []BriefItem `json:"open"`      // anything else that needs the user now
 	Running      []BriefItem `json:"running"`   // queued, running or verifying now

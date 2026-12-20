@@ -53,27 +53,13 @@ func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo stri
 }
 
 func projectLanded(q store.Q, b *Report, lanes map[string]*store.Lane) error {
-	rows, err := q.Query(`SELECT lane_id, at, action, before, after FROM audit
-		WHERE at >= ? AND at <= ? AND before != after
-		ORDER BY at DESC, id DESC`, b.Since, b.Now)
+	moves, err := store.MovesBetween(q, b.Since, b.Now)
 	if err != nil {
 		return err
 	}
 	landed := map[string]store.AuditRow{}
-	for rows.Next() {
-		var m store.AuditRow
-		if err := rows.Scan(&m.LaneID, &m.At, &m.Action, &m.Before, &m.After); err != nil {
-			rows.Close()
-			return err
-		}
-		if _, ok := landed[m.LaneID]; !ok {
-			landed[m.LaneID] = m
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
+	for _, m := range moves {
+		landed[m.LaneID] = m
 	}
 	ids := make([]string, 0, len(landed))
 	for id := range landed {

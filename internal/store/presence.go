@@ -80,12 +80,32 @@ func MarkSeen(q Q, user string, now, mark int64) error {
 // MovesSince returns each lane's latest state change after audit row after,
 // oldest first.
 func MovesSince(q Q, after int64) ([]AuditRow, error) {
-	rows, err := q.Query(`SELECT id, at, actor, lane_id, run_id, event_id, action, before, after, detail FROM audit
-		WHERE id IN (SELECT MAX(id) FROM audit WHERE id > ? AND lane_id != '' AND before != after GROUP BY lane_id)
-		ORDER BY id`, after)
+	return latestMoves(q, `id > ?`, `id DESC`, after)
+}
+
+// MovesBetween returns each lane's latest state change with at in [from, to],
+// oldest first. Latest means the newest at, then the newest id, so it holds
+// even where audit times are out of id order.
+func MovesBetween(q Q, from, to int64) ([]AuditRow, error) {
+	return latestMoves(q, `at >= ? AND at <= ?`, `at DESC, id DESC`, from, to)
+}
+
+// latestMoves picks, per lane, the first state change matching filter in
+// latest order.
+func latestMoves(q Q, filter, latest string, args ...any) ([]AuditRow, error) {
+	rows, err := q.Query(`SELECT `+auditCols+` FROM audit WHERE id IN (
+		SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY lane_id ORDER BY `+latest+`) AS n FROM audit
+			WHERE lane_id != '' AND before != after AND `+filter+`) WHERE n = 1)
+		ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
+	return scanAudit(rows)
+}
+
+const auditCols = `id, at, actor, lane_id, run_id, event_id, action, before, after, detail`
+
+func scanAudit(rows *sql.Rows) ([]AuditRow, error) {
 	defer rows.Close()
 	var out []AuditRow
 	for rows.Next() {
@@ -107,22 +127,12 @@ func AuditSince(q Q, after int64, actions ...string) ([]AuditRow, error) {
 	for i, a := range actions {
 		marks[i], args = "?", append(args, a)
 	}
-	rows, err := q.Query(`SELECT id, at, actor, lane_id, run_id, event_id, action, before, after, detail FROM audit
+	rows, err := q.Query(`SELECT `+auditCols+` FROM audit
 		WHERE id > ? AND action IN (`+strings.Join(marks, ",")+`) ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []AuditRow
-	for rows.Next() {
-		var a AuditRow
-		if err := rows.Scan(&a.ID, &a.At, &a.Actor, &a.LaneID, &a.RunID, &a.EventID, &a.Action, &a.Before, &a.After,
-			&a.Detail); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return scanAudit(rows)
 }
 
 // AnsweredSince lists decisions answered at or after at, oldest first.
