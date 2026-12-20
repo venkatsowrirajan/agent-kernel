@@ -24,6 +24,9 @@ type LaneView struct {
 	// and WaitSince when that began; see leftovers and recheckWaits.
 	RelaunchWait string
 	WaitSince    int64
+	// PrepSince is when a queued lane's worktree prep began, 0 if none is
+	// under way; see Preparing.
+	PrepSince int64
 	// ReasonByWorker is whether OutcomeReason is a worker's own blocked or
 	// fail note rather than the kernel's words.
 	ReasonByWorker bool
@@ -111,14 +114,8 @@ func ReadStatus(q store.Q, now, busyStale int64) ([]LaneView, error) {
 		if l.State == string(lane.Verifying) {
 			v.Activity = VerifyActivity(&l)
 		}
-		if l.State == string(lane.Queued) && l.CurrentRunID != 0 {
-			w, err := relaunchWait(q, l.ID)
-			if err != nil {
-				return nil, err
-			}
-			if v.RelaunchWait, v.WaitSince = w.Detail, w.Since; v.RelaunchWait != "" {
-				v.Activity = v.RelaunchWait
-			}
+		if err := v.NoteQueued(q, now); err != nil {
+			return nil, err
 		}
 		if v.Questions, err = store.Decisions(q, l.ID, true); err != nil {
 			return nil, err
@@ -134,6 +131,31 @@ func ReadStatus(q store.Q, now, busyStale int64) ([]LaneView, error) {
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// NoteQueued shows what holds a queued lane: leftover processes that hold
+// its relaunch, or else its worktree being prepared. Status and show_lane
+// both use it, so they agree.
+func (v *LaneView) NoteQueued(q store.Q, now int64) error {
+	if v.State != string(lane.Queued) {
+		return nil
+	}
+	if v.CurrentRunID != 0 {
+		w, err := relaunchWait(q, v.ID)
+		if err != nil {
+			return err
+		}
+		if v.RelaunchWait, v.WaitSince = w.Detail, w.Since; v.RelaunchWait != "" {
+			v.Activity = v.RelaunchWait
+			return nil
+		}
+	}
+	at, err := Preparing(q, v.ID)
+	if err != nil || at == 0 {
+		return err
+	}
+	v.PrepSince, v.Activity = at, PrepActivity(at, now)
+	return nil
 }
 
 // Unread picks the lane's captain messages that no worker will read: the
