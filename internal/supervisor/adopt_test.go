@@ -131,7 +131,6 @@ func TestAdoptPR(t *testing.T) {
 }
 
 func TestAdoptRetriesAfterWorktreeCreation(t *testing.T) {
-	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	git(t, e.repo, "branch", "hand-opened")
 	git(t, e.repo, "push", "origin", "hand-opened")
