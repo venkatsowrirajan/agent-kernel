@@ -313,3 +313,30 @@ func TestHerdrBoardKernelCoreDown(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A relative socket of the kernel's, as AK_HC_SOCKET or TMUX_TMPDIR may
+// give, reaches a viewer absolute: the viewer starts in the user's home, not
+// the supervisor's working directory.
+func TestHerdrViewerSocketsAbsolute(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUX_TMPDIR", "rel-tmux")
+	b := Herdr{Home: "ak-home", Private: "ak-priv", Kernel: Hc{Session: "ak-k", Socket: "rel/kernel.sock"}}
+	argv, err := b.argv(BoardWindow{Lane: "l1", Session: "ak-l1-1", Name: "l1", Backend: "hc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "HC_SOCKET=" + filepath.Join(wd, "rel/kernel.sock"); !slices.Contains(argv, want) {
+		t.Fatalf("argv %v, want %s", argv, want)
+	}
+	argv, err = b.argv(BoardWindow{Lane: "l1", Session: "ak-l1-1", Name: "l1", Backend: "tmux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.Index(argv, "-S"); i < 0 || !filepath.IsAbs(argv[i+1]) ||
+		!strings.HasPrefix(argv[i+1], filepath.Join(wd, "rel-tmux")) {
+		t.Fatalf("argv %v", argv)
+	}
+}

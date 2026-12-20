@@ -242,7 +242,7 @@ func (h Herdr) argv(w BoardWindow) ([]string, error) {
 		history := h.HistoryLines()
 		// Pinned to the socket the supervisor finds, for the same reason.
 		k := h.Kernel
-		k.Socket = k.SocketPath()
+		k.Socket = absPath(k.SocketPath())
 		return k.ObserveArgv(w.Session, history), nil
 	}
 	return nil, fmt.Errorf("can't show a %q session", w.Backend)
@@ -398,7 +398,17 @@ func tmuxSocketPath(name string) string {
 	if dir == "" {
 		dir = "/tmp"
 	}
-	return filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()), name)
+	return absPath(filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()), name))
+}
+
+// absPath makes a path absolute from the supervisor's working directory. A
+// viewer starts in the user's home, where a relative path names another
+// socket.
+func absPath(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
 }
 
 // Clear removes every viewer the board made from this kernel home. A core
