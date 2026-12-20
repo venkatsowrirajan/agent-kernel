@@ -9,6 +9,47 @@ import (
 	"github.com/venkata91/agent-kernel/internal/worker"
 )
 
+func TestRotationFollowNoChangeResetsBudget(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	l, delivered, _ := e.following(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewRounds: 2})
+	e.send(CmdSteer, l.ID, Command{Text: "make a follow-up"})
+	_, rr := e.finish(l.ID, e.launches(2), "follow.txt")
+	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges,
+		Findings: []store.Finding{{Text: "blocking change", Severity: worker.SevBlocking}}})
+	e.tick()
+	e.tick()
+	r := e.launches(4)
+	l = e.lane(l.ID)
+	l.ReviewCycle.Extra = 3
+	if err := store.SaveLane(e.sv.S.DB, l, e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before := l.ReviewCycle
+	git(t, r.Spec.Worktree, "reset", "--hard", delivered)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "discarded the follow-up"})
+	e.tick()
+	l = e.want(l.ID, "following")
+	if l.ReviewCycle.Since != len(before.History) || l.ReviewCycle.Extra != 0 || l.ReviewCycle.Retry {
+		t.Fatalf("no-change round retained its budget: %+v", l.ReviewCycle)
+	}
+	if len(l.ReviewCycle.History) != len(before.History) || l.ReviewCycle.Next != before.Next ||
+		l.ReviewCycle.Started != before.Started {
+		t.Fatalf("no-change round lost review history or rotation: before %+v, after %+v", before, l.ReviewCycle)
+	}
+	e.send(CmdSteer, l.ID, Command{Text: "try another follow-up"})
+	_, rr = e.finish(l.ID, e.launches(5), "next.txt")
+	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges,
+		Findings: []store.Finding{{Text: "next blocking change", Severity: worker.SevBlocking}}})
+	e.tick()
+	e.tick()
+	l = e.want(l.ID, "running")
+	if l.ReviewCycle.Pending {
+		t.Fatal("a spent round from the previous follow-up exhausted the new budget")
+	}
+}
+
 func TestRotationFollowPushReviewsFullDiffAndDelta(t *testing.T) {
 	t.Parallel()
 	e, ff := newFollowEnv(t)
