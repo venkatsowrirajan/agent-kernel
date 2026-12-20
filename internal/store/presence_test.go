@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -84,6 +85,47 @@ func TestMovesSince(t *testing.T) {
 	}
 	if moves, _ := MovesSince(s.DB, mark+5); len(moves) != 0 {
 		t.Fatalf("nothing after the last row: %+v", moves)
+	}
+}
+
+// MovesSince takes each lane's highest id, MovesBetween its newest time and
+// then highest id, inside an inclusive window.
+func TestMovesBetweenAndSinceChooseDifferently(t *testing.T) {
+	s := open(t)
+	add := func(at int64, laneID, before, after string) {
+		t.Helper()
+		if err := Audit(s.DB, AuditRow{At: at, Actor: "kernel", LaneID: laneID, Action: "move", Before: before, After: after}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(10, "edge-from", "queued", "running")
+	add(30, "l1", "running", "done")
+	add(20, "l1", "done", "failed") // recorded later with an earlier time
+	add(25, "tie", "queued", "running")
+	add(25, "tie", "running", "parked")
+	add(40, "edge-to", "queued", "running")
+	add(9, "before", "queued", "running")
+	add(41, "after", "queued", "running")
+
+	got := func(moves []AuditRow, err error) []string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, m := range moves {
+			out = append(out, m.LaneID+":"+m.After)
+		}
+		return out
+	}
+	between := got(MovesBetween(s.DB, 10, 40))
+	if want := []string{"edge-from:running", "l1:done", "tie:parked", "edge-to:running"}; !slices.Equal(between, want) {
+		t.Fatalf("between: %v, want %v", between, want)
+	}
+	since := got(MovesSince(s.DB, 0))
+	if want := []string{"edge-from:running", "l1:failed", "tie:parked", "edge-to:running", "before:running",
+		"after:running"}; !slices.Equal(since, want) {
+		t.Fatalf("since: %v, want %v", since, want)
 	}
 }
 
