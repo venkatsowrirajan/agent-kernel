@@ -969,7 +969,11 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 		return nil // parked: only a merge or close moves it
 	}
 	seen := devlane.DecodeFollowSeen(l.FollowSeen)
-	pruneThreadRaises(st, &seen, fj.login)
+	replies, err := recordedThreadReplies(tx, l.ID)
+	if err != nil {
+		return err
+	}
+	pruneThreadRaises(st, &seen, fj.login, replies)
 	save := func() error {
 		l.FollowSeen = seen.Encode()
 		return store.SaveLane(tx, l, sv.now())

@@ -11,13 +11,15 @@ import (
 	"github.com/venkata91/agent-kernel/internal/worker"
 )
 
-func TestPruneThreadRaisesChecksUnfilteredLastReply(t *testing.T) {
-	for _, kind := range []string{"kernel answer", "spoofed answer", "reviewer follow-up"} {
+func TestPruneThreadRaisesMatchesCurrentAnswer(t *testing.T) {
+	for _, kind := range []string{"kernel answer", "spoofed answer", "reviewer follow-up", "edited feedback", "different reply"} {
 		t.Run(kind, func(t *testing.T) {
 			thread := devlane.PRThread{ID: "thread-1", Comments: []devlane.ThreadComment{
 				{ID: "review-1", Author: "reviewer", Body: "Keep the guard."},
 				{ID: "reply-1", Author: "kernel-bot", Body: devlane.FollowReply("l123456", 1, "The guard exists.", "", nil)},
 			}}
+			reply := threadReply{Thread: thread.ID, Token: thread.WithoutReplies("kernel-bot").Token(),
+				Body: thread.Comments[1].Body}
 			if kind == "spoofed answer" {
 				thread.Comments[1].Author = "someone-else"
 			}
@@ -25,10 +27,17 @@ func TestPruneThreadRaisesChecksUnfilteredLastReply(t *testing.T) {
 				thread.Comments = append(thread.Comments, devlane.ThreadComment{
 					ID: "review-2", Author: "reviewer", Body: "What about the other path?"})
 			}
+			if kind == "edited feedback" {
+				thread.Comments[0].Body = "What about the other path?"
+				thread.Comments[0].UpdatedAt = "2026-12-20T21:00:00Z"
+			}
+			if kind == "different reply" {
+				thread.Comments[1].Body = devlane.FollowReply("l123456", 2, "A different answer.", "", nil)
+			}
 			token := thread.WithoutReplies("kernel-bot").Token()
 			seen := devlane.FollowSeen{Raised: map[string]int64{token: 1000},
 				ReminderAt: 1300, ReminderThreads: []string{thread.ID}}
-			pruneThreadRaises(&devlane.PRStatus{Threads: []devlane.PRThread{thread}}, &seen, "kernel-bot")
+			pruneThreadRaises(&devlane.PRStatus{Threads: []devlane.PRThread{thread}}, &seen, "kernel-bot", []threadReply{reply})
 			if kind == "kernel answer" {
 				if len(seen.Raised) != 0 || seen.ReminderAt != 0 || len(seen.ReminderThreads) != 0 {
 					t.Fatalf("answered thread retained reminder state: %+v", seen)
@@ -66,6 +75,71 @@ func TestAnsweredThreadDoesNotRemindAfterResolveFailure(t *testing.T) {
 	}
 	if len(f.posts()) != 1 || len(f.resolved) != 0 {
 		t.Fatal("reminder duplicated the answer or resolved the thread")
+	}
+}
+
+func TestEditedFeedbackRemindsAfterEarlierAnswer(t *testing.T) {
+	for _, held := range []string{"decision", "approval"} {
+		t.Run(held, func(t *testing.T) {
+			e, f, l, _ := newThreadEnv(t)
+			e.repoChecks(devlane.RepoConfig{ReplyAgeSeconds: 300})
+			f.resolveErr = errors.New("resolution unavailable")
+			r := e.launches(2)
+			e.hook(r, adapter.HookBusy)
+			e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+				ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+			e.tick()
+			if len(f.posts()) != 1 || len(f.resolved) != 0 {
+				t.Fatal("expected an answer whose resolution failed")
+			}
+
+			f.mu.Lock()
+			f.threads[0].Comments[0].Body = "Should the other path get the guard too?"
+			f.threads[0].Comments[0].UpdatedAt = "2026-12-20T21:00:00Z"
+			f.resolveErr = nil
+			token := f.threads[0].WithoutReplies("kernel-bot").Token()
+			f.mu.Unlock()
+			e.clk.Add(1000)
+			e.tick()
+			e.forgeTick()
+			r = e.launches(3)
+			if !strings.Contains(r.Spec.Prompt, "Should the other path get the guard too?") {
+				t.Fatal("edited feedback did not reach the new round")
+			}
+			if held == "approval" {
+				e.repoChecks(devlane.RepoConfig{PRReplies: "ask", ReplyAgeSeconds: 300})
+			}
+			e.hook(r, adapter.HookBusy)
+			d := worker.Declaration{Kind: worker.NeedsDecision, Question: "Extend the guard?",
+				Options: []string{"No", "Yes"}, Recommendation: "No",
+				ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "decision", Question: "Extend the guard?",
+					Options: []string{"No", "Yes"}, Recommendation: "No"}}}
+			if held == "approval" {
+				d = worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+					ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The other path is guarded."}}}
+			}
+			e.declare(r, d)
+			e.tick()
+			e.reopen()
+			for range 2 {
+				e.clk.Add(301)
+				e.forgeTick()
+				if kinds := attnKinds(e, l.ID); !strings.Contains(kinds, "pr_reminder") {
+					t.Fatalf("edited feedback lost its reminder while awaiting %s: %s", held, kinds)
+				}
+				seen := devlane.DecodeFollowSeen(e.lane(l.ID).FollowSeen)
+				if seen.Raised[token] == 0 || len(seen.ReminderThreads) != 1 || seen.ReminderThreads[0] != "thread-1" {
+					t.Fatalf("edited conversation lost its reminder state: %+v", seen)
+				}
+			}
+			if held == "approval" && len(e.replySelection(l.ID).ReplyIDs) != 1 {
+				t.Fatal("reminders duplicated the queued approval")
+			}
+			if len(f.posts()) != 1 || len(f.resolved) != 0 {
+				t.Fatal("reminders replied to or resolved edited feedback")
+			}
+			e.launches(3)
+		})
 	}
 }
 
