@@ -30,6 +30,59 @@ func TestRotationNonblockingDoesNotBounce(t *testing.T) {
 	}
 }
 
+func TestRotationReviewerChangeClearsPendingRetry(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		command Command
+		model   string
+		harness string
+		effort  string
+	}{
+		{name: "rotation", command: Command{ReviewModels: []store.ReviewModel{{Model: "replacement"}}}, model: "replacement", harness: "stub"},
+		{name: "model", command: Command{ReviewModel: "replacement"}, model: "replacement", harness: "stub"},
+		{name: "harness", command: Command{ReviewHarness: "screeny"}, model: "original", harness: "screeny"},
+		{name: "effort", command: Command{ReviewReasoningEffort: "high"}, model: "original", harness: "stub", effort: "high"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e, sc := newScreenEnv(t, nil)
+			e.ad.Capability.PickModel, e.ad.Capability.PickReasoningEffort = true, true
+			sc.Capability = e.ad.Capability
+			e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewModel: "original", ReviewRounds: 4})
+			id := e.submit("task")
+			e.tick()
+			_, rr := e.finish(id, e.launches(1), "change.txt")
+			r, err := worker.CurrentRun(e.sv.S.DB, rr.Spec.Token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "worker",
+				Type: "worker.complete", LaneID: r.LaneID, RunID: r.ID, Token: r.Token,
+				DedupKey: fmt.Sprintf("malformed:%d", r.ID),
+				Payload:  map[string]any{"kind": "complete", "verdict": "INVALID"}}); err != nil {
+				t.Fatal(err)
+			}
+			e.tick()
+			e.tick()
+			before := e.lane(id).ReviewCycle
+			if !before.Retry || len(before.History) != 1 {
+				t.Fatalf("no pending failed-round retry: %+v", before)
+			}
+			e.send(CmdSetChecks, id, tt.command)
+			e.tick()
+			l := e.lane(id)
+			rv := e.lane(l.ReviewLane)
+			if rv.Model != tt.model || rv.Harness != tt.harness || rv.ReasoningEffort != tt.effort || l.ReviewCycle.Retry {
+				t.Fatalf("replacement ignored: reviewer %+v, cycle %+v", rv, l.ReviewCycle)
+			}
+			if len(l.ReviewCycle.History) != len(before.History) || l.ReviewCycle.Since != before.Since ||
+				l.ReviewCycle.Extra != before.Extra || l.ReviewCycle.Rounds != before.Rounds {
+				t.Fatalf("reviewer change reset the budget: before %+v, after %+v", before, l.ReviewCycle)
+			}
+		})
+	}
+}
+
 func TestRotationMalformedVerdictRetriesOnce(t *testing.T) {
 	t.Parallel()
 	for _, payload := range []any{

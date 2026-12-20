@@ -164,6 +164,7 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 		}
 		if reviewerChanged {
 			l.ReviewedHead = ""
+			l.ReviewCycle.Retry = false
 		}
 	}
 	p, err := sv.plan(l)
