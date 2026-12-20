@@ -48,6 +48,7 @@ func TestRotationRunningReviewUsesCurrentCap(t *testing.T) {
 func TestRotationSubmitAndSetChecks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, hooked, nil)
+	e.ad.Capability.PickModel = true
 	models := []store.ReviewModel{{Model: "a"}, {Model: "b"}}
 	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "x", Repo: e.repo,
 		NoChecks: true, Review: ReviewOn, ReviewModels: models, ReviewRounds: 7})

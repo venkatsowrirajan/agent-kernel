@@ -104,8 +104,8 @@ func (d launchDefaults) resolveLaunch(c *Command, rc devlane.RepoConfig) {
 	}
 }
 
-// resolveCommand also reports whether the reviewer is active or explicitly selected.
-func (d launchDefaults) resolveCommand(q store.Q, c *Command) (bool, error) {
+// resolveCommand also returns the active or explicitly selected reviewers.
+func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewModel, error) {
 	c.Harness = strings.TrimSpace(c.Harness)
 	root, err := devlane.RepoRoot(c.Repo)
 	if err != nil {
@@ -113,29 +113,26 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) (bool, error) {
 	}
 	rc, err := devlane.LoadRepoConfig(q, root)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	checkReview := c.ReviewHarness != "" || (c.Kind == "" || c.Kind == lane.KindDev) &&
 		c.Review != ReviewOff && (c.Review == ReviewOn || rc.Review)
 	d.resolveLaunch(c, rc)
 	if err := ValidateHarnessModel(c.Harness, c.Model); err != nil {
-		return false, err
+		return nil, err
 	}
 	if err := ValidateHarnessEffort(c.Harness, c.ReasoningEffort); err != nil {
-		return false, err
+		return nil, err
 	}
 	c.ReviewHarness, c.ReviewModel = d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
 	c.ReviewReasoningEffort = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, c.ReviewHarness)
-	if err := ValidateHarnessModel(c.ReviewHarness, c.ReviewModel); err != nil {
-		return false, err
-	}
-	if err := ValidateHarnessEffort(c.ReviewHarness, c.ReviewReasoningEffort); err != nil {
-		return false, err
-	}
-	_, _, _, err = d.reviewRotation(&store.Lane{ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
+	models, _, _, err := d.reviewRotation(&store.Lane{ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ReviewCycle:           store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}, rc, c.Harness)
-	return checkReview, err
+	if err != nil || !checkReview {
+		return nil, err
+	}
+	return models, nil
 }
 
 func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig, harness string) string {

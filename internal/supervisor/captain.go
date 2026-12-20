@@ -311,7 +311,7 @@ func Submit(s *store.Store, now int64, gh string, c Command) (string, int64, err
 		return "", 0, err
 	}
 	resolved := c
-	checkReview, err := defaults.resolveCommand(s.DB, &resolved)
+	reviewers, err := defaults.resolveCommand(s.DB, &resolved)
 	if err != nil {
 		return "", 0, err
 	}
@@ -338,8 +338,8 @@ func Submit(s *store.Store, now int64, gh string, c Command) (string, int64, err
 			return "", 0, fmt.Errorf("not submitted: %w", err)
 		}
 	}
-	if checkReview && resolved.ReviewHarness != "" {
-		if err := leaderHarness(s, resolved.ReviewHarness); err != nil {
+	for _, reviewer := range reviewers {
+		if err := leaderHarness(s, reviewer.Harness); err != nil {
 			return "", 0, fmt.Errorf("review not configured: %w", err)
 		}
 	}
@@ -851,7 +851,7 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		return outcome{}, reject("%v", err)
 	}
 	reviewHarness, reviewModel, reviewEffort := c.ReviewHarness, c.ReviewModel, c.ReviewReasoningEffort
-	checkReview, err := sv.defaults.resolveCommand(sv.S.DB, &c)
+	reviewers, err := sv.defaults.resolveCommand(sv.S.DB, &c)
 	if err != nil {
 		return outcome{}, reject("%v", err)
 	}
@@ -861,11 +861,11 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	} else if why := a.Caps().Refuses(adapter.LaunchSpec{Model: c.Model, ReasoningEffort: c.ReasoningEffort}); why != "" {
 		return outcome{}, reject("%s", why)
 	}
-	if checkReview {
-		if a, ok := sv.adapterNamed(c.ReviewHarness); !ok {
-			return outcome{}, reject("review harness %s is not configured on this supervisor", c.ReviewHarness)
-		} else if why := a.Caps().Refuses(adapter.LaunchSpec{Model: c.ReviewModel,
-			ReasoningEffort: c.ReviewReasoningEffort}); why != "" {
+	for _, reviewer := range reviewers {
+		if a, ok := sv.adapterNamed(reviewer.Harness); !ok {
+			return outcome{}, reject("review harness %s is not configured on this supervisor", reviewer.Harness)
+		} else if why := a.Caps().Refuses(adapter.LaunchSpec{Model: reviewer.Model,
+			ReasoningEffort: reviewer.Effort}); why != "" {
 			return outcome{}, reject("review: %s", why)
 		}
 	}
