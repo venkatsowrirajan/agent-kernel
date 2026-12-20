@@ -114,16 +114,7 @@ func ReadStatus(q store.Q, now, busyStale int64) ([]LaneView, error) {
 		if l.State == string(lane.Verifying) {
 			v.Activity = VerifyActivity(&l)
 		}
-		if l.State == string(lane.Queued) && l.CurrentRunID != 0 {
-			w, err := relaunchWait(q, l.ID)
-			if err != nil {
-				return nil, err
-			}
-			if v.RelaunchWait, v.WaitSince = w.Detail, w.Since; v.RelaunchWait != "" {
-				v.Activity = v.RelaunchWait
-			}
-		}
-		if err := v.NotePrep(q, now); err != nil {
+		if err := v.NoteQueued(q, now); err != nil {
 			return nil, err
 		}
 		if v.Questions, err = store.Decisions(q, l.ID, true); err != nil {
@@ -142,10 +133,22 @@ func ReadStatus(q store.Q, now, busyStale int64) ([]LaneView, error) {
 	return out, nil
 }
 
-// NotePrep shows a queued lane whose worktree is being prepared.
-func (v *LaneView) NotePrep(q store.Q, now int64) error {
-	if v.State != string(lane.Queued) || v.RelaunchWait != "" {
+// NoteQueued shows what holds a queued lane: leftover processes that hold
+// its relaunch, or else its worktree being prepared. Status and show_lane
+// both use it, so they agree.
+func (v *LaneView) NoteQueued(q store.Q, now int64) error {
+	if v.State != string(lane.Queued) {
 		return nil
+	}
+	if v.CurrentRunID != 0 {
+		w, err := relaunchWait(q, v.ID)
+		if err != nil {
+			return err
+		}
+		if v.RelaunchWait, v.WaitSince = w.Detail, w.Since; v.RelaunchWait != "" {
+			v.Activity = v.RelaunchWait
+			return nil
+		}
 	}
 	at, err := Preparing(q, v.ID)
 	if err != nil || at == 0 {

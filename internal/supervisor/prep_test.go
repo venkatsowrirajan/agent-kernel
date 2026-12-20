@@ -393,6 +393,16 @@ func TestPrepStaleStatusWriteFails(t *testing.T) {
 	if _, err := e.sv.S.DB.Exec(`DROP TRIGGER fail_over`); err != nil {
 		t.Fatal(err)
 	}
+	// The new prep ends within the pass's wait, so it was never noted, but
+	// it still ends the status the old supervisor left.
+	if at, err := Preparing(e.sv.S.DB, id); err != nil || at == 0 {
+		t.Fatalf("preparing before the new prep %d: %v", at, err)
+	}
 	e.tick()
 	e.want(id, "running")
+	var n int
+	if err := e.sv.S.DB.QueryRow(`SELECT count(*) FROM audit WHERE lane_id = ? AND action = ? AND detail LIKE 'worktree ready%'`,
+		id, ActionPrepOver).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d end rows: %v", n, err)
+	}
 }

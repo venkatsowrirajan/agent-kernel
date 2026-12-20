@@ -304,3 +304,53 @@ func TestPreparingAdvice(t *testing.T) {
 		t.Fatalf("brief text %q", got)
 	}
 }
+
+// show_lane and list_lanes say the same about what holds a queued lane:
+// leftover processes before its worktree being prepared.
+func TestShowLaneMatchesStatusForQueued(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l := &store.Lane{ID: "l1", Title: "t", State: string(lane.Queued)}
+	if err := store.InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	// An earlier run that ended, as a relaunch has.
+	r := &store.Run{LaneID: "l1", Incarnation: 1, Token: "t1", Phase: store.PhaseExited}
+	if err := store.InsertRun(s.DB, r); err != nil {
+		t.Fatal(err)
+	}
+	l.CurrentRunID = r.ID
+	if err := store.SaveLane(s.DB, l, 10); err != nil {
+		t.Fatal(err)
+	}
+	audit := func(action, detail string) {
+		t.Helper()
+		if err := store.Audit(s.DB, store.AuditRow{At: 10, Actor: "kernel", LaneID: "l1", Action: action,
+			Before: string(lane.Queued), After: string(lane.Queued), Detail: detail}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &Service{S: s, Home: home, Clock: func() int64 { return 100 }}
+	check := func(want string) {
+		t.Helper()
+		show, err := c.Show("l1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := c.Lanes(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(show, "next: "+want) || !strings.Contains(list, "next: "+want) {
+			t.Fatalf("want next %q\nshow_lane:\n%s\nlist_lanes:\n%s", want, show, list)
+		}
+	}
+	audit(supervisor.ActionPrep, "preparing the worktree")
+	check("the kernel is preparing the lane's worktree")
+	audit(supervisor.ActionRelaunchWait, "relaunch waits until processes from an earlier run or in the worktree end: sleep (pid 7)")
+	check("relaunch waits until processes")
+}

@@ -350,7 +350,7 @@ func (c *Service) view(l *store.Lane) (supervisor.LaneView, error) {
 	if l.State == string(lane.Verifying) {
 		v.Activity = supervisor.VerifyActivity(l)
 	}
-	if err := v.NotePrep(c.S.DB, c.now()); err != nil {
+	if err := v.NoteQueued(c.S.DB, c.now()); err != nil {
 		return v, err
 	}
 	ms, err := store.Messages(c.S.DB, l.ID, false)
