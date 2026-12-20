@@ -11,7 +11,10 @@ import (
 	"rsc.io/markdown"
 )
 
-const PRBodyCap = 65536
+const (
+	PRTitleCap = 256
+	PRBodyCap  = 65536
+)
 
 // DescriptionReject runs before checks, review and delivery. A follow-up
 // without metadata leaves the existing PR alone.
@@ -25,6 +28,8 @@ func DescriptionReject(l *store.Lane) Reject {
 	var reasons []string
 	if l.PRTitle == nil || strings.TrimSpace(*l.PRTitle) == "" {
 		reasons = append(reasons, "pr_title is empty")
+	} else if utf8.RuneCountInString(*l.PRTitle) > PRTitleCap {
+		reasons = append(reasons, fmt.Sprintf("pr_title exceeds the %d-character cap", PRTitleCap))
 	}
 	if l.PRBody == nil || strings.TrimSpace(*l.PRBody) == "" {
 		reasons = append(reasons, "pr_body is empty")
