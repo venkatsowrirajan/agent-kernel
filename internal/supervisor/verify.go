@@ -129,6 +129,12 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 		}
 	}
 	reviewerChanged := hasReviewer(c)
+	if c.ReviewModelsSet || len(c.ReviewModels) > 0 {
+		l.ReviewCycle.Models = c.ReviewModels
+	}
+	if c.ReviewRoundsSet || c.ReviewRounds > 0 {
+		l.ReviewCycle.Rounds = c.ReviewRounds
+	}
 	if c.ReviewHarnessSet || c.ReviewHarness != "" {
 		l.ReviewHarness = c.ReviewHarness
 	}
@@ -143,17 +149,22 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 		return outcome{}, err
 	}
 	if reviewerChanged || c.Review == ReviewOn || c.Review == ReviewRepo && rc.Review {
-		h, m := sv.defaults.resolveReview(l.ReviewHarness, l.ReviewModel, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
-		a, ok := sv.adapterNamed(h)
-		if !ok {
-			return outcome{}, reject("review harness %s is not configured on this supervisor", h)
+		models, _, _, err := sv.defaults.reviewRotation(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+		if err != nil {
+			return outcome{}, reject("%v", err)
 		}
-		if why := a.Caps().Refuses(adapter.LaunchSpec{Model: m,
-			ReasoningEffort: sv.defaults.resolveReviewEffort(l.ReviewReasoningEffort, rc, h)}); why != "" {
-			return outcome{}, reject("%s", why)
+		for _, m := range models {
+			a, ok := sv.adapterNamed(m.Harness)
+			if !ok {
+				return outcome{}, reject("review harness %s is not configured on this supervisor", m.Harness)
+			}
+			if why := a.Caps().Refuses(adapter.LaunchSpec{Model: m.Model, ReasoningEffort: m.Effort}); why != "" {
+				return outcome{}, reject("%s", why)
+			}
 		}
 		if reviewerChanged {
 			l.ReviewedHead = ""
+			l.ReviewCycle.Retry = false
 		}
 	}
 	p, err := sv.plan(l)
@@ -271,6 +282,7 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 			}
 		}
 		l.Feedback, l.VerifyStep = "", ""
+		resetReviewBudget(l)
 		if st.Kind == app.Follow {
 			return sv.followOn(tx, l, summary, d.Head)
 		}

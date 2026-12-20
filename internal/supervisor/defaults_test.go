@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -54,6 +55,64 @@ func TestSubmitUsesSupervisorDefaults(t *testing.T) {
 	reviews := sc.Launches()
 	if len(reviews) != 1 || reviews[0].Spec.Model != "supervisor-review" || reviews[0].Spec.ReasoningEffort != "high" {
 		t.Fatalf("review used frontend defaults: %+v", reviews)
+	}
+}
+
+func TestSubmitValidatesRotationHarnesses(t *testing.T) {
+	for _, source := range []string{"lane", "repo", "environment"} {
+		for _, configured := range []bool{true, false} {
+			t.Run(source+fmt.Sprint(configured), func(t *testing.T) {
+				if source == "environment" {
+					t.Setenv("AK_REVIEW_MODELS", "reviewer")
+				}
+				e := newEnv(t, hooked, nil)
+				e.ad.Capability.PickModel = true
+				harness := e.ad.Name()
+				fallback := "unconfigured"
+				if !configured {
+					harness, fallback = "unconfigured", e.ad.Name()
+				}
+				models := []store.ReviewModel{{Model: "reviewer", Harness: harness}}
+				if !configured && source != "environment" {
+					models = append([]store.ReviewModel{{Model: "first", Harness: e.ad.Name()}}, models...)
+				}
+				rc := devlane.RepoConfig{ReviewHarness: fallback}
+				c := Command{Task: "task", Repo: e.repo, Review: ReviewOn}
+				switch source {
+				case "lane":
+					c.ReviewModels = models
+				case "repo":
+					rc.ReviewModels = models
+				case "environment":
+					rc.ReviewHarness = harness
+				}
+				e.repoChecks(rc)
+				_, _, err := Submit(e.sv.S, e.clk.Now(), "", c)
+				if (err == nil) != configured {
+					t.Fatalf("frontend configured=%v: %v", configured, err)
+				}
+				_, err = e.sv.submit(&store.Event{LaneID: "lrotation"}, c)
+				if (err == nil) != configured {
+					t.Fatalf("supervisor configured=%v: %v", configured, err)
+				}
+				if !configured && len(e.ad.Launches()) != 0 {
+					t.Fatal("invalid rotation launched a worker")
+				}
+			})
+		}
+	}
+}
+
+func TestSubmitRejectsRotationCapabilities(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	c := Command{Task: "task", Repo: e.repo, Review: ReviewOn,
+		ReviewModels: []store.ReviewModel{{Model: "unsupported", Harness: e.ad.Name()}}}
+	if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil {
+		t.Fatal("supervisor accepted a reviewer that cannot select a model")
+	}
+	if len(e.ad.Launches()) != 0 {
+		t.Fatal("unsupported reviewer launched a worker")
 	}
 }
 
