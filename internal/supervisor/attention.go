@@ -207,14 +207,14 @@ func Attention(s *store.Store, now, busyStale int64) (items []AttentionItem, bus
 func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items []AttentionItem, busy int, err error) {
 	for i := range views {
 		v := &views[i]
-		reminder, err := reminderItem(s.DB, v)
+		reminder, err := reminderItem(q, v)
 		if err != nil {
 			return nil, 0, err
 		}
 		if reminder != nil {
 			items = append(items, *reminder)
 		}
-		effs, err := store.LaneEffects(s.DB, v.ID)
+		effs, err := store.LaneEffects(q, v.ID)
 		if err != nil {
 			return nil, 0, err
 		}
