@@ -74,15 +74,24 @@ func parseMarkdown(source []byte, p parser.Parser) (doc ast.Node, err error) {
 }
 
 func markdownProse(input string) (string, error) {
+	prose, _, err := markdownDescription(input)
+	return prose, err
+}
+
+func markdownDescription(input string) (string, []string, error) {
 	source := []byte(strings.Join(markdownLines(input), "\n"))
 	doc, err := parseMarkdown(source, markdownParser())
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	prose := append([]byte(nil), source...)
+	var headings []ast.Node
 	err = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
+		}
+		if _, ok := node.(*ast.Heading); ok {
+			headings = append(headings, node)
 		}
 		if value, ok := node.AttributeString(codeRangeAttribute); ok {
 			span := value.(text.Segment)
@@ -95,5 +104,9 @@ func markdownProse(input string) (string, error) {
 		}
 		return ast.WalkContinue, nil
 	})
-	return string(prose), err
+	var names []string
+	for _, heading := range headings {
+		names = append(names, strings.TrimSpace(string(heading.Text(prose))))
+	}
+	return string(prose), names, err
 }

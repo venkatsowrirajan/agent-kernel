@@ -104,7 +104,7 @@ func TestPRDescriptionGate(t *testing.T) {
 		{"unicode title over cap", strings.Repeat("\u754c", 257), "Changed.", "pr_title exceeds the 256-character cap"},
 		{"large unicode title", strings.Repeat("\u754c", 50000), "Changed.", "pr_title exceeds the 256-character cap"},
 		{"oversize", "Write descriptions", strings.Repeat("x", 65537), "65536"},
-		{"footer counts", "Write descriptions", strings.Repeat("x", 65536), "65536"},
+		{"body at cap", "Write descriptions", strings.Repeat("x", 65536), ""},
 		{"unicode characters", "Write descriptions", strings.Repeat("\u00e9", 40000), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,12 +169,112 @@ func (panickingMarkdownParser) Parse(text.Reader, ...parser.ParseOption) ast.Nod
 func TestPRBodyUsesWorkerProse(t *testing.T) {
 	body := "Workers write the description for reviewers.\n\n## Testing Done\n\n- `go test ./...`\n"
 	l := &store.Lane{ID: "l1", Task: "internal task"}
-	if got, want := prBody(l, body), body+"\n\nOpened by agent-kernel for lane l1."; got != want {
+	if got, want := prBody(l, body), body; got != want {
 		t.Fatalf("body = %q, want %q", got, want)
 	}
 	if got := prBody(l, strings.Repeat("x", 70000)); len([]rune(got)) > 65536 ||
-		!strings.HasSuffix(got, "Opened by agent-kernel for lane l1.") {
+		!strings.HasSuffix(got, "\n...") {
 		t.Fatalf("clipped body length %d", len([]rune(got)))
+	}
+}
+
+func TestPRInternalContentGate(t *testing.T) {
+	task := "Please update the request handler to validate incoming records before saving them to the database."
+	summary := "Added validation and committed the fix."
+	for _, tt := range []struct{ name, content, reason string }{
+		{"lane id", "Finished lc0a2b2.", "lane ID"},
+		{"other lane", "Finished labcdef.", "lane ID"},
+		{"review lane", "Reviewed l123abc-r2.", "lane ID"},
+		{"judge lane", "Checked l123abc-j3.", "lane ID"},
+		{"branch", "Changed ak/lc0a2b2.", "branch"},
+		{"other branch", "Changed ak/labcdef.", "branch"},
+		{"worktree", "Changed /worktrees/lc0a2b2/src.", "worktree path"},
+		{"task heading", "## Task\n\nExplain the fix.", "Task or Brief heading"},
+		{"brief heading", "### Brief ###\n\nExplain the fix.", "Task or Brief heading"},
+		{"setext heading", "Task\n====\n\nExplain the fix.", "Task or Brief heading"},
+		{"quoted heading", "> ## Brief\n>\n> Explain the fix.", "Task or Brief heading"},
+		{"formatted heading", "## **Task**\n\nExplain the fix.", "Task or Brief heading"},
+		{"summary", summary, "completion summary"},
+		{"copied task", "We did this:\n" + task, "task text"},
+		{"copied task window", "update the request handler to validate incoming records before saving them to the database", "task text"},
+		{"commit status", "Committed abcdef123 on the branch.", "status-note phrasing"},
+		{"clean status", "The worktree is clean.", "status-note phrasing"},
+		{"push status", "Nothing pushed.", "status-note phrasing"},
+		{"title label", "PR title: Describe the change", "status-note phrasing"},
+		{"body label", "PR description: Describe the change", "status-note phrasing"},
+		{"old footer", "Opened by agent-kernel for lane lc0a2b2.", "status-note phrasing"},
+	} {
+		for _, field := range []string{"title", "body"} {
+			t.Run(tt.name+"/"+field, func(t *testing.T) {
+				title, body := "Validate records before saving", "Reject invalid records before saving them.\n\n## Testing Done\n\n- `go test ./...`"
+				if field == "title" {
+					title = tt.content
+				} else {
+					body = tt.content + "\n\n## Testing Done\n\n- `go test ./...`"
+				}
+				l := &store.Lane{ID: "lc0a2b2", Branch: "ak/lc0a2b2", Worktree: "/worktrees/lc0a2b2",
+					Task: task, Summary: summary, Delivery: DeliverPR, PRTitle: &title, PRBody: &body}
+				if reject := DescriptionReject(l); !strings.Contains(reject.Feedback, tt.reason) {
+					t.Fatalf("rejection %q lacks %q", reject.Feedback, tt.reason)
+				}
+				title, body = "Validate records before saving", "Reject invalid records before saving them.\n\n## Testing Done\n\n- `go test ./...`"
+				if reject := DescriptionReject(l); reject.Feedback != "" {
+					t.Fatal(reject.Feedback)
+				}
+			})
+		}
+	}
+}
+
+func TestPRInternalContentInCode(t *testing.T) {
+	task := "Please update the request handler to validate incoming records before saving them to the database."
+	summary := "Added validation and committed the fix."
+	content := "lc0a2b2 ak/lc0a2b2 /worktrees/lc0a2b2\n## Task\n## Brief\nCommitted abcdef on the branch\nworktree is clean\nNothing pushed\nPR title: example\nPR description: example\n" + task + "\n" + summary
+	for _, body := range []string{
+		"Examples:\n\n~~~text\n" + content + "\n~~~\n\n## Testing Done\n\n- `go test ./...`",
+		"Examples: `" + strings.ReplaceAll(content, "\n", " ") + "`.\n\n## Testing Done\n\n- `go test ./...`",
+		"## `Task`\n\nDescribe the code example.\n\n## Testing Done\n\n- `go test ./...`",
+	} {
+		title := "Validate records before saving"
+		l := &store.Lane{ID: "lc0a2b2", Branch: "ak/lc0a2b2", Worktree: "/worktrees/lc0a2b2",
+			Task: task, Summary: summary, Delivery: DeliverPR, PRTitle: &title, PRBody: &body}
+		if reject := DescriptionReject(l); reject.Feedback != "" {
+			t.Fatal(reject.Feedback)
+		}
+	}
+}
+
+func TestPRSummaryCopyBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		summary, body string
+		reject        bool
+	}{
+		{"Fixed validation", "Fixed validation.\n\n## Testing Done\n\n- `go test ./...`", true},
+		{"Uploads now retry", "Uploads now retry on 503.\n\n## Testing Done\n\n- `go test ./...`", false},
+		{"Uploads now retry", "Uploads now retry.\n\nRequests back off after a 503.\n\n## Testing Done\n\n- `go test ./...`", false},
+		{"Uploads now retry", "UPLOADS\nnow retry.\n\n## Testing Done\n\n- `go test ./...`", true},
+		{"done", "done\n\n## Testing Done\n\n- `go test ./...`", true},
+		{"done", "done\n\nUploads retry after a 503.\n\n## Testing Done\n\n- `go test ./...`", false},
+		{"done", "Reject invalid records.\n\n## Testing Done\n\n- `go test ./...`", false},
+		{"fixed", "Reject invalid records that weren't fixed before saving.\n\n## Testing Done\n\n- `go test ./...`", false},
+	} {
+		title := "Validate records"
+		l := &store.Lane{Delivery: DeliverPR, Summary: tt.summary, PRTitle: &title, PRBody: &tt.body}
+		if reject := DescriptionReject(l); (reject.Feedback != "") != tt.reject {
+			t.Fatalf("summary %q: %+v", tt.summary, reject)
+		}
+	}
+}
+
+func TestPRMissingTextDoesNotUseInternalNotes(t *testing.T) {
+	l := &store.Lane{ID: "lc0a2b2", Delivery: DeliverPR, Title: "Internal title",
+		Summary: "Committed the fix", Task: "The complete task brief"}
+	reject := DescriptionReject(l)
+	if !strings.Contains(reject.Feedback, "pr_title is empty") || !strings.Contains(reject.Feedback, "pr_body is empty") {
+		t.Fatalf("missing PR text was not rejected: %+v", reject)
+	}
+	if l.PRTitle != nil || l.PRBody != nil {
+		t.Fatal("internal notes were used as fallback PR text")
 	}
 }
 

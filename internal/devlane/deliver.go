@@ -421,13 +421,12 @@ func ShellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func prBody(l *store.Lane, text string) string {
-	footer := prFooter(l)
+func prBody(_ *store.Lane, text string) string {
 	body := []rune(text)
-	if max := PRBodyCap - len([]rune(footer)); len(body) > max {
-		body = append(body[:max-4], []rune("\n...")...)
+	if len(body) > PRBodyCap {
+		body = append(body[:PRBodyCap-4], []rune("\n...")...)
 	}
-	return string(body) + footer
+	return string(body)
 }
 
 func clipText(s string, n int) string {

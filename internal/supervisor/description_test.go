@@ -40,9 +40,32 @@ func TestDescriptionRejectThenRewrite(t *testing.T) {
 	e.tick()
 	l = e.want(id, "done")
 	pr := e.fg.prs[l.Branch]
-	if pr.Title != title || pr.Body != body+"\n\nOpened by agent-kernel for lane "+id+"." ||
+	if pr.Title != title || pr.Body != body ||
 		strings.Contains(pr.Body, "internal status") {
 		t.Fatalf("PR: %+v", pr)
+	}
+}
+
+func TestInternalDescriptionRejectThenRewrite(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	id := e.submit("Validate incoming records")
+	e.tick()
+	r := e.launches(1)
+	e.commit(r, "description.txt")
+	title, body := "Validate records", "worktree is clean\n\n## Testing Done\n\n- `go test ./...`"
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "internal status", PRTitle: &title, PRBody: &body})
+	e.tick()
+	l := e.want(id, "running")
+	if l.VerifyAttempts != 1 || !strings.Contains(l.Feedback, "status-note phrasing") || e.fg.opened() != 0 {
+		t.Fatalf("internal text did not return to the worker: %+v", l)
+	}
+	r = e.launches(2)
+	body = "Reject invalid records before saving them.\n\n## Testing Done\n\n- `go test ./...`"
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "rewrote description", PRTitle: &title, PRBody: &body})
+	e.tick()
+	l = e.want(id, "done")
+	if pr := e.fg.prs[l.Branch]; pr.Title != title || pr.Body != body {
+		t.Fatalf("clean rewrite did not reach the PR unchanged: %+v", pr)
 	}
 }
 
@@ -62,7 +85,7 @@ func TestFollowEditsDescriptionAfterPush(t *testing.T) {
 	pr := *ff.prs[l.Branch]
 	edits := ff.edits
 	ff.mu.Unlock()
-	if edits != 1 || pr.Title != title || pr.Body != body+"\n\nOpened by agent-kernel for lane "+l.ID+"." ||
+	if edits != 1 || pr.Title != title || pr.Body != body ||
 		git(t, e.origin, "rev-parse", l.Branch) != head {
 		t.Fatalf("edits=%d PR=%+v", edits, pr)
 	}
@@ -113,7 +136,7 @@ func TestFollowDescriptionSurvivesReviewRejection(t *testing.T) {
 	ff.mu.Lock()
 	defer ff.mu.Unlock()
 	if ff.edits != 1 || ff.prs[l.Branch].Title != title ||
-		ff.prs[l.Branch].Body != body+"\n\nOpened by agent-kernel for lane "+l.ID+"." {
+		ff.prs[l.Branch].Body != body {
 		t.Fatalf("pending PR edit did not land: edits=%d PR=%+v", ff.edits, ff.prs[l.Branch])
 	}
 }
