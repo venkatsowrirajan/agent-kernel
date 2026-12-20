@@ -383,6 +383,8 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		switch it.Kind {
 		case supervisor.AttnReview, supervisor.AttnReport:
 			landed(&bi, v)
+		case supervisor.AttnMerged:
+			bi.Text = "PR merged: " + v.PRURL
 		case supervisor.AttnBlocked, supervisor.AttnStale, supervisor.AttnPaused:
 			bi.Text = parkedText(v)
 			if v.ParkedReason == lane.ReasonBlocked {
@@ -485,7 +487,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 	if len(b.Mandates) > 0 {
 		b.Waiting = append(b.Waiting, b.Questions...)
 		for _, it := range b.Open {
-			if it.Kind != supervisor.AttnMerged && !(it.Kind == supervisor.AttnReview && it.State == string(lane.Following)) {
+			if openNeedsUser(it) {
 				b.Waiting = append(b.Waiting, it)
 			}
 		}
@@ -496,6 +498,10 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		}
 	}
 	return nil
+}
+
+func openNeedsUser(it BriefItem) bool {
+	return it.Kind != supervisor.AttnMerged && !(it.Kind == supervisor.AttnReview && it.State == string(lane.Following))
 }
 
 func (c *Service) briefLane(v *supervisor.LaneView) BriefItem {
@@ -708,6 +714,18 @@ func (c *Service) FormatBrief(b *Brief) string {
 	section("stopped since then", b.Stopped, at)
 	if len(b.Mandates) == 0 {
 		questions()
+	} else {
+		shown := map[string]bool{}
+		for _, it := range b.Landed {
+			shown[it.Lane] = true
+		}
+		var status []BriefItem
+		for _, it := range b.Open {
+			if !openNeedsUser(it) && !shown[it.Lane] {
+				status = append(status, it)
+			}
+		}
+		section("other current status", status, func(it BriefItem) []string { return say(it, "") })
 	}
 	section("running now", b.Running, func(it BriefItem) []string { return say(it, "") })
 	section("answered since then", b.Answered, at)

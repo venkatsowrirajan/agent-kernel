@@ -350,10 +350,10 @@ func TestAwayWaitingSection(t *testing.T) {
 		{ID: "lfailed", State: "failed", OutcomeReason: "checks failed"},
 		{ID: "lblocked", State: "parked", ParkedReason: "blocked", OutcomeReason: "needs credentials"},
 		{ID: "lready", State: "done", WorktreeState: "present", Delivery: "local"},
-		{ID: "lfollow", State: "following"},
-		{ID: "lmerged", State: "done", FollowEnd: "merged"},
-		{ID: "loldfollow", State: "following"},
-		{ID: "loldmerged", State: "done", FollowEnd: "merged"},
+		{ID: "lfollow", State: "following", PRURL: "https://example.invalid/pull/1"},
+		{ID: "lmerged", State: "done", FollowEnd: "merged", PRURL: "https://example.invalid/pull/2"},
+		{ID: "loldfollow", State: "following", PRURL: "https://example.invalid/pull/3"},
+		{ID: "loldmerged", State: "done", FollowEnd: "merged", PRURL: "https://example.invalid/pull/4"},
 	} {
 		l.Pack = "dev"
 		if err := store.InsertLane(s.DB, &l); err != nil {
@@ -399,6 +399,24 @@ func TestAwayWaitingSection(t *testing.T) {
 		"checks failed", "needs credentials"} {
 		if !strings.Contains(waiting, text) {
 			t.Errorf("waiting section lost %q:\n%s", text, waiting)
+		}
+	}
+	back, err := c.SetMode("present", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{out, back} {
+		for _, id := range []string{"lfollow", "lmerged", "loldfollow", "loldmerged"} {
+			if strings.Count(text, "\n  "+id+"\n") != 1 {
+				t.Errorf("%s missing or repeated in brief:\n%s", id, text)
+			}
+		}
+		_, status, _ := strings.Cut(text, "\nother current status:\n")
+		for _, want := range []string{"https://example.invalid/pull/3", "https://example.invalid/pull/4",
+			"next: the PR is open and the kernel follows it"} {
+			if !strings.Contains(status, want) {
+				t.Errorf("current status lost %q:\n%s", want, text)
+			}
 		}
 	}
 }
