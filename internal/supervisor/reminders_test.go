@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -9,6 +10,64 @@ import (
 	"github.com/venkata91/agent-kernel/internal/store"
 	"github.com/venkata91/agent-kernel/internal/worker"
 )
+
+func TestPruneThreadRaisesChecksUnfilteredLastReply(t *testing.T) {
+	for _, kind := range []string{"kernel answer", "spoofed answer", "reviewer follow-up"} {
+		t.Run(kind, func(t *testing.T) {
+			thread := devlane.PRThread{ID: "thread-1", Comments: []devlane.ThreadComment{
+				{ID: "review-1", Author: "reviewer", Body: "Keep the guard."},
+				{ID: "reply-1", Author: "kernel-bot", Body: devlane.FollowReply("l123456", 1, "The guard exists.", "", nil)},
+			}}
+			if kind == "spoofed answer" {
+				thread.Comments[1].Author = "someone-else"
+			}
+			if kind == "reviewer follow-up" {
+				thread.Comments = append(thread.Comments, devlane.ThreadComment{
+					ID: "review-2", Author: "reviewer", Body: "What about the other path?"})
+			}
+			token := thread.WithoutReplies("kernel-bot").Token()
+			seen := devlane.FollowSeen{Raised: map[string]int64{token: 1000},
+				ReminderAt: 1300, ReminderThreads: []string{thread.ID}}
+			pruneThreadRaises(&devlane.PRStatus{Threads: []devlane.PRThread{thread}}, &seen, "kernel-bot")
+			if kind == "kernel answer" {
+				if len(seen.Raised) != 0 || seen.ReminderAt != 0 || len(seen.ReminderThreads) != 0 {
+					t.Fatalf("answered thread retained reminder state: %+v", seen)
+				}
+			} else if seen.Raised[token] != 1000 || seen.ReminderAt != 1300 ||
+				len(seen.ReminderThreads) != 1 || seen.ReminderThreads[0] != thread.ID {
+				t.Fatalf("unanswered conversation lost its filtered token or reminder: %+v", seen)
+			}
+		})
+	}
+}
+
+func TestAnsweredThreadDoesNotRemindAfterResolveFailure(t *testing.T) {
+	parallelForgeTest(t)
+	e, f, l, _ := newThreadEnv(t)
+	e.repoChecks(devlane.RepoConfig{ReplyAgeSeconds: 300})
+	f.resolveErr = errors.New("resolution unavailable")
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+	e.tick()
+	e.want(l.ID, "following")
+	if len(f.posts()) != 1 || len(f.resolved) != 0 {
+		t.Fatalf("expected a posted but unresolved answer: posts %q, resolved %v", f.posts(), f.resolved)
+	}
+	e.clk.Add(301)
+	e.forgeTick()
+	if kinds := attnKinds(e, l.ID); strings.Contains(kinds, "pr_reminder") {
+		t.Fatalf("answered thread raised a false reminder: %s", kinds)
+	}
+	seen := devlane.DecodeFollowSeen(e.lane(l.ID).FollowSeen)
+	if len(seen.Raised) != 0 || seen.ReminderAt != 0 || len(seen.ReminderThreads) != 0 {
+		t.Fatalf("answered thread retained reminder state: %+v", seen)
+	}
+	if len(f.posts()) != 1 || len(f.resolved) != 0 {
+		t.Fatal("reminder duplicated the answer or resolved the thread")
+	}
+}
 
 func TestUnansweredThreadReminder(t *testing.T) {
 	for _, mode := range []string{"off", "ask"} {
