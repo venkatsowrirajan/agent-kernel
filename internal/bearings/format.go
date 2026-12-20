@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Format renders the same four sections as the structured snapshot.
+// Format renders the structured snapshot and its open captain todos.
 func Format(b *Report) string {
 	var out strings.Builder
 	for _, section := range []struct {
@@ -69,6 +69,22 @@ func Format(b *Report) string {
 			}
 		}
 		out.WriteByte('\n')
+	}
+	if len(b.Todos) > 0 {
+		out.WriteString("Captain todos:\n")
+		for _, todo := range b.Todos {
+			state := "waiting"
+			if todo.Ready {
+				state = "ready"
+			} else if todo.EndedWithoutLanding {
+				state = "ended without landing"
+			}
+			fmt.Fprintf(&out, "  #%d [%s] %s: %s (created %s)\n", todo.ID, state,
+				todo.Repo, oneLine(todo.Text), time.Unix(todo.CreatedAt, 0).UTC().Format(time.RFC3339))
+			if todo.Blocker != "" {
+				fmt.Fprintf(&out, "    blocker: %s\n", oneLine(todo.Blocker))
+			}
+		}
 	}
 	return out.String()
 }

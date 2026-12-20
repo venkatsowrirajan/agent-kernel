@@ -327,7 +327,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Command(supervisor.CmdFollow, in.Lane, supervisor.Command{Follow: f}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "bearings", Annotations: readOnly,
-		Description: "The whole current state of the user's agent-kernel work, in exactly four sections: Your call (questions, stopped lanes, dead events on open lanes, PRs ready to merge, unreviewed memory grouped by repo with duplicates, reports awaiting cleanup), Recently landed, Underway, Next (queued work, blockers and kernel warnings). Includes full PR URLs, cached CI and kernel review state and each forge read's age. Never calls the forge, starts a supervisor or moves a mark. Use for bearings, status, latest status, what's pending, pending decisions or where are we. Use catch_up for what changed since the last look."},
+		Description: "The whole current state of the user's agent-kernel work, in four lane sections: Your call (questions, stopped lanes, dead events on open lanes, PRs ready to merge, unreviewed memory grouped by repo with duplicates, reports awaiting cleanup), Recently landed, Underway, Next (queued work, blockers and kernel warnings). Also includes open captain todos with stored blocker readiness regardless of lookback. Includes full PR URLs, cached CI and kernel review state and each forge read's age. Never calls the forge, starts a supervisor or moves a mark. Use for bearings, status, latest status, what's pending, pending decisions or where are we. Use catch_up for what changed since the last look."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in BearingsArg) (*mcp.CallToolResult, *bearings.Report, error) {
 			b, err := c.Bearings(in.Repo, in.Since)
 			return nil, b, err
