@@ -444,7 +444,7 @@ func (sv *Supervisor) finishDeliveries() error {
 // not taken yet.
 func (sv *Supervisor) delivering(id string) bool {
 	for _, job := range sv.deliveries {
-		if job.lane == id {
+		if job.lane == id && !job.forgeWrite {
 			return true
 		}
 	}
@@ -467,7 +467,7 @@ func (sv *Supervisor) stopDeliveries(id string) {
 // reports whether it stopped.
 func (sv *Supervisor) takeBackDelivery(id string) bool {
 	for _, job := range sv.deliveries {
-		if job.lane == id && !job.phase.CompareAndSwap(jobDeciding, jobStopped) && job.phase.Load() == jobPushing {
+		if job.lane == id && !job.forgeWrite && !job.phase.CompareAndSwap(jobDeciding, jobStopped) && job.phase.Load() == jobPushing {
 			return false
 		}
 	}

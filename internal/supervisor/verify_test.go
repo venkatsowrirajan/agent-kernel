@@ -929,6 +929,68 @@ func TestDeliverChecksChanged(t *testing.T) {
 	}
 }
 
+func TestDeliverChecksChangedBesideReply(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	release := e.holdPush(id)
+	defer release()
+	e.commit(r, "a.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tickOnce()
+	reply := &deliverJob{lane: id, forgeWrite: true, done: make(chan struct{})}
+	reply.phase.Store(jobPushing)
+	reply.cancel = sync.OnceFunc(func() { close(reply.done) })
+	defer reply.cancel()
+	e.sv.deliveries[-1] = reply
+	defer delete(e.sv.deliveries, -1)
+	evID, err := Send(e.sv.S, e.clk.Now(), CmdSetChecks, id, Command{Checks: []string{"true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tickOnce()
+	ev, err := store.GetEvent(e.sv.S.DB, evID)
+	if err != nil || !strings.Contains(ev.Result, "the running delivery stopped") {
+		t.Fatalf("reply prevented new checks from restarting delivery: %+v: %v", ev, err)
+	}
+	delete(e.sv.deliveries, -1)
+	e.tick()
+	if l := e.want(id, "verifying"); l.VerifyStep != StepChecks || e.fg.opened() != 0 {
+		t.Fatalf("lane %+v, %d PRs", l, e.fg.opened())
+	}
+	if git(t, e.origin, "branch", "--list", "ak/"+id) != "" {
+		t.Fatal("the stopped delivery pushed")
+	}
+	release()
+	e.waitChecks()
+	e.tick()
+	e.want(id, "done")
+	if !e.audited(id, "checks_passed", "") {
+		t.Fatal("delivery bypassed its new checks")
+	}
+}
+
+func TestReplyIsNotDeliveryButStopsWithLane(t *testing.T) {
+	sv := &Supervisor{deliveries: map[int64]*deliverJob{}}
+	reply := &deliverJob{lane: "lane", forgeWrite: true, done: make(chan struct{})}
+	reply.phase.Store(jobPushing)
+	reply.cancel = sync.OnceFunc(func() { close(reply.done) })
+	defer reply.cancel()
+	sv.deliveries[1] = reply
+	if sv.delivering("lane") {
+		t.Fatal("reply treated as lane delivery")
+	}
+	if !sv.takeBackDelivery("lane") {
+		t.Fatal("reply treated as an irreversible branch push")
+	}
+	sv.stopDeliveries("lane")
+	if !reply.ended() {
+		t.Fatal("lane stop left its reply running")
+	}
+}
+
 // New checks set once a delivery has begun pushing don't stop it: stopped, it
 // would leave a pushed branch or open PR the lane doesn't record.
 func TestDeliverChecksChangedWhilePushing(t *testing.T) {
