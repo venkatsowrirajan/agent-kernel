@@ -107,6 +107,46 @@ func TestPRDescriptionGate(t *testing.T) {
 	}
 }
 
+func TestPRDescriptionBracketCaret(t *testing.T) {
+	for _, text := range []string{"[^1]", "[^a-z]"} {
+		for _, source := range []string{"body", "template"} {
+			t.Run(source+"/"+text, func(t *testing.T) {
+				dir := t.TempDir()
+				title := "Preserve description text"
+				body := text + "\n\n## Testing; plan\n\n- ~~~sh\n  echo a; echo b\n  ~~~"
+				if source == "template" {
+					writePRTemplate(t, dir, "PULL_REQUEST_TEMPLATE.md", text+"\n\n## Testing; plan\n")
+				} else {
+					body = strings.ReplaceAll(body, "Testing; plan", "Testing Done")
+				}
+				l := &store.Lane{Worktree: dir, Delivery: DeliverPR, PRTitle: &title, PRBody: &body}
+				original := body
+				if reject := DescriptionReject(l); reject.Feedback != "" {
+					t.Fatal(reject.Feedback)
+				}
+				if body != original {
+					t.Fatal("the writing check changed the submitted description")
+				}
+				body += "\n\nInvalid; prose."
+				if reject := DescriptionReject(l); !strings.Contains(reject.Feedback, "semicolon") {
+					t.Fatal("bracket-caret text disabled ordinary writing checks")
+				}
+			})
+		}
+	}
+}
+
+func TestMarkdownParserPanic(t *testing.T) {
+	for _, text := range []string{"[^1]", "[^a-z]"} {
+		t.Run(text, func(t *testing.T) {
+			doc, err := parseMarkdown(text)
+			if doc != nil || err == nil || !strings.Contains(err.Error(), "Markdown parser panicked") {
+				t.Fatalf("parser panic did not become an error: doc=%v err=%v", doc, err)
+			}
+		})
+	}
+}
+
 func TestPRBodyUsesWorkerProse(t *testing.T) {
 	body := "Workers write the description for reviewers.\n\n## Testing Done\n\n- `go test ./...`\n"
 	l := &store.Lane{ID: "l1", Task: "internal task"}
