@@ -24,6 +24,9 @@ bin/ak checks -repo ~/src/app      # the checks this repo's lanes run, and wheth
 bin/ak checks -repo ~/src/app -set 'make ci' -review on
 bin/ak lane-checks <lane> -off     # no checks for this one lane
 bin/ak memory add "Write commit subjects in the imperative"
+bin/ak todo add -repo ~/src/app -blocker o/app#12 "Follow up after the PR merges"
+bin/ak todo ls                     # open captain work and blocker readiness
+bin/ak todo done 1                 # keep the todo with its completion time
 bin/ak repo add -path ~/src/app -delivery local   # register a repo; its dev lanes stay local
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
@@ -32,7 +35,7 @@ bin/ak repo remove web
 
 `ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output.
 
-The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` and `events`. Each command is written to the database as an event, and the CLI waits for the supervisor's verdict. With no supervisor running it stays queued. `catchup`, `mode`, `board`, `memory` and `repo` write to the database directly and need no supervisor.
+The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` and `events`. Each command is written to the database as an event, and the CLI waits for the supervisor's verdict. With no supervisor running it stays queued. `catchup`, `mode`, `board`, `memory`, `todo` and `repo` write to the database directly and need no supervisor.
 
 ## submit
 
@@ -54,13 +57,19 @@ The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` 
 
 `ak repo add` takes `-path DIR` (your checkout) or `-origin URL` (a clone the kernel makes), plus `-name`, `-delivery`, `-base` and `-account` (a gh login the kernel pushes and opens PRs as, for a repo gh's active account can't reach; `none` clears it). `ak repo remove NAME` deletes a kernel clone but never your checkout, and is refused while a lane of the repo isn't closed. See [repos](repos.md).
 
+## todo
+
+`ak todo add [-repo DIR|KEY] [-blocker LANE|PR_URL|TEXT] TEXT...` saves captain work without starting a lane. Put flags before the text. `ak todo ls [-repo DIR|KEY] [-all]` lists open todos, oldest first; `-all` includes completed work. `ak todo done ID` marks one done and preserves its first completion time.
+
+A todo is ready with no blocker, when its blocker lane's PR merged (even if cleanup was refused), when a non-PR lane was cleaned up after successful delivery, or when a stored forge read says its blocker PR URL merged. Discarded lanes, failed or cancelled lanes that were cleaned up, and PR lanes closed without a merge show as `ended without landing`, not ready. Unknown blockers and free text stay waiting. Reads don't poll PRs or launch work. PR URLs accept a trailing slash, and `owner/repo#N` is normalized to a GitHub PR URL. Verified repo and PR renames carry todos along.
+
 ## attention and catchup
 
 `ak bearings [-json] [-repo R] [-since D]` is the whole current state: Your call, Recently landed, Underway, Next. `-repo` accepts a registered name, stored checkout path or repo key. `-since` changes only the landed window (default 24h), using the same time formats as catchup. Bearings moves no mark, starts no supervisor and never calls the forge. It reports cached read ages, queued blockers and kernel warnings. See [bearings](usage.md#bearings-snapshot).
 
 `ak attention` lists what needs you now. `ak attention -wait` blocks until something new does, or until `-timeout` (default 10m). Each answer ends with a cursor. Pass it as `-since` next time to hear only about newer items. `-json` prints the cursor and the items.
 
-`ak catchup -since 3h` looks back from a time you name, `-keep-mark` leaves your mark where it was, and `-json` prints the brief as JSON, with `worker_words` set on items whose text may hold a worker's or reviewer's own words, as in `ak attention -json`. `ak mode` with no mode prints the current one. `ak board` with no setting prints whether the [board](internals.md#the-board) is on and what the supervisor last found keeping it.
+`ak catchup -since 3h` looks back from a time you name, `-keep-mark` leaves your mark where it was, and `-json` prints the brief as JSON, with `worker_words` set on items whose text may hold a worker's or reviewer's own words, as in `ak attention -json`. Open captain todos appear regardless of that lookback; only ready ones need action now. `ak mode` with no mode prints the current one. `ak board` with no setting prints whether the [board](internals.md#the-board) is on and what the supervisor last found keeping it.
 
 ## cleanup
 

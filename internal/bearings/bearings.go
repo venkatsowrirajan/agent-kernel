@@ -21,12 +21,13 @@ type Options struct {
 }
 
 type Report struct {
-	Now            int64  `json:"now"`
-	Since          int64  `json:"since"`
-	YourCall       []Item `json:"your_call"`
-	RecentlyLanded []Item `json:"recently_landed"`
-	Underway       []Item `json:"underway"`
-	Next           []Item `json:"next"`
+	Now            int64        `json:"now"`
+	Since          int64        `json:"since"`
+	YourCall       []Item       `json:"your_call"`
+	RecentlyLanded []Item       `json:"recently_landed"`
+	Underway       []Item       `json:"underway"`
+	Next           []Item       `json:"next"`
+	Todos          []store.Todo `json:"todos,omitempty"`
 }
 
 type Item struct {
@@ -63,7 +64,7 @@ type PRRead struct {
 	LastError  string `json:"last_error,omitempty"`
 }
 
-// Snapshot captures all four sections in one short read transaction. Options
+// Snapshot captures all four sections and open todos in one short read transaction. Options
 // carry the clock, so the same stored state and options give identical JSON.
 // It deliberately keeps no last-seen mark and is reusable by ak dash.
 func Snapshot(s *store.Store, o Options) (*Report, error) {
@@ -102,11 +103,15 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		byID := map[string]*store.Lane{}
 		selected := make([]supervisor.LaneView, 0, len(views))
 		ready := map[string]bool{}
+		todoRepo := o.Repo
 		for i := range views {
 			v := &views[i]
 			l := &v.Lane
 			if o.Repo != "" && o.Repo != l.Repo && o.Repo != repoKey(l) && !repoPaths[l.Repo] {
 				continue
+			}
+			if o.Repo != "" && o.Repo == l.Repo {
+				todoRepo = repoKey(l)
 			}
 			byID[l.ID] = l
 			selected = append(selected, *v)
@@ -121,6 +126,10 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 			return err
 		}
 		if err := projectLanded(q, b, byID); err != nil {
+			return err
+		}
+		b.Todos, err = store.ListTodos(q, todoRepo, false)
+		if err != nil {
 			return err
 		}
 		leader, err := store.CurrentLeader(q)

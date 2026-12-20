@@ -327,7 +327,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Command(supervisor.CmdFollow, in.Lane, supervisor.Command{Follow: f}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "bearings", Annotations: readOnly,
-		Description: "The whole current state of the user's agent-kernel work, in exactly four sections: Your call (questions, stopped lanes, dead events on open lanes, PRs ready to merge, unreviewed memory grouped by repo with duplicates, reports awaiting cleanup), Recently landed, Underway, Next (queued work, blockers and kernel warnings). Includes full PR URLs, cached CI and kernel review state and each forge read's age. Never calls the forge, starts a supervisor or moves a mark. Use for bearings, status, latest status, what's pending, pending decisions or where are we. Use catch_up for what changed since the last look."},
+		Description: "The whole current state of the user's agent-kernel work, in four lane sections: Your call (questions, stopped lanes, dead events on open lanes, PRs ready to merge, unreviewed memory grouped by repo with duplicates, reports awaiting cleanup), Recently landed, Underway, Next (queued work, blockers and kernel warnings). Also includes open captain todos with stored blocker readiness regardless of lookback. Includes full PR URLs, cached CI and kernel review state and each forge read's age. Never calls the forge, starts a supervisor or moves a mark. Use for bearings, status, latest status, what's pending, pending decisions or where are we. Use catch_up for what changed since the last look."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in BearingsArg) (*mcp.CallToolResult, *bearings.Report, error) {
 			b, err := c.Bearings(in.Repo, in.Since)
 			return nil, b, err
@@ -408,6 +408,21 @@ func NewServer(c *Service, version string) *mcp.Server {
 		Description: "Replace notes with one new note: one id corrects a note, several merge near-duplicates or related notes into one. The new note is the user's and active, keeps the replaced notes' confirmations, and the old ones are archived as replaced by it. All ids must be in one scope (the user's, or one repo's)."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryReviseArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ReviseMemory(in.IDs, in.Text, in.Tier, in.Until))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "add_todo", Annotations: change,
+		Description: "Save open captain work at the user's word, without starting a lane. Optional repo scopes it to a checkout or known repo key. blocker is a lane id, PR URL or free text. Never store secrets or personal data. List todos first to avoid duplicates."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in TodoAddArg) (*mcp.CallToolResult, any, error) {
+			return text(c.AddTodo(in.Repo, in.Text, in.Blocker))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_todos", Annotations: readOnly,
+		Description: "List open captain todos, oldest first; all includes completed ones. Ready means no blocker, a blocker lane whose PR merged (even if cleanup was refused), a non-PR lane cleaned up after successful delivery, or a blocker PR URL the stored forge read says merged. A discarded or unsuccessfully closed lane is ended without landing, not ready. Free text and unknown blockers remain waiting. Verified repo and PR renames preserve todos. Reads never poll the forge or start work."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in TodoListArg) (*mcp.CallToolResult, any, error) {
+			return text(c.ListTodos(in.Repo, in.All))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "done_todo", Annotations: change,
+		Description: "Mark a captain todo done at the user's word. Keeps the todo and its original completion time on retries."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in TodoDoneArg) (*mcp.CallToolResult, any, error) {
+			return text(c.DoneTodo(in.ID))
 		})
 	return srv
 }

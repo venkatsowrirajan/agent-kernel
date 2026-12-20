@@ -99,6 +99,9 @@ func RenamePRURL(tx *sql.Tx, now int64, old, current, githubID string) error {
 		if _, err := tx.Exec(`UPDATE forge_prs SET pr_url = ? WHERE pr_url = ?`, current, u); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`UPDATE captain_todos SET blocker = ? WHERE blocker = ?`, current, u); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE effects SET external_id = ? WHERE external_id = ? AND kind IN ('pr', 'reply')`, current, u); err != nil {
 			return err
 		}

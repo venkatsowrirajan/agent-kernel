@@ -6,7 +6,7 @@ import (
 	"github.com/venkata91/agent-kernel/internal/store"
 )
 
-// Rekey moves this repo's notes, not the notes behind a reused target name.
+// Rekey moves this repo's notes and todos, not those behind a reused target name.
 // The caller supplies the GitHub id verified for both names.
 func Rekey(tx *sql.Tx, old, current, githubID string) error {
 	if err := store.ExpireRepoAliases(tx, old, githubID); err != nil {
@@ -74,6 +74,11 @@ func Rekey(tx *sql.Tx, old, current, githubID string) error {
 	}
 	if _, err := tx.Exec(`UPDATE memory SET corrects = CASE WHEN corrects = id THEN 0 ELSE corrects END,
 		replaced_by = CASE WHEN replaced_by = id THEN 0 ELSE replaced_by END WHERE scope = 'repo' AND repo = ?`, currentKey); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE captain_todos SET repo = ? WHERE repo = ?
+		OR repo IN (SELECT old_key FROM memory_repo_aliases WHERE repo = ? AND github_id = ?)`,
+		currentKey, oldKey, oldKey, githubID); err != nil {
 		return err
 	}
 	for _, key := range keys {
