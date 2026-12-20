@@ -76,9 +76,9 @@ A deterministic description check runs before repo checks and review, even when 
 
 PR creation and edits send the body through stdin with `--body-file -`, so valid Unicode descriptions do not hit per-argument size limits.
 
-The punctuation and template checks use CommonMark fenced-block line ranges, including blocks nested in lists and quotes. Blanking those source lines preserves positions for required-heading exemptions without treating surrounding prose as code.
+The punctuation and template checks use Goldmark's CommonMark AST to find fenced blocks and inline code, including blocks nested in lists and quotes. Small wrappers around its stock code parsers retain delimiter offsets on AST nodes. Blanking those ranges preserves line positions for required-heading exemptions without treating surrounding prose as code.
 
-The fenced-block parser receives a copy with `[^` replaced by `[_` to avoid the pinned parser's footnote panic. The submitted text and line numbers stay unchanged. A panic in parsing becomes an explicit description-check failure instead of terminating the supervisor.
+The parser reads the original text, including footnote-like and regex lines such as `[^1]` and `[^a-z]`. The submitted text stays unchanged. A panic in parsing becomes an explicit description-check failure instead of terminating the supervisor.
 
 ## Liveness
 
