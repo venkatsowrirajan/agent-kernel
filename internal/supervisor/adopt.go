@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/venkata91/agent-kernel/internal/adapter"
 	"github.com/venkata91/agent-kernel/internal/devlane"
 	"github.com/venkata91/agent-kernel/internal/lane"
 	"github.com/venkata91/agent-kernel/internal/store"
@@ -59,6 +60,14 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	if err != nil {
 		return outcome{}, reject("%v", err)
 	}
+	if _, err := sv.defaults.resolveCommand(sv.S.DB, &c); err != nil {
+		return outcome{}, reject("%v", err)
+	}
+	if a, ok := sv.adapterNamed(c.Harness); !ok {
+		return outcome{}, reject("harness %s is not configured on this supervisor", c.Harness)
+	} else if why := a.Caps().Refuses(adapter.LaunchSpec{Model: c.Model, ReasoningEffort: c.ReasoningEffort}); why != "" {
+		return outcome{}, reject("%s", why)
+	}
 	pr, err := f.ReadPR(ctx, root, c.PR)
 	if err != nil {
 		return outcome{}, err
@@ -99,12 +108,24 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	if err != nil {
 		return outcome{}, err
 	}
+	worktree := filepath.Join(sv.cfg.Home, "worktrees", ev.LaneID)
 	if occupied != "" {
-		if _, err := os.Stat(occupied); errors.Is(err, os.ErrNotExist) {
+		resolved, err := filepath.EvalSymlinks(occupied)
+		if errors.Is(err, os.ErrNotExist) {
 			prunable = true
 		} else if err != nil {
 			return outcome{}, err
+		} else {
+			own, err := filepath.EvalSymlinks(worktree)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return outcome{}, err
+			}
+			if err == nil && own == resolved {
+				occupied = ""
+			}
 		}
+	}
+	if occupied != "" {
 		if prunable {
 			return outcome{}, reject("branch %s is still registered to stale worktree %q. Run git worktree prune in %q before adopting",
 				pr.Branch, occupied, root)
@@ -119,8 +140,9 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	l := &store.Lane{ID: ev.LaneID, Pack: lane.KindDev, Title: pr.Title, Task: pr.Body, Repo: root,
 		BaseBranch: pr.Base, Branch: pr.Branch, PRURL: pr.URL, Delivery: devlane.DeliverPR,
 		Follow: devlane.FollowOn, State: string(lane.Following), WorktreeState: "present",
-		Worktree: filepath.Join(sv.cfg.Home, "worktrees", ev.LaneID), StartAt: pr.HeadRefOid,
+		Worktree: worktree, StartAt: pr.HeadRefOid,
 		OriginURL: fetch, PushURL: push, CreatedAt: sv.now(), Harness: c.Harness,
+		Model: c.Model, ReasoningEffort: c.ReasoningEffort,
 		FollowSeen: (devlane.FollowSeen{Adopted: true}).Encode()}
 	if err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, pr.HeadRefOid); err != nil {
 		return outcome{}, err

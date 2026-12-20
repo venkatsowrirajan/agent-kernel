@@ -91,7 +91,12 @@ func TestSubmitValidatesRotationHarnesses(t *testing.T) {
 				if (err == nil) != configured {
 					t.Fatalf("frontend configured=%v: %v", configured, err)
 				}
-				_, err = e.sv.submit(&store.Event{LaneID: "lrotation"}, c)
+				ev := &store.Event{LaneID: "lrotation"}
+				_, err = e.sv.submit(ev, c)
+				if err == errDelivering {
+					e.waitDeliveries()
+					_, err = e.sv.submit(ev, c)
+				}
 				if (err == nil) != configured {
 					t.Fatalf("supervisor configured=%v: %v", configured, err)
 				}

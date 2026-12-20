@@ -130,6 +130,101 @@ func TestAdoptPR(t *testing.T) {
 	}
 }
 
+func TestAdoptRetriesAfterWorktreeCreation(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	git(t, e.repo, "branch", "hand-opened")
+	git(t, e.repo, "push", "origin", "hand-opened")
+	head := git(t, e.repo, "rev-parse", "hand-opened")
+	f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
+		PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
+		Title: "Hand opened", Body: "Keep existing behavior.", Branch: "hand-opened", Base: "main",
+	}}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	c := Command{Repo: e.repo, PR: 81}
+	id, evID, err := Adopt(e.sv.S, e.clk.Now(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := store.GetEvent(e.sv.S.DB, evID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Interrupt before the prepared outcome is committed to the store.
+	if _, err := e.sv.prepareAdoption(context.Background(), ev, c); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.cfg.Home, "worktrees", id)
+	if git(t, path, "branch", "--show-current") != f.pr.Branch {
+		t.Fatal("adoption did not create its worktree")
+	}
+	if _, err := store.GetLane(e.sv.S.DB, id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("interrupted adoption inserted a lane: %v", err)
+	}
+	e.reopen()
+	e.tick()
+	ev, err = store.GetEvent(e.sv.S.DB, evID)
+	if err != nil || ev.Status != "done" || !strings.Contains(ev.Result, "follows") {
+		t.Fatalf("retry did not enroll its existing worktree: %+v: %v", ev, err)
+	}
+	l := e.want(id, "following")
+	if l.Worktree != path || git(t, path, "rev-parse", "HEAD") != head {
+		t.Fatalf("retry changed the adopted worktree: %+v", l)
+	}
+}
+
+func TestAdoptUsesLaunchDefaults(t *testing.T) {
+	for _, source := range []string{"supervisor", "repo", "explicit"} {
+		t.Run(source, func(t *testing.T) {
+			t.Setenv("AK_MODEL", "supervisor-model")
+			t.Setenv("AK_REASONING_EFFORT", "low")
+			e, ff := newFollowEnv(t)
+			e.ad.Capability.PickModel, e.ad.Capability.PickReasoningEffort = true, true
+			git(t, e.repo, "branch", "hand-opened")
+			git(t, e.repo, "push", "origin", "hand-opened")
+			head := git(t, e.repo, "rev-parse", "hand-opened")
+			f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
+				PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
+				Title: "Hand opened", Body: "Keep existing behavior.", Branch: "hand-opened", Base: "main",
+			}}
+			e.sv.cfg.Forge, e.cfg.Forge = f, f
+			c := Command{Repo: e.repo, PR: 81}
+			model, effort := "supervisor-model", "low"
+			if source != "supervisor" {
+				e.repoChecks(devlane.RepoConfig{Model: "repo-model", ReasoningEffort: "high"})
+				model, effort = "repo-model", "high"
+			}
+			if source == "explicit" {
+				c.Model, c.ReasoningEffort = "explicit-model", "medium"
+				model, effort = c.Model, c.ReasoningEffort
+			}
+			t.Setenv("AK_MODEL", "frontend-model")
+			t.Setenv("AK_REASONING_EFFORT", "frontend-effort")
+			id, _, err := Adopt(e.sv.S, e.clk.Now(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.tick()
+			l := e.want(id, "following")
+			if l.Harness != e.ad.Name() || l.Model != model || l.ReasoningEffort != effort {
+				t.Fatalf("adopt did not persist launch defaults: %+v", l)
+			}
+			e.waitForge()
+			e.tickOnce()
+			ff.set(l.PRURL, green(l, head))
+			f.threads = []devlane.PRThread{{ID: "thread-1", Comments: []devlane.ThreadComment{
+				{ID: "comment-1", Body: "Keep the existing guard."},
+			}}}
+			e.clk.Add(1000)
+			e.forgeTick()
+			r := e.launches(1)
+			if r.Spec.Model != model || r.Spec.ReasoningEffort != effort {
+				t.Fatalf("follow-up worker lost launch defaults: %+v", r.Spec)
+			}
+		})
+	}
+}
+
 func TestAdoptRefusesRegisteredWorktree(t *testing.T) {
 	parallelForgeTest(t)
 	for _, kind := range []string{"main checkout", "linked checkout", "stale checkout"} {

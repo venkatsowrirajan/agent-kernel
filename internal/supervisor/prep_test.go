@@ -252,7 +252,7 @@ func TestPrepStatusAndLog(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	e.launches(0)
 	view := func() LaneView {
@@ -312,7 +312,7 @@ func TestPrepStatusClearedOnRestart(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	if at, err := Preparing(e.sv.S.DB, id); err != nil || at == 0 {
 		t.Fatalf("preparing %d: %v", at, err)
@@ -342,7 +342,7 @@ func TestPrepStatusWriteRetried(t *testing.T) {
 		`' BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	e.want(id, "queued")
 	if at, err := Preparing(e.sv.S.DB, id); err != nil || at != 0 {
@@ -375,7 +375,7 @@ func TestPrepStaleStatusWriteFails(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	if at, err := Preparing(e.sv.S.DB, id); err != nil || at == 0 {
 		t.Fatalf("preparing %d: %v", at, err)
