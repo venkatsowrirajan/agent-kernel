@@ -694,16 +694,16 @@ func (c *Service) FormatBrief(b *Brief) string {
 				fmt.Fprintf(&w, "    outcome: %s\n", toolOutput(a.Result, "    "))
 			}
 		}
-		w.WriteString("\nwaiting on the user and why:\n")
 		if len(b.Waiting) == 0 {
-			w.WriteString("  none.\n")
+			w.WriteString("\nwaiting on the user and why:\n  none.\n")
+		} else {
+			section("waiting on the user and why", b.Waiting, func(it BriefItem) []string {
+				if it.Kind == supervisor.AttnQuestion {
+					return question(it)
+				}
+				return say(it, "")
+			})
 		}
-		section("work waiting for the user", b.Waiting, func(it BriefItem) []string {
-			if it.Kind == supervisor.AttnQuestion {
-				return question(it)
-			}
-			return say(it, "")
-		})
 		w.WriteString("\nmandate words (oldest first, replaced words retained):\n")
 		for _, m := range b.Mandates {
 			fmt.Fprintf(&w, "  %s, session %q, expected return %q:\n    %q\n",
@@ -711,8 +711,8 @@ func (c *Service) FormatBrief(b *Brief) string {
 		}
 	}
 	section("landed since then", b.Landed, at)
-	section("stopped since then", b.Stopped, at)
 	if len(b.Mandates) == 0 {
+		section("stopped since then", b.Stopped, at)
 		questions()
 	} else {
 		shown := map[string]bool{}

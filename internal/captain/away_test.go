@@ -385,13 +385,10 @@ func TestAwayWaitingSection(t *testing.T) {
 		}
 	}
 	out := c.FormatBrief(b)
-	if strings.Count(out, "\nwork waiting for the user:\n") != 1 {
-		t.Errorf("waiting section missing or repeated:\n%s", out)
-	}
 	_, waiting, _ := strings.Cut(out, "\nwaiting on the user and why:\n")
 	waiting, _, _ = strings.Cut(waiting, "\nmandate words")
 	for id := range want {
-		if strings.Count(waiting, "\n  "+id+"\n") != 1 {
+		if strings.Count("\n"+waiting, "\n  "+id+"\n") != 1 {
 			t.Errorf("%s missing or repeated in waiting section:\n%s", id, waiting)
 		}
 	}
@@ -406,6 +403,19 @@ func TestAwayWaitingSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{out, back} {
+		if strings.Count(text, "\nwaiting on the user and why:\n") != 1 {
+			t.Errorf("waiting section missing or repeated:\n%s", text)
+		}
+		for _, header := range []string{"\nwork waiting for the user:\n", "\nstopped since then:\n"} {
+			if strings.Contains(text, header) {
+				t.Errorf("away brief contains redundant section %q:\n%s", header, text)
+			}
+		}
+		for id := range want {
+			if strings.Count(text, "\n  "+id+"\n") != 1 {
+				t.Errorf("%s missing or repeated in entire brief:\n%s", id, text)
+			}
+		}
 		for _, id := range []string{"lfollow", "lmerged", "loldfollow", "loldmerged"} {
 			if strings.Count(text, "\n  "+id+"\n") != 1 {
 				t.Errorf("%s missing or repeated in brief:\n%s", id, text)

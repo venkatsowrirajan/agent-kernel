@@ -233,7 +233,7 @@ func TestBackCoversTimeBeforeAway(t *testing.T) {
 	c.ok("set_mode", map[string]any{"mode": "away"})
 	c.ok("catch_up", map[string]any{"keep_mark": true}, "your last catch-up, before you went away", hang)
 	c.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off",
-		"your last catch-up, before you went away", "stopped since then:\n  "+hang, "cancelled")
+		"your last catch-up, before you went away", "waiting on the user and why:\n  "+hang, "cancelled")
 	out := c.ok("catch_up", nil, "your last catch-up")
 	if strings.Contains(out, hang) {
 		t.Fatalf("the return moved no mark:\n%s", out)
