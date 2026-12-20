@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/venkata91/agent-kernel/internal/adapter"
 	"github.com/venkata91/agent-kernel/internal/app"
@@ -33,10 +34,16 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string) (
 	if rotating && len(l.ReviewCycle.History)-l.ReviewCycle.Since >= limit {
 		return sv.reviewLimit(l, head, limit, nil)
 	}
-	reviewer := models[l.ReviewCycle.Next%len(models)]
-	if l.ReviewCycle.Retry && len(l.ReviewCycle.History) > 0 {
+	reviewer, retry := models[l.ReviewCycle.Next%len(models)], l.ReviewCycle.Retry
+	if retry && len(l.ReviewCycle.History) > 0 {
 		last := l.ReviewCycle.History[len(l.ReviewCycle.History)-1]
-		reviewer = store.ReviewModel{Model: last.Model, Harness: last.Harness, Effort: last.Effort}
+		failed := store.ReviewModel{Model: last.Model, Harness: last.Harness, Effort: last.Effort}
+		// The rotation may have changed since that reviewer failed.
+		if slices.Contains(models, failed) {
+			reviewer = failed
+		} else {
+			retry = false
+		}
 	}
 	round := max(l.ReviewCycle.Started, l.VerifyRound) + 1
 	id := fmt.Sprintf("%s-r%d", l.ID, round)
@@ -53,9 +60,10 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string) (
 		c.ReviewCycle.Models, c.ReviewCycle.Rounds = models, limit
 	}
 	return app.Step{Kind: app.Wait, Result: "review started in lane " + id}, func(tx *sql.Tx) error {
-		if !l.ReviewCycle.Retry {
+		if !retry {
 			l.ReviewCycle.Next++
 		}
+		l.ReviewCycle.Retry = retry
 		l.VerifyStep, l.ReviewLane = StepReview, id
 		l.ReviewCycle.Started = round
 		l.VerifyRound++

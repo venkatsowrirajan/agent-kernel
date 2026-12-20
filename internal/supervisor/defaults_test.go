@@ -110,14 +110,17 @@ func TestSubmitValidatesRotationHarnesses(t *testing.T) {
 
 func TestSubmitRejectsRotationCapabilities(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, hooked, nil)
-	c := Command{Task: "task", Repo: e.repo, Review: ReviewOn,
-		ReviewModels: []store.ReviewModel{{Model: "unsupported", Harness: e.ad.Name()}}}
-	if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil {
-		t.Fatal("supervisor accepted a reviewer that cannot select a model")
-	}
-	if len(e.ad.Launches()) != 0 {
-		t.Fatal("unsupported reviewer launched a worker")
+	// Review off at submit still checks explicit reviewers: the repo may turn review on later.
+	for _, review := range []string{ReviewOn, ""} {
+		e := newEnv(t, hooked, nil)
+		c := Command{Task: "task", Repo: e.repo, Review: review,
+			ReviewModels: []store.ReviewModel{{Model: "unsupported", Harness: e.ad.Name()}}}
+		if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil {
+			t.Fatalf("review %q: supervisor accepted a reviewer that cannot select a model", review)
+		}
+		if len(e.ad.Launches()) != 0 {
+			t.Fatalf("review %q: unsupported reviewer launched a worker", review)
+		}
 	}
 }
 
