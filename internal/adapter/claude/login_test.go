@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -332,25 +333,46 @@ func TestVersionWithDetachedChild(t *testing.T) {
 	}
 }
 
-// A launcher whose child keeps stdout open past the timeout does not hold up
-// the version or login check.
+// Cancelling a check after its launcher starts a child kills both, even when
+// launcher startup takes longer than the old test's 300ms deadline.
 func TestChecksBoundedWithLauncherChild(t *testing.T) {
 	dir := t.TempDir()
 	bin, pidFile := filepath.Join(dir, "launcher"), filepath.Join(dir, "pid")
-	os.WriteFile(bin, []byte("#!/bin/sh\nsleep 30 &\necho $! >> "+pidFile+"\nsleep 30\n"), 0o755)
-	old := checkTimeout
-	checkTimeout = 300 * time.Millisecond
-	defer func() { checkTimeout = old }()
+	os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = auth ]; then sleep 1; fi\nsleep 30 &\necho $! >> "+pidFile+"\nsleep 30\n"), 0o755)
 	a := &Adapter{Bin: bin}
-	start := time.Now()
-	if _, err := a.Version(); err == nil {
-		t.Fatal("version: no error")
-	}
-	if l := a.CheckLogin(); l.State != adapter.LoginUnknown {
-		t.Fatalf("login %+v", l)
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("checks took %s", d)
+	for i, check := range []func(context.Context) bool{
+		func(ctx context.Context) bool { _, err := a.version(ctx); return err != nil },
+		func(ctx context.Context) bool {
+			return a.checkLoginContext(ctx, a.authEnv()).State == adapter.LoginUnknown
+		},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan bool, 1)
+		go func() { done <- check(ctx) }()
+		t.Cleanup(cancel)
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			b, err := os.ReadFile(pidFile)
+			if err == nil && len(strings.Fields(string(b))) == i+1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatalf("check %d launcher did not record its child: %q, %v", i, b, err)
+			}
+		}
+		start := time.Now()
+		cancel()
+		select {
+		case failed := <-done:
+			if !failed {
+				t.Fatalf("check %d did not report cancellation", i)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("check %d did not stop after cancellation", i)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("check %d took %s to stop", i, d)
+		}
 	}
 	b, _ := os.ReadFile(pidFile)
 	for _, pid := range strings.Fields(string(b)) {
