@@ -135,11 +135,10 @@ func prTemplateWritingText(template, body string) (string, error) {
 }
 
 func prTemplateProse(text string) (string, bool, bool, error) {
-	lines, err := markdownProseLines(text)
+	text, err := markdownProse(text)
 	if err != nil {
 		return "", false, false, err
 	}
-	text = strings.Join(lines, "\n")
 	var prose strings.Builder
 	comment := false
 	for i := 0; i < len(text); {
@@ -147,12 +146,6 @@ func prTemplateProse(text string) (string, bool, bool, error) {
 			(text[i+1] == '\\' || text[i+1] == '`' || text[i+1] == '<') {
 			prose.WriteString(text[i : i+2])
 			i += 2
-			continue
-		}
-		if text[i] == '`' {
-			end := inlineCodeEnd(text, i)
-			prose.WriteString(text[i:end])
-			i = end
 			continue
 		}
 		if strings.HasPrefix(text[i:], "<!--") {

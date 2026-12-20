@@ -8,7 +8,6 @@ import (
 
 	"github.com/venkata91/agent-kernel/internal/lane"
 	"github.com/venkata91/agent-kernel/internal/store"
-	"rsc.io/markdown"
 )
 
 const (
@@ -80,119 +79,12 @@ func descriptionReject(reasons []string) Reject {
 }
 
 func proseSemicolon(text string) (bool, error) {
-	// Strip fenced blocks before matching inline spans, whose delimiters
-	// must be backtick runs of the same length.
-	var prose strings.Builder
-	lines, err := markdownProseLines(text)
-	if err != nil {
-		return false, err
-	}
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			if inlineProseSemicolon(prose.String()) {
-				return true, nil
-			}
-			prose.Reset()
-			continue
-		}
-		prose.WriteString(line)
-		prose.WriteByte('\n')
-	}
-	return inlineProseSemicolon(prose.String()), nil
-}
-
-func markdownProseLines(text string) ([]string, error) {
-	// Keep line positions so template headings can be matched to the source.
-	lines := markdownLines(text)
-	// Footnote-like lines panic in the pinned parser. Only fenced-block
-	// positions matter here, so neutralize them in the parsing copy.
-	doc, err := parseMarkdown(strings.ReplaceAll(strings.Join(lines, "\n"), "[^", "[_"))
-	if err != nil {
-		return nil, err
-	}
-	blankMarkdownFences(lines, doc.Blocks)
-	return lines, nil
-}
-
-func parseMarkdown(text string) (doc *markdown.Document, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			doc = nil
-			err = fmt.Errorf("Markdown parser panicked: %v", recovered)
-		}
-	}()
-	var parser markdown.Parser
-	return parser.Parse(text), nil
-}
-
-func blankMarkdownFences(lines []string, blocks []markdown.Block) {
-	for _, block := range blocks {
-		switch block := block.(type) {
-		case *markdown.CodeBlock:
-			if block.Fence != "" {
-				for i := block.StartLine - 1; i < block.EndLine; i++ {
-					lines[i] = ""
-				}
-			}
-		case *markdown.Quote:
-			blankMarkdownFences(lines, block.Blocks)
-		case *markdown.List:
-			blankMarkdownFences(lines, block.Items)
-		case *markdown.Item:
-			blankMarkdownFences(lines, block.Blocks)
-		}
-	}
+	prose, err := markdownProse(text)
+	return strings.Contains(prose, ";"), err
 }
 
 func markdownLines(text string) []string {
 	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
-}
-
-func inlineProseSemicolon(s string) bool {
-	for i := 0; i < len(s); {
-		if s[i] == ';' {
-			return true
-		}
-		if s[i] != '`' {
-			if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '`' || s[i+1] == '\\') {
-				i++
-			}
-			i++
-			continue
-		}
-		i = inlineCodeEnd(s, i)
-	}
-	return false
-}
-
-func inlineCodeEnd(s string, start int) int {
-	i := start
-	for i < len(s) && s[i] == '`' {
-		i++
-	}
-	for j := i; j < len(s); {
-		if s[j] == '\n' {
-			k := j + 1
-			for k < len(s) && (s[k] == ' ' || s[k] == '\t') {
-				k++
-			}
-			if k < len(s) && s[k] == '\n' {
-				break
-			}
-		}
-		if s[j] != '`' {
-			j++
-			continue
-		}
-		a := j
-		for j < len(s) && s[j] == '`' {
-			j++
-		}
-		if j-a == i-start {
-			return j
-		}
-	}
-	return i
 }
 
 func prFooter(l *store.Lane) string {

@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
 )
 
 func TestGHLargeUnicodePRBody(t *testing.T) {
@@ -68,6 +71,8 @@ func TestPRDescriptionGate(t *testing.T) {
 		{"inline", "Write descriptions", "Ran `echo a; echo b`.", ""},
 		{"fenced", "Write descriptions", "Ran:\n```sh\necho a; echo b\n```\n", ""},
 		{"tilde fence", "Write descriptions", "Ran:\n~~~sh\necho a; echo b\n~~~\n", ""},
+		{"fence info", "Write descriptions", "~~~sh; command\n~~~\nProse.", ""},
+		{"empty nested fence", "Write descriptions", "- ~~~sh; command\n  ~~~\n\nProse.", ""},
 		{"list fence", "Write descriptions", "- ~~~sh\n  echo a; echo b\n  ~~~", ""},
 		{"ordered list fence", "Write descriptions", "1. ```sh\n   echo a; echo b\n   ```", ""},
 		{"nested list fence", "Write descriptions", "- Commands\n  - ~~~sh\n    echo a; echo b\n    ~~~", ""},
@@ -84,6 +89,9 @@ func TestPRDescriptionGate(t *testing.T) {
 		{"prose is not a fence", "Write descriptions", "- Prose ~~~\n  Changed; prose.", "semicolon"},
 		{"ordered prose is not a list", "Write descriptions", "Prose\n2. ~~~sh\n   Changed; prose.\n   ~~~", "semicolon"},
 		{"nested backticks", "Write descriptions", "Use ``echo `a`; echo b``.", ""},
+		{"inline at EOF", "Write descriptions", "Ran `echo a; echo b`", ""},
+		{"inline in list", "Write descriptions", "- `echo a; echo b`", ""},
+		{"inline cannot cross list items", "Write descriptions", "- Unmatched ` opener\n- Prose; then `.", "semicolon"},
 		{"unclosed inline", "Write descriptions", "An unmatched ` is prose; reject it.", "semicolon"},
 		{"escaped inline", "Write descriptions", "Escaped \\` is prose; not code \\`.", "semicolon"},
 		{"paragraphs", "Write descriptions", "Unmatched ` opener\n\nProse; then `.", "semicolon"},
@@ -144,12 +152,18 @@ func TestPRDescriptionBracketCaret(t *testing.T) {
 func TestMarkdownParserPanic(t *testing.T) {
 	for _, text := range []string{"[^1]", "[^a-z]"} {
 		t.Run(text, func(t *testing.T) {
-			doc, err := parseMarkdown(text)
+			doc, err := parseMarkdown([]byte(text), panickingMarkdownParser{})
 			if doc != nil || err == nil || !strings.Contains(err.Error(), "Markdown parser panicked") {
 				t.Fatalf("parser panic did not become an error: doc=%v err=%v", doc, err)
 			}
 		})
 	}
+}
+
+type panickingMarkdownParser struct{ parser.Parser }
+
+func (panickingMarkdownParser) Parse(text.Reader, ...parser.ParseOption) ast.Node {
+	panic("test parser failure")
 }
 
 func TestPRBodyUsesWorkerProse(t *testing.T) {
