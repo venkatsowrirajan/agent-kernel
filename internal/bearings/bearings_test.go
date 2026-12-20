@@ -295,6 +295,37 @@ func TestSnapshotMergeGates(t *testing.T) {
 	}
 }
 
+func TestSnapshotUnregisteredCheckoutTodos(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "app", Pack: "dev", State: "queued",
+		Repo: "/src/app", OriginURL: "git@github.com:o/app.git", Title: "App work"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.AddTodo(s.DB, "App follow-up", "github.com/o/app", "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddTodo(s.DB, "Other work", "github.com/o/other", "", 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{"/src/app", "github.com/o/app"} {
+		t.Run(repo, func(t *testing.T) {
+			b, err := Snapshot(s, Options{Now: clock, Repo: repo})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(b.Next) != 1 || b.Next[0].Lane != "app" ||
+				len(b.Todos) != 1 || b.Todos[0].ID != id {
+				t.Fatalf("checkout lanes and todos differ: %+v", b)
+			}
+		})
+	}
+}
+
 func TestSnapshotRepoWithoutLanes(t *testing.T) {
 	s := fixture(t)
 	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes"}); err != nil {

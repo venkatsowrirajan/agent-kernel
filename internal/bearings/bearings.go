@@ -103,11 +103,15 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		byID := map[string]*store.Lane{}
 		selected := make([]supervisor.LaneView, 0, len(views))
 		ready := map[string]bool{}
+		todoRepo := o.Repo
 		for i := range views {
 			v := &views[i]
 			l := &v.Lane
 			if o.Repo != "" && o.Repo != l.Repo && o.Repo != repoKey(l) && !repoPaths[l.Repo] {
 				continue
+			}
+			if o.Repo != "" && o.Repo == l.Repo {
+				todoRepo = repoKey(l)
 			}
 			byID[l.ID] = l
 			selected = append(selected, *v)
@@ -124,7 +128,7 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		if err := projectLanded(q, b, byID); err != nil {
 			return err
 		}
-		b.Todos, err = store.ListTodos(q, o.Repo, false)
+		b.Todos, err = store.ListTodos(q, todoRepo, false)
 		if err != nil {
 			return err
 		}
