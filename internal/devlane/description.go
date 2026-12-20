@@ -54,17 +54,8 @@ func DescriptionReject(l *store.Lane) Reject {
 		name string
 		text *string
 	}{{"pr_title", l.PRTitle}, {"pr_body", bodyForWriting}} {
-		if field.text == nil {
-			continue
-		}
-		if strings.ContainsRune(*field.text, '\u2014') {
-			reasons = append(reasons, field.name+" contains an em-dash (U+2014)")
-		}
-		semicolon, parseErr := proseSemicolon(*field.text)
-		if parseErr != nil {
-			reasons = append(reasons, field.name+": "+parseErr.Error())
-		} else if semicolon {
-			reasons = append(reasons, field.name+" contains a semicolon in prose")
+		if field.text != nil {
+			reasons = append(reasons, writingReasons(field.name, *field.text)...)
 		}
 	}
 	if l.PRBody != nil && utf8.RuneCountInString(*l.PRBody) > PRBodyCap {
@@ -82,6 +73,22 @@ func descriptionReject(reasons []string) Reject {
 	}
 	return Reject{Feedback: "PR description check failed:\n- " + strings.Join(reasons, "\n- ") +
 		"\nRewrite pr_title and pr_body, then report complete again.", Reason: "PR description check failed"}
+}
+
+// writingReasons is what text, reviewer-facing as name, breaks of the
+// writing rules the kernel checks: no em-dash, and no semicolon in prose.
+func writingReasons(name, text string) []string {
+	var reasons []string
+	if strings.ContainsRune(text, '\u2014') {
+		reasons = append(reasons, name+" contains an em-dash (U+2014)")
+	}
+	semicolon, err := proseSemicolon(text)
+	if err != nil {
+		reasons = append(reasons, name+": "+err.Error())
+	} else if semicolon {
+		reasons = append(reasons, name+" contains a semicolon in prose")
+	}
+	return reasons
 }
 
 func proseSemicolon(text string) (bool, error) {

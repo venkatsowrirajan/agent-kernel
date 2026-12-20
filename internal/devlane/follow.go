@@ -52,6 +52,11 @@ type PRFollower interface {
 	FailedLog(ctx context.Context, dir, prURL string, runID int64) (string, error)
 	// PostComment adds body to the PR's conversation.
 	PostComment(ctx context.Context, dir, prURL, body string) error
+	// ReplyThread adds body to the review thread whose first comment is
+	// thread.
+	ReplyThread(ctx context.Context, dir, prURL string, thread int64, body string) error
+	// ResolveThread resolves that thread, unless it is resolved already.
+	ResolveThread(ctx context.Context, dir, prURL string, thread int64) error
 	// Login is the account PostComment posts as on host.
 	Login(ctx context.Context, dir, host string) (string, error)
 }
@@ -75,6 +80,46 @@ type FollowSeen struct {
 	// Moved is a PR head that isn't the kernel's delivery, seen on the last
 	// read. Seen twice in a row, the kernel stops for the captain.
 	Moved string `json:"moved,omitempty"`
+	// Threads are the review threads the running round handed over, which
+	// the worker answers one reply each, and Notes whether it handed over
+	// review bodies or conversation comments too, which get one summary
+	// reply. Both are cleared when the round ends.
+	Threads []FollowThread `json:"threads,omitempty"`
+	Notes   bool           `json:"notes,omitempty"`
+}
+
+// FollowThread is a review thread a round handed over: its id, the first
+// comment's, and the ids of its new comments.
+type FollowThread struct {
+	ID       int64   `json:"id"`
+	Comments []int64 `json:"comments,omitempty"`
+}
+
+// Round records the review threads f hands over in seen, and whether it
+// hands over anything else a summary reply answers.
+func (f FollowFound) Round(seen *FollowSeen) {
+	seen.Threads, seen.Notes = nil, len(f.Comments) > 0
+	for _, r := range f.Reviews {
+		if r.Body != "" {
+			seen.Notes = true
+		}
+		for _, c := range r.Comments {
+			id := c.Thread()
+			i := slices.IndexFunc(seen.Threads, func(t FollowThread) bool { return t.ID == id })
+			if i < 0 {
+				i = len(seen.Threads)
+				seen.Threads = append(seen.Threads, FollowThread{ID: id})
+			}
+			seen.Threads[i].Comments = append(seen.Threads[i].Comments, c.ID)
+		}
+	}
+}
+
+// Summarized reports whether a review round's summary goes on the PR's
+// conversation: the round handed over something outside a thread, or it
+// started before rounds recorded their threads.
+func (f FollowSeen) Summarized() bool {
+	return f.Notes || len(f.Threads) == 0
 }
 
 func DecodeFollowSeen(s string) FollowSeen {
@@ -142,6 +187,13 @@ func FindNotes(st *PRStatus, seen FollowSeen, login string, limit int) ([]PRRevi
 		if left == 0 {
 			break
 		}
+		// A reply the kernel posted in a thread comes as a review of its own.
+		r.Comments = slices.DeleteFunc(slices.Clone(r.Comments), func(c PRComment) bool {
+			if c.Author == "" {
+				c.Author = r.Author
+			}
+			return c.Ours(login)
+		})
 		if !Reviewed(r) {
 			continue
 		}
@@ -245,6 +297,40 @@ func (c PRNote) Ours(login string) bool {
 	return login != "" && c.Author == login && c.tag() != ""
 }
 
+// Ours reports whether c is a reply the kernel posted as login in a thread.
+func (c PRComment) Ours(login string) bool {
+	return login != "" && c.Author == login && (c.Reply != "" || replyOf(c.Body) != "")
+}
+
+func threadTag(laneID string, round int, thread int64) string {
+	return fmt.Sprintf("%slane=%s round=%d thread=%d -->", replyMarker, laneID, round, thread)
+}
+
+// ThreadReplied reports whether st holds the kernel's reply, posted as
+// login, in thread for lane laneID's round.
+func ThreadReplied(st *PRStatus, laneID string, round int, thread int64, login string) bool {
+	tag := threadTag(laneID, round, thread)
+	for _, r := range st.Reviews {
+		for _, c := range r.Comments {
+			if c.Author == "" {
+				c.Author = r.Author
+			}
+			if c.Ours(login) && c.Thread() == thread && (c.Reply == tag || c.Reply == "" && replyOf(c.Body) == tag) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ThreadReplyBody is the comment carrying the worker's answer in a review
+// thread, marked as an automated agent's like FollowReply, with what looks
+// like a secret redacted.
+func ThreadReplyBody(laneID string, round int, thread int64, body string, env []string) string {
+	return fmt.Sprintf("_Automated reply from agent-kernel's AI worker on lane %s, not written by a person._\n\n%s\n\n%s",
+		laneID, clipText(strings.TrimSpace(Redact(body, env)), 6000), threadTag(laneID, round, thread))
+}
+
 // Replied reports whether st holds the kernel's reply, posted as login, for
 // lane laneID's round.
 func Replied(st *PRStatus, laneID string, round int, login string) bool {
@@ -299,7 +385,7 @@ func FollowText(f FollowFound, base string) string {
 				fmt.Fprintf(&b, "%s\n\n", quote(r.Body))
 			}
 			for _, c := range r.Comments {
-				fmt.Fprintf(&b, "On %s:%d:\n\n%s\n\n", c.Path, c.Line, quote(c.Body))
+				fmt.Fprintf(&b, "Thread %d, on %s:%d:\n\n%s\n\n", c.Thread(), c.Path, c.Line, quote(c.Body))
 			}
 			if r.rest > 0 {
 				fmt.Fprintf(&b, "(%d more inline comments of this review come in a later round.)\n\n", r.rest)
@@ -363,7 +449,29 @@ Then either:
 
 `)
 	if strings.Contains(l.FollowRound, RoundReview) {
-		b.WriteString("Your summary is posted on the PR as a reply, marked as an automated agent's, so write it for the reviewers. ")
+		seen := DecodeFollowSeen(l.FollowSeen)
+		if len(seen.Threads) > 0 {
+			ids := make([]string, len(seen.Threads))
+			for i, t := range seen.Threads {
+				ids[i] = strconv.FormatInt(t.ID, 10)
+			}
+			fmt.Fprintf(&b, `Answer each review thread in your complete call's thread_replies, exactly one entry per thread: `+
+				`threads %s. Each entry has the thread's id, a body and resolve. After the kernel pushes, it posts each `+
+				`body as a reply in its thread under the user's GitHub account, marked as an automated agent's, and `+
+				`resolves the threads you mark resolve. Set resolve true only when your pushed change addresses the `+
+				`thread. For a question, a disagreement or a decision still open, set resolve false and say so in the `+
+				`reply, or ask with needs_decision for anything only the user can settle.
+
+Write each reply for the reviewer with the write-like-me skill when available. Otherwise read $WRITE_LIKE_ME_RULES if set, `+
+				`or ~/write-like-me.md. Keep it short and plain: say what changed, or why nothing did. No em-dashes, and `+
+				`no semicolons outside code. Leave out lane ids, branch names, worktree paths, status notes and your `+
+				`summary, which reviewers don't need. A rejected reply comes back like a failed check and uses the same retry budget.
+
+`, strings.Join(ids, ", "))
+		}
+		if seen.Summarized() {
+			b.WriteString("Your summary is posted on the PR as a reply, marked as an automated agent's, so write it for the reviewers. ")
+		}
 	}
 	b.WriteString("Do not push, comment on the PR, resolve threads or merge yourself.\n\n")
 	if l.FollowBrief != "" {
@@ -410,6 +518,80 @@ func (g GH) PostComment(ctx context.Context, dir, prURL, body string) error {
 		err = fmt.Errorf("%w: %v", ErrRateLimited, err)
 	}
 	return err
+}
+
+// ReplyThread adds body to a review thread, under the comment that starts it.
+func (g GH) ReplyThread(ctx context.Context, dir, prURL string, thread int64, body string) error {
+	host, repo, n, err := ParsePRURL(prURL)
+	if err != nil {
+		return err
+	}
+	_, err = g.run(ctx, dir, "api", "--hostname", host, "--method", "POST",
+		fmt.Sprintf("repos/%s/pulls/%d/comments/%d/replies", repo, n, thread), "-f", "body="+body)
+	if err != nil && rateLimited(err.Error()) {
+		err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+	}
+	return err
+}
+
+const (
+	threadsQuery = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved comments(first: 1) { nodes { databaseId } } }
+      }
+    }
+  }
+}`
+	resolveMutation = `mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }`
+)
+
+// ResolveThread resolves the review thread whose first comment is thread,
+// with GitHub's GraphQL API. One resolved already is left alone, so a retry
+// after a crash touches it once.
+func (g GH) ResolveThread(ctx context.Context, dir, prURL string, thread int64) error {
+	host, repo, n, err := ParsePRURL(prURL)
+	if err != nil {
+		return err
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	wrap := func(err error) error {
+		if err != nil && rateLimited(err.Error()) {
+			err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+		}
+		return err
+	}
+	out, err := g.run(ctx, dir, "api", "graphql", "--hostname", host, "--paginate", "-f", "query="+threadsQuery,
+		"-f", "owner="+owner, "-f", "name="+name, "-F", fmt.Sprintf("number=%d", n),
+		"--jq", `.data.repository.pullRequest.reviewThreads.nodes[] | {id, resolved: .isResolved, first: .comments.nodes[0].databaseId}`)
+	if err != nil {
+		return wrap(err)
+	}
+	vals, err := jsonValues(out)
+	if err != nil {
+		return err
+	}
+	for _, v := range vals {
+		var t struct {
+			ID       string `json:"id"`
+			Resolved bool   `json:"resolved"`
+			First    int64  `json:"first"`
+		}
+		if err := json.Unmarshal(v, &t); err != nil {
+			return fmt.Errorf("parse review threads: %w", err)
+		}
+		if t.First != thread {
+			continue
+		}
+		if t.Resolved {
+			return nil
+		}
+		_, err := g.run(ctx, dir, "api", "graphql", "--hostname", host, "-f", "query="+resolveMutation, "-f", "id="+t.ID)
+		return wrap(err)
+	}
+	return fmt.Errorf("no review thread starts with comment %d on %s", thread, prURL)
 }
 
 // Login is the account gh is logged in as on host.

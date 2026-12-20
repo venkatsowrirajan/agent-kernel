@@ -1552,6 +1552,7 @@ func workerCmd(args []string) error {
 	summary := fs.String("summary", "", "complete: what you changed; for a report task, your findings")
 	prTitle := fs.String("pr-title", "", "complete: PR title for reviewers (pr delivery only)")
 	prBody := fs.String("pr-body", "", "complete: PR description with Testing Done and exact commands (pr delivery only)")
+	threadReplies := fs.String("thread-replies", "", `complete, in a review follow-up round: a JSON list of {"id", "body", "resolve"}, one per new review thread`)
 	noChange := fs.Bool("no-change", false, "complete: the task needs no change; -summary says why")
 	findings := fs.String("findings", "", "request_changes: what the worker must fix")
 	var severe multi
@@ -1606,6 +1607,11 @@ func workerCmd(args []string) error {
 				d.PRBody = prBody
 			}
 		})
+		if *threadReplies != "" {
+			if err := json.Unmarshal([]byte(*threadReplies), &d.ThreadReplies); err != nil {
+				return fmt.Errorf("-thread-replies: %w", err)
+			}
+		}
 		ids, err := parseIDs(*used)
 		if err != nil {
 			return err

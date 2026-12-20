@@ -25,12 +25,13 @@ type ReasonIn struct {
 }
 
 type SummaryIn struct {
-	PRTitle      *string  `json:"pr_title,omitempty" jsonschema:"PR title for reviewers, required with pr_body for an initial pr delivery"`
-	PRBody       *string  `json:"pr_body,omitempty" jsonschema:"PR description in the user's voice: prose explaining what changed and why, then Testing Done with exact commands run. Required for an initial pr delivery. On a code follow-up, omit both fields to keep the current description"`
-	Summary      string   `json:"summary" jsonschema:"what you changed, in a few sentences; for a report task, your findings in full; with no_change, why no change is needed"`
-	NoChange     bool     `json:"no_change,omitempty" jsonschema:"set when the task needs no change (already done, or not a real problem) and you committed nothing"`
-	MemoryUsed   []int64  `json:"memory_used,omitempty" jsonschema:"ids of the memory notes in your brief that you relied on and found true"`
-	SideFindings []string `json:"side_findings,omitempty" jsonschema:"problems you saw outside your task and did not fix, one per entry, each in a sentence or two (at most 5)"`
+	PRTitle       *string             `json:"pr_title,omitempty" jsonschema:"PR title for reviewers, required with pr_body for an initial pr delivery"`
+	PRBody        *string             `json:"pr_body,omitempty" jsonschema:"PR description in the user's voice: prose explaining what changed and why, then Testing Done with exact commands run. Required for an initial pr delivery. On a code follow-up, omit both fields to keep the current description"`
+	Summary       string              `json:"summary" jsonschema:"what you changed, in a few sentences; for a report task, your findings in full; with no_change, why no change is needed"`
+	NoChange      bool                `json:"no_change,omitempty" jsonschema:"set when the task needs no change (already done, or not a real problem) and you committed nothing"`
+	MemoryUsed    []int64             `json:"memory_used,omitempty" jsonschema:"ids of the memory notes in your brief that you relied on and found true"`
+	SideFindings  []string            `json:"side_findings,omitempty" jsonschema:"problems you saw outside your task and did not fix, one per entry, each in a sentence or two (at most 5)"`
+	ThreadReplies []store.ThreadReply `json:"thread_replies,omitempty" jsonschema:"in a follow-up round on review comments: exactly one reply for each new review thread in your brief, which the kernel posts in the thread after it pushes"`
 }
 
 type RememberIn struct {
@@ -193,7 +194,7 @@ func NewServer(k Kernel, version string) (*mcp.Server, error) {
 		"For a report task, pass your findings as the summary. If the task needs no change, commit nothing and set no_change."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SummaryIn) (*mcp.CallToolResult, Ack, error) {
 			return declare(Declaration{Kind: Complete, Note: in.Summary, NoChange: in.NoChange, MemoryUsed: in.MemoryUsed,
-				SideFindings: in.SideFindings, PRTitle: in.PRTitle, PRBody: in.PRBody}, endTurn)
+				SideFindings: in.SideFindings, PRTitle: in.PRTitle, PRBody: in.PRBody, ThreadReplies: in.ThreadReplies}, endTurn)
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: Fail, Description: "Report that the task cannot be done, and why."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ReasonIn) (*mcp.CallToolResult, Ack, error) {

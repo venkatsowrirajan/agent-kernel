@@ -61,6 +61,9 @@ type Declaration struct {
 	SideFindings []string `json:"side_findings,omitempty"`
 	PRTitle      *string  `json:"pr_title,omitempty"`
 	PRBody       *string  `json:"pr_body,omitempty"`
+	// ThreadReplies (complete, in a review follow-up round): one answer per
+	// new review thread, which the kernel posts in the thread after the push.
+	ThreadReplies []store.ThreadReply `json:"thread_replies,omitempty"`
 }
 
 // ErrStale means the token does not belong to the lane's current, unended
@@ -184,6 +187,9 @@ func Declare(s *store.Store, now int64, token string, d Declaration) (int64, err
 		if (l.PRURL == "" || hasPR) && (d.PRTitle == nil || d.PRBody == nil) {
 			return 0, errors.New("complete for pr delivery requires both pr_title and pr_body")
 		}
+	}
+	if d.ThreadReplies != nil && (d.Kind != Complete || l.Pack != lane.KindDev || !strings.Contains(l.FollowRound, "review")) {
+		return 0, errors.New("thread_replies are only for complete in a follow-up round on review comments")
 	}
 	if judge && (d.Kind != Complete || d.Judgement == nil) {
 		return 0, errors.New("you are judging: call one of your verdict tools, or undecided")

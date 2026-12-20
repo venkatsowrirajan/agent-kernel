@@ -128,11 +128,25 @@ type PRReview struct {
 	rest int
 }
 
+// PRComment is an inline review comment. ReplyTo is the first comment of
+// its thread when it answers one, and Reply is the kernel's reply tag in the
+// whole body, which Body may be clipped short of.
 type PRComment struct {
-	ID   int64  `json:"id,omitempty"`
-	Path string `json:"path,omitempty"`
-	Line int    `json:"line,omitempty"`
-	Body string `json:"body"`
+	ID      int64  `json:"id,omitempty"`
+	Author  string `json:"author,omitempty"`
+	ReplyTo int64  `json:"reply_to,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Body    string `json:"body"`
+	Reply   string `json:"reply,omitempty"`
+}
+
+// Thread is the id of the review thread c is in: its first comment's.
+func (c PRComment) Thread() int64 {
+	if c.ReplyTo != 0 {
+		return c.ReplyTo
+	}
+	return c.ID
 }
 
 // Clips on what a read keeps of forge text, so one PR can't fill ak.db.
@@ -228,8 +242,8 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 	case pr.State != "open":
 		st.State = "CLOSED"
 	}
-	// Comments come first: a closed or merged PR's still say which replies
-	// the kernel posted.
+	// Comments and reviews come first: a closed or merged PR's still say
+	// which replies the kernel posted.
 	if err := each(fmt.Sprintf("%s/issues/%d/comments?per_page=100", r, n),
 		`.[] | {id, author: .user.login, body}`, func(v json.RawMessage) error {
 			var c PRNote
@@ -239,6 +253,42 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 			c.Reply = replyOf(c.Body)
 			c.Body = clipText(strings.TrimSpace(c.Body), maxCommentText)
 			st.Comments = append(st.Comments, c)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	// Reviews too: a thread holds the kernel's replies there.
+	byID := map[int64]int{}
+	if err := each(fmt.Sprintf("%s/pulls/%d/reviews?per_page=100", r, n),
+		`.[] | {id, author: .user.login, state, commit_id, body}`, func(v json.RawMessage) error {
+			var rv PRReview
+			if err := json.Unmarshal(v, &rv); err != nil {
+				return err
+			}
+			rv.Body = clipText(strings.TrimSpace(rv.Body), maxReviewText)
+			byID[rv.ID] = len(st.Reviews)
+			st.Reviews = append(st.Reviews, rv)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	if err := each(fmt.Sprintf("%s/pulls/%d/comments?per_page=100", r, n),
+		`.[] | {id, author: .user.login, reply_to: .in_reply_to_id, review: .pull_request_review_id, path, `+
+			`line: (.line // .original_line), body}`, func(v json.RawMessage) error {
+			var c struct {
+				Review int64 `json:"review"`
+				PRComment
+			}
+			if err := json.Unmarshal(v, &c); err != nil {
+				return err
+			}
+			i, ok := byID[c.Review]
+			if !ok {
+				return nil
+			}
+			c.Reply = replyOf(c.Body)
+			c.Body = clipText(strings.TrimSpace(c.Body), maxCommentText)
+			st.Reviews[i].Comments = append(st.Reviews[i].Comments, c.PRComment)
 			return nil
 		}); err != nil {
 		return nil, err
@@ -307,39 +357,6 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 	// poller compares that with the lane's own base before counting them.
 	st.Required, st.RequiredKnown = requiredChecks(one, each, r, st.Base)
 
-	byID := map[int64]int{}
-	if err := each(fmt.Sprintf("%s/pulls/%d/reviews?per_page=100", r, n),
-		`.[] | {id, author: .user.login, state, commit_id, body}`, func(v json.RawMessage) error {
-			var rv PRReview
-			if err := json.Unmarshal(v, &rv); err != nil {
-				return err
-			}
-			rv.Body = clipText(strings.TrimSpace(rv.Body), maxReviewText)
-			byID[rv.ID] = len(st.Reviews)
-			st.Reviews = append(st.Reviews, rv)
-			return nil
-		}); err != nil {
-		return nil, err
-	}
-	if err := each(fmt.Sprintf("%s/pulls/%d/comments?per_page=100", r, n),
-		`.[] | {id, review: .pull_request_review_id, path, line: (.line // .original_line), body}`, func(v json.RawMessage) error {
-			var c struct {
-				Review int64 `json:"review"`
-				PRComment
-			}
-			if err := json.Unmarshal(v, &c); err != nil {
-				return err
-			}
-			i, ok := byID[c.Review]
-			if !ok {
-				return nil
-			}
-			c.Body = clipText(strings.TrimSpace(c.Body), maxCommentText)
-			st.Reviews[i].Comments = append(st.Reviews[i].Comments, c.PRComment)
-			return nil
-		}); err != nil {
-		return nil, err
-	}
 	return st, nil
 }
 

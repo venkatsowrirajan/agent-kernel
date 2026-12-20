@@ -171,6 +171,10 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 				l.ReviewedHead = ""
 				l.PRTitle, l.PRBody = d.PRTitle, d.PRBody
 			}
+			// Like the PR text, a retry that omits them keeps the round's.
+			if d.ThreadReplies != nil {
+				l.ThreadReplies = d.ThreadReplies
+			}
 			if err := sv.sideFindings(tx, l, r, d.SideFindings); err != nil {
 				return err
 			}

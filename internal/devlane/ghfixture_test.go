@@ -164,9 +164,9 @@ func TestFollowRecordedOverTime(t *testing.T) {
 	if st := read(); st.State != "MERGED" {
 		t.Fatalf("%+v", st)
 	}
-	// A merged PR is two calls: its runs don't matter, but its comments
-	// say what the kernel replied.
-	if after, _ := os.ReadFile(log); strings.Count(string(after), "\n")-strings.Count(string(before), "\n") != 2 {
+	// A merged PR is four calls: its runs don't matter, but its comments
+	// and its threads say what the kernel replied.
+	if after, _ := os.ReadFile(log); strings.Count(string(after), "\n")-strings.Count(string(before), "\n") != 4 {
 		t.Fatalf("gh calls:\n%s", after[len(before):])
 	}
 	script.edit(r+"pulls/211", "pull.json", `.state = "closed" | .merged = false`)

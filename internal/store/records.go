@@ -47,6 +47,9 @@ type Lane struct {
 	Summary string
 	PRTitle *string
 	PRBody  *string
+	// ThreadReplies are the worker's pending answers to the review threads
+	// of a follow-up round, cleared once the round ends.
+	ThreadReplies []ThreadReply
 	// VerifyStep is what a verifying lane waits on: "" (nothing yet), checks,
 	// review, or judge (the judge deciding on a review). VerifyRound counts
 	// the steps started, so the result of an older one is ignored.
@@ -127,6 +130,13 @@ type Lane struct {
 	FirstCheck string
 }
 
+// ThreadReply is a worker's answer to one review thread on its PR.
+type ThreadReply struct {
+	ID      int64  `json:"id" jsonschema:"the thread's id from the brief, or the id of one of its new comments"`
+	Body    string `json:"body" jsonschema:"the reply, short and plain: what changed, or why nothing did"`
+	Resolve bool   `json:"resolve,omitempty" jsonschema:"true only when your pushed change addresses the thread"`
+}
+
 // Finding is one of a reviewer's findings.
 type Finding struct {
 	Where    string `json:"where,omitempty" jsonschema:"file:line, if the finding has one"`
@@ -138,11 +148,11 @@ const laneCols = `id, pack, title, task, repo, base_branch, branch, worktree, wo
 	current_run_id, relaunches, verify_attempts, not_before, feedback, pr_url, outcome_reason, created_at, updated_at, delivery,
 	report, checks, no_checks, review, summary, verify_step, verify_round, checked_head, reviewed_head, review_lane, review_of,
 	start_at, verdict, verify_head, origin_url, push_url, handoff_url, harness, severities, findings, judge_of, judge,
-	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body`
+	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, thread_replies`
 
 func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	var l Lane
-	var checks, findings, cycle string
+	var checks, findings, cycle, replies string
 	err := sc.Scan(&l.ID, &l.Pack, &l.Title, &l.Task, &l.Repo, &l.BaseBranch, &l.Branch, &l.Worktree, &l.WorktreeState,
 		&l.State, &l.ParkedReason, &l.CurrentRunID, &l.Relaunches, &l.VerifyAttempts, &l.NotBefore, &l.Feedback,
 		&l.PRURL, &l.OutcomeReason, &l.CreatedAt, &l.UpdatedAt, &l.Delivery, &l.Report, &checks, &l.NoChecks, &l.Review,
@@ -150,7 +160,7 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 		&l.Verdict, &l.VerifyHead, &l.OriginURL, &l.PushURL, &l.HandoffURL, &l.Harness,
 		&l.Severities, &findings, &l.JudgeOf, &l.Judge, &l.ProceedVerdict, &l.PR,
 		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.FirstCheck,
-		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody)
+		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &replies)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -162,6 +172,9 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	}
 	if err == nil && cycle != "" {
 		err = json.Unmarshal([]byte(cycle), &l.ReviewCycle)
+	}
+	if err == nil && replies != "" {
+		err = json.Unmarshal([]byte(replies), &l.ThreadReplies)
 	}
 	return &l, err
 }
@@ -180,6 +193,13 @@ func findingsJSON(f []Finding) string {
 	return toJSON(f)
 }
 
+func threadRepliesJSON(r []ThreadReply) string {
+	if len(r) == 0 {
+		return ""
+	}
+	return toJSON(r)
+}
+
 func InsertLane(q Q, l *Lane) error {
 	if l.Delivery == "" {
 		l.Delivery = "pr"
@@ -191,7 +211,7 @@ func InsertLane(q Q, l *Lane) error {
 		l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.ReviewOf, l.StartAt, l.Verdict,
 		l.VerifyHead, l.OriginURL, l.PushURL, l.HandoffURL, l.Harness, l.Severities, findingsJSON(l.Findings), l.JudgeOf,
 		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.FirstCheck,
-		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody)
+		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, threadRepliesJSON(l.ThreadReplies))
 	return err
 }
 
@@ -210,13 +230,13 @@ func SaveLane(q Q, l *Lane, now int64) error {
 		checks = ?, no_checks = ?, review = ?, summary = ?, verify_step = ?, verify_round = ?, checked_head = ?,
 		reviewed_head = ?, review_lane = ?, verdict = ?, verify_head = ?, findings = ?, proceed_verdict = ?, start_at = ?,
 		follow = ?, follow_rounds = ?, follow_round = ?, follow_seen = ?, follow_brief = ?, follow_end = ?, follow_total = ?,
-		skills = ?, skills_repo = ?, first_check = ?, review_harness = ?, review_model = ?, review_reasoning_effort = ?, review_cycle = ?, pr_title = ?, pr_body = ?, updated_at = ? WHERE id = ?`,
+		skills = ?, skills_repo = ?, first_check = ?, review_harness = ?, review_model = ?, review_reasoning_effort = ?, review_cycle = ?, pr_title = ?, pr_body = ?, thread_replies = ?, updated_at = ? WHERE id = ?`,
 		l.Worktree, l.WorktreeState, l.State, l.ParkedReason, l.CurrentRunID, l.Relaunches,
 		l.VerifyAttempts, l.NotBefore, l.Feedback, l.ID, l.PRURL, l.PRURL, l.OutcomeReason, l.Report,
 		checksJSON(l.Checks), l.NoChecks, l.Review, l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead,
 		l.ReviewedHead, l.ReviewLane, l.Verdict, l.VerifyHead, findingsJSON(l.Findings), l.ProceedVerdict, l.StartAt,
 		l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal,
-		l.Skills, l.SkillsRepo, l.FirstCheck, l.ReviewHarness, l.ReviewModel, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.PRTitle, l.PRBody, l.UpdatedAt, l.ID)
+		l.Skills, l.SkillsRepo, l.FirstCheck, l.ReviewHarness, l.ReviewModel, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.PRTitle, l.PRBody, threadRepliesJSON(l.ThreadReplies), l.UpdatedAt, l.ID)
 	if err != nil {
 		return err
 	}

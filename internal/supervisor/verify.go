@@ -291,7 +291,7 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 		if st.Kind == app.Follow {
 			return sv.followOn(tx, l, summary, d.Head)
 		}
-		l.FollowRound, l.FollowBrief = "", ""
+		l.FollowRound, l.FollowBrief, l.ThreadReplies = "", "", nil
 		return nil
 	}, nil
 }
@@ -358,6 +358,9 @@ func (sv *Supervisor) startDelivery(evID int64, l store.Lane, summary string) {
 
 func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lane, summary string) (r deliverResult) {
 	if r.reject = devlane.DescriptionReject(l); r.reject.Feedback != "" {
+		return r
+	}
+	if r.reject = devlane.ThreadRepliesReject(l); r.reject.Feedback != "" {
 		return r
 	}
 	if r.head, r.reject, r.err = devlane.Precheck(ctx, l); r.err != nil || r.reject.Feedback != "" {

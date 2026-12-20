@@ -38,7 +38,7 @@
 
 - Every PR is its own set of `gh api` calls, several per read, and nothing batches them across PRs. Many followed PRs in one repo use the rate limit faster than one GraphQL query would.
 - Every review and conversation comment counts, bots' included, so a chatty bot spends fix rounds. Comments the kernel posted itself are skipped by their marker and author, so a gh login that can't read `gh api user` (a GitHub App installation token) fails every read of a followed PR.
-- The kernel posts the worker's reply as one PR comment, not in the review thread, and resolves no threads.
+- A thread reply or resolve that GitHub refuses isn't retried. The captain sees it in the catch-up and the thread stays as it is.
 - The reply's secret redaction knows common token formats and the supervisor's own secret-named variables. A secret in another shape, or a short one, can still reach the PR.
 - `ak follow` on an older lane takes everything the PR already shows as handled; only what comes after starts a round.
 - Turning following off for a repo applies to lanes delivered after that. A lane already following goes on until `ak follow LANE -off`.

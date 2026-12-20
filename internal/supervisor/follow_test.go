@@ -25,6 +25,45 @@ type followForge struct {
 	logRead []int64
 	postErr error
 	logins  int
+	// Thread replies as GitHub shows them, the resolve calls made and the
+	// threads resolved.
+	threadPosts []devlane.PRComment
+	resolveRuns []int64
+	resolved    map[int64]bool
+	replyErr    error
+	resolveErr  error
+}
+
+func (f *followForge) ReplyThread(ctx context.Context, dir, prURL string, thread int64, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.replyErr != nil {
+		return f.replyErr
+	}
+	c := devlane.PRComment{ID: int64(7000 + len(f.threadPosts)), Author: "kernel-bot", ReplyTo: thread, Body: body}
+	f.threadPosts = append(f.threadPosts, c)
+	if st := f.st[prURL]; st != nil {
+		st.Reviews = append(st.Reviews, devlane.PRReview{ID: int64(8000 + len(f.threadPosts)), Author: "kernel-bot",
+			State: "COMMENTED", Comments: []devlane.PRComment{c}})
+	}
+	return nil
+}
+
+func (f *followForge) ResolveThread(ctx context.Context, dir, prURL string, thread int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.resolveErr != nil {
+		return f.resolveErr
+	}
+	if f.resolved[thread] {
+		return nil
+	}
+	if f.resolved == nil {
+		f.resolved = map[int64]bool{}
+	}
+	f.resolved[thread] = true
+	f.resolveRuns = append(f.resolveRuns, thread)
+	return nil
 }
 
 func (f *followForge) FailedLog(ctx context.Context, dir, prURL string, runID int64) (string, error) {
@@ -100,7 +139,7 @@ func (e *env) following(ff *followForge) (*store.Lane, string, *stub.Run) {
 func (e *env) round(ff *followForge, l *store.Lane, r *stub.Run, file, summary string) string {
 	e.t.Helper()
 	e.hook(r, adapter.HookBusy)
-	d := worker.Declaration{Kind: worker.Complete, Note: summary}
+	d := worker.Declaration{Kind: worker.Complete, Note: summary, ThreadReplies: e.answerAll(l)}
 	if file == "" {
 		d.NoChange = true
 	} else {
@@ -134,11 +173,26 @@ func (e *env) waitRound(ff *followForge, l *store.Lane, r *stub.Run, file, summa
 	st.Comments, st.Reviews = ff.st[l.PRURL].Comments, ff.st[l.PRURL].Reviews
 	ff.mu.Unlock()
 	ff.set(l.PRURL, st)
-	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: summary})
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: summary, ThreadReplies: e.answerAll(l)})
 	e.tick()
 	e.waitForge()
 	e.forgeTick()
 	e.tick()
+}
+
+// answerAll is a plain reply to each review thread of l's round, none of
+// them resolved, as a worker must send.
+func (e *env) answerAll(l *store.Lane) []store.ThreadReply {
+	e.t.Helper()
+	v := e.lane(l.ID)
+	if !strings.Contains(v.FollowRound, devlane.RoundReview) {
+		return nil
+	}
+	var out []store.ThreadReply
+	for _, th := range devlane.DecodeFollowSeen(v.FollowSeen).Threads {
+		out = append(out, store.ThreadReply{ID: th.ID, Body: "Looked at it."})
+	}
+	return out
 }
 
 func (e *env) recorded(kind, laneID string) int {

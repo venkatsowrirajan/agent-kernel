@@ -31,6 +31,10 @@ import (
 // SourceForge marks a decision the forge poller raised.
 const SourceForge = "forge"
 
+// AuditReplyFailed is the audit action for a thread reply the kernel couldn't
+// post or a thread it couldn't resolve, which the catch-up shows the captain.
+const AuditReplyFailed = "pr_reply_failed"
+
 const (
 	forgeParallel   = 2 // PR reads at once
 	forgeTimeout    = 2 * time.Minute
@@ -58,9 +62,21 @@ type followJob struct {
 	head    string
 	seen    devlane.FollowSeen
 	replies []store.Effect
-	posted  []store.Effect   // reply effects now on the PR
-	logs    map[int64]string // by run id
-	notes   []string         // what failed, for the log
+	// Thread replies and resolves owed, and the thread replies already done,
+	// by idempotency key.
+	threads  []store.Effect
+	resolves []store.Effect
+	answered map[string]bool
+	posted   []store.Effect   // reply effects now on the PR
+	failed   []failedEffect   // thread effects that failed, for the captain
+	logs     map[int64]string // by run id
+	notes    []string         // what failed, for the log
+}
+
+// failedEffect is a thread reply or resolve the forge refused.
+type failedEffect struct {
+	effect store.Effect
+	why    string
 }
 
 func (j *forgeJob) ended() bool {
@@ -251,6 +267,16 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 		if job.follow != nil {
 			for _, e := range job.follow.posted {
 				if err := store.FinishEffect(tx, now, e.ID, "done", l.PRURL, e.Detail); err != nil {
+					return err
+				}
+			}
+			for _, x := range job.follow.failed {
+				if err := store.FinishEffect(tx, now, x.effect.ID, "failed", "", x.effect.Detail); err != nil {
+					return err
+				}
+				msg := clipLine(fmt.Sprintf("%s on %s; post or resolve it yourself if it still matters", x.why, l.PRURL), 600)
+				sv.logf("lane %s: %s", l.ID, msg)
+				if err := sv.audit(tx, l, 0, 0, AuditReplyFailed, msg); err != nil {
 					return err
 				}
 			}
@@ -803,9 +829,18 @@ func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
 	if err != nil {
 		return err
 	}
+	fj.answered = map[string]bool{}
 	for _, e := range effs {
-		if e.Kind == "reply" && e.Status == "intent" {
+		switch {
+		case e.Kind == effThreadReply && e.Status == "done":
+			fj.answered[e.IdemKey] = true
+		case e.Status != "intent":
+		case e.Kind == "reply":
 			fj.replies = append(fj.replies, e)
+		case e.Kind == effThreadReply:
+			fj.threads = append(fj.threads, e)
+		case e.Kind == effThreadResolve:
+			fj.resolves = append(fj.resolves, e)
 		}
 	}
 	sv.startForgeJob(w, l, fj)
@@ -829,6 +864,7 @@ func (fj *followJob) run(ctx context.Context, f devlane.PRFollower, dir, prURL s
 		}
 		fj.posted = append(fj.posted, e)
 	}
+	fj.answer(ctx, f, dir, prURL, st)
 	// A parked lane acts on no failure, so it needs no logs.
 	if st.State != "OPEN" || fj.lane.State != string(lane.Following) {
 		return
@@ -845,6 +881,77 @@ func (fj *followJob) run(ctx context.Context, f devlane.PRFollower, dir, prURL s
 			continue
 		}
 		fj.logs[x.RunID] = log
+	}
+}
+
+// Effect kinds for a review round's thread replies and resolves. Their keys
+// end in round:thread, and a resolve's matches its reply's but for the kind.
+const (
+	effThreadReply   = "thread_reply"
+	effThreadResolve = "thread_resolve"
+)
+
+func threadKey(kind, laneID string, round int, thread int64) string {
+	return fmt.Sprintf("%s:%s:%d:%d", kind, laneID, round, thread)
+}
+
+// parseThreadKey reads the round and thread from a thread effect's key.
+func parseThreadKey(e store.Effect, laneID string) (int, int64, bool) {
+	var round int
+	var thread int64
+	_, err := fmt.Sscanf(e.IdemKey, e.Kind+":"+laneID+":%d:%d", &round, &thread)
+	return round, thread, err == nil
+}
+
+// answer posts the thread replies the lane owes, each unless the thread
+// already holds it from before a crash, then resolves the threads whose
+// reply is on the PR and the worker marked resolve. A rate limit or a
+// supervisor stopping leaves an effect for the next read. Any other failure
+// is the captain's to see, and fails nothing else.
+func (fj *followJob) answer(ctx context.Context, f devlane.PRFollower, dir, prURL string, st *devlane.PRStatus) {
+	retry := func(err error) bool { return errors.Is(err, devlane.ErrRateLimited) || ctx.Err() != nil }
+	failedReply := map[string]bool{}
+	for _, e := range fj.threads {
+		round, thread, ok := parseThreadKey(e, fj.lane.ID)
+		if !ok {
+			continue
+		}
+		if !devlane.ThreadReplied(st, fj.lane.ID, round, thread, fj.login) {
+			if err := f.ReplyThread(ctx, dir, prURL, thread, e.Detail); err != nil {
+				if retry(err) {
+					fj.notes = append(fj.notes, fmt.Sprintf("replying in thread %d, to retry on the next read: %v", thread, err))
+				} else {
+					fj.failed = append(fj.failed, failedEffect{e, fmt.Sprintf("posting the worker's reply in thread %d failed: %v", thread, err)})
+					failedReply[e.IdemKey] = true
+				}
+				continue
+			}
+		}
+		fj.posted = append(fj.posted, e)
+		fj.answered[e.IdemKey] = true
+	}
+	for _, e := range fj.resolves {
+		_, thread, ok := parseThreadKey(e, fj.lane.ID)
+		if !ok {
+			continue
+		}
+		reply := effThreadReply + strings.TrimPrefix(e.IdemKey, effThreadResolve)
+		switch {
+		case failedReply[reply]:
+			fj.failed = append(fj.failed, failedEffect{e, fmt.Sprintf("thread %d was left open, since its reply didn't post", thread)})
+			continue
+		case !fj.answered[reply]:
+			continue // its reply waits for the next read
+		}
+		if err := f.ResolveThread(ctx, dir, prURL, thread); err != nil {
+			if retry(err) {
+				fj.notes = append(fj.notes, fmt.Sprintf("resolving thread %d, to retry on the next read: %v", thread, err))
+			} else {
+				fj.failed = append(fj.failed, failedEffect{e, fmt.Sprintf("resolving thread %d failed: %v", thread, err)})
+			}
+			continue
+		}
+		fj.posted = append(fj.posted, e)
 	}
 }
 
@@ -957,7 +1064,9 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 		return sv.step(tx, l, 0, 0, app.Step{Kind: app.Ask, Detail: fmt.Sprintf("%d fix rounds used", limit)})
 	}
 	found.Mark(&seen)
+	found.Round(&seen)
 	l.FollowSeen = seen.Encode()
+	l.ThreadReplies = nil
 	l.FollowRounds++
 	l.FollowTotal++
 	l.FollowRound = found.Kinds()
@@ -1023,19 +1132,46 @@ func (sv *Supervisor) roundPREnded(l *store.Lane, state string) (app.Step, app.C
 // review round. pushed is the head the round delivered, "" for no change.
 func (sv *Supervisor) followOn(tx *sql.Tx, l *store.Lane, summary, pushed string) error {
 	if strings.Contains(l.FollowRound, devlane.RoundReview) {
-		e, err := store.EnsureEffect(tx, sv.now(), l.ID, "reply", fmt.Sprintf("reply:%s:%d", l.ID, l.FollowTotal))
-		if err != nil {
-			return err
+		owe := func(kind, key string, detail func() string) error {
+			e, err := store.EnsureEffect(tx, sv.now(), l.ID, kind, key)
+			if err != nil || e.Status != "intent" {
+				return err
+			}
+			return store.FinishEffect(tx, sv.now(), e.ID, "intent", "", detail())
 		}
-		if e.Status == "intent" {
-			body := devlane.FollowReply(l.ID, l.FollowTotal, summary, pushed, os.Environ())
-			if err := store.FinishEffect(tx, sv.now(), e.ID, "intent", "", body); err != nil {
+		seen := devlane.DecodeFollowSeen(l.FollowSeen)
+		if seen.Summarized() {
+			if err := owe("reply", fmt.Sprintf("reply:%s:%d", l.ID, l.FollowTotal), func() string {
+				return devlane.FollowReply(l.ID, l.FollowTotal, summary, pushed, os.Environ())
+			}); err != nil {
 				return err
 			}
 		}
+		// ThreadRepliesReject passed them, so each thread has one.
+		replies := devlane.RoundReplies(l)
+		for _, t := range seen.Threads {
+			r, ok := replies[t.ID]
+			if !ok {
+				continue
+			}
+			if err := owe(effThreadReply, threadKey(effThreadReply, l.ID, l.FollowTotal, t.ID), func() string {
+				return devlane.ThreadReplyBody(l.ID, l.FollowTotal, t.ID, r.Body, os.Environ())
+			}); err != nil {
+				return err
+			}
+			if r.Resolve {
+				if err := owe(effThreadResolve, threadKey(effThreadResolve, l.ID, l.FollowTotal, t.ID), func() string {
+					return fmt.Sprintf("resolve thread %d", t.ID)
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		seen.Threads, seen.Notes = nil, false
+		l.FollowSeen = seen.Encode()
 	}
-	l.FollowRound, l.FollowBrief = "", ""
-	// Read again soon: to post the reply and see what the push started.
+	l.FollowRound, l.FollowBrief, l.ThreadReplies = "", "", nil
+	// Read again soon: to post the replies and see what the push started.
 	return store.ReopenForgePR(tx, l.ID)
 }
 
@@ -1046,6 +1182,9 @@ func (sv *Supervisor) followNoChange(l *store.Lane, summary string) (app.Step, a
 	head, err := DeliveredHead(sv.S.DB, l.ID)
 	if err != nil {
 		return app.Step{}, nil, err
+	}
+	if rej := devlane.ThreadRepliesReject(l); rej.Feedback != "" {
+		return sv.verifyReject(l, rej.Feedback, rej.Reason)
 	}
 	rej, err := devlane.ConfirmFollowNoChange(l, head)
 	if err != nil {
@@ -1065,7 +1204,7 @@ func (sv *Supervisor) followNoChange(l *store.Lane, summary string) (app.Step, a
 	return app.Step{Kind: app.NoChange, Result: "no change needed", Detail: summary}, func(tx *sql.Tx) error {
 		l.Feedback = ""
 		resetReviewBudget(l)
-		l.PRTitle, l.PRBody = nil, nil
+		l.PRTitle, l.PRBody, l.ThreadReplies = nil, nil, nil
 		l.FollowRound, l.FollowBrief, l.Report = "", "", summary
 		return nil
 	}, nil

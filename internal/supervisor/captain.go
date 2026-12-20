@@ -727,7 +727,7 @@ func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcom
 				}
 				l.FollowRounds = 0
 			}
-			l.FollowRound, l.FollowBrief = devlane.RoundSteer, ""
+			l.FollowRound, l.FollowBrief, l.ThreadReplies = devlane.RoundSteer, "", nil
 			l.FollowTotal++
 			l.VerifyAttempts, l.Relaunches, l.NotBefore, l.Feedback, l.OutcomeReason = 0, 0, 0, "", ""
 			return sv.move(tx, l, lane.FollowUp, lane.Captain, ev.ID, 0, "steer")

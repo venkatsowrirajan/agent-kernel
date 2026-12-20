@@ -97,14 +97,18 @@ func TestPRStatusMerged(t *testing.T) {
 	gh, log := fakeGH(t, map[string]string{
 		"repos/o/r/pulls/3":                        `{"state":"closed","merged":true,"head":"abc","branch":"ak/l1","base":"main","mergeable":null}`,
 		"repos/o/r/issues/3/comments?per_page=100": `{"id":9,"author":"ak","body":"done\n\n<!-- agent-kernel reply lane=l1 round=1 -->"}`,
+		"repos/o/r/pulls/3/reviews?per_page=100":   `{"id":20,"author":"ak","state":"COMMENTED","commit_id":"abc","body":""}`,
+		"repos/o/r/pulls/3/comments?per_page=100": `{"id":21,"author":"ak","reply_to":5,"review":20,"path":"a.go","line":1,` +
+			`"body":"ok\n\n<!-- agent-kernel reply lane=l1 round=2 thread=5 -->"}`,
 	})
 	st, err := gh.PRStatus(t.Context(), t.TempDir(), "https://github.com/o/r/pull/3")
-	if err != nil || st.State != "MERGED" || st.Mergeable != nil || !Replied(st, "l1", 1, "ak") {
+	if err != nil || st.State != "MERGED" || st.Mergeable != nil || !Replied(st, "l1", 1, "ak") ||
+		!ThreadReplied(st, "l1", 2, 5, "ak") {
 		t.Fatalf("%+v %v", st, err)
 	}
-	// A merged PR needs no more reads than its comments, which say what
-	// the kernel replied.
-	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 2 {
+	// A merged PR needs no more reads than its comments and threads, which
+	// say what the kernel replied.
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 4 {
 		t.Fatalf("gh calls:\n%s", b)
 	}
 }
