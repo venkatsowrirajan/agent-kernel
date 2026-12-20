@@ -326,6 +326,17 @@ func TestSnapshotUnregisteredCheckoutTodos(t *testing.T) {
 	}
 }
 
+func TestFormatTodoRepoLabel(t *testing.T) {
+	out := Format(&Report{Todos: []store.Todo{
+		{ID: 1, Text: "Cross-repo work", Ready: true},
+		{ID: 2, Text: "App work", Repo: "github.com/o/app"},
+	}})
+	if !strings.Contains(out, "#1 [ready]: Cross-repo work") ||
+		!strings.Contains(out, "#2 [waiting] github.com/o/app: App work") {
+		t.Fatalf("todo repo label:\n%s", out)
+	}
+}
+
 func TestSnapshotRepoWithoutLanes(t *testing.T) {
 	s := fixture(t)
 	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes"}); err != nil {

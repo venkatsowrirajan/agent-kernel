@@ -35,14 +35,8 @@ func (c *Service) todoRepo(repo string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	items, err := store.ListTodos(c.S.DB, "", true)
-	if err != nil {
-		return "", err
-	}
-	for _, item := range items {
-		if item.Repo == canonical {
-			return canonical, nil
-		}
+	if ok, err := store.HasTodoRepo(c.S.DB, canonical); err != nil || ok {
+		return canonical, err
 	}
 	return c.memoryRepo(repo)
 }
@@ -100,7 +94,8 @@ func normalizeTodoBlocker(blocker string) string {
 		return blocker
 	}
 	if host, repo, n, err := devlane.ParsePRURL(candidate); err == nil {
-		return fmt.Sprintf("%s://%s/%s/pull/%d", scheme, strings.ToLower(host), repo, n)
+		// Forge records keep https URLs, so an http blocker would never turn ready.
+		return fmt.Sprintf("https://%s/%s/pull/%d", strings.ToLower(host), repo, n)
 	}
 	return blocker
 }
