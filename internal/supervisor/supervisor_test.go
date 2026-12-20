@@ -1086,6 +1086,26 @@ func TestDecisionAnswerResume(t *testing.T) {
 	}
 }
 
+func TestDecisionAnswerResumeWithoutHook(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	e.declare(r1, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API?", Options: []string{"v1", "v2"},
+		Recommendation: "v2"})
+	e.tick()
+	e.want(id, "parked/decision")
+	if res := e.send(CmdAnswer, id, Command{Answer: "use v2"}); res != "answered; lane requeued" {
+		t.Fatalf("answer: %q", res)
+	}
+	e.want(id, "running")
+	r2 := e.launches(2)
+	if !r2.Spec.Resume || r2.Spec.HarnessSessionID != r1.Spec.HarnessSessionID {
+		t.Fatalf("answer did not resume the worker's conversation without a busy hook: %+v", r2.Spec)
+	}
+}
+
 func TestIdleNudgesThenPark(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
