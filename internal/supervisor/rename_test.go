@@ -1,10 +1,13 @@
 package supervisor
 
 import (
+	"bufio"
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -66,23 +69,62 @@ func TestOriginCheckTimeoutAndCache(t *testing.T) {
 	git(t, e.repo, "remote", "set-url", "origin", "https://github.com/new/r.git")
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
-	t.Setenv("GH_CHECK_LOG", calls)
-	bin := filepath.Join(dir, "gh")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf 'call\\n' >> \"$GH_CHECK_LOG\"\nsleep 60\n"), 0o700); err != nil {
+	called := filepath.Join(dir, "called")
+	if err := syscall.Mkfifo(called, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.sv.cfg.Forge, e.sv.cfg.DeliverTimeout = devlane.GH{Bin: bin}, 2*time.Second
-	oldTimeout := originCheckTimeout
-	originCheckTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { originCheckTimeout = oldTimeout })
-	start := time.Now()
-	if why := e.sv.originMoved(l); why == "" {
+	// Opened read-write, so the fake gh never blocks opening it and the
+	// reader never sees EOF between calls.
+	fifo, err := os.OpenFile(called, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fifo.Close() })
+	logged := make(chan struct{}, 8)
+	go func() {
+		r := bufio.NewReader(fifo)
+		for {
+			if _, err := r.ReadString('\n'); err != nil {
+				return
+			}
+			logged <- struct{}{}
+		}
+	}()
+	t.Setenv("GH_CHECK_LOG", calls)
+	t.Setenv("GH_CHECK_CALLED", called)
+	bin := filepath.Join(dir, "gh")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf 'call\\n' >> \"$GH_CHECK_LOG\"\nprintf 'call\\n' > \"$GH_CHECK_CALLED\"\nsleep 60\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.sv.cfg.Forge, e.sv.cfg.DeliverTimeout = devlane.GH{Bin: bin}, time.Hour
+	oldTimeout, oldCtx := originCheckTimeout, e.sv.ctx
+	originCheckTimeout = time.Hour
+	t.Cleanup(func() { originCheckTimeout, e.sv.ctx = oldTimeout, oldCtx })
+	// hung runs one check whose gh hangs and is cut off only once it has
+	// logged its call, as a timeout would. A cached check never runs gh.
+	hung := func() string {
+		ctx, cancel := context.WithCancel(context.Background())
+		e.sv.ctx = ctx
+		exited := make(chan struct{})
+		go func() {
+			defer close(exited)
+			select {
+			case <-logged:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		why := e.sv.originMoved(l)
+		// Wait for the watcher to go, or it could take the next call's log
+		// line and leave that call to its hour-long timeout.
+		cancel()
+		<-exited
+		return why
+	}
+	if why := hung(); why == "" {
 		t.Fatal("hung identity check accepted the origin")
 	}
-	if elapsed := time.Since(start); elapsed >= time.Second {
-		t.Errorf("origin check used the delivery timeout: %v", elapsed)
-	}
-	if why := e.sv.originMoved(l); why == "" {
+	if why := hung(); why == "" {
 		t.Fatal("cached refusal accepted the origin")
 	}
 	count := func(want int) {
@@ -94,11 +136,25 @@ func TestOriginCheckTimeoutAndCache(t *testing.T) {
 	}
 	count(1)
 	git(t, e.repo, "remote", "set-url", "origin", "https://github.com/another/r.git")
-	e.sv.originMoved(l)
+	hung()
 	count(2)
 	e.clk.Add(originCheckEvery)
-	e.sv.originMoved(l)
+	hung()
 	count(3)
+
+	// The check is bounded by its own timeout, not the delivery one, which
+	// would wait out gh's whole sleep. Whether gh logs before it is cut off
+	// is a race, so no call count follows.
+	e.clk.Add(originCheckEvery)
+	e.sv.ctx = oldCtx
+	originCheckTimeout = 100 * time.Millisecond
+	start := time.Now()
+	if why := e.sv.originMoved(l); why == "" {
+		t.Fatal("hung identity check accepted the origin")
+	}
+	if elapsed := time.Since(start); elapsed >= 30*time.Second {
+		t.Errorf("origin check used the delivery timeout: %v", elapsed)
+	}
 }
 
 func TestVerifiedOriginRename(t *testing.T) {
