@@ -537,6 +537,59 @@ func TestLeaderHarnessIgnoresDeadSupervisor(t *testing.T) {
 	}
 }
 
+func TestEnablingReviewValidatesInheritedHarness(t *testing.T) {
+	for _, source := range []string{"environment", "repo"} {
+		for _, tt := range []struct {
+			name, review, harness string
+			repoReview, refused   bool
+		}{
+			{name: "on", review: ReviewOn, refused: true},
+			{name: "repo on", review: ReviewRepo, repoReview: true, refused: true},
+			{name: "repo off", review: ReviewRepo},
+			{name: "configured override", review: ReviewOn, harness: "stub"},
+		} {
+			t.Run(source+"/"+tt.name, func(t *testing.T) {
+				if source == "environment" {
+					t.Setenv("AK_REVIEW_HARNESS", "unconfigured")
+				}
+				e := newEnv(t, hooked, nil)
+				rc := devlane.RepoConfig{Review: tt.repoReview}
+				if source == "repo" {
+					rc.ReviewHarness = "unconfigured"
+				}
+				e.repoChecks(rc)
+				id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo,
+					Review: ReviewOff, NoChecks: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				e.tick()
+				e.launches(1)
+				before := e.lane(id)
+				result := e.send(CmdSetChecks, id, Command{Review: tt.review, ReviewHarness: tt.harness})
+				after := e.lane(id)
+				if tt.refused {
+					if !strings.Contains(result, "review harness unconfigured is not configured") {
+						t.Fatalf("enabling review accepted missing inherited harness: %s", result)
+					}
+					if after.Review != before.Review || after.State != before.State ||
+						after.ReviewHarness != before.ReviewHarness || len(e.ad.Launches()) != 1 {
+						t.Fatalf("refused change affected the worker: before %+v, after %+v", before, after)
+					}
+				} else {
+					want := tt.review
+					if want == ReviewRepo {
+						want = ""
+					}
+					if after.Review != want || after.ReviewHarness != tt.harness {
+						t.Fatalf("valid change not applied: %s, %+v", result, after)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestSetReviewerModelRestartsReview(t *testing.T) {
 	caps := hooked
 	caps.PickModel = true

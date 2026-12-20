@@ -138,11 +138,11 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 	if c.ReviewReasoningEffortSet || c.ReviewReasoningEffort != "" {
 		l.ReviewReasoningEffort = c.ReviewReasoningEffort
 	}
-	if reviewerChanged {
-		rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
-		if err != nil {
-			return outcome{}, err
-		}
+	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
+	if err != nil {
+		return outcome{}, err
+	}
+	if reviewerChanged || c.Review == ReviewOn || c.Review == ReviewRepo && rc.Review {
 		h, m := sv.defaults.resolveReview(l.ReviewHarness, l.ReviewModel, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
 		a, ok := sv.adapterNamed(h)
 		if !ok {
@@ -152,7 +152,9 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 			ReasoningEffort: sv.defaults.resolveReviewEffort(l.ReviewReasoningEffort, rc, h)}); why != "" {
 			return outcome{}, reject("%s", why)
 		}
-		l.ReviewedHead = ""
+		if reviewerChanged {
+			l.ReviewedHead = ""
+		}
 	}
 	p, err := sv.plan(l)
 	if err != nil {
