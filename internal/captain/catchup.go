@@ -719,7 +719,16 @@ func (c *Service) FormatBrief(b *Brief) string {
 		for _, it := range b.Landed {
 			shown[it.Lane] = true
 		}
+		for _, it := range b.Waiting {
+			shown[it.Lane] = true
+		}
 		var status []BriefItem
+		for _, it := range b.Stopped {
+			if !shown[it.Lane] {
+				status = append(status, it)
+				shown[it.Lane] = true
+			}
+		}
 		for _, it := range b.Open {
 			if !openNeedsUser(it) && !shown[it.Lane] {
 				status = append(status, it)

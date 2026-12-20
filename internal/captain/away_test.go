@@ -354,14 +354,26 @@ func TestAwayWaitingSection(t *testing.T) {
 		{ID: "lmerged", State: "done", FollowEnd: "merged", PRURL: "https://example.invalid/pull/2"},
 		{ID: "loldfollow", State: "following", PRURL: "https://example.invalid/pull/3"},
 		{ID: "loldmerged", State: "done", FollowEnd: "merged", PRURL: "https://example.invalid/pull/4"},
+		{ID: "ldiscard", State: "closed"},
+		{ID: "lcleanfail", State: "closed", OutcomeReason: "checks failed"},
+		{ID: "lcleanclosedpr", State: "closed", FollowEnd: "closed", PRURL: "https://example.invalid/pull/5"},
 	} {
 		l.Pack = "dev"
 		if err := store.InsertLane(s.DB, &l); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.HasPrefix(l.ID, "lold") {
-			if err := store.Audit(s.DB, store.AuditRow{At: 110, Actor: "kernel", LaneID: l.ID,
-				Action: "test", Before: "running", After: l.State}); err != nil {
+			m := store.AuditRow{At: 110, Actor: "kernel", LaneID: l.ID,
+				Action: "test", Before: "running", After: l.State}
+			switch l.ID {
+			case "ldiscard":
+				m.Action, m.Before = "discard", "done"
+			case "lcleanfail":
+				m.Action, m.Before = "cleanup", "failed"
+			case "lcleanclosedpr":
+				m.Action, m.Before = "cleanup", "done"
+			}
+			if err := store.Audit(s.DB, m); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -422,8 +434,15 @@ func TestAwayWaitingSection(t *testing.T) {
 			}
 		}
 		_, status, _ := strings.Cut(text, "\nother current status:\n")
+		for _, id := range []string{"ldiscard", "lcleanfail", "lcleanclosedpr"} {
+			if strings.Count("\n"+status, "\n  "+id+"\n") != 1 || strings.Count(text, "\n  "+id+"\n") != 1 {
+				t.Errorf("%s missing or repeated in other current status:\n%s", id, text)
+			}
+		}
 		for _, want := range []string{"https://example.invalid/pull/3", "https://example.invalid/pull/4",
-			"next: the PR is open and the kernel follows it"} {
+			"next: the PR is open and the kernel follows it",
+			"discarded: the worktree and local branch were deleted",
+			"failed (checks failed), then cleaned up", "PR closed without merging, then cleaned up"} {
 			if !strings.Contains(status, want) {
 				t.Errorf("current status lost %q:\n%s", want, text)
 			}
