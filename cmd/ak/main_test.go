@@ -486,6 +486,59 @@ func TestDoctor(t *testing.T) {
 	}
 }
 
+// doctor lists a registered repo below the quality floor, with its reasons
+// and the ak checks commands that raise it, and still exits 0.
+func TestDoctorQualityFloor(t *testing.T) {
+	needTmux(t)
+	fakes, _ := filepath.Abs("../../demo")
+	home, repo := filepath.Join(t.TempDir(), "home"), filepath.Join(t.TempDir(), "floorless")
+	env := []string{"AK_HOME=" + home, "AK_CLAUDE=" + fakes + "/fake-claude", "AK_GH=" + fakes + "/fake-gh",
+		"AK_PASS_ENV=FAKE_CLAUDE_LOGIN", "ANTHROPIC_API_KEY=", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	for _, args := range [][]string{{"init", "-q", repo}, {"-C", repo, "remote", "add", "origin", filepath.Join(home, "origin.git")}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git: %v %s", err, out)
+		}
+	}
+	for _, args := range [][]string{{"repo", "add", "-path", repo}, {"checks", "-repo", repo, "-review", "off"}} {
+		if out, errOut, code := ak(t, env, "", args...); code != 0 {
+			t.Fatalf("%v: exit %d\n%s%s", args, code, out, errOut)
+		}
+	}
+
+	out, errOut, code := ak(t, env, "", "doctor")
+	if code != 0 || !strings.Contains(out, "warn  quality floor        repo floorless (") ||
+		!strings.Contains(out, "review is off for this repo's lanes; no checks are saved and none are detected in the checkout") ||
+		!strings.Contains(out, " -review on; ak checks -repo ") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+
+	out, errOut, code = ak(t, env, "", "doctor", "-json")
+	var cs []captain.Check
+	if err := json.Unmarshal([]byte(out), &cs); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var floor []captain.Check
+	for _, c := range cs {
+		if c.Name == "quality floor" {
+			floor = append(floor, c)
+		}
+	}
+	if code != 0 || len(floor) != 1 || floor[0].Repo != "floorless" || floor[0].Status != captain.Warn || len(floor[0].Gaps) != 2 ||
+		floor[0].Gaps[0].Reason != "review is off for this repo's lanes" || !strings.HasSuffix(floor[0].Gaps[0].Fix, " -review on") ||
+		!strings.HasSuffix(floor[0].Gaps[1].Fix, " -set CMD") {
+		t.Fatalf("exit %d %+v\n%s", code, floor, errOut)
+	}
+
+	// Raising it clears the report.
+	if out, errOut, code := ak(t, env, "", "checks", "-repo", repo, "-review", "on", "-set", "true"); code != 0 {
+		t.Fatalf("checks: exit %d\n%s%s", code, out, errOut)
+	}
+	if out, errOut, code := ak(t, env, "", "doctor"); code != 0 ||
+		!strings.Contains(out, "ok    quality floor        all 1 registered repos have review on and checks that can run") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
 // doctor reads AK_ALLOW_UNVERIFIED the way a supervisor started here would.
 func TestDoctorUnverified(t *testing.T) {
 	needTmux(t)

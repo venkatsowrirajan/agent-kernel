@@ -14,6 +14,10 @@ All the checks of one verification get 15 minutes together. Change that per repo
 
 The checks run the worker's tree, so a detected or saved `make test` uses the worker's Makefile. A worker could weaken the check it's meant to pass, which a review is more likely to catch.
 
+## The quality floor report
+
+The kernel doesn't enforce a quality floor yet ([#265](https://github.com/venkata91/agent-kernel/issues/265)). To see which repos would fall below one first, run `ak doctor`. It adds a `warn` line for each registered repo whose lanes would run without review or without checks that can run. That covers review off for the repo, checks turned off, no saved checks and none detected in the checkout, and a check whose tool isn't on PATH (a detected stack that's skipped, or a saved command's program). Each line names the reasons and the `ak checks` command that raises the repo, with `CMD` standing for the check you choose. `ak doctor -json` gives the same as `quality floor` entries with `repo` and `gaps` (each a `reason` and `fix`). The report never changes doctor's exit status. Tools are looked up on doctor's own PATH, which may differ from a running supervisor's, and only the repo's settings count, not lane overrides.
+
 ## Review by a fresh worker
 
 Review is off unless you ask for it, per lane or for every lane of a repo, because each round costs a second harness session and a worker slot. With it on, once the checks pass the kernel starts a review lane `<lane>-r<round>`: a new session in a new worktree at the commit under review. Its prompt has the task and the git commands that show the change, and nothing from the first worker's session or report. It answers with `approve` or `request_changes` (see [judge verdicts](#the-judge) for findings with severities). The kernel then closes the review lane and removes its worktree and branch.

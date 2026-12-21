@@ -5,7 +5,7 @@ Everything the tools do is also a command. The plugin doesn't need any of them, 
 ```sh
 CGO_ENABLED=0 go build -o bin/ak ./cmd/ak
 bin/ak version                     # ak and Claude Code versions, and whether that one is verified
-bin/ak doctor                      # the same checks as check_setup
+bin/ak doctor                      # the same checks as check_setup, plus repos below the quality floor
 bin/ak supervise &                 # the one supervisor per AK_HOME
 bin/ak submit -repo ~/src/app "Fix the flaky retry test in pkg/client"
 bin/ak status                      # whether the supervisor runs, then lanes, activity, open questions, PR links
