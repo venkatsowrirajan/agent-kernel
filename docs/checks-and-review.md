@@ -55,6 +55,12 @@ Every kernel push uses this gate, including steers and PR-comment fix rounds on 
 
 Reviewer completions are parsed strictly, including enums, finding severities, unknown fields and contradictory verdicts. A malformed verdict or unfinished rotation review counts as a failed round and gets one fresh-session retry, on the same model, subject to the budget. A second failed attempt fails the lane unless the round cap has already sent it to the captain.
 
+## Diff size limit
+
+Before the kernel delivers a dev lane, it counts the lines added and deleted and the files changed between the lane's head and its merge base with `origin/<base>`. Over the repo's limit (1,000 changed lines unless set), the lane parks with a kernel question instead of running checks or delivering. Answer it through `answer_question` with `deliver anyway` or `split`. `deliver anyway` lets through that head and any later one no bigger than it. Checks, review and the other delivery guards still apply. `split` sends the lane back to its worker to cut the change down. While the question is open, resume and steer are refused. Cancel and discard withdraw it.
+
+Set the limit with `diff_limit` on `repo_checks` (`ak checks -diff-limit N`, 0 for the default). Leave generated or vendored paths out of the count with `diff_exclude` globs (`ak checks -diff-exclude GLOB`, repeatable). A glob without a slash matches a file name in any directory, such as `go.sum` or `*.lock`, and `vendor/**` matches everything under `vendor/`. The gate runs on every delivery, PR follow-up rounds and steers included, so a later push that grows the diff past the limit and past what you allowed asks again. Each result shows in `ak show` and `show_lane` as a `diff_size` row with the head, lines, files, limit and whether it passed, parked or what you answered.
+
 ## When verification fails
 
 A failed check or a request for changes sends the lane back to its worker with the evidence: the failed command, its exit code and up to the last 60 lines of its output, or the reviewer's findings. The worker fixes it and reports `complete` again, and the new commit is checked and reviewed from scratch. Without `review_models` or an explicit `review_rounds` (including their environment settings), the legacy single-reviewer path remains: after 2 returns the next failure fails the lane. Rotation review bounces use their review budget instead; failed checks still use the existing return limit. `ak show` and `show_lane` print the full feedback.

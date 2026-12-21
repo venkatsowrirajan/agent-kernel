@@ -73,6 +73,8 @@ type RepoChecksArg struct {
 	FollowRounds          int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
 	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post and resolve fix and no_change threads after a verified push. ask: queue replies for approve_pr_replies. off: never post"`
 	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
+	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split. Default 1000; 0 restores the default, omission leaves it unchanged"`
+	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock or vendor/**. A glob without a slash matches file names in any directory. Empty list clears them, omission leaves them unchanged"`
 }
 
 type FollowArg struct {
@@ -130,7 +132,7 @@ type AwayLaneArg struct {
 
 type AnswerArg struct {
 	Lane    string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
-	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail"`
+	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway or split"`
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
 }
 
@@ -287,13 +289,13 @@ func NewServer(c *Service, version string) *mcp.Server {
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "repo_checks", Annotations: change,
-		Description: "Show or change a repo's checks, review and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post and resolve fix and no_change threads after verifying the pushed head), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
+		Description: "Show or change a repo's checks, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post and resolve fix and no_change threads after verifying the pushed head), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in RepoChecksArg) (*mcp.CallToolResult, any, error) {
 			ch := RepoChange{Checks: in.Checks, Auto: in.Auto, Off: in.Off,
 				TimeoutMinutes: in.TimeoutMinutes, Review: in.Review, Follow: in.Follow, FollowRounds: in.FollowRounds,
 				ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels,
-				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds}
+				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds, DiffLimit: in.DiffLimit, DiffExclude: in.DiffExclude}
 			if in.ReviewRounds != nil {
 				ch.ReviewRounds, ch.ReviewRoundsSet = *in.ReviewRounds, true
 			}
@@ -357,7 +359,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Show(in.Lane))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
-		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail; only the captain can make that call."},
+		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway or split. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req)}))
 		})

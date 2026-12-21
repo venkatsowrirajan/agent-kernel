@@ -590,6 +590,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	if l.ReviewCycle.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the review limit question: ship anyway, give it N more rounds, or fail")
 	}
+	if l.SizeGate.Pending && (kind == CmdResume || kind == CmdSteer) {
+		return outcome{}, reject("answer the diff size question: %s or %s", SizeDeliver, SizeSplit)
+	}
 	switch kind {
 	case CmdApproveReplies:
 		return sv.approveReplies(l, c.ReplyIDs)
@@ -607,6 +610,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	if kind == CmdAnswer {
 		if l.State == string(lane.Parked) && l.ReviewCycle.Pending {
 			return sv.answerReviewLimit(ev, l, c.Answer)
+		}
+		if l.State == string(lane.Parked) && l.SizeGate.Pending {
+			return sv.answerSizeGate(ev, l, c.Answer)
 		}
 		if why, err := sv.judgeAnsweredFirst(l); err != nil || why != "" {
 			if err != nil {
@@ -690,6 +696,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			}
 			if kind == CmdCancel {
 				l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
+				l.SizeGate.Pending, l.SizeGate.Head = false, ""
 				if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
 					return err
 				}
@@ -735,6 +742,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			l.WorktreeState = "removed"
 			l.FollowRound, l.FollowBrief = "", ""
 			l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
+			l.SizeGate.Pending, l.SizeGate.Head = false, ""
 			if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
 				return err
 			}

@@ -27,6 +27,8 @@ type RepoChange struct {
 	FollowRounds          int    // the automatic fix rounds a followed PR gets, when positive
 	PRReplies             string
 	ReplyAgeSeconds       *int64
+	DiffLimit             *int     // nil keeps it, 0 restores the default
+	DiffExclude           []string // nil keeps them, empty clears them
 }
 
 // RepoChecks shows a repo's check settings, after applying ch. The settings
@@ -70,10 +72,17 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if ch.ReplyAgeSeconds != nil && *ch.ReplyAgeSeconds < 0 {
 		return "", errors.New("reply_age_seconds must be nonnegative (0 disables reminders)")
 	}
+	if ch.DiffLimit != nil && (*ch.DiffLimit < 0 || *ch.DiffLimit > devlane.MaxDiffLimit) {
+		return "", fmt.Errorf("diff_limit must be from 1 to %d changed lines (0 restores the default %d)",
+			devlane.MaxDiffLimit, devlane.DefaultDiffLimit)
+	}
+	if err := devlane.ValidDiffExclude(ch.DiffExclude); err != nil {
+		return "", err
+	}
 	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 ||
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
-		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil
+		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil
 	var rc devlane.RepoConfig
 	if changed {
 		rc, err = devlane.UpdateRepoConfigChecked(s, now, root, func(rc *devlane.RepoConfig) error {
@@ -124,6 +133,12 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			if ch.ReplyAgeSeconds != nil {
 				rc.ReplyAgeSeconds = *ch.ReplyAgeSeconds
 			}
+			if ch.DiffLimit != nil {
+				rc.DiffLines = *ch.DiffLimit
+			}
+			if ch.DiffExclude != nil {
+				rc.DiffExclude = ch.DiffExclude
+			}
 			return nil
 		})
 	} else {
@@ -167,6 +182,10 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	} else {
 		fmt.Fprintf(&b, "follow: on; the kernel follows each PR it opens until it merges or closes, sending the worker "+
 			"back for review comments, failing checks and conflicts, at most %d rounds a PR\n", rc.MaxFollowRounds())
+	}
+	fmt.Fprintf(&b, "diff limit: %d changed lines against the base; a bigger delivery waits for your decision\n", rc.DiffLimit())
+	if len(rc.DiffExclude) > 0 {
+		fmt.Fprintf(&b, "  not counted: %s\n", strings.Join(rc.DiffExclude, ", "))
 	}
 	if s.RepoFileErr != nil {
 		fmt.Fprintf(&b, "warning: %v\n", s.RepoFileErr)

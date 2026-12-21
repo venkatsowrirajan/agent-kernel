@@ -52,7 +52,7 @@ The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` 
 
 ## checks and lane-checks
 
-`ak checks` shows a repo's settings, with what detection finds right now, and changes them with `-set CMD` (repeatable), `-off`, `-auto` (back to detection), `-timeout MIN`, `-review on|off`, `-follow on|off` (whether the repo's new PR lanes are followed) and `-follow-rounds N` (fix rounds per PR, default 5). `ak lane-checks <lane>` takes `-set`, `-off`, `-auto` and `-review on|off|repo`.
+`ak checks` shows a repo's settings, with what detection finds right now, and changes them with `-set CMD` (repeatable), `-off`, `-auto` (back to detection), `-timeout MIN`, `-review on|off`, `-follow on|off` (whether the repo's new PR lanes are followed) `-follow-rounds N` (fix rounds per PR, default 5), `-diff-limit N` (changed lines before a delivery waits for you, default 1000) and `-diff-exclude GLOB` (repeatable, `''` clears them). `ak lane-checks <lane>` takes `-set`, `-off`, `-auto` and `-review on|off|repo`.
 
 ## worker complete
 

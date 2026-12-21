@@ -52,6 +52,11 @@ type RepoConfig struct {
 	FollowRounds    int    `json:"follow_rounds,omitempty"`
 	PRReplies       string `json:"pr_replies,omitempty"`
 	ReplyAgeSeconds int64  `json:"reply_age_seconds,omitempty"`
+	// DiffLines is the most changed lines a lane delivers without asking the
+	// captain, 0 meaning DefaultDiffLimit. DiffExclude names paths that
+	// don't count (ExcludedPath).
+	DiffLines   int      `json:"diff_limit,omitempty"`
+	DiffExclude []string `json:"diff_exclude,omitempty"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -62,7 +67,8 @@ func (c RepoConfig) IsZero() bool {
 	return c.Checks == nil && !c.NoChecks && !c.Review && c.TimeoutMinutes == 0 && c.Judge == nil && !c.NoFollow &&
 		c.FollowRounds == 0 && c.Account == "" && c.Harness == "" && c.Model == "" &&
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
-		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0
+		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
+		c.DiffLines == 0 && len(c.DiffExclude) == 0
 }
 
 func (c RepoConfig) Replies() string {

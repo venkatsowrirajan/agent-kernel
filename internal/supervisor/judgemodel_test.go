@@ -541,7 +541,8 @@ func TestReviewNonBlockingDelivers(t *testing.T) {
 func TestJudgePromptFits(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, judgeCaps, nil)
-	e.judgeTiers(map[string][]string{ClassReviewDone: {"rule", "cheap"}})
+	e.repoChecks(devlane.RepoConfig{DiffLines: devlane.MaxDiffLimit,
+		Judge: &devlane.JudgeConfig{Classes: map[string]devlane.JudgeClass{ClassReviewDone: {Tiers: []string{"rule", "cheap"}}}}})
 	id := e.submitReviewed(strings.Repeat("a long pasted task line\n", 20000))
 	e.tick()
 	r := e.launches(1)

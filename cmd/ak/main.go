@@ -751,10 +751,13 @@ func repoChecks(args []string) error {
 	rounds := fs.Int("follow-rounds", 0, "how many fix rounds the kernel sends the worker on for one followed PR (default 5)")
 	replies := fs.String("pr-replies", "", "auto, ask or off: post and resolve review-thread replies (default auto)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
+	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
+	var diffExclude multi
+	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; '' clears them)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
-			"[-follow on|off] [-follow-rounds N]")
+			"[-follow on|off] [-follow-rounds N] [-diff-limit N] [-diff-exclude GLOB]...")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -773,6 +776,15 @@ func repoChecks(args []string) error {
 			ch.ReviewModel = reviewModel
 		case "review-effort":
 			ch.ReviewReasoningEffort = reviewEffort
+		case "diff-limit":
+			ch.DiffLimit = diffLimit
+		case "diff-exclude":
+			ch.DiffExclude = []string{}
+			for _, g := range diffExclude {
+				if g != "" {
+					ch.DiffExclude = append(ch.DiffExclude, g)
+				}
+			}
 		}
 	})
 	out, err := captain.RepoChecks(s, home(), now(), *repo, ch)
