@@ -30,6 +30,13 @@ func AddTodo(q Q, text, repo, blocker string, now int64) (int64, error) {
 	return r.LastInsertId()
 }
 
+// HasTodoRepo reports whether any todo, open or done, is keyed to repo.
+func HasTodoRepo(q Q, repo string) (bool, error) {
+	var found bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM captain_todos WHERE repo = ?)`, repo).Scan(&found)
+	return found, err
+}
+
 // ListTodos returns oldest first, optionally including completed work.
 func ListTodos(q Q, repo string, all bool) ([]Todo, error) {
 	repo, err := MemoryRepo(q, repo)
@@ -38,6 +45,8 @@ func ListTodos(q Q, repo string, all bool) ([]Todo, error) {
 	}
 	rows, err := q.Query(`WITH blockers AS (
 		SELECT t.*, l.state AS lane_state,
+			CASE WHEN substr(t.blocker, 1, 7) = 'http://' THEN 'https://' || substr(t.blocker, 8)
+				ELSE t.blocker END AS blocker_url,
 			CASE WHEN l.follow_end = 'merged' THEN 1
 			WHEN EXISTS (SELECT 1 FROM forge_prs f WHERE f.lane_id = l.id AND f.pr_url = l.pr_url
 				AND f.read_at > 0 AND CASE WHEN json_valid(f.status)
@@ -49,10 +58,10 @@ func ListTodos(q Q, repo string, all bool) ([]Todo, error) {
 		FROM captain_todos t LEFT JOIN lanes l ON l.id = t.blocker)
 		SELECT t.id, t.text, t.repo, t.blocker, t.created_at, t.done_at,
 		(t.blocker = '' OR t.lane_landed OR EXISTS (
-			SELECT 1 FROM forge_prs f WHERE f.pr_url = COALESCE(p.pr_url, t.blocker) AND f.read_at > 0
+			SELECT 1 FROM forge_prs f WHERE f.pr_url = COALESCE(p.pr_url, t.blocker_url) AND f.read_at > 0
 				AND CASE WHEN json_valid(f.status) THEN json_extract(f.status, '$.state') = 'MERGED' ELSE 0 END)),
 		COALESCE(t.lane_state = 'closed' AND NOT t.lane_landed, 0)
-		FROM blockers t LEFT JOIN pr_url_aliases p ON p.old_url = t.blocker
+		FROM blockers t LEFT JOIN pr_url_aliases p ON p.old_url = t.blocker_url
 		WHERE (? = '' OR t.repo = ?) AND (? OR t.done_at = 0)
 		ORDER BY t.created_at, t.id`, repo, repo, all)
 	if err != nil {

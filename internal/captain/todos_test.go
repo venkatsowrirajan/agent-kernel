@@ -111,7 +111,7 @@ func TestTodoBlockerNormalization(t *testing.T) {
 		{"https://github.com/o/r/pull/7/", "https://github.com/o/r/pull/7"},
 		{"o/r#7", "https://github.com/o/r/pull/7"},
 		{"https://github.example/o/r/pull/7/#review", "https://github.example/o/r/pull/7"},
-		{"http://github.example/o/r/pull/7/", "http://github.example/o/r/pull/7"},
+		{"http://github.example/o/r/pull/7/", "https://github.example/o/r/pull/7"},
 		{"  after\t the\nrelease ", "after the release"},
 		{"o/r#999999999999999999999999", "o/r#999999999999999999999999"},
 	} {
@@ -123,6 +123,26 @@ func TestTodoBlockerNormalization(t *testing.T) {
 			t.Fatalf("%q: %+v %v", tt.input, items, err)
 		}
 	}
+}
+
+func TestTodoHTTPBlockerTurnsReady(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := connect(t, &Service{S: s, Clock: func() int64 { return 100 }})
+	c.ok("add_todo", map[string]any{"text": "After merge", "blocker": "http://github.com/o/r/pull/7"}, "saved todo #1")
+	// Rows saved before the scheme was normalized still compare as https.
+	if _, err := store.AddTodo(s.DB, "Legacy", "", "http://github.com/o/r/pull/7", 100); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("list_todos", nil, "#1 (waiting", "#2 (waiting", "blocker: https://github.com/o/r/pull/7")
+	if err := store.SaveForgePR(s.DB, &store.ForgePR{LaneID: "l1", PRURL: "https://github.com/o/r/pull/7",
+		ReadAt: 100, Status: `{"state":"MERGED"}`}); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("list_todos", nil, "#1 (ready", "#2 (ready")
 }
 
 func TestTodoFollowingOffMerge(t *testing.T) {
