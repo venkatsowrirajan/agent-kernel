@@ -124,6 +124,21 @@ func TestSubmitRejectsRotationCapabilities(t *testing.T) {
 	}
 }
 
+func TestSubmitRejectsReviewerWithReviewOff(t *testing.T) {
+	t.Parallel()
+	// The repo may turn review on later, so an explicit reviewer is checked now.
+	for _, c := range []Command{{ReviewModel: "unsupported"}, {ReviewReasoningEffort: "high"}} {
+		e := newEnv(t, hooked, nil)
+		c.Task, c.Repo = "task", e.repo
+		if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil {
+			t.Errorf("supervisor accepted a reviewer the harness refuses: %+v", c)
+		}
+		if len(e.ad.Launches()) != 0 {
+			t.Errorf("refused reviewer launched a worker: %+v", c)
+		}
+	}
+}
+
 func TestSubmitRejectsResolvedReviewHarness(t *testing.T) {
 	for _, source := range []string{"repo", "environment"} {
 		t.Run(source, func(t *testing.T) {
