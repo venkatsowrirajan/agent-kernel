@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/venkata91/agent-kernel/internal/adapter"
@@ -659,23 +661,72 @@ func exited(pid string) bool {
 	return len(f) == 0 || f[0] == "Z"
 }
 
-// A timed-out notify command dies with its children, and stop gives up
-// after one timeout instead of running every queued note.
+func TestNotifyStopBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := &syncBuf{}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		n := &notifier{timeout: 500 * time.Millisecond, logf: log.New(logs, "", 0).Printf,
+			queue: make(chan Note, 64), done: make(chan struct{}), ctx: ctx, cancel: cancel}
+		var ran []int64
+		go n.serve(func(note Note) {
+			ran = append(ran, note.ID)
+			<-n.ctx.Done()
+		})
+		for i := int64(1); i <= 4; i++ {
+			n.send(Note{ID: i})
+		}
+		synctest.Wait()
+		start := time.Now()
+		n.stop()
+		if d := time.Since(start); d != n.timeout {
+			t.Fatalf("stop took %s, want exactly %s", d, n.timeout)
+		}
+		if len(ran) != 1 || ran[0] != 1 {
+			t.Fatalf("ran %v, want only the first note", ran)
+		}
+		if !strings.Contains(logs.String(), "3 attention item(s) not sent") {
+			t.Fatalf("logs %q", logs.String())
+		}
+		select {
+		case <-n.done:
+		default:
+			t.Fatal("stop returned before the notifier finished")
+		}
+	})
+}
+
+// Keep real process cleanup separate from the virtual-time stop budget.
 func TestNotifyTimeoutKillsGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	logs := &syncBuf{}
-	n := startNotifier("sleep 30 & echo $! > "+pidFile+"; sleep 30", 500*time.Millisecond, log.New(logs, "", 0).Printf)
+	logf := log.New(logs, "", 0).Printf
+	n := startNotifier("sleep 30 & echo $! > "+pidFile+"; sleep 30", 500*time.Millisecond, func(format string, args ...any) {
+		if strings.Contains(format, "attention item %d:") {
+			// A slow log write must not count against the stop budget assertion.
+			time.Sleep(1200 * time.Millisecond)
+		}
+		logf(format, args...)
+	})
 	for i := int64(1); i <= 4; i++ {
 		n.send(Note{ID: i})
 	}
 	waitFor(t, "the first command's child", func() bool { b, _ := os.ReadFile(pidFile); return len(b) > 0 })
 	b, _ := os.ReadFile(pidFile)
 	child := strings.TrimSpace(string(b))
-	start := time.Now()
-	n.stop()
-	if d := time.Since(start); d > 1500*time.Millisecond {
-		t.Fatalf("stop took %s", d)
-	}
+	stopped := make(chan struct{})
+	go func() {
+		n.stop()
+		close(stopped)
+	}()
+	waitFor(t, "the notifier to stop after logging", func() bool {
+		select {
+		case <-stopped:
+			return true
+		default:
+			return false
+		}
+	})
 	if !strings.Contains(logs.String(), "not sent") {
 		t.Fatalf("logs %q", logs.String())
 	}
