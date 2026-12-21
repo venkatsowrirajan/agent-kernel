@@ -29,7 +29,7 @@
 
 ## Checks and review
 
-- The reviewer isn't sandboxed. It's told only the task and the change, but it runs as you and could find the first worker's session on disk.
+- The reviewer isn't sandboxed. It's told only the task, your later messages and answers, and the change, but it runs as you and could find the first worker's session on disk.
 - Check detection looks only at the top of the repo. A monorepo whose tests live in subdirectories needs its commands saved with `repo_checks`.
 - Detected checks use the supervisor's environment. A plain `pytest` sees only the packages installed for it, and a missing dependency fails the check as if the worker broke it. Save a command that sets up the environment (`tox`, say).
 - The no-mistakes hand-off has only run against a bare repo standing in for the gate.

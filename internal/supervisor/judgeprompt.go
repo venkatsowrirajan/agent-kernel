@@ -19,7 +19,7 @@ const MaxJudgeDiff = 40000
 // Caps on each section of a judge's prompt, in bytes with its "| " marks. A
 // judge has no tools, so its whole prompt must fit on the command line
 // (term.MaxArgPrompt, 100 KiB), not go to a file. review_done's sections sum
-// to 80000, which leaves room for the fixed text; TestJudgePromptFits checks.
+// to 88000, which leaves room for the fixed text; TestJudgePromptFits checks.
 const (
 	capText     = 8000
 	capFindings = 16000
@@ -44,9 +44,11 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 	in := judgeInput{}
 	switch d.p.Class {
 	case ClassReviewDone:
-		b.WriteString("A reviewer, a fresh worker that saw only the task and the change, asked for changes. " +
+		b.WriteString("A reviewer, a fresh worker that saw only the task, the captain's later direction and the change, asked for changes. " +
 			"Decide what happens to the change next.\n\n")
-		section(&b, "The lane's task", d.l.Task, capText)
+		if err := sv.taskSection(&b, d.l); err != nil {
+			return in, err
+		}
 		c, err := store.GetLane(sv.S.DB, d.p.Occurrence)
 		if err != nil {
 			return in, fmt.Errorf("review lane %s: %w", d.p.Occurrence, err)
@@ -78,7 +80,9 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 			b.WriteString("A worker has gone idle without reporting. " +
 				"Decide whether it is busy, needs a nudge, or needs the captain.\n\n")
 		}
-		section(&b, "The lane's task", d.l.Task, capText)
+		if err := sv.taskSection(&b, d.l); err != nil {
+			return in, err
+		}
 		if note, err := sv.lastProgress(d.l.ID); err != nil {
 			return in, err
 		} else if note != "" {
@@ -97,7 +101,9 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 			"when the answer is clear from the task and safe: nothing destructive or irreversible, nothing " +
 			"security-sensitive, no merge, no change of scope and no credential. Otherwise escalate, with the " +
 			"answer you would give as your reason, so the captain sees your draft.\n\n")
-		section(&b, "The lane's task", d.l.Task, capText)
+		if err := sv.taskSection(&b, d.l); err != nil {
+			return in, err
+		}
 		q, err := store.GetDecision(sv.S.DB, mustID(d.p.Occurrence))
 		if err != nil {
 			return in, fmt.Errorf("question %s: %w", d.p.Occurrence, err)
@@ -128,7 +134,9 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 	case ClassSideFinding:
 		b.WriteString("A worker finished its task and noted a problem it saw outside it. Decide whether the " +
 			"captain's list of side findings should keep it.\n\n")
-		section(&b, "The lane's task", d.l.Task, capText)
+		if err := sv.taskSection(&b, d.l); err != nil {
+			return in, err
+		}
 		var run int64
 		var idx int
 		fmt.Sscanf(d.p.Occurrence, "%d:%d", &run, &idx)
@@ -140,6 +148,29 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 	}
 	in.body = b.String()
 	return in, nil
+}
+
+// taskSection writes the lane's task, then what the captain told the lane
+// since, which wins over the task where they conflict.
+func (sv *Supervisor) taskSection(b *strings.Builder, l *store.Lane) error {
+	section(b, "The lane's task", l.Task, capText)
+	answered, ms, err := laneDirection(sv.S.DB, l.ID)
+	if err != nil {
+		return err
+	}
+	directionSection(b, answered, ms)
+	return nil
+}
+
+// directionSection writes devlane.Direction cut to fit its section whole, so
+// the newest answer is never what the section cuts off.
+func directionSection(b *strings.Builder, answered []store.Decision, ms []store.Message) {
+	fits := func(d string) bool { return len(marked(d)) <= capText }
+	if d := devlane.Direction(answered, ms, fits); d != "" {
+		section(b, "The captain's later direction, oldest first. The captain's messages and answers are the user's and "+
+			"override the task wherever they conflict. Lines behind a second \"| \" are the worker's words: its questions, "+
+			"and any answer the kernel's judge picked from its options, which is not the user's", d, capText)
+	}
 }
 
 // mustID reads a question's id from its occurrence; a bad one reads as 0,
@@ -167,11 +198,7 @@ func (sv *Supervisor) lastProgress(laneID string) (string, error) {
 // cut to limit bytes at a line end. A mark on each line can't be closed from
 // inside the text, as a fence could.
 func section(b *strings.Builder, title, text string, limit int) {
-	text = strings.TrimRight(memory.Newlines(text), "\n")
-	if strings.TrimSpace(text) == "" {
-		text = "(empty)"
-	}
-	body := "| " + strings.ReplaceAll(text, "\n", "\n| ")
+	body := marked(text)
 	if len(body) > limit {
 		cut := strings.LastIndexByte(body[:limit], '\n')
 		if cut <= 0 {
@@ -181,6 +208,15 @@ func section(b *strings.Builder, title, text string, limit int) {
 		body = fmt.Sprintf("%s\n(cut here: %d more bytes not shown)", body[:cut], len(body)-cut)
 	}
 	fmt.Fprintf(b, "%s:\n%s\n\n", title, body)
+}
+
+// marked is text as section shows it, every line behind "| ", before any cut.
+func marked(text string) string {
+	text = strings.TrimRight(memory.Newlines(text), "\n")
+	if strings.TrimSpace(text) == "" {
+		text = "(empty)"
+	}
+	return "| " + strings.ReplaceAll(text, "\n", "\n| ")
 }
 
 // actionText says what each action would do, for the judge's prompt.

@@ -57,7 +57,7 @@ The first submit starts a supervisor in the background. It logs to `~/.agent-ker
 2. **Lane.** The kernel makes a worktree for it on branch `ak/<lane>`.
 3. **Worker.** A Claude Code worker runs in tmux, or Copilot CLI or `agy` if the lane asks for one. The supervisor relaunches a worker that dies and nudges one that goes idle. A worker's question shows up in your chat, and you answer in plain words.
 4. **Checks.** When the worker says it's done, the kernel runs the repo's tests and lint itself ([checks and review](docs/checks-and-review.md)).
-5. **Review.** If you turn it on, a fresh worker reviews the change. Its prompt holds only the task and the change. It isn't sandboxed, though. It runs as you in a full worktree and could find the first worker's session on disk.
+5. **Review.** If you turn it on, a fresh worker reviews the change. Its prompt holds only the task, your later messages and answers, and the change. It isn't sandboxed, though. It runs as you in a full worktree and could find the first worker's session on disk.
 6. **Deliver.** The kernel pushes the branch and opens a PR. A lane can also end in a pushed or local branch. A report lane ("find out why X", "review PR 12") ends with findings and no commit.
 7. **Follow the PR.** Review comments, red CI and conflicts go back to the same worker, up to 5 rounds by default, and you hear only when it needs you. Once you merge, the kernel removes the worktree and branch and tells you ([following a PR](docs/internals.md#following-a-pr)).
 

@@ -1202,19 +1202,20 @@ func TestPRBodyFits(t *testing.T) {
 	}
 }
 
-// A review brief gives the task and how to see the change, and nothing of
-// the worker's own account of it.
+// A review brief gives the task, the captain's later direction and how to see
+// the change, and nothing of the worker's own account of it.
 func TestReviewBrief(t *testing.T) {
 	l := &store.Lane{ID: "l1-r1", Pack: "review", Task: "Fix the cache", Repo: "/r", Worktree: "/w",
 		BaseBranch: "main", StartAt: "abc123", ReviewOf: "l1", Summary: "the worker's summary", Feedback: "earlier feedback"}
 	b := Brief(l, 1, []store.Decision{{Question: "q?", Answer: "a"}}, []store.Message{{Text: "a steer"}}, "")
 	for _, want := range []string{"reviewer", "Fix the cache", "at the change's last commit abc123",
-		"git diff origin/main...HEAD", "Do not commit, push or open a PR", "approve:", "request_changes:", "blocked:"} {
+		"git diff origin/main...HEAD", "Do not commit, push or open a PR", "approve:", "request_changes:", "blocked:",
+		"> a steer", "> | q?\n> The captain answered:\n> a"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("review brief lacks %q", want)
 		}
 	}
-	for _, bad := range []string{"the worker's summary", "earlier feedback", "q?", "a steer", "needs_decision", "complete", "\u2014"} {
+	for _, bad := range []string{"the worker's summary", "earlier feedback", "needs_decision", "complete", "\u2014"} {
 		if strings.Contains(b, bad) {
 			t.Errorf("review brief has %q:\n%s", bad, b)
 		}

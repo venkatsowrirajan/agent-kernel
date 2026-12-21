@@ -87,7 +87,7 @@ func (sv *Supervisor) reviewLimit(l *store.Lane, head string, limit int, before 
 			l.ReviewCycle.Pending = true
 			l.ReviewCycle.QuestionHead = head
 			l.OutcomeReason = fmt.Sprintf("review used its %d rounds without a clean head", limit)
-			q := &store.Decision{LaneID: l.ID, RunID: l.CurrentRunID, CreatedAt: sv.now(),
+			q := &store.Decision{LaneID: l.ID, RunID: l.CurrentRunID, CreatedAt: sv.now(), Asker: store.AskerKernel,
 				Question:       l.OutcomeReason + " at head " + head + ". Open blocking findings (reviewer text):\n" + openReviewFindings(l.ReviewCycle),
 				Options:        []string{"ship anyway", "give it N more rounds", "fail"},
 				Recommendation: "give it N more rounds"}

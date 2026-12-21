@@ -235,6 +235,8 @@ var added = []struct{ table, column, def string }{
 	{"decisions", "verdict_id", "INTEGER NOT NULL DEFAULT 0"},
 	{"decisions", "draft", "TEXT NOT NULL DEFAULT ''"},
 	{"decisions", "refusal", "TEXT NOT NULL DEFAULT ''"},
+	{"decisions", "after_message", "INTEGER NOT NULL DEFAULT -1"},
+	{"decisions", "asker", "TEXT NOT NULL DEFAULT 'worker'"},
 	{"verdicts", "run_id", "INTEGER NOT NULL DEFAULT 0"},
 	{"verdicts", "answer", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "pr", "INTEGER NOT NULL DEFAULT 0"},
@@ -266,6 +268,13 @@ func (s *Store) addColumns() error {
 			if n == 0 {
 				if _, err := tx.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, c.table, c.column, c.def)); err != nil {
 					return err
+				}
+				if c.table == "decisions" && c.column == "asker" {
+					// The only question the kernel asked before asker was kept.
+					if _, err := tx.Exec(`UPDATE decisions SET asker = 'kernel' WHERE options = ?`,
+						`["ship anyway","give it N more rounds","fail"]`); err != nil {
+						return err
+					}
 				}
 			}
 		}

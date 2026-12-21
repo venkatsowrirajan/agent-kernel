@@ -141,7 +141,9 @@ CREATE TABLE IF NOT EXISTS decisions (
   held_until     INTEGER NOT NULL DEFAULT 0, -- the question waits for the judge until then
   verdict_id     INTEGER NOT NULL DEFAULT 0, -- the judge's verdict that answered it
   draft          TEXT    NOT NULL DEFAULT '', -- the judge's draft when it left the question to the captain
-  refusal        TEXT    NOT NULL DEFAULT ''  -- the hard rule that refused the judge's answer, and why
+  refusal        TEXT    NOT NULL DEFAULT '', -- the hard rule that refused the judge's answer, and why
+  after_message  INTEGER NOT NULL DEFAULT -1, -- the lane's last message seq when it was answered; -1 unknown
+  asker          TEXT    NOT NULL DEFAULT 'worker' -- worker | kernel
 );
 
 CREATE TABLE IF NOT EXISTS leader (
