@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -115,7 +116,7 @@ func TestSubmitRejectsRotationCapabilities(t *testing.T) {
 		e := newEnv(t, hooked, nil)
 		c := Command{Task: "task", Repo: e.repo, Review: review,
 			ReviewModels: []store.ReviewModel{{Model: "unsupported", Harness: e.ad.Name()}}}
-		if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil {
+		if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil || errors.Is(err, errDelivering) {
 			t.Fatalf("review %q: supervisor accepted a reviewer that cannot select a model", review)
 		}
 		if len(e.ad.Launches()) != 0 {
@@ -130,7 +131,7 @@ func TestSubmitRejectsReviewerWithReviewOff(t *testing.T) {
 	for _, c := range []Command{{ReviewModel: "unsupported"}, {ReviewReasoningEffort: "high"}} {
 		e := newEnv(t, hooked, nil)
 		c.Task, c.Repo = "task", e.repo
-		if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil {
+		if _, err := e.sv.submit(&store.Event{LaneID: "lrefused"}, c); err == nil || errors.Is(err, errDelivering) {
 			t.Errorf("supervisor accepted a reviewer the harness refuses: %+v", c)
 		}
 		if len(e.ad.Launches()) != 0 {
