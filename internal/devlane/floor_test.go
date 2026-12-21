@@ -25,6 +25,9 @@ func TestFloorGaps(t *testing.T) {
 	write(t, filepath.Join(mk, "Makefile"), "test:\n")
 	gomod := t.TempDir()
 	write(t, filepath.Join(gomod, "go.mod"), "module x\n")
+	mixed := t.TempDir()
+	write(t, filepath.Join(mixed, "go.mod"), "module x\n")
+	write(t, filepath.Join(mixed, "package.json"), `{"scripts":{"test":"jest"}}`)
 	cases := []struct {
 		name string
 		rc   RepoConfig
@@ -41,9 +44,13 @@ func TestFloorGaps(t *testing.T) {
 		{name: "off nothing to detect", rc: RepoConfig{Review: true, NoChecks: true}, dir: bare, want: []string{
 			"checks are turned off for this repo => ak checks -repo " + bare + " -set CMD"}},
 		{name: "detected tool missing", rc: RepoConfig{Review: true}, dir: gomod, want: []string{
-			"no checks are saved and none are detected in the checkout => ak checks -repo " + gomod + " -set CMD",
+			"no checks would run => ak checks -repo " + gomod + " -set CMD",
 			"go.mod found but go is not on PATH, so it is not checked => put the tool on the supervisor's PATH, or ak checks -repo " + gomod + " -set CMD"}},
-		{name: "saved tool missing", rc: RepoConfig{Review: true, Checks: []string{"true", "ak-no-such-tool test"}}, dir: bare, want: []string{
+		{name: "detected tool missing, others run", rc: RepoConfig{Review: true}, dir: mixed, want: []string{
+			"go.mod found but go is not on PATH, so it is not checked => put the tool on the supervisor's PATH"}},
+		{name: "saved tool missing, others run", rc: RepoConfig{Review: true, Checks: []string{"true", "ak-no-such-tool test"}}, dir: bare, want: []string{
+			"check `ak-no-such-tool test` can't run: ak-no-such-tool is not on PATH => put ak-no-such-tool on the supervisor's PATH"}},
+		{name: "saved tool missing, none run", rc: RepoConfig{Review: true, Checks: []string{"ak-no-such-tool test"}}, dir: bare, want: []string{
 			"check `ak-no-such-tool test` can't run: ak-no-such-tool is not on PATH => put ak-no-such-tool on the supervisor's PATH, or ak checks -repo " + bare + " -set CMD"}},
 	}
 	for _, c := range cases {

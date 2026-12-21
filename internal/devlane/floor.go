@@ -31,17 +31,33 @@ func FloorGaps(rc RepoConfig, dir string) []FloorGap {
 			fix = cmd + " -auto"
 		}
 		gaps = append(gaps, FloorGap{"checks are turned off for this repo", fix})
+	case len(p.Checks) == 0 && len(p.Notes) > 0:
+		gaps = append(gaps, FloorGap{"no checks would run", set})
 	case len(p.Checks) == 0:
 		gaps = append(gaps, FloorGap{"no checks are saved and none are detected in the checkout", set})
 	}
+	// -set replaces the whole list, so it is offered for a missing tool only
+	// when no other check would still run.
+	pathFix := func(tool string, others bool) string {
+		if others {
+			return "put " + tool + " on the supervisor's PATH"
+		}
+		return "put " + tool + " on the supervisor's PATH, or " + set
+	}
 	for _, n := range p.Notes {
-		gaps = append(gaps, FloorGap{n, "put the tool on the supervisor's PATH, or " + set})
+		gaps = append(gaps, FloorGap{n, pathFix("the tool", len(p.Checks) > 0)})
 	}
 	if !rc.NoChecks {
-		for _, c := range rc.Checks {
-			if t := missingProgram(c); t != "" {
+		missing := make([]string, len(rc.Checks))
+		working := false
+		for i, c := range rc.Checks {
+			missing[i] = missingProgram(c)
+			working = working || missing[i] == ""
+		}
+		for i, c := range rc.Checks {
+			if t := missing[i]; t != "" {
 				gaps = append(gaps, FloorGap{fmt.Sprintf("check `%s` can't run: %s is not on PATH", c, t),
-					"put " + t + " on the supervisor's PATH, or " + set})
+					pathFix(t, working)})
 			}
 		}
 	}
