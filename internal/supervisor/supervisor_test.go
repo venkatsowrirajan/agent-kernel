@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -355,6 +356,8 @@ func (e *env) launches(n int) *stub.Run {
 
 func (e *env) declare(r *stub.Run, d worker.Declaration) int64 {
 	e.t.Helper()
+	// Declare trims findings in place, and parallel tests share fixture slices.
+	d.Findings = slices.Clone(d.Findings)
 	id, err := worker.Declare(e.sv.S, e.clk.Now(), r.Spec.Token, d)
 	if err != nil {
 		e.t.Fatal(err)
