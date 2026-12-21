@@ -93,7 +93,10 @@ func prTemplateReasons(template, body string) []string {
 	if unclosed {
 		return []string{"pr_body contains an unclosed HTML comment"}
 	}
-	headings := prTemplateHeadings(prose)
+	headings, err := prTemplateHeadings(prose)
+	if err != nil {
+		return []string{"pr_body: " + err.Error()}
+	}
 	requiredHeadings, err := prTemplateRequiredHeadings(template)
 	if err != nil {
 		return []string{err.Error()}
@@ -123,7 +126,11 @@ func prTemplateWritingText(required []string, body string) (string, error) {
 	}
 	lines := markdownLines(body)
 	for i, line := range strings.Split(bodyProse, "\n") {
-		if heading, ok := prTemplateHeading(line); ok && slices.Contains(required, heading) {
+		heading, ok, err := prTemplateHeading(line)
+		if err != nil {
+			return "", fmt.Errorf("pr_body: %w", err)
+		}
+		if ok && slices.Contains(required, heading) {
 			lines[i] = ""
 		}
 	}
@@ -135,7 +142,11 @@ func prTemplateRequiredHeadings(template string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("PR template: %w", err)
 	}
-	return prTemplateHeadings(prose), nil
+	headings, err := prTemplateHeadings(prose)
+	if err != nil {
+		return nil, fmt.Errorf("PR template: %w", err)
+	}
+	return headings, nil
 }
 
 func prTemplateProse(text string) (string, bool, bool, error) {
@@ -169,25 +180,30 @@ func prTemplateProse(text string) (string, bool, bool, error) {
 	return prose.String(), comment, false, nil
 }
 
-func prTemplateHeadings(prose string) []string {
+func prTemplateHeadings(prose string) ([]string, error) {
 	var headings []string
 	for _, line := range strings.Split(prose, "\n") {
-		if heading, ok := prTemplateHeading(line); ok {
+		heading, ok, err := prTemplateHeading(line)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			headings = append(headings, heading)
 		}
 	}
-	return headings
+	return headings, nil
 }
 
-func prTemplateHeading(line string) (string, bool) {
+func prTemplateHeading(line string) (string, bool, error) {
 	trimmed := strings.TrimLeft(line, " ")
 	if len(line)-len(trimmed) <= 3 && strings.HasPrefix(trimmed, "## ") {
-		heading := strings.TrimSpace(trimmed[3:])
-		withoutClosing := strings.TrimRight(heading, "#")
-		if withoutClosing == "" || strings.HasSuffix(withoutClosing, " ") || strings.HasSuffix(withoutClosing, "\t") {
-			heading = strings.TrimSpace(withoutClosing)
+		_, headings, err := markdownDescription(line)
+		if err != nil {
+			return "", false, err
 		}
-		return heading, true
+		if len(headings) > 0 {
+			return headings[0], true, nil
+		}
 	}
-	return "", false
+	return "", false, nil
 }

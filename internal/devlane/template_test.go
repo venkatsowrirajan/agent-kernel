@@ -103,6 +103,7 @@ func TestPRTemplateGate(t *testing.T) {
 		{"code is not a heading", "## Why\n\n```\n## Testing Done\n## Risks\n```", []string{"Testing Done", "Risks"}},
 		{"list code is not a heading", "## Why\n\n- ~~~md\n  ## Testing Done\n  ## Risks\n  ~~~", []string{"Testing Done", "Risks"}},
 		{"closing hashes", "## Why ##\n\nFix it.\n\n## Testing Done ###\n\n- `go test ./...`\n\n## Risks #\n\nNone.", nil},
+		{"formatted headings", "## **Why**\n\nFix it.\n\n## *Testing Done*\n\n- `go test ./...`\n\n## Risks\n\nNone.", nil},
 		{"literal hashes", "## Why#\n\nFix it.\n\n## Testing Done\n\n- `go test ./...`\n\n## Risks\n\nNone.", []string{"Why"}},
 		{"valid", "## Why\n\nFix it.\n\n## Testing Done\n\n- `go test ./...`\n\n## Risks\n\nNone.", nil},
 	} {
@@ -134,23 +135,31 @@ func TestPRTemplateAbsentGate(t *testing.T) {
 }
 
 func TestPRTemplateInternalHeading(t *testing.T) {
-	for _, tt := range []struct{ heading, closing string }{
-		{"Task", ""}, {"Brief", ""}, {"Task", " ##"}, {"Brief", " ##"},
+	for _, tt := range []struct{ heading, markup, closing string }{
+		{"Task", "Task", ""}, {"Brief", "Brief", ""}, {"Task", "Task", " ##"}, {"Brief", "Brief", " ##"},
+		{"Task", "**Task**", ""}, {"Brief", "*Brief*", ""},
 	} {
 		heading := tt.heading
-		t.Run(heading+tt.closing, func(t *testing.T) {
+		t.Run(tt.markup+tt.closing, func(t *testing.T) {
 			dir := t.TempDir()
 			title := "Validate records before saving"
-			body := "## " + heading + tt.closing + "\n\nReject invalid records before saving them.\n\n## Testing Done\n\n- `go test ./...`"
+			body := "## " + tt.markup + tt.closing + "\n\nReject invalid records before saving them.\n\n## Testing Done\n\n- `go test ./...`"
 			l := &store.Lane{ID: "lc0a2b2", Worktree: dir, Branch: "ak/lc0a2b2", Delivery: DeliverPR,
 				Task:    "Please update the request handler to validate incoming records before saving them to the database.",
 				Summary: "Added validation and committed the fix.", PRTitle: &title, PRBody: &body}
 			if reject := DescriptionReject(l); !strings.Contains(reject.Feedback, "Task or Brief heading") {
 				t.Fatalf("unrequired heading passed: %+v", reject)
 			}
-			writePRTemplate(t, dir, "PULL_REQUEST_TEMPLATE.md", "## "+heading+tt.closing+"\n\n## Testing Done\n")
+			writePRTemplate(t, dir, "PULL_REQUEST_TEMPLATE.md", "## "+tt.markup+tt.closing+"\n\n## Testing Done\n")
 			if reject := DescriptionReject(l); reject.Feedback != "" {
 				t.Fatalf("required heading with clean content failed: %+v", reject)
+			}
+			if tt.markup != heading {
+				plain := strings.Replace(body, tt.markup, heading, 1)
+				l.PRBody = &plain
+				if reject := DescriptionReject(l); reject.Feedback != "" {
+					t.Fatalf("equivalent plain heading failed: %+v", reject)
+				}
 			}
 			for _, tt := range []struct{ content, reason string }{
 				{l.Task, "copied task text"},
