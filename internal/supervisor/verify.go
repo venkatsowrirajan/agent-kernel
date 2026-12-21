@@ -406,6 +406,9 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 		if l.PRURL != "" && l.PRTitle == nil && l.PRBody == nil {
 			r.reviewPR, r.err = sv.cfg.Forge.FindPR(ctx, l.Worktree, l.Branch)
 			if r.err == nil && (r.reviewPR == nil || r.reviewPR.URL != l.PRURL) {
+				if r.prEnd, r.err = sv.followedPRState(ctx, l); r.err != nil || r.prEnd != "" {
+					return r
+				}
 				r.err = errors.New("cannot find the lane's PR description for review")
 			}
 		}

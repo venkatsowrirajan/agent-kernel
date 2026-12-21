@@ -251,3 +251,43 @@ func TestFollowReviewSeesUnchangedPRDescription(t *testing.T) {
 		t.Fatal("reviewing the current description requested an edit")
 	}
 }
+
+func TestFollowReviewRoundPREnded(t *testing.T) {
+	for _, state := range []string{"CLOSED", "MERGED"} {
+		for _, lookup := range []string{"missing", "different"} {
+			t.Run(state+"/"+lookup, func(t *testing.T) {
+				e, ff := newFollowEnv(t)
+				l, head, _ := e.following(ff)
+				e.repoChecks(devlane.RepoConfig{Review: true, NoChecks: true})
+				e.send(CmdSteer, l.ID, Command{Text: "Fix the code, keep the PR text"})
+				e.tick()
+				r := e.launches(2)
+				e.commit(r, "fix.txt")
+				st := green(l, head)
+				st.State = state
+				ff.set(l.PRURL, st)
+				ff.mu.Lock()
+				if lookup == "missing" {
+					delete(ff.prs, l.Branch)
+				} else {
+					ff.prs[l.Branch] = &devlane.PR{URL: l.PRURL + "0", State: "OPEN"}
+				}
+				ff.mu.Unlock()
+				e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "Fixed the code"})
+				e.tick()
+				e.tick()
+				done := e.want(l.ID, "done")
+				if done.FollowEnd != strings.ToLower(state) || done.PRURL != l.PRURL || done.ReviewLane != "" ||
+					done.FollowRound != "" || git(t, e.origin, "rev-parse", l.Branch) != head {
+					t.Fatalf("ended PR was not handled without reviewing or pushing: %+v", done)
+				}
+				e.launches(2)
+				ff.mu.Lock()
+				defer ff.mu.Unlock()
+				if ff.edits != 0 || ff.creates != 1 || len(ff.posted) != 0 {
+					t.Fatal("the ended round changed or commented on a PR")
+				}
+			})
+		}
+	}
+}
