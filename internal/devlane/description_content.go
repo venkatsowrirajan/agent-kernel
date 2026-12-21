@@ -55,6 +55,9 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 			reasons = append(reasons, field+" contains the worker's completion summary")
 		}
 	}
+	if DecodeFollowSeen(l.FollowSeen).Adopted {
+		return reasons
+	}
 	task := descriptionWords(l.Task)
 	const copiedWords = 12
 	runs := make(map[string]bool)

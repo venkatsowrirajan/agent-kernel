@@ -244,6 +244,26 @@ func TestPRInternalContentInCode(t *testing.T) {
 	}
 }
 
+func TestPRAdoptedDescriptionReuse(t *testing.T) {
+	original := "Uploads retry when the server returns a temporary error and wait before making another request."
+	title := "Retry interrupted uploads"
+	body := original + "\n\nStop retrying after three attempts.\n\n## Testing Done\n\n- `go test ./...`"
+	l := &store.Lane{Delivery: DeliverPR, PRURL: "https://example.invalid/pull/1", Task: original,
+		Branch: "ak/lc0a2b2", PRTitle: &title, PRBody: &body}
+	if reject := DescriptionReject(l); !strings.Contains(reject.Feedback, "copied task text") {
+		t.Fatalf("ordinary follow-up bypassed the task-copy check: %+v", reject)
+	}
+	l.FollowSeen = (FollowSeen{Adopted: true}).Encode()
+	if reject := DescriptionReject(l); reject.Feedback != "" {
+		t.Fatalf("adopted description reuse failed: %+v", reject)
+	}
+	body += "\n\nChanged on " + l.Branch + "."
+	if reject := DescriptionReject(l); !strings.Contains(reject.Feedback, "internal branch name") ||
+		strings.Contains(reject.Feedback, "copied task text") {
+		t.Fatalf("adoption exempted more than original PR prose: %+v", reject)
+	}
+}
+
 func TestPRSummaryCopyBoundaries(t *testing.T) {
 	for _, tt := range []struct {
 		summary, body string
