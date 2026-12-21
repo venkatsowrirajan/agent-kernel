@@ -121,7 +121,7 @@ func TestKnownReviewerStuckEscalationShows(t *testing.T) {
 // and a model run for a decision nothing will apply.
 func TestKnownCancelEndsJudge(t *testing.T) {
 	knownBug(t, "F18")
-	e, id, _ := reviewFindings(t, judgeCaps, strongReview, blockingAndNit)
+	e, id, _ := reviewFindings(t, judgeCaps, strongReview, blockingAndNit())
 	j := id + "-j1"
 	e.send(CmdCancel, id, Command{})
 	e.tick()

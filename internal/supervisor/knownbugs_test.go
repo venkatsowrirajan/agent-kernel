@@ -71,7 +71,7 @@ func TestKnownStuckItemRetires(t *testing.T) {
 func TestKnownEndedLaneOpenPRKeepsItem(t *testing.T) {
 	knownBug(t, "F8")
 	for _, state := range []string{"failed", "closed", "cancelled"} {
-		e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit)
+		e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit())
 		e.verdict(id+"-j1", worker.Judgement{Action: "escalate", Confidence: "high", Reason: "needs a person"})
 		if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = ?, pr_url = 'https://github.com/o/r/pull/1' WHERE id = ?`,
 			state, id); err != nil {

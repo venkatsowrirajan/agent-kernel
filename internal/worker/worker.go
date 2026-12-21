@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/venkata91/agent-kernel/internal/lane"
@@ -98,8 +99,17 @@ func CurrentRun(q store.Q, token string) (*store.Run, error) {
 	return r, nil
 }
 
+// validate checks d and normalizes it in place. It first gives d its own
+// copies of the slices and judgement it trims, so it never writes to the
+// caller's.
 func validate(d *Declaration) error {
 	d.Note = strings.TrimSpace(d.Note)
+	d.SideFindings = slices.Clone(d.SideFindings)
+	if d.Judgement != nil {
+		j := *d.Judgement
+		j.Items = slices.Clone(j.Items)
+		d.Judgement = &j
+	}
 	if len(d.SideFindings) > 0 {
 		if d.Kind != Complete || d.Verdict != "" || d.Judgement != nil {
 			return errors.New("only complete takes side findings")
@@ -139,9 +149,11 @@ func validate(d *Declaration) error {
 			if d.Verdict != VerdictChanges {
 				return errors.New("only request_changes takes findings")
 			}
-			if err := checkFindings(d.Findings); err != nil {
+			fs, err := checkFindings(d.Findings)
+			if err != nil {
 				return err
 			}
+			d.Findings = fs
 			d.Note = RenderFindings(d.Findings)
 		}
 		switch {

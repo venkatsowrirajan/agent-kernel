@@ -17,7 +17,7 @@ func TestMutxVerdictAtDeadline(t *testing.T) {
 		after  int64
 		status string
 	}{{DecideDeadline, store.VerdictPassedUp}, {DecideDeadline + 1, store.VerdictLate}} {
-		e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+		e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 		e.clk.Add(c.after)
 		e.verdict(id+"-j1", worker.Judgement{Action: "proceed", Confidence: "high",
 			Items: []store.VerdictItem{{Ref: 1, Disposition: "nit"}}})
@@ -35,7 +35,7 @@ func TestMutxVerdictAtDeadline(t *testing.T) {
 
 // A class that lists no rule tier goes straight to its first model tier.
 func TestMutxNoRuleTier(t *testing.T) {
-	e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"cheap"}}, blockingAndNit)
+	e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"cheap"}}, blockingAndNit())
 	if l := e.want(id, "verifying"); l.VerifyStep != StepJudge {
 		t.Fatalf("lane %+v doesn't wait on the judge", l)
 	}
@@ -54,7 +54,7 @@ func TestMutxNoRuleTier(t *testing.T) {
 // An undecided tier hands on a fresh decision: the next tier's verdict
 // applies on its own. A judge closed at its deadline has its run ended.
 func TestMutxUndecidedHandsOn(t *testing.T) {
-	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 	sub := worker.JudgeSubject{Head: rv.StartAt, Occurrence: rv.ID}
 	e.answer(id+"-j1", worker.Judgement{Action: worker.Undecided, Subject: sub})
 	e.answer(id+"-j2", worker.Judgement{Action: "fix", Confidence: "high", Subject: sub,
@@ -64,7 +64,7 @@ func TestMutxUndecidedHandsOn(t *testing.T) {
 	}
 	e.want(id, "running")
 
-	e, id, rv = reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+	e, id, rv = reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 	e.answer(id+"-j1", worker.Judgement{Action: worker.Undecided, Subject: worker.JudgeSubject{Head: rv.StartAt, Occurrence: rv.ID}})
 	j2 := e.judgeRun(id + "-j2")
 	if j2 == nil {

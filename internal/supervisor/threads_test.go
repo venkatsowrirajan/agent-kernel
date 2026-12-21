@@ -261,6 +261,13 @@ func TestThreadReplyRetiresWhenPREndsBeforeNextPoll(t *testing.T) {
 				if len(approval.ReplyIDs) != 1 {
 					t.Fatalf("expected one queued thread reply: %+v", approval)
 				}
+				// The worker's report started a PR read. Let it see the open PR
+				// and be taken, so no read can see the ended PR before the reply.
+				e.waitForge()
+				e.tick()
+				if n := len(e.sv.forgeJobs); n != 0 {
+					t.Fatalf("%d PR reads still running before the PR ends", n)
+				}
 				wantPosts := 0
 				if phase == "before_post" {
 					st := green(l, head)
