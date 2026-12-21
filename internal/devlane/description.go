@@ -34,21 +34,27 @@ func DescriptionReject(l *store.Lane) Reject {
 		reasons = append(reasons, "pr_body is empty")
 	}
 	if l.PRTitle != nil {
-		reasons = append(reasons, internalDescriptionReasons(l, "pr_title", *l.PRTitle)...)
-	}
-	if l.PRBody != nil {
-		reasons = append(reasons, internalDescriptionReasons(l, "pr_body", *l.PRBody)...)
+		reasons = append(reasons, internalDescriptionReasons(l, "pr_title", *l.PRTitle, nil)...)
 	}
 	bodyForWriting := l.PRBody
+	var requiredHeadings []string
 	template, err := readPRTemplate(l.Worktree)
 	if err != nil {
 		log.Printf("lane %s: skipping PR template check: %v", l.ID, err)
 	} else if template != nil && l.PRBody != nil {
-		text, parseErr := prTemplateWritingText(*template, *l.PRBody)
+		var parseErr error
+		requiredHeadings, parseErr = prTemplateRequiredHeadings(*template)
+		if parseErr != nil {
+			return descriptionReject(append(reasons, parseErr.Error()))
+		}
+		text, parseErr := prTemplateWritingText(requiredHeadings, *l.PRBody)
 		if parseErr != nil {
 			return descriptionReject(append(reasons, parseErr.Error()))
 		}
 		bodyForWriting = &text
+	}
+	if l.PRBody != nil {
+		reasons = append(reasons, internalDescriptionReasons(l, "pr_body", *l.PRBody, requiredHeadings)...)
 	}
 	for _, field := range []struct {
 		name string

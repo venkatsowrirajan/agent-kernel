@@ -2,6 +2,7 @@ package devlane
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -15,7 +16,7 @@ var (
 	descriptionStatus = regexp.MustCompile(`(?mi)\bcommitted[ \t]+[0-9a-f]{7,40}[ \t]+on\b|\bworktree[ \t]+is[ \t]+clean\b|\bnothing[ \t]+pushed\b|^[ \t]*PR[ \t]+(?:title|description):|\bopened by agent-kernel\b`)
 )
 
-func internalDescriptionReasons(l *store.Lane, field, input string) []string {
+func internalDescriptionReasons(l *store.Lane, field, input string, requiredHeadings []string) []string {
 	prose, headings, err := markdownDescription(input)
 	if err != nil {
 		return []string{field + ": " + err.Error()}
@@ -35,7 +36,8 @@ func internalDescriptionReasons(l *store.Lane, field, input string) []string {
 		reasons = append(reasons, field+" contains the internal worktree path")
 	}
 	for _, heading := range headings {
-		if strings.EqualFold(heading, "Task") || strings.EqualFold(heading, "Brief") {
+		if (strings.EqualFold(heading, "Task") || strings.EqualFold(heading, "Brief")) &&
+			!slices.Contains(requiredHeadings, heading) {
 			reasons = append(reasons, field+" contains a Task or Brief heading")
 			break
 		}
