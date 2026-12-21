@@ -174,7 +174,7 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 			if got != head {
 				return app.Result{}, fmt.Errorf("origin has %s at %q, not HEAD %s; not opening a PR for it", l.Branch, got, head)
 			}
-			if pr, err = forge.CreatePR(ctx, wt, l.BaseBranch, l.Branch, *l.PRTitle, prBody(l, *l.PRBody)); err != nil {
+			if pr, err = forge.CreatePR(ctx, wt, l.BaseBranch, l.Branch, *l.PRTitle, *l.PRBody); err != nil {
 				// A gh pr create that a killed supervisor left running may have
 				// opened the PR since FindPR looked, and this one failed on it.
 				// A cancelled or timed-out delivery stops here instead.
@@ -199,7 +199,7 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 		if pr.State != "OPEN" {
 			return Delivery{}, fmt.Errorf("PR %s is %s; not editing it", pr.URL, pr.State)
 		}
-		title, body := *l.PRTitle, prBody(l, *l.PRBody)
+		title, body := *l.PRTitle, *l.PRBody
 		digest := sha256.Sum256([]byte(title + "\x00" + body))
 		_, err := app.RunEffect(ctx, s.DB, now, l.ID, app.Effect{Kind: "pr_edit",
 			Key: fmt.Sprintf("pr_edit:%s:%s:%x", l.ID, head, digest),
@@ -419,14 +419,6 @@ func ShellQuote(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func prBody(_ *store.Lane, text string) string {
-	body := []rune(text)
-	if len(body) > PRBodyCap {
-		body = append(body[:PRBodyCap-4], []rune("\n...")...)
-	}
-	return string(body)
 }
 
 func clipText(s string, n int) string {

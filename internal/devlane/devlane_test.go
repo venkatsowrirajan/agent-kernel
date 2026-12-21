@@ -836,7 +836,7 @@ func TestDeliver(t *testing.T) {
 	if forge.creates != 1 {
 		t.Fatalf("created %d PRs", forge.creates)
 	}
-	if forge.body != prBody(l, *l.PRBody) || strings.Contains(forge.body, "> do d") {
+	if forge.body != *l.PRBody || strings.Contains(forge.body, "> do d") {
 		t.Fatalf("PR body does not match the worker's description:\n%s", forge.body)
 	}
 
@@ -1214,12 +1214,21 @@ func TestRepoVarsCoverGit(t *testing.T) {
 	}
 }
 
-// GitHub refuses a PR body over 65536 characters, and quoting a task of short
-// lines nearly doubles it.
 func TestPRBodyFits(t *testing.T) {
-	body := prBody(&store.Lane{ID: "l1", Task: strings.Repeat("a\n", 40000)}, strings.Repeat("s", 40000))
-	if len(body) > 65536 {
-		t.Fatalf("body is %d characters", len(body))
+	f := newFixture(t)
+	s := openStore(t)
+	forge := &fakeForge{origin: f.origin, prs: map[string]*PR{}}
+	wt := f.worktree(t, "oversize")
+	l := f.newLane(t, s, "oversize", wt)
+	body := strings.Repeat("s", 65537)
+	l.PRBody = &body
+	commit(t, wt, "change.txt", "change")
+	d, err := Deliver(t.Context(), s, 1, l, forge, "")
+	if err != nil || !strings.Contains(d.Reject.Feedback, "65536-character cap") {
+		t.Fatalf("oversized body was not rejected: %+v %v", d, err)
+	}
+	if forge.creates != 0 || must(t, f.origin, "branch", "--list", l.Branch) != "" {
+		t.Fatal("an oversized description was delivered")
 	}
 }
 

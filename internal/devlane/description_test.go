@@ -167,14 +167,20 @@ func (panickingMarkdownParser) Parse(text.Reader, ...parser.ParseOption) ast.Nod
 }
 
 func TestPRBodyUsesWorkerProse(t *testing.T) {
+	f := newFixture(t)
+	s := openStore(t)
+	forge := &fakeForge{origin: f.origin, prs: map[string]*PR{}}
+	wt := f.worktree(t, "body-check")
+	l := f.newLane(t, s, "body-check", wt)
 	body := "Workers write the description for reviewers.\n\n## Testing Done\n\n- `go test ./...`\n"
-	l := &store.Lane{ID: "l1", Task: "internal task"}
-	if got, want := prBody(l, body), body; got != want {
-		t.Fatalf("body = %q, want %q", got, want)
+	l.PRBody = &body
+	commit(t, wt, "change.txt", "change")
+	d, err := Deliver(t.Context(), s, 1, l, forge, "Internal status for the kernel")
+	if err != nil || d.Reject.Feedback != "" || d.PRURL == "" {
+		t.Fatalf("delivery failed: %+v %v", d, err)
 	}
-	if got := prBody(l, strings.Repeat("x", 70000)); len([]rune(got)) > 65536 ||
-		!strings.HasSuffix(got, "\n...") {
-		t.Fatalf("clipped body length %d", len([]rune(got)))
+	if forge.body != body {
+		t.Fatalf("body = %q, want %q", forge.body, body)
 	}
 }
 
