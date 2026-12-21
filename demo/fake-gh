@@ -9,9 +9,17 @@
 # $FAKE_GH_DIR/ids/O/R, or errors from $FAKE_GH_DIR/id-errors/O/R. A call with GH_TOKEN set logs it, with
 # its arguments, to $FAKE_GH_DIR/tokens.log. With $FAKE_GH_DIR/api-error, that
 # api call prints the file to stderr and fails instead.
+#
+# PR URLs are https://example.invalid/pull/N, which the kernel can't read. With
+# FAKE_GH_REPO=owner/repo they are https://github.com/owner/repo/pull/N, and
+# the `api` reads of PR status on that repo answer as an open PR at the
+# branch's head on origin with no comments, runs, checks or reviews, and
+# `api --jq .login user` prints fake-gh.
 set -euo pipefail
 dir=${FAKE_GH_DIR:?FAKE_GH_DIR must be set}
 mkdir -p "$dir/prs"
+prs=https://example.invalid/pull
+[ -z "${FAKE_GH_REPO:-}" ] || prs=https://github.com/$FAKE_GH_REPO/pull
 echo "$*" >> "$dir/calls.log"
 
 [ "$*" != "auth status" ] || { echo "fake-gh: logged in"; exit 0; }
@@ -35,6 +43,35 @@ if [ "${1:-} ${2:-} ${4:-} ${5:-}" = "api --hostname --jq .id" ]; then
     *) echo "fake-gh: unsupported repo: ${6:-}" >&2; exit 2 ;;
   esac
 fi
+if [ -n "${FAKE_GH_REPO:-}" ] && [ "${1:-} ${2:-}" = "api --hostname" ]; then
+  path=${!#}
+  [ "$path" != user ] || { echo fake-gh; exit 0; }
+  r=repos/$FAKE_GH_REPO
+  case $path in
+    "$r"/pulls/*/reviews\?*|"$r"/pulls/*/comments\?*|"$r"/issues/*/comments\?*|"$r"/actions/runs\?*|\
+    "$r"/commits/*/check-runs\?*|"$r"/commits/*/statuses\?*|"$r"/rules/branches/*) exit 0 ;;
+    "$r"/branches/*) echo '{"protected":false,"listed":false,"checks":[],"contexts":[]}'; exit 0 ;;
+    "$r"/pulls/*)
+      n=${path#"$r"/pulls/}
+      for f in "$dir"/prs/*.head; do
+        [ -f "$f" ] || continue
+        key=${f%.head}
+        read -r num state < "$key"
+        [ "$num" = "$n" ] || continue
+        head=$(cat "$key.head") base=$(cat "$key.base")
+        oid=$(git ls-remote origin "refs/heads/$head" | cut -f1)
+        base_oid=$(git ls-remote origin "refs/heads/$base" | cut -f1)
+        open=open merged=false
+        [ "$state" = OPEN ] || open=closed
+        [ "$state" != MERGED ] || merged=true
+        printf '{"url":"%s/%s","state":"%s","merged":%s,"author":"fake-gh","head":"%s","branch":"%s","base":"%s","base_sha":"%s","mergeable":null}\n' \
+          "$prs" "$n" "$open" "$merged" "$oid" "$head" "$base" "$base_oid"
+        exit 0
+      done
+      echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  esac
+  echo "fake-gh: unsupported: $*" >&2; exit 2
+fi
 [ "${1:-}" = pr ] || { echo "fake-gh: unsupported: $*" >&2; exit 2; }
 sub=${2:-}
 shift 2
@@ -57,8 +94,8 @@ case $sub in
     if [ -f "$dir/prs/$key" ]; then
       read -r num state < "$dir/prs/$key"
       oid=$(git ls-remote origin "refs/heads/$head" | cut -f1)
-      printf '[{"number":%s,"url":"https://example.invalid/pull/%s","state":"%s","headRefOid":"%s"}]\n' \
-        "$num" "$num" "$state" "$oid"
+      printf '[{"number":%s,"url":"%s/%s","state":"%s","headRefOid":"%s"}]\n' \
+        "$num" "$prs" "$num" "$state" "$oid"
     else
       echo '[]'
     fi ;;
@@ -75,11 +112,13 @@ case $sub in
     trap 'rm -f "$dir/lock"' EXIT
     [ ! -f "$dir/prs/$key" ] || { echo "fake-gh: a pull request for branch \"$head\" already exists" >&2; exit 1; }
     git ls-remote --exit-code origin "refs/heads/$head" >/dev/null || { echo "fake-gh: $head not pushed" >&2; exit 1; }
-    num=$(( $(find "$dir/prs" -type f ! -name "*.title" ! -name "*.body" | wc -l) + 1 ))
+    num=$(( $(find "$dir/prs" -type f ! -name "*.title" ! -name "*.body" ! -name "*.head" ! -name "*.base" | wc -l) + 1 ))
     echo "$num OPEN" > "$dir/prs/$key"
     printf '%s\n' "$title" > "$dir/prs/$key.title"
     printf '%s\n' "$body" > "$dir/prs/$key.body"
-    echo "https://example.invalid/pull/$num base=$base" >&2
-    echo "https://example.invalid/pull/$num" ;;
+    printf '%s\n' "$head" > "$dir/prs/$key.head"
+    printf '%s\n' "$base" > "$dir/prs/$key.base"
+    echo "$prs/$num base=$base" >&2
+    echo "$prs/$num" ;;
   *) echo "fake-gh: unsupported: pr $sub" >&2; exit 2 ;;
 esac

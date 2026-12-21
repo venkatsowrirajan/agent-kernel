@@ -90,10 +90,15 @@ type fleet struct {
 	violations []string
 }
 
+// fleetRepo is the GitHub repo fake-gh opens a fleet's PRs in.
+const fleetRepo = "ak-test/fleet"
+
 func newFleet(t *testing.T) *fleet {
 	t.Helper()
 	needTmux(t)
-	d := newDemo(t)
+	// PR URLs the kernel can parse, so it reads a lane's PR as a real
+	// following lane, or a delivery retry, does.
+	d := newDemo(t, "FAKE_GH_REPO="+fleetRepo)
 	// The origin's reflog counts the pushes that moved each lane branch.
 	d.run("git", "-C", d.origin, "config", "core.logAllRefUpdates", "always")
 	os.MkdirAll(d.home, 0o700)
@@ -458,7 +463,7 @@ func (f *fleet) pr(key string) string {
 	if err != nil {
 		return ""
 	}
-	return "https://example.invalid/pull/" + strings.Fields(string(b) + " ")[0]
+	return "https://github.com/" + fleetRepo + "/pull/" + strings.Fields(string(b) + " ")[0]
 }
 
 // prCreates counts the `gh pr create` calls for head, refused ones included.
@@ -634,4 +639,44 @@ func TestFleetInvariantsCatchFaults(t *testing.T) {
 			t.Errorf("no violation mentions %q; got:\n%s", w, got)
 		}
 	}
+}
+
+// TestFleetRedeliversToRecordedPR steers a lane that already follows its PR,
+// as TestLoadLanes does when a steer sent to a running lane lands after it
+// delivered. The follow-up round's delivery reads the recorded PR before it
+// pushes, so fake-gh must answer that read, and the lane must deliver to the
+// same PR without opening another.
+func TestFleetRedeliversToRecordedPR(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the real binary")
+	}
+	f := newFleet(t)
+	f.start()
+	id := f.submit("add a greeting file")
+	l := f.settle([]string{id}, time.Minute)[id]
+	if l.State != "following" || l.PRURL == "" {
+		t.Fatalf("lane %s is %s with PR %q, want following a PR", id, stateOf(l), l.PRURL)
+	}
+	pr := l.PRURL
+
+	if _, err := f.ak("steer", id, "howdy"); err != nil {
+		t.Fatal(err)
+	}
+	// The steer moves the lane off following at once; wait for it to come back.
+	l = f.settle([]string{id}, time.Minute)[id]
+	f.stop(syscall.SIGTERM)
+	var delivered int
+	f.s.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE lane_id = ? AND type = 'kernel.deliver' AND status = 'done'`, id).Scan(&delivered)
+	if delivered != 2 {
+		t.Errorf("lane %s: %d kernel.deliver events done, want 2", id, delivered)
+	}
+	if l.PRURL != pr {
+		t.Errorf("lane %s: PR URL %q after the round, want %q", id, l.PRURL, pr)
+	}
+	calls, _ := os.ReadFile(filepath.Join(f.tmp, "gh", "calls.log"))
+	if want := "repos/" + fleetRepo + "/pulls/" + pr[strings.LastIndex(pr, "/")+1:] + "\n"; !strings.Contains(string(calls), want) {
+		t.Errorf("fake-gh never read the PR (%s); calls:\n%s", strings.TrimSpace(want), calls)
+	}
+	f.checkInvariants(map[string]want{id: {states: []string{"following"}, deliver: "pr"}})
+	f.report()
 }
