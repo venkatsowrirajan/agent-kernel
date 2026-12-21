@@ -145,22 +145,24 @@ func (s JudgeSpec) Check(j *Judgement) error {
 	return nil
 }
 
-// checkFindings validates a reviewer's findings with severities.
-func checkFindings(fs []store.Finding) error {
+// checkFindings validates a reviewer's findings with severities and returns a
+// trimmed copy, leaving fs as it was.
+func checkFindings(fs []store.Finding) ([]store.Finding, error) {
 	if len(fs) == 0 {
-		return errors.New("request_changes needs at least one finding")
+		return nil, errors.New("request_changes needs at least one finding")
 	}
+	fs = slices.Clone(fs)
 	for i := range fs {
 		f := &fs[i]
 		f.Where, f.Text = strings.TrimSpace(f.Where), strings.TrimSpace(f.Text)
 		if f.Text == "" {
-			return fmt.Errorf("finding %d has no text", i+1)
+			return nil, fmt.Errorf("finding %d has no text", i+1)
 		}
 		if !slices.Contains(severities, f.Severity) {
-			return fmt.Errorf("finding %d: severity must be blocking, should_fix or nit", i+1)
+			return nil, fmt.Errorf("finding %d: severity must be blocking, should_fix or nit", i+1)
 		}
 	}
-	return nil
+	return fs, nil
 }
 
 // RenderFindings is findings as the text a reviewer would have written:

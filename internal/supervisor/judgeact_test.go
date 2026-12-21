@@ -55,7 +55,7 @@ var strongReview = map[string][]string{ClassReviewDone: {"rule", "strong"}}
 // The item retires with the next review round.
 func TestJudgeRereview(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, rv := reviewFindings(t, judgeCaps, strongReview, blockingAndNit)
+	e, id, rv := reviewFindings(t, judgeCaps, strongReview, blockingAndNit())
 	e.verdict(id+"-j1", worker.Judgement{Action: "rereview", Confidence: "high", Reason: "the finding looks wrong"})
 	l := e.want(id, "verifying")
 	if l.VerifyStep != StepReview || l.ReviewLane == rv.ID || l.ReviewLane == "" {
@@ -69,7 +69,7 @@ func TestJudgeRereview(t *testing.T) {
 		t.Fatalf("rereview of %s, want %s", rv2.StartAt, rv.StartAt)
 	}
 	rr2 := e.judgeRun(rv2.ID)
-	e.declare(rr2, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges, Findings: blockingAndNit})
+	e.declare(rr2, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges, Findings: blockingAndNit()})
 	e.tick()
 	e.tick()
 	e.verdict(id+"-j2", worker.Judgement{Action: "rereview", Confidence: "high", Reason: "once more"})
@@ -101,7 +101,7 @@ func TestJudgeRereview(t *testing.T) {
 // An escalation runs the fallback and shows a judge item.
 func TestJudgeReviewEscalate(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit)
+	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit())
 	e.verdict(id+"-j1", worker.Judgement{Action: "escalate", Confidence: "high", Reason: "the finding needs a person"})
 	v := e.lastVerdict(id)
 	if v.Status != store.VerdictApplied || v.Action != "escalate" {
@@ -120,7 +120,7 @@ func TestJudgeReviewEscalate(t *testing.T) {
 // A fix past the round cap fails the lane, as today's path does (rule 4).
 func TestJudgeFixCap(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, _ := reviewFindings(t, judgeCaps, strongReview, blockingAndNit)
+	e, id, _ := reviewFindings(t, judgeCaps, strongReview, blockingAndNit())
 	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET verify_attempts = ? WHERE id = ?`, e.sv.cfg.MaxVerifyRejects, id); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestJudgeFixCap(t *testing.T) {
 // already applied (rule 9).
 func TestJudgeLateModelVerdict(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, _ := reviewFindings(t, judgeCaps, strongReview, blockingAndNit)
+	e, id, _ := reviewFindings(t, judgeCaps, strongReview, blockingAndNit())
 	e.clk.Add(DecideDeadline + 1)
 	e.verdict(id+"-j1", worker.Judgement{Action: "proceed", Confidence: "high",
 		Items: []store.VerdictItem{{Ref: 1, Disposition: "nit"}}})
@@ -183,7 +183,7 @@ func TestJudgeStaleVerdict(t *testing.T) {
 // over a blocking finding.
 func TestForgeRuleSentOn(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, rv := reviewFindings(t, judgeCaps, strongReview, blockingAndNit)
+	e, id, rv := reviewFindings(t, judgeCaps, strongReview, blockingAndNit())
 	e.verdict(id+"-j1", worker.Judgement{Action: "proceed", Confidence: "high",
 		Items: []store.VerdictItem{{Ref: 1, Disposition: "nit"}}})
 	l := e.want(id, "done")

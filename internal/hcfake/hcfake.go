@@ -2,7 +2,9 @@
 // TestMain sees AK_FAKE_HC_DIR. It keeps terminals in state.json, starts real
 // processes for them, and logs each call's arguments and hc routing
 // environment to calls.jsonl. With AK_FAKE_HC_STANDIN set, a terminal runs
-// that shell command in place of its argv.
+// that shell command in place of its argv. With AK_FAKE_HC_ENDED set too,
+// run returns only after that command has ended, like an attach that fails at
+// once.
 package hcfake
 
 import (
@@ -135,11 +137,21 @@ func Main(dir string, args []string) int {
 		if err := c.Start(); err != nil {
 			return fail(1, "spawn", err.Error())
 		}
+		if os.Getenv("AK_FAKE_HC_ENDED") != "" {
+			c.Wait()
+		}
 		st.Next++
 		t.Address, t.PID = fmt.Sprintf("t%d", st.Next), c.Process.Pid
 		t.Start = proc.StartTime(t.PID)
 		_, t.Rm = flags["--rm"]
-		st.Terms = append(st.Terms, t)
+		if t.Start == "" {
+			// The process already ended (a zombie has no start time), so
+			// reap could never finish it.
+			t.State = "finished"
+		}
+		if t.State == "live" || !t.Rm {
+			st.Terms = append(st.Terms, t)
+		}
 		save()
 		return out(map[string]any{"address": t.Address, "name": t.Name, "state": t.State})
 	case "get":

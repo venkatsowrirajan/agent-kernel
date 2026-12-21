@@ -100,6 +100,38 @@ func TestRenderFindings(t *testing.T) {
 	}
 }
 
+// validate trims its own copies: the caller's findings, side findings and
+// judgement items stay as given, so callers may share them across goroutines.
+func TestValidateLeavesCallerSlices(t *testing.T) {
+	fs := []store.Finding{{Where: " a.go:3 ", Text: " drops the error ", Severity: SevBlocking}}
+	d := Declaration{Kind: Complete, Verdict: VerdictChanges, Findings: fs}
+	if err := validate(&d); err != nil {
+		t.Fatal(err)
+	}
+	if fs[0].Where != " a.go:3 " || fs[0].Text != " drops the error " {
+		t.Fatalf("caller's findings changed: %+v", fs)
+	}
+	if d.Findings[0].Where != "a.go:3" || d.Findings[0].Text != "drops the error" {
+		t.Fatalf("findings not normalized: %+v", d.Findings)
+	}
+	side := []string{" flaky test "}
+	d = Declaration{Kind: Complete, Note: "done", SideFindings: side}
+	if err := validate(&d); err != nil {
+		t.Fatal(err)
+	}
+	if side[0] != " flaky test " || d.SideFindings[0] != "flaky test" {
+		t.Fatalf("side findings: caller %q, declaration %q", side, d.SideFindings)
+	}
+	j := &Judgement{Action: "proceed", Reason: " fine ", Items: []store.VerdictItem{{Ref: 1, Note: " ok "}}}
+	d = Declaration{Kind: Complete, Judgement: j}
+	if err := validate(&d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Judgement == j || j.Items[0].Note != " ok " {
+		t.Fatal("validate shares the caller's judgement")
+	}
+}
+
 // A review with severities takes findings, each with a severity, through
 // request_changes; one without takes text only.
 func TestSeverityFindings(t *testing.T) {

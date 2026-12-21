@@ -37,7 +37,7 @@ func TestJudgeDefaultsToCapableHarness(t *testing.T) {
 			e, id, _ := reviewFindingsWith(t, hooked, func(c *Config) {
 				c.Adapter = &screenStub{Adapter: c.Adapter.(*stub.Adapter), name: "agy"}
 				c.Harnesses = []adapter.Adapter{cp, cc}
-			}, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit)
+			}, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit())
 			t.Cleanup(func() {
 				for _, a := range []*screenStub{cp, cc} {
 					for _, r := range a.Launches() {
@@ -82,12 +82,16 @@ func (e *env) judgeRun(id string) *stub.Run {
 	return nil
 }
 
-var (
-	blockingAndNit = []store.Finding{{Where: "a.txt:1", Text: "drops the error", Severity: worker.SevBlocking},
+// The findings are made fresh for each caller: parallel tests share none.
+func blockingAndNit() []store.Finding {
+	return []store.Finding{{Where: "a.txt:1", Text: "drops the error", Severity: worker.SevBlocking},
 		{Text: "rename it", Severity: worker.SevNit}}
-	nitsOnly = []store.Finding{{Text: "rename it", Severity: worker.SevNit},
+}
+
+func nitsOnly() []store.Finding {
+	return []store.Finding{{Text: "rename it", Severity: worker.SevNit},
 		{Text: "a shorter loop", Severity: worker.SevShouldFix}}
-)
+}
 
 // reviewFindings runs a reviewed lane to a review that gives findings with
 // severities, then ticks twice: once for the verdict, once for the decision.
@@ -140,7 +144,7 @@ func (e *env) answer(j string, jm worker.Judgement) {
 // its notes.
 func TestJudgeCheapTier(t *testing.T) {
 	parallelForgeTest(t)
-	ruleOnly, roID, _ := reviewFindings(t, hooked, map[string][]string{ClassReviewDone: {"rule"}}, blockingAndNit)
+	ruleOnly, roID, _ := reviewFindings(t, hooked, map[string][]string{ClassReviewDone: {"rule"}}, blockingAndNit())
 	want := ruleOnly.moves(roID)
 	if fb := ruleOnly.lane(roID).Feedback; !strings.Contains(fb, "drops the error") || strings.Contains(fb, "rename it") {
 		t.Fatalf("feedback %q: only blocking findings go back", fb)
@@ -149,7 +153,7 @@ func TestJudgeCheapTier(t *testing.T) {
 		t.Fatalf("rule only: %+v", rows)
 	}
 
-	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 	if l := e.want(id, "verifying"); l.VerifyStep != StepJudge {
 		t.Fatalf("lane %+v doesn't wait on the judge", l)
 	}
@@ -231,7 +235,7 @@ func TestJudgePassUp(t *testing.T) {
 		{"proceed", "agrees with cheap verdict", false},
 		{"fix", "disagrees with cheap verdict", true},
 	} {
-		e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+		e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 		sub := worker.JudgeSubject{Head: rv.StartAt, Occurrence: rv.ID}
 		e.answer(id+"-j1", worker.Judgement{Action: "proceed", Confidence: "high", Subject: sub,
 			Items: []store.VerdictItem{{Ref: 1, Disposition: "nit"}}})
@@ -307,7 +311,7 @@ func TestPassUpRules(t *testing.T) {
 // IdleAfter, for a server slow to connect.
 func TestJudgeFirstNudgeIsQuick(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit)
+	e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit())
 	j := e.judgeRun(id + "-j1")
 	if j == nil {
 		t.Fatal("cheap judge never launched")
@@ -353,7 +357,7 @@ func TestJudgeFirstNudgeIsQuick(t *testing.T) {
 // still running at the deadline is closed, and the fallback stands.
 func TestJudgeUndecidedThenDeadline(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 	e.answer(id+"-j1", worker.Judgement{Action: worker.Undecided, Subject: worker.JudgeSubject{Head: rv.StartAt,
 		Occurrence: rv.ID}, Reason: "can't tell from the diff"})
 	if vs := e.verdicts(id); len(vs) != 0 {
@@ -400,7 +404,7 @@ func TestJudgeUndecidedThenDeadline(t *testing.T) {
 // A harness that can't drop its tools or pick a model never runs a judge.
 func TestJudgeLaunchRefused(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, _ := reviewFindings(t, hooked, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit)
+	e, id, _ := reviewFindings(t, hooked, map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit())
 	e.tick()
 	if r := e.judgeRun(id + "-j1"); r != nil {
 		t.Fatalf("judge launched on %+v", r.Spec)
@@ -441,7 +445,7 @@ func TestJudgeOnCopilot(t *testing.T) {
 	id := e.submitReviewed("add a greeting")
 	e.tick()
 	_, rr := e.finish(id, e.launches(1), "a.txt")
-	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges, Findings: blockingAndNit})
+	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges, Findings: blockingAndNit()})
 	e.tick()
 	e.tick()
 	j := id + "-j1"
@@ -472,7 +476,7 @@ func TestJudgeOnCopilot(t *testing.T) {
 	// A block that names no harness runs on the supervisor's default, which
 	// picks the default models too.
 	d, did, _ := reviewFindingsWith(t, judgeCaps, func(c *Config) { c.Adapter = copilotStub{c.Adapter.(*stub.Adapter)} },
-		map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit)
+		map[string][]string{ClassReviewDone: {"rule", "cheap"}}, blockingAndNit())
 	if r := d.judgeRun(did + "-j1"); r == nil || r.Spec.Model != "claude-haiku-5.5" {
 		t.Fatalf("judge on the default copilot harness: %+v", r)
 	}
@@ -483,7 +487,7 @@ func TestJudgeOnCopilot(t *testing.T) {
 // session even on a harness that resumes.
 func TestJudgeRelaunchStartsFresh(t *testing.T) {
 	t.Parallel()
-	e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit)
+	e, id, _ := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
 	j := id + "-j1"
 	r1 := e.judgeRun(j)
 	if r1 == nil {
@@ -516,7 +520,7 @@ func TestJudgeRelaunchStartsFresh(t *testing.T) {
 // With severities and no blocking finding the review counts as approved.
 func TestReviewNonBlockingDelivers(t *testing.T) {
 	parallelForgeTest(t)
-	e, id, rv := reviewFindings(t, hooked, map[string][]string{ClassReviewDone: {"rule"}}, nitsOnly)
+	e, id, rv := reviewFindings(t, hooked, map[string][]string{ClassReviewDone: {"rule"}}, nitsOnly())
 	e.tick()
 	l := e.want(id, "done")
 	if l.ReviewedHead != rv.StartAt || l.Feedback != "" {
