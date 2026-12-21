@@ -235,6 +235,7 @@ var added = []struct{ table, column, def string }{
 	{"decisions", "verdict_id", "INTEGER NOT NULL DEFAULT 0"},
 	{"decisions", "draft", "TEXT NOT NULL DEFAULT ''"},
 	{"decisions", "refusal", "TEXT NOT NULL DEFAULT ''"},
+	{"decisions", "after_message", "INTEGER NOT NULL DEFAULT -1"},
 	{"verdicts", "run_id", "INTEGER NOT NULL DEFAULT 0"},
 	{"verdicts", "answer", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "pr", "INTEGER NOT NULL DEFAULT 0"},

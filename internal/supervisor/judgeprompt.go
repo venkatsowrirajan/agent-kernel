@@ -158,11 +158,18 @@ func (sv *Supervisor) taskSection(b *strings.Builder, l *store.Lane) error {
 	if err != nil {
 		return err
 	}
-	if d := devlane.Direction(answered, ms, capText*3/4); d != "" {
+	directionSection(b, answered, ms)
+	return nil
+}
+
+// directionSection writes devlane.Direction cut to fit its section whole, so
+// the newest answer is never what the section cuts off.
+func directionSection(b *strings.Builder, answered []store.Decision, ms []store.Message) {
+	fits := func(d string) bool { return len(marked(d)) <= capText }
+	if d := devlane.Direction(answered, ms, fits); d != "" {
 		section(b, "The captain's later direction, oldest first. It is the user's and overrides the task wherever "+
 			"they conflict; each question in it is the worker's words", d, capText)
 	}
-	return nil
 }
 
 // mustID reads a question's id from its occurrence; a bad one reads as 0,
@@ -190,11 +197,7 @@ func (sv *Supervisor) lastProgress(laneID string) (string, error) {
 // cut to limit bytes at a line end. A mark on each line can't be closed from
 // inside the text, as a fence could.
 func section(b *strings.Builder, title, text string, limit int) {
-	text = strings.TrimRight(memory.Newlines(text), "\n")
-	if strings.TrimSpace(text) == "" {
-		text = "(empty)"
-	}
-	body := "| " + strings.ReplaceAll(text, "\n", "\n| ")
+	body := marked(text)
 	if len(body) > limit {
 		cut := strings.LastIndexByte(body[:limit], '\n')
 		if cut <= 0 {
@@ -204,6 +207,15 @@ func section(b *strings.Builder, title, text string, limit int) {
 		body = fmt.Sprintf("%s\n(cut here: %d more bytes not shown)", body[:cut], len(body)-cut)
 	}
 	fmt.Fprintf(b, "%s:\n%s\n\n", title, body)
+}
+
+// marked is text as section shows it, every line behind "| ", before any cut.
+func marked(text string) string {
+	text = strings.TrimRight(memory.Newlines(text), "\n")
+	if strings.TrimSpace(text) == "" {
+		text = "(empty)"
+	}
+	return "| " + strings.ReplaceAll(text, "\n", "\n| ")
 }
 
 // actionText says what each action would do, for the judge's prompt.

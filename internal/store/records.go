@@ -457,6 +457,10 @@ type Decision struct {
 	VerdictID int64
 	Draft     string
 	Refusal   string // the hard rule that refused the judge's answer, and why: kernel text, unlike Draft
+	// AfterMessage is the seq of the lane's last message when the question
+	// was answered (0 for none), so answers and messages keep their order
+	// within a second. -1 for an answer recorded before it was kept.
+	AfterMessage int
 }
 
 func InsertDecision(q Q, d *Decision) error {
@@ -479,7 +483,7 @@ func Decisions(q Q, laneID string, openOnly bool) ([]Decision, error) {
 
 func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 	rows, err := q.Query(`SELECT id, lane_id, run_id, question, options, recommendation, status, answer, created_at,
-		answered_at, held_until, verdict_id, draft, refusal FROM decisions `+where, args...)
+		answered_at, held_until, verdict_id, draft, refusal, after_message FROM decisions `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -489,7 +493,7 @@ func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 		var d Decision
 		var opts string
 		if err := rows.Scan(&d.ID, &d.LaneID, &d.RunID, &d.Question, &opts, &d.Recommendation, &d.Status, &d.Answer,
-			&d.CreatedAt, &d.AnsweredAt, &d.HeldUntil, &d.VerdictID, &d.Draft, &d.Refusal); err != nil {
+			&d.CreatedAt, &d.AnsweredAt, &d.HeldUntil, &d.VerdictID, &d.Draft, &d.Refusal, &d.AfterMessage); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(opts), &d.Options)
@@ -498,6 +502,9 @@ func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 	return out, rows.Err()
 }
 
+// lastMessage is the decision's lane's last message seq, for after_message.
+const lastMessage = `(SELECT COALESCE(MAX(seq), 0) FROM messages WHERE messages.lane_id = decisions.lane_id)`
+
 // CloseDecisions marks a lane's open decisions answered (with answer) or
 // withdrawn (answer empty).
 func CloseDecisions(q Q, now int64, laneID, answer string) error {
@@ -505,15 +512,15 @@ func CloseDecisions(q Q, now int64, laneID, answer string) error {
 	if answer != "" {
 		status = "answered"
 	}
-	_, err := q.Exec(`UPDATE decisions SET status = ?, answer = ?, answered_at = ? WHERE lane_id = ? AND status = 'open'`,
-		status, answer, now, laneID)
+	_, err := q.Exec(`UPDATE decisions SET status = ?, answer = ?, answered_at = ?, after_message = `+lastMessage+`
+		WHERE lane_id = ? AND status = 'open'`, status, answer, now, laneID)
 	return err
 }
 
 // JudgeAnswered marks decision id answered by the judge's verdict.
 func JudgeAnswered(q Q, now, id, verdictID int64, answer string) error {
-	_, err := q.Exec(`UPDATE decisions SET status = 'answered', answer = ?, answered_at = ?, verdict_id = ?, held_until = 0
-		WHERE id = ? AND status = 'open'`, answer, now, verdictID, id)
+	_, err := q.Exec(`UPDATE decisions SET status = 'answered', answer = ?, answered_at = ?, verdict_id = ?, held_until = 0,
+		after_message = `+lastMessage+` WHERE id = ? AND status = 'open'`, answer, now, verdictID, id)
 	return err
 }
 

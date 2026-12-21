@@ -613,3 +613,16 @@ func TestJudgeSeesCaptainDirection(t *testing.T) {
 		t.Fatalf("judge prompt:\n%s", p)
 	}
 }
+
+// A judge's direction section holds the newest answer whole even when the
+// question and answer each fill an item, and the section never cuts it.
+func TestJudgeDirectionKeepsAnswer(t *testing.T) {
+	t.Parallel()
+	q := strings.Repeat("why\n", devlane.MaxDirectionItem/4)
+	a := strings.Repeat("no\n", devlane.MaxDirectionItem/3-10) + "the end"
+	var b strings.Builder
+	directionSection(&b, []store.Decision{{Question: q, Answer: a, AfterMessage: 0}}, nil)
+	if s := b.String(); strings.Contains(s, "more bytes not shown") || !strings.Contains(s, "| the end\n") {
+		t.Fatalf("section:\n%s", s)
+	}
+}
