@@ -1210,7 +1210,7 @@ func TestReviewBrief(t *testing.T) {
 	b := Brief(l, 1, []store.Decision{{Question: "q?", Answer: "a"}}, []store.Message{{Text: "a steer"}}, "")
 	for _, want := range []string{"reviewer", "Fix the cache", "at the change's last commit abc123",
 		"git diff origin/main...HEAD", "Do not commit, push or open a PR", "approve:", "request_changes:", "blocked:",
-		"> a steer", "> q?\n> The captain answered:\n> a"} {
+		"> a steer", "> | q?\n> The captain answered:\n> a"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("review brief lacks %q", want)
 		}

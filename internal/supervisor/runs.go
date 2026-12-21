@@ -1428,14 +1428,22 @@ func answeredDecisions(q store.Q, laneID string) ([]store.Decision, error) {
 	return answered, nil
 }
 
-// laneDirection is everything the captain told a lane after its task: its
-// answered questions and all its messages, acknowledged or not. A reviewer
-// and a judge read it with the task, so they judge against what the captain
-// asks for now.
+// laneDirection is everything the captain told a lane after its task: the
+// answers to its worker's questions and all its messages, acknowledged or
+// not. A reviewer and a judge read it with the task, so they judge against
+// what the captain asks for now. The kernel's own questions stay out: the
+// review limit question quotes earlier reviewers' findings, and a reviewer
+// must judge without them.
 func laneDirection(q store.Q, laneID string) ([]store.Decision, []store.Message, error) {
-	answered, err := answeredDecisions(q, laneID)
+	all, err := answeredDecisions(q, laneID)
 	if err != nil {
 		return nil, nil, err
+	}
+	var answered []store.Decision
+	for _, d := range all {
+		if d.Asker != store.AskerKernel {
+			answered = append(answered, d)
+		}
 	}
 	ms, err := store.Messages(q, laneID, false)
 	return answered, ms, err

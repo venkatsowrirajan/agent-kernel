@@ -17,8 +17,8 @@ import (
 )
 
 // A review runs in a lane of its own: a fresh worker session in a worktree
-// at the commit under review, told the task and nothing of how the change was
-// made. Its verdict comes back to the lane it reviews as kernel.reviewed.
+// at the commit under review, told the task and the captain's later
+// direction, and nothing of how the change was made. Its verdict comes back to the lane it reviews as kernel.reviewed.
 
 // startReview starts a review of l at head.
 func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string) (app.Step, app.Change, error) {
@@ -230,7 +230,7 @@ func (sv *Supervisor) reviewed(ev *store.Event, l *store.Lane) (app.Step, app.Ch
 }
 
 func reviewFeedback(findings string) string {
-	return "A reviewer, a fresh worker that saw only the task and your change, asked for changes:\n\n" + findings +
+	return "A reviewer, a fresh worker that saw only the task, the captain's later direction and your change, asked for changes:\n\n" + findings +
 		"\n\nFix them, commit, and report complete again. The change is reviewed again from scratch."
 }
 

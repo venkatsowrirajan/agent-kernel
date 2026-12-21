@@ -53,6 +53,12 @@ func TestRotationCapAnswers(t *testing.T) {
 					t.Fatalf("extension: %+v", l)
 				}
 				_, review := e.finish(id, e.launches(3), "fixed.txt")
+				// The kernel asked the limit question, quoting the last
+				// reviewer: it is not the captain's direction, and a fresh
+				// reviewer must not be told an earlier one's findings.
+				if p := review.Spec.Prompt; strings.Contains(p, "missing validation") || strings.Contains(p, "later direction") {
+					t.Fatalf("next review prompt carries the limit question:\n%s", p)
+				}
 				e.declare(review, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictApprove})
 				e.tick()
 				e.tick()

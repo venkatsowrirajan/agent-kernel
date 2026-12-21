@@ -420,7 +420,7 @@ func TestReviewSeesCaptainDirection(t *testing.T) {
 	task := strings.Index(p, "add a model table")
 	dir := strings.Index(p, "## The captain's later direction")
 	steer := strings.Index(p, "> drop the concrete model table")
-	q := strings.Index(p, "> Keep a default model?")
+	q := strings.Index(p, "> | Keep a default model?")
 	a := strings.Index(p, "> no, read it from config")
 	change := strings.Index(p, "## The change")
 	if !(task >= 0 && task < dir && dir < steer && steer < q && q < a && a < change) ||

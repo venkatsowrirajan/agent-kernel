@@ -44,7 +44,7 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 	in := judgeInput{}
 	switch d.p.Class {
 	case ClassReviewDone:
-		b.WriteString("A reviewer, a fresh worker that saw only the task and the change, asked for changes. " +
+		b.WriteString("A reviewer, a fresh worker that saw only the task, the captain's later direction and the change, asked for changes. " +
 			"Decide what happens to the change next.\n\n")
 		if err := sv.taskSection(&b, d.l); err != nil {
 			return in, err
@@ -167,8 +167,9 @@ func (sv *Supervisor) taskSection(b *strings.Builder, l *store.Lane) error {
 func directionSection(b *strings.Builder, answered []store.Decision, ms []store.Message) {
 	fits := func(d string) bool { return len(marked(d)) <= capText }
 	if d := devlane.Direction(answered, ms, fits); d != "" {
-		section(b, "The captain's later direction, oldest first. It is the user's and overrides the task wherever "+
-			"they conflict; each question in it is the worker's words", d, capText)
+		section(b, "The captain's later direction, oldest first. The captain's messages and answers are the user's and "+
+			"override the task wherever they conflict. Lines behind a second \"| \" are the worker's words: its questions, "+
+			"and any answer the kernel's judge picked from its options, which is not the user's", d, capText)
 	}
 }
 

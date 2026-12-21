@@ -461,12 +461,24 @@ type Decision struct {
 	// was answered (0 for none), so answers and messages keep their order
 	// within a second. -1 for an answer recorded before it was kept.
 	AfterMessage int
+	// Asker is who asked: AskerWorker, or AskerKernel for the kernel's own
+	// questions, such as what to do at the review round limit.
+	Asker string
 }
+
+// Who asked a Decision.
+const (
+	AskerWorker = "worker"
+	AskerKernel = "kernel"
+)
 
 func InsertDecision(q Q, d *Decision) error {
 	opts, _ := json.Marshal(d.Options)
-	res, err := q.Exec(`INSERT INTO decisions (lane_id, run_id, question, options, recommendation, created_at)
-		VALUES (?,?,?,?,?,?)`, d.LaneID, d.RunID, d.Question, string(opts), d.Recommendation, d.CreatedAt)
+	if d.Asker == "" {
+		d.Asker = AskerWorker
+	}
+	res, err := q.Exec(`INSERT INTO decisions (lane_id, run_id, question, options, recommendation, created_at, asker)
+		VALUES (?,?,?,?,?,?,?)`, d.LaneID, d.RunID, d.Question, string(opts), d.Recommendation, d.CreatedAt, d.Asker)
 	if err != nil {
 		return err
 	}
@@ -483,7 +495,7 @@ func Decisions(q Q, laneID string, openOnly bool) ([]Decision, error) {
 
 func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 	rows, err := q.Query(`SELECT id, lane_id, run_id, question, options, recommendation, status, answer, created_at,
-		answered_at, held_until, verdict_id, draft, refusal, after_message FROM decisions `+where, args...)
+		answered_at, held_until, verdict_id, draft, refusal, after_message, asker FROM decisions `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +505,7 @@ func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 		var d Decision
 		var opts string
 		if err := rows.Scan(&d.ID, &d.LaneID, &d.RunID, &d.Question, &opts, &d.Recommendation, &d.Status, &d.Answer,
-			&d.CreatedAt, &d.AnsweredAt, &d.HeldUntil, &d.VerdictID, &d.Draft, &d.Refusal, &d.AfterMessage); err != nil {
+			&d.CreatedAt, &d.AnsweredAt, &d.HeldUntil, &d.VerdictID, &d.Draft, &d.Refusal, &d.AfterMessage, &d.Asker); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(opts), &d.Options)
