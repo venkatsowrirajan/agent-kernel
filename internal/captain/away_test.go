@@ -387,9 +387,9 @@ func TestAwayWaitingSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{"lask": true, "lfailed": true, "lblocked": true}
+	want := map[string]bool{"lask": true, "lfailed": true, "lblocked": true, "lready": true}
 	if len(b.Waiting) != len(want) {
-		t.Errorf("waiting includes work that needs no user action: %+v", b.Waiting)
+		t.Errorf("waiting lanes = %+v, want %v", b.Waiting, want)
 	}
 	for _, it := range b.Waiting {
 		if !want[it.Lane] {
@@ -405,11 +405,12 @@ func TestAwayWaitingSection(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"Which greeting?", "options:", "| - hello", "| - hi", "worker recommends:", "| hi",
-		"checks failed", "needs credentials"} {
+		"checks failed", "needs credentials", "ready to merge, nothing pushed", "to land it"} {
 		if !strings.Contains(waiting, text) {
 			t.Errorf("waiting section lost %q:\n%s", text, waiting)
 		}
 	}
+
 	back, err := c.SetMode("present", "")
 	if err != nil {
 		t.Fatal(err)
@@ -447,5 +448,63 @@ func TestAwayWaitingSection(t *testing.T) {
 				t.Errorf("current status lost %q:\n%s", want, text)
 			}
 		}
+	}
+}
+
+func TestAwayFinishedWorkWaitsForUser(t *testing.T) {
+	for _, delivery := range []string{"local", "push", "report"} {
+		t.Run(delivery, func(t *testing.T) {
+			s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			now := int64(100)
+			c := &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return now }}
+			if _, err := c.SetMode("away", "Retry flaky tests once."); err != nil {
+				t.Fatal(err)
+			}
+			l := store.Lane{ID: "lready", Pack: "dev", State: "done", Delivery: delivery, WorktreeState: "present"}
+			want := "to land it"
+			switch delivery {
+			case "push":
+				want = "The user opens a PR or merges it"
+			case "report":
+				l.Pack, l.Delivery, l.Report = "report", "", "The cache key includes a timestamp."
+				want = "tell the user the findings"
+			}
+			if err := store.InsertLane(s.DB, &l); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Audit(s.DB, store.AuditRow{At: 110, Actor: "kernel", LaneID: l.ID,
+				Action: "complete", Before: "running", After: "done"}); err != nil {
+				t.Fatal(err)
+			}
+			now = 120
+			b, err := c.CatchUp("", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(b.Waiting) != 1 || b.Waiting[0].Lane != l.ID {
+				t.Errorf("finished work missing from waiting: %+v", b.Waiting)
+			}
+			if len(b.Landed) != 1 || b.Landed[0].Lane != l.ID {
+				t.Errorf("finished work lost from structured landed history: %+v", b.Landed)
+			}
+			back, err := c.SetMode("present", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, text := range []string{c.FormatBrief(b), back} {
+				_, waiting, _ := strings.Cut(text, "\nwaiting on the user and why:\n")
+				waiting, _, _ = strings.Cut(waiting, "\nmandate words")
+				if strings.Count("\n"+waiting, "\n  "+l.ID+"\n") != 1 || !strings.Contains(waiting, want) {
+					t.Errorf("waiting summary lost finished work or next step %q:\n%s", want, text)
+				}
+				if strings.Count(text, "\n  "+l.ID+"\n") != 1 {
+					t.Errorf("finished work missing or repeated in brief:\n%s", text)
+				}
+			}
+		})
 	}
 }

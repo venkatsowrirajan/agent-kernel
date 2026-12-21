@@ -338,6 +338,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 	if err != nil {
 		return err
 	}
+	landedWaiting := map[string]bool{}
 	for _, it := range items {
 		if it.Event != nil {
 			e := it.Event
@@ -375,6 +376,9 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		case supervisor.AttnReview, supervisor.AttnReport, supervisor.AttnFailed, supervisor.AttnBlocked,
 			supervisor.AttnStale, supervisor.AttnPaused:
 			if listed[v.ID] {
+				if v.State == string(lane.Done) {
+					landedWaiting[v.ID] = true
+				}
 				continue // already said, with its next step
 			}
 		}
@@ -488,6 +492,11 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		b.Waiting = append(b.Waiting, b.Questions...)
 		for _, it := range b.Open {
 			if openNeedsUser(it) {
+				b.Waiting = append(b.Waiting, it)
+			}
+		}
+		for _, it := range b.Landed {
+			if landedWaiting[it.Lane] {
 				b.Waiting = append(b.Waiting, it)
 			}
 		}
@@ -710,18 +719,23 @@ func (c *Service) FormatBrief(b *Brief) string {
 				clock(m.At, b.Now), m.Session, m.ExpectedReturn, m.Words)
 		}
 	}
-	section("landed since then", b.Landed, at)
 	if len(b.Mandates) == 0 {
+		section("landed since then", b.Landed, at)
 		section("stopped since then", b.Stopped, at)
 		questions()
 	} else {
 		shown := map[string]bool{}
-		for _, it := range b.Landed {
-			shown[it.Lane] = true
-		}
 		for _, it := range b.Waiting {
 			shown[it.Lane] = true
 		}
+		var landed []BriefItem
+		for _, it := range b.Landed {
+			if !shown[it.Lane] {
+				landed = append(landed, it)
+			}
+			shown[it.Lane] = true
+		}
+		section("landed since then", landed, at)
 		var status []BriefItem
 		for _, it := range b.Stopped {
 			if !shown[it.Lane] {
