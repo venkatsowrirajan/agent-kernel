@@ -508,3 +508,56 @@ func TestAwayFinishedWorkWaitsForUser(t *testing.T) {
 		})
 	}
 }
+
+func TestAwayFollowingDeliveryWithUnreadSteer(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(100)
+	c := &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return now }}
+	if _, err := c.SetMode("away", "Retry flaky tests once."); err != nil {
+		t.Fatal(err)
+	}
+	l := store.Lane{ID: "lfollow", Pack: "dev", State: "following",
+		WorktreeState: "present", PRURL: "https://example.invalid/pull/1"}
+	if err := store.InsertLane(s.DB, &l); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Audit(s.DB, store.AuditRow{At: 110, Actor: "kernel", LaneID: l.ID,
+		Action: "complete", Before: "delivering", After: "following"}); err != nil {
+		t.Fatal(err)
+	}
+	m := &store.Message{LaneID: l.ID, Text: "Add the missing test.", CreatedAt: 105}
+	if err := store.InsertMessage(s.DB, m); err != nil {
+		t.Fatal(err)
+	}
+	m.DeliveredAt, m.Via, m.Rings, m.RungAt, m.GaveUpAt = 105, "doorbell", 3, 108, 109
+	if err := store.SaveMessage(s.DB, m); err != nil {
+		t.Fatal(err)
+	}
+	now = 120
+	b, err := c.CatchUp("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Waiting) != 1 || b.Waiting[0].Kind != "unread" {
+		t.Fatalf("waiting should contain only the unread steer: %+v", b.Waiting)
+	}
+	back, err := c.SetMode("present", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{c.FormatBrief(b), back} {
+		_, waiting, _ := strings.Cut(text, "\nwaiting on the user and why:\n")
+		waiting, _, _ = strings.Cut(waiting, "\nmandate words")
+		if !strings.Contains(waiting, "the worker has not read message 1: "+m.Text) {
+			t.Errorf("waiting summary lost unread steer:\n%s", text)
+		}
+		delivery := "PR open, and the kernel follows it until it merges: " + l.PRURL
+		if strings.Count(text, delivery) != 1 || strings.Count(text, l.PRURL) != 1 {
+			t.Errorf("delivery update or PR link missing or repeated:\n%s", text)
+		}
+	}
+}

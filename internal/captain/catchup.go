@@ -725,12 +725,18 @@ func (c *Service) FormatBrief(b *Brief) string {
 		questions()
 	} else {
 		shown := map[string]bool{}
+		type itemKey struct {
+			lane, kind, text string
+			at, event        int64
+		}
+		waitingItems := map[itemKey]bool{}
 		for _, it := range b.Waiting {
 			shown[it.Lane] = true
+			waitingItems[itemKey{it.Lane, it.Kind, it.Text, it.At, it.Event}] = true
 		}
 		var landed []BriefItem
 		for _, it := range b.Landed {
-			if !shown[it.Lane] {
+			if !waitingItems[itemKey{it.Lane, it.Kind, it.Text, it.At, it.Event}] {
 				landed = append(landed, it)
 			}
 			shown[it.Lane] = true
