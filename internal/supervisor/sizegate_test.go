@@ -121,3 +121,29 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.commitLines(r, "more.txt", 9)
 	e.sizeQuestion(l.ID, "10")
 }
+
+// An over-limit follow round whose PR ended meanwhile ends following, as any
+// round does, instead of asking about its size.
+func TestSizeGatePREndedWins(t *testing.T) {
+	parallelForgeTest(t)
+	for _, state := range []string{"CLOSED", "MERGED"} {
+		t.Run(state, func(t *testing.T) {
+			e, ff := newFollowEnv(t)
+			l, head, _ := e.following(ff)
+			e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
+			e.send(CmdSteer, l.ID, Command{Text: "add more"})
+			st := green(l, head)
+			st.State = state
+			ff.set(l.PRURL, st)
+			e.commitLines(e.launches(2), "more.txt", 6)
+			e.tick()
+			v := e.want(l.ID, "done")
+			if v.FollowEnd != strings.ToLower(state) || v.SizeGate.Pending {
+				t.Fatalf("lane %+v", v)
+			}
+			if qs, _ := store.Decisions(e.sv.S.DB, l.ID, true); len(qs) != 0 {
+				t.Fatalf("open questions %+v", qs)
+			}
+		})
+	}
+}

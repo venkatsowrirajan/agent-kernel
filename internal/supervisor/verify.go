@@ -405,7 +405,12 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 	if r.plan, r.err = sv.plan(l); r.err != nil {
 		return r
 	}
-	if r.size, r.err = sv.sizeGate(ctx, l, r.head); r.err != nil || r.size.Over {
+	if r.size, r.err = sv.sizeGate(ctx, l, r.head); r.err != nil {
+		return r
+	}
+	if r.size.Over {
+		// A PR that ended while the round ran ends the lane, not a question.
+		r.prEnd, r.err = sv.followedPRState(ctx, l)
 		return r
 	}
 	switch {
