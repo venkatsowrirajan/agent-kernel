@@ -74,3 +74,30 @@ func TestRotationRetryAfterReviewerFailures(t *testing.T) {
 	e.tick()
 	e.want(id, "done")
 }
+
+func TestRotationRetrySkipsReviewerDroppedFromRotation(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	e.ad.Capability.PickModel = true
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewRounds: 4,
+		ReviewModels: []store.ReviewModel{{Model: "a"}, {Model: "b"}}})
+	id := e.submit("x")
+	e.tick()
+	_, rr := e.finish(id, e.launches(1), "a.txt")
+	e.declare(rr, worker.Declaration{Kind: worker.Blocked, Note: "reviewer unavailable"})
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewRounds: 4,
+		ReviewModels: []store.ReviewModel{{Model: "c"}, {Model: "d"}}})
+	e.tick()
+	e.tick()
+	e.want(id, "verifying")
+	if rr = e.launches(3); rr.Spec.Model != "d" {
+		t.Fatalf("retry used %s, not the next reviewer in the new rotation", rr.Spec.Model)
+	}
+	e.declare(rr, worker.Declaration{Kind: worker.Blocked, Note: "reviewer unavailable"})
+	e.tick()
+	e.tick()
+	e.want(id, "verifying")
+	if rr = e.launches(4); rr.Spec.Model != "d" {
+		t.Fatalf("second retry used %s", rr.Spec.Model)
+	}
+}
