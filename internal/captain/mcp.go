@@ -39,7 +39,7 @@ type RepoTask struct {
 	ReviewRounds int                 `json:"review_rounds,omitempty" jsonschema:"total review round cap per delivery, including bounces; default 4 with rotation. At the cap ask the captain, never automatically ship or fail"`
 	Repo         string              `json:"repo" jsonschema:"a registered repo's name (list_repos), or the path of a local git checkout with an origin remote; prefer an absolute path (a relative one resolves against the assistant's working directory)"`
 	Task         string              `json:"task" jsonschema:"the full task for the worker, as you would brief a colleague: goal, constraints, how to verify"`
-	Title        string              `json:"title,omitempty" jsonschema:"PR title; default is the task's first line"`
+	Title        string              `json:"title,omitempty" jsonschema:"lane title; default is the task's first line. The worker writes the PR title"`
 	Kind         string              `json:"kind,omitempty" jsonschema:"dev (default) to change the code; report to answer a question or investigate, with findings and no commit, push or PR"`
 	Base         string              `json:"base,omitempty" jsonschema:"base branch; default is the registered repo's base, else origin's default branch"`
 	// Delivery is checked by Service.Submit, which refuses anything else.

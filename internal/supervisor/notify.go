@@ -26,15 +26,17 @@ type notifier struct {
 func startNotifier(cmd string, timeout time.Duration, logf func(string, ...any)) *notifier {
 	n := &notifier{cmd: cmd, timeout: timeout, logf: logf, queue: make(chan Note, 64), done: make(chan struct{})}
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	go func() {
-		defer close(n.done)
-		for note := range n.queue {
-			if n.ctx.Err() == nil {
-				n.run(note)
-			}
-		}
-	}()
+	go n.serve(n.run)
 	return n
+}
+
+func (n *notifier) serve(run func(Note)) {
+	defer close(n.done)
+	for note := range n.queue {
+		if n.ctx.Err() == nil {
+			run(note)
+		}
+	}
 }
 
 func (n *notifier) send(note Note) {

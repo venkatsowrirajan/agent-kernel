@@ -338,7 +338,9 @@ func TestVersionWithDetachedChild(t *testing.T) {
 func TestChecksBoundedWithLauncherChild(t *testing.T) {
 	dir := t.TempDir()
 	bin, pidFile := filepath.Join(dir, "launcher"), filepath.Join(dir, "pid")
-	os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = auth ]; then sleep 1; fi\nsleep 30 &\necho $! >> "+pidFile+"\nsleep 30\n"), 0o755)
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = auth ]; then sleep 1; fi\nsleep 30 &\necho $! >> "+pidFile+"\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	a := &Adapter{Bin: bin}
 	for i, check := range []func(context.Context) bool{
 		func(ctx context.Context) bool { _, err := a.version(ctx); return err != nil },
@@ -374,16 +376,41 @@ func TestChecksBoundedWithLauncherChild(t *testing.T) {
 			t.Fatalf("check %d took %s to stop", i, d)
 		}
 	}
-	b, _ := os.ReadFile(pidFile)
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, pid := range strings.Fields(string(b)) {
 		for deadline := time.Now().Add(3 * time.Second); !exited(pid); time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("launcher child %s outlived the timed-out check", pid)
+				t.Fatalf("launcher child %s outlived the cancelled check", pid)
 			}
 		}
 	}
-	if len(strings.Fields(string(b))) < 2 {
+	if len(strings.Fields(string(b))) != 2 {
 		t.Fatalf("pids %q", b)
+	}
+}
+
+func TestChecksTimeOutBeforeLauncherReady(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "launcher")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := &Adapter{Bin: bin}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := a.version(ctx); err == nil {
+		t.Fatal("version: no error")
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if l := a.checkLoginContext(ctx, a.authEnv()); l.State != adapter.LoginUnknown {
+		t.Fatalf("login %+v", l)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("checks took %s", d)
 	}
 }
 

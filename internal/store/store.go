@@ -255,6 +255,8 @@ var added = []struct{ table, column, def string }{
 	{"leader", "skills_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"leader", "reviewer_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "first_check", "TEXT NOT NULL DEFAULT ''"},
+	{"lanes", "pr_title", "TEXT"},
+	{"lanes", "pr_body", "TEXT"},
 }
 
 func (s *Store) addColumns() error {
