@@ -131,6 +131,9 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 			seen.Outcomes = d.ThreadOutcomes
 			l.FollowSeen = seen.Encode()
 		}
+		// A worker declaration proves the harness took a prompt even if its
+		// best-effort busy hook was dropped.
+		r.LastActivityAt = ev.CreatedAt
 		if err := sv.endRun(tx, r, "worker reported "+kind); err != nil {
 			return err
 		}

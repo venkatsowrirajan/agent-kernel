@@ -198,6 +198,9 @@ var added = []struct{ table, column, def string }{
 	{"lanes", "review_model", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "reasoning_effort", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "review_reasoning_effort", "TEXT NOT NULL DEFAULT ''"},
+	{"presence", "away_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"presence", "expected_return", "TEXT NOT NULL DEFAULT ''"},
+	{"presence", "session", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "delivery", "TEXT NOT NULL DEFAULT 'pr'"},
 	{"lanes", "report", "TEXT NOT NULL DEFAULT ''"},
 	{"leader", "kinds_epoch", "INTEGER NOT NULL DEFAULT 0"},
@@ -266,6 +269,18 @@ func (s *Store) addColumns() error {
 				}
 			}
 		}
+		p, err := GetPresence(tx)
+		if err != nil {
+			return err
+		}
+		if p.Mode == Away && p.AwayID == 0 {
+			if err := StartAway(tx, &p); err != nil {
+				return err
+			}
+			if err := SetPresence(tx, p); err != nil {
+				return err
+			}
+		}
 		// After the columns, so an older database has them. The scorecard
 		// reads a lane's reviews and questions by these.
 		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS lanes_review ON lanes(review_of, pack);
@@ -319,7 +334,7 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(skillsGuard); err != nil {
 			return err
 		}
-		_, err := tx.Exec(reviewerSkillsGuard)
+		_, err = tx.Exec(reviewerSkillsGuard)
 		return err
 	})
 }

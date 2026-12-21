@@ -71,11 +71,15 @@ func (a *Adapter) bin() string {
 func ResolveBin(bin string) (string, error) { return term.ResolveBin(bin) }
 
 // checkTimeout bounds the version and login checks.
-var checkTimeout = 15 * time.Second
+const checkTimeout = 15 * time.Second
 
 func (a *Adapter) Version() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
+	return a.version(ctx)
+}
+
+func (a *Adapter) version(ctx context.Context) (string, error) {
 	out, err := term.Bounded(ctx, a.bin(), "--version").Output()
 	// ErrWaitDelay: the launcher exited 0 but left a child holding stdout.
 	if err != nil && !(errors.Is(err, exec.ErrWaitDelay) && ParseVersion(out) != "") {

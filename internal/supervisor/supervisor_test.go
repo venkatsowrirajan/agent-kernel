@@ -1086,6 +1086,26 @@ func TestDecisionAnswerResume(t *testing.T) {
 	}
 }
 
+func TestDecisionAnswerResumeWithoutHook(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	e.declare(r1, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API?", Options: []string{"v1", "v2"},
+		Recommendation: "v2"})
+	e.tick()
+	e.want(id, "parked/decision")
+	if res := e.send(CmdAnswer, id, Command{Answer: "use v2"}); res != "answered; lane requeued" {
+		t.Fatalf("answer: %q", res)
+	}
+	e.want(id, "running")
+	r2 := e.launches(2)
+	if !r2.Spec.Resume || r2.Spec.HarnessSessionID != r1.Spec.HarnessSessionID {
+		t.Fatalf("answer did not resume the worker's conversation without a busy hook: %+v", r2.Spec)
+	}
+}
+
 func TestIdleNudgesThenPark(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
@@ -2498,6 +2518,47 @@ func TestSubmitRejectsSecret(t *testing.T) {
 	}
 	if _, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "use the token in $GH_TOKEN", Repo: e.repo}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSendHumanCommandsWhileAway(t *testing.T) {
+	for _, words := range []string{"", "Retry flaky lanes once."} {
+		t.Run(words, func(t *testing.T) {
+			s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err := store.SetPresence(s.DB, store.Presence{Mode: store.Away, Since: 100, Instructions: words}); err != nil {
+				t.Fatal(err)
+			}
+			for kind, cmd := range map[string]Command{
+				CmdAnswer: {Answer: "hi"}, CmdRetry: {}, CmdSteer: {Text: "Add tests."},
+				CmdRedrive: {Event: 42}, CmdCleanup: {},
+			} {
+				id, err := Send(s, 100, kind, "lhuman", cmd)
+				if err != nil || id == 0 {
+					t.Fatalf("human %s while away: event %d, %v", kind, id, err)
+				}
+			}
+			actions, err := store.AwayActions(s.DB, 0, 100)
+			if err != nil || len(actions) != 0 {
+				t.Fatalf("human commands attributed to the assistant: %+v, %v", actions, err)
+			}
+			if _, err := Send(s, 100, CmdAnswer, "lhuman", Command{Answer: "hi", Session: "mcp:test"}); err == nil {
+				t.Fatal("MCP command without a mandate quote accepted")
+			}
+			if words != "" {
+				id, err := Send(s, 100, CmdRetry, "lhuman", Command{Mandate: words})
+				if err != nil {
+					t.Fatal(err)
+				}
+				actions, err = store.AwayActions(s.DB, 0, 100)
+				if err != nil || len(actions) != 1 || actions[0].Mandate != words || actions[0].EventID != id {
+					t.Fatalf("explicit CLI attribution: %+v, %v", actions, err)
+				}
+			}
+		})
 	}
 }
 
