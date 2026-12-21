@@ -680,15 +680,9 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			}
 		}
 	}
-	all, err := store.Decisions(sv.S.DB, l.ID, false)
+	answered, err := answeredDecisions(sv.S.DB, l.ID)
 	if err != nil {
 		return false, err
-	}
-	var answered []store.Decision
-	for _, d := range all {
-		if d.Status == "answered" {
-			answered = append(answered, d)
-		}
 	}
 	unread, err := store.Messages(sv.S.DB, l.ID, true)
 	if err != nil {
@@ -1417,4 +1411,32 @@ func hasLiveness(a adapter.Adapter) bool {
 	}
 	_, ok := a.(adapter.ScreenLiveness)
 	return ok
+}
+
+// answeredDecisions is a lane's answered questions, oldest first.
+func answeredDecisions(q store.Q, laneID string) ([]store.Decision, error) {
+	all, err := store.Decisions(q, laneID, false)
+	if err != nil {
+		return nil, err
+	}
+	var answered []store.Decision
+	for _, d := range all {
+		if d.Status == "answered" {
+			answered = append(answered, d)
+		}
+	}
+	return answered, nil
+}
+
+// laneDirection is everything the captain told a lane after its task: its
+// answered questions and all its messages, acknowledged or not. A reviewer
+// and a judge read it with the task, so they judge against what the captain
+// asks for now.
+func laneDirection(q store.Q, laneID string) ([]store.Decision, []store.Message, error) {
+	answered, err := answeredDecisions(q, laneID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ms, err := store.Messages(q, laneID, false)
+	return answered, ms, err
 }

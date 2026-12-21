@@ -84,6 +84,14 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 		return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, "", nil),
 			Workdir: filepath.Join(r.Dir, "work"), Model: js.Model, NoTools: true, Tools: js.Tools(), Fresh: true}, nil
 	}
+	if l.Pack == lane.KindReview && l.ReviewOf != "" {
+		// A reviewer judges against the reviewed lane's task as the captain
+		// has since amended it, not its own messages.
+		var err error
+		if r.Answered, r.Unread, err = laneDirection(f.sv.S.DB, l.ReviewOf); err != nil {
+			return app.LaunchPlan{}, err
+		}
+	}
 	prDir := ""
 	if l.PR > 0 {
 		prDir = filepath.Join(r.Dir, devlane.PRPackDir)

@@ -582,3 +582,34 @@ func TestSection(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A review_done judge reads the captain's later direction after the task,
+// as the reviewer did.
+func TestJudgeSeesCaptainDirection(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, judgeCaps, nil)
+	e.judgeTiers(map[string][]string{ClassReviewDone: {"rule", "cheap"}})
+	id := e.submitReviewed("add a model table")
+	e.tick()
+	r := e.launches(1)
+	e.send(CmdSteer, id, Command{Text: "drop the concrete model table"})
+	e.tick()
+	_, rr := e.finish(id, r, "a.txt")
+	if !strings.Contains(rr.Spec.Prompt, "> drop the concrete model table") {
+		t.Fatalf("review prompt:\n%s", rr.Spec.Prompt)
+	}
+	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges,
+		Findings: []store.Finding{{Text: "restore the model table", Severity: worker.SevBlocking}, {Text: "a nit", Severity: worker.SevNit}}})
+	e.tick()
+	e.tick()
+	j := e.judgeRun(id + "-j1")
+	if j == nil {
+		t.Fatal("judge never launched")
+	}
+	p := j.Spec.Prompt
+	task, dir := strings.Index(p, "| add a model table"), strings.Index(p, "The captain's later direction")
+	steer := strings.Index(p, "| drop the concrete model table")
+	if !(task >= 0 && task < dir && dir < steer) || !strings.Contains(p, "overrides the task") {
+		t.Fatalf("judge prompt:\n%s", p)
+	}
+}

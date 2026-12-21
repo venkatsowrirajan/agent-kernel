@@ -389,3 +389,42 @@ func TestReviewedBadPayloadRejected(t *testing.T) {
 		t.Fatalf("event %+v", ev)
 	}
 }
+
+// A reviewer judges against the task as the captain has since changed it: the
+// steer and the answered question follow the task, oldest first, marked as
+// overriding it. A lane told nothing since gets the brief it always got.
+func TestReviewSeesCaptainDirection(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	plain := e.submitReviewed("add a model table")
+	e.tick()
+	_, rr := e.finish(plain, e.launches(1), "a.txt")
+	if p := rr.Spec.Prompt; strings.Contains(p, "later direction") ||
+		!strings.Contains(p, "## Task\n\nadd a model table\n\n## The change\n") {
+		t.Fatalf("review prompt with no messages:\n%s", p)
+	}
+
+	id := e.submitReviewed("add a model table")
+	e.tick()
+	r1 := e.launches(3)
+	e.hook(r1, adapter.HookBusy)
+	e.send(CmdSteer, id, Command{Text: "drop the concrete model table"})
+	e.tick()
+	e.declare(r1, worker.Declaration{Kind: worker.NeedsDecision, Question: "Keep a default model?", Options: []string{"yes", "no"}})
+	e.tick()
+	e.tick()
+	e.send(CmdAnswer, id, Command{Answer: "no, read it from config"})
+	r2 := e.launches(4)
+	_, rr = e.finish(id, r2, "b.txt")
+	p := rr.Spec.Prompt
+	task := strings.Index(p, "add a model table")
+	dir := strings.Index(p, "## The captain's later direction")
+	steer := strings.Index(p, "> drop the concrete model table")
+	q := strings.Index(p, "> Keep a default model?")
+	a := strings.Index(p, "> no, read it from config")
+	change := strings.Index(p, "## The change")
+	if !(task >= 0 && task < dir && dir < steer && steer < q && q < a && a < change) ||
+		!strings.Contains(p, "override the task wherever they conflict") {
+		t.Fatalf("review prompt:\n%s", p)
+	}
+}
