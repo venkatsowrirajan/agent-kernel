@@ -38,7 +38,7 @@ func kinds(items []AttentionItem) string {
 }
 
 func TestAttentionCursor(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -162,7 +162,7 @@ func TestNotifyCommand(t *testing.T) {
 }
 
 func TestAttentionSilentWorker(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.submit("task")
 	e.tick()
@@ -185,7 +185,7 @@ func TestAttentionSilentWorker(t *testing.T) {
 }
 
 func TestAttentionUnreadMessage(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.submit("task")
 	e.tick()
@@ -216,7 +216,7 @@ func TestAttentionUnreadMessage(t *testing.T) {
 }
 
 func TestAttentionLocalBranchReady(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submitDelivery("task", devlane.DeliverLocal)
 	e.tick()
@@ -235,7 +235,7 @@ func TestAttentionLocalBranchReady(t *testing.T) {
 // A lane whose delivery went dead is not busy: its dead event is the item,
 // and the item names the lane.
 func TestAttentionDeadDelivery(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, func(c *Config) { c.MaxAttempts = 1 })
 	id := e.submit("task")
 	e.tick()
@@ -263,7 +263,7 @@ func TestAttentionDeadDelivery(t *testing.T) {
 // A message the worker never read before its lane finished is shown, not lost,
 // and nothing more can be sent to the done lane.
 func TestAttentionUnreadWhenLaneFinishes(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submitReport("Why?")
 	e.tick()
@@ -290,7 +290,7 @@ func TestAttentionUnreadWhenLaneFinishes(t *testing.T) {
 // A message the doorbell gave up on stops being an item once its lane is
 // closed: nothing can be done about it any more.
 func TestAttentionUnreadOnClosedLane(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submitReport("Why?")
 	e.tick()
@@ -317,7 +317,7 @@ func TestAttentionUnreadOnClosedLane(t *testing.T) {
 
 // A message the run's prompt carried was seen, only never acknowledged.
 func TestAttentionUnacknowledgedPromptMessage(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submitReport("Why?")
 	if _, err := Send(e.sv.S, e.clk.Now(), CmdSteer, id, Command{Text: "also check X"}); err != nil {
@@ -341,7 +341,7 @@ func TestAttentionUnacknowledgedPromptMessage(t *testing.T) {
 
 // A message a relaunched run also ignores is news again.
 func TestAttentionUnreadAgainAfterRelaunch(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -399,7 +399,7 @@ func (e *env) killEventType(laneID string, runID int64, typ, key string) int64 {
 // A dead event does not hide a lane whose worker is still running, and a
 // lane's dead event is listed however many newer ones other lanes have.
 func TestAttentionDeadEventOnLiveLane(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -461,7 +461,7 @@ func TestNotifyFirstStartAndShutdown(t *testing.T) {
 
 // A delivery that goes dead again after a redrive is a new item.
 func TestAttentionDeadAgainAfterRedrive(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, func(c *Config) { c.MaxAttempts = 1 })
 	id := e.submit("task")
 	e.tick()
@@ -503,7 +503,7 @@ func TestNotifyFirstItemAfterCrash(t *testing.T) {
 // Busy counts lanes that will move without the captain, whatever items they
 // also have, and leaves out only a lane stuck on the dead event it waits on.
 func TestAttentionBusyCount(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	busy := func(e *env) int {
 		e.t.Helper()
 		_, n, err := Attention(e.sv.S, e.clk.Now(), DefaultBusyStale)
@@ -718,7 +718,7 @@ func TestNotifyStopKillsRunning(t *testing.T) {
 // NewAttention returns items in the order they were recorded, though
 // Attention lists dead events newest first.
 func TestNewAttentionOldestFirst(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	first := e.killEvent("", 0, "first")
 	e.tick()

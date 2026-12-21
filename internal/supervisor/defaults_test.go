@@ -91,7 +91,12 @@ func TestSubmitValidatesRotationHarnesses(t *testing.T) {
 				if (err == nil) != configured {
 					t.Fatalf("frontend configured=%v: %v", configured, err)
 				}
-				_, err = e.sv.submit(&store.Event{LaneID: "lrotation"}, c)
+				ev := &store.Event{LaneID: "lrotation"}
+				_, err = e.sv.submit(ev, c)
+				if err == errDelivering {
+					e.waitDeliveries()
+					_, err = e.sv.submit(ev, c)
+				}
 				if (err == nil) != configured {
 					t.Fatalf("supervisor configured=%v: %v", configured, err)
 				}
@@ -169,7 +174,12 @@ func TestSubmitSkipsUnusedReviewHarness(t *testing.T) {
 				e.repoChecks(rc)
 				c := Command{Task: "task", Repo: e.repo, Kind: tt.kind, Review: tt.review, ReviewHarness: tt.harness}
 				_, _, frontErr := Submit(e.sv.S, e.clk.Now(), "", c)
-				_, supervisorErr := e.sv.submit(&store.Event{LaneID: "lprobe"}, c)
+				ev := &store.Event{LaneID: "lprobe"}
+				_, supervisorErr := e.sv.submit(ev, c)
+				if supervisorErr == errDelivering {
+					e.waitDeliveries()
+					_, supervisorErr = e.sv.submit(ev, c)
+				}
 				for seam, err := range map[string]error{"submit": frontErr, "supervisor": supervisorErr} {
 					if tt.refused {
 						if err == nil || !strings.Contains(err.Error(), "unconfigured") {

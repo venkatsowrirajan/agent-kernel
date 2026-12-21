@@ -48,8 +48,10 @@ type RepoConfig struct {
 	// NoFollow stops the kernel following PR lanes' PRs by default (see
 	// Following); FollowRounds caps a PR's automatic fix rounds, 0 meaning
 	// DefaultFollowRounds.
-	NoFollow     bool `json:"no_follow,omitempty"`
-	FollowRounds int  `json:"follow_rounds,omitempty"`
+	NoFollow        bool   `json:"no_follow,omitempty"`
+	FollowRounds    int    `json:"follow_rounds,omitempty"`
+	PRReplies       string `json:"pr_replies,omitempty"`
+	ReplyAgeSeconds int64  `json:"reply_age_seconds,omitempty"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -60,7 +62,14 @@ func (c RepoConfig) IsZero() bool {
 	return c.Checks == nil && !c.NoChecks && !c.Review && c.TimeoutMinutes == 0 && c.Judge == nil && !c.NoFollow &&
 		c.FollowRounds == 0 && c.Account == "" && c.Harness == "" && c.Model == "" &&
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
-		len(c.ReviewModels) == 0 && c.ReviewRounds == 0
+		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0
+}
+
+func (c RepoConfig) Replies() string {
+	if c.PRReplies == "" {
+		return "auto"
+	}
+	return c.PRReplies
 }
 
 // MaxFollowRounds is the fix rounds the kernel starts on one PR before it

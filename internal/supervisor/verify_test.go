@@ -65,7 +65,7 @@ func (e *env) audited(id, action, detail string) bool {
 }
 
 func TestChecksReturnThenDeliver(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"touch made-by-checks", "test -f ok.txt"}})
 	id := e.submit("task")
@@ -121,7 +121,7 @@ func TestChecksReturnThenDeliver(t *testing.T) {
 
 // A lane's first check result is kept: later rounds don't change it.
 func TestFirstCheck(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"test -f ok.txt"}})
 	fails := e.submit("fails first")
@@ -161,7 +161,7 @@ func TestFirstCheck(t *testing.T) {
 // Checks that ran but left a worktree the kernel could not reset still
 // record how they went first: the lane fails for its cleanup, not its checks.
 func TestFirstCheckCleanupError(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	for _, c := range []struct{ check, want string }{{"true", "pass"}, {"false", "fail"}} {
 		e := newEnv(t, hooked, nil)
 		e.repoChecks(devlane.RepoConfig{Checks: []string{
@@ -181,7 +181,7 @@ func TestFirstCheckCleanupError(t *testing.T) {
 }
 
 func TestChecksFailFinal(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, func(c *Config) { c.MaxVerifyRejects = 1 })
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"echo broken >&2; false"}})
 	id := e.submit("task")
@@ -258,7 +258,7 @@ func TestChecksLeftoverKilled(t *testing.T) {
 // With nothing detected and nothing set, delivery goes on as before, and the
 // audit trail says why no checks ran.
 func TestChecksNoneDetected(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -324,7 +324,7 @@ func TestChecksRestartAndCancel(t *testing.T) {
 // Repo settings that cannot be read hold the delivery, which goes
 // dead for the captain to fix and redrive.
 func TestChecksBadRepoConfig(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, func(c *Config) { c.MaxAttempts = 1 })
 	e.repoChecks(devlane.RepoConfig{})
 	id := e.submit("task")
@@ -449,7 +449,7 @@ func TestLaneChecks(t *testing.T) {
 
 // A supervisor from before checks would ignore a lane's check settings.
 func TestChecksRefusedByOldSupervisor(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("x")
 	if _, err := e.sv.S.DB.Exec(`UPDATE leader SET verify_epoch = 0`); err != nil {
@@ -530,7 +530,7 @@ func TestChecksCrashDetectsOnCommit(t *testing.T) {
 // A pass counts only for the commands that ran: checks changed for the repo
 // run again on a retry, though the commit is the same.
 func TestChecksPassKeyedToCommands(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"true"}, Review: true})
 	id := e.submit("task")
@@ -596,7 +596,7 @@ func TestDeliverTimeout(t *testing.T) {
 // A delivery fetches origin once, in its precheck. Here origin's base is
 // gone by the time the delivery pushes, so a second fetch would fail it.
 func TestDeliverFetchesOnce(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -772,7 +772,7 @@ func TestDeliverRestartMidDelivery(t *testing.T) {
 
 // Cancelling a lane stops its delivery, and the delivery's result is dropped.
 func TestDeliverCancelled(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -822,7 +822,7 @@ func TestDeliverCancelledAfterPR(t *testing.T) {
 // A delivery that failed after it pushed is backing off with no job running,
 // and cancel still says the branch is left.
 func TestCancelAfterFailedDelivery(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -901,7 +901,7 @@ func TestLeftBehind(t *testing.T) {
 // New checks set during a delivery stop it, and verification starts over with
 // them before it pushes.
 func TestDeliverChecksChanged(t *testing.T) {
-	t.Parallel()
+	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
 	e.tick()
@@ -926,6 +926,68 @@ func TestDeliverChecksChanged(t *testing.T) {
 	e.want(id, "done")
 	if e.fg.opened() != 1 {
 		t.Fatalf("%d PRs", e.fg.opened())
+	}
+}
+
+func TestDeliverChecksChangedBesideReply(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	release := e.holdPush(id)
+	defer release()
+	e.commit(r, "a.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tickOnce()
+	reply := &deliverJob{lane: id, forgeWrite: true, done: make(chan struct{})}
+	reply.phase.Store(jobPushing)
+	reply.cancel = sync.OnceFunc(func() { close(reply.done) })
+	defer reply.cancel()
+	e.sv.deliveries[-1] = reply
+	defer delete(e.sv.deliveries, -1)
+	evID, err := Send(e.sv.S, e.clk.Now(), CmdSetChecks, id, Command{Checks: []string{"true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tickOnce()
+	ev, err := store.GetEvent(e.sv.S.DB, evID)
+	if err != nil || !strings.Contains(ev.Result, "the running delivery stopped") {
+		t.Fatalf("reply prevented new checks from restarting delivery: %+v: %v", ev, err)
+	}
+	delete(e.sv.deliveries, -1)
+	e.tick()
+	if l := e.want(id, "verifying"); l.VerifyStep != StepChecks || e.fg.opened() != 0 {
+		t.Fatalf("lane %+v, %d PRs", l, e.fg.opened())
+	}
+	if git(t, e.origin, "branch", "--list", "ak/"+id) != "" {
+		t.Fatal("the stopped delivery pushed")
+	}
+	release()
+	e.waitChecks()
+	e.tick()
+	e.want(id, "done")
+	if !e.audited(id, "checks_passed", "") {
+		t.Fatal("delivery bypassed its new checks")
+	}
+}
+
+func TestReplyIsNotDeliveryButStopsWithLane(t *testing.T) {
+	sv := &Supervisor{deliveries: map[int64]*deliverJob{}}
+	reply := &deliverJob{lane: "lane", forgeWrite: true, done: make(chan struct{})}
+	reply.phase.Store(jobPushing)
+	reply.cancel = sync.OnceFunc(func() { close(reply.done) })
+	defer reply.cancel()
+	sv.deliveries[1] = reply
+	if sv.delivering("lane") {
+		t.Fatal("reply treated as lane delivery")
+	}
+	if !sv.takeBackDelivery("lane") {
+		t.Fatal("reply treated as an irreversible branch push")
+	}
+	sv.stopDeliveries("lane")
+	if !reply.ended() {
+		t.Fatal("lane stop left its reply running")
 	}
 }
 

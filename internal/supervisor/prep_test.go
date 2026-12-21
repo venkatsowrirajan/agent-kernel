@@ -39,7 +39,7 @@ func TestLaunchPrepOffTick(t *testing.T) {
 			t.Fatal("the tick waited for a worktree")
 		}
 	}
-	ids := []string{e.submit("a"), e.submit("b"), e.submit("c")}
+	ids := []string{e.submitQueued("a"), e.submitQueued("b"), e.submitQueued("c")}
 	tick()
 	e.launches(0)
 	// Two lanes take the slots, a and b, and c waits.
@@ -93,7 +93,7 @@ func TestPrepStoppedByShutdown(t *testing.T) {
 		cancel()
 		<-ctx.Done()
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	if l := e.want(id, "queued"); l.OutcomeReason != "" || l.WorktreeState == "present" {
 		t.Fatalf("lane %+v", l)
@@ -202,7 +202,7 @@ func TestPrepStalledProbe(t *testing.T) {
 	if err := os.WriteFile(on, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	timedOut, cancelled := e.submit("a"), e.submit("b")
+	timedOut, cancelled := e.submitQueued("a"), e.submitQueued("b")
 	tick()
 	if e.sv.preps[timedOut] == nil || e.sv.preps[cancelled] == nil {
 		t.Fatalf("preps %v", e.sv.preps)
@@ -252,7 +252,7 @@ func TestPrepStatusAndLog(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	e.launches(0)
 	view := func() LaneView {
@@ -312,7 +312,7 @@ func TestPrepStatusClearedOnRestart(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	if at, err := Preparing(e.sv.S.DB, id); err != nil || at == 0 {
 		t.Fatalf("preparing %d: %v", at, err)
@@ -342,7 +342,7 @@ func TestPrepStatusWriteRetried(t *testing.T) {
 		`' BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	e.want(id, "queued")
 	if at, err := Preparing(e.sv.S.DB, id); err != nil || at != 0 {
@@ -375,7 +375,7 @@ func TestPrepStaleStatusWriteFails(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	id := e.submit("task")
+	id := e.submitQueued("task")
 	e.tickOnce()
 	if at, err := Preparing(e.sv.S.DB, id); err != nil || at == 0 {
 		t.Fatalf("preparing %d: %v", at, err)
