@@ -96,12 +96,11 @@ func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer stri
 	}
 	g := l.SizeGate
 	return outcome{"diff size answered: " + answer, func(tx *sql.Tx) error {
-		l.SizeGate.Pending, l.SizeGate.Head = false, ""
 		l.OutcomeReason = ""
 		if answer == SizeDeliver {
 			l.SizeGate.Allowed = max(l.SizeGate.Allowed, g.Lines)
 		}
-		if err := store.CloseDecisions(tx, sv.now(), l.ID, answer); err != nil {
+		if err := sv.closeQuestions(tx, l, answer); err != nil {
 			return err
 		}
 		if err := sv.audit(tx, l, ev.RunID, ev.ID, "diff_size", fmt.Sprintf("head %s: %d changed lines in %d files: captain answered %s",
@@ -123,4 +122,11 @@ func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer stri
 		}
 		return sv.queueDeliver(tx, l)
 	}}, nil
+}
+
+// closeQuestions answers or withdraws l's open questions in tx. The diff-size
+// question goes with them, so its gate stops waiting on an answer.
+func (sv *Supervisor) closeQuestions(tx *sql.Tx, l *store.Lane, answer string) error {
+	l.SizeGate.Pending, l.SizeGate.Head = false, ""
+	return store.CloseDecisions(tx, sv.now(), l.ID, answer)
 }

@@ -590,7 +590,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	if l.ReviewCycle.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the review limit question: ship anyway, give it N more rounds, or fail")
 	}
-	if l.SizeGate.Pending && (kind == CmdResume || kind == CmdSteer) {
+	if l.State == string(lane.Parked) && l.SizeGate.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the diff size question: %s or %s", SizeDeliver, SizeSplit)
 	}
 	switch kind {
@@ -654,13 +654,13 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		}
 		return outcome{"answered; lane requeued", move(c.Answer, func(tx *sql.Tx) error {
 			l.Relaunches, l.NotBefore, l.OutcomeReason = 0, 0, ""
-			return store.CloseDecisions(tx, sv.now(), l.ID, c.Answer)
+			return sv.closeQuestions(tx, l, c.Answer)
 		})}, nil
 
 	case CmdResume:
 		return outcome{"lane requeued", move("", func(tx *sql.Tx) error {
 			l.Relaunches, l.NotBefore, l.OutcomeReason = 0, 0, ""
-			return store.CloseDecisions(tx, sv.now(), l.ID, "") // an unanswered question is withdrawn
+			return sv.closeQuestions(tx, l, "") // an unanswered question is withdrawn
 		})}, nil
 
 	case CmdPause, CmdCancel:
@@ -696,8 +696,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			}
 			if kind == CmdCancel {
 				l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
-				l.SizeGate.Pending, l.SizeGate.Head = false, ""
-				if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
+				if err := sv.closeQuestions(tx, l, ""); err != nil {
 					return err
 				}
 				return sv.retirePRReplies(tx, l)
@@ -742,8 +741,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			l.WorktreeState = "removed"
 			l.FollowRound, l.FollowBrief = "", ""
 			l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
-			l.SizeGate.Pending, l.SizeGate.Head = false, ""
-			if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
+			if err := sv.closeQuestions(tx, l, ""); err != nil {
 				return err
 			}
 			return sv.retirePRReplies(tx, l)
@@ -867,7 +865,7 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool) (outcome, 
 		if err := store.ReopenForgePR(tx, l.ID); err != nil {
 			return err
 		}
-		if err := store.CloseDecisions(tx, sv.now(), l.ID, ""); err != nil {
+		if err := sv.closeQuestions(tx, l, ""); err != nil {
 			return err
 		}
 		return sv.move(tx, l, lane.Follow, lane.Captain, ev.ID, 0, "following "+l.PRURL)

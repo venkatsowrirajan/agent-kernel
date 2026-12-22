@@ -256,7 +256,7 @@ func (sv *Supervisor) retirePRReplies(tx *sql.Tx, l *store.Lane) error {
 			}
 		}
 	}
-	return store.CloseDecisions(tx, sv.now(), l.ID, "")
+	return sv.closeQuestions(tx, l, "")
 }
 
 func (sv *Supervisor) approveReplies(l *store.Lane, ids []int64) (outcome, error) {

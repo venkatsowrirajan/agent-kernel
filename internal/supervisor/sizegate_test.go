@@ -147,3 +147,29 @@ func TestSizeGatePREndedWins(t *testing.T) {
 		})
 	}
 }
+
+// A PR that ends while the lane waits on the size question withdraws the
+// question, and the lane no longer waits on its answer.
+func TestSizeGatePREndsWhileParked(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
+	e.send(CmdSteer, l.ID, Command{Text: "add more"})
+	e.commitLines(e.launches(2), "more.txt", 6)
+	e.sizeQuestion(l.ID, "7")
+	st := green(l, head)
+	st.State = "CLOSED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	if v := e.want(l.ID, "done"); v.SizeGate.Pending || v.FollowEnd != "closed" {
+		t.Fatalf("lane %+v", v)
+	}
+	if qs, _ := store.Decisions(e.sv.S.DB, l.ID, true); len(qs) != 0 {
+		t.Fatalf("open questions %+v", qs)
+	}
+	if res := e.send(CmdResume, l.ID, Command{}); strings.Contains(res, "diff size") {
+		t.Fatalf("resume refused: %s", res)
+	}
+}

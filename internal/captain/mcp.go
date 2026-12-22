@@ -74,7 +74,7 @@ type RepoChecksArg struct {
 	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post and resolve fix and no_change threads after a verified push. ask: queue replies for approve_pr_replies. off: never post"`
 	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
 	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split. Default 1000; 0 restores the default, omission leaves it unchanged"`
-	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock or vendor/**. A glob without a slash matches file names in any directory. Empty list clears them, omission leaves them unchanged"`
+	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. Empty list clears them, omission leaves them unchanged"`
 }
 
 type FollowArg struct {
