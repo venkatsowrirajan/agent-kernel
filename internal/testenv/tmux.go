@@ -26,7 +26,7 @@ func WithTmux(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	dir, err := os.MkdirTemp("", "aktmux")
+	dir, err := os.MkdirTemp(TmuxTempRoot(), "aktmux")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -47,6 +47,19 @@ func WithTmux(m *testing.M) int {
 		}
 	}
 	return m.Run()
+}
+
+// TmuxTempRoot is where tests keep tmux sockets: the temp dir, or /tmp when
+// the temp dir is so long that a socket path under it would pass the
+// 104-byte limit on Unix socket names (as in a Copilot CLI session).
+func TmuxTempRoot() string {
+	if d := os.TempDir(); len(d) <= 24 {
+		return d
+	}
+	if fi, err := os.Stat("/tmp"); err == nil && fi.IsDir() {
+		return "/tmp"
+	}
+	return ""
 }
 
 // CleanupTmux registers cleanup before a test can start a server. Stop callers
