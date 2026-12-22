@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -426,9 +427,69 @@ const (
 // check running there, so a supervisor that starts after a crash can stop it.
 const CheckPID = "checks.pid"
 
+// CheckTmp is the file in a run dir that names the TMPDIR of the checks
+// running there, so a supervisor that starts after a crash can remove it.
+const CheckTmp = "checks.tmp"
+
+// maxTmpBase is the longest TMPDIR the checks build theirs under. Longer
+// ones leave too little of sun_path's 108 bytes for the sockets tests make.
+const maxTmpBase = 40
+
+// checkTmpDir makes the checks' TMPDIR: under the inherited one when that is
+// short, since it may have been chosen on purpose (/tmp can be noexec or
+// small), else under /tmp, and under the inherited one if /tmp fails.
+func checkTmpDir() (string, error) {
+	base := os.TempDir()
+	if len(base) > maxTmpBase {
+		if d, err := os.MkdirTemp("/tmp", "ak-chk-"); err == nil {
+			return d, nil
+		}
+	}
+	return os.MkdirTemp(base, "ak-chk-")
+}
+
+// removeTree removes dir, making it writable first if a plain remove fails,
+// as it does on the read-only Go module cache.
+func removeTree(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
+	}
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				os.Chmod(p, fi.Mode().Perm()|0o700)
+			}
+		}
+		return nil
+	})
+	os.RemoveAll(dir)
+}
+
+// removeLeftoverTmp removes the checks' TMPDIR recorded in path. The run dir
+// is the worker's to write, so it removes only a directory named as checks'
+// are, directly under /tmp or the TMPDIR checks would use.
+func removeLeftoverTmp(path string) {
+	b, err := os.ReadFile(path)
+	os.Remove(path)
+	if err != nil {
+		return
+	}
+	d := strings.TrimSpace(string(b))
+	if d != filepath.Clean(d) || !strings.HasPrefix(filepath.Base(d), "ak-chk-") {
+		return
+	}
+	if p := filepath.Dir(d); p != "/tmp" && p != filepath.Clean(os.TempDir()) {
+		return
+	}
+	if fi, err := os.Lstat(d); err == nil && fi.IsDir() {
+		removeTree(d)
+	}
+}
+
 // KillLeftoverChecks stops the process group recorded in pidPath, if it is
-// still there, and removes the file.
+// still there, and removes the file and the TMPDIR recorded next to it.
 func KillLeftoverChecks(pidPath string) {
+	defer removeLeftoverTmp(filepath.Join(filepath.Dir(pidPath), CheckTmp))
 	b, err := os.ReadFile(pidPath)
 	if err != nil {
 		return
@@ -448,7 +509,8 @@ func KillLeftoverChecks(pidPath string) {
 // failure, with all their output in logPath. Each command runs in a process
 // group of its own, killed when the command ends, so nothing it started in
 // the background outlives it, and killed with the command when it outlives
-// timeout or ctx. It returns an error only when the checks could not be run
+// timeout or ctx. The commands share a fresh, short TMPDIR, removed when
+// they end. It returns an error only when the checks could not be run
 // at all, or ctx ended them.
 func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, timeout time.Duration) (res CheckResult, err error) {
 	res.Log = logPath
@@ -462,6 +524,22 @@ func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, t
 		return res, err
 	}
 	defer f.Close()
+	// A TMPDIR inherited from the supervisor's shell can be long enough
+	// (Copilot CLI's /tmp/copilot-<uuid>) that Unix sockets made under it
+	// overflow sun_path's 108 bytes, so checks get one of their own.
+	tmp, err := checkTmpDir()
+	if err != nil {
+		return res, err
+	}
+	tmpPath := filepath.Join(filepath.Dir(logPath), CheckTmp)
+	if err := os.WriteFile(tmpPath, []byte(tmp+"\n"), 0o600); err != nil {
+		removeTree(tmp)
+		return res, err
+	}
+	defer func() {
+		removeTree(tmp)
+		os.Remove(tmpPath)
+	}()
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
@@ -476,7 +554,7 @@ func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, t
 		cmd.Dir = dir
 		// CI makes test runners exit instead of watching, and keeps colour
 		// codes out of the output the worker reads.
-		cmd.Env = env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp)
 		// The file, not a pipe: Wait would otherwise wait on anything the
 		// command left running that holds its output.
 		cmd.Stdout, cmd.Stderr = f, f
