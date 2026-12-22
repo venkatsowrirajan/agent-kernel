@@ -141,7 +141,8 @@ Captain:
                             captain MCP server on stdio, for Claude Code or
                             Copilot CLI; starts a supervisor if none is running
   doctor [-live] [-json]    check this machine can run lanes, including whether
-                            a worker would be logged in (-live sends a test prompt)
+                            a worker would be logged in (-live sends a test prompt),
+                            and list registered repos below the quality floor
   version
 
 Worker side (run by the kernel inside a session):
@@ -2061,13 +2062,22 @@ func doctor(args []string) error {
 		return err
 	}
 	cs := newSetup(home(), *backend, resolveBin(self)).Run(*live)
+	healthy := captain.Healthy(cs)
+	// The floor report is advisory until the floor is enforced, so it
+	// leaves the exit status alone.
+	if db := supervisor.DBPath(home()); isFile(db) {
+		if s, err := store.Open(db); err == nil {
+			cs = append(cs, captain.FloorChecks(s.DB)...)
+			s.Close()
+		}
+	}
 	if *asJSON {
 		b, _ := json.MarshalIndent(cs, "", "  ")
 		fmt.Println(string(b))
 	} else {
 		fmt.Print(captain.FormatChecks(cs))
 	}
-	if !captain.Healthy(cs) {
+	if !healthy {
 		return errors.New("some checks failed")
 	}
 	return nil

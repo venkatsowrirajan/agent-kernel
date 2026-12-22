@@ -5,12 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/venkata91/agent-kernel/internal/adapter"
 	"github.com/venkata91/agent-kernel/internal/adapter/term"
 	"github.com/venkata91/agent-kernel/internal/devlane"
+	"github.com/venkata91/agent-kernel/internal/store"
 	"github.com/venkata91/agent-kernel/internal/supervisor"
 )
 
@@ -81,6 +83,10 @@ type Check struct {
 	// Scope says which submits the check matters to: ScopeAll, ScopePR (dev
 	// lanes delivered as a PR, and reports on a PR) or ScopeInfo (none).
 	Scope string `json:"-"`
+	// Repo and Gaps are set on a quality floor report: the registered repo
+	// and how it falls below the floor.
+	Repo string             `json:"repo,omitempty"`
+	Gaps []devlane.FloorGap `json:"gaps,omitempty"`
 }
 
 const (
@@ -111,8 +117,12 @@ func (s *Setup) Run(live bool) []Check { return s.run(live, true, true) }
 // skills login check, which can take as long, unless pack.
 func (s *Setup) run(live, pr, pack bool) []Check {
 	var cs []Check
-	add := func(name, status, detail, fix string) { cs = append(cs, Check{name, status, detail, fix, ScopeAll}) }
-	info := func(name, status, detail, fix string) { cs = append(cs, Check{name, status, detail, fix, ScopeInfo}) }
+	add := func(name, status, detail, fix string) {
+		cs = append(cs, Check{Name: name, Status: status, Detail: detail, Fix: fix})
+	}
+	info := func(name, status, detail, fix string) {
+		cs = append(cs, Check{Name: name, Status: status, Detail: detail, Fix: fix, Scope: ScopeInfo})
+	}
 
 	// The supervisor and workers run this binary by its absolute path, so
 	// PATH matters only to an MCP registration that names plain `ak`.
@@ -164,17 +174,17 @@ func (s *Setup) run(live, pr, pack bool) []Check {
 
 	for _, t := range s.Tools {
 		if p, err := exec.LookPath(t.Bin); err != nil {
-			cs = append(cs, Check{t.Name, Fail, t.Bin + " not found", t.Fix, t.Scope})
+			cs = append(cs, Check{Name: t.Name, Status: Fail, Detail: t.Bin + " not found", Fix: t.Fix, Scope: t.Scope})
 		} else {
-			cs = append(cs, Check{t.Name, Pass, p, "", t.Scope})
+			cs = append(cs, Check{Name: t.Name, Status: Pass, Detail: p, Scope: t.Scope})
 			if t.Name == "gh" && s.GHAuth != nil && pr {
 				// A warning: gh's own check can fail for reasons that
 				// leave pushing and PRs working (one bad host entry, no network).
 				if err := s.GHAuth(); err != nil {
-					cs = append(cs, Check{"gh login", Warn, err.Error(),
-						"run `gh auth login` (or export GH_TOKEN); pr lanes open their PR with gh, and reports on a PR read it with gh. push and local lanes and other reports don't need it", ScopePR})
+					cs = append(cs, Check{Name: "gh login", Status: Warn, Detail: err.Error(), Scope: ScopePR,
+						Fix: "run `gh auth login` (or export GH_TOKEN); pr lanes open their PR with gh, and reports on a PR read it with gh. push and local lanes and other reports don't need it"})
 				} else {
-					cs = append(cs, Check{"gh login", Pass, "logged in", "", ScopePR})
+					cs = append(cs, Check{Name: "gh login", Status: Pass, Detail: "logged in", Scope: ScopePR})
 				}
 			}
 		}
@@ -374,4 +384,43 @@ func verifiedList(vs []string) string {
 		return ""
 	}
 	return " (" + strings.Join(vs, ", ") + ")"
+}
+
+// FloorChecks reports each registered repo below the quality floor, with its
+// gaps and their fixes, or one ok line when none is. It is advisory: the
+// floor isn't enforced yet, so it only warns. Tools are judged by this
+// process's PATH, which may differ from a running supervisor's.
+func FloorChecks(q store.Q) []Check {
+	const name = "quality floor"
+	rs, err := store.ListRepos(q)
+	if err != nil {
+		return []Check{{Name: name, Status: Warn, Detail: "can't read the repo registry: " + err.Error(), Scope: ScopeInfo}}
+	}
+	var cs []Check
+	for _, r := range rs {
+		rc, err := devlane.ParseRepoConfig(&r)
+		if err != nil {
+			cs = append(cs, Check{Name: name, Status: Warn, Detail: err.Error(), Scope: ScopeInfo, Repo: r.Name})
+			continue
+		}
+		gaps := devlane.FloorGaps(rc, r.Path)
+		if len(gaps) == 0 {
+			continue
+		}
+		var reasons, fixes []string
+		for _, g := range gaps {
+			reasons = append(reasons, g.Reason)
+			if !slices.Contains(fixes, g.Fix) {
+				fixes = append(fixes, g.Fix)
+			}
+		}
+		cs = append(cs, Check{Name: name, Status: Warn, Scope: ScopeInfo, Repo: r.Name, Gaps: gaps,
+			Detail: fmt.Sprintf("repo %s (%s) is below the floor: %s", r.Name, r.Path, strings.Join(reasons, "; ")),
+			Fix:    strings.Join(fixes, "; ")})
+	}
+	if len(cs) == 0 && len(rs) > 0 {
+		cs = append(cs, Check{Name: name, Status: Pass, Scope: ScopeInfo,
+			Detail: fmt.Sprintf("all %d registered repos have review on and checks that can run", len(rs))})
+	}
+	return cs
 }

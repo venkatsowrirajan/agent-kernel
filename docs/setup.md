@@ -18,7 +18,7 @@ The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and yo
 
 ## What check_setup checks
 
-`check_setup` says what's missing, with a fix for each problem. Until `ak` is built that's whatever stops the build: no Go, no source, a failed build, an `AK_HOME` it can't write to, or an `AK_BIN` that isn't an executable. After that it checks git, tmux, a bad `AK_MAX_LIVE`, Claude Code and its version, whether a worker would be logged in, and `gh` for PR lanes and reports on a PR. A `gh` that isn't logged in is only a warning, since `gh`'s own check can fail while PRs still work. `ak doctor` runs the same checks.
+`check_setup` says what's missing, with a fix for each problem. Until `ak` is built that's whatever stops the build: no Go, no source, a failed build, an `AK_HOME` it can't write to, or an `AK_BIN` that isn't an executable. After that it checks git, tmux, a bad `AK_MAX_LIVE`, Claude Code and its version, whether a worker would be logged in, and `gh` for PR lanes and reports on a PR. A `gh` that isn't logged in is only a warning, since `gh`'s own check can fail while PRs still work. `ak doctor` runs the same checks, then lists registered repos below the [quality floor](checks-and-review.md#the-quality-floor-report) as warnings that don't change its exit status.
 
 No tool starts the supervisor while a check it needs is failing, and a submit in that state is refused with nothing queued. `check_setup` with `live: true` also sends one small test prompt, which costs a model call.
 
