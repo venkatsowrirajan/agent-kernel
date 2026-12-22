@@ -1948,11 +1948,12 @@ func hook(args []string) {
 
 // sessionContext writes the plugin's SessionStart hook output. Inside a
 // lane's worker or judge (AK_TOKEN set) it writes nothing: the routing rule
-// is for the user's own sessions. It never creates the kernel home.
+// is for the user's own sessions. SessionStart never creates the kernel home.
 //
 // Copilot CLI ignores SessionStart's additionalContext, so the plugin also
 // runs "session-context prompt" on Copilot's userPromptSubmitted and
 // "session-context compact" on its preCompact: see copilotSessionContext.
+// The prompt path creates AK_HOME/session-context for its markers.
 func sessionContext(args []string, in io.Reader, out io.Writer) {
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	if os.Getenv("AK_TOKEN") != "" {
@@ -1986,7 +1987,8 @@ const sessionMarkerAge = 7 * 24 * time.Hour
 
 // copilotSessionContext gives a Copilot CLI session the SessionStart text on
 // its first prompt, and again on the first prompt after a compaction. A
-// marker per session under the kernel home records that it was given. Only
+// marker per session in AK_HOME/session-context, which it creates along with
+// the kernel home, records that it was given. Only
 // Copilot runs these hooks (Claude Code ignores the camelCase event names),
 // and COPILOT_CLI guards against any other host. Errors print nothing.
 func copilotSessionContext(event string, payload []byte, out io.Writer) {
@@ -2015,6 +2017,13 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 	if _, err := os.Lstat(marker); err == nil {
 		return
 	}
+	// Build the text before claiming the marker, and drop the claim if the
+	// write fails, so a slow store or a closed stdout doesn't use up the
+	// session's one delivery. SIGPIPE would end the process before that.
+	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText()})
+	if err != nil {
+		return
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
@@ -2024,9 +2033,9 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 		return
 	}
 	f.Close()
-	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText()})
-	if err == nil {
-		out.Write(append(b, '\n'))
+	signal.Ignore(syscall.SIGPIPE)
+	if _, err := out.Write(append(b, '\n')); err != nil {
+		os.Remove(marker)
 	}
 }
 

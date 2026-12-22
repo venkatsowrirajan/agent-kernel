@@ -1285,6 +1285,30 @@ func TestCopilotSessionContext(t *testing.T) {
 		if got := hook(append(append([]string{}, env...), c.env...), c.event, c.payload); got != c.want {
 			t.Fatalf("step %d %v %s %s: got %q, want %q", i, c.env, c.event, c.payload, got, c.want)
 		}
+		// Only a delivery makes the kernel home, for its marker.
+		if _, err := os.Stat(home); (err == nil) != (i >= 3) {
+			t.Fatalf("step %d: kernel home: %v", i, err)
+		}
+	}
+
+	// A write to a closed stdout neither fails the prompt nor uses up the
+	// session's delivery.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	cmd := exec.Command(os.Args[0], "session-context", "prompt")
+	cmd.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
+	cmd.Stdin = strings.NewReader(`{"sessionId":"s4"}`)
+	cmd.Stdout = w
+	err = cmd.Run()
+	w.Close()
+	if err != nil {
+		t.Fatalf("closed stdout: %v", err)
+	}
+	if hook(env, "prompt", `{"sessionId":"s4"}`) != "context" {
+		t.Fatal("a failed write used up s4's delivery")
 	}
 
 	dir := filepath.Join(home, "session-context")
@@ -1299,7 +1323,7 @@ func TestCopilotSessionContext(t *testing.T) {
 	if _, err := os.Stat(old); err == nil {
 		t.Fatal("kept a marker older than a week")
 	}
-	if ents, _ := os.ReadDir(dir); len(ents) != 4 {
+	if ents, _ := os.ReadDir(dir); len(ents) != 5 {
 		t.Fatalf("markers: %v", ents)
 	}
 }
