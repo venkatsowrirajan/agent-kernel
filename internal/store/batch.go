@@ -16,12 +16,11 @@ func laneSet(ids []string) string {
 // StatusLanes lists, in submit order, every lane that isn't closed, every
 // closed lane that can still raise attention, and the recent newest other
 // closed lanes by updated_at. A closed lane can raise attention while the
-// kernel still reads its PR or may judge it, while it has a dead event, a PR
-// reply awaiting approval or a reply reminder.
+// forge poller still reads its PR, or while it has a dead event, a PR reply
+// awaiting approval or a reply reminder.
 func StatusLanes(q Q, recent int) ([]Lane, error) {
 	return queryLanes(q, `WITH attn AS (SELECT l.id FROM lanes l WHERE l.state = 'closed' AND (
-			(l.pr_url != '' AND NOT EXISTS (SELECT 1 FROM forge_prs f
-				WHERE f.lane_id = l.id AND f.pr_url = l.pr_url AND f.finished = 1))
+			EXISTS (SELECT 1 FROM forge_prs f WHERE f.lane_id = l.id AND f.pr_url = l.pr_url AND f.finished = 0)
 			OR l.id IN (SELECT lane_id FROM events WHERE status = 'dead')
 			OR l.id IN (SELECT lane_id FROM effects WHERE status = 'approval')
 			OR l.follow_seen LIKE '%"reminder_at"%'))

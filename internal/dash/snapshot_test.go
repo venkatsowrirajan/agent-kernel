@@ -111,12 +111,16 @@ func (f *fixture) live() {
 	f.dead("old-dead", 0, "kernel.cleanup")
 }
 
-// closed makes n closed lanes in one transaction, each newer than the last.
+// closed makes n closed lanes with merged PRs in one transaction, each newer
+// than the last.
 func (f *fixture) closed(n int) {
 	f.t.Helper()
 	if err := f.s.Tx(func(tx *sql.Tx) error {
 		for i := 0; i < n; i++ {
-			f.lane(tx, fmt.Sprintf("closed-%d", f.n), string(lane.Closed), func(l *store.Lane) { l.UpdatedAt += 1000 })
+			f.lane(tx, fmt.Sprintf("closed-%d", f.n), string(lane.Closed), func(l *store.Lane) {
+				l.UpdatedAt += 1000
+				l.PRURL = fmt.Sprintf("https://github.com/o/r/pull/%d", f.n)
+			})
 		}
 		return nil
 	}); err != nil {
