@@ -51,6 +51,8 @@ The MCP tool `bearings` takes optional `repo` and `since`. The CLI is `ak bearin
 
 The snapshot uses one short read transaction and only the poller's stored forge reads. It neither contacts the forge nor starts a supervisor. A missing read says "never read"; every successful read includes its timestamp and age, even when older than an hour, and a failed later poll leaves its error visible beside the cached facts. "Ready to merge" requires an open, mergeable PR and green CI by the poller's rules. When review is enabled, it also requires the kernel reviewer's approval of the current head, not a judge override. With review off, its state is "none", not "pending". Readiness remains advice for the user, not authorization to merge.
 
+Bearings and catch-up also name the captain session: the assistant session that made the most recent captain tool call, with its harness, working directory and when it was last seen. When the harness and its session id are known they print the exact resume command, such as `cd '/home/you/proj' && copilot --resume <id>` or `claude --resume <id>` from that directory, so after a restart you can pick up the chat that was acting as captain. Otherwise they say the session id is unknown. The kernel reads the session from the captain MCP server's own environment (`COPILOT_AGENT_SESSION_ID` with `COPILOT_SESSION_CWD` from Copilot CLI, `CLAUDE_CODE_SESSION_ID` from Claude Code), never from tool input, and keeps the 20 most recently seen sessions in `captain_sessions`.
+
 `internal/bearings.Snapshot` is a plain reusable function, separate from CLI and MCP rendering, so a dashboard can consume the same four-section projection.
 
 ## Review-thread replies

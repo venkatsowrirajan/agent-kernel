@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/venkata91/agent-kernel/internal/bearings"
 	"github.com/venkata91/agent-kernel/internal/devlane"
+	"github.com/venkata91/agent-kernel/internal/proc"
 	"github.com/venkata91/agent-kernel/internal/store"
 	"github.com/venkata91/agent-kernel/internal/supervisor"
 )
@@ -253,6 +255,9 @@ func ptr(b bool) *bool { return &b }
 func NewServer(c *Service, version string) *mcp.Server {
 	fallbackSession := "mcp:" + rand.Text()
 	sessionID := func(req *mcp.CallToolRequest) string {
+		if cs := c.Captain; cs != nil && cs.SessionID != "" {
+			return cs.Harness + ":" + cs.SessionID
+		}
 		if id := req.Session.ID(); id != "" {
 			return id
 		}
@@ -260,6 +265,14 @@ func NewServer(c *Service, version string) *mcp.Server {
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "agent-kernel", Version: version},
 		&mcp.ServerOptions{Instructions: instructions + userNotes(c.S, c.now(), maxInstructions-len(instructions), "this server started")})
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" {
+				c.touchCaptain()
+			}
+			return next(ctx, method, req)
+		}
+	})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}
 	change := &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
 	destroy := &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(false)}
@@ -504,8 +517,16 @@ func NewServer(c *Service, version string) *mcp.Server {
 	return srv
 }
 
-// Serve runs the captain MCP server on stdin and stdout.
+// Serve runs the captain MCP server on stdin and stdout. Unless c.Captain is
+// set, it reads the captain session from the process environment.
 func Serve(ctx context.Context, c *Service, version string) error {
+	if c.Captain == nil {
+		wd, _ := os.Getwd()
+		cs := DetectCaptain(os.Getenv, wd)
+		cs.PID = os.Getpid()
+		cs.PIDStart = proc.StartTime(cs.PID)
+		c.Captain = &cs
+	}
 	srv := NewServer(c, version)
 	go pushLogs(ctx, srv, c, 5*time.Second)
 	return srv.Run(ctx, &mcp.StdioTransport{})

@@ -153,6 +153,25 @@ func TestCaptainMCPStdio(t *testing.T) {
 	if !strings.Contains(out, fmt.Sprintf("supervisor: running (pid %d)", leader.PID)) || !strings.Contains(out, "  following") {
 		t.Fatalf("second server: %s", out)
 	}
+
+	// A server Copilot CLI starts reads its captain session from the
+	// environment, and its first tool call records it.
+	env := d.env
+	d.env = nil
+	for _, kv := range env {
+		switch k, _, _ := strings.Cut(kv, "="); k {
+		case "COPILOT_AGENT_SESSION_ID", "COPILOT_SESSION_CWD", "COPILOT_CLI",
+			"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR":
+		default:
+			d.env = append(d.env, kv)
+		}
+	}
+	d.env = append(d.env, "COPILOT_AGENT_SESSION_ID=3f2a-77", "COPILOT_SESSION_CWD="+d.repo)
+	r3 := startCaptain(t, d)
+	d.env = env
+	if out, isErr := r3.tool("bearings", nil); isErr || !strings.Contains(out, "copilot --resume 3f2a-77") {
+		t.Fatalf("bearings after a Copilot captain's call: %v\n%s", isErr, out)
+	}
 }
 
 // TestCaptainMCPBackend checks that a supervisor the captain server starts

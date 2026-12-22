@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/venkata91/agent-kernel/internal/adapter"
+	"github.com/venkata91/agent-kernel/internal/bearings"
 	"github.com/venkata91/agent-kernel/internal/devlane"
 	"github.com/venkata91/agent-kernel/internal/lane"
 	"github.com/venkata91/agent-kernel/internal/store"
@@ -129,7 +130,8 @@ type Brief struct {
 	Judged       []BriefItem         `json:"judged"`    // the kernel's judge's decisions since
 	SideFindings []BriefItem         `json:"side_findings"`
 
-	Todos []store.Todo `json:"todos"`
+	Todos   []store.Todo      `json:"todos"`
+	Captain *bearings.Captain `json:"captain_session,omitempty"`
 }
 
 // ForJSON rewords each item's Next, which in text output follows the quoted
@@ -208,6 +210,9 @@ func (c *Service) CatchUp(since string, keep bool) (*Brief, error) {
 		return nil, err
 	}
 	if b.Todos, err = store.ListTodos(c.S.DB, "", false); err != nil {
+		return nil, err
+	}
+	if b.Captain, err = bearings.LatestCaptain(c.S.DB); err != nil {
 		return nil, err
 	}
 	floor := seen.At
@@ -813,7 +818,7 @@ func (c *Service) CatchUpText(since string, keep bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out := note + "\n" + c.modeLine() + c.FormatBrief(b)
+	out := note + "\n" + c.modeLine() + bearings.CaptainLine(b.Captain, b.Now) + c.FormatBrief(b)
 	switch {
 	case keep:
 	case b.Mode == store.Away:

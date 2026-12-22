@@ -28,6 +28,7 @@ type Report struct {
 	Underway       []Item       `json:"underway"`
 	Next           []Item       `json:"next"`
 	Todos          []store.Todo `json:"todos,omitempty"`
+	Captain        *Captain     `json:"captain_session,omitempty"`
 }
 
 type Item struct {
@@ -130,6 +131,9 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		}
 		b.Todos, err = store.ListTodos(q, todoRepo, false)
 		if err != nil {
+			return err
+		}
+		if b.Captain, err = LatestCaptain(q); err != nil {
 			return err
 		}
 		leader, err := store.CurrentLeader(q)

@@ -26,7 +26,7 @@ func WithTmux(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	dir, err := os.MkdirTemp("", "aktmux")
+	dir, err := os.MkdirTemp(socketBase(), "aktmux")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -47,6 +47,16 @@ func WithTmux(m *testing.M) int {
 		}
 	}
 	return m.Run()
+}
+
+// socketBase is where tmux socket directories go. A Unix socket path holds
+// about 104 bytes, so a long TMPDIR (Copilot CLI and macOS set one) falls
+// back to /tmp.
+func socketBase() string {
+	if d := os.TempDir(); len(d) <= 16 {
+		return d
+	}
+	return "/tmp"
 }
 
 // CleanupTmux registers cleanup before a test can start a server. Stop callers
