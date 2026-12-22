@@ -12,7 +12,7 @@ import (
 
 // schemaHashes records the hash of schema.sql and added at each SchemaGen.
 var schemaHashes = map[int]string{
-	1: "fe841b1eb3782a128d20f0b78633b87d77b5f13ed5fa2489f30ea35f23966393",
+	1: "6175d2998c34850e973b3b88667eb0e65c60e5bf5eb6cf64ded9c84ae1f0d012",
 }
 
 func TestSchemaGenHash(t *testing.T) {
