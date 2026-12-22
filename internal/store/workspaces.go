@@ -143,7 +143,12 @@ func CheckRoot(q Q, akHome string, id int64, name, root string) (stored string, 
 	if !filepath.IsAbs(root) {
 		return "", false, fmt.Errorf("workspace root %s is not an absolute path", root)
 	}
-	real, home := resolvePath(root), resolvePath(akHome)
+	real, err := resolvePath(root)
+	if err != nil {
+		return "", false, fmt.Errorf("workspace root %s is a broken symlink or can't be resolved (%v): pick a real directory",
+			root, err)
+	}
+	home, _ := resolvePath(akHome)
 	if ents, err := os.ReadDir(real); err == nil && len(ents) > 0 {
 		return "", false, fmt.Errorf("workspace root %s is not empty: pick a new or empty directory", root)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -161,7 +166,7 @@ func CheckRoot(q Q, akHome string, id int64, name, root string) (stored string, 
 		return "", false, err
 	}
 	for _, t := range taken {
-		if p := resolvePath(t.path); within(real, p) || within(p, real) {
+		if p, _ := resolvePath(t.path); within(real, p) || within(p, real) {
 			return "", false, fmt.Errorf("workspace root %s overlaps %s %s: pick a root outside it", root, t.what, t.path)
 		}
 	}
@@ -205,16 +210,22 @@ func takenPaths(q Q, akHome string, id int64) ([]takenPath, error) {
 }
 
 // resolvePath is p absolute with symlinks resolved, through its deepest
-// existing ancestor when p itself doesn't exist yet.
-func resolvePath(p string) string {
+// existing ancestor when p itself doesn't exist yet. It errs when a path
+// component exists but won't resolve, such as a broken symlink, since where
+// that leads can't be checked, and then returns p unresolved.
+func resolvePath(p string) (string, error) {
 	p = realPath(p)
 	var rest []string
 	for dir := p; ; dir = filepath.Dir(dir) {
-		if r, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(append([]string{r}, rest...)...)
+		r, err := filepath.EvalSymlinks(dir)
+		if err == nil {
+			return filepath.Join(append([]string{r}, rest...)...), nil
+		}
+		if _, lerr := os.Lstat(dir); lerr == nil {
+			return p, err
 		}
 		if filepath.Dir(dir) == dir {
-			return p
+			return p, nil
 		}
 		rest = append([]string{filepath.Base(dir)}, rest...)
 	}

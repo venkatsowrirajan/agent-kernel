@@ -139,7 +139,7 @@ func TestWorkspaceRoots(t *testing.T) {
 	}
 	out := t.TempDir()
 	proj := filepath.Join(out, "proj")
-	if w, err := add("proj", proj); err != nil || !w.Adopted || w.Root != resolvePath(proj) {
+	if w, err := add("proj", proj); err != nil || !w.Adopted || w.Root != filepath.Join(resolveDir(t, out), "proj") {
 		t.Fatalf("%+v %v", w, err)
 	}
 	if err := os.MkdirAll(filepath.Join(home, "workspaces", "empty"), 0o755); err != nil {
@@ -170,6 +170,15 @@ func TestWorkspaceRoots(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE workspaces SET moving_to = ? WHERE name = 'proj'`, filepath.Join(out, "next")); err != nil {
 		t.Fatal(err)
 	}
+	// billing's root isn't made yet, so links to it or into AK_HOME are broken.
+	links := t.TempDir()
+	toBilling, toHome := filepath.Join(links, "billing"), filepath.Join(links, "home")
+	for link, target := range map[string]string{toBilling: filepath.Join(home, "workspaces", "billing"),
+		toHome: filepath.Join(home, "worktrees", "x")} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
 	unborn := t.TempDir()
 	for _, c := range []struct{ name, home, root, want string }{
 		{"default", home, "", "bad workspace name"},
@@ -187,6 +196,9 @@ func TestWorkspaceRoots(t *testing.T) {
 		{"inrepo", home, filepath.Join(repo, "ws"), "repo r"},
 		{"vialink", home, filepath.Join(link, "ws"), "repo r"},
 		{"haswt", home, filepath.Join(wtDir, "open"), "worktree of lane open"},
+		{"tobilling", home, toBilling, "broken symlink"},
+		{"tohome", home, toHome, "broken symlink"},
+		{"underlink", home, filepath.Join(toHome, "sub"), "broken symlink"},
 	} {
 		w := &Workspace{Name: c.name, Root: c.root, CreatedAt: 1}
 		if err := AddWorkspace(s.DB, c.home, w); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -204,6 +216,15 @@ func TestWorkspaceRoots(t *testing.T) {
 	if _, _, err := CheckRoot(s.DB, home, p.ID, "proj", filepath.Join(home, "workspaces", "billing", "x")); err == nil {
 		t.Fatal("into billing's root")
 	}
+}
+
+func resolveDir(t *testing.T, dir string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // A removed workspace stays as a tombstone, and a new one with its name gets
