@@ -78,11 +78,12 @@ Captain:
                             workers out of the notify command and attention
                             -wait; leaving away prints the catch-up
   board [on [-target tmux|herdr] | off]
-                            show or set the board, a read-only view of each
-                            live worker: target tmux is a tmux session named
-                            ak on your own tmux server (tmux backend); target
-                            herdr is a terminal per worker in the Herdr space
-                            agent-kernel on your own hc core (off by default)
+                            show or set the board, a view of each live
+                            worker: target tmux is a read-only tmux session
+                            named ak on your own tmux server (tmux backend);
+                            target herdr is a terminal per worker in the
+                            Herdr space agent-kernel on your own hc core,
+                            writable for workers on hc (off by default)
   skills pin [-repo URL] TAG
                             pin a tag of the skills pack workers load (default
                             repo: github.com/venkata91/software-factory-skills);

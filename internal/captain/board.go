@@ -83,9 +83,9 @@ func (c *Service) SetBoard(v, target string) (string, error) {
 	target = boardOn(setting)
 	var b strings.Builder
 	if target == "" {
-		b.WriteString("board: off. set_board on shows each live worker read-only: as a window in tmux session " +
+		b.WriteString("board: off. set_board on shows each live worker: as a read-only window in tmux session " +
 			session.BoardSession + " on the user's own tmux server, or with target herdr as a terminal in the " +
-			"Herdr space " + session.HerdrSpace + " on the user's own hc core.\n")
+			"Herdr space " + session.HerdrSpace + " on the user's own hc core, writable for workers on hc.\n")
 	} else if target == "herdr" {
 		fmt.Fprintf(&b, "board: on, target herdr. Each live worker, review lanes too, shows as a viewer "+
 			"terminal in the Herdr space %s on the user's own hc core (hc session %s, unless the supervisor's "+

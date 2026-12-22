@@ -24,11 +24,11 @@ const HerdrSpace = "agent-kernel"
 const HerdrDefault = "default"
 
 // Herdr mirrors live workers into the user's own hc core, so the Herdr app
-// shows them: one viewer terminal per live run, each a read-only attach to
-// the run's session. It never reaches the kernel's private core with hc
-// calls, and it touches only viewers it made: terminals labelled
-// ak.home=Home with an ak.view label, checked on each terminal before it is
-// killed. A viewer also carries ak.run, the session it shows, so a relaunch
+// shows them: one viewer terminal per live run, each an attach to the run's
+// session, read-only for a run on tmux and writable for a run on hc. It
+// never reaches the kernel's private core with hc calls, and it touches only
+// viewers it made: terminals labelled ak.home=Home with an ak.view label,
+// checked on each terminal before it is killed. A viewer also carries ak.run, the session it shows, so a relaunch
 // that replaces a lane's run replaces its viewer.
 type Herdr struct {
 	Bin string // defaults to "hc"
