@@ -1,0 +1,350 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// dump reads cols of every row of table, in rowid order, as text.
+func dump(t *testing.T, db *sql.DB, table string, cols []string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT ` + strings.Join(cols, ", ") + ` FROM ` + table + ` ORDER BY rowid`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fmt.Sprintf("%q", vals))
+	}
+	return out
+}
+
+func columns(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?) ORDER BY cid`, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// A database from before workspaces gains them on open with every row as it
+// was: its lanes, repos and notes in default, its runs in the legacy layout.
+func TestOldDatabaseOpensUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ak.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := InsertRepo(s.DB, &Repo{Name: "r", Path: "/r", Account: "bob", Config: `{"review":true}`}); err != nil {
+		t.Fatal(err)
+	}
+	l := &Lane{ID: "l1", Pack: "dev", Title: "t", Task: "do", Repo: "/r", BaseBranch: "main", Branch: "ak/l1",
+		Worktree: "/home/worktrees/l1", WorktreeState: "present", State: "running", Delivery: "pr"}
+	if err := InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO runs (lane_id, incarnation, token, adapter, started_at) VALUES ('l1', 1, 'tok', 'fake', 5);
+		INSERT INTO memory (scope, repo, text, norm, tier, status, source, created_at, reinforced_at)
+			VALUES ('repo', 'github.com/o/r', 'note', 'note', 'aging', 'active', 'worker', 1, 1);
+		DROP TRIGGER leader_workspace; DROP TABLE workspaces; DROP TABLE artifacts`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"lanes.workspace_id", "repos.workspace_id", "memory.workspace_id", "memory.run_id",
+		"memory.promoted_from", "runs.layout", "leader.workspace_epoch"} {
+		table, column, _ := strings.Cut(c, ".")
+		if _, err := s.DB.Exec(`ALTER TABLE ` + table + ` DROP COLUMN ` + column); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	tables := []string{"lanes", "repos", "memory", "runs", "leader"}
+	before := map[string][]string{}
+	cols := map[string][]string{}
+	for _, tb := range tables {
+		cols[tb] = columns(t, s.DB, tb)
+		before[tb] = dump(t, s.DB, tb, cols[tb])
+	}
+	s.Close()
+	for i := range 2 { // a second open changes nothing either
+		if s, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+		for _, tb := range tables {
+			if got := dump(t, s.DB, tb, cols[tb]); fmt.Sprint(got) != fmt.Sprint(before[tb]) {
+				t.Errorf("%s:\n got %v\nwant %v", tb, got, before[tb])
+			}
+		}
+		var nonzero int
+		if err := s.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM lanes WHERE workspace_id != 0)
+			+ (SELECT COUNT(*) FROM repos WHERE workspace_id != 0)
+			+ (SELECT COUNT(*) FROM memory WHERE workspace_id != 0 OR run_id != 0 OR promoted_from != 0)
+			+ (SELECT COUNT(*) FROM runs WHERE layout != '')`).Scan(&nonzero); err != nil || nonzero != 0 {
+			t.Fatalf("%d rows not in default %v", nonzero, err)
+		}
+		ws, err := ListWorkspaces(s.DB)
+		if err != nil || len(ws) != 1 || ws[0].ID != 0 || ws[0].Name != DefaultWorkspace || ws[0].Root != "" ||
+			ws[0].Status != "active" || ws[0].Dir("/home") != "/home" {
+			t.Fatalf("%+v %v", ws, err)
+		}
+		if i == 1 {
+			if _, err := BumpEpoch(s.DB, Leader{PID: 2}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.Close()
+	}
+}
+
+func TestWorkspaceRoots(t *testing.T) {
+	s := open(t)
+	home := t.TempDir()
+	add := func(name, root string) (*Workspace, error) {
+		w := &Workspace{Name: name, Root: root, CreatedAt: 1}
+		return w, AddWorkspace(s.DB, home, w)
+	}
+	w, err := add("billing", "")
+	if err != nil || w.ID == 0 || w.Root != filepath.Join("workspaces", "billing") || w.Adopted ||
+		w.Dir(home) != filepath.Join(home, "workspaces", "billing") {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if got, err := WorkspaceByName(s.DB, "billing"); err != nil || *got != *w {
+		t.Fatalf("%+v %v, want %+v", got, err, w)
+	}
+	out := t.TempDir()
+	proj := filepath.Join(out, "proj")
+	if w, err := add("proj", proj); err != nil || !w.Adopted || w.Root != resolvePath(proj) {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "workspaces", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := add("empty", filepath.Join(home, "workspaces", "empty")); err != nil {
+		t.Fatalf("explicit layout root, empty: %v", err)
+	}
+
+	repo, wtDir, full := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := InsertRepo(s.DB, &Repo{Name: "r", Path: repo}); err != nil {
+		t.Fatal(err)
+	}
+	for id, st := range map[string]string{"open": "present", "gone": "removed"} {
+		l := &Lane{ID: id, Pack: "dev", Title: "t", Task: "do", Repo: repo, BaseBranch: "main", Branch: "ak/" + id,
+			Worktree: filepath.Join(wtDir, id, "wt"), WorktreeState: st, State: "running", Delivery: "pr"}
+		if err := InsertLane(s.DB, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(full, "f"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE workspaces SET moving_to = ? WHERE name = 'proj'`, filepath.Join(out, "next")); err != nil {
+		t.Fatal(err)
+	}
+	unborn := t.TempDir()
+	for _, c := range []struct{ name, home, root, want string }{
+		{"default", home, "", "bad workspace name"},
+		{"a/b", home, "", "bad workspace name"},
+		{"billing", home, "", "already exists"},
+		{"rel", home, "rel/x", "not an absolute path"},
+		{"full", home, full, "not empty"},
+		{"file", home, filepath.Join(full, "f"), "not a directory"},
+		{"inhome", home, filepath.Join(home, "other"), "overlaps AK_HOME"},
+		{"wrongname", home, filepath.Join(home, "workspaces", "billing2"), "overlaps AK_HOME"},
+		{"hashome", filepath.Join(unborn, "home"), unborn, "overlaps AK_HOME"},
+		{"inproj", home, filepath.Join(proj, "sub"), "root of workspace proj"},
+		{"hasproj", home, out, "root of workspace proj"},
+		{"intarget", home, filepath.Join(out, "next", "x"), "move target of workspace proj"},
+		{"inrepo", home, filepath.Join(repo, "ws"), "repo r"},
+		{"vialink", home, filepath.Join(link, "ws"), "repo r"},
+		{"haswt", home, filepath.Join(wtDir, "open"), "worktree of lane open"},
+	} {
+		w := &Workspace{Name: c.name, Root: c.root, CreatedAt: 1}
+		if err := AddWorkspace(s.DB, c.home, w); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s at %s: %v, want %q", c.name, c.root, err, c.want)
+		}
+	}
+	if _, err := add("oldwt", filepath.Join(wtDir, "gone")); err != nil {
+		t.Fatalf("a removed worktree's dir: %v", err)
+	}
+	// A move checks the target against every root but its own.
+	p, _ := WorkspaceByName(s.DB, "proj")
+	if _, _, err := CheckRoot(s.DB, home, p.ID, "proj", proj); err != nil {
+		t.Fatalf("own root: %v", err)
+	}
+	if _, _, err := CheckRoot(s.DB, home, p.ID, "proj", filepath.Join(home, "workspaces", "billing", "x")); err == nil {
+		t.Fatal("into billing's root")
+	}
+}
+
+// A removed workspace stays as a tombstone, and a new one with its name gets
+// a new id, so it inherits none of the old one's lanes.
+func TestReusedWorkspaceName(t *testing.T) {
+	s := open(t)
+	home := t.TempDir()
+	old := &Workspace{Name: "billing", CreatedAt: 1}
+	if err := AddWorkspace(s.DB, home, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO workspaces (name, created_at) VALUES ('billing', 2)`); err == nil {
+		t.Fatal("two live workspaces named billing")
+	}
+	l := &Lane{ID: "l1", Pack: "dev", Title: "t", Task: "do", Repo: "/r", BaseBranch: "main", Branch: "ak/l1",
+		WorktreeState: "none", State: "closed", Delivery: "pr"}
+	if err := InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE lanes SET workspace_id = ?1; UPDATE workspaces SET status = 'removed', removed_at = 3
+		WHERE id = ?1`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WorkspaceByName(s.DB, "billing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("removed workspace found by name: %v", err)
+	}
+	w := &Workspace{Name: "billing", CreatedAt: 4}
+	if err := AddWorkspace(s.DB, home, w); err != nil {
+		t.Fatal(err)
+	}
+	if w.ID == old.ID {
+		t.Fatalf("reused id %d", w.ID)
+	}
+	if got, err := WorkspaceByName(s.DB, "billing"); err != nil || got.ID != w.ID {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err := GetWorkspace(s.DB, old.ID); err != nil || got.Status != "removed" || got.Root != old.Root {
+		t.Fatalf("tombstone %+v %v", got, err)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM lanes WHERE workspace_id = ?`, w.ID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("new workspace has %d lanes %v", n, err)
+	}
+}
+
+func TestRootWork(t *testing.T) {
+	s := open(t)
+	const root = "/ws/billing"
+	for _, l := range []struct{ id, repo, wt, state string }{
+		{"repo", root + "/repos/x", "", "running"},
+		{"wt", "/elsewhere", root + "/worktrees/wt", "done"},
+		{"closed", root + "/repos/x", root + "/worktrees/closed", "closed"},
+		{"sibling", "/ws/billing2/repos/x", "/ws/billing2/worktrees/sibling", "running"},
+	} {
+		if err := InsertLane(s.DB, &Lane{ID: l.id, Pack: "dev", Title: "t", Task: "do", Repo: l.repo,
+			BaseBranch: "main", Branch: "ak/" + l.id, Worktree: l.wt, WorktreeState: "none", State: l.state,
+			Delivery: "pr"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want []int64
+	for i, sub := range []struct {
+		repo, status string
+		found        bool
+	}{{root, "pending", true}, {root + "/repos/x", "claimed", true}, {root + "/repos/y", "dead", true},
+		{root + "/repos/z", "done", false}, {"/ws/billing2", "pending", false}} {
+		id, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: "captain.submit", DedupKey: fmt.Sprint(i),
+			Payload: json.RawMessage(`{"task":"x","repo":"` + sub.repo + `"}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`UPDATE events SET status = ? WHERE id = ?`, sub.status, id); err != nil {
+			t.Fatal(err)
+		}
+		if sub.found {
+			want = append(want, id)
+		}
+	}
+	lanes, submits, err := RootWork(s.DB, root+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, l := range lanes {
+		ids = append(ids, l.ID)
+	}
+	if fmt.Sprint(ids) != "[repo wt]" || fmt.Sprint(submits) != fmt.Sprint(want) {
+		t.Fatalf("lanes %v submits %v, want [repo wt] %v", ids, submits, want)
+	}
+}
+
+// BumpEpoch doesn't claim workspace_epoch yet, so it stands in for an ak from
+// before workspaces. It may not lead while a named workspace has an open
+// lane, a queued or dead submit, or a repo homed there.
+func TestPreWorkspaceLeaderRefused(t *testing.T) {
+	const newer = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch)
+		VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1,
+		verify_epoch = epoch + 1, judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1,
+		account_epoch = epoch + 1, skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1`
+	s := open(t)
+	check := func(what string, ok bool) {
+		t.Helper()
+		_, err := BumpEpoch(s.DB, Leader{PID: 1})
+		if ok != (err == nil) || !ok && !strings.Contains(err.Error(), "named workspace") {
+			t.Errorf("%s: %v", what, err)
+		}
+		if _, err := s.DB.Exec(newer); err != nil {
+			t.Errorf("%s, newer ak: %v", what, err)
+		}
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("nothing named", true)
+	l := &Lane{ID: "l1", Pack: "dev", Title: "t", Task: "do", Repo: "/r", BaseBranch: "main", Branch: "ak/l1",
+		WorktreeState: "none", State: "running", Delivery: "pr"}
+	if err := InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	check("a default lane", true)
+	exec(`UPDATE lanes SET workspace_id = 1`)
+	for _, st := range []string{"queued", "running", "parked", "done", "following", "closed"} {
+		exec(`UPDATE lanes SET state = ?`, st)
+		check(st+" named lane", st == "closed")
+	}
+	exec(`INSERT INTO repos (name, path, created_at, workspace_id) VALUES ('r', '/r', 1, 1)`)
+	check("a homed repo", false)
+	exec(`UPDATE repos SET workspace_id = 0`)
+	check("a repo without a home", true)
+	for i, p := range []string{`{"task":"x"}`, `{"task":"x","workspace_id":0}`, `{"task":"x","workspace_id":2}`} {
+		if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: "captain.submit", DedupKey: fmt.Sprint(i),
+			Payload: json.RawMessage(p)}); err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range []string{"pending", "claimed", "dead", "done"} {
+			exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, st, fmt.Sprint(i))
+			check(st+" submit "+p, i < 2 || st == "done")
+		}
+	}
+}
