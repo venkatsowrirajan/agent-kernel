@@ -5,7 +5,7 @@
 
 ## What and why
 
-`ak dash` is a web page that the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision shows as a card with its options, a recommendation that names who made it, a box to type your own answer, and two bars, confidence and risk. The tabs are Decisions (home), Lanes, Memory, Admin (P1) and Map (later). It has to work on a phone-sized screen.
+`ak dash` is a web page that the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision shows as a card with its options, a recommendation that names who made it, a box to type your own answer, and two bars, confidence and risk. The tabs are Decisions (home), Lanes, Memory and Admin (P1). The Decisions and Memory tabs follow an approved mock, which we'll polish during the build. It has to work on a phone-sized screen.
 
 Chat stays the main interface, but it's slow for this. With 20 live lanes you ask `list_lanes`, `show_lane` and `needs_attention`, and decisions end up scattered across the model's replies with nothing saying how much is at stake. VISION.md already asks for the page: "a second place to see the same state and act on it, answering questions and discarding lanes included" (`VISION.md:62`). The architecture table lists it as planned (`docs/architecture.md:126`).
 
@@ -17,7 +17,7 @@ We picked server-rendered Go templates with a small script that swaps in HTML fr
 - **Localhost only.** It binds to a loopback address and refuses any other. Each start makes a fresh single-use token.
 - **Worker text is data.** Anything a worker, reviewer, forge or repo wrote is escaped, quoted and labelled, never rendered as HTML or markdown (`VISION.md:43-49`). Advice, `next:` lines, risk reasons and confidence reasons use kernel words only.
 - **No model call to fill the page.** Risk comes from a rule table, confidence from evidence the kernel already holds. A model runs only where rules run out, and a bar is never that place.
-- **Nothing hosted, one static binary.** No fonts, scripts or images from the network. Templates, CSS, JS and SVG are embedded with `go:embed`. CI builds no node project, and `CGO_ENABLED=0` still works.
+- **Nothing hosted, one static binary.** No fonts, scripts or images from the network. Templates, CSS and JS are embedded with `go:embed`. CI builds no node project, and `CGO_ENABLED=0` still works.
 - **Small screens first.** Mobile-first CSS, one column of cards on a narrow screen, tap targets at least 44 px, and no control that only shows on hover.
 - **Works with no supervisor.** It shows the last committed state, says no supervisor runs, and queues lane actions the way the CLI does. It never starts one.
 - **Never slows the tick.** The tick is single-threaded (`docs/known-gaps.md:53`). The dashboard runs in its own process, never takes a write lock to read, never holds a read transaction while rendering, and adds at most one event row per lane action.
@@ -136,7 +136,21 @@ Presence mode stays read-only in the header. It writes `ak.db` directly from the
 
 ## Lanes
 
-The lanes table, filterable by state, repo and agent, with done and closed lanes folded, and a "who owes the next move" column. A lane's page has its header (state, repo, branch, delivery, PR, worktree) and one timeline, newest first: events, runs and how each ended, relaunches and nudges, questions and answers, messages and whether they were read, checks, review rounds and findings, PR follow rounds and replies, judge verdicts, side findings and effects. Each row names its actor from `audit.actor`. Review and judge lanes nest under their lane. The page ends with the attach command from `ak show`, and its open decision renders as the same card.
+A flow board: one column per stage, and each lane a card in its column. On a phone the columns stack into one list, a heading per stage. The column comes only from lane state the kernel already stores (`lanes.state`, `parked_reason`, `verify_step`, `follow_end`), with no new column or query. The first match wins:
+
+| Column | Lanes |
+|---|---|
+| merged | `done` with `follow_end` = `merged`, newest 20 |
+| waiting on you | `parked` (any reason), `failed`, `cancelled`, or `done` with its worktree still present |
+| PR open | `following` |
+| review | `verifying` with `verify_step` = `review` |
+| checks | `verifying` with any other step |
+| running | `running` |
+| queued | `queued` |
+
+`closed` lanes, and `done` lanes that match no column, aren't on the board. They sit in a folded list below it, paged by `updated_at`. Review and judge lanes show inside the card of the lane they serve, not as cards of their own. A card shows the title, repo, agent, age, who owes the next move, and a badge when the lane has a decision card. Tapping the badge opens that card. Tapping the lane opens its page: the header (state, repo, branch, delivery, PR, worktree), its open decision as the same card, and the attach command from `ak show`. Filters for repo and agent sit above the board.
+
+A full timeline on the lane page (events, runs, checks, review rounds, follow rounds, verdicts and effects, each row naming its actor from `audit.actor`) is a possible later addition for wide screens. The foundation's `events_lane` index and timeline query are there for it.
 
 `dash.Owes(view, items, leaderUp)` takes the lane's attention items too, since `merge_ready` comes from verdicts and PR reads, not the lane row. The first match wins:
 
@@ -163,10 +177,6 @@ With no supervisor, rows 1 to 3 and 11 to 14 read "you, then the kernel once a s
 ## Admin (P1)
 
 Kernel health and observability, after the rest. **Supervisor:** whether one runs (from the leader poll), its epoch, `schema_gen` against this binary's, and whether it wrote `dash_guards`. **Workers:** one row per live run with agent, repo, lane, age, phase, busy state, the activity line and "last hook" (`runs.last_hook_at`, which reads "none yet" at 0), plus who owes the next move. With no supervisor, the heading says these rows are what the last supervisor recorded. **Failures:** failed lanes with `outcome_reason`, and every dead event with its attempts, error and a redrive button. **Outbox:** effect rows and dead events in separate tables, since nothing links them. A failed call leaves an effect at `intent` (`internal/app/effect.go:33`), so an old one reads "not finished for N minutes", never "failed". Notifications read "attention recorded, delivery unknown", because the notifier can drop one when its queue is full (`internal/supervisor/notify.go:42-46`). **Cost** joins later (see Phases).
-
-## Map (later)
-
-An optional tab for seeing open items as a place instead of a list, in the spirit of a Civilization-style board. It's a server-rendered 2D isometric SVG. Workspaces are regions (one region until workspaces land), repos are cities, lanes are units whose shape says their state, and a decision is a flag on its lane. Positions come from a hash of the id, so the map doesn't reshuffle. Clicking a flag opens the same decision card. Flags pulse unless `prefers-reduced-motion` is set, and every shape has a `<title>`. There's no WebGL and no vendored library. A real 3D scene would need a large vendored library, which works against "nothing hosted", "one static binary" and a page that stays simple on a phone. It isn't the home page, because a map makes you hunt for the decision a list hands you.
 
 ## Security
 
@@ -222,14 +232,13 @@ Each phase is one PR of at most about 1,000 changed lines, tests included. Line 
 | 3b | Read-only Decisions tab: cards, bars, quoted text, the badge | `templates/decisions.html`, `internal/dash/decisions.go` | 600 |
 | 4 | Decision actions: `Decision`, `AtMove`, the `dash` source, `dash_guards`, `CheckCommand`, buttons from `lane.Table`, nonces, POST-redirect-GET, pending rows, free input, the discard step | `internal/supervisor/captain.go`, `internal/dash/actions.go`, `buttons.go` | 1,000 |
 | 5 | Memory tab and memory cards' actions, with the stale guard | `internal/dash/memory.go`, `templates/memory.html` | 700 |
-| 6 | Lanes tab: table, lane page, timeline, owes column | `internal/dash/lanes.go`, `templates/lanes.html`, `lane.html` | 800 |
+| 6 | Lanes tab: the flow board, the lane page, owes on each card | `internal/dash/lanes.go`, `templates/lanes.html`, `lane.html` | 700 |
 | 7 | Admin tab (P1): supervisor, workers, failures, outbox | `internal/dash/admin.go`, `templates/admin.html` | 600 |
-| 8 | Map tab (later) | `internal/dash/mapview.go`, `templates/map.svg` | 600 |
-| 9a | App panels (later): the `panel` package and factory PR health | `internal/dash/panel/panel.go`, the factory's `Manifest.Panels` | 700 |
-| 9b | Cost (later): `runs.transcript`, the reader, the price table | `internal/adapter/claude/claude.go`, `internal/dash/cost.go`, `docs/cost.md` | 700 |
-| 10 | User docs | `docs/dashboard.md`, `docs/cli.md`, `docs/architecture.md`, `docs/known-gaps.md`, `README.md` | 300 |
+| 8a | App panels (later): the `panel` package and factory PR health | `internal/dash/panel/panel.go`, the factory's `Manifest.Panels` | 700 |
+| 8b | Cost (later): `runs.transcript`, the reader, the price table | `internal/adapter/claude/claude.go`, `internal/dash/cost.go`, `docs/cost.md` | 700 |
+| 9 | User docs | `docs/dashboard.md`, `docs/cli.md`, `docs/architecture.md`, `docs/known-gaps.md`, `README.md` | 300 |
 
-The UI phases, 3b and everything after it that renders a page, start only after the user approves a UI mock. Phases 1 to 4 give a working Decisions page, and each later phase stands alone. Phase 9a needs `Manifest` from app platform phase A1.
+Each UI phase (3b and every later one that renders a page) starts from a mock the user approved. Decisions and Memory have one. Lanes and Admin need theirs approved first. Phases 1 to 4 give a working Decisions page, and each later phase stands alone. A desktop timeline on the lane page could follow as its own phase. Phase 8a needs `Manifest` from app platform phase A1.
 
 ## Tests
 
@@ -237,8 +246,8 @@ The UI phases, 3b and everything after it that renders a page, start only after 
 - **Decisions.** Every attention kind maps to a card, and a paused lane doesn't. Every action maps to exactly one risk row, with a reason. A worker question whose text says "high confidence, recommended" renders that quoted, with `RecBy` "worker" and confidence unknown. A judge verdict at `high` doesn't raise a delivering option above its checks and review. A kernel question shows no free-text box.
 - **Actions.** Answering question A after chat answered it and the worker asked B is rejected, and B stays open. A pause on a lane that parked meanwhile is rejected. An old leader disables buttons. Payloads match what `Send` builds, plus the guards. Two quick clicks and a retry make one event. Every button is a command whose `lane.Table` rule has actor `Captain`, or is Steer or Redrive. The discard step names the branch and worktree. An end-to-end test in `cmd/ak` answers a question and sees the lane requeue and run.
 - **Memory.** Forget archives, restore brings the text back under a new id, and nothing is deleted. An edit after a revise from the CLI is refused and changes nothing. A worker using the note doesn't trip the guard. A worker's note renders quoted.
-- **Security and escaping.** Missing or wrong credentials, `Host` or `Origin` get 403 and insert nothing. A server with the cookie can read but not act. `-open` puts no token in argv. Hostile text (`<script>`, `onerror`, `javascript:`, markdown, ANSI) renders escaped inside `blockquote.untrusted`, in cards, notes, the timeline and the map's `<title>`s. A lint fails any template using `template.HTML`.
-- **Small screens.** Every page has the viewport tag. A CSS lint fails a `:hover` rule that changes `display` or `visibility`, and checks the map stops animating under `prefers-reduced-motion`.
+- **Security and escaping.** Missing or wrong credentials, `Host` or `Origin` get 403 and insert nothing. A server with the cookie can read but not act. `-open` puts no token in argv. Hostile text (`<script>`, `onerror`, `javascript:`, markdown, ANSI) renders escaped inside `blockquote.untrusted` in cards, notes and lane pages. A lint fails any template using `template.HTML`.
+- **Small screens.** Every page has the viewport tag. A CSS lint fails a `:hover` rule that changes `display` or `visibility`. At a phone's width the board's columns stack into one list. Each lane state lands in exactly one column or the folded list, never both.
 - **The tick.** A wrapping driver fails on any write or `BEGIN IMMEDIATE` through the read handle. `BenchmarkTickWithDash` reports tick time but doesn't gate.
 
 ## Out of scope
@@ -255,7 +264,6 @@ Remote access, more than one user, a phone channel, editing repo settings or pre
 
 ## Open questions
 
-- **A 3D map.** Is the 2D isometric map enough, or is a real 3D scene worth a vendored library and a heavier page?
 - **Phone access.** Should `ak dash` accept a named tunnel host (an explicit `-host`), or should phones stay on SSH forwarding?
 - Should the supervisor record each notification's outcome, and the event id and failure on an effect row, so the outbox can say "delivered" or "failed"?
 - Should presence move onto the event path so the dashboard can change it?
