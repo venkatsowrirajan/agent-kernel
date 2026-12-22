@@ -85,10 +85,10 @@ Most cards have none. A `merge_ready` card's only option is a link to the PR, si
 | Risk | Rule | Actions | Reason shown, for example |
 |---|---|---|---|
 | High | irreversible, deletes your data, outward-facing, or loosens a gate | discard, deliver anyway, ship anyway, skipping checks or review, the merge link, approving PR replies, redriving an event that pushes or posts | "deletes branch `ak/L` and its worktree" |
-| Medium | changes a lane's scope or direction, or costs another full run | any answer to a worker question, any steer, split, N more rounds, fail, retry, confirming a worker's memory note | "starts another full run" |
-| Low | reversible bookkeeping | pause, resume, cancel (keeps the worktree), follow, stop following, revise, forget and restore a note, redriving any other event | "reversible: resume picks it up" |
+| Medium | changes a lane's scope or direction, or costs another full run | any answer to a worker question, any steer, split, N more rounds, fail, retry, confirming or restoring a worker's memory note | "starts another full run" |
+| Low | reversible bookkeeping | pause, resume, cancel (keeps the worktree), follow, stop following, revise, forget, restoring your own note, redriving any other event | "reversible: resume picks it up" |
 
-Redrive takes the risk of the event it redrives. A steer is medium even when it only clarifies, since telling the two apart would take a model call. Confirming a worker's note is medium because its words then reach every later brief in that repo.
+Redrive takes the risk of the event it redrives. A steer is medium even when it only clarifies, since telling the two apart would take a model call. Confirming or restoring a worker's note is medium because it puts a worker's words back on the path to every later brief in that repo.
 
 **Confidence.** Confidence comes from evidence the kernel already has: local checks (`lanes.checked_head`), CI and reviews on the PR (`forge_prs.status`), the kernel reviewer's verdict and its blocking findings (`store.ReviewCycle`), and the judge's typed verdict confidence, `high` or `low` (`internal/worker/judge.go:111`, stored in `verdicts.confidence`). The card's bar is about the lane's current head. An option's bar is about what that option would do.
 
@@ -128,25 +128,26 @@ Today an answer closes every open question on the lane (`internal/supervisor/cap
 
 Notes grouped by scope and state: your notes, each repo's, unreviewed, and archived. Workspace notes join once [workspaces](workspaces.md) lands, and a captain scope if a captain-memory design does. Each note shows its tier, age, when it was last confirmed (`reinforced_at`), and where it came from (you or a worker, the lane, the note it corrects, why it was archived). Once [#276](https://github.com/venkata91/agent-kernel/issues/276) lands, it shows the note's citation too. A worker's note renders quoted, like any worker text.
 
-The actions are confirm, revise, forget and restore. They call the same functions `ak memory` and the captain's memory tools use (`memory.Confirm`, `memory.Revise`, `memory.Forget`, `memory.Add` in `internal/memory/memory.go`), in one write transaction each. They don't go through the lane event path, because notes aren't lane state. Forget archives and never deletes (`internal/memory/memory.go:894-896`), and the page says the note can be restored. Restore saves the archived note's text again in its scope, with its tier and `until`, which makes it live again under a new id (`docs/memory.md:34`). Unreviewed notes also show as cards on the Decisions tab.
+The actions are confirm, revise, forget and restore. They call the same functions `ak memory` and the captain's memory tools use (`memory.Confirm`, `memory.Revise`, `memory.Forget` in `internal/memory/memory.go`), plus a new `memory.Restore` the CLI shares, in one write transaction each. They don't go through the lane event path, because notes aren't lane state. Forget archives and never deletes (`internal/memory/memory.go:894-896`), and the page says the note can be restored. Restore saves the archived note's text again in its scope, with its tier and `until`, under a new id, as saving it again does today (`docs/memory.md:34`). It can't just call `memory.Add`, which turns any note not marked as a worker's into yours (`internal/memory/memory.go:394-396`) and refuses a worker's copy of a note you forgot. So `memory.Restore` keeps the source, lane and `corrects`. Your note comes back active. A worker's note comes back unreviewed and quoted, and reaches a brief only once you confirm it. Unreviewed notes also show as cards on the Decisions tab.
 
-Each edit carries a stale guard: the note's id and a hash of its text and status. If the note was revised, forgotten or confirmed since the page rendered, the edit is refused with "note N changed since you looked" and the page refetches. The guard skips `reinforced_at`, since a worker using the note moves it without changing anything you saw.
+Each edit carries a stale guard: the note's id and a hash of its text, status and tier. If the note was revised, forgotten or confirmed since the page rendered, the edit is refused with "note N changed since you looked" and the page refetches. The guard skips `reinforced_at`, since a worker using the note moves it without changing anything you saw.
 
 Presence mode stays read-only in the header.
 
 ## Lanes
 
-A flow board: one column per stage, and each lane a card in its column. On a phone the columns stack into one list, a heading per stage. The column comes only from lane state the kernel already stores (`lanes.state`, `parked_reason`, `verify_step`, `follow_end`), with no new column or query. The first match wins:
+A flow board: one column per stage, and each lane a card in its column. Left to right the columns are queued, running, checks, review, waiting on you, PR open and merged. On a phone they stack into one list in that order, a heading per stage. The column comes only from state the kernel already stores: `lanes.state`, `parked_reason`, `verify_step`, `follow_end`, and the state in the latest `forge_prs.status`, which the snapshot already reads for attention. A lane with follow off never gets a `follow_end` (`internal/supervisor/forge.go:959`, `:1069`), so the PR read is what places it. The table is in match priority, not board order, and the first match wins:
 
 | Column | Lanes |
 |---|---|
-| merged | `done` or `closed` with `follow_end` = `merged`, newest 20 |
-| waiting on you | `parked` (any reason), `failed`, `cancelled`, or `done` with its worktree still present |
-| PR open | `following` |
+| merged | `done` or `closed`, with `follow_end` = `merged` or a latest PR state of `MERGED`, newest 20 |
+| waiting on you | `parked` (any reason), `failed` or `cancelled` |
+| PR open | `following`, or `done` with a latest PR state of `OPEN` |
 | review | `verifying` with `verify_step` = `review` or `judge` |
 | checks | `verifying` with any other step |
 | running | `running` |
 | queued | `queued` |
+| waiting on you | `done` with its worktree still present |
 
 A merged lane usually ends `closed`, since the kernel cleans up and closes it after the merge (`internal/supervisor/forge.go:1069-1072`, `internal/lane/lane.go:187`). The other `closed` lanes, and `done` lanes that match no column, sit in a folded list below the board, paged by `updated_at`. Review and judge lanes show inside the card of the lane they serve, not as cards of their own. A card shows the title, repo, agent, age, who owes the next move, and a badge when the lane has a decision card. Tapping the badge opens that card. Tapping the lane opens its page: the header (state, repo, branch, delivery, PR, worktree), its open decision as the same card, and the attach command from `ak show`. Filters for repo and agent sit above the board.
 
@@ -210,7 +211,7 @@ Each phase is one PR of at most about 1,000 changed lines, tests included. Line 
 | 3a | Server shell: login, cookie, Host and Origin checks, headers, layout and tabs, mobile-first CSS, `/stream`, the leader poll, `ak dash` | 900 |
 | 3b | Read-only Decisions tab: cards, bars, quoted text, the badge | 600 |
 | 4 | Decision actions: `Decision`, `AtMove`, the `dash` source, `dash_guards`, `CheckCommand`, buttons from `lane.Table`, nonces, POST-redirect-GET, pending rows, free input, the discard step | 1,000 |
-| 5 | Memory tab and memory cards' actions, with the stale guard | 700 |
+| 5 | Memory tab and memory cards' actions, `memory.Restore`, the stale guard | 700 |
 | 6 | Lanes tab: the flow board, the lane page, owes on each card | 700 |
 | 7 | Admin tab (P1): supervisor, workers, failures, outbox | 600 |
 | 8a | App panels (later): the `panel` package and factory PR health | 700 |
@@ -224,9 +225,9 @@ Each UI phase (3b and every later one that renders a page) starts from a mock th
 - **Opening and snapshot.** Writes fail through the read handle, even after `PRAGMA query_only = 0`. Each open failure gets its message. The `SchemaGen` hash test. With everything in scope, `StatusOf` plus `AttentionFrom` match `Status` and `Attention` item for item. With 5,000 closed lanes the query count doesn't grow with history. An old closed lane whose PR is still read still shows its card.
 - **Decisions.** Every attention kind maps to a card, and a paused lane doesn't. Every action maps to exactly one risk row. A worker question saying "high confidence, recommended" renders that quoted, with `RecBy` "worker" and confidence unknown. A judge verdict at `high` doesn't raise a delivering option above its checks and review. A kernel question shows no free-text box.
 - **Actions.** Answering question A after chat answered it and the worker asked B is rejected, and B stays open. A pause on a lane that parked meanwhile is rejected. An old leader disables buttons. Two quick clicks and a retry make one event. Every button is a command whose `lane.Table` rule has actor `Captain`, or is Steer or Redrive. The discard step names the branch and worktree. An end-to-end test in `cmd/ak` answers a question and sees the lane requeue and run.
-- **Memory.** Forget archives, restore brings the text back under a new id, and nothing is deleted. An edit after a revise from the CLI is refused and changes nothing. A worker using the note doesn't trip the guard. A worker's note renders quoted.
+- **Memory.** Forget archives, restore brings the text back under a new id, and nothing is deleted. `TestRestoreWorkerNote`: restoring a forgotten worker note brings it back unreviewed, still the worker's and quoted, rated medium, and absent from the next brief until confirmed. An edit after a revise or a tier change from the CLI is refused and changes nothing. A worker using the note doesn't trip the guard.
 - **Security and escaping.** Missing or wrong credentials, `Host` or `Origin` get 403 and insert nothing. A server with the cookie can read but not act. `-open` puts no token in argv. Hostile text (`<script>`, `javascript:`, markdown, ANSI) renders escaped inside `blockquote.untrusted` everywhere. A lint fails any template using `template.HTML`.
-- **Small screens.** Every page has the viewport tag. A CSS lint fails a `:hover` rule that changes `display` or `visibility`. At a phone's width the board's columns stack into one list. Every lane lands in exactly one column or the folded list, never both: a closed lane whose PR merged is under merged, and a lane waiting on the judge is under review.
+- **Small screens.** Every page has the viewport tag. A CSS lint fails a `:hover` rule that changes `display` or `visibility`. At a phone's width the board's columns stack into one list. Every lane lands in exactly one column or the folded list, never both: a closed lane whose PR merged is under merged, and a lane waiting on the judge is under review. With follow off, a delivered lane sits under PR open while its PR is open and moves to merged once a read says `MERGED`.
 - **The tick.** A wrapping driver fails on any write or `BEGIN IMMEDIATE` through the read handle.
 
 ## Out of scope
@@ -238,7 +239,7 @@ Remote access, more than one user, a phone channel, editing repo settings or pre
 - **Changing `Status` touches chat.** `Status` keeps its output, and the snapshot test checks it item for item.
 - **Bars can look more certain than they are.** Each one shows its reason, and "unknown" is a real level.
 - **Any local server the browser visits can read the pages.** It can't act without the header secret.
-- **Scope creep.** Lane actions stay limited to captain commands that already exist, and memory actions to the ones `ak memory` has.
+- **Scope creep.** Lane actions stay limited to captain commands that already exist, and memory actions to the ones `ak memory` has, plus restore.
 
 ## Open questions
 
