@@ -15,17 +15,17 @@ func TestDetectCaptain(t *testing.T) {
 		env  map[string]string
 		want store.CaptainSession
 	}{
-		{"copilot", map[string]string{"COPILOT_CLI": "1", "COPILOT_AGENT_SESSION_ID": "0f1e-2d3c",
-			"COPILOT_SESSION_CWD": "/home/u/proj"},
+		{"copilot", map[string]string{"COPILOT_AGENT_SESSION_ID": "0f1e-2d3c", "COPILOT_SESSION_CWD": "/home/u/proj"},
 			store.CaptainSession{Harness: "copilot", SessionID: "0f1e-2d3c", Cwd: "/home/u/proj"}},
 		{"claude code", map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "8147d887",
 			"CLAUDE_PROJECT_DIR": "/home/u/proj"},
 			store.CaptainSession{Harness: "claude-code", SessionID: "8147d887", Cwd: "/home/u/proj"}},
-		{"copilot without id", map[string]string{"COPILOT_CLI": "1"},
-			store.CaptainSession{Harness: "copilot", Cwd: "/wd"}},
+		{"copilot bash tool shell", map[string]string{"COPILOT_CLI": "1", "COPILOT_AGENT_SESSION_ID": "0f1e-2d3c"},
+			store.CaptainSession{Harness: "unknown", Cwd: "/wd"}},
 		{"unsafe id", map[string]string{"COPILOT_AGENT_SESSION_ID": "x; rm -rf ~", "COPILOT_SESSION_CWD": "/a\n/b"},
 			store.CaptainSession{Harness: "copilot", Cwd: "/wd"}},
-		{"nested", map[string]string{"COPILOT_AGENT_SESSION_ID": "outer", "CLAUDE_CODE_SESSION_ID": "inner"},
+		{"nested", map[string]string{"COPILOT_AGENT_SESSION_ID": "outer", "COPILOT_SESSION_CWD": "/o",
+			"CLAUDE_CODE_SESSION_ID": "inner"},
 			store.CaptainSession{Harness: "unknown", Cwd: "/wd"}},
 		{"no harness", map[string]string{}, store.CaptainSession{Harness: "unknown", Cwd: "/wd"}},
 	} {
@@ -68,6 +68,11 @@ func TestCaptainSessionRecordedAndShown(t *testing.T) {
 	}
 	if out, err := svc.CatchUpText("", true); err != nil || !strings.Contains(out, resume) {
 		t.Fatalf("catch-up: %v\n%s", err, out)
+	}
+	now = 1300 + touchEvery - 1
+	c.ok("set_mode", nil)
+	if cs, _ := store.LatestCaptainSession(s.DB); cs.SeenAt != 1300 {
+		t.Fatalf("touched again within %ds: %+v", touchEvery, cs)
 	}
 }
 

@@ -80,6 +80,9 @@ type Service struct {
 
 	mu     sync.Mutex
 	cursor int64 // the newest attention item wait_attention has returned
+
+	touchMu sync.Mutex
+	touched int64 // when touchCaptain last recorded the captain session
 }
 
 func (c *Service) now() int64 {
