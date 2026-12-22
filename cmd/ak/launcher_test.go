@@ -604,6 +604,20 @@ func TestSessionStartHook(t *testing.T) {
 		!strings.Contains(ss[0].Hooks[0].Command, "${CLAUDE_PLUGIN_ROOT}/scripts/ak-session-start") {
 		t.Fatalf("hooks.json: %s", b)
 	}
+	// Copilot's own event names, which Claude Code ignores: under Claude Code,
+	// SessionStart has already given the session its context.
+	for event, arg := range map[string]string{"userPromptSubmitted": "prompt", "preCompact": "compact"} {
+		h := hooks.Hooks[event]
+		if len(h) != 1 || len(h[0].Hooks) != 1 ||
+			!strings.HasSuffix(h[0].Hooks[0].Command, "/scripts/ak-session-start\" "+arg) {
+			t.Fatalf("hooks.json %s: %s", event, b)
+		}
+	}
+	for _, event := range []string{"UserPromptSubmit", "PreCompact"} {
+		if _, ok := hooks.Hooks[event]; ok {
+			t.Fatalf("hooks.json has %s, which Claude Code runs too: %s", event, b)
+		}
+	}
 	script, _ := filepath.Abs("../../plugins/agent-kernel/scripts/ak-session-start")
 	dir := t.TempDir()
 	fake := func(name, body string) string {
@@ -614,13 +628,16 @@ func TestSessionStartHook(t *testing.T) {
 		}
 		return p
 	}
-	fake("home/bin/ak", `echo "managed $1"`)
-	onPath := fake("path/ak", `echo "path $1"`)
+	fake("home/bin/ak", `echo "managed $*"`)
+	onPath := fake("path/ak", `echo "path $*"`)
 	old := fake("old/ak", `echo 'ak: unknown command "session-context"' >&2; exit 2`)
 	base := []string{"HOME=" + dir, "PATH=" + filepath.Dir(onPath) + ":/usr/bin:/bin", "AK_TOKEN=", "AK_BIN=", "AK_HOME="}
-	run := func(env ...string) string {
+	run := func(arg string, env ...string) string {
 		t.Helper()
 		cmd := exec.Command("bash", script)
+		if arg != "" {
+			cmd.Args = append(cmd.Args, arg)
+		}
 		cmd.Env = append(append(os.Environ(), base...), env...)
 		cmd.Stdin = strings.NewReader(`{"source":"startup"}`)
 		var stderr strings.Builder
@@ -632,19 +649,23 @@ func TestSessionStartHook(t *testing.T) {
 		return string(out)
 	}
 	for _, c := range []struct {
+		arg  string
 		env  []string
 		want string
 	}{
-		{nil, "path session-context\n"},
-		{[]string{"AK_HOME=" + filepath.Join(dir, "home")}, "managed session-context\n"},
-		{[]string{"AK_HOME=" + filepath.Join(dir, "home"), "AK_BIN=" + onPath}, "path session-context\n"},
-		{[]string{"AK_BIN=" + old}, ""},
-		{[]string{"AK_BIN=" + filepath.Join(dir, "none")}, ""},
-		{[]string{"PATH=/usr/bin:/bin"}, ""},
-		{[]string{"AK_HOME=" + filepath.Join(dir, "home"), "AK_TOKEN=" + testenv.Token(t)}, ""},
+		{"", nil, "path session-context\n"},
+		{"prompt", nil, "path session-context prompt\n"},
+		{"compact", []string{"AK_HOME=" + filepath.Join(dir, "home")}, "managed session-context compact\n"},
+		{"prompt", []string{"AK_HOME=" + filepath.Join(dir, "home"), "AK_TOKEN=" + testenv.Token(t)}, ""},
+		{"", []string{"AK_HOME=" + filepath.Join(dir, "home")}, "managed session-context\n"},
+		{"", []string{"AK_HOME=" + filepath.Join(dir, "home"), "AK_BIN=" + onPath}, "path session-context\n"},
+		{"", []string{"AK_BIN=" + old}, ""},
+		{"", []string{"AK_BIN=" + filepath.Join(dir, "none")}, ""},
+		{"", []string{"PATH=/usr/bin:/bin"}, ""},
+		{"", []string{"AK_HOME=" + filepath.Join(dir, "home"), "AK_TOKEN=" + testenv.Token(t)}, ""},
 	} {
-		if got := run(c.env...); got != c.want {
-			t.Fatalf("%v: got %q, want %q", c.env, got, c.want)
+		if got := run(c.arg, c.env...); got != c.want {
+			t.Fatalf("%s %v: got %q, want %q", c.arg, c.env, got, c.want)
 		}
 	}
 }
