@@ -382,28 +382,30 @@ func (h Hc) Kill(name string) error {
 }
 
 func (h Hc) Attach(name string) string {
-	argv := h.attachArgv(name, false)
+	argv := h.attachArgv(name)
 	for i, a := range argv {
 		argv[i] = shq(a)
 	}
 	return strings.Join(argv, " ")
 }
 
-// ObserveArgv is the argv of a watch-only attach to a session: it never
-// types into the terminal or resizes it. With history above 0, hc first
+// ViewArgv is the argv of the Herdr board's attach to a session. It is
+// writable, so the session takes the size of the pane it shows in: a
+// watch-only attach never resizes, and a session drawn for another size
+// garbles there. With history above 0, hc first
 // writes that many lines of the session's past output (main screen only),
 // which land in the scrollback of the terminal the attach runs in. The
 // routing variables of the hc terminal it runs in are dropped, so it
 // reaches the kernel's core.
-func (h Hc) ObserveArgv(name string, history int) []string {
-	argv := h.attachArgv(name, true)
+func (h Hc) ViewArgv(name string, history int) []string {
+	argv := h.attachArgv(name)
 	if history > 0 {
 		argv = append(argv[:len(argv)-1], "--history", strconv.Itoa(history), name)
 	}
 	return argv
 }
 
-func (h Hc) attachArgv(name string, observe bool) []string {
+func (h Hc) attachArgv(name string) []string {
 	argv := []string{"env", "-u", "HC_TERMINAL_ID", "-u", "HC_TERMINAL_SOCKET", "-u", "HC_SCOPE"}
 	if h.Socket == "" {
 		argv = append(argv, "-u", "HC_SOCKET")
@@ -411,11 +413,7 @@ func (h Hc) attachArgv(name string, observe bool) []string {
 		argv = append(argv, "HC_SOCKET="+h.Socket)
 	}
 	argv = append(argv, h.Env...)
-	argv = append(argv, "HC_SESSION="+h.Session, h.bin(), "attach")
-	if observe {
-		argv = append(argv, "--observe")
-	}
-	return append(argv, name)
+	return append(argv, "HC_SESSION="+h.Session, h.bin(), "attach", name)
 }
 
 // shq quotes s for a POSIX shell when it needs it.

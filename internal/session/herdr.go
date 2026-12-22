@@ -226,20 +226,20 @@ func (h Herdr) viewer(ctx context.Context, address string) (herdrViewer, bool, e
 	return herdrViewer{address: address, lane: t.Labels["ak.view"], run: t.Labels["ak.run"]}, true, nil
 }
 
-// argv is the read-only attach a viewer of w runs.
+// argv is the attach a viewer of w runs.
 func (h Herdr) argv(w BoardWindow) ([]string, error) {
 	switch w.Backend {
 	case "tmux":
 		if h.Private == "" {
 			return nil, errors.New("no private tmux server to show")
 		}
-		// -r is read-only and ignore-size. TMUX is unset so tmux allows the
-		// nested client when Herdr itself runs inside tmux. A read-only
-		// client can't enter copy mode, so this viewer can't scroll back.
-		// The viewer runs in the user's core's environment, not the
+		// -f read-only, not -r, which adds ignore-size: the window must take
+		// the size of the pane it shows in, or it garbles there. TMUX is
+		// unset so tmux allows the nested client when Herdr itself runs
+		// inside tmux. The viewer runs in the user's core's environment, not the
 		// supervisor's, so it gets the socket's path (-S) as the supervisor
 		// finds it, not a name (-L) its own TMUX_TMPDIR would resolve.
-		return []string{"env", "-u", "TMUX", "tmux", "-S", tmuxSocketPath(h.Private), "attach", "-r", "-t",
+		return []string{"env", "-u", "TMUX", "tmux", "-S", tmuxSocketPath(h.Private), "attach", "-f", "read-only", "-t",
 			"=" + w.Session}, nil
 	case "hc":
 		if h.Kernel.Session == "" {
@@ -249,7 +249,7 @@ func (h Herdr) argv(w BoardWindow) ([]string, error) {
 		// Pinned to the socket the supervisor finds, for the same reason.
 		k := h.Kernel
 		k.Socket = absPath(k.SocketPath())
-		return k.ObserveArgv(w.Session, history), nil
+		return k.ViewArgv(w.Session, history), nil
 	}
 	return nil, fmt.Errorf("can't show a %q session", w.Backend)
 }

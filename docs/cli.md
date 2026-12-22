@@ -20,7 +20,7 @@ bin/ak catchup                     # what happened since your last catch-up
 bin/ak mode away -note "retry flaky lanes once" -expected-return 2026-12-19T10:00:00Z
 bin/ak mode present                # back, with the catch-up for the time away
 bin/ak board on                    # a read-only window per live worker in tmux session ak
-bin/ak board on -target herdr      # or a read-only terminal per live worker in Herdr, space agent-kernel
+bin/ak board on -target herdr      # or a viewer terminal per live worker in Herdr, space agent-kernel
 bin/ak checks -repo ~/src/app      # the checks this repo's lanes run, and whether they're reviewed
 bin/ak checks -repo ~/src/app -set 'make ci' -review on
 bin/ak lane-checks <lane> -off     # no checks for this one lane

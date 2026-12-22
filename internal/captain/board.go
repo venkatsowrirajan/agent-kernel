@@ -87,10 +87,12 @@ func (c *Service) SetBoard(v, target string) (string, error) {
 			session.BoardSession + " on the user's own tmux server, or with target herdr as a terminal in the " +
 			"Herdr space " + session.HerdrSpace + " on the user's own hc core.\n")
 	} else if target == "herdr" {
-		fmt.Fprintf(&b, "board: on, target herdr. Each live worker, review lanes too, shows as a read-only viewer "+
+		fmt.Fprintf(&b, "board: on, target herdr. Each live worker, review lanes too, shows as a viewer "+
 			"terminal in the Herdr space %s on the user's own hc core (hc session %s, unless the supervisor's "+
 			"AK_BOARD_HC_SOCKET names another), named ak-<lane>. Taking over a worker still goes through the attach "+
-			"command show_lane gives. set_board off removes the viewers. A viewer of a worker on hc scrolls back: it "+
+			"command show_lane gives. Viewers make the worker take the Herdr pane's size. A viewer of a worker on tmux "+
+			"is read-only, while one on hc is writable, so keys typed there reach the worker. set_board off removes the "+
+			"viewers. A viewer of a worker on hc scrolls back: it "+
 			"starts with the worker's past output, %d lines unless the supervisor's AK_BOARD_HISTORY says otherwise. A "+
 			"viewer of a worker on tmux can't scroll, since a read-only tmux client has no copy mode, so for "+
 			"scrollable viewers run the supervisor with AK_SESSION_BACKEND=hc. The supervisor line below gives the "+

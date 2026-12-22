@@ -99,12 +99,12 @@ func TestHerdrBoard(t *testing.T) {
 			// Viewers run in the user's core's environment, so the sockets
 			// are the paths the supervisor finds.
 			if ft.Labels["ak.view"] != "l1" || argv != "env -u TMUX tmux -S "+tmuxSocketPath("ak-priv")+
-				" attach -r -t =ak-l1-1" {
+				" attach -f read-only -t =ak-l1-1" {
 				t.Fatalf("%v %s", ft.Labels, argv)
 			}
 		case "ak-l2":
 			if ft.Labels["ak.view"] != "l2" || argv != "env -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SCOPE "+
-				"HC_SOCKET="+b.Kernel.Socket+" HC_SESSION=ak-k /opt/hc attach --observe --history 10000 ak-l2-1" {
+				"HC_SOCKET="+b.Kernel.Socket+" HC_SESSION=ak-k /opt/hc attach --history 10000 ak-l2-1" {
 				t.Fatalf("%v %s", ft.Labels, argv)
 			}
 		}
@@ -238,15 +238,15 @@ func TestHerdrDefaultSocket(t *testing.T) {
 	}
 }
 
-// A viewer of a run on hc watches with --observe and starts with History
-// lines of scrollback, the default unless set, none below 0. A viewer of a
-// run on tmux gets none.
+// A viewer of a run on hc attaches writable, so the run takes the pane's
+// size, and starts with History lines of scrollback, the default unless set,
+// none below 0. A viewer of a run on tmux gets none.
 func TestHerdrViewerHistory(t *testing.T) {
 	hcRun := BoardWindow{Lane: "l1", Session: "ak-l1-1", Name: "l1", Backend: "hc"}
 	for _, c := range []struct {
 		history int
 		want    string
-	}{{0, "--observe --history 10000 ak-l1-1"}, {500, "--observe --history 500 ak-l1-1"}, {-1, "--observe ak-l1-1"}} {
+	}{{0, "--history 10000 ak-l1-1"}, {500, "--history 500 ak-l1-1"}, {-1, "ak-l1-1"}} {
 		b := Herdr{Home: "ak-home", Kernel: Hc{Session: "ak-k"}, History: c.history}
 		argv, err := b.argv(hcRun)
 		if err != nil {
