@@ -341,6 +341,27 @@ CREATE TABLE IF NOT EXISTS away_actions (
 CREATE INDEX IF NOT EXISTS away_actions_at ON away_actions(at, id);
 CREATE INDEX IF NOT EXISTS away_mandates_window ON away_mandates(away_id, id);
 
+-- The assistant sessions that ran the captain MCP server, read from the
+-- server's own environment and never from tool input. pid and pid_start are
+-- the captain MCP server process. harness_session_id is the harness's own
+-- resumable id, or '' when the harness gives none: such a session gets a row
+-- per server process. bound_at is when the session was first seen and seen_at
+-- its latest tool call. workspace_id stays NULL until workspaces land
+-- (docs/design/workspaces.md). Only the newest few rows are kept.
+CREATE TABLE IF NOT EXISTS captain_sessions (
+  id                 INTEGER PRIMARY KEY,
+  workspace_id       INTEGER,
+  pid                INTEGER NOT NULL,
+  pid_start          TEXT    NOT NULL DEFAULT '',
+  harness            TEXT    NOT NULL,
+  harness_session_id TEXT    NOT NULL DEFAULT '',
+  cwd                TEXT    NOT NULL,
+  bound_at           INTEGER NOT NULL,
+  seen_at            INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS captain_sessions_harness_id
+  ON captain_sessions(harness, harness_session_id) WHERE harness_session_id != '';
+
 -- When each user last caught up, so a catch-up can say what happened since.
 CREATE TABLE IF NOT EXISTS seen (
   user       TEXT    PRIMARY KEY,

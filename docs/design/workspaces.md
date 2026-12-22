@@ -272,7 +272,10 @@ are open, unless forced.
 
 This adds `handoffs` (id, corr, from_ws, to_ws, from_session, text, status
 open|taken|answered|withdrawn, taken_by, reply, times), `captain_sessions` (id, workspace_id, pid,
-pid_start, bound_at, seen_at), and `workspace_id` on `attention`.
+pid_start, harness, harness_session_id, cwd, bound_at, seen_at), and `workspace_id` on
+`attention`. `captain_sessions` already exists without workspaces, to show which assistant session
+was captain and how to resume it, with `workspace_id` left NULL. Binding reuses it rather than
+adding a second table.
 
 ## Interfaces
 

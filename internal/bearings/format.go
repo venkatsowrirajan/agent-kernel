@@ -90,6 +90,7 @@ func Format(b *Report) string {
 			}
 		}
 	}
+	out.WriteString(CaptainLine(b.Captain, b.Now))
 	return out.String()
 }
 

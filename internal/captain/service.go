@@ -74,6 +74,9 @@ type Service struct {
 	User string
 	// CLI makes memory results name ak commands rather than tools.
 	CLI bool
+	// Captain is the assistant session running the captain MCP server, as
+	// DetectCaptain reads it; nil for the CLI.
+	Captain *store.CaptainSession
 
 	mu     sync.Mutex
 	cursor int64 // the newest attention item wait_attention has returned
