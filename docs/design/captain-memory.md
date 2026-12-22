@@ -49,8 +49,9 @@ resume. Today a fresh captain gets some of that and loses the rest.
 - **Captain state that survives a restart.** Lanes, decisions and attention items
   (`internal/store/schema.sql:49`, `:130`, `:287`). Presence, away windows and mandates with the
   user's own words (`schema.sql:304-328`). Captain todos with a blocker the kernel resolves from
-  lane and forge state (`schema.sql:3-10`, `internal/store/todos.go:41-82`). `bearings` reads all of
-  it in one read transaction (`internal/bearings/bearings.go:70`, todos at `:30`), and `catch_up`
+  lane and forge state (`schema.sql:3-10`, `internal/store/todos.go:41-82`). `bearings` reads lanes,
+  calls, memory, landed work and todos in one read transaction (`internal/bearings/bearings.go:70`,
+  `:100-131`), but not presence, away windows or mandates. `catch_up`
   says what changed since the last look (`internal/captain/catchup.go:163`, todos at `:132`).
 - **What doesn't survive.** Anything only in the chat: a decision being formed with the user, review
   findings not yet filed, trade-offs to raise, and which session was the captain. The `stow` skill
@@ -94,8 +95,10 @@ them with one line saying agent-kernel holds their standing rules.
 **Why 2500.** Session context is capped at 9000 characters. The header and routing rule take about
 2900, user notes up to 3000 and the resume pointer about 250, which leaves about 2850. 2500 keeps a
 margin, and `fitNotes` already cuts cleanly with a "call list_memory" line
-(`internal/captain/memory.go:699-729`). MCP instructions stay as they are, plus one line telling a
-new captain to call `resume_captain`, which matters most where no hook runs.
+(`internal/captain/memory.go:699-729`). MCP instructions stay as they are: routing text and user
+notes, never captain notes, since only about 1300 bytes are free there. They gain one line telling a
+new captain to call `resume_captain`. A harness with no session hook, like agy, gets captain rules
+only through `resume_captain`.
 
 **Trade-off.** During the move a rule can sit in two places, and Copilot Memory may drift from the
 kernel. The kernel can't see the drift. The digest says "these are agent-kernel's rules. If your
@@ -127,21 +130,27 @@ without adding a byte to any worker's brief. Raising the user budget instead wou
 
 - the caller is a known captain session in `captain_sessions`,
 - the summary passes the same text and secret checks as todos (`internal/captain/todos.go:45-54`),
-- every vouched id is an open record, filed or updated by this session,
+- every vouched id is an open record whose `session_id` (filer) or `updated_by` (last writer) is
+  this session,
 - `nothing_open` and a non-empty list aren't both set, and one of them is.
 
-The seal stores the newest `captain` event id as its mark. Any captain write after it (an event
-from source `captain`, or a record or note filed after `sealed_at`) voids the seal, and
-`rotate -check` names the write. Read-only calls don't void it. Until sessions tag their events,
-any captain session's write voids the seal, which errs toward sealing again. A session that ends
-without a seal (crash, closed terminal, compaction) leaves no seal, and the next digest says so.
+Events can't serve as the mark. On main, `AddTodo`, `DoneTodo` (`internal/captain/todos.go:60`,
+`:131`) and memory `Add`, `Forget`, `Confirm` and `Revise` (`internal/captain/memory.go:415-518`)
+write rows with no event, and `sealed_at` is in whole seconds, so a write in the seal's second
+would tie. So every captain write bumps one counter, `captain_mark` in `meta`
+(`internal/store/schema.sql:296`), in the same transaction as the row it writes: todo add, update
+and done, and memory add, forget, confirm and revise. The seal stores the counter. `rotate -check`
+voids the seal when the counter is past it, and names the newest captain-written row. Read-only
+calls and `seal_captain` itself don't bump it. Until writes carry the session, any captain
+session's write voids the seal, which errs toward sealing again. A session that ends without a seal
+(crash, closed terminal, compaction) leaves no seal, and the next digest says so.
 
 ```sql
 CREATE TABLE captain_seals (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL,             -- captain_sessions.id
   sealed_at INTEGER NOT NULL,
-  mark INTEGER NOT NULL,                   -- newest captain event id at the seal
+  mark INTEGER NOT NULL,                   -- captain_mark at the seal
   summary TEXT NOT NULL,                   -- the session's words, quoted on read
   records TEXT NOT NULL DEFAULT '[]',      -- JSON ids of the open records it vouched for
   nothing_open INTEGER NOT NULL DEFAULT 0,
@@ -152,21 +161,24 @@ CREATE TABLE captain_seals (
 ```
 
 **The digest.** `resume_captain` builds one digest in one read transaction, reusing
-`bearings.Snapshot`:
+`bearings.Snapshot` and reading the away tables itself, since bearings doesn't:
 
 1. rules: captain notes, then user notes, each with provenance (Decision 4),
-2. the last session: harness, when it sealed or that it didn't, its resume command, its summary
-   quoted,
+2. the last session: the newest `captain_sessions` row other than the caller (the caller records
+   its own row first), its harness, when it sealed or that it didn't, its resume command, its
+   summary quoted,
 3. open records by kind (`decision`, `raise`, `finding`, `todo`), quoted, each with its freshness
    flags,
-4. bearings: Your call, Recently landed, Underway, Next, and the away mandate if one is open,
-5. what to do first: read decisions and raises back to the user before acting on them.
+4. presence and the away mandate: the open away window, if any, with the mandate in the user's own
+   words, quoted (`schema.sql:304-328`),
+5. bearings: Your call, Recently landed, Underway, Next,
+6. what to do first: read decisions and raises back to the user before acting on them.
 
 It marks the seal taken by the calling session, so a second fresh session sees "taken by session N
-at T" and the same records. The SessionStart hook (Claude Code), the `userPromptSubmitted` hook
-(Copilot CLI, from the lane fixing that) and MCP instructions (any harness, agy included) all carry
-rules plus one line pointing at `resume_captain`. The full digest stays a tool call, since it can
-outgrow a hook's cap.
+at T" and the same records. The SessionStart hook (Claude Code) and the `userPromptSubmitted` hook
+(Copilot CLI, from the lane fixing that) carry captain and user notes plus one line pointing at
+`resume_captain`. MCP instructions carry only that pointer on top of what they hold today. The
+full digest stays a tool call, since it can outgrow a hook's cap.
 
 **Trade-off.** The kernel proves a save happened after the session's last write. It can't prove
 the save is complete, because only the model has read the chat. firstmate's gate has the same
@@ -188,7 +200,8 @@ old session keeps running, so context keeps growing until the user looks. We tak
 ```sql
 ALTER TABLE captain_todos ADD COLUMN kind TEXT NOT NULL DEFAULT 'todo';  -- todo|decision|finding|raise
 ALTER TABLE captain_todos ADD COLUMN ref TEXT NOT NULL DEFAULT '';       -- lane id or PR URL it is about
-ALTER TABLE captain_todos ADD COLUMN session_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE captain_todos ADD COLUMN session_id INTEGER NOT NULL DEFAULT 0;  -- the session that filed it
+ALTER TABLE captain_todos ADD COLUMN updated_by INTEGER NOT NULL DEFAULT 0;  -- the session that last changed it
 ALTER TABLE captain_todos ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE memory ADD COLUMN session_id INTEGER NOT NULL DEFAULT 0;     -- the captain session that saved it
 ```
@@ -214,11 +227,11 @@ fields only:
 
 | field | shown as | from |
 |---|---|---|
-| source | "you", "session 14 on copilot", or "worker in lane l3, confirmed by you" | `memory.source`, `session_id`, `lane_id` |
+| source | "you", "filed by session 14 on copilot, updated by 15", or "worker in lane l3, confirmed by you" | `memory.source`, `session_id`, `updated_by`, `lane_id` |
 | age | "saved 12d ago, confirmed 2d ago" | `created_at`, `reinforced_at` or `updated_at` |
 | ref state | "lane l9 closed since filed", "PR merged since filed" | `ref` joined to `lanes` and `forge_prs`, as `ListTodos` does for blockers |
 | vouched | "vouched for at seal 7" or "filed after the last seal" | `captain_seals.records` |
-| harness | "the last session didn't seal: anything only in its chat is lost" | no seal for the latest `captain_sessions` row |
+| harness | "the last session didn't seal: anything only in its chat is lost" | no seal for the newest `captain_sessions` row other than the caller |
 
 Rules that keep a stale or wrong record from steering a fresh captain:
 
@@ -232,8 +245,11 @@ Rules that keep a stale or wrong record from steering a fresh captain:
   feeds a kernel `next:` line or advice.
 - **Old records are flagged, not dropped.** A `decision`, `finding` or `raise` record not updated
   for 7 days is flagged "old: check it still holds". The kernel never closes a record on its own,
-  since it's the user's open work. A `captain` note unconfirmed for 30 days gets the stale label
-  user notes would get (`memory.go:65`), though pinned notes don't archive.
+  since it's the user's open work. Today only an aging repo note can go stale
+  (`internal/memory/memory.go:717-720`, `brief.go:98-111`), so captain notes get a new label: a
+  `captain` note unconfirmed for `StaleDays` (30, `memory.go:65`) shows "unconfirmed for 30 days:
+  check it still holds". It stays pinned and never archives. `widest()` reserves that label's width
+  for every active captain note, so `fitNotes` stays within budget when a note turns stale.
 
 **Trade-off.** The kernel can't tell whether a record's words are still true, only whether what it
 points at moved. A record with no `ref` gets only its age. The digest is longer for the labels.
@@ -263,9 +279,9 @@ Each phase is one PR of at most about 1000 lines, tests included.
 
 | | Work | Main tests | Needs |
 |---|---|---|---|
-| 1 | `captain` memory scope: `Add`, `List`, budget 2500, worker refusal, `memory.session_id`. Session context lists captain notes before user notes. MCP instructions add the `resume_captain` line. | A worker brief is byte-identical with captain notes present. `remember` and worker `ak memory` refuse the scope. Session context stays under 9000 with both budgets full. | nothing |
-| 2 | Open records: `kind`, `ref`, `session_id`, `updated_at` on `captain_todos`, `add_todo` and `list_todos` args, ref freshness flags, kinds grouped in `bearings` and `catch_up`. | Old rows read as `todo` and old JSON is unchanged. A ref to a lane that closed after filing is flagged. Record text never reaches a `next:` line. | nothing |
-| 3 | `captain_seals`, `seal_captain`, the void rule, `ak captain rotate -check` and its exit codes. | Each refusal. A captain write after the seal voids it, a read doesn't. A crash before the seal leaves none. | `captain_sessions` |
+| 1 | `captain` memory scope: `Add`, `List`, budget 2500, worker refusal, `memory.session_id`, the "unconfirmed for 30 days" label and its `widest()` width. Session context lists captain notes before user notes. MCP instructions add only the `resume_captain` line. | A worker brief is byte-identical with captain notes present. `remember` and worker `ak memory` refuse the scope. Session context stays under 9000 with both budgets full and every captain note stale. | nothing |
+| 2 | Open records: `kind`, `ref`, `session_id`, `updated_by`, `updated_at` on `captain_todos`, `add_todo` and `list_todos` args, ref freshness flags, kinds grouped in `bearings` and `catch_up`. | Old rows read as `todo` and old JSON is unchanged. A ref to a lane that closed after filing is flagged. Record text never reaches a `next:` line. | nothing |
+| 3 | `captain_seals`, the `captain_mark` counter bumped by every captain write, `seal_captain`, the void rule, `ak captain rotate -check` and its exit codes. | Each refusal. Every captain write after the seal voids it, including one in the same second, and a read doesn't. A crash before the seal leaves none. | `captain_sessions` |
 | 4 | `resume_captain` digest, taking a seal, the hook and instruction pointer, `stow` handoff mode and rules pass, `docs/memory.md` and `docs/design/captain-mode.md`. | One snapshot builds the digest. A second session sees "taken by". An unsealed session is named. Skill text matches the tools. | Copilot hook fix, phases 1 to 3 |
 | 5 | `workspace_id` on records and seals, the bound session's digest. | A bound session sees only its workspace's records and the unscoped ones. | workspaces phase 8 |
 
@@ -296,5 +312,5 @@ Each phase is one PR of at most about 1000 lines, tests included.
   `rotate -check` reports it to whatever ran it.
 - Copilot's cap on hook context isn't known yet. If it's below 9000, the captain budget or the
   routing text has to shrink for Copilot. The hook-fix lane should measure it.
-- Should captain events carry `session_id`, so only the sealing session's own writes void its seal?
-  That's a small change once `captain_sessions` lands.
+- Should captain writes carry the session in the `captain_mark` bump, so only the sealing session's
+  own writes void its seal? That's a small change once `captain_sessions` lands.
