@@ -168,6 +168,47 @@ func TestHerdrBoardFolder(t *testing.T) {
 	}
 }
 
+// A viewer an older build started, without ak.viewv or with another one,
+// is replaced, and the current one stays.
+func TestHerdrBoardReplacesOldViewers(t *testing.T) {
+	b, dir := fakeHerdr(t)
+	want := []BoardWindow{{Lane: "l1", Session: "ak-l1-1", Name: "l1-x", Backend: "tmux"},
+		{Lane: "l2", Session: "ak-l2-1", Name: "l2-x", Backend: "tmux"},
+		{Lane: "l3", Session: "ak-l3-1", Name: "l3-x", Backend: "tmux"}}
+	ctx := context.Background()
+	if n, err := b.Sync(ctx, want); n != 3 || err != nil {
+		t.Fatalf("sync %d %v", n, err)
+	}
+	terms := fakeTerms(t, dir)
+	old := map[string]string{}
+	for _, ft := range terms {
+		old[ft.Name] = ft.Address
+		switch ft.Name {
+		case "ak-l1":
+			delete(ft.Labels, "ak.viewv")
+		case "ak-l2":
+			ft.Labels["ak.viewv"] = "1"
+		}
+	}
+	if err := hcfake.SetTerms(dir, terms); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := b.Sync(ctx, want); n != 3 || err != nil {
+		t.Fatalf("sync %d %v", n, err)
+	}
+	for _, ft := range fakeTerms(t, dir) {
+		if ft.State != "live" {
+			continue
+		}
+		if ft.Labels["ak.viewv"] != herdrViewVersion || (ft.Name == "ak-l3") != (old[ft.Name] == ft.Address) {
+			t.Fatalf("%s at %s, was %s, labels %v", ft.Name, ft.Address, old[ft.Name], ft.Labels)
+		}
+	}
+	if v := viewersIn(t, dir); v != "ak-l1/l1-x/ak-l1-1 ak-l2/l2-x/ak-l2-1 ak-l3/l3-x/ak-l3-1" {
+		t.Fatal(v)
+	}
+}
+
 // The board kills only viewers this kernel home made, and a terminal in the
 // way of a viewer's name stays.
 func TestHerdrBoardLabelGuard(t *testing.T) {

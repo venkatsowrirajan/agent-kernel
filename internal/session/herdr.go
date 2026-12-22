@@ -28,8 +28,10 @@ const HerdrDefault = "default"
 // session, read-only for a run on tmux and writable for a run on hc. It
 // never reaches the kernel's private core with hc calls, and it touches only
 // viewers it made: terminals labelled ak.home=Home with an ak.view label,
-// checked on each terminal before it is killed. A viewer also carries ak.run, the session it shows, so a relaunch
-// that replaces a lane's run replaces its viewer.
+// checked on each terminal before it is killed. A viewer also carries
+// ak.run, the session it shows, so a relaunch that replaces a lane's run
+// replaces its viewer, and ak.viewv, so a viewer an older build started is
+// replaced too.
 type Herdr struct {
 	Bin string // defaults to "hc"
 	// Socket pins HC_SOCKET of the user's core. Empty is the socket of hc
@@ -172,7 +174,12 @@ func (h Herdr) run(ctx context.Context, args ...string) ([]byte, error) {
 	return out, err
 }
 
-type herdrViewer struct{ address, lane, run string }
+type herdrViewer struct{ address, lane, run, version string }
+
+// herdrViewVersion is the ak.viewv label of the viewers this build starts.
+// Bump it when a viewer's command, folder or labels change, so a running
+// board replaces the viewers an older build left.
+const herdrViewVersion = "2"
 
 // viewers lists the live viewers this kernel home made on the user's core.
 // hc ls prints no labels, so each terminal's labels are read with hc get.
@@ -223,7 +230,8 @@ func (h Herdr) viewer(ctx context.Context, address string) (herdrViewer, bool, e
 	if t.State != "live" || t.Labels["ak.home"] != h.Home || t.Labels["ak.view"] == "" {
 		return herdrViewer{}, false, nil
 	}
-	return herdrViewer{address: address, lane: t.Labels["ak.view"], run: t.Labels["ak.run"]}, true, nil
+	return herdrViewer{address: address, lane: t.Labels["ak.view"], run: t.Labels["ak.run"],
+		version: t.Labels["ak.viewv"]}, true, nil
 }
 
 // argv is the attach a viewer of w runs.
@@ -233,8 +241,9 @@ func (h Herdr) argv(w BoardWindow) ([]string, error) {
 		if h.Private == "" {
 			return nil, errors.New("no private tmux server to show")
 		}
-		// -f read-only, not -r, which adds ignore-size: the window must take
-		// the size of the pane it shows in, or it garbles there. TMUX is
+		// -f read-only, not -r, which adds ignore-size: an -r client gives
+		// way to any other attached client, such as ak show's, and the run
+		// garbles in the pane, while this one takes the pane's size. TMUX is
 		// unset so tmux allows the nested client when Herdr itself runs
 		// inside tmux. The viewer runs in the user's core's environment, not the
 		// supervisor's, so it gets the socket's path (-S) as the supervisor
@@ -293,7 +302,8 @@ func (h Herdr) add(ctx context.Context, w BoardWindow) error {
 		args = append(args, "--cwd", home)
 	}
 	args = append(args, "--label", "herdr.space="+HerdrSpace, "--label", "herdr.tab="+w.Name,
-		"--label", "ak.home="+h.Home, "--label", "ak.view="+w.Lane, "--label", "ak.run="+w.Session, "--")
+		"--label", "ak.home="+h.Home, "--label", "ak.view="+w.Lane, "--label", "ak.run="+w.Session,
+		"--label", "ak.viewv="+herdrViewVersion, "--")
 	_, err = h.run(ctx, append(args, argv...)...)
 	var he *hcError
 	if errors.As(err, &he) && he.Kind == "name_taken" {
@@ -317,7 +327,8 @@ func (h Herdr) kill(ctx context.Context, v herdrViewer) error {
 }
 
 // Sync makes the user's core show exactly want: it removes the viewers it
-// made that are no longer wanted, then adds the missing ones. Removing
+// made that are no longer wanted or that an older build started, then adds
+// the missing ones. Removing
 // first frees the name ak-<lane> when a relaunch replaces a lane's run. It
 // returns the number of viewers shown. Cancelling ctx stops an hc call in
 // flight.
@@ -337,6 +348,7 @@ func (h Herdr) Sync(ctx context.Context, want []BoardWindow) (int, error) {
 		for _, w := range want {
 			wanted = wanted || (w.Lane == v.lane && w.Session == v.run)
 		}
+		wanted = wanted && v.version == herdrViewVersion
 		if wanted && !have[key] {
 			have[key] = true
 			continue
