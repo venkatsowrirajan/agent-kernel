@@ -40,12 +40,7 @@ func TestTmuxCleanupOnFailure(t *testing.T) {
 	}
 	for _, mode := range []string{"fatal", "panic"} {
 		t.Run(mode, func(t *testing.T) {
-			dir, err := os.MkdirTemp(TmuxTempRoot(), "aktmux")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(dir) })
-			t.Setenv("TMUX_TMPDIR", dir)
+			t.Setenv("TMUX_TMPDIR", t.TempDir())
 			socket := fmt.Sprintf("ak-test-cleanup-%d-%s", os.Getpid(), mode)
 			CleanupTmux(t, socket) // Failsafe if the child's cleanup regresses.
 			cmd := exec.Command(os.Args[0], "-test.run=^TestTmuxCleanupOnFailure$", "-test.count=1")
