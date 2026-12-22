@@ -35,3 +35,15 @@ type ReviewRound struct {
 	Findings []Finding `json:"findings,omitempty"`
 	Reason   string    `json:"reason,omitempty"`
 }
+
+// SizeGate is the diff-size gate's state on a lane. Pending is set while the
+// captain's question about Head, of Lines changed lines in Files files, is
+// open. Allowed is the most changed lines the captain let through; a later
+// head is asked about again only when it grows past both it and the limit.
+type SizeGate struct {
+	Pending bool   `json:"pending,omitempty"`
+	Head    string `json:"head,omitempty"`
+	Lines   int    `json:"lines,omitempty"`
+	Files   int    `json:"files,omitempty"`
+	Allowed int    `json:"allowed,omitempty"`
+}

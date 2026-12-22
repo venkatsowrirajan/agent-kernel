@@ -151,7 +151,7 @@ func (sv *Supervisor) answerReviewLimit(ev *store.Event, l *store.Lane, answer s
 		} else {
 			l.ReviewedHead = head
 		}
-		if err := store.CloseDecisions(tx, sv.now(), l.ID, answer); err != nil {
+		if err := sv.closeQuestions(tx, l, answer); err != nil {
 			return err
 		}
 		if err := sv.move(tx, l, action, lane.Captain, ev.ID, l.CurrentRunID, answer+" at "+head); err != nil {

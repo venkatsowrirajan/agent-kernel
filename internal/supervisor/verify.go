@@ -253,6 +253,9 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 		return sv.roundPREnded(l, res.prEnd)
 	}
 	head, p := res.head, res.plan
+	if res.size.Over {
+		return sv.sizePark(ev, l, head, res.size)
+	}
 	switch res.step {
 	case StepChecks:
 		return app.Step{Kind: app.Wait, Result: "running checks: " + p.Describe()}, func(tx *sql.Tx) error {
@@ -280,6 +283,9 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 		st.Kind = app.Follow
 	}
 	return st, func(tx *sql.Tx) error {
+		if err := sv.sizePass(tx, l, ev.RunID, ev.ID, d.Head, res.size); err != nil {
+			return err
+		}
 		if len(p.Checks) == 0 {
 			if err := sv.audit(tx, l, ev.RunID, ev.ID, "checks_skipped", p.Describe()); err != nil {
 				return err
@@ -335,7 +341,8 @@ type deliverResult struct {
 	head     string
 	reject   devlane.Reject
 	plan     devlane.Plan
-	step     string // StepChecks or StepReview when one comes first
+	step     string     // StepChecks or StepReview when one comes first
+	size     sizeResult // the diff-size gate's finding; Over parks the lane
 	delivery devlane.Delivery
 	// prEnd is MERGED or CLOSED for a lane with a PR, whose PR ended while
 	// it ran: nothing was pushed.
@@ -396,6 +403,14 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 		}
 	}
 	if r.plan, r.err = sv.plan(l); r.err != nil {
+		return r
+	}
+	if r.size, r.err = sv.sizeGate(ctx, l, r.head); r.err != nil {
+		return r
+	}
+	if r.size.Over {
+		// A PR that ended while the round ran ends the lane, not a question.
+		r.prEnd, r.err = sv.followedPRState(ctx, l)
 		return r
 	}
 	switch {
