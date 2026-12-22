@@ -359,7 +359,7 @@ func backends(h string) map[string]session.Backend {
 func herdrBoard(h string, bs map[string]session.Backend) *session.Herdr {
 	tag := homeTag(h)
 	b := &session.Herdr{Bin: envOr("AK_HC", "hc"), Socket: os.Getenv("AK_BOARD_HC_SOCKET"), Home: tag, Private: tag,
-		History: boardHistory()}
+		Folder: filepath.Join(h, "herdr", session.HerdrSpace), History: boardHistory()}
 	if hc, ok := bs["hc"].(session.Hc); ok {
 		b.Kernel = hc
 	}

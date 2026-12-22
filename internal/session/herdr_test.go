@@ -148,6 +148,26 @@ func TestHerdrBoard(t *testing.T) {
 	}
 }
 
+// Herdr names the space after the viewers' folder, so with Folder set they
+// start in it, made if missing, and keep their tab labels.
+func TestHerdrBoardFolder(t *testing.T) {
+	b, dir := fakeHerdr(t)
+	b.Folder = filepath.Join(t.TempDir(), "herdr", HerdrSpace)
+	want := []BoardWindow{{Lane: "l1", Session: "ak-l1-1", Name: "l1-fix-it", Backend: "tmux"}}
+	if n, err := b.Sync(context.Background(), want); n != 1 || err != nil {
+		t.Fatalf("sync %d %v", n, err)
+	}
+	if fi, err := os.Stat(b.Folder); err != nil || !fi.IsDir() {
+		t.Fatalf("folder %v %v", fi, err)
+	}
+	for _, ft := range fakeTerms(t, dir) {
+		if ft.Cwd != b.Folder || filepath.Base(ft.Cwd) != "agent-kernel" ||
+			ft.Labels["herdr.space"] != "agent-kernel" || ft.Labels["herdr.tab"] != "l1-fix-it" {
+			t.Fatalf("%s cwd %q labels %v", ft.Name, ft.Cwd, ft.Labels)
+		}
+	}
+}
+
 // The board kills only viewers this kernel home made, and a terminal in the
 // way of a viewer's name stays.
 func TestHerdrBoardLabelGuard(t *testing.T) {

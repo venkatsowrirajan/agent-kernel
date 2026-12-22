@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// HerdrSpace is the herdr.space label of the Herdr board's viewers: the
-// Herdr app groups them in a space of that name.
+// HerdrSpace is the herdr.space label of the Herdr board's viewers, the id
+// of the Herdr app space that groups them, and the name of their folder.
 const HerdrSpace = "agent-kernel"
 
 // HerdrDefault is the hc session of the user's own core, the one plain hc
@@ -39,6 +39,12 @@ type Herdr struct {
 	Env []string
 	// Home is the ak.home label value, the kernel home's tag.
 	Home string
+	// Folder is the viewers' working directory, made if missing. Herdr
+	// calls a space it makes for a label by its first terminal's folder
+	// (outside git, the folder's own name), and neither hc nor Herdr lets a
+	// label name it, so a folder named HerdrSpace makes the space read
+	// agent-kernel. Empty is the user's home.
+	Folder string
 	// Private is the kernel's private tmux server, for runs on tmux.
 	Private string
 	// Kernel is the kernel's own core, for runs on hc. A zero Session means
@@ -278,7 +284,12 @@ func (h Herdr) add(ctx context.Context, w BoardWindow) error {
 	// attach ends, as it does when the run's session goes.
 	args := []string{"run", "--bg", "--json", "--no-parent", "--outlive-parent", "--rm", "--no-notify",
 		"--name", name}
-	if home, err := os.UserHomeDir(); err == nil {
+	if h.Folder != "" {
+		if err := os.MkdirAll(h.Folder, 0o755); err != nil {
+			return fmt.Errorf("%s: %w", w.Lane, err)
+		}
+		args = append(args, "--cwd", absPath(h.Folder))
+	} else if home, err := os.UserHomeDir(); err == nil {
 		args = append(args, "--cwd", home)
 	}
 	args = append(args, "--label", "herdr.space="+HerdrSpace, "--label", "herdr.tab="+w.Name,
