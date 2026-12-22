@@ -61,6 +61,17 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// SchemaGen is the schema generation this build writes: schema.sql and the
+// added columns. Bump it whenever either changes; TestSchemaGenHash fails
+// until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
+// opener can tell a database another ak made. user_version can't: it stays
+// at 1 while tables arrive through CREATE ... IF NOT EXISTS.
+const SchemaGen = 1
+
+// SchemaGenMeta is the meta key holding the newest SchemaGen that opened
+// the database.
+const SchemaGenMeta = "schema_gen"
+
 // AttentionSeed is set in meta on a database that had events before it had
 // the attention table: its open items are not news, so the supervisor
 // records them without notifying, then clears it.
@@ -297,6 +308,12 @@ func (s *Store) addColumns() error {
 		// reads a lane's reviews and questions by these.
 		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS lanes_review ON lanes(review_of, pack);
 			CREATE INDEX IF NOT EXISTS decisions_lane ON decisions(lane_id)`); err != nil {
+			return err
+		}
+		// MAX, so an older ak never lowers a newer one's stamp: its tables stay.
+		if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))`,
+			SchemaGenMeta, SchemaGen); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(kindsGuard); err != nil {

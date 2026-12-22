@@ -1,0 +1,212 @@
+package store
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// schemaHashes records the hash of schema.sql and added at each SchemaGen.
+var schemaHashes = map[int]string{
+	1: "4f0843ae9b8795fd3c4e32d965f206e6a78916476faff97147d78cf9ecda346e",
+}
+
+func TestSchemaGenHash(t *testing.T) {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00", schema)
+	for _, c := range added {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", c.table, c.column, c.def)
+	}
+	got := fmt.Sprintf("%x", h.Sum(nil))
+	if want := schemaHashes[SchemaGen]; got != want {
+		t.Fatalf("schema.sql or added changed at SchemaGen %d (hash %s, recorded %q): bump store.SchemaGen "+
+			"and record the new hash in schemaHashes", SchemaGen, got, want)
+	}
+}
+
+// closed makes a database at a fresh path and closes it, which leaves no
+// -wal or -shm file.
+func closed(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "ak.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: "x", DedupKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s left behind: %v", f, err)
+		}
+	}
+	return path
+}
+
+// dump renders every table's rows and the user_version.
+func dump(t *testing.T, q Q) string {
+	t.Helper()
+	var b strings.Builder
+	var v int
+	if err := q.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(&b, "user_version %d\n", v)
+	rows, err := q.Query(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var n string
+		rows.Scan(&n)
+		tables = append(tables, n)
+	}
+	rows.Close()
+	for _, tb := range tables {
+		rows, err := q.Query(`SELECT * FROM ` + tb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols, _ := rows.Columns()
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&b, "%s %v\n", tb, vals)
+		}
+		rows.Close()
+	}
+	return b.String()
+}
+
+func TestOpenReadOnlyRefusesWrites(t *testing.T) {
+	path := closed(t)
+	r, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	before := dump(t, r.DB)
+	for _, f := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("reading made no %s: %v", f, err)
+		}
+	}
+	c, err := r.DB.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.ExecContext(t.Context(), `INSERT INTO meta (key, value) VALUES ('x', 'y')`); err == nil {
+		t.Fatal("insert through the read handle succeeded")
+	}
+	if _, err := c.ExecContext(t.Context(), `PRAGMA query_only = 0`); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO meta (key, value) VALUES ('x', 'y')`, `DELETE FROM events`,
+		`CREATE TABLE t (x)`} {
+		if _, err := c.ExecContext(t.Context(), q); err == nil {
+			t.Fatalf("%s through the read handle succeeded after query_only = 0", q)
+		}
+	}
+	c.Close()
+	if after := dump(t, r.DB); after != before {
+		t.Fatalf("read handle changed the database:\n%s\nwant\n%s", after, before)
+	}
+}
+
+func TestOpenReadOnlyNoDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ak.db")
+	if _, err := OpenReadOnly(path); !errors.Is(err, ErrNoDatabase) {
+		t.Fatalf("err = %v, want ErrNoDatabase", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("OpenReadOnly made %s: %v", path, err)
+	}
+}
+
+func TestOpenReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes any directory")
+	}
+	path := closed(t)
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	_, err := OpenReadOnly(path)
+	if !errors.Is(err, ErrReadOnlyDir) {
+		t.Fatalf("err = %v, want ErrReadOnlyDir", err)
+	}
+}
+
+func TestOpenReadOnlySchemaGen(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stamp string // "" deletes it, as an ak before SchemaGen left it
+		want  string
+	}{
+		{"unstamped", "", "older ak (schema generation 0"},
+		{"older", fmt.Sprint(SchemaGen - 1), "run `ak status` once"},
+		{"newer", fmt.Sprint(SchemaGen + 1), "use the newer ak"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ak.db")
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.stamp == "" {
+				err = ClearMeta(s.DB, SchemaGenMeta)
+			} else {
+				err = SetMeta(s.DB, SchemaGenMeta, tc.stamp)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := dump(t, s.DB)
+			_, err = OpenReadOnly(path)
+			var ge *SchemaGenError
+			if !errors.As(err, &ge) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want a SchemaGenError saying %q", err, tc.want)
+			}
+			if after := dump(t, s.DB); after != before {
+				t.Fatalf("OpenReadOnly changed the database:\n%s\nwant\n%s", after, before)
+			}
+			s.Close()
+		})
+	}
+}
+
+func TestOpenStampsSchemaGen(t *testing.T) {
+	s := open(t)
+	if v, _, err := MetaValue(s.DB, SchemaGenMeta); err != nil || v != fmt.Sprint(SchemaGen) {
+		t.Fatalf("schema_gen = %q, %v; want %d", v, err, SchemaGen)
+	}
+	// An older ak opening a newer database leaves the newer stamp.
+	newer := fmt.Sprint(SchemaGen + 1)
+	if err := SetMeta(s.DB, SchemaGenMeta, newer); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.addColumns(); err != nil {
+		t.Fatal(err)
+	}
+	if v, _, err := MetaValue(s.DB, SchemaGenMeta); err != nil || v != newer {
+		t.Fatalf("schema_gen = %q, %v; want %s kept", v, err, newer)
+	}
+}

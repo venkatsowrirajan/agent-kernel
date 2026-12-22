@@ -234,7 +234,11 @@ func GetLane(q Q, id string) (*Lane, error) {
 
 // ListLanes returns lanes in submit order, optionally only those in state.
 func ListLanes(q Q, state string) ([]Lane, error) {
-	rows, err := q.Query(`SELECT `+laneCols+` FROM lanes WHERE (? = '' OR state = ?) ORDER BY created_at, id`, state, state)
+	return queryLanes(q, `SELECT `+laneCols+` FROM lanes WHERE (? = '' OR state = ?) ORDER BY created_at, id`, state, state)
+}
+
+func queryLanes(q Q, query string, args ...any) ([]Lane, error) {
+	rows, err := q.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -759,8 +763,11 @@ func SaveMessage(q Q, m *Message) error {
 
 // Messages lists a lane's messages in order, optionally only unacked ones.
 func Messages(q Q, laneID string, unackedOnly bool) ([]Message, error) {
-	rows, err := q.Query(`SELECT `+messageCols+` FROM messages WHERE lane_id = ? AND (? = 0 OR acked_at = 0)
-		ORDER BY seq`, laneID, unackedOnly)
+	return queryMessages(q, `WHERE lane_id = ? AND (? = 0 OR acked_at = 0) ORDER BY seq`, laneID, unackedOnly)
+}
+
+func queryMessages(q Q, where string, args ...any) ([]Message, error) {
+	rows, err := q.Query(`SELECT `+messageCols+` FROM messages `+where, args...)
 	if err != nil {
 		return nil, err
 	}

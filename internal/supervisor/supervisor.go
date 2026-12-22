@@ -260,6 +260,14 @@ func Open(cfg Config) (*Supervisor, error) {
 		lk.Release()
 		return nil, err
 	}
+	// For a lane's timeline. Here and not in schema.sql: every store.Open,
+	// hooks included, runs that in a write transaction, and building this on
+	// a long events table takes a while, once.
+	if _, err := s.DB.Exec(`CREATE INDEX IF NOT EXISTS events_lane ON events(lane_id, id)`); err != nil {
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
 	o := lk.Owner
 	epoch, err := store.BumpEpoch(s.DB, store.Leader{PID: o.PID, PIDStart: o.PIDStart, BootID: o.BootID, Host: o.Host,
 		AcquiredAt: now})
