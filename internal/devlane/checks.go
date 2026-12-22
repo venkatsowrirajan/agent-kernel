@@ -448,7 +448,8 @@ func KillLeftoverChecks(pidPath string) {
 // failure, with all their output in logPath. Each command runs in a process
 // group of its own, killed when the command ends, so nothing it started in
 // the background outlives it, and killed with the command when it outlives
-// timeout or ctx. It returns an error only when the checks could not be run
+// timeout or ctx. The commands share a fresh TMPDIR under /tmp, removed when
+// they end. It returns an error only when the checks could not be run
 // at all, or ctx ended them.
 func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, timeout time.Duration) (res CheckResult, err error) {
 	res.Log = logPath
@@ -462,6 +463,14 @@ func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, t
 		return res, err
 	}
 	defer f.Close()
+	// A TMPDIR inherited from the supervisor's shell can be long enough
+	// (Copilot CLI's /tmp/copilot-<uuid>) that Unix sockets made under it
+	// overflow sun_path's 108 bytes, so checks get a short one of their own.
+	tmp, err := os.MkdirTemp("/tmp", "ak-chk-")
+	if err != nil {
+		return res, err
+	}
+	defer os.RemoveAll(tmp)
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
@@ -476,7 +485,7 @@ func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, t
 		cmd.Dir = dir
 		// CI makes test runners exit instead of watching, and keeps colour
 		// codes out of the output the worker reads.
-		cmd.Env = env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0")
+		cmd.Env = env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp)
 		// The file, not a pipe: Wait would otherwise wait on anything the
 		// command left running that holds its output.
 		cmd.Stdout, cmd.Stderr = f, f

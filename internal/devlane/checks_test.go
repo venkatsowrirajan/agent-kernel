@@ -346,6 +346,45 @@ func TestRunChecks(t *testing.T) {
 	}
 }
 
+// Checks get a short TMPDIR of their own whatever the supervisor inherited,
+// removed when they end, so tmux sockets fit in sun_path.
+func TestRunChecksTMPDIR(t *testing.T) {
+	isolateGit(t)
+	dir := t.TempDir()
+	long := filepath.Join(t.TempDir(), strings.Repeat("x", 60))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", long)
+	t.Setenv("AK_TMP_PROBE", "kept")
+	for _, c := range []struct {
+		cmd     string
+		timeout time.Duration
+	}{
+		{`test "$AK_TMP_PROBE" = kept && touch "$TMPDIR/f" && echo "tmp=$TMPDIR"`, time.Minute},
+		{`touch "$TMPDIR/f"; echo "tmp=$TMPDIR"; exit 1`, time.Minute},
+		{`touch "$TMPDIR/f"; echo "tmp=$TMPDIR"; sleep 30`, time.Second},
+	} {
+		log := filepath.Join(t.TempDir(), "run", CheckLog)
+		res, err := RunChecks(context.Background(), dir, []string{c.cmd}, log, c.timeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(log)
+		_, rest, ok := strings.Cut(string(b), "\ntmp=")
+		tmp, _, _ := strings.Cut(rest, "\n")
+		if !ok || !strings.HasPrefix(tmp, "/tmp/ak-chk-") || len(tmp) > 30 {
+			t.Fatalf("%+v TMPDIR %q, log:\n%s", res, tmp, b)
+		}
+		if exists(tmp) {
+			t.Fatalf("%s left behind after %+v", tmp, res)
+		}
+	}
+	if os.Getenv("TMPDIR") != long {
+		t.Fatal("supervisor's TMPDIR changed")
+	}
+}
+
 // A command that passes but leaves a child running passes at once, and the
 // child is killed. A program missing from PATH is marked so, and a script in
 // the repo that cannot run is the worker's.
