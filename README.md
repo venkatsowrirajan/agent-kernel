@@ -79,7 +79,7 @@ The captain's chat runs as you too. [Captain mode](docs/design/captain-mode.md) 
 
 ## Contributing
 
-Issues and PRs are welcome. [Development](docs/development.md) has the commands CI runs on every PR. `go test ./cmd/ak -run EndToEnd` is the quickest demo.
+Issues and PRs are welcome. [Development](docs/development.md) has the commands CI runs on PRs and on main. `go test ./cmd/ak -run EndToEnd` is the quickest demo.
 
 ## License
 

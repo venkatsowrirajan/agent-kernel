@@ -29,7 +29,10 @@ jobs:
         shell: bash
         run: CGO_ENABLED=0 go test -json ./... | go run ./scripts/testskips -allow .github/expected-skips
 
+  # The race job takes 13 to 19 minutes, so it runs on pushes to main, not on
+  # PRs. Race repeat and Soak run -race nightly too.
   race:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
