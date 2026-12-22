@@ -2,12 +2,12 @@
 
 `go test ./...` runs offline. It covers the store, lane table, lock and landed check against local bare repos, the Claude Code adapter launching a fake `claude` in real tmux, the supervisor over a stub adapter, check detection and verification end to end, delivery SIGKILLed before and after each git and gh call and then restarted, every captain tool and setup check, the memory rules, and in `cmd/ak` the real binary end to end over tmux with `demo/fake-claude` and `demo/fake-gh` plus the plugin launcher with a fake `go`.
 
-`go test ./cmd/ak -run EndToEnd` is the quickest demo. CI runs these on every PR, and a PR should pass them:
+`go test ./cmd/ak -run EndToEnd` is the quickest demo. CI runs vet, the tests and gofmt on every PR and on pushes to main. The slow race run is on pushes to main only. A PR should pass all four:
 
 ```sh
 CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go test ./...                    # offline, fake claude and gh over real tmux
-CGO_ENABLED=1 go test -race -timeout 20m ./... # race detector, needs a C compiler
+CGO_ENABLED=1 go test -race -timeout 20m ./... # race detector, needs a C compiler, main only in CI
 gofmt -l .                                     # should print nothing
 ```
 
