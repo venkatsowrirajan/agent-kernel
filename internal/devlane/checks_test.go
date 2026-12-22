@@ -346,25 +346,34 @@ func TestRunChecks(t *testing.T) {
 	}
 }
 
-// Checks get a short TMPDIR of their own whatever the supervisor inherited,
-// removed when they end, so tmux sockets fit in sun_path.
+// Checks get a short TMPDIR of their own, removed when they end, so tmux
+// sockets fit in sun_path. A long inherited TMPDIR gives way to /tmp, and a
+// short one is kept as the parent.
 func TestRunChecksTMPDIR(t *testing.T) {
 	isolateGit(t)
 	dir := t.TempDir()
 	long := filepath.Join(t.TempDir(), strings.Repeat("x", 60))
+	short, err := os.MkdirTemp("/tmp", "akt-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(short) })
 	if err := os.MkdirAll(long, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", long)
 	t.Setenv("AK_TMP_PROBE", "kept")
+	// The read-only dir stands in for the Go module cache.
+	const leave = `mkdir -p "$TMPDIR/ro/d" && touch "$TMPDIR/ro/d/f" && chmod -R a-w "$TMPDIR/ro"; echo "tmp=$TMPDIR"`
 	for _, c := range []struct {
-		cmd     string
-		timeout time.Duration
+		tmpdir, parent, cmd string
+		timeout             time.Duration
 	}{
-		{`test "$AK_TMP_PROBE" = kept && touch "$TMPDIR/f" && echo "tmp=$TMPDIR"`, time.Minute},
-		{`touch "$TMPDIR/f"; echo "tmp=$TMPDIR"; exit 1`, time.Minute},
-		{`touch "$TMPDIR/f"; echo "tmp=$TMPDIR"; sleep 30`, time.Second},
+		{long, "/tmp", `test "$AK_TMP_PROBE" = kept && ` + leave, time.Minute},
+		{long, "/tmp", leave + "; exit 1", time.Minute},
+		{long, "/tmp", leave + "; sleep 30", time.Second},
+		{short, short, leave, time.Minute},
 	} {
+		t.Setenv("TMPDIR", c.tmpdir)
 		log := filepath.Join(t.TempDir(), "run", CheckLog)
 		res, err := RunChecks(context.Background(), dir, []string{c.cmd}, log, c.timeout)
 		if err != nil {
@@ -373,15 +382,41 @@ func TestRunChecksTMPDIR(t *testing.T) {
 		b, _ := os.ReadFile(log)
 		_, rest, ok := strings.Cut(string(b), "\ntmp=")
 		tmp, _, _ := strings.Cut(rest, "\n")
-		if !ok || !strings.HasPrefix(tmp, "/tmp/ak-chk-") || len(tmp) > 30 {
-			t.Fatalf("%+v TMPDIR %q, log:\n%s", res, tmp, b)
+		if !ok || filepath.Dir(tmp) != c.parent || !strings.HasPrefix(filepath.Base(tmp), "ak-chk-") {
+			t.Fatalf("%+v TMPDIR %q, want under %s, log:\n%s", res, tmp, c.parent, b)
 		}
-		if exists(tmp) {
+		if exists(tmp) || exists(filepath.Join(filepath.Dir(log), CheckTmp)) {
 			t.Fatalf("%s left behind after %+v", tmp, res)
 		}
+		if os.Getenv("TMPDIR") != c.tmpdir {
+			t.Fatal("supervisor's TMPDIR changed")
+		}
 	}
-	if os.Getenv("TMPDIR") != long {
-		t.Fatal("supervisor's TMPDIR changed")
+}
+
+// A TMPDIR a crash left behind is removed with the leftover checks, but only
+// one named and placed as the checks' own are.
+func TestKillLeftoverChecksTmp(t *testing.T) {
+	run := t.TempDir()
+	pid := filepath.Join(run, CheckPID)
+	for _, c := range []struct {
+		dir  string
+		gone bool
+	}{
+		{"/tmp/ak-chk-", true},
+		{"/tmp/akt-", false},
+	} {
+		d, err := os.MkdirTemp("/tmp", filepath.Base(c.dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(d) })
+		os.WriteFile(filepath.Join(d, "f"), nil, 0o400)
+		os.WriteFile(filepath.Join(run, CheckTmp), []byte(d+"\n"), 0o600)
+		KillLeftoverChecks(pid)
+		if exists(d) == c.gone || exists(filepath.Join(run, CheckTmp)) {
+			t.Fatalf("%s: exists %v, want gone %v", d, exists(d), c.gone)
+		}
 	}
 }
 
