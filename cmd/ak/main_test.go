@@ -1244,6 +1244,90 @@ func TestSessionContext(t *testing.T) {
 	}
 }
 
+// Copilot CLI ignores SessionStart's context, so its userPromptSubmitted hook
+// gives it once per session and again after a compaction. It stays silent
+// outside Copilot, where SessionStart already gave it, and in a worker.
+func TestCopilotSessionContext(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "ak")
+	env := []string{"AK_HOME=" + home, "AK_TOKEN=", "COPILOT_CLI=1"}
+	hook := func(env []string, event, payload string) string {
+		t.Helper()
+		out, stderr, code := ak(t, env, payload, "session-context", event)
+		if code != 0 || stderr != "" {
+			t.Fatalf("session-context %s: code %d, stderr %q", event, code, stderr)
+		}
+		if out == "" {
+			return ""
+		}
+		var v struct{ AdditionalContext string }
+		if err := json.Unmarshal([]byte(out), &v); err != nil || !strings.Contains(v.AdditionalContext, "Routing: use agent-kernel") {
+			t.Fatalf("hook output %q: %v", out, err)
+		}
+		return "context"
+	}
+	s1, s2 := `{"sessionId":"s1","prompt":"hi"}`, `{"session_id":"s2","prompt":"hi"}`
+	for i, c := range []struct {
+		env            []string
+		event, payload string
+		want           string
+	}{
+		{[]string{"COPILOT_CLI="}, "prompt", s1, ""},
+		{[]string{"AK_TOKEN=" + testenv.Token(t)}, "prompt", s1, ""},
+		{nil, "prompt", `{"prompt":"hi"}`, ""},
+		{nil, "prompt", s1, "context"},
+		{nil, "prompt", s1, ""},
+		{nil, "prompt", s2, "context"},
+		{nil, "compact", s1, ""},
+		{nil, "prompt", s1, "context"},
+		{nil, "prompt", s1, ""},
+		{nil, "prompt", s2, ""},
+	} {
+		if got := hook(append(append([]string{}, env...), c.env...), c.event, c.payload); got != c.want {
+			t.Fatalf("step %d %v %s %s: got %q, want %q", i, c.env, c.event, c.payload, got, c.want)
+		}
+		// Only a delivery makes the kernel home, for its marker.
+		if _, err := os.Stat(home); (err == nil) != (i >= 3) {
+			t.Fatalf("step %d: kernel home: %v", i, err)
+		}
+	}
+
+	// A write to a closed stdout neither fails the prompt nor uses up the
+	// session's delivery.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	cmd := exec.Command(os.Args[0], "session-context", "prompt")
+	cmd.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
+	cmd.Stdin = strings.NewReader(`{"sessionId":"s4"}`)
+	cmd.Stdout = w
+	err = cmd.Run()
+	w.Close()
+	if err != nil {
+		t.Fatalf("closed stdout: %v", err)
+	}
+	if hook(env, "prompt", `{"sessionId":"s4"}`) != "context" {
+		t.Fatal("a failed write used up s4's delivery")
+	}
+
+	dir := filepath.Join(home, "session-context")
+	old, recent := filepath.Join(dir, "old"), filepath.Join(dir, "recent")
+	for _, p := range []string{old, recent} {
+		os.WriteFile(p, nil, 0o600)
+	}
+	os.Chtimes(old, time.Now(), time.Now().Add(-8*24*time.Hour))
+	if hook(env, "prompt", `{"sessionId":"s3"}`) != "context" {
+		t.Fatal("s3 got no context")
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Fatal("kept a marker older than a week")
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 5 {
+		t.Fatalf("markers: %v", ents)
+	}
+}
+
 func TestSkillsCommand(t *testing.T) {
 	env := []string{"AK_HOME=" + t.TempDir(), "AK_TOKEN="}
 	if out, stderr, code := ak(t, env, "", "skills", "show"); code != 0 || !strings.Contains(out, "skills: none pinned") ||
