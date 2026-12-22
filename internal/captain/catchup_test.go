@@ -403,7 +403,7 @@ func TestWaitHoldsSilentWorker(t *testing.T) {
 	c.ok("wait_attention", map[string]any{"timeout_seconds": 1}, "nothing new")
 	hang := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "HANG"}))
 	c.until("list_lanes", nil, hang+"  running")
-	r := ad.Launches()[0]
+	r := firstLaunch(t, ad)
 	// A busy hook from long ago: the worker has been silent since.
 	if err := worker.Hook(s, time.Now().Unix()-supervisor.DefaultBusyStale-60, r.Spec.Token, adapter.HookBusy,
 		"PreToolUse", ""); err != nil {
