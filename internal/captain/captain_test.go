@@ -302,6 +302,20 @@ func laneID(t *testing.T, submitOut string) string {
 	return ""
 }
 
+// firstLaunch waits for the adapter to start the first run. The supervisor
+// marks a lane running before it calls Launch, so a running lane alone does
+// not mean the run is there yet.
+func firstLaunch(t *testing.T, ad *stub.Adapter) *stub.Run {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if runs := ad.Launches(); len(runs) > 0 {
+			return runs[0]
+		}
+	}
+	t.Fatal("the adapter never launched a run")
+	return nil
+}
+
 func TestToolList(t *testing.T) {
 	home := t.TempDir()
 	s, err := store.Open(filepath.Join(home, "ak.db"))
@@ -443,7 +457,7 @@ func TestSteerTool(t *testing.T) {
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
 	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "HANG please"}, "queued lane"))
 	c.until("list_lanes", nil, id+"  running")
-	r := ad.Launches()[0]
+	r := firstLaunch(t, ad)
 	worker.Hook(s, time.Now().Unix(), r.Spec.Token, adapter.HookBusy, "Test", "")
 
 	if out, isErr := c.call("steer_lane", map[string]any{"lane": id, "text": " "}); !isErr || !strings.Contains(out, "empty message") {
