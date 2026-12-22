@@ -4,6 +4,10 @@
 # ($AK_BIN, the plugin's build in $AK_HOME/bin, then PATH) and never builds
 # one: ak-mcp does that. With no ak, or an older one, it prints nothing and
 # the session starts as usual. Bash 3.2 (macOS) compatible.
+#
+# Copilot CLI ignores SessionStart's context, so it also runs this as
+# `ak-session-start prompt` on userPromptSubmitted and `ak-session-start
+# compact` on preCompact. Claude Code ignores those camelCase event names.
 set -u
 
 # A lane's worker or judge: the routing rule is for the user's own sessions.
@@ -21,5 +25,5 @@ if [ -z "$ak" ]; then
   cat >/dev/null
   exit 0
 fi
-out=$("$ak" session-context 2>/dev/null) && printf '%s\n' "$out"
+out=$("$ak" session-context "$@" 2>/dev/null) && printf '%s\n' "$out"
 exit 0

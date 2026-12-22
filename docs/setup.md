@@ -14,7 +14,7 @@ From a clone, `claude --plugin-dir plugins/agent-kernel` or `copilot --plugin-di
 
 `claude --agent agent-kernel:captain` starts a session as a captain: it delegates repo work to lanes and has no Edit, Write or Bash ([captain mode](design/captain-mode.md)). Its integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, give it another name and change the server part of each tool name.
 
-The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one.
+The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
 
 ## What check_setup checks
 

@@ -408,3 +408,42 @@ CREATE TABLE IF NOT EXISTS repos (
   config     TEXT    NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
+
+-- Workspaces: the durable home of one body of work (docs/design/workspaces.md).
+-- id 0 is default, whose root is $AK_HOME. root is '' for default, relative to
+-- $AK_HOME when under it, else absolute and adopted. A removed row stays as a
+-- tombstone, so a new workspace with its name gets a new id and no history.
+CREATE TABLE IF NOT EXISTS workspaces (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT    NOT NULL,
+  root        TEXT    NOT NULL DEFAULT '',
+  adopted     INTEGER NOT NULL DEFAULT 0,
+  scope       TEXT    NOT NULL DEFAULT '',        -- the user's sentence for what belongs here
+  status      TEXT    NOT NULL DEFAULT 'active',  -- active | archived | removed
+  moving_to   TEXT    NOT NULL DEFAULT '',        -- set before a move's rename
+  move_token  TEXT    NOT NULL DEFAULT '',        -- proves a -copy staging dir is ours
+  repair      INTEGER NOT NULL DEFAULT 0,         -- a move committed, git repair still owed
+  moved_from  TEXT    NOT NULL DEFAULT '',
+  disk_bytes  INTEGER NOT NULL DEFAULT 0,
+  disk_at     INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL,
+  archived_at INTEGER NOT NULL DEFAULT 0,
+  removed_at  INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workspaces_name ON workspaces(name) WHERE status != 'removed';
+
+-- A run's saved outputs, under <root>/artifacts/<lane>/<inc>.
+CREATE TABLE IF NOT EXISTS artifacts (
+  id           INTEGER PRIMARY KEY,
+  workspace_id INTEGER NOT NULL,
+  lane_id      TEXT    NOT NULL,
+  run_id       INTEGER NOT NULL,
+  name         TEXT    NOT NULL,                  -- in worker/ or kernel/
+  source       TEXT    NOT NULL,                  -- the worker's original name if cleaning changed it
+  kind         TEXT    NOT NULL,                  -- report | log | image | eval | file
+  bytes        INTEGER NOT NULL,
+  sha256       TEXT    NOT NULL,
+  status       TEXT    NOT NULL DEFAULT 'saved',
+  created_at   INTEGER NOT NULL,
+  UNIQUE (run_id, name)
+);

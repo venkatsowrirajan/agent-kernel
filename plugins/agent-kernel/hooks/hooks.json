@@ -11,6 +11,28 @@
           }
         ]
       }
+    ],
+    "userPromptSubmitted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/ak-session-start\" prompt",
+            "timeoutSec": 15
+          }
+        ]
+      }
+    ],
+    "preCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/ak-session-start\" compact",
+            "timeoutSec": 15
+          }
+        ]
+      }
     ]
   }
 }

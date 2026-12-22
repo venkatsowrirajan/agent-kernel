@@ -269,6 +269,15 @@ var added = []struct{ table, column, def string }{
 	{"lanes", "first_check", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "pr_title", "TEXT"},
 	{"lanes", "pr_body", "TEXT"},
+	// Workspaces: 0 is default and '' is the legacy run dir layout, so an
+	// upgraded database behaves as before.
+	{"lanes", "workspace_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"repos", "workspace_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"memory", "workspace_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"memory", "run_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"memory", "promoted_from", "INTEGER NOT NULL DEFAULT 0"},
+	{"runs", "layout", "TEXT NOT NULL DEFAULT ''"},
+	{"leader", "workspace_epoch", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
@@ -363,7 +372,17 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(skillsGuard); err != nil {
 			return err
 		}
-		_, err = tx.Exec(reviewerSkillsGuard)
+		if _, err := tx.Exec(reviewerSkillsGuard); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO workspaces (id, name, created_at)
+			VALUES (0, ?, CAST(strftime('%s', 'now') AS INTEGER))`, DefaultWorkspace); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_workspace`); err != nil {
+			return err
+		}
+		_, err = tx.Exec(workspaceGuard)
 		return err
 	})
 }
@@ -474,6 +493,20 @@ const reviewerSkillsGuard = `CREATE TRIGGER IF NOT EXISTS leader_reviewer BEFORE
 		OR EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND pack IN ('report', 'review') AND skills != ''))
 	BEGIN SELECT RAISE(ABORT, 'this ak cannot load reviewer skills required by a pin or an open lane'
 		|| '. Supervise with a newer ak'); END`
+
+// workspaceGuard is kindsGuard for workspaces: an ak older than
+// workspace_epoch would put a named workspace's lanes and clones under
+// $AK_HOME, as if they were default's. An open lane in a named workspace
+// counts, as does a pending, claimed or dead submit naming one and any repo
+// with a home. Closed lanes don't.
+const workspaceGuard = `CREATE TRIGGER IF NOT EXISTS leader_workspace BEFORE INSERT ON leader
+	WHEN NEW.workspace_epoch != NEW.epoch AND (
+		EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND workspace_id != 0)
+		OR EXISTS (SELECT 1 FROM repos WHERE workspace_id != 0)
+		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed', 'dead') AND type = 'captain.submit'
+			AND COALESCE(json_extract(payload, '$.workspace_id'), 0) != 0))
+	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some are in a named workspace, '
+		|| 'and it would put their worktrees in the wrong place; supervise with a newer ak'); END`
 
 func (s *Store) Close() error { return s.DB.Close() }
 

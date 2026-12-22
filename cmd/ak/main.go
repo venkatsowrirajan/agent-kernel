@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -150,8 +151,11 @@ Worker side (run by the kernel inside a session):
   worker read               print and acknowledge the captain's messages
   mcp                       worker MCP server on stdio
   hook claude|copilot EVENT Claude Code or Copilot CLI hook entry point
-  session-context           the plugin's SessionStart hook: prints the routing
-                            rule and the user's notes as hook output
+  session-context [prompt|compact]
+                            the plugin's SessionStart hook: prints the routing
+                            rule and the user's notes as hook output; prompt and
+                            compact are its Copilot CLI hooks, which give them
+                            once per session and again after a compaction
 
 Environment: AK_HOME (default ~/.agent-kernel),
 AK_CLAUDE (claude, or a launcher that execs it, such as maigent-claude; a launcher
@@ -247,7 +251,7 @@ func main() {
 	case "hook":
 		hook(args) // never fails the harness
 	case "session-context":
-		sessionContext(os.Stdin, os.Stdout) // never fails the session
+		sessionContext(args, os.Stdin, os.Stdout) // never fails the session
 	case "doctor":
 		err = doctor(args)
 	case "version":
@@ -1944,12 +1948,29 @@ func hook(args []string) {
 
 // sessionContext writes the plugin's SessionStart hook output. Inside a
 // lane's worker or judge (AK_TOKEN set) it writes nothing: the routing rule
-// is for the user's own sessions. It never creates the kernel home.
-func sessionContext(in io.Reader, out io.Writer) {
-	io.Copy(io.Discard, io.LimitReader(in, 1<<20))
+// is for the user's own sessions. SessionStart never creates the kernel home.
+//
+// Copilot CLI ignores SessionStart's additionalContext, so the plugin also
+// runs "session-context prompt" on Copilot's userPromptSubmitted and
+// "session-context compact" on its preCompact: see copilotSessionContext.
+// The prompt path creates AK_HOME/session-context for its markers.
+func sessionContext(args []string, in io.Reader, out io.Writer) {
+	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	if os.Getenv("AK_TOKEN") != "" {
 		return
 	}
+	if len(args) > 0 {
+		copilotSessionContext(args[0], b, out)
+		return
+	}
+	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName": "SessionStart", "additionalContext": sessionContextText()}})
+	if err == nil {
+		out.Write(append(b, '\n'))
+	}
+}
+
+func sessionContextText() string {
 	var s *store.Store
 	if db := supervisor.DBPath(home()); isFile(db) {
 		if st, err := store.Open(db); err == nil {
@@ -1957,10 +1978,73 @@ func sessionContext(in io.Reader, out io.Writer) {
 			s = st
 		}
 	}
-	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
-		"hookEventName": "SessionStart", "additionalContext": captain.SessionContext(s, now())}})
-	if err == nil {
-		out.Write(append(b, '\n'))
+	return captain.SessionContext(s, now())
+}
+
+// sessionMarkerAge is how long a Copilot session's marker is kept. A session
+// still going after that gets the context once more.
+const sessionMarkerAge = 7 * 24 * time.Hour
+
+// copilotSessionContext gives a Copilot CLI session the SessionStart text on
+// its first prompt, and again on the first prompt after a compaction. A
+// marker per session in AK_HOME/session-context, which it creates along with
+// the kernel home, records that it was given. Only
+// Copilot runs these hooks (Claude Code ignores the camelCase event names),
+// and COPILOT_CLI guards against any other host. Errors print nothing.
+func copilotSessionContext(event string, payload []byte, out io.Writer) {
+	if os.Getenv("COPILOT_CLI") != "1" {
+		return
+	}
+	var p struct {
+		SessionID  string `json:"sessionId"`
+		SessionID2 string `json:"session_id"`
+	}
+	json.Unmarshal(payload, &p)
+	id := cmp.Or(p.SessionID, p.SessionID2)
+	if id == "" {
+		return
+	}
+	dir := filepath.Join(home(), "session-context")
+	marker := filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256([]byte(id))))
+	switch event {
+	case "compact":
+		os.Remove(marker)
+		return
+	case "prompt":
+	default:
+		return
+	}
+	if _, err := os.Lstat(marker); err == nil {
+		return
+	}
+	// Build the text before claiming the marker, and drop the claim if the
+	// write fails, so a slow store or a closed stdout doesn't use up the
+	// session's one delivery. SIGPIPE would end the process before that.
+	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText()})
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	pruneSessionMarkers(dir, time.Now().Add(-sessionMarkerAge))
+	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return
+	}
+	f.Close()
+	signal.Ignore(syscall.SIGPIPE)
+	if _, err := out.Write(append(b, '\n')); err != nil {
+		os.Remove(marker)
+	}
+}
+
+func pruneSessionMarkers(dir string, before time.Time) {
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if fi, err := e.Info(); err == nil && fi.ModTime().Before(before) {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
 	}
 }
 
