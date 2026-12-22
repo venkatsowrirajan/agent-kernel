@@ -4,9 +4,33 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 
 	"modernc.org/sqlite"
 )
+
+// readOnlyDriver opens OpenReadOnly's connections. mode=ro covers only the
+// main database: one ATTACHed by path opens read-write, so every connection
+// gets an authorizer that refuses ATTACH. It is a driver of its own so the
+// authorizer never reaches the kernel's connections.
+const readOnlyDriver = "sqlite-ak-ro"
+
+func init() {
+	d := &sqlite.Driver{}
+	d.RegisterConnectionHook(func(c sqlite.ExecQuerierContext, _ string) error {
+		r, ok := c.(sqlite.AuthorizerRegisterer)
+		if !ok {
+			return errors.New("the SQLite driver has no authorizer to refuse ATTACH")
+		}
+		return r.RegisterAuthorizer(func(action sqlite.AuthorizerActionCode, _, _, _, _ string) sqlite.AuthorizerReturnCode {
+			if action == sqlite.AuthAttach {
+				return sqlite.AuthorizerDeny
+			}
+			return sqlite.AuthorizerOK
+		})
+	})
+	sql.Register(readOnlyDriver, d)
+}
 
 // SQLite result codes OpenReadOnly explains in its own words.
 const (
@@ -39,18 +63,18 @@ func (e *SchemaGenError) Error() string {
 
 // OpenReadOnly opens the database at path for reading only. It applies no
 // schema and adds no columns, and SQLite refuses every write through it,
-// even after PRAGMA query_only is turned off. The database must be of this
+// even after PRAGMA query_only is turned off, and it refuses ATTACH. The database must be of this
 // build's SchemaGen. Errors for a missing database, a directory SQLite can't
 // write and another schema generation are ErrNoDatabase, ErrReadOnlyDir and
 // a *SchemaGenError.
 func OpenReadOnly(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)")
+	db, err := sql.Open(readOnlyDriver, "file:"+path+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)")
 	if err != nil {
 		return nil, err
 	}
 	if err := checkSchemaGen(db); err != nil {
 		db.Close()
-		return nil, readOnlyErr(err)
+		return nil, readOnlyErr(path, err)
 	}
 	return &Store{DB: db}, nil
 }
@@ -70,7 +94,7 @@ func checkSchemaGen(db *sql.DB) error {
 	return nil
 }
 
-func readOnlyErr(err error) error {
+func readOnlyErr(path string, err error) error {
 	var se *sqlite.Error
 	if !errors.As(err, &se) {
 		return err
@@ -79,7 +103,10 @@ func readOnlyErr(err error) error {
 	case code == sqliteReadOnlyDirectory:
 		return fmt.Errorf("%w (%v)", ErrReadOnlyDir, err)
 	case code&0xff == sqliteCantOpen:
-		return ErrNoDatabase
+		if _, serr := os.Stat(path); errors.Is(serr, os.ErrNotExist) {
+			return ErrNoDatabase
+		}
+		return fmt.Errorf("can't open %s (%w); run it as the owner of the ak home", path, err)
 	}
 	return err
 }

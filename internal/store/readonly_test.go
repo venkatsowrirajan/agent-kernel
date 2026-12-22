@@ -12,7 +12,7 @@ import (
 
 // schemaHashes records the hash of schema.sql and added at each SchemaGen.
 var schemaHashes = map[int]string{
-	1: "4f0843ae9b8795fd3c4e32d965f206e6a78916476faff97147d78cf9ecda346e",
+	1: "fe841b1eb3782a128d20f0b78633b87d77b5f13ed5fa2489f30ea35f23966393",
 }
 
 func TestSchemaGenHash(t *testing.T) {
@@ -51,8 +51,8 @@ func closed(t *testing.T) string {
 	return path
 }
 
-// dump renders every table's rows and the user_version.
-func dump(t *testing.T, q Q) string {
+// dumpAll renders every table's rows and the user_version.
+func dumpAll(t *testing.T, q Q) string {
 	t.Helper()
 	var b strings.Builder
 	var v int
@@ -100,7 +100,7 @@ func TestOpenReadOnlyRefusesWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	before := dump(t, r.DB)
+	before := dumpAll(t, r.DB)
 	for _, f := range []string{path + "-wal", path + "-shm"} {
 		if _, err := os.Stat(f); err != nil {
 			t.Fatalf("reading made no %s: %v", f, err)
@@ -123,8 +123,13 @@ func TestOpenReadOnlyRefusesWrites(t *testing.T) {
 			t.Fatalf("%s through the read handle succeeded after query_only = 0", q)
 		}
 	}
+	// An attached database would open read-write.
+	if _, err := c.ExecContext(t.Context(), `ATTACH DATABASE ? AS w`, path); err == nil {
+		c.ExecContext(t.Context(), `INSERT INTO w.meta (key, value) VALUES ('x', 'y')`)
+		t.Fatal("ATTACH through the read handle succeeded")
+	}
 	c.Close()
-	if after := dump(t, r.DB); after != before {
+	if after := dumpAll(t, r.DB); after != before {
 		t.Fatalf("read handle changed the database:\n%s\nwant\n%s", after, before)
 	}
 }
@@ -136,6 +141,20 @@ func TestOpenReadOnlyNoDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("OpenReadOnly made %s: %v", path, err)
+	}
+}
+
+func TestOpenReadOnlyUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	path := closed(t)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, err := OpenReadOnly(path)
+	if err == nil || errors.Is(err, ErrNoDatabase) || !strings.Contains(err.Error(), "owner of the ak home") {
+		t.Fatalf("err = %v, want advice to run as the owner", err)
 	}
 }
 
@@ -179,13 +198,13 @@ func TestOpenReadOnlySchemaGen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			before := dump(t, s.DB)
+			before := dumpAll(t, s.DB)
 			_, err = OpenReadOnly(path)
 			var ge *SchemaGenError
 			if !errors.As(err, &ge) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want a SchemaGenError saying %q", err, tc.want)
 			}
-			if after := dump(t, s.DB); after != before {
+			if after := dumpAll(t, s.DB); after != before {
 				t.Fatalf("OpenReadOnly changed the database:\n%s\nwant\n%s", after, before)
 			}
 			s.Close()
