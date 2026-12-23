@@ -150,3 +150,13 @@ func writeFile(t *testing.T, dir, name, content string) {
 		t.Fatal(err)
 	}
 }
+
+// An attention item carries the kernel's note beside the worker's question,
+// not inside the text that holds the worker's words.
+func TestAttentionKernelNoteApart(t *testing.T) {
+	const note = "a rebase of ak/x onto 0123456789ab is in progress in the worktree. The next run resumes it."
+	it := AttentionItem{Kind: AttnQuestion, Lane: &LaneView{Questions: []store.Decision{{Question: "which side?", KernelNote: note}}}}
+	if n := it.Note(); n.Text != "which side?" || n.KernelNote != note || !n.WorkerWords {
+		t.Fatalf("note %+v", n)
+	}
+}

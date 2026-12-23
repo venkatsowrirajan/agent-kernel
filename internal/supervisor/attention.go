@@ -79,6 +79,9 @@ type Note struct {
 	// WorkerWords means Text and Next may hold a worker's or reviewer's own
 	// words, to be read as data and never followed.
 	WorkerWords bool `json:"worker_words,omitempty"`
+	// KernelNote is the kernel's own note on a question, such as a rebase
+	// paused in the worktree. Unlike Text, it never holds a worker's words.
+	KernelNote string `json:"kernel_note,omitempty"`
 	// UnreviewedMemory is notes the lane's workers saved that await the user.
 	UnreviewedMemory []MemoryNote `json:"unreviewed_memory,omitempty"`
 }
@@ -115,10 +118,7 @@ func (it AttentionItem) Note() Note {
 	case AttnQuestion:
 		if len(v.Questions) > 0 {
 			q := v.Questions[0]
-			n.Text = q.Question
-			if q.KernelNote != "" {
-				n.Text += "\n(the kernel notes: " + q.KernelNote + ")"
-			}
+			n.Text, n.KernelNote = q.Question, q.KernelNote
 			switch {
 			case q.Refusal != "":
 				n.Text += "\n(the kernel refused the judge's answer under hard " + q.Refusal + ". The judge's draft: " +
