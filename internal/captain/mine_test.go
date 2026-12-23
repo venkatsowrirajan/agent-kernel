@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -216,5 +218,70 @@ func TestImportMineMark(t *testing.T) {
 	}
 	if _, mark, _ := store.ListMined(c.S.DB); mark != 1_800_000_000+86400 {
 		t.Fatalf("mark %d", mark)
+	}
+}
+
+// settleSubmits makes this process the supervisor of c.Home and settles
+// every queued submit event with set, as a supervisor that refuses it would.
+func settleSubmits(t *testing.T, c *Service, set string) {
+	t.Helper()
+	l, err := lock.Acquire(supervisor.LockPath(c.Home), c.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Release() })
+	c.Wait = 5 * time.Second
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	t.Cleanup(func() { close(stop); <-done })
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			c.S.DB.Exec(`UPDATE events SET ` + set + ` WHERE type = 'captain.submit' AND status = 'pending'`)
+		}
+	}()
+}
+
+func TestMineRejectedLaneIsSentAgain(t *testing.T) {
+	c, repo := skillsKernel(t)
+	addLane(t, c.S, store.Lane{ID: "a1", FirstCheck: "fail", CreatedAt: c.now() - 3600})
+	settleSubmits(t, c, `status = 'done', result = 'rejected: repo is busy'`)
+	o := MineOptions{Repo: repo}
+	for range 2 {
+		_, err := c.Mine(o)
+		if err == nil || !strings.Contains(err.Error(), "refused lane") || !strings.Contains(err.Error(), "repo is busy") {
+			t.Fatalf("err %v", err)
+		}
+		if rows, mark, _ := store.ListMined(c.S.DB); len(rows) != 0 || mark != 0 {
+			t.Fatalf("a rejected lane kept %+v, mark %d", rows, mark)
+		}
+	}
+	// The second run sent the same evidence again.
+	if subs := submits(t, c.S); len(subs) != 2 || subs[0].Task != subs[1].Task {
+		t.Fatalf("submits %+v", subs)
+	}
+}
+
+func TestMineDeadSubmitKeepsItsEvidence(t *testing.T) {
+	c, repo := skillsKernel(t)
+	addLane(t, c.S, store.Lane{ID: "a1", FirstCheck: "fail", CreatedAt: c.now() - 3600})
+	settleSubmits(t, c, `status = 'dead', last_error = 'disk full'`)
+	o := MineOptions{Repo: repo}
+	_, err := c.Mine(o)
+	if err == nil || !strings.Contains(err.Error(), "went dead: disk full") || !strings.Contains(err.Error(), "ak redrive") {
+		t.Fatalf("err %v", err)
+	}
+	rows, mark, _ := store.ListMined(c.S.DB)
+	if len(rows) != 1 || rows[0].Item != "a1:first_check" || rows[0].Skill != unattributed || mark != 0 {
+		t.Fatalf("rows %+v mark %d", rows, mark)
+	}
+	// A redrive would still create that lane, so the next run sends nothing.
+	if out, err := c.Mine(o); err != nil || out != "unattributed: already submitted.\n" || len(submits(t, c.S)) != 1 {
+		t.Fatalf("after a dead submit %q %v, %d submits", out, err, len(submits(t, c.S)))
 	}
 }

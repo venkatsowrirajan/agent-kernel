@@ -144,8 +144,9 @@ func (c *Service) Mine(o MineOptions) (string, error) {
 	return b.String(), nil
 }
 
-// mineSubmit queues one fix lane, recording its items with it, and drops
-// them again if the kernel refuses the lane.
+// mineSubmit queues one fix lane, recording its items with it. It drops
+// them again if the kernel rejects the lane, and keeps them when the submit
+// event goes dead, since a redrive of that event still creates the lane.
 func (c *Service) mineSubmit(o MineOptions, title, task, skill string, items []string, at int64) (string, error) {
 	cmd := supervisor.Command{Title: title, Task: task, Repo: o.Repo, Kind: lane.KindDev, Delivery: devlane.DeliverPR}
 	if err := supervisor.CheckAccount(c.S.DB, o.GH, cmd); err != nil {
@@ -164,15 +165,16 @@ func (c *Service) mineSubmit(o MineOptions, title, task, skill string, items []s
 	if err != nil {
 		return "", err
 	}
-	if v.Status == "rejected" || v.Status == "dead" {
+	switch v.Status {
+	case "rejected":
 		if err := store.DropMined(c.S.DB, id); err != nil {
 			return "", err
 		}
-		why := v.Result
-		if v.Status == "dead" {
-			why = v.LastError
-		}
-		return "", fmt.Errorf("the kernel refused lane %s: %s", id, why)
+		return "", fmt.Errorf("the kernel refused lane %s: %s; its evidence goes out again on the next run", id, v.Result)
+	case "dead":
+		// A redrive still creates the lane, so its evidence stays sent.
+		return "", fmt.Errorf("event %d for lane %s went dead: %s; fix the cause, then ak redrive %d to create the lane. "+
+			"Until then its evidence stays with that event and no run sends it again", ev, id, v.LastError, ev)
 	}
 	return id, nil
 }
