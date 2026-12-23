@@ -319,7 +319,7 @@ Another worker made a change for the task below. Review the change with fresh ey
 %s- Read the code around it, and run the tests or anything else that helps you judge it.
 - Do not commit, push or open a PR. The kernel removes this worktree when you finish.
 
-## What to look for
+%s## What to look for
 
 %s
 %s
@@ -334,7 +334,7 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 - blocked: you cannot review (a broken environment, say). Say why, then end your turn.
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
-`, l.ID, incarnation, strings.TrimSpace(l.Task), direction, l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, look, reviewDescription(l), request)
+`, l.ID, incarnation, strings.TrimSpace(l.Task), direction, l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), look, reviewDescription(l), request)
 }
 
 func reviewDescription(l *store.Lane) string {

@@ -91,7 +91,7 @@ func TestPlantedSubmoduleRunsNothing(t *testing.T) {
 	if d, err := Dirty(f.wt(wt)); err != nil || d != "" {
 		t.Errorf("dirty %q %v", d, err)
 	}
-	if _, err := Changes(f.wt(wt), "main"); err != nil {
+	if _, err := Changes(f.wt(wt), "ak/p", "main"); err != nil {
 		t.Error(err)
 	}
 	if _, _, err := Precheck(t.Context(), &store.Lane{Repo: f.repo, Worktree: wt, BaseBranch: "main", Branch: "ak/p"}); err != nil {

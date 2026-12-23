@@ -120,14 +120,11 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 		return outcome{}, err
 	}
 	// A worker that stops mid-rebase parks its lane with HEAD detached. The
-	// captain answering it should know, in the kernel's words, that the
-	// next run picks the rebase up.
+	// captain answering it should know, in the kernel's words and apart from
+	// the worker's, whether the next run picks the rebase up.
+	var parkNote string
 	if (kind == worker.NeedsDecision || kind == worker.Blocked) && l.Pack == lane.KindDev && l.Worktree != "" {
-		if p, err := devlane.PausedOp(sv.runCtx(), devlane.LaneWorktree(l)); err == nil && p.Kind != "" {
-			note := "\n\n(agent-kernel: " + p.String() + " is in progress in the worktree. The next run resumes it.)"
-			d.Question += note
-			d.Note += note
-		}
+		parkNote = devlane.ParkNote(sv.runCtx(), devlane.LaneWorktree(l), l.Branch)
 	}
 	return outcome{"run ended: " + kind, func(tx *sql.Tx) error {
 		if len(d.ThreadOutcomes) > 0 {
@@ -163,7 +160,7 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 				}
 			}
 			q := &store.Decision{LaneID: l.ID, RunID: r.ID, Question: d.Question, Options: d.Options,
-				Recommendation: d.Recommendation, CreatedAt: sv.now()}
+				Recommendation: d.Recommendation, CreatedAt: sv.now(), KernelNote: parkNote}
 			if err := store.InsertDecision(tx, q); err != nil {
 				return err
 			}
@@ -180,6 +177,11 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 			}
 		case worker.Blocked, worker.Fail:
 			l.OutcomeReason = d.Note
+			if parkNote != "" {
+				if err := sv.audit(tx, l, r.ID, ev.ID, "worktree", parkNote); err != nil {
+					return err
+				}
+			}
 		case worker.Complete:
 			if report {
 				// Nothing to verify or deliver: the findings are the result.

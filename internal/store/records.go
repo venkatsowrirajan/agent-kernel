@@ -468,6 +468,9 @@ type Decision struct {
 	VerdictID int64
 	Draft     string
 	Refusal   string // the hard rule that refused the judge's answer, and why: kernel text, unlike Draft
+	// KernelNote is what the kernel saw when the question was asked, such as
+	// a rebase paused in the worktree: kernel text, unlike Question.
+	KernelNote string
 	// AfterMessage is the seq of the lane's last message when the question
 	// was answered (0 for none), so answers and messages keep their order
 	// within a second. -1 for an answer recorded before it was kept.
@@ -488,8 +491,9 @@ func InsertDecision(q Q, d *Decision) error {
 	if d.Asker == "" {
 		d.Asker = AskerWorker
 	}
-	res, err := q.Exec(`INSERT INTO decisions (lane_id, run_id, question, options, recommendation, created_at, asker)
-		VALUES (?,?,?,?,?,?,?)`, d.LaneID, d.RunID, d.Question, string(opts), d.Recommendation, d.CreatedAt, d.Asker)
+	res, err := q.Exec(`INSERT INTO decisions (lane_id, run_id, question, options, recommendation, created_at, asker,
+		kernel_note) VALUES (?,?,?,?,?,?,?,?)`, d.LaneID, d.RunID, d.Question, string(opts), d.Recommendation,
+		d.CreatedAt, d.Asker, d.KernelNote)
 	if err != nil {
 		return err
 	}
@@ -506,7 +510,7 @@ func Decisions(q Q, laneID string, openOnly bool) ([]Decision, error) {
 
 func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 	rows, err := q.Query(`SELECT id, lane_id, run_id, question, options, recommendation, status, answer, created_at,
-		answered_at, held_until, verdict_id, draft, refusal, after_message, asker FROM decisions `+where, args...)
+		answered_at, held_until, verdict_id, draft, refusal, after_message, asker, kernel_note FROM decisions `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -516,7 +520,8 @@ func queryDecisions(q Q, where string, args ...any) ([]Decision, error) {
 		var d Decision
 		var opts string
 		if err := rows.Scan(&d.ID, &d.LaneID, &d.RunID, &d.Question, &opts, &d.Recommendation, &d.Status, &d.Answer,
-			&d.CreatedAt, &d.AnsweredAt, &d.HeldUntil, &d.VerdictID, &d.Draft, &d.Refusal, &d.AfterMessage, &d.Asker); err != nil {
+			&d.CreatedAt, &d.AnsweredAt, &d.HeldUntil, &d.VerdictID, &d.Draft, &d.Refusal, &d.AfterMessage, &d.Asker,
+			&d.KernelNote); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(opts), &d.Options)

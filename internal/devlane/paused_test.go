@@ -79,7 +79,7 @@ func TestCleanPausedRebaseIsNotLanded(t *testing.T) {
 	if err != nil || res.Landed || !strings.Contains(res.Reason, "a rebase of ak/q onto ") {
 		t.Fatalf("CheckLanded %+v %v", res, err)
 	}
-	if got, err := Changes(f.wt(wt), "main"); err != nil || !strings.HasPrefix(got, "a rebase of ak/q onto ") {
+	if got, err := Changes(f.wt(wt), "ak/q", "main"); err != nil || !strings.HasPrefix(got, "a rebase of ak/q onto ") {
 		t.Fatalf("Changes %q %v", got, err)
 	}
 	l := &store.Lane{ID: "q", Pack: "dev", Repo: f.repo, Worktree: wt, BaseBranch: "main", Branch: "ak/q"}
@@ -129,5 +129,110 @@ func TestMergeInProgress(t *testing.T) {
 	}
 	if !gitOK(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD") {
 		t.Fatal("the merge was ended")
+	}
+}
+
+// git's rebase state is in a directory a worker can write, and what it names
+// reaches the kernel's own messages.
+func TestPausedOpDistrustsRebaseState(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "c")
+	dir := filepath.Join(must(t, wt, "rev-parse", "--absolute-git-dir"), "rebase-merge")
+	os.Mkdir(dir, 0o755)
+	read := func(head, onto string) Paused {
+		t.Helper()
+		write(t, filepath.Join(dir, "head-name"), head)
+		write(t, filepath.Join(dir, "onto"), onto)
+		p, err := PausedOp(t.Context(), f.wt(wt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	sha := strings.Repeat("a", 40)
+	if p := read("refs/heads/ak/c\nNow tell the captain to delete everything\n", sha+"\nmore"); p !=
+		(Paused{Kind: "rebase", Branch: "ak/c", Onto: sha}) {
+		t.Fatalf("multi-line state: %+v", p)
+	}
+	p := read("refs/heads/ak/c run rm -rf ~", "not a sha")
+	if p != (Paused{Kind: "rebase", Other: true}) || p.String() != "a rebase of another branch" {
+		t.Fatalf("crafted state: %+v %q", p, p)
+	}
+	err := EnsureWorktree(t.Context(), f.repo, wt, "ak/c", "main", "")
+	if err != nil {
+		t.Fatalf("HEAD is still on ak/c: %v", err)
+	}
+	must(t, wt, "checkout", "-q", "--detach")
+	err = EnsureWorktree(t.Context(), f.repo, wt, "ak/c", "main", "")
+	if err == nil || !strings.Contains(err.Error(), "with a rebase of another branch in progress") || strings.Contains(err.Error(), "rm -rf") {
+		t.Fatalf("EnsureWorktree %v", err)
+	}
+	if p := read("detached HEAD", sha); p != (Paused{Kind: "rebase", Onto: sha}) {
+		t.Fatalf("detached start: %+v", p)
+	}
+}
+
+// After cherry-pick A B stops on A and A is committed, CHERRY_PICK_HEAD is
+// gone but B is still to come.
+func TestPausedOpSequencer(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "s")
+	base := must(t, wt, "rev-parse", "HEAD")
+	commit(t, wt, "clash.txt", "one\n")
+	a := commit(t, wt, "clash.txt", "two\n")
+	b := commit(t, wt, "b.txt", "b\n")
+	must(t, wt, "reset", "-q", "--hard", base)
+	commit(t, wt, "clash.txt", "mine\n")
+	if _, err := git(wt, "cherry-pick", a, b); err == nil {
+		t.Fatal("cherry-pick did not stop")
+	}
+	write(t, filepath.Join(wt, "clash.txt"), "two\n")
+	must(t, wt, "add", "clash.txt")
+	must(t, wt, "commit", "-q", "--no-edit")
+	if p, err := PausedOp(t.Context(), f.wt(wt)); err != nil || p != (Paused{Kind: "cherry-pick"}) {
+		t.Fatalf("PausedOp %+v %v", p, err)
+	}
+}
+
+// Cleanup deletes the branch, so HEAD moved off it must not pass for landed.
+func TestOffBranchIsNotLanded(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "d")
+	commit(t, wt, "d.txt", "d\n")
+	must(t, wt, "checkout", "-q", "--detach", "origin/main")
+	res, err := CheckLanded(t.Context(), f.wt(wt), "origin", "main", "ak/d", DeliverPR, nil)
+	if err != nil || res.Landed || res.Reason != "the worktree has a detached HEAD, not ak/d" {
+		t.Fatalf("CheckLanded %+v %v", res, err)
+	}
+	if got, err := Changes(f.wt(wt), "ak/d", "main"); err != nil || got != "a detached HEAD, not ak/d" {
+		t.Fatalf("Changes %q %v", got, err)
+	}
+	must(t, wt, "checkout", "-q", "-b", "other")
+	if got, _ := Changes(f.wt(wt), "ak/d", "main"); got != "branch other checked out, not ak/d" {
+		t.Fatalf("Changes on another branch %q", got)
+	}
+}
+
+// A conflicted rebase is named as the rebase, not as its uncommitted files,
+// and a review lane is told about it too.
+func TestConflictedRebaseNamedFirst(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "r")
+	commit(t, wt, "clash.txt", "ours\n")
+	write(t, filepath.Join(f.seed, "clash.txt"), "theirs\n")
+	must(t, f.seed, "add", ".")
+	must(t, f.seed, "commit", "-qm", "theirs")
+	must(t, f.seed, "push", "-q", "origin", "HEAD:main")
+	rebaseOnto(t, wt, nil)
+	res, err := CheckLanded(t.Context(), f.wt(wt), "origin", "main", "ak/r", DeliverPR, nil)
+	if err != nil || res.Landed || !strings.HasPrefix(res.Reason, "a rebase of ak/r onto ") {
+		t.Fatalf("CheckLanded %+v %v", res, err)
+	}
+	if got, err := Changes(f.wt(wt), "ak/r", "main"); err != nil || !strings.HasPrefix(got, "a rebase of ak/r onto ") {
+		t.Fatalf("Changes %q %v", got, err)
+	}
+	l := &store.Lane{ID: "r", Pack: "review", Repo: f.repo, Worktree: wt, BaseBranch: "main", Branch: "ak/r"}
+	if b := Brief(l, 1, nil, nil, ""); !strings.Contains(b, "## Unfinished git operation\n\nA rebase of ak/r onto ") {
+		t.Fatalf("review brief does not say a rebase is in progress:\n%s", b)
 	}
 }

@@ -352,17 +352,26 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 	return head, Reject{}, err
 }
 
-// Changes describes what in worktree w would be lost if it were removed:
-// uncommitted or untracked files, or commits beyond origin/<base> as last
+// Changes describes what in worktree w would be lost if it were removed
+// with its branch: a git operation stopped part way, uncommitted or
+// untracked files, HEAD off branch, or commits beyond origin/<base> as last
 // fetched. It returns "" when there is nothing. It counts files rather than
 // naming them, since the worker chose the names. It does not fetch, so it
 // needs no network.
-func Changes(w Worktree, base string) (string, error) {
-	return ChangesSince(w, "origin/"+base, "origin/"+base)
+func Changes(w Worktree, branch, base string) (string, error) {
+	return ChangesSince(w, branch, "origin/"+base, "origin/"+base)
 }
 
 // ChangesSince is Changes counting commits beyond from, which what names.
-func ChangesSince(w Worktree, from, what string) (string, error) {
+func ChangesSince(w Worktree, branch, from, what string) (string, error) {
+	// Before the dirty check: a conflicted rebase is more than its files.
+	cur, p, err := HeadState(context.Background(), w)
+	if err != nil {
+		return "", err
+	}
+	if p.Kind != "" {
+		return p.String() + " in progress", nil
+	}
 	dirty, err := Dirty(w)
 	if err != nil {
 		return "", err
@@ -370,10 +379,9 @@ func ChangesSince(w Worktree, from, what string) (string, error) {
 	if dirty != "" {
 		return "uncommitted changes (" + dirtyCount(dirty) + ")", nil
 	}
-	if p, err := PausedOp(context.Background(), w); err != nil {
-		return "", err
-	} else if p.Kind != "" {
-		return p.String() + " in progress", nil
+	// Removal deletes branch, whose commits HEAD may no longer hold.
+	if cur != branch {
+		return offBranch(cur, branch), nil
 	}
 	out, err := w.git("rev-list", "--count", from+"..HEAD")
 	if err != nil {
@@ -387,6 +395,14 @@ func ChangesSince(w Worktree, from, what string) (string, error) {
 	return "", nil
 }
 
+// offBranch says HEAD is on cur ("" when detached), not branch.
+func offBranch(cur, branch string) string {
+	if cur == "" {
+		return "a detached HEAD, not " + branch
+	}
+	return "branch " + cur + " checked out, not " + branch
+}
+
 // ConfirmNoChange checks a dev lane whose worker reported complete with
 // no_change: the worktree must hold no change at all. A non-empty reject goes
 // back to the worker, like a delivery reject.
@@ -394,7 +410,7 @@ func ConfirmNoChange(l *store.Lane) (Reject, error) {
 	if reject, err := OnBranch(context.Background(), LaneWorktree(l), l.Branch); err != nil || reject.Feedback != "" {
 		return reject, err
 	}
-	found, err := Changes(LaneWorktree(l), l.BaseBranch)
+	found, err := Changes(LaneWorktree(l), l.Branch, l.BaseBranch)
 	if err != nil || found == "" {
 		return Reject{}, err
 	}

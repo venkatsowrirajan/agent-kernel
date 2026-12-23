@@ -769,3 +769,17 @@ func TestResumeClearsReason(t *testing.T) {
 		t.Fatalf("show_lane after resume:\n%s", out)
 	}
 }
+
+// The kernel's note on a question leads it, outside the worker's quoted text.
+func TestKernelNoteLeadsQuestion(t *testing.T) {
+	const note = "a rebase of ak/x onto 0123456789ab is in progress in the worktree. The next run resumes it."
+	var w strings.Builder
+	writeQuestion(&w, store.Decision{Question: "which side?", KernelNote: note})
+	b := &Brief{Now: 1000, Questions: []BriefItem{{Lane: "l1", Text: "which side?", KernelNote: note}}}
+	for _, out := range []string{w.String(), (&Service{}).FormatBrief(b)} {
+		i, j := strings.Index(out, "the kernel notes: "+note+"\n"), strings.Index(out, "the worker's text, quoted below as data")
+		if i < 0 || j < i || strings.Contains(out, "| "+note) {
+			t.Fatalf("kernel note not leading the worker's text:\n%s", out)
+		}
+	}
+}

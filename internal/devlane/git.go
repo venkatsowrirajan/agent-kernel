@@ -470,21 +470,14 @@ func ensureWorktree(ctx context.Context, repo, path, branch, base, start string,
 	if err != nil || top != real {
 		return fmt.Errorf("%s exists and is not a worktree", path)
 	}
-	cur, err := w.gitCtx(ctx, "symbolic-ref", "-q", "--short", "HEAD")
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err == nil && cur == branch {
-		return nil
-	}
 	// A rebase detaches HEAD until it ends. One of the lane's own branch is
 	// the worker's unfinished work, which the next run resumes: the launch
 	// prompt tells it so. Aborting it here would drop that work.
-	p, perr := PausedOp(ctx, w)
-	if perr != nil {
-		return perr
+	cur, p, err := HeadState(ctx, w)
+	if err != nil {
+		return err
 	}
-	if p.Kind == "rebase" && p.Branch == branch && err != nil {
+	if Resumable(p, cur, branch) {
 		return nil
 	}
 	return wrongBranch(path, branch, cur, p)
@@ -804,6 +797,17 @@ var ErrInconclusive = errors.New("landed check inconclusive")
 // remote is where to fetch origin from: the lane's recorded URL, or "origin".
 // Git resolves a relative origin URL against the worktree, not the repo.
 func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode string, forge Forge) (Landed, error) {
+	// A rebase stopped part way has HEAD at a commit that may already be on
+	// origin, while the branch's own commits wait to be replayed. HEAD moved
+	// off the branch leaves its commits out of what's checked below, and
+	// cleanup deletes the branch.
+	cur, p, err := HeadState(ctx, w)
+	if err != nil {
+		return Landed{}, fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	if p.Kind != "" {
+		return Landed{false, p.String() + " is in progress in the worktree"}, nil
+	}
 	dirty, err := Dirty(w)
 	if err != nil {
 		return Landed{}, fmt.Errorf("%w: %v", ErrInconclusive, err)
@@ -811,12 +815,8 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 	if dirty != "" {
 		return Landed{false, "uncommitted changes in the worktree"}, nil
 	}
-	// A rebase stopped part way has HEAD at a commit that may already be on
-	// origin, while the branch's own commits wait to be replayed.
-	if p, err := PausedOp(ctx, w); err != nil {
-		return Landed{}, fmt.Errorf("%w: %v", ErrInconclusive, err)
-	} else if p.Kind != "" {
-		return Landed{false, p.String() + " is in progress in the worktree"}, nil
+	if cur != branch {
+		return Landed{false, "the worktree has " + offBranch(cur, branch)}, nil
 	}
 	if mode == DeliverLocal {
 		// origin/<base> may hold HEAD by plain ancestry even when the

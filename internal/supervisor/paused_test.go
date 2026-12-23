@@ -66,7 +66,9 @@ func TestParkedMidRebaseRelaunches(t *testing.T) {
 		git(t, wt, "add", "clash.txt") // a partial resolution, staged
 	})
 	qs, _ := store.Decisions(e.sv.S.DB, id, false)
-	if len(qs) != 1 || !strings.Contains(qs[0].Question, "(agent-kernel: a rebase of ak/"+id+" onto "+onto[:12]+" is in progress in the worktree. The next run resumes it.)") {
+	// The kernel's note stays out of the worker's text.
+	if len(qs) != 1 || qs[0].Question != "Which side wins?" ||
+		qs[0].KernelNote != "a rebase of ak/"+id+" onto "+onto[:12]+" is in progress in the worktree. The next run resumes it." {
 		t.Fatalf("question does not say the rebase is paused: %+v", qs)
 	}
 	e.want(id, "running")
@@ -128,6 +130,14 @@ func TestRebaseOfAnotherBranchFailsLaunch(t *testing.T) {
 		git(t, wt, "checkout", "-q", "-b", "side")
 		stopsOnConflict(t, wt, "rebase", onto)
 	})
+	// The captain answering was told the launch would fail, and why.
+	qs, _ := store.Decisions(e.sv.S.DB, id, false)
+	if len(qs) != 1 || !strings.HasPrefix(qs[0].KernelNote, "a rebase of side onto ") ||
+		!strings.Contains(qs[0].KernelNote, "HEAD is detached, not ak/"+id+", so the next launch fails.") ||
+		!strings.Contains(qs[0].KernelNote, " rebase --abort (which drops its progress)") ||
+		strings.Contains(qs[0].KernelNote, "resumes") {
+		t.Fatalf("kernel note %+v", qs)
+	}
 	l := e.want(id, "failed")
 	if !strings.Contains(l.OutcomeReason, "with a rebase of side onto") || !strings.Contains(l.OutcomeReason, "rebase --abort") {
 		t.Fatalf("reason %q", l.OutcomeReason)

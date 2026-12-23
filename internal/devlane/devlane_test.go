@@ -1117,7 +1117,7 @@ func TestChangesAndConfirmNoChange(t *testing.T) {
 	f := newFixture(t)
 	wt := f.worktree(t, "n")
 	l := &store.Lane{ID: "n", Repo: f.repo, Worktree: wt, BaseBranch: "main", Branch: "ak/n"}
-	if got, err := Changes(f.wt(wt), "main"); err != nil || got != "" {
+	if got, err := Changes(f.wt(wt), "ak/n", "main"); err != nil || got != "" {
 		t.Fatalf("fresh worktree: %q %v", got, err)
 	}
 	if rej, err := ConfirmNoChange(l); err != nil || rej != (Reject{}) {
@@ -1126,7 +1126,7 @@ func TestChangesAndConfirmNoChange(t *testing.T) {
 	write(t, filepath.Join(wt, "scratch.txt"), "x")
 	// File names are the worker's: the worker sees them, the reason only
 	// counts them.
-	if got, _ := Changes(f.wt(wt), "main"); got != "uncommitted changes (1 file)" {
+	if got, _ := Changes(f.wt(wt), "ak/n", "main"); got != "uncommitted changes (1 file)" {
 		t.Fatalf("untracked file: %q", got)
 	}
 	if rej, _ := ConfirmNoChange(l); !strings.Contains(rej.Feedback, "?? scratch.txt") ||
@@ -1137,7 +1137,7 @@ func TestChangesAndConfirmNoChange(t *testing.T) {
 	for i := range 2 * maxDirty {
 		write(t, filepath.Join(wt, "gen", fmt.Sprint(i)), "x")
 	}
-	if got, _ := Changes(f.wt(wt), "main"); got != fmt.Sprintf("uncommitted changes (%d files)", 2*maxDirty+1) {
+	if got, _ := Changes(f.wt(wt), "ak/n", "main"); got != fmt.Sprintf("uncommitted changes (%d files)", 2*maxDirty+1) {
 		t.Fatalf("many untracked files: %q", got)
 	}
 	if rej, _ := ConfirmNoChange(l); strings.Count(rej.Feedback, "\n") != maxDirty+2 ||
@@ -1147,13 +1147,13 @@ func TestChangesAndConfirmNoChange(t *testing.T) {
 	os.RemoveAll(filepath.Join(wt, "gen"))
 	must(t, wt, "add", ".")
 	must(t, wt, "commit", "-qm", "x")
-	if got, _ := Changes(f.wt(wt), "main"); got != "1 commit(s) beyond origin/main" {
+	if got, _ := Changes(f.wt(wt), "ak/n", "main"); got != "1 commit(s) beyond origin/main" {
 		t.Fatalf("commit: %q", got)
 	}
 	if rej, err := ConfirmNoChange(l); err != nil || !strings.Contains(rej.Feedback, "no change is needed, but the worktree has 1 commit") {
 		t.Fatalf("commit: %q %v", rej, err)
 	}
-	if _, err := Changes(f.wt(filepath.Join(f.tmp, "gone")), "main"); err == nil {
+	if _, err := Changes(f.wt(filepath.Join(f.tmp, "gone")), "ak/gone", "main"); err == nil {
 		t.Fatal("a missing worktree must be an error, not unchanged")
 	}
 	gone := &store.Lane{ID: "g", Worktree: filepath.Join(f.tmp, "gone"), BaseBranch: "main"}
@@ -1186,7 +1186,7 @@ func TestGitIgnoresRepoEnv(t *testing.T) {
 	write(t, filepath.Join(other, "stray.txt"), "x")
 	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
 	t.Setenv("GIT_WORK_TREE", other)
-	if got, err := Changes(f.wt(wt), "main"); err != nil || got != "" {
+	if got, err := Changes(f.wt(wt), "ak/g", "main"); err != nil || got != "" {
 		t.Fatalf("changes %q %v", got, err)
 	}
 }
