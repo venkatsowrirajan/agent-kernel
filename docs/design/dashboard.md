@@ -5,7 +5,7 @@
 
 ## What and why
 
-`ak dash` is a web page that the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision shows as a card with its options, a recommendation that names who made it, a box to type your own answer, and two bars, confidence and risk. The tabs are Decisions (home), Lanes, Memory and Admin (P1). The Decisions and Memory tabs follow an approved mock, which we'll polish during the build. It has to work on a phone-sized screen.
+`ak dash` is a web page that the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision shows as a card with its options, a recommendation that names who made it, a box to type your own answer, and two bars, confidence and risk. The tabs are Decisions (home), Lanes, Memory and Admin (P1). The Decisions and Memory tabs follow an approved [mock](mocks/README.md), which we'll polish during the build. It has to work on a phone-sized screen.
 
 Chat stays the main interface, but it's slow for this. With 20 live lanes you ask `list_lanes`, `show_lane` and `needs_attention`, and decisions end up scattered across the model's replies with nothing saying how much is at stake. VISION.md already asks for the page: "a second place to see the same state and act on it, answering questions and discarding lanes included" (`VISION.md:62`). The architecture table lists it as planned (`docs/architecture.md:126`).
 
@@ -218,7 +218,7 @@ Each phase is one PR of at most about 1,000 changed lines, tests included. Line 
 | 8b | Cost (later): `runs.transcript`, the reader, the price table | 700 |
 | 9 | User docs | 300 |
 
-Each UI phase (3b and every later one that renders a page) starts from a mock the user approved. Decisions and Memory have one. Lanes and Admin need theirs approved first. Phases 1 to 4 give a working Decisions page, and each later phase stands alone. A desktop timeline on the lane page could follow as its own phase. Phase 8a needs `Manifest` from app platform phase A1.
+Each UI phase (3b and every later one that renders a page) starts from a mock the user approved. Decisions and Memory have one. Lanes and Admin need theirs approved first. Their drafts sit with the approved ones in [mocks](mocks/README.md). Phases 1 to 4 give a working Decisions page, and each later phase stands alone. A desktop timeline on the lane page could follow as its own phase. Phase 8a needs `Manifest` from app platform phase A1.
 
 ## Tests
 

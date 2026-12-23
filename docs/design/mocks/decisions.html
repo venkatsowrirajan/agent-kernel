@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Decisions</title><link rel="stylesheet" href="dash.css"></head><body>
+<header>
+  <span class="brand">agent-kernel</span>
+  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm"><span class="dot warn"></span>away until 00:40</span><span class="hide-sm">6 workers busy</span></span>
+  <nav><a class="on" href="#">Decisions<span class="count">4</span></a><a href="#">Lanes</a><a href="#">Memory</a><a href="#">Admin</a><a href="#">Map</a></nav>
+</header>
+<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<main>
+<div class="toolbar"><h1>Waiting on you</h1>
+  <span class="chip on">All 4</span><span class="chip">Questions 1</span><span class="chip">PRs 1</span><span class="chip">Memory 1</span><span class="chip">Failures 1</span></div>
+<div class="grid">
+
+<div class="card urgent">
+  <div class="kind">Worker question · blocks the lane</div>
+  <div class="title">Corpus Lens: which ownership policy wins the rebase?</div>
+  <div class="meta">mai-data-pipelines · lane l532ed4 · <a href="#">PR #12119</a> · asked 2h ago · 4 of 5 fix rounds used</div>
+  <div class="bars">
+    <span class="bar">Risk <span class="seg md"><i></i><i></i><i></i></span><b>medium</b> · an answer changes the lane's plan</span>
+    <span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> · no judge on this repo</span>
+  </div>
+  <blockquote class="untrusted" data-who="worker's words">Upstream 303be4c26e9 sets submitted_by_this_run from a timestamp. Our branch follows your earlier ruling: cancel only when the gateway returns this run's submitter. These are incompatible behaviors.</blockquote>
+  <ul class="opts">
+    <li class="opt rec"><input type="radio" name="q1" checked><div>Keep your ruling: exact submitter equality <span class="badge rec">recommended</span><span class="badge src">worker's pick</span></div>
+      <div class="bars"><span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span>low · keeps the current rule</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+    <li class="opt"><input type="radio" name="q1"><div>Take upstream's timestamp policy, drop our submitter code</div>
+      <div class="bars"><span class="bar">Risk <span class="seg md"><i></i><i></i><i></i></span>medium · reverses an earlier ruling</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+    <li class="opt"><input type="radio" name="q1"><div>Keep both fields, cancel only on exact submitter</div>
+      <div class="bars"><span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span>low · keeps the current rule</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+  </ul>
+  <textarea placeholder="Change an option or tell the worker something else (optional)"></textarea>
+  <div class="actions"><button class="primary">Answer</button><button>Steer only</button><button>Pause lane</button></div>
+</div>
+
+<div class="card">
+  <div class="kind">PR ready for you</div>
+  <div class="title">Record which captain session drives the kernel</div>
+  <div class="meta">agent-kernel · lane l493cdf · <a href="#">PR #279</a> · +412 −38 · ready 12m ago</div>
+  <div class="bars">
+    <span class="bar">Risk <span class="seg hi"><i></i><i></i><i></i></span><b>high</b> · merging is outward-facing</span>
+    <span class="bar">Confidence <span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> · CI green, reviewer approved, no blocking finding</span>
+  </div>
+  <ul class="opts">
+    <li class="opt rec"><input type="radio" name="q2" checked><div>Review the diff, then merge on GitHub <span class="badge rec">recommended</span><span class="badge src">kernel rule</span></div>
+      <div class="bars"><span class="bar">Risk <span class="seg hi"><i></i><i></i><i></i></span>high · outward-facing</span><span class="bar">Confidence <span class="seg c-hi"><i></i><i></i><i></i></span>high · all gates hold</span></div><div class="why">All gates hold on head 3f9c1e2. The kernel won't merge it for you.</div></li>
+    <li class="opt"><input type="radio" name="q2"><div>Send it back with a note</div>
+      <div class="bars"><span class="bar">Risk <span class="seg md"><i></i><i></i><i></i></span>medium · another full run</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown</span></div></li>
+  </ul>
+  <textarea placeholder="Note for the worker (optional)"></textarea>
+  <div class="actions"><button class="primary">Open PR</button><button>Send back</button></div>
+</div>
+
+<div class="card">
+  <div class="kind">Memory note from a worker</div>
+  <div class="title">Confirm before later workers see it?</div>
+  <div class="meta">agent-kernel repo · note #65 · from lane lec22aa · 5m ago · cites internal/store/store.go:193</div>
+  <div class="bars">
+    <span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span><b>low</b> · forget archives, it can come back</span>
+    <span class="bar">Confidence <span class="seg c-md"><i></i><i></i><i></i></span><b>medium</b> · citation resolves on main</span>
+  </div>
+  <blockquote class="untrusted" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
+  <div class="actions"><button class="primary">Confirm</button><button>Edit</button><button class="danger">Forget</button></div>
+</div>
+
+<div class="card">
+  <div class="kind">Dead event</div>
+  <div class="title">PR follow-up failed 3 times</div>
+  <div class="meta">yolo · lane l2bfefd · event 16588 · 25m ago</div>
+  <div class="bars">
+    <span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span><b>low</b> · a redrive repeats a recorded step</span>
+    <span class="bar">Confidence <span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> · same error 3 times</span>
+  </div>
+  <blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
+  <div class="actions"><button class="primary">Redrive</button><button>Open lane</button></div>
+</div>
+
+</div>
+<p class="note">Mock data. Bars: risk comes from kernel rules only. Confidence comes from checks, CI, the reviewer and the judge, and reads "unknown" without them. Worker text is always quoted and labeled.</p>
+</main></body></html>
