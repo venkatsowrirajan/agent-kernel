@@ -142,6 +142,10 @@ Captain:
   mcp-captain [-no-autostart] [-session-backend B]
                             captain MCP server on stdio, for Claude Code or
                             Copilot CLI; starts a supervisor if none is running
+  dash [-addr 127.0.0.1:0] [-open]
+                            serve a read-only dashboard on localhost; prints a
+                            one-use login address (-open opens it in your
+                            browser without putting it in argv)
   doctor [-live] [-json]    check this machine can run lanes, including whether
                             a worker would be logged in (-live sends a test prompt),
                             and list registered repos below the quality floor
@@ -255,6 +259,8 @@ func main() {
 		sessionContext(args, os.Stdin, os.Stdout) // never fails the session
 	case "doctor":
 		err = doctor(args)
+	case "dash":
+		err = dashCmd(args)
 	case "version":
 		err = versionCmd()
 	case "help", "-h", "--help":

@@ -6,6 +6,7 @@ Everything the tools do is also a command. The plugin doesn't need any of them, 
 CGO_ENABLED=0 go build -o bin/ak ./cmd/ak
 bin/ak version                     # ak and Claude Code versions, and whether that one is verified
 bin/ak doctor                      # the same checks as check_setup, plus repos below the quality floor
+bin/ak dash                        # a read-only dashboard on localhost; prints a one-use login address
 bin/ak supervise &                 # the one supervisor per AK_HOME
 bin/ak submit -repo ~/src/app "Fix the flaky retry test in pkg/client"
 bin/ak status                      # whether the supervisor runs, then lanes, activity, open questions, PR links
@@ -37,6 +38,12 @@ bin/ak repo remove web
 `ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output. `ak session-context prompt` and `ak session-context compact` are its Copilot CLI hooks on `userPromptSubmitted` and `preCompact`. The first prints the same text as Copilot hook output once per session, and the second makes the next prompt print it again.
 
 The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` and `events`. Each command is written to the database as an event, and the CLI waits for the supervisor's verdict. With no supervisor running it stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo` and `repo` write to the database directly and need no supervisor.
+
+## dash
+
+`ak dash [-addr 127.0.0.1:0] [-open]` serves the dashboard on a loopback address and runs until you stop it. It prints a login address with a token that works once, within 2 minutes. Opening it sets a cookie for this port, and every later page needs that cookie. `-open` writes a 0600 redirect page under `$AK_HOME/dash/` and opens that in your browser, so the token never shows in a process's argv. The page is deleted once you log in, or after 2 minutes. `-addr` must be a loopback address, and port 0 picks a free one.
+
+The dashboard never writes `ak.db`, takes the leader lock or ticks, and works with no supervisor, saying so on the page. It refuses any request whose `Host` isn't a loopback name with its port, so a forward that rewrites `Host` doesn't work, but an SSH forward does. A restart makes new secrets, so reopen the new address it prints. Anyone with an account on the machine can reach the port, so don't run it on a shared host. For now the page shows only whether a supervisor runs. [The design](design/dashboard.md) says what comes next.
 
 ## submit
 
