@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 // lclient speaks JSON-RPC to the plugin's launcher, plugins/agent-kernel/scripts/ak-mcp,
@@ -50,7 +50,7 @@ func newLaunchEnv(t *testing.T, bin string) *launchEnv {
 	os.MkdirAll(filepath.Dir(e.script), 0o755)
 	os.WriteFile(e.script, b, 0o755)
 	os.MkdirAll(filepath.Join(e.src, "cmd", "ak"), 0o755)
-	os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module github.com/venkata91/agent-kernel\n\ngo 1.26\n"), 0o644)
+	os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module github.com/venkatsowrirajan/agent-kernel\n\ngo 1.26\n"), 0o644)
 	goBin := filepath.Join(dir, "gobin")
 	os.MkdirAll(goBin, 0o755)
 	os.WriteFile(filepath.Join(goBin, "go"), []byte(`#!/bin/sh
@@ -364,6 +364,26 @@ func TestLauncher(t *testing.T) {
 		c := e.start(t, "AK_SRC="+e.src, "AK_GO="+filepath.Join(e.dir, "no-such-go"))
 		out, _ := c.call("check_setup")
 		must(t, out, "AK_GO is set to "+filepath.Join(e.dir, "no-such-go")+", where there is no go command", "https://go.dev/dl")
+	})
+
+	// A source names the module either way: clones from before the owner
+	// rename still say venkata91. Any other module is not the plugin's source.
+	t.Run("module paths", func(t *testing.T) {
+		for mod, ok := range map[string]bool{
+			"github.com/venkatsowrirajan/agent-kernel": true,
+			"github.com/venkata91/agent-kernel":        true,
+			"github.com/someone/agent-kernel":          false,
+		} {
+			e := newLaunchEnv(t, bin)
+			os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module "+mod+"\n\ngo 1.26\n"), 0o644)
+			c := e.start(t, "AK_SRC="+e.src, "AK_GO="+filepath.Join(e.dir, "no-such-go"))
+			out, _ := c.call("check_setup")
+			if ok {
+				must(t, out, "where there is no go command")
+			} else {
+				must(t, out, "could not find its own source")
+			}
+		}
 	})
 
 	t.Run("build fails", func(t *testing.T) {

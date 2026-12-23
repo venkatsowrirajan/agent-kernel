@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 )
 
 func TestSendEnv(t *testing.T) {

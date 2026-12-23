@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // A closed lane older than the newest closed ones in scope still shows its

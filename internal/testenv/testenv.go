@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 )
 
 // ScrubAK removes inherited kernel configuration before m.Run. Keep names

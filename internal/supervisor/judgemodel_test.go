@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/copilot"
-	"github.com/venkata91/agent-kernel/internal/adapter/stub"
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // judgeCaps can run a judge: it picks the model and drops built-in tools.

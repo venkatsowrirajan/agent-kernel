@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 )
 
 // The user's filter and merge drivers run in the lane worktree, so they can

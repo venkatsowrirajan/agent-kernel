@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // RepoChange changes a repo's check settings; the zero value changes nothing.

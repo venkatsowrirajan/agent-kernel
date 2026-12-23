@@ -11,7 +11,7 @@ ak skills show
 ak skills unpin
 ```
 
-From chat, the captain tool `pin_skills` does the same, with `tag` and an optional `repo`. With no tag it reports the pin, and with `unpin: true` it clears it. The default repo is https://github.com/venkata91/software-factory-skills. A `repo` that is a local path is saved as an absolute path, since the supervisor runs git from another dir. A URL is saved as given.
+From chat, the captain tool `pin_skills` does the same, with `tag` and an optional `repo`. With no tag it reports the pin, and with `unpin: true` it clears it. The default repo is https://github.com/venkatsowrirajan/software-factory-skills. A `repo` that is a local path is saved as an absolute path, since the supervisor runs git from another dir. A URL is saved as given.
 
 A pin resolves the tag to a commit with `git ls-remote`, clones that commit to `$AK_HOME/skills/<tag>-<sha12>`, named by the tag and the first 12 characters of the commit so two versions of one tag never share a dir, and checks that `plugins/factory-worker/skills/*/SKILL.md` exists, each with a `name` and a `description`. If `plugins/factory-reviewer` exists, it must also have skills with valid frontmatter. Its absence is allowed. The pin is saved only if those checks pass. It lives in the store's meta table as `skills_pin`, with `reviewer` set to `present` or `absent`. Known worker-only pins need no clone access for report and review launches, even if the clone is missing or changed. Older pin records without that field still need the clone inspected.
 

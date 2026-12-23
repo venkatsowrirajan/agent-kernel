@@ -34,7 +34,7 @@ type key struct{ pkg, test string }
 
 func main() {
 	allowPath := flag.String("allow", "", "file listing the tests allowed to skip")
-	module := flag.String("module", "github.com/venkata91/agent-kernel", "module path stripped from package names")
+	module := flag.String("module", "github.com/venkatsowrirajan/agent-kernel", "module path stripped from package names")
 	flag.Parse()
 	allow := map[key]bool{}
 	if *allowPath != "" {

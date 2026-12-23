@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/venkata91/agent-kernel/internal/memory"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo string) error {

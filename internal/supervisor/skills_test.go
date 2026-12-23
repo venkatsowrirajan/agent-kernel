@@ -10,14 +10,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/claude"
-	"github.com/venkata91/agent-kernel/internal/adapter/copilot"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/skills"
-	"github.com/venkata91/agent-kernel/internal/skills/skillstest"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // good is the version of tag good at sha, enough to name its clone.

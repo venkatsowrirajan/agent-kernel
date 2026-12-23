@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // errPreparing is a launch waiting on its lane's worktree, which a prepJob

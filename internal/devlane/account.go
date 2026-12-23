@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/venkata91/agent-kernel/internal/gitenv"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // A repo's account is the gh login the kernel's own GitHub calls for it run

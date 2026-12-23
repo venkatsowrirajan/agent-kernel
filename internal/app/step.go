@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/venkata91/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 )
 
 // StepKind is what an app decides a lane does next. The kernel turns it into

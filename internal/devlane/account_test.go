@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // TestAccountPlumbing runs the kernel's git push and gh calls for a
@@ -215,10 +215,10 @@ func TestCheckAccount(t *testing.T) {
 	write(t, filepath.Join(dir, "accounts", "alice"), "tok-a\n")
 	write(t, filepath.Join(dir, "accounts", "carol"), "tok-c\n")
 	write(t, filepath.Join(dir, "push", "tok-a"), "")
-	const origin = "git@github.com:venkata91/agent-kernel.git"
+	const origin = "git@github.com:venkatsowrirajan/agent-kernel.git"
 	for account, want := range map[string]string{
 		"alice": "",
-		"carol": "account carol cannot push to venkata91/agent-kernel",
+		"carol": "account carol cannot push to venkatsowrirajan/agent-kernel",
 		"bob":   "no gh login for account bob on github.com",
 	} {
 		err := CheckAccount(t.Context(), bin, account, origin)
@@ -258,7 +258,7 @@ func TestCheckAccount(t *testing.T) {
 		t.Errorf("not found: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "tokens.log")); !strings.Contains(string(b),
-		"tok-a api --hostname github.com repos/venkata91/agent-kernel --jq .permissions.push") {
+		"tok-a api --hostname github.com repos/venkatsowrirajan/agent-kernel --jq .permissions.push") {
 		t.Errorf("tokens.log:\n%s", b)
 	}
 }

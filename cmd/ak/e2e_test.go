@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/captain"
-	"github.com/venkata91/agent-kernel/internal/session"
-	"github.com/venkata91/agent-kernel/internal/skills/skillstest"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 func TestEndToEndTmux(t *testing.T) {

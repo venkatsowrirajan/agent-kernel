@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/bearings"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func TestDetectCaptain(t *testing.T) {

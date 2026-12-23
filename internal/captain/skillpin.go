@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/skills"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // submitSkills checks only the setup's adapter here. The supervisor checks

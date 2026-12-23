@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Set is the memory a worker on one repo starts with.

@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/gitenv"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // env is this process's environment without the variables that override -C,

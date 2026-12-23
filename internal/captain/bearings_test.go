@@ -9,8 +9,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/venkata91/agent-kernel/internal/bearings"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func TestBearingsIncludesOpenTodos(t *testing.T) {

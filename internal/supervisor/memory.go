@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/memory"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // repoKey is memory.LaneKey, or "" when it has none; the worker then gets the

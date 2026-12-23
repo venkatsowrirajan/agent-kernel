@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 )
 
 func TestPassEnv(t *testing.T) {

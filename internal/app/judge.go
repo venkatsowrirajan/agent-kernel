@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Decision is one of the kernel's judge decisions, as a policy sees it.

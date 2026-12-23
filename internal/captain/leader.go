@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/lock"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Leader returns the live supervisor of home, or nil. It reads the owner

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 )
 
 // With a judge block, show_lane lists the rule tier's verdicts and its

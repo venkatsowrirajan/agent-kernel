@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/agy"
-	"github.com/venkata91/agent-kernel/internal/adapter/claude"
-	"github.com/venkata91/agent-kernel/internal/adapter/copilot"
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/memory"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 func reviewJudge(l *store.Lane, views []supervisor.LaneView) (string, error) {

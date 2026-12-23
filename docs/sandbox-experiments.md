@@ -84,7 +84,7 @@ I reran L1 to L10 with the hardened seccomp filter from R1, and again with R11's
 
 ## Review follow-ups
 
-The review and five re-reviews of https://github.com/venkata91/agent-kernel/pull/88 found the problems below. I reran each one here in fresh scratch repos. The kernel's side ran `git` with an empty environment (`env -i PATH=... GIT_CONFIG_NOSYSTEM=1 HOME=<scratch>`).
+The review and five re-reviews of https://github.com/venkatsowrirajan/agent-kernel/pull/88 found the problems below. I reran each one here in fresh scratch repos. The kernel's side ran `git` with an empty environment (`env -i PATH=... GIT_CONFIG_NOSYSTEM=1 HOME=<scratch>`).
 
 `sockprobe` (source below) gets an `AF_UNIX` socket three ways, through libc `socket()`, through the i386 `int 0x80` entry (socket is 359 there) and through io_uring's `IORING_OP_SOCKET`. It then connects each one to a host listener that answers `reached-host-socket`, standing in for the tmux socket.
 

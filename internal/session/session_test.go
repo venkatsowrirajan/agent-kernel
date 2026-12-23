@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 func TestTmuxIgnoresUserConfig(t *testing.T) {

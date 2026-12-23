@@ -18,8 +18,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Change is an app's database writes for one step. The kernel runs it in the

@@ -3,8 +3,8 @@ package supervisor
 import (
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // The app's I/O runs before its Change commits. A supervisor that dies

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 // liveHc returns an Hc on a scratch core named by AK_HC_LIVE_SESSION and

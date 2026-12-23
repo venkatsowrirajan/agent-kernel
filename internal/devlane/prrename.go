@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // PRIdentity is a forge that can prove two URLs name the same PR.

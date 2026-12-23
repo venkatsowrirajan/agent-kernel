@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 // boardServer starts a scratch tmux server standing in for the user's, with

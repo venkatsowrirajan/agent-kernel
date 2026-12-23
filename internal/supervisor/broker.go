@@ -3,8 +3,8 @@ package supervisor
 import (
 	"os"
 
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // listen starts the broker for a run's worker side (see worker.Listen), if

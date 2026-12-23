@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // A worktree still being made doesn't hold up the tick. Its lane holds a

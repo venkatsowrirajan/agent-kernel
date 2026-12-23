@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/session"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // boardEvery is seconds between full board syncs when nothing changed, so

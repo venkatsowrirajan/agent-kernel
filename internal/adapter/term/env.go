@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 )
 
 // ParentSessionVars mark the Claude Code or Copilot CLI session the kernel was

@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/session"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // boardTargets are where the board can show workers, with each target's

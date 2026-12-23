@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func (sv *Supervisor) readPR(ctx context.Context, l *store.Lane, w devlane.PRWatcher) (*devlane.PRStatus, error) {

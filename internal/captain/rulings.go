@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // laneRulings lists the rulings a lane's workers made, for show_lane.

@@ -1,6 +1,6 @@
 package captain
 
-import "github.com/venkata91/agent-kernel/internal/bearings"
+import "github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 
 // Bearings reads the whole current state without starting a supervisor,
 // contacting the forge or advancing the catch-up mark.

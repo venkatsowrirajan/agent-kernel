@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/hcfake"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/hcfake"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // fakeHc returns an Hc wired to the fake, with a listening socket standing in

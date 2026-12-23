@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 )
 
 // WorkerHome is the COPILOT_HOME of a run that loads a skills pack. It is

@@ -3,7 +3,7 @@ package claude
 import (
 	"os"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 )
 
 // DefaultPassEnv names the variables Claude Code takes its login and API

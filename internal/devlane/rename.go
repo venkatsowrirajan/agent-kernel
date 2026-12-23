@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func githubSlug(origin string) string {

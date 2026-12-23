@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 func TestMain(m *testing.M) {

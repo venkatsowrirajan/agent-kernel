@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 )
 
 // slowVersion is a stub whose version read waits for gate, and which names
