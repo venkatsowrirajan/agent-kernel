@@ -204,6 +204,38 @@ func TestEnvHas(t *testing.T) {
 	}
 }
 
+// A symlink into the user's kernel home, or out of the test home, doesn't
+// fool the checks.
+func TestWithinSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	kernel, other := filepath.Join(dir, "kernel"), filepath.Join(dir, "other")
+	for _, d := range []string{kernel, other} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(kernel, link); err != nil {
+		t.Fatal(err)
+	}
+	if !within(kernel, filepath.Join(link, "tmp", "home")) {
+		t.Fatal("a path through a symlink into the kernel home is not inside it")
+	}
+	h := &Home{Dir: filepath.Join(other, "home")}
+	if err := os.Mkdir(h.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(h.Dir, "out")
+	if err := os.Symlink(kernel, out); err != nil {
+		t.Fatal(err)
+	}
+	ft := &fakeTB{TB: t}
+	ft.run(func() { h.CheckDB(ft, filepath.Join(out, "ak.db")) })
+	if !strings.Contains(ft.msg, "is not under the test home") {
+		t.Fatalf("CheckDB took a symlink out of the home: %q", ft.msg)
+	}
+}
+
 func TestWithin(t *testing.T) {
 	for path, want := range map[string]bool{"/h/ak.db": true, "/h": true, "/h2/ak.db": false, "/ak.db": false} {
 		if within("/h", path) != want {

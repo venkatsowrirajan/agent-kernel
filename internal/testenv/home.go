@@ -28,6 +28,7 @@ type Home struct {
 func NewHome(t testing.TB) *Home {
 	t.Helper()
 	h := &Home{Dir: filepath.Join(t.TempDir(), "home")}
+	// Without a $HOME there is no ~/.agent-kernel to land in.
 	if real, err := os.UserHomeDir(); err == nil && within(filepath.Join(real, ".agent-kernel"), h.Dir) {
 		t.Fatalf("test home %s is inside the user's kernel home", h.Dir)
 	}
@@ -45,15 +46,35 @@ func (h *Home) DBPath() string { return filepath.Join(h.Dir, "ak.db") }
 // another home.
 func (h *Home) CheckDB(t testing.TB, path string) {
 	t.Helper()
-	abs, err := filepath.Abs(path)
-	if err != nil || !within(h.Dir, abs) {
+	if !within(h.Dir, path) {
 		t.Fatalf("database %s is not under the test home %s", path, h.Dir)
 	}
 }
 
+// within says whether path lies in dir, after both resolve their symlinks,
+// so a symlinked TMPDIR or DB path can't hide where a file really is.
 func within(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
+	rel, err := filepath.Rel(resolve(dir), resolve(path))
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// resolve makes path absolute and resolves the symlinks in its longest
+// existing prefix. The rest need not exist yet.
+func resolve(path string) string {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	var rest []string
+	for p := path; ; p = filepath.Dir(p) {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(append([]string{real}, rest...)...)
+		}
+		if filepath.Dir(p) == p {
+			return path
+		}
+		rest = append([]string{filepath.Base(p)}, rest...)
+	}
 }
 
 // readyLine is what `ak supervise` prints once supervisor.Open has returned,
