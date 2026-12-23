@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,14 @@ import (
 // dashCmd serves the dashboard on a loopback address until interrupted. It
 // never writes ak.db, takes the leader lock or ticks.
 func dashCmd(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runDash(ctx, args, launch, os.Stdout)
+}
+
+// runDash is dashCmd until ctx ends, with the browser launcher and output
+// passed in for tests.
+func runDash(ctx context.Context, args []string, launch func([]string) error, out io.Writer) error {
 	fs := flag.NewFlagSet("dash", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:0", "loopback address to serve on (port 0 picks a free one)")
 	open := fs.Bool("open", false, "open the dashboard in your browser")
@@ -37,6 +46,11 @@ func dashCmd(args []string) error {
 	}
 	defer ln.Close()
 	var opener *dash.Opener
+	defer func() {
+		if opener != nil {
+			opener.Remove() // Ctrl-C or SIGTERM before anyone logged in
+		}
+	}()
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
 		OnLogin: func() {
@@ -44,21 +58,23 @@ func dashCmd(args []string) error {
 				opener.Remove()
 			}
 		},
-	}, ln.Addr().(*net.TCPAddr).Port)
+	}, ln.Addr().(*net.TCPAddr))
 	if err != nil {
 		return err
 	}
 
 	url := srv.LoginURL()
-	fmt.Printf("ak dash: open %s (good once, for %s)\n", url, dash.TokenTTL)
 	if *open {
-		if opener, err = openBrowser(h, url, launch); err != nil {
+		if opener, err = openBrowser(h, url, launch); err == nil {
+			fmt.Fprintf(out, "ak dash: opened the dashboard in your browser; it serves on %s\n", ln.Addr())
+		} else {
 			fmt.Fprintf(os.Stderr, "ak dash: %v\n", err)
 		}
 	}
+	if opener == nil {
+		fmt.Fprintf(out, "ak dash: open %s (good once, for %s)\n", url, dash.TokenTTL)
+	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go srv.Run(ctx)
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(_ net.Listener) context.Context { return ctx }}

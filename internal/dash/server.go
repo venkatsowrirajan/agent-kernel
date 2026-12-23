@@ -38,6 +38,7 @@ type Config struct {
 // it never takes the leader lock, never opens a write handle and never ticks.
 type Server struct {
 	cfg  Config
+	addr *net.TCPAddr // where it listens
 	port int
 
 	cookie, action string // the read cookie's value and the action secret
@@ -50,8 +51,8 @@ type Server struct {
 	leader   bool
 }
 
-// New makes a server for the port it listens on, with fresh secrets.
-func New(cfg Config, port int) (*Server, error) {
+// New makes a server for the address it listens on, with fresh secrets.
+func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
 	if cfg.Leader == nil {
 		cfg.Leader = func() bool { return false }
 	}
@@ -66,7 +67,7 @@ func New(cfg Config, port int) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, port: port, pages: pages,
+	s := &Server{cfg: cfg, addr: addr, port: addr.Port, pages: pages,
 		static: http.StripPrefix("/static/", http.FileServerFS(sub))}
 	for _, p := range []*string{&s.token, &s.cookie, &s.action} {
 		if *p, err = secret(); err != nil {
@@ -89,7 +90,7 @@ func secret() (string, error) {
 func (s *Server) LoginURL() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return fmt.Sprintf("http://127.0.0.1:%d/login?t=%s", s.port, s.token)
+	return "http://" + net.JoinHostPort(s.addr.IP.String(), strconv.Itoa(s.port)) + "/login?t=" + s.token
 }
 
 // CookieName is the read cookie's name. Cookies aren't scoped to a port, so
@@ -97,14 +98,18 @@ func (s *Server) LoginURL() string {
 func (s *Server) CookieName() string { return "ak_dash_" + strconv.Itoa(s.port) }
 
 // Listen binds addr, which must be a loopback address. localhost means
-// 127.0.0.1, so a resolver can't send it elsewhere.
+// 127.0.0.1, so a resolver can't send it elsewhere. Port 80 is refused:
+// browsers leave it out of Host and Origin, which the checks need.
 func Listen(addr string) (net.Listener, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("-addr %q: %w", addr, err)
 	}
-	if host == "localhost" {
+	if strings.EqualFold(host, "localhost") {
 		host = "127.0.0.1"
+	}
+	if port == "80" {
+		return nil, fmt.Errorf("-addr %q: port 80 can't work, since browsers leave it out of Host and Origin; pick another port, or 0 for a free one", addr)
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return nil, fmt.Errorf("-addr %q isn't a loopback address; ak dash serves only this machine (try 127.0.0.1:0)", addr)
@@ -137,10 +142,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case r.URL.Path == "/login" && r.Method != http.MethodPost:
+	case r.URL.Path == "/login":
+		// Only GET spends the token: a HEAD or a POST must not.
+		if r.Method != http.MethodGet {
+			h.Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		s.login(w, r)
 		return
 	case strings.HasPrefix(r.URL.Path, "/static/") && r.Method != http.MethodPost:
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r) // no directory listings
+			return
+		}
 		h.Set("Cache-Control", "no-cache")
 		s.static.ServeHTTP(w, r)
 		return
@@ -171,7 +186,7 @@ func (s *Server) hostOK(host string) bool {
 	if err != nil || p != strconv.Itoa(s.port) {
 		return false
 	}
-	if h == "localhost" {
+	if strings.EqualFold(h, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(h)

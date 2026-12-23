@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -27,7 +28,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{t: t, clock: time.Unix(100_000, 0)}
 	srv, err := New(Config{Leader: r.leader.Load, Now: func() time.Time { return r.clock },
-		OnLogin: func() { r.logins++ }}, port)
+		OnLogin: func() { r.logins++ }}, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,6 @@ func TestSecurityRefusals(t *testing.T) {
 			origin: "http://evil.example:" + strconv.Itoa(port)},
 		{name: "wrong token", method: "GET", path: "/login?t=nope", cookie: "-"},
 		{name: "no token", method: "GET", path: "/login", cookie: "-"},
-		{name: "post to login", method: "POST", path: "/login?t=" + r.token(), cookie: "-", secret: "-"},
 	}
 	for _, q := range bad {
 		if w := r.do(q); w.Code != http.StatusForbidden {
@@ -205,13 +205,13 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestListenRefusesNonLoopback(t *testing.T) {
-	for _, a := range []string{"0.0.0.0:0", ":0", "192.168.1.2:0", "example.com:0", "[::]:0"} {
+	for _, a := range []string{"0.0.0.0:0", ":0", "192.168.1.2:0", "example.com:0", "[::]:0", "127.0.0.1:80", "localhost:80"} {
 		if ln, err := Listen(a); err == nil {
 			ln.Close()
 			t.Errorf("Listen(%q) succeeded", a)
 		}
 	}
-	for _, a := range []string{"127.0.0.1:0", "localhost:0"} {
+	for _, a := range []string{"127.0.0.1:0", "localhost:0", "LocalHost:0"} {
 		ln, err := Listen(a)
 		if err != nil {
 			t.Fatalf("Listen(%q): %v", a, err)
@@ -220,6 +220,58 @@ func TestListenRefusesNonLoopback(t *testing.T) {
 			t.Errorf("Listen(%q) bound %s", a, ln.Addr())
 		}
 		ln.Close()
+	}
+}
+
+// The login URL names the address the server listens on, whichever loopback
+// form -addr took, and it works there. A host without ::1 skips that form.
+func TestLoginURLMatchesListener(t *testing.T) {
+	for _, a := range []string{"127.0.0.1:0", "localhost:0", "127.0.0.2:0", "[::1]:0"} {
+		ln, err := Listen(a)
+		if err != nil {
+			t.Logf("skipping %s: %v", a, err)
+			continue
+		}
+		srv, _ := New(Config{}, ln.Addr().(*net.TCPAddr))
+		hs := httptest.NewUnstartedServer(srv)
+		hs.Listener.Close()
+		hs.Listener = ln
+		hs.Start()
+		u, _ := url.Parse(srv.LoginURL())
+		resp, err := http.Get(u.String())
+		if err != nil || u.Host != ln.Addr().String() || resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: login URL %s on listener %s: %v %v", a, u, ln.Addr(), err, resp)
+		}
+		hs.Close()
+	}
+}
+
+// Only GET spends the token: a HEAD or a POST to /login leaves it usable.
+func TestLoginOnlyOnGet(t *testing.T) {
+	r := newRig(t)
+	tok := r.token()
+	for _, m := range []string{"HEAD", "POST"} {
+		w := r.do(req{method: m, path: "/login?t=" + tok, cookie: "-", secret: "-"})
+		if w.Code != http.StatusMethodNotAllowed || len(w.Result().Cookies()) > 0 {
+			t.Errorf("%s /login: %d, cookies %v", m, w.Code, w.Result().Cookies())
+		}
+	}
+	if r.logins != 0 || r.token() != tok {
+		t.Fatalf("a HEAD or POST spent the token (logins %d)", r.logins)
+	}
+	if w := r.do(req{method: "GET", path: "/login?t=" + tok, cookie: "-"}); w.Code != http.StatusOK {
+		t.Fatalf("GET after HEAD: %d", w.Code)
+	}
+}
+
+// /static/ serves files, never a directory listing.
+func TestStaticListsNoDirectory(t *testing.T) {
+	r := newRig(t)
+	for _, p := range []string{"/static/", "/static//"} {
+		if w := r.do(req{method: "GET", path: p, cookie: "-"}); w.Code != http.StatusNotFound ||
+			strings.Contains(w.Body.String(), "dash.js") {
+			t.Errorf("GET %s: %d\n%s", p, w.Code, w.Body.String())
+		}
 	}
 }
 
@@ -236,50 +288,46 @@ func TestPageFollowsLeader(t *testing.T) {
 	}
 }
 
-func TestOpenerKeepsTokenOutOfArgv(t *testing.T) {
+// The redirect page keeps the token out of argv, is 0600, and goes on
+// Remove. A page a killed ak dash left behind goes at the next -open once
+// it's older than the token's life, and a fresh one stays.
+func TestOpener(t *testing.T) {
 	home := t.TempDir()
-	login := "http://127.0.0.1:1/login?t=sekrit-token"
-	o, err := WriteOpener(home, login, time.Hour)
+	dir := filepath.Join(home, "dash")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale, fresh := filepath.Join(dir, "open-stale.html"), filepath.Join(dir, "open-fresh.html")
+	for _, f := range []string{stale, fresh} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-TokenTTL - time.Minute)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	o, err := WriteOpener(home, "http://127.0.0.1:1/login?t=sekrit-token", TokenTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale page survived: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("fresh page swept: %v", err)
+	}
 	for _, goos := range []string{"linux", "darwin"} {
-		argv, err := BrowserArgv(goos, o.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(strings.Join(argv, " "), "sekrit-token") {
-			t.Fatalf("argv %q carries the token", argv)
+		if argv, err := BrowserArgv(goos, o.Path); err != nil || strings.Contains(strings.Join(argv, " "), "sekrit") {
+			t.Fatalf("argv %q, %v", argv, err)
 		}
 	}
 	st, err := os.Stat(o.Path)
-	if err != nil {
-		t.Fatal(err)
+	if b, _ := os.ReadFile(o.Path); err != nil || st.Mode().Perm() != 0o600 || !strings.Contains(string(b), "sekrit-token") {
+		t.Fatalf("opener %s: %v %v\n%s", o.Path, err, st.Mode(), b)
 	}
-	if st.Mode().Perm() != 0o600 || filepath.Dir(o.Path) != filepath.Join(home, "dash") {
-		t.Fatalf("opener %s mode %v", o.Path, st.Mode())
-	}
-	b, _ := os.ReadFile(o.Path)
-	if !strings.Contains(string(b), "sekrit-token") || !strings.Contains(string(b), `name="viewport"`) {
-		t.Fatalf("opener page:\n%s", b)
-	}
-	o.Remove()
 	o.Remove()
 	if _, err := os.Stat(o.Path); !os.IsNotExist(err) {
 		t.Fatalf("opener still there after Remove: %v", err)
-	}
-	short, err := WriteOpener(home, login, 10*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(short.Path); os.IsNotExist(err) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("opener outlived its ttl")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }

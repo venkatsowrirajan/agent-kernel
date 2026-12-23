@@ -23,12 +23,14 @@ type Opener struct {
 }
 
 // WriteOpener writes the redirect page under home/dash. Remove deletes it.
-// It deletes itself after ttl.
+// It deletes itself after ttl. It first sweeps pages older than ttl that a
+// killed ak dash left behind, since their tokens are spent or expired.
 func WriteOpener(home, loginURL string, ttl time.Duration) (*Opener, error) {
 	dir := filepath.Join(home, "dash")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	sweepOpeners(dir, time.Now().Add(-ttl))
 	f, err := os.CreateTemp(dir, "open-*.html")
 	if err != nil {
 		return nil, err
@@ -50,6 +52,15 @@ func WriteOpener(home, loginURL string, ttl time.Duration) (*Opener, error) {
 	o := &Opener{Path: f.Name()}
 	time.AfterFunc(ttl, o.Remove)
 	return o, nil
+}
+
+func sweepOpeners(dir string, before time.Time) {
+	old, _ := filepath.Glob(filepath.Join(dir, "open-*.html"))
+	for _, f := range old {
+		if st, err := os.Stat(f); err == nil && st.ModTime().Before(before) {
+			os.Remove(f)
+		}
+	}
 }
 
 // Remove deletes the redirect page. It is safe to call more than once.
