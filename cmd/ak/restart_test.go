@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -265,11 +266,21 @@ func TestRestartInPlace(t *testing.T) {
 	})
 
 	// SIGHUP keeps its meaning: a supervisor whose terminal closes stops,
-	// rather than restarting.
-	t.Run("hangup stops it", func(t *testing.T) {
+	// rather than restarting. A process started with SIGHUP ignored (under
+	// nohup, as some test runners are) passes that on, and Go keeps it
+	// ignored, so there the supervisor must just carry on unrestarted.
+	t.Run("hangup is not a restart", func(t *testing.T) {
 		start := proc.StartTime(pid)
+		running := exeOf(t, pid)
 		if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
 			t.Fatal(err)
+		}
+		if signal.Ignored(syscall.SIGHUP) {
+			time.Sleep(2 * time.Second)
+			if !proc.Alive(pid, start) || exeOf(t, pid) != running || leaderEpoch(t, home) != epoch {
+				t.Fatalf("a supervisor that ignores SIGHUP stopped or restarted on it")
+			}
+			return
 		}
 		waitFor(t, 30*time.Second, "the supervisor to stop on SIGHUP", func() bool {
 			return !proc.Alive(pid, start) && captain.Leader(home) == nil
