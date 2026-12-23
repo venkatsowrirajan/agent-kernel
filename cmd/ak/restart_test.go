@@ -263,6 +263,18 @@ func TestRestartInPlace(t *testing.T) {
 			t.Fatalf("leader epoch %d after a refused restart, want %d", got, epoch)
 		}
 	})
+
+	// SIGHUP keeps its meaning: a supervisor whose terminal closes stops,
+	// rather than restarting.
+	t.Run("hangup stops it", func(t *testing.T) {
+		start := proc.StartTime(pid)
+		if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 30*time.Second, "the supervisor to stop on SIGHUP", func() bool {
+			return !proc.Alive(pid, start) && captain.Leader(home) == nil
+		})
+	})
 }
 
 // TestRestartNoSupervisor: with nothing running, or a supervisor from before
@@ -290,7 +302,7 @@ func TestRestartNoSupervisor(t *testing.T) {
 }
 
 // oldSupervisor fakes a supervisor from before in-place restarts: it owns the
-// leader record of home, and SIGHUP or SIGTERM ends it.
+// leader record of home, and SIGTERM ends it.
 func oldSupervisor(t *testing.T, home string) *exec.Cmd {
 	t.Helper()
 	isolatedHome(t, home)

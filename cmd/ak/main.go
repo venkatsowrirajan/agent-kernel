@@ -48,7 +48,7 @@ const usage = `usage: ak <command> [flags] [args]
 Captain:
   adopt REPO PR             enroll an open PR on its own branch (no forks)
   approve-replies LANE ID... approve selected queued PR replies
-  supervise [-harness H]    run the supervisor (holds the leader lock); SIGHUP
+  supervise [-harness H]    run the supervisor (holds the leader lock); SIGUSR1
                             restarts it in place on $AK_HOME/bin/ak
   supervise -restart        ask the running supervisor to restart in place on
                             $AK_HOME/bin/ak, and wait until it has
@@ -520,14 +520,16 @@ func supervise(args []string) error {
 		FollowEvery: max(int64(followEvery.Seconds()), 1)}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	// SIGHUP asks for a restart in place on the build ak-mcp keeps current:
+	// SIGUSR1 asks for a restart in place on the build ak-mcp keeps current:
 	// see runUntilRestart and ak supervise -restart.
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
+	// Not SIGHUP: a supervisor run in a terminal gets that when the terminal
+	// closes, and stops on it as it always has.
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	defer signal.Stop(usr1)
 	restartErr := ""
 	for {
-		next, err := superviseOnce(ctx, cfg, ad, primary, harnesses, *interval, *maxLive, *claudeBin, bin, *gh, restartErr, hup)
+		next, err := superviseOnce(ctx, cfg, ad, primary, harnesses, *interval, *maxLive, *claudeBin, bin, *gh, restartErr, usr1)
 		if next == "" || err != nil {
 			return err
 		}
@@ -542,11 +544,11 @@ func supervise(args []string) error {
 }
 
 // superviseOnce opens the supervisor, runs it and closes it. It returns the
-// build to restart on when a SIGHUP asked for one. restartErr is why the
+// build to restart on when a SIGUSR1 asked for one. restartErr is why the
 // last restart failed, recorded for ak supervise -restart.
 func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapter, primary adapter.Adapter,
 	harnesses []adapter.Adapter, interval time.Duration, maxLive int, claudeBin, bin, gh, restartErr string,
-	hup <-chan os.Signal) (string, error) {
+	usr1 <-chan os.Signal) (string, error) {
 	h := cfg.Home
 	cfg.Opened = func(q store.Q, epoch int64) error {
 		if err := writeRestart(q, restartRecord{Epoch: epoch, PID: os.Getpid(), Build: cfg.AKBin, Error: restartErr}); err != nil {
@@ -596,7 +598,7 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness copilot start through %s\n", a.Bin)
 		}
 	}
-	return runUntilRestart(ctx, sv, interval, h, cfg.AKBin, hup)
+	return runUntilRestart(ctx, sv, interval, h, cfg.AKBin, usr1)
 }
 
 func submit(args []string) error {

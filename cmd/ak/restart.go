@@ -13,8 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mattn/go-isatty"
-
 	"github.com/venkata91/agent-kernel/internal/captain"
 	"github.com/venkata91/agent-kernel/internal/store"
 	"github.com/venkata91/agent-kernel/internal/supervisor"
@@ -78,12 +76,12 @@ func restartTarget(ctx context.Context, h string) (string, error) {
 	return bin, nil
 }
 
-// runUntilRestart runs sv until ctx ends, leadership is lost or a SIGHUP on
-// hup asks for a restart on a build that runs. It returns that build, or ""
-// when the supervisor should exit. A SIGHUP whose build fails its check is
+// runUntilRestart runs sv until ctx ends, leadership is lost or a SIGUSR1 on
+// usr1 asks for a restart on a build that runs. It returns that build, or ""
+// when the supervisor should exit. A SIGUSR1 whose build fails its check is
 // recorded and the supervisor keeps running.
 func runUntilRestart(ctx context.Context, sv *supervisor.Supervisor, interval time.Duration, h, self string,
-	hup <-chan os.Signal) (string, error) {
+	usr1 <-chan os.Signal) (string, error) {
 	rctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	next := make(chan string, 1)
@@ -94,14 +92,7 @@ func runUntilRestart(ctx context.Context, sv *supervisor.Supervisor, interval ti
 			select {
 			case <-rctx.Done():
 				return
-			case <-hup:
-			}
-			if onTerminal() {
-				// A supervisor run in a terminal gets SIGHUP when the
-				// terminal closes, and stops as it did before restarts.
-				fmt.Fprintln(os.Stderr, "ak: hangup on the terminal; stopping")
-				cancel()
-				return
+			case <-usr1:
 			}
 			bin, err := restartTarget(rctx, h)
 			if rctx.Err() != nil {
@@ -132,12 +123,6 @@ func runUntilRestart(ctx context.Context, sv *supervisor.Supervisor, interval ti
 	default:
 		return "", nil
 	}
-}
-
-// onTerminal reports whether stderr is a terminal. The captain's autostart
-// sends it to supervise.log.
-func onTerminal() bool {
-	return isatty.IsTerminal(os.Stderr.Fd())
 }
 
 // Exit codes of ak supervise -restart when there is no supervisor to restart
@@ -181,7 +166,7 @@ func restartCmd(h string, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
-	if err := syscall.Kill(o.PID, syscall.SIGHUP); err != nil {
+	if err := syscall.Kill(o.PID, syscall.SIGUSR1); err != nil {
 		return fmt.Errorf("signal the supervisor (pid %d): %w", o.PID, err)
 	}
 	logPath := filepath.Join(h, "supervise.log")
@@ -213,7 +198,7 @@ func restartCmd(h string, wait time.Duration) error {
 }
 
 // readyRecord is the restart record of the supervisor with pid, when it is
-// the current leader's: that supervisor restarts in place on SIGHUP.
+// the current leader's: that supervisor restarts in place on SIGUSR1.
 func readyRecord(q store.Q, pid int) (*restartRecord, error) {
 	r, err := readRestart(q)
 	if err != nil || r == nil || r.PID != pid {
