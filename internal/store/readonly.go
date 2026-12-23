@@ -68,7 +68,7 @@ func (e *SchemaGenError) Error() string {
 // write and another schema generation are ErrNoDatabase, ErrReadOnlyDir and
 // a *SchemaGenError.
 func OpenReadOnly(path string) (*Store, error) {
-	db, err := sql.Open(readOnlyDriver, "file:"+path+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)")
+	db, err := sql.Open(readOnlyDriver, fileURI(path)+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)")
 	if err != nil {
 		return nil, err
 	}

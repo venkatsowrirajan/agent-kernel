@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -36,11 +37,18 @@ type Store struct {
 	RepoFileErr error
 }
 
+// fileURI is path as an SQLite URI filename. SQLite decodes %XX and ends the
+// name at '?' or '#', so a path holding '#', '%' or '?' (t.TempDir keeps them
+// from subtest names) must be escaped, or it opens another file or fails.
+func fileURI(path string) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath()
+}
+
 // Open opens (creating if needed) the database at path. Every pooled
 // connection gets WAL, a busy timeout, and BEGIN IMMEDIATE for transactions,
 // so read-then-write transactions take the write lock up front.
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)" +
+	dsn := fileURI(path) + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)" +
 		"&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

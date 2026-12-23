@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -161,44 +160,21 @@ func endToEnd(t *testing.T, extraEnv []string, banner, sessions func(home string
 	notes := filepath.Join(d.tmp, "notes")
 	env = append(env, "AK_NOTIFY_CMD=cat >> "+notes)
 
-	var svLog syncBuf
-	var sv *exec.Cmd
+	var sv *testenv.Supervisor
 	startSV := func() {
-		started := strings.Count(svLog.String(), "supervising")
-		sv = exec.Command(bin, "supervise", "-interval", "200ms")
-		sv.Env, sv.Stdout, sv.Stderr = env, &svLog, &svLog
-		if err := sv.Start(); err != nil {
-			t.Fatal(err)
-		}
-		// Wait until this one holds the lock, or a submit would find no
-		// supervisor. The log keeps the previous supervisor's lines. Its
-		// fsyncs can take seconds on a busy disk, so wait as fleet tests do.
-		deadline := time.Now().Add(30 * time.Second)
-		for strings.Count(svLog.String(), "supervising") == started {
-			if time.Now().After(deadline) {
-				t.Fatalf("supervisor did not start:\n%s", svLog.String())
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		c := exec.Command(bin, "supervise", "-interval", "200ms")
+		c.Env = env
+		sv = d.h.Supervise(t, c)
 	}
-	stopSV := func() {
-		sv.Process.Signal(syscall.SIGTERM)
-		sv.Wait()
-	}
+	stopSV := func() { sv.Stop() }
 	t.Cleanup(func() {
-		if sv != nil && sv.Process != nil && sv.ProcessState == nil {
-			stopSV()
-		}
 		if cleanup != nil {
 			cleanup(home)
 		}
-		if t.Failed() {
-			t.Logf("supervisor log:\n%s", svLog.String())
-		}
 	})
 	startSV()
-	if !strings.Contains(svLog.String(), banner(home)) {
-		t.Fatalf("supervisor is not on the expected backend %s:\n%s", banner(home), svLog.String())
+	if !strings.Contains(sv.Log(), banner(home)) {
+		t.Fatalf("supervisor is not on the expected backend %s:\n%s", banner(home), sv.Log())
 	}
 
 	lane := func() supervisor.LaneView {
@@ -478,31 +454,16 @@ func TestEndToEndCopilotTmux(t *testing.T) {
 // supervise runs `ak supervise` for the test and waits for it to start.
 func (d *demo) supervise(t *testing.T) {
 	t.Helper()
-	var svLog syncBuf
 	sv := exec.Command(d.bin, "supervise", "-interval", "200ms")
-	sv.Env, sv.Stdout, sv.Stderr = d.env, &svLog, &svLog
-	if err := sv.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		sv.Process.Signal(syscall.SIGTERM)
-		sv.Wait()
-		if t.Failed() {
-			t.Logf("supervisor log:\n%s", svLog.String())
-		}
-	})
-	for deadline := time.Now().Add(30 * time.Second); !strings.Contains(svLog.String(), "supervising"); {
-		if time.Now().After(deadline) {
-			t.Fatal("supervisor did not start")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	sv.Env = d.env
+	d.h.Supervise(t, sv)
 }
 
 // demo is a built ak binary, a kernel home, and a scratch repo with a local
 // bare origin, wired to demo/fake-claude and demo/fake-gh.
 type demo struct {
 	tmp, bin, home, repo, origin string
+	h                            *testenv.Home
 	env                          []string
 	run                          func(name string, args ...string) string
 }
@@ -535,12 +496,13 @@ func newDemo(t *testing.T, extraEnv ...string) *demo {
 		t.Skip("builds the binary and runs it")
 	}
 	tmp := t.TempDir()
-	d := &demo{tmp: tmp, bin: filepath.Join(tmp, "ak"), home: filepath.Join(tmp, "home"),
+	h := testenv.NewHome(t)
+	d := &demo{tmp: tmp, bin: filepath.Join(tmp, "ak"), home: h.Dir, h: h,
 		repo: filepath.Join(tmp, "repo"), origin: filepath.Join(tmp, "origin.git")}
 	testenv.CleanupTmux(t, homeTag(d.home))
 	buildAK(t, d.bin)
 	fakes, _ := filepath.Abs("../../demo")
-	d.env = append(noLoginEnv(os.Environ()), "AK_HOME="+d.home, "AK_CLAUDE="+fakes+"/fake-claude", "AK_GH="+fakes+"/fake-gh",
+	d.env = append(noLoginEnv(os.Environ()), d.h.Env(), "AK_CLAUDE="+fakes+"/fake-claude", "AK_GH="+fakes+"/fake-gh",
 		"AK_COPILOT="+fakes+"/fake-copilot", "FAKE_GH_DIR="+filepath.Join(tmp, "gh"), "CLAUDE_CONFIG_DIR="+tmp,
 		"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=ak test", "GIT_COMMITTER_NAME=ak test",
@@ -602,26 +564,16 @@ func TestLoginFailureTmux(t *testing.T) {
 				env = append(append(env, l...), "MAIGENT_API_KEY=sk-maigent-never-answered-0123456789")
 			}
 			d := newDemo(t, env...)
-			var svLog syncBuf
 			sv := exec.Command(d.bin, "supervise", "-interval", "200ms")
 			// The login check seeds its home from COPILOT_HOME, never the
 			// user's.
-			sv.Env, sv.Stdout, sv.Stderr = append(noLoginEnv(d.env), "COPILOT_HOME="+t.TempDir()), &svLog, &svLog
-			if err := sv.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				sv.Process.Signal(syscall.SIGTERM)
-				sv.Wait()
-				if t.Failed() {
-					t.Logf("supervisor log:\n%s", svLog.String())
-				}
-			})
+			sv.Env = append(noLoginEnv(d.env), "COPILOT_HOME="+t.TempDir())
+			running := d.h.Supervise(t, sv)
 			// The names are logged just after "supervising".
 			named := regexp.MustCompile(`workers get .*FAKE_CLAUDE_LOGIN.* from this environment`)
-			for deadline := time.Now().Add(10 * time.Second); !named.MatchString(svLog.String()); {
+			for deadline := time.Now().Add(10 * time.Second); !named.MatchString(running.Log()); {
 				if time.Now().After(deadline) {
-					t.Fatalf("supervisor did not start, or names not logged:\n%s", svLog.String())
+					t.Fatalf("names not logged:\n%s", running.Log())
 				}
 				time.Sleep(50 * time.Millisecond)
 			}
