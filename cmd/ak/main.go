@@ -275,6 +275,10 @@ func main() {
 		if errors.Is(err, worker.ErrStale) {
 			os.Exit(3)
 		}
+		var ec *exitCodeError
+		if errors.As(err, &ec) {
+			os.Exit(ec.code)
+		}
 		os.Exit(1)
 	}
 }
@@ -411,8 +415,8 @@ func attach(h string, r *store.Run) (cmd, detach string) {
 	return b.Attach(r.SessionName), "Ctrl-b d"
 }
 
-func supervise(args []string) error {
-	fs := flag.NewFlagSet("supervise", flag.ExitOnError)
+func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, opened func()) error {
+	fs := flag.NewFlagSet("supervise", flag.ContinueOnError)
 	interval := fs.Duration("interval", 2*time.Second, "tick interval")
 	defLive, envErr := envMaxLive()
 	maxLive := fs.Int("max-live", defLive, fmt.Sprintf("lanes running at once (default $AK_MAX_LIVE, else %d)", supervisor.DefaultMaxLive))
@@ -434,7 +438,12 @@ func supervise(args []string) error {
 	followEvery := fs.Duration("follow-every", 3*time.Minute, "how often the kernel reads each PR it follows")
 	restart := fs.Bool("restart", false, "ask the running supervisor to restart itself in place on the build in $AK_HOME/bin, and wait until it has")
 	restartWait := fs.Duration("restart-wait", 2*time.Minute, "with -restart, how long to wait")
-	fs.Parse(args)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
 	if *restart {
 		return restartCmd(home(), *restartWait)
 	}
@@ -520,24 +529,21 @@ func supervise(args []string) error {
 		FollowEvery: max(int64(followEvery.Seconds()), 1)}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	// SIGUSR1 asks for a restart in place on the build ak-mcp keeps current:
-	// see runUntilRestart and ak supervise -restart.
-	// Not SIGHUP: a supervisor run in a terminal gets that when the terminal
-	// closes, and stops on it as it always has.
-	usr1 := make(chan os.Signal, 1)
-	signal.Notify(usr1, syscall.SIGUSR1)
-	defer signal.Stop(usr1)
-	restartErr := ""
 	for {
-		next, err := superviseOnce(ctx, cfg, ad, primary, harnesses, *interval, *maxLive, *claudeBin, bin, *gh, restartErr, usr1)
+		next, err := superviseOnce(ctx, cfg, ad, primary, harnesses, *interval, *maxLive, *claudeBin, bin, *gh, restartErr, usr1, opened)
 		if next == "" || err != nil {
 			return err
 		}
 		// The pid, environment, working directory and log descriptors stay;
 		// only the binary changes. The new image opens the store (upgrading
 		// it), takes the leader lock again and adopts the live workers.
+		// The new image goes back to this build if it can't start.
 		fmt.Fprintf(os.Stderr, "ak: restarting in place on %s\n", next)
-		err = syscall.Exec(next, os.Args, os.Environ())
+		err = writeRestartNote(h, restartNote{From: self})
+		if err == nil {
+			err = syscall.Exec(next, os.Args, os.Environ())
+			os.Remove(restartNotePath(h))
+		}
 		restartErr = fmt.Sprintf("restart failed: exec %s: %v", next, err)
 		fmt.Fprintf(os.Stderr, "ak: %s; carrying on with %s\n", restartErr, self)
 	}
@@ -548,7 +554,7 @@ func supervise(args []string) error {
 // last restart failed, recorded for ak supervise -restart.
 func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapter, primary adapter.Adapter,
 	harnesses []adapter.Adapter, interval time.Duration, maxLive int, claudeBin, bin, gh, restartErr string,
-	usr1 <-chan os.Signal) (string, error) {
+	usr1 <-chan os.Signal, opened func()) (string, error) {
 	h := cfg.Home
 	cfg.Opened = func(q store.Q, epoch int64) error {
 		if err := writeRestart(q, restartRecord{Epoch: epoch, PID: os.Getpid(), Build: cfg.AKBin, Error: restartErr}); err != nil {
@@ -566,6 +572,7 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 		return "", err
 	}
 	defer sv.Close()
+	opened()
 	devlane.UseAccounts(sv.S.DB, gh)
 	where := "tmux -L " + homeTag(h)
 	if hc, ok := ad.Backend.(session.Hc); ok {

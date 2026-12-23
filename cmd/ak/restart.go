@@ -8,15 +8,94 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/venkata91/agent-kernel/internal/captain"
+	"github.com/venkata91/agent-kernel/internal/proc"
 	"github.com/venkata91/agent-kernel/internal/store"
 	"github.com/venkata91/agent-kernel/internal/supervisor"
 )
+
+// testFailRestarted makes a restarted image fail to start, for tests.
+const testFailRestarted = "AK_TEST_FAIL_RESTARTED"
+
+// restartNote passes word across an in-place restart's exec, in
+// AK_HOME/restart-note rather than the environment, which must stay as it
+// was. From is the build the new image came from and goes back to if it
+// can't start. Failed is why it went back, for that build to record. PID
+// ties the note to the one process, so one left by a crash is ignored.
+type restartNote struct {
+	PID    int    `json:"pid"`
+	From   string `json:"from,omitempty"`
+	Failed string `json:"failed,omitempty"`
+}
+
+func restartNotePath(h string) string { return filepath.Join(h, "restart-note") }
+
+func writeRestartNote(h string, n restartNote) error {
+	n.PID = os.Getpid()
+	b, err := json.Marshal(n)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(restartNotePath(h), b, 0o600)
+}
+
+// takeRestartNote reads and removes this process's note, if it has one.
+func takeRestartNote(h string) restartNote {
+	p := restartNotePath(h)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return restartNote{}
+	}
+	os.Remove(p)
+	var n restartNote
+	if json.Unmarshal(b, &n) != nil || n.PID != os.Getpid() {
+		return restartNote{}
+	}
+	return n
+}
+
+// supervise runs the supervisor, restarting it in place on SIGUSR1; see
+// superviseMain and runUntilRestart. A restarted image that fails before
+// it opens the store execs the build it came from, so a build that runs
+// `version` but can't start doesn't leave the home without a supervisor.
+func supervise(args []string) error {
+	// First thing: exec put SIGUSR1 back to its default, which kills, so a
+	// restart request that comes while this image starts must find a
+	// handler as early as can be. It waits in the channel until it runs.
+	// Not SIGHUP: a supervisor run in a terminal gets that when the terminal
+	// closes, and stops on it as it always has.
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	defer signal.Stop(usr1)
+	h := home()
+	note := takeRestartNote(h)
+	from := note.From
+	started := false
+	var err error
+	if from != "" && os.Getenv(testFailRestarted) != "" {
+		err = errors.New("failing a restarted supervisor for a test")
+	} else {
+		err = superviseMain(args, usr1, note.Failed, func() { started = true })
+	}
+	if err == nil || from == "" || started {
+		return err
+	}
+	self, _ := os.Executable()
+	why := fmt.Sprintf("restart failed: %s could not start: %v", self, err)
+	fmt.Fprintf(os.Stderr, "ak: %s; going back to %s\n", why, from)
+	xerr := writeRestartNote(h, restartNote{Failed: why})
+	if xerr == nil {
+		xerr = syscall.Exec(from, os.Args, os.Environ())
+		os.Remove(restartNotePath(h))
+	}
+	return fmt.Errorf("%s, and going back to %s failed: %v", why, from, xerr)
+}
 
 // restartRecord is store.RestartMeta: what the supervisor last said about
 // restarting in place. At tells one record from the next.
@@ -125,6 +204,25 @@ func runUntilRestart(ctx context.Context, sv *supervisor.Supervisor, interval ti
 	}
 }
 
+// notInWorker refuses cmd inside a lane's worker or judge, as ak
+// mcp-captain does: restarting the supervisor or copying the user's store
+// anywhere is the user's to do.
+func notInWorker(cmd string) error {
+	if os.Getenv("AK_TOKEN") != "" {
+		return fmt.Errorf("%s acts for the user, and this is a worker run (AK_TOKEN is set)", cmd)
+	}
+	return nil
+}
+
+// exitCodeError is an error ak exits with code for.
+type exitCodeError struct {
+	code int
+	err  error
+}
+
+func (e *exitCodeError) Error() string { return e.err.Error() }
+func (e *exitCodeError) Unwrap() error { return e.err }
+
 // Exit codes of ak supervise -restart when there is no supervisor to restart
 // in place, so the caller knows to fall back to stopping it.
 const (
@@ -135,10 +233,12 @@ const (
 // restartCmd asks the running supervisor to restart itself in place on the
 // build in $AK_HOME/bin and waits until it has.
 func restartCmd(h string, wait time.Duration) error {
+	if err := notInWorker("ak supervise -restart"); err != nil {
+		return err
+	}
 	o := captain.Leader(h)
 	if o == nil {
-		fmt.Fprintln(os.Stderr, "ak: no supervisor is running; the next captain tool call that lists or changes lanes starts one")
-		os.Exit(exitNoSupervisor)
+		return &exitCodeError{exitNoSupervisor, errors.New("no supervisor is running; the next captain tool call that lists or changes lanes starts one")}
 	}
 	s, err := store.OpenPeek(supervisor.DBPath(h))
 	if err != nil {
@@ -158,15 +258,16 @@ func restartCmd(h string, wait time.Duration) error {
 		return err
 	}
 	if before == nil {
-		fmt.Fprintf(os.Stderr, "ak: the supervisor (pid %d) is from an ak that can't restart in place; "+
-			"stop it with kill %d, and the next captain tool call that lists or changes lanes starts one\n", o.PID, o.PID)
-		os.Exit(exitTooOld)
+		return &exitCodeError{exitTooOld, fmt.Errorf("the supervisor (pid %d) is from an ak that can't restart in place; "+
+			"stop it with kill %d, and the next captain tool call that lists or changes lanes starts one", o.PID, o.PID)}
 	}
 	target, err := managedBuild(h)
 	if err != nil {
 		return err
 	}
-	if err := syscall.Kill(o.PID, syscall.SIGUSR1); err != nil {
+	// Only to the process that took the lock: a supervisor that exited since
+	// may have left its pid to another.
+	if err := proc.Signal(o.PID, o.PIDStart, syscall.SIGUSR1); err != nil {
 		return fmt.Errorf("signal the supervisor (pid %d): %w", o.PID, err)
 	}
 	logPath := filepath.Join(h, "supervise.log")
@@ -230,6 +331,9 @@ func backupCmd(args []string) error {
 	fs := flag.NewFlagSet("backup", flag.ExitOnError)
 	out := fs.String("o", "", "where to write the copy (default: ak.db.backup-<unix time> beside ak.db)")
 	fs.Parse(args)
+	if err := notInWorker("ak backup"); err != nil {
+		return err
+	}
 	h := home()
 	dst := *out
 	if dst == "" {

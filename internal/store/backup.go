@@ -5,7 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 )
+
+// fileURI is path as a SQLite file: URI, with the characters that would end
+// or garble its path part escaped. The DSN's own query follows it.
+func fileURI(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(path)
+}
 
 // Backup writes a consistent copy of the database at src to dst with VACUUM
 // INTO, while other processes keep using src. It reads src without applying
@@ -28,7 +35,7 @@ func Backup(src, dst string) error {
 	f.Close()
 	// The plain driver: the read-only one refuses ATTACH, which VACUUM INTO
 	// may be authorized as.
-	db, err := sql.Open("sqlite", "file:"+src+"?mode=ro&_pragma=busy_timeout(10000)")
+	db, err := sql.Open("sqlite", fileURI(src)+"?mode=ro&_pragma=busy_timeout(10000)")
 	if err == nil {
 		_, err = db.Exec(`VACUUM INTO ?`, dst)
 		db.Close()

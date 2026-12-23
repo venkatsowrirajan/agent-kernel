@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -265,6 +267,109 @@ func TestRestartInPlace(t *testing.T) {
 		}
 	})
 
+	// A build that runs `version` but can't start: the restarted image goes
+	// back to the build it came from, which records why.
+	t.Run("new build fails to start", func(t *testing.T) {
+		e2 := newLaunchEnv(t, bin)
+		home2 := e2.akHome
+		os.MkdirAll(home2, 0o700)
+		old2 := install(t, home2, bin, "ak.1.1")
+		sv2 := startSupervisor(t, old2, home2, append(append([]string{}, e2.env...), spacey, testFailRestarted+"=1"))
+		pid2 := sv2.Process.Pid
+		epoch2 := leaderEpoch(t, home2)
+		install(t, home2, bin, "ak.2.2")
+		cmd := exec.Command(bin, "supervise", "-restart", "-restart-wait", "60s")
+		cmd.Env = e2.env
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("restart onto a build that can't start succeeded:\n%s", out)
+		}
+		must(t, string(out), "could not start", "failing a restarted supervisor for a test", old2)
+		if got := exeOf(t, pid2); got != old2 {
+			t.Fatalf("pid %d runs %s after a failed start, want %s", pid2, got, old2)
+		}
+		if o := captain.Leader(home2); o == nil || o.PID != pid2 {
+			t.Fatalf("leader after a failed start: %+v, want pid %d", o, pid2)
+		}
+		if got := leaderEpoch(t, home2); got <= epoch2 {
+			t.Fatalf("leader epoch %d, want above %d: the old build didn't reopen", got, epoch2)
+		}
+		// The same environment: no word of the restart in it. (It's not
+		// printed: it may hold the runner's credentials.)
+		want := append(append([]string{}, e2.env...), spacey, testFailRestarted+"=1")
+		if got := environOf(t, pid2); !slices.Equal(got, want) {
+			t.Fatalf("environment changed across the restart and back: %d variables, want %d", len(got), len(want))
+		}
+		if _, err := os.Stat(restartNotePath(home2)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("restart note left behind: %v", err)
+		}
+	})
+
+	// A restart request that comes while a supervisor is still starting
+	// waits for it instead of killing it.
+	t.Run("request while starting", func(t *testing.T) {
+		e3 := newLaunchEnv(t, bin)
+		home3 := e3.akHome
+		os.MkdirAll(home3, 0o700)
+		isolatedHome(t, home3)
+		b3 := install(t, home3, bin, "ak.1.1")
+		// Hold the store's write lock, so the supervisor blocks opening it
+		// once it holds the leader lock.
+		s, err := store.Open(supervisor.DBPath(home3))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		conn, err := s.DB.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+			t.Fatal(err)
+		}
+		logf, _ := os.OpenFile(filepath.Join(home3, "supervise.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		defer logf.Close()
+		sv3 := exec.Command(b3, "supervise", "-interval", "200ms")
+		sv3.Env, sv3.Dir, sv3.Stdout, sv3.Stderr = e3.env, home3, logf, logf
+		if err := sv3.Start(); err != nil {
+			t.Fatal(err)
+		}
+		exited := make(chan struct{})
+		go func() { sv3.Wait(); close(exited) }()
+		t.Cleanup(func() {
+			sv3.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-exited:
+			case <-time.After(30 * time.Second):
+				sv3.Process.Kill()
+			}
+		})
+		waitFor(t, 30*time.Second, "the supervisor to take the leader lock", func() bool {
+			o := captain.Leader(home3)
+			return o != nil && o.PID == sv3.Process.Pid
+		})
+		if err := sv3.Process.Signal(syscall.SIGUSR1); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(300 * time.Millisecond)
+		conn.ExecContext(t.Context(), "ROLLBACK")
+		// It opens, then takes the request: a restart on the same build.
+		waitFor(t, 60*time.Second, "the supervisor to open and restart", func() bool {
+			select {
+			case <-exited:
+				b, _ := os.ReadFile(filepath.Join(home3, "supervise.log"))
+				t.Fatalf("SIGUSR1 while starting stopped the supervisor:\n%s", b)
+			default:
+			}
+			b, _ := os.ReadFile(filepath.Join(home3, "supervise.log"))
+			return strings.Count(string(b), "leader epoch") >= 2
+		})
+		if o := captain.Leader(home3); o == nil || o.PID != sv3.Process.Pid {
+			t.Fatalf("leader after a request while starting: %+v, want pid %d", o, sv3.Process.Pid)
+		}
+	})
+
 	// SIGHUP keeps its meaning: a supervisor whose terminal closes stops,
 	// rather than restarting. A process started with SIGHUP ignored (under
 	// nohup, as some test runners are) passes that on, and Go keeps it
@@ -298,6 +403,17 @@ func TestRestartNoSupervisor(t *testing.T) {
 	_, stderr, code := ak(t, env, "", "supervise", "-restart")
 	if code != exitNoSupervisor || !strings.Contains(stderr, "no supervisor is running") {
 		t.Fatalf("no supervisor: exit %d, %q", code, stderr)
+	}
+
+	// A worker can't restart the user's supervisor or copy their store.
+	for _, args := range [][]string{{"supervise", "-restart"}, {"backup", "-o", filepath.Join(home, "copy.db")}} {
+		_, stderr, code := ak(t, append(env, "AK_TOKEN=x"), "", args...)
+		if code == 0 || !strings.Contains(stderr, "AK_TOKEN is set") {
+			t.Fatalf("ak %v in a worker: exit %d, %q", args, code, stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "copy.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("ak backup in a worker wrote a copy")
 	}
 
 	// A process that holds the lock record but never wrote a restart record.
