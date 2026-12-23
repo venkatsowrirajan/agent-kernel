@@ -22,12 +22,14 @@ import (
 const spacey = "AK_TEST_SPACEY=two  spaces and\ta tab"
 
 // isolatedHome fails the test unless home is a kernel home private to it:
-// under the temp dir, and not the user's ~/.agent-kernel or AK_HOME. t.TempDir
-// removes it when the test ends, after the cleanups registered later, such
-// as the one that stops its supervisor.
+// inside this test's own t.TempDir tree, and not the user's ~/.agent-kernel.
+// t.TempDir removes it when the test ends, after the cleanups registered
+// later, such as the one that stops its supervisor.
 func isolatedHome(t *testing.T, home string) {
 	t.Helper()
-	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	// Every t.TempDir of a test shares one parent, which is the test's own.
+	// (os.TempDir can differ: the checks may point TMPDIR elsewhere.)
+	tmp, err := filepath.EvalSymlinks(filepath.Dir(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func isolatedHome(t *testing.T, home string) {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(h+string(filepath.Separator), tmp+string(filepath.Separator)) {
-		t.Fatalf("kernel home %s is not under the temp dir %s", home, tmp)
+		t.Fatalf("kernel home %s is not in this test's temp dir %s", home, tmp)
 	}
 	if u, err := os.UserHomeDir(); err == nil && strings.HasPrefix(home, filepath.Join(u, ".agent-kernel")) {
 		t.Fatalf("kernel home %s is the user's own", home)
