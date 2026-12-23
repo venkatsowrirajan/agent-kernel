@@ -12,16 +12,21 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/captain"
-	"github.com/venkata91/agent-kernel/internal/dash"
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/dash"
 )
 
 // dashCmd serves the dashboard on a loopback address until interrupted. It
 // never writes ak.db, takes the leader lock or ticks.
 func dashCmd(args []string) error {
+	if os.Getenv("AK_TOKEN") != "" {
+		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +
+			"Report through the worker tools instead")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return runDash(ctx, args, launch, os.Stdout)
@@ -45,17 +50,17 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		return err
 	}
 	defer ln.Close()
-	var opener *dash.Opener
+	var opener atomic.Pointer[dash.Opener] // set once the server already serves
 	defer func() {
-		if opener != nil {
-			opener.Remove() // Ctrl-C or SIGTERM before anyone logged in
+		if o := opener.Load(); o != nil {
+			o.Remove() // Ctrl-C or SIGTERM before anyone logged in
 		}
 	}()
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
 		OnLogin: func() {
-			if opener != nil {
-				opener.Remove()
+			if o := opener.Load(); o != nil {
+				o.Remove()
 			}
 		},
 	}, ln.Addr().(*net.TCPAddr))
@@ -63,28 +68,36 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		return err
 	}
 
+	go srv.Run(ctx)
+	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+		MaxHeaderBytes: 64 << 10, BaseContext: func(_ net.Listener) context.Context { return ctx }}
+	served := make(chan error, 1)
+	go func() { served <- hs.Serve(ln) }()
+
+	// Serve first, so the browser finds the page, then open or print it.
 	url := srv.LoginURL()
 	if *open {
-		if opener, err = openBrowser(h, url, launch); err == nil {
+		var o *dash.Opener
+		if o, err = openBrowser(h, url, launch); err == nil {
+			opener.Store(o)
 			fmt.Fprintf(out, "ak dash: opened the dashboard in your browser; it serves on %s\n", ln.Addr())
 		} else {
-			fmt.Fprintf(os.Stderr, "ak dash: %v\n", err)
+			fmt.Fprintf(out, "ak dash: %v\n", err)
 		}
 	}
-	if opener == nil {
+	if opener.Load() == nil {
 		fmt.Fprintf(out, "ak dash: open %s (good once, for %s)\n", url, dash.TokenTTL)
 	}
 
-	go srv.Run(ctx)
-	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second,
-		BaseContext: func(_ net.Listener) context.Context { return ctx }}
-	go func() {
-		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		hs.Shutdown(sctx)
-	}()
-	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	hs.Shutdown(sctx)
+	if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
@@ -108,11 +121,24 @@ func openBrowser(h, url string, launch func([]string) error) (*dash.Opener, erro
 	return o, nil
 }
 
+// launchGrace is how long launch waits for the opener to fail. xdg-open
+// and open hand off and exit at once, so a nonzero exit within it means no
+// browser opened, as on a headless or SSH session.
+var launchGrace = 5 * time.Second
+
 func launch(argv []string) error {
 	c := exec.Command(argv[0], argv[1:]...)
 	if err := c.Start(); err != nil {
-		return fmt.Errorf("couldn't open a browser (%v); open the printed address yourself", err)
+		return fmt.Errorf("couldn't open a browser (%v), so open this address yourself", err)
 	}
-	go c.Wait()
+	done := make(chan error, 1)
+	go func() { done <- c.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("couldn't open a browser (%s %v), so open this address yourself", argv[0], err)
+		}
+	case <-time.After(launchGrace):
+	}
 	return nil
 }

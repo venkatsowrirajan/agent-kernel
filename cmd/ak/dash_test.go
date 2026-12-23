@@ -58,3 +58,23 @@ func TestDashOpenCleansUpAndPrintsOnlyOnFailure(t *testing.T) {
 		t.Fatalf("didn't print the address when the browser failed:\n%s", out2.String())
 	}
 }
+
+// An opener that exits nonzero, as xdg-open does with no display, is a
+// failure, so ak dash prints the address. One still running after the grace
+// period handed off to a browser.
+func TestLaunchFailsOnNonzeroExit(t *testing.T) {
+	defer func(g time.Duration) { launchGrace = g }(launchGrace)
+	launchGrace = 200 * time.Millisecond
+	if err := launch([]string{"false"}); err == nil {
+		t.Error("an opener that exited 1 counted as a browser")
+	}
+	if err := launch([]string{"no-such-opener-ak"}); err == nil {
+		t.Error("a missing opener counted as a browser")
+	}
+	if err := launch([]string{"true"}); err != nil {
+		t.Error(err)
+	}
+	if err := launch([]string{"sleep", "5"}); err != nil {
+		t.Errorf("an opener still running after the grace period: %v", err)
+	}
+}

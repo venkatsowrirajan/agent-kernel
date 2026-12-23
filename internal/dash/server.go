@@ -108,13 +108,27 @@ func Listen(addr string) (net.Listener, error) {
 	if strings.EqualFold(host, "localhost") {
 		host = "127.0.0.1"
 	}
-	if port == "80" {
-		return nil, fmt.Errorf("-addr %q: port 80 can't work, since browsers leave it out of Host and Origin; pick another port, or 0 for a free one", addr)
-	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return nil, fmt.Errorf("-addr %q isn't a loopback address; ak dash serves only this machine (try 127.0.0.1:0)", addr)
 	}
-	return net.Listen("tcp", net.JoinHostPort(host, port))
+	refuse80 := fmt.Errorf("-addr %q: port 80 can't work, since browsers leave it out of Host and Origin; "+
+		"pick another port, or 0 for a free one", addr)
+	n, err := net.LookupPort("tcp", port) // 080 and "http" are 80 too
+	if err != nil {
+		return nil, fmt.Errorf("-addr %q: %w", addr, err)
+	}
+	if n == 80 {
+		return nil, refuse80
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(n)))
+	if err != nil {
+		return nil, err
+	}
+	if ln.Addr().(*net.TCPAddr).Port == 80 {
+		ln.Close()
+		return nil, refuse80
+	}
+	return ln, nil
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +170,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r) // no directory listings
 			return
 		}
-		h.Set("Cache-Control", "no-cache")
 		s.static.ServeHTTP(w, r)
 		return
 	}
@@ -226,6 +239,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deny(w http.ResponseWriter, why string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
 	s.render(w, "denied", struct{ Title, Why string }{"Not allowed", why})
 }

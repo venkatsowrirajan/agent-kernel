@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -55,10 +56,15 @@ func WriteOpener(home, loginURL string, ttl time.Duration) (*Opener, error) {
 }
 
 func sweepOpeners(dir string, before time.Time) {
-	old, _ := filepath.Glob(filepath.Join(dir, "open-*.html"))
-	for _, f := range old {
-		if st, err := os.Stat(f); err == nil && st.ModTime().Before(before) {
-			os.Remove(f)
+	// ReadDir, not Glob: the ak home's path may hold glob characters.
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		n := e.Name()
+		if !strings.HasPrefix(n, "open-") || !strings.HasSuffix(n, ".html") {
+			continue
+		}
+		if st, err := e.Info(); err == nil && st.ModTime().Before(before) {
+			os.Remove(filepath.Join(dir, n))
 		}
 	}
 }

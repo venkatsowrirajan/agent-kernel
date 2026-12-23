@@ -184,7 +184,11 @@ func TestSecurityHeaders(t *testing.T) {
 		{method: "GET", path: "/", cookie: "-"},
 		{method: "GET", path: "/", host: "evil.example:1"},
 	} {
-		h := r.do(q).Header()
+		w := r.do(q)
+		h := w.Header()
+		if h.Get("Cache-Control") != "no-store" || w.Code == http.StatusForbidden && !strings.HasPrefix(h.Get("Content-Type"), "text/html") {
+			t.Errorf("%s %s: Cache-Control %q, Content-Type %q", q.method, q.path, h.Get("Cache-Control"), h.Get("Content-Type"))
+		}
 		csp := h.Get("Content-Security-Policy")
 		for _, want := range []string{"default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
 			"frame-ancestors 'none'", "form-action 'self'"} {
@@ -205,7 +209,8 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestListenRefusesNonLoopback(t *testing.T) {
-	for _, a := range []string{"0.0.0.0:0", ":0", "192.168.1.2:0", "example.com:0", "[::]:0", "127.0.0.1:80", "localhost:80"} {
+	for _, a := range []string{"0.0.0.0:0", ":0", "192.168.1.2:0", "example.com:0", "[::]:0", "127.0.0.1:80", "localhost:80",
+		"127.0.0.1:080", "127.0.0.1:http"} {
 		if ln, err := Listen(a); err == nil {
 			ln.Close()
 			t.Errorf("Listen(%q) succeeded", a)
