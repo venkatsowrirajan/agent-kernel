@@ -4,10 +4,9 @@ dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:
 dl.facts dt{color:var(--mute)}
 dl.facts dd{margin:0}
 .card.down{border-left:4px solid var(--md)}
-.ok{color:var(--lo);font-weight:600}
-.warn{color:#9a6b00;font-weight:600}
+.ok{color:#1f7a44;font-weight:600}
+.warn{color:#7a5500;font-weight:600}
 .who{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;text-transform:uppercase;letter-spacing:.04em}
-.who.you{background:#fde8e6;color:var(--hi)}
 .who.worker{background:#e8edfd;color:var(--accent)}
 .who.kernel{background:#eef0f4;color:var(--mute)}
 td blockquote.untrusted{margin:0;font-size:13px;overflow-wrap:anywhere}
@@ -15,7 +14,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 .placeholder{color:var(--mute)}
 table.next{margin-top:10px}
 @media (max-width:640px){
- a.badge.dec,td a.cite,a.back,button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+ nav a,a.chip,td a.cite,button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
  dl.facts{grid-template-columns:1fr;gap:0}
  dl.facts dd{margin-bottom:6px}
  td{overflow-wrap:anywhere;padding:8px 6px}

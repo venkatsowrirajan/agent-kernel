@@ -1,15 +1,15 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Admin</title><link rel="stylesheet" href="dash.css"><link rel="stylesheet" href="admin.css"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Admin</title><link rel="stylesheet" href="dash.css"><link rel="stylesheet" href="admin.css"></head><body>
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm"><span class="dot warn"></span>away until 00:40</span><span class="hide-sm">6 workers, 3 busy</span></span>
-  <nav><a href="decisions.html">Decisions<span class="count">4</span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a class="on" href="#">Admin</a><a href="map.html">Map</a></nav>
+  <nav><a href="decisions.html">Decisions<span class="count">5</span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a class="on" href="#">Admin</a><a href="map.html">Map</a></nav>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
 <div class="toolbar"><h1>Admin</h1>
-  <span class="chip on">All</span><span class="chip">Supervisor</span><span class="chip">Workers 6</span><span class="chip">Failures 2</span><span class="chip">Outbox 1</span><span class="chip">Cost</span></div>
+  <a class="chip on" href="#">All</a><a class="chip" href="#supervisor">Supervisor</a><a class="chip" href="#workers">Workers 6</a><a class="chip" href="#failures">Failures 2</a><a class="chip" href="#outbox">Outbox 1</a><a class="chip" href="#cost">Cost</a></div>
 
-<section><h2>Supervisor</h2>
+<section id="supervisor"><h2>Supervisor</h2>
 <div class="health">
 <div class="card">
   <div class="kind">Leader</div>
@@ -21,18 +21,38 @@
   </dl>
 </div>
 <div class="card down">
-  <div class="kind">Same card with no supervisor</div>
+  <div class="kind">State: no supervisor</div>
   <dl class="facts">
     <dt>Running</dt><dd><span class="warn">no</span> · the last one stopped 9m ago</dd>
-    <dt>Epoch</dt><dd>40, last recorded</dd>
-    <dt>Schema</dt><dd>gen 6 · this ak 7 · run <code>ak status</code> once</dd>
-    <dt>Dash guards</dt><dd><span class="warn">not written</span> · lane buttons are off until a supervisor from this ak runs</dd>
+    <dt>Epoch</dt><dd>41, last recorded</dd>
+    <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
+    <dt>Dash guards</dt><dd>written by epoch 41 · <code>41:1</code></dd>
   </dl>
-  <div class="note">The page shows the last committed state. Lane actions queue until a supervisor runs.</div>
+  <div class="note">The page shows the last committed state. Lane buttons stay on, and an action queues until a supervisor runs, as the CLI does.</div>
+</div>
+<div class="card down">
+  <div class="kind">State: schema mismatch</div>
+  <dl class="facts">
+    <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
+    <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
+    <dt>Schema</dt><dd><span class="warn">gen 6</span> · this ak 7</dd>
+    <dt>Dash guards</dt><dd><span class="ok">written</span> · <code>41:1</code></dd>
+  </dl>
+  <div class="note">The database is older than this ak. Run <code>ak status</code> once. A database newer than this ak says to use the newer ak instead.</div>
+</div>
+<div class="card down">
+  <div class="kind">State: guards not written</div>
+  <dl class="facts">
+    <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
+    <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
+    <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
+    <dt>Dash guards</dt><dd><span class="warn">not written</span></dd>
+  </dl>
+  <div class="note">The running supervisor is from an older ak, so every lane button is off. Restart it with this ak.</div>
 </div>
 </div></section>
 
-<section><h2>Workers <span class="small">· 6 live runs</span></h2>
+<section id="workers"><h2>Workers <span class="small">· 6 live runs</span></h2>
 <table><tr><th class="hide-sm">Agent</th><th>Lane</th><th class="hide-sm">Repo</th><th class="hide-sm">Age</th><th class="hide-sm">Phase</th><th>Busy</th><th>Activity</th><th class="hide-sm">Last hook</th><th>Next move</th></tr>
 <tr><td class="hide-sm">claude</td><td><a class="cite" href="lanes.html">l8be401</a></td><td class="hide-sm">agent-kernel</td><td class="hide-sm">24m</td><td class="hide-sm">live</td><td>busy</td>
 <td><blockquote class="untrusted" data-who="worker's words">Reading internal/supervisor/runs.go</blockquote></td><td class="hide-sm">tool use · 6s ago</td><td><span class="who worker">worker</span></td></tr>
@@ -49,7 +69,7 @@
 </table>
 <p class="note">With no supervisor, this heading reads "Workers, as the last supervisor recorded them".</p></section>
 
-<section><h2>Failures</h2>
+<section id="failures"><h2>Failures</h2>
 <table><tr><th>Failed lane</th><th class="hide-sm">Repo</th><th>Reason</th><th class="hide-sm">When</th><th></th></tr>
 <tr><td><a class="cite" href="lanes.html">l2d6e7f</a><br><span class="small">Migrate the loader to Arrow</span></td><td class="hide-sm">mai-data-pipelines</td>
 <td>checks failed 3 times</td><td class="hide-sm">40m ago</td><td><button>Open lane</button></td></tr>
@@ -59,7 +79,7 @@
 <td><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><button class="primary">Redrive</button></td></tr>
 </table></section>
 
-<section><h2>Outbox</h2>
+<section id="outbox"><h2>Outbox</h2>
 <table><tr><th>Effect</th><th class="hide-sm">Lane</th><th>State</th><th class="hide-sm">Result</th></tr>
 <tr><td>pr_edit<br><span class="small">effect 9031</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td><span class="warn">not finished for 14 minutes</span></td><td class="hide-sm"><span class="small">intent recorded, no result yet</span></td></tr>
 <tr><td>pr<br><span class="small">effect 9027</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td>done · 18m ago</td><td class="hide-sm"><a class="cite" href="#">PR #279</a></td></tr>
@@ -71,7 +91,7 @@
 </table>
 <p class="note">Dead events sit under Failures, since nothing links them to effect rows. An effect left at intent may or may not have happened, so it never reads "failed".</p></section>
 
-<section><h2>Cost</h2>
+<section id="cost"><h2>Cost</h2>
 <div class="card">
   <div class="kind">Joins later</div>
   <div class="placeholder">Token counts and a dollar estimate per lane, for Claude Code runs only, from their transcripts. Counts read "reported by the agent's transcript" and dollars read "estimate". Other agents show "not measured".</div>
