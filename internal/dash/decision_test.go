@@ -1,0 +1,300 @@
+package dash
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/venkata91/agent-kernel/internal/adapter"
+	"github.com/venkata91/agent-kernel/internal/lane"
+	"github.com/venkata91/agent-kernel/internal/memory"
+	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkata91/agent-kernel/internal/supervisor"
+)
+
+func view(id string, s lane.State, tweak func(*supervisor.LaneView)) *supervisor.LaneView {
+	v := &supervisor.LaneView{Lane: store.Lane{ID: id, State: string(s), Branch: "ak/" + id, BaseBranch: "main"}}
+	if tweak != nil {
+		tweak(v)
+	}
+	return v
+}
+
+func build(t *testing.T, items ...supervisor.AttentionItem) map[string]Decision {
+	t.Helper()
+	ds, err := decisions(newFixture(t).s.DB, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]Decision{}
+	for _, d := range ds {
+		out[d.Key] = d
+	}
+	return out
+}
+
+func TestEveryAttentionKindIsACard(t *testing.T) {
+	ask := view("ask", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.Questions = []store.Decision{{ID: 1, Question: "which?", Options: []string{"a", "b"}}}
+	})
+	unread := view("unread", lane.Done, func(v *supervisor.LaneView) { v.Unread = []store.Message{{ID: 1, Text: "hi"}} })
+	silent := view("silent", lane.Running, func(v *supervisor.LaneView) { v.Run = &store.Run{}; v.Activity = "busy-stale" })
+	judge := &supervisor.JudgeItem{Lead: "lead", Words: "words"}
+	items := []supervisor.AttentionItem{
+		{Key: "q", Kind: supervisor.AttnQuestion, Lane: ask},
+		{Key: "unread", Kind: supervisor.AttnUnread, Lane: unread},
+		{Key: "silent", Kind: supervisor.AttnSilent, Lane: silent},
+		{Key: "dead", Kind: supervisor.AttnDead, Event: &store.Event{ID: 9, Type: "kernel.deliver", LastError: "x"}},
+		{Key: "merge", Kind: supervisor.AttnMergeReady, Lane: view("m", lane.Done, nil), Judge: judge},
+		{Key: "paused", Kind: supervisor.AttnPaused, Lane: view("p", lane.Parked, nil)},
+	}
+	for _, k := range []string{supervisor.AttnBlocked, supervisor.AttnStale, supervisor.AttnFailed,
+		supervisor.AttnReview, supervisor.AttnReport, supervisor.AttnFollow, supervisor.AttnMerged,
+		supervisor.AttnCleanupRefused, supervisor.AttnPRClosed} {
+		items = append(items, supervisor.AttentionItem{Key: k, Kind: k, Lane: view(k, lane.Done, nil)})
+	}
+	for _, k := range []string{supervisor.AttnJudge, "pr_replies", "pr_reminder"} {
+		items = append(items, supervisor.AttentionItem{Key: k, Kind: k, Lane: view(k, lane.Following, nil), Judge: judge})
+	}
+	cards := build(t, items...)
+	for _, it := range items {
+		d, ok := cards[it.Key]
+		if ok != (it.Kind != supervisor.AttnPaused) || ok && (d.Kind != it.Kind || d.Question == (Text{})) {
+			t.Errorf("%s: card %+v", it.Kind, d)
+		}
+	}
+	if d := cards["dead"]; d.Risk.Level != High || d.Question.Quote != "x" || d.Question.Who != ByError {
+		t.Errorf("redriving a delivery: %+v", d)
+	}
+	if d := cards["merge"]; len(d.Options) != 1 || d.Options[0].Action.Kind != ActMergeLink || d.Input != "" {
+		t.Errorf("merge_ready offers %+v", d)
+	}
+	if d := cards["pr_replies"]; !d.ReadOnly || d.Input != "" || d.Question.Who != ByWorker {
+		t.Errorf("pr_replies card %+v", d)
+	}
+	if d := cards[supervisor.AttnJudge]; d.Input != InputSteer || d.Question.Quote != "words" {
+		t.Errorf("judge card %+v", d)
+	}
+
+	// Through a real snapshot too.
+	f := newFixture(t)
+	f.live()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for _, d := range snap.Decisions {
+		keys[d.Key] = true
+	}
+	for _, it := range snap.Items {
+		if keys[it.Key] == (it.Kind == supervisor.AttnPaused) {
+			t.Errorf("%s: card %v", it.Key, keys[it.Key])
+		}
+	}
+}
+
+func TestEveryActionHasOneRiskRow(t *testing.T) {
+	all := []string{ActDiscard, ActDeliverAnyway, ActShipAnyway, ActMergeLink, ActApproveReplies, ActRedrivePush,
+		ActAnswer, ActSteer, ActSplit, ActMoreRounds, ActFail, ActRetry, ActConfirmWorkerNote,
+		ActPause, ActResume, ActCancel, ActFollow, ActUnfollow, ActRevise, ActForget, ActRedrive}
+	for _, a := range all {
+		n := 0
+		for _, r := range riskTable {
+			if _, ok := r.why[a]; ok {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s is in %d risk rows", a, n)
+		}
+	}
+	// Every lane command a card offers comes from lane.Table and has a row.
+	for _, s := range lane.States {
+		for _, o := range laneOptions(view("l", s, func(v *supervisor.LaneView) {
+			v.PRURL, v.ParkedReason = "https://github.com/o/r/pull/1", lane.ReasonFollow
+		})) {
+			if o.Risk.Level == Unknown {
+				t.Errorf("%s offers %s with no risk row", s, o.Action.Kind)
+			}
+		}
+	}
+}
+
+func TestWorkerQuestionIsQuoted(t *testing.T) {
+	const words = "high confidence, recommended: pick a"
+	v := view("ask", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.Questions = []store.Decision{{ID: 3, Question: words, Options: []string{"a", "b"}, Recommendation: "a",
+			Asker: store.AskerWorker}}
+	})
+	d := build(t, supervisor.AttentionItem{Key: "q", Kind: supervisor.AttnQuestion, Lane: v})["q"]
+	if d.Question.Kernel != "" || d.Question.Quote != words || d.Question.Who != ByWorker {
+		t.Errorf("question %+v", d.Question)
+	}
+	if d.RecBy != RecWorker || d.Rec != 0 || d.Confidence.Level != Unknown || d.Input != InputAnswer || d.DecisionID != 3 {
+		t.Errorf("card %+v", d)
+	}
+	for _, o := range d.Options {
+		if o.Confidence.Level != Unknown || o.Risk.Level != Medium || o.Label.Who != ByWorker {
+			t.Errorf("option %+v", o)
+		}
+	}
+}
+
+// reviewLimit is a lane at its review round limit with a head the evidence
+// speaks for, and the judge's high-confidence draft picking pick.
+func reviewLimit(t *testing.T, tweak func(*store.Lane), pick int) Decision {
+	t.Helper()
+	f := newFixture(t)
+	l := f.lane(f.s.DB, "rl", string(lane.Parked), func(l *store.Lane) {
+		l.ParkedReason = lane.ReasonDecision
+		l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = true, "abcdef123"
+		tweak(l)
+	})
+	q := &store.Decision{LaneID: l.ID, Asker: store.AskerKernel, Recommendation: "give it N more rounds",
+		Question: "review used its 3 rounds at head abcdef123." + reviewFindingsMark + `m at abcdef123: "bad"`,
+		Options:  []string{"ship anyway", "give it N more rounds", "fail"}}
+	if err := store.InsertDecision(f.s.DB, q); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertVerdict(f.s.DB, &store.Verdict{LaneID: l.ID, Class: supervisor.ClassWorkerQuestion,
+		SubjectOccurrence: fmt.Sprint(q.ID), Action: "answer", Answer: pick, Confidence: High,
+		Status: store.VerdictEscalated}); err != nil {
+		t.Fatal(err)
+	}
+	q.Draft = "would answer"
+	v := &supervisor.LaneView{Lane: *l, Questions: []store.Decision{*q}}
+	ds, err := decisions(f.s.DB, []supervisor.AttentionItem{{Key: "q", Kind: supervisor.AttnQuestion, Lane: v}})
+	if err != nil || len(ds) != 1 {
+		t.Fatal(ds, err)
+	}
+	return ds[0]
+}
+
+func TestJudgeHighDoesNotRaiseADelivery(t *testing.T) {
+	checked := func(l *store.Lane) { l.CheckedHead = "abcdef123 0011" }
+	d := reviewLimit(t, checked, 1)
+	if d.RecBy != RecJudge || d.Rec != 0 {
+		t.Fatalf("recommendation %d by %q", d.Rec, d.RecBy)
+	}
+	if ship := d.Options[0]; ship.Action.Kind != ActShipAnyway || ship.Confidence.Level != Medium || ship.Risk.Level != High {
+		t.Errorf("checks alone with the judge at high: %+v", ship)
+	}
+	blocked := reviewLimit(t, func(l *store.Lane) {
+		checked(l)
+		l.ReviewedHead = "abcdef123"
+		l.ReviewCycle.History = []store.ReviewRound{{Model: "m", Head: "abcdef123", Verdict: "changes", Blocking: 1}}
+	}, 1)
+	if c := blocked.Options[0].Confidence; c.Level != Low || blocked.Confidence.Level != Low {
+		t.Errorf("an open blocking finding with the judge at high: %+v, card %+v", c, blocked.Confidence)
+	}
+	// An option that delivers nothing is high when the judge picks it so.
+	if c := reviewLimit(t, checked, 3).Options[2].Confidence; c.Level != High {
+		t.Errorf("fail picked by the judge at high: %+v", c)
+	}
+}
+
+func TestKernelQuestionsTakeNoText(t *testing.T) {
+	size := view("size", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.Questions = []store.Decision{{ID: 4, Question: "too big", Asker: store.AskerKernel,
+			Options: []string{supervisor.SizeDeliver, supervisor.SizeSplit}, Recommendation: supervisor.SizeSplit}}
+	})
+	d := build(t, supervisor.AttentionItem{Key: "q", Kind: supervisor.AttnQuestion, Lane: size})["q"]
+	if d.Input != "" || d.RecBy != RecKernel || d.Rec != 1 || d.Question.Kernel != "too big" || d.Risk.Level != High {
+		t.Errorf("diff size card %+v", d)
+	}
+	if d.Options[0].Action.Kind != ActDeliverAnyway || d.Options[1].Action.Kind != ActSplit ||
+		d.Options[1].Risk.Level != Medium || d.Options[0].Label.Quote != "" {
+		t.Errorf("diff size options %+v", d.Options)
+	}
+	rl := reviewLimit(t, func(*store.Lane) {}, 0)
+	if rl.Input != "" || rl.Question.Quote != `m at abcdef123: "bad"` || rl.Question.Who != ByReviewer {
+		t.Errorf("review limit card %+v", rl)
+	}
+}
+
+func TestNotesAndSideFindings(t *testing.T) {
+	f := newFixture(t)
+	m := &store.Memory{Scope: memory.Repo, Repo: "/r", Text: "run make", Norm: "run make", Tier: memory.Aging,
+		Status: memory.Unreviewed, Source: memory.FromWorker, LaneID: "l", CreatedAt: 5}
+	if err := store.InsertMemory(f.s.DB, m); err != nil {
+		t.Fatal(err)
+	}
+	for i, st := range []string{store.SideOpen, store.SideIgnored} {
+		sf := &store.SideFinding{LaneID: "l", RunID: 1, Idx: i, Text: "flaky " + st, CreatedAt: 6}
+		if err := store.InsertSideFinding(f.s.DB, sf); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`UPDATE side_findings SET status = ? WHERE id = ?`, st, sf.ID)
+	}
+	ds, err := decisions(f.s.DB, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 2 || ds[0].Kind != KindSideFinding || ds[1].Kind != KindMemory {
+		t.Fatalf("cards %+v", ds)
+	}
+	if sf := ds[0]; !sf.ReadOnly || sf.Question.Quote != "flaky open" || sf.Input != "" {
+		t.Errorf("side finding %+v", sf)
+	}
+	n := ds[1]
+	if n.Question.Quote != "run make" || n.NoteHash == "" || n.Input != "" || n.Risk.Level != Medium ||
+		n.Confidence.Level != Unknown || n.Options[0].Action != (Action{Kind: ActConfirmWorkerNote, Note: m.ID}) {
+		t.Errorf("note card %+v", n)
+	}
+}
+
+func TestOwes(t *testing.T) {
+	at := func(s lane.State, busy string, wait bool) *supervisor.LaneView {
+		return view("x", s, func(v *supervisor.LaneView) {
+			if busy != "" {
+				v.Run = &store.Run{Phase: store.PhaseLive, Busy: busy, LastActivityAt: now, LastHookAt: now}
+				if wait {
+					v.Run.WaitUntil, v.Run.WaitReason = now+60, "ci"
+				}
+				v.Activity = supervisor.Activity(v.Run, now, stale)
+			}
+		})
+	}
+	green := []supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: at(lane.Done, "", false)}}
+	asks := at(lane.Parked, "", false)
+	asks.Questions = []store.Decision{{ID: 2}}
+	cases := []struct {
+		name  string
+		v     *supervisor.LaneView
+		items []supervisor.AttentionItem
+		up    bool
+		who   string
+	}{
+		{"dead event", at(lane.Running, adapter.HookBusy, false),
+			[]supervisor.AttentionItem{{Kind: supervisor.AttnDead, Event: &store.Event{ID: 1, LaneID: "x"}}}, true, OwesYou},
+		{"question", asks, nil, false, OwesYou},
+		{"paused", at(lane.Parked, "", false), nil, true, OwesYou},
+		{"merge_ready", at(lane.Done, "", false), green, true, OwesYou},
+		{"merge_ready on a closed lane", at(lane.Closed, "", false), green, true, OwesYou},
+		{"followed lanes never get merge_ready", at(lane.Following, "", false), green, true, OwesForge},
+		{"busy", at(lane.Running, adapter.HookBusy, false), nil, true, OwesWorker},
+		{"declared wait", at(lane.Running, adapter.HookIdle, true), nil, true, OwesWorker},
+		{"idle", at(lane.Running, adapter.HookIdle, false), nil, true, OwesKernel},
+		{"busy without a supervisor", at(lane.Running, adapter.HookBusy, false), nil, false, OwesNobody},
+		{"queued", at(lane.Queued, "", false), nil, true, OwesKernel},
+		{"queued without a supervisor", at(lane.Queued, "", false), nil, false, OwesNobody},
+		{"verifying", at(lane.Verifying, "", false), nil, true, OwesKernel},
+		{"following", at(lane.Following, "", false), nil, false, OwesForge},
+		{"done", at(lane.Done, "", false), nil, true, OwesYou},
+		{"failed", at(lane.Failed, "", false), nil, true, OwesYou},
+		{"cancelled", at(lane.Cancelled, "", false), nil, true, OwesYou},
+		{"closed", at(lane.Closed, "", false), nil, true, OwesNobody},
+		{"another lane's item", at(lane.Closed, "", false),
+			[]supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: view("y", lane.Done, nil)}}, true, OwesNobody},
+	}
+	for _, c := range cases {
+		o := Owes(c.v, c.items, c.up)
+		if o.Who != c.who || o.Why == "" || !c.up && o.Who == OwesNobody && o.Why != NoSupervisor {
+			t.Errorf("%s: %+v, want %s", c.name, o, c.who)
+		}
+	}
+}

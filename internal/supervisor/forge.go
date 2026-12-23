@@ -363,6 +363,13 @@ func (f prFacts) failNames() []string {
 	return append(out, f.otherChecks...)
 }
 
+// PRChecks reports whether read st shows l's delivered head green, as a
+// merge_ready item needs it, and whether any check on the PR fails.
+func PRChecks(st *devlane.PRStatus, l *store.Lane, head string) (green, failing bool) {
+	f := factsOf(st, l, head)
+	return f.green, f.failing()
+}
+
 func factsOf(st *devlane.PRStatus, l *store.Lane, head string) prFacts {
 	f := prFacts{matches: st.State == "OPEN" && head != "" && st.Head == head && st.Base == l.BaseBranch &&
 		st.Branch == l.Branch}

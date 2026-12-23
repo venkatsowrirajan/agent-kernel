@@ -25,6 +25,8 @@ type Snapshot struct {
 	Lanes []supervisor.LaneView
 	Items []supervisor.AttentionItem // Lane points into Lanes
 	Busy  int                        // lanes that will move without the captain
+	// Decisions are the cards of the Decisions page, newest-blocking first.
+	Decisions []Decision
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -53,5 +55,9 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy}, nil
+	ds, err := decisions(q, items)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds}, nil
 }

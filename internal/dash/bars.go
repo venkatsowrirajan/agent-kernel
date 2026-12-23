@@ -1,0 +1,215 @@
+package dash
+
+import (
+	"strings"
+
+	"github.com/venkata91/agent-kernel/internal/store"
+)
+
+// Bar levels.
+const (
+	Unknown = "unknown"
+	Low     = "low"
+	Medium  = "medium"
+	High    = "high"
+)
+
+// Bar is low, medium, high or unknown, with a one-line reason in kernel words.
+type Bar struct{ Level, Why string }
+
+var rank = map[string]int{Unknown: 0, Low: 1, Medium: 2, High: 3}
+
+// Action kinds: every command or memory call a card can offer, one row of
+// riskTable each.
+const (
+	ActDiscard        = "discard"
+	ActDeliverAnyway  = "deliver_anyway"
+	ActShipAnyway     = "ship_anyway"
+	ActMergeLink      = "merge_link"
+	ActApproveReplies = "approve_replies"
+	ActRedrivePush    = "redrive_push" // redriving an event that pushes, posts or deletes
+
+	ActAnswer            = "answer"
+	ActSteer             = "steer"
+	ActSplit             = "split"
+	ActMoreRounds        = "more_rounds"
+	ActFail              = "fail"
+	ActRetry             = "retry"
+	ActConfirmWorkerNote = "confirm_worker_note"
+
+	ActPause    = "pause"
+	ActResume   = "resume"
+	ActCancel   = "cancel"
+	ActFollow   = "follow"
+	ActUnfollow = "unfollow"
+	ActRevise   = "revise"
+	ActForget   = "forget"
+	ActRedrive  = "redrive" // redriving any other event
+)
+
+// riskTable is the only source of risk: never a model or a worker. Each row
+// is a level, its rule, and each action's reason line.
+var riskTable = []struct {
+	level, rule string
+	why         map[string]string
+}{
+	{High, "irreversible, deletes your data, outward-facing, or loosens a gate", map[string]string{
+		ActDiscard:        "deletes the lane's branch and its worktree",
+		ActDeliverAnyway:  "delivers a change over the repo's diff limit",
+		ActShipAnyway:     "delivers past open blocking review findings",
+		ActMergeLink:      "merging on the forge lands the change",
+		ActApproveReplies: "posts the worker's replies on the PR",
+		ActRedrivePush:    "sends again an event that pushes, posts or deletes your data",
+	}},
+	{Medium, "changes a lane's scope or direction, or costs another full run", map[string]string{
+		ActAnswer:            "the answer steers the worker's next run",
+		ActSteer:             "a steer changes the worker's direction",
+		ActSplit:             "starts another full run to cut the change down",
+		ActMoreRounds:        "starts more review rounds",
+		ActFail:              "ends the lane as failed",
+		ActRetry:             "starts another full run",
+		ActConfirmWorkerNote: "puts a worker's words in every later brief in that repo",
+	}},
+	{Low, "reversible bookkeeping", map[string]string{
+		ActPause:    "reversible: resume picks it up",
+		ActResume:   "reversible: pause stops it again",
+		ActCancel:   "reversible: keeps the worktree, and retry picks it up",
+		ActFollow:   "reversible: stop following ends it",
+		ActUnfollow: "reversible: follow starts it again",
+		ActRevise:   "reversible: edits your own copy of the note",
+		ActForget:   "reversible: archives the note, which restore brings back",
+		ActRedrive:  "sends again an event that neither pushes nor posts",
+	}},
+}
+
+// RiskOf is action kind's row of riskTable.
+func RiskOf(kind string) Bar {
+	for _, r := range riskTable {
+		if why, ok := r.why[kind]; ok {
+			return Bar{r.level, why}
+		}
+	}
+	return Bar{Unknown, "no risk rule covers this action"}
+}
+
+// highest is the riskiest of the options' bars, the card's risk.
+func highest(opts []Option) Bar {
+	b := Bar{Unknown, "nothing to act on here"}
+	for _, o := range opts {
+		if rank[o.Risk.Level] > rank[b.Level] {
+			b = o.Risk
+		}
+	}
+	return b
+}
+
+// delivers reports whether an action delivers the lane's head.
+func delivers(kind string) bool {
+	return kind == ActShipAnyway || kind == ActDeliverAnyway || kind == ActMergeLink
+}
+
+// evidence is what the kernel has stored about a lane's current head.
+type evidence struct {
+	head               string
+	checked            bool // local checks passed on head
+	approved           bool // the reviewer approved head and no blocking finding is open
+	blocking           bool // an open blocking finding on head
+	pr, prGreen, prRed bool
+}
+
+func evidenceOf(l *store.Lane, head string) evidence {
+	e := evidence{head: head}
+	if head == "" {
+		return e
+	}
+	e.checked = l.CheckedHead == head || strings.HasPrefix(l.CheckedHead, head+" ")
+	// Each model's latest round on this head speaks for it.
+	seen := map[string]bool{}
+	c := l.ReviewCycle
+	for i := len(c.History) - 1; i >= c.Since && i >= 0; i-- {
+		r := c.History[i]
+		if r.Head != head || r.Verdict == "failed" || seen[r.Model] {
+			continue
+		}
+		seen[r.Model] = true
+		e.blocking = e.blocking || r.Blocking > 0
+	}
+	e.approved = l.ReviewedHead == head && !e.blocking
+	return e
+}
+
+// bar is the confidence the evidence gives the head.
+func (e evidence) bar() Bar {
+	h := e.head[:min(7, len(e.head))]
+	var miss []string
+	for i, ok := range []bool{e.checked, e.approved, !e.pr || e.prGreen} {
+		if !ok {
+			miss = append(miss, []string{"no checks passed", "no review approved it", "the PR isn't green"}[i])
+		}
+	}
+	switch {
+	case e.head == "":
+		return Bar{Unknown, "no head to judge yet"}
+	case e.blocking:
+		return Bar{Low, "a blocking review finding is open on " + h}
+	case e.prRed:
+		return Bar{Low, "checks fail on the PR"}
+	case len(miss) == 0:
+		return Bar{High, "checks passed and the reviewer approved " + h + ", and its PR is green if it has one"}
+	case e.checked || e.approved || e.prGreen:
+		return Bar{Medium, "some evidence for " + h + " and none against, but " + strings.Join(miss, ", ")}
+	}
+	return Bar{Unknown, "no checks, review or CI on record for " + h}
+}
+
+// judged is what the judge's verdicts say about one decision.
+type judged struct {
+	confidence string // the latest verdict's, "" for none
+	answer     int    // the option it picked, from 1, 0 for none
+	disagreed  bool   // tiers gave different answers
+}
+
+func judgedOf(vs []store.Verdict, class, occurrence string) judged {
+	var j judged
+	var first *store.Verdict
+	for i := range vs {
+		v := &vs[i]
+		if v.Class != class || v.SubjectOccurrence != occurrence ||
+			v.Status == store.VerdictShadow || v.Status == store.VerdictLate || v.Status == store.VerdictStale {
+			continue
+		}
+		if first == nil {
+			first = v
+		} else if v.Action != first.Action || v.Answer != first.Answer {
+			j.disagreed = true
+		}
+		j.confidence, j.answer = v.Confidence, 0
+		if v.Action == "answer" {
+			j.answer = v.Answer
+		}
+	}
+	return j
+}
+
+// lower drops b to low when the judge doubts it. A verdict never raises a bar.
+func (j judged) lower(b Bar) Bar {
+	switch {
+	case j.disagreed:
+		return Bar{Low, "the judge's tiers disagreed"}
+	case j.confidence == Low:
+		return Bar{Low, "the judge's verdict was low confidence"}
+	}
+	return b
+}
+
+// optionBar is an option's confidence. A delivering option's is its head's,
+// and any other is high only when the judge picked it with high confidence.
+func optionBar(kind string, head Bar, j judged, pickedByJudge bool) Bar {
+	switch {
+	case delivers(kind), pickedByJudge && (j.disagreed || j.confidence == Low):
+		return j.lower(head)
+	case pickedByJudge && j.confidence == High:
+		return Bar{High, "the judge picked it with high confidence"}
+	}
+	return Bar{Unknown, "no evidence about this choice"}
+}
