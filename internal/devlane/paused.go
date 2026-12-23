@@ -75,13 +75,18 @@ func PausedOp(ctx context.Context, w Worktree) (Paused, error) {
 	if err != nil {
 		return Paused{}, err
 	}
+	return pausedIn(gitDir), nil
+}
+
+// pausedIn is PausedOp for the worktree whose git dir is gitDir.
+func pausedIn(gitDir string) Paused {
 	for _, d := range []string{"rebase-merge", "rebase-apply"} {
 		dir := filepath.Join(gitDir, d)
 		if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
 			continue
 		}
 		if d == "rebase-apply" && present(filepath.Join(dir, "applying")) {
-			return Paused{Kind: "am"}, nil
+			return Paused{Kind: "am"}
 		}
 		// A worker can write these files, and what they name reaches the
 		// kernel's own messages, so only a plain commit ID and branch name
@@ -97,13 +102,13 @@ func PausedOp(ctx context.Context, w Worktree) (Paused, error) {
 		default:
 			p.Other = true
 		}
-		return p, nil
+		return p
 	}
 	for _, f := range []struct{ file, kind string }{
 		{"MERGE_HEAD", "merge"}, {"CHERRY_PICK_HEAD", "cherry-pick"}, {"REVERT_HEAD", "revert"},
 	} {
 		if present(filepath.Join(gitDir, f.file)) {
-			return Paused{Kind: f.kind}, nil
+			return Paused{Kind: f.kind}
 		}
 	}
 	// A cherry-pick or revert of several commits keeps its sequencer after
@@ -113,9 +118,9 @@ func PausedOp(ctx context.Context, w Worktree) (Paused, error) {
 		if strings.HasPrefix(readLine(filepath.Join(gitDir, "sequencer", "todo")), "revert") {
 			kind = "revert"
 		}
-		return Paused{Kind: kind}, nil
+		return Paused{Kind: kind}
 	}
-	return Paused{}, nil
+	return Paused{}
 }
 
 var commitID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -147,16 +152,18 @@ func Resumable(p Paused, cur, branch string) bool {
 // HeadState reads where w's HEAD is (its branch, or "" when detached) and
 // what operation is paused there.
 func HeadState(ctx context.Context, w Worktree) (cur string, p Paused, err error) {
-	cur, err = w.gitCtx(ctx, "symbolic-ref", "-q", "--short", "HEAD")
-	if ctx.Err() != nil {
-		return "", Paused{}, ctx.Err()
-	}
+	// One git call: the supervisor runs this as a worker parks, in its tick.
+	out, err := w.gitCtx(ctx, "rev-parse", "--absolute-git-dir", "--symbolic-full-name", "HEAD")
 	if err != nil {
-		// Exit 1 is a detached HEAD. Anything else shows in PausedOp too.
+		return "", Paused{}, err
+	}
+	gitDir, head, _ := strings.Cut(out, "\n")
+	// A detached HEAD reads as HEAD.
+	cur, _ = strings.CutPrefix(strings.TrimSpace(head), "refs/heads/")
+	if cur == "HEAD" || !strings.HasPrefix(strings.TrimSpace(head), "refs/heads/") {
 		cur = ""
 	}
-	p, err = PausedOp(ctx, w)
-	return cur, p, err
+	return cur, pausedIn(strings.TrimSpace(gitDir)), nil
 }
 
 // ParkNote is the kernel's note on a lane that parks with its worktree in

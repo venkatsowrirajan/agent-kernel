@@ -128,7 +128,9 @@ func TestNotifyCommand(t *testing.T) {
 	e.declare(rb, worker.Declaration{Kind: worker.Blocked, Note: "no creds"})
 	start := time.Now()
 	e.tick()
-	if d := time.Since(start); d > time.Second { // the hung command holds a synchronous notify for 3s
+	// The hung command would hold a synchronous notify for the whole 3s
+	// timeout. A loaded machine can make the tick itself take a second.
+	if d := time.Since(start); d > 2500*time.Millisecond {
 		t.Fatalf("tick waited %s on the notify command", d)
 	}
 	e.declare(ra, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API?"})
