@@ -74,11 +74,13 @@ type Supervisor struct {
 
 // Supervise starts cmd, an `ak supervise` command whose Env must carry
 // h.Env(), and waits until the supervisor is ready: it has printed its
-// supervising line and ak.db under this home records its PID as the leader.
+// supervising line naming this home, and ak.db under this home records its
+// PID as the leader.
 // The leader lock alone is not enough, since the lock is taken before the
 // store is made and reads right after it fail with "no such table". Output
-// still goes to cmd.Stdout and cmd.Stderr when set. A t.Cleanup stops the
-// process and waits for it, and logs its output if the test failed.
+// still goes to cmd.Stdout and cmd.Stderr when set. The process runs in its
+// own process group. A t.Cleanup stops it and waits for it, and logs its
+// output if the test failed.
 func (h *Home) Supervise(t testing.TB, cmd *exec.Cmd) *Supervisor {
 	t.Helper()
 	if !envHas(cmd.Env, h.Env()) {
@@ -91,6 +93,15 @@ func (h *Home) Supervise(t testing.TB, cmd *exec.Cmd) *Supervisor {
 	} else {
 		cmd.Stdout, cmd.Stderr = tee(&sv.log, cmd.Stdout), tee(&sv.log, cmd.Stderr)
 	}
+	// A child that outlives the supervisor holds the output pipe, and Wait
+	// would wait for it forever.
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = 5 * time.Second
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setpgid = true
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -109,19 +120,19 @@ func (h *Home) Supervise(t testing.TB, cmd *exec.Cmd) *Supervisor {
 		}
 		select {
 		case <-sv.exited:
-			t.Fatalf("supervisor exited before it was ready: %v\n%s", err, sv.Log())
+			t.Fatalf("supervisor exited before it was ready: %v", err)
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("supervisor not ready after 30s: %v\n%s", err, sv.Log())
+			t.Fatalf("supervisor not ready after 30s: %v", err)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 }
 
 func (h *Home) ready(sv *Supervisor) error {
-	if !strings.Contains(sv.Log(), readyLine) {
-		return errors.New("no supervising line yet")
+	if !strings.Contains(sv.Log(), readyLine+h.Dir+" ") {
+		return errors.New("no supervising line for this home yet")
 	}
 	s, err := store.OpenReadOnly(h.DBPath())
 	if err != nil {
@@ -145,20 +156,21 @@ func (sv *Supervisor) Log() string { return sv.log.String() }
 func (sv *Supervisor) Exited() <-chan struct{} { return sv.exited }
 
 // Stop sends SIGTERM, then SIGKILL if the supervisor is still up after 30s,
-// and waits for it. It is safe to call more than once.
+// waits for it, and kills what is left of its process group. It is safe to
+// call more than once.
 func (sv *Supervisor) Stop() {
 	select {
 	case <-sv.exited:
-		return
 	default:
+		sv.Cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-sv.exited:
+		case <-time.After(30 * time.Second):
+			sv.Cmd.Process.Kill()
+			<-sv.exited
+		}
 	}
-	sv.Cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-sv.exited:
-	case <-time.After(30 * time.Second):
-		sv.Cmd.Process.Kill()
-		<-sv.exited
-	}
+	syscall.Kill(-sv.Cmd.Process.Pid, syscall.SIGKILL)
 }
 
 func envHas(env []string, kv string) bool {

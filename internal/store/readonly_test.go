@@ -229,3 +229,31 @@ func TestOpenStampsSchemaGen(t *testing.T) {
 		t.Fatalf("schema_gen = %q, %v; want %s kept", v, err, newer)
 	}
 }
+
+// A path holding '#', '%' or '?' must open the file it names: SQLite reads
+// the DSN as a URI, and t.TempDir keeps these from subtest names.
+func TestOpenOddPath(t *testing.T) {
+	for _, name := range []string{"a#01", "b%41", "c%", "d?x=1", "e f"} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "ak.db")
+		s, err := Open(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		s.Close()
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%s: Open made no database at its path: %v", name, err)
+		}
+		if ents, _ := os.ReadDir(filepath.Dir(dir)); len(ents) != 1 {
+			t.Fatalf("%s: Open left %d entries beside the home", name, len(ents))
+		}
+		r, err := OpenReadOnly(path)
+		if err != nil {
+			t.Fatalf("%s: read-only: %v", name, err)
+		}
+		r.Close()
+	}
+}
