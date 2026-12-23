@@ -1084,9 +1084,9 @@ func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
 		var changes string
 		var err error
 		if l.PR > 0 && l.StartAt != "" {
-			changes, err = devlane.ChangesSince(devlane.LaneWorktree(l), l.StartAt, fmt.Sprintf("PR #%d's head as fetched", l.PR))
+			changes, err = devlane.ChangesSince(devlane.LaneWorktree(l), l.Branch, l.StartAt, fmt.Sprintf("PR #%d's head as fetched", l.PR))
 		} else {
-			changes, err = devlane.Changes(devlane.LaneWorktree(l), l.BaseBranch)
+			changes, err = devlane.Changes(devlane.LaneWorktree(l), l.Branch, l.BaseBranch)
 		}
 		if err != nil {
 			return "", reject("%v; fix that, or discard the lane to remove it anyway", err)

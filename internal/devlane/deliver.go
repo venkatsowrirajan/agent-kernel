@@ -99,6 +99,9 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 	} else if got != head {
 		return Delivery{}, fmt.Errorf("HEAD moved from %s to %s during delivery", head, got)
 	}
+	if reject, err := OnBranch(ctx, w, l.Branch); err != nil || reject.Feedback != "" {
+		return Delivery{Reject: reject}, err
+	}
 	if reject := DescriptionReject(l); reject.Feedback != "" {
 		return Delivery{Reject: reject}, nil
 	}
@@ -312,6 +315,11 @@ func adoptedBranch(s *store.Store, l *store.Lane) (bool, error) {
 // commit, or in reject what the worker must fix.
 func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, err error) {
 	w := LaneWorktree(l)
+	// Before the dirty check: a stopped rebase's staged resolution is not a
+	// change to commit on its own.
+	if reject, err := OnBranch(ctx, w, l.Branch); err != nil || reject.Feedback != "" {
+		return "", reject, err
+	}
 	dirty, err := Dirty(w)
 	if err != nil {
 		return "", Reject{}, err
@@ -344,23 +352,36 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 	return head, Reject{}, err
 }
 
-// Changes describes what in worktree w would be lost if it were removed:
-// uncommitted or untracked files, or commits beyond origin/<base> as last
+// Changes describes what in worktree w would be lost if it were removed
+// with its branch: a git operation stopped part way, uncommitted or
+// untracked files, HEAD off branch, or commits beyond origin/<base> as last
 // fetched. It returns "" when there is nothing. It counts files rather than
 // naming them, since the worker chose the names. It does not fetch, so it
 // needs no network.
-func Changes(w Worktree, base string) (string, error) {
-	return ChangesSince(w, "origin/"+base, "origin/"+base)
+func Changes(w Worktree, branch, base string) (string, error) {
+	return ChangesSince(w, branch, "origin/"+base, "origin/"+base)
 }
 
 // ChangesSince is Changes counting commits beyond from, which what names.
-func ChangesSince(w Worktree, from, what string) (string, error) {
+func ChangesSince(w Worktree, branch, from, what string) (string, error) {
+	// Before the dirty check: a conflicted rebase is more than its files.
+	cur, p, err := HeadState(context.Background(), w)
+	if err != nil {
+		return "", err
+	}
+	if p.Kind != "" {
+		return p.String() + " in progress", nil
+	}
 	dirty, err := Dirty(w)
 	if err != nil {
 		return "", err
 	}
 	if dirty != "" {
 		return "uncommitted changes (" + dirtyCount(dirty) + ")", nil
+	}
+	// Removal deletes branch, whose commits HEAD may no longer hold.
+	if cur != branch {
+		return offBranch(cur, branch), nil
 	}
 	out, err := w.git("rev-list", "--count", from+"..HEAD")
 	if err != nil {
@@ -374,11 +395,22 @@ func ChangesSince(w Worktree, from, what string) (string, error) {
 	return "", nil
 }
 
+// offBranch says HEAD is on cur ("" when detached), not branch.
+func offBranch(cur, branch string) string {
+	if cur == "" {
+		return "a detached HEAD, not " + branch
+	}
+	return "branch " + cur + " checked out, not " + branch
+}
+
 // ConfirmNoChange checks a dev lane whose worker reported complete with
 // no_change: the worktree must hold no change at all. A non-empty reject goes
 // back to the worker, like a delivery reject.
 func ConfirmNoChange(l *store.Lane) (Reject, error) {
-	found, err := Changes(LaneWorktree(l), l.BaseBranch)
+	if reject, err := OnBranch(context.Background(), LaneWorktree(l), l.Branch); err != nil || reject.Feedback != "" {
+		return reject, err
+	}
+	found, err := Changes(LaneWorktree(l), l.Branch, l.BaseBranch)
 	if err != nil || found == "" {
 		return Reject{}, err
 	}

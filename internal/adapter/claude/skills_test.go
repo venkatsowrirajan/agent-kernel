@@ -133,9 +133,9 @@ if [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] || [ -n "$ANTHROPIC_AUTH_TOKEN"
 fi
 echo '{"loggedIn": false, "authMethod": "none"}'; exit 1
 `), 0o755)
-	// Clear the login variables a caller's shell may hold, so the check sees
-	// only the stored login.
-	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} {
+	// The test's own login comes from the stub, so none of the caller's
+	// variables, such as an ak worker's, may reach it.
+	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}

@@ -357,7 +357,8 @@ func FollowText(f FollowFound, base string) string {
 	if f.Conflict != "" {
 		fmt.Fprintf(&b, "### Conflict with %s\n\nThe PR no longer merges cleanly into %s at %s. Run `git fetch origin %s`, "+
 			"rebase your branch onto origin/%s, resolve the conflicts, and report complete. The kernel replaces the "+
-			"PR's branch with the rebased one.\n\n", base, base, shortSHA(f.Conflict), base, base)
+			"PR's branch with the rebased one. Finish or abort the rebase before you report: if a conflict needs the "+
+			"captain, git rebase --abort first, or say in your needs_decision question that the rebase is paused on it.\n\n", base, base, shortSHA(f.Conflict), base, base)
 	}
 	return b.String()
 }
@@ -475,6 +476,9 @@ func (g GH) Login(ctx context.Context, dir, host string) (string, error) {
 // worktree is clean and still at the head the kernel delivered.
 func ConfirmFollowNoChange(l *store.Lane, delivered string) (Reject, error) {
 	w := LaneWorktree(l)
+	if reject, err := OnBranch(context.Background(), w, l.Branch); err != nil || reject.Feedback != "" {
+		return reject, err
+	}
 	dirty, err := Dirty(w)
 	if err != nil {
 		return Reject{}, err

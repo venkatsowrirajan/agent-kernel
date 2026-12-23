@@ -472,7 +472,7 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView) {
 }
 
 func writeQuestion(b *strings.Builder, q store.Decision) {
-	fmt.Fprintf(b, "  question, %s%s\n", askText(q.Question, q.Options, q.Recommendation, "    "),
+	fmt.Fprintf(b, "  question, %s%s\n", askNoted(q.KernelNote, q.Question, q.Options, q.Recommendation, "    "),
 		judgeText(q.Draft, q.Refusal, "    "))
 }
 
