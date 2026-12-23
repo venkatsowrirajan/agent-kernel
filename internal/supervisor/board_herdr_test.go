@@ -115,7 +115,7 @@ func TestHerdrBoardFollowsRuns(t *testing.T) {
 		argv := strings.Join(ft.Argv, " ")
 		if ft.Labels["ak.view"] != id || ft.Labels["ak.home"] != "ak-home" || ft.Labels["herdr.space"] != "agent-kernel" ||
 			!strings.HasPrefix(argv, "env -u TMUX tmux -S /") ||
-			!strings.HasSuffix(argv, fmt.Sprintf("/ak-priv attach -r -t =ak-%s-1", id)) {
+			!strings.HasSuffix(argv, fmt.Sprintf("/ak-priv attach -f read-only -t =ak-%s-1", id)) {
 			t.Fatalf("viewer %v %s", ft.Labels, argv)
 		}
 	}
@@ -149,8 +149,8 @@ func TestHerdrBoardFollowsRuns(t *testing.T) {
 	}
 }
 
-// On the hc backend, viewers watch the kernel's core with hc attach
-// --observe, and the tmux board says it shows nothing.
+// On the hc backend, viewers attach to the kernel's core with a writable hc
+// attach, and the tmux board says it shows nothing.
 func TestHerdrBoardHcRuns(t *testing.T) {
 	e, dir := herdrEnv(t, "hc")
 	e.setHerdr()
@@ -159,7 +159,7 @@ func TestHerdrBoardHcRuns(t *testing.T) {
 	e.waitViewers(dir, fmt.Sprintf("ak-%s/%s-fix-it/ak-%s-1", id, id, id))
 	want := "env -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SCOPE HC_SOCKET=" + e.cfg.Herdr.Kernel.Socket +
 		" HC_SESSION=ak-k /opt/hc attach " +
-		"--observe --history 10000 ak-" + id + "-1"
+		"--history 10000 ak-" + id + "-1"
 	if ts := hcfake.Terms(dir); len(ts) != 1 || strings.Join(ts[0].Argv, " ") != want {
 		t.Fatalf("viewers %+v", ts)
 	}

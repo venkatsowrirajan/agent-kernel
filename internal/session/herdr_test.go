@@ -99,12 +99,12 @@ func TestHerdrBoard(t *testing.T) {
 			// Viewers run in the user's core's environment, so the sockets
 			// are the paths the supervisor finds.
 			if ft.Labels["ak.view"] != "l1" || argv != "env -u TMUX tmux -S "+tmuxSocketPath("ak-priv")+
-				" attach -r -t =ak-l1-1" {
+				" attach -f read-only -t =ak-l1-1" {
 				t.Fatalf("%v %s", ft.Labels, argv)
 			}
 		case "ak-l2":
 			if ft.Labels["ak.view"] != "l2" || argv != "env -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SCOPE "+
-				"HC_SOCKET="+b.Kernel.Socket+" HC_SESSION=ak-k /opt/hc attach --observe --history 10000 ak-l2-1" {
+				"HC_SOCKET="+b.Kernel.Socket+" HC_SESSION=ak-k /opt/hc attach --history 10000 ak-l2-1" {
 				t.Fatalf("%v %s", ft.Labels, argv)
 			}
 		}
@@ -145,6 +145,67 @@ func TestHerdrBoard(t *testing.T) {
 	}
 	if runs != 3 {
 		t.Fatalf("%d runs", runs)
+	}
+}
+
+// Herdr names the space after the viewers' folder, so with Folder set they
+// start in it, made if missing, and keep their tab labels.
+func TestHerdrBoardFolder(t *testing.T) {
+	b, dir := fakeHerdr(t)
+	b.Folder = filepath.Join(t.TempDir(), "herdr", HerdrSpace)
+	want := []BoardWindow{{Lane: "l1", Session: "ak-l1-1", Name: "l1-fix-it", Backend: "tmux"}}
+	if n, err := b.Sync(context.Background(), want); n != 1 || err != nil {
+		t.Fatalf("sync %d %v", n, err)
+	}
+	if fi, err := os.Stat(b.Folder); err != nil || !fi.IsDir() {
+		t.Fatalf("folder %v %v", fi, err)
+	}
+	for _, ft := range fakeTerms(t, dir) {
+		if ft.Cwd != b.Folder || filepath.Base(ft.Cwd) != "agent-kernel" ||
+			ft.Labels["herdr.space"] != "agent-kernel" || ft.Labels["herdr.tab"] != "l1-fix-it" {
+			t.Fatalf("%s cwd %q labels %v", ft.Name, ft.Cwd, ft.Labels)
+		}
+	}
+}
+
+// A viewer an older build started, without ak.viewv or with another one,
+// is replaced, and the current one stays.
+func TestHerdrBoardReplacesOldViewers(t *testing.T) {
+	b, dir := fakeHerdr(t)
+	want := []BoardWindow{{Lane: "l1", Session: "ak-l1-1", Name: "l1-x", Backend: "tmux"},
+		{Lane: "l2", Session: "ak-l2-1", Name: "l2-x", Backend: "tmux"},
+		{Lane: "l3", Session: "ak-l3-1", Name: "l3-x", Backend: "tmux"}}
+	ctx := context.Background()
+	if n, err := b.Sync(ctx, want); n != 3 || err != nil {
+		t.Fatalf("sync %d %v", n, err)
+	}
+	terms := fakeTerms(t, dir)
+	old := map[string]string{}
+	for _, ft := range terms {
+		old[ft.Name] = ft.Address
+		switch ft.Name {
+		case "ak-l1":
+			delete(ft.Labels, "ak.viewv")
+		case "ak-l2":
+			ft.Labels["ak.viewv"] = "1"
+		}
+	}
+	if err := hcfake.SetTerms(dir, terms); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := b.Sync(ctx, want); n != 3 || err != nil {
+		t.Fatalf("sync %d %v", n, err)
+	}
+	for _, ft := range fakeTerms(t, dir) {
+		if ft.State != "live" {
+			continue
+		}
+		if ft.Labels["ak.viewv"] != herdrViewVersion || (ft.Name == "ak-l3") != (old[ft.Name] == ft.Address) {
+			t.Fatalf("%s at %s, was %s, labels %v", ft.Name, ft.Address, old[ft.Name], ft.Labels)
+		}
+	}
+	if v := viewersIn(t, dir); v != "ak-l1/l1-x/ak-l1-1 ak-l2/l2-x/ak-l2-1 ak-l3/l3-x/ak-l3-1" {
+		t.Fatal(v)
 	}
 }
 
@@ -218,15 +279,15 @@ func TestHerdrDefaultSocket(t *testing.T) {
 	}
 }
 
-// A viewer of a run on hc watches with --observe and starts with History
-// lines of scrollback, the default unless set, none below 0. A viewer of a
-// run on tmux gets none.
+// A viewer of a run on hc attaches writable, so the run takes the pane's
+// size, and starts with History lines of scrollback, the default unless set,
+// none below 0. A viewer of a run on tmux gets none.
 func TestHerdrViewerHistory(t *testing.T) {
 	hcRun := BoardWindow{Lane: "l1", Session: "ak-l1-1", Name: "l1", Backend: "hc"}
 	for _, c := range []struct {
 		history int
 		want    string
-	}{{0, "--observe --history 10000 ak-l1-1"}, {500, "--observe --history 500 ak-l1-1"}, {-1, "--observe ak-l1-1"}} {
+	}{{0, "--history 10000 ak-l1-1"}, {500, "--history 500 ak-l1-1"}, {-1, "ak-l1-1"}} {
 		b := Herdr{Home: "ak-home", Kernel: Hc{Session: "ak-k"}, History: c.history}
 		argv, err := b.argv(hcRun)
 		if err != nil {

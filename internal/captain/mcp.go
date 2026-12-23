@@ -433,7 +433,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.RecordAwayAction(in.Action, in.Mandate, sessionID(req)))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_board", Annotations: change,
-		Description: "Turn the board on or off, or report it. The board shows one read-only view per live worker so the user can glance at every worker at once. Target tmux is a tmux session named ak on the user's own tmux server (tmux backend only). Target herdr is a viewer terminal per worker in the Herdr space agent-kernel on the user's own hc core, which the Herdr app shows (tmux and hc backends). It survives supervisor restarts. Off by default. Without board it reports the setting, the target and what the supervisor last found."},
+		Description: "Turn the board on or off, or report it. The board shows one view per live worker so the user can glance at every worker at once. Target tmux is a read-only tmux session named ak on the user's own tmux server (tmux backend only). Target herdr is a viewer terminal per worker in the Herdr space agent-kernel on the user's own hc core, which the Herdr app shows (tmux and hc backends). Herdr viewers of workers on tmux are read-only, but viewers of workers on hc are writable, so keys typed there reach the worker. It survives supervisor restarts. Off by default. Without board it reports the setting, the target and what the supervisor last found."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in BoardArg) (*mcp.CallToolResult, any, error) {
 			return text(c.SetBoard(in.Board, in.Target))
 		})
