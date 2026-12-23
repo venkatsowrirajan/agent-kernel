@@ -28,7 +28,7 @@ We picked server-rendered Go templates with a small script that swaps in HTML fr
 
 `ak dash [-addr 127.0.0.1:0] [-open]` is its own process. It never takes the leader lock, never probes the flock and never ticks. It holds a read-only handle for pages and opens a write handle (`store.Open`, as the CLI does) only on the first action.
 
-**Opening.** `store.OpenReadOnly(path)` opens `file:<path>?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)` and applies no schema. A missing `ak.db` says there are no lanes yet and retries every 2 seconds. A directory it can't write says to run `ak dash` as the home's owner. `user_version` is fixed at 1 and new tables arrive through `CREATE ... IF NOT EXISTS`, so `store.Open` stamps a `store.SchemaGen` constant into `meta`. A test hashes `schema.sql` and the `added` list (`internal/store/store.go:193`) and fails if the hash changes without a bump. An older stamp says to run `ak status` once, and a newer one says to use the newer `ak`.
+**Opening.** `store.OpenReadOnly(path)` opens `file:<path>?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)` and applies no schema. `mode=ro` covers only the main database, since an `ATTACH`ed copy opens read-write, so an authorizer on every connection refuses `ATTACH`. A missing `ak.db` says there are no lanes yet and retries every 2 seconds. A directory it can't write, or an `ak.db` it can't read, says to run `ak dash` as the home's owner. `user_version` is fixed at 1 and new tables arrive through `CREATE ... IF NOT EXISTS`, so `store.Open` stamps a `store.SchemaGen` constant into `meta`. A test hashes `schema.sql` and the `added` list (`internal/store/store.go:193`) and fails if the hash changes without a bump. An older stamp says to run `ak status` once, and a newer one says to use the newer `ak`.
 
 **The snapshot.** Every page comes from one snapshot, read in one short transaction that closes before rendering. `supervisor.Status` reads every lane ever with about six queries each (`internal/supervisor/status.go:92`). So `supervisor.StatusOf(q, now, busyStale, Scope)` loads every lane that isn't `closed`, every closed lane that can still raise attention (its PR is still read, as `store.ForgeDue` covers at `internal/store/forge.go:74-80`, or it has a dead event), and the newest 50 other closed ones. Without that rule an old lane's red CI would show in chat but not here, since `forgeItems` skips lanes missing from the views (`internal/supervisor/forge.go:564`). It batches decisions, messages, dead events, runs and last moves into one `lane_id IN (...)` query each. `Status` becomes `StatusOf` with everything in scope, so chat doesn't change. The snapshot passes the views to `AttentionFrom` (`internal/supervisor/attention.go:207`). A lane's timeline pages by 100 rows and needs `events_lane ON events(lane_id, id)`, which the supervisor builds in `supervisor.Open` (`internal/supervisor/supervisor.go:235`), not in `schema.sql`, which every `store.Open` runs in an IMMEDIATE transaction.
 
@@ -196,7 +196,7 @@ func Words(who, text string) Untrusted
 type Panels interface{ Panels() []Panel }
 ```
 
-A panel returns data and a template, and the kernel renders it, so an app can't skip escaping. `Data` gets the read handle, read-only because of `mode=ro` (`query_only` alone can be turned off). A panel can only offer kernel command buttons, through the guarded path. Panels register through `Manifest.Panels` in the [app platform](app-platform.md) design (proposed).
+A panel returns data and a template, and the kernel renders it, so an app can't skip escaping. `Data` gets the read handle, read-only because of `mode=ro` and the `ATTACH` guard (`query_only` alone can be turned off). A panel can only offer kernel command buttons, through the guarded path. Panels register through `Manifest.Panels` in the [app platform](app-platform.md) design (proposed).
 
 **Cost** (an Admin panel and a lane column). Claude Code runs only, from their transcripts. At launch the adapter records the transcript path in a new `runs.transcript` column. A resumed run reuses the earlier session (`internal/supervisor/runs.go:734-735`), so lane totals count each transcript once. The worker can write its transcript, so counts read "reported by the agent's transcript" and dollars say "estimate" (`VISION.md:41`). It reads at most 64 MiB per file, off the request path. Other agents show "not measured".
 
@@ -206,8 +206,8 @@ Each phase is one PR of at most about 1,000 changed lines, tests included. Line 
 
 | Phase | Work | Lines |
 |---|---|---|
-| 1 | Foundation, already being built: read-only open, `SchemaGen`, `StatusOf`, the `events_lane` index, the snapshot, `Owes` | 900 |
-| 2 | The Decision model: `dash.Decision` from `AttentionFrom`, memory and side findings, the risk table, the confidence rules. No HTML | 800 |
+| 1 | Foundation, already being built: read-only open, `SchemaGen`, `StatusOf`, the `events_lane` index, the snapshot | 900 |
+| 2 | The Decision model: `dash.Decision` from `AttentionFrom`, memory and side findings, the risk table, the confidence rules, `Owes`. No HTML | 900 |
 | 3a | Server shell: login, cookie, Host and Origin checks, headers, layout and tabs, mobile-first CSS, `/stream`, the leader poll, `ak dash` | 900 |
 | 3b | Read-only Decisions tab: cards, bars, quoted text, the badge | 600 |
 | 4 | Decision actions: `Decision`, `AtMove`, the `dash` source, `dash_guards`, `CheckCommand`, buttons from `lane.Table`, nonces, POST-redirect-GET, pending rows, free input, the discard step | 1,000 |

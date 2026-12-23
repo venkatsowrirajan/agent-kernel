@@ -1,0 +1,57 @@
+// Package dash is the local dashboard, `ak dash`: a second place to see the
+// fleet's state. It reads through store.OpenReadOnly and never writes lane
+// state.
+package dash
+
+import (
+	"context"
+
+	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkata91/agent-kernel/internal/supervisor"
+)
+
+// RecentClosed is how many closed lanes that can't raise attention a
+// snapshot carries, newest first. Older ones page in outside it.
+const RecentClosed = 50
+
+// deadLimit is how many recent dead events the inbox lists beside each
+// lane's own, as Attention does.
+const deadLimit = 20
+
+// Snapshot is the fleet as one read transaction saw it, so its panels agree
+// with each other.
+type Snapshot struct {
+	Now   int64
+	Lanes []supervisor.LaneView
+	Items []supervisor.AttentionItem // Lane points into Lanes
+	Busy  int                        // lanes that will move without the captain
+}
+
+// Collect reads a snapshot in one short transaction and ends it before it
+// returns, so rendering never holds a WAL snapshot. r must be the handle
+// from store.OpenReadOnly: its transactions start deferred and take no
+// write lock.
+func Collect(ctx context.Context, r *store.Store, now, busyStale int64) (*Snapshot, error) {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	snap, err := collect(tx, now, busyStale)
+	if err != nil {
+		return nil, err
+	}
+	return snap, tx.Commit()
+}
+
+func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
+	views, err := supervisor.StatusOf(q, now, busyStale, supervisor.Scope{Closed: RecentClosed})
+	if err != nil {
+		return nil, err
+	}
+	items, busy, err := supervisor.AttentionFrom(q, views, now, deadLimit)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy}, nil
+}

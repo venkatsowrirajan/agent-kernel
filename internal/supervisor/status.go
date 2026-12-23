@@ -95,19 +95,75 @@ func Status(s *store.Store, now, busyStale int64) ([]LaneView, error) {
 
 // ReadStatus builds Status from a database or the caller's read transaction.
 func ReadStatus(q store.Q, now, busyStale int64) ([]LaneView, error) {
-	lanes, err := store.ListLanes(q, "")
+	return StatusOf(q, now, busyStale, ScopeAll)
+}
+
+// Scope picks the lanes StatusOf reads.
+type Scope struct {
+	// All reads every lane ever, as chat does.
+	All bool
+	// Closed is how many of the newest other closed lanes to read beside the
+	// lanes that aren't closed and the closed ones that can still raise
+	// attention. Nothing prunes lanes, so this keeps a read from growing
+	// with history.
+	Closed int
+}
+
+// ScopeAll is every lane.
+var ScopeAll = Scope{All: true}
+
+// deadPerLane is how many of a lane's dead events its view carries.
+const deadPerLane = 5
+
+// StatusOf builds the views of the lanes in scope, in submit order, from a
+// database or the caller's read transaction. It reads each kind of record
+// for all of them in one query, so its query count doesn't grow with the
+// number of lanes, but for the few that are queued.
+func StatusOf(q store.Q, now, busyStale int64, scope Scope) ([]LaneView, error) {
+	var lanes []store.Lane
+	var err error
+	if scope.All {
+		lanes, err = store.ListLanes(q, "")
+	} else {
+		lanes, err = store.StatusLanes(q, scope.Closed)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(lanes) == 0 {
+		return []LaneView{}, nil
+	}
+	ids := make([]string, len(lanes))
+	for i := range lanes {
+		ids[i] = lanes[i].ID
+	}
+	actors, err := store.OutcomeActors(q, ids)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := store.CurrentRuns(q, ids)
+	if err != nil {
+		return nil, err
+	}
+	questions, err := store.OpenDecisionsOf(q, ids)
+	if err != nil {
+		return nil, err
+	}
+	messages, err := store.UnackedMessagesOf(q, ids)
+	if err != nil {
+		return nil, err
+	}
+	dead, err := store.DeadEventsOf(q, ids, deadPerLane)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]LaneView, 0, len(lanes))
 	for _, l := range lanes {
-		v := LaneView{Lane: l}
-		if v.ReasonByWorker, err = ReasonByWorker(q, &l); err != nil {
-			return nil, err
-		}
+		v := LaneView{Lane: l, Questions: questions[l.ID], Dead: dead[l.ID]}
+		v.ReasonByWorker = actors[l.ID] == string(lane.Worker)
 		if l.CurrentRunID != 0 {
-			if v.Run, err = store.GetRun(q, l.CurrentRunID); err != nil {
-				return nil, err
+			if v.Run = runs[l.ID]; v.Run == nil {
+				return nil, fmt.Errorf("lane %s: run %d: %w", l.ID, l.CurrentRunID, store.ErrNotFound)
 			}
 			v.Activity = Activity(v.Run, now, busyStale)
 		}
@@ -117,17 +173,7 @@ func ReadStatus(q store.Q, now, busyStale int64) ([]LaneView, error) {
 		if err := v.NoteQueued(q, now); err != nil {
 			return nil, err
 		}
-		if v.Questions, err = store.Decisions(q, l.ID, true); err != nil {
-			return nil, err
-		}
-		ms, err := store.Messages(q, l.ID, true)
-		if err != nil {
-			return nil, err
-		}
-		v.Unread = Unread(&l, ms)
-		if v.Dead, err = store.ListEvents(q, "dead", l.ID, 5); err != nil {
-			return nil, err
-		}
+		v.Unread = Unread(&l, messages[l.ID])
 		out = append(out, v)
 	}
 	return out, nil
