@@ -414,7 +414,7 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 		return r
 	}
 	switch {
-	case len(r.plan.Checks) > 0 && l.CheckedHead != checkKey(r.head, r.plan.Checks):
+	case len(r.plan.Checks) > 0 && l.CheckedHead != CheckKey(r.head, r.plan.Checks):
 		r.step = StepChecks
 	case r.plan.Review && l.ReviewedHead != r.head:
 		r.step = StepReview
@@ -530,7 +530,7 @@ func (sv *Supervisor) queueDeliver(tx *sql.Tx, l *store.Lane) error {
 type checkedPayload struct {
 	Round  int                 `json:"round"`
 	Head   string              `json:"head"`
-	Key    string              `json:"key"` // checkKey of the head and the commands run
+	Key    string              `json:"key"` // CheckKey of the head and the commands run
 	Result devlane.CheckResult `json:"result"`
 	Error  string              `json:"error,omitempty"` // the checks could not run at all
 }
@@ -594,9 +594,15 @@ func (sv *Supervisor) checked(ev *store.Event, l *store.Lane) (app.Step, app.Cha
 	}, nil
 }
 
-// checkKey names a pass of checks cmds on commit head, so a pass counts only
+// ChecksPassed reports whether l's checks last passed on head with the
+// commands plan runs now.
+func ChecksPassed(l *store.Lane, plan devlane.Plan, head string) bool {
+	return head != "" && len(plan.Checks) > 0 && l.CheckedHead == CheckKey(head, plan.Checks)
+}
+
+// CheckKey names a pass of checks cmds on commit head, so a pass counts only
 // for the same commit and the same commands.
-func checkKey(head string, cmds []string) string {
+func CheckKey(head string, cmds []string) string {
 	h := sha256.Sum256([]byte(strings.Join(cmds, "\x00")))
 	return head + " " + hex.EncodeToString(h[:6])
 }
@@ -683,7 +689,7 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 	go func() {
 		defer close(job.done)
 		defer cancel()
-		out := checkedPayload{Round: l.VerifyRound, Head: head, Key: checkKey(head, p.Checks)}
+		out := checkedPayload{Round: l.VerifyRound, Head: head, Key: CheckKey(head, p.Checks)}
 		var err error
 		switch {
 		case perr != nil:

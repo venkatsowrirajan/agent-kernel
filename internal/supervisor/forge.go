@@ -363,11 +363,24 @@ func (f prFacts) failNames() []string {
 	return append(out, f.otherChecks...)
 }
 
-// PRChecks reports whether read st shows l's delivered head green, as a
-// merge_ready item needs it, and whether any check on the PR fails.
-func PRChecks(st *devlane.PRStatus, l *store.Lane, head string) (green, failing bool) {
+// PREvidence is what a PR read says for and against a lane's head.
+type PREvidence struct {
+	// Green: the read shows head green, as a merge_ready item needs it.
+	Green bool
+	// Failing: a check on the PR fails.
+	Failing bool
+	// ChangesAsked: a reviewer's latest deciding review requests changes.
+	ChangesAsked bool
+	// Conflict: the forge says the PR can't merge cleanly.
+	Conflict bool
+}
+
+// PRChecks is the evidence read st gives l's delivered head, from the facts
+// the supervisor acts on.
+func PRChecks(st *devlane.PRStatus, l *store.Lane, head string) PREvidence {
 	f := factsOf(st, l, head)
-	return f.green, f.failing()
+	return PREvidence{Green: f.green, Failing: f.failing(), ChangesAsked: f.changesAsked,
+		Conflict: st.Mergeable != nil && !*st.Mergeable}
 }
 
 func factsOf(st *devlane.PRStatus, l *store.Lane, head string) prFacts {

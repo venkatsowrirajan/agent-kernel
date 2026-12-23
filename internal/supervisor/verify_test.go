@@ -110,7 +110,7 @@ func TestChecksReturnThenDeliver(t *testing.T) {
 	e.tick()
 	l = e.want(id, "done")
 	head := git(t, l.Worktree, "rev-parse", "HEAD")
-	if l.CheckedHead != checkKey(head, []string{"touch made-by-checks", "test -f ok.txt"}) || l.PRURL == "" || l.Feedback != "" || e.fg.creates != 1 {
+	if l.CheckedHead != CheckKey(head, []string{"touch made-by-checks", "test -f ok.txt"}) || l.PRURL == "" || l.Feedback != "" || e.fg.creates != 1 {
 		t.Fatalf("lane %+v head %s", l, head)
 	}
 	if !e.audited(id, "checks_started", "touch made-by-checks; test -f ok.txt (set for this repo)") ||
@@ -496,7 +496,7 @@ func TestChecksCrashKeepsHead(t *testing.T) {
 	e.waitChecks()
 	e.tick()
 	l := e.want(id, "done")
-	if got := git(t, l.Worktree, "rev-parse", "HEAD"); got != head || l.CheckedHead != checkKey(head, []string{"test ! -f made-by-checks.txt"}) {
+	if got := git(t, l.Worktree, "rev-parse", "HEAD"); got != head || l.CheckedHead != CheckKey(head, []string{"test ! -f made-by-checks.txt"}) {
 		t.Fatalf("delivered %s, want %s; lane %+v", got, head, l)
 	}
 }
@@ -522,7 +522,7 @@ func TestChecksCrashDetectsOnCommit(t *testing.T) {
 	e.tick()
 	e.waitChecks()
 	e.tick()
-	if l := e.want(id, "done"); l.CheckedHead != checkKey(head, []string{"make test"}) {
+	if l := e.want(id, "done"); l.CheckedHead != CheckKey(head, []string{"make test"}) {
 		t.Fatalf("lane %+v", l)
 	}
 }

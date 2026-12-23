@@ -10,10 +10,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/memory"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Card kinds beside the attention kinds, and who wrote a quote.
@@ -25,6 +25,7 @@ const (
 	ByReviewer = "reviewer"
 	ByJudge    = "judge"
 	ByForge    = "forge"
+	ByCaptain  = "captain"
 	ByError    = "error"   // a dead event's last error, which can carry anyone's output
 	ByUnknown  = "unknown" // kernel text that can embed anyone's words
 )
@@ -32,12 +33,15 @@ const (
 // Decision is one pending decision card. It's apart from store.Decision,
 // which is just a question row.
 type Decision struct {
-	Key              string // the attention key: one occurrence of one thing
-	Kind             string // an attention kind, KindMemory or KindSideFinding
-	Lane             string
-	Since            int64 // when it started blocking, for the order
-	Question         Text
-	Draft            Text // the judge's draft answer or note, quoted, with any kernel refusal of it
+	Key      string // the attention key: one occurrence of one thing
+	Kind     string // an attention kind, KindMemory or KindSideFinding
+	Lane     string
+	Since    int64 // when it started blocking, for the order
+	Question Text
+	Draft    Text // the judge's draft answer or note, quoted, with any kernel refusal of it
+	// WorkerRec is a worker's recommendation that isn't one of its options,
+	// quoted. The captain can send it only as a typed answer.
+	WorkerRec        Text
 	Options          []Option
 	Rec              int    // index into Options, -1 for none
 	RecBy            string // "kernel", "judge" or "worker"
@@ -201,7 +205,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		v.State != string(lane.Closed) && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !reviewOrJudge(v) {
 		d.Input = InputSteer
 	}
-	d.Risk = highest(d.Options)
+	d.Risk = cardRisk(d)
 	return d, nil
 }
 
@@ -220,10 +224,7 @@ func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err e
 	} else {
 		d.Question, d.RecBy, d.Input = Text{Quote: q.Question, Who: ByWorker}, RecWorker, InputAnswer
 	}
-	opts := slices.Clone(q.Options)
-	if q.Recommendation != "" && !slices.Contains(opts, q.Recommendation) && who == ByWorker {
-		opts = append(opts, q.Recommendation)
-	}
+	opts := q.Options
 	for _, o := range opts {
 		kind := ActAnswer
 		if who == "" {
@@ -235,7 +236,13 @@ func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err e
 		}
 		d.Options = append(d.Options, option(label, Action{Kind: kind, Answer: o}))
 	}
-	d.Rec = slices.Index(opts, q.Recommendation)
+	// A recommendation that isn't an option stays the worker's words.
+	if q.Recommendation != "" {
+		d.Rec = slices.Index(opts, q.Recommendation)
+		if d.Rec < 0 && who == ByWorker {
+			d.WorkerRec = Text{Quote: q.Recommendation, Who: ByWorker}
+		}
+	}
 	if q.Draft != "" || q.Refusal != "" {
 		if j, err = b.judged(v.ID, supervisor.ClassWorkerQuestion, fmt.Sprint(q.ID)); err != nil {
 			return j, err
@@ -254,6 +261,19 @@ func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err e
 		d.RecBy = ""
 	}
 	return j, nil
+}
+
+// inputKinds is the action the free text of each input kind sends.
+var inputKinds = map[string]string{InputAnswer: ActAnswer, InputSteer: ActSteer}
+
+// cardRisk is the riskiest thing the card lets the captain do: an option or
+// the free text it takes.
+func cardRisk(d Decision) Bar {
+	opts := d.Options
+	if kind, ok := inputKinds[d.Input]; ok {
+		opts = append(slices.Clip(opts), option(kernel(""), Action{Kind: kind}))
+	}
+	return highest(opts)
 }
 
 func option(label Text, a Action) Option {
@@ -279,8 +299,8 @@ func answerKind(answer string) string {
 
 // redriveKinds is the action each event type carries out, whose risk a
 // redrive of it takes. A judged event can apply review_done proceed, which
-// delivers past blocking findings, so it counts as one that pushes. A type missing here, or a redrive of any event, counts
-// as one that pushes.
+// delivers past blocking findings, so it counts as one that pushes. A type
+// missing here counts as one that pushes too.
 var redriveKinds = map[string]string{
 	"kernel.deliver": ActRedrivePush, "kernel.thread_reply": ActRedrivePush, "kernel.cleanup": ActCleanup,
 	"kernel.judged": ActRedrivePush, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
@@ -343,9 +363,12 @@ func laneOptions(v *supervisor.LaneView) []Option {
 		}) {
 			continue
 		}
-		// Following needs a PR still open, and answering resumes a question.
-		if c.ev == lane.Follow && (v.PRURL == "" || v.FollowEnd != "" || !forPR) ||
-			c.ev == lane.Unfollow && !forPR || c.ev == lane.Resume && v.ParkedReason == lane.ReasonDecision {
+		// Following needs a PR that hasn't merged, and answering resumes a
+		// question. Resuming a lane parked on its PR follows it again, which
+		// the follow option already offers.
+		if c.ev == lane.Follow && (v.PRURL == "" || v.FollowEnd == "merged" || !forPR) ||
+			c.ev == lane.Unfollow && !forPR ||
+			c.ev == lane.Resume && (v.ParkedReason == lane.ReasonDecision || v.ParkedReason == lane.ReasonFollow) {
 			continue
 		}
 		o := option(kernel(c.label), Action{Kind: c.kind})
@@ -375,9 +398,23 @@ func textOf(it supervisor.AttentionItem) Text {
 	case supervisor.AttnReport:
 		return Text{Kernel: supervisor.ReportHeading(&v.Lane), Quote: v.Report, Who: ByWorker}
 	case supervisor.AttnSilent:
-		lead, note := supervisor.SplitActivity(v.Run, v.Activity)
-		return Text{Kernel: lead, Quote: note, Who: ByWorker}
-	case supervisor.AttnReview, supervisor.AttnUnread, supervisor.AttnStale:
+		// The activity can embed process names and the worker's wait reason.
+		lead := "the worker has gone quiet"
+		if v.RelaunchWait != "" {
+			lead = "the lane is waiting to relaunch"
+		}
+		return Text{Kernel: lead, Quote: v.Activity, Who: ByUnknown}
+	case supervisor.AttnUnread:
+		if len(v.Unread) == 0 {
+			return kernel("the worker has not read a message")
+		}
+		m := v.Unread[len(v.Unread)-1]
+		lead := fmt.Sprintf("the worker has not read message %d", m.Seq)
+		if lane.State(v.State) == lane.Done {
+			lead = fmt.Sprintf("the lane finished before the worker read message %d", m.Seq)
+		}
+		return Text{Kernel: lead, Quote: m.Text, Who: ByCaptain}
+	case supervisor.AttnReview, supervisor.AttnStale:
 		return kernel(it.Note().Text)
 	}
 	lead, words := supervisor.SplitWords(v.OutcomeReason, v.ReasonByWorker)
@@ -418,21 +455,28 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, error) {
 		return evidence{}.bar(), nil
 	}
 	l := &v.Lane
-	delivered, err := supervisor.DeliveredHead(b.q, l.ID)
+	head, err := supervisor.DeliveredHead(b.q, l.ID)
 	if err != nil {
 		return Bar{}, err
 	}
-	head := delivered
 	switch {
 	case l.SizeGate.Pending:
 		head = l.SizeGate.Head
 	case l.ReviewCycle.Pending:
 		head = l.ReviewCycle.QuestionHead
-	case head == "":
+	case l.State == string(lane.Verifying) && l.VerifyStep == supervisor.StepChecks && l.VerifyHead != "":
+		// VerifyHead holds only while the checks run, and it's newer than any delivery.
 		head = l.VerifyHead
 	}
-	e := evidenceOf(l, head)
-	if l.PRURL != "" && head != "" {
+	if head == "" {
+		return evidence{}.bar(), nil
+	}
+	plan, err := supervisor.CheckPlan(b.q, l)
+	if err != nil {
+		return Bar{}, err
+	}
+	e := evidenceOf(l, head, supervisor.ChecksPassed(l, plan, head))
+	if l.PRURL != "" {
 		e.pr = true
 		f, err := store.GetForgePR(b.q, l.ID)
 		switch {
@@ -441,8 +485,11 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, error) {
 			return Bar{}, err
 		case f.PRURL == l.PRURL && supervisor.DecodePRStatus(f.Status) != nil:
 			st := supervisor.DecodePRStatus(f.Status)
-			e.prGreen, e.prRed = supervisor.PRChecks(st, l, head)
-			e.prRed = e.prRed && st.Head == head // an older head's red says nothing of this one
+			e.forge = supervisor.PRChecks(st, l, head)
+			if st.Head != head {
+				// An older head's checks and mergeability say nothing of this one.
+				e.forge.Failing, e.forge.Conflict = false, false
+			}
 		}
 	}
 	return e.bar(), nil

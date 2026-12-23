@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Parties that can owe a lane's next move, and NoSupervisor, why the kernel's

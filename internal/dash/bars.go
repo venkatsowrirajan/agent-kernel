@@ -3,8 +3,8 @@ package dash
 import (
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Bar levels.
@@ -115,19 +115,22 @@ func delivers(kind string) bool {
 
 // evidence is what the kernel has stored about a lane's current head.
 type evidence struct {
-	head               string
-	checked            bool // local checks passed on head
-	approved           bool // the reviewer approved head and no blocking finding is open
-	blocking           bool // an open blocking finding on head
-	pr, prGreen, prRed bool
+	head     string
+	checked  bool // local checks passed on head, with the commands the lane runs now
+	approved bool // the reviewer approved head and no blocking finding is open
+	blocking bool // an open blocking finding on head
+	pr       bool
+	forge    supervisor.PREvidence
 }
 
-func evidenceOf(l *store.Lane, head string) evidence {
+// evidenceOf reads l's review rounds for head. checked says whether the
+// lane's current checks passed on it.
+func evidenceOf(l *store.Lane, head string, checked bool) evidence {
 	e := evidence{head: head}
 	if head == "" {
 		return e
 	}
-	e.checked = l.CheckedHead == head || strings.HasPrefix(l.CheckedHead, head+" ")
+	e.checked = checked
 	// Each model's latest round on this head speaks for it. Every delivery
 	// resets the review budget, so this reads the whole history, not the
 	// rounds since the last reset.
@@ -148,11 +151,12 @@ func evidenceOf(l *store.Lane, head string) evidence {
 	return e
 }
 
-// bar is the confidence the evidence gives the head.
+// bar is the confidence the evidence gives the head: low for any evidence
+// against it, high only when every kind of evidence is for it.
 func (e evidence) bar() Bar {
 	h := e.head[:min(7, len(e.head))]
 	var miss []string
-	for i, ok := range []bool{e.checked, e.approved, !e.pr || e.prGreen} {
+	for i, ok := range []bool{e.checked, e.approved, !e.pr || e.forge.Green} {
 		if !ok {
 			miss = append(miss, []string{"no checks passed", "no review approved it", "the PR isn't green"}[i])
 		}
@@ -162,11 +166,15 @@ func (e evidence) bar() Bar {
 		return Bar{Unknown, "no head to judge yet"}
 	case e.blocking:
 		return Bar{Low, "a blocking review finding is open on " + h}
-	case e.prRed:
+	case e.forge.Failing:
 		return Bar{Low, "checks fail on the PR"}
+	case e.forge.ChangesAsked:
+		return Bar{Low, "a reviewer asked for changes on the PR"}
+	case e.forge.Conflict:
+		return Bar{Low, "the PR has merge conflicts"}
 	case len(miss) == 0:
 		return Bar{High, "checks passed and the reviewer approved " + h + ", and its PR is green if it has one"}
-	case e.checked || e.approved || e.prGreen:
+	case e.checked || e.approved || e.forge.Green:
 		return Bar{Medium, "some evidence for " + h + " and none against, but " + strings.Join(miss, ", ")}
 	}
 	return Bar{Unknown, "no checks, review or CI on record for " + h}
