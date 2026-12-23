@@ -119,6 +119,16 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 	if err := sv.adapterOf(r).Exit(handleOf(r), sv.cfg.ExitTimeout); err != nil {
 		return outcome{}, err
 	}
+	// A worker that stops mid-rebase parks its lane with HEAD detached. The
+	// captain answering it should know, in the kernel's words, that the
+	// next run picks the rebase up.
+	if (kind == worker.NeedsDecision || kind == worker.Blocked) && l.Pack == lane.KindDev && l.Worktree != "" {
+		if p, err := devlane.PausedOp(sv.runCtx(), devlane.LaneWorktree(l)); err == nil && p.Kind != "" {
+			note := "\n\n(agent-kernel: " + p.String() + " is in progress in the worktree. The next run resumes it.)"
+			d.Question += note
+			d.Note += note
+		}
+	}
 	return outcome{"run ended: " + kind, func(tx *sql.Tx) error {
 		if len(d.ThreadOutcomes) > 0 {
 			seen := devlane.DecodeFollowSeen(l.FollowSeen)

@@ -102,6 +102,7 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 - If the task turns out to need no change (already done, or not a real problem), commit nothing and report complete with no_change, saying why.
 
 `, l.Repo, l.Worktree, l.Branch, l.BaseBranch, l.Branch, afterComplete[modeOf(l)])
+		b.WriteString(pausedNote(l))
 		if modeOf(l) == DeliverPR {
 			b.WriteString(`## PR title and description
 
@@ -156,6 +157,11 @@ Pass both fields with complete for an initial PR delivery. On a follow-up that c
 		}
 	}
 
+	paused := ""
+	if !report {
+		paused = "\nDo not report needs_decision, blocked or complete while a rebase or merge is in progress in the worktree. " +
+			"Finish or abort it first, unless your question is about that conflict, and then say so in the question.\n"
+	}
 	b.WriteString(`## Reporting
 
 Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h lists the same reports as commands.
@@ -167,7 +173,7 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 - fail: the task cannot be done. Say why, then end your turn.
 - read_messages: read and acknowledge the captain's messages. When agent-kernel types that the captain sent you a message, call it at once and follow what it says.
 - remember: a fact a later task on this repo should know and would otherwise have to work out again: how to build or test it, a gotcha, a convention, a decision the captain made. One fact per call, in a sentence or two. Pass until when it stops holding at a known point (a PR landing, say). until is a label: the kernel does not check it, and archives the note 7 days after it was saved, confirmed or used, whichever is latest. Pass corrects with a memory note's id when you found that note wrong. It takes only a note a worker wrote and nobody pinned. Never a secret, and not a summary of your task. Call it when you learn the fact, before you complete.
-
+` + paused + `
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `)
 	return b.String()

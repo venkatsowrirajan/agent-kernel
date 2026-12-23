@@ -99,6 +99,9 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 	} else if got != head {
 		return Delivery{}, fmt.Errorf("HEAD moved from %s to %s during delivery", head, got)
 	}
+	if reject, err := OnBranch(ctx, w, l.Branch); err != nil || reject.Feedback != "" {
+		return Delivery{Reject: reject}, err
+	}
 	if reject := DescriptionReject(l); reject.Feedback != "" {
 		return Delivery{Reject: reject}, nil
 	}
@@ -312,6 +315,11 @@ func adoptedBranch(s *store.Store, l *store.Lane) (bool, error) {
 // commit, or in reject what the worker must fix.
 func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, err error) {
 	w := LaneWorktree(l)
+	// Before the dirty check: a stopped rebase's staged resolution is not a
+	// change to commit on its own.
+	if reject, err := OnBranch(ctx, w, l.Branch); err != nil || reject.Feedback != "" {
+		return "", reject, err
+	}
 	dirty, err := Dirty(w)
 	if err != nil {
 		return "", Reject{}, err
@@ -362,6 +370,11 @@ func ChangesSince(w Worktree, from, what string) (string, error) {
 	if dirty != "" {
 		return "uncommitted changes (" + dirtyCount(dirty) + ")", nil
 	}
+	if p, err := PausedOp(context.Background(), w); err != nil {
+		return "", err
+	} else if p.Kind != "" {
+		return p.String() + " in progress", nil
+	}
 	out, err := w.git("rev-list", "--count", from+"..HEAD")
 	if err != nil {
 		return "", err
@@ -378,6 +391,9 @@ func ChangesSince(w Worktree, from, what string) (string, error) {
 // no_change: the worktree must hold no change at all. A non-empty reject goes
 // back to the worker, like a delivery reject.
 func ConfirmNoChange(l *store.Lane) (Reject, error) {
+	if reject, err := OnBranch(context.Background(), LaneWorktree(l), l.Branch); err != nil || reject.Feedback != "" {
+		return reject, err
+	}
 	found, err := Changes(LaneWorktree(l), l.BaseBranch)
 	if err != nil || found == "" {
 		return Reject{}, err

@@ -1301,6 +1301,7 @@ func TestDeliverRewrittenBranch(t *testing.T) {
 	wt = f.worktree(t, "v")
 	l = f.newLane(t, s, "v", wt)
 	l.Delivery, l.Branch = DeliverPush, "feature/v"
+	must(t, wt, "branch", "-m", "feature/v") // delivery wants HEAD on the lane's branch
 	commit(t, wt, "v.txt", "v1")
 	if _, err := Deliver(t.Context(), s, 5, l, forge, ""); err != nil {
 		t.Fatal(err)
