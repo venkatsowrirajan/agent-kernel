@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // rebaseOnto starts a rebase of wt's branch onto origin/main with args, and

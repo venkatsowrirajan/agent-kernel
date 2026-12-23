@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Paused is a git operation stopped part way in a worktree, such as a rebase
