@@ -47,6 +47,7 @@ func ReasonByWorker(q store.Q, l *store.Lane) (bool, error) {
 // quoted words stays quoted.
 var reviewerWords = []*regexp.Regexp{
 	regexp.MustCompile(`(?s)^((?:failed verification: )?review by lane \S+ asked for changes): (.*)$`),
+	regexp.MustCompile(`(?s)^((?:failed verification: )?the judge sent back review lane \S+'s findings): (.*)$`),
 	regexp.MustCompile(`(?s)^(review could not finish: review lane \S+ ended \S+): (.*)$`),
 	regexp.MustCompile(`(?s)^(review could not finish: review lane \S+ could not run): (.*)$`),
 	regexp.MustCompile(`(?s)^(lane \S+ approved \S+): (.*)$`),

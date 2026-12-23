@@ -27,6 +27,8 @@ const (
 	ActShipAnyway     = "ship_anyway"
 	ActMergeLink      = "merge_link"
 	ActApproveReplies = "approve_replies"
+	ActCleanup        = "cleanup"
+	ActSkipGates      = "skip_gates"   // set_checks that can loosen a gate
 	ActRedrivePush    = "redrive_push" // redriving an event that pushes, posts or deletes
 
 	ActAnswer            = "answer"
@@ -59,6 +61,8 @@ var riskTable = []struct {
 		ActShipAnyway:     "delivers past open blocking review findings",
 		ActMergeLink:      "merging on the forge lands the change",
 		ActApproveReplies: "posts the worker's replies on the PR",
+		ActCleanup:        "removes the lane's worktree",
+		ActSkipGates:      "can turn off the lane's checks or review",
 		ActRedrivePush:    "sends again an event that pushes, posts or deletes your data",
 	}},
 	{Medium, "changes a lane's scope or direction, or costs another full run", map[string]string{
@@ -124,7 +128,7 @@ func evidenceOf(l *store.Lane, head string) evidence {
 	}
 	e.checked = l.CheckedHead == head || strings.HasPrefix(l.CheckedHead, head+" ")
 	// Each model's latest round on this head speaks for it.
-	seen := map[string]bool{}
+	seen, approve := map[string]bool{}, false
 	c := l.ReviewCycle
 	for i := len(c.History) - 1; i >= c.Since && i >= 0; i-- {
 		r := c.History[i]
@@ -133,8 +137,10 @@ func evidenceOf(l *store.Lane, head string) evidence {
 		}
 		seen[r.Model] = true
 		e.blocking = e.blocking || r.Blocking > 0
+		approve = approve || r.Blocking == 0
 	}
-	e.approved = l.ReviewedHead == head && !e.blocking
+	// Shipping anyway or a judge's proceed sets ReviewedHead without approval.
+	e.approved = l.ReviewedHead == head && approve && !e.blocking && l.ProceedVerdict == 0
 	return e
 }
 

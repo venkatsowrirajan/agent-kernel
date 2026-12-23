@@ -3,6 +3,7 @@ package dash
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -24,7 +25,8 @@ const (
 	ByReviewer = "reviewer"
 	ByJudge    = "judge"
 	ByForge    = "forge"
-	ByError    = "error" // a dead event's last error, which can carry anyone's output
+	ByError    = "error"   // a dead event's last error, which can carry anyone's output
+	ByUnknown  = "unknown" // kernel text that can embed anyone's words
 )
 
 // Decision is one pending decision card. It's apart from store.Decision,
@@ -35,7 +37,7 @@ type Decision struct {
 	Lane             string
 	Since            int64 // when it started blocking, for the order
 	Question         Text
-	Draft            Text // the judge's draft answer, quoted, with any kernel refusal of it
+	Draft            Text // the judge's draft answer or note, quoted, with any kernel refusal of it
 	Options          []Option
 	Rec              int    // index into Options, -1 for none
 	RecBy            string // "kernel", "judge" or "worker"
@@ -155,9 +157,9 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		e := it.Event
 		d.Lane, d.Since = e.LaneID, e.DoneAt
 		d.Question = Text{Kernel: supervisor.DeadLead(e), Quote: e.LastError, Who: ByError}
-		d.Options = []Option{option(kernel("redrive event "+fmt.Sprint(e.ID)), redrive(e))}
+		d.Options = []Option{redrive(e)}
 		head = Bar{Unknown, "nothing says whether a redrive will succeed"}
-	case it.Kind == supervisor.AttnQuestion:
+	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err
 		}
@@ -172,6 +174,13 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 			d.Options = append(d.Options, option(kernel("approve the PR replies"), Action{Kind: ActApproveReplies}))
 			d.ReadOnly = true
 		}
+		if it.Judge != nil && it.Judge.Verdict.Class == supervisor.ClassSideFinding {
+			// Acting on side findings stays in chat. The judge's note is its own quote.
+			finding, _, _ := strings.Cut(it.Judge.Words, "\n(the judge: ")
+			d.Question = Text{Kernel: it.Judge.Lead, Quote: finding, Who: ByWorker}
+			d.Draft = Text{Quote: it.Judge.Verdict.Reason, Who: ByJudge}
+			d.Options, d.ReadOnly = nil, true
+		}
 		if it.Kind == supervisor.AttnUnread && len(v.Unread) > 0 && v.Unread[len(v.Unread)-1].GaveUpAt > 0 {
 			d.Since = v.Unread[len(v.Unread)-1].GaveUpAt
 		}
@@ -180,8 +189,8 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 	for i := range d.Options {
 		d.Options[i].Confidence = optionBar(d.Options[i].Action.Kind, head, j, d.RecBy == RecJudge && i == d.Rec)
 	}
-	if v != nil && it.Kind != supervisor.AttnQuestion && !d.ReadOnly && v.State != string(lane.Done) &&
-		v.State != string(lane.Closed) {
+	if v != nil && d.DecisionID == 0 && !d.ReadOnly && v.State != string(lane.Done) &&
+		v.State != string(lane.Closed) && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !reviewOrJudge(v) {
 		d.Input = InputSteer
 	}
 	d.Risk = highest(d.Options)
@@ -192,7 +201,6 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err error) {
 	q := v.Questions[0]
 	d.DecisionID, d.Since = q.ID, q.CreatedAt
-	kinds := map[string]string{}
 	who := ByWorker
 	if q.Asker == store.AskerKernel {
 		who, d.RecBy = "", RecKernel
@@ -201,8 +209,6 @@ func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err e
 			d.Question = Text{Kernel: lead + strings.TrimSuffix(reviewFindingsMark, "\n"), Quote: findings,
 				Who: ByReviewer}
 		}
-		kinds = map[string]string{supervisor.SizeDeliver: ActDeliverAnyway, supervisor.SizeSplit: ActSplit,
-			"ship anyway": ActShipAnyway, "give it N more rounds": ActMoreRounds, "fail": ActFail}
 	} else {
 		d.Question, d.RecBy, d.Input = Text{Quote: q.Question, Who: ByWorker}, RecWorker, InputAnswer
 	}
@@ -211,9 +217,9 @@ func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err e
 		opts = append(opts, q.Recommendation)
 	}
 	for _, o := range opts {
-		kind := kinds[o]
-		if kind == "" {
-			kind = ActAnswer
+		kind := ActAnswer
+		if who == "" {
+			kind = answerKind(o)
 		}
 		label := kernel(o)
 		if who != "" {
@@ -245,15 +251,57 @@ func option(label Text, a Action) Option {
 	return Option{Label: label, Action: a, Risk: RiskOf(a.Kind)}
 }
 
-// redrive takes the risk of the event it sends again.
-func redrive(e *store.Event) Action {
-	a := Action{Kind: ActRedrive, Event: e.ID}
-	switch e.Type {
-	case "kernel.deliver", "kernel.thread_reply", "captain." + supervisor.CmdDiscard:
-		a.Kind = ActRedrivePush
+// answerKind is the action an answer to a kernel question takes.
+func answerKind(answer string) string {
+	switch {
+	case answer == supervisor.SizeDeliver:
+		return ActDeliverAnyway
+	case answer == supervisor.SizeSplit:
+		return ActSplit
+	case answer == "ship anyway":
+		return ActShipAnyway
+	case answer == "fail":
+		return ActFail
+	case strings.HasPrefix(answer, "give it ") && strings.HasSuffix(answer, " more rounds"):
+		return ActMoreRounds
 	}
-	return a
+	return ActAnswer
 }
+
+// redriveKinds is the action each event type carries out, whose risk a
+// redrive of it takes. A type missing here, or a redrive of any event, counts
+// as one that pushes.
+var redriveKinds = map[string]string{
+	"kernel.deliver": ActRedrivePush, "kernel.thread_reply": ActRedrivePush, "kernel.cleanup": ActCleanup,
+	"kernel.judged": ActAnswer, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
+	"kernel.ring": ActRedrive, "kernel.run_exited": ActRedrive, "kernel.decide": ActRedrive,
+
+	"captain." + supervisor.CmdSubmit: ActRetry, "captain." + supervisor.CmdAdopt: ActFollow,
+	"captain." + supervisor.CmdAnswer: ActAnswer, "captain." + supervisor.CmdPause: ActPause,
+	"captain." + supervisor.CmdResume: ActResume, "captain." + supervisor.CmdCancel: ActCancel,
+	"captain." + supervisor.CmdRetry: ActRetry, "captain." + supervisor.CmdCleanup: ActCleanup,
+	"captain." + supervisor.CmdDiscard: ActDiscard, "captain." + supervisor.CmdRedrive: ActRedrivePush,
+	"captain." + supervisor.CmdSteer: ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
+	"captain." + supervisor.CmdFollow: ActFollow, "captain." + supervisor.CmdApproveReplies: ActApproveReplies,
+}
+
+// redrive takes the risk of the action the event it sends again carries out.
+func redrive(e *store.Event) Option {
+	kind, ok := redriveKinds[e.Type]
+	if !ok {
+		kind = ActRedrivePush
+	}
+	var c supervisor.Command
+	if e.Type == "captain."+supervisor.CmdAnswer && json.Unmarshal(e.Payload, &c) == nil {
+		kind = answerKind(c.Answer)
+	}
+	r := RiskOf(kind)
+	o := option(kernel("redrive event "+fmt.Sprint(e.ID)), Action{Kind: ActRedrive, Event: e.ID})
+	o.Risk = Bar{r.Level, "redrives " + e.Type + ": " + r.Why}
+	return o
+}
+
+func reviewOrJudge(v *supervisor.LaneView) bool { return v.ReviewOf != "" || v.JudgeOf != "" }
 
 // laneCmds are the captain commands a card offers, in order, by the
 // lane.Table event each one fires.
@@ -273,6 +321,9 @@ var laneCmds = []struct {
 
 // laneOptions are the commands lane.Table lets the captain run in v's state.
 func laneOptions(v *supervisor.LaneView) []Option {
+	if reviewOrJudge(v) {
+		return nil // the captain can't command the kernel's own lanes
+	}
 	s := lane.State(v.State)
 	forPR := s != lane.Parked || v.ParkedReason == lane.ReasonFollow
 	var out []Option
@@ -320,11 +371,14 @@ func textOf(it supervisor.AttentionItem) Text {
 		return kernel(it.Note().Text)
 	}
 	lead, words := supervisor.SplitWords(v.OutcomeReason, v.ReasonByWorker)
-	who := ByReviewer
-	if v.ReasonByWorker || strings.HasPrefix(lead, "harness process exited") {
-		who = ByWorker
+	switch {
+	case v.ReasonByWorker || strings.HasPrefix(lead, "harness process exited"):
+		return Text{Kernel: lead, Quote: words, Who: ByWorker}
+	case words != "":
+		return Text{Kernel: lead, Quote: words, Who: ByReviewer}
 	}
-	return Text{Kernel: lead, Quote: words, Who: who}
+	// An unsplit reason can embed a reviewer's, judge's or check's words.
+	return Text{Kernel: "the lane's reason", Quote: v.OutcomeReason, Who: ByUnknown}
 }
 
 // noteCard is a worker's note waiting for the user to confirm it.
@@ -376,7 +430,9 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, error) {
 		case err != nil:
 			return Bar{}, err
 		case f.PRURL == l.PRURL && supervisor.DecodePRStatus(f.Status) != nil:
-			e.prGreen, e.prRed = supervisor.PRChecks(supervisor.DecodePRStatus(f.Status), l, delivered)
+			st := supervisor.DecodePRStatus(f.Status)
+			e.prGreen, e.prRed = supervisor.PRChecks(st, l, head)
+			e.prRed = e.prRed && st.Head == head // an older head's red says nothing of this one
 		}
 	}
 	return e.bar(), nil
