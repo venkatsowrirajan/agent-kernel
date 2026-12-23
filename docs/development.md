@@ -25,6 +25,14 @@ The forge poller's and `FindPR`'s gh calls also run against real GitHub response
 
 Each `TestKnown*` test pins an open product bug. These tests skip unless `AK_KNOWN_BUGS=1`, and with it set they fail until their bug is fixed. A fix turns its test green.
 
+## Writing tests
+
+Every test that touches a store or a supervisor gets its own kernel home from `testenv.NewHome`, a fresh `AK_HOME` under `t.TempDir()` with its own `ak.db`, and never `~/.agent-kernel`. `Home.CheckDB` fails a test whose database lies outside that home. Start `ak supervise` through `Home.Supervise`, which stops and reaps it in `t.Cleanup` and logs its output when the test fails.
+
+Wait for the supervisor's ready signal, not only the leader lock. The lock is taken before the store exists, so a read of the leader or meta right after it fails with "no such table". `Home.Supervise` returns once the supervisor has printed its supervising line and `ak.db` names it the leader.
+
+Dashboard reads in `internal/dash` go through the `Server`'s `Config.Open` read-only handle, so `TestTickNeverWaitsOnTheDashboard` covers them. Templates never use `template.HTML`, and `lint_test.go` enforces it.
+
 ## Trying real Claude Code
 
 To try real Claude Code without a GitHub repo, use a scratch repo with a local bare origin and `demo/fake-gh`:
