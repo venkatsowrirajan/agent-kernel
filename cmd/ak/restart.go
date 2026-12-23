@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/captain"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // testFailRestarted makes a restarted image fail to start, for tests.
