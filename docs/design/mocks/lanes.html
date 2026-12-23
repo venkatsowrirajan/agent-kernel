@@ -1,125 +1,14 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Lanes</title>
-<style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#5d6676;--line:#e3e6ec;--accent:#2f5bea;
---lo:#2e9d5b;--md:#d39a17;--hi:#d2433a;--unk:#b8bfca;--quote:#f1f3f7}
-*{box-sizing:border-box}
-body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{display:flex;align-items:center;gap:16px;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0}
-.brand{font-weight:700}
-.status{font-size:13px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lo);margin-right:4px}
-.dot.warn{background:var(--md)}
-nav{display:flex;gap:4px;margin-left:auto}
-nav a{padding:6px 12px;border-radius:8px;color:var(--mute);text-decoration:none;font-weight:600}
-nav a.on{background:#e8edfd;color:var(--accent)}
-nav .count{background:var(--hi);color:#fff;border-radius:9px;padding:0 6px;font-size:12px;margin-left:4px}
-.boundary{font-size:12px;color:var(--mute);text-align:center;padding:6px;border-bottom:1px solid var(--line);background:#fbfbfc}
-main{max-width:1100px;margin:0 auto;padding:16px 20px 40px}
-.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
-.toolbar h1{font-size:20px;margin:0 12px 0 0}
-.chip{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:3px 10px;font-size:13px;color:var(--mute)}
-.chip.on{border-color:var(--accent);color:var(--accent)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.card.urgent{border-left:4px solid var(--hi)}
-.kind{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
-.title{font-weight:650;font-size:16px;margin:2px 0}
-.meta{font-size:13px;color:var(--mute)}
-.meta a{color:var(--accent)}
-.bars{display:flex;gap:18px;margin:10px 0 6px;flex-wrap:wrap}
-.bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
-.seg{display:inline-flex;gap:2px}
-.seg i{width:16px;height:7px;border-radius:2px;background:var(--line)}
-.seg.lo i:nth-child(1){background:var(--lo)}
-.seg.md i:nth-child(-n+2){background:var(--md)}
-.seg.hi i{background:var(--hi)}
-.seg.c-lo i:nth-child(1){background:var(--hi)}
-.seg.c-md i:nth-child(-n+2){background:var(--md)}
-.seg.c-hi i{background:var(--lo)}
-.seg.unk i{background:repeating-linear-gradient(45deg,var(--unk) 0 2px,#fff 2px 4px)}
-.bar b{color:var(--ink);font-weight:600}
-blockquote.untrusted{margin:8px 0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--unk);border-radius:4px;white-space:pre-wrap;font-size:14px}
-blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
-.opts{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:8px}
-.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:22px 1fr;gap:4px 8px}
-.opt.rec{border-color:var(--accent);background:#f5f8ff}
-.opt input{margin-top:3px}
-.opt .why{grid-column:2;font-size:12px;color:var(--mute)}
-.opt .bars{grid-column:2;margin:2px 0}
-.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
-.badge.rec{background:var(--accent);color:#fff}
-.badge.src{background:#eef0f4;color:var(--mute)}
-textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;min-height:44px;resize:vertical}
-.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-button{font:inherit;font-weight:600;border-radius:8px;padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:40px}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button.danger{color:var(--hi);border-color:#f0c6c3}
-.small{font-size:12px;color:var(--mute)}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
-th{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;background:#fafbfc}
-.tier{font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;background:#eef0f4;color:var(--mute)}
-.tier.pin{background:#e8edfd;color:var(--accent)}
-.tier.stale{background:#fdf2dc;color:#9a6b00}
-.cite{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--accent)}
-.cite.broken{color:var(--hi);text-decoration:line-through}
-section h2{font-size:15px;margin:18px 0 8px}
-.note{font-size:12px;color:var(--mute);margin-top:8px}
-@media (max-width:640px){
- header{flex-wrap:wrap;padding:8px 12px;gap:6px}
- nav{margin-left:0;width:100%;overflow-x:auto}
- nav a{padding:6px 9px;font-size:14px}
- main{padding:10px 10px 30px}
- .grid{grid-template-columns:1fr}
- .actions button{flex:1}
- .hide-sm{display:none}
- td.hide-sm,th.hide-sm{display:none}
-}
-/* Lanes: the flow board */
-main.wide{max-width:1560px}
-.board{display:grid;grid-template-columns:repeat(7,minmax(168px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
-.col{background:#eef0f4;border-radius:12px;padding:8px;min-width:0}
-.col h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:2px 4px 8px;display:flex;justify-content:space-between}
-.col .card{padding:10px 12px;margin-bottom:8px}
-.col .title{font-size:15px}
-a.lane{color:inherit;text-decoration:none;display:block}
-.owes{font-size:13px;margin-top:6px;color:var(--mute)}
-.who{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:4px;text-transform:uppercase;letter-spacing:.04em}
-.who.you{background:#fde8e6;color:var(--hi)}
-.who.worker{background:#e8edfd;color:var(--accent)}
-.who.kernel{background:#eef0f4;color:var(--mute)}
-.who.forge{background:#fdf2dc;color:#9a6b00}
-.who.nobody{background:var(--quote);color:#8a92a0}
-a.badge.dec{background:var(--hi);color:#fff;text-decoration:none;margin-left:0;margin-top:6px;padding:3px 8px}
-.serves{font-size:12px;color:var(--mute);border-top:1px dashed var(--line);margin-top:8px;padding-top:6px}
-.empty{font-size:13px;color:var(--mute);padding:4px}
-details.folded{margin-top:18px}
-details.folded summary{font-weight:650;cursor:pointer;padding:8px 0;min-height:44px}
-.mockcut{margin:34px 0 14px;border-top:2px dashed var(--line);padding-top:8px;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
-.back{color:var(--accent);text-decoration:none;font-weight:600}
-dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
-dl.facts dt{color:var(--mute)}
-dl.facts dd{margin:0}
-code,pre{font-family:ui-monospace,Menlo,monospace;font-size:13px}
-pre{background:var(--quote);border-radius:8px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;word-break:break-all}
-@media (max-width:640px){
- .board{display:block;overflow:visible}
- .col{background:none;padding:0}
- .col h2{margin:16px 2px 6px;font-size:13px}
- dl.facts{grid-template-columns:1fr;gap:0}
- dl.facts dd{margin-bottom:6px}
-}
-</style></head><body>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Lanes</title><link rel="stylesheet" href="dash.css"><link rel="stylesheet" href="lanes.css"></head><body>
 <header>
   <span class="brand">agent-kernel</span>
-  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm">6 workers busy</span></span>
+  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm"><span class="dot warn"></span>away until 00:40</span><span class="hide-sm">6 workers, 3 busy</span></span>
   <nav><a href="decisions.html">Decisions<span class="count">4</span></a><a class="on" href="#">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a><a href="map.html">Map</a></nav>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main class="wide">
 <div class="toolbar"><h1>Lanes</h1>
   <span class="small">Repo</span><span class="chip on">All</span><span class="chip">agent-kernel</span><span class="chip">mai-data-pipelines</span><span class="chip">yolo</span>
-  <span class="small" style="margin-left:8px">Agent</span><span class="chip on">All</span><span class="chip">claude</span><span class="chip">copilot</span><span class="chip">codex</span></div>
+  <span class="small gap">Agent</span><span class="chip on">All</span><span class="chip">claude</span><span class="chip">copilot</span><span class="chip">codex</span></div>
 
 <div class="board">
 
@@ -240,9 +129,35 @@ pre{background:var(--quote);border-radius:8px;padding:8px 10px;margin:6px 0;whit
 
 <p class="note">Mock data. Columns come only from stored state: the lane's state, park reason, verify step, follow end and its latest PR read. Every lane sits in exactly one column or the folded list. Merged keeps the newest 20. Review and judge lanes show inside the card they serve. A badge opens the lane's decision card, and tapping a card opens the lane page below.</p>
 
+<div class="mockcut">The same board with no supervisor running</div>
+<header class="variant">
+  <span class="brand">agent-kernel</span>
+  <span class="status"><span><span class="dot warn"></span>no supervisor</span><span class="hide-sm">last one stopped 9m ago</span></span>
+</header>
+<div class="boundary variant">Showing the last committed state. Lane actions queue until a supervisor runs.</div>
+<div class="variants">
+  <div class="card"><a class="lane" href="#lane">
+    <div class="kind">Running</div>
+    <div class="title">Show cost from Claude transcripts</div>
+    <div class="meta">agent-kernel · claude · 33m</div>
+    <div class="owes"><span class="who nobody">nobody</span>until a supervisor runs</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="kind">Queued</div>
+    <div class="title">Accept a named tunnel host in ak dash</div>
+    <div class="meta">agent-kernel · claude · queued 12m</div>
+    <div class="owes"><span class="who nobody">nobody</span>until a supervisor runs</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="kind">Waiting on you</div>
+    <div class="title">Corpus Lens: rebase onto upstream ownership</div>
+    <div class="meta">mai-data-pipelines · copilot · parked 2h</div>
+    <div class="owes"><span class="who you">you</span>open question</div></a>
+    <a class="badge dec" href="decisions.html">1 decision</a></div>
+</div>
+<p class="note">Turns that belong to the kernel or a worker read "nobody until a supervisor runs". Your turns still read "you".</p>
+
 <div class="mockcut" id="lane">Lane page, opened from a card</div>
 <a class="back" href="#">← Lanes</a>
-<div class="toolbar" style="margin-top:8px"><h1>Corpus Lens: rebase onto upstream ownership</h1></div>
+<div class="toolbar lanehead"><h1>Corpus Lens: rebase onto upstream ownership</h1></div>
 <div class="card">
   <div class="kind">Lane l532ed4</div>
   <dl class="facts">
@@ -271,10 +186,13 @@ pre{background:var(--quote);border-radius:8px;padding:8px 10px;margin:6px 0;whit
       <div class="bars"><span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span>low · keeps the current rule</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
     <li class="opt"><input type="radio" name="lq1"><div>Take upstream's timestamp policy, drop our submitter code</div>
       <div class="bars"><span class="bar">Risk <span class="seg md"><i></i><i></i><i></i></span>medium · reverses an earlier ruling</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+    <li class="opt"><input type="radio" name="lq1"><div>Keep both fields, cancel only on exact submitter</div>
+      <div class="bars"><span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span>low · keeps the current rule</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
   </ul>
   <textarea placeholder="Change an option or tell the worker something else (optional)"></textarea>
   <div class="actions"><button class="primary">Answer</button><button>Steer only</button><button>Pause lane</button></div>
-</div></section>
+</div>
+</section>
 
 <section><h2>Attach</h2>
 <div class="card">

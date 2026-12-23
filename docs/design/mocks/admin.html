@@ -1,105 +1,7 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Admin</title>
-<style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#5d6676;--line:#e3e6ec;--accent:#2f5bea;
---lo:#2e9d5b;--md:#d39a17;--hi:#d2433a;--unk:#b8bfca;--quote:#f1f3f7}
-*{box-sizing:border-box}
-body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{display:flex;align-items:center;gap:16px;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0}
-.brand{font-weight:700}
-.status{font-size:13px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lo);margin-right:4px}
-.dot.warn{background:var(--md)}
-nav{display:flex;gap:4px;margin-left:auto}
-nav a{padding:6px 12px;border-radius:8px;color:var(--mute);text-decoration:none;font-weight:600}
-nav a.on{background:#e8edfd;color:var(--accent)}
-nav .count{background:var(--hi);color:#fff;border-radius:9px;padding:0 6px;font-size:12px;margin-left:4px}
-.boundary{font-size:12px;color:var(--mute);text-align:center;padding:6px;border-bottom:1px solid var(--line);background:#fbfbfc}
-main{max-width:1100px;margin:0 auto;padding:16px 20px 40px}
-.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
-.toolbar h1{font-size:20px;margin:0 12px 0 0}
-.chip{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:3px 10px;font-size:13px;color:var(--mute)}
-.chip.on{border-color:var(--accent);color:var(--accent)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.card.urgent{border-left:4px solid var(--hi)}
-.kind{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
-.title{font-weight:650;font-size:16px;margin:2px 0}
-.meta{font-size:13px;color:var(--mute)}
-.meta a{color:var(--accent)}
-.bars{display:flex;gap:18px;margin:10px 0 6px;flex-wrap:wrap}
-.bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
-.seg{display:inline-flex;gap:2px}
-.seg i{width:16px;height:7px;border-radius:2px;background:var(--line)}
-.seg.lo i:nth-child(1){background:var(--lo)}
-.seg.md i:nth-child(-n+2){background:var(--md)}
-.seg.hi i{background:var(--hi)}
-.seg.c-lo i:nth-child(1){background:var(--hi)}
-.seg.c-md i:nth-child(-n+2){background:var(--md)}
-.seg.c-hi i{background:var(--lo)}
-.seg.unk i{background:repeating-linear-gradient(45deg,var(--unk) 0 2px,#fff 2px 4px)}
-.bar b{color:var(--ink);font-weight:600}
-blockquote.untrusted{margin:8px 0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--unk);border-radius:4px;white-space:pre-wrap;font-size:14px}
-blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
-.opts{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:8px}
-.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:22px 1fr;gap:4px 8px}
-.opt.rec{border-color:var(--accent);background:#f5f8ff}
-.opt input{margin-top:3px}
-.opt .why{grid-column:2;font-size:12px;color:var(--mute)}
-.opt .bars{grid-column:2;margin:2px 0}
-.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
-.badge.rec{background:var(--accent);color:#fff}
-.badge.src{background:#eef0f4;color:var(--mute)}
-textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;min-height:44px;resize:vertical}
-.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-button{font:inherit;font-weight:600;border-radius:8px;padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:40px}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button.danger{color:var(--hi);border-color:#f0c6c3}
-.small{font-size:12px;color:var(--mute)}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
-th{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;background:#fafbfc}
-.tier{font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;background:#eef0f4;color:var(--mute)}
-.tier.pin{background:#e8edfd;color:var(--accent)}
-.tier.stale{background:#fdf2dc;color:#9a6b00}
-.cite{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--accent)}
-.cite.broken{color:var(--hi);text-decoration:line-through}
-section h2{font-size:15px;margin:18px 0 8px}
-.note{font-size:12px;color:var(--mute);margin-top:8px}
-@media (max-width:640px){
- header{flex-wrap:wrap;padding:8px 12px;gap:6px}
- nav{margin-left:0;width:100%;overflow-x:auto}
- nav a{padding:6px 9px;font-size:14px}
- main{padding:10px 10px 30px}
- .grid{grid-template-columns:1fr}
- .actions button{flex:1}
- .hide-sm{display:none}
- td.hide-sm,th.hide-sm{display:none}
-}
-/* Admin */
-.health{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
-dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
-dl.facts dt{color:var(--mute)}
-dl.facts dd{margin:0}
-.card.down{border-left:4px solid var(--md)}
-.ok{color:var(--lo);font-weight:600}
-.warn{color:#9a6b00;font-weight:600}
-.who{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;text-transform:uppercase;letter-spacing:.04em}
-.who.you{background:#fde8e6;color:var(--hi)}
-.who.worker{background:#e8edfd;color:var(--accent)}
-.who.kernel{background:#eef0f4;color:var(--mute)}
-td blockquote.untrusted{margin:0;font-size:13px;overflow-wrap:anywhere}
-code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
-.placeholder{color:var(--mute)}
-@media (max-width:640px){
- dl.facts{grid-template-columns:1fr;gap:0}
- dl.facts dd{margin-bottom:6px}
- td{overflow-wrap:anywhere;padding:8px 6px}
- td button{overflow-wrap:normal}
-}
-</style></head><body>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Admin</title><link rel="stylesheet" href="dash.css"><link rel="stylesheet" href="admin.css"></head><body>
 <header>
   <span class="brand">agent-kernel</span>
-  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm">6 workers busy</span></span>
+  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm"><span class="dot warn"></span>away until 00:40</span><span class="hide-sm">6 workers, 3 busy</span></span>
   <nav><a href="decisions.html">Decisions<span class="count">4</span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a class="on" href="#">Admin</a><a href="map.html">Map</a></nav>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -152,7 +54,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 <tr><td><a class="cite" href="lanes.html">l2d6e7f</a><br><span class="small">Migrate the loader to Arrow</span></td><td class="hide-sm">mai-data-pipelines</td>
 <td>checks failed 3 times</td><td class="hide-sm">40m ago</td><td><button>Open lane</button></td></tr>
 </table>
-<table style="margin-top:10px"><tr><th>Dead event</th><th class="hide-sm">Lane</th><th>Error</th><th></th></tr>
+<table class="next"><tr><th>Dead event</th><th class="hide-sm">Lane</th><th>Error</th><th></th></tr>
 <tr><td>16588 · PR follow-up<br><span class="small">3 attempts · 25m ago</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l2bfefd</a> · yolo</td>
 <td><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><button class="primary">Redrive</button></td></tr>
 </table></section>
@@ -163,7 +65,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 <tr><td>pr<br><span class="small">effect 9027</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td>done · 18m ago</td><td class="hide-sm"><a class="cite" href="#">PR #279</a></td></tr>
 <tr><td>pr_replies<br><span class="small">effect 9019</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l532ed4</a></td><td>done · 2h ago</td><td class="hide-sm"><span class="small">2 replies posted</span></td></tr>
 </table>
-<table style="margin-top:10px"><tr><th>Notification</th><th class="hide-sm">Lane</th><th>State</th></tr>
+<table class="next"><tr><th>Notification</th><th class="hide-sm">Lane</th><th>State</th></tr>
 <tr><td>question · Corpus Lens rebase</td><td class="hide-sm"><a class="cite" href="lanes.html">l532ed4</a></td><td>attention recorded, delivery unknown</td></tr>
 <tr><td>merge_ready · PR #279</td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td>attention recorded, delivery unknown</td></tr>
 </table>
