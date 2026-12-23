@@ -1,0 +1,315 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/venkata91/agent-kernel/internal/captain"
+	"github.com/venkata91/agent-kernel/internal/lock"
+	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkata91/agent-kernel/internal/supervisor"
+)
+
+// spacey is a variable whose value word splitting would break; a restart
+// must carry it over exactly.
+const spacey = "AK_TEST_SPACEY=two  spaces and\ta tab"
+
+// isolatedHome fails the test unless home is a kernel home private to it:
+// under the temp dir, and not the user's ~/.agent-kernel or AK_HOME. t.TempDir
+// removes it when the test ends, after the cleanups registered later, such
+// as the one that stops its supervisor.
+func isolatedHome(t *testing.T, home string) {
+	t.Helper()
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := filepath.EvalSymlinks(filepath.Dir(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(h+string(filepath.Separator), tmp+string(filepath.Separator)) {
+		t.Fatalf("kernel home %s is not under the temp dir %s", home, tmp)
+	}
+	if u, err := os.UserHomeDir(); err == nil && strings.HasPrefix(home, filepath.Join(u, ".agent-kernel")) {
+		t.Fatalf("kernel home %s is the user's own", home)
+	}
+}
+
+// startSupervisor runs bin as the supervisor of home, logging to
+// supervise.log there as the captain's autostart does, and waits until it
+// holds the leader lock. home must be the test's own, and env must point
+// AK_HOME at it; a cleanup stops the supervisor when the test ends.
+func startSupervisor(t *testing.T, bin, home string, env []string) *exec.Cmd {
+	t.Helper()
+	isolatedHome(t, home)
+	if !hasEnv(env, "AK_HOME="+home) {
+		t.Fatalf("the supervisor's environment doesn't set AK_HOME=%s", home)
+	}
+	logf, err := os.OpenFile(filepath.Join(home, "supervise.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logf.Close()
+	sv := exec.Command(bin, "supervise", "-interval", "200ms")
+	sv.Env, sv.Dir, sv.Stdout, sv.Stderr = env, home, logf, logf
+	if err := sv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { sv.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		sv.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second):
+			sv.Process.Kill()
+		}
+		if t.Failed() {
+			b, _ := os.ReadFile(filepath.Join(home, "supervise.log"))
+			t.Logf("supervise.log:\n%s", b)
+		}
+	})
+	waitFor(t, 30*time.Second, "the supervisor to take the leader lock and record its epoch", func() bool {
+		o := captain.Leader(home)
+		if o == nil || o.PID != sv.Process.Pid {
+			return false
+		}
+		s, err := store.OpenPeek(supervisor.DBPath(home))
+		if err != nil {
+			return false
+		}
+		defer s.Close()
+		r, _ := readyRecord(s.DB, sv.Process.Pid)
+		return r != nil
+	})
+	// It runs on the test's own store: the record above was read from it,
+	// and its environment names no other home.
+	if got := envValue(environOf(t, sv.Process.Pid), "AK_HOME"); got != home {
+		t.Fatalf("the supervisor runs with AK_HOME=%q, want %s", got, home)
+	}
+	return sv
+}
+
+// envValue is the value of the last k=... in env, as a process sees it.
+func envValue(env []string, k string) string {
+	v := ""
+	for _, e := range env {
+		if rest, ok := strings.CutPrefix(e, k+"="); ok {
+			v = rest
+		}
+	}
+	return v
+}
+
+func waitFor(t *testing.T, d time.Duration, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func exeOf(t *testing.T, pid int) string {
+	t.Helper()
+	p, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func environOf(t *testing.T, pid int) []string {
+	t.Helper()
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
+}
+
+func hasEnv(env []string, kv string) bool {
+	for _, e := range env {
+		if e == kv {
+			return true
+		}
+	}
+	return false
+}
+
+func leaderEpoch(t *testing.T, home string) int64 {
+	t.Helper()
+	s, err := store.OpenPeek(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l, err := store.CurrentLeader(s.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.Epoch
+}
+
+// install copies bin into home/bin under a build name and points ak at it,
+// as ak-mcp's build does.
+func install(t *testing.T, home, from, name string) string {
+	t.Helper()
+	dir := filepath.Join(home, "bin")
+	os.MkdirAll(dir, 0o755)
+	b, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(dir, name)
+	if err := os.WriteFile(to, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "ak.link")
+	os.Remove(link)
+	if err := os.Symlink(name, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(link, filepath.Join(dir, "ak")); err != nil {
+		t.Fatal(err)
+	}
+	to, _ = filepath.EvalSymlinks(to)
+	return to
+}
+
+func TestRestartInPlace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary and runs a supervisor")
+	}
+	if _, err := os.Stat("/proc/self/exe"); err != nil {
+		t.Skip("reads /proc")
+	}
+	bin := filepath.Join(t.TempDir(), "ak")
+	buildAK(t, bin)
+	e := newLaunchEnv(t, bin)
+	home := e.akHome
+	os.MkdirAll(home, 0o700)
+	env := append(append([]string{}, e.env...), spacey)
+	old := install(t, home, bin, "ak.1.1")
+	sv := startSupervisor(t, old, home, env)
+	pid := sv.Process.Pid
+	epoch := leaderEpoch(t, home)
+
+	restart := func() (string, error) {
+		cmd := exec.Command(bin, "supervise", "-restart", "-restart-wait", "60s")
+		cmd.Env = e.env
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+
+	t.Run("new build", func(t *testing.T) {
+		next := install(t, home, bin, "ak.2.2")
+		out, err := restart()
+		if err != nil {
+			t.Fatalf("restart: %v\n%s", err, out)
+		}
+		must(t, out, fmt.Sprintf("pid %d", pid), next)
+		if got := exeOf(t, pid); got != next {
+			t.Fatalf("pid %d runs %s, want %s", pid, got, next)
+		}
+		if env := environOf(t, pid); !hasEnv(env, spacey) {
+			t.Fatalf("restart lost %q: %q", spacey, env)
+		}
+		if o := captain.Leader(home); o == nil || o.PID != pid {
+			t.Fatalf("leader after restart: %+v, want pid %d", o, pid)
+		}
+		if got := leaderEpoch(t, home); got <= epoch {
+			t.Fatalf("leader epoch %d after restart, want above %d: the store wasn't reopened", got, epoch)
+		}
+		epoch = leaderEpoch(t, home)
+		// The restarted supervisor still serves: status reads the store it upgraded.
+		cmd := exec.Command(next, "status")
+		cmd.Env = e.env
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), fmt.Sprintf("running (pid %d)", pid)) {
+			t.Fatalf("status after restart: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("broken build", func(t *testing.T) {
+		running := exeOf(t, pid)
+		broken := filepath.Join(t.TempDir(), "broken")
+		os.WriteFile(broken, []byte("#!/bin/sh\necho 'broken build' >&2\nexit 1\n"), 0o755)
+		install(t, home, broken, "ak.3.3")
+		out, err := restart()
+		if err == nil {
+			t.Fatalf("restart onto a broken build succeeded:\n%s", out)
+		}
+		must(t, out, "restart refused", "broken build")
+		time.Sleep(time.Second)
+		if got := exeOf(t, pid); got != running {
+			t.Fatalf("pid %d runs %s after a refused restart, want %s", pid, got, running)
+		}
+		if o := captain.Leader(home); o == nil || o.PID != pid {
+			t.Fatalf("leader after a refused restart: %+v, want pid %d", o, pid)
+		}
+		if got := leaderEpoch(t, home); got != epoch {
+			t.Fatalf("leader epoch %d after a refused restart, want %d", got, epoch)
+		}
+	})
+}
+
+// TestRestartNoSupervisor: with nothing running, or a supervisor from before
+// in-place restarts, -restart says so with its own exit code and signals
+// nothing.
+func TestRestartNoSupervisor(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "akhome")
+	isolatedHome(t, home)
+	env := []string{"AK_HOME=" + home}
+	_, stderr, code := ak(t, env, "", "supervise", "-restart")
+	if code != exitNoSupervisor || !strings.Contains(stderr, "no supervisor is running") {
+		t.Fatalf("no supervisor: exit %d, %q", code, stderr)
+	}
+
+	// A process that holds the lock record but never wrote a restart record.
+	old := oldSupervisor(t, home)
+	_, stderr, code = ak(t, env, "", "supervise", "-restart")
+	if code != exitTooOld || !strings.Contains(stderr, "can't restart in place") {
+		t.Fatalf("old supervisor: exit %d, %q", code, stderr)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if old.ProcessState != nil {
+		t.Fatal("ak supervise -restart signalled a supervisor that can't restart")
+	}
+}
+
+// oldSupervisor fakes a supervisor from before in-place restarts: it owns the
+// leader record of home, and SIGHUP or SIGTERM ends it.
+func oldSupervisor(t *testing.T, home string) *exec.Cmd {
+	t.Helper()
+	isolatedHome(t, home)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	cmd := exec.Command("sleep", "300")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go cmd.Wait()
+	t.Cleanup(func() { cmd.Process.Kill() })
+	o := lock.Owner{PID: cmd.Process.Pid, PIDStart: proc.StartTime(cmd.Process.Pid), AcquiredAt: time.Now().Unix()}
+	b := fmt.Sprintf(`{"pid":%d,"pid_start":%q,"acquired_at":%d}`, o.PID, o.PIDStart, o.AcquiredAt)
+	if err := os.WriteFile(supervisor.LockPath(home), []byte(b), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return cmd
+}

@@ -95,6 +95,12 @@ const NotifyMeta = "notify_cmd"
 // could pick a harness never writes it; see LeaderHarnesses.
 const HarnessesMeta = "harnesses"
 
+// RestartMeta is the JSON record of a supervisor that restarts itself in
+// place on SIGHUP: written when it opens and when it refuses or fails a
+// restart. A supervisor built before in-place restarts never writes it, and
+// SIGHUP stops one; see ak supervise -restart.
+const RestartMeta = "restart"
+
 // ModelsMeta is the epoch of a supervisor that honors lane and review models.
 const ModelsMeta = "lane_models"
 const RotationMeta = "review_rotation"
