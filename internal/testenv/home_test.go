@@ -160,7 +160,8 @@ func TestNewHomeRefusesUserHome(t *testing.T) {
 	}
 	t.Setenv("HOME", user)
 	t.Setenv("TMPDIR", tmp)
-	// A subtest's TempDir is made under the TMPDIR set above.
+	t.Setenv("GOTMPDIR", tmp) // t.TempDir prefers it to TMPDIR
+	// A subtest's TempDir is made under the dir set above.
 	t.Run("home", func(t *testing.T) {
 		ft := &fakeTB{TB: t}
 		ft.run(func() { NewHome(ft) })
