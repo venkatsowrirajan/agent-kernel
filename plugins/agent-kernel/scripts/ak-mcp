@@ -12,6 +12,9 @@
 set -u
 
 module=github.com/venkatsowrirajan/agent-kernel
+# The module's name before the GitHub owner was renamed. A clone made before
+# the rename still names it, so accept it while those clones are around.
+old_module=github.com/venkata91/agent-kernel
 self=$0
 case $self in /*) ;; *) self=$PWD/$self ;; esac
 plugin_root=${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-$(cd "$(dirname "$self")/.." && pwd)}}
@@ -34,7 +37,7 @@ if [ -n "${AK_TOKEN:-}" ]; then
 fi
 
 valid_src() {
-  [ -f "$1/go.mod" ] && [ -d "$1/cmd/ak" ] && grep -qx "module $module" "$1/go.mod" 2>/dev/null
+  [ -f "$1/go.mod" ] && [ -d "$1/cmd/ak" ] && grep -qxF -e "module $module" -e "module $old_module" "$1/go.mod" 2>/dev/null
 }
 
 # find_src sets src to the first valid source, and searched to where it looked.

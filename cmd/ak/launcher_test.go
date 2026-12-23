@@ -366,6 +366,26 @@ func TestLauncher(t *testing.T) {
 		must(t, out, "AK_GO is set to "+filepath.Join(e.dir, "no-such-go")+", where there is no go command", "https://go.dev/dl")
 	})
 
+	// A source names the module either way: clones from before the owner
+	// rename still say venkata91. Any other module is not the plugin's source.
+	t.Run("module paths", func(t *testing.T) {
+		for mod, ok := range map[string]bool{
+			"github.com/venkatsowrirajan/agent-kernel": true,
+			"github.com/venkata91/agent-kernel":        true,
+			"github.com/someone/agent-kernel":          false,
+		} {
+			e := newLaunchEnv(t, bin)
+			os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module "+mod+"\n\ngo 1.26\n"), 0o644)
+			c := e.start(t, "AK_SRC="+e.src, "AK_GO="+filepath.Join(e.dir, "no-such-go"))
+			out, _ := c.call("check_setup")
+			if ok {
+				must(t, out, "where there is no go command")
+			} else {
+				must(t, out, "could not find its own source")
+			}
+		}
+	})
+
 	t.Run("build fails", func(t *testing.T) {
 		e := newLaunchEnv(t, bin)
 		c := e.start(t, "AK_SRC="+e.src, "FAKE_GO_FAIL=1", "AK_LAUNCH_WAIT=3")

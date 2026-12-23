@@ -135,7 +135,7 @@ echo '{"loggedIn": false, "authMethod": "none"}'; exit 1
 `), 0o755)
 	// Clear the login variables a caller's shell may hold, so the check sees
 	// only the stored login.
-	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"} {
+	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
