@@ -49,6 +49,22 @@ The per-PR ratios count only lanes that reached a PR, on both sides of the ratio
 
 The dev formulas and denominators are unchanged, but reviewer versions can affect `blocking/PR`. Each review lane takes the pin at its own first run, which can differ from its dev lane's version and from earlier review rounds. Compare those reviewer versions before attributing a change in blocking findings to the worker pack.
 
+## Mining failures into skill fixes
+
+```
+ak mine -repo ~/git/software-factory-skills
+ak mine -repo software-factory-skills -since 30d -n
+ak mine -import ~/git/software-factory-skills/.mine-mark
+```
+
+`ak mine` turns the dev lanes that went wrong, the ones `ak scorecard -failures` lists, into fix lanes on the skills repo. `-repo` is a registered repo name or a checkout of the pack. The run files each lane's evidence under every worker skill it names (`factory-worker:implement`, `` `implement` ``, `implement skill` or `skills/implement`), or under `unattributed` when it names none. It then submits one dev lane per group, delivered as a PR, titled `mine: <skill>: <n> lanes`. The brief asks for the smallest skill change plus an eval task under `evals/tasks` that fails without the change and passes with it. It quotes the evidence as data. The lanes go through the usual checks and review, and nothing merges.
+
+The store keeps what was mined in its `mined` table and the time of the last finished run in `meta`. Evidence is told apart item by item: a failed first check, each blocking finding and question by a hash of its text, and each undone ruling by its id. So a new finding on a lane mined before still gets mined. A lane's evidence is recorded in the same transaction that queues the lane, so a crash can't send the same evidence twice, and two runs at once can't both send it. When the supervisor refuses the lane, the record is dropped and the next run sends it again. The mark moves only once a run finishes.
+
+Lanes are picked by when they were created, and an older lane can go wrong later. So each run looks back `-lookback` (7 days by default) before the mark and skips what it already mined. `-since` replaces that window. An item is kept for 90 days after a run last saw it. `-n` prints the briefs, submits nothing and leaves the store as it was. Lanes the miner submitted aren't mined again.
+
+`-import` reads the `.mine-mark` file the pack's old `tools/mine` kept, so the first run here doesn't resend what it already sent.
+
 ## Copilot CLI workers
 
 A Copilot worker with a pack runs with `COPILOT_HOME=$AK_HOME/worker-home/copilot` and its lane's plugin passed with `--plugin-dir`, next to the run's hook plugin. Dev lanes load `factory-worker`. Report and review lanes load `factory-reviewer` when the pin has it, with the same `disabledSkills` and `ignoredSkillsLocations` below. Report lanes keep their PR checkout and context. The worker home is isolated from your own Copilot home, but shared between workers, so a resume finds its session. If your `COPILOT_HOME` is the worker home by another path, such as a symlink to it or in a parent, the launch is refused and your files aren't touched.

@@ -296,6 +296,13 @@ func ReviewRotationReady(s *store.Store) error {
 // Submit queues a new lane, using gh for repo identity checks.
 // It returns the lane id and the event id.
 func Submit(s *store.Store, now int64, gh string, c Command) (string, int64, error) {
+	return SubmitRecord(s, now, gh, c, nil)
+}
+
+// SubmitRecord is Submit with record run in the transaction that queues the
+// lane, so what record writes lands if and only if the submit does. An error
+// from record refuses the submit.
+func SubmitRecord(s *store.Store, now int64, gh string, c Command, record func(q store.Q, laneID string) error) (string, int64, error) {
 	c.Task = strings.TrimSpace(c.Task)
 	if c.Task == "" {
 		return "", 0, errors.New("empty task")
@@ -365,10 +372,22 @@ func Submit(s *store.Store, now int64, gh string, c Command) (string, int64, err
 	// A taken id would return the earlier submit's event as this one's.
 	for range 5 {
 		id := newLaneID()
-		ev, inserted, err := store.InsertEvent(s.DB, now, store.NewEvent{Source: "captain", Type: "captain." + CmdSubmit,
-			LaneID: id, DedupKey: "submit:" + id, Payload: c})
-		if err != nil || inserted {
-			return id, ev, err
+		var ev int64
+		var inserted bool
+		err := s.Tx(func(tx *sql.Tx) error {
+			var err error
+			ev, inserted, err = store.InsertEvent(tx, now, store.NewEvent{Source: "captain", Type: "captain." + CmdSubmit,
+				LaneID: id, DedupKey: "submit:" + id, Payload: c})
+			if err != nil || !inserted || record == nil {
+				return err
+			}
+			return record(tx, id)
+		})
+		if err != nil {
+			return "", 0, err
+		}
+		if inserted {
+			return id, ev, nil
 		}
 	}
 	return "", 0, errors.New("not submitted: no free lane id")
