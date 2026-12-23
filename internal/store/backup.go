@@ -5,14 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 )
-
-// fileURI is path as a SQLite file: URI, with the characters that would end
-// or garble its path part escaped. The DSN's own query follows it.
-func fileURI(path string) string {
-	return "file:" + strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(path)
-}
 
 // Backup writes a consistent copy of the database at src to dst with VACUUM
 // INTO, while other processes keep using src. It reads src without applying
