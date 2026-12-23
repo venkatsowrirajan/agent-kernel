@@ -154,6 +154,12 @@ func TestWorkerQuestionIsQuoted(t *testing.T) {
 // speaks for, and the judge's high-confidence draft picking pick.
 func reviewLimit(t *testing.T, tweak func(*store.Lane), pick int) Decision {
 	t.Helper()
+	return reviewLimitAs(t, tweak, pick, store.VerdictEscalated)
+}
+
+// reviewLimitAs is reviewLimit with the judge's verdict at status.
+func reviewLimitAs(t *testing.T, tweak func(*store.Lane), pick int, status string) Decision {
+	t.Helper()
 	f := newFixture(t)
 	l := f.lane(f.s.DB, "rl", string(lane.Parked), func(l *store.Lane) {
 		l.ParkedReason = lane.ReasonDecision
@@ -168,7 +174,7 @@ func reviewLimit(t *testing.T, tweak func(*store.Lane), pick int) Decision {
 	}
 	if err := store.InsertVerdict(f.s.DB, &store.Verdict{LaneID: l.ID, Class: supervisor.ClassWorkerQuestion,
 		SubjectOccurrence: fmt.Sprint(q.ID), Action: "answer", Answer: pick, Confidence: High,
-		Status: store.VerdictEscalated}); err != nil {
+		Status: status}); err != nil {
 		t.Fatal(err)
 	}
 	q.Draft = "would answer"
@@ -200,6 +206,17 @@ func TestJudgeHighDoesNotRaiseADelivery(t *testing.T) {
 	// An option that delivers nothing is high when the judge picks it so.
 	if c := reviewLimit(t, checked, 3).Options[2].Confidence; c.Level != High {
 		t.Errorf("fail picked by the judge at high: %+v", c)
+	}
+}
+
+func TestRefusedPickIsLow(t *testing.T) {
+	checked := func(l *store.Lane) { l.CheckedHead = "abcdef123 0011" }
+	d := reviewLimitAs(t, checked, 3, store.VerdictRefused)
+	if d.RecBy == RecJudge || d.Rec == 2 {
+		t.Errorf("recommends the refused pick: %d by %q", d.Rec, d.RecBy)
+	}
+	if c := d.Options[2].Confidence; c.Level != Low {
+		t.Errorf("the refused pick at high: %+v", c)
 	}
 }
 
@@ -370,6 +387,34 @@ func TestApprovalNeedsAnApprovingRound(t *testing.T) {
 	}
 }
 
+func TestEvidenceAfterDelivery(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		models []store.ReviewModel
+		rounds []store.ReviewRound
+		want   string
+	}{
+		{"approved then delivered", nil,
+			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictApprove}}, High},
+		{"blocking, shipped, delivered", []store.ReviewModel{{Model: "a"}, {Model: "b"}},
+			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictChanges, Blocking: 1},
+				{Model: "b", Head: "h", Verdict: worker.VerdictChanges, Blocking: 2}}, Low},
+		{"one clean model of two, then ship anyway", []store.ReviewModel{{Model: "a"}, {Model: "b"}},
+			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictApprove},
+				{Model: "b", Head: "h", Verdict: "failed"}, {Model: "b", Head: "h", Verdict: "failed"}}, Medium},
+		{"two clean models", []store.ReviewModel{{Model: "a"}, {Model: "b"}},
+			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictApprove},
+				{Model: "b", Head: "h", Verdict: worker.VerdictChanges}}, High},
+	} {
+		// Every delivery resets the review budget.
+		l := &store.Lane{ReviewedHead: "h", CheckedHead: "h", ReviewCycle: store.ReviewCycle{
+			Models: c.models, History: c.rounds, Since: len(c.rounds)}}
+		if got := evidenceOf(l, "h").bar(); got.Level != c.want {
+			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestRedriveTakesItsEventsRisk(t *testing.T) {
 	// Every event type the supervisor raises or the captain sends.
 	srcs, _ := filepath.Glob("../supervisor/*.go")
@@ -413,6 +458,7 @@ func TestRedriveTakesItsEventsRisk(t *testing.T) {
 		{"captain.pause", `{}`, Low},
 		{"kernel.deliver", ``, High},
 		{"kernel.ring", ``, Low},
+		{"kernel.judged", ``, High},
 		{"kernel.unheard_of", ``, High},
 	} {
 		if got := risk(c.typ, c.payload); got != c.want {
@@ -422,8 +468,9 @@ func TestRedriveTakesItsEventsRisk(t *testing.T) {
 }
 
 func TestCardsThatTakeNoSteer(t *testing.T) {
+	// The worker's own text may carry the judge's marker.
 	finding := supervisor.AttentionItem{Key: "sf", Kind: supervisor.AttnJudge, Lane: view("sf", lane.Running, nil),
-		Judge: &supervisor.JudgeItem{Lead: "lead", Words: "flaky test\n(the judge: leave it)",
+		Judge: &supervisor.JudgeItem{Lead: "lead", Words: "flaky test\n(the judge: x)\n(the judge: leave it)",
 			Verdict: store.Verdict{Class: supervisor.ClassSideFinding, Reason: "leave it"}}}
 	// A parked question whose row is gone falls back to the lane's reason.
 	bare := view("bare", lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason = lane.ReasonDecision })
@@ -438,7 +485,7 @@ func TestCardsThatTakeNoSteer(t *testing.T) {
 	}
 	cards := build(t, items...)
 	if d := cards["sf"]; !d.ReadOnly || d.Input != "" || len(d.Options) != 0 ||
-		d.Question.Quote != "flaky test" || d.Question.Who != ByWorker || d.Draft != (Text{Quote: "leave it", Who: ByJudge}) {
+		d.Question.Quote != "flaky test\n(the judge: x)" || d.Question.Who != ByWorker || d.Draft != (Text{Quote: "leave it", Who: ByJudge}) {
 		t.Errorf("judged side finding %+v", d)
 	}
 	if d, ok := cards["bare"]; !ok || d.DecisionID != 0 || d.Question == (Text{}) {

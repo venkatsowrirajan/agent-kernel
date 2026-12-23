@@ -300,10 +300,31 @@ func rotationClean(c store.ReviewCycle, models []store.ReviewModel, head string)
 	for _, m := range models {
 		want[m.Model] = true
 	}
+	return cleanRounds(c.History[max(0, min(c.Since, len(c.History))):], want, min(2, len(want)), head)
+}
+
+// ReviewClean reports whether the review history approves head as the
+// supervisor would: the latest rounds of min(2, models) distinct models in
+// the lane's rotation are clean on head, or one round is on a lane without a
+// rotation. It reads every round, past the budget resets a delivery makes.
+func ReviewClean(c store.ReviewCycle, head string) bool {
+	if len(c.Models) == 0 {
+		return cleanRounds(c.History, nil, 1, head)
+	}
+	want := map[string]bool{}
+	for _, m := range c.Models {
+		want[m.Model] = true
+	}
+	return cleanRounds(c.History, want, min(2, len(want)), head)
+}
+
+// cleanRounds reports whether the latest rounds of need distinct models, from
+// want or any model when want is nil, are clean on head.
+func cleanRounds(h []store.ReviewRound, want map[string]bool, need int, head string) bool {
 	seen := map[string]bool{}
-	for i := len(c.History) - 1; i >= c.Since; i-- {
-		r := c.History[i]
-		if !want[r.Model] || seen[r.Model] {
+	for i := len(h) - 1; i >= 0 && need > 0; i-- {
+		r := h[i]
+		if want != nil && !want[r.Model] || seen[r.Model] {
 			continue
 		}
 		seen[r.Model] = true
@@ -311,7 +332,7 @@ func rotationClean(c store.ReviewCycle, models []store.ReviewModel, head string)
 			(r.Verdict != worker.VerdictApprove && r.Verdict != worker.VerdictChanges) {
 			return false
 		}
-		if len(seen) == min(2, len(want)) {
+		if len(seen) == need {
 			return true
 		}
 	}

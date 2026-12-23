@@ -145,6 +145,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		return d, err
 	}
 	var j judged
+	refused := -1 // the option a hard rule refused as the judge's pick
 	if it.Judge != nil && it.Judge.Verdict.ID != 0 {
 		jv := it.Judge.Verdict
 		if j, err = b.judged(jv.LaneID, jv.Class, jv.SubjectOccurrence); err != nil {
@@ -163,6 +164,9 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		if j, err = b.question(&d, v); err != nil {
 			return d, err
 		}
+		if j.refused && j.answer >= 1 && j.answer <= len(v.Questions[0].Options) {
+			refused = j.answer - 1
+		}
 	case it.Kind == supervisor.AttnMergeReady:
 		d.Question = kernel(it.Judge.Lead)
 		d.Options = []Option{option(kernel("merge it on the forge: "+v.PRURL),
@@ -176,7 +180,10 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		}
 		if it.Judge != nil && it.Judge.Verdict.Class == supervisor.ClassSideFinding {
 			// Acting on side findings stays in chat. The judge's note is its own quote.
-			finding, _, _ := strings.Cut(it.Judge.Words, "\n(the judge: ")
+			finding := it.Judge.Words
+			if r := it.Judge.Verdict.Reason; r != "" {
+				finding, _ = strings.CutSuffix(finding, "\n(the judge: "+r+")")
+			}
 			d.Question = Text{Kernel: it.Judge.Lead, Quote: finding, Who: ByWorker}
 			d.Draft = Text{Quote: it.Judge.Verdict.Reason, Who: ByJudge}
 			d.Options, d.ReadOnly = nil, true
@@ -187,7 +194,8 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 	}
 	d.Confidence = j.lower(head)
 	for i := range d.Options {
-		d.Options[i].Confidence = optionBar(d.Options[i].Action.Kind, head, j, d.RecBy == RecJudge && i == d.Rec)
+		d.Options[i].Confidence = optionBar(d.Options[i].Action.Kind, head, j, d.RecBy == RecJudge && i == d.Rec,
+			i == refused)
 	}
 	if v != nil && d.DecisionID == 0 && !d.ReadOnly && v.State != string(lane.Done) &&
 		v.State != string(lane.Closed) && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !reviewOrJudge(v) {
@@ -233,7 +241,8 @@ func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err e
 			return j, err
 		}
 		d.RecBy, d.Rec = RecJudge, -1
-		if j.answer >= 1 && j.answer <= len(q.Options) {
+		// The kernel doesn't recommend a pick a hard rule refused.
+		if j.answer >= 1 && j.answer <= len(q.Options) && !j.refused {
 			d.Rec = j.answer - 1
 		}
 		d.Draft = Text{Quote: q.Draft, Who: ByJudge}
@@ -269,11 +278,12 @@ func answerKind(answer string) string {
 }
 
 // redriveKinds is the action each event type carries out, whose risk a
-// redrive of it takes. A type missing here, or a redrive of any event, counts
+// redrive of it takes. A judged event can apply review_done proceed, which
+// delivers past blocking findings, so it counts as one that pushes. A type missing here, or a redrive of any event, counts
 // as one that pushes.
 var redriveKinds = map[string]string{
 	"kernel.deliver": ActRedrivePush, "kernel.thread_reply": ActRedrivePush, "kernel.cleanup": ActCleanup,
-	"kernel.judged": ActAnswer, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
+	"kernel.judged": ActRedrivePush, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
 	"kernel.ring": ActRedrive, "kernel.run_exited": ActRedrive, "kernel.decide": ActRedrive,
 
 	"captain." + supervisor.CmdSubmit: ActRetry, "captain." + supervisor.CmdAdopt: ActFollow,

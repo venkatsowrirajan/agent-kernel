@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkata91/agent-kernel/internal/supervisor"
 )
 
 // Bar levels.
@@ -127,20 +128,23 @@ func evidenceOf(l *store.Lane, head string) evidence {
 		return e
 	}
 	e.checked = l.CheckedHead == head || strings.HasPrefix(l.CheckedHead, head+" ")
-	// Each model's latest round on this head speaks for it.
-	seen, approve := map[string]bool{}, false
-	c := l.ReviewCycle
-	for i := len(c.History) - 1; i >= c.Since && i >= 0; i-- {
-		r := c.History[i]
+	// Each model's latest round on this head speaks for it. Every delivery
+	// resets the review budget, so this reads the whole history, not the
+	// rounds since the last reset.
+	seen := map[string]bool{}
+	h := l.ReviewCycle.History
+	for i := len(h) - 1; i >= 0; i-- {
+		r := h[i]
 		if r.Head != head || r.Verdict == "failed" || seen[r.Model] {
 			continue
 		}
 		seen[r.Model] = true
 		e.blocking = e.blocking || r.Blocking > 0
-		approve = approve || r.Blocking == 0
 	}
-	// Shipping anyway or a judge's proceed sets ReviewedHead without approval.
-	e.approved = l.ReviewedHead == head && approve && !e.blocking && l.ProceedVerdict == 0
+	// Shipping anyway or a judge's proceed sets ReviewedHead without approval,
+	// so approval also needs the rounds the supervisor counts as clean.
+	e.approved = l.ReviewedHead == head && supervisor.ReviewClean(l.ReviewCycle, head) && !e.blocking &&
+		l.ProceedVerdict == 0
 	return e
 }
 
@@ -173,6 +177,7 @@ type judged struct {
 	confidence string // the latest verdict's, "" for none
 	answer     int    // the option it picked, from 1, 0 for none
 	disagreed  bool   // tiers gave different answers
+	refused    bool   // a hard rule refused the latest verdict
 }
 
 func judgedOf(vs []store.Verdict, class, occurrence string) judged {
@@ -189,7 +194,7 @@ func judgedOf(vs []store.Verdict, class, occurrence string) judged {
 		} else if v.Action != first.Action || v.Answer != first.Answer {
 			j.disagreed = true
 		}
-		j.confidence, j.answer = v.Confidence, 0
+		j.confidence, j.answer, j.refused = v.Confidence, 0, v.Status == store.VerdictRefused
 		if v.Action == "answer" {
 			j.answer = v.Answer
 		}
@@ -210,8 +215,11 @@ func (j judged) lower(b Bar) Bar {
 
 // optionBar is an option's confidence. A delivering option's is its head's,
 // and any other is high only when the judge picked it with high confidence.
-func optionBar(kind string, head Bar, j judged, pickedByJudge bool) Bar {
+// The judge's pick that a hard rule refused is low.
+func optionBar(kind string, head Bar, j judged, pickedByJudge, refusedPick bool) Bar {
 	switch {
+	case refusedPick:
+		return Bar{Low, "a hard rule refused the judge's pick"}
 	case delivers(kind), pickedByJudge && (j.disagreed || j.confidence == Low):
 		return j.lower(head)
 	case pickedByJudge && j.confidence == High:
