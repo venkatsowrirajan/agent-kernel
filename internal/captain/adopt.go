@@ -3,7 +3,7 @@ package captain
 import (
 	"fmt"
 
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 func (c *Service) Adopt(repo string, pr int) (string, error) {

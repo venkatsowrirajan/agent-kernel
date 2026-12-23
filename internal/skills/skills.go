@@ -20,14 +20,14 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
-	"github.com/venkata91/agent-kernel/internal/gitenv"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // DefaultRepo is the pack's repo when a pin names none.
-const DefaultRepo = "https://github.com/venkata91/software-factory-skills"
+const DefaultRepo = "https://github.com/venkatsowrirajan/software-factory-skills"
 
 // MetaKey holds the current pin in meta, as JSON.
 const MetaKey = "skills_pin"

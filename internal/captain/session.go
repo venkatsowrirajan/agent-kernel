@@ -1,7 +1,7 @@
 package captain
 
 import (
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // maxSessionContext stays under the 10,000 characters Claude Code keeps of a

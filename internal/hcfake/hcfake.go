@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 // NotFound is hc's exit code for an unknown terminal.

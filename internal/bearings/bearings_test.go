@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/memory"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func TestEmptySnapshot(t *testing.T) {

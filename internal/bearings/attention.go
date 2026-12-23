@@ -3,9 +3,9 @@ package bearings
 import (
 	"fmt"
 
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool) error {

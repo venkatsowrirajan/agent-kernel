@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/captain"
-	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 // rpc is a raw JSON-RPC client for `ak mcp-captain` over stdio, as Claude Code

@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
-	"github.com/venkata91/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 )
 
 // Name is how a lane picks this adapter.

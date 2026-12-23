@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 func TestTmuxCleanupOnFailure(t *testing.T) {

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
-	"github.com/venkata91/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 )
 
 // VerifiedVersions are the Claude Code versions this adapter was run against

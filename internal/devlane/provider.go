@@ -3,7 +3,7 @@ package devlane
 import (
 	"context"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // WorktreeProvider hands a lane the directory it works in and takes it back.

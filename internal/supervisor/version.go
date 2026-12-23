@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 // VersionRecord is what the supervisor knows about launching its default

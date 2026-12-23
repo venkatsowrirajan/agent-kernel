@@ -7,7 +7,7 @@ A task in plain words becomes a lane.
 Each lane gets a worktree, a worker and the repo's checks, and it ends in a branch or PR the user reviews.
 The kernel owns exactly one thing: the bookkeeping between the user and their workers, kept durable and accurate.
 
-Parts of this aren't built yet, like gated merging ([#205](https://github.com/venkata91/agent-kernel/issues/205)), running unsandboxed with a warning ([#206](https://github.com/venkata91/agent-kernel/issues/206)), remote workers pushing their own branch ([#207](https://github.com/venkata91/agent-kernel/issues/207)), lanes that stay open after the PR ([#210](https://github.com/venkata91/agent-kernel/issues/210)) and a stalled lane never blocking the others ([#209](https://github.com/venkata91/agent-kernel/issues/209)).
+Parts of this aren't built yet, like gated merging ([#205](https://github.com/venkatsowrirajan/agent-kernel/issues/205)), running unsandboxed with a warning ([#206](https://github.com/venkatsowrirajan/agent-kernel/issues/206)), remote workers pushing their own branch ([#207](https://github.com/venkatsowrirajan/agent-kernel/issues/207)), lanes that stay open after the PR ([#210](https://github.com/venkatsowrirajan/agent-kernel/issues/210)) and a stalled lane never blocking the others ([#209](https://github.com/venkatsowrirajan/agent-kernel/issues/209)).
 Wherever this file and the code or `docs/` disagree, the code and `docs/` say what the kernel does today. Build to them unless the task is to change that behavior, and this rule wins over the accept/resist test below.
 
 ## The user sets the bar, and the kernel merges only behind it

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // crashWrapper stands in for git or gh in a delivering child process. It

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Messages and answers interleave in the order the captain gave them, long

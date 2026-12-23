@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Effect is one piece of external I/O that must happen once, such as a push

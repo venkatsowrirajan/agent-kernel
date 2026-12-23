@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Undecided is the judge's tool for a decision it can't make; it is not an

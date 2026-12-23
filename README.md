@@ -1,8 +1,8 @@
 # agent-kernel
 
-[![CI](https://github.com/venkata91/agent-kernel/actions/workflows/ci.yml/badge.svg)](https://github.com/venkata91/agent-kernel/actions/workflows/ci.yml)
-[![Go version](https://img.shields.io/github/go-mod/go-version/venkata91/agent-kernel)](go.mod)
-[![License](https://img.shields.io/github/license/venkata91/agent-kernel)](LICENSE)
+[![CI](https://github.com/venkatsowrirajan/agent-kernel/actions/workflows/ci.yml/badge.svg)](https://github.com/venkatsowrirajan/agent-kernel/actions/workflows/ci.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/venkatsowrirajan/agent-kernel)](go.mod)
+[![License](https://img.shields.io/github/license/venkatsowrirajan/agent-kernel)](LICENSE)
 
 agent-kernel runs coding agents in the background and keeps track of them for you. It's for a developer who works in Claude Code or Copilot CLI and wants several tasks going at once without babysitting terminals. You ask for a task in that chat, and a worker does it in its own git worktree. The kernel runs the repo's checks, opens a PR and follows it until you merge. It never merges for you.
 
@@ -21,7 +21,7 @@ It's one static Go binary, `ak`, with all state in one SQLite database. It's ins
 
 ## A kernel with apps on top
 
-The kernel is a set of primitives: lanes, workers, events, attention, memory and notifications. An app decides what the work is and what happens to the result. The software factory, which takes a task to a PR and follows it to merge, is the only app so far. It's still compiled into the kernel ([split design](docs/design/kernel-app-split.md)), and once you pin a skills pack, its Claude Code and Copilot CLI dev workers load it from [venkata91/software-factory-skills](https://github.com/venkata91/software-factory-skills) ([skills](docs/skills.md)). Until then, workers run on your own Claude Code or Copilot CLI setup.
+The kernel is a set of primitives: lanes, workers, events, attention, memory and notifications. An app decides what the work is and what happens to the result. The software factory, which takes a task to a PR and follows it to merge, is the only app so far. It's still compiled into the kernel ([split design](docs/design/kernel-app-split.md)), and once you pin a skills pack, its Claude Code and Copilot CLI dev workers load it from [venkatsowrirajan/software-factory-skills](https://github.com/venkatsowrirajan/software-factory-skills) ([skills](docs/skills.md)). Until then, workers run on your own Claude Code or Copilot CLI setup.
 
 ## Install
 
@@ -29,11 +29,11 @@ You need a Unix system (it doesn't build on Windows), `git` 2.38 or newer, `tmux
 
 ```sh
 # Claude Code
-claude plugin marketplace add venkata91/agent-kernel
+claude plugin marketplace add venkatsowrirajan/agent-kernel
 claude plugin install agent-kernel@agent-kernel
 
 # Copilot CLI
-copilot plugin marketplace add venkata91/agent-kernel
+copilot plugin marketplace add venkatsowrirajan/agent-kernel
 copilot plugin install agent-kernel@agent-kernel
 ```
 

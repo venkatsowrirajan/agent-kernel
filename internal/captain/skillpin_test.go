@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/skills"
-	"github.com/venkata91/agent-kernel/internal/skills/skillstest"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func TestPinSkills(t *testing.T) {

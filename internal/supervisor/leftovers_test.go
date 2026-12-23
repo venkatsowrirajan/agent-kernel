@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/stub"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // detach starts sleep in a session of its own, as setsid or a daemon does,

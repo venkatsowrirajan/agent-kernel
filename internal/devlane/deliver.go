@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/app"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Delivery modes, chosen per lane at submit. The kernel never merges in any

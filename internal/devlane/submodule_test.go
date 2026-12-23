@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // A worker can commit a gitlink to a repo it made inside its worktree, with

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Worktree is a lane's worktree and the checkout it was made from. Every

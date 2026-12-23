@@ -94,8 +94,8 @@ func scriptedGH(t *testing.T, scenario string) (GH, string, *ghScript) {
 func TestFollowRecordedOverTime(t *testing.T) {
 	gh, log, script := scriptedGH(t, "agent-kernel")
 	ctx, dir := t.Context(), t.TempDir()
-	const url = "https://github.com/venkata91/agent-kernel/pull/211"
-	const r = "api repos/venkata91/agent-kernel/"
+	const url = "https://github.com/venkatsowrirajan/agent-kernel/pull/211"
+	const r = "api repos/venkatsowrirajan/agent-kernel/"
 	read := func() *PRStatus {
 		t.Helper()
 		st, err := gh.PRStatus(ctx, dir, url)
@@ -116,7 +116,7 @@ func TestFollowRecordedOverTime(t *testing.T) {
 		st.Runs[0].Result != CIFail || st.Runs[0].ID != 47574582459 {
 		t.Fatalf("%+v", st)
 	}
-	script.set("run view 47574582459 --log-failed -R github.com/venkata91/agent-kernel",
+	script.set("run view 47574582459 --log-failed -R github.com/venkatsowrirajan/agent-kernel",
 		strings.Repeat("ok\n", 2000)+"FAIL TestX\n")
 	if out, err := gh.FailedLog(ctx, dir, url, 47574582459); err != nil || len(out) > MaxFailLogLen+4 ||
 		!strings.HasPrefix(out, "...\nok\n") || !strings.HasSuffix(out, "FAIL TestX") {
@@ -127,23 +127,23 @@ func TestFollowRecordedOverTime(t *testing.T) {
 	if err := gh.PostComment(ctx, dir, url, body); err == nil {
 		t.Fatal("an unrouted POST succeeded")
 	}
-	script.set("api POST repos/venkata91/agent-kernel/issues/211/comments", `{"id":6}`)
+	script.set("api POST repos/venkatsowrirajan/agent-kernel/issues/211/comments", `{"id":6}`)
 	if err := gh.PostComment(ctx, dir, url, body); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "--method POST repos/venkata91/agent-kernel/issues/211/comments -f body="+body) {
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "--method POST repos/venkatsowrirajan/agent-kernel/issues/211/comments -f body="+body) {
 		t.Fatalf("gh calls:\n%s", b)
 	}
 	if _, err := gh.Login(ctx, dir, "github.com"); err == nil {
 		t.Fatal("an unrouted login succeeded")
 	}
-	script.set("api user", `{"login":"venkata91","id":1}`)
+	script.set("api user", `{"login":"venkatsowrirajan","id":1}`)
 	me, err := gh.Login(ctx, dir, "github.com")
-	if err != nil || me != "venkata91" {
+	if err != nil || me != "venkatsowrirajan" {
 		t.Fatalf("login %q %v", me, err)
 	}
 	script.set(r+"issues/211/comments?per_page=100", fmt.Sprintf(`[{"id":5,"user":{"login":"rev"},"body":"why a map?"},`+
-		`{"id":6,"user":{"login":"venkata91"},"body":%q}]`, body))
+		`{"id":6,"user":{"login":"venkatsowrirajan"},"body":%q}]`, body))
 	if st := read(); !Replied(st, "l1", 1, me) || Replied(st, "l1", 2, me) || Replied(st, "l1", 1, "rev") ||
 		!st.Comments[1].Ours(me) || st.Comments[0].Ours(me) || st.Comments[1].Ours("") {
 		t.Fatalf("%+v", st.Comments)
@@ -179,14 +179,14 @@ func TestFollowRecordedOverTime(t *testing.T) {
 // base that requires no checks and rulesets that add none.
 func TestPRStatusRecordedOwnRepo(t *testing.T) {
 	gh, log := replayGH(t, "agent-kernel")
-	st, err := gh.PRStatus(t.Context(), t.TempDir(), "https://github.com/venkata91/agent-kernel/pull/211")
+	st, err := gh.PRStatus(t.Context(), t.TempDir(), "https://github.com/venkatsowrirajan/agent-kernel/pull/211")
 	if err != nil {
 		t.Fatal(err)
 	}
 	head := "7d2e0b10e5c7f7d0fdc22aa8a8ee3e2922aa4ee3"
 	yes := true
-	want := &PRStatus{URL: "https://github.com/venkata91/agent-kernel/pull/211",
-		State: "OPEN", Author: "venkata91", Head: head, Branch: "fm/ak-captain-mode", Base: "main",
+	want := &PRStatus{URL: "https://github.com/venkatsowrirajan/agent-kernel/pull/211",
+		State: "OPEN", Author: "venkatsowrirajan", Head: head, Branch: "fm/ak-captain-mode", Base: "main",
 		BaseSHA: "abff2826f69b7e75d55e823431321208ab69a86e", Mergeable: &yes,
 		Runs: []CIRun{{ID: 47574582459, Attempt: 1, Name: "CI", Event: "pull_request", Branch: "fm/ak-captain-mode",
 			Result: CIPending, PRs: []RunPR{{Number: 211, Base: "main"}}}},
@@ -203,7 +203,7 @@ func TestPRStatusRecordedOwnRepo(t *testing.T) {
 
 func TestPRStatusRecordedMerged(t *testing.T) {
 	gh, _ := replayGH(t, "agent-kernel")
-	st, err := gh.PRStatus(t.Context(), t.TempDir(), "https://github.com/venkata91/agent-kernel/pull/203")
+	st, err := gh.PRStatus(t.Context(), t.TempDir(), "https://github.com/venkatsowrirajan/agent-kernel/pull/203")
 	if err != nil || st.State != "MERGED" || st.Head != "001d1d1a3408fe4299f8df4357f276500b66bfa5" ||
 		st.Branch != "fm/ak-judge-tripwire" || st.Mergeable != nil {
 		t.Fatalf("%+v %v", st, err)
@@ -357,7 +357,7 @@ func TestFindPRRecorded(t *testing.T) {
 	script.edit("pr list --head fm/ak-judge-tripwire --state all", "pr-list-merged.json",
 		`map(. + {title: "Add a judge", body: "Check decisions before acting."})`)
 	pr, err := gh.FindPR(t.Context(), t.TempDir(), "fm/ak-captain-mode")
-	if err != nil || pr == nil || *pr != (PR{Number: 211, URL: "https://github.com/venkata91/agent-kernel/pull/211", State: "OPEN",
+	if err != nil || pr == nil || *pr != (PR{Number: 211, URL: "https://github.com/venkatsowrirajan/agent-kernel/pull/211", State: "OPEN",
 		HeadRefOid: "7d2e0b10e5c7f7d0fdc22aa8a8ee3e2922aa4ee3", Title: "Add captain mode", Body: "Let the captain submit work."}) {
 		t.Fatalf("open: %+v %v", pr, err)
 	}
@@ -385,7 +385,7 @@ func TestFindPRRecorded(t *testing.T) {
 func TestReplayGHRunsFilters(t *testing.T) {
 	gh, _ := replayGH(t, "agent-kernel")
 	dir := t.TempDir()
-	path := "repos/venkata91/agent-kernel/actions/runs?per_page=100&head_sha=7d2e0b10e5c7f7d0fdc22aa8a8ee3e2922aa4ee3"
+	path := "repos/venkatsowrirajan/agent-kernel/actions/runs?per_page=100&head_sha=7d2e0b10e5c7f7d0fdc22aa8a8ee3e2922aa4ee3"
 	if out, err := gh.run(t.Context(), dir, "api", "--paginate", "--jq", ".workflow_runs[] | .name", path); err != nil || out != "CI" {
 		t.Fatalf("%q %v", out, err)
 	}

@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/session"
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 func gitT(t *testing.T, dir string, args ...string) {

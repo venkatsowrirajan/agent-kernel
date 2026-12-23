@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // TestChaosSupervisorKill is T1.4 of the test plan: it SIGKILLs `ak

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/hcfake"
+	"github.com/venkatsowrirajan/agent-kernel/internal/hcfake"
 )
 
 // fakeHerdr is a Herdr board on the fake hc, whose socket stands in for the

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 )
 
 func TestParseProbe(t *testing.T) {

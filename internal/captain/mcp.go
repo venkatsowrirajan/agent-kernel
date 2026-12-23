@@ -9,11 +9,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/venkata91/agent-kernel/internal/bearings"
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/proc"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // instructions stay short: Claude Code cuts a stdio server's instructions at
@@ -193,7 +193,7 @@ type BoardArg struct {
 
 type SkillsArg struct {
 	Tag   string `json:"tag,omitempty" jsonschema:"a tag of the skills repo to pin, such as v0.1.0; empty reports the current pin"`
-	Repo  string `json:"repo,omitempty" jsonschema:"the skills repo's git URL; default https://github.com/venkata91/software-factory-skills"`
+	Repo  string `json:"repo,omitempty" jsonschema:"the skills repo's git URL; default https://github.com/venkatsowrirajan/software-factory-skills"`
 	Unpin bool   `json:"unpin,omitempty" jsonschema:"clear the pin instead, so lanes that launch from now on load no skills pack. It takes no tag or repo"`
 }
 

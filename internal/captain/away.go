@@ -3,7 +3,7 @@ package captain
 import (
 	"database/sql"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func (c *Service) RecordAwayAction(action, mandate, session string) (string, error) {

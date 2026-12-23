@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/gitenv"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // isolateGit keeps tests away from the user's git config (signing, hooks).

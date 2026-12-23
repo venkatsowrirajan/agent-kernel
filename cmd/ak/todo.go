@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 )
 
 const todoUsage = `usage: ak todo COMMAND [flags] [args]

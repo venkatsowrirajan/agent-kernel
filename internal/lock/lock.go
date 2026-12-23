@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 type Owner struct {

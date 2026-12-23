@@ -58,13 +58,13 @@ prlist() {
 # agent-kernel: an open PR from the repo itself with Actions CI, a protected
 # base with no required checks, and rulesets without status checks.
 record_agent-kernel() {
-  scenario agent-kernel venkata91/agent-kernel 211
-  prlist agent-kernel venkata91/agent-kernel fm/ak-captain-mode pr-list-open.json
-  prlist agent-kernel venkata91/agent-kernel fm/ak-judge-tripwire pr-list-merged.json
-  gh api repos/venkata91/agent-kernel/pulls/203 > "$here/agent-kernel/pull-merged.json"
-  printf '%s\t%s\n' "api repos/venkata91/agent-kernel/pulls/203" pull-merged.json >> "$here/agent-kernel/routes"
-  gh api 'repos/venkata91/agent-kernel/issues/203/comments?per_page=100' > "$here/agent-kernel/issue-comments-merged.json"
-  printf '%s\t%s\n' "api repos/venkata91/agent-kernel/issues/203/comments?per_page=100" issue-comments-merged.json \
+  scenario agent-kernel venkatsowrirajan/agent-kernel 211
+  prlist agent-kernel venkatsowrirajan/agent-kernel fm/ak-captain-mode pr-list-open.json
+  prlist agent-kernel venkatsowrirajan/agent-kernel fm/ak-judge-tripwire pr-list-merged.json
+  gh api repos/venkatsowrirajan/agent-kernel/pulls/203 > "$here/agent-kernel/pull-merged.json"
+  printf '%s\t%s\n' "api repos/venkatsowrirajan/agent-kernel/pulls/203" pull-merged.json >> "$here/agent-kernel/routes"
+  gh api 'repos/venkatsowrirajan/agent-kernel/issues/203/comments?per_page=100' > "$here/agent-kernel/issue-comments-merged.json"
+  printf '%s\t%s\n' "api repos/venkatsowrirajan/agent-kernel/issues/203/comments?per_page=100" issue-comments-merged.json \
     >> "$here/agent-kernel/routes"
 }
 

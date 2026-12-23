@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"slices"
 
-	"github.com/venkata91/agent-kernel/internal/app"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // apps is every app this supervisor runs lanes for. Phase 1 of

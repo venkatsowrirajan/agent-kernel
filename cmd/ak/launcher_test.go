@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 // lclient speaks JSON-RPC to the plugin's launcher, plugins/agent-kernel/scripts/ak-mcp,
@@ -50,7 +50,7 @@ func newLaunchEnv(t *testing.T, bin string) *launchEnv {
 	os.MkdirAll(filepath.Dir(e.script), 0o755)
 	os.WriteFile(e.script, b, 0o755)
 	os.MkdirAll(filepath.Join(e.src, "cmd", "ak"), 0o755)
-	os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module github.com/venkata91/agent-kernel\n\ngo 1.26\n"), 0o644)
+	os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module github.com/venkatsowrirajan/agent-kernel\n\ngo 1.26\n"), 0o644)
 	goBin := filepath.Join(dir, "gobin")
 	os.MkdirAll(goBin, 0o755)
 	os.WriteFile(filepath.Join(goBin, "go"), []byte(`#!/bin/sh

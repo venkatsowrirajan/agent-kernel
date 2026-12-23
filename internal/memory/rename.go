@@ -3,7 +3,7 @@ package memory
 import (
 	"database/sql"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Rekey moves this repo's notes and todos, not those behind a reused target name.

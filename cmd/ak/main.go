@@ -24,21 +24,21 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter"
-	"github.com/venkata91/agent-kernel/internal/adapter/agy"
-	"github.com/venkata91/agent-kernel/internal/adapter/claude"
-	"github.com/venkata91/agent-kernel/internal/adapter/copilot"
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
-	"github.com/venkata91/agent-kernel/internal/bearings"
-	"github.com/venkata91/agent-kernel/internal/captain"
-	"github.com/venkata91/agent-kernel/internal/devlane"
-	"github.com/venkata91/agent-kernel/internal/lane"
-	"github.com/venkata91/agent-kernel/internal/lock"
-	"github.com/venkata91/agent-kernel/internal/session"
-	"github.com/venkata91/agent-kernel/internal/skills"
-	"github.com/venkata91/agent-kernel/internal/store"
-	"github.com/venkata91/agent-kernel/internal/supervisor"
-	"github.com/venkata91/agent-kernel/internal/worker"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 const version = "0.1.0-dev"
@@ -87,7 +87,7 @@ Captain:
                             writable for workers on hc (off by default)
   skills pin [-repo URL] TAG
                             pin a tag of the skills pack workers load (default
-                            repo: github.com/venkata91/software-factory-skills);
+                            repo: github.com/venkatsowrirajan/software-factory-skills);
                             off until pinned, and a lane keeps the version it
                             first launched with
   skills show               the pinned skills version, or none

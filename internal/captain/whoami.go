@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/venkata91/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // sessionIDPattern bounds the ids the kernel accepts, so a recorded id is

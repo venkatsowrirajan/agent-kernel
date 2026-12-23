@@ -1,4 +1,4 @@
-module github.com/venkata91/agent-kernel
+module github.com/venkatsowrirajan/agent-kernel
 
 go 1.26.0
 

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/venkata91/agent-kernel/internal/hcfake"
-	"github.com/venkata91/agent-kernel/internal/testenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/hcfake"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 // The test binary doubles as a fake hc when AK_FAKE_HC_DIR is set; see

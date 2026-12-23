@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/venkata91/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 )
 
 func readJSON(t *testing.T, path string) map[string]any {
