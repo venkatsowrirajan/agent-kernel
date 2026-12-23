@@ -133,8 +133,12 @@ if [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] || [ -n "$ANTHROPIC_AUTH_TOKEN"
 fi
 echo '{"loggedIn": false, "authMethod": "none"}'; exit 1
 `), 0o755)
-	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
-	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
+	// Clear the login variables a caller's shell may hold, so the check sees
+	// only the stored login.
+	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
 	a := &Adapter{Bin: bin}
 	if l := a.CheckLogin(); l.State != adapter.LoginOK {
 		t.Fatalf("user login %+v", l)
