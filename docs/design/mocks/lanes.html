@@ -1,0 +1,206 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Lanes</title><link rel="stylesheet" href="dash.css"><link rel="stylesheet" href="lanes.css"></head><body>
+<header>
+  <span class="brand">agent-kernel</span>
+  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm"><span class="dot warn"></span>away until 00:40</span><span class="hide-sm">6 workers, 3 busy</span></span>
+  <nav><a href="decisions.html">Decisions<span class="count">5</span></a><a class="on" href="#">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a><a href="map.html">Map</a></nav>
+</header>
+<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<main class="wide">
+<div class="toolbar"><h1>Lanes</h1>
+  <span class="small" id="f-repo">Repo</span><span class="filter" role="group" aria-labelledby="f-repo"><button class="chip on" aria-pressed="true">All</button><button class="chip" aria-pressed="false">agent-kernel</button><button class="chip" aria-pressed="false">mai-data-pipelines</button><button class="chip" aria-pressed="false">yolo</button></span>
+  <span class="small gap" id="f-agent">Agent</span><span class="filter" role="group" aria-labelledby="f-agent"><button class="chip on" aria-pressed="true">All</button><button class="chip" aria-pressed="false">claude</button><button class="chip" aria-pressed="false">copilot</button><button class="chip" aria-pressed="false">codex</button></span></div>
+
+<div class="board">
+
+<section class="col"><h2>Queued <span>2</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Accept a named tunnel host in ak dash</div>
+    <div class="meta">agent-kernel · claude · queued 3m</div>
+    <div class="owes"><span class="who kernel">kernel</span>waiting for a worker slot</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Retry gh GraphQL 502s with backoff</div>
+    <div class="meta">yolo · copilot · queued 1m</div>
+    <div class="owes"><span class="who kernel">kernel</span>requeued after your answer</div></a></div>
+</section>
+
+<section class="col"><h2>Running <span>4</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Page the lane timeline by 100 rows</div>
+    <div class="meta">agent-kernel · copilot · 8s</div>
+    <div class="owes"><span class="who kernel">kernel</span>launching the worker</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Show cost from Claude transcripts</div>
+    <div class="meta">agent-kernel · claude · 24m</div>
+    <div class="owes"><span class="who worker">worker</span>busy</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Backfill partition stats for March</div>
+    <div class="meta">mai-data-pipelines · codex · 1h 10m</div>
+    <div class="owes"><span class="who worker">worker</span>declared wait, 18m left</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Trim the brief's memory section</div>
+    <div class="meta">agent-kernel · copilot · 52m</div>
+    <div class="owes"><span class="who kernel">kernel</span>idle 12m, nudge or park as stale next</div></a></div>
+</section>
+
+<section class="col"><h2>Checks <span>1</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Move CheckCommand out of Send</div>
+    <div class="meta">agent-kernel · claude · 8m</div>
+    <div class="owes"><span class="who kernel">kernel</span>running the repo's checks</div></a></div>
+</section>
+
+<section class="col"><h2>Review <span>2</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Index events by lane</div>
+    <div class="meta">agent-kernel · claude · 15m</div>
+    <div class="owes"><span class="who kernel">kernel</span>reviewer running</div>
+    <div class="serves">Review lane · round 2 of 5 · claude · 4m</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Split the ingest job by region</div>
+    <div class="meta">mai-data-pipelines · codex · 6m</div>
+    <div class="owes"><span class="who kernel">kernel</span>waiting on the judge</div>
+    <div class="serves">Judge lane · claude · 2m</div></a></div>
+</section>
+
+<section class="col"><h2>Waiting on you <span>5</span></h2>
+  <div class="card urgent"><a class="lane" href="#lane">
+    <div class="title">Corpus Lens: rebase onto upstream ownership</div>
+    <div class="meta">mai-data-pipelines · copilot · parked 2h</div>
+    <div class="owes"><span class="who you">you</span>open question</div></a>
+    <a class="badge dec" href="decisions.html">1 decision</a></div>
+  <div class="card urgent"><a class="lane" href="#lane">
+    <div class="title">Migrate the loader to Arrow</div>
+    <div class="meta">mai-data-pipelines · codex · failed 40m</div>
+    <div class="owes"><span class="who you">you</span>failed: checks failed 3 times</div></a>
+    <a class="badge dec" href="decisions.html">1 decision</a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Drop the legacy notifier</div>
+    <div class="meta">agent-kernel · claude · parked 1d</div>
+    <div class="owes"><span class="who you">you</span>you paused it</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Rename the yolo CLI flags</div>
+    <div class="meta">yolo · copilot · cancelled 1d</div>
+    <div class="owes"><span class="who you">you</span>cancelled</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Document the board pane</div>
+    <div class="meta">agent-kernel · claude · done 3h · no PR</div>
+    <div class="owes"><span class="who you">you</span>done, worktree still present</div></a></div>
+</section>
+
+<section class="col"><h2>PR open <span>3</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Record which captain session drives the kernel</div>
+    <div class="meta">agent-kernel · claude · PR #279 · done 12m · follow off</div>
+    <div class="owes"><span class="who you">you</span>PR ready to merge</div></a>
+    <a class="badge dec" href="decisions.html">1 decision</a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Name tmux sockets per home</div>
+    <div class="meta">agent-kernel · copilot · PR #283 · following 2h</div>
+    <div class="owes"><span class="who forge">forge</span>waiting on CI for 7d01a9e</div></a></div>
+  <div class="card urgent"><a class="lane" href="#lane">
+    <div class="title">Fix the flaky upload test</div>
+    <div class="meta">yolo · copilot · PR #418 · following 1d</div>
+    <div class="owes"><span class="who you">you</span>dead event: PR follow-up failed</div></a>
+    <a class="badge dec" href="decisions.html">1 decision</a></div>
+</section>
+
+<section class="col"><h2>Merged <span>3</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Give lane checks a short private TMPDIR</div>
+    <div class="meta">agent-kernel · claude · PR #281 · closed 1h</div>
+    <div class="owes"><span class="who nobody">nobody</span>closed after the merge</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Name the Herdr board's space</div>
+    <div class="meta">agent-kernel · copilot · PR #284 · done 3h · follow off</div>
+    <div class="owes"><span class="who you">you</span>done, PR read as merged</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Partition the audit log by day</div>
+    <div class="meta">mai-data-pipelines · codex · PR #12087 · closed 2d</div>
+    <div class="owes"><span class="who nobody">nobody</span>closed after the merge</div></a></div>
+</section>
+
+</div>
+
+<details class="folded"><summary>Other closed and done lanes (37)</summary>
+<table><tr><th>Lane</th><th>Title</th><th class="hide-sm">Repo</th><th>State</th><th class="hide-sm">Updated</th></tr>
+<tr><td><a class="cite" href="#lane">l0aa4c2</a></td><td>Retry the soak run on a busy host</td><td class="hide-sm">agent-kernel</td><td>closed · discarded</td><td class="hide-sm">5h ago</td></tr>
+<tr><td><a class="cite" href="#lane">l9c3e11</a></td><td>Check git-lfs before checkout</td><td class="hide-sm">yolo</td><td>closed · PR closed unmerged</td><td class="hide-sm">1d ago</td></tr>
+<tr><td><a class="cite" href="#lane">l47b8d0</a></td><td>Answer: why did the nightly race job time out?</td><td class="hide-sm">agent-kernel</td><td>done · no worktree</td><td class="hide-sm">2d ago</td></tr>
+<tr><td><a class="cite" href="#lane">l12fe9a</a></td><td>Spike a DuckDB reader</td><td class="hide-sm">mai-data-pipelines</td><td>closed · cancelled</td><td class="hide-sm">4d ago</td></tr>
+</table>
+<div class="actions"><button>Show 20 older</button></div>
+</details>
+
+<p class="note">Mock data. Columns come only from stored state: the lane's state, park reason, verify step, follow end and its latest PR read. Every lane sits in exactly one column or the folded list. Merged keeps the newest 20. Review and judge lanes show inside the card they serve. A badge opens the lane's decision card, and tapping a card opens the lane page below.</p>
+
+<div class="mockcut">The same board with no supervisor running</div>
+<header class="variant">
+  <span class="brand">agent-kernel</span>
+  <span class="status"><span><span class="dot warn"></span>no supervisor</span><span class="hide-sm">last one stopped 9m ago</span></span>
+</header>
+<div class="boundary variant">Showing the last committed state. Lane actions queue until a supervisor runs.</div>
+<div class="variants">
+  <div class="card"><a class="lane" href="#lane">
+    <div class="kind">Running</div>
+    <div class="title">Show cost from Claude transcripts</div>
+    <div class="meta">agent-kernel · claude · 33m</div>
+    <div class="owes"><span class="who nobody">nobody</span>until a supervisor runs</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="kind">Queued</div>
+    <div class="title">Accept a named tunnel host in ak dash</div>
+    <div class="meta">agent-kernel · claude · queued 12m</div>
+    <div class="owes"><span class="who nobody">nobody</span>until a supervisor runs</div></a></div>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="kind">Waiting on you</div>
+    <div class="title">Corpus Lens: rebase onto upstream ownership</div>
+    <div class="meta">mai-data-pipelines · copilot · parked 2h</div>
+    <div class="owes"><span class="who you">you</span>open question</div></a>
+    <a class="badge dec" href="decisions.html">1 decision</a></div>
+</div>
+<p class="note">Turns that belong to the kernel or a worker read "nobody until a supervisor runs". Your turns still read "you".</p>
+
+<div class="mockcut" id="lane">Lane page, opened from a card</div>
+<a class="back" href="#">← Lanes</a>
+<div class="toolbar lanehead"><h1>Corpus Lens: rebase onto upstream ownership</h1></div>
+<div class="card">
+  <div class="kind">Lane l532ed4</div>
+  <dl class="facts">
+    <dt>State</dt><dd>parked · decision · 2h</dd>
+    <dt>Repo</dt><dd>mai-data-pipelines · copilot</dd>
+    <dt>Branch</dt><dd><code>ak/l532ed4</code></dd>
+    <dt>Delivery</dt><dd>PR, follow on · 4 of 5 fix rounds used</dd>
+    <dt>PR</dt><dd><a class="cite" href="#">PR #12119</a> · open · CI red on 9b0e4d1</dd>
+    <dt>Worktree</dt><dd><code>~/.agent-kernel/worktrees/l532ed4</code> · present</dd>
+    <dt>Next move</dt><dd><span class="who you">you</span>open question</dd>
+  </dl>
+</div>
+
+<section><h2>Open decision</h2>
+<div class="card urgent">
+  <div class="kind">Worker question · blocks the lane</div>
+  <div class="title">Corpus Lens: which ownership policy wins the rebase?</div>
+  <div class="meta">mai-data-pipelines · lane l532ed4 · <a href="#">PR #12119</a> · asked 2h ago · 4 of 5 fix rounds used</div>
+  <div class="bars">
+    <span class="bar">Risk <span class="seg md"><i></i><i></i><i></i></span><b>medium</b> · an answer changes the lane's plan</span>
+    <span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> · no judge on this repo</span>
+  </div>
+  <blockquote class="untrusted" data-who="worker's question and options">Upstream 303be4c26e9 sets submitted_by_this_run from a timestamp. Our branch follows your earlier ruling: cancel only when the gateway returns this run's submitter. These are incompatible behaviors.<span class="wopts"><label class="wopt"><input type="radio" name="lq1" checked><span class="num">1</span>Keep your ruling: exact submitter equality</label><label class="wopt"><input type="radio" name="lq1"><span class="num">2</span>Take upstream's timestamp policy, drop our submitter code</label><label class="wopt"><input type="radio" name="lq1"><span class="num">3</span>Keep both fields, cancel only on exact submitter</label></span></blockquote>
+  <div class="kind readhead">The kernel's read of each option</div>
+  <ul class="opts">
+    <li class="opt rec"><span class="num">1</span><div><span class="badge rec">recommended</span><span class="badge src">worker's pick</span></div>
+      <div class="bars"><span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span>low · keeps the current rule</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+    <li class="opt"><span class="num">2</span><div class="bars"><span class="bar">Risk <span class="seg md"><i></i><i></i><i></i></span>medium · reverses an earlier ruling</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+    <li class="opt"><span class="num">3</span><div class="bars"><span class="bar">Risk <span class="seg lo"><i></i><i></i><i></i></span>low · keeps the current rule</span><span class="bar">Confidence <span class="seg unk"><i></i><i></i><i></i></span>unknown · no judge</span></div></li>
+  </ul>
+  <textarea aria-label="Your answer or a note for the worker" placeholder="Change an option or tell the worker something else (optional)"></textarea>
+  <div class="actions"><button class="primary">Answer</button><button>Steer only</button><button>Pause lane</button></div>
+</div>
+</section>
+
+<section><h2>Attach</h2>
+<div class="card">
+  <pre>tmux -L ak-3f9c1e20 attach -t '=ak-l532ed4-7'</pre>
+  <div class="small">The worker's last session, as <code>ak show l532ed4</code> prints it. Detach with Ctrl-b d.</div>
+</div></section>
+<p class="note">A full timeline of events, runs, checks, rounds, verdicts and effects could come later for wide screens.</p>
+</main></body></html>

@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Memory</title><link rel="stylesheet" href="dash.css"></head><body>
+<header>
+  <span class="brand">agent-kernel</span>
+  <span class="status"><span><span class="dot"></span>supervisor running</span></span>
+  <nav><a href="#">Decisions<span class="count">4</span></a><a href="#">Lanes</a><a class="on" href="#">Memory</a><a href="#">Admin</a><a href="#">Map</a></nav>
+</header>
+<main>
+<div class="toolbar"><h1>Memory</h1>
+  <span class="chip on">All</span><span class="chip">You (0)</span><span class="chip">agent-kernel (11)</span><span class="chip">Unreviewed (1)</span><span class="chip">Captain</span><span class="chip">Archived (24)</span>
+  <span class="small" style="margin-left:auto">agent-kernel: 3,681 of 6,000 bytes</span></div>
+
+<section><h2>Unreviewed, from workers</h2>
+<table><tr><th>Note</th><th class="hide-sm">From</th><th>Source</th><th></th></tr>
+<tr><td><blockquote class="untrusted" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so build new indexes in supervisor.Open.</blockquote></td>
+<td class="hide-sm">lane lec22aa<br><span class="small">5m ago</span></td><td><span class="cite">internal/store/store.go:193</span></td>
+<td><button class="primary">Confirm</button> <button>Edit</button> <button class="danger">Forget</button></td></tr>
+</table></section>
+
+<section><h2>agent-kernel repo</h2>
+<table><tr><th>Note</th><th class="hide-sm">State</th><th>Source</th><th></th></tr>
+<tr><td>Inside an ak worker, run Go tests with the worker env cleared: env -u AK_LANE -u AK_RUN_DIR -u AK_TOKEN …</td>
+<td class="hide-sm"><span class="tier">aging</span><br><span class="small">confirmed today</span></td><td><span class="cite">cmd/ak/main_test.go:41</span></td>
+<td><button>Edit</button> <button class="danger">Forget</button></td></tr>
+<tr><td>In a Copilot CLI worker, TMPDIR is long, so tmux tests fail with "File name too long". Use TMPDIR=$(mktemp -d /tmp/akt.XXXX).</td>
+<td class="hide-sm"><span class="tier">aging</span><br><span class="small">confirmed today</span></td><td><span class="small">your words</span></td>
+<td><button>Edit</button> <button class="danger">Forget</button></td></tr>
+<tr><td>Busy/activity hooks are best-effort and may be lost. Accepted terminal hooks …</td>
+<td class="hide-sm"><span class="tier stale">check</span><br><span class="small">32 days</span></td><td><span class="cite broken">internal/supervisor/hooks.go:88</span><br><span class="small">file changed since</span></td>
+<td><button class="primary">Re-confirm</button> <button>Edit</button> <button class="danger">Forget</button></td></tr>
+</table></section>
+
+<section><h2>Captain</h2>
+<table><tr><th>Note</th><th class="hide-sm">State</th><th>Source</th><th></th></tr>
+<tr><td>Merge only when review has no blockers, CI is green on head, threads are resolved and the body is crisp. Greptile approval isn't needed.</td>
+<td class="hide-sm"><span class="tier pin">pinned</span></td><td><span class="small">your words</span></td><td><button>Edit</button> <button class="danger">Forget</button></td></tr>
+</table></section>
+<p class="note">Forget archives a note. Archived notes can be restored from the Archived filter.</p>
+</main></body></html>
