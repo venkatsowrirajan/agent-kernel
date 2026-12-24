@@ -357,3 +357,38 @@ func TestSnapshotRepoWithoutLanes(t *testing.T) {
 		t.Fatalf("missing repo-only note: %+v", b)
 	}
 }
+
+// Bearings carries the leader's heartbeat age, and leaves it out for a
+// leader that recorded none rather than call that one stuck.
+func TestSnapshotHeartbeat(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	epoch, err := store.BumpEpoch(s.DB, store.Leader{PID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Snapshot(s, Options{Now: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(b); b.Heartbeat != nil || strings.Contains(string(got), "heartbeat") ||
+		strings.Contains(Format(b), "heartbeat") {
+		t.Fatalf("no heartbeat recorded, got %s", got)
+	}
+	if err := store.SetHeartbeat(s.DB, epoch, store.Heartbeat{At: clock - 90, Event: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = Snapshot(s, Options{Now: clock}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(b.Heartbeat)
+	if want := fmt.Sprintf(`{"last_tick":%d,"age_seconds":90,"last_event":7,"stale":true}`, clock-90); string(got) != want {
+		t.Fatalf("heartbeat = %s, want %s", got, want)
+	}
+	if !strings.Contains(Format(b), "Supervisor heartbeat: last tick 1m30s ago.\n") {
+		t.Fatal(Format(b))
+	}
+}

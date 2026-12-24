@@ -207,7 +207,7 @@ func (s *Setup) run(live, pr, pack bool) []Check {
 
 	leader := Leader(s.Home)
 	if leader != nil {
-		info("supervisor", Pass, fmt.Sprintf("running (pid %d)", leader.PID), "")
+		cs = append(cs, supervisorCheck(s.Home, leader.PID, time.Now().Unix()))
 	} else {
 		info("supervisor", Pass, "not running; the captain's MCP server starts one with its environment "+
 			"(unless -no-autostart), or run `ak supervise`", "")
@@ -423,4 +423,36 @@ func FloorChecks(q store.Q) []Check {
 			Detail: fmt.Sprintf("all %d registered repos have review on and checks that can run", len(rs))})
 	}
 	return cs
+}
+
+// supervisorCheck reports a running supervisor with the age of its last
+// finished tick. A live PID with a stale heartbeat is a loop that may be
+// stuck. One built before heartbeats records none, which reads as unknown.
+func supervisorCheck(home string, pid int, now int64) Check {
+	c := Check{Name: "supervisor", Status: Pass, Scope: ScopeInfo}
+	var hb *supervisor.Heartbeat
+	s, err := store.OpenPeek(supervisor.DBPath(home))
+	if err == nil {
+		err = s.Read(func(q store.Q) error {
+			var err error
+			hb, err = supervisor.ReadHeartbeat(q, now)
+			return err
+		})
+		s.Close()
+	}
+	switch {
+	case err != nil:
+		c.Detail = fmt.Sprintf("running (pid %d), heartbeat unreadable: %v", pid, err)
+	case hb == nil:
+		c.Detail = fmt.Sprintf("running (pid %d), %s (a supervisor built before heartbeats records none)", pid, hb.Describe())
+	default:
+		c.Detail = fmt.Sprintf("running (pid %d), %s", pid, hb.Describe())
+		if hb.Stale {
+			c.Status = Warn
+			c.Detail += fmt.Sprintf(", over the %ds limit: its loop may be stuck", supervisor.HeartbeatStale)
+			c.Fix = "see " + filepath.Join(home, "supervise.log") + " for what it is doing. If it stays stuck, " +
+				"ask the user before stopping it, then start a new one."
+		}
+	}
+	return c
 }

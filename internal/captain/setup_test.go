@@ -14,6 +14,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 type harness struct {
@@ -591,5 +592,56 @@ func TestUnverifiedPolicy(t *testing.T) {
 	}
 	if _, warn := svc.checks(false, true, false); len(warn) != 1 || !strings.Contains(warn[0], "unknown") {
 		t.Fatalf("no record: %q", warn)
+	}
+}
+
+// check_setup gives a running supervisor's heartbeat age, warns when it is
+// stale, and reads a supervisor that records none as unknown, not stuck.
+func TestSetupHeartbeat(t *testing.T) {
+	home, _, s := kernel(t)
+	var hb store.Heartbeat
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		h, known, err := store.LeaderHeartbeat(s.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if known {
+			hb = h
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the running supervisor recorded no heartbeat")
+		}
+	}
+	setup := &Setup{Home: home, Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn}}
+	if c := status(setup.Run(false), "supervisor"); c.Status != Pass || !strings.Contains(c.Detail, "running (pid") ||
+		!strings.Contains(c.Detail, "s ago") {
+		t.Fatalf("%+v", c)
+	}
+
+	pid := os.Getpid()
+	c := supervisorCheck(home, pid, hb.At+supervisor.HeartbeatStale+30)
+	if c.Status != Warn || !strings.Contains(c.Detail, "last tick 1m30s ago") || !strings.Contains(c.Detail, "may be stuck") ||
+		!strings.Contains(c.Fix, "supervise.log") {
+		t.Fatalf("stale: %+v", c)
+	}
+	if c := supervisorCheck(home, pid, hb.At+supervisor.HeartbeatStale); c.Status != Pass {
+		t.Fatalf("at the limit: %+v", c)
+	}
+
+	// A home whose leader is from a build before heartbeats.
+	old := testenv.NewHome(t)
+	os.MkdirAll(old.Dir, 0o700)
+	oldDB, err := store.Open(old.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BumpEpoch(oldDB.DB, store.Leader{PID: pid}); err != nil {
+		t.Fatal(err)
+	}
+	oldDB.Close()
+	c = supervisorCheck(old.Dir, pid, time.Now().Unix())
+	if c.Status != Pass || !strings.Contains(c.Detail, "no heartbeat recorded") || strings.Contains(c.Detail, "stuck") {
+		t.Fatalf("no heartbeat: %+v", c)
 	}
 }
