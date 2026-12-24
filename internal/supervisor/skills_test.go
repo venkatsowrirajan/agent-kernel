@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -711,4 +712,124 @@ func TestSkillsCloneStoppedByShutdown(t *testing.T) {
 		t.Fatalf("lane %s: %q", l.State, l.OutcomeReason)
 	}
 	e.launches(1)
+}
+
+// A lane that loads a pack plugin is told to start with its entry skill, as
+// its harness names it. With no pin, its prompt names no skill.
+func TestEntrySkillPrompts(t *testing.T) {
+	harnesses := map[string]adapter.Adapter{"claude": &claude.Adapter{}, "copilot": &copilot.Adapter{}}
+	want := map[string]map[string]string{
+		"claude": {"dev": `call the Skill tool with skill "factory-worker:implement"`,
+			"review": `call the Skill tool with skill "factory-reviewer:review"`,
+			"report": `call the Skill tool with skill "factory-reviewer:review-pr"`},
+		"copilot": {"dev": `call the skill tool with skill "implement"`,
+			"review": `call the skill tool with skill "review"`,
+			"report": `call the skill tool with skill "review-pr"`},
+	}
+	for harness, real := range harnesses {
+		for _, kind := range []string{"dev", "review", "report"} {
+			for _, pinned := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/%s/pinned=%v", harness, kind, pinned), func(t *testing.T) {
+					t.Parallel()
+					caps := skilled
+					caps.SkillTool, caps.SkillNamespaced = real.Caps().SkillTool, real.Caps().SkillNamespaced
+					e := newEnv(t, caps, nil)
+					if pinned {
+						url, _ := skillstest.ReviewerRepo(t)
+						if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "reviewer"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					var r *stub.Run
+					switch kind {
+					case "dev":
+						e.submit("task")
+						e.tick()
+						r = e.launches(1)
+					case "review":
+						id := e.submitReviewed("change")
+						e.tick()
+						r = e.launches(1)
+						e.commit(r, "change.txt")
+						e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "changed"})
+						e.tick()
+						r = e.launches(2)
+						if e.lane(e.lane(id).ReviewLane).Pack != lane.KindReview {
+							t.Fatal("no review lane")
+						}
+					case "report":
+						git(t, e.repo, "push", "-q", "origin", "HEAD:refs/pull/7/head")
+						if _, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "Review it", Repo: e.repo,
+							Kind: lane.KindReport, PR: 7}); err != nil {
+							t.Fatal(err)
+						}
+						e.tick()
+						r = e.launches(1)
+					}
+					call := want[harness][kind]
+					if got := strings.Contains(r.Spec.Prompt, call); got != pinned {
+						t.Fatalf("prompt has %q: %v, want %v:\n%s", call, got, pinned, r.Spec.Prompt)
+					}
+					if !pinned && strings.Contains(r.Spec.Prompt, "## Skill") {
+						t.Fatalf("unpinned prompt names a skill:\n%s", r.Spec.Prompt)
+					}
+					if thorough := strings.Contains(r.Spec.Prompt, "thorough depth"); thorough != (pinned && kind == "review") {
+						t.Fatalf("thorough %v:\n%s", thorough, r.Spec.Prompt)
+					}
+				})
+			}
+		}
+	}
+}
+
+// A lane keeps the starting skills it recorded at its first launch with a
+// pack: a relaunch after the kernel's map changes still names its skill, a
+// new lane takes the new map, a skill the plugin lacks is never named, and a
+// lane from before starting skills keeps its old prompt.
+func TestStartSkillRecorded(t *testing.T) {
+	caps := skilled
+	caps.SkillTool, caps.SkillNamespaced = "Skill", true
+	e := newEnv(t, caps, nil)
+	url, _ := skillstest.Repo(t)
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "good"); err != nil {
+		t.Fatal(err)
+	}
+	const implement = `call the Skill tool with skill "factory-worker:implement"`
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	if l := e.lane(id); !strings.Contains(r1.Spec.Prompt, implement) || l.SkillsStart != `{"dev":"implement"}` {
+		t.Fatalf("first launch: start %q\n%s", l.SkillsStart, r1.Spec.Prompt)
+	}
+
+	old := skills.Starts[skills.RoleDev]
+	skills.Starts[skills.RoleDev] = "write-code"
+	t.Cleanup(func() { skills.Starts[skills.RoleDev] = old })
+	e.declare(r1, worker.Declaration{Kind: worker.Fail, Note: "broke"})
+	e.tick()
+	e.send(CmdRetry, id, Command{})
+	if r := e.launches(2); !strings.Contains(r.Spec.Prompt, implement) || e.lane(id).SkillsStart != `{"dev":"implement"}` {
+		t.Fatalf("relaunch after the map changed:\n%s", r.Spec.Prompt)
+	}
+
+	// The new map names a skill the plugin lacks.
+	id2 := e.submit("task two")
+	e.tick()
+	if r := e.launches(3); strings.Contains(r.Spec.Prompt, "## Skill") || e.lane(id2).SkillsStart != "{}" {
+		t.Fatalf("absent skill named, start %q:\n%s", e.lane(id2).SkillsStart, r.Spec.Prompt)
+	}
+
+	// A lane that loaded the pack before starting skills were recorded.
+	l := e.lane(id)
+	r2 := e.ad.Launches()[1]
+	l.SkillsStart = ""
+	if err := store.SaveLane(e.sv.S.DB, l, e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.declare(r2, worker.Declaration{Kind: worker.Fail, Note: "broke"})
+	e.tick()
+	e.send(CmdRetry, id, Command{})
+	if r := e.launches(4); strings.Contains(r.Spec.Prompt, "## Skill") || e.lane(id).SkillsStart != "" {
+		t.Fatalf("old lane named a skill:\n%s", r.Spec.Prompt)
+	}
 }

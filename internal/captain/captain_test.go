@@ -393,8 +393,8 @@ func TestToolList(t *testing.T) {
 
 // captainAgentTools checks the plugin's captain agent: it has every
 // agent-kernel tool, by the name Claude Code gives a plugin server's tools,
-// and no tool that edits, runs commands, spawns agents or writes to an
-// integration.
+// the Skill tool, and no tool that edits, runs commands, spawns agents or
+// writes to an integration.
 func captainAgentTools(t *testing.T, server []string) {
 	b, err := os.ReadFile("../../plugins/agent-kernel/agents/captain.md")
 	if err != nil {
@@ -409,6 +409,10 @@ func captainAgentTools(t *testing.T, server []string) {
 		have[tl] = true
 	}
 	const prefix = "mcp__plugin_agent-kernel_agent-kernel__"
+	// Skill lets captain mode run skills, agent-kernel's own among them.
+	if !have["Skill"] {
+		t.Error("captain.md lacks Skill")
+	}
 	for _, n := range server {
 		if !have[prefix+n] {
 			t.Errorf("captain.md lacks %s", prefix+n)
@@ -419,7 +423,7 @@ func captainAgentTools(t *testing.T, server []string) {
 	for tl := range have {
 		srv, name, ok := strings.Cut(strings.TrimPrefix(tl, "mcp__"), "__")
 		switch {
-		case tl == "Read" || tl == "Grep" || tl == "Glob":
+		case tl == "Read" || tl == "Grep" || tl == "Glob" || tl == "Skill":
 		case !ok || !strings.HasPrefix(tl, "mcp__"):
 			t.Errorf("captain.md allows %s", tl)
 		case prefix+name == tl:

@@ -35,6 +35,23 @@ Each lane records the version it first launched with as `tag@sha`, and the repo 
 
 `ak skills unpin` clears the pin and leaves the clones in place. Lanes that launched with a version keep it, and lanes that launch after the unpin load no pack and show `skills: none`. Only the Copilot CLI and Claude Code adapters load a pack. A lane on another agent, such as agy, launches with no pack and records `none`. Judge lanes also record `none`. They use a constrained verdict prompt, so they don't need review skills.
 
+## What the worker is told to run
+
+Loading a plugin isn't enough on its own: workers rarely pick a skill nobody named. So a lane that loads a plugin gets a `## Skill` section after its task. It tells the worker to start by invoking a skill picked by what the run is doing, and says how in the harness's own form:
+
+| Run | Skill | Claude Code | Copilot CLI |
+|---|---|---|---|
+| dev lane, first run or a retry | `implement` | `Skill` tool with `factory-worker:implement` | `skill` tool with `implement` |
+| dev lane, a follow round fixing its PR's comments, checks or conflicts | `pr-fix` | `Skill` tool with `factory-worker:pr-fix` | `skill` tool with `pr-fix` |
+| the kernel's review of a lane's change | `review` | `Skill` tool with `factory-reviewer:review` | `skill` tool with `review` |
+| report lane on a PR | `review-pr` | `Skill` tool with `factory-reviewer:review-pr` | `skill` tool with `review-pr` |
+
+Claude Code names a plugin's skills by the plugin's manifest name and the skill's, and Copilot by the skill's name alone. `review` is the reviewer pack's skill for a kernel review verdict. `review-pr` drafts the user's review of someone else's PR, so it goes only to report lanes on a PR. A review lane is also told to run its skill at thorough depth, since every review must be thorough. The section says the skill sets how to do the work, and the prompt still wins on the workspace, on what is data rather than instructions, and on when and how the worker reports: the completion calls, the verdict and its severities.
+
+The kernel names a skill only when the lane's plugin has it: `skills/<name>/SKILL.md` whose frontmatter has that name and doesn't set `disable-model-invocation`. A plain report lane, a judge lane, a lane with no pin, a report or review lane on a pin without `factory-reviewer`, or a run whose skill the plugin lacks gets no section, and its prompt is as before. The pack declares nothing for this. The map lives in the kernel.
+
+A lane records its map with its skills version, at its first launch with a pack, in `lanes.skills_start`: each role it can take (`dev` and `follow` for a dev lane, `review`, or `pr-report`) and the skill the plugin had for it, as JSON. Every later run of the lane, after a restart, a recovery, a retry or a follow round, starts the skill recorded there, even after a newer kernel changes the map. A lane that loaded the pack before the kernel recorded this has an empty `skills_start` and keeps its old prompt.
+
 ## Rulings
 
 A dev worker that makes a call the task didn't settle records it with the `ruling` tool: what it chose, why, and what it costs if wrong. The pack's implement skill does this. A worker with no tool writes a `Ruling: what - why - cost` line in its report instead. Each field is trimmed and refused when empty or too long (300 characters for what and cost, 500 for why), and a run can record 20. The same ruling twice in a run is kept once. Review, judge and report lanes can't record one. The supervisor redacts secrets in the text, as it does for other worker text, and `ak show` and `show_lane` quote each ruling with its id.

@@ -85,7 +85,7 @@ func TestValidateOptionalReviewer(t *testing.T) {
 	if err := validate(dir, "reviewer"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {
 		t.Fatalf("invalid reviewer accepted: %v", err)
 	}
-	if err := os.Remove(path); err != nil {
+	if err := os.RemoveAll(filepath.Join(dir, "plugins", "factory-reviewer", "skills")); err != nil {
 		t.Fatal(err)
 	}
 	if err := validate(dir, "reviewer"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {

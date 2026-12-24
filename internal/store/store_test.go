@@ -490,6 +490,7 @@ func TestLaneRunRoundTrip(t *testing.T) {
 	l.State, l.CurrentRunID, l.Report = "running", r.ID, "findings\nin full"
 	l.Checks, l.NoChecks, l.Review, l.Summary = []string{"make test", "go vet ./..."}, true, "on", "did it"
 	l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.Verdict, l.VerifyHead = "review", 3, "c1", "c2", "l1-r3", "approve", "c0"
+	l.Skills, l.SkillsRepo, l.SkillsStart = "v1@abc", "/pack", `{"dev":"implement"}`
 	if err := SaveLane(s.DB, l, 3); err != nil {
 		t.Fatal(err)
 	}
@@ -503,6 +504,9 @@ func TestLaneRunRoundTrip(t *testing.T) {
 		gl.VerifyStep != "review" || gl.VerifyRound != 3 || gl.CheckedHead != "c1" || gl.ReviewedHead != "c2" ||
 		gl.ReviewLane != "l1-r3" || gl.Verdict != "approve" || gl.VerifyHead != "c0" {
 		t.Fatalf("verification: %+v", gl)
+	}
+	if gl.Skills != "v1@abc" || gl.SkillsRepo != "/pack" || gl.SkillsStart != `{"dev":"implement"}` {
+		t.Fatalf("skills: %+v", gl)
 	}
 	if gr.PID != 42 || gr.Phase != PhaseLive || gr.StartedAt != 5 || !gr.ExitConfirmed {
 		t.Fatalf("run: %+v", gr)

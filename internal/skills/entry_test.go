@@ -1,0 +1,89 @@
+package skills
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// pluginDir writes a plugin dir with the given SKILL.md files, by skill dir.
+func pluginDir(t *testing.T, docs map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "factory-reviewer")
+	for skill, doc := range docs {
+		p := filepath.Join(dir, "skills", skill, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func doc(name, extra string) string {
+	return "---\nname: " + name + "\ndescription: d\n" + extra + "---\nBody.\n"
+}
+
+// Each lane context maps to its skill, named only when the plugin has it.
+func TestRecordAndStart(t *testing.T) {
+	worker := pluginDir(t, map[string]string{"implement": doc("implement", ""), "pr-fix": doc("pr-fix", "")})
+	reviewer := pluginDir(t, map[string]string{"review": doc("review", ""), "review-pr": doc("review-pr", ""),
+		"review-core": doc("review-core", "disable-model-invocation: true\n")})
+	onlyReview := pluginDir(t, map[string]string{"review": doc("review", "")})
+	for _, c := range []struct {
+		name string
+		dir  string
+		l    store.Lane
+		want string
+	}{
+		{"dev", worker, store.Lane{Pack: lane.KindDev}, "implement"},
+		{"follow", worker, store.Lane{Pack: lane.KindDev, FollowRound: "r"}, "pr-fix"},
+		{"review", reviewer, store.Lane{Pack: lane.KindReview}, "review"},
+		{"pr report", reviewer, store.Lane{Pack: lane.KindReport, PR: 7}, "review-pr"},
+		{"plain report", reviewer, store.Lane{Pack: lane.KindReport}, ""},
+		{"judge", reviewer, store.Lane{Pack: lane.KindJudge}, ""},
+		{"pr report, no review-pr", onlyReview, store.Lane{Pack: lane.KindReport, PR: 7}, ""},
+		{"follow, no pr-fix", pluginDir(t, map[string]string{"implement": doc("implement", "")}),
+			store.Lane{Pack: lane.KindDev, FollowRound: "r"}, ""},
+		{"wrong name in dir", pluginDir(t, map[string]string{"review": doc("other", "")}), store.Lane{Pack: lane.KindReview}, ""},
+		{"not model invocable", pluginDir(t, map[string]string{"review": doc("review", "disable-model-invocation: true\n")}),
+			store.Lane{Pack: lane.KindReview}, ""},
+	} {
+		rec, err := Record(c.dir, &c.l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec == "" {
+			t.Errorf("%s: empty record", c.name)
+		}
+		if got := Start(rec, Role(&c.l)); got != c.want {
+			t.Errorf("%s: %q (record %s), want %q", c.name, got, rec, c.want)
+		}
+	}
+	// A dev lane records its follow skill with its first run's.
+	l := store.Lane{Pack: lane.KindDev}
+	rec, _ := Record(worker, &l)
+	if Start(rec, RoleFollow) != "pr-fix" {
+		t.Errorf("dev record %s", rec)
+	}
+	if Start("", RoleDev) != "" {
+		t.Error("a lane with no record names a skill")
+	}
+}
+
+func TestPluginName(t *testing.T) {
+	dir := pluginDir(t, nil)
+	if got := PluginName(dir); got != "factory-reviewer" {
+		t.Errorf("no manifest: %q", got)
+	}
+	os.MkdirAll(filepath.Join(dir, ".claude-plugin"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".claude-plugin", "plugin.json"), []byte(`{"name":"reviewers"}`), 0o644)
+	if got := PluginName(dir); got != "reviewers" {
+		t.Errorf("manifest: %q", got)
+	}
+}

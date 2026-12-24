@@ -22,3 +22,18 @@ func TestCapsRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillCall(t *testing.T) {
+	if got := (Caps{SkillTool: "Skill", SkillNamespaced: true}).SkillCall("p", "s"); got != `call the Skill tool with skill "p:s"` {
+		t.Error(got)
+	}
+	if got := (Caps{SkillTool: "skill"}).SkillCall("p", "s"); got != `call the skill tool with skill "s"` {
+		t.Error(got)
+	}
+	if got := (Caps{}).SkillCall("p", "s"); got != "" {
+		t.Error(got)
+	}
+	if got := (Caps{SkillTool: "skill"}).SkillCall("p", ""); got != "" {
+		t.Error(got)
+	}
+}

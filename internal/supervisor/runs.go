@@ -760,6 +760,8 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	var entry app.Skill
+	var starts string
 	if pack.version != "" {
 		wait, err := sv.skillsReady(l, pack.pin)
 		if err != nil {
@@ -777,6 +779,18 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			if login, ok := pf.checkSkillsLogin(a); ok && login.State == adapter.LoginMissing {
 				return refuse("worker not logged in: " + login.Detail)
 			}
+			// The first launch with a pack records the lane's starting
+			// skills, and later ones reuse them, so a kernel whose map has
+			// changed since doesn't change a lane's. A lane that loaded the
+			// pack before they were recorded keeps its old prompt.
+			starts = l.SkillsStart
+			if l.Skills == "" {
+				if starts, err = skills.Record(spec.Skills, l); err != nil {
+					return refuse(fmt.Sprintf("skills %s: %v", skills.Short(pack.version), err))
+				}
+			}
+			plugin, name := skills.PluginName(spec.Skills), skills.Start(starts, skills.Role(l))
+			entry = app.Skill{Plugin: plugin, Name: name, Call: a.Caps().SkillCall(plugin, name)}
 		}
 	}
 	if l.Pack == lane.KindReview {
@@ -809,7 +823,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		unblocked = &why
 	}
 	plan, err := ap.Launch(sv.runCtx(), l, app.Run{Incarnation: inc, Dir: spec.RunDir, Answered: answered,
-		Unread: unread, Memory: mem, Unblocked: unblocked})
+		Unread: unread, Memory: mem, Unblocked: unblocked, Skill: entry})
 	if errors.As(err, &refused) {
 		return refuse(refused.Msg)
 	} else if err != nil {
@@ -875,7 +889,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		}
 		l.CurrentRunID, l.NotBefore = r.ID, 0
 		if spec.Skills != "" {
-			l.Skills, l.SkillsRepo = pack.version, pack.pin.Repo
+			l.Skills, l.SkillsRepo, l.SkillsStart = pack.version, pack.pin.Repo, starts
 		}
 		detail := fmt.Sprintf("run %d (incarnation %d, %s %s), model %s, effort %s", r.ID, inc, a.Name(), ver,
 			LaunchValue(r.Model, r.ModelSource), LaunchValue(r.Effort, r.EffortSource))

@@ -99,6 +99,14 @@ type Run struct {
 	Unread      []store.Message
 	Memory      string
 	Unblocked   *string // why the lane was blocked, when a resume unblocked it
+	// Skill is the skills pack skill the run starts with, if any.
+	Skill Skill
+}
+
+// Skill is a pack skill a run's prompt tells the worker to start with: its
+// plugin, its name and how the harness invokes it. Call is "" for none.
+type Skill struct {
+	Plugin, Name, Call string
 }
 
 // LaunchPlan is what the app gives a run. The kernel refuses a plan the
