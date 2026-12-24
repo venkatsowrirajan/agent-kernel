@@ -21,8 +21,8 @@ import (
 // TestEnsure runs ak ensure on a home with no build and no supervisor, with
 // the plugin's launcher and a fake go: it builds ak the launcher's way and
 // starts a supervisor from that build, and a second run changes nothing.
-// With no go, the build needs the user and nothing else happens. ak dash
-// isn't in this ak, so the dashboard step skips, supervisor or not.
+// With no go, the build needs the user and no supervisor starts, while the
+// dashboard, which needs no supervisor, still does.
 func TestEnsure(t *testing.T) {
 	needTmux(t)
 	if testing.Short() {
@@ -72,6 +72,12 @@ func TestEnsure(t *testing.T) {
 	stop := func(t *testing.T, home string) {
 		testenv.CleanupTmux(t, homeTag(home))
 		t.Cleanup(func() {
+			if pid := (captain.DashStarter{Home: home}).Serving(); pid != 0 {
+				syscall.Kill(pid, syscall.SIGTERM)
+				if !proc.WaitGone(pid, proc.StartTime(pid), 15*time.Second) {
+					syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
 			if o := captain.Leader(home); o != nil {
 				syscall.Kill(o.PID, syscall.SIGTERM)
 				// Gone before the temp home is removed under it.
@@ -95,12 +101,16 @@ func TestEnsure(t *testing.T) {
 		if s := steps["supervisor"]; s.Status != captain.StepFixed || !strings.Contains(s.Detail, "started (pid") {
 			t.Fatalf("supervisor: %+v", s)
 		}
-		// ak dash isn't in this ak yet, so the step says it skipped.
-		if s := steps["dash"]; s.Status != captain.StepOK || !strings.Contains(s.Detail, "skipped: ") || !strings.Contains(s.Detail, "no dash command") {
+		// The real ak dash started, and its readiness check took the real
+		// output's login line.
+		if s := steps["dash"]; s.Status != captain.StepFixed || !strings.Contains(s.Detail, "started (pid") {
 			t.Fatalf("dash: %+v", s)
 		}
+		if b, _ := os.ReadFile(filepath.Join(e.akHome, "dash.log")); !strings.Contains(string(b), "ak dash: open http://127.0.0.1:") {
+			t.Fatalf("dash.log:\n%s", b)
+		}
 		for name, s := range steps {
-			if name != "build" && name != "supervisor" && s.Status != captain.StepOK {
+			if name != "build" && name != "supervisor" && name != "dash" && s.Status != captain.StepOK {
 				t.Errorf("%s: %+v", name, s)
 			}
 		}
@@ -185,7 +195,7 @@ func TestEnsure(t *testing.T) {
 			t.Fatalf("supervisor: %+v", s)
 		}
 		// The dashboard step runs whatever the supervisor step said.
-		if s := steps["dash"]; s.Status != captain.StepOK || !strings.Contains(s.Detail, "skipped: ") {
+		if s := steps["dash"]; s.Status != captain.StepFixed {
 			t.Fatalf("dash: %+v", s)
 		}
 		if _, err := os.Stat(filepath.Join(e.akHome, "bin")); !os.IsNotExist(err) {

@@ -18,7 +18,7 @@ import (
 // with none.
 type DashStarter struct {
 	Home string
-	Bin  string // the ak binary; its usage says whether it has a dash command
+	Bin  string // the ak binary
 	Args []string
 	// Wait is how long a new dash has to print its login address; default 10s.
 	Wait time.Duration
@@ -42,17 +42,6 @@ func (d DashStarter) Serving() int {
 	return n
 }
 
-// HasDash reports whether bin has a dash command, by its usage.
-func HasDash(bin string) bool {
-	out, _ := exec.Command(bin, "help").Output()
-	for _, l := range strings.Split(string(out), "\n") {
-		if strings.HasPrefix(l, "  dash ") || l == "  dash" {
-			return true
-		}
-	}
-	return false
-}
-
 // Ensure leaves a serving dash alone, or starts one. It never touches the
 // supervisor.
 func (d DashStarter) Ensure() Step {
@@ -60,11 +49,6 @@ func (d DashStarter) Ensure() Step {
 	login := "its one-time login address is printed in " + d.LogPath()
 	if pid := d.Serving(); pid != 0 {
 		s.Status, s.Detail = StepOK, fmt.Sprintf("serving (pid %d); %s", pid, login)
-		return s
-	}
-	if !HasDash(d.Bin) {
-		// TODO: drop this once ak dash is on main.
-		s.Status, s.Detail = StepOK, "skipped: "+d.Bin+" has no dash command yet, so there is no dashboard to start"
 		return s
 	}
 	fail := func(err error) Step {
@@ -128,8 +112,8 @@ func (d DashStarter) Ensure() Step {
 		stop()
 		return fail(fmt.Errorf("stopped it, since its pid can't be recorded: %w", err))
 	}
-	// Started means alive and serving: it prints its login address once it
-	// listens.
+	// Started means alive and serving: it prints its login address
+	// ("ak dash: open http://...") once it listens.
 	wait := d.Wait
 	if wait == 0 {
 		wait = 10 * time.Second

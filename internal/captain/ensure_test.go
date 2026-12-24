@@ -105,25 +105,19 @@ func TestEnsureDashIndependent(t *testing.T) {
 	}
 }
 
-// fakeAK writes an ak whose usage lists a dash command when dash isn't "",
-// and whose dash runs that shell code. serveDash prints a login address and
-// serves until killed.
+// fakeAK writes an ak whose dash runs the shell code dash. serveDash prints
+// a login address the way ak dash does and serves until killed.
 func fakeAK(t *testing.T, dash string) string {
 	t.Helper()
-	usage := "  doctor [-live]"
-	if dash != "" {
-		usage += "\n  dash [-addr 127.0.0.1:0] [-open]"
-	}
 	bin := filepath.Join(t.TempDir(), "ak")
-	script := "#!/bin/sh\ncase $1 in\nhelp) printf '%s\\n' '" + strings.ReplaceAll(usage, "\n", "' '") + "' ;;\n" +
-		"dash) " + dash + " ;;\nesac\n"
+	script := "#!/bin/sh\ncase $1 in\ndash) " + dash + " ;;\nesac\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin
 }
 
-const serveDash = `echo "login: http://127.0.0.1:1/login#t"; exec sleep 300`
+const serveDash = `echo "ak dash: open http://127.0.0.1:1/login?t=x (good once, for 10m0s)"; exec sleep 300`
 
 func TestDashStarter(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
@@ -139,7 +133,7 @@ func TestDashStarter(t *testing.T) {
 		t.Fatalf("first: %+v (pid %d)", s, pid)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if b, _ := os.ReadFile(d.LogPath()); strings.Contains(string(b), "login: http://127.0.0.1:1/login") {
+		if b, _ := os.ReadFile(d.LogPath()); strings.Contains(string(b), "ak dash: open http://127.0.0.1:1/login") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -150,15 +144,6 @@ func TestDashStarter(t *testing.T) {
 		t.Fatalf("second: %+v, pid %d, was %d", s, d.Serving(), pid)
 	}
 
-	// An ak with no dash command is skipped, and nothing is written.
-	home2 := filepath.Join(t.TempDir(), "home")
-	d2 := DashStarter{Home: home2, Bin: fakeAK(t, "")}
-	if s := d2.Ensure(); s.Status != StepOK || !strings.Contains(s.Detail, "skipped: ") || !strings.Contains(s.Detail, "no dash command") {
-		t.Fatalf("no dash: %+v", s)
-	}
-	if _, err := os.Stat(home2); !os.IsNotExist(err) {
-		t.Fatalf("no dash touched the home: %v", err)
-	}
 }
 
 // A dash that dies, never prints its address or can't be recorded isn't
