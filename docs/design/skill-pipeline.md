@@ -1,8 +1,8 @@
 # The skill pipeline
 
 **Status:** Proposed
-**Version:** 0.2 (2026-12-24). 0.1 and its review are in this PR's commits.
-**Supersedes:** the parts of [toolchain-composition.md](toolchain-composition.md), [skills.md](../skills.md) and [checks-and-review.md](../checks-and-review.md) listed in [§11](#11-what-this-supersedes).
+**Version:** 0.3 (2026-12-24)
+**Supersedes:** the parts of [toolchain-composition.md](toolchain-composition.md), [skills.md](../skills.md), [checks-and-review.md](../checks-and-review.md) and PR 305's [dashboard.md](dashboard.md) listed in [§11](#11-what-this-supersedes).
 
 ## 1. Goal
 
@@ -14,7 +14,7 @@ The split of jobs follows from VISION.md:
 - The kernel owns **when** a stage runs, the **evidence** that it ran, the **gates**, and the **measurements**. All of it is rule code with no model call (VISION.md:35, :82).
 - Worker and reviewer text is data. The kernel reads only typed fields from it, never prose (VISION.md:45-47).
 
-Items marked **pending** are the doc's recommendation, not a decision. [§12](#12-pending-decisions-and-open-questions) lists them for the user.
+Items marked **pending** are the doc's recommendation, not a decision. [§12](#12-pending-decisions-and-open-questions) lists them for the user. Implementation items that depend on one say so.
 
 ## 2. Why: what the audit found
 
@@ -30,10 +30,7 @@ The gap audit (report lane l5dcfdb, 2026-12-23) found:
 
 These are decided. Later lanes build to them.
 
-- **D1. The kernel's own review is removed.** There is no kernel-written rubric. `reviewLook`, `reviewRequest` and their severity variants (`brief.go:348-360`) go, and so do the PR-text criteria in `reviewDescription` (`brief.go:340-346`). Review is done only by factory-reviewer skills.
-  - PR delivery: the review loop runs on the PR. On every new head the kernel starts a PR review lane that runs `review-pr`. Its findings go back to the dev lane, and this repeats until a round comes back with 0 blocking and 0 should_fix.
-  - `local` and `push` delivery: the pre-delivery review runs the pack's `review`, with the same structured verdict ([§5](#5-review-verdict-contract)).
-  - Settings migration is in [§4.4](#44-review-settings-migration).
+- **D1. The kernel's own review is removed.** There is no kernel-written rubric. `reviewLook`, `reviewRequest` and their severity variants (`brief.go:348-360`) go, and so do the PR-text criteria in `reviewDescription` (`brief.go:340-346`). Review is done only by factory-reviewer skills, and every review reports through the verdict contract in [§5](#5-review-verdict-contract). Where each review runs is in [§4.2](#42-where-review-runs).
 - **D2. The pack owns which skill each stage runs**, through `registry.json` `roles.*.entry` (software-factory-skills PR 22). The kernel owns when, validates the map at pin time, and keeps PR 308's built-in map as the fallback.
 - **D3. implement chains validate, then simplify, inside the pack.** The kernel does not run each stage as its own run. It gates on recorded evidence that each required stage ran.
 - **D4. Missing evidence is recorded in shadow first,** then refused per repo through `require_stages`.
@@ -48,13 +45,13 @@ These are decided. Later lanes build to them.
 
 | Stage | Skill (role context) | Triggered by | Evidence recorded | Gate |
 |---|---|---|---|---|
-| Clarify, plan | factory-captain `clarify`, `plan` | the captain, in the user's chat, before `submit_task` | the optional `plan` field on `submit_task` (K16), stored on the lane | none. Measured only ([Q3](#q3-plan-artifact)) |
+| Clarify, plan | factory-captain `clarify`, `plan` | the captain, in the user's chat, before `submit_task` | the optional `plan` field on `submit_task` (K16), stored on the lane | none, measured only (**pending**, [Q3](#q3-plan-artifact)) |
 | Implement | `implement` (`dev`) | the kernel, at each dev run, through PR 308's `## Skill` section | `run_skills` row | `require_stages.dev` |
-| Validate | `validate` | the pack: implement invokes it before returning | `run_skills` row, plus the `validation` field on `complete` | `require_stages.dev` |
-| Simplify | `simplify` | the pack: implement invokes it after validate | `run_skills` row | `require_stages.dev` |
+| Validate | `validate` | the pack: implement invokes it before returning | `run_skills` row, plus the new `validation` field on `complete` (K6) | `require_stages.dev` |
+| Simplify | `simplify` | the pack: implement invokes it after validate, on every diff (**pending**, [Q2](#q2-simplify-always-or-above-a-size)) | `run_skills` row | `require_stages.dev` |
 | Kernel checks | none | the kernel, after `complete` (unchanged) | the check run (unchanged) | a failing check returns the lane (unchanged) |
-| Pre-delivery review (`local`, `push`, `no-mistakes`) | `review` (`review`) | the kernel, after checks pass, when `review` is on | `run_skills` row in the review lane, and a `review_verdicts` row | clean verdict on the checked head |
-| PR review (`pr` lanes) | `review-pr` (`review.pr`, new) | the kernel, on delivery and on each new head of a followed PR, when `pr_review` is `auto` | `run_skills` row in the PR review lane, and a `review_verdicts` row | findings start a fix round. A clean verdict feeds the merge recommendation |
+| Pre-delivery review | `review` (`review`) | the kernel, after checks pass, when `review` is on. Which delivery modes get it is in [§4.2](#42-where-review-runs) | `run_skills` row in the review lane, and a `review_verdicts` row | clean verdict on the checked head |
+| PR review (`pr` lanes) | `review-pr` (`review.pr`, new) | the kernel, when `pr_review` is `auto`: on delivery, on each new head of a followed PR, and once more on a clean head when rotation needs a second model ([§4.3](#43-pr-review-lanes)) | `run_skills` row in the PR review lane, and a `review_verdicts` row | findings start a fix round. A clean verdict feeds the merge recommendation |
 | Captain-submitted PR review | `review-pr` (`report.pr`) | the captain, as today (`plugins/agent-kernel/skills/agent-kernel/SKILL.md:25`) | `run_skills` row | none. It stays a report lane with prose findings |
 | Fix round | `pr-fix` (`dev.follow`) | the kernel, on each follow round (unchanged trigger) | `run_skills` rows | `require_stages.dev.follow` |
 
@@ -69,21 +66,37 @@ The default `require_stages` when a repo turns it on is D3's chain and the fix r
 
 Adding `validate` to `dev.follow`, and gating the `review` and `review.pr` contexts, goes beyond D3 and is **pending** ([P5](#p5-stage-gates-beyond-d3)).
 
-**What evidence counts.** A gate is checked per delivery attempt, not per run. An attempt is every run of the lane in one context since its last delivered head (or since the lane started). A retry after a failed check, a relaunch or a resume is a new `store.Run` (`internal/supervisor/runs.go:743-745`) whose brief carries the kernel's feedback (`brief.go:133-134`). Evidence from earlier runs of the same attempt counts for it, so a lint-only retry that doesn't run validate again is not refused. Order within the attempt is recorded (`run_skills.seq`) for measurement but not gated in v1.
+**What evidence counts.** A gate is checked per attempt, not per run. An attempt is the runs of the lane in one context since the last of: the lane's start, its last delivered head, or a review bounce (a pre-delivery `changes` verdict that returned it). A retry after a failed check, a relaunch or a resume is a new `store.Run` (`internal/supervisor/runs.go:744-746`) whose brief carries the kernel's feedback (`brief.go:133-134`). It stays in the same attempt, so a lint-only retry that doesn't run validate again is not refused. A run that fixes review findings starts a new attempt and must show its own evidence. Order within an attempt is recorded (`run_skills.seq`) for measurement but not gated in v1.
 
-### 4.2 PR review lanes
+### 4.2 Where review runs
 
-The automatic PR review is a **review lane** (`lane.KindReview`), not a report lane. Only review lanes get the `approve` and `request_changes` tools (`internal/worker/relay.go:83-84`) that `ParseReview` checks (`internal/worker/review.go:26-44`). It differs from a pre-delivery review lane in its role context, `review.pr`, whose entry is `review-pr`, and in carrying the PR number and its saved PR context the way report lanes do (`brief.go:81-94`). The pack adds the `review.pr` context to PR 22's list (P1). Report lanes on a PR keep `report.pr` and stay as they are.
+| Delivery | `pr_review: off` | `pr_review: auto` |
+|---|---|---|
+| `pr` | `review` on: the pack's `review` before each push, as today's review runs before each push (`docs/checks-and-review.md:58`) | the PR loop ([§4.3](#43-pr-review-lanes)). Whether pre-delivery review is also dropped is **pending** ([P1](#p1-no-pre-delivery-review-on-pr-lanes)) |
+| `local`, `push` | `review` on: the pack's `review` before delivery | same, `pr_review` doesn't apply |
+| `no-mistakes` | `review` on: the pack's `review` before the hand-off | same |
+
+**no-mistakes** (`internal/devlane/deliver.go:22-24`). The kernel never sees a PR for these lanes, so it treats them like `push`. The pipeline's own review runs after the hand-off, as today (`docs/checks-and-review.md:135`). A user who wants only one AI pass turns `review` off for that repo.
+
+### 4.3 PR review lanes
+
+The automatic PR review is a **review lane** (`lane.KindReview`), not a report lane. Only review lanes get the `approve` and `request_changes` tools (`internal/worker/relay.go:83-84`) that `ParseReview` checks (`internal/worker/review.go:26-44`). It differs from a pre-delivery review lane in its role context, `review.pr`, whose entry is `review-pr`, and in carrying the PR number and its saved PR context the way report lanes do (`brief.go:81-94`). The pack adds the `review.pr` context to PR 22's list (F1). Report lanes on a PR keep `report.pr` and stay as they are.
 
 Loop rules:
 
 - **One PR review at a time per lane, and never during a fix round.** A PR review starts only when the dev lane is `following` and no round is running. Forge events that arrive while it runs (human comments, red CI) wait and join the next round together with the review's findings.
+- **A steer during a PR review.** The steer starts its round at once, as a steer to a followed lane does today, and the running PR review is dropped. After the round, a PR review starts on the lane's head, whether or not the round pushed.
 - **A new head mid-review.** The running PR review lane is dropped when a forge read shows a head other than its `StartAt`. If it still reports, the verdict is stored `stale` and its findings are not routed. A PR review starts on the new head when the lane is idle again.
-- **Findings round.** A verdict with blocking or should_fix findings starts a follow round with `FollowRound` set to `findings`. The value must not contain `review`, because a no-thread round whose kind contains `review` posts the worker's summary as a PR reply (`internal/supervisor/forge.go:1167-1180`). A findings round posts nothing on the PR. The pack's findings reach the worker quoted, and the worker's summary stays in the kernel. When human threads join the same round, only their thread replies are posted, as today.
+- **Findings rounds.** A verdict with blocking or should_fix findings adds the kind `findings` to the round. `FollowFound.Kinds()` (`internal/devlane/follow.go:124-137`) gains it after `conflict`, so `FollowRound` stays a comma list, for example `review,findings`. The pack's findings reach the worker quoted.
+- **No PR reply for findings.** Today a no-thread round whose kinds contain `review` posts the worker's summary on the PR (`internal/supervisor/forge.go:1167-1180`). The rule becomes:
+  - kinds without `review` (a findings-only round, alone or with `ci` or `conflict`): no reply. The summary stays in the kernel.
+  - `review` without `findings`: unchanged.
+  - `review` and `findings` with no threads: the reply is created at `approval` status, as `pr_replies: ask` does (`forge.go:1174-1177`), so the user sees it before the pack's findings can reach the PR through the summary.
+  - Any round with threads: only the thread replies are posted, as today.
 - **Budget.** Findings rounds count against the follow-round budget, `MaxFollowRounds` (`internal/devlane/checks.go:84-89`, used at `forge.go:1053`). Using `review_rounds` instead is **pending** ([P8](#p8-pr-loop-budget)).
-- **Rotation.** With `review_models` set, each PR review takes the next model. A head is clean when the latest run on it is clean and, for a rotation of two or more models, the run before it on the same head by a different model was clean too. So after a clean verdict on a head, the kernel starts one more PR review of that head with the next distinct model. A single-model rotation, or no rotation, needs one clean run.
+- **Rotation.** With `review_models` set, each PR review takes the next model. A head is clean when the latest review from each of the last two distinct models in the rotation, on that head, is clean, as `docs/checks-and-review.md:50` defines it for pre-delivery. Runs that ended `invalid`, `failed` or `stale` are skipped when finding those two. So after a clean verdict on a head, the kernel starts one more PR review of that head with the next distinct model. A single-model rotation, or no rotation, needs one clean run.
 
-### 4.3 Harnesses
+### 4.4 Harnesses
 
 | | Claude Code | Copilot CLI |
 |---|---|---|
@@ -91,25 +104,24 @@ Loop rules:
 | Skills loaded | `--plugin-dir <pack>/plugins/<plugin>` in an isolated `CLAUDE_CONFIG_DIR` (`docs/skills.md:93-103`) | `--plugin-dir` in an isolated `COPILOT_HOME` (`docs/skills.md:70-77`) |
 | Evidence source | `PostToolUse` with `tool_name: "Skill"` and the skill in `tool_input` | `postToolUse` (`internal/adapter/copilot/copilot.go:132`, :142). Payload shape is a **spike** ([§6.2](#62-copilot-spike)) |
 | Gate before the spike lands | shadow or enforce, per repo | shadow only. A Copilot run is never refused for missing evidence |
+| Merge recommendation | normal | **pending** ([P12](#p12-copilot-reviewed-repos-before-k5)) |
 | Captain stage | factory-captain plugin in `~/.claude/settings.json` | factory-captain plugin, plus the user's relay duplicates (D7) |
 
 Bare names are ambiguous on Copilot when two loaded plugins ship the same skill (software-factory-skills PR 22, tested on Copilot CLI 1.0.130-3). A worker loads one plugin dir, so worker lanes don't hit this. A captain session that loads factory-captain and factory-reviewer does.
 
-### 4.4 Review settings migration
+### 4.5 Review settings migration
 
 | Setting | Today | After |
 |---|---|---|
-| `review` (`ak submit -review`, `ak checks -review`, `ak lane-checks -review`: `cmd/ak/main.go:651`, :836, :894) | a fresh worker reviews before every push with the kernel rubric | Same knob and precedence, now the pack's `review` before delivery. On `pr` lanes of a repo with `pr_review: auto` it is skipped and the PR loop replaces it (**pending**, [P1](#p1-no-pre-delivery-review-on-pr-lanes)) |
-| `pr_review` (new repo knob) | none | `auto` or `off`, default `off`. `auto` starts the PR review loop on `pr` lanes. Needs following on |
-| Review with no reviewer plugin (unpinned, or a pin without `factory-reviewer`) | kernel rubric, user's own setup | **pending** ([P3](#p3-review-without-a-reviewer-pin)). Recommended: refuse with advice |
-| `Severities` (`internal/store/records.go:88-90`, set at `review.go:58`) | off unless rotation or judge config | Recommended always on for new review lanes, **pending** ([P4](#p4-clean-bar-and-severities)). The column stays for old lanes |
-| Clean rule | no blocking finding. `should_fix` and `nit` go to the worker as optional (`brief.go:135-142`, `docs/checks-and-review.md:50`) | PR loop: 0 blocking and 0 should_fix (D1). Pre-delivery on `local` and `push`: recommended the same, **pending** ([P4](#p4-clean-bar-and-severities)) |
-| `review_models` rotation (`docs/checks-and-review.md:37-56`) | picks the reviewer per round. A clean head needs the last two distinct models clean | Unchanged for pre-delivery. The PR loop applies it as in [§4.2](#42-pr-review-lanes) |
+| `review` (`ak submit -review`, `ak checks -review`, `ak lane-checks -review`: `cmd/ak/main.go:651`, :836, :894) | a fresh worker reviews before every push with the kernel rubric | Same knob and precedence, now the pack's `review`, where [§4.2](#42-where-review-runs) says |
+| `pr_review` (new repo knob) | none | `auto` or `off`, default `off`. `auto` starts the PR loop on `pr` lanes. Needs following on. A `shadow` value is **pending** ([P10](#p10-shadow-for-pr_review)) |
+| Review with no reviewer plugin (unpinned, or a pin without `factory-reviewer`) | kernel rubric, user's own setup | **pending** ([P3](#p3-review-without-a-reviewer-pin)) |
+| `Severities` (`internal/store/records.go:88-90`, set at `review.go:58`) | off unless rotation or judge config | Always on for PR review lanes. For pre-delivery lanes, **pending** ([P4](#p4-clean-bar-and-severities)). The column stays for old lanes |
+| Clean rule | no blocking finding. `should_fix` and `nit` go to the worker as optional (`brief.go:135-142`, `docs/checks-and-review.md:50`) | PR loop: 0 blocking and 0 should_fix (D1). Pre-delivery: **pending** ([P4](#p4-clean-bar-and-severities)) |
+| `review_models` rotation (`docs/checks-and-review.md:37-56`) | picks the reviewer per round. A clean head needs the latest review from each of the last two distinct models clean | Unchanged for pre-delivery. The PR loop applies it as in [§4.3](#43-pr-review-lanes) |
 | `review_rounds` | round budget per delivery, then a captain question | Unchanged for pre-delivery. The PR loop uses the follow budget (**pending**, [P8](#p8-pr-loop-budget)) |
 | `review_harness`, `review_model`, `review_reasoning_effort` | reviewer selection | Unchanged, and they apply to PR review lanes |
-| In-flight lanes | | A lane records which review brief it first launched with in a new `lanes.review_brief` column (K7, SchemaGen bump), as PR 308 records `lanes.skills_start`. No running lane changes behavior mid-cycle |
-
-**no-mistakes delivery** (`internal/devlane/deliver.go:22-24`). The kernel never sees a PR for these lanes, so it treats them like `push`: with `review` on, the pack's `review` runs before the hand-off. The pipeline's own review runs after it, as today (`docs/checks-and-review.md:135`). A user who wants only one AI pass turns `review` off for that repo.
+| In-flight lanes | | Each review round is a new lane (`internal/supervisor/review.go:49-50`), so the brief kind is recorded on the **dev** lane, in a new `lanes.review_brief` column set when its review cycle starts (K7). Every round of that cycle reads it from there, as PR 308 does with `lanes.skills_start`. No running cycle changes behavior midway |
 
 Migration steps for a user: `ak skills pin v0.3.0` (the first tag with roles and the verdict contract), then `ak checks -repo DIR -review on`, and `pr_review: auto` where wanted. `ak doctor` gets a line for each repo with review on and no reviewer plugin in the pin.
 
@@ -117,22 +129,31 @@ Migration steps for a user: `ak skills pin v0.3.0` (the first tag with roles and
 
 One contract for pre-delivery review lanes and PR review lanes.
 
-**Emitted** through the brief's terminal tools, not prose. The kernel already has them: `approve` and `request_changes` with `[]store.Finding` (`internal/worker/mcp.go:50-60`, :170). The contract extends them:
+**Emitted** through the brief's terminal tools, not prose. The kernel already has `approve` and `request_changes` (`internal/worker/mcp.go:50-60`, :170). The contract, with severities on:
 
 | Field | Type | Rule |
 |---|---|---|
-| `verdict` | `approve` or `request_changes` (the tool chosen) | `request_changes` if and only if at least one finding is `blocking` or `should_fix` |
-| `reviewed_head` | 40-hex sha | required. Must equal the lane's `StartAt` |
+| verdict | the tool chosen. Stored as `approve` or `changes` (`internal/worker/worker.go:36-37`) | `changes` if and only if at least one finding is `blocking` or `should_fix` |
+| `reviewed_head` | 40-hex sha | required on both tools. Must equal the lane's `StartAt` |
 | `findings[]` | `{severity, where, text}` (`internal/store/records.go:132-136`) | `severity` in `blocking`, `should_fix`, `nit`. `approve` may carry nits only |
-| `summary` | string | quoted to the user. Never parsed |
+| `summary` | string | on both tools. Quoted to the user. Never parsed |
+
+If [P4](#p4-clean-bar-and-severities) goes to (b), pre-delivery lanes without severities keep today's free-text `request_changes` (`FindingsIn`, `mcp.go:54-56`), add `reviewed_head`, and store one blocking finding, as `review.go:172-174` does now.
+
+What K8 changes in today's code:
+
+- `ApproveIn` (`mcp.go:50-52`) has only `summary`. It gains `reviewed_head` and `findings` (nits only).
+- `SeverityFindingsIn` (`mcp.go:58-60`) has only `findings`. It gains `reviewed_head` and `summary`.
+- `ParseReview` refuses any finding on `approve` (`internal/worker/review.go:34-37`). It allows nits there, and refuses `changes` unless a finding is `blocking` or `should_fix`.
+- `ParseReview` requires `reviewed_head` as 40 hex characters.
 
 `review-pr`'s `report.md` and `drafts.md` content goes in `summary` or in files the brief allows. The kernel stores them as worker text and posts nothing: VISION.md:29 allows only the lane's own delivery and replies on its review threads.
 
 **Parsed** strictly, extending `worker.ParseReview` (`internal/worker/review.go:13-46`): one JSON object, duplicate keys refused, unknown fields refused, enums checked, the verdict checked against the severities. Text fields are redacted and length-capped like other worker text.
 
-**Untrusted.** The kernel derives the counts itself from `findings[].severity`. It reads only `verdict`, the three counts and `reviewed_head`, and only to decide. `where`, `text` and `summary` reach the user and the dev lane quoted, as `follow.go:390` does for PR text.
+**Untrusted.** The kernel derives the counts itself from `findings[].severity`. It reads only the verdict, the three counts and `reviewed_head`, and only to decide. `where`, `text` and `summary` reach the user and the dev lane quoted, as `follow.go:390` does for PR text.
 
-**Tied to a head.** The head bound to a verdict is the lane's `StartAt`, which the kernel checked out. `reviewed_head` is a consistency echo, not proof: it catches a reviewer that looked at the wrong tree, and a mismatch stores the verdict `stale`, changing nothing. A malformed verdict is `invalid` and gets the existing one retry (`internal/supervisor/review.go:162-167`). Each review lane writes one `review_verdicts` row, unique by `review_lane` and indexed by (`lane_id`, `head`) for the per-head lookups.
+**Tied to a head.** The head bound to a verdict is the lane's `StartAt`, which the kernel checked out. `reviewed_head` is a consistency echo, not proof: it catches a reviewer that looked at the wrong tree, and a mismatch stores the verdict `stale`, changing nothing. A malformed verdict is `invalid` and gets the existing one retry (`internal/supervisor/review.go:162-167`). Each review lane writes one `review_verdicts` row, unique by `review_lane` and indexed by (`lane_id`, `head`, `started_at`) for the per-head lookups.
 
 ## 6. Skill-run evidence
 
@@ -146,25 +167,26 @@ One contract for pre-delivery review lanes and PR review lanes.
 
 The payload fields are pinned by a fixture captured from the Claude Code version the kernel pins.
 
-**Trust.** The worker can write its run dir and could run `ak hook` itself. Evidence is a process signal for gates and measurement, not a security boundary, the same as the other hooks ([Q4](#q4-evidence-forgery)).
+**Trust.** The worker can write its run dir and could run `ak hook` itself. Evidence is a process signal for gates and measurement, not a security boundary, the same as the other hooks (**pending**, [Q4](#q4-evidence-forgery)).
 
 ### 6.2 Copilot spike
 
-Not known: whether Copilot's `postToolUse` payload names the skill a skill-tool call loaded, and under which field. A report lane runs Copilot CLI with a one-skill pack, dumps the hook payloads, and records the fields and version in `docs/skills.md`. Until then Copilot runs record `evidence: unsupported`, count as unknown in the scorecard, and are never refused.
+Not known: whether Copilot's `postToolUse` payload names the skill a skill-tool call loaded, and under which field. A report lane runs Copilot CLI with a one-skill pack, dumps the hook payloads, and records the fields and version in `docs/skills.md`. Until then Copilot runs record evidence as `unsupported`, count as unknown in the scorecard, and are never refused.
 
 ## 7. Merge recommendation
 
 The kernel shows a rule-based recommendation on the `merge_ready` card. It never calls a model and never merges on it (VISION.md:15-18). It is given only when all of these hold on the PR's current head:
 
-1. **Review.** The latest PR review run on that head, by start time, ended with an `accepted` verdict with 0 blocking and 0 should_fix, and its lane has `run_skills` evidence for `review-pr`. Nits don't block. If the latest run failed, is still running or has no verdict, there is no recommendation, even if an earlier run on the head was clean. With rotation, the run before it on the head must also be clean ([§4.2](#42-pr-review-lanes)).
-2. **CI.** Green by the existing rule: every required check known and passing, pinned to its app where the rule pins one, and nothing failing (`internal/supervisor/forge.go:428-436`, :450-451, VISION.md:17).
-3. **No changes request outstanding.** No reviewer's latest review on the PR is `CHANGES_REQUESTED` (`forge.go:440-449`, `forge.go:557-560`, `docs/checks-and-review.md:123`, VISION.md:17).
-4. **Nothing open on the lane.** No open question. No steer, read or unread, whose round hasn't finished. No failed check, refused stage gate, or round at its budget.
-5. **Fresh, mergeable read.** The last forge read is fresh (15 minutes by default, **pending** [P6](#p6-windows-and-fixes_pr)), saw that head, and says the PR merges cleanly.
+1. **Review.** The latest PR review run on that head, by start time, ended with an `accepted` verdict with 0 blocking and 0 should_fix. Nits don't block. If the latest run failed, is still running or has no verdict, there is no recommendation, even if an earlier run on the head was clean. With rotation, the head must also be clean by [§4.3](#43-pr-review-lanes)'s rule.
+2. **Skill evidence.** That run's lane has `run_skills` evidence for `review-pr`. The user's rule asks for it, so this one gate rests on evidence that is otherwise shadow-only under D4. When the harness's evidence is `unsupported`, the card names that as its own missing condition, "skill evidence unsupported on this harness". Whether that blocks the recommendation before K5 is **pending** ([P12](#p12-copilot-reviewed-repos-before-k5)).
+3. **CI.** Green by the existing rule: every required check known and passing, pinned to its app where the rule pins one, and nothing failing (`internal/supervisor/forge.go:428-436`, :450-451, VISION.md:17).
+4. **No changes request outstanding.** No reviewer's latest review on the PR is `CHANGES_REQUESTED` (`forge.go:440-449`, `forge.go:557-560`, `docs/checks-and-review.md:123`, VISION.md:17).
+5. **Nothing open on the lane.** No open question. No steer, read or unread, whose round hasn't finished. No failed check, refused stage gate, or round at its budget.
+6. **Fresh, mergeable read.** The last forge read is fresh (15 minutes, **pending** [P6](#p6-windows-and-fixes_pr)), saw that head, and says the PR merges cleanly.
 
 Otherwise the card names what is missing, one line per failed condition, in the kernel's own words. The kernel reads only verdict fields, never review prose, so worker words never shape its advice (VISION.md:47, :82).
 
-On repos with `pr_review: auto` this replaces the forge rule's `recommend_merge` (`forge.go:557-560`), which needs only conditions 2, 3 and a clean merge. What repos with `pr_review: off` get is **pending** ([P2](#p2-recommend_merge-without-pr-review)). A recommendation on a followed lane needs the rule "a followed lane never gets `merge_ready`" (`internal/dash/owes.go:37-38`, `docs/known-gaps.md:48`) to be lifted, also **pending** ([P7](#p7-merge_ready-on-followed-lanes)). docs/design/dashboard.md (PR 305) renders the card. This doc owns the data.
+**Which lanes get which rule.** The forge rule's `recommend_merge` (`forge.go:557-560`) serves only lanes whose PR the kernel doesn't follow (`docs/checks-and-review.md:131`). The PR loop runs only on followed lanes. So the two rules cover disjoint lanes: this rule for followed `pr` lanes on `pr_review: auto` repos, the forge rule for unfollowed lanes with `judge.forge` on. Whether the forge rule keeps recommending on green CI alone is **pending** ([P2](#p2-recommend_merge-without-pr-review)). A followed lane today never gets `merge_ready` (`internal/dash/owes.go:37-38`, `docs/known-gaps.md:48`). Lifting that is **pending** ([P7](#p7-merge_ready-on-followed-lanes)), and K11 does it if the user agrees. docs/design/dashboard.md (PR 305) renders the card. This doc owns the rule and the data.
 
 ## 8. Data model
 
@@ -184,7 +206,7 @@ CREATE TABLE IF NOT EXISTS run_skills (
 CREATE TABLE IF NOT EXISTS stage_checks (
   lane_id  TEXT NOT NULL,
   run_id   INTEGER NOT NULL,          -- the run whose complete was checked
-  context  TEXT NOT NULL,             -- dev | dev.follow
+  context  TEXT NOT NULL,             -- dev | dev.follow | review | review.pr
   head     TEXT NOT NULL,
   since    INTEGER NOT NULL,          -- first run of the attempt
   missing  TEXT NOT NULL,             -- JSON array of stages, [] when complete
@@ -201,8 +223,8 @@ CREATE TABLE IF NOT EXISTS review_verdicts (
   pr           INTEGER NOT NULL,      -- 0 for pre_delivery
   head         TEXT NOT NULL,         -- the review lane's StartAt
   started_at   INTEGER NOT NULL,      -- orders runs on one head
-  status       TEXT NOT NULL,         -- accepted | stale | invalid | failed | running
-  verdict      TEXT NOT NULL,         -- approve | request_changes | ''
+  status       TEXT NOT NULL,         -- running | accepted | stale | invalid | failed
+  verdict      TEXT NOT NULL,         -- approve | changes | '' until accepted
   blocking     INTEGER NOT NULL,
   should_fix   INTEGER NOT NULL,
   nit          INTEGER NOT NULL,
@@ -212,9 +234,12 @@ CREATE TABLE IF NOT EXISTS review_verdicts (
   model        TEXT NOT NULL,
   at           INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS review_verdicts_head ON review_verdicts (lane_id, head, started_at);
+```
 
--- One row per span during which a recommendation held. It can lapse and
--- come back on the same head (a stale read, backoff, a rate-limit hold).
+`review_verdicts.status`: `running` from the review lane's insert until it reports. `accepted` for a verdict that parsed with a matching head. `stale` for a head mismatch, or a lane dropped for a new head or a steer. `invalid` for a malformed verdict, before its retry. `failed` when the review lane ends with no accepted verdict: its retry was also malformed, or it failed, was cancelled, or was blocked.
+
+```sql
+-- One row per span during which a recommendation held on one head.
 CREATE TABLE IF NOT EXISTS merge_recs (
   id          INTEGER PRIMARY KEY,
   lane_id     TEXT NOT NULL,
@@ -237,34 +262,35 @@ CREATE TABLE IF NOT EXISTS pr_outcomes (
   ended       TEXT NOT NULL,          -- merged | closed
   head        TEXT NOT NULL,          -- head at merge or close
   merge_sha   TEXT NOT NULL,
-  rec_id      INTEGER NOT NULL,       -- merge_recs.id open on that head at the end, 0 if none
+  rec_id      INTEGER NOT NULL,       -- merge_recs.id matched below, 0 if none
   after       TEXT NOT NULL DEFAULT '', -- '' | reverted | fixed_after
   after_ref   TEXT NOT NULL DEFAULT '',
   at          INTEGER NOT NULL,
   PRIMARY KEY (lane_id, pr));
 ```
 
-`merge_recs.outcome`:
+**When a span ends.** A span is ended only by a fresh forge read or a lane event, never by time alone. While reads back off or wait out a rate-limit hold (`internal/supervisor/forge.go:262-270`), the card shows no recommendation, since condition 6 fails, but the span stays open. A fresh read that passes every condition carries it on, and one that fails a condition ends it with the cause:
 
-| Outcome | Rule |
-|---|---|
-| `open` | still holds |
-| `merged` | the PR merged at this row's head while the row was open |
-| `sent_back` | while open, a new head was pushed, a steer arrived or a changes request came in |
-| `closed` | the PR closed unmerged while open |
-| `withdrawn` | a condition lapsed with no user action (a stale or failed read, CI rerun pending). A later span on the same head is a new row |
-| `reverted`, `fixed_after` | set on a `merged` row when its `pr_outcomes.after` is set |
+| Outcome | Cause | Counts in accuracy |
+|---|---|---|
+| `open` | still holds | no |
+| `merged` | the PR merged at this span's head | yes, right unless `after` is set |
+| `sent_back` | a steer, a changes request, or a human review, comment or thread that starts a follow round | yes, wrong |
+| `closed` | the PR closed unmerged | yes, wrong |
+| `superseded` | a new head pushed by a round whose kinds are only `ci` or `conflict` | no |
+| `withdrawn` | any other condition lapsed with no user action, such as CI rerunning or mergeability lost | no |
+| `reverted`, `fixed_after` | set on a `merged` span when its `pr_outcomes.after` is set | yes, wrong |
 
-`pr_outcomes.after`, within a window (14 days by default, **pending** [P6](#p6-windows-and-fixes_pr)):
+**Matching a merge.** `pr_outcomes.rec_id` is the latest span on the merged head, open or ended `withdrawn`. A merge at a head with no such span has `rec_id = 0`. That includes a merge at another head than the one recommended. It counts under "merges without a recommendation", not in accuracy ([§9](#9-quality-measurement)).
+
+`pr_outcomes.after`, within a window (14 days, **pending** [P6](#p6-windows-and-fixes_pr)):
 
 - `reverted`: a commit on the base says `This reverts commit <merge_sha>`.
-- `fixed_after`: a lane submitted with `fixes_pr: N` (new optional `submit_task` field set by the captain, **pending** [P6](#p6-windows-and-fixes_pr)) merged.
-
-A merge at a head that had no open recommendation, including a merge at another head than the one recommended, is a `pr_outcomes` row with `rec_id = 0`. It is not in the accuracy ratio ([§9](#9-quality-measurement)).
+- `fixed_after`: a lane submitted with `fixes_pr: N` (K16, **pending** [P6](#p6-windows-and-fixes_pr)) merged.
 
 Lane, pin and repo changes:
 
-- `lanes.plan`, `lanes.fixes_pr` and `lanes.review_brief`.
+- `lanes.plan` and `lanes.fixes_pr` (K16), `lanes.review_brief` (K7), and the run's `validation` (K6).
 - `skills_pin` meta gains `schema` and `roles` (`{"dev": "implement", "dev.follow": "pr-fix", "review": "review", "review.pr": "review-pr", "report.pr": "review-pr"}`), validated at pin time (K2).
 - Repo config gains `pr_review`, `require_stages` and `stage_mode` (`shadow` by default, `enforce` per repo).
 
@@ -278,19 +304,19 @@ Lane, pin and repo changes:
 |---|---|---|
 | `-repo`, `-harness` | group by repo and by harness as well as version | `lanes` |
 | Stage evidence rate | per stage and harness: attempts with evidence / attempts where the stage was required | `stage_checks`, `run_skills` |
-| Review escape rate | see below | `review_verdicts`, forge reads, `pr_outcomes` |
+| Review escape rate | PR reviews only, see below | `review_verdicts`, forge reads, `pr_outcomes` |
 | Defects after merge | merged PRs with `after` set, per merged PR. Split by `rec_id != 0` and `rec_id = 0` | `pr_outcomes` |
-| Recommendation accuracy | `merged` rows with no `after` / rows that ended `merged`, `sent_back`, `closed`, `reverted` or `fixed_after`. `withdrawn` and `open` rows are out of both. Every miss is listed with its PR | `merge_recs` |
+| Recommendation accuracy | `merged` spans with no `after` / spans that ended `merged`, `sent_back`, `closed`, `reverted` or `fixed_after`. `open`, `superseded` and `withdrawn` are out of both. Every miss is listed with its PR | `merge_recs` |
 | Merges without a recommendation | count of `pr_outcomes` with `ended = merged` and `rec_id = 0`, with their defect rate. Shown next to accuracy, not inside it | `pr_outcomes` |
 | Rounds to clean | PR review runs until the first clean head, per PR | `review_verdicts` |
 
-**Review escape rate**, by rule with no classifier. A clean verdict is an `accepted` `review_verdicts` row with 0 blocking and 0 should_fix on head H. It **escaped** if any of these happened after it:
+**Review escape rate**, by rule with no classifier, over `review_verdicts` rows with `kind = 'pr'` only. Pre-delivery verdicts are not in it, since nothing reviews their head again in a way the kernel can match. A clean verdict is an `accepted` row with 0 blocking and 0 should_fix on head H. It **escaped** if any of these happened after it:
 
 1. A forge read shows a `CHANGES_REQUESTED` review on the PR from anyone but the PR's author, whose commit is H.
 2. A follow round started on H with at least one review thread.
 3. The PR merged at H and its `pr_outcomes.after` is set.
 
-Escape rate = escaped clean verdicts / clean verdicts. The JSON output carries raw counts, and ratios with nothing to divide by are `null`, as today (`docs/skills.md:48`).
+Escape rate = escaped clean PR verdicts / clean PR verdicts. The JSON output carries raw counts, and ratios with nothing to divide by are `null`, as today (`docs/skills.md:48`).
 
 **Stage attribution for `ak mine`** replaces the text regex (`internal/captain/mine.go:255-262`) with a rule table over `stage_checks`, `run_skills` and `review_verdicts`. The rules are **pending** ([P9](#p9-q6-q7-q8-and-mine-attribution)). Recommended, first match wins:
 
@@ -302,35 +328,42 @@ Escape rate = escaped clean verdicts / clean verdicts. The JSON output carries r
 
 ## 10. Implementation order
 
-Each item is one lane, under about 1,000 changed lines, with the test that must fail without it. P is pack work, K is kernel work, C is agent-kernel config.
+Each item is one lane, under about 1,000 changed lines, with the test that must fail without it. F is pack (factory) work, K is kernel work, C is agent-kernel config. An item tied to a pending decision ships only in the form the user picks.
 
 | # | Owner | Work | Test |
 |---|---|---|---|
-| P1 | pack | Merge PR 22 (roles with `entry`, `schema: 1`), rebased on pack #23, with a `review.pr` context whose entry is `review-pr` | skillcheck tests in PR 22, plus one for `review.pr` |
-| P2 | pack | implement ends by invoking validate, then simplify, and passes validate's report as `complete`'s `validation` field. Drop "no next skill was invoked". pr-fix invoking validate only if [P5](#p5-stage-gates-beyond-d3) says so | eval task asserting the chain and the report on both harnesses |
-| P3 | pack | review and review-pr in kernel review lanes: thorough depth, finish through `approve` or `request_changes` with `reviewed_head` and severities. review-core gains the PR-text-vs-code role that leaves the kernel with D1 | reviewer eval with a golden diff and expected severities |
-| P4 | pack | Cut v0.3.0 after a fresh eval run | release tool's checks |
+| F1 | pack | Merge PR 22 (roles with `entry`, `schema: 1`), rebased on pack #23, with a `review.pr` context whose entry is `review-pr` | skillcheck tests in PR 22, plus one for `review.pr` |
+| F2 | pack | implement ends by invoking validate, then simplify, and passes validate's verdict as `complete`'s `validation` field. Drop "no next skill was invoked". pr-fix invokes validate only if [P5](#p5-stage-gates-beyond-d3) says so | eval task asserting the chain and the field on both harnesses |
+| F3 | pack | review and review-pr in kernel review lanes: thorough depth, finish through `approve` or `request_changes` with `reviewed_head`, `summary` and severities. review-core gains the PR-text-vs-code role that leaves the kernel with D1 | reviewer eval with a golden diff and expected severities |
+| F4 | pack | Cut v0.3.0 after a fresh eval run | release tool's checks |
 | K1 | kernel | Land PR 308 (entry skill per role, `lanes.skills_start`, SchemaGen 4) | tests listed in PR 308 |
 | K2 | kernel | Read `roles.*.entry` at pin time. Refuse an unknown `schema`, an entry naming a missing or non-invocable skill, or an unknown context. Record roles in the pin. PR 308's map is the fallback for a legacy pack | fake packs: valid roles, missing skill, schema 2, legacy pack |
 | K3 | kernel | Claude evidence: parse `PostToolUse`, spool, `run_skills`, show in `ak show` and `show_lane`. SchemaGen bump | captured payload fixture, spool reread after restart, non-Skill tools ignored |
 | K4 | kernel (report lane) | Copilot payload spike ([§6.2](#62-copilot-spike)) | none, it's a report |
 | K5 | kernel | Copilot evidence parser, from K4's fixture | fixture test |
-| K6 | kernel | `require_stages`, `stage_mode` and `stage_checks`, counted per attempt. Shadow records. Enforce returns the lane like a failed check, inside the same retry budget. SchemaGen bump | evidence in run 1 and a check-failed retry with none passes, an attempt with no validate is refused in enforce and only recorded in shadow, a Copilot run is never refused before K5 |
-| K7 | kernel | `lanes.review_brief` column, recorded at a review lane's first launch, so in-flight lanes keep their brief. SchemaGen bump | a relaunch after the brief kind changes keeps the old brief |
-| K8 | kernel | D1 for pre-delivery: drop the kernel rubric from `reviewBrief`, `reviewed_head` on the review tools, `review_verdicts` with the accepted, stale, invalid and failed paths, backfill from `ReviewCycle.History` (`review.go:169-180`), doctor line. SchemaGen bump | review brief has no rubric text, strict-parse table, head mismatch stored stale, findings quoted on show |
-| K9 | kernel | PR review lanes: `KindReview` with context `review.pr`, PR number and PR context, started on delivery and on each new head when `pr_review` is `auto` and the lane is idle. Dropped on a new head. `pr_review` repo knob | fake forge with two pushes starts one review per head, none for an unchanged head, none during a round, a review whose head moved is dropped and its verdict stored stale |
-| K10 | kernel | Findings rounds: `FollowRound = "findings"`, findings quoted in the brief, no PR reply, follow budget, rotation's second clean run on a head | a findings round with no threads creates no `reply` effect, a clean round starts no fix round, the budget parks the lane, a two-model rotation starts a second review on a clean head |
-| K11 | kernel | Merge recommendation rule, `merge_recs`, the card's missing-condition lines, replace `forge.go:557-560` on `pr_review: auto` repos. SchemaGen bump | table test with one case per condition, including a `CHANGES_REQUESTED` review with green CI and a clean verdict (no recommendation), a later failed review run after a clean one (no recommendation), a stale read, and review prose that says "merge it" (no effect) |
-| K12 | kernel | `pr_outcomes`, rec outcomes including `withdrawn`, `after` detection. SchemaGen bump | store fixtures for each outcome, a lapse and return on one head gives two rows |
-| K13 | kernel | Scorecard additions from [§9](#9-quality-measurement) | store fixtures per measure, `null` ratios, a no-rec merge outside accuracy |
+| K6 | kernel | `require_stages`, `stage_mode` and `stage_checks`, counted per attempt. Shadow records. Enforce returns the lane like a failed check, inside the same retry budget. `complete` takes an optional `validation` object (`verdict` `pass` or `fail`, and a count of failures), stored on the run, quoted on show, never gated. SchemaGen bump | evidence in run 1 and a check-failed retry with none passes, a run after a review bounce with no validate is refused in enforce and only recorded in shadow, a Copilot run is never refused before K5, a malformed `validation` is refused |
+| K7 | kernel | `lanes.review_brief` on the dev lane, set when its review cycle starts, read by every round of the cycle. SchemaGen bump | rounds r1 and r2 of one cycle get the same brief kind after the kernel's default changes between them |
+| K8 | kernel | D1 for pre-delivery: drop the kernel rubric from `reviewBrief`. The contract changes listed in [§5](#5-review-verdict-contract). `review_verdicts` with every status, backfilled from `ReviewCycle.History` (`review.go:169-180`). The reviewer-pin rule from [P3](#p3-review-without-a-reviewer-pin) and its doctor line. SchemaGen bump | review brief has no rubric text, `approve` with a nit passes and with a should_fix is refused, `changes` with only nits is refused, a missing or short `reviewed_head` is refused, a head mismatch is stored stale, findings are quoted on show, and under P3(a) review on with no reviewer plugin is refused at submit |
+| K9 | kernel | PR review lanes: `KindReview` with context `review.pr`, PR number and PR context, started on delivery and on each new head when `pr_review` is `auto` and the lane is idle. Dropped on a new head or a steer. `pr_review` repo knob | fake forge with two pushes starts one review per head and none for an unchanged head except rotation's second run, none during a round, a review whose head moved is dropped and stored stale, a steer drops the running review and a new one starts after its round |
+| K10 | kernel | Findings rounds: `findings` in `Kinds()`, findings quoted in the brief, the reply rule of [§4.3](#43-pr-review-lanes), follow budget, rotation's second clean run on a head | a findings-only round creates no `reply` effect, a `review,findings` round with no threads creates it at `approval`, a `review` round with no threads still posts, a clean verdict starts no round, the budget parks the lane, a two-model rotation starts a second review on a clean head and skips a failed run when counting |
+| K11 | kernel | Merge recommendation rule, `merge_recs` spans, the card's missing-condition lines. Under [P7](#p7-merge_ready-on-followed-lanes)(a), followed lanes get `merge_ready` (`internal/dash/owes.go:37-38`, `docs/known-gaps.md:48`). SchemaGen bump | table test with one case per condition: a `CHANGES_REQUESTED` review with green CI and a clean verdict gives none, a failed run after a clean one gives none, `unsupported` evidence names its own line, a stale read gives none and keeps the span open, review prose that says "merge it" has no effect. Under P7(a), a followed lane with a clean loop gets `merge_ready` |
+| K12 | kernel | `pr_outcomes`, span outcomes by cause, merge matching, `after` detection. SchemaGen bump | store fixtures for each outcome: a rate-limit hold then merge matches the span, a conflict round push ends it `superseded`, a human thread ends it `sent_back`, a merge at another head gets `rec_id = 0` |
+| K13 | kernel | Scorecard additions from [§9](#9-quality-measurement) | store fixtures per measure, `null` ratios, a no-rec merge outside accuracy, a pre-delivery verdict outside the escape rate |
 | K14 | kernel | `ak mine` stage attribution | fixture lanes hit each rule, regex path removed |
 | K15 | kernel | Docs: rewrite the review sections of `docs/skills.md` and `docs/checks-and-review.md`, mark the superseded parts of toolchain-composition | docs review |
-| K16 | kernel | `plan` on `submit_task` and `ak submit -plan FILE`, stored in `lanes.plan`, quoted in the dev and review briefs. SchemaGen bump | a submitted plan reaches both briefs quoted, an oversized plan is refused |
-| C1 | config | `ak skills pin v0.3.0` after P4. Update the captain's factory-captain to the same commit | `ak skills show`, `ak show` on the next lane |
-| C2 | config | agent-kernel: `review` on, `pr_review: auto`, add `gofmt -l` and the testskips run so the checks match `.github/workflows/ci.yml:21-30`, `require_stages` in shadow | the next lane's `ak show` lists them |
+| K16 | kernel | `plan` and `fixes_pr` on `submit_task`, `ak submit -plan FILE -fixes-pr N`, stored in `lanes.plan` and `lanes.fixes_pr`. The plan is quoted in the dev and review briefs. SchemaGen bump | a submitted plan reaches both briefs quoted, an oversized plan is refused, `fixes_pr` on a PR number the kernel never delivered is refused |
+| K17 | kernel | Only under [P1](#p1-no-pre-delivery-review-on-pr-lanes)(c): open `pr_review: auto` PRs as drafts and mark them ready after the first clean head, recorded as effects like delivery | fake gh sees `--draft` at create and `pr ready` once, after the first clean verdict, and never again after a later finding |
+| C1 | config | `ak skills pin v0.3.0` after F4. Update the captain's factory-captain to the same commit | `ak skills show`, `ak show` on the next lane |
+| C2 | config | agent-kernel: `review` on, `pr_review: auto` (or `shadow` per [P10](#p10-shadow-for-pr_review)), add `gofmt -l` and the testskips run so the checks match `.github/workflows/ci.yml:21-30`, `require_stages` in shadow | the next lane's `ak show` lists them |
 | C3 | config | agent-kernel: `stage_mode: enforce` when [P9](#p9-q6-q7-q8-and-mine-attribution)'s bar is met | scorecard evidence rate |
 
-Order: P1, K1, K2 and K3 first, since later items read roles or evidence. K6 needs K3. K8 needs K7. K9 to K11 need K8 and P3. C1 needs P2 to P4.
+Order and dependencies:
+
+- F1 before K2. F2 and F3 before F4. F4 before C1.
+- K1 before K2. K3 before K5, K6 and K11. K4 before K5.
+- K7 before K8. K8 and F3 before K9. K9 before K10 and K17. K10 before K11. K11 before K12. K12 before K13 and K14. K3 and K6 before K14.
+- K16 before K12's `fixed_after`. K15 after K11.
+- C1 and K9 before C2. K6 and K13 before C3.
 
 ## 11. What this supersedes
 
@@ -341,46 +374,50 @@ Order: P1, K1, K2 and K3 first, since later items read roles or evidence. K6 nee
   - §5 review precedence (:121) keeps its order, but the review it picks is the pack's.
 - `docs/skills.md`:
   - :3, the kind-to-plugin rule, gives way to role entries (D2).
-  - :43, "a review that asks for changes with no severities counts as one", no longer applies to new lanes.
+  - :43, "a review that asks for changes with no severities counts as one", no longer applies to lanes with severities.
   - :60, mine's text matching, gives way to stage attribution.
 - `docs/checks-and-review.md`:
-  - :23 and :50, the kernel reviewer's own criteria and "only blocking findings require a worker fix".
-  - :58, "Every kernel push uses this gate, including steers and PR-comment fix rounds". On `pr_review: auto` repos (if [P1](#p1-no-pre-delivery-review-on-pr-lanes) goes as recommended), a `pr` lane's first push and every fix-round push go out after the kernel checks only. **The safeguard is relaxed:** unreviewed code is on the PR until the PR review comes back, and only the merge recommendation, which needs a clean review on that head, stands behind it.
-  - The `ci_green` to `recommend_merge` bullet (:123) on `pr_review: auto` repos.
+  - :23, the review lane, and the reviewer's own criteria it relies on (`brief.go:348-360`).
+  - :50, "Only blocking findings require a worker fix", for the PR loop.
+  - :58, "Every kernel push uses this gate, including steers and PR-comment fix rounds", on `pr_review: auto` repos if [P1](#p1-no-pre-delivery-review-on-pr-lanes) drops pre-delivery review there. A `pr` lane's first push and every fix-round push then go out after the kernel checks only. **The safeguard is relaxed:** unreviewed code is on the PR until the PR review comes back, and only the merge recommendation, which needs a clean review on that head, stands behind it. The user's sign-off is **pending** ([P11](#p11-sign-off-on-the-relaxed-pre-push-safeguard)).
+  - :123, the `ci_green` to `recommend_merge` bullet, only as [P2](#p2-recommend_merge-without-pr-review) decides.
+- `docs/design/dashboard.md` in PR 305 (open), its merge-recommendation section, for the rule and the data. It has a different `merge_recs` schema (one row per lane and head, with the rule's inputs as JSON), different outcomes (a merge at another head counted wrong, no `superseded` or `withdrawn`), and an "unread steer" condition where this doc has any steer whose round hasn't finished. The 15-minute fresh-read bound exists only there, not in the code on main. The card's layout stays PR 305's.
 - `plugins/agent-kernel/skills/agent-kernel/SKILL.md:15` tells the captain to submit reviews instead of using `code-review`. That still holds. The automatic PR review is a separate review lane, not one of those report lanes.
 
 ## 12. Pending decisions and open questions
 
 ### Pending decisions
 
-Each is the doc's recommendation. The user decides.
+Each has options and the doc's recommendation. The user decides.
 
 #### P1. No pre-delivery review on pr lanes
 
 - (a) On `pr_review: auto` repos, `pr` lanes skip pre-delivery review, and the PR loop is their only review.
 - (b) Keep both: the pack's `review` before each push and `review-pr` on the PR.
-- (c) As (a), but the kernel opens the PR as a draft and marks it ready after the first clean head.
+- (c) As (a), but the kernel opens the PR as a draft and marks it ready after the first clean head (K17).
 
-**Recommend (c).** It keeps D1's single review loop and the velocity, and the draft state tells human reviewers the code hasn't been reviewed yet. (b) runs two AI passes per head.
+With `pr_review: off`, pre-delivery review stays in every option.
+
+**Recommend (c).** It keeps a single review loop and the velocity, and the draft state tells human reviewers the code hasn't been reviewed yet. (b) runs two AI passes per head.
 
 #### P2. recommend_merge without PR review
 
-- (a) Repos with `pr_review: off` keep today's green-CI `recommend_merge` (`forge.go:557-560`).
+- (a) Unfollowed lanes keep today's green-CI `recommend_merge` (`forge.go:557-560`).
 - (b) They keep the `merge_ready` card but get no recommendation, and the card says "no pack review on this head".
 
 **Recommend (b),** so "recommended" always means the full bar.
 
 #### P3. Review without a reviewer pin
 
-- (a) Refuse `review: on` and `pr_review: auto` with no reviewer plugin, with advice to pin or turn review off.
+- (a) Refuse `review: on` and `pr_review: auto` with no reviewer plugin, with advice to pin or turn review off (K8).
 - (b) Run a reviewer with only the reporting contract and no rubric.
 
 **Recommend (a).** (b) is a review with no bar, which hides a missing safeguard (VISION.md:82).
 
 #### P4. Clean bar and severities
 
-- (a) Pre-delivery review on `local` and `push` uses D1's 0/0 bar, and severities are always on.
-- (b) Pre-delivery keeps "no blocking" and severities stay as today.
+- (a) Pre-delivery review uses the 0/0 bar, and severities are always on.
+- (b) Pre-delivery keeps "no blocking", and severities stay as today ([§5](#5-review-verdict-contract) covers its verdicts).
 
 **Recommend (a).** One bar for every review, and the bar needs severities.
 
@@ -389,11 +426,11 @@ Each is the doc's recommendation. The user decides.
 - (a) Gate only D3's chain and `pr-fix` on fix rounds.
 - (b) Also require pr-fix to invoke validate, and gate `review` and `review.pr` lanes on their entry skill.
 
-**Recommend (b) in shadow** first, enforced only after its evidence rate is known. The merge recommendation already needs `review-pr` evidence.
+**Recommend (b) in shadow** first, enforced only after its evidence rate is known.
 
 #### P6. Windows and fixes_pr
 
-The 15-minute fresh-read bound (the dashboard's, PR 305), the 14-day post-merge window, and the `fixes_pr` field.
+The 15-minute fresh-read bound (taken from PR 305), the 14-day post-merge window, and the `fixes_pr` field.
 
 - (a) Take all three as written.
 - (b) Drop `fixes_pr` and rely on revert detection alone.
@@ -402,10 +439,10 @@ The 15-minute fresh-read bound (the dashboard's, PR 305), the 14-day post-merge 
 
 #### P7. merge_ready on followed lanes
 
-- (a) Lift the rule so a followed lane with a clean loop gets `merge_ready` and the recommendation.
+- (a) Lift the rule so a followed lane with a clean loop gets `merge_ready` and the recommendation (K11).
 - (b) Keep it, and show the recommendation only in `show_lane`.
 
-**Recommend (a).** Under D1 every reviewed `pr` lane is followed, so (b) means agent-kernel never sees a card.
+**Recommend (a).** The PR loop runs only on followed lanes, so (b) means agent-kernel never sees a card.
 
 #### P8. PR loop budget
 
@@ -421,10 +458,39 @@ The rule table in [§9](#9-quality-measurement) and the three questions below.
 
 - **Q6. When to enforce.** (a) After 20 consecutive Claude dev attempts with full evidence. (b) After two weeks of shadow. (c) Only by hand. **Recommend (a)**, applied by hand through C3.
 - **Q7. AI marker on follow replies.** The kernel marks them as an automated agent's (`follow.go:410`). The pack's VISION says no marker, worker replies included. (a) Keep the kernel's marker and drop the pack rule for kernel lanes. (b) Drop the marker. **Recommend (a).** The kernel posts under the user's account, and reviewers should know an agent wrote it.
-- **Q8. PR review harness before the Copilot spike.** (a) PR review lanes default to Claude Code until K5 lands. (b) Use the repo's reviewer harness and accept shadow-only evidence on Copilot. **Recommend (a)** for agent-kernel, where 20 of 22 report lanes already ran on Claude. Elsewhere, (b).
+- **Q8. PR review harness before the Copilot spike.** (a) PR review lanes default to Claude Code until K5 lands. (b) Use the repo's reviewer harness. **Recommend (a)** for agent-kernel, where 20 of 22 report lanes already ran on Claude, which also keeps it clear of [P12](#p12-copilot-reviewed-repos-before-k5). Elsewhere, (b) together with P12's answer.
 - **Attribution rules.** **Recommend** the five rules as written, revisited after the first `ak mine` run with them.
 
+#### P10. Shadow for pr_review
+
+VISION.md:39 says every model-driven step ships in shadow first. `pr_review: auto` acts on a model's verdict from its first day on agent-kernel.
+
+- (a) Add `pr_review: shadow`: PR reviews run and their verdicts are stored and shown in `show_lane`, but no findings round starts and no recommendation is given. Move to `auto` after a set number of PRs.
+- (b) Accept the exception. The reviewer is a review, like today's kernel review, which never shipped in shadow either.
+
+**Recommend (a)** for about 10 agent-kernel PRs, comparing its verdicts with the owner's reviews, then `auto`.
+
+#### P11. Sign-off on the relaxed pre-push safeguard
+
+[§11](#11-what-this-supersedes) describes it: under P1(a) or (c), `pr` lanes push before any AI review.
+
+- (a) Accept it.
+- (b) Don't, which means P1(b).
+
+**Recommend (a) with P1(c),** so the draft state carries the warning.
+
+#### P12. Copilot-reviewed repos before K5
+
+Condition 2 of [§7](#7-merge-recommendation) needs skill evidence that Copilot can't record until K5.
+
+- (a) No recommendation on Copilot-reviewed PRs until K5. The card names "skill evidence unsupported on this harness".
+- (b) Exempt `unsupported` evidence before K5, and the card says the review's skill run is unverified.
+
+**Recommend (a).** The bar stays the user's bar, and Q8(a) keeps agent-kernel unaffected.
+
 ### Open questions
+
+The doc uses each recommendation below as a working assumption and marks it **pending** where it does.
 
 #### Q2. Simplify always or above a size
 
