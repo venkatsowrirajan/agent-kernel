@@ -713,7 +713,10 @@ func judgeItem(v store.Verdict, l *store.Lane, st *devlane.PRStatus, head string
 		it.Lead = fmt.Sprintf("the PR no longer merges cleanly into %s, at the delivered head %s", l.BaseBranch,
 			short(head))
 	case v.Class == ClassCIGreen:
-		if occ != head || v.Status != store.VerdictApplied || f.failing() || conflict || f.changesAsked {
+		// A closed lane (cleaned up or discarded) is past merging: its read
+		// may be days old and the PR merged since, as nobody reads it now.
+		if s == lane.Closed || occ != head || v.Status != store.VerdictApplied || f.failing() || conflict ||
+			f.changesAsked {
 			return nil, "", false
 		}
 		it.Lead = fmt.Sprintf("CI is green on the delivered head %s, the PR merges cleanly into %s and no changes "+
