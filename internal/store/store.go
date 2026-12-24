@@ -219,6 +219,7 @@ var added = []struct{ table, column, def string }{
 	{"lanes", "review_cycle", "TEXT NOT NULL DEFAULT '{}'"},
 	{"lanes", "review_delta", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "size_gate", "TEXT NOT NULL DEFAULT '{}'"},
+	{"lanes", "checks_gate", "TEXT NOT NULL DEFAULT '{}'"},
 	{"lanes", "model", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "review_harness", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "review_model", "TEXT NOT NULL DEFAULT ''"},

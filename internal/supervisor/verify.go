@@ -148,7 +148,7 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 	if err != nil {
 		return outcome{}, err
 	}
-	if reviewerChanged || c.Review == ReviewOn || c.Review == ReviewRepo && rc.Review {
+	if reviewerChanged || c.Review == ReviewOn || c.Review == ReviewRepo && rc.ReviewOn() {
 		models, _, _, err := sv.defaults.reviewRotation(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
 		if err != nil {
 			return outcome{}, reject("%v", err)
@@ -256,6 +256,9 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 	if res.size.Over {
 		return sv.sizePark(ev, l, head, res.size)
 	}
+	if res.noChecks {
+		return sv.checksPark(ev, l, head, p)
+	}
 	switch res.step {
 	case StepChecks:
 		return app.Step{Kind: app.Wait, Result: "running checks: " + p.Describe()}, func(tx *sql.Tx) error {
@@ -343,6 +346,7 @@ type deliverResult struct {
 	plan     devlane.Plan
 	step     string     // StepChecks or StepReview when one comes first
 	size     sizeResult // the diff-size gate's finding; Over parks the lane
+	noChecks bool       // no checks and none turned off: parks the lane
 	delivery devlane.Delivery
 	// prEnd is MERGED or CLOSED for a lane with a PR, whose PR ended while
 	// it ran: nothing was pushed.
@@ -410,6 +414,10 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 	}
 	if r.size.Over {
 		// A PR that ended while the round ran ends the lane, not a question.
+		r.prEnd, r.err = sv.followedPRState(ctx, l)
+		return r
+	}
+	if r.noChecks = needsChecksAnswer(r.plan); r.noChecks {
 		r.prEnd, r.err = sv.followedPRState(ctx, l)
 		return r
 	}
@@ -694,6 +702,10 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 		switch {
 		case perr != nil:
 			err = perr
+		case len(p.Missing) > 0:
+			// A detected stack whose tool is missing fails the checks by name,
+			// instead of being skipped.
+			out.Result = p.Missing[0].Result(logPath)
 		default:
 			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, p.Checks, logPath, p.Timeout)
 		}

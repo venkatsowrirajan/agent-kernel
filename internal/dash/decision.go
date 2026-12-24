@@ -202,7 +202,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 			i == refused)
 	}
 	if v != nil && d.DecisionID == 0 && !d.ReadOnly && v.State != string(lane.Done) &&
-		v.State != string(lane.Closed) && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !reviewOrJudge(v) {
+		v.State != string(lane.Closed) && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !v.ChecksGate.Pending && !reviewOrJudge(v) {
 		d.Input = InputSteer
 	}
 	d.Risk = cardRisk(d)
@@ -462,6 +462,8 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, error) {
 	switch {
 	case l.SizeGate.Pending:
 		head = l.SizeGate.Head
+	case l.ChecksGate.Pending:
+		head = l.ChecksGate.Head
 	case l.ReviewCycle.Pending:
 		head = l.ReviewCycle.QuestionHead
 	case l.State == string(lane.Verifying) && l.VerifyStep == supervisor.StepChecks && l.VerifyHead != "":

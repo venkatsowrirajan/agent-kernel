@@ -41,7 +41,38 @@ func (e *env) waitChecks() {
 	}
 }
 
+// repoChecks saves the repo's settings as tests written before the quality
+// floor mean them: review off unless c turns it on, and no checks unless c
+// sets some. The floor's own tests use saveRepoConfig.
 func (e *env) repoChecks(c devlane.RepoConfig) {
+	e.t.Helper()
+	if !c.Review {
+		c.NoReview = true
+	}
+	if c.Checks == nil {
+		c.NoChecks = true
+	}
+	e.saveRepoConfig(c)
+}
+
+// reregister replaces the repo newEnv registered with r, keeping newEnv's
+// settings unless r has its own.
+func (e *env) reregister(r *store.Repo) error {
+	old, err := store.RepoAt(e.sv.S.DB, e.repo)
+	if err != nil {
+		return err
+	}
+	if err := store.DeleteRepo(e.sv.S.DB, old.Name); err != nil {
+		return err
+	}
+	if r.Config == "" {
+		r.Config = old.Config
+	}
+	return store.InsertRepo(e.sv.S.DB, r)
+}
+
+// saveRepoConfig saves the repo's settings as given.
+func (e *env) saveRepoConfig(c devlane.RepoConfig) {
 	e.t.Helper()
 	// Its own store, so it works while the supervisor is closed.
 	s, err := store.Open(DBPath(e.cfg.Home))
@@ -255,21 +286,20 @@ func TestChecksLeftoverKilled(t *testing.T) {
 	}
 }
 
-// With nothing detected and nothing set, delivery goes on as before, and the
+// With nothing detected and nothing set, the lane asks before it delivers
+// (checksgate_test.go). With checks turned off, delivery goes on, and the
 // audit trail says why no checks ran.
 func TestChecksNoneDetected(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
+	e.saveRepoConfig(devlane.RepoConfig{NoReview: true})
 	id := e.submit("task")
 	e.tick()
 	r := e.launches(1)
 	e.commit(r, "a.txt")
 	e.declare(r, worker.Declaration{Kind: worker.Complete})
 	e.tick()
-	e.want(id, "done")
-	if !e.audited(id, "checks_skipped", "no checks (none detected)") {
-		t.Fatal("no checks_skipped audit")
-	}
+	e.checksQuestion(id)
 
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"false"}, NoChecks: true})
 	id = e.submit("task")
@@ -517,7 +547,7 @@ func TestChecksCrashDetectsOnCommit(t *testing.T) {
 	e.want(id, "verifying")
 	e.sv.Close()
 	os.WriteFile(mk, []byte("test:\n\ttrue\nlint:\n\tfalse\n"), 0o644)
-	e.repoChecks(devlane.RepoConfig{})
+	e.saveRepoConfig(devlane.RepoConfig{NoReview: true}) // detect them
 	e.open()
 	e.tick()
 	e.waitChecks()

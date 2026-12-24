@@ -125,8 +125,10 @@ func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer stri
 }
 
 // closeQuestions answers or withdraws l's open questions in tx. The diff-size
-// question goes with them, so its gate stops waiting on an answer.
+// and no-checks questions go with them, so their gates stop waiting on an
+// answer.
 func (sv *Supervisor) closeQuestions(tx *sql.Tx, l *store.Lane, answer string) error {
 	l.SizeGate.Pending, l.SizeGate.Head = false, ""
+	l.ChecksGate = store.ChecksGate{}
 	return store.CloseDecisions(tx, sv.now(), l.ID, answer)
 }

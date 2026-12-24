@@ -48,7 +48,7 @@ type RepoTask struct {
 	Delivery              string   `json:"delivery,omitempty" jsonschema:"dev lanes only; how the finished branch is delivered: pr (default) pushes it and opens a PR; push pushes it with no PR; local pushes nothing and leaves the branch in the repo for the user to merge; no-mistakes pushes it to the repo's no-mistakes gate, whose pipeline reviews, tests, pushes and opens the PR (the repo must be set up with no-mistakes init); a registered repo may allow only one, and then it's the default"`
 	Checks                []string `json:"checks,omitempty" jsonschema:"dev lanes only; shell commands that must pass in the lane's worktree before delivery, in order (such as \"make test\"); default: the repo's saved checks, else detected ones"`
 	SkipChecks            bool     `json:"skip_checks,omitempty" jsonschema:"dev lanes only; run no checks before delivery for this lane"`
-	Review                string   `json:"review,omitempty" jsonschema:"dev lanes only; on to have a fresh worker review the change before delivery, off for no review; default: the repo's setting (repo_checks), else off"`
+	Review                string   `json:"review,omitempty" jsonschema:"dev lanes only; on to have a fresh worker review the change before delivery, off for no review; default: the repo's setting (repo_checks), else on"`
 	Harness               string   `json:"harness,omitempty" jsonschema:"worker harness: copilot, claude-code or agy. Default: repo harness, then AK_HARNESS or supervise -harness, then claude-code"`
 	Model                 string   `json:"model,omitempty" jsonschema:"worker model ID passed unchanged, for example mai-experimental-internal on copilot. Default: repo model, then AK_COPILOT_MODEL or AK_CLAUDE_MODEL, then AK_MODEL, then harness default. agy refuses a model"`
 	ReasoningEffort       string   `json:"reasoning_effort,omitempty" jsonschema:"worker reasoning effort, passed unchanged to Copilot --reasoning-effort or Claude --effort. Default: repo reasoning_effort, then AK_COPILOT_REASONING_EFFORT or AK_CLAUDE_REASONING_EFFORT, then AK_REASONING_EFFORT. Copilot levels: none, minimal, low, medium, high, xhigh, max, depending on model. agy refuses an explicit effort"`
@@ -70,7 +70,7 @@ type RepoChecksArg struct {
 	Auto                  bool                `json:"auto,omitempty" jsonschema:"drop the saved commands and the off switch, so checks are detected again"`
 	Off                   bool                `json:"off,omitempty" jsonschema:"run no checks for this repo's lanes"`
 	TimeoutMinutes        int                 `json:"timeout_minutes,omitempty" jsonschema:"time limit for all the checks of one verification, in minutes (default 15)"`
-	Review                string              `json:"review,omitempty" jsonschema:"on to review every dev lane of this repo with a fresh worker before delivery; off (the default) to review only lanes that ask"`
+	Review                string              `json:"review,omitempty" jsonschema:"on (the default) to review every dev lane of this repo with a fresh worker before delivery; off to review only lanes that ask, which is below the quality floor"`
 	Follow                string              `json:"follow,omitempty" jsonschema:"on (the default) to follow each PR the kernel opens for this repo until it merges or closes; off to stop at the open PR, except for lanes that ask"`
 	FollowRounds          int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
 	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post fix and no_change replies after a verified push, resolving fix threads and leaving no_change threads open. ask: queue replies for approve_pr_replies. off: never post"`
@@ -134,7 +134,7 @@ type AwayLaneArg struct {
 
 type AnswerArg struct {
 	Lane    string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
-	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway or split"`
+	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway or split. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
 }
 
@@ -376,7 +376,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Show(in.Lane))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
-		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway or split. Only the captain can make those calls."},
+		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway or split. When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req)}))
 		})

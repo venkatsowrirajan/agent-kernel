@@ -111,7 +111,8 @@ func TestAccountTokenStaysOutOfWorkers(t *testing.T) {
 	env := []string{"AK_HOME=" + home}
 	// Submitted past the account check, here and in the supervisor, which
 	// a local origin fails: TestSubmitChecksAccount covers that.
-	id, _, err := supervisor.Submit(sv.S, time.Now().Unix(), fakeGH, supervisor.Command{Repo: "repo", Task: "add hello.txt"})
+	id, _, err := supervisor.Submit(sv.S, time.Now().Unix(), fakeGH, supervisor.Command{Repo: "repo", Task: "add hello.txt",
+		NoChecks: true, Review: supervisor.ReviewOff})
 	if err != nil {
 		t.Fatal(err)
 	}

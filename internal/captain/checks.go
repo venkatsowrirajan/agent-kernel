@@ -98,7 +98,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 				rc.TimeoutMinutes = ch.TimeoutMinutes
 			}
 			if ch.Review != "" {
-				rc.Review = ch.Review == supervisor.ReviewOn
+				rc.SetReview(ch.Review == supervisor.ReviewOn)
 			}
 			if ch.ReviewHarness != nil {
 				rc.ReviewHarness = *ch.ReviewHarness
@@ -172,10 +172,10 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		b.WriteString("  (detected in the repo checkout now; a lane looks again in its own worktree when it verifies)\n")
 	}
 	fmt.Fprintf(&b, "time limit: %s for all of one verification's checks\n", p.Timeout)
-	if rc.Review {
+	if rc.ReviewOn() {
 		b.WriteString("review: on; a fresh worker reviews each lane's change after its checks pass\n")
 	} else {
-		b.WriteString("review: off, except for lanes that ask for one\n")
+		b.WriteString("review: off, except for lanes that ask for one; this is below the quality floor (ak doctor)\n")
 	}
 	if rc.NoFollow {
 		b.WriteString("follow: off; the kernel opens a PR lane's PR and stops there, except for lanes that ask\n")

@@ -82,7 +82,7 @@ func TestDeadDelivery(t *testing.T) {
 	})
 
 	env := []string{"AK_HOME=" + home}
-	out, stderr, code := ak(t, env, "", "submit", "-repo", repo, "add hello.txt")
+	out, stderr, code := ak(t, env, "", "submit", "-repo", repo, "-no-checks", "-no-review", "add hello.txt")
 	if code != 0 {
 		t.Fatalf("submit: code %d %s", code, stderr)
 	}

@@ -43,9 +43,12 @@ type RepoConfig struct {
 	ReviewRounds          int                 `json:"review_rounds,omitempty"`
 	Checks                []string            `json:"checks,omitempty"`    // nil: detect them
 	NoChecks              bool                `json:"no_checks,omitempty"` // run none
-	Review                bool                `json:"review,omitempty"`    // review every lane by default
-	TimeoutMinutes        int                 `json:"timeout_minutes,omitempty"`
-	Judge                 *JudgeConfig        `json:"judge,omitempty"`
+	Review                bool                `json:"review,omitempty"`    // review asked for explicitly
+	// NoReview turns review off for the repo's lanes, which have it on by
+	// default. It is below the quality floor, and ak doctor says so.
+	NoReview       bool         `json:"no_review,omitempty"`
+	TimeoutMinutes int          `json:"timeout_minutes,omitempty"`
+	Judge          *JudgeConfig `json:"judge,omitempty"`
 	// NoFollow stops the kernel following PR lanes' PRs by default (see
 	// Following); FollowRounds caps a PR's automatic fix rounds, 0 meaning
 	// DefaultFollowRounds.
@@ -65,12 +68,19 @@ type RepoConfig struct {
 }
 
 func (c RepoConfig) IsZero() bool {
-	return c.Checks == nil && !c.NoChecks && !c.Review && c.TimeoutMinutes == 0 && c.Judge == nil && !c.NoFollow &&
+	return c.Checks == nil && !c.NoChecks && !c.Review && !c.NoReview && c.TimeoutMinutes == 0 && c.Judge == nil && !c.NoFollow &&
 		c.FollowRounds == 0 && c.Account == "" && c.Harness == "" && c.Model == "" &&
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
 		c.DiffLines == 0 && len(c.DiffExclude) == 0
 }
+
+// ReviewOn reports whether the repo's lanes are reviewed unless they say
+// otherwise: always, unless review is turned off for the repo.
+func (c RepoConfig) ReviewOn() bool { return !c.NoReview }
+
+// SetReview records the repo's review setting, on or off.
+func (c *RepoConfig) SetReview(on bool) { c.Review, c.NoReview = on, !on }
 
 func (c RepoConfig) Replies() string {
 	if c.PRReplies == "" {
@@ -197,28 +207,58 @@ type LaneChecks struct {
 
 // Plan is what verification runs for a lane, and why.
 type Plan struct {
-	Checks  []string
-	Source  string   // where Checks came from
-	Notes   []string // detected stacks skipped because their tool is missing
+	Checks []string
+	Source string // where Checks came from
+	// Off: the lane or the repo turned checks off, so a plan with none
+	// delivers. Without it, a lane with no checks asks the captain first.
+	Off bool
+	// Missing are detected stacks whose tool is not on PATH. Their commands
+	// are in Checks, and the checks fail on them without running any.
+	Missing []MissingTool
 	Review  bool
 	Timeout time.Duration
+}
+
+// MissingTool is a stack Detect found whose tool is not on PATH.
+type MissingTool struct {
+	File     string   // what Detect found, such as go.mod
+	Tool     string   // the program it needs
+	Commands []string // the checks it gives
+}
+
+// Note says what is missing and what it does to the checks.
+func (m MissingTool) Note() string {
+	return fmt.Sprintf("%s found but %s is not on PATH, so its checks fail", m.File, m.Tool)
+}
+
+// Result is how checks fail on m, without running anything: the first of
+// its commands could not run. The note goes to the log at logPath.
+func (m MissingTool) Result(logPath string) CheckResult {
+	note := m.Note() + "; put " + m.Tool + " on the supervisor's PATH, or save the repo's checks"
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err == nil {
+		os.WriteFile(logPath, []byte("$ "+m.Commands[0]+"\n"+note+"\n"), 0o600)
+	}
+	return CheckResult{Command: m.Commands[0], Exit: 127, Missing: m.Tool, Tail: note, Log: logPath}
 }
 
 // Describe says in one line which checks run and why.
 func (p Plan) Describe() string {
 	s := "no checks (" + p.Source + ")"
+	if !p.Off {
+		s += ", so the lane asks the captain before it delivers"
+	}
 	if len(p.Checks) > 0 {
 		s = strings.Join(p.Checks, "; ") + " (" + p.Source + ")"
 	}
-	for _, n := range p.Notes {
-		s += "; " + n
+	for _, m := range p.Missing {
+		s += "; " + m.Note()
 	}
 	return s
 }
 
 // Resolve picks a lane's checks: the lane's own, else the repo's settings,
-// else what Detect finds in dir. Review is on only when the lane or the repo
-// asks for it.
+// else what Detect finds in dir. Review is on unless the lane or the repo
+// turns it off.
 func Resolve(rc RepoConfig, lc LaneChecks, dir string) Plan {
 	p := Plan{Timeout: DefaultCheckTimeout, Review: ReviewEnabled(rc, lc)}
 	if rc.TimeoutMinutes > 0 {
@@ -226,16 +266,16 @@ func Resolve(rc RepoConfig, lc LaneChecks, dir string) Plan {
 	}
 	switch {
 	case lc.NoChecks:
-		p.Source = "turned off for this lane"
+		p.Source, p.Off = "turned off for this lane", true
 	case len(lc.Checks) > 0:
 		p.Checks, p.Source = lc.Checks, "set for this lane"
 	case rc.NoChecks:
-		p.Source = "turned off for this repo"
+		p.Source, p.Off = "turned off for this repo", true
 	case len(rc.Checks) > 0:
 		p.Checks, p.Source = rc.Checks, "set for this repo"
 	default:
 		var found []string
-		p.Checks, found, p.Notes = Detect(dir)
+		p.Checks, found, p.Missing = Detect(dir)
 		p.Source = "none detected"
 		if len(found) > 0 {
 			p.Source = "detected from " + strings.Join(found, ", ")
@@ -252,7 +292,7 @@ func ReviewEnabled(rc RepoConfig, lc LaneChecks) bool {
 	case "off":
 		return false
 	}
-	return rc.Review
+	return rc.ReviewOn()
 }
 
 var lookPath = exec.LookPath
@@ -280,9 +320,10 @@ func readSmall(path string, limit int64) string {
 // Detect finds test and lint commands for common stacks at the top of dir. A
 // Makefile with a test or lint target wins, since it is how the repo says to
 // run them; otherwise Go, Node and Python are each checked. It returns the
-// commands, the files they came from, and notes on stacks skipped because
-// their tool is not on PATH.
-func Detect(dir string) (cmds, found, notes []string) {
+// commands, the files they came from, and the stacks whose tool is not on
+// PATH. Their commands are in cmds too: a missing tool fails the checks
+// instead of skipping them.
+func Detect(dir string) (cmds, found []string, missing []MissingTool) {
 	// A FIFO under a marker's name would hang the command it picks.
 	has := func(name string) bool {
 		fi, err := os.Stat(filepath.Join(dir, name))
@@ -291,8 +332,7 @@ func Detect(dir string) (cmds, found, notes []string) {
 	read := func(name string) string { return readSmall(filepath.Join(dir, name), 1<<20) }
 	use := func(file, tool string, c ...string) {
 		if _, err := lookPath(tool); err != nil {
-			notes = append(notes, fmt.Sprintf("%s found but %s is not on PATH, so it is not checked", file, tool))
-			return
+			missing = append(missing, MissingTool{File: file, Tool: tool, Commands: c})
 		}
 		cmds, found = append(cmds, c...), append(found, file)
 	}
@@ -315,7 +355,7 @@ func Detect(dir string) (cmds, found, notes []string) {
 		}
 		if len(c) > 0 {
 			use(mk, "make", c...)
-			return cmds, found, notes
+			return cmds, found, missing
 		}
 		break
 	}
@@ -370,7 +410,7 @@ func Detect(dir string) (cmds, found, notes []string) {
 	if has("ruff.toml") || has(".ruff.toml") || strings.Contains(pyproject, "[tool.ruff") {
 		use("ruff config", "ruff", "ruff check .")
 	}
-	return cmds, found, notes
+	return cmds, found, missing
 }
 
 // CheckLog is the file in a run dir that holds the output of the checks run

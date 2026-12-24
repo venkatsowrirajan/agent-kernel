@@ -880,7 +880,7 @@ func repoChecks(args []string) error {
 	auto := fs.Bool("auto", false, "drop the saved commands and the off switch: detect checks again")
 	off := fs.Bool("off", false, "run no checks for this repo's lanes")
 	timeout := fs.Int("timeout", 0, "time limit in minutes for all the checks of one verification (default 15)")
-	review := fs.String("review", "", "on: a fresh worker reviews each lane's change after its checks pass; off: no review unless a lane asks")
+	review := fs.String("review", "", "on (the default): a fresh worker reviews each lane's change after its checks pass; off: no review unless a lane asks, below the quality floor")
 	reviewHarness := fs.String("review-harness", "", "default reviewer harness (empty clears the default)")
 	reviewModel := fs.String("review-model", "", "default reviewer model ID (empty clears the default)")
 	reviewEffort := fs.String("review-effort", "", "default reviewer reasoning effort (empty clears the default)")

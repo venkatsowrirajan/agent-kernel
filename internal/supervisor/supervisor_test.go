@@ -169,6 +169,9 @@ func newEnv(t *testing.T, caps adapter.Caps, tweak func(*Config)) *env {
 		tweak(&e.cfg)
 	}
 	e.open()
+	// Below the quality floor, as before it, for the tests that aren't about
+	// it.
+	e.repoChecks(devlane.RepoConfig{})
 	t.Cleanup(func() {
 		if hs := e.ad.Untokened(); len(hs) > 0 {
 			t.Errorf("Exit without the run's token: %+v", hs)
