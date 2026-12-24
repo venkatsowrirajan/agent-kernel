@@ -2,12 +2,12 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
-<div class="toolbar"><h1>Map</h1><span class="small">Workspaces are regions, repos are cities, lanes are units. A red flag is a decision blocking a lane. Click any flag to open its card.</span></div>
+<div class="toolbar"><h1>Map</h1><span class="small">Workspaces are regions, repos are cities, lanes are units. A red flag is a decision blocking a lane, and a grey one a decision that blocks nothing, such as a failed lane. Click any flag to open its card.</span></div>
 <svg class="map" viewBox="0 0 900 460" xmlns="http://www.w3.org/2000/svg">
   <!-- regions -->
   <polygon points="60,230 300,110 540,230 300,350" fill="#dbe8d2" stroke="#b9cfac"/>
@@ -30,7 +30,7 @@
   <g><line x1="540" y1="270" x2="540" y2="236" stroke="#1d2330"/><polygon points="540,236 562,243 540,250" fill="#d2433a"/></g>
   <text class="sub" x="470" y="228">#12119 asks you</text>
   <circle cx="665" cy="255" r="7" fill="#2f5bea"/>
-  <g><line x1="665" y1="255" x2="665" y2="221" stroke="#1d2330"/><polygon points="665,221 687,228 665,235" fill="#d2433a"/></g>
+  <g><line x1="665" y1="255" x2="665" y2="221" stroke="#1d2330"/><polygon points="665,221 687,228 665,235" fill="#7c8597"/></g>
   <text class="sub" x="625" y="213">l2d6e7f failed</text>
   <g><line x1="800" y1="280" x2="800" y2="250" stroke="#1d2330"/><polygon points="800,250 820,256 800,262" fill="#d2433a"/></g>
   <text class="sub" x="790" y="242">#418 dead event</text>

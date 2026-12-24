@@ -1,14 +1,16 @@
 # Dashboard mocks
 
-Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only, one snapshot shared by every page: three cards block a lane, one PR is ready to merge, three lanes are ready for review and one memory note waits, so every header reads "3" in red and "5" in grey. The PR that is ready to merge has no separate review card.
+Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only, one snapshot shared by every page: two cards block a lane (a worker question and a dead event on a following lane), one PR is ready to merge, three lanes are ready for review, and a failed lane and one memory note sit under Housekeeping, so every header reads "2" in red and "6" in grey. A failed lane isn't red, since the user's rule is that done, closed and failed lanes never count as blocking. The PR that is ready to merge has no separate review card.
 
 | Mock | Page | Status |
 |---|---|---|
-| [decisions.html](decisions.html) | Decisions, the home page, plus the status strip, the banners and a card's action states | Approved |
-| [memory.html](memory.html) | Memory | Approved |
-| [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Approved |
-| [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Approved |
-| [map.html](map.html) | Map, later and optional. The nav has no Map tab until it's built | Approved |
+| [decisions.html](decisions.html) | Decisions, the home page, plus the status strip, the banners and a card's action states | Revised, pending re-approval |
+| [memory.html](memory.html) | Memory | Revised, pending re-approval |
+| [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Revised, pending re-approval |
+| [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Revised, pending re-approval |
+| [map.html](map.html) | Map, later and optional. The nav has no Map tab until it's built | Revised, pending re-approval |
+
+The user approved earlier versions of these mocks. This round rewrote each of them, so each needs approval again.
 
 Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css), [memory.css](memory.css) or [map.css](map.css). No mock uses inline styles, since the real page's CSP allows styles from `'self'` only. The SVG in map.html uses presentation attributes, which the CSP allows.
 

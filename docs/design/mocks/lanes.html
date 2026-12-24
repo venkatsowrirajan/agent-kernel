@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -13,17 +13,12 @@
 
 <div class="board">
 
-<section class="col blocked"><h2>Blocked on you <span class="count">3</span></h2>
+<section class="col blocked"><h2>Blocked on you <span class="count">2<span class="sr"> lanes blocked on you</span></span></h2>
   <div class="card blocking"><a class="lane" href="#lane">
     <div class="title">Corpus Lens: rebase onto upstream ownership</div>
     <div class="meta"><span class="lid">l532ed4</span> · mai-data-pipelines · copilot · parked 2h</div>
     <div class="owes"><span class="who you">you</span>open question</div></a>
     <a class="badge dec" href="decisions.html#question:4410">1 decision</a></div>
-  <div class="card blocking"><a class="lane" href="#lane-failed">
-    <div class="title">Migrate the loader to Arrow</div>
-    <div class="meta"><span class="lid">l2d6e7f</span> · mai-data-pipelines · codex · failed 40m</div>
-    <div class="owes"><span class="who you">you</span>checks failed 3 times</div></a>
-    <a class="badge dec" href="decisions.html#failed:l2d6e7f:8812">1 decision</a></div>
   <div class="card blocking"><a class="lane" href="#lane">
     <div class="title">Fix the flaky upload test</div>
     <div class="meta"><span class="lid">l2bfefd</span> · yolo · copilot · PR #418 · following 1d · <span class="read stale">PR read failed 25m ago</span></div>
@@ -94,7 +89,12 @@
     <a class="badge dec quiet" href="decisions.html#review:l8a31f0:9077">1 decision</a></div>
 </section>
 
-<section class="col stopped"><h2>Stopped by you / cleanup <span class="count quiet">3</span></h2>
+<section class="col stopped"><h2>Stopped by you / cleanup <span class="count quiet">4</span></h2>
+  <div class="card"><a class="lane" href="#lane-failed">
+    <div class="title">Migrate the loader to Arrow</div>
+    <div class="meta"><span class="lid">l2d6e7f</span> · mai-data-pipelines · codex · failed 40m</div>
+    <div class="owes"><span class="who you">you</span>the kernel stopped it: checks failed 3 times, retry or discard</div></a>
+    <a class="badge dec quiet" href="decisions.html#failed:l2d6e7f:8812">1 decision</a></div>
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Drop the legacy notifier</div>
     <div class="meta"><span class="lid">l4f1a9c</span> · agent-kernel · claude · paused 1d</div>
@@ -241,8 +241,8 @@ ingest/owner.go:88: unreachable code</blockquote></dd>
   <pre>tmux -L ak-3f9c1e20 attach -t '=ak-l532ed4-7'</pre>
   <div class="small">The worker's last session, as <code>ak show l532ed4</code> prints it. Detach with Ctrl-b d.</div>
 </div></details>
-<div class="actionbar" role="group" aria-label="Lane actions"><a class="btn" href="#steer">Steer…</a><button>Resume</button><button>Cancel</button><button class="danger">Discard…</button>
-  <span class="small">The buttons <code>lane.Table</code> allows for a parked lane. Resume and cancel are low risk and reversible. Discard is high and asks you to type the lane id.</span></div>
+<div class="actionbar" role="group" aria-label="Lane actions"><a class="btn" href="#steer">Steer…</a><button>Cancel</button><button class="danger">Discard…</button>
+  <span class="small">The buttons <code>lane.Table</code> allows for a lane parked on a question. Resume doesn't show, since answering resumes it. Cancel is low risk and reversible. Discard is high and asks you to type the lane id.</span></div>
 </section>
 
 <div class="mockcut" id="lane-failed">Lane page for a failed lane</div>

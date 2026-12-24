@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -111,10 +111,11 @@
 <section id="recs"><h2>Merge recommendations <span class="small">· last 30 days</span></h2>
 <div class="card">
   <dl class="facts">
-    <dt>Made</dt><dd>23, each by rule on one lane and head, after a clean <code>review-pr</code> round</dd>
+    <dt>Made</dt><dd>25, each by rule on one lane and head, after a clean <code>review-pr</code> round</dd>
     <dt>Held up</dt><dd>18 merged at the recommended head, with no revert or fix lane in the 14 days after</dd>
     <dt>Wrong</dt><dd>3 · 14% of the 21 settled</dd>
     <dt>Not settled</dt><dd>2 · 1 PR still open, 1 merged 5 days ago and still inside its 14 days</dd>
+    <dt>Outside accuracy</dt><dd>2 · 1 steered for another reason, 1 new head from a CI fix round</dd>
   </dl>
 </div>
 <table class="stack next"><tr><th>Lane</th><th>Head</th><th>Outcome</th><th class="hide-sm">When</th><th class="hide-sm">Inputs that held</th></tr>
@@ -122,7 +123,7 @@
 <tr><td data-label="Lane">Batch the forge reads<br><a class="lid" href="lanes.html#lane">lc31a07</a></td><td data-label="Head"><code>77be210</code></td><td data-label="Outcome">sent back with a note before a merge</td><td class="hide-sm">3d ago</td><td class="hide-sm"><span class="small">review-pr clean on the head, CI green, PR read 4m before, mergeable</span></td></tr>
 <tr><td data-label="Lane">Cache the brief's repo notes<br><a class="lid" href="lanes.html#lane">l7e22b9</a></td><td data-label="Head"><code>d0f3a61</code></td><td data-label="Outcome">merged, then reverted 2 days later</td><td class="hide-sm">9d ago</td><td class="hide-sm"><span class="small">review-pr clean on the head, CI green, PR read 1m before, mergeable</span></td></tr>
 </table>
-<p class="note">A recommendation is wrong when you sent the PR back or steered instead, merged a different head, closed it, or its merge was reverted or got a fix lane within 14 days. The kernel never merges on a recommendation.</p></section>
+<p class="note">A recommendation is wrong when you sent the PR back from its card, merged a different head the kernel didn't push for CI or a conflict, closed it, or its merge was reverted or got a fix lane within 14 days of the merge. Other steers stay outside accuracy until you decide whether they count. The kernel never merges on a recommendation.</p></section>
 
 <section id="cost"><h2>Cost</h2>
 <div class="card">

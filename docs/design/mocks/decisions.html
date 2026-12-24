@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -10,7 +10,7 @@
 <div class="toolbar"><h1>Decisions</h1>
   <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 8</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 2</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span></div>
 
-<section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane<span class="count">3</span></h2>
+<section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane<span class="count">2</span></h2>
 <p class="small">A lane waits on each of these. Longest blocked first.</p>
 <div class="grid">
 
@@ -28,30 +28,6 @@
   <label class="lbl" for="q1-text">Your own answer, or a note with the option you picked (optional)</label>
   <textarea id="q1-text"></textarea>
   <div class="actions"><button class="primary">Answer</button><button>Send a note, don't answer</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
-</article>
-
-<article class="card blocking" id="failed:l2d6e7f:8812" aria-labelledby="t-f1">
-  <div class="kind">Failed lane · blocked 40m</div>
-  <h3 class="title" id="t-f1"><a href="lanes.html#lane-failed">Migrate the loader to Arrow</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a> · mai-data-pipelines · codex · checks failed 3 times · no PR</div>
-  <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> discard deletes the lane's branch and its worktree</span>
-    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> checks failed on 4c81f07</span>
-  </div>
-  <blockquote class="untrusted mono" data-who="tail of the last check, go test ./...">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
-    loader_test.go:118: got 3 rows, want 4
-FAIL	mai/loader	1.84s</blockquote>
-  <ul class="opts">
-    <li class="opt"><div class="body">Retry
-      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts another full run</span></div></div><button>Retry</button></li>
-    <li class="opt"><div class="body">Discard the lane
-      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2d6e7f</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
-  </ul>
-  <details class="more"><summary>Send the worker a note for its next run</summary>
-    <label class="lbl" for="f1-text">Note (risk medium: a steer changes the worker's direction)</label>
-    <textarea id="f1-text"></textarea>
-    <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><a class="btn" href="lanes.html#lane-failed">Open lane</a></div>
 </article>
 
 <article class="card blocking" id="dead:16588:1766561100" aria-labelledby="t-d1">
@@ -131,7 +107,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <ul class="opts">
     <li class="opt rec"><div class="body">Review the diff, then merge it on GitHub <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
       <ul class="facts" aria-label="The merge rule's facts">
-        <li><span class="ok">✓</span> PR review round 1 on 3f9c1e2 ran <code>review-pr</code> (review lane <span class="lid">l5a0c93</span>): 0 blocking, 0 should-fix, 2 nits</li>
+        <li><span class="ok">✓</span> PR review round 1 on 3f9c1e2 ran <code>review-pr</code> (review lane <span class="lid">l5a0c93</span>, skill record from the harness hook): 0 blocking, 0 should-fix, 2 nits · <code>merge_recs</code> row 41</li>
         <li><span class="ok">✓</span> CI is green on 3f9c1e2</li>
         <li><span class="ok">✓</span> no open question, no open steer and no failed gate</li>
         <li><span class="ok">✓</span> no outstanding changes request on the PR</li>
@@ -150,9 +126,34 @@ FAIL	mai/loader	1.84s</blockquote>
 
 </div></section>
 
-<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping<span class="count quiet">1</span></h2>
-<p class="small">Notes and findings. Nothing waits on them.</p>
+<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping<span class="count quiet">2</span></h2>
+<p class="small">Failed lanes, notes and findings. No live lane waits on them, so none of them is red.</p>
 <div class="grid">
+
+<article class="card" id="failed:l2d6e7f:8812" aria-labelledby="t-f1">
+  <div class="kind">Failed lane · stopped by the kernel 40m</div>
+  <h3 class="title" id="t-f1"><a href="lanes.html#lane-failed">Migrate the loader to Arrow</a></h3>
+  <div class="meta"><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a> · mai-data-pipelines · codex · checks failed 3 times · no PR</div>
+  <div class="bars">
+    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> discard deletes the lane's branch and its worktree</span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> checks failed on 4c81f07</span>
+  </div>
+  <blockquote class="untrusted mono" data-who="tail of the last check, go test ./...">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
+    loader_test.go:118: got 3 rows, want 4
+FAIL	mai/loader	1.84s</blockquote>
+  <ul class="opts">
+    <li class="opt"><div class="body">Retry
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts another full run</span></div></div><button>Retry</button></li>
+    <li class="opt"><div class="body">Discard the lane
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2d6e7f</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
+  </ul>
+  <details class="more"><summary>Send the worker a note for its next run</summary>
+    <label class="lbl" for="f1-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="f1-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
+  <div class="actions"><a class="btn" href="lanes.html#lane-failed">Open lane</a></div>
+</article>
+
 
 <article class="card" id="memory:65" aria-labelledby="t-m1">
   <div class="kind">Memory note from a worker · 5m</div>

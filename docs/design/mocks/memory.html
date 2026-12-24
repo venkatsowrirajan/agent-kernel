@@ -2,14 +2,15 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
 <div class="toolbar"><h1>Memory</h1>
-  <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">You (0)</button><button class="chip" aria-pressed="false">agent-kernel (11)</button><button class="chip" aria-pressed="false">Unreviewed (1)</button><button class="chip" aria-pressed="false">Captain</button><button class="chip" aria-pressed="false">Archived (24)</button></span>
+  <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">You (0)</button><button class="chip" aria-pressed="false">agent-kernel (11)</button><button class="chip" aria-pressed="false">Unreviewed (1)</button><button class="chip" aria-pressed="false">Captain (later)</button><button class="chip" aria-pressed="false">Archived (24)</button></span>
   <span class="small aside">agent-kernel: 3,681 of 6,000 bytes</span></div>
+<p class="note">Deferred, drawn for the look only: the Captain scope waits for a captain-memory design, and the citations in the Source column wait for #276. Until then a note's source shows only who wrote it and the lane.</p>
 
 <section><h2>Unreviewed, from workers</h2>
 <table class="stack"><tr><th>Note</th><th class="hide-sm">From</th><th>Source</th><th></th></tr>
@@ -32,7 +33,7 @@
 <td><div class="actions"><button>Confirm</button><button>Revise</button><button>Forget</button></div></td></tr>
 </table></section>
 
-<section><h2>Captain</h2>
+<section><h2>Captain <span class="small">· deferred until a captain-memory design lands</span></h2>
 <table class="stack"><tr><th>Note</th><th class="hide-sm">State</th><th>Source</th><th></th></tr>
 <tr><td class="note-text" data-label="Note #12">Merge only when review has no blockers, CI is green on head, threads are resolved and the body is crisp. Greptile approval isn't needed.</td>
 <td class="hide-sm"><span class="tier pin">pinned</span></td><td data-label="Source"><span class="small">your words</span></td><td><div class="actions"><button>Revise</button><button>Forget</button></div></td></tr>
