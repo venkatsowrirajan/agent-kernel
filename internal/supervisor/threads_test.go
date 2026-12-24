@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -131,6 +132,18 @@ func newThreadEnv(t *testing.T) (*env, *threadForge, *store.Lane, string) {
 	return e, f, l, head
 }
 
+// declareFix commits a change and reports thread-1 fixed, so its reply
+// resolves the thread. It returns the new head.
+func (e *env) declareFix(r *stub.Run, f *threadForge, l *store.Lane, reply string) string {
+	e.t.Helper()
+	e.commit(r, "fixed.txt")
+	head := git(e.t, l.Worktree, "rev-parse", "HEAD")
+	f.set(l.PRURL, green(l, head))
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "Fixed it",
+		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "fix", Reply: reply}}})
+	return head
+}
+
 func TestCleanupWaitsForThreadWrites(t *testing.T) {
 	parallelForgeTest(t)
 	for _, command := range []string{CmdCleanup, CmdDiscard} {
@@ -155,7 +168,10 @@ func TestCleanupWaitsForThreadWrites(t *testing.T) {
 				} else {
 					f.beforeResolve = block
 				}
-				if command == CmdCleanup {
+				merge := func() {
+					if command != CmdCleanup {
+						return
+					}
 					git(t, e.repo, "merge", "--ff-only", l.Branch)
 					git(t, e.repo, "push", "origin", "main")
 					f.forge.mu.Lock()
@@ -164,17 +180,30 @@ func TestCleanupWaitsForThreadWrites(t *testing.T) {
 				}
 				r := e.launches(2)
 				e.hook(r, adapter.HookBusy)
-				e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
-					ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
-				waitFor(t, "a thread write after push verification", func() bool {
+				if phase == "reply" {
+					merge()
+					e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+						ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+				} else {
+					// Only a fix resolves. Its push lands before the merge.
+					e.declareFix(r, f, l, "Added the guard.")
+				}
+				// A fix pushes first, which can outlast waitFor's 5s on a busy machine.
+				for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 					select {
 					case <-started:
-						return true
 					default:
+						if time.Now().After(deadline) {
+							t.Fatal("timed out waiting for a thread write after push verification")
+						}
 						e.tickOnce()
-						return false
+						continue
 					}
-				})
+					break
+				}
+				if phase == "resolve" {
+					merge()
+				}
 				if _, err := Send(e.sv.S, e.clk.Now(), command, l.ID, Command{}); err != nil {
 					t.Fatal(err)
 				}
@@ -250,12 +279,11 @@ func TestThreadReplyRetiresWhenPREndsBeforeNextPoll(t *testing.T) {
 	for _, state := range []string{"CLOSED", "MERGED"} {
 		for _, phase := range []string{"before_post", "before_resolve"} {
 			t.Run(state+"/"+phase, func(t *testing.T) {
-				e, f, l, head := newThreadEnv(t)
+				e, f, l, _ := newThreadEnv(t)
 				e.repoChecks(devlane.RepoConfig{PRReplies: "ask"})
 				r := e.launches(2)
 				e.hook(r, adapter.HookBusy)
-				e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
-					ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+				head := e.declareFix(r, f, l, "Added the guard.")
 				e.tick()
 				approval := e.replySelection(l.ID)
 				if len(approval.ReplyIDs) != 1 {
@@ -655,12 +683,17 @@ func TestThreadPostFailureIsDeadEvent(t *testing.T) {
 	if err := e.sv.S.DB.QueryRow(`SELECT id FROM events WHERE type = 'kernel.thread_reply' AND status = 'dead'`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
+	audits, err := store.AuditSince(e.sv.S.DB, 0, AuditReplyFailed)
+	if err != nil || len(audits) != 1 || audits[0].LaneID != l.ID ||
+		!strings.Contains(audits[0].Detail, "thread thread-1") || !strings.Contains(audits[0].Detail, "posting unavailable") {
+		t.Fatalf("dead reply audit %+v: %v", audits, err)
+	}
 	f.postErr = nil
 	if _, err := Send(e.sv.S, e.clk.Now(), CmdRedrive, "", Command{Event: id}); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()
-	if len(f.posts()) != 1 || len(f.resolved) != 1 {
+	if len(f.posts()) != 1 || len(f.resolved) != 0 {
 		t.Fatalf("redrive: posts %q resolved %v", f.posts(), f.resolved)
 	}
 }
@@ -688,8 +721,8 @@ func TestThreadDecisionPostsNothing(t *testing.T) {
 		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "Keeping the agreed API scope."}}})
 	e.tick()
 	e.want(l.ID, "following")
-	if len(f.posts()) != 1 || len(f.resolved) != 1 {
-		t.Fatal("captain answer did not finish the held thread")
+	if len(f.posts()) != 1 || len(f.resolved) != 0 {
+		t.Fatal("captain answer did not finish the held thread, or resolved a no_change thread")
 	}
 }
 
@@ -698,8 +731,7 @@ func TestThreadResolveFailureRedrivesWithoutDuplicateReply(t *testing.T) {
 	f.resolveErr = errors.New("resolution unavailable")
 	r := e.launches(2)
 	e.hook(r, adapter.HookBusy)
-	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
-		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+	e.declareFix(r, f, l, "Added the guard.")
 	e.tick()
 	e.want(l.ID, "following")
 	e.reopen()
@@ -942,8 +974,8 @@ func TestThreadReplyModes(t *testing.T) {
 				}
 				e.send(CmdApproveReplies, l.ID, e.replySelection(l.ID))
 				e.tick()
-				if len(f.posts()) != 1 || len(f.resolved) != 1 {
-					t.Fatal("approved reply was not posted and resolved")
+				if len(f.posts()) != 1 || len(f.resolved) != 0 {
+					t.Fatal("approved no_change reply was not posted, or resolved its thread")
 				}
 				e.send(CmdApproveReplies, l.ID, e.replySelection(l.ID))
 				if len(f.posts()) != 1 {
@@ -951,5 +983,38 @@ func TestThreadReplyModes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A no_change answer posts its reply and leaves the thread open for the
+// reviewer, without starting another round. A fix resolves its thread.
+func TestNoChangeThreadStaysOpen(t *testing.T) {
+	parallelForgeTest(t)
+	e, f, l, _ := newThreadEnv(t)
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard is already present."}}})
+	e.tick()
+	e.want(l.ID, "following")
+	e.tick()
+	if len(f.posts()) != 1 || len(f.resolved) != 0 {
+		t.Fatalf("no_change: posts %q resolved %v", f.posts(), f.resolved)
+	}
+	effects, err := store.LaneEffects(e.sv.S.DB, l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range effects {
+		if x.Kind == "thread_reply" && x.Status != "done" {
+			t.Fatalf("open thread's reply effect: %+v", x)
+		}
+	}
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.want(l.ID, "following")
+	e.launches(2)
+	if len(f.posts()) != 1 || len(f.resolved) != 0 {
+		t.Fatalf("the open thread was answered again: posts %q resolved %v", f.posts(), f.resolved)
 	}
 }

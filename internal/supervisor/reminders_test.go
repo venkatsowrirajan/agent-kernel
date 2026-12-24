@@ -362,7 +362,8 @@ func TestThreadReplySurvivesFailureAndRetry(t *testing.T) {
 			}
 			e.send(CmdRetry, l.ID, Command{})
 			e.want(l.ID, "running")
-			if len(f.posts()) != 1 || len(f.resolved) != 1 {
+			// A payload queued before keep_open existed still resolves.
+			if resolves := map[string]int{"auto": 1, "ask": 0}[mode]; len(f.posts()) != 1 || len(f.resolved) != resolves {
 				t.Fatalf("verified reply was lost across failure and retry: posts %q, resolved %v", f.posts(), f.resolved)
 			}
 		})

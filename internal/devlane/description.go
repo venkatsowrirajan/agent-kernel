@@ -98,3 +98,19 @@ func proseSemicolon(text string) (bool, error) {
 func markdownLines(text string) []string {
 	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
 }
+
+// ReplyReasons applies the PR description's writing and internal-content
+// checks to a review thread reply, which posts under the same account.
+func ReplyReasons(l *store.Lane, field, reply string) []string {
+	var reasons []string
+	if strings.ContainsRune(reply, '\u2014') {
+		reasons = append(reasons, field+" contains an em-dash (U+2014)")
+	}
+	semicolon, err := proseSemicolon(reply)
+	if err != nil {
+		reasons = append(reasons, field+": "+err.Error())
+	} else if semicolon {
+		reasons = append(reasons, field+" contains a semicolon in prose")
+	}
+	return append(reasons, internalDescriptionReasons(l, field, reply, nil)...)
+}

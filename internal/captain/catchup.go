@@ -132,6 +132,8 @@ type Brief struct {
 	Answered     []BriefItem         `json:"answered"`  // questions answered since
 	Judged       []BriefItem         `json:"judged"`    // the kernel's judge's decisions since
 	SideFindings []BriefItem         `json:"side_findings"`
+	// Replies are thread replies or resolves the kernel gave up on.
+	Replies []BriefItem `json:"pr_replies"`
 
 	Todos   []store.Todo      `json:"todos"`
 	Captain *bearings.Captain `json:"captain_session,omitempty"`
@@ -141,7 +143,7 @@ type Brief struct {
 // reason. Call it before ForCLI, which renames the show_lane it may add.
 func (b *Brief) ForJSON() {
 	for _, items := range [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
-		b.SideFindings, b.Waiting} {
+		b.SideFindings, b.Replies, b.Waiting} {
 		for i := range items {
 			items[i].Next = jsonNext(items[i].Next, items[i].quote != "")
 		}
@@ -152,13 +154,13 @@ func (b *Brief) ForJSON() {
 func newBrief(user string, now int64, mode string) *Brief {
 	return &Brief{User: user, Now: now, Mode: mode, Landed: []BriefItem{}, Stopped: []BriefItem{},
 		Questions: []BriefItem{}, Open: []BriefItem{}, Running: []BriefItem{}, Answered: []BriefItem{},
-		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Todos: []store.Todo{}}
+		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Todos: []store.Todo{}, Replies: []BriefItem{}}
 }
 
 // Empty reports whether nothing happened, needs the user or runs.
 func (b *Brief) Empty() bool {
 	return len(b.Landed)+len(b.Stopped)+len(b.Questions)+len(b.Open)+len(b.Running)+len(b.Answered)+
-		len(b.Judged)+len(b.SideFindings)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
+		len(b.Judged)+len(b.SideFindings)+len(b.Replies)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
 }
 
 // CatchUp builds the catch-up. since is empty for the default start (see
@@ -472,6 +474,18 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		}
 		b.Judged = append(b.Judged, bi)
 	}
+	// gh's error can echo the reply or the forge's text, so it's quoted.
+	replies, err := store.AuditSince(c.S.DB, after, supervisor.AuditReplyFailed)
+	if err != nil {
+		return err
+	}
+	for _, a := range replies {
+		bi := BriefItem{Lane: a.LaneID, Text: a.Detail, At: a.At, head: "not posted", quote: a.Detail, tool: true, WorkerWords: true}
+		if v := byID[a.LaneID]; v != nil {
+			bi.Title, bi.Repo, bi.State, bi.PRURL = v.Title, v.Repo, stateOf(&v.Lane), v.PRURL
+		}
+		b.Replies = append(b.Replies, bi)
+	}
 	sides, err := store.SideFindingsSince(c.S.DB, b.Since)
 	if err != nil {
 		return err
@@ -767,6 +781,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 	section("running now", b.Running, func(it BriefItem) []string { return say(it, "") })
 	section("answered since then", b.Answered, at)
 	section("the kernel's judge since then", b.Judged, at)
+	section("PR thread replies the kernel couldn't post since then", b.Replies, at)
 	section("problems workers noticed outside their tasks since then", b.SideFindings, at)
 	readyTodos := false
 	for _, todo := range b.Todos {

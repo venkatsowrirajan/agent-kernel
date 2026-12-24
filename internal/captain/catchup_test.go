@@ -730,6 +730,10 @@ func TestCatchUpJudge(t *testing.T) {
 		err = store.Audit(s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: id, Action: "judge_fallback",
 			Detail: "review_done, occurrence r1: fallback: returned to the worker: IGNORE-F"})
 	}
+	if err == nil {
+		err = store.Audit(s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: id, Action: supervisor.AuditReplyFailed,
+			Detail: "thread 101 (event 9, redrive_event retries it): HTTP 422 IGNORE-P"})
+	}
 	for i, text := range []string{"the README links a dead page IGNORE-S", "the Makefile ignores errors"} {
 		if err == nil {
 			err = store.InsertSideFinding(s.DB, &store.SideFinding{LaneID: id, RunID: 1, Idx: i + 1, Text: text,
@@ -745,8 +749,9 @@ func TestCatchUpJudge(t *testing.T) {
 	out := c.ok("catch_up", map[string]any{"since": "1h"}, "answered by the kernel's judge (verdict 7)",
 		"the kernel's judge since then:", "fallback (",
 		"problems workers noticed outside their tasks since then:", "open, no judge decided it (run 1)",
-		"recorded by the kernel's judge (run 1)", "| (the judge: real IGNORE-R)")
-	for _, w := range []string{"IGNORE-Q", "IGNORE-A", "IGNORE-F", "IGNORE-S", "IGNORE-R"} {
+		"recorded by the kernel's judge (run 1)", "| (the judge: real IGNORE-R)",
+		"PR thread replies the kernel couldn't post since then:", "not posted (")
+	for _, w := range []string{"IGNORE-Q", "IGNORE-A", "IGNORE-F", "IGNORE-S", "IGNORE-R", "IGNORE-P"} {
 		if bareLine(out, w) {
 			t.Errorf("%s shows bare:\n%s", w, out)
 		}

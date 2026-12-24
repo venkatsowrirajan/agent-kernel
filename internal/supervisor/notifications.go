@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -93,7 +94,11 @@ func (sv *Supervisor) pollNotifications() error {
 		if sv.runCtx().Err() != nil {
 			continue
 		}
-		sv.forgeResult(j.err)
+		// A notification read answers 304 Not Modified far more often than a
+		// PR read succeeds, so only its rate limit touches the shared backoff.
+		if errors.Is(j.err, devlane.ErrRateLimited) {
+			sv.forgeResult(j.err)
+		}
 		if j.err != nil {
 			sv.logf("PR notifications unavailable, using full reads: %v", j.err)
 		}

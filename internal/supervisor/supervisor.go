@@ -452,8 +452,7 @@ func (sv *Supervisor) releaseClaims() error {
 				if ev.LaneID == "" {
 					continue
 				}
-				if err := sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, "event_dead",
-					fmt.Sprintf("event %d %s went dead: %s", ev.ID, ev.Type, ev.LastError)); err != nil {
+				if err := sv.auditDead(tx, &ev, fmt.Sprintf("event %d %s went dead", ev.ID, ev.Type), ev.LastError); err != nil {
 					return err
 				}
 			}
@@ -692,9 +691,29 @@ func (sv *Supervisor) fail(ev *store.Event, now int64, herr error) error {
 		if err != nil || !dead || ev.LaneID == "" {
 			return err
 		}
-		return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, "event_dead",
-			fmt.Sprintf("event %d %s went dead after %d attempts: %s", ev.ID, ev.Type, ev.Attempts, herr))
+		return sv.auditDead(tx, ev, fmt.Sprintf("event %d %s went dead after %d attempts", ev.ID, ev.Type, ev.Attempts), herr.Error())
 	})
+}
+
+// AuditReplyFailed is the audit action for a thread reply or resolve the
+// kernel gave up on. The captain's catch-up lists these rows.
+const AuditReplyFailed = "pr_reply_failed"
+
+// auditDead records that ev went dead. A dead thread reply also gets a
+// pr_reply_failed row naming its thread, for the catch-up.
+func (sv *Supervisor) auditDead(tx *sql.Tx, ev *store.Event, lead, why string) error {
+	if err := sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, "event_dead", lead+": "+why); err != nil {
+		return err
+	}
+	if ev.Type != "kernel.thread_reply" {
+		return nil
+	}
+	var p threadReply
+	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.Thread == "" {
+		p.Thread = "unknown"
+	}
+	return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, AuditReplyFailed,
+		fmt.Sprintf("thread %s (event %d, redrive_event retries it): %s", p.Thread, ev.ID, why))
 }
 
 func (sv *Supervisor) handle(ev *store.Event) (outcome, error) {

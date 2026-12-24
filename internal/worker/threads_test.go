@@ -1,0 +1,41 @@
+package worker
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// Thread replies post under the user's account, so they get the PR
+// description's writing and internal-content checks.
+func TestThreadRepliesPassDescriptionGate(t *testing.T) {
+	seen := devlane.FollowSeen{Pending: &devlane.FollowFound{Threads: []devlane.PRThread{{ID: "thread-1"}}}}
+	l := &store.Lane{ID: "l1a2b3c", Branch: "ak/l1a2b3c", Worktree: "/tmp/wt/l1a2b3c", FollowSeen: seen.Encode(),
+		Task: "rename the greeting helper and keep every caller of the old name working until the next release ships"}
+	for _, c := range []struct{ reply, want string }{
+		{"Renamed the helper and kept the old name as an alias.", ""},
+		{"Renamed it \u2014 the alias stays.", "em-dash"},
+		{"Renamed it; the alias stays.", "semicolon in prose"},
+		{"Renamed it in `a; b` code.", ""},
+		{"Fixed in l1a2b3c.", "internal lane ID"},
+		{"Pushed to ak/l1a2b3c.", "internal branch name"},
+		{"See /tmp/wt/l1a2b3c/hello.go.", "worktree path"},
+		{"Committed 0123abc on the branch.", "status-note phrasing"},
+		{"Kept every caller of the old name working until the next release ships as asked.", "copied task text"},
+		{"Done with the rename", ""},
+	} {
+		for _, action := range []string{"fix", "no_change"} {
+			d := Declaration{Kind: Complete, Note: "done with the rename",
+				ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: action, Reply: c.reply}}}
+			err := ValidateThreadOutcomes(l, d)
+			if c.want == "" && err != nil {
+				t.Errorf("%s %q: %v", action, c.reply, err)
+			}
+			if c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Errorf("%s %q: got %v, want %q", action, c.reply, err, c.want)
+			}
+		}
+	}
+}

@@ -20,6 +20,10 @@ type threadReply struct {
 	Body     string `json:"body"`
 	Key      string `json:"key"`
 	Approved bool   `json:"approved,omitempty"`
+	// KeepOpen posts the reply without resolving the thread. A no_change
+	// answer leaves the reviewer to decide whether it settles the thread.
+	// Payloads queued before the flag existed resolve as they did then.
+	KeepOpen bool `json:"keep_open,omitempty"`
 }
 
 func (sv *Supervisor) queueThreadReplies(tx *sql.Tx, l *store.Lane, seen devlane.FollowSeen, pushed string) error {
@@ -43,7 +47,7 @@ func (sv *Supervisor) queueThreadReplies(tx *sql.Tx, l *store.Lane, seen devlane
 				token = t.Token()
 			}
 		}
-		p := threadReply{Thread: o.Thread, Token: token, Head: head,
+		p := threadReply{Thread: o.Thread, Token: token, Head: head, KeepOpen: o.Action == "no_change",
 			Key:  fmt.Sprintf("thread-reply:%s:%d:%s", l.ID, l.FollowTotal, o.Thread),
 			Body: devlane.FollowReply(l.ID, l.FollowTotal, o.Reply, pushed, os.Environ())}
 		b, err := json.Marshal(p)
@@ -198,6 +202,9 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 	}
 	if err := store.FinishEffect(sv.S.DB, sv.now(), e.ID, "posted", p.Head, e.Detail); err != nil {
 		return err
+	}
+	if p.KeepOpen {
+		return store.FinishEffect(sv.S.DB, sv.now(), e.ID, "done", p.Head, e.Detail)
 	}
 	thread, err = f.ReviewThread(ctx, l.Repo, l.PRURL, p.Thread)
 	if err != nil {

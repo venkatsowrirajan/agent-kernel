@@ -120,6 +120,40 @@ func TestNotificationErrorsSetSharedForgeHold(t *testing.T) {
 	}
 }
 
+// A notification read mostly answers 304 Not Modified. That success says
+// nothing about the rate limit a PR read or thread write hit, so it must not
+// reset the shared backoff's growth.
+func TestNotificationSuccessKeepsForgeBackoff(t *testing.T) {
+	parallelForgeTest(t)
+	e, tf, l, _ := newThreadEnv(t)
+	f := &notificationForge{threadForge: tf, notifications: devlane.PRNotifications{ETag: "unchanged"}}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	key, _, err := notificationKey(e.sv.S.DB, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.sv.forgeResult(devlane.ErrRateLimited)
+	e.clk.Add(forgeHoldMin)
+	grown := e.sv.forgeHoldFor
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	<-e.sv.notificationJobs[key].done
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := readNotificationState(e.sv.S.DB, key); err != nil || state.ETag != "unchanged" {
+		t.Fatalf("notification read not recorded: %+v: %v", state, err)
+	}
+	if e.sv.forgeHoldFor != grown {
+		t.Fatalf("a notification success reset the forge backoff from %d to %d", grown, e.sv.forgeHoldFor)
+	}
+	e.sv.forgeResult(devlane.ErrRateLimited)
+	if e.sv.forgeHoldFor != 2*grown {
+		t.Fatalf("the next rate limit held for %ds, want %ds", e.sv.forgeHoldFor, 2*grown)
+	}
+}
+
 func TestNotificationsRetrySummaryOnFollowCadence(t *testing.T) {
 	parallelForgeTest(t)
 	for _, mode := range []string{"auto", "ask"} {
