@@ -160,7 +160,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="kind">Dead event · 25m · the lane keeps working</div>
   <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
-  <p class="small">The reply didn't post, but the lane doesn't wait on it, so this isn't red.</p>
+  <p class="small">thread PRRT_kwDOM4aQ5c not posted. The lane doesn't wait on it, so this isn't red.</p>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>

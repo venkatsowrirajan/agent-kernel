@@ -199,6 +199,8 @@ td a:not(.btn){display:inline-block;line-height:44px}
  table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
  /* In-text links get a 44 px tall hit area without changing the line */
  .banner a,.note a{padding:15px 0}
+ /* The mock frames clip overflow, so their banner leaves room for the link's padding */
+ .frame .banner{padding-bottom:16px}
  /* Links in a wrapping meta line get a 44 px tall line of their own height, so a padded link never covers the line above */
  .meta a,.small a,dd a:not(.btn){display:inline-block;line-height:44px}
  table.stack{border:0;background:none}
