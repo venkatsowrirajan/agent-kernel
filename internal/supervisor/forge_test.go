@@ -363,6 +363,26 @@ func TestForgeVerdictNeverLate(t *testing.T) {
 	}
 }
 
+// A closed lane's cached read may predate its PR's merge, so it never shows
+// merge_ready, whatever that read says.
+func TestForgeClosedLaneNotMergeReady(t *testing.T) {
+	e, pf := newForgeEnv(t)
+	e.forgeOn(true)
+	l, head := e.delivered()
+	pf.set(l.PRURL, green(l, head))
+	e.forgeTick()
+	if items := e.forgeItems(); len(items) != 1 || items[0].Kind != AttnMergeReady {
+		t.Fatalf("done lane items %q", itemText(items))
+	}
+	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'closed', worktree_state = 'removed' WHERE id = ?`,
+		l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if items := e.forgeItems(); len(items) != 0 {
+		t.Fatalf("closed lane items %q", itemText(items))
+	}
+}
+
 func TestFactsOf(t *testing.T) {
 	l := &store.Lane{Branch: "ak/l1", BaseBranch: "main", PRURL: "https://github.com/o/r/pull/3"}
 	yes, no := true, false
