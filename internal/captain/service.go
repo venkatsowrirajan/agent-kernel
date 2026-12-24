@@ -80,6 +80,10 @@ type Service struct {
 	// DetectCaptain reads it; nil for the CLI.
 	Captain *store.CaptainSession
 
+	// submit records a submit event; nil is supervisor.Submit. Tests use it
+	// to record attention while the submit is under way.
+	submit func(s *store.Store, now int64, gh string, cmd supervisor.Command) (string, int64, error)
+
 	mu     sync.Mutex
 	cursor int64 // the newest attention item wait_attention has returned
 
@@ -204,7 +208,11 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, ev, err := supervisor.Submit(c.S, c.now(), gh, cmd)
+	submit := c.submit
+	if submit == nil {
+		submit = supervisor.Submit
+	}
+	id, ev, err := submit(c.S, c.now(), gh, cmd)
 	if err != nil {
 		return "", err
 	}
@@ -338,6 +346,13 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 		}
 	}
 	note := c.ensureNote()
+	// retry and resume start a worker again, so they say where a watch
+	// starts, from before the command like submit_task.
+	watch := kind == supervisor.CmdRetry || kind == supervisor.CmdResume
+	cursor, err := store.MaxAttention(c.S.DB)
+	if err != nil {
+		return "", err
+	}
 	ev, err := supervisor.Send(c.S, c.now(), kind, laneID, cmd)
 	if err != nil {
 		return "", err
@@ -362,6 +377,9 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 				}
 			}
 		}
+	}
+	if watch {
+		res += "\n" + watchLine(cursor)
 	}
 	return res, nil
 }

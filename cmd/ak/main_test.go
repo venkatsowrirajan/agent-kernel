@@ -1414,4 +1414,38 @@ func TestAttentionWaitTimeout(t *testing.T) {
 	if out, _, code := ak(t, env, "", "attention"); code != 0 || !strings.Contains(out, "attention -wait -since 0 -timeout 2h") {
 		t.Fatalf("attention: code %d\n%s", code, out)
 	}
+
+	// A failed lane is news. A person reads the ak command for it, a
+	// captain's watch (-captain) the tool name, and the command to start
+	// next keeps -captain.
+	now := time.Now().Unix()
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lfail01", Title: "fails", Task: "x", Repo: home, State: "failed",
+		OutcomeReason: "the worker gave up", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := supervisor.Attention(s, now, supervisor.DefaultBusyStale)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("attention items %+v (%v)", items, err)
+	}
+	if _, _, err := store.RecordAttention(s.DB, now, items[0].Key, "lfail01", items[0].Kind); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-since", "0", "-timeout", "5s")
+	if code != 0 || !strings.HasPrefix(out, "1 new item(s) need you.") || !strings.Contains(out, "retry_lane") ||
+		strings.Contains(out, "ak retry") || !strings.Contains(out, " attention -wait -captain -since 1 -timeout 2h` waits") {
+		t.Fatalf("a captain's wait with news: code %d\n%s", code, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-since", "0", "-timeout", "5s")
+	if code != 0 || !strings.Contains(out, "ak retry") || strings.Contains(out, "retry_lane") || strings.Contains(out, "-captain") {
+		t.Fatalf("a person's wait with news: code %d\n%s", code, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-since", "0", "-timeout", "5s", "-json")
+	if err := json.Unmarshal([]byte(out), &att); code != 0 || err != nil || len(att.Items) != 1 ||
+		!strings.Contains(att.Items[0].Next, "retry_lane") {
+		t.Fatalf("a captain's JSON wait with news: code %d, %+v (%v)\n%s", code, att, err, out)
+	}
+	// A bad flag exits 2, apart from a timeout and an error.
+	if _, _, code := ak(t, env, "", "attention", "-wait", "-bogus"); code != 2 {
+		t.Fatalf("a bad flag exited %d", code)
+	}
 }
