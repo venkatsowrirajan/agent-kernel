@@ -1,6 +1,6 @@
 # A local dashboard: `ak dash`
 
-**Status:** Being built. Phases 1, 2 and 3a are in: the foundation, the Decision model (#287), and the server shell (`ak dash`, login, the security checks, the `data_version` poll and snapshot, the tabs, mobile-first CSS and `/stream`). The read-only Decisions cards (3b) come next.
+**Status:** Being built. Phases 1, 2 and 3a are in: the foundation, the Decision model (#287), and the server shell (`ak dash`, login, the security checks, the `data_version` poll and snapshot, the tabs, mobile-first CSS and `/stream`). The supervisor's heartbeat landed separately (#304). The read-only Decisions cards (3b) come next.
 **Author:** vsowrirajan
 
 ## What and why
@@ -40,7 +40,7 @@ We picked server-rendered Go templates with a small script that swaps in HTML fr
 A page whose dashboard died, or whose phone tunnel dropped, would otherwise look live, since `dash.js` keeps counting ages. So every page carries the same status strip in its header, and a banner when actions don't do what the buttons say.
 
 - **Stream.** "live · updated 3s ago", where the age is since the last snapshot the page applied. With no ping for 5 seconds it turns amber and reads "reconnecting… · updated 9s ago", in the strip only. After 30 seconds it reads "offline" in bold ink with a hollow dot, a solid dark banner says the page is offline, and every button is off until the stream comes back. While offline the tick age isn't judged, since the page can't read it. A restarted `ak dash` makes new secrets, so the banner says to open its new URL.
-- **Supervisor tick.** "supervisor · last tick 2s ago". A live PID only says the process exists (`internal/captain/leader.go:23-31`), and cleanup's landed check runs inside the tick with up to `DeliverTimeout`, 5 minutes by default (`internal/supervisor/captain.go:1123-1128`, `internal/supervisor/supervisor.go:140-141`), so a live supervisor can go minutes without finishing a tick. So the supervisor writes a heartbeat to `meta` under the key `supervisor_heartbeat`, as `"<epoch>:<unix seconds>"`, when a tick ends and at most once every 10 seconds, so it doesn't wake the dashboard's `data_version` poll more often than that. The dashboard reads the key with the leader poll. The tick age turns amber past 30 seconds, and past 60 it reads "supervisor stuck", still amber. Stuck shows in the strip only, with no banner, since actions still queue and apply once the tick ends. A supervisor older than the heartbeat reads "last tick unknown". The heartbeat is its own change to the supervisor, built in a separate lane. The dashboard only reads it.
+- **Supervisor tick.** "supervisor · last tick 2s ago". A live PID only says the process exists (`internal/captain/leader.go:23-31`), and cleanup's landed check runs inside the tick with up to `DeliverTimeout`, 5 minutes by default (`internal/supervisor/captain.go:1123-1128`, `internal/supervisor/supervisor.go:140-141`), so a live supervisor can go minutes without finishing a tick. So the supervisor records a heartbeat in `meta` under the key `heartbeat` (`internal/store/heartbeat.go`, landed in #304): its epoch, when it last finished a tick (or opened, before its first tick finishes), the last event it handled and its tick interval, written at most every 5 seconds. The snapshot already reads it through `supervisor.ReadHeartbeat` (`internal/dash/snapshot.go:69`). The tick age turns amber past 30 seconds. Past `supervisor.StuckAfter`, 60 seconds or three tick intervals, whichever is longer (`internal/supervisor/heartbeat.go:24`), it reads "supervisor stuck", still amber, the same limit `check_setup` and `ak doctor` warn at. Before the first tick it reads "started 8s ago, no tick yet". Stuck shows in the strip only, with no banner, since actions still queue and apply once the tick ends. A supervisor that records no heartbeat, as one built before #304 doesn't, reads "last tick unknown", never stuck.
 - **Forge reads.** Every fact that comes from the forge (CI, reviews, merge state, conflicts) shows its read's age, "PR read 2m ago", from `forge_prs.read_at`. A read older than 15 minutes, or a PR whose last read failed (`forge_prs.failures` > 0), shows the age in amber. A finished PR (`forge_prs.finished` = 1, merged or closed) is read no more, so its age is never stale. A confidence bar that rests on that read is capped at unknown, with the reason "the PR read is stale" or "the last N PR reads failed".
 - **Banner.** One line under the header on every page, for the four states that change what the buttons do. Offline: solid dark, as above. No supervisor runs: amber, "you see the state it left N minutes ago, and lane actions queue until one starts". `dash_guards` isn't written: solid dark, every lane button is off, restart the supervisor with this `ak`. `schema_gen` doesn't match: solid dark, every lane and memory button is off, and it says which `ak` command fixes it. Each supervisor banner links to Admin's supervisor section.
 - **Screen readers.** The strip's ages change every second, so the strip itself is not a live region. A separate visually hidden `role="status"` region announces only state changes: live, reconnecting, offline, supervisor stuck, no supervisor, and buttons off or back on.
@@ -52,7 +52,7 @@ Each colour means one thing on every page, and the bars never rely on colour alo
 - **Red** means only that you are blocking something now: a card in "Blocking a lane", its count, the "Blocked on you" column and its decision badges. Nothing else is red.
 - **Amber** means degraded or stale: a slow stream, a stale or failing PR read, a late or stuck tick, no supervisor, an idle worker.
 - **Solid dark** (white on ink) means buttons are off: the offline, guards and schema banners, a card's buttons-off row, and "offline" in the strip in bold ink with a hollow dot.
-- **Violet** means caution: high risk, low confidence and danger buttons such as Discard. It's the same on every card, blocking or not.
+- **Violet** means caution: the risk bar's fill at medium and high, low confidence, and danger buttons, which are the high-risk actions such as Discard and redriving an event that pushes or posts. Forget is low risk, so it's a plain button. It's the same on every card, blocking or not. A confidence bar fills green at high and ink at medium.
 - **Green** means live or passing. **Blue** is for links, the primary action and a kernel or judge recommendation.
 - Who-owes chips are neutral grey, apart from "you", which is solid ink.
 
@@ -66,11 +66,11 @@ Cards sit in three groups, in this order, and longest blocked first (`Since` asc
 
 | Group | Kinds |
 |---|---|
-| Blocking a lane | `question` (worker and kernel questions, the review-limit and diff-size questions), `blocked`, `stale`, `silent`, `failed`, `dead`, `follow`. `judge` and `unread` only while the lane is queued, running, parked, verifying or following |
-| Ready for you (PRs) | `merge_ready`, `judge` on a done, closed or failed lane, `review` (a following lane, or a done lane that still has its worktree and no report), `pr_reminder`, `pr_replies`, `merged`, `pr_closed`, `cleanup_refused` |
-| Housekeeping | `memory`, `side_finding`, `report`, `unread` on a done, closed or failed lane |
+| Blocking a lane | `question` (worker and kernel questions, the review-limit and diff-size questions), `blocked`, `stale`, `silent`, `failed`, `dead`, `follow`. `judge` and `unread` only while the lane is queued, running, parked, verifying or following, and `judge` only when it isn't a side finding |
+| Ready for you (PRs) | `merge_ready`, `judge` (not a side finding) on a done, closed, failed or cancelled lane, `review` (a following lane, or a done lane that still has its worktree and no report), `pr_reminder`, `pr_replies`, `merged`, `pr_closed`, `cleanup_refused` |
+| Housekeeping | `memory`, `side_finding`, a `judge` item whose verdict class is a side finding (`supervisor.ClassSideFinding`, `internal/dash/decision.go:185-193`) on any lane, `report`, `unread` on a done, closed, failed or cancelled lane |
 
-The tab's red count is the first group's cards only, so it reaches zero when nothing waits on you. The other two groups get one grey count. A lane's `review` card is dropped when the same lane has a `merge_ready` card, which says the same and more. A `judge` or `unread` item on a done, closed or failed lane never counts as blocking, so it is never red and never puts the lane under "Blocked on you". Each card carries its attention key as is as its anchor (`#question:4410`, `#merge_ready:731`, `#failed:l2d6e7f:8812`), so a link can open that card.
+The tab's red count is the first group's cards only, so it reaches zero when nothing waits on you. The other two groups get one grey count. A lane's `review` card is dropped when the same lane has a `merge_ready` card, which says the same and more. A `judge` or `unread` item on a done, closed, failed or cancelled lane never counts as blocking, and neither does a side-finding `judge` item on any lane, so they are never red and never put the lane under "Blocked on you". Whether failed lanes and dead events count as blocking is still open (see Open questions). Each card carries its attention key as is as its anchor (`#question:4410`, `#merge_ready:731`, `#failed:l2d6e7f:8812`), so a link can open that card.
 
 **Where the landed phase-2 code differs.** The build changes the code to match this spec:
 
@@ -79,8 +79,18 @@ The tab's red count is the first group's cards only, so it reaches zero when not
 - Nothing drops a lane's `review` card when it also has `merge_ready`.
 - `follow` is rated Low (`internal/dash/bars.go:82`), and there is no medium send-back action for a note.
 - Question cards get no steer input (`internal/dash/decision.go:204-207`, `DecisionID == 0`), while the spec and mocks offer "Send a note, don't answer" on a worker question.
-- A `merge_ready` card has `Rec` -1. It needs the kernel's merge recommendation, by the rule below, once phases P1 to P3 land, and a send-back option.
+- A `merge_ready` card has `Rec` -1. It needs the kernel's merge recommendation, by the rule below, once phases R1 to R3 land, and a send-back option.
 - `evidence.bar` (`internal/dash/bars.go`) reads a head whose local checks failed, with no PR, as unknown. The confidence table says Low.
+- `Owes` returns "you" for any open question (`internal/dash/owes.go:42-44`), including one the judge still holds. The spec puts that lane under review, owing the kernel "waiting on the judge" (see Lanes), so `Owes` needs the `HeldUntil` check.
+- The landed `Decision` has `Draft` (the judge's draft, quoted), `WorkerRec` (a worker recommendation that isn't one of its options) and `ReadOnly` (actions that stay in chat), and `Text` is `struct{Kernel, Quote, Who}` (`internal/dash/decision.go:35-74`). The type below now shows that shape. The merge rule adds one field, `Facts`, for the rule's facts on the card.
+- Grouping isn't in the code yet, so a side-finding `judge` item and the cancelled-lane rule above come with the groups.
+
+**Where the landed phase-3a shell differs.** #299 built the shell before this review, so 3b changes it to match:
+
+- `/stream` pings every 25 seconds (`internal/dash/live.go:19`). The status layer needs a ping every 2 seconds for its 5 and 30 second limits.
+- The header says "supervisor running" or "no supervisor running" and a count of lanes moving, with no stream state and no tick age (`internal/dash/templates/layout.html`). A lost stream shows the amber `.notice` "This page lost touch with ak dash", where the spec has the solid dark offline banner with buttons off.
+- The palette (`internal/dash/static/dash.css:6`) has `--hi` red and `--md` `#d39a17` for bars. The spec uses violet for high risk and low confidence, and `#b07800` for amber text.
+- The Decisions page's `h1` reads "Waiting on you", where the mocks have "Decisions" with the three group headings under it.
 
 `internal/dash` normalizes them into one view type. It's `dash.Decision`, apart from `store.Decision`, which is just the question row:
 
@@ -91,11 +101,15 @@ type Decision struct {
 	Lane     string
 	Since    int64  // when it started blocking, for the order
 	Question Text   // kernel words, or worker words quoted
+	Draft    Text   // the judge's draft answer or note, quoted
+	WorkerRec Text  // a worker's recommendation that isn't one of its options, quoted
 	Options  []Option
 	Rec      int    // index into Options, -1 for none
 	RecBy    string // "kernel", "judge" or "worker"
+	Facts    []Fact // the merge rule's facts on a merge_ready card (new)
 	Confidence, Risk Bar
 	Input    string // "answer", "steer" or "" for no free text
+	ReadOnly bool   // its actions stay in chat for now
 	// Guards, sent back with every action.
 	DecisionID int64  // the open question's id
 	AtMove     int64  // store.LastMove when the snapshot was taken
@@ -108,11 +122,14 @@ type Option struct {
 	Confidence, Risk Bar
 }
 
+// Text keeps the kernel's words apart from anyone else's, which render only quoted.
+type Text struct{ Kernel, Quote, Who string }
+
 // Bar is low, medium, high or unknown, with a one-line reason in kernel words.
 type Bar struct{ Level, Why string }
 ```
 
-`Text` is either a kernel string or a `panel.Untrusted`, so a template can't mix them up. A worker's question and options are untrusted. A kernel question is the kernel's words, except the reviewer findings the review-limit question quotes.
+`Text` holds kernel words, a quote with who wrote it, or both, and only `quote` renders the quoted part, so a template can't mix them up. A worker's question and options are untrusted. A kernel question is the kernel's words, except the reviewer findings the review-limit question quotes.
 
 **Options and the recommendation.** A worker question offers the worker's options as answers. The review-limit question offers "ship anyway", "give it N more rounds" and "fail", and the diff-size question offers "deliver anyway" and "split". Other cards offer the lane commands `lane.Table` allows in that state (see Acting). The recommendation always says whose it is:
 
@@ -122,7 +139,7 @@ type Bar struct{ Level, Why string }
 
 Most cards have none. Only a kernel or judge recommendation is pre-selected. The worker's pick shows as "worker's pick: N" next to the options and is never pre-selected, so one tap on Answer can't send worker words you didn't choose. Each option is a full-row `<label>` at least 44 px tall, with its radio inside.
 
-A `merge_ready` card offers the PR link, since you merge on the forge, and "Send it back with a note", folded under it. Sending it back depends on the lane. A lane the kernel already follows (`following`, or parked on its PR) gets a `steer`, which starts a round on the PR with your note (`internal/supervisor/captain.go:783-786`). A `merge_ready` item raised before following started stays on such a lane (`internal/supervisor/forge.go:715-724`), and `follow` would refuse it (`internal/supervisor/captain.go:853-854`). A `done` lane with follow off gets `follow` carrying your note: the supervisor stores the note as a message and follows the PR, so the worker resumes on it with your note. `follow` takes no text today, so phase 4 adds it. Both are medium risk, since each starts another full run.
+A `merge_ready` card offers the PR link, since you merge on the forge, and "Send it back with a note", folded under it. Sending it back depends on the lane. A `following` lane, or one parked on its PR, gets a `steer`, which starts a round on the PR with your note (`internal/supervisor/captain.go:783-786`). A `merge_ready` item raised before following started stays on a `following` lane (`internal/supervisor/forge.go:715-724`), and `follow` refuses only that state (`internal/supervisor/captain.go:853-854`). A lane parked on its PR would accept `follow` (`internal/lane/lane.go:174`), but the steer is the path that starts a round. A `done` lane with follow off gets `follow` carrying your note, then a steer round. `follow` alone starts no run: it moves the lane to `following` and reopens its PR read (`internal/supervisor/captain.go:877-893`), so the worker would only run on the PR's next finding. Phase 4 adds the note to `follow` and has it queue a steer round with the note in the same transaction, so the worker runs on it at once. Both paths are medium risk, since each starts another full run. What send-back does on a failed lane's `merge_ready` card is still open (see Open questions).
 
 **The merge recommendation.** The kernel recommends "merge it" on a `merge_ready` card only on the outcome of the factory's PR review loop, by rule, never by a model call and never from worker text. All of these must hold on the PR's current head:
 
@@ -130,8 +147,9 @@ A `merge_ready` card offers the PR link, since you merge on the forge, and "Send
 - That review returned a structured verdict with zero blocking and zero should-fix findings. Nits don't count against it.
 - The kernel reads only that structured verdict, its severity counts and the head it reviewed, never the review's free text.
 - The review is of the current head. A review of an older head doesn't count, so each new head needs a new round. Rounds repeat (the findings go back to the dev lane, it pushes, the PR is reviewed again) until one comes back clean.
-- The PR's required CI is green on that head.
-- The lane has no open question, no unread steer and no failed gate.
+- CI is green on that head.
+- The PR has no outstanding changes request (`f.changesAsked`, `internal/supervisor/forge.go:718-719`).
+- The lane has no open question, no open steer and no failed gate.
 - The forge read is fresh (see the status layer).
 - The PR is mergeable, with no conflict.
 
@@ -141,13 +159,18 @@ Every recommendation is recorded so the kernel can measure how often it is wrong
 
 | Outcome | How it's read | Counts as |
 |---|---|---|
-| merged as recommended | a PR read says `MERGED` with the recommended head | right, unless a later row below applies |
-| sent back or steered | a captain steer or send-back on the lane after the row, before a merge | wrong |
+| held up | a PR read says `MERGED` with the recommended head, and 14 days pass with no row below | right |
+| merged, not settled | merged with the recommended head less than 14 days ago, with no row below yet | not settled |
+| sent back or steered | a captain steer or send-back on the lane after the row, before a merge | wrong (see Open questions for steers unrelated to quality) |
 | merged a different head | `MERGED` at a head other than the recommended one | wrong |
 | closed | a PR read says `CLOSED` without merging | wrong |
 | reverted or fixed | within 14 days of the merge, a merged commit on the base branch that git records as reverting the merge (the `This reverts commit <sha>` line git writes), or a lane you submit with `-fixes <lane>` | wrong |
 
-A recommendation is wrong when its outcome is any wrong row. Admin shows "merge recommendations: N made, M wrong" with the share, and lists the wrong ones with lane, head, outcome and the rule inputs that held, so you can see why the rule let them through. Recording and the Admin count are their own phase, 7b. The recommendation and its accuracy tracking both need three things that don't exist yet, listed as phases P1 to P3.
+Each recommendation lands in exactly one bucket: open (no outcome yet), merged but not settled, held up, or wrong. A recommendation is wrong when its outcome is any wrong row. Admin counts recommendations made in the last 30 days and shows "N made, H held up, W wrong" with W as a share of the settled ones (held up plus wrong), plus how many aren't settled. It lists the wrong ones with lane, head, outcome and the rule inputs that held, so you can see why the rule let them through.
+
+Reading "reverted" takes data the kernel doesn't keep today. When a PR read first says `MERGED`, the supervisor stores the PR's merge commit in the row. A merged lane is usually cleaned up and closed, which ends its PR reads, so for 14 days after the merge the supervisor fetches the base branch on its forge pace and looks for a commit whose message reverts that merge commit. The row settles as held up when the 14 days pass with none.
+
+Recording and the Admin count are their own phase, 7b. The recommendation and its accuracy tracking both need three things that don't exist yet, listed as phases R1 to R3.
 
 **Free input.** A worker question has a text box that sends an answer with your words. A lane that isn't done or closed has one that sends a steer, folded under the card's options when the card has other actions. A `merge_ready` card has one for its send-back note, a steer or a `follow` with the note as above. None of them shows on a kernel question, which takes only its own options (the supervisor rejects a steer there, `internal/supervisor/captain.go:609-614`). "N" in "give it N more rounds" is a number field.
 
@@ -251,11 +274,11 @@ Tapping the lane opens its page, which is where you control and diagnose one lan
 
 A full timeline on the lane page (events, runs, checks, rounds, verdicts and effects, each naming its actor) could come later for wide screens, on the foundation's `events_lane` index.
 
-**Who owes the next move.** `dash.Owes(view, items, leaderUp)` names one party with a short reason, first match wins. A dead event, an open question, a parked lane or a `merge_ready` item means you. It takes the lane's attention items for that, since `merge_ready` comes from verdicts and PR reads, not the lane row. A running lane owes the worker while it's busy or in a declared wait, then the kernel, which nudges it or parks it as stale. Queued and verifying lanes owe the kernel, following lanes the forge, and done, failed and cancelled lanes you. Closed lanes owe nobody. With no supervisor, the kernel's and worker's turns read "nobody until a supervisor runs". A followed lane gets no new `merge_ready` item, since the forge raises verdicts only for done, closed and failed lanes (`internal/supervisor/forge.go:476-479`, `docs/known-gaps.md:48`). One raised while the lane was done stays after following starts, because the item builder skips only closed lanes (`internal/supervisor/forge.go:715-724`).
+**Who owes the next move.** `dash.Owes(view, items, leaderUp)` names one party with a short reason, first match wins. A dead event, an open question, a parked lane or a `merge_ready` item on a lane that isn't `following` means you (`internal/dash/owes.go:35-39`). It takes the lane's attention items for that, since `merge_ready` comes from verdicts and PR reads, not the lane row. A running lane owes the worker while it's busy or in a declared wait, then the kernel, which nudges it or parks it as stale. Queued and verifying lanes owe the kernel, following lanes the forge, and done, failed and cancelled lanes you. Closed lanes owe nobody. With no supervisor, the kernel's and worker's turns read "nobody until a supervisor runs". A followed lane gets no new `merge_ready` item, since the forge raises verdicts only for done, closed and failed lanes (`internal/supervisor/forge.go:476-479`, `docs/known-gaps.md:48`). One raised while the lane was done stays after following starts, because the item builder skips only closed lanes (`internal/supervisor/forge.go:715-724`).
 
 ## Admin (P1)
 
-Kernel health and observability, after the rest. In-page jumps at the top are plain links, not chips. **Supervisor:** whether one runs (from the leader poll), the last tick from `supervisor_heartbeat`, its epoch, `schema_gen` against this binary's, and whether it wrote `dash_guards`. The states that turn buttons off get a solid dark edge, and the degraded ones amber. **Workers:** one row per live run with the lane's title and id, agent, repo, age, phase, busy state with the last hook's age, the activity line and who owes the next move. On a phone each row is a card with the title and id, busy state, activity and the owes chip. With no supervisor, the heading says the last supervisor recorded these rows. **Failures:** failed lanes with `outcome_reason`, a retry button and a link to the lane, and dead events with their type, attempts, error, a redrive button and a link to their card. **Outbox:** effect rows, apart from dead events since nothing links them. A failed call leaves an effect at `intent` (`internal/app/effect.go:30-33`), so an old one reads "not finished for N minutes", never "failed". Notifications read "attention recorded, delivery unknown", because the notifier can drop one when its queue is full (`internal/supervisor/notify.go:42-46`). **Merge recommendations:** the count and the wrong ones, from `merge_recs` (see Decisions). **Cost** joins later (see Phases). On a phone every row keeps its lane id.
+Kernel health and observability, after the rest. In-page jumps at the top are plain links, not chips. **Supervisor:** whether one runs (from the leader poll), the last tick from the `heartbeat` key, its epoch, `schema_gen` against this binary's, and whether it wrote `dash_guards`. The states that turn buttons off get a solid dark edge, and the degraded ones amber. **Workers:** one row per live run with the lane's title and id, agent, repo, age, phase, busy state with the last hook's age, the activity line and who owes the next move. On a phone each row is a card with the title and id, busy state, activity and the owes chip. With no supervisor, the heading says the last supervisor recorded these rows. **Failures:** failed lanes with `outcome_reason`, a retry button and a link to the lane, and dead events with their type, attempts, error, a redrive button and a link to their card. **Outbox:** effect rows, apart from dead events since nothing links them. A failed call leaves an effect at `intent` (`internal/app/effect.go:30-33`), so an old one reads "not finished for N minutes", never "failed". Notifications read "attention recorded, delivery unknown", because the notifier can drop one when its queue is full (`internal/supervisor/notify.go:42-46`). **Merge recommendations:** the last 30 days' buckets and the wrong ones, from `merge_recs` (see Decisions). **Cost** joins later (see Phases). On a phone every row keeps its lane id.
 
 ## Security
 
@@ -307,30 +330,30 @@ Each phase is one PR of at most about 1,000 changed lines, tests included. Line 
 | 1 | Foundation, landed: read-only open, `SchemaGen`, `StatusOf`, the `events_lane` index, the snapshot | 900 |
 | 2 | The Decision model, landed in #287: `dash.Decision` from `AttentionFrom`, memory and side findings, the risk table, the confidence rules, `Owes`. No HTML. The deltas listed under Decisions come back to it in 3b and 4 | 900 |
 | 3a | Server shell, landed in #299: login, cookie, Host and Origin checks, headers, layout and tabs, mobile-first CSS, `/stream`, the leader poll, `ak dash` | 900 |
-| 3b | Read-only Decisions tab, plus the status strip, banners and the 2 second `/stream` ping on every page: the three groups, cards, bars, quoted text, PR read ages, the badges, the merge rule's facts on the card ("PR review pending" until P1 to P3 land) | 700 |
-| 4 | Decision actions: `Decision`, `AtMove`, the `dash` source, `dash_guards`, `CheckCommand`, buttons from `lane.Table`, nonces, POST-redirect-GET, the card's action states, free input, send-back as a steer on a followed lane and as `follow` with a note on a done one, the discard step | 1,000 |
+| 3b | Read-only Decisions tab, plus the status strip, banners and the 2 second `/stream` ping on every page: the three groups, cards, bars, quoted text, PR read ages, the badges, the merge rule's facts on the card ("PR review pending" until R1 to R3 land), and the shell changes listed under Decisions | 700 |
+| 4 | Decision actions: `Decision`, `AtMove`, the `dash` source, `dash_guards`, `CheckCommand`, buttons from `lane.Table`, nonces, POST-redirect-GET, the card's action states, free input, send-back as a steer on a followed lane and as `follow` with a note plus a steer round on a done one, the discard step | 1,000 |
 | 5 | Memory tab and memory cards' actions, `memory.Restore`, the stale guard | 700 |
 | 6 | Lanes tab: the flow board, the lane page with its action bar and Recent block, owes on each card | 800 |
 | 7 | Admin tab (P1): supervisor with the last tick, workers, failures, outbox | 600 |
-| P1 | Prerequisite of the merge recommendation and its tracking: structured review findings stored per PR head (verdict, blocking, should-fix and nit counts, reviewed head) | 500 |
-| P2 | Prerequisite: a PR review lane queued automatically on each new head of a delivered PR, with its findings sent back to the dev lane until a round comes back clean | 700 |
-| P3 | Prerequisite: a record of which skill each run used, so the rule can check that `review-pr` ran | 400 |
-| 7b | After P1 to P3. Merge recommendation and its record: the rule, `merge_recs`, the supervisor's writes and outcome reads, `-fixes` on submit, the Admin count and misses | 700 |
+| R1 | Prerequisite of the merge recommendation and its tracking: structured review findings stored per PR head (verdict, blocking, should-fix and nit counts, reviewed head) | 500 |
+| R2 | Prerequisite: a PR review lane queued automatically on each new head of a delivered PR, with its findings sent back to the dev lane until a round comes back clean. Whether it may post, its round budget and whether it forces following are open (see Open questions) | 700 |
+| R3 | Prerequisite: a record of which skill each run used (`run_skills`), so the rule can check that `review-pr` ran. The record comes only from the kernel or the harness's own hook when the skill loads, never from anything the review worker writes, says or reports | 400 |
+| 7b | After R1 to R3. Merge recommendation and its record: the rule, `merge_recs`, the supervisor's writes and outcome reads, the merge commit from the PR read, 14 days of base-branch reads after a lane closes, `-fixes` on submit, the Admin buckets and misses | 700 |
 | 8a | App panels (later): the `panel` package and factory PR health | 700 |
 | 8b | Cost (later): `runs.transcript`, the reader, the price table | 700 |
 | 9 | User docs | 300 |
 
-Each UI phase (3b and every later one that renders a page) starts from a mock the user approved. Decisions, Memory, Lanes and Admin all have one in [mocks](mocks/README.md). The supervisor's `supervisor_heartbeat` is a separate change, and until it lands the strip reads "last tick unknown". Phases 1 to 4 give a working Decisions page, and each later phase stands alone. A desktop timeline on the lane page could follow as its own phase. Phase 8a needs `Manifest` from app platform phase A1.
+Each UI phase (3b and every later one that renders a page) starts from a mock the user approved. Decisions, Memory, Lanes and Admin all have one in [mocks](mocks/README.md). Phases 1 to 4 give a working Decisions page, and each later phase stands alone. A desktop timeline on the lane page could follow as its own phase. Phase 8a needs `Manifest` from app platform phase A1.
 
 ## Tests
 
 - **Opening and snapshot.** Writes fail through the read handle, even after `PRAGMA query_only = 0`. Each open failure gets its message. The `SchemaGen` hash test. With everything in scope, `StatusOf` plus `AttentionFrom` match `Status` and `Attention` item for item. With 5,000 closed lanes the query count doesn't grow with history. An old closed lane whose PR is still read still shows its card.
-- **Decisions.** Every attention kind maps to a card in exactly one group, and a paused lane doesn't. A lane with both `merge_ready` and `review` gets one card. Inside a group the longest-blocked card comes first. The red count is the first group's size. A worker's recommended option is never `checked`, and a kernel or judge one is. A PR read older than 15 minutes, or a failed one, caps a confidence bar at unknown. Every action maps to exactly one risk row. A worker question saying "high confidence, recommended" renders that quoted, with `RecBy` "worker" and confidence unknown. A judge verdict at `high` doesn't raise a delivering option above its checks and review. A kernel question shows no free-text box. A `merge_ready` card's merge link doesn't raise the card's risk bar. The merge rule recommends merge only when every fact holds, and each failing fact alone removes the recommendation and names what's missing. A clean review of an older head, a review that isn't `review-pr`, a run with no skill record, one should-fix finding, or the kernel's pre-delivery review alone each leaves no recommendation. Nits don't. Worker text never changes the rule's result. Send-back is a steer on a following lane and a `follow` with a note on a done lane with follow off, and both are medium. A `judge` or `unread` item on a done, closed or failed lane lands outside Blocking a lane.
-- **Merge recommendations.** One `merge_recs` row per lane and head where the rule first holds. Each outcome row in the table is read correctly, and a revert or `-fixes` lane within 14 days turns a right one wrong. The Admin count matches the rows.
+- **Decisions.** Every attention kind maps to a card in exactly one group, and a paused lane doesn't. A lane with both `merge_ready` and `review` gets one card. Inside a group the longest-blocked card comes first. The red count is the first group's size. A worker's recommended option is never `checked`, and a kernel or judge one is. A PR read older than 15 minutes, or a failed one, caps a confidence bar at unknown. Every action maps to exactly one risk row. A worker question saying "high confidence, recommended" renders that quoted, with `RecBy` "worker" and confidence unknown. A judge verdict at `high` doesn't raise a delivering option above its checks and review. A kernel question shows no free-text box. A `merge_ready` card's merge link doesn't raise the card's risk bar. The merge rule recommends merge only when every fact holds, and each failing fact alone removes the recommendation and names what's missing. A clean review of an older head, a review that isn't `review-pr`, a run with no skill record, one should-fix finding, or the kernel's pre-delivery review alone each leaves no recommendation. An outstanding changes request alone leaves none too. Nits don't. Worker text never changes the rule's result. Send-back is a steer on a following lane and a `follow` with a note on a done lane with follow off, both medium, and an end-to-end test sees the worker run on the note in both cases. A `judge` or `unread` item on a done, closed, failed or cancelled lane lands outside Blocking a lane, and a side-finding `judge` item lands in Housekeeping on any lane.
+- **Merge recommendations.** One `merge_recs` row per lane and head where the rule first holds. Each outcome row in the table is read correctly, and a revert or `-fixes` lane within 14 days turns a merged one wrong. A revert found on the base branch after the lane closed counts. Every row is in exactly one Admin bucket, and the counts match the rows.
 - **Actions.** Answering question A after chat answered it and the worker asked B is rejected, and B stays open. A pause on a lane that parked meanwhile is rejected. An old leader disables buttons. Two quick clicks and a retry make one event. Every button is a command whose `lane.Table` rule has actor `Captain`, or is Steer or Redrive. The discard step names the branch and worktree. An end-to-end test in `cmd/ak` answers a question and sees the lane requeue and run.
 - **Memory.** Forget archives, restore brings the text back under a new id, and nothing is deleted. `TestRestoreWorkerNote`: restoring a forgotten worker note brings it back unreviewed, still the worker's and quoted, rated medium, and absent from the next brief until confirmed. An edit after a revise or a tier change from the CLI is refused and changes nothing. A worker using the note doesn't trip the guard.
 - **Security and escaping.** Missing or wrong credentials, `Host` or `Origin` get 403 and insert nothing. A server with the cookie can read but not act. `-open` puts no token in argv. Hostile text (`<script>`, `javascript:`, markdown, ANSI) renders escaped inside `blockquote.untrusted` everywhere. A lint fails any template using `template.HTML`.
-- **Status.** With no ping for 5 seconds the strip turns amber, and after 30 it reads "offline", the dark banner shows and the buttons go off. A heartbeat older than 60 seconds reads "supervisor stuck" in amber. Nothing red shows outside a blocking card, its count, column or badge. Each banner shows for its state on every page.
+- **Status.** With no ping for 5 seconds the strip turns amber, and after 30 it reads "offline", the dark banner shows and the buttons go off. A heartbeat older than `StuckAfter` reads "supervisor stuck" in amber, and no heartbeat reads "last tick unknown". Nothing red shows outside a blocking card, its count, column or badge. Each banner shows for its state on every page.
 - **Small screens.** Every page has the viewport tag. At 390 px no page scrolls sideways and every control is at least 44 px tall. A CSS lint fails a `:hover` rule that changes `display` or `visibility`. At a phone's width the board's columns stack into one list. Every lane lands in exactly one column or the folded list, never both: a closed lane whose PR merged is under merged, a lane waiting on the judge is under review, a following lane with a dead event is under blocked on you, a lane you paused is under stopped by you, and a lane whose question the judge holds is under review. The lane page shows exactly the buttons `lane.Table` allows for its state. With follow off, a delivered lane sits under PR open while its PR is open and moves to merged once a read says `MERGED`.
 - **The tick.** A wrapping driver fails on any write or `BEGIN IMMEDIATE` through the read handle.
 
@@ -351,3 +374,11 @@ Remote access, more than one user, a phone channel, editing repo settings or pre
 - Should the supervisor record each notification's outcome, and the event id and failure on an effect row, so the outbox can say "delivered" or "failed"?
 - Should presence move onto the event path so the dashboard can change it?
 - Should `ak status` render from the same snapshot as the page?
+
+These are user decisions pending. Each has a recommendation, and the spec follows it until you decide:
+
+- **(a) Failed lanes and dead events as blocking.** You said done, closed and failed lanes never count as blocking. The spec applies that to `judge` and `unread` items, but a `failed` item and a `dead` event still go to Blocking a lane. Recommendation: keep both blocking. A failed lane and a dead event each stop work that only you can restart, which is what red means. Only items that wait on a lane that's already finished drop out.
+- **(b) The merge recommendation on a followed lane.** A `merge_ready` item can sit on a `following` lane while the kernel still acts on the PR, and `Owes` already says the forge, not you. Recommendation: show the card in Ready for you with the facts, but no recommendation while the lane follows, and say "the kernel is still following this PR".
+- **(c) R2's scope.** Whether the PR review lane may post its findings on the PR, how many rounds it gets, and whether it turns following on. Recommendation: it doesn't post (findings go to the dev lane only), it shares the lane's fix-round budget, and it requires following, since only a followed lane sends findings back.
+- **(d) Steers unrelated to quality.** A steer after the recommendation counts as wrong even when it only adds scope. Recommendation: count only send-back from the merge card as wrong, and record other steers as "steered" without counting them either way.
+- **(e) Send-back on a failed lane's `merge_ready` card.** The forge raises no new verdict for a failed lane (`internal/supervisor/forge.go:489`), but one raised earlier can still show. There a steer only queues the note until the lane next runs (`internal/supervisor/captain.go:807-822`), and `follow` only turns following on for a later delivery. Recommendation: send-back there is a steer plus Retry in one action, medium, so the worker runs on the note at once.

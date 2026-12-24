@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Pages"><a href="decisions.html">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -31,7 +31,7 @@
     <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
     <dt>Dash guards</dt><dd><span class="ok">written</span> · <code>41:1</code></dd>
   </dl>
-  <div class="note">The process is alive but hasn't finished a tick in 3 minutes. Cleanup's landed check can hold a tick that long. Actions queue until the tick ends. Past 60 seconds the strip reads "supervisor stuck", still amber.</div>
+  <div class="note">The process is alive but hasn't finished a tick in 3 minutes. Cleanup's landed check can hold a tick that long. Actions queue until the tick ends. Past 60 seconds, or three tick intervals when that is longer, the strip reads "supervisor stuck", still amber.</div>
 </div>
 <div class="card degraded">
   <div class="kind">State: no supervisor</div>
@@ -59,7 +59,7 @@
   <div class="kind">State: guards not written</div>
   <dl class="facts">
     <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
-    <dt>Last tick</dt><dd>unknown · this supervisor writes no heartbeat</dd>
+    <dt>Last tick</dt><dd>unknown · this supervisor records no heartbeat, so it is never called stuck</dd>
     <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
     <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
     <dt>Dash guards</dt><dd><span class="off">not written</span></dd>
@@ -92,7 +92,7 @@
 </table>
 <table class="stack next"><tr><th>Dead event</th><th>Lane</th><th>Error</th><th></th></tr>
 <tr><td data-label="Dead event">16588 · <code>kernel.deliver</code><br><span class="small">3 attempts · 25m ago</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo</td>
-<td data-label="Error"><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><div class="actions"><button>Redrive</button><a class="btn" href="decisions.html#dead:16588:1766561100">Its card</a></div></td></tr>
+<td data-label="Error"><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><div class="actions"><button class="danger">Redrive</button><a class="btn" href="decisions.html#dead:16588:1766561100">Its card</a></div></td></tr>
 </table>
 <p class="note">Redriving <code>kernel.deliver</code> is high risk, since it pushes. The card on Decisions shows both bars.</p></section>
 
@@ -112,8 +112,9 @@
 <div class="card">
   <dl class="facts">
     <dt>Made</dt><dd>23, each by rule on one lane and head, after a clean <code>review-pr</code> round</dd>
-    <dt>Merged as recommended</dt><dd>19 · 1 still open</dd>
-    <dt>Wrong</dt><dd>3 of 22 settled (14%)</dd>
+    <dt>Held up</dt><dd>18 merged at the recommended head, with no revert or fix lane in the 14 days after</dd>
+    <dt>Wrong</dt><dd>3 · 14% of the 21 settled</dd>
+    <dt>Not settled</dt><dd>2 · 1 PR still open, 1 merged 5 days ago and still inside its 14 days</dd>
   </dl>
 </div>
 <table class="stack next"><tr><th>Lane</th><th>Head</th><th>Outcome</th><th class="hide-sm">When</th><th class="hide-sm">Inputs that held</th></tr>
@@ -130,4 +131,6 @@
 </div></section>
 
 <p class="note">Mock data. Activity lines and errors come from workers and the forge, so they render quoted and labelled.</p>
-</main></body></html>
+</main>
+<footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>
+</body></html>

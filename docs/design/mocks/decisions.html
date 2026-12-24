@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Pages"><a href="decisions.html" aria-current="page">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions<span class="count">3<span class="sr"> blocking a lane</span></span><span class="count quiet">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -67,7 +67,7 @@ FAIL	mai/loader	1.84s</blockquote>
     <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
     <textarea id="d1-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><button>Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  <div class="actions"><button class="danger">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
 </article>
 
 </div></section>
@@ -132,8 +132,9 @@ FAIL	mai/loader	1.84s</blockquote>
     <li class="opt rec"><div class="body">Review the diff, then merge it on GitHub <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
       <ul class="facts" aria-label="The merge rule's facts">
         <li><span class="ok">✓</span> PR review round 1 on 3f9c1e2 ran <code>review-pr</code> (review lane <span class="lid">l5a0c93</span>): 0 blocking, 0 should-fix, 2 nits</li>
-        <li><span class="ok">✓</span> required CI green on 3f9c1e2</li>
-        <li><span class="ok">✓</span> no open question, unread steer or failed gate</li>
+        <li><span class="ok">✓</span> CI is green on 3f9c1e2</li>
+        <li><span class="ok">✓</span> no open question, no open steer and no failed gate</li>
+        <li><span class="ok">✓</span> no outstanding changes request on the PR</li>
         <li><span class="ok">✓</span> PR read 1m ago</li>
         <li><span class="ok">✓</span> mergeable, no conflict</li>
       </ul>
@@ -162,7 +163,7 @@ FAIL	mai/loader	1.84s</blockquote>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing checks a note's text</span>
   </div>
   <blockquote class="untrusted" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
-  <div class="actions"><button>Confirm</button><button>Revise</button><button class="danger">Forget</button></div>
+  <div class="actions"><button>Confirm</button><button>Revise</button><button>Forget</button></div>
   <p class="note">Forget archives the note. Restore brings it back.</p>
 </article>
 
@@ -284,7 +285,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="meta"><span class="lid">l493cdf</span> · PR #279 · head 3f9c1e2 · <span class="read">PR read 1m ago</span></div>
   <ul class="facts" aria-label="The merge rule's facts">
     <li><span class="warn">✗</span> <b>No merge recommendation:</b> review round 2: 1 blocking, 2 should-fix, sent back</li>
-    <li><span class="ok">✓</span> required CI green on 3f9c1e2</li>
+    <li><span class="ok">✓</span> CI is green on 3f9c1e2</li>
   </ul>
 </article>
 
@@ -302,8 +303,13 @@ FAIL	mai/loader	1.84s</blockquote>
   <h3 class="title" id="t-s7">Record which captain session drives the kernel</h3>
   <div class="meta"><span class="lid">l493cdf</span> · PR #279 · <span class="read stale">last 3 PR reads failed</span></div>
   <div class="bars"><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the last 3 PR reads failed</span></div>
+  <ul class="facts" aria-label="The merge rule's facts">
+    <li><span class="warn">✗</span> <b>No merge recommendation:</b> the last 3 PR reads failed, so the kernel can't check the PR's facts</li>
+  </ul>
   <blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
 </article>
 
 </div>
-</main></body></html>
+</main>
+<footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>
+</body></html>
