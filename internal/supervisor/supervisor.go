@@ -66,6 +66,11 @@ type Config struct {
 	DeliverTimeout  time.Duration
 	AllowUnverified bool // launch harness versions outside the verified range
 
+	// Opened, when set, runs as soon as Open has bumped the leader epoch,
+	// before the slower parts of opening, so a record it writes is there
+	// about as soon as the leader lock is.
+	Opened func(q store.Q, epoch int64) error
+
 	// NotifyCmd, when set, runs through /bin/sh at most once per new
 	// attention item with the item as JSON on stdin, for at most
 	// NotifyTimeout. Items still queued when the process dies are not sent.
@@ -275,6 +280,13 @@ func Open(cfg Config) (*Supervisor, error) {
 		s.Close()
 		lk.Release()
 		return nil, err
+	}
+	if cfg.Opened != nil {
+		if err := cfg.Opened(s.DB, epoch); err != nil {
+			s.Close()
+			lk.Release()
+			return nil, err
+		}
 	}
 	// Captain tools say whether a notification can reach the user away, and
 	// that this leader holds silent items back in away and quiet modes. The
@@ -516,6 +528,9 @@ func (sv *Supervisor) HarnessNames() []string {
 }
 
 func (sv *Supervisor) logf(format string, args ...any) { sv.cfg.Log.Printf(format, args...) }
+
+// Epoch is the leader epoch this supervisor took when it opened.
+func (sv *Supervisor) Epoch() int64 { return sv.epoch }
 
 func (sv *Supervisor) now() int64 { return sv.cfg.Clock() }
 

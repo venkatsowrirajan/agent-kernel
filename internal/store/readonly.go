@@ -68,11 +68,27 @@ func (e *SchemaGenError) Error() string {
 // write and another schema generation are ErrNoDatabase, ErrReadOnlyDir and
 // a *SchemaGenError.
 func OpenReadOnly(path string) (*Store, error) {
+	s, err := OpenPeek(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkSchemaGen(s.DB); err != nil {
+		s.Close()
+		return nil, readOnlyErr(path, err)
+	}
+	return s, nil
+}
+
+// OpenPeek is OpenReadOnly for a database of any schema generation. It is
+// for the few records every ak since the leader table writes the same way,
+// like the leader and meta rows, read by an ak that must not upgrade the
+// database under the supervisor that runs it.
+func OpenPeek(path string) (*Store, error) {
 	db, err := sql.Open(readOnlyDriver, fileURI(path)+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)")
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSchemaGen(db); err != nil {
+	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, readOnlyErr(path, err)
 	}

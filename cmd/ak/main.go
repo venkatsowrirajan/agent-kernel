@@ -48,7 +48,11 @@ const usage = `usage: ak <command> [flags] [args]
 Captain:
   adopt REPO PR             enroll an open PR on its own branch (no forks)
   approve-replies LANE ID... approve selected queued PR replies
-  supervise [-harness H]    run the supervisor (holds the leader lock)
+  supervise [-harness H]    run the supervisor (holds the leader lock); SIGUSR1
+                            restarts it in place on $AK_HOME/bin/ak
+  supervise -restart        ask the running supervisor to restart in place on
+                            $AK_HOME/bin/ak, and wait until it has
+  backup [-o PATH]          write a consistent copy of ak.db (default: beside it)
   submit -repo DIR [-base B] [-deliver pr|push|local|no-mistakes] [-check CMD]...
          [-harness H] [-model ID] [-effort LEVEL]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
@@ -263,6 +267,8 @@ func main() {
 		err = dashCmd(args)
 	case "version":
 		err = versionCmd()
+	case "backup":
+		err = backupCmd(args)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -274,6 +280,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ak:", clean(err.Error()))
 		if errors.Is(err, worker.ErrStale) {
 			os.Exit(3)
+		}
+		var ec *exitCodeError
+		if errors.As(err, &ec) {
+			os.Exit(ec.code)
 		}
 		os.Exit(1)
 	}
@@ -411,8 +421,8 @@ func attach(h string, r *store.Run) (cmd, detach string) {
 	return b.Attach(r.SessionName), "Ctrl-b d"
 }
 
-func supervise(args []string) error {
-	fs := flag.NewFlagSet("supervise", flag.ExitOnError)
+func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, opened func()) error {
+	fs := flag.NewFlagSet("supervise", flag.ContinueOnError)
 	interval := fs.Duration("interval", 2*time.Second, "tick interval")
 	defLive, envErr := envMaxLive()
 	maxLive := fs.Int("max-live", defLive, fmt.Sprintf("lanes running at once (default $AK_MAX_LIVE, else %d)", supervisor.DefaultMaxLive))
@@ -432,7 +442,17 @@ func supervise(args []string) error {
 	deliverTimeout := fs.Duration("deliver-timeout", 5*time.Minute, "how long one delivery's git and gh calls may take, under the 10m event claim")
 	prepTimeout := fs.Duration("prep-timeout", supervisor.DefaultPrepTimeout, "how long making one lane's worktree (fetches and checkout) may take")
 	followEvery := fs.Duration("follow-every", 3*time.Minute, "how often the kernel reads each PR it follows")
-	fs.Parse(args)
+	restart := fs.Bool("restart", false, "ask the running supervisor to restart itself in place on the build in $AK_HOME/bin, and wait until it has")
+	restartWait := fs.Duration("restart-wait", 2*time.Minute, "with -restart, how long to wait")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if *restart {
+		return restartCmd(home(), *restartWait)
+	}
 	explicit := false
 	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "max-live" })
 	switch {
@@ -507,40 +527,77 @@ func supervise(args []string) error {
 		return fmt.Errorf("default harness %q is not available, choose claude-code, copilot or agy and install its binary", *harness)
 	}
 	harnesses = others
-	sv, err := supervisor.Open(supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary,
+	cfg := supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary,
 		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, AllowUnverified: *allow,
 		NotifyCmd: *notifyCmd, NotifyTimeout: *notifyTimeout, DeliverTimeout: *deliverTimeout,
 		PrepTimeout: *prepTimeout, Board: &session.Board{Socket: os.Getenv("AK_BOARD_SOCKET"), Private: homeTag(h)},
 		Herdr:       herdrBoard(h, bs),
-		FollowEvery: max(int64(followEvery.Seconds()), 1)})
+		FollowEvery: max(int64(followEvery.Seconds()), 1)}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	for {
+		next, err := superviseOnce(ctx, cfg, ad, primary, harnesses, *interval, *maxLive, *claudeBin, bin, *gh, restartErr, usr1, opened)
+		if next == "" || err != nil {
+			return err
+		}
+		// The pid, environment, working directory and log descriptors stay;
+		// only the binary changes. The new image opens the store (upgrading
+		// it), takes the leader lock again and adopts the live workers.
+		// The new image goes back to this build if it can't start.
+		fmt.Fprintf(os.Stderr, "ak: restarting in place on %s\n", next)
+		err = writeRestartNote(h, restartNote{From: self})
+		if err == nil {
+			err = syscall.Exec(next, os.Args, os.Environ())
+			os.Remove(restartNotePath(h))
+		}
+		restartErr = fmt.Sprintf("restart failed: exec %s: %v", next, err)
+		fmt.Fprintf(os.Stderr, "ak: %s; carrying on with %s\n", restartErr, self)
+	}
+}
+
+// superviseOnce opens the supervisor, runs it and closes it. It returns the
+// build to restart on when a SIGUSR1 asked for one. restartErr is why the
+// last restart failed, recorded for ak supervise -restart.
+func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapter, primary adapter.Adapter,
+	harnesses []adapter.Adapter, interval time.Duration, maxLive int, claudeBin, bin, gh, restartErr string,
+	usr1 <-chan os.Signal, opened func()) (string, error) {
+	h := cfg.Home
+	cfg.Opened = func(q store.Q, epoch int64) error {
+		if err := writeRestart(q, restartRecord{Epoch: epoch, PID: os.Getpid(), Build: cfg.AKBin, Error: restartErr}); err != nil {
+			return fmt.Errorf("record restart: %w", err)
+		}
+		return nil
+	}
+	sv, err := supervisor.Open(cfg)
 	var held *lock.HeldError
 	if errors.As(err, &held) && held.Owner != nil {
-		return fmt.Errorf("another supervisor holds %s (pid %d on %s)", supervisor.LockPath(h), held.Owner.PID,
+		return "", fmt.Errorf("another supervisor holds %s (pid %d on %s)", supervisor.LockPath(h), held.Owner.PID,
 			held.Owner.Host)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer sv.Close()
-	devlane.UseAccounts(sv.S.DB, *gh)
+	opened()
+	devlane.UseAccounts(sv.S.DB, gh)
 	where := "tmux -L " + homeTag(h)
 	if hc, ok := ad.Backend.(session.Hc); ok {
 		where = "hc session " + hc.Session
 	}
 	lanes := "lanes"
-	if *maxLive == 1 {
+	if maxLive == 1 {
 		lanes = "lane"
 	}
-	fmt.Fprintf(os.Stderr, "ak: supervising %s (%s), up to %d live %s\n", h, where, *maxLive, lanes)
+	fmt.Fprintf(os.Stderr, "ak: supervising %s (%s), up to %d live %s\n", h, where, maxLive, lanes)
 	fmt.Fprintf(os.Stderr, "ak: default harness: %s\n", primary.Name())
-	if primary.Name() == "claude-code" && *claudeBin != "claude" {
+	if primary.Name() == "claude-code" && claudeBin != "claude" {
 		fmt.Fprintf(os.Stderr, "ak: workers start through %s\n", bin)
 	}
 	if primary.Name() == "claude-code" {
 		switch names := ad.LoginEnvNames(); {
 		case len(names) > 0:
 			fmt.Fprintf(os.Stderr, "ak: workers get %s from this environment\n", strings.Join(names, " "))
-		case *claudeBin == "claude":
+		case claudeBin == "claude":
 			fmt.Fprintln(os.Stderr, "ak: no login variables in this environment; workers rely on a stored claude login")
 		default:
 			fmt.Fprintln(os.Stderr, "ak: no login variables in this environment; workers rely on the launcher or a stored claude login")
@@ -554,9 +611,7 @@ func supervise(args []string) error {
 			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness copilot start through %s\n", a.Bin)
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	return sv.Run(ctx, *interval)
+	return runUntilRestart(ctx, sv, interval, h, cfg.AKBin, usr1)
 }
 
 func submit(args []string) error {
