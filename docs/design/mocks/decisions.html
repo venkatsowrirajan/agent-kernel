@@ -2,15 +2,15 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span> <span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
-<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
 <div class="toolbar"><h1>Decisions</h1>
   <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 9</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 3</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span></div>
 
-<section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane<span class="count">2<span class="sr"> cards</span></span></h2>
+<section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane <span class="count">2<span class="sr"> cards</span></span></h2>
 <p class="small">A lane waits on each of these. Longest blocked first.</p>
 <div class="grid">
 
@@ -49,7 +49,7 @@
 
 </div></section>
 
-<section class="group" aria-labelledby="g-ready"><h2 id="g-ready">Ready for you (PRs)<span class="count quiet">4<span class="sr"> cards</span></span></h2>
+<section class="group" aria-labelledby="g-ready"><h2 id="g-ready">Ready for you (PRs) <span class="count quiet">4<span class="sr"> cards</span></span></h2>
 <p class="small">No lane waits on these, but each is yours to do. Longest waiting first.</p>
 <div class="grid">
 
@@ -98,7 +98,7 @@
 </article>
 
 <article class="card" id="merge_ready:731" aria-labelledby="t-p1">
-  <div class="kind">PR ready for you · ready 12m</div>
+  <div class="kind">PR ready to merge · ready 12m</div>
   <h3 class="title" id="t-p1"><a href="lanes.html#lane">Record which captain session drives the kernel</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">l493cdf</a> · agent-kernel · claude · <a href="#">PR #279</a> · +412 −38 · head 3f9c1e2</div>
   <p class="small">Hypothetical: drawn on a done lane with follow off, which gets a PR review only if the PR review lane may run without following (c), and PR reads only with <code>judge.forge</code>. Under the recommended answers to (c) and (f) this card would sit on a following lane instead, and read the same apart from its meta line.</p>
@@ -128,7 +128,7 @@
 
 </div></section>
 
-<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping<span class="count quiet">3<span class="sr"> cards</span></span></h2>
+<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping <span class="count quiet">3<span class="sr"> cards</span></span></h2>
 <p class="small">Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red.</p>
 <div class="grid">
 
@@ -178,7 +178,7 @@ FAIL	mai/loader	1.84s</blockquote>
 <article class="card" id="memory:65" aria-labelledby="t-m1">
   <div class="kind">Memory note from a worker · 5m</div>
   <h3 class="title" id="t-m1">Note #65 for agent-kernel, unreviewed</h3>
-  <div class="meta">from <a class="lid" href="lanes.html#lane">lec22aa</a> · cites <span class="cite">internal/store/store.go:193</span>, which resolves on main · citations drawn for the look only, they wait for #276</div>
+  <div class="meta">from <a class="lid" href="lanes.html#lane">lec22aa</a> · cites <span class="cite">internal/store/store.go:178</span>, which resolves on main · citations drawn for the look only, they wait for #276</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> confirming puts a worker's words in every later brief in that repo</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing checks a note's text</span>
@@ -217,7 +217,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="banner off"><b>Lane and memory buttons are off.</b> The database is schema gen 6 and this ak is gen 7. Run <code>ak status</code> once to upgrade it. <a href="admin.html#supervisor">Supervisor</a></div>
 </div>
 
-<div class="mockcut">A kernel question, with the judge's pick pre-selected</div>
+<div class="mockcut">A kernel question, with the kernel rule's pick pre-selected</div>
 <p class="small">This lane is outside the shared snapshot, so the counts above don't include it.</p>
 <div class="variants">
 <article class="card blocking" id="question:4422" aria-labelledby="t-k1">
@@ -231,16 +231,15 @@ FAIL	mai/loader	1.84s</blockquote>
   <blockquote class="untrusted" data-who="reviewer's open blocking finding">tick.go:212 holds the store lock across the forge call.</blockquote>
   <fieldset class="kopts"><legend class="sr">Your answer</legend>
   <ul class="opts">
-    <li class="opt rec"><div class="body krow"><label><input type="radio" name="k1" checked> Give it N more rounds</label><input type="number" class="n" name="k1n" value="2" min="1" max="9" aria-label="N, the number of more rounds"> <span class="badge rec">recommended</span><span class="badge src">judge</span>
-      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts more review rounds</span><span class="bar"><span class="lbl">Confidence</span><span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> the judge picked it with high confidence</span></span></div></li>
+    <li class="opt rec"><div class="body krow"><label><input type="radio" name="k1" checked> Give it N more rounds</label><input type="number" class="n" name="k1n" value="2" min="1" max="9" aria-label="N, the number of more rounds"> <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
+      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts more review rounds</span><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the kernel's default for a review limit, not a read of this finding</span></span></div></li>
     <li class="opt"><label class="body krow"><input type="radio" name="k1"> Ship anyway
       <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers past open blocking review findings</span></span></label></li>
     <li class="opt"><label class="body krow"><input type="radio" name="k1"> Fail the lane
       <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> ends the lane as failed</span></span></label></li>
   </ul></fieldset>
-  <blockquote class="untrusted" data-who="judge's reason">The finding is a real lock-order bug the next round can fix.</blockquote>
   <div class="actions"><button class="primary">Answer</button></div>
-  <p class="note">A kernel question takes only its own options, so it has no text box.</p>
+  <p class="note">A kernel question takes only its own options, so it has no text box. The judge never sees a kernel question, so its pick is always the kernel rule's.</p>
 </article>
 </div>
 
@@ -290,7 +289,7 @@ FAIL	mai/loader	1.84s</blockquote>
 </article>
 
 <article class="card" aria-labelledby="t-s6">
-  <div class="kind">PR ready, PR read stale</div>
+  <div class="kind">PR green, PR read stale</div>
   <h3 class="title" id="t-s6">Record which captain session drives the kernel</h3>
   <div class="meta"><span class="lid">l493cdf</span> · PR #279 · <span class="read stale">PR read 2h ago</span></div>
   <div class="bars"><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the PR read is stale, the last good one was 2h ago</span></div>
@@ -301,17 +300,17 @@ FAIL	mai/loader	1.84s</blockquote>
 </article>
 
 <article class="card" aria-labelledby="t-s8">
-  <div class="kind">PR ready, review not clean</div>
+  <div class="kind">PR green, review not clean</div>
   <h3 class="title" id="t-s8">Record which captain session drives the kernel</h3>
   <div class="meta"><span class="lid">l493cdf</span> · PR #279 · head 3f9c1e2 · <span class="read">PR read 1m ago</span></div>
   <ul class="facts" aria-label="The merge rule's facts">
-    <li><span class="no">✗</span> <b>No merge recommendation:</b> review round 2: 1 blocking, 2 should-fix, sent back</li>
+    <li><span class="no">✗</span> <b>No merge recommendation:</b> review round 2 not clean (1 blocking, 2 should-fix), sending it back</li>
     <li><span class="ok">✓</span> CI is green on 3f9c1e2</li>
   </ul>
 </article>
 
 <article class="card" aria-labelledby="t-s9">
-  <div class="kind">PR ready, new head not reviewed yet</div>
+  <div class="kind">PR green, new head not reviewed yet</div>
   <h3 class="title" id="t-s9">Record which captain session drives the kernel</h3>
   <div class="meta"><span class="lid">l493cdf</span> · PR #279 · head abc1234 · <span class="read">PR read 1m ago</span></div>
   <ul class="facts" aria-label="The merge rule's facts">
@@ -320,7 +319,7 @@ FAIL	mai/loader	1.84s</blockquote>
 </article>
 
 <article class="card" aria-labelledby="t-s7">
-  <div class="kind">PR ready, PR read failing</div>
+  <div class="kind">PR green, PR read failing</div>
   <h3 class="title" id="t-s7">Record which captain session drives the kernel</h3>
   <div class="meta"><span class="lid">l493cdf</span> · PR #279 · <span class="read stale">last 3 PR reads failed</span></div>
   <div class="bars"><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the last 3 PR reads failed</span></div>

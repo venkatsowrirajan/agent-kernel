@@ -2,10 +2,10 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span> <span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
-<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
 <div class="toolbar"><h1>Admin</h1></div>
 <ul class="jumps" aria-label="On this page"><li><a href="#supervisor">Supervisor</a></li><li><a href="#workers">Workers (6)</a></li><li><a href="#failures">Failures (3)</a></li><li><a href="#outbox">Outbox (1 not finished)</a></li><li><a href="#recs">Merge recommendations</a></li><li><a href="#cost">Cost</a></li></ul>
@@ -86,11 +86,11 @@
 <p class="note">On a phone each row is a card: lane title and id, busy state with the last hook's age, the activity line and who owes the next move. With no supervisor, this heading reads "Workers, as the last supervisor recorded them".</p></section>
 
 <section id="failures"><h2>Failures</h2>
-<table class="stack"><tr><th>Failed lane</th><th class="hide-sm">Repo</th><th>Reason</th><th class="hide-sm">When</th><th></th></tr>
+<table class="stack"><tr><th>Failed lane</th><th class="hide-sm">Repo</th><th>Reason</th><th class="hide-sm">When</th><th><span class="sr">Actions</span></th></tr>
 <tr><td data-label="Failed lane">Migrate the loader to Arrow<br><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a></td><td class="hide-sm">mai-data-pipelines</td>
 <td data-label="Reason">checks failed 3 times</td><td class="hide-sm">40m ago</td><td><div class="actions"><button>Retry</button><a class="btn" href="lanes.html#lane-failed">Open lane</a></div></td></tr>
 </table>
-<table class="stack next"><tr><th>Dead event</th><th>Lane</th><th>Error</th><th></th></tr>
+<table class="stack next"><tr><th>Dead event</th><th>Lane</th><th>Error</th><th><span class="sr">Actions</span></th></tr>
 <tr><td data-label="Dead event">16612 · <code>kernel.checked</code><br><span class="small">3 attempts · 15m ago · the lane waits on it</span></td><td data-label="Lane">Move CheckCommand out of Send<br><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel</td>
 <td data-label="Error"><blockquote class="untrusted" data-who="error">database is locked (SQLITE_BUSY) after 2000 ms</blockquote></td><td><div class="actions"><button>Redrive</button><a class="btn" href="decisions.html#dead:16612:1766562600">Its card</a></div></td></tr>
 <tr><td data-label="Dead event">16588 · <code>kernel.thread_reply</code><br><span class="small">3 attempts · 25m ago · the lane keeps working</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo</td>
