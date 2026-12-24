@@ -1,6 +1,7 @@
 package captain
 
 import (
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 // evidence the tools show.
 func TestCheckTools(t *testing.T) {
 	home, repo, s := kernel(t)
+	unregister(t, s)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
 
 	c.ok("repo_checks", map[string]any{"repo": repo}, "repo "+repo, "saved setting: none", "a new lane runs: no checks (none detected)")
@@ -55,7 +57,13 @@ func TestReviewTools(t *testing.T) {
 	home, repo, s := kernel(t)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
 
-	c.ok("repo_checks", map[string]any{"repo": repo}, "review: off, except for lanes that ask for one")
+	// The fixture repo turns review off. A repo with no review setting has
+	// it on: the quality floor.
+	c.ok("repo_checks", map[string]any{"repo": repo}, "review: off, except for lanes that ask for one; this is below the quality floor")
+	if err := devlane.SaveRepoConfig(s, 1, repo, devlane.RepoConfig{NoChecks: true}); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("repo_checks", map[string]any{"repo": repo}, "review: on; a fresh worker reviews")
 	if out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "review": "maybe"}); !isErr || !strings.Contains(out, "on or off") {
 		t.Fatalf("bad review: %s", out)
 	}

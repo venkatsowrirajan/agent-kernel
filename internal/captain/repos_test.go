@@ -131,6 +131,7 @@ func TestRepoNameFromURL(t *testing.T) {
 func TestSubmitTaskByName(t *testing.T) {
 	home, repo, s := kernel(t)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
+	unregister(t, s)
 	c.ok("add_repo", map[string]any{"path": repo, "name": "app", "delivery": "local"}, "registered repo app.")
 	c.ok("submit_task", map[string]any{"repo": "app", "task": "add hello.txt"}, "queued lane", repo, "delivery local")
 	if out, isErr := c.call("submit_task", map[string]any{"repo": "app", "task": "x", "delivery": "pr"}); !isErr ||

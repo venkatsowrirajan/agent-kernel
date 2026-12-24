@@ -2,6 +2,7 @@ package captain
 
 import (
 	"fmt"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -381,6 +382,10 @@ func TestLaneNotesCleaned(t *testing.T) {
 // lane on the repo is told how many notes its worker gets.
 func TestMemoryOnLanes(t *testing.T) {
 	home, repo, s, ad := kernelAd(t)
+	// The fixture repo has no checks: off, so its lanes land without asking.
+	if err := devlane.SaveRepoConfig(s, 1, repo, devlane.RepoConfig{NoChecks: true, NoReview: true}); err != nil {
+		t.Fatal(err)
+	}
 	behave := ad.Behave
 	ad.Behave = func(r *stub.Run) {
 		if strings.Contains(r.Spec.Prompt, "LEARN") {
