@@ -1,0 +1,280 @@
+package dash
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed templates static
+var assets embed.FS
+
+// TokenTTL is how long the start token is good for.
+const TokenTTL = 2 * time.Minute
+
+// ActionHeader carries the action secret on every POST.
+const ActionHeader = "X-Ak-Dash"
+
+// Config is what a Server reads from. Zero fields take the defaults New
+// documents.
+type Config struct {
+	Leader  func() bool      // whether a supervisor holds the leader lock
+	Now     func() time.Time // default: time.Now
+	OnLogin func()           // runs once, after the start token is used
+}
+
+// Server is the dashboard's HTTP side and its live state. It only reads:
+// it never takes the leader lock, never opens a write handle and never ticks.
+type Server struct {
+	cfg  Config
+	addr *net.TCPAddr // where it listens
+	port int
+
+	cookie, action string // the read cookie's value and the action secret
+	pages          map[string]*template.Template
+	static         http.Handler
+
+	mu       sync.Mutex
+	token    string // the start token, "" once used
+	tokenEnd time.Time
+	leader   bool
+}
+
+// New makes a server for the address it listens on, with fresh secrets.
+func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
+	if cfg.Leader == nil {
+		cfg.Leader = func() bool { return false }
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	pages, err := parsePages()
+	if err != nil {
+		return nil, err
+	}
+	sub, err := fs.Sub(assets, "static")
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, addr: addr, port: addr.Port, pages: pages,
+		static: http.StripPrefix("/static/", http.FileServerFS(sub))}
+	for _, p := range []*string{&s.token, &s.cookie, &s.action} {
+		if *p, err = secret(); err != nil {
+			return nil, err
+		}
+	}
+	s.tokenEnd = cfg.Now().Add(TokenTTL)
+	return s, nil
+}
+
+func secret() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// LoginURL is the one-use address ak dash prints or opens.
+func (s *Server) LoginURL() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return "http://" + net.JoinHostPort(s.addr.IP.String(), strconv.Itoa(s.port)) + "/login?t=" + s.token
+}
+
+// CookieName is the read cookie's name. Cookies aren't scoped to a port, so
+// the port is in the name.
+func (s *Server) CookieName() string { return "ak_dash_" + strconv.Itoa(s.port) }
+
+// Listen binds addr, which must be a loopback address. localhost means
+// 127.0.0.1, so a resolver can't send it elsewhere. Port 80 is refused:
+// browsers leave it out of Host and Origin, which the checks need.
+func Listen(addr string) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("-addr %q: %w", addr, err)
+	}
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("-addr %q isn't a loopback address; ak dash serves only this machine (try 127.0.0.1:0)", addr)
+	}
+	refuse80 := fmt.Errorf("-addr %q: port 80 can't work, since browsers leave it out of Host and Origin; "+
+		"pick another port, or 0 for a free one", addr)
+	n, err := net.LookupPort("tcp", port) // 080 and "http" are 80 too
+	if err != nil {
+		return nil, fmt.Errorf("-addr %q: %w", addr, err)
+	}
+	if n == 80 {
+		return nil, refuse80
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(n)))
+	if err != nil {
+		return nil, err
+	}
+	if ln.Addr().(*net.TCPAddr).Port == 80 {
+		ln.Close()
+		return nil, refuse80
+	}
+	return ln, nil
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "+
+		"connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cache-Control", "no-store")
+
+	if !s.hostOK(r.Host) {
+		s.deny(w, "This address isn't the one ak dash serves. Open it as 127.0.0.1 or localhost with its port.")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+	case http.MethodPost:
+		if r.Header.Get("Origin") != "http://"+r.Host {
+			s.deny(w, "This request came from another page.")
+			return
+		}
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	switch {
+	case r.URL.Path == "/login":
+		// Only GET spends the token: a HEAD or a POST must not.
+		if r.Method != http.MethodGet {
+			h.Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.login(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/static/") && r.Method != http.MethodPost:
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r) // no directory listings
+			return
+		}
+		s.static.ServeHTTP(w, r)
+		return
+	}
+	if !s.cookieOK(r) {
+		s.deny(w, "Open the address ak dash printed when it started. A restarted ak dash prints a new one.")
+		return
+	}
+	if r.Method == http.MethodPost {
+		if !equal(r.Header.Get(ActionHeader), s.action) {
+			s.deny(w, "Actions need the page's script and the secret it got at login. Reload from the address ak dash printed.")
+			return
+		}
+		// No actions yet: they arrive with the Decisions tab's buttons.
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	s.render(w, "home", s.view())
+}
+
+// hostOK stops DNS rebinding: the Host must be a loopback name with our port.
+func (s *Server) hostOK(host string) bool {
+	h, p, err := net.SplitHostPort(host)
+	if err != nil || p != strconv.Itoa(s.port) {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) cookieOK(r *http.Request) bool {
+	c, err := r.Cookie(s.CookieName())
+	return err == nil && equal(c.Value, s.cookie)
+}
+
+func equal(a, b string) bool {
+	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	t := r.URL.Query().Get("t")
+	s.mu.Lock()
+	ok := equal(t, s.token) && s.cfg.Now().Before(s.tokenEnd)
+	if ok {
+		s.token = ""
+	}
+	s.mu.Unlock()
+	if !ok {
+		s.deny(w, "This login link was used already or is more than two minutes old. Restart ak dash for a new one.")
+		return
+	}
+	if s.cfg.OnLogin != nil {
+		s.cfg.OnLogin()
+	}
+	http.SetCookie(w, &http.Cookie{Name: s.CookieName(), Value: s.cookie, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode})
+	s.render(w, "login", struct {
+		Title  string
+		Secret string
+	}{"Signing in", s.action})
+}
+
+func (s *Server) deny(w http.ResponseWriter, why string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	s.render(w, "denied", struct{ Title, Why string }{"Not allowed", why})
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, data any) {
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	}
+	if err := s.pages[name].ExecuteTemplate(w, "page", data); err != nil {
+		fmt.Fprintf(w, "\n<p>ak dash couldn't render this page.</p>")
+	}
+}
+
+// LeaderEvery is how often Run asks whether a supervisor runs.
+const LeaderEvery = 2 * time.Second
+
+// Run polls the leader until ctx ends. It reads the lock's owner record and
+// never probes the flock.
+func (s *Server) Run(ctx context.Context) {
+	tick := time.NewTicker(LeaderEvery)
+	defer tick.Stop()
+	for {
+		s.Poll()
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// Poll is one turn of Run.
+func (s *Server) Poll() {
+	up := s.cfg.Leader()
+	s.mu.Lock()
+	s.leader = up
+	s.mu.Unlock()
+}

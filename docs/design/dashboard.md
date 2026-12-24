@@ -1,6 +1,6 @@
 # A local dashboard: `ak dash`
 
-**Status:** Proposed
+**Status:** Being built. Phase 1 (the foundation) and the first half of phase 3a (`ak dash`, login, cookie, Host and Origin checks, headers and the leader poll) are in. The read path (the `data_version` poll and snapshot), layout, tabs, CSS and `/stream` come next.
 **Author:** vsowrirajan
 
 ## What and why

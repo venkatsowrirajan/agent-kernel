@@ -1,0 +1,8 @@
+{{define "page"}}{{template "head" .}}<body>
+<header><strong>agent-kernel</strong>
+{{if .Leader}}<span>supervisor running</span>{{else}}<span>no supervisor running</span>{{end}}
+</header>
+<p>The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
+<main><p>The dashboard's pages come in a later version of ak dash. Until then, ak attention or chat lists what needs you.</p></main>
+<footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>
+</body></html>{{end}}
