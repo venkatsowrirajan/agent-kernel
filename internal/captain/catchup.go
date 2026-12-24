@@ -140,13 +140,27 @@ type Brief struct {
 	Captain *bearings.Captain `json:"captain_session,omitempty"`
 }
 
+// sections is every item list in the brief, for rewording each Next.
+func (b *Brief) sections() [][]BriefItem {
+	return [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
+		b.SideFindings, b.Replies, b.Waiting}
+}
+
 // ForJSON rewords each item's Next, which in text output follows the quoted
 // reason. Call it before ForCLI, which renames the show_lane it may add.
 func (b *Brief) ForJSON() {
-	for _, items := range [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
-		b.SideFindings, b.Replies, b.Waiting} {
+	for _, items := range b.sections() {
 		for i := range items {
 			items[i].Next = jsonNext(items[i].Next, items[i].quote != "")
+		}
+	}
+}
+
+// ForCLI names the ak command in each item's Next instead of the tool.
+func (b *Brief) ForCLI() {
+	for _, items := range b.sections() {
+		for i := range items {
+			items[i].Next = ForCLI(items[i].Next)
 		}
 	}
 }
@@ -816,7 +830,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 			c.tool("done_todo"))
 	}
 
-	waiting := len(b.Open) > 0 || readyTodos
+	waiting := len(b.Open) > 0 || len(b.Replies) > 0 || readyTodos
 	for _, it := range append(b.Landed[:len(b.Landed):len(b.Landed)], b.Stopped...) {
 		waiting = waiting || it.Next != ""
 	}

@@ -290,6 +290,10 @@ func TestThreadReplyRetiresWhenPREndsBeforeNextPoll(t *testing.T) {
 				if len(approval.ReplyIDs) != 1 {
 					t.Fatalf("expected one queued thread reply: %+v", approval)
 				}
+				if pending, err := PendingReplies(e.sv.S.DB, e.lane(l.ID)); err != nil ||
+					!strings.Contains(pending, "for thread thread-1 at head "+head+", then resolves it (") {
+					t.Fatalf("fix reply preview: %q: %v", pending, err)
+				}
 				// The worker's report started a PR read. Let it see the open PR
 				// and be taken, so no read can see the ended PR before the reply.
 				e.waitForge()

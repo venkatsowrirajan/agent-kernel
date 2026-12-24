@@ -60,17 +60,8 @@ func DescriptionReject(l *store.Lane) Reject {
 		name string
 		text *string
 	}{{"pr_title", l.PRTitle}, {"pr_body", bodyForWriting}} {
-		if field.text == nil {
-			continue
-		}
-		if strings.ContainsRune(*field.text, '\u2014') {
-			reasons = append(reasons, field.name+" contains an em-dash (U+2014)")
-		}
-		semicolon, parseErr := proseSemicolon(*field.text)
-		if parseErr != nil {
-			reasons = append(reasons, field.name+": "+parseErr.Error())
-		} else if semicolon {
-			reasons = append(reasons, field.name+" contains a semicolon in prose")
+		if field.text != nil {
+			reasons = append(reasons, writingReasons(field.name, *field.text)...)
 		}
 	}
 	if l.PRBody != nil && utf8.RuneCountInString(*l.PRBody) > PRBodyCap {
@@ -102,15 +93,21 @@ func markdownLines(text string) []string {
 // ReplyReasons applies the PR description's writing and internal-content
 // checks to a review thread reply, which posts under the same account.
 func ReplyReasons(l *store.Lane, field, reply string) []string {
+	return append(writingReasons(field, reply), internalDescriptionReasons(l, field, reply, nil)...)
+}
+
+// writingReasons are the user's writing rules: no em-dash, no semicolon
+// in prose.
+func writingReasons(field, text string) []string {
 	var reasons []string
-	if strings.ContainsRune(reply, '\u2014') {
+	if strings.ContainsRune(text, '\u2014') {
 		reasons = append(reasons, field+" contains an em-dash (U+2014)")
 	}
-	semicolon, err := proseSemicolon(reply)
+	semicolon, err := proseSemicolon(text)
 	if err != nil {
 		reasons = append(reasons, field+": "+err.Error())
 	} else if semicolon {
 		reasons = append(reasons, field+" contains a semicolon in prose")
 	}
-	return append(reasons, internalDescriptionReasons(l, field, reply, nil)...)
+	return reasons
 }

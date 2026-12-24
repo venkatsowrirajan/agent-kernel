@@ -1286,11 +1286,7 @@ func catchup(args []string) error {
 		return err
 	}
 	b.ForJSON()
-	for _, items := range [][]captain.BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Waiting} {
-		for i := range items {
-			items[i].Next = captain.ForCLI(items[i].Next)
-		}
-	}
+	b.ForCLI()
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(b)

@@ -864,3 +864,32 @@ func TestCatchUpReplyFailed(t *testing.T) {
 		t.Fatalf("redriven reply still listed: %+v: %v", b.Replies, err)
 	}
 }
+
+// A dead thread reply that is the only open item still asks the captain to
+// act, present or away, and the CLI names the ak command in its next step.
+func TestCatchUpReplyOnlyOpenItem(t *testing.T) {
+	reply := BriefItem{Event: 5, Text: "thread t1 not posted: HTTP 502", head: "thread t1 not posted",
+		quote: "HTTP 502", tool: true, WorkerWords: true, Next: "fix the cause, then redrive_event 5."}
+	for _, away := range []bool{false, true} {
+		b := newBrief("ann", 1000, "present")
+		b.Since = 900
+		b.Replies = []BriefItem{reply}
+		if away {
+			b.Mandates = []store.AwayMandate{{At: 900, Words: "Say hi."}}
+			b.Waiting = []BriefItem{reply}
+		}
+		out := (&Service{}).FormatBrief(b)
+		if !strings.Contains(out, "act on each item that needs them") || strings.Contains(out, "nothing needs them") {
+			t.Errorf("away=%v:\n%s", away, out)
+		}
+		b.ForJSON()
+		b.ForCLI()
+		for _, items := range [][]BriefItem{b.Replies, b.Waiting} {
+			for _, it := range items {
+				if !strings.Contains(it.Next, "ak redrive 5") || strings.Contains(it.Next, "redrive_event") {
+					t.Errorf("away=%v: next %q", away, it.Next)
+				}
+			}
+		}
+	}
+}
