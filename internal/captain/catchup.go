@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,18 +133,34 @@ type Brief struct {
 	Answered     []BriefItem         `json:"answered"`  // questions answered since
 	Judged       []BriefItem         `json:"judged"`    // the kernel's judge's decisions since
 	SideFindings []BriefItem         `json:"side_findings"`
+	// Replies are thread replies or resolves the kernel gave up on.
+	Replies []BriefItem `json:"pr_replies"`
 
 	Todos   []store.Todo      `json:"todos"`
 	Captain *bearings.Captain `json:"captain_session,omitempty"`
 }
 
+// sections is every item list in the brief, for rewording each Next.
+func (b *Brief) sections() [][]BriefItem {
+	return [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
+		b.SideFindings, b.Replies, b.Waiting}
+}
+
 // ForJSON rewords each item's Next, which in text output follows the quoted
 // reason. Call it before ForCLI, which renames the show_lane it may add.
 func (b *Brief) ForJSON() {
-	for _, items := range [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
-		b.SideFindings, b.Waiting} {
+	for _, items := range b.sections() {
 		for i := range items {
 			items[i].Next = jsonNext(items[i].Next, items[i].quote != "")
+		}
+	}
+}
+
+// ForCLI names the ak command in each item's Next instead of the tool.
+func (b *Brief) ForCLI() {
+	for _, items := range b.sections() {
+		for i := range items {
+			items[i].Next = ForCLI(items[i].Next)
 		}
 	}
 }
@@ -152,13 +169,13 @@ func (b *Brief) ForJSON() {
 func newBrief(user string, now int64, mode string) *Brief {
 	return &Brief{User: user, Now: now, Mode: mode, Landed: []BriefItem{}, Stopped: []BriefItem{},
 		Questions: []BriefItem{}, Open: []BriefItem{}, Running: []BriefItem{}, Answered: []BriefItem{},
-		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Todos: []store.Todo{}}
+		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Todos: []store.Todo{}, Replies: []BriefItem{}}
 }
 
 // Empty reports whether nothing happened, needs the user or runs.
 func (b *Brief) Empty() bool {
 	return len(b.Landed)+len(b.Stopped)+len(b.Questions)+len(b.Open)+len(b.Running)+len(b.Answered)+
-		len(b.Judged)+len(b.SideFindings)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
+		len(b.Judged)+len(b.SideFindings)+len(b.Replies)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
 }
 
 // CatchUp builds the catch-up. since is empty for the default start (see
@@ -347,8 +364,12 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		return err
 	}
 	landedWaiting := map[string]bool{}
+	deadReplies := map[int64]bool{} // dead thread replies, which Replies lists instead when it can
 	for _, it := range items {
 		if it.Event != nil {
+			if it.Event.Type == "kernel.thread_reply" {
+				deadReplies[it.Event.ID] = true
+			}
 			e := it.Event
 			bi := BriefItem{Kind: it.Kind, Event: e.ID, Text: supervisor.DeadText(e), At: e.DoneAt, Next: c.next(it),
 				WorkerWords: it.Note().WorkerWords, head: supervisor.DeadLead(e), quote: e.LastError, tool: true}
@@ -472,6 +493,30 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		}
 		b.Judged = append(b.Judged, bi)
 	}
+	// gh's error can echo the reply or the forge's text, so it's quoted.
+	replies, err := store.AuditSince(c.S.DB, after, supervisor.AuditReplyFailed)
+	if err != nil {
+		return err
+	}
+	// A redriven reply is no longer failed. One that went dead again lists
+	// once, with its newest failure: redrive keeps the event's id.
+	shown := map[int64]bool{}
+	for i := len(replies) - 1; i >= 0; i-- {
+		a := replies[i]
+		if !deadReplies[a.EventID] || shown[a.EventID] {
+			continue
+		}
+		shown[a.EventID] = true
+		lead, why, _ := strings.Cut(a.Detail, ": ")
+		bi := BriefItem{Lane: a.LaneID, Event: a.EventID, Text: a.Detail, At: a.At, head: lead, quote: why, tool: true,
+			WorkerWords: true, Next: fmt.Sprintf("fix the cause, then redrive_event %d.", a.EventID)}
+		if v := byID[a.LaneID]; v != nil {
+			bi.Title, bi.Repo, bi.State, bi.PRURL = v.Title, v.Repo, stateOf(&v.Lane), v.PRURL
+		}
+		b.Replies = append(b.Replies, bi)
+	}
+	slices.Reverse(b.Replies)
+	b.Open = slices.DeleteFunc(b.Open, func(it BriefItem) bool { return it.Kind == supervisor.AttnDead && shown[it.Event] })
 	sides, err := store.SideFindingsSince(c.S.DB, b.Since)
 	if err != nil {
 		return err
@@ -503,6 +548,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 				b.Waiting = append(b.Waiting, it)
 			}
 		}
+		b.Waiting = append(b.Waiting, b.Replies...)
 		for _, it := range b.Landed {
 			if landedWaiting[it.Lane] {
 				b.Waiting = append(b.Waiting, it)
@@ -767,6 +813,9 @@ func (c *Service) FormatBrief(b *Brief) string {
 	section("running now", b.Running, func(it BriefItem) []string { return say(it, "") })
 	section("answered since then", b.Answered, at)
 	section("the kernel's judge since then", b.Judged, at)
+	if len(b.Mandates) == 0 { // while away, Waiting lists them
+		section("PR thread replies the kernel couldn't post since then", b.Replies, at)
+	}
 	section("problems workers noticed outside their tasks since then", b.SideFindings, at)
 	readyTodos := false
 	for _, todo := range b.Todos {
@@ -781,7 +830,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 			c.tool("done_todo"))
 	}
 
-	waiting := len(b.Open) > 0 || readyTodos
+	waiting := len(b.Open) > 0 || len(b.Replies) > 0 || readyTodos
 	for _, it := range append(b.Landed[:len(b.Landed):len(b.Landed)], b.Stopped...) {
 		waiting = waiting || it.Next != ""
 	}

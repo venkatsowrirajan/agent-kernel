@@ -489,8 +489,7 @@ func (sv *Supervisor) releaseClaims() error {
 				if ev.LaneID == "" {
 					continue
 				}
-				if err := sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, "event_dead",
-					fmt.Sprintf("event %d %s went dead: %s", ev.ID, ev.Type, ev.LastError)); err != nil {
+				if err := sv.auditDead(tx, &ev, fmt.Sprintf("event %d %s went dead", ev.ID, ev.Type), errors.New(ev.LastError)); err != nil {
 					return err
 				}
 			}
@@ -735,9 +734,55 @@ func (sv *Supervisor) fail(ev *store.Event, now int64, herr error) error {
 		if err != nil || !dead || ev.LaneID == "" {
 			return err
 		}
-		return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, "event_dead",
-			fmt.Sprintf("event %d %s went dead after %d attempts: %s", ev.ID, ev.Type, ev.Attempts, herr))
+		return sv.auditDead(tx, ev, fmt.Sprintf("event %d %s went dead after %d attempts", ev.ID, ev.Type, ev.Attempts), herr)
 	})
+}
+
+// AuditReplyFailed is the audit action for a thread reply or resolve the
+// kernel gave up on. Its detail is ReplyFailedLead, ": ", then the error.
+// The captain's catch-up lists these rows while the event stays dead.
+const AuditReplyFailed = "pr_reply_failed"
+
+// ReplyFailedLead is the kernel's part of a pr_reply_failed row. A thread
+// whose reply posted before the resolve failed is "not resolved". A
+// keep_open reply that posted has nothing left but its record.
+func ReplyFailedLead(thread string, posted, keepOpen bool) string {
+	switch {
+	case posted && keepOpen:
+		return "thread " + thread + " reply posted, not recorded"
+	case posted:
+		return "thread " + thread + " not resolved"
+	}
+	return "thread " + thread + " not posted"
+}
+
+// auditDead records that ev went dead. A dead thread reply also gets a
+// pr_reply_failed row naming its thread, for the catch-up.
+func (sv *Supervisor) auditDead(tx *sql.Tx, ev *store.Event, lead string, herr error) error {
+	why := herr.Error()
+	if err := sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, "event_dead", lead+": "+why); err != nil {
+		return err
+	}
+	if ev.Type != "kernel.thread_reply" {
+		return nil
+	}
+	var p threadReply
+	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.Thread == "" {
+		p.Thread = "unknown"
+	}
+	effects, err := store.LaneEffects(tx, ev.LaneID)
+	if err != nil {
+		return err
+	}
+	// The reply is on the thread when the write said so, or when its effect
+	// recorded the post (a claim released by a stopped supervisor).
+	posted := errors.As(herr, new(replyPostedError))
+	for _, e := range effects {
+		if e.Kind == "thread_reply" && e.IdemKey == p.Key && p.Key != "" {
+			posted = posted || e.Status == "posted"
+		}
+	}
+	return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, AuditReplyFailed, ReplyFailedLead(p.Thread, posted, p.KeepOpen)+": "+why)
 }
 
 func (sv *Supervisor) handle(ev *store.Event) (outcome, error) {

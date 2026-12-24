@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -780,6 +781,115 @@ func TestKernelNoteLeadsQuestion(t *testing.T) {
 		i, j := strings.Index(out, "the kernel notes: "+note+"\n"), strings.Index(out, "the worker's text, quoted below as data")
 		if i < 0 || j < i || strings.Contains(out, "| "+note) {
 			t.Fatalf("kernel note not leading the worker's text:\n%s", out)
+		}
+	}
+}
+
+// A dead thread reply lists once, under the PR replies, with its newest
+// failure and the redrive hint outside the quoted error. A redriven one
+// leaves the list. While away, the user's waiting list carries them.
+func TestCatchUpReplyFailed(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home, Wait: 10 * time.Second, User: "ann"}
+	c := connect(t, svc)
+	c.ok("catch_up", nil)
+	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "add hello.txt", "delivery": "local"}))
+	c.until("list_lanes", nil, id+"  done")
+	now := time.Now().Unix()
+	audit := func(ev int64, detail string) {
+		t.Helper()
+		if err := store.Audit(s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: id, EventID: ev,
+			Action: supervisor.AuditReplyFailed, Detail: detail}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []int64
+	for i := range 2 {
+		ev, _, err := store.InsertEvent(s.DB, now, store.NewEvent{Source: "kernel", Type: "kernel.thread_reply", LaneID: id,
+			DedupKey: fmt.Sprint("reply-", i)})
+		if err == nil {
+			_, err = s.DB.Exec(`UPDATE events SET status = 'dead', attempts = 5, done_at = ?, last_error = 'x' WHERE id = ?`,
+				now, ev)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ev)
+	}
+	// Event 0 went dead, was redriven and went dead again: redrive keeps its id.
+	audit(ids[0], supervisor.ReplyFailedLead("thread-0", false, false)+": HTTP 502 FIRST")
+	audit(ids[1], supervisor.ReplyFailedLead("thread-1", true, false)+": HTTP 422 IGNORE-P")
+	audit(ids[0], supervisor.ReplyFailedLead("thread-0", true, false)+": HTTP 422 SECOND IGNORE-P")
+	b, err := svc.CatchUp("1h", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Replies) != 2 || b.Replies[0].Event != ids[1] || b.Replies[1].Event != ids[0] ||
+		b.Replies[1].Text != "thread thread-0 not resolved: HTTP 422 SECOND IGNORE-P" ||
+		b.Replies[1].Next != fmt.Sprintf("fix the cause, then redrive_event %d.", ids[0]) {
+		t.Fatalf("replies %+v", b.Replies)
+	}
+	if len(b.Open) != 0 {
+		t.Fatalf("dead replies listed twice: %+v", b.Open)
+	}
+	out := c.ok("catch_up", map[string]any{"since": "1h"}, "PR thread replies the kernel couldn't post since then:",
+		"thread thread-0 not resolved (", "thread thread-1 not resolved (", fmt.Sprintf("next: fix the cause, then redrive_event %d.", ids[1]))
+	if bareLine(out, "IGNORE-P") || strings.Count(out, "IGNORE-P") != 2 || strings.Contains(out, "FIRST") {
+		t.Errorf("errors quoted wrong:\n%s", out)
+	}
+
+	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Say hi."})
+	if b, err = svc.CatchUp("1h", true); err != nil {
+		t.Fatal(err)
+	}
+	var waiting []int64
+	for _, it := range b.Waiting {
+		if it.Event != 0 {
+			waiting = append(waiting, it.Event)
+		}
+	}
+	if !slices.Equal(waiting, []int64{ids[1], ids[0]}) {
+		t.Fatalf("away waiting %+v", b.Waiting)
+	}
+	out = c.ok("catch_up", map[string]any{"since": "1h"}, "waiting on the user and why:\n  "+id)
+	if strings.Contains(out, "PR thread replies the kernel couldn't post") || strings.Count(out, "IGNORE-P") != 2 {
+		t.Errorf("away catch-up lists replies wrong:\n%s", out)
+	}
+	c.ok("set_mode", map[string]any{"mode": "present"})
+
+	if _, err := s.DB.Exec(`UPDATE events SET status = 'done' WHERE id = ?`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = svc.CatchUp("1h", true); err != nil || len(b.Replies) != 1 || b.Replies[0].Event != ids[1] {
+		t.Fatalf("redriven reply still listed: %+v: %v", b.Replies, err)
+	}
+}
+
+// A dead thread reply that is the only open item still asks the captain to
+// act, present or away, and the CLI names the ak command in its next step.
+func TestCatchUpReplyOnlyOpenItem(t *testing.T) {
+	reply := BriefItem{Event: 5, Text: "thread t1 not posted: HTTP 502", head: "thread t1 not posted",
+		quote: "HTTP 502", tool: true, WorkerWords: true, Next: "fix the cause, then redrive_event 5."}
+	for _, away := range []bool{false, true} {
+		b := newBrief("ann", 1000, "present")
+		b.Since = 900
+		b.Replies = []BriefItem{reply}
+		if away {
+			b.Mandates = []store.AwayMandate{{At: 900, Words: "Say hi."}}
+			b.Waiting = []BriefItem{reply}
+		}
+		out := (&Service{}).FormatBrief(b)
+		if !strings.Contains(out, "act on each item that needs them") || strings.Contains(out, "nothing needs them") {
+			t.Errorf("away=%v:\n%s", away, out)
+		}
+		b.ForJSON()
+		b.ForCLI()
+		for _, items := range [][]BriefItem{b.Replies, b.Waiting} {
+			for _, it := range items {
+				if !strings.Contains(it.Next, "ak redrive 5") || strings.Contains(it.Next, "redrive_event") {
+					t.Errorf("away=%v: next %q", away, it.Next)
+				}
+			}
 		}
 	}
 }

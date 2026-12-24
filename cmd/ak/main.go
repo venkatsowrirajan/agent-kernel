@@ -886,7 +886,7 @@ func repoChecks(args []string) error {
 	reviewEffort := fs.String("review-effort", "", "default reviewer reasoning effort (empty clears the default)")
 	follow := fs.String("follow", "", "on: follow each PR the kernel opens until it merges or closes; off: stop at the open PR unless a lane asks")
 	rounds := fs.Int("follow-rounds", 0, "how many fix rounds the kernel sends the worker on for one followed PR (default 5)")
-	replies := fs.String("pr-replies", "", "auto, ask or off: post and resolve review-thread replies (default auto)")
+	replies := fs.String("pr-replies", "", "auto, ask or off: post review-thread replies and resolve fix threads (default auto)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
 	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	var diffExclude multi
@@ -1333,11 +1333,7 @@ func catchup(args []string) error {
 		return err
 	}
 	b.ForJSON()
-	for _, items := range [][]captain.BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Waiting} {
-		for i := range items {
-			items[i].Next = captain.ForCLI(items[i].Next)
-		}
-	}
+	b.ForCLI()
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(b)

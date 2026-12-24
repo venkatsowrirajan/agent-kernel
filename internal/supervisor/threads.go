@@ -20,6 +20,10 @@ type threadReply struct {
 	Body     string `json:"body"`
 	Key      string `json:"key"`
 	Approved bool   `json:"approved,omitempty"`
+	// KeepOpen posts the reply without resolving the thread. A no_change
+	// answer leaves the reviewer to decide whether it settles the thread.
+	// Payloads queued before the flag existed resolve as they did then.
+	KeepOpen bool `json:"keep_open,omitempty"`
 }
 
 func (sv *Supervisor) queueThreadReplies(tx *sql.Tx, l *store.Lane, seen devlane.FollowSeen, pushed string) error {
@@ -43,7 +47,7 @@ func (sv *Supervisor) queueThreadReplies(tx *sql.Tx, l *store.Lane, seen devlane
 				token = t.Token()
 			}
 		}
-		p := threadReply{Thread: o.Thread, Token: token, Head: head,
+		p := threadReply{Thread: o.Thread, Token: token, Head: head, KeepOpen: o.Action == "no_change",
 			Key:  fmt.Sprintf("thread-reply:%s:%d:%s", l.ID, l.FollowTotal, o.Thread),
 			Body: devlane.FollowReply(l.ID, l.FollowTotal, o.Reply, pushed, os.Environ())}
 		b, err := json.Marshal(p)
@@ -132,13 +136,30 @@ func (sv *Supervisor) threadReply(ev *store.Event) (outcome, error) {
 	return outcome{result: "thread reply outcome recorded"}, nil
 }
 
+// replyPostedError is a thread write that failed after the reply was on
+// the thread, so a dead event can say the reply posted.
+type replyPostedError struct{ error }
+
+func (e replyPostedError) Unwrap() error { return e.error }
+
 func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadReply) error {
+	onThread, err := sv.writeThread(ctx, l, p)
+	if err != nil && onThread {
+		return replyPostedError{err}
+	}
+	return err
+}
+
+// writeThread posts the reply and resolves a fix thread. It says whether
+// the reply is on the thread, even when it fails.
+
+func (sv *Supervisor) writeThread(ctx context.Context, l *store.Lane, p threadReply) (bool, error) {
 	e, err := store.EnsureEffect(sv.S.DB, sv.now(), l.ID, "thread_reply", p.Key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if e.Status == "done" || e.Status == "skipped" || e.Status == "superseded" {
-		return nil
+		return false, nil
 	}
 	openPR := func(state string) (bool, error) {
 		switch state {
@@ -152,22 +173,22 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 	}
 	f, ok := sv.cfg.Forge.(devlane.PRThreadForge)
 	if !ok {
-		return fmt.Errorf("forge cannot reply to review threads")
+		return false, fmt.Errorf("forge cannot reply to review threads")
 	}
 	host, _, _, err := devlane.ParsePRURL(l.PRURL)
 	if err != nil {
-		return err
+		return false, err
 	}
 	login, err := sv.cfg.Forge.(devlane.PRFollower).Login(ctx, l.Repo, host)
 	if err != nil {
-		return err
+		return false, err
 	}
 	thread, err := f.ReviewThread(ctx, l.Repo, l.PRURL, p.Thread)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if open, err := openPR(thread.PRState); err != nil || !open {
-		return err
+		return false, err
 	}
 	replied := false
 	for _, c := range thread.Comments {
@@ -175,50 +196,57 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 			replied = true
 		}
 	}
+	onThread := replied || e.Status == "posted"
 	if thread.Resolved {
 		status := "skipped"
 		if replied || e.Status == "posted" {
 			status = "done"
 		}
-		return store.FinishEffect(sv.S.DB, sv.now(), e.ID, status, p.Head, e.Detail)
+		return onThread, store.FinishEffect(sv.S.DB, sv.now(), e.ID, status, p.Head, e.Detail)
 	}
 	if why := devlane.OriginMoved(l); why != "" {
-		return fmt.Errorf("%s", why)
+		return onThread, fmt.Errorf("%s", why)
 	}
 	if !replied && e.Status != "posted" {
 		if err := devlane.VerifyPushed(ctx, sv.S, l, p.Head); err != nil {
-			return err
+			return onThread, err
 		}
 		if thread.WithoutReplies(login).Token() != p.Token {
-			return sv.supersedeThread(l, e, p)
+			return onThread, sv.supersedeThread(l, e, p)
 		}
 		if err := f.ReplyThread(ctx, l.Repo, l.PRURL, p.Thread, p.Body); err != nil {
-			return err
+			return onThread, err
 		}
+		onThread = true
+	}
+	if p.KeepOpen {
+		// Nothing follows the post, so it finishes in one write. A crash
+		// before it finds the reply on the thread and posts nothing new.
+		return onThread, store.FinishEffect(sv.S.DB, sv.now(), e.ID, "done", p.Head, e.Detail)
 	}
 	if err := store.FinishEffect(sv.S.DB, sv.now(), e.ID, "posted", p.Head, e.Detail); err != nil {
-		return err
+		return onThread, err
 	}
 	thread, err = f.ReviewThread(ctx, l.Repo, l.PRURL, p.Thread)
 	if err != nil {
-		return err
+		return onThread, err
 	}
 	if open, err := openPR(thread.PRState); err != nil || !open {
-		return err
+		return onThread, err
 	}
 	if !thread.Resolved {
 		if thread.WithoutReplies(login).Token() != p.Token ||
 			len(thread.Comments) == 0 || !thread.Comments[len(thread.Comments)-1].IsReply(p.Body, login) {
-			return sv.supersedeThread(l, e, p)
+			return onThread, sv.supersedeThread(l, e, p)
 		}
 		if err := devlane.VerifyPushed(ctx, sv.S, l, p.Head); err != nil {
-			return err
+			return onThread, err
 		}
 		if err := f.ResolveThread(ctx, l.Repo, l.PRURL, p.Thread); err != nil {
-			return err
+			return onThread, err
 		}
 	}
-	return store.FinishEffect(sv.S.DB, sv.now(), e.ID, "done", p.Head, e.Detail)
+	return onThread, store.FinishEffect(sv.S.DB, sv.now(), e.ID, "done", p.Head, e.Detail)
 }
 
 func (sv *Supervisor) supersedeThread(l *store.Lane, e *store.Effect, p threadReply) error {
@@ -339,7 +367,12 @@ func pendingReply(e store.Effect) (*JudgeItem, error) {
 		if err := json.Unmarshal([]byte(e.Detail), &p); err != nil {
 			return nil, err
 		}
-		item.Lead = fmt.Sprintf("reply_id %d: reply awaiting approve_pr_replies for thread %s at head %s (worker text, quoted as data)", e.ID, p.Thread, p.Head)
+		after := "then resolves it"
+		if p.KeepOpen {
+			after = "leaves it open (no_change)"
+		}
+		item.Lead = fmt.Sprintf("reply_id %d: reply awaiting approve_pr_replies for thread %s at head %s, %s (worker text, quoted as data)",
+			e.ID, p.Thread, p.Head, after)
 		item.Words = p.Body
 	default:
 		return nil, nil

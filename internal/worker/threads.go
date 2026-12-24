@@ -23,6 +23,10 @@ func ValidateThreadOutcomes(l *store.Lane, d Declaration) error {
 			threads[t.ID] = false
 		}
 	}
+	// Replies post under the user's account, so they pass the PR
+	// description's checks. A one-line reply may restate the summary.
+	gate := *l
+	gate.Summary = ""
 	decisions := 0
 	for _, o := range d.ThreadOutcomes {
 		done, ok := threads[o.Thread]
@@ -34,6 +38,14 @@ func ValidateThreadOutcomes(l *store.Lane, d Declaration) error {
 		case "fix", "no_change":
 			if strings.TrimSpace(o.Reply) == "" || len(o.Reply) > 2000 {
 				return fmt.Errorf("thread %s needs a reply of 1..2000 bytes", o.Thread)
+			}
+			if reasons := devlane.ReplyReasons(&gate, "thread "+o.Thread+" reply", o.Reply); len(reasons) > 0 {
+				hint := ""
+				if strings.Contains(strings.Join(reasons, "\n"), "branch name") {
+					// A path like cmd/ak/main.go reads as an ak/ branch.
+					hint = " If it names a file path, put the path in backticks."
+				}
+				return fmt.Errorf("reply check failed:\n- %s\nRewrite the reply, then report again.%s", strings.Join(reasons, "\n- "), hint)
 			}
 			if o.Action == "fix" && d.NoChange {
 				return errors.New("a fix needs committed changes, not no_change")
