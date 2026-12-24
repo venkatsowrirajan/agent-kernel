@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -626,32 +627,33 @@ func TestSetupHeartbeat(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 
-	stuck := supervisorCheck(home, pid, hb.At+supervisor.HeartbeatStuck+30)
+	stuck := heartbeatCheck(home, pid, hb.At+supervisor.HeartbeatStuck+30)
 	if stuck.Status != Warn || !strings.Contains(stuck.Detail, "last tick 1m30s ago, over the 60s limit") ||
 		!strings.Contains(stuck.Detail, "its loop may be stuck or failing; see "+filepath.Join(home, "supervise.log")) ||
 		stuck.Fix != "" {
 		t.Fatalf("stuck: %+v", stuck)
 	}
-	if c := supervisorCheck(home, pid, hb.At+supervisor.HeartbeatStuck); c.Status != Pass {
+	if c := heartbeatCheck(home, pid, hb.At+supervisor.HeartbeatStuck); c.Status != Pass {
 		t.Fatalf("at the limit: %+v", c)
 	}
 	// A leader row that names another process than the lock's is no
 	// heartbeat of the running one.
-	if c := supervisorCheck(home, pid+1, hb.At+supervisor.HeartbeatStuck+30); c.Status != Pass ||
+	if c := heartbeatCheck(home, pid+1, hb.At+supervisor.HeartbeatStuck+30); c.Status != Pass ||
 		!strings.Contains(c.Detail, "no heartbeat recorded") {
 		t.Fatalf("another pid's heartbeat: %+v", c)
 	}
 
 	e := &Ensurer{Setup: setup}
 	if st := e.supervisor(false, stuck); st.Status != StepYou || st.Detail != stuck.Detail ||
-		!strings.HasPrefix(st.Fix, "read "+filepath.Join(home, "supervise.log")+" for what it is doing, then ") ||
-		!strings.Contains(st.Fix, fmt.Sprintf("`kill %d`", pid)) {
+		!strings.HasPrefix(st.Fix, "read "+filepath.Join(home, "supervise.log")+" first for what it is doing, then ") ||
+		!strings.Contains(st.Fix, KillCmd(pid, proc.StartTime(pid))) {
 		t.Fatalf("ensure with a stuck heartbeat: %+v", st)
 	}
+	// Stuck comes first: its stop and start also fixes another binary.
 	if runningBin(pid) != "" {
 		e.Current = func() string { return "/bin/sh" }
-		if st := e.supervisor(false, stuck); !strings.Contains(st.Detail, "but stale: it runs") ||
-			!strings.Contains(st.Fix, fmt.Sprintf("`kill %d`", pid)) {
+		if st := e.supervisor(false, stuck); st.Detail != stuck.Detail ||
+			!strings.Contains(st.Fix, KillCmd(pid, proc.StartTime(pid))) {
 			t.Fatalf("ensure with a stale binary and a stuck heartbeat: %+v", st)
 		}
 	}
@@ -669,7 +671,7 @@ func TestSetupHeartbeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldDB.Close()
-	c := supervisorCheck(old.Dir, pid, time.Now().Unix())
+	c := heartbeatCheck(old.Dir, pid, time.Now().Unix())
 	if c.Status != Pass || c.Detail != fmt.Sprintf("running (pid %d), no heartbeat recorded", pid) {
 		t.Fatalf("no heartbeat: %+v", c)
 	}

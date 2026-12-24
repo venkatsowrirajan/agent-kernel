@@ -167,11 +167,11 @@ Captain:
                             step: run check_setup's checks (not the quality
                             floor), build the plugin's ak if it is missing or
                             older than its source, start a supervisor if none
-                            is running (a stale one needs you), and start ak
-                            dash in its own process if none serves. Each step
-                            is ok, fixed or needs you; exits non-zero while
-                            something needs you. Installs nothing and changes
-                            no logins
+                            is running (one that is stuck or out of date needs
+                            you), and start ak dash in its own process if none
+                            serves. Each step is ok, fixed or needs you; exits
+                            non-zero while something needs you. Installs
+                            nothing and changes no logins
   version
 
 Worker side (run by the kernel inside a session):
@@ -444,29 +444,68 @@ func attach(h string, r *store.Run) (cmd, detach string) {
 	return b.Attach(r.SessionName), "Ctrl-b d"
 }
 
-func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, opened func()) error {
-	fs := flag.NewFlagSet("supervise", flag.ContinueOnError)
-	interval := fs.Duration("interval", 2*time.Second, "tick interval")
-	defLive, envErr := envMaxLive()
-	maxLive := fs.Int("max-live", defLive, fmt.Sprintf("lanes running at once (default $AK_MAX_LIVE, else %d)", supervisor.DefaultMaxLive))
-	allow := fs.Bool("allow-unverified", os.Getenv("AK_ALLOW_UNVERIFIED") == "1", "launch harness versions outside the verified range")
-	claudeBin := fs.String("claude", envOr("AK_CLAUDE", "claude"), "claude binary")
-	harness := fs.String("harness", supervisor.DefaultHarness(), "default worker harness: claude-code, copilot or agy")
-	agyBin := fs.String("agy", envOr("AK_AGY", "agy"), "agy binary, for lanes submitted with -harness agy; the default is skipped if not on PATH")
-	copilotBin := fs.String("copilot", envOr("AK_COPILOT", "copilot"),
+// fingerprintFlags are the supervise flags that override a fingerprinted
+// setting, by the setting's variable.
+var fingerprintFlags = map[string]string{"session-backend": "AK_SESSION_BACKEND", "harness": "AK_HARNESS",
+	"allow-unverified": "AK_ALLOW_UNVERIFIED", "claude": "AK_CLAUDE", "copilot": "AK_COPILOT", "agy": "AK_AGY",
+	"gh": "AK_GH", "pass-env": "AK_PASS_ENV", "max-live": "AK_MAX_LIVE", "notify-cmd": "AK_NOTIFY_CMD"}
+
+// superviseOpts are the values ak supervise's flags parse into.
+type superviseOpts struct {
+	interval, notifyTimeout, deliverTimeout, prepTimeout, followEvery, restartWait *time.Duration
+	maxLive                                                                        *int
+	allow, restart                                                                 *bool
+	claudeBin, harness, agyBin, copilotBin, gh, backend, passEnv, notifyCmd        *string
+}
+
+// superviseFlags defines ak supervise's flags, whose defaults come from the
+// environment. envErr is a bad AK_MAX_LIVE, which matters only when
+// -max-live isn't given.
+func superviseFlags() (fs *flag.FlagSet, f superviseOpts, envErr error) {
+	fs = flag.NewFlagSet("supervise", flag.ContinueOnError)
+	var defLive int
+	defLive, envErr = envMaxLive()
+	f.interval = fs.Duration("interval", 2*time.Second, "tick interval")
+	f.maxLive = fs.Int("max-live", defLive, fmt.Sprintf("lanes running at once (default $AK_MAX_LIVE, else %d)", supervisor.DefaultMaxLive))
+	f.allow = fs.Bool("allow-unverified", os.Getenv("AK_ALLOW_UNVERIFIED") == "1", "launch harness versions outside the verified range")
+	f.claudeBin = fs.String("claude", envOr("AK_CLAUDE", "claude"), "claude binary")
+	f.harness = fs.String("harness", supervisor.DefaultHarness(), "default worker harness: claude-code, copilot or agy")
+	f.agyBin = fs.String("agy", envOr("AK_AGY", "agy"), "agy binary, for lanes submitted with -harness agy; the default is skipped if not on PATH")
+	f.copilotBin = fs.String("copilot", envOr("AK_COPILOT", "copilot"),
 		"copilot binary, for lanes submitted with -harness copilot; the default is skipped if not on PATH")
-	gh := fs.String("gh", envOr("AK_GH", "gh"), "gh binary")
-	backend := fs.String("session-backend", envOr("AK_SESSION_BACKEND", "tmux"), "where new runs start: tmux or hc")
-	passEnv := fs.String("pass-env", os.Getenv("AK_PASS_ENV"),
+	f.gh = fs.String("gh", envOr("AK_GH", "gh"), "gh binary")
+	f.backend = fs.String("session-backend", envOr("AK_SESSION_BACKEND", "tmux"), "where new runs start: tmux or hc")
+	f.passEnv = fs.String("pass-env", os.Getenv("AK_PASS_ENV"),
 		"more variables (NAME or PREFIX*, comma separated) to pass to workers besides the Claude login set")
-	notifyCmd := fs.String("notify-cmd", os.Getenv("AK_NOTIFY_CMD"),
+	f.notifyCmd = fs.String("notify-cmd", os.Getenv("AK_NOTIFY_CMD"),
 		"shell command run at most once per new attention item, with the item as JSON on stdin")
-	notifyTimeout := fs.Duration("notify-timeout", 10*time.Second, "how long -notify-cmd may run")
-	deliverTimeout := fs.Duration("deliver-timeout", 5*time.Minute, "how long one delivery's git and gh calls may take, under the 10m event claim")
-	prepTimeout := fs.Duration("prep-timeout", supervisor.DefaultPrepTimeout, "how long making one lane's worktree (fetches and checkout) may take")
-	followEvery := fs.Duration("follow-every", 3*time.Minute, "how often the kernel reads each PR it follows")
-	restart := fs.Bool("restart", false, "ask the running supervisor to restart itself in place on the build in $AK_HOME/bin, and wait until it has")
-	restartWait := fs.Duration("restart-wait", 2*time.Minute, "with -restart, how long to wait")
+	f.notifyTimeout = fs.Duration("notify-timeout", 10*time.Second, "how long -notify-cmd may run")
+	f.deliverTimeout = fs.Duration("deliver-timeout", 5*time.Minute, "how long one delivery's git and gh calls may take, under the 10m event claim")
+	f.prepTimeout = fs.Duration("prep-timeout", supervisor.DefaultPrepTimeout, "how long making one lane's worktree (fetches and checkout) may take")
+	f.followEvery = fs.Duration("follow-every", 3*time.Minute, "how often the kernel reads each PR it follows")
+	f.restart = fs.Bool("restart", false, "ask the running supervisor to restart itself in place on the build in $AK_HOME/bin, and wait until it has")
+	f.restartWait = fs.Duration("restart-wait", 2*time.Minute, "with -restart, how long to wait")
+	return fs, f, envErr
+}
+
+// flagFingerprint is the fingerprint of a supervisor in h running self,
+// started with getenv's environment and fs's parsed flags. Flags given
+// override their variables, so it records them as such.
+func flagFingerprint(fs *flag.FlagSet, getenv func(string) string, h, self string) supervisor.Fingerprint {
+	fp := supervisor.EnvFingerprint(getenv, h, self)
+	fs.Visit(func(f *flag.Flag) {
+		if name := fingerprintFlags[f.Name]; name != "" {
+			fp.Set(name, f.Value.String(), true)
+		}
+	})
+	return fp
+}
+
+func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, opened func()) error {
+	fs, f, envErr := superviseFlags()
+	interval, maxLive, allow, claudeBin, harness, agyBin, copilotBin := f.interval, f.maxLive, f.allow, f.claudeBin, f.harness, f.agyBin, f.copilotBin
+	gh, backend, passEnv, notifyCmd, notifyTimeout, deliverTimeout := f.gh, f.backend, f.passEnv, f.notifyCmd, f.notifyTimeout, f.deliverTimeout
+	prepTimeout, followEvery, restart, restartWait := f.prepTimeout, f.followEvery, f.restart, f.restartWait
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -550,7 +589,8 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 		return fmt.Errorf("default harness %q is not available, choose claude-code, copilot or agy and install its binary", *harness)
 	}
 	harnesses = others
-	cfg := supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary,
+	fp := flagFingerprint(fs, os.Getenv, h, self)
+	cfg := supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary, Fingerprint: &fp,
 		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, AllowUnverified: *allow,
 		NotifyCmd: *notifyCmd, NotifyTimeout: *notifyTimeout, DeliverTimeout: *deliverTimeout,
 		PrepTimeout: *prepTimeout, Board: &session.Board{Socket: os.Getenv("AK_BOARD_SOCKET"), Private: homeTag(h)},
@@ -570,6 +610,10 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 		fmt.Fprintf(os.Stderr, "ak: restarting in place on %s\n", next)
 		err = writeRestartNote(h, restartNote{From: self})
 		if err == nil {
+			// runUntilRestart removed this build's fingerprint. The new
+			// build records its own as it opens, and an open that fails
+			// removes it again before this build is back, which records
+			// its own once more.
 			err = syscall.Exec(next, os.Args, os.Environ())
 			os.Remove(restartNotePath(h))
 		}
@@ -586,6 +630,9 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 	usr1 <-chan os.Signal, opened func()) (string, error) {
 	h := cfg.Home
 	cfg.Opened = func(q store.Q, epoch int64) error {
+		if failOpen {
+			return errors.New("failing a restarted supervisor as it opens, for a test")
+		}
 		if err := writeRestart(q, restartRecord{Epoch: epoch, PID: os.Getpid(), Build: cfg.AKBin, Error: restartErr}); err != nil {
 			return fmt.Errorf("record restart: %w", err)
 		}
@@ -2010,6 +2057,7 @@ func mcpCaptain(args []string) error {
 		b = envOr("AK_SESSION_BACKEND", "tmux")
 	}
 	setup := newSetup(h, b, self)
+	setup.NoAutostart = *noStart
 	svc := &captain.Service{S: s, Home: h, LogPath: st.LogPath(), Wait: *wait,
 		Attach:  func(r *store.Run) (string, string) { return attach(h, r) },
 		Setup:   setup,
@@ -2193,7 +2241,15 @@ func newSetup(h, backend, self string) *captain.Setup {
 			}
 		}
 	}
-	setup := &captain.Setup{Config: cfg, Home: h, Bin: self, Harness: ad, HarnessBin: os.Getenv("AK_CLAUDE"), Launcher: claude.Launcher,
+	// A rebuild changes the current build mid-session, so it's read on each check.
+	cur := func() supervisor.Fingerprint {
+		bin, managed := newSupervisorBin(h, self)
+		f := supervisor.EnvFingerprint(os.Getenv, h, bin)
+		f.Set("AK_SESSION_BACKEND", backend, false)
+		f.Managed = managed
+		return f
+	}
+	setup := &captain.Setup{Config: cfg, Home: h, Bin: self, Current: cur, Harness: ad, HarnessBin: os.Getenv("AK_CLAUDE"), Launcher: claude.Launcher,
 		Launched: os.Getenv("AK_LAUNCHER"), LaunchWarn: os.Getenv("AK_LAUNCH_WARN"), LaunchBuild: os.Getenv("AK_LAUNCH_BUILD"), AllowUnverified: os.Getenv("AK_ALLOW_UNVERIFIED") == "1",
 		VerifiedVersions: claude.VerifiedVersions,
 		Probe:            func() adapter.Login { return ad.ProbeLogin(90 * time.Second) },
@@ -2333,6 +2389,20 @@ func ensure(args []string) error {
 	return nil
 }
 
+// newSupervisorBin is the ak a supervisor started now from here would run:
+// the plugin's newest build in h/bin, unless AK_BIN pins one, else self.
+// ensure starts that one, and check_setup judges staleness against it.
+// managed reports the plugin's build, which is also the one `ak supervise
+// -restart` moves onto.
+func newSupervisorBin(h, self string) (bin string, managed bool) {
+	if os.Getenv("AK_BIN") == "" {
+		if b, err := filepath.EvalSymlinks(filepath.Join(h, "bin", "ak")); err == nil && isFile(b) {
+			return b, true
+		}
+	}
+	return self, false
+}
+
 // newEnsurer builds ensure's steps for setup. The supervisor and dashboard it
 // starts run the plugin's newest build when there is one, else self.
 func newEnsurer(setup *captain.Setup, self string, svArgs []string, noStart bool, buildWait time.Duration) *captain.Ensurer {
@@ -2349,14 +2419,7 @@ func newEnsurer(setup *captain.Setup, self string, svArgs []string, noStart bool
 		}
 	}
 	// Read after the build step, so a fresh build is the one that runs.
-	newest := func() string {
-		if os.Getenv("AK_BIN") == "" {
-			if b, err := filepath.EvalSymlinks(filepath.Join(h, "bin", "ak")); err == nil && isFile(b) {
-				return b
-			}
-		}
-		return self
-	}
+	newest := func() string { b, _ := newSupervisorBin(h, self); return b }
 	e.Start = func() (int, error) {
 		st.Bin = newest()
 		return st.Ensure()
