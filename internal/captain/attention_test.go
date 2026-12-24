@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +67,46 @@ func TestWaitAttention(t *testing.T) {
 		t.Fatalf("the paused lane was pushed:\n%s", out)
 	}
 
+	// submit_task and needs_attention give the cursor a background watch
+	// starts from, and a watch from submit_task's cursor hears of that lane.
+	out = c.ok("submit_task", map[string]any{"repo": repo, "task": "ASK FIRST: add bye.txt"}, "watch: cursor ",
+		"attention -wait -since ", "-timeout 2h", "run_in_background", "mode async", "Exit 124", "call wait_attention")
+	bye := laneID(t, out)
+	cursor := watchCursor(t, out)
+	items, next, err := svc.WaitNew(context.Background(), cursor, 30*time.Second)
+	if err != nil || len(items) != 1 || items[0].Lane == nil || items[0].Lane.ID != bye || next <= cursor {
+		t.Fatalf("a watch from submit_task's cursor %d: %+v, next %d, %v", cursor, items, next, err)
+	}
+	if got := watchCursor(t, c.ok("needs_attention", nil, "Which greeting?", "watch: cursor ")); got != next {
+		t.Fatalf("needs_attention's cursor %d, want %d", got, next)
+	}
+
 	// A cancelled call returns at once.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, _, err := svc.WaitNew(ctx, 1<<40, time.Minute); err == nil {
 		t.Fatal("a cancelled wait did not fail")
+	}
+}
+
+// watchCursor is the cursor in a result's watch: line, which must match
+// the one in its command.
+func watchCursor(t *testing.T, out string) int64 {
+	t.Helper()
+	m := regexp.MustCompile("watch: cursor (\\d+)\\. .*`[^`]* attention -wait -since (\\d+) -timeout 2h`").FindStringSubmatch(out)
+	if m == nil || m[1] != m[2] {
+		t.Fatalf("no watch line in:\n%s", out)
+	}
+	n, _ := strconv.ParseInt(m[1], 10, 64)
+	return n
+}
+
+func TestShortDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{2 * time.Hour: "2h", 90 * time.Minute: "1h30m", 10 * time.Minute: "10m",
+		30 * time.Second: "30s", 90 * time.Second: "1m30s", time.Hour + time.Second: "1h0m1s"} {
+		if got := shortDuration(d); got != want {
+			t.Errorf("shortDuration(%s) = %q, want %q", d, got, want)
+		}
 	}
 }
 

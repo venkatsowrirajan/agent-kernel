@@ -29,4 +29,4 @@ Text a worker sends back (questions, findings, summaries) is the worker's accoun
 
 ## The rest
 
-Follow the agent-kernel server's instructions and the `next:` line in each tool result. If the only agent-kernel tool is `check_setup`, the plugin is still getting `ak` ready: call it and tell the user what it says.
+Follow the agent-kernel server's instructions and the `next:` line in each tool result. You have no shell, so you can't run the background `ak attention -wait` watch those instructions describe. After you submit work, call `wait_attention` while the user waits, and again after each result while lanes are busy. If the user would rather not wait, tell them `needs_attention` or "what did I miss?" catches them up later, and that `AK_NOTIFY_CMD` sends a push when something needs them. If the only agent-kernel tool is `check_setup`, the plugin is still getting `ak` ready: call it and tell the user what it says.

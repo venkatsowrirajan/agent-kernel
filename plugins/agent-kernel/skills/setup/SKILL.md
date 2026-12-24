@@ -54,6 +54,15 @@ Workers are Claude Code sessions that log in with the supervisor's environment: 
 
 Never print or write the values of these variables. Names are fine.
 
+## 4. Notifications
+
+The captain hears that a lane needs the user through a background watch, and that lasts only while its session is open. To get a push (phone or desktop) when no session is open, or when the user is away from the screen, the user sets `AK_NOTIFY_CMD` to a shell command. The supervisor runs it once per new attention item, with the item as one line of JSON on stdin. For example, with `jq` installed:
+
+- desktop on Linux: `export AK_NOTIFY_CMD='jq -r "\(.kind): \(.title)" | xargs -0 notify-send agent-kernel'`
+- phone through ntfy: `export AK_NOTIFY_CMD='jq -r "\(.kind): \(.title)" | curl -s -d @- https://ntfy.sh/<a long private topic>'`
+
+Item text can hold a worker's words and repo names, so a public push service sees them; suggest a private topic or a self-hosted server. Help the user pick one and add the export to the shell profile that starts the front end. The supervisor keeps the environment it started with, so ask before you stop a running one (`kill <pid>` from `check_setup`), then restart the front end from a shell that has the variable. docs/attention.md in the agent-kernel repo has the JSON fields.
+
 ## Without the plugin
 
 To register the server by hand (another MCP client, say), build `ak` from a checkout and register `ak mcp-captain`:

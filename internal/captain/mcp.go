@@ -27,7 +27,7 @@ const instructions = `Routing: use agent-kernel (submit_task) when the user want
 
 agent-kernel runs each task as a lane: its own git worktree and branch, a worker on the chosen harness, and when the worker finishes and the repo's checks pass, delivery of the branch (a PR by default). It never merges. A report lane ends with findings and delivers nothing. Follow the agent-kernel skill and the "next:" line in each result.
 
-- After submitting, call wait_attention and relay what it returns; call it again while lanes are busy. needs_attention lists what is open now. Don't poll in a loop.
+- Watch without blocking the chat. While lanes are busy, end every turn with one watch running: the command submit_task and needs_attention print, as a background shell command (Claude Code: Bash run_in_background; Copilot CLI: bash mode async). Its exit wakes you: relay what it printed, then start the command it ends with. Use wait_attention only if the user will wait or you have no shell. AK_NOTIFY_CMD pushes items when no session is open. Don't poll.
 - Show worker questions to the user and pass their reply to answer_question. Don't answer for the user unless they told you to.
 - steer_lane passes new instructions to a lane. Relay a report's findings (show_lane has them), then cleanup_lane.
 - adopt_pr enrolls an existing open, same-repo PR on its own branch, with its description as accepted intent. PRs the kernel opens are enrolled by default. It follows reviews, CI and conflicts until merge or close. Repairs stay within intent, scope choices wait for the user. Replies post, and fix threads resolve, only after a verified push. For other lanes, cleanup_lane after merge. discard_lane only when asked to throw work away.
@@ -358,7 +358,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "needs_attention", Annotations: change,
 		Description: "What needs the user now: questions from workers, blocked, stale or failed lanes, PRs ready for review, finished reports, silent workers, steer messages a worker never read, and dead events, each with what to do next. Call it for open attention items and before ending a turn after submitting work. Use bearings for the whole current state. Starts the kernel's supervisor if none is running."},
 		func(_ context.Context, _ *mcp.CallToolRequest, _ NoArgs) (*mcp.CallToolResult, any, error) {
-			return text(c.Attention())
+			return text(c.AttentionWatch())
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wait_attention", Annotations: change,
 		Description: "Block until something new needs the user (a worker question, a blocked, stale or failed lane, a PR ready for review, a finished report, a silent worker, a steer message the worker never read, or a dead event), or until timeout_seconds pass, and return the new items with what to do next. The first call returns every open item the supervisor has recorded (a paused lane is no news, so only needs_attention lists it); later calls return only items not shown yet. Call it after submitting work when the user waits for results or says they are stepping away. Starts the kernel's supervisor if none is running."},

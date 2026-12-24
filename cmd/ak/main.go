@@ -72,7 +72,8 @@ Captain:
   show LANE                 lane detail: runs, questions, audit trail
   attention [-json]         what needs you now, and a cursor for -wait
   attention -wait [-since CURSOR] [-timeout D] [-json]
-                            block until something new needs you
+                            block until something new needs you; exits 124
+                            when the timeout passes with nothing new
   catchup [-since T] [-keep-mark] [-json]
                             what landed, stopped and runs since your last
                             catch-up, and every open question; moves your mark
@@ -1257,11 +1258,17 @@ func attention(args []string) error {
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		if err := enc.Encode(out); err != nil {
+			return err
+		}
+		return waitTimedOut(*wait, items, *timeout)
 	}
 	var text string
 	if *wait {
 		text, err = svc.FormatNew(items, *timeout)
+		if len(items) > 0 {
+			text = fmt.Sprintf("%d new item(s) need you.\n", len(items)) + text
+		}
 	} else {
 		text, err = svc.Attention()
 	}
@@ -1273,8 +1280,18 @@ func attention(args []string) error {
 		fmt.Println("\nno supervisor is running, so nothing new will be recorded; `ak supervise` starts one.")
 		return nil
 	}
-	fmt.Printf("\ncursor %d: `ak attention -wait -since %d` waits for anything newer.\n", cursor, cursor)
-	return nil
+	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(cursor))
+	return waitTimedOut(*wait, items, *timeout)
+}
+
+// waitTimedOut is the error ak attention -wait exits with when its timeout
+// passed with nothing new: a status of its own, so a captain's background
+// watch can tell "start me again" from news and from failure.
+func waitTimedOut(wait bool, items []supervisor.AttentionItem, timeout time.Duration) error {
+	if !wait || len(items) > 0 {
+		return nil
+	}
+	return &exitCodeError{captain.ExitWaitTimeout, fmt.Errorf("nothing new in %s", timeout)}
 }
 
 func bearingsCmd(args []string) error {

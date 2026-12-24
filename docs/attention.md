@@ -4,6 +4,8 @@
 
 `needs_attention` lists everything open, a paused lane included. `wait_attention` blocks until a worker asks something, a lane blocks, goes stale, goes silent or fails, a message goes unread, an event goes dead, work is ready, or a delivered PR fails CI, conflicts, gets a review or is ready to merge ([reading the PR](checks-and-review.md#reading-the-pr-after-delivery)). Its first call returns every open item the supervisor has recorded, and later calls only items this chat session hasn't been shown. It gives up after `timeout_seconds` (default 600, at most 1740, which keeps it under Claude Code's 30-minute idle timeout for a tool call).
 
+`wait_attention` blocks the chat while it waits, so a captain with a shell watches in the background instead. `submit_task` and `needs_attention` end with a `watch:` line: the newest item's cursor and the command `ak attention -wait -since <cursor> -timeout 2h`. The captain runs it as a background shell command (Claude Code's Bash with `run_in_background`, Copilot CLI's bash with `mode: async`), and both harnesses start a turn for it when the command exits. With new items it prints a count, the items with their `next:` lines and the command to start next, and exits 0. When the timeout passes with nothing new it prints "nothing new" and a `next:` line and exits 124, so the captain starts it again quietly while lanes are busy. An error exits 1. One watch covers every lane. A watch ends with its session, and [notifications](#notifications) cover the rest.
+
 A result that describes an open lane ends with a `next:` line saying what can be done about it now. `redrive_event` retries an event that failed 5 times, once you've fixed the cause (say `gh` can open PRs again).
 
 ## Catch-up

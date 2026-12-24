@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
@@ -1373,5 +1374,44 @@ func TestSkillsCommand(t *testing.T) {
 	if _, stderr, code := ak(t, append(env, "AK_TOKEN="+testenv.Token(t)), "", "skills", "pin", "-repo", url, "good"); code == 0 ||
 		!strings.Contains(stderr, "worker run") {
 		t.Fatalf("a worker pinned skills: %d %s", code, stderr)
+	}
+}
+
+// ak attention -wait exits with a status of its own when its timeout passes
+// with nothing new, after a summary and the command to start again, so a
+// captain's background watch can tell that from news and from a failure.
+func TestAttentionWaitTimeout(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// This test process holds the leader lock, as a supervisor would.
+	l, err := lock.Acquire(supervisor.LockPath(home), time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+
+	out, stderr, code := ak(t, env, "", "attention", "-wait", "-since", "0", "-timeout", "1s")
+	if code != captain.ExitWaitTimeout || !strings.Contains(out, "nothing new in 1s") ||
+		!strings.Contains(out, "next: no lane is working") ||
+		!strings.Contains(out, "cursor 0: `") || !strings.Contains(out, " attention -wait -since 0 -timeout 2h` waits") ||
+		!strings.Contains(stderr, "nothing new in 1s") {
+		t.Fatalf("a wait that timed out: code %d, stderr %q\n%s", code, stderr, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-timeout", "1s", "-json")
+	var att struct {
+		Cursor int64
+		Items  []supervisor.Note
+	}
+	if err := json.Unmarshal([]byte(out), &att); code != captain.ExitWaitTimeout || err != nil || len(att.Items) != 0 {
+		t.Fatalf("a JSON wait that timed out: code %d, %+v (%v)\n%s", code, att, err, out)
+	}
+	// Without -wait there is nothing to time out.
+	if out, _, code := ak(t, env, "", "attention"); code != 0 || !strings.Contains(out, "attention -wait -since 0 -timeout 2h") {
+		t.Fatalf("attention: code %d\n%s", code, out)
 	}
 }
