@@ -41,16 +41,16 @@ Loading a plugin isn't enough on its own: workers rarely pick a skill nobody nam
 
 | Run | Skill | Claude Code | Copilot CLI |
 |---|---|---|---|
-| dev lane, first run or a retry | `implement` | `Skill` tool with `factory-worker:implement` | `skill` tool with `implement` |
-| dev lane, a follow round fixing its PR's comments, checks or conflicts | `pr-fix` | `Skill` tool with `factory-worker:pr-fix` | `skill` tool with `pr-fix` |
+| dev lane, a run outside a follow round | `implement` | `Skill` tool with `factory-worker:implement` | `skill` tool with `implement` |
+| dev lane, a follow or steer round, or a retry of one | `pr-fix` | `Skill` tool with `factory-worker:pr-fix` | `skill` tool with `pr-fix` |
 | the kernel's review of a lane's change | `review` | `Skill` tool with `factory-reviewer:review` | `skill` tool with `review` |
 | report lane on a PR | `review-pr` | `Skill` tool with `factory-reviewer:review-pr` | `skill` tool with `review-pr` |
 
-Claude Code names a plugin's skills by the plugin's manifest name and the skill's, and Copilot by the skill's name alone. `review` is the reviewer pack's skill for a kernel review verdict. `review-pr` drafts the user's review of someone else's PR, so it goes only to report lanes on a PR. A review lane is also told to run its skill at thorough depth, since every review must be thorough. The section says the skill sets how to do the work, and the prompt still wins on the workspace, on what is data rather than instructions, and on when and how the worker reports: the completion calls, the verdict and its severities.
+Claude Code names a plugin's skills by the plugin's manifest name and the skill's, and Copilot by the skill's name alone. `review` is the reviewer pack's skill for a kernel review verdict. `review-pr` drafts the user's review of someone else's PR, so it goes only to report lanes on a PR. Every report lane on a PR gets it, whatever its task asks. A review lane is also told to run its skill at thorough depth, since every review must be thorough. The section says the skill sets how to do the work, and the prompt still wins on the workspace, on what is data rather than instructions, and on when and how the worker reports: the completion calls, the verdict and its severities.
 
-The kernel names a skill only when the lane's plugin has it: `skills/<name>/SKILL.md` whose frontmatter has that name and doesn't set `disable-model-invocation`. A plain report lane, a judge lane, a lane with no pin, a report or review lane on a pin without `factory-reviewer`, or a run whose skill the plugin lacks gets no section, and its prompt is as before. The pack declares nothing for this. The map lives in the kernel.
+The kernel names a skill only when the lane's plugin has it: `skills/<name>/SKILL.md` whose frontmatter has that name and doesn't set `disable-model-invocation`. A plain report lane, a judge lane, a lane with no pin, a report or review lane on a pin without `factory-reviewer`, or a run whose skill the plugin lacks gets no section, and its prompt is as before. A skill file the kernel can't read or parse counts as absent, and the supervisor logs why. It never refuses a launch. The pack declares nothing for this. The map lives in the kernel.
 
-A lane records its map with its skills version, at its first launch with a pack, in `lanes.skills_start`: each role it can take (`dev` and `follow` for a dev lane, `review`, or `pr-report`) and the skill the plugin had for it, as JSON. Every later run of the lane, after a restart, a recovery, a retry or a follow round, starts the skill recorded there, even after a newer kernel changes the map. A lane that loaded the pack before the kernel recorded this has an empty `skills_start` and keeps its old prompt.
+A lane records its map with its skills version, at its first launch with a pack, in `lanes.skills_start`: each role it can take (`dev` and `dev.follow` for a dev lane, `review`, or `report.pr`, the context names of the pack's registry) and the skill the plugin had for it, as JSON. Every later run of the lane, after a restart, a recovery, a retry or a follow round, starts the skill recorded there, even after a newer kernel changes the map. A lane that loaded the pack before the kernel recorded this has an empty `skills_start` and keeps its old prompt.
 
 ## Rulings
 

@@ -348,6 +348,16 @@ func validate(dir, tag string) error {
 	return validateRole(dir, tag, RoleReview)
 }
 
+// frontmatter decodes a SKILL.md's YAML frontmatter into v.
+func frontmatter(b []byte, v any) error {
+	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
+	fm, _, closed := bytes.Cut(rest, []byte("\n---\n"))
+	if !ok || !closed {
+		return errors.New("no frontmatter between --- lines")
+	}
+	return yaml.Unmarshal(fm, v)
+}
+
 type invalidPluginError string
 
 func (e invalidPluginError) Error() string { return string(e) }

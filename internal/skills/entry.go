@@ -1,24 +1,26 @@
 package skills
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Starting skill roles: what a lane's run is doing, which picks the pack
-// skill its prompt tells the worker to start with.
+// skill its prompt tells the worker to start with. They are the context
+// names of the pack's registry (roles.*.entry in software-factory-skills),
+// and lanes.skills_start stores them.
 const (
-	RoleDev      = "dev"       // a dev lane's first round, or a retry
-	RoleFollow   = "follow"    // a dev lane's round fixing its PR's comments, checks or conflicts
-	RoleReview   = "review"    // the kernel's review of a lane's change
-	RolePRReport = "pr-report" // a report lane on a PR
+	RoleDev      = "dev"        // a dev lane's run outside a follow round
+	RoleFollow   = "dev.follow" // a dev lane's follow or steer round, or a retry of one
+	RoleReview   = "review"     // the kernel's review of a lane's change
+	RolePRReport = "report.pr"  // a report lane on a PR
 )
 
 // Starts maps each role to the skill a run in it starts with, in the plugin
@@ -68,54 +70,60 @@ func Role(l *store.Lane) string {
 // Record is the role to skill map a lane keeps, as lanes.skills_start: the
 // roles its runs can take whose skill in Starts the plugin in pluginDir has,
 // and the model can invoke. It is "{}" when there are none, so it is never
-// "", which marks a lane from before starting skills.
-func Record(pluginDir string, l *store.Lane) (string, error) {
+// "", which marks a lane from before starting skills. A skill is only a
+// hint, so one Record can't read counts as absent, with a warning to log,
+// and never refuses a launch.
+func Record(pluginDir string, l *store.Lane) (rec string, warnings []string) {
 	m := map[string]string{}
 	for _, role := range laneRoles(l) {
 		skill := Starts[role]
 		if skill == "" {
 			continue
 		}
-		ok, err := hasSkill(pluginDir, skill)
-		if err != nil {
-			return "", err
+		ok, warn := hasSkill(pluginDir, skill)
+		if warn != "" {
+			warnings = append(warnings, warn)
 		}
 		if ok {
 			m[role] = skill
 		}
 	}
-	b, err := json.Marshal(m)
-	return string(b), err
+	b, _ := json.Marshal(m) // a map of strings always encodes
+	return string(b), warnings
 }
 
 // Start is the skill a lane that recorded starts runs in role with, or "".
-func Start(recorded, role string) string {
-	var m map[string]string
-	if recorded == "" || role == "" || json.Unmarshal([]byte(recorded), &m) != nil {
-		return ""
+// A record it can't parse names none, and is an error to log.
+func Start(recorded, role string) (string, error) {
+	if recorded == "" || role == "" {
+		return "", nil
 	}
-	return m[role]
+	var m map[string]string
+	if err := json.Unmarshal([]byte(recorded), &m); err != nil {
+		return "", fmt.Errorf("skills_start %q: %w", recorded, err)
+	}
+	return m[role], nil
 }
 
 // hasSkill says whether the plugin has a skill named name, in the dir of
-// that name as the harnesses expect, that the model can invoke.
-func hasSkill(pluginDir, name string) (bool, error) {
-	b, err := os.ReadFile(filepath.Join(pluginDir, "skills", name, "SKILL.md"))
-	if os.IsNotExist(err) {
-		return false, nil
+// that name as the harnesses expect, that the model can invoke. warn says
+// why a skill that is there in some form counts as absent.
+func hasSkill(pluginDir, name string) (ok bool, warn string) {
+	p := filepath.Join(pluginDir, "skills", name, "SKILL.md")
+	b, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, ""
 	} else if err != nil {
-		return false, err
+		return false, fmt.Sprintf("skill %s counts as absent: %v", name, err)
 	}
-	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
-	fm, _, closed := bytes.Cut(rest, []byte("\n---\n"))
 	var meta struct {
 		Name    string
 		NoModel bool `yaml:"disable-model-invocation"`
 	}
-	if !ok || !closed || yaml.Unmarshal(fm, &meta) != nil {
-		return false, nil
+	if err := frontmatter(b, &meta); err != nil {
+		return false, fmt.Sprintf("skill %s counts as absent: %s: %v", name, p, err)
 	}
-	return meta.Name == name && !meta.NoModel, nil
+	return meta.Name == name && !meta.NoModel, ""
 }
 
 // PluginName is the name in the plugin's manifest, which Claude Code puts

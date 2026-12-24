@@ -785,11 +785,17 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			// pack before they were recorded keeps its old prompt.
 			starts = l.SkillsStart
 			if l.Skills == "" {
-				if starts, err = skills.Record(spec.Skills, l); err != nil {
-					return refuse(fmt.Sprintf("skills %s: %v", skills.Short(pack.version), err))
+				var warnings []string
+				starts, warnings = skills.Record(spec.Skills, l)
+				for _, w := range warnings {
+					sv.logf("lane %s: skills %s: %s", l.ID, skills.Short(pack.version), w)
 				}
 			}
-			plugin, name := skills.PluginName(spec.Skills), skills.Start(starts, skills.Role(l))
+			name, err := skills.Start(starts, skills.Role(l))
+			if err != nil {
+				sv.logf("lane %s: no starting skill: %v", l.ID, err)
+			}
+			plugin := skills.PluginName(spec.Skills)
 			entry = app.Skill{Plugin: plugin, Name: name, Call: a.Caps().SkillCall(plugin, name)}
 		}
 	}

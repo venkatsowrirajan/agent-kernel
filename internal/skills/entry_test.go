@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -54,25 +55,43 @@ func TestRecordAndStart(t *testing.T) {
 		{"not model invocable", pluginDir(t, map[string]string{"review": doc("review", "disable-model-invocation: true\n")}),
 			store.Lane{Pack: lane.KindReview}, ""},
 	} {
-		rec, err := Record(c.dir, &c.l)
-		if err != nil {
-			t.Fatal(err)
+		rec, warnings := Record(c.dir, &c.l)
+		if rec == "" || len(warnings) > 0 {
+			t.Errorf("%s: record %q, warnings %q", c.name, rec, warnings)
 		}
-		if rec == "" {
-			t.Errorf("%s: empty record", c.name)
-		}
-		if got := Start(rec, Role(&c.l)); got != c.want {
+		if got, err := Start(rec, Role(&c.l)); err != nil || got != c.want {
 			t.Errorf("%s: %q (record %s), want %q", c.name, got, rec, c.want)
 		}
 	}
 	// A dev lane records its follow skill with its first run's.
 	l := store.Lane{Pack: lane.KindDev}
 	rec, _ := Record(worker, &l)
-	if Start(rec, RoleFollow) != "pr-fix" {
+	if rec != `{"dev":"implement","dev.follow":"pr-fix"}` {
 		t.Errorf("dev record %s", rec)
 	}
-	if Start("", RoleDev) != "" {
-		t.Error("a lane with no record names a skill")
+	if got, err := Start("", RoleDev); got != "" || err != nil {
+		t.Errorf("a lane with no record: %q %v", got, err)
+	}
+	if got, err := Start("{not json", RoleDev); got != "" || err == nil {
+		t.Errorf("an unparsable record: %q %v", got, err)
+	}
+}
+
+// A skill Record can't read is absent with a warning, never a refusal.
+func TestRecordUnreadableSkill(t *testing.T) {
+	dir := pluginDir(t, map[string]string{"pr-fix": "---\nname: [pr-fix\n---\n"})
+	if err := os.MkdirAll(filepath.Join(dir, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// skills/implement is a file, so reading skills/implement/SKILL.md
+	// fails with ENOTDIR, not "not exist".
+	if err := os.WriteFile(filepath.Join(dir, "skills", "implement"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec, warnings := Record(dir, &store.Lane{Pack: lane.KindDev})
+	if rec != "{}" || len(warnings) != 2 || !strings.Contains(warnings[0], "implement") ||
+		!strings.Contains(warnings[1], "pr-fix") {
+		t.Fatalf("record %q, warnings %q", rec, warnings)
 	}
 }
 
