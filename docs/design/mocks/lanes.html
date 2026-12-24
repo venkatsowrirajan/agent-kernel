@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -20,10 +20,10 @@
     <div class="owes"><span class="who you">you</span>open question</div></a>
     <a class="badge dec" href="decisions.html#question:4410">1 decision</a></div>
   <div class="card blocking"><a class="lane" href="#lane">
-    <div class="title">Fix the flaky upload test</div>
-    <div class="meta"><span class="lid">l2bfefd</span> · yolo · copilot · PR #418 · following 1d · <span class="read stale">PR read failed 25m ago</span></div>
-    <div class="owes"><span class="who you">you</span>dead event: posting a review-thread reply failed</div></a>
-    <a class="badge dec" href="decisions.html#dead:16588:1766561100">2 decisions</a></div>
+    <div class="title">Move CheckCommand out of Send</div>
+    <div class="meta"><span class="lid">l1b7c35</span> · agent-kernel · claude · verifying 23m</div>
+    <div class="owes"><span class="who you">you</span>dead event: the check result can't be applied</div></a>
+    <a class="badge dec" href="decisions.html#dead:16612:1766562600">1 decision</a></div>
 </section>
 
 <section class="col running"><h2>Running <span>4</span></h2>
@@ -42,14 +42,11 @@
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Trim the brief's memory section</div>
     <div class="meta"><span class="lid">l9e0b2d</span> · agent-kernel · copilot · running 52m</div>
-    <div class="owes"><span class="who">kernel</span>idle 12m, nudge or park as stale next</div></a></div>
+    <div class="owes"><span class="who">kernel</span><span class="warn">idle 12m</span>, nudge or park as stale next</div></a></div>
 </section>
 
-<section class="col checks"><h2>Checks <span>1</span></h2>
-  <div class="card"><a class="lane" href="#lane">
-    <div class="title">Move CheckCommand out of Send</div>
-    <div class="meta"><span class="lid">l1b7c35</span> · agent-kernel · claude · checking 8m</div>
-    <div class="owes"><span class="who">kernel</span>running the repo's checks</div></a></div>
+<section class="col checks"><h2>Checks <span>0</span></h2>
+  <p class="small">No lane is in checks.</p>
 </section>
 
 <section class="col review"><h2>Review <span>2</span></h2>
@@ -76,10 +73,15 @@
     <div class="owes"><span class="who">kernel</span>requeued after your answer</div></a></div>
 </section>
 
-<section class="col propen"><h2>PR open <span>2</span></h2>
+<section class="col propen"><h2>PR open <span>3</span></h2>
+  <div class="card"><a class="lane" href="#lane">
+    <div class="title">Fix the flaky upload test</div>
+    <div class="meta"><span class="lid">l2bfefd</span> · yolo · copilot · PR #418 · following 1d · <span class="read stale">PR read failed 25m ago</span></div>
+    <div class="owes"><span class="who you">you</span>a review-thread reply went dead and waits for a redrive</div></a>
+    <a class="badge dec quiet" href="decisions.html#dead:16588:1766561100">2 decisions</a></div>
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Record which captain session drives the kernel</div>
-    <div class="meta"><span class="lid">l493cdf</span> · agent-kernel · claude · PR #279 · done 12m · follow off · <span class="read">PR read 1m ago</span> · hypothetical until (c) is decided</div>
+    <div class="meta"><span class="lid">l493cdf</span> · agent-kernel · claude · PR #279 · done 12m · follow off · <span class="read">PR read 1m ago</span> · hypothetical, see the card on Decisions</div>
     <div class="owes"><span class="who you">you</span>PR ready to merge</div></a>
     <a class="badge dec quiet" href="decisions.html#merge_ready:731">1 decision</a></div>
   <div class="card"><a class="lane" href="#lane">
@@ -89,7 +91,7 @@
     <a class="badge dec quiet" href="decisions.html#review:l8a31f0:9077">1 decision</a></div>
 </section>
 
-<section class="col stopped"><h2>Stopped by you / cleanup <span class="count quiet">4</span></h2>
+<section class="col stopped"><h2>Stopped by you / cleanup <span>4</span></h2>
   <div class="card"><a class="lane" href="#lane-failed">
     <div class="title">Migrate the loader to Arrow</div>
     <div class="meta"><span class="lid">l2d6e7f</span> · mai-data-pipelines · codex · failed 40m</div>

@@ -1,6 +1,6 @@
 # Dashboard mocks
 
-Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only, one snapshot shared by every page: two cards block a lane (a worker question, and a review-thread reply that went dead on a following lane), one PR is ready to merge, three lanes are ready for review, and a failed lane and one memory note sit under Housekeeping, so every header reads "2" in red and "6" in grey. A failed lane isn't red, since the user's rule is that done, closed and failed lanes never count as blocking. The PR that is ready to merge has no separate review card.
+Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only, one snapshot shared by every page: two cards block a lane (a worker question, and a check result that went dead on a verifying lane, which can't move until it's redriven), one PR is ready to merge, three lanes are ready for review, and a failed lane, a review-thread reply that went dead on a following lane (which keeps working) and one memory note sit under Housekeeping, so every header reads "2" in red and "7" in grey. A failed lane isn't red, since the user's rule is that done, closed and failed lanes never count as blocking. The PR that is ready to merge has no separate review card.
 
 | Mock | Page | Status |
 |---|---|---|

@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -13,20 +13,20 @@
 <p class="note">Deferred, drawn for the look only: the Captain scope waits for a captain-memory design, and the citations in the Source column wait for #276. Until then a note's source shows only who wrote it and the lane.</p>
 
 <section><h2>Unreviewed, from workers</h2>
-<table class="stack"><tr><th>Note</th><th class="hide-sm">From</th><th>Source</th><th></th></tr>
+<table class="stack"><tr><th>Note</th><th>From</th><th>Source</th><th></th></tr>
 <tr><td class="note-text" data-label="Note #65"><blockquote class="untrusted" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote></td>
-<td class="hide-sm"><a class="lid" href="lanes.html#lane">lec22aa</a><br><span class="small">5m ago</span></td><td data-label="Source"><span class="cite">internal/store/store.go:193</span></td>
+<td data-label="From"><a class="lid" href="lanes.html#lane">lec22aa</a><br><span class="small">5m ago</span></td><td data-label="Source"><span class="cite">internal/store/store.go:193</span></td>
 <td><div class="actions"><button>Confirm</button><button>Revise</button><button>Forget</button></div></td></tr>
 </table>
 <p class="note">Confirming is medium risk: it puts a worker's words in every later brief in that repo. The same note is a card under Housekeeping on Decisions.</p></section>
 
 <section><h2>agent-kernel repo</h2>
-<table class="stack"><tr><th>Note</th><th class="hide-sm">State</th><th>Source</th><th></th></tr>
+<table class="stack"><tr><th>Note</th><th>State</th><th>Source</th><th></th></tr>
 <tr><td class="note-text" data-label="Note #7">Inside an ak worker, run Go tests with the worker env cleared: env -u AK_LANE -u AK_RUN_DIR -u AK_TOKEN …</td>
-<td class="hide-sm"><span class="tier">aging</span><br><span class="small">confirmed today</span></td><td data-label="Source"><span class="cite">cmd/ak/main_test.go:41</span></td>
+<td data-label="State"><span class="tier">aging</span><br><span class="small">confirmed today</span></td><td data-label="Source"><span class="cite">cmd/ak/main_test.go:41</span></td>
 <td><div class="actions"><button>Revise</button><button>Forget</button></div></td></tr>
 <tr><td class="note-text" data-label="Note #62">In a Copilot CLI worker, TMPDIR is long, so tmux tests fail with "File name too long". Use TMPDIR=$(mktemp -d /tmp/akt.XXXX).</td>
-<td class="hide-sm"><span class="tier">aging</span><br><span class="small">confirmed today</span></td><td data-label="Source"><span class="small">your words</span></td>
+<td data-label="State"><span class="tier">aging</span><br><span class="small">confirmed today</span></td><td data-label="Source"><span class="small">your words</span></td>
 <td><div class="actions"><button>Revise</button><button>Forget</button></div></td></tr>
 <tr><td class="note-text" data-label="Note #51">Busy/activity hooks are best-effort and may be lost. Accepted terminal hooks …</td>
 <td data-label="State"><span class="tier">aging</span> <span class="flag stale">check it still holds</span><br><span class="small">confirmed 32 days ago</span></td><td data-label="Source"><span class="cite broken">internal/supervisor/hooks.go:88</span><br><span class="small">file changed since</span></td>
@@ -34,9 +34,9 @@
 </table></section>
 
 <section><h2>Captain <span class="small">· deferred until a captain-memory design lands</span></h2>
-<table class="stack"><tr><th>Note</th><th class="hide-sm">State</th><th>Source</th><th></th></tr>
+<table class="stack"><tr><th>Note</th><th>State</th><th>Source</th><th></th></tr>
 <tr><td class="note-text" data-label="Note #12">Merge only when review has no blockers, CI is green on head, threads are resolved and the body is crisp. Greptile approval isn't needed.</td>
-<td class="hide-sm"><span class="tier pin">pinned</span></td><td data-label="Source"><span class="small">your words</span></td><td><div class="actions"><button>Revise</button><button>Forget</button></div></td></tr>
+<td data-label="State"><span class="tier pin">pinned</span></td><td data-label="Source"><span class="small">your words</span></td><td><div class="actions"><button>Revise</button><button>Forget</button></div></td></tr>
 </table></section>
 <p class="note">Forget archives a note. Archived notes can be restored from the Archived filter. On a phone each note is a card.</p>
 </main>

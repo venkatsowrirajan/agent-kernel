@@ -2,13 +2,13 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
 <div class="toolbar"><h1>Decisions</h1>
-  <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 8</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 2</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span></div>
+  <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 9</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 3</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span></div>
 
 <section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane<span class="count">2<span class="sr"> cards</span></span></h2>
 <p class="small">A lane waits on each of these. Longest blocked first.</p>
@@ -30,20 +30,17 @@
   <div class="actions"><button class="primary">Answer</button><button>Send a note, don't answer</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
 </article>
 
-<article class="card blocking" id="dead:16588:1766561100" aria-labelledby="t-d1">
-  <div class="kind">Dead event · blocked 25m</div>
-  <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
+<article class="card blocking" id="dead:16612:1766562600" aria-labelledby="t-d2">
+  <div class="kind">Dead event · blocked 15m</div>
+  <h3 class="title" id="t-d2"><a href="lanes.html#lane">Move CheckCommand out of Send</a></h3>
+  <div class="meta"><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel · claude · verifying 23m · event 16612, <code>kernel.checked</code>, failed 3 times</div>
   <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span>
+    <span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> redrives kernel.checked: sends again an event that neither pushes nor posts</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
   </div>
-  <blockquote class="untrusted" data-who="error from gh, the same 3 times">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
-  <details class="more"><summary>Send the worker a note</summary>
-    <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
-    <textarea id="d1-text"></textarea>
-    <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><button class="danger">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  <p class="small">The lane can't leave verifying until this check result is applied, so it waits on you.</p>
+  <blockquote class="untrusted" data-who="error, the same 3 times">database is locked (SQLITE_BUSY) after 2000 ms</blockquote>
+  <div class="actions"><button>Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
 </article>
 
 </div></section>
@@ -55,7 +52,7 @@
 <article class="card" id="review:l2bfefd:9120" aria-labelledby="t-r2">
   <div class="kind">Ready for review · following 1d</div>
   <h3 class="title" id="t-r2"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · <span class="read stale">PR read failed 25m ago</span> · also blocked by <a href="#dead:16588:1766561100">a dead event</a></div>
+  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · <span class="read stale">PR read failed 25m ago</span> · also has <a href="#dead:16588:1766561100">a dead reply</a></div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> discard deletes the lane's branch and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the last 3 PR reads failed</span>
@@ -100,7 +97,7 @@
   <div class="kind">PR ready for you · ready 12m</div>
   <h3 class="title" id="t-p1"><a href="lanes.html#lane">Record which captain session drives the kernel</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">l493cdf</a> · agent-kernel · claude · <a href="#">PR #279</a> · +412 −38 · head 3f9c1e2</div>
-  <p class="small">Hypothetical until (c) is decided: a done lane with follow off gets a PR review only if the PR review lane may run without following, and gets PR reads only on a repo that sets <code>judge.forge</code>.</p>
+  <p class="small">Hypothetical: drawn on a done lane with follow off, which gets a PR review only if the PR review lane may run without following (c), and PR reads only with <code>judge.forge</code>. Under the recommended answers to (c) and (f) this card would sit on a following lane instead, and read the same apart from its meta line.</p>
   <div class="bars">
     <span class="bar flat"><span class="lbl">Risk</span>you merge on GitHub · outward-facing</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> checks passed and the reviewer approved 3f9c1e2, and its PR is green · <span class="read">PR read 1m ago</span></span>
@@ -127,9 +124,26 @@
 
 </div></section>
 
-<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping<span class="count quiet">2<span class="sr"> cards</span></span></h2>
-<p class="small">Failed lanes, notes and findings. No live lane waits on them, so none of them is red.</p>
+<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping<span class="count quiet">3<span class="sr"> cards</span></span></h2>
+<p class="small">Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red.</p>
 <div class="grid">
+
+<article class="card" id="dead:16588:1766561100" aria-labelledby="t-d1">
+  <div class="kind">Dead event · 25m · the lane keeps working</div>
+  <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
+  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
+  <p class="small">The reply didn't post, but the lane doesn't wait on it, so this isn't red.</p>
+  <div class="bars">
+    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
+  </div>
+  <blockquote class="untrusted" data-who="error from gh, the same 3 times">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
+  <details class="more"><summary>Send the worker a note</summary>
+    <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="d1-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
+  <div class="actions"><button class="danger">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+</article>
 
 <article class="card" id="failed:l2d6e7f:8812" aria-labelledby="t-f1">
   <div class="kind">Failed lane · stopped by the kernel 40m</div>

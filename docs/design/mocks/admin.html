@@ -2,7 +2,7 @@
 <header>
   <span class="brand">agent-kernel</span>
   <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
-  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">6<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions<span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
@@ -91,10 +91,12 @@
 <td data-label="Reason">checks failed 3 times</td><td class="hide-sm">40m ago</td><td><div class="actions"><button>Retry</button><a class="btn" href="lanes.html#lane-failed">Open lane</a></div></td></tr>
 </table>
 <table class="stack next"><tr><th>Dead event</th><th>Lane</th><th>Error</th><th></th></tr>
-<tr><td data-label="Dead event">16588 · <code>kernel.thread_reply</code><br><span class="small">3 attempts · 25m ago</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo</td>
+<tr><td data-label="Dead event">16612 · <code>kernel.checked</code><br><span class="small">3 attempts · 15m ago · the lane waits on it</span></td><td data-label="Lane">Move CheckCommand out of Send<br><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel</td>
+<td data-label="Error"><blockquote class="untrusted" data-who="error">database is locked (SQLITE_BUSY) after 2000 ms</blockquote></td><td><div class="actions"><button>Redrive</button><a class="btn" href="decisions.html#dead:16612:1766562600">Its card</a></div></td></tr>
+<tr><td data-label="Dead event">16588 · <code>kernel.thread_reply</code><br><span class="small">3 attempts · 25m ago · the lane keeps working</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo</td>
 <td data-label="Error"><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><div class="actions"><button class="danger">Redrive</button><a class="btn" href="decisions.html#dead:16588:1766561100">Its card</a></div></td></tr>
 </table>
-<p class="note">Redriving <code>kernel.thread_reply</code> is high risk, since it posts a reply on the PR. The card on Decisions shows both bars.</p></section>
+<p class="note">Redriving <code>kernel.thread_reply</code> is high risk, since it posts a reply on the PR. Redriving <code>kernel.checked</code> is low risk. The card on Decisions shows both bars.</p></section>
 
 <section id="outbox"><h2>Outbox</h2>
 <table class="stack"><tr><th>Effect</th><th>Lane</th><th>State</th><th class="hide-sm">Result</th></tr>
