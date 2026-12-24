@@ -78,6 +78,9 @@ func TestRecordAndStart(t *testing.T) {
 
 // A skill Record can't read is absent with a warning, never a refusal.
 func TestRecordUnreadableSkill(t *testing.T) {
+	// This calls Record directly. In a launch, pack validation refuses the
+	// broken pr-fix frontmatter before Record runs. Only the ENOTDIR case
+	// below can reach Record that way.
 	dir := pluginDir(t, map[string]string{"pr-fix": "---\nname: [pr-fix\n---\n"})
 	if err := os.MkdirAll(filepath.Join(dir, "skills"), 0o755); err != nil {
 		t.Fatal(err)

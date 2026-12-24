@@ -72,8 +72,10 @@ func Role(l *store.Lane) string {
 // roles its runs can take whose skill in Starts the plugin in pluginDir has,
 // and the model can invoke. It is "{}" when there are none, so it is never
 // "", which marks a lane from before starting skills. A skill is only a
-// hint, so one Record can't read counts as absent, with a warning to log,
-// and never refuses a launch.
+// hint, so one Record can't read counts as absent, with a warning to log:
+// the starting-skill check never refuses a launch itself. LaneDir's pack
+// validation runs first, though, and still refuses a plugin with a
+// SKILL.md whose frontmatter doesn't parse.
 func Record(pluginDir string, l *store.Lane) (rec string, warnings []string) {
 	m := map[string]string{}
 	for _, role := range laneRoles(l) {
