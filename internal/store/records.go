@@ -52,7 +52,7 @@ type Lane struct {
 	// the steps started, so the result of an older one is ignored.
 	VerifyStep   string
 	VerifyRound  int
-	CheckedHead  string // the commit and commands the checks last passed on; see supervisor.checkKey
+	CheckedHead  string // the commit and commands the checks last passed on; see supervisor.CheckKey
 	VerifyHead   string // the commit the running checks are on
 	ReviewedHead string // the commit a reviewer last approved
 	ReviewLane   string // the current review lane

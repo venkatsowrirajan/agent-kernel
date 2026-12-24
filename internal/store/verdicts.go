@@ -198,6 +198,12 @@ func SideFindingsSince(q Q, at int64) ([]SideFinding, error) {
 	return querySideFindings(q, `WHERE updated_at >= ? ORDER BY id`, at)
 }
 
+// OpenSideFindings lists the findings still waiting on the user, open or
+// escalated, oldest first.
+func OpenSideFindings(q Q) ([]SideFinding, error) {
+	return querySideFindings(q, `WHERE status IN (?, ?) ORDER BY id`, SideOpen, SideEscalated)
+}
+
 func querySideFindings(q Q, where string, args ...any) ([]SideFinding, error) {
 	rows, err := q.Query(`SELECT id, lane_id, run_id, idx, text, status, verdict_id, reason, created_at, updated_at
 		FROM side_findings `+where, args...)
