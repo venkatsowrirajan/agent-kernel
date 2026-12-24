@@ -162,6 +162,16 @@ Captain:
   doctor [-live] [-json]    check this machine can run lanes, including whether
                             a worker would be logged in (-live sends a test prompt),
                             and list registered repos below the quality floor
+  ensure [-json] [-no-dash] [-session-backend B]
+                            take this machine to a working agent-kernel in one
+                            step: run check_setup's checks (not the quality
+                            floor), build the plugin's ak if it is missing or
+                            older than its source, start a supervisor if none
+                            is running (a stale one needs you), and start ak
+                            dash in its own process if none serves. Each step
+                            is ok, fixed or needs you; exits non-zero while
+                            something needs you. Installs nothing and changes
+                            no logins
   version
 
 Worker side (run by the kernel inside a session):
@@ -276,6 +286,8 @@ func main() {
 		err = doctor(args)
 	case "dash":
 		err = dashCmd(args)
+	case "ensure":
+		err = ensure(args)
 	case "version":
 		err = versionCmd()
 	case "backup":
@@ -1997,9 +2009,11 @@ func mcpCaptain(args []string) error {
 	if b == "" {
 		b = envOr("AK_SESSION_BACKEND", "tmux")
 	}
+	setup := newSetup(h, b, self)
 	svc := &captain.Service{S: s, Home: h, LogPath: st.LogPath(), Wait: *wait,
-		Attach: func(r *store.Run) (string, string) { return attach(h, r) },
-		Setup:  newSetup(h, b, self)}
+		Attach:  func(r *store.Run) (string, string) { return attach(h, r) },
+		Setup:   setup,
+		Ensurer: newEnsurer(setup, self, svArgs, *noStart, 4*time.Minute)}
 	if !*noStart {
 		svc.Ensure = st.Ensure
 	}
@@ -2278,6 +2292,117 @@ func doctor(args []string) error {
 		return errors.New("some checks failed")
 	}
 	return nil
+}
+
+func ensure(args []string) error {
+	fs := flag.NewFlagSet("ensure", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print JSON")
+	noDash := fs.Bool("no-dash", false, "don't start the dashboard (ak dash)")
+	backend := fs.String("session-backend", envOr("AK_SESSION_BACKEND", "tmux"), "session backend for a supervisor it starts: tmux or hc")
+	fs.Parse(args)
+	if os.Getenv("AK_TOKEN") != "" {
+		return errors.New("ak ensure sets up the user's own machine, and this is a worker run (AK_TOKEN is set)")
+	}
+	h := home()
+	if backends(h)[*backend] == nil {
+		return fmt.Errorf("unknown session backend %q (want tmux or hc)", *backend)
+	}
+	var svArgs []string
+	if *backend != envOr("AK_SESSION_BACKEND", "tmux") {
+		svArgs = []string{"-session-backend", *backend}
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	self = resolveBin(self)
+	steps := newEnsurer(newSetup(h, *backend, self), self, svArgs, false, 15*time.Minute).Run(*noDash)
+	ready := captain.Ready(steps)
+	if *asJSON {
+		b, _ := json.MarshalIndent(struct {
+			Ready bool           `json:"ready"`
+			Steps []captain.Step `json:"steps"`
+		}{ready, steps}, "", "  ")
+		fmt.Println(string(b))
+	} else {
+		fmt.Print(captain.FormatSteps(steps))
+	}
+	if !ready {
+		return errors.New("not ready: some items need you")
+	}
+	return nil
+}
+
+// newEnsurer builds ensure's steps for setup. The supervisor and dashboard it
+// starts run the plugin's newest build when there is one, else self.
+func newEnsurer(setup *captain.Setup, self string, svArgs []string, noStart bool, buildWait time.Duration) *captain.Ensurer {
+	h := setup.Home
+	st := captain.Starter{Home: h, Bin: self, Args: svArgs}
+	e := &captain.Ensurer{Setup: setup, LogPath: st.LogPath(), NoStart: noStart}
+	if script := launcherScript(); script != "" {
+		env := append(os.Environ(), "AK_HOME="+h)
+		e.Build = func() captain.Step { return captain.LauncherBuild(script, env, buildWait) }
+	} else {
+		e.Build = func() captain.Step {
+			return captain.Step{Name: "build", Status: captain.StepOK,
+				Detail: "no agent-kernel plugin launcher found, so " + self + " runs as installed"}
+		}
+	}
+	// Read after the build step, so a fresh build is the one that runs.
+	newest := func() string {
+		if os.Getenv("AK_BIN") == "" {
+			if b, err := filepath.EvalSymlinks(filepath.Join(h, "bin", "ak")); err == nil && isFile(b) {
+				return b
+			}
+		}
+		return self
+	}
+	e.Start = func() (int, error) {
+		st.Bin = newest()
+		return st.Ensure()
+	}
+	e.Current = newest
+	e.Dash = func() captain.Step { return captain.DashStarter{Home: h, Bin: newest()}.Ensure() }
+	return e
+}
+
+// launcherScript finds the plugin's launcher, ak-mcp: the one that started
+// this server, the plugin's root, AK_SRC's copy, then the marketplace clones
+// Claude Code and Copilot CLI keep. "" when there is none, as for an ak
+// installed without the plugin, or only one too old to have the build step.
+func launcherScript() string {
+	const rel = "plugins/agent-kernel/scripts/ak-mcp"
+	cands := []string{os.Getenv("AK_LAUNCH_SCRIPT")}
+	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "PLUGIN_ROOT"} {
+		if r := os.Getenv(k); r != "" {
+			cands = append(cands, filepath.Join(r, "scripts", "ak-mcp"))
+		}
+	}
+	if src := os.Getenv("AK_SRC"); src != "" {
+		cands = append(cands, filepath.Join(src, rel))
+	}
+	u, _ := os.UserHomeDir()
+	cfg := envOr("CLAUDE_CONFIG_DIR", filepath.Join(u, ".claude"))
+	cache := envOr("COPILOT_CACHE_HOME", filepath.Join(envOr("XDG_CACHE_HOME", filepath.Join(u, ".cache")), "copilot"))
+	for _, dir := range []string{filepath.Join(cfg, "plugins", "marketplaces"), filepath.Join(cache, "marketplaces")} {
+		m, _ := filepath.Glob(filepath.Join(dir, "*", rel))
+		for _, c := range m {
+			// Only a clone of agent-kernel itself, not any marketplace that
+			// happens to have a script at that path.
+			if b, err := os.ReadFile(filepath.Join(c, "..", "..", "..", "..", "go.mod")); err == nil &&
+				regexp.MustCompile(`(?m)^module github\.com/(venkatsowrirajan|venkata91)/agent-kernel$`).Match(b) {
+				cands = append(cands, c)
+			}
+		}
+	}
+	for _, c := range cands {
+		// An older launcher has no ensure step, and would take the flag
+		// for the server's.
+		if b, err := os.ReadFile(c); c != "" && err == nil && strings.Contains(string(b), "--ensure-build") {
+			return c
+		}
+	}
+	return ""
 }
 
 func resolveBin(p string) string {

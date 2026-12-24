@@ -7,9 +7,11 @@ description: Check and fix agent-kernel setup for the user. Use when they ask to
 
 The plugin sets itself up. Its MCP server is a launcher script that finds an `ak` binary or builds one from the plugin's own source with Go, then serves the full tool set. Your job is to find what's missing, tell the user in plain words, and fix what you can. Don't hand the user a list of commands to run; run them yourself. Ask before you install anything, clone anything, stop a process or run the live login check.
 
-## 1. Ask the kernel
+## 1. Ask the kernel to fix what it can
 
-Call `check_setup`. Relay every FAIL and warn line with its fix, in a sentence each, then act on them.
+Call `ensure_setup` first. It runs `check_setup`'s checks, builds `ak` if it's missing or stale, starts the supervisor if none is running and starts the dashboard (`ak dash`) if none is serving, then reports each step as ok, fixed or needs you. Tell the user in a sentence what it fixed (for a dashboard it started, say its login address is in the log it names), then explain each "needs you" line with its fix and act on it as below. Call `ensure_setup` again after a fix; running it twice changes nothing.
+
+If `ensure_setup` isn't there (only `check_setup` exists while the first build runs, or an older `ak` serves), call `check_setup` instead and relay every FAIL and warn line with its fix, in a sentence each.
 
 - **Only `check_setup` exists, and it says the build is under way:** the first build downloads Go modules and can take a minute or two. Tell the user, wait about a minute, and call `check_setup` again. When the build is done the server tells the client its tool list changed, and the full tool set appears (Claude Code and Copilot CLI both pick it up mid-session). With bash older than 4 that happens at the next `check_setup` call instead. If the tools still don't show, ask the user to restart the session.
 - **Full tools, but `check_setup` warns about the `ak` build** (a background build failed, or the plugin's source changed and there's no Go or no writable directory to rebuild it): the session runs an `ak` built from older plugin source. Follow the fix it gives (read the build log it names and fix the cause as for a failed build below, or get Go as in the next item), then ask the user to restart the session.
@@ -19,7 +21,7 @@ Call `check_setup`. Relay every FAIL and warn line with its fix, in a sentence e
 
 ## 2. Check the tools workers need
 
-Once the full tool set is there, `check_setup` covers these too. Before that, or to confirm a fix, check from the shell:
+Once the full tool set is there, `ensure_setup` and `check_setup` cover these too. Before that, or to confirm a fix, check from the shell:
 
 | Check | Needed for | Fix |
 |---|---|---|
@@ -60,4 +62,4 @@ claude mcp add -s user agent-kernel -- ak mcp-captain
 copilot mcp add agent-kernel -- ak mcp-captain
 ```
 
-`ak doctor` runs the same checks as `check_setup` from a shell. State lives in `~/.agent-kernel` unless `AK_HOME` says otherwise.
+`ak doctor` runs the same checks as `check_setup` from a shell, and `ak ensure` does what `ensure_setup` does. State lives in `~/.agent-kernel` unless `AK_HOME` says otherwise.

@@ -336,13 +336,16 @@ func TestToolList(t *testing.T) {
 		}
 		destructive := tl.Annotations != nil && !tl.Annotations.ReadOnlyHint &&
 			(tl.Annotations.DestructiveHint == nil || *tl.Annotations.DestructiveHint)
-		wantDestructive := tl.Name == "cleanup_lane" || tl.Name == "discard_lane" || tl.Name == "remove_repo"
-		if destructive != wantDestructive || wantDestructive != strings.HasPrefix(tl.Description, "DESTRUCTIVE") {
+		deletes := tl.Name == "cleanup_lane" || tl.Name == "discard_lane" || tl.Name == "remove_repo"
+		// ensure_setup deletes nothing of the user's, but builds ak and starts
+		// processes, so it doesn't claim to be harmless.
+		wantDestructive := deletes || tl.Name == "ensure_setup"
+		if destructive != wantDestructive || deletes != strings.HasPrefix(tl.Description, "DESTRUCTIVE") {
 			t.Errorf("%s: destructive hint %v, description %q", tl.Name, destructive, tl.Description)
 		}
 	}
 	sort.Strings(names)
-	want := "add_memory,add_repo,add_todo,adopt_pr,answer_question,approve_pr_replies,bearings,cancel_lane,catch_up,check_setup,cleanup_lane,confirm_memory,discard_lane,done_todo," +
+	want := "add_memory,add_repo,add_todo,adopt_pr,answer_question,approve_pr_replies,bearings,cancel_lane,catch_up,check_setup,cleanup_lane,confirm_memory,discard_lane,done_todo,ensure_setup," +
 		"follow_lane,forget_memory,list_lanes,list_memory,list_repos,list_todos,needs_attention,pause_lane,pin_skills,recent_events,record_away_action,redrive_event," +
 		"remove_repo,repo_checks,resume_lane,retry_lane,revise_memory,scorecard,set_board,set_lane_checks,set_mode,show_lane,steer_lane," +
 		"submit_task,undo_ruling,wait_attention"

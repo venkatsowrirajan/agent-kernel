@@ -31,7 +31,7 @@ agent-kernel runs each task as a lane: its own git worktree and branch, a worker
 - Show worker questions to the user and pass their reply to answer_question. Don't answer for the user unless they told you to.
 - steer_lane passes new instructions to a lane. Relay a report's findings (show_lane has them), then cleanup_lane.
 - adopt_pr enrolls an existing open, same-repo PR on its own branch, with its description as accepted intent. PRs the kernel opens are enrolled by default. It follows reviews, CI and conflicts until merge or close. Repairs stay within intent, scope choices wait for the user. Replies are posted and resolved only after a verified push. For other lanes, cleanup_lane after merge. discard_lane only when asked to throw work away.
-- check_setup for setup or a refused submit_task. bearings for the whole current state; catch_up for "what did I miss".
+- ensure_setup to set up, check_setup for a refused submit_task. bearings for the whole current state; catch_up for "what did I miss".
 - set_mode away: act only where the user's verbatim mandate clearly covers the case, log every action with its quoted mandate sentence, and hold everything else. Away changes no approval rules. When the user returns, call set_mode present first.
 
 Memory: the kernel keeps notes between tasks; every worker's brief carries the user's notes and its repo's, so leave them out of tasks. Follow the notes yourself too. Before the first submit_task on a repo in a conversation, call list_memory with that repo. When the user asks you to remember something, or states a lasting preference, save it with add_memory (no repo for a user note). Show a worker's unreviewed note to the user, then confirm_memory or forget_memory as they say.`
@@ -235,6 +235,10 @@ type MemoryReviseArg struct {
 	Text  string  `json:"text" jsonschema:"the replacement note"`
 	Tier  string  `json:"tier,omitempty" jsonschema:"pinned, aging or perishable; default is the strongest of the replaced notes' tiers"`
 	Until string  `json:"until,omitempty" jsonschema:"for a perishable note: when it stops holding. A label: the kernel doesn't check it, and archives the note 7 days after it was saved, confirmed or used"`
+}
+
+type EnsureArg struct {
+	NoDash bool `json:"no_dash,omitempty" jsonschema:"don't start the dashboard (ak dash)"`
 }
 
 type SetupArg struct {
@@ -462,6 +466,11 @@ func NewServer(c *Service, version string) *mcp.Server {
 		Description: "Check that agent-kernel can run lanes here: the ak binary, AK_HOME, git, gh and its login, the session backend (tmux), the Claude Code version, the supervisor, and whether a worker would be logged in. Each problem comes with a fix; relay every FAIL and warn line with its fix to the user. Use it when the user asks to set up or check agent-kernel, when submit_task is refused, and when a lane fails with \"worker not logged in\"."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SetupArg) (*mcp.CallToolResult, any, error) {
 			return text(c.CheckSetup(in.Live))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "ensure_setup", Annotations: &mcp.ToolAnnotations{IdempotentHint: true}, // side effects: builds ak, starts processes
+		Description: "Take this machine from \"plugin installed\" to \"agent-kernel working\" in one step: run check_setup's checks, build the plugin's ak binary if it is missing or older than its source, start the supervisor if none is running, and start the dashboard (ak dash) as its own process if none is serving (no_dash skips it). So it has side effects: it compiles code and starts background processes. A server with -no-autostart never starts the supervisor, and a stale supervisor is reported, not restarted. Each step comes back ok, fixed or needs you. It never installs packages, changes logins or edits shell profiles, so relay every \"needs you\" line with its fix to the user. Running it again changes nothing. Use it first when the user asks to set up agent-kernel."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in EnsureArg) (*mcp.CallToolResult, any, error) {
+			return text(c.EnsureSetup(in.NoDash))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "redrive_event", Annotations: change,
 		Description: "Requeue a dead event (one the supervisor gave up on after repeated errors) once its cause is fixed."},

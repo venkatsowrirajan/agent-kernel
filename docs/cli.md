@@ -7,6 +7,7 @@ CGO_ENABLED=0 go build -o bin/ak ./cmd/ak
 bin/ak version                     # ak and Claude Code versions, and whether that one is verified
 bin/ak doctor                      # the same checks as check_setup, plus repos below the quality floor
 bin/ak dash                        # a read-only dashboard on localhost; prints a one-use login address
+bin/ak ensure                      # one-step setup: check_setup's checks, then build and start the supervisor and ak dash if missing (-no-dash skips the dash)
 bin/ak supervise &                 # the one supervisor per AK_HOME
 bin/ak submit -repo ~/src/app "Fix the flaky retry test in pkg/client"
 bin/ak status                      # whether the supervisor runs, then lanes, activity, open questions, PR links
