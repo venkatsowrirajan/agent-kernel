@@ -90,6 +90,9 @@ func Format(b *Report) string {
 			}
 		}
 	}
+	if h := b.Heartbeat; h != nil {
+		fmt.Fprintf(&out, "Supervisor heartbeat: %s.\n", h.Describe())
+	}
 	out.WriteString(CaptainLine(b.Captain, b.Now))
 	return out.String()
 }

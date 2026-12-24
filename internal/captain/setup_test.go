@@ -3,6 +3,7 @@ package captain
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 type harness struct {
@@ -591,5 +593,84 @@ func TestUnverifiedPolicy(t *testing.T) {
 	}
 	if _, warn := svc.checks(false, true, false); len(warn) != 1 || !strings.Contains(warn[0], "unknown") {
 		t.Fatalf("no record: %q", warn)
+	}
+}
+
+// check_setup gives a running supervisor's heartbeat age, warns when it is
+// past its limit, and reads a supervisor that records none as unknown, not
+// stuck. ensure_setup turns the warning into its exact restart fix, and a stale
+// binary still says so first.
+func TestSetupHeartbeat(t *testing.T) {
+	home, _, s := kernel(t)
+	pid := os.Getpid()
+	var hb store.Heartbeat
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		h, lpid, known, err := store.LeaderHeartbeat(s.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if known && h.Ticked {
+			if lpid != pid {
+				t.Fatalf("leader row pid %d, want %d", lpid, pid)
+			}
+			hb = h
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the running supervisor recorded no finished tick")
+		}
+	}
+	setup := &Setup{Home: home, Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn}}
+	if c := status(setup.Run(false), "supervisor"); c.Status != Pass || !strings.Contains(c.Detail, "running (pid") ||
+		!strings.Contains(c.Detail, "s ago") {
+		t.Fatalf("%+v", c)
+	}
+
+	stuck := supervisorCheck(home, pid, hb.At+supervisor.HeartbeatStuck+30)
+	if stuck.Status != Warn || !strings.Contains(stuck.Detail, "last tick 1m30s ago, over the 60s limit") ||
+		!strings.Contains(stuck.Detail, "its loop may be stuck or failing; see "+filepath.Join(home, "supervise.log")) ||
+		stuck.Fix != "" {
+		t.Fatalf("stuck: %+v", stuck)
+	}
+	if c := supervisorCheck(home, pid, hb.At+supervisor.HeartbeatStuck); c.Status != Pass {
+		t.Fatalf("at the limit: %+v", c)
+	}
+	// A leader row that names another process than the lock's is no
+	// heartbeat of the running one.
+	if c := supervisorCheck(home, pid+1, hb.At+supervisor.HeartbeatStuck+30); c.Status != Pass ||
+		!strings.Contains(c.Detail, "no heartbeat recorded") {
+		t.Fatalf("another pid's heartbeat: %+v", c)
+	}
+
+	e := &Ensurer{Setup: setup}
+	if st := e.supervisor(false, stuck); st.Status != StepYou || st.Detail != stuck.Detail ||
+		!strings.HasPrefix(st.Fix, "read "+filepath.Join(home, "supervise.log")+" for what it is doing, then ") ||
+		!strings.Contains(st.Fix, fmt.Sprintf("`kill %d`", pid)) {
+		t.Fatalf("ensure with a stuck heartbeat: %+v", st)
+	}
+	if runningBin(pid) != "" {
+		e.Current = func() string { return "/bin/sh" }
+		if st := e.supervisor(false, stuck); !strings.Contains(st.Detail, "but stale: it runs") ||
+			!strings.Contains(st.Fix, fmt.Sprintf("`kill %d`", pid)) {
+			t.Fatalf("ensure with a stale binary and a stuck heartbeat: %+v", st)
+		}
+	}
+
+	// A home whose leader recorded no heartbeat, as one built before them.
+	old := testenv.NewHome(t)
+	if err := os.MkdirAll(old.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldDB, err := store.Open(old.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BumpEpoch(oldDB.DB, store.Leader{PID: pid}); err != nil {
+		t.Fatal(err)
+	}
+	oldDB.Close()
+	c := supervisorCheck(old.Dir, pid, time.Now().Unix())
+	if c.Status != Pass || c.Detail != fmt.Sprintf("running (pid %d), no heartbeat recorded", pid) {
+		t.Fatalf("no heartbeat: %+v", c)
 	}
 }

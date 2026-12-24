@@ -207,7 +207,7 @@ func (s *Setup) run(live, pr, pack bool) []Check {
 
 	leader := Leader(s.Home)
 	if leader != nil {
-		info("supervisor", Pass, fmt.Sprintf("running (pid %d)", leader.PID), "")
+		cs = append(cs, supervisorCheck(s.Home, leader.PID, time.Now().Unix()))
 	} else {
 		info("supervisor", Pass, "not running; the captain's MCP server starts one with its environment "+
 			"(unless -no-autostart), or run `ak supervise`", "")
@@ -423,4 +423,38 @@ func FloorChecks(q store.Q) []Check {
 			Detail: fmt.Sprintf("all %d registered repos have review on and checks that can run", len(rs))})
 	}
 	return cs
+}
+
+// supervisorCheck reports a running supervisor with the age of its last
+// finished tick, or of its start before any tick finished. A live PID with a
+// heartbeat past its limit is a loop that may be stuck or failing. No record, or one
+// whose leader row names another pid than the lock's, reads as unknown. The
+// warning has no fix of its own: ensure_setup gives the exact restart.
+func supervisorCheck(home string, pid int, now int64) Check {
+	c := Check{Name: "supervisor", Status: Pass, Scope: ScopeInfo}
+	var hb *supervisor.Heartbeat
+	s, err := store.OpenPeek(supervisor.DBPath(home))
+	if err == nil {
+		err = s.Read(func(q store.Q) error {
+			var err error
+			hb, err = supervisor.ReadHeartbeat(q, now)
+			return err
+		})
+		s.Close()
+	}
+	if hb != nil && hb.PID != pid {
+		hb = nil // the leader row is another process's, as when one is just starting
+	}
+	switch {
+	case err != nil:
+		c.Detail = fmt.Sprintf("running (pid %d), heartbeat unreadable: %v", pid, err)
+	default:
+		c.Detail = fmt.Sprintf("running (pid %d), %s", pid, hb.Describe())
+		if hb != nil && hb.Stuck {
+			c.Status = Warn
+			c.Detail += fmt.Sprintf(", over the %ds limit: its loop may be stuck or failing; see %s",
+				hb.Limit, filepath.Join(home, "supervise.log"))
+		}
+	}
+	return c
 }

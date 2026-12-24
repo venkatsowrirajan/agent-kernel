@@ -222,6 +222,14 @@ type Supervisor struct {
 	forgeLogins      map[string]string // the login gh posts replies as, by host and repo account
 
 	boards []*boardSync // one per board target this supervisor keeps
+
+	// beatAt is when beat last wrote the heartbeat, and lastEvent the
+	// highest event this supervisor handled (acked, rejections included);
+	// both touched only by the tick. interval is Run's, 0 for a supervisor
+	// ticked by hand.
+	beatAt    int64
+	lastEvent int64
+	interval  time.Duration
 }
 
 func (sv *Supervisor) runCtx() context.Context {
@@ -315,6 +323,13 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, err
 	}
 	if err = store.SetMeta(s.DB, store.EffortMeta, fmt.Sprint(epoch)); err != nil {
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
+	// A heartbeat that ages from the start, so a leader whose first tick
+	// never finishes reads as stuck, not as unknown.
+	if err = store.SetHeartbeat(s.DB, epoch, store.Heartbeat{At: now}); err != nil {
 		s.Close()
 		lk.Release()
 		return nil, err
@@ -550,7 +565,7 @@ func (sv *Supervisor) checkLeader() error {
 
 // Run ticks until ctx ends or leadership is lost.
 func (sv *Supervisor) Run(ctx context.Context, interval time.Duration) error {
-	sv.ctx = ctx
+	sv.ctx, sv.interval = ctx, interval
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -609,7 +624,7 @@ func (sv *Supervisor) Tick() error {
 		return err
 	}
 	sv.tickBoard()
-	return nil
+	return sv.beat()
 }
 
 // rejectErr marks an event that is invalid now (bad transition, stale
@@ -657,11 +672,13 @@ func (sv *Supervisor) process(ev *store.Event) error {
 	now := sv.now()
 	var re *rejectErr
 	var err error
+	acked := true
 	switch {
 	case errors.As(herr, &re):
 		sv.logf("event %d %s rejected: %s", ev.ID, ev.Type, re.Msg)
 		err = store.Ack(sv.S.DB, ev.ID, sv.owner, now, "rejected: "+re.Msg)
 	case herr != nil:
+		acked = false
 		err = sv.fail(ev, now, herr)
 	default:
 		err = sv.S.Tx(func(tx *sql.Tx) error {
@@ -675,11 +692,15 @@ func (sv *Supervisor) process(ev *store.Event) error {
 		// A change that cannot commit is retried and goes dead like a
 		// handler error, rather than sitting claimed until its claim expires.
 		if err != nil && !errors.Is(err, store.ErrClaimLost) {
+			acked = false
 			err = sv.fail(ev, now, fmt.Errorf("commit: %w", err))
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("event %d: %w", ev.ID, err)
+	}
+	if acked {
+		sv.lastEvent = max(sv.lastEvent, ev.ID)
 	}
 	return nil
 }

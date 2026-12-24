@@ -280,3 +280,27 @@ func TestSnapshotEndsItsTransaction(t *testing.T) {
 		t.Fatalf("checkpoint busy %d (%v): a read transaction is still open", busy, err)
 	}
 }
+
+// The snapshot carries the leader's heartbeat, nil when it recorded none.
+func TestCollectHeartbeat(t *testing.T) {
+	f := newFixture(t)
+	epoch, err := store.BumpEpoch(f.s.DB, store.Leader{PID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := f.reader()
+	snap, err := Collect(context.Background(), r, now, stale)
+	if err != nil || snap.Heartbeat != nil {
+		t.Fatalf("no heartbeat recorded: %+v %v", snap, err)
+	}
+	if err := store.SetHeartbeat(f.s.DB, epoch, store.Heartbeat{At: now - 4, Event: 3, Ticked: true}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = Collect(context.Background(), r, now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (supervisor.Heartbeat{LastTick: now - 4, Ticked: true, AgeSeconds: 4, LastEvent: 3, PID: 1, Limit: supervisor.HeartbeatStuck}); snap.Heartbeat == nil || *snap.Heartbeat != want {
+		t.Fatalf("heartbeat %+v, want %+v", snap.Heartbeat, want)
+	}
+}

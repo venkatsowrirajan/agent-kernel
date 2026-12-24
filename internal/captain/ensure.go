@@ -108,16 +108,16 @@ func (e *Ensurer) supervisor(block bool, sv Check) Step {
 			restart = fmt.Sprintf("ask before stopping it, then `kill %d` and start `ak supervise` again", o.PID)
 		}
 		switch {
-		case sv.Status == Warn || sv.Status == Fail:
-			// check_setup's own staleness check, where it has one.
-			s.Status, s.Detail, s.Fix = StepYou, sv.Detail, sv.Fix
-			if s.Fix == "" {
-				s.Fix = restart
-			}
 		case e.Current != nil && staleBin(o.PID, e.Current()):
 			s.Status, s.Detail = StepYou, fmt.Sprintf("running (pid %d), but stale: it runs %s, and a new one would run %s",
 				o.PID, runningBin(o.PID), e.Current())
 			s.Fix = restart
+		case sv.Status == Warn || sv.Status == Fail:
+			// check_setup's own check, such as a heartbeat over its limit.
+			s.Status, s.Detail, s.Fix = StepYou, sv.Detail, sv.Fix
+			if s.Fix == "" {
+				s.Fix = "read " + filepath.Join(e.Setup.Home, "supervise.log") + " for what it is doing, then " + restart
+			}
 		default:
 			s.Status, s.Detail = StepOK, fmt.Sprintf("running (pid %d)", o.PID)
 		}

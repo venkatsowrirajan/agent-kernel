@@ -29,6 +29,10 @@ type Report struct {
 	Next           []Item       `json:"next"`
 	Todos          []store.Todo `json:"todos,omitempty"`
 	Captain        *Captain     `json:"captain_session,omitempty"`
+	// Heartbeat is the recorded leader's last finished tick, nil when it
+	// recorded none (a supervisor built before heartbeats). It is stored
+	// state: a stopped supervisor's heartbeat just keeps aging.
+	Heartbeat *supervisor.Heartbeat `json:"supervisor_heartbeat,omitempty"`
 }
 
 type Item struct {
@@ -134,6 +138,9 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 			return err
 		}
 		if b.Captain, err = LatestCaptain(q); err != nil {
+			return err
+		}
+		if b.Heartbeat, err = supervisor.ReadHeartbeat(q, o.Now); err != nil {
 			return err
 		}
 		leader, err := store.CurrentLeader(q)

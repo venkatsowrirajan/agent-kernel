@@ -27,6 +27,9 @@ type Snapshot struct {
 	Busy  int                        // lanes that will move without the captain
 	// Decisions are the cards of the Decisions page, newest-blocking first.
 	Decisions []Decision
+	// Heartbeat is the recorded leader's last finished tick, nil when it
+	// recorded none. Whether that leader still runs is the leader poll's.
+	Heartbeat *supervisor.Heartbeat
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -63,5 +66,9 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds}, nil
+	hb, err := supervisor.ReadHeartbeat(q, now)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb}, nil
 }
