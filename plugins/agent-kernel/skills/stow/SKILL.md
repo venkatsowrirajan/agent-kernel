@@ -55,9 +55,11 @@ compaction, use only the evidence still available, not invented recollections.
 For every scope the sweep touches, review each existing note against this
 session's evidence, not only the ones a new finding routes to:
 
-- Used, confirmed or re-derived this session: propose `confirm_memory`. That is
-  reinforcement and keeps an aging note from aging out. Reading a note, or its
-  mere presence in memory, is not evidence. Never re-confirm on that alone.
+- An active aging or perishable note used, confirmed or re-derived this
+  session: propose `confirm_memory`. That is reinforcement and keeps it from
+  aging out. Reading a note, or its mere presence in memory, is not evidence.
+  Skip pinned notes, which never age. Unreviewed worker notes are confirmed
+  only when the user accepted them in chat.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
 - Now in a repo doc: propose `forget_memory` with "now in <path>".
@@ -66,9 +68,9 @@ session's evidence, not only the ones a new finding routes to:
   Leave one you can't check alone.
 - Matters only in a nameable situation, or its repo scope is near its byte
   budget: you may propose moving it into a repo doc or skill. Stow only
-  proposes this. The move is a normal dev lane the user approves, so propose an
-  `add_todo` to forget the note with that lane or PR as its blocker. Forget it
-  only after that change merges.
+  proposes this and never starts the lane, so propose an `add_todo` with no
+  blocker that is the work itself: "start a lane to move note #N into <path>,
+  then forget #N once it merges". The note stays until that change merges.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
 Do not remove or retier notes just to shorten the list.
@@ -80,7 +82,7 @@ Do not remove or retier notes just to shorten the list.
 | Stated cross-repo user preference | `add_memory` with no `repo` |
 | Fact, command, gotcha or decision for one repo | `add_memory` with that `repo` |
 | Existing note wrong, or several same-scope notes overlap | `revise_memory` with the id(s) and one concise replacement |
-| Existing note reinforced by this session's evidence | `confirm_memory` with its id |
+| Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
 | Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
 | Worker note the user rejected, or a note wrong, done or moved | `forget_memory` with its id and reason |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
@@ -96,9 +98,11 @@ would archive.
 Use the kernel's tiers, not file markers, an archive file or a second decay
 scheme. User notes default pinned. Repo notes default aging and are archived
 after 90 days without confirmation or use. Use perishable (pass `until`) only
-for a fact with a checkable end: a PR, a version or a date. Without one the
-note is aging. `until` is a label the kernel doesn't watch. Open work is a
-todo, not a perishable fact.
+for a fact with a checkable end soon: a PR, a version or a date. `until` is a
+label the kernel doesn't watch. A perishable note is archived 7 days after it
+was last saved, confirmed or used, whatever its `until` says, so a fact with a
+long or uncheckable horizon belongs in an aging note. Open work is a todo, not
+a perishable fact.
 
 A todo's blocker is the exact lane id, the full PR URL (`owner/repo#N` also
 works for GitHub), or a short free-text condition. No blocker means ready now.
@@ -136,8 +140,9 @@ lanes as part of stow.
 Check tool results. Report refusals, budget-driven archival and failed writes
 honestly, without a success-shaped fallback or a local notes file. Then give a
 receipt with one line per note or todo considered, with its id and scope:
-`unchanged`, `added`, `revised`, `confirmed`, `forgotten`, `todo added`,
-`todo done`, or `relocation proposed, awaiting approval`. Name skips and why.
+`added`, `revised`, `confirmed`, `forgotten`, `todo added`, `todo done`, or
+`relocation proposed, awaiting approval` with the todo id that tracks it.
+Collapse unchanged notes into one count per scope. Name skips and why.
 Do not repeat sensitive content.
 
 Say the session is safe to reset only if all agreed durable knowledge and open
