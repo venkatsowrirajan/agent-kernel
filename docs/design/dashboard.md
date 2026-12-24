@@ -1,6 +1,6 @@
 # A local dashboard: `ak dash`
 
-**Status:** Being built. Phase 1 (the foundation) and the first half of phase 3a (`ak dash`, login, cookie, Host and Origin checks, headers and the leader poll) are in. The read path (the `data_version` poll and snapshot), layout, tabs, CSS and `/stream` come next.
+**Status:** Being built. Phases 1, 2 and 3a are in: the foundation, the Decision model, and the server shell (`ak dash`, login, the security checks, the `data_version` poll and snapshot, the tabs, mobile-first CSS and `/stream`). The read-only Decisions cards (3b) come next.
 **Author:** vsowrirajan
 
 ## What and why

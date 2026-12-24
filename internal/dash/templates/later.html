@@ -1,0 +1,9 @@
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
+{{template "shell" .}}
+<main id="main" data-live>
+<div class="toolbar"><h1>{{.Title}}</h1></div>
+{{template "state" .}}
+<p>The {{.Title}} tab comes in a later version of ak dash.</p>
+</main>
+{{template "foot"}}
+</body></html>{{end}}
