@@ -36,38 +36,37 @@ func TestRecordAndStart(t *testing.T) {
 	reviewer := pluginDir(t, map[string]string{"review": doc("review", ""), "review-pr": doc("review-pr", ""),
 		"review-core": doc("review-core", "disable-model-invocation: true\n")})
 	onlyReview := pluginDir(t, map[string]string{"review": doc("review", "")})
+	// record is the full JSON a lane stores in lanes.skills_start, so it
+	// pins the role keys.
 	for _, c := range []struct {
-		name string
-		dir  string
-		l    store.Lane
-		want string
+		name         string
+		dir          string
+		l            store.Lane
+		want, record string
+		warn         string
 	}{
-		{"dev", worker, store.Lane{Pack: lane.KindDev}, "implement"},
-		{"follow", worker, store.Lane{Pack: lane.KindDev, FollowRound: "r"}, "pr-fix"},
-		{"review", reviewer, store.Lane{Pack: lane.KindReview}, "review"},
-		{"pr report", reviewer, store.Lane{Pack: lane.KindReport, PR: 7}, "review-pr"},
-		{"plain report", reviewer, store.Lane{Pack: lane.KindReport}, ""},
-		{"judge", reviewer, store.Lane{Pack: lane.KindJudge}, ""},
-		{"pr report, no review-pr", onlyReview, store.Lane{Pack: lane.KindReport, PR: 7}, ""},
+		{"dev", worker, store.Lane{Pack: lane.KindDev}, "implement", `{"dev":"implement","dev.follow":"pr-fix"}`, ""},
+		{"follow", worker, store.Lane{Pack: lane.KindDev, FollowRound: "r"}, "pr-fix", `{"dev":"implement","dev.follow":"pr-fix"}`, ""},
+		{"review", reviewer, store.Lane{Pack: lane.KindReview}, "review", `{"review":"review"}`, ""},
+		{"pr report", reviewer, store.Lane{Pack: lane.KindReport, PR: 7}, "review-pr", `{"report.pr":"review-pr"}`, ""},
+		{"plain report", reviewer, store.Lane{Pack: lane.KindReport}, "", `{}`, ""},
+		{"judge", reviewer, store.Lane{Pack: lane.KindJudge}, "", `{}`, ""},
+		{"pr report, no review-pr", onlyReview, store.Lane{Pack: lane.KindReport, PR: 7}, "", `{}`, ""},
 		{"follow, no pr-fix", pluginDir(t, map[string]string{"implement": doc("implement", "")}),
-			store.Lane{Pack: lane.KindDev, FollowRound: "r"}, ""},
-		{"wrong name in dir", pluginDir(t, map[string]string{"review": doc("other", "")}), store.Lane{Pack: lane.KindReview}, ""},
+			store.Lane{Pack: lane.KindDev, FollowRound: "r"}, "", `{"dev":"implement"}`, ""},
+		{"wrong name in dir", pluginDir(t, map[string]string{"review": doc("other", "")}), store.Lane{Pack: lane.KindReview},
+			"", `{}`, `names skill "other"`},
 		{"not model invocable", pluginDir(t, map[string]string{"review": doc("review", "disable-model-invocation: true\n")}),
-			store.Lane{Pack: lane.KindReview}, ""},
+			store.Lane{Pack: lane.KindReview}, "", `{}`, "sets disable-model-invocation"},
 	} {
 		rec, warnings := Record(c.dir, &c.l)
-		if rec == "" || len(warnings) > 0 {
-			t.Errorf("%s: record %q, warnings %q", c.name, rec, warnings)
+		if rec != c.record || c.warn == "" && len(warnings) > 0 ||
+			c.warn != "" && (len(warnings) != 1 || !strings.Contains(warnings[0], c.warn)) {
+			t.Errorf("%s: record %s, warnings %q, want %s and %q", c.name, rec, warnings, c.record, c.warn)
 		}
 		if got, err := Start(rec, Role(&c.l)); err != nil || got != c.want {
 			t.Errorf("%s: %q (record %s), want %q", c.name, got, rec, c.want)
 		}
-	}
-	// A dev lane records its follow skill with its first run's.
-	l := store.Lane{Pack: lane.KindDev}
-	rec, _ := Record(worker, &l)
-	if rec != `{"dev":"implement","dev.follow":"pr-fix"}` {
-		t.Errorf("dev record %s", rec)
 	}
 	if got, err := Start("", RoleDev); got != "" || err != nil {
 		t.Errorf("a lane with no record: %q %v", got, err)

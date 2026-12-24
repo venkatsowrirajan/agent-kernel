@@ -44,6 +44,24 @@ func ReviewerRepo(t testing.TB) (url, sha string) {
 	return url, git(t, repo, "rev-parse", "HEAD")
 }
 
+// OddRepo adds tag odd to Repo. Its factory-worker plugin has the skill
+// pr-fix, and a file named implement where that skill's dir would be.
+func OddRepo(t testing.TB) (url, sha string) {
+	t.Helper()
+	url, _ = Repo(t)
+	repo := strings.TrimPrefix(url, "file://")
+	skills := filepath.Join(repo, "plugins", "factory-worker", "skills")
+	if err := os.RemoveAll(filepath.Join(skills, "implement")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(skills, "implement"), "not a skill dir\n")
+	write(t, filepath.Join(skills, "pr-fix", "SKILL.md"), "---\nname: pr-fix\ndescription: fix the PR\n---\nFix it.\n")
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-qm", "odd pack")
+	git(t, repo, "tag", "odd")
+	return url, git(t, repo, "rev-parse", "HEAD")
+}
+
 // UnfinishedReviewerRepo adds a malformed reviewer skill, tagged wip.
 func UnfinishedReviewerRepo(t testing.TB) (url, sha string) {
 	t.Helper()

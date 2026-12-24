@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -831,5 +832,48 @@ func TestStartSkillRecorded(t *testing.T) {
 	e.send(CmdRetry, id, Command{})
 	if r := e.launches(4); strings.Contains(r.Spec.Prompt, "## Skill") || e.lane(id).SkillsStart != "" {
 		t.Fatalf("old lane named a skill:\n%s", r.Spec.Prompt)
+	}
+}
+
+// A skill file the kernel can't read is logged and counts as absent, a
+// follow round, or a retry of one, starts pr-fix, and a skills_start the
+// kernel can't parse is logged and names no skill.
+func TestStartSkillLogsAndFollowRound(t *testing.T) {
+	caps := skilled
+	caps.SkillTool, caps.SkillNamespaced = "Skill", true
+	logs := &syncBuf{}
+	e := newEnv(t, caps, func(c *Config) { c.Log = log.New(logs, "", 0) })
+	url, _ := skillstest.OddRepo(t)
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "odd"); err != nil {
+		t.Fatal(err)
+	}
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	if l := e.lane(id); strings.Contains(r.Spec.Prompt, "## Skill") || l.SkillsStart != `{"dev.follow":"pr-fix"}` ||
+		!strings.Contains(logs.String(), "lane "+id+": skills odd@") ||
+		!strings.Contains(logs.String(), "skill implement counts as absent") {
+		t.Fatalf("start %q, logs:\n%s\nprompt:\n%s", l.SkillsStart, logs, r.Spec.Prompt)
+	}
+
+	relaunch := func(n int, set func(*store.Lane)) *stub.Run {
+		t.Helper()
+		l := e.lane(id)
+		set(l)
+		if err := store.SaveLane(e.sv.S.DB, l, e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		e.declare(e.ad.Launches()[n-2], worker.Declaration{Kind: worker.Fail, Note: "broke"})
+		e.tick()
+		e.send(CmdRetry, id, Command{})
+		return e.launches(n)
+	}
+	r = relaunch(2, func(l *store.Lane) { l.FollowRound = "r1" })
+	if !strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory-worker:pr-fix"`) {
+		t.Fatalf("follow round retry:\n%s", r.Spec.Prompt)
+	}
+	r = relaunch(3, func(l *store.Lane) { l.SkillsStart = "{bad" })
+	if strings.Contains(r.Spec.Prompt, "## Skill") || !strings.Contains(logs.String(), "lane "+id+": no starting skill") {
+		t.Fatalf("logs:\n%s\nprompt:\n%s", logs, r.Spec.Prompt)
 	}
 }

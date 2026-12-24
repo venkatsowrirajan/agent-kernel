@@ -13,9 +13,10 @@ import (
 )
 
 // Starting skill roles: what a lane's run is doing, which picks the pack
-// skill its prompt tells the worker to start with. They are the context
-// names of the pack's registry (roles.*.entry in software-factory-skills),
-// and lanes.skills_start stores them.
+// skill its prompt tells the worker to start with. lanes.skills_start
+// stores them. They match the context names of the role registry proposed
+// for the skills pack (software-factory-skills PR 22), which no pack
+// release has yet.
 const (
 	RoleDev      = "dev"        // a dev lane's run outside a follow round
 	RoleFollow   = "dev.follow" // a dev lane's follow or steer round, or a retry of one
@@ -123,7 +124,13 @@ func hasSkill(pluginDir, name string) (ok bool, warn string) {
 	if err := frontmatter(b, &meta); err != nil {
 		return false, fmt.Sprintf("skill %s counts as absent: %s: %v", name, p, err)
 	}
-	return meta.Name == name && !meta.NoModel, ""
+	switch {
+	case meta.Name != name:
+		return false, fmt.Sprintf("skill %s counts as absent: %s names skill %q", name, p, meta.Name)
+	case meta.NoModel:
+		return false, fmt.Sprintf("skill %s counts as absent: %s sets disable-model-invocation", name, p)
+	}
+	return true, ""
 }
 
 // PluginName is the name in the plugin's manifest, which Claude Code puts
