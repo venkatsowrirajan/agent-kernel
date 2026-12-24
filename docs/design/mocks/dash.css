@@ -114,9 +114,11 @@ fieldset.wopts{border:0;margin:8px 0 0;padding:0;display:flex;flex-direction:col
 
 /* A kernel question's options: full-row labels, with a number field for N */
 fieldset.kopts{border:0;margin:0;padding:0;min-width:0}
-label.krow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:44px;cursor:pointer}
-label.krow>input[type=radio]{width:20px;height:20px;margin:0}
-label.krow .bars{flex-basis:100%}
+.krow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:44px}
+label.krow{cursor:pointer}
+.krow>label{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.krow input[type=radio]{width:20px;height:20px;margin:0}
+.krow .bars{flex-basis:100%}
 input.n{width:4.5em;min-height:44px;border:1px solid var(--ctl);border-radius:8px;padding:0 8px;font:inherit}
 
 /* The merge rule's facts, listed next to its recommendation */
@@ -168,6 +170,7 @@ td .actions{margin-top:0}
 span.ok{color:var(--ok);font-weight:600}
 span.warn{color:var(--warn);font-weight:600}
 span.off{color:var(--ink);font-weight:700}
+span.no{color:var(--ink);font-weight:700}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
 dl.facts dt{color:var(--mute)}
 dl.facts dd{margin:0;min-width:0;overflow-wrap:break-word}
