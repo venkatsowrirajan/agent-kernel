@@ -18,6 +18,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/dash"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // dashCmd serves the dashboard on a loopback address until interrupted. It
@@ -58,6 +59,7 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 	}()
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
+		DB:     supervisor.DBPath(h),
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -68,7 +70,12 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		return err
 	}
 
-	go srv.Run(ctx)
+	// Wait for Run on the way out, so its read handle closes before
+	// runDash returns.
+	rctx, stopRun := context.WithCancel(ctx)
+	ran := make(chan struct{})
+	go func() { srv.Run(rctx); close(ran) }()
+	defer func() { stopRun(); <-ran }()
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 		MaxHeaderBytes: 64 << 10, BaseContext: func(_ net.Listener) context.Context { return ctx }}
 	served := make(chan error, 1)

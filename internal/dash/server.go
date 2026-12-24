@@ -1,7 +1,6 @@
 package dash
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 //go:embed templates static
@@ -32,6 +33,12 @@ type Config struct {
 	Leader  func() bool      // whether a supervisor holds the leader lock
 	Now     func() time.Time // default: time.Now
 	OnLogin func()           // runs once, after the start token is used
+	// DB is the ak.db to read. Empty reads nothing, for tests of the shell.
+	DB        string
+	BusyStale int64 // default: supervisor.DefaultBusyStale
+	// How often Run checks data_version, and the leader and the clock.
+	// Defaults: DataEvery and LeaderEvery.
+	DataEvery, LeaderEvery time.Duration
 }
 
 // Server is the dashboard's HTTP side and its live state. It only reads:
@@ -49,6 +56,7 @@ type Server struct {
 	token    string // the start token, "" once used
 	tokenEnd time.Time
 	leader   bool
+	live     live
 }
 
 // New makes a server for the address it listens on, with fresh secrets.
@@ -58,6 +66,15 @@ func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.DataEvery == 0 {
+		cfg.DataEvery = DataEvery
+	}
+	if cfg.LeaderEvery == 0 {
+		cfg.LeaderEvery = LeaderEvery
+	}
+	if cfg.BusyStale == 0 {
+		cfg.BusyStale = supervisor.DefaultBusyStale
 	}
 	pages, err := parsePages()
 	if err != nil {
@@ -186,11 +203,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.URL.Path != "/" {
+	if r.URL.Path == "/stream" {
+		s.stream(w, r)
+		return
+	}
+	t := tabAt(r.URL.Path)
+	if t == nil {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, "home", s.view())
+	s.render(w, t.Page, s.view(t))
 }
 
 // hostOK stops DNS rebinding: the Host must be a loopback name with our port.
@@ -253,28 +275,5 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	}
 }
 
-// LeaderEvery is how often Run asks whether a supervisor runs.
+// LeaderEvery is how often Run asks whether a supervisor runs, by default.
 const LeaderEvery = 2 * time.Second
-
-// Run polls the leader until ctx ends. It reads the lock's owner record and
-// never probes the flock.
-func (s *Server) Run(ctx context.Context) {
-	tick := time.NewTicker(LeaderEvery)
-	defer tick.Stop()
-	for {
-		s.Poll()
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
-
-// Poll is one turn of Run.
-func (s *Server) Poll() {
-	up := s.cfg.Leader()
-	s.mu.Lock()
-	s.leader = up
-	s.mu.Unlock()
-}

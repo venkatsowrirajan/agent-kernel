@@ -1,3 +1,21 @@
 {{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>agent-kernel · {{.Title}}</title><script src="/static/dash.js" defer></script></head>{{end}}
+<title>agent-kernel · {{.Title}}</title><link rel="stylesheet" href="/static/dash.css">
+<script src="/static/dash.js" defer></script></head>{{end}}
+
+{{define "shell"}}<header>
+<span class="brand">agent-kernel</span>
+<span class="status" id="status" data-live>{{if .Leader}}<span><span class="dot"></span>supervisor running</span>
+{{- else}}<span><span class="dot warn"></span>no supervisor running</span>{{end}}
+{{- with .Snap}}<span class="hide-sm">{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}</span>{{end}}</span>
+<nav aria-label="Tabs">{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} class="on" aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>
+</header>
+<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<p class="notice" id="gone" hidden>This page lost touch with ak dash. If it restarted, open the new address it printed.</p>
+<p class="notice" id="stale" hidden>This page couldn't refresh. It keeps trying.</p>{{end}}
+
+{{define "state"}}{{if .Err}}<p class="notice">{{.Err}}</p>{{end}}
+{{- if and (not .Snap) (not .Err)}}<p class="notice">Reading ak.db.</p>{{end}}
+{{- if not .Leader}}<p class="notice">No supervisor runs, so this is the last state it committed. Nothing moves until one starts.</p>{{end}}{{end}}
+
+{{define "foot"}}<footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>{{end}}

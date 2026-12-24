@@ -1,0 +1,10 @@
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
+{{template "shell" .}}
+<main id="main" data-live>
+<div class="toolbar"><h1>Waiting on you</h1></div>
+{{template "state" .}}
+{{with .Snap}}<p>{{if eq (len .Decisions) 1}}1 decision waits{{else}}{{len .Decisions}} decisions wait{{end}} on you.
+Their cards come in the next version of ak dash. Until then ak attention or chat lists them.</p>{{end}}
+</main>
+{{template "foot"}}
+</body></html>{{end}}

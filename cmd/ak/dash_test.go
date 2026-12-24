@@ -1,12 +1,21 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 // With -open, ak dash hands the browser only a file path, never the token,
@@ -14,7 +23,7 @@ import (
 // redirect page when it stops before anyone logged in, and prints the
 // address when the browser couldn't open.
 func TestDashOpenCleansUpAndPrintsOnlyOnFailure(t *testing.T) {
-	t.Setenv("AK_HOME", t.TempDir())
+	t.Setenv("AK_HOME", testenv.NewHome(t).Dir)
 	paths := make(chan string, 1)
 	var out strings.Builder
 	ctx, cancel := context.WithCancel(t.Context())
@@ -77,4 +86,104 @@ func TestLaunchFailsOnNonzeroExit(t *testing.T) {
 	if err := launch([]string{"sleep", "5"}); err != nil {
 		t.Errorf("an opener still running after the grace period: %v", err)
 	}
+}
+
+// ak dash reads the home's ak.db, and a commit there reaches an open page:
+// /stream sends a new generation and the page refetched then shows it.
+func TestDashFollowsCommits(t *testing.T) {
+	h := testenv.NewHome(t)
+	t.Setenv("AK_HOME", h.Dir)
+	h.CheckDB(t, supervisor.DBPath(home()))
+	if err := os.MkdirAll(h.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.Open(h.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	ask := func(id string) {
+		t.Helper()
+		if err := store.InsertLane(w.DB, &store.Lane{ID: id, Pack: "dev", Title: id, Task: "t", Repo: "/r",
+			BaseBranch: "main", Branch: "ak/" + id, WorktreeState: "none", State: string(lane.Parked),
+			ParkedReason: lane.ReasonDecision, CreatedAt: 1, UpdatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.InsertDecision(w.DB, &store.Decision{LaneID: id, Question: "which?", CreatedAt: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask("one")
+
+	var out syncBuf
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- runDash(ctx, nil, nil, &out) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	login := regexp.MustCompile(`http://\S+/login\?t=\w+`)
+	var url string
+	for end := time.Now().Add(10 * time.Second); url == "" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		url = login.FindString(out.String())
+	}
+	if url == "" {
+		t.Fatalf("ak dash printed no login URL:\n%s", out.String())
+	}
+	base := strings.TrimSuffix(url, url[strings.Index(url, "/login"):])
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	get := func(path string) string {
+		t.Helper()
+		resp, err := c.Get(base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var b strings.Builder
+		if _, err := bufio.NewReader(resp.Body).WriteTo(&b); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d %v", path, resp.StatusCode, err)
+		}
+		return b.String()
+	}
+	get(url[len(base):])
+	waitFor := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if strings.Contains(get("/"), want) {
+				return
+			}
+		}
+		t.Fatalf("the page never said %q:\n%s", want, get("/"))
+	}
+	waitFor("1 decision waits on you")
+
+	sctx, scancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer scancel()
+	sreq, _ := http.NewRequestWithContext(sctx, "GET", base+"/stream", nil)
+	resp, err := c.Do(sreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	ev := bufio.NewScanner(resp.Body)
+	next := func() string {
+		t.Helper()
+		for ev.Scan() {
+			if l := ev.Text(); strings.HasPrefix(l, "data: ") {
+				return l
+			}
+		}
+		t.Fatalf("stream ended: %v", ev.Err())
+		return ""
+	}
+	first := next()
+	ask("two")
+	if got := next(); got == first {
+		t.Fatalf("stream repeated %q", got)
+	}
+	waitFor("2 decisions wait on you")
 }

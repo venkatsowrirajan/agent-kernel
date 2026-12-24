@@ -44,3 +44,67 @@ func TestNoTrustedTemplateTypes(t *testing.T) {
 		t.Fatal("the lint misses template.HTML")
 	}
 }
+
+// The CSP allows scripts and styles from 'self' only, so no template may
+// carry a style attribute, a style element or an inline script.
+func TestNoInlineCode(t *testing.T) {
+	files, err := fs.Glob(assets, "templates/*.html")
+	if err != nil || len(files) < 4 {
+		t.Fatalf("templates %v: %v", files, err)
+	}
+	for _, f := range files {
+		b, _ := fs.ReadFile(assets, f)
+		if bad := inlineCode(string(b)); bad != "" {
+			t.Errorf("%s has inline code the CSP refuses: %s", f, bad)
+		}
+	}
+	for _, bad := range []string{`<p style="x">`, `<style>p{}</style>`, `<script>alert(1)</script>`,
+		`<script defer>`, `<a onclick="x">`, `<p STYLE = "x">`} {
+		if inlineCode(bad) == "" {
+			t.Errorf("the lint misses %s", bad)
+		}
+	}
+	if bad := inlineCode(`<script src="/static/dash.js" defer></script><p class="on" data-style="x">`); bad != "" {
+		t.Errorf("the lint flags allowed markup: %s", bad)
+	}
+}
+
+var (
+	scriptTag  = regexp.MustCompile(`(?i)<script[^>]*>`)
+	inlineAttr = regexp.MustCompile(`(?i)\sstyle\s*=|<style|\son[a-z]+\s*=`)
+)
+
+// inlineCode returns the first inline script, style or handler in html.
+func inlineCode(html string) string {
+	for _, tag := range scriptTag.FindAllString(html, -1) {
+		if !strings.Contains(tag, ` src="/static/`) {
+			return tag
+		}
+	}
+	return inlineAttr.FindString(html)
+}
+
+// Small screens have no hover, so no :hover rule may show or hide a
+// control.
+func TestCSSHoverShowsNothing(t *testing.T) {
+	css, err := fs.ReadFile(assets, "static/dash.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bad := hoverToggles(string(css)); bad != "" {
+		t.Errorf("dash.css: %s changes display or visibility on hover", bad)
+	}
+	if hoverToggles(`nav a:hover{display:block}`) == "" || hoverToggles(`a:hover{color:red}`) != "" {
+		t.Fatal("the lint misjudges a :hover rule")
+	}
+}
+
+func hoverToggles(css string) string {
+	rule := regexp.MustCompile(`([^{}]*):hover[^{}]*\{([^}]*)\}`)
+	for _, m := range rule.FindAllStringSubmatch(css, -1) {
+		if regexp.MustCompile(`(^|;)\s*(display|visibility)\s*:`).MatchString(m[2]) {
+			return strings.TrimSpace(m[0])
+		}
+	}
+	return ""
+}
