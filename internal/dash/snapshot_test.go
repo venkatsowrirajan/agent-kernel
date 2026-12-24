@@ -300,7 +300,7 @@ func TestCollectHeartbeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (supervisor.Heartbeat{LastTick: now - 4, Ticked: true, AgeSeconds: 4, LastEvent: 3, PID: 1}); snap.Heartbeat == nil || *snap.Heartbeat != want {
+	if want := (supervisor.Heartbeat{LastTick: now - 4, Ticked: true, AgeSeconds: 4, LastEvent: 3, PID: 1, Limit: supervisor.HeartbeatStuck}); snap.Heartbeat == nil || *snap.Heartbeat != want {
 		t.Fatalf("heartbeat %+v, want %+v", snap.Heartbeat, want)
 	}
 }

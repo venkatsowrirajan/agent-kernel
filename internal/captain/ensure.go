@@ -116,7 +116,7 @@ func (e *Ensurer) supervisor(block bool, sv Check) Step {
 			// check_setup's own check, such as a heartbeat over its limit.
 			s.Status, s.Detail, s.Fix = StepYou, sv.Detail, sv.Fix
 			if s.Fix == "" {
-				s.Fix = restart
+				s.Fix = "read " + filepath.Join(e.Setup.Home, "supervise.log") + " for what it is doing, then " + restart
 			}
 		default:
 			s.Status, s.Detail = StepOK, fmt.Sprintf("running (pid %d)", o.PID)

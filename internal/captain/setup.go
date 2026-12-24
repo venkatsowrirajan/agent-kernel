@@ -427,7 +427,7 @@ func FloorChecks(q store.Q) []Check {
 
 // supervisorCheck reports a running supervisor with the age of its last
 // finished tick, or of its start before any tick finished. A live PID with a
-// stale heartbeat is a loop that may be stuck or failing. No record, or one
+// heartbeat past its limit is a loop that may be stuck or failing. No record, or one
 // whose leader row names another pid than the lock's, reads as unknown. The
 // warning has no fix of its own: ensure_setup gives the exact restart.
 func supervisorCheck(home string, pid int, now int64) Check {
@@ -450,10 +450,10 @@ func supervisorCheck(home string, pid int, now int64) Check {
 		c.Detail = fmt.Sprintf("running (pid %d), heartbeat unreadable: %v", pid, err)
 	default:
 		c.Detail = fmt.Sprintf("running (pid %d), %s", pid, hb.Describe())
-		if hb != nil && hb.Stale {
+		if hb != nil && hb.Stuck {
 			c.Status = Warn
 			c.Detail += fmt.Sprintf(", over the %ds limit: its loop may be stuck or failing; see %s",
-				supervisor.HeartbeatStale, filepath.Join(home, "supervise.log"))
+				hb.Limit, filepath.Join(home, "supervise.log"))
 		}
 	}
 	return c

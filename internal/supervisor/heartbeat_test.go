@@ -1,11 +1,15 @@
 package supervisor
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 func readBeat(t *testing.T, e *env) store.Heartbeat {
@@ -50,15 +54,15 @@ func TestHeartbeatAdvances(t *testing.T) {
 		t.Fatalf("heartbeat did not advance: %+v, last acked event %d", h, last)
 	}
 
-	hb, err := ReadHeartbeat(e.sv.S.DB, h.At+HeartbeatStale+1)
-	if err != nil || hb == nil || !hb.Stale || hb.Describe() != "last tick 1m1s ago" {
-		t.Fatalf("stale heartbeat read as %+v %v", hb, err)
+	hb, err := ReadHeartbeat(e.sv.S.DB, h.At+HeartbeatStuck+1)
+	if err != nil || hb == nil || !hb.Stuck || hb.Describe() != "last tick 1m1s ago" {
+		t.Fatalf("stuck heartbeat read as %+v %v", hb, err)
 	}
-	if hb, _ := ReadHeartbeat(e.sv.S.DB, h.At+HeartbeatStale); hb.Stale {
-		t.Fatalf("heartbeat at the limit read as stale: %+v", hb)
+	if hb, _ := ReadHeartbeat(e.sv.S.DB, h.At+HeartbeatStuck); hb.Stuck {
+		t.Fatalf("heartbeat at the limit read as stuck: %+v", hb)
 	}
 
-	// A handler error is no applied event: the event is released for a
+	// A handler error is no handled event: the event is released for a
 	// retry and the heartbeat keeps the last event acked.
 	bad, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "kernel", Type: "kernel.run_exited",
 		RunID: 999999, DedupKey: "heartbeat-test-bad"})
@@ -100,12 +104,12 @@ func TestHeartbeatNoFinishedTick(t *testing.T) {
 	if err := e.sv.Tick(); err == nil {
 		t.Fatal("tick did not fail")
 	}
-	e.clk.Add(HeartbeatStale + 1)
+	e.clk.Add(HeartbeatStuck + 1)
 	if err := e.sv.Tick(); err == nil {
 		t.Fatal("tick did not fail")
 	}
 	hb, err := ReadHeartbeat(e.sv.S.DB, e.clk.Now())
-	if err != nil || hb == nil || hb.Ticked || hb.LastTick != opened || !hb.Stale ||
+	if err != nil || hb == nil || hb.Ticked || hb.LastTick != opened || !hb.Stuck ||
 		!strings.Contains(hb.Describe(), "started 1m1s ago, no finished tick yet") {
 		t.Fatalf("heartbeat with no finished tick: %+v %v", hb, err)
 	}
@@ -116,5 +120,117 @@ func TestHeartbeatNoFinishedTick(t *testing.T) {
 	e.tickOnce()
 	if h := readBeat(t, e); !h.Ticked || h.At != e.clk.Now() {
 		t.Fatalf("heartbeat after the first finished tick: %+v", h)
+	}
+}
+
+// A clock that steps back writes the heartbeat at once, rather than leave it
+// in the future until the clock catches up.
+func TestHeartbeatClockBack(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, adapter.Caps{}, nil)
+	e.tickOnce()
+	e.clk.Add(-30)
+	e.tickOnce()
+	if h := readBeat(t, e); h.At != e.clk.Now() {
+		t.Fatalf("heartbeat after the clock stepped back: %+v, now %d", h, e.clk.Now())
+	}
+}
+
+// The stuck limit grows with a long tick interval, so a healthy supervisor
+// run with -interval 90s doesn't read as stuck between ticks.
+func TestHeartbeatInterval(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, adapter.Caps{}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Run ticks once, then returns
+	if err := e.sv.Run(ctx, 90*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	h := readBeat(t, e)
+	if h.Interval != 90 {
+		t.Fatalf("heartbeat %+v, want interval 90", h)
+	}
+	if hb, _ := ReadHeartbeat(e.sv.S.DB, h.At+270); hb == nil || hb.Stuck || hb.Limit != 270 {
+		t.Fatalf("three intervals in: %+v", hb)
+	}
+	if hb, _ := ReadHeartbeat(e.sv.S.DB, h.At+271); hb == nil || !hb.Stuck {
+		t.Fatalf("past three intervals: %+v", hb)
+	}
+	if StuckAfter(2) != HeartbeatStuck || StuckAfter(0) != HeartbeatStuck {
+		t.Fatal("a short interval must keep the HeartbeatStuck floor")
+	}
+}
+
+// stallDelivery leaves lane id's delivery claimed and stalled before its
+// push, returning the kernel.deliver event and the release.
+func stallDelivery(e *env) (laneID string, deliver int64, release func()) {
+	e.t.Helper()
+	id := e.submit("task")
+	e.tick()
+	r := e.runOf(id)
+	release = e.holdPush(id)
+	e.commit(r, "a.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tickOnce()
+	if len(e.sv.deliveries) != 1 {
+		e.t.Fatalf("%d deliveries running, want 1", len(e.sv.deliveries))
+	}
+	for deliver = range e.sv.deliveries {
+	}
+	return id, deliver, release
+}
+
+// A delivery's event can be acked after a later event: the heartbeat keeps
+// the highest event handled.
+func TestHeartbeatLastEventHighest(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Second })
+	_, deliver, release := stallDelivery(e)
+	later, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "nosuch", Type: "nosuch.event",
+		DedupKey: "heartbeat-test-later"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sv.drain(200); err != nil {
+		t.Fatal(err)
+	}
+	if later <= deliver || e.sv.lastEvent != later {
+		t.Fatalf("last event %d after handling %d (delivery %d)", e.sv.lastEvent, later, deliver)
+	}
+	release()
+	e.waitDeliveries()
+	if err := e.sv.finishDeliveries(); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := store.GetEvent(e.sv.S.DB, deliver); err != nil || ev.Status != "done" {
+		t.Fatalf("delivery event %d: %+v %v", deliver, ev, err)
+	}
+	if e.sv.lastEvent != later {
+		t.Fatalf("last event %d after the delivery acked %d, want %d kept", e.sv.lastEvent, deliver, later)
+	}
+}
+
+// An event whose ack fails to commit is released for a retry, not handled.
+func TestHeartbeatCommitFailure(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Second })
+	_, deliver, release := stallDelivery(e)
+	before := e.sv.lastEvent
+	if before >= deliver {
+		t.Fatalf("last event %d at or past the delivery %d", before, deliver)
+	}
+	if _, err := e.sv.S.DB.Exec(fmt.Sprintf(`CREATE TRIGGER heartbeat_test_no_ack BEFORE UPDATE OF status ON events
+		WHEN NEW.id = %d AND NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'no ack in this test'); END`, deliver)); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	e.waitDeliveries()
+	if err := e.sv.finishDeliveries(); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := store.GetEvent(e.sv.S.DB, deliver)
+	if err != nil || ev.Status == "done" || !strings.Contains(ev.LastError, "no ack in this test") {
+		t.Fatalf("delivery event %d: %+v %v", deliver, ev, err)
+	}
+	if e.sv.lastEvent != before {
+		t.Fatalf("last event %d after a failed commit, want %d kept", e.sv.lastEvent, before)
 	}
 }

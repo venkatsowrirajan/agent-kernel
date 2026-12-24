@@ -223,10 +223,13 @@ type Supervisor struct {
 
 	boards []*boardSync // one per board target this supervisor keeps
 
-	// beatAt is when beat last wrote the heartbeat, and lastEvent the last
-	// event this supervisor acked; both touched only by the tick.
+	// beatAt is when beat last wrote the heartbeat, and lastEvent the
+	// highest event this supervisor handled (acked, rejections included);
+	// both touched only by the tick. interval is Run's, 0 for a supervisor
+	// ticked by hand.
 	beatAt    int64
 	lastEvent int64
+	interval  time.Duration
 }
 
 func (sv *Supervisor) runCtx() context.Context {
@@ -562,7 +565,7 @@ func (sv *Supervisor) checkLeader() error {
 
 // Run ticks until ctx ends or leadership is lost.
 func (sv *Supervisor) Run(ctx context.Context, interval time.Duration) error {
-	sv.ctx = ctx
+	sv.ctx, sv.interval = ctx, interval
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
