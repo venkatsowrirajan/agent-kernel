@@ -29,7 +29,10 @@ func TestEnsure(t *testing.T) {
 		t.Skip("builds the binary and runs it")
 	}
 	bin := filepath.Join(t.TempDir(), "ak")
-	buildAK(t, bin)
+	// No VCS stamp, so the plugin's build (a copy of this one) and this one
+	// tell apart only by path: the supervisor ensure starts must not then
+	// look out of date to it.
+	buildAK(t, bin, "-buildvcs=false")
 	fakes, _ := filepath.Abs("../../demo")
 
 	run := func(t *testing.T, e *launchEnv, extra ...string) (map[string]captain.Step, bool, int) {
@@ -158,7 +161,8 @@ func TestEnsure(t *testing.T) {
 			}
 			steps, ready, code = run(t, e, "-no-dash")
 			s := steps["supervisor"]
-			if ready || code == 0 || s.Status != captain.StepYou || !strings.Contains(s.Detail, "stale") ||
+			if ready || code == 0 || s.Status != captain.StepYou || !strings.Contains(s.Detail, "out of date") ||
+				!strings.Contains(s.Detail, "current build is") || !strings.HasPrefix(s.Fix, "run `ak supervise -restart`") ||
 				!strings.Contains(s.Fix, fmt.Sprintf("kill %d", leader.PID)) {
 				t.Fatalf("stale: ready %v, exit %d, supervisor %+v", ready, code, s)
 			}

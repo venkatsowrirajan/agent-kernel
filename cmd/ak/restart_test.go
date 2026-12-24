@@ -305,6 +305,35 @@ func TestRestartInPlace(t *testing.T) {
 		}
 	})
 
+	// The old build's fingerprint is gone before the new image runs, so a
+	// build that records none (an older ak), or fails to open, can't leave
+	// it to speak for the new one.
+	t.Run("fingerprint cleared", func(t *testing.T) {
+		e4 := newLaunchEnv(t, bin)
+		home4 := e4.akHome
+		os.MkdirAll(home4, 0o700)
+		old4 := install(t, home4, bin, "ak.1.1")
+		startSupervisor(t, old4, home4, e4.env)
+		if _, err := os.Stat(supervisor.FingerprintPath(home4)); err != nil {
+			t.Fatalf("no fingerprint at start: %v", err)
+		}
+		// A new build that notes whether the fingerprint is there as it
+		// starts, then runs the old one.
+		mark := filepath.Join(t.TempDir(), "mark")
+		wrap := filepath.Join(t.TempDir(), "wrap")
+		os.WriteFile(wrap, []byte(fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = supervise ]; then\n"+
+			"  if [ -e %q ]; then echo present; else echo absent; fi > %q\nfi\nexec %q \"$@\"\n",
+			supervisor.FingerprintPath(home4), mark, old4)), 0o755)
+		install(t, home4, wrap, "ak.2.2")
+		cmd := exec.Command(bin, "supervise", "-restart", "-restart-wait", "60s")
+		cmd.Env = e4.env
+		cmd.CombinedOutput() // the wrapper runs the old build, which a restart may report
+		waitFor(t, 30*time.Second, "the new build to start", func() bool { _, err := os.Stat(mark); return err == nil })
+		if b, _ := os.ReadFile(mark); strings.TrimSpace(string(b)) != "absent" {
+			t.Fatalf("fingerprint as the new build started: %s", b)
+		}
+	})
+
 	// A restart request that comes while a supervisor is still starting
 	// waits for it instead of killing it.
 	t.Run("request while starting", func(t *testing.T) {

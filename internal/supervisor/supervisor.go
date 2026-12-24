@@ -65,6 +65,9 @@ type Config struct {
 	// its handler.
 	DeliverTimeout  time.Duration
 	AllowUnverified bool // launch harness versions outside the verified range
+	// Fingerprint is what this supervisor was started with, recorded in
+	// AK_HOME so check_setup can tell when it is stale. nil records none.
+	Fingerprint *Fingerprint
 
 	// Opened, when set, runs as soon as Open has bumped the leader epoch,
 	// before the slower parts of opening, so a record it writes is there
@@ -289,6 +292,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		lk.Release()
 		return nil, err
 	}
+	recordFingerprint(cfg)
 	if cfg.Opened != nil {
 		if err := cfg.Opened(s.DB, epoch); err != nil {
 			s.Close()

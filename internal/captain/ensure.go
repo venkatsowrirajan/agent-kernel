@@ -99,25 +99,41 @@ func (e *Ensurer) Run(noDash bool) []Step {
 func (e *Ensurer) supervisor(block bool, sv Check) Step {
 	s := Step{Name: "supervisor"}
 	if o := Leader(e.Setup.Home); o != nil {
-		// TODO: restart a stale supervisor here behind --restart, through the
-		// supervisor's self-re-exec restart once that lands. Until then the
-		// user restarts it.
-		restart := fmt.Sprintf("ask before stopping it, then `kill %d` (its workers keep running and the next supervisor adopts them) "+
-			"and run ensure again to start a new one", o.PID)
+		// The user restarts it: ensure only says how.
+		restart := fmt.Sprintf("ask before stopping it, then `%s` (its workers keep running and the next supervisor adopts them) "+
+			"and run ensure again to start a new one", killCmd(o.PID, o.PIDStart))
 		if e.NoStart {
-			restart = fmt.Sprintf("ask before stopping it, then `kill %d` and start `ak supervise` again", o.PID)
+			restart = fmt.Sprintf("ask before stopping it, then `%s` and start `ak supervise` again", killCmd(o.PID, o.PIDStart))
 		}
 		switch {
-		case e.Current != nil && staleBin(o.PID, e.Current()):
-			s.Status, s.Detail = StepYou, fmt.Sprintf("running (pid %d), but stale: it runs %s, and a new one would run %s",
-				o.PID, runningBin(o.PID), e.Current())
-			s.Fix = restart
-		case sv.Status == Warn || sv.Status == Fail:
-			// check_setup's own check, such as a heartbeat over its limit.
+		case sv.Stuck:
+			// First: a stuck loop needs a stop and start whatever else holds,
+			// and that also brings the current build and settings.
 			s.Status, s.Detail, s.Fix = StepYou, sv.Detail, sv.Fix
+			if len(sv.Reasons) > 0 {
+				s.Detail += ": " + strings.Join(sv.Reasons, "; ")
+			}
 			if s.Fix == "" {
 				s.Fix = "read " + filepath.Join(e.Setup.Home, "supervise.log") + " for what it is doing, then " + restart
 			}
+		case (sv.Status == Warn || sv.Status == Fail) && !sv.Optional:
+			// check_setup's own out-of-date check, where it has one.
+			s.Status, s.Detail, s.Fix = StepYou, sv.Detail, sv.Fix
+			if len(sv.Reasons) > 0 {
+				s.Detail += ": " + strings.Join(sv.Reasons, "; ")
+			}
+			if s.Fix == "" {
+				s.Fix = restart
+			}
+		case sv.OutOfDate == nil && e.Current != nil && staleBin(o.PID, e.Current()):
+			// Only when the fingerprint gives no verdict: one that does
+			// decides, settings and all.
+			s.Status, s.Detail = StepYou, fmt.Sprintf("running (pid %d), but out of date: it runs %s, and a new one would run %s",
+				o.PID, exeOf(o.PID), e.Current())
+			s.Fix = restart
+		case sv.Optional:
+			// Unknown whether it is out of date, which a restart only records.
+			s.Status, s.Detail, s.Fix = StepOK, sv.Detail, sv.Fix
 		default:
 			s.Status, s.Detail = StepOK, fmt.Sprintf("running (pid %d)", o.PID)
 		}
@@ -146,6 +162,9 @@ func (e *Ensurer) supervisor(block bool, sv Check) Step {
 	return s
 }
 
+// exeOf is runningBin, which tests replace.
+var exeOf = runningBin
+
 // runningBin is the executable pid runs, where the system says (Linux's
 // /proc), else "".
 func runningBin(pid int) string {
@@ -160,7 +179,7 @@ func runningBin(pid int) string {
 // since it started shows as deleted, so it counts as another. Unknown is not
 // stale.
 func staleBin(pid int, want string) bool {
-	have := runningBin(pid)
+	have := exeOf(pid)
 	if have == "" || want == "" {
 		return false
 	}

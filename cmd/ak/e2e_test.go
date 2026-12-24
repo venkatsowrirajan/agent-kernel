@@ -477,12 +477,14 @@ func needTmux(t *testing.T) {
 
 // buildAK builds the ak binary at bin, with the race detector when the tests
 // run under it.
-func buildAK(t *testing.T, bin string) {
+// buildAK builds ak at bin, with extra go build flags.
+func buildAK(t *testing.T, bin string, extra ...string) {
 	t.Helper()
-	args, cgo := []string{"build", "-o", bin, "."}, "CGO_ENABLED=0"
+	args, cgo := []string{"build"}, "CGO_ENABLED=0"
 	if raceEnabled {
-		args, cgo = []string{"build", "-race", "-o", bin, "."}, "CGO_ENABLED=1"
+		args, cgo = []string{"build", "-race"}, "CGO_ENABLED=1"
 	}
+	args = append(append(args, extra...), "-o", bin, ".")
 	build := exec.Command("go", args...)
 	build.Env = append(os.Environ(), cgo)
 	if out, err := build.CombinedOutput(); err != nil {

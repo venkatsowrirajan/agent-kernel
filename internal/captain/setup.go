@@ -60,6 +60,14 @@ type Setup struct {
 	// Config is an environment setting a supervisor started from here would
 	// exit on, such as a bad AK_MAX_LIVE.
 	Config error
+	// Current is what a supervisor started now from here would record as its
+	// fingerprint; check_setup compares the running one's with it. It is
+	// called on each check, since a rebuild can change it mid-session. nil
+	// skips that check.
+	Current func() supervisor.Fingerprint
+	// NoAutostart is the captain server's -no-autostart: nothing starts a
+	// supervisor for the user, so a restart fix says to start one.
+	NoAutostart bool
 	// Pinned reports whether a skills pack is pinned, so new workers load it
 	// in a config dir of their own. nil means none is.
 	Pinned func() bool
@@ -87,6 +95,17 @@ type Check struct {
 	// and how it falls below the floor.
 	Repo string             `json:"repo,omitempty"`
 	Gaps []devlane.FloorGap `json:"gaps,omitempty"`
+	// OutOfDate and Reasons are set on the supervisor check: whether the running
+	// supervisor's build or settings differ from what a new one would get,
+	// and each difference. OutOfDate is absent when that is unknown.
+	OutOfDate *bool    `json:"out_of_date,omitempty"`
+	Reasons   []string `json:"reasons,omitempty"`
+	// Stuck is set on the supervisor check when its heartbeat is past its
+	// limit while its process runs.
+	Stuck bool `json:"stuck,omitempty"`
+	// Optional marks a warning that needs nothing done now, such as a
+	// supervisor that recorded no fingerprint, so ensure doesn't block on it.
+	Optional bool `json:"-"`
 }
 
 const (
@@ -207,7 +226,7 @@ func (s *Setup) run(live, pr, pack bool) []Check {
 
 	leader := Leader(s.Home)
 	if leader != nil {
-		cs = append(cs, supervisorCheck(s.Home, leader.PID, time.Now().Unix()))
+		cs = append(cs, s.supervisorCheck(leader.PID, leader.PIDStart, time.Now().Unix()))
 	} else {
 		info("supervisor", Pass, "not running; the captain's MCP server starts one with its environment "+
 			"(unless -no-autostart), or run `ak supervise`", "")
@@ -372,6 +391,9 @@ func FormatChecks(cs []Check) string {
 	var b strings.Builder
 	for _, c := range cs {
 		fmt.Fprintf(&b, "%-4s  %-20s %s\n", c.Status, c.Name, c.Detail)
+		for _, r := range c.Reasons {
+			fmt.Fprintf(&b, "      %-20s - %s\n", "", r)
+		}
 		if c.Fix != "" {
 			fmt.Fprintf(&b, "      %-20s fix: %s\n", "", c.Fix)
 		}
@@ -425,12 +447,12 @@ func FloorChecks(q store.Q) []Check {
 	return cs
 }
 
-// supervisorCheck reports a running supervisor with the age of its last
+// heartbeatCheck reports a running supervisor with the age of its last
 // finished tick, or of its start before any tick finished. A live PID with a
 // heartbeat past its limit is a loop that may be stuck or failing. No record, or one
-// whose leader row names another pid than the lock's, reads as unknown. The
-// warning has no fix of its own: ensure_setup gives the exact restart.
-func supervisorCheck(home string, pid int, now int64) Check {
+// whose leader row names another pid than the lock's, reads as unknown.
+// supervisorCheck adds the fix.
+func heartbeatCheck(home string, pid int, now int64) Check {
 	c := Check{Name: "supervisor", Status: Pass, Scope: ScopeInfo}
 	var hb *supervisor.Heartbeat
 	s, err := store.OpenPeek(supervisor.DBPath(home))
@@ -451,7 +473,7 @@ func supervisorCheck(home string, pid int, now int64) Check {
 	default:
 		c.Detail = fmt.Sprintf("running (pid %d), %s", pid, hb.Describe())
 		if hb != nil && hb.Stuck {
-			c.Status = Warn
+			c.Status, c.Stuck = Warn, true
 			c.Detail += fmt.Sprintf(", over the %ds limit: its loop may be stuck or failing; see %s",
 				hb.Limit, filepath.Join(home, "supervise.log"))
 		}
