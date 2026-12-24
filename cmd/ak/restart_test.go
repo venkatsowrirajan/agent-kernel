@@ -334,6 +334,35 @@ func TestRestartInPlace(t *testing.T) {
 		}
 	})
 
+	// A new build that fails as it opens, after it recorded its fingerprint,
+	// removes that before going back, so it never speaks for the old build,
+	// which may be one that records none. The old build notes whether a
+	// fingerprint is there as it starts.
+	t.Run("fingerprint of a build that failed to open", func(t *testing.T) {
+		e5 := newLaunchEnv(t, bin)
+		home5 := e5.akHome
+		os.MkdirAll(home5, 0o700)
+		old5 := install(t, home5, bin, "ak.1.1")
+		pid5 := startSupervisor(t, old5, home5, append(append([]string{}, e5.env...), testFailRestarted+"="+testFailOpened)).Process.Pid
+		install(t, home5, bin, "ak.2.2")
+		cmd := exec.Command(bin, "supervise", "-restart", "-restart-wait", "60s")
+		cmd.Env = e5.env
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("restart onto a build that fails to open succeeded:\n%s", out)
+		}
+		must(t, string(out), "could not start", "as it opens")
+		if got := exeOf(t, pid5); got != old5 {
+			t.Fatalf("pid %d runs %s after a failed open, want %s", pid5, got, old5)
+		}
+		if b, _ := os.ReadFile(filepath.Join(home5, testFingerprintSeen)); string(b) != "absent\nabsent\n" {
+			t.Fatalf("fingerprint as the old build started, then as it came back: %q", b)
+		}
+		if fp, err := supervisor.ReadFingerprint(home5); err != nil || fp.Bin != old5 || fp.PID != pid5 {
+			t.Fatalf("fingerprint after going back: %+v %v", fp, err)
+		}
+	})
+
 	// A restart request that comes while a supervisor is still starting
 	// waits for it instead of killing it.
 	t.Run("request while starting", func(t *testing.T) {
@@ -450,6 +479,11 @@ func TestRestartNoSupervisor(t *testing.T) {
 	_, stderr, code = ak(t, env, "", "supervise", "-restart")
 	if code != exitTooOld || !strings.Contains(stderr, "can't restart in place") {
 		t.Fatalf("old supervisor: exit %d, %q", code, stderr)
+	}
+	// The kill it gives checks the start time, so it can't hit a reused pid.
+	if want := captain.KillCmd(old.Process.Pid, proc.StartTime(old.Process.Pid)); !strings.Contains(stderr, want) ||
+		!strings.Contains(stderr, "ensure_setup") {
+		t.Fatalf("old supervisor: %q, want %q and ensure_setup", stderr, want)
 	}
 	time.Sleep(200 * time.Millisecond)
 	if old.ProcessState != nil {

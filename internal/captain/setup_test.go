@@ -645,15 +645,15 @@ func TestSetupHeartbeat(t *testing.T) {
 
 	e := &Ensurer{Setup: setup}
 	if st := e.supervisor(false, stuck); st.Status != StepYou || st.Detail != stuck.Detail ||
-		!strings.HasPrefix(st.Fix, "read "+filepath.Join(home, "supervise.log")+" for what it is doing, then ") ||
-		!strings.Contains(st.Fix, killCmd(pid, proc.StartTime(pid))) {
+		!strings.HasPrefix(st.Fix, "read "+filepath.Join(home, "supervise.log")+" first for what it is doing, then ") ||
+		!strings.Contains(st.Fix, KillCmd(pid, proc.StartTime(pid))) {
 		t.Fatalf("ensure with a stuck heartbeat: %+v", st)
 	}
 	// Stuck comes first: its stop and start also fixes another binary.
 	if runningBin(pid) != "" {
 		e.Current = func() string { return "/bin/sh" }
 		if st := e.supervisor(false, stuck); st.Detail != stuck.Detail ||
-			!strings.Contains(st.Fix, killCmd(pid, proc.StartTime(pid))) {
+			!strings.Contains(st.Fix, KillCmd(pid, proc.StartTime(pid))) {
 			t.Fatalf("ensure with a stale binary and a stuck heartbeat: %+v", st)
 		}
 	}

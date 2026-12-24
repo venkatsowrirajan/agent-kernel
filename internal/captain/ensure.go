@@ -42,7 +42,7 @@ type Ensurer struct {
 	// supervisor, so ensure never does.
 	NoStart bool
 	// Current is the ak a supervisor started now would run; a running one
-	// on another build is stale. nil skips that comparison.
+	// on another build is out of date. nil skips that comparison.
 	Current func() string
 	// Dash makes sure the dashboard serves, as DashStarter.Ensure does; nil
 	// skips the step.
@@ -101,9 +101,9 @@ func (e *Ensurer) supervisor(block bool, sv Check) Step {
 	if o := Leader(e.Setup.Home); o != nil {
 		// The user restarts it: ensure only says how.
 		restart := fmt.Sprintf("ask before stopping it, then `%s` (its workers keep running and the next supervisor adopts them) "+
-			"and run ensure again to start a new one", killCmd(o.PID, o.PIDStart))
+			"and run ensure again to start a new one", KillCmd(o.PID, o.PIDStart))
 		if e.NoStart {
-			restart = fmt.Sprintf("ask before stopping it, then `%s` and start `ak supervise` again", killCmd(o.PID, o.PIDStart))
+			restart = fmt.Sprintf("ask before stopping it, then `%s` and start `ak supervise` again", KillCmd(o.PID, o.PIDStart))
 		}
 		switch {
 		case sv.Stuck:
@@ -114,7 +114,7 @@ func (e *Ensurer) supervisor(block bool, sv Check) Step {
 				s.Detail += ": " + strings.Join(sv.Reasons, "; ")
 			}
 			if s.Fix == "" {
-				s.Fix = "read " + filepath.Join(e.Setup.Home, "supervise.log") + " for what it is doing, then " + restart
+				s.Fix = stuckFix(e.Setup.Home, o.PID, o.PIDStart, e.NoStart)
 			}
 		case (sv.Status == Warn || sv.Status == Fail) && !sv.Optional:
 			// check_setup's own out-of-date check, where it has one.

@@ -2,6 +2,7 @@ package captain
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -36,6 +37,12 @@ func openFingerprinted(t *testing.T, home string, fp *supervisor.Fingerprint) (s
 	var once sync.Once
 	stop = func() { once.Do(sv.Close) }
 	t.Cleanup(stop)
+	if fp != nil {
+		// The supervisor runs the ak its fingerprint names, not this test.
+		was := exeOf
+		exeOf = func(int) string { return fp.Bin }
+		t.Cleanup(func() { exeOf = was })
+	}
 	return stop
 }
 
@@ -277,7 +284,7 @@ func TestKillCmd(t *testing.T) {
 		if !match {
 			start += "1"
 		}
-		exec.Command("sh", "-c", killCmd(pid, start)).Run()
+		exec.Command("sh", "-c", KillCmd(pid, start)).Run()
 		select {
 		case <-done:
 			if !match {
@@ -287,7 +294,7 @@ func TestKillCmd(t *testing.T) {
 			cmd.Process.Kill()
 			<-done
 			if match {
-				t.Fatalf("didn't stop it: %s", killCmd(pid, start))
+				t.Fatalf("didn't stop it: %s", KillCmd(pid, start))
 			}
 		}
 	}
@@ -427,6 +434,7 @@ func TestSupervisorUnstampedBuild(t *testing.T) {
 		want  string
 	}{
 		{"/opt/ak (deleted)", ptr(true), "supervisor runs a build of /opt/ak that has since been replaced there"},
+		{"/opt/ak.old", ptr(true), "supervisor runs a build of /opt/ak that has since been moved to /opt/ak.old and replaced there"},
 		{"/opt/ak", ptr(false), "on the build a new supervisor would run"},
 		{"", nil, "can't be told"},
 	} {
@@ -454,6 +462,26 @@ func TestBuildDriftPaths(t *testing.T) {
 	a.Build, b.Build = "ak-mcp stamp 0123456789ab", "ak-mcp stamp 0123456789ab"
 	if r, known := buildDrift(a, b, "/a/ak"); r == "" || !known {
 		t.Fatalf("same launcher stamp, two paths: %q %v", r, known)
+	}
+	// One side stamped and the other not, at one path: the stamps can't be
+	// compared, so the running binary decides.
+	stamped := supervisor.Fingerprint{Bin: "/a/ak", Build: "0123456789ab"}
+	bare := supervisor.Fingerprint{Bin: "/a/ak"}
+	for _, tc := range []struct {
+		rec, cur supervisor.Fingerprint
+		exe      string
+		stale    bool
+		known    bool
+	}{
+		{bare, stamped, "/a/ak", false, true},
+		{stamped, bare, "/a/ak", false, true},
+		{bare, stamped, "/a/ak (deleted)", true, true},
+		{stamped, bare, "/a/ak.old", true, true},
+		{bare, stamped, "", false, false},
+	} {
+		if r, known := buildDrift(tc.rec, tc.cur, tc.exe); (r != "") != tc.stale || known != tc.known {
+			t.Fatalf("%+v then %+v, exe %q: %q %v", tc.rec, tc.cur, tc.exe, r, known)
+		}
 	}
 }
 
@@ -491,6 +519,24 @@ func TestFingerprintBeforeOpened(t *testing.T) {
 	t.Cleanup(sv.Close)
 	if seen.PID != os.Getpid() || seen.Bin != "/ak" {
 		t.Fatalf("fingerprint when opened: %+v", seen)
+	}
+}
+
+// An open that fails after recording the fingerprint removes it: after a
+// failed in-place restart the same process goes back to the old build, and
+// the new build's fingerprint must not speak for that one.
+func TestFingerprintDroppedOnFailedOpen(t *testing.T) {
+	home := newHome(t)
+	fp := supervisor.EnvFingerprint(envOf(nil), home, "/ak")
+	_, err := supervisor.Open(supervisor.Config{Home: home, AKBin: "/bin/false", Adapter: &stub.Adapter{},
+		Forge: &forge{prs: map[string]*devlane.PR{}}, Log: log.New(io.Discard, "", 0), Backend: "stub",
+		ExitTimeout: 3 * time.Second, Fingerprint: &fp,
+		Opened: func(store.Q, int64) error { return errors.New("failing the open") }})
+	if err == nil {
+		t.Fatal("open succeeded")
+	}
+	if _, err := os.Stat(supervisor.FingerprintPath(home)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fingerprint left by a failed open: %v", err)
 	}
 }
 
@@ -539,7 +585,7 @@ func TestSupervisorStuckAndOutOfDate(t *testing.T) {
 	if !c.Stuck || c.OutOfDate == nil || !*c.OutOfDate || c.Status != Warn || c.Optional || len(c.Reasons) != 1 ||
 		!strings.Contains(c.Detail, "over the 60s limit: its loop may be stuck or failing") ||
 		!strings.Contains(c.Detail, "but it is out of date") ||
-		!strings.HasPrefix(c.Fix, "read "+log+" first for what it is doing, then ask the user, then stop it with `"+killCmd(pid, start)+"`") ||
+		!strings.HasPrefix(c.Fix, "read "+log+" first for what it is doing, then ask the user, then stop it with `"+KillCmd(pid, start)+"`") ||
 		strings.Contains(c.Fix, "ak supervise -restart") {
 		t.Fatalf("stuck and out of date: %+v", c)
 	}

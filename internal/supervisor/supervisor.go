@@ -66,7 +66,7 @@ type Config struct {
 	DeliverTimeout  time.Duration
 	AllowUnverified bool // launch harness versions outside the verified range
 	// Fingerprint is what this supervisor was started with, recorded in
-	// AK_HOME so check_setup can tell when it is stale. nil records none.
+	// AK_HOME so check_setup can tell when it is out of date. nil records none.
 	Fingerprint *Fingerprint
 
 	// Opened, when set, runs as soon as Open has bumped the leader epoch,
@@ -292,9 +292,14 @@ func Open(cfg Config) (*Supervisor, error) {
 		lk.Release()
 		return nil, err
 	}
+	// From here on a failed open drops the fingerprint while it still
+	// holds the lock: a failed in-place restart goes back to the build it
+	// came from in this same process, and this build's fingerprint must not
+	// speak for that one.
 	recordFingerprint(cfg)
 	if cfg.Opened != nil {
 		if err := cfg.Opened(s.DB, epoch); err != nil {
+			dropFingerprint(cfg)
 			s.Close()
 			lk.Release()
 			return nil, err
@@ -308,6 +313,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		notify = "1"
 	}
 	if err = store.SetMeta(s.DB, store.NotifyMeta, fmt.Sprintf("%d:%s", epoch, notify)); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
@@ -317,16 +323,19 @@ func Open(cfg Config) (*Supervisor, error) {
 		names = append(names, a.Name())
 	}
 	if err = store.SetMeta(s.DB, store.HarnessesMeta, fmt.Sprintf("%d:%s", epoch, strings.Join(names, ","))); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
 	}
 	if err = store.SetMeta(s.DB, store.ModelsMeta, fmt.Sprint(epoch)); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
 	}
 	if err = store.SetMeta(s.DB, store.EffortMeta, fmt.Sprint(epoch)); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
@@ -334,21 +343,25 @@ func Open(cfg Config) (*Supervisor, error) {
 	// A heartbeat that ages from the start, so a leader whose first tick
 	// never finishes reads as stuck, not as unknown.
 	if err = store.SetHeartbeat(s.DB, epoch, store.Heartbeat{At: now}); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
 	}
 	if err = store.SetMeta(s.DB, store.ReviewOverridesMeta, fmt.Sprint(epoch)); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
 	}
 	if err = store.SetMeta(s.DB, store.RotationMeta, fmt.Sprint(epoch)); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
 	}
 	if err = store.SetMeta(s.DB, store.RotationOverridesMeta, fmt.Sprint(epoch)); err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
@@ -360,6 +373,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		err = store.SetMeta(s.DB, store.LaunchDefaultsMeta, string(b))
 	}
 	if err != nil {
+		dropFingerprint(cfg)
 		s.Close()
 		lk.Release()
 		return nil, err
@@ -382,14 +396,17 @@ func Open(cfg Config) (*Supervisor, error) {
 		}
 	}
 	if err != nil {
+		dropFingerprint(cfg)
 		sv.Close()
 		return nil, fmt.Errorf("attention: %w", err)
 	}
 	if err := sv.releaseClaims(); err != nil {
+		dropFingerprint(cfg)
 		sv.Close()
 		return nil, err
 	}
 	if err := sv.reconcile(); err != nil {
+		dropFingerprint(cfg)
 		sv.Close()
 		return nil, fmt.Errorf("reconcile: %w", err)
 	}
@@ -409,6 +426,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		}
 	}
 	if err := sv.openBoard(); err != nil {
+		dropFingerprint(cfg)
 		sv.Close()
 		return nil, fmt.Errorf("board: %w", err)
 	}

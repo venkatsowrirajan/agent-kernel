@@ -18,7 +18,7 @@ import (
 // its whole life: its own build and the settings in FingerprintSettings.
 // The supervisor records it in AK_HOME at start, and check_setup compares
 // it with what a supervisor started now would get, to say when the running
-// one is stale. It holds no secret: GH_CONFIG_DIR and AK_NOTIFY_CMD are kept
+// one is out of date. It holds no secret: GH_CONFIG_DIR and AK_NOTIFY_CMD are kept
 // only as hashes, and AK_PASS_ENV as the names it lists, never their values.
 type Fingerprint struct {
 	// Bin is the resolved ak executable, and Build its vcs revision (with
@@ -202,5 +202,12 @@ func recordFingerprint(cfg Config) {
 		// check_setup then says it can't tell whether this one is out of date.
 		cfg.Log.Printf("fingerprint: %v", err)
 		os.Remove(tmp)
+	}
+}
+
+// dropFingerprint removes the fingerprint an open that then failed recorded.
+func dropFingerprint(cfg Config) {
+	if err := os.Remove(FingerprintPath(cfg.Home)); err != nil && !os.IsNotExist(err) {
+		cfg.Log.Printf("fingerprint: %v", err)
 	}
 }

@@ -22,10 +22,16 @@ func (s *Setup) supervisorCheck(pid int, pidStart string, now int64) Check {
 	c.Detail = hb.Detail + strings.TrimPrefix(c.Detail, fmt.Sprintf("running (pid %d)", pid))
 	if hb.Stuck {
 		c.Status, c.Stuck, c.Optional = Warn, true, false
-		c.Fix = "read " + filepath.Join(s.Home, "supervise.log") + " first for what it is doing, then " +
-			stopFix(pid, pidStart, s.NoAutostart) + ". The new supervisor also picks up the current build and settings"
+		c.Fix = stuckFix(s.Home, pid, pidStart, s.NoAutostart)
 	}
 	return c
+}
+
+// stuckFix is the fix for a stuck supervisor: a stop and start, which also
+// brings the current build and settings. -restart would ask the stuck loop.
+func stuckFix(home string, pid int, pidStart string, noStart bool) string {
+	return "read " + filepath.Join(home, "supervise.log") + " first for what it is doing, then " +
+		stopFix(pid, pidStart, noStart) + ". The new supervisor also picks up the current build and settings"
 }
 
 // outOfDateCheck reports the running supervisor (pid, started at
@@ -113,7 +119,7 @@ func restartFix(stop string, build, settings, managed bool) string {
 // would run: the server's own autostart runs the server's build, which a
 // rebuild during the session leaves behind.
 func stopFix(pid int, pidStart string, noStart bool) string {
-	r := "ask the user, then stop it with `" + killCmd(pid, pidStart) + "`, which signals the pid only while it is " +
+	r := "ask the user, then stop it with `" + KillCmd(pid, pidStart) + "`, which signals the pid only while it is " +
 		"still this supervisor. Its workers keep running, and the next supervisor adopts them. "
 	if noStart {
 		return r + "This server starts no supervisor (-no-autostart), so start `ak supervise` again yourself, " +
@@ -134,9 +140,9 @@ func settingNames() string {
 	return strings.Join(ns[:len(ns)-1], ", ") + " and " + ns[len(ns)-1]
 }
 
-// killCmd is a shell command that sends pid SIGTERM only while its start
+// KillCmd is a shell command that sends pid SIGTERM only while its start
 // time is still pidStart, read the way proc.StartTime reads it.
-func killCmd(pid int, pidStart string) string {
+func KillCmd(pid int, pidStart string) string {
 	if _, err := strconv.ParseUint(pidStart, 10, 64); err == nil {
 		// Linux: field 22 of /proc/<pid>/stat, in clock ticks since boot.
 		return fmt.Sprintf(`[ "$(awk '{print $22}' /proc/%[1]d/stat 2>/dev/null)" = %[2]s ] && kill %[1]d`, pid, pidStart)
@@ -185,6 +191,7 @@ func Drift(rec, cur supervisor.Fingerprint, exe string) (reasons []string, build
 // known is false when that can't be told: an unstamped build (go install
 // @version, -buildvcs=false, a tarball) at the same path, where exe, the
 // binary the supervisor runs, doesn't say whether the file was replaced.
+// With exe known, the file was replaced when exe is deleted or elsewhere.
 func buildDrift(rec, cur supervisor.Fingerprint, exe string) (reason string, known bool) {
 	differ := fmt.Sprintf("supervisor runs build %s, current build is %s", buildName(rec), buildName(cur))
 	// One commit built twice is the same build. A launcher stamp only says
@@ -207,6 +214,11 @@ func buildDrift(rec, cur supervisor.Fingerprint, exe string) (reason string, kno
 	case strings.HasSuffix(exe, " (deleted)"):
 		// Linux marks a running binary whose file was replaced or removed.
 		return "supervisor runs a build of " + rec.Bin + " that has since been replaced there", true
+	case exe != rec.Bin:
+		// Both paths are resolved, so the binary it runs was moved aside
+		// (mv), and the file now at rec.Bin is another one.
+		return "supervisor runs a build of " + rec.Bin + " that has since been moved to " + exe +
+			" and replaced there", true
 	}
 	return "", true
 }

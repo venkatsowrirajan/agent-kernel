@@ -167,11 +167,11 @@ Captain:
                             step: run check_setup's checks (not the quality
                             floor), build the plugin's ak if it is missing or
                             older than its source, start a supervisor if none
-                            is running (a stale one needs you), and start ak
-                            dash in its own process if none serves. Each step
-                            is ok, fixed or needs you; exits non-zero while
-                            something needs you. Installs nothing and changes
-                            no logins
+                            is running (one that is stuck or out of date needs
+                            you), and start ak dash in its own process if none
+                            serves. Each step is ok, fixed or needs you; exits
+                            non-zero while something needs you. Installs
+                            nothing and changes no logins
   version
 
 Worker side (run by the kernel inside a session):
@@ -610,11 +610,10 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 		fmt.Fprintf(os.Stderr, "ak: restarting in place on %s\n", next)
 		err = writeRestartNote(h, restartNote{From: self})
 		if err == nil {
-			// The new build records its own fingerprint as it opens. Until
-			// then, or if it records none or fails to open, this one's must
-			// not speak for it. Back on this build, superviseOnce records it
-			// again.
-			os.Remove(supervisor.FingerprintPath(h))
+			// runUntilRestart removed this build's fingerprint. The new
+			// build records its own as it opens, and an open that fails
+			// removes it again before this build is back, which records
+			// its own once more.
 			err = syscall.Exec(next, os.Args, os.Environ())
 			os.Remove(restartNotePath(h))
 		}
@@ -631,6 +630,9 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 	usr1 <-chan os.Signal, opened func()) (string, error) {
 	h := cfg.Home
 	cfg.Opened = func(q store.Q, epoch int64) error {
+		if failOpen {
+			return errors.New("failing a restarted supervisor as it opens, for a test")
+		}
 		if err := writeRestart(q, restartRecord{Epoch: epoch, PID: os.Getpid(), Build: cfg.AKBin, Error: restartErr}); err != nil {
 			return fmt.Errorf("record restart: %w", err)
 		}

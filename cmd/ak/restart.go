@@ -20,8 +20,18 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// testFailRestarted makes a restarted image fail to start, for tests.
-const testFailRestarted = "AK_TEST_FAIL_RESTARTED"
+// testFailRestarted makes a restarted image fail to start, for tests. Set
+// to testFailOpened, the restarted image fails only as Open records the
+// leader, after its fingerprint, and an image that wasn't restarted first
+// appends whether a fingerprint is there to testFingerprintSeen in AK_HOME.
+const (
+	testFailRestarted   = "AK_TEST_FAIL_RESTARTED"
+	testFailOpened      = "opened"
+	testFingerprintSeen = "fingerprint-seen"
+)
+
+// failOpen is testFailOpened's failure.
+var failOpen bool
 
 // restartNote passes word across an in-place restart's exec, in
 // AK_HOME/restart-note rather than the environment, which must stay as it
@@ -78,9 +88,23 @@ func supervise(args []string) error {
 	from := note.From
 	started := false
 	var err error
-	if from != "" && os.Getenv(testFailRestarted) != "" {
+	switch fail := os.Getenv(testFailRestarted); {
+	case fail == testFailOpened:
+		failOpen = from != ""
+		if from == "" {
+			seen := "absent"
+			if _, serr := os.Stat(supervisor.FingerprintPath(h)); serr == nil {
+				seen = "present"
+			}
+			if f, ferr := os.OpenFile(filepath.Join(h, testFingerprintSeen), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); ferr == nil {
+				fmt.Fprintln(f, seen)
+				f.Close()
+			}
+		}
+		err = superviseMain(args, usr1, note.Failed, func() { started = true })
+	case from != "" && fail != "":
 		err = errors.New("failing a restarted supervisor for a test")
-	} else {
+	default:
 		err = superviseMain(args, usr1, note.Failed, func() { started = true })
 	}
 	if err == nil || from == "" || started {
@@ -177,6 +201,16 @@ func runUntilRestart(ctx context.Context, sv *supervisor.Supervisor, interval ti
 			if rctx.Err() != nil {
 				return
 			}
+			if err == nil {
+				// The new build records its own fingerprint as it opens.
+				// Until then, or if it records none or fails to open, this
+				// one's must not speak for it. Removed here, while this
+				// supervisor still holds the leader lock, and a fingerprint
+				// that can't be removed refuses the restart.
+				if rerr := os.Remove(supervisor.FingerprintPath(h)); rerr != nil && !os.IsNotExist(rerr) {
+					err = fmt.Errorf("remove the fingerprint: %w", rerr)
+				}
+			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "ak: restart refused, still running %s: %v\n", self, err)
 				if werr := writeRestart(sv.S.DB, restartRecord{Epoch: sv.Epoch(), PID: os.Getpid(), Build: self,
@@ -259,7 +293,8 @@ func restartCmd(h string, wait time.Duration) error {
 	}
 	if before == nil {
 		return &exitCodeError{exitTooOld, fmt.Errorf("the supervisor (pid %d) is from an ak that can't restart in place; "+
-			"stop it with kill %d, and the next captain tool call that lists or changes lanes starts one", o.PID, o.PID)}
+			"stop it with `%s` (its workers keep running), then run ensure_setup or `ak ensure` to start one", o.PID,
+			captain.KillCmd(o.PID, o.PIDStart))}
 	}
 	target, err := managedBuild(h)
 	if err != nil {
