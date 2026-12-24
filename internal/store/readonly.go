@@ -72,7 +72,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkSchemaGen(s.DB); err != nil {
+	if err := CheckSchemaGen(s.DB); err != nil {
 		s.Close()
 		return nil, readOnlyErr(path, err)
 	}
@@ -95,9 +95,12 @@ func OpenPeek(path string) (*Store, error) {
 	return &Store{DB: db}, nil
 }
 
-func checkSchemaGen(db *sql.DB) error {
+// CheckSchemaGen returns a *SchemaGenError unless the database q reads is of
+// this build's SchemaGen. A long-lived reader runs it in each read
+// transaction, since a newer ak can upgrade the database under it.
+func CheckSchemaGen(q Q) error {
 	var have int
-	err := db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?`, SchemaGenMeta).Scan(&have)
+	err := q.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?`, SchemaGenMeta).Scan(&have)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

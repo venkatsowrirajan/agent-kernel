@@ -24,7 +24,7 @@ main{max-width:1100px;margin:0 auto;padding:10px 10px 30px}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 .toolbar h1{font-size:20px;margin:0 12px 0 0}
 .notice{margin:0 0 10px;padding:8px 12px;border:1px solid #f0dca8;border-radius:8px;background:#fdf8ec;color:#7a5500;font-size:14px}
-#gone{margin:8px 10px 0}
+#gone,#stale{margin:8px 10px 0}
 .small{font-size:12px;color:var(--mute)}
 footer{max-width:1100px;margin:0 auto;padding:0 10px 24px;font-size:12px;color:var(--mute)}
 .hide-sm{display:none}
@@ -35,6 +35,6 @@ footer{max-width:1100px;margin:0 auto;padding:0 10px 24px;font-size:12px;color:v
  nav a{min-height:36px;padding:0 12px;font-size:15px}
  main{padding:16px 20px 40px}
  footer{padding:0 20px 24px}
- #gone{margin:8px 20px 0}
+ #gone,#stale{margin:8px 20px 0}
  .hide-sm{display:inline}
 }

@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// DataEvery is how often Run checks PRAGMA data_version.
+// DataEvery is how often Run checks PRAGMA data_version, by default.
 const DataEvery = time.Second
 
 // StreamPing is how often /stream writes a comment line, so a proxy or the
@@ -28,13 +29,14 @@ type live struct {
 	changed chan struct{} // closed and replaced when gen moves
 }
 
-// Run polls until ctx ends: data_version every DataEvery, and the leader
-// and a missing or unreadable ak.db every LeaderEvery. It reads the lock's
+// Run polls until ctx ends: data_version every Config.DataEvery, and the
+// leader, a missing or unreadable ak.db and the clock every
+// Config.LeaderEvery. It reads the lock's
 // owner record and never probes the flock.
 func (s *Server) Run(ctx context.Context) {
-	data := time.NewTicker(DataEvery)
+	data := time.NewTicker(s.cfg.DataEvery)
 	defer data.Stop()
-	leader := time.NewTicker(LeaderEvery)
+	leader := time.NewTicker(s.cfg.LeaderEvery)
 	defer leader.Stop()
 	defer s.close()
 	s.Poll()
@@ -64,17 +66,22 @@ func (s *Server) Poll() {
 }
 
 // Refresh takes a new snapshot when data_version moved since the last one.
-// With no handle yet it opens ak.db only when reopen is set, so a missing
-// database is retried at the leader's pace, not every second.
-func (s *Server) Refresh(ctx context.Context, reopen bool) {
+// slow is Run's leader-paced call. Only it opens ak.db when there is no
+// handle yet, so a missing database is retried every LeaderEvery, not every
+// second. And it re-collects even when nothing committed, since some of
+// what a page shows comes from the clock: a busy worker that went silent
+// commits nothing, and neither does a relaunch wait that grew old. That
+// moves the generation only when what a page shows changed.
+func (s *Server) Refresh(ctx context.Context, slow bool) {
 	if s.cfg.DB == "" {
 		return
 	}
 	s.mu.Lock()
-	ro, ver, have, fresh := s.live.ro, s.live.ver, s.live.version, s.live.snap != nil && s.live.err == nil
+	ro, ver, have, old := s.live.ro, s.live.ver, s.live.version, s.live.snap
+	fresh := old != nil && s.live.err == nil
 	s.mu.Unlock()
 	if ro == nil {
-		if !reopen {
+		if !slow {
 			return
 		}
 		var err error
@@ -88,7 +95,8 @@ func (s *Server) Refresh(ctx context.Context, reopen bool) {
 		s.readFailed(ctx, err)
 		return
 	}
-	if v == have && fresh {
+	same := v == have && fresh
+	if same && !slow {
 		return
 	}
 	snap, err := Collect(ctx, ro, s.cfg.Now().Unix(), s.cfg.BusyStale)
@@ -99,11 +107,29 @@ func (s *Server) Refresh(ctx context.Context, reopen bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.live.version, s.live.snap, s.live.err = v, snap, nil
-	s.bump()
+	if !same || !sameView(old, snap) {
+		s.bump()
+	}
 }
 
-// readFailed drops the handles, so the next reopen checks the schema
-// generation again: a newer ak may have upgraded ak.db under us.
+// sameView says whether two snapshots of unchanged data render the same
+// pages. It skips what moves every second, like an idle worker's age. A
+// page that starts showing more of the snapshot must compare it here.
+func sameView(a, b *Snapshot) bool {
+	if a.Busy != b.Busy || len(a.Items) != len(b.Items) {
+		return false
+	}
+	for i := range a.Items {
+		if a.Items[i].Key != b.Items[i].Key || a.Items[i].Kind != b.Items[i].Kind {
+			return false
+		}
+	}
+	return reflect.DeepEqual(a.Decisions, b.Decisions)
+}
+
+// readFailed drops the handles, so the next slow Refresh opens ak.db
+// afresh. Collect's schema generation check lands here too, and the open
+// then says which ak to use.
 func (s *Server) readFailed(ctx context.Context, err error) {
 	if ctx.Err() != nil {
 		return // Run is stopping

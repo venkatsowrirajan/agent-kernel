@@ -36,6 +36,9 @@ type Config struct {
 	// DB is the ak.db to read. Empty reads nothing, for tests of the shell.
 	DB        string
 	BusyStale int64 // default: supervisor.DefaultBusyStale
+	// How often Run checks data_version, and the leader and the clock.
+	// Defaults: DataEvery and LeaderEvery.
+	DataEvery, LeaderEvery time.Duration
 }
 
 // Server is the dashboard's HTTP side and its live state. It only reads:
@@ -63,6 +66,12 @@ func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.DataEvery == 0 {
+		cfg.DataEvery = DataEvery
+	}
+	if cfg.LeaderEvery == 0 {
+		cfg.LeaderEvery = LeaderEvery
 	}
 	if cfg.BusyStale == 0 {
 		cfg.BusyStale = supervisor.DefaultBusyStale
@@ -266,5 +275,5 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	}
 }
 
-// LeaderEvery is how often Run asks whether a supervisor runs.
+// LeaderEvery is how often Run asks whether a supervisor runs, by default.
 const LeaderEvery = 2 * time.Second

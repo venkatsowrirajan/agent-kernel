@@ -39,6 +39,10 @@ func Collect(ctx context.Context, r *store.Store, now, busyStale int64) (*Snapsh
 		return nil, err
 	}
 	defer tx.Rollback()
+	// A newer ak may have upgraded ak.db since r opened it.
+	if err := store.CheckSchemaGen(tx); err != nil {
+		return nil, err
+	}
 	snap, err := collect(tx, now, busyStale)
 	if err != nil {
 		return nil, err

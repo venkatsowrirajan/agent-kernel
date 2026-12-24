@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
@@ -211,5 +212,176 @@ func TestStream(t *testing.T) {
 	srv.Poll()
 	if got := next(); got != "data: 1" {
 		t.Fatalf("event after the leader came up: %q", got)
+	}
+}
+
+// openHome makes an isolated kernel home with an ak.db and its writer.
+func openHome(t *testing.T) (*testenv.Home, *store.Store) {
+	t.Helper()
+	h := testenv.NewHome(t)
+	if err := os.MkdirAll(h.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.Open(h.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	return h, w
+}
+
+// A busy worker that goes silent commits nothing, so data_version stays
+// put. The slow tick still re-collects, and the silent card shows once the
+// clock passes busy-stale. A tick that changes nothing a page shows doesn't
+// move the generation.
+func TestSlowTickFollowsTheClock(t *testing.T) {
+	h, w := openHome(t)
+	r := newRig(t)
+	r.srv.cfg.DB = h.DBPath()
+	defer r.srv.close()
+	at := r.clock.Unix()
+	l := &store.Lane{ID: "quiet", Pack: "dev", Title: "quiet", Task: "t", Repo: "/r", BaseBranch: "main",
+		Branch: "ak/quiet", WorktreeState: "none", State: string(lane.Running), CreatedAt: at, UpdatedAt: at}
+	if err := store.InsertLane(w.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	run := &store.Run{LaneID: l.ID, Incarnation: 1, Token: "tok", Adapter: "stub", Phase: store.PhaseLive, StartedAt: at}
+	if err := store.InsertRun(w.DB, run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.DB.Exec(`UPDATE runs SET busy = ?, last_hook_at = ?, last_activity_at = ? WHERE id = ?`,
+		adapter.HookBusy, at, at, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.DB.Exec(`UPDATE lanes SET current_run_id = ? WHERE id = ?`, run.ID, l.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+	r.srv.Refresh(ctx, true)
+	if body := r.page("/"); !strings.Contains(body, "0 decisions wait on you") {
+		t.Fatalf("page with a busy worker:\n%s", body)
+	}
+	r.clock = r.clock.Add(2 * time.Hour)
+	gen := r.srv.live.gen
+	r.srv.Refresh(ctx, false)
+	if r.srv.live.gen != gen {
+		t.Fatal("the data tick re-collected although nothing committed")
+	}
+	r.srv.Refresh(ctx, true)
+	if body := r.page("/"); !strings.Contains(body, "1 decision waits on you") || r.srv.live.gen == gen {
+		t.Fatalf("the slow tick didn't see the worker go silent:\n%s", body)
+	}
+	gen = r.srv.live.gen
+	r.clock = r.clock.Add(time.Second)
+	r.srv.Refresh(ctx, true)
+	if r.srv.live.gen != gen {
+		t.Fatal("a slow tick that changed nothing on the page moved the generation")
+	}
+}
+
+// Only a change moves the generation: a new error, or the leader coming
+// up or going down. The same error again, or the same leader, doesn't.
+func TestGenerationMovesOnlyOnChange(t *testing.T) {
+	r := newRig(t)
+	gen := r.srv.live.gen
+	r.srv.Poll()
+	if r.srv.live.gen != gen {
+		t.Fatal("Poll moved the generation with the same leader")
+	}
+	r.leader.Store(true)
+	r.srv.Poll()
+	if r.srv.live.gen != gen+1 {
+		t.Fatalf("leader came up: gen %d, want %d", r.srv.live.gen, gen+1)
+	}
+	r.srv.setErr(errors.New("one"))
+	if r.srv.live.gen != gen+2 {
+		t.Fatalf("a new error: gen %d, want %d", r.srv.live.gen, gen+2)
+	}
+	r.srv.setErr(errors.New("one"))
+	if r.srv.live.gen != gen+2 {
+		t.Fatal("the same error moved the generation")
+	}
+	r.srv.setErr(errors.New("two"))
+	if r.srv.live.gen != gen+3 {
+		t.Fatal("another error didn't move the generation")
+	}
+}
+
+// Run's leader tick opens an ak.db that appeared after it started, and
+// Run closes its handles when it stops.
+func TestRunOpensLateDatabase(t *testing.T) {
+	h := testenv.NewHome(t)
+	r := newRig(t)
+	r.srv.cfg.DB, r.srv.cfg.DataEvery, r.srv.cfg.LeaderEvery = h.DBPath(), 5*time.Millisecond, 20*time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { r.srv.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	waitPage := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if strings.Contains(r.page("/"), want) {
+				return
+			}
+		}
+		t.Fatalf("the page never said %q:\n%s", want, r.page("/"))
+	}
+	waitPage("there is no ak.db yet")
+	if err := os.MkdirAll(h.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.Open(h.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	asker(t, w, "one")
+	waitPage("1 decision waits on you")
+	cancel()
+	<-done
+	if r.srv.live.ro != nil || r.srv.live.ver != nil {
+		t.Fatal("Run left its handles open")
+	}
+}
+
+// A newer ak that upgrades ak.db under a running dashboard is caught by the
+// next read, and the page says to use the newer ak.
+func TestSchemaGenChangeReachesPage(t *testing.T) {
+	h, w := openHome(t)
+	asker(t, w, "one")
+	r := newRig(t)
+	r.srv.cfg.DB = h.DBPath()
+	defer r.srv.close()
+	r.srv.Refresh(t.Context(), true)
+	if body := r.page("/"); !strings.Contains(body, "1 decision waits") {
+		t.Fatalf("page before the upgrade:\n%s", body)
+	}
+	if _, err := w.DB.Exec(`UPDATE meta SET value = ? WHERE key = ?`, store.SchemaGen+1, store.SchemaGenMeta); err != nil {
+		t.Fatal(err)
+	}
+	const want = "ak.db is from a newer ak"
+	r.srv.Refresh(t.Context(), false)
+	if body := r.page("/"); !strings.Contains(body, want) {
+		t.Fatalf("page after the upgrade:\n%s", body)
+	}
+	r.srv.Refresh(t.Context(), true) // reopens, and OpenReadOnly refuses
+	if body := r.page("/"); !strings.Contains(body, want) || r.srv.live.ro != nil {
+		t.Fatalf("page after the reopen:\n%s", body)
+	}
+}
+
+// A stream handler returns once its client goes away.
+func TestStreamEndsOnDisconnect(t *testing.T) {
+	r := newRig(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	hr := httptest.NewRequest("GET", "/stream", nil).WithContext(ctx)
+	done := make(chan struct{})
+	go func() { r.srv.stream(httptest.NewRecorder(), hr); close(done) }()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream handler outlived its client")
 	}
 }

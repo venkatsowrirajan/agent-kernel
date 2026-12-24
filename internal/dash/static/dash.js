@@ -20,10 +20,15 @@
   if (body.dataset.gen === undefined || !window.fetch || !window.TextDecoder) return;
 
   var gone = document.getElementById("gone");
-  var fetching = false, again = false;
+  var stale = document.getElementById("stale");
+  var fetching = false, again = false, retry = null, delay = 1000;
+
+  // backoff doubles a retry delay up to 30 seconds.
+  function backoff(d) { return Math.min(d * 2, 30000); }
 
   function refetch() {
     if (fetching) { again = true; return; }
+    clearTimeout(retry);
     fetching = true;
     fetch(location.pathname, { credentials: "same-origin" }).then(function (r) {
       if (!r.ok) throw new Error("status " + r.status);
@@ -35,16 +40,31 @@
         if (old) old.replaceWith(document.importNode(fresh, true));
       });
       body.dataset.gen = doc.body.dataset.gen;
-    }).catch(function () {}).then(function () {
+      stale.hidden = true;
+      delay = 1000;
+    }).catch(function () {
+      stale.hidden = false;
+      retry = setTimeout(refetch, delay);
+      delay = backoff(delay);
+    }).then(function () {
       fetching = false;
       if (again) { again = false; refetch(); }
     });
   }
 
+  // One stream per visible page: browsers allow about six connections per
+  // host, so a hidden tab lets go of its stream and listens again when it
+  // shows. The first event on the new stream brings it up to date.
+  var abort = null, reconnect = null, streamDelay = 1000;
+
   function listen() {
-    fetch("/stream", { credentials: "same-origin" }).then(function (r) {
+    if (abort || document.hidden) return;
+    var ctl = new AbortController();
+    abort = ctl;
+    fetch("/stream", { credentials: "same-origin", signal: ctl.signal }).then(function (r) {
       if (!r.ok || !r.body) throw new Error("status " + r.status);
       gone.hidden = true;
+      streamDelay = 1000;
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
       function read() {
         return reader.read().then(function (c) {
@@ -61,9 +81,21 @@
       }
       return read();
     }).catch(function () {
+      if (abort !== ctl) return; // paused on purpose
+      abort = null;
       gone.hidden = false;
-      setTimeout(listen, 3000);
+      reconnect = setTimeout(listen, streamDelay);
+      streamDelay = backoff(streamDelay);
     });
   }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      clearTimeout(reconnect);
+      if (abort) { var ctl = abort; abort = null; ctl.abort(); }
+    } else {
+      listen();
+    }
+  });
   listen();
 })();

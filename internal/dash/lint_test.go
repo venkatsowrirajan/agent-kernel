@@ -54,15 +54,34 @@ func TestNoInlineCode(t *testing.T) {
 	}
 	for _, f := range files {
 		b, _ := fs.ReadFile(assets, f)
-		for _, tag := range regexp.MustCompile(`(?i)<script[^>]*>`).FindAll(b, -1) {
-			if !strings.Contains(string(tag), ` src="/static/`) {
-				t.Errorf("%s has an inline script: %s", f, tag)
-			}
-		}
-		if m := regexp.MustCompile(`(?i)\sstyle\s*=|<style|\son[a-z]+\s*=`).Find(b); m != nil {
-			t.Errorf("%s has inline style or a handler: %q", f, m)
+		if bad := inlineCode(string(b)); bad != "" {
+			t.Errorf("%s has inline code the CSP refuses: %s", f, bad)
 		}
 	}
+	for _, bad := range []string{`<p style="x">`, `<style>p{}</style>`, `<script>alert(1)</script>`,
+		`<script defer>`, `<a onclick="x">`, `<p STYLE = "x">`} {
+		if inlineCode(bad) == "" {
+			t.Errorf("the lint misses %s", bad)
+		}
+	}
+	if bad := inlineCode(`<script src="/static/dash.js" defer></script><p class="on" data-style="x">`); bad != "" {
+		t.Errorf("the lint flags allowed markup: %s", bad)
+	}
+}
+
+var (
+	scriptTag  = regexp.MustCompile(`(?i)<script[^>]*>`)
+	inlineAttr = regexp.MustCompile(`(?i)\sstyle\s*=|<style|\son[a-z]+\s*=`)
+)
+
+// inlineCode returns the first inline script, style or handler in html.
+func inlineCode(html string) string {
+	for _, tag := range scriptTag.FindAllString(html, -1) {
+		if !strings.Contains(tag, ` src="/static/`) {
+			return tag
+		}
+	}
+	return inlineAttr.FindString(html)
 }
 
 // Small screens have no hover, so no :hover rule may show or hide a

@@ -11,7 +11,8 @@
 <nav aria-label="Tabs">{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} class="on" aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>
 </header>
 <div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
-<p class="notice" id="gone" hidden>This page lost touch with ak dash. If it restarted, open the new address it printed.</p>{{end}}
+<p class="notice" id="gone" hidden>This page lost touch with ak dash. If it restarted, open the new address it printed.</p>
+<p class="notice" id="stale" hidden>This page couldn't refresh. It keeps trying.</p>{{end}}
 
 {{define "state"}}{{if .Err}}<p class="notice">{{.Err}}</p>{{end}}
 {{- if and (not .Snap) (not .Err)}}<p class="notice">Reading ak.db.</p>{{end}}
