@@ -1,47 +1,55 @@
 /* Lanes: the flow board */
 main.wide{max-width:1560px}
-.board{display:grid;grid-template-columns:repeat(7,minmax(168px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+.fgroup{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:12px}
+.board{display:grid;grid-template-columns:repeat(8,minmax(150px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
 .col{background:#eef0f4;border-radius:12px;padding:8px;min-width:0}
-.col h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:2px 4px 8px;display:flex;justify-content:space-between}
+/* The HTML lists columns in phone order, with Blocked on you first.
+   Wide screens place them left to right in flow order. */
+.board>.col{grid-row:1}
+.col.queued{grid-column:1}.col.running{grid-column:2}.col.checks{grid-column:3}.col.review{grid-column:4}
+.col.blocked{grid-column:5}.col.stopped{grid-column:6}.col.propen{grid-column:7}.col.merged{grid-column:8}
+.col>h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink);margin:2px 4px 8px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.col.blocked{background:var(--badbg)}
+.col.blocked>h2{color:var(--bad)}
 .col .card{padding:10px 12px;margin-bottom:8px}
 .col .title{font-size:15px}
+.col .meta{overflow-wrap:break-word}
+.col .read{white-space:normal}
 a.lane{color:inherit;text-decoration:none;display:block}
-.owes{font-size:13px;margin-top:6px;color:var(--mute)}
-.who{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:4px;text-transform:uppercase;letter-spacing:.04em}
-.who.you{background:#fde8e6;color:#a8322b}
-.who.worker{background:#e8edfd;color:var(--accent)}
-.who.kernel{background:#eef0f4;color:var(--mute)}
-.who.forge{background:#fdf2dc;color:#7a5500}
-.who.nobody{background:var(--quote);color:var(--mute)}
-a.badge.dec{background:#b5362e;color:#fff;text-decoration:none;margin-left:0;margin-top:6px;padding:3px 8px}
-.serves{font-size:12px;color:var(--mute);border-top:1px dashed var(--line);margin-top:8px;padding-top:6px}
+.owes{font-size:13px;margin-top:6px;color:var(--ink)}
+a.badge.dec{display:inline-flex;align-items:center;min-height:32px;margin:8px 0 0;padding:0 10px;font-size:13px;text-decoration:none;background:var(--bad);color:#fff}
+a.badge.dec.quiet{background:var(--card);color:var(--ink);border:1px solid var(--ctl)}
+.serves{font-size:13px;color:var(--mute);border-top:1px dashed var(--ctl);margin-top:8px;padding-top:6px}
 details.folded{margin-top:18px}
-details.folded summary{font-weight:650;cursor:pointer;padding:8px 0;min-height:44px}
-.mockcut{margin:34px 0 14px;border-top:2px dashed var(--line);padding-top:8px;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
-.back{color:var(--accent);text-decoration:none;font-weight:600}
-dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
-dl.facts dt{color:var(--mute)}
-dl.facts dd{margin:0}
-code,pre{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+details.folded>summary{font-weight:650;cursor:pointer;min-height:44px;display:flex;align-items:center}
+
+/* The lane page */
+a.back{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
+.toolbar.lanehead{margin:0 0 8px}
+/* The bar comes last in the lane page's HTML and sticks to the bottom of
+   the screen while the page above it scrolls, so its buttons stay in reach. */
+.actionbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 4px;position:sticky;bottom:0;z-index:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.actionbar .small{flex-basis:100%}
+ol.events{list-style:none;margin:6px 0 0;padding:0}
+ol.events li{display:grid;grid-template-columns:5.5em 6.5em 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;align-items:baseline}
+ol.events .when{color:var(--mute);font-size:13px}
+.recent blockquote.untrusted{margin:4px 0 0}
 pre{background:var(--quote);border-radius:8px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;word-break:break-all}
-.small.gap{margin-left:8px}
-.filter{display:inline-flex;gap:8px;flex-wrap:wrap}
-button.chip{font-weight:400;min-height:0}
-.wopts{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.wopt{display:flex;gap:8px;align-items:baseline;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);cursor:pointer}
-.wopt input{margin:0;flex:none}
-.num{font-weight:700;color:var(--mute);font-size:13px}
-.readhead{margin-top:10px}
-.toolbar.lanehead{margin-top:8px}
-header.variant{position:static;border:1px solid var(--line);border-radius:12px 12px 0 0}
-.boundary.variant{border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;margin-bottom:10px;color:#9a6b00;background:#fdf8ec}
-.variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+details.attach>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.confirm{border:1px solid var(--caution)}
+.confirm .actions{margin-top:8px}
+
 @media (max-width:640px){
- nav a,a.badge.dec,td a.cite,dd a.cite,a.back,button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
- .wopt{min-height:44px;align-items:center}
- .board{display:block;overflow:visible}
+ /* One list in DOM order, with your blocked lanes first */
+ .board{display:flex;flex-direction:column;overflow:visible}
  .col{background:none;padding:0}
- .col h2{margin:16px 2px 6px;font-size:13px}
- dl.facts{grid-template-columns:1fr;gap:0}
- dl.facts dd{margin-bottom:6px}
+ .col.blocked{background:none}
+ .col>h2{margin:16px 2px 6px;font-size:13px}
+ a.badge.dec{min-height:44px}
+ /* The lane's buttons stay under your thumb */
+ .actionbar{border-radius:0;border-width:1px 0 0;margin:12px -10px 0}
+ .actionbar>*{flex:1 1 auto}
+ .actionbar .small{display:none}
+ ol.events li{grid-template-columns:5em 1fr}
+ ol.events li>span:last-child{grid-column:1/-1}
 }

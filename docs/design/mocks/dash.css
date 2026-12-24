@@ -1,75 +1,205 @@
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#5d6676;--line:#e3e6ec;--accent:#2f5bea;
---lo:#2e9d5b;--md:#d39a17;--hi:#d2433a;--unk:#b8bfca;--quote:#f1f3f7}
+/* Shared by every page. Colours mean one thing each:
+   red    = you are blocking something now, and nothing else
+   amber  = degraded or stale (a slow stream, an old PR read, a late or stuck tick, no supervisor)
+   ink    = buttons are off (offline, guards not written, schema mismatch): a solid dark banner
+   violet = caution: high risk, low confidence and danger buttons
+   green  = live, passing
+   blue   = links, the primary action and a kernel or judge recommendation
+   Everything else is ink or grey. */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#5d6676;--line:#e3e6ec;--ctl:#7c8597;--accent:#2f5bea;
+--lo:#2e9d5b;--md:#b07800;--caution:#6d3fb5;--quote:#f1f3f7;
+--ok:#1f7a44;--warn:#7a5500;--warnbg:#fdf2dc;--bad:#b5362e;--badbg:#fdecea}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{display:flex;align-items:center;gap:16px;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0}
+a{color:var(--accent)}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* Header: brand, the status strip and the tabs */
+header{display:flex;align-items:center;gap:16px;padding:6px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
 .brand{font-weight:700}
-.status{font-size:13px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lo);margin-right:4px}
-.dot.warn{background:var(--md)}
+.status{font-size:13px;color:var(--mute);display:flex;gap:4px 14px;flex-wrap:wrap}
+.st{white-space:nowrap}
+.st.warn{color:var(--warn);font-weight:600}
+.st.off{color:var(--ink);font-weight:700}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lo);margin-right:5px}
+.st.warn .dot{background:var(--md)}
+.st.off .dot{background:var(--card);box-shadow:inset 0 0 0 2px var(--ink)}
+.dot.off{background:var(--ctl)}
 nav{display:flex;gap:4px;margin-left:auto}
-nav a{padding:6px 12px;border-radius:8px;color:var(--mute);text-decoration:none;font-weight:600}
-nav a.on{background:#e8edfd;color:var(--accent)}
-nav .count{background:var(--hi);color:#fff;border-radius:9px;padding:0 6px;font-size:12px;margin-left:4px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:var(--mute);text-decoration:none;font-weight:600;white-space:nowrap}
+nav a[aria-current=page]{background:#e8edfd;color:var(--accent)}
+.count{display:inline-block;background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:12px;line-height:18px;margin-left:5px;font-weight:700}
+.count.quiet{background:var(--line);color:var(--ink)}
+
+/* Banners: one line per problem that changes what the buttons do */
+.banner{padding:8px 20px;font-size:14px;border-bottom:1px solid var(--line)}
+.banner.warn{background:var(--warnbg);color:var(--warn)}
+.banner.off{background:var(--ink);color:#fff}
+.banner b{font-weight:700}
+.banner a{color:inherit;font-weight:600}
 .boundary{font-size:12px;color:var(--mute);text-align:center;padding:6px;border-bottom:1px solid var(--line);background:#fbfbfc}
+
 main{max-width:1100px;margin:0 auto;padding:16px 20px 40px}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 .toolbar h1{font-size:20px;margin:0 12px 0 0}
-.chip{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:3px 10px;font-size:13px;color:var(--mute)}
-.chip.on{border-color:var(--accent);color:var(--accent)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:14px}
+.toolbar .aside{margin-left:auto}
+
+/* Filter chips are buttons with aria-pressed. In-page jumps are plain links. */
+.filter{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+button.chip{font:inherit;font-size:13px;font-weight:400;min-height:36px;border:1px solid var(--ctl);background:var(--card);border-radius:18px;padding:0 12px;color:var(--ink)}
+button.chip[aria-pressed=true]{border-color:var(--accent);background:#e8edfd;color:var(--accent);font-weight:600}
+.jumps{display:flex;gap:4px 16px;flex-wrap:wrap;font-size:14px;margin:0 0 8px;padding:0;list-style:none}
+.jumps a{display:inline-flex;align-items:center;min-height:44px}
+
+/* Decision groups */
+.group{margin-bottom:22px}
+.group>h2{font-size:16px;margin:4px 0 2px;display:flex;align-items:center;gap:4px}
+.group>.small{margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:14px;align-items:start}
+
+/* Cards */
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.card.urgent{border-left:4px solid var(--hi)}
+.card.blocking{border-left:4px solid var(--bad)}
+.card:target{outline:3px solid var(--accent);outline-offset:2px}
 .kind{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.card.blocking .kind{color:var(--bad)}
 .title{font-weight:650;font-size:16px;margin:2px 0}
+h2.title,h3.title{line-height:1.3}
+.title a{color:inherit;text-decoration:none}
 .meta{font-size:13px;color:var(--mute)}
-.meta a{color:var(--accent)}
-.bars{display:flex;gap:18px;margin:10px 0 6px;flex-wrap:wrap}
-.bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
-.seg{display:inline-flex;gap:2px}
-.seg i{width:16px;height:7px;border-radius:2px;background:var(--line)}
-.seg.lo i:nth-child(1){background:var(--lo)}
-.seg.md i:nth-child(-n+2){background:var(--md)}
-.seg.hi i{background:var(--hi)}
-.seg.c-lo i:nth-child(1){background:var(--hi)}
-.seg.c-md i:nth-child(-n+2){background:var(--md)}
-.seg.c-hi i{background:var(--lo)}
-.seg.unk i{background:repeating-linear-gradient(45deg,var(--unk) 0 2px,#fff 2px 4px)}
-.bar b{color:var(--ink);font-weight:600}
-blockquote.untrusted{margin:8px 0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--unk);border-radius:4px;white-space:pre-wrap;font-size:14px}
-blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+.lid{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.read{white-space:nowrap}
+.read.stale{color:var(--warn);font-weight:600}
+
+/* Bars: three segments, the word and a reason in ink */
+.bars{display:flex;gap:6px 18px;margin:10px 0 6px;flex-wrap:wrap}
+.bar{display:flex;align-items:baseline;gap:6px;font-size:14px;color:var(--ink);flex-wrap:wrap}
+.bar>.lbl{color:var(--mute);font-size:13px}
+.seg{display:inline-flex;gap:2px;align-self:center}
+.seg i{width:16px;height:8px;border-radius:2px;border:1px solid var(--ctl);background:var(--card)}
+.seg.md i:nth-child(-n+2){background:var(--md);border-color:var(--md)}
+.seg.hi i{background:var(--caution);border-color:var(--caution)}
+.seg.c-lo i:nth-child(1){background:var(--caution);border-color:var(--caution)}
+.seg.c-md i:nth-child(-n+2){background:var(--md);border-color:var(--md)}
+.seg.c-hi i{background:var(--lo);border-color:var(--lo)}
+.seg.unk i{background:repeating-linear-gradient(45deg,var(--ctl) 0 2px,var(--card) 2px 4px)}
+.bar b{font-weight:650}
+.bar.flat{color:var(--mute)}
+.bars.every{margin:6px 0 10px;padding:6px 10px;background:var(--quote);border-radius:8px}
+.bars.every>.lbl{font-size:13px;color:var(--mute);width:100%}
+
+/* Worker and forge text: always quoted and labelled */
+blockquote.untrusted{margin:8px 0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--ctl);border-radius:4px;white-space:pre-wrap;font-size:14px;overflow-wrap:break-word}
+blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px;white-space:normal}
+blockquote.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+
+/* A worker's options: one full-row label each, never pre-selected */
+fieldset.wopts{border:0;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;white-space:normal;min-width:0}
+.wopt{display:flex;gap:10px;align-items:center;min-height:44px;border:1px solid var(--ctl);border-radius:8px;padding:8px 10px;background:var(--card);cursor:pointer}
+.wopt input{margin:0;flex:none;width:20px;height:20px}
+.wopt:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.num{font-weight:700;color:var(--mute);font-size:13px}
+
+/* Kernel options: label and bars on the left, the button on the right */
 .opts{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:8px}
-.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:22px 1fr;gap:4px 8px}
+.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.opt>.body{flex:1 1 260px;min-width:0}
+.opt .bars{margin:4px 0 0}
 .opt.rec{border-color:var(--accent);background:#f5f8ff}
-.opt input{margin-top:3px}
-.opt .why{grid-column:2;font-size:12px;color:var(--mute)}
-.opt .bars{grid-column:2;margin:2px 0}
-.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+.badge{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
 .badge.rec{background:var(--accent);color:#fff}
-.badge.src{background:#eef0f4;color:var(--mute)}
-textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;min-height:44px;resize:vertical}
-.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-button{font:inherit;font-weight:600;border-radius:8px;padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:40px}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button.danger{color:var(--hi);border-color:#f0c6c3}
-.small{font-size:12px;color:var(--mute)}
+.badge.src{background:#eef0f4;color:var(--ink);font-weight:600}
+
+/* A kernel question's options: full-row labels, with a number field for N */
+fieldset.kopts{border:0;margin:0;padding:0;min-width:0}
+label.krow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:44px;cursor:pointer}
+label.krow>input[type=radio]{width:20px;height:20px;margin:0}
+label.krow .bars{flex-basis:100%}
+input.n{width:4.5em;min-height:44px;border:1px solid var(--ctl);border-radius:8px;padding:0 8px;font:inherit}
+
+/* The merge rule's facts, listed next to its recommendation */
+ul.facts{list-style:none;margin:6px 0;padding:0;font-size:14px}
+ul.facts li{padding:1px 0}
+
+/* Folded secondary options */
+details.more{margin-top:8px;border-top:1px solid var(--line)}
+details.more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;color:var(--accent)}
+details.more[open]>summary{margin-bottom:4px}
+
+/* Controls: every border at least 3:1 against white */
+label.lbl{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+textarea,input[type=text]{width:100%;border:1px solid var(--ctl);border-radius:8px;padding:8px;font:inherit;min-height:44px;background:var(--card);color:var(--ink)}
+textarea{resize:vertical}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
+button,a.btn{font:inherit;font-weight:600;border-radius:8px;padding:0 14px;border:1px solid var(--ctl);background:var(--card);color:var(--ink);min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+button.primary,a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--caution);border-color:var(--caution)}
+button:disabled{color:var(--mute);background:#eef0f4;border-color:var(--ctl);cursor:not-allowed}
+
+/* A card's action state: pending, queued, off, refused */
+.state{margin-top:10px;padding:8px 10px;border-radius:8px;font-size:14px;background:var(--quote)}
+.state.warn{background:var(--warnbg);color:var(--warn)}
+.state.off{background:var(--ink);color:#fff}
+.state b{font-weight:700}
+
+.small{font-size:13px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin-top:8px}
+section h2{font-size:16px;margin:18px 0 8px}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+
+/* Tables. A table.stack turns each row into a card on a phone. */
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
 th{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;background:#fafbfc}
-.tier{font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;background:#eef0f4;color:var(--mute)}
+td .actions{margin-top:0}
+.cite{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.cite.broken{color:var(--warn);text-decoration:line-through}
+
+/* Labels: memory tiers, flags and who owes the next move */
+.tier{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:#eef0f4;color:var(--ink)}
 .tier.pin{background:#e8edfd;color:var(--accent)}
-.tier.stale{background:#fdf2dc;color:#9a6b00}
-.cite{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--accent)}
-.cite.broken{color:var(--hi);text-decoration:line-through}
-section h2{font-size:15px;margin:18px 0 8px}
-.note{font-size:12px;color:var(--mute);margin-top:8px}
+.flag{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px}
+.flag.stale{background:var(--warnbg);color:var(--warn)}
+.who{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:6px;text-transform:uppercase;letter-spacing:.04em;background:#eef0f4;color:var(--ink);border:1px solid var(--line)}
+.who.you{background:var(--ink);color:#fff;border-color:var(--ink)}
+.who.nobody{background:var(--card);color:var(--mute)}
+span.ok{color:var(--ok);font-weight:600}
+span.warn{color:var(--warn);font-weight:600}
+span.off{color:var(--ink);font-weight:700}
+dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
+dl.facts dt{color:var(--mute)}
+dl.facts dd{margin:0;min-width:0;overflow-wrap:break-word}
+
+/* Mock only: separates the states drawn below a page */
+.mockcut{margin:34px 0 14px;border-top:2px dashed var(--ctl);padding-top:8px;font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.frame{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px;background:var(--card)}
+.frame header{position:static}
+.variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-items:start}
+
 @media (max-width:640px){
- header{flex-wrap:wrap;padding:8px 12px;gap:6px}
- nav{margin-left:0;width:100%;overflow-x:auto}
- nav a{padding:6px 9px;font-size:14px}
+ header{position:static;flex-wrap:wrap;padding:6px 12px;gap:2px 10px}
+ nav{margin-left:0;width:100%;gap:2px}
+ nav a{flex:1 1 auto;justify-content:center;padding:0 6px;font-size:14px}
+ .banner{padding:8px 12px}
  main{padding:10px 10px 30px}
- .grid{grid-template-columns:1fr}
- .actions button{flex:1}
+ .grid,.variants{grid-template-columns:1fr}
+ .actions>button,.actions>a.btn{flex:1 1 auto}
+ button.chip{min-height:44px}
  .hide-sm{display:none}
- td.hide-sm,th.hide-sm{display:none}
+ table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+ /* In-text links get a 44 px tall hit area without changing the line */
+ .meta a,.title a,.banner a,.note a,.small a,dd a:not(.btn),td a:not(.btn){padding:15px 0}
+ table.stack{border:0;background:none}
+ table.stack tr:first-child{display:none}
+ table.stack tr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 4px;margin-bottom:8px}
+ table.stack td{border:0;padding:4px 8px}
+ table.stack td[data-label]::before{content:attr(data-label);display:block;font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+ table.stack td.hide-sm{display:none}
+ dl.facts{grid-template-columns:1fr;gap:0}
+ dl.facts dd{margin-bottom:6px}
 }
+/* A flex summary loses its marker, so draw one */
+details>summary{list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸";margin-right:6px}
+details[open]>summary::before{content:"▾"}

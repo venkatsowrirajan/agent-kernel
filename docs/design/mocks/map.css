@@ -1,0 +1,4 @@
+/* Map: later and optional, not in the nav until it's built */
+.map{background:#eef3ea;border:1px solid var(--line);border-radius:12px;width:100%;height:auto}
+.map .lbl{font:600 13px sans-serif;fill:#1d2330}
+.map .sub{font:12px sans-serif;fill:#5d6676}

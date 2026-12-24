@@ -1,22 +1,11 @@
 /* Admin */
-.health{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
-dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
-dl.facts dt{color:var(--mute)}
-dl.facts dd{margin:0}
-.card.down{border-left:4px solid var(--md)}
-.ok{color:#1f7a44;font-weight:600}
-.warn{color:#7a5500;font-weight:600}
-.who{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;text-transform:uppercase;letter-spacing:.04em}
-.who.worker{background:#e8edfd;color:var(--accent)}
-.who.kernel{background:#eef0f4;color:var(--mute)}
-td blockquote.untrusted{margin:0;font-size:13px;overflow-wrap:anywhere}
-code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.health{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;align-items:start}
+.card.degraded{border-left:4px solid var(--md)}
+.card.off{border-left:4px solid var(--ink)}
 .placeholder{color:var(--mute)}
 table.next{margin-top:10px}
+td blockquote.untrusted{margin:0;font-size:13px}
+td .lid{white-space:nowrap}
 @media (max-width:640px){
- nav a,a.chip,td a.cite,button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
- dl.facts{grid-template-columns:1fr;gap:0}
- dl.facts dd{margin-bottom:6px}
- td{overflow-wrap:anywhere;padding:8px 6px}
- td button{overflow-wrap:normal}
+ table.stack td .actions{margin-top:4px}
 }

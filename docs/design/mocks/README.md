@@ -1,24 +1,30 @@
 # Dashboard mocks
 
-Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only.
+Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only, one snapshot shared by every page: three cards block a lane, one PR is ready to merge, three lanes are ready for review and one memory note waits, so every header reads "3" in red and "5" in grey. The PR that is ready to merge has no separate review card.
 
 | Mock | Page | Status |
 |---|---|---|
-| [decisions.html](decisions.html) | Decisions, the home page | Approved |
+| [decisions.html](decisions.html) | Decisions, the home page, plus the status strip, the banners and a card's action states | Approved |
 | [memory.html](memory.html) | Memory | Approved |
-| [map.html](map.html) | Map, later and optional | Approved |
-| [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page | Draft, awaiting approval |
-| [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, cost placeholder | Draft, awaiting approval |
+| [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Approved |
+| [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Approved |
+| [map.html](map.html) | Map, later and optional. The nav has no Map tab until it's built | Approved |
 
-Every mock links [dash.css](dash.css). The drafts add their own rules in [lanes.css](lanes.css) and [admin.css](admin.css) and use no inline styles, since the real page's CSP allows styles from `'self'` only. The approved files stay as the user approved them. Lanes and Admin wait for approval before their phases start.
+Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css), [memory.css](memory.css) or [map.css](map.css). No mock uses inline styles, since the real page's CSP allows styles from `'self'` only. The SVG in map.html uses presentation attributes, which the CSP allows.
+
+At 390 px no mock scrolls sideways, and every control and link is at least 44 px tall. In-text links (lane ids, PR links, card titles) get their 44 px from vertical padding that doesn't change the line. Text meets WCAG AA, and control borders and bar segments meet 3:1.
 
 ## For the build
 
-These are known gaps in the approved files. Fix them in the real pages, not in the mocks.
+Known gaps, for the real pages rather than the mocks:
 
-- At 390 px the tables in memory.html are wider than the screen.
-- map.html and memory.html use inline `style`, which the CSP forbids.
-- At phone width the tabs, the PR link in a card's meta line, the radio buttons and the card buttons are under 44 px tall. The drafts raise their own tabs, links, filters and buttons to 44 px.
-- decisions.html renders a worker's options as plain text outside the quote. The spec quotes the question and its options, so the lane page in lanes.html puts both in one labelled quote and lists the kernel's bars per option below it. The Decisions page should do the same.
-- The approved header has a Map tab, which dashboard.md doesn't list yet.
-- The drafts' sample data is one snapshot with five decision cards, so their Decisions badge reads 5. decisions.html shows four of them and reads 4.
+- The mocks draw a page with scripts on. With scripts off the page is read-only, and the buttons say actions need JavaScript.
+- The lane page's Steer button jumps to a note box. The real page could open the box in place.
+- There's no dark mode (`prefers-color-scheme`), and the mocks use seven type sizes (11 to 20 px) that could become four.
+- At 1440 px the two-column Decisions grid leaves gaps beside tall cards.
+- On a phone the primary button sits on the left, near the danger button, not on the thumb side.
+- The phone header hides presence ("away until 00:40"), which says whether notifications go out.
+- Map's flags are colour-only and can't be focused, although the page says to click them. Its SVG has no title, and at 390 px its 12 px labels shrink to about 5 px. If Map is built, it needs a list fallback.
+- At 1440 px Merged takes a full column for history. It could fold into a count and a link next to PR open.
+- Each Lanes card is one `<a>` around the whole card, so a screen reader reads its title, meta and owes line as one long link name. Use `aria-labelledby` on the title.
+- Admin repeats "attention recorded, delivery unknown" on every notification row. It could say it once in the heading. The Cost link points at a placeholder.
