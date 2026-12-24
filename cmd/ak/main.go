@@ -103,6 +103,15 @@ Captain:
                             rounds and questions per PR (lanes that reached
                             a PR only), rulings and undos. -failures lists
                             the lanes that went wrong, with a PR or not
+  mine -repo R [-since T] [-lookback D] [-n]
+                            turn the dev lanes that went wrong into fix lanes
+                            on the skills repo R (a registered name or a
+                            checkout): one PR lane per worker skill the
+                            evidence names, each asking for a skill change
+                            and an eval task. The store keeps what was mined,
+                            so a run sends only new evidence. -n prints the
+                            briefs and submits nothing
+  mine -import FILE         carry over a tools/mine .mine-mark file
   ruling undo ID            mark a worker's ruling (ak show lists them) undone;
                             the lane's change still holds it until you steer
                             or retry the lane
@@ -199,7 +208,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "skills", "ruling", "scorecard", "todo":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "skills", "ruling", "scorecard", "mine", "todo":
 		flush = cleanStdout()
 	}
 	var err error
@@ -232,6 +241,8 @@ func main() {
 		err = rulingCmd(args)
 	case "scorecard":
 		err = scorecard(args)
+	case "mine":
+		err = mine(args)
 	case supervisor.CmdFollow:
 		err = follow(args)
 	case "approve-replies":
@@ -1439,6 +1450,34 @@ func scorecard(args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(sc)
+}
+
+func mine(args []string) error {
+	fs := flag.NewFlagSet("mine", flag.ExitOnError)
+	repo := fs.String("repo", "", "the skills repo the fix lanes change: a registered repo name or a checkout")
+	since := fs.String("since", "", "mine lanes created since this (any ak scorecard -since form), instead of the mark less -lookback")
+	lookback := fs.Duration("lookback", captain.MineLookback, "how far before the mark to look again, for older lanes that went wrong since")
+	dry := fs.Bool("n", false, "print the briefs, submit nothing and leave the mark")
+	imp := fs.String("import", "", "carry over a tools/mine .mine-mark file and exit")
+	fs.Parse(args)
+	if fs.NArg() > 0 || (*repo == "") == (*imp == "") {
+		return errors.New("usage: ak mine -repo R [-since T] [-lookback D] [-n], or ak mine -import FILE")
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	svc := &captain.Service{S: s, Home: home(), CLI: true}
+	var text string
+	if *imp != "" {
+		text, err = svc.ImportMineMark(*imp)
+	} else {
+		text, err = svc.Mine(captain.MineOptions{Repo: *repo, Since: *since, Lookback: *lookback, Dry: *dry,
+			GH: envOr("AK_GH", "gh")})
+	}
+	fmt.Print(text)
+	return err
 }
 
 const rulingUsage = "usage: ak ruling undo ID"

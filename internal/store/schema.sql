@@ -468,3 +468,14 @@ CREATE TABLE IF NOT EXISTS artifacts (
   created_at   INTEGER NOT NULL,
   UNIQUE (run_id, name)
 );
+
+-- What ak mine took from the lanes that went wrong. A row with skill '' is
+-- evidence a finished run mined. Any other row is evidence sent to that
+-- skill's fix lane, written in the same transaction as the lane's submit.
+CREATE TABLE IF NOT EXISTS mined (
+  item    TEXT    NOT NULL,              -- <lane>:first_check, <lane>:blocking:<hash>, ...
+  skill   TEXT    NOT NULL DEFAULT '',
+  lane_id TEXT    NOT NULL DEFAULT '',   -- the fix lane, for a sent row
+  at      INTEGER NOT NULL,              -- when a run last saw it, or sent it
+  PRIMARY KEY (item, skill)
+);
