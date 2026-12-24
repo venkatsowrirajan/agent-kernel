@@ -293,14 +293,14 @@ func TestCollectHeartbeat(t *testing.T) {
 	if err != nil || snap.Heartbeat != nil {
 		t.Fatalf("no heartbeat recorded: %+v %v", snap, err)
 	}
-	if err := store.SetHeartbeat(f.s.DB, epoch, store.Heartbeat{At: now - 4, Event: 3}); err != nil {
+	if err := store.SetHeartbeat(f.s.DB, epoch, store.Heartbeat{At: now - 4, Event: 3, Ticked: true}); err != nil {
 		t.Fatal(err)
 	}
 	snap, err = Collect(context.Background(), r, now, stale)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (supervisor.Heartbeat{LastTick: now - 4, AgeSeconds: 4, LastEvent: 3}); snap.Heartbeat == nil || *snap.Heartbeat != want {
+	if want := (supervisor.Heartbeat{LastTick: now - 4, Ticked: true, AgeSeconds: 4, LastEvent: 3, PID: 1}); snap.Heartbeat == nil || *snap.Heartbeat != want {
 		t.Fatalf("heartbeat %+v, want %+v", snap.Heartbeat, want)
 	}
 }

@@ -378,14 +378,14 @@ func TestSnapshotHeartbeat(t *testing.T) {
 		strings.Contains(Format(b), "heartbeat") {
 		t.Fatalf("no heartbeat recorded, got %s", got)
 	}
-	if err := store.SetHeartbeat(s.DB, epoch, store.Heartbeat{At: clock - 90, Event: 7}); err != nil {
+	if err := store.SetHeartbeat(s.DB, epoch, store.Heartbeat{At: clock - 90, Event: 7, Ticked: true}); err != nil {
 		t.Fatal(err)
 	}
 	if b, err = Snapshot(s, Options{Now: clock}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(b.Heartbeat)
-	if want := fmt.Sprintf(`{"last_tick":%d,"age_seconds":90,"last_event":7,"stale":true}`, clock-90); string(got) != want {
+	if want := fmt.Sprintf(`{"last_tick":%d,"ticked":true,"age_seconds":90,"last_event":7,"pid":1}`, clock-90); string(got) != want {
 		t.Fatalf("heartbeat = %s, want %s", got, want)
 	}
 	if !strings.Contains(Format(b), "Supervisor heartbeat: last tick 1m30s ago.\n") {

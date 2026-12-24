@@ -324,6 +324,13 @@ func Open(cfg Config) (*Supervisor, error) {
 		lk.Release()
 		return nil, err
 	}
+	// A heartbeat that ages from the start, so a leader whose first tick
+	// never finishes reads as stuck, not as unknown.
+	if err = store.SetHeartbeat(s.DB, epoch, store.Heartbeat{At: now}); err != nil {
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
 	if err = store.SetMeta(s.DB, store.ReviewOverridesMeta, fmt.Sprint(epoch)); err != nil {
 		s.Close()
 		lk.Release()
