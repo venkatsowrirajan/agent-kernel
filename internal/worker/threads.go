@@ -40,7 +40,12 @@ func ValidateThreadOutcomes(l *store.Lane, d Declaration) error {
 				return fmt.Errorf("thread %s needs a reply of 1..2000 bytes", o.Thread)
 			}
 			if reasons := devlane.ReplyReasons(&gate, "thread "+o.Thread+" reply", o.Reply); len(reasons) > 0 {
-				return fmt.Errorf("reply check failed:\n- %s\nRewrite the reply, then report again", strings.Join(reasons, "\n- "))
+				hint := ""
+				if strings.Contains(strings.Join(reasons, "\n"), "branch name") {
+					// A path like cmd/ak/main.go reads as an ak/ branch.
+					hint = " If it names a file path, put the path in backticks."
+				}
+				return fmt.Errorf("reply check failed:\n- %s\nRewrite the reply, then report again.%s", strings.Join(reasons, "\n- "), hint)
 			}
 			if o.Action == "fix" && d.NoChange {
 				return errors.New("a fix needs committed changes, not no_change")

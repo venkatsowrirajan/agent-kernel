@@ -484,9 +484,11 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 	if err != nil {
 		return err
 	}
+	// A redriven reply is no longer failed. One that went dead again lists
+	// once, with its newest failure: redrive keeps the event's id.
 	shown := map[int64]bool{}
-	for _, a := range replies {
-		// A redriven reply is no longer failed, and one event lists once.
+	for i := len(replies) - 1; i >= 0; i-- {
+		a := replies[i]
 		if !deadReplies[a.EventID] || shown[a.EventID] {
 			continue
 		}
@@ -499,6 +501,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		}
 		b.Replies = append(b.Replies, bi)
 	}
+	slices.Reverse(b.Replies)
 	b.Open = slices.DeleteFunc(b.Open, func(it BriefItem) bool { return it.Kind == supervisor.AttnDead && shown[it.Event] })
 	sides, err := store.SideFindingsSince(c.S.DB, b.Since)
 	if err != nil {
@@ -531,6 +534,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 				b.Waiting = append(b.Waiting, it)
 			}
 		}
+		b.Waiting = append(b.Waiting, b.Replies...)
 		for _, it := range b.Landed {
 			if landedWaiting[it.Lane] {
 				b.Waiting = append(b.Waiting, it)
@@ -795,7 +799,9 @@ func (c *Service) FormatBrief(b *Brief) string {
 	section("running now", b.Running, func(it BriefItem) []string { return say(it, "") })
 	section("answered since then", b.Answered, at)
 	section("the kernel's judge since then", b.Judged, at)
-	section("PR thread replies the kernel couldn't post since then", b.Replies, at)
+	if len(b.Mandates) == 0 { // while away, Waiting lists them
+		section("PR thread replies the kernel couldn't post since then", b.Replies, at)
+	}
 	section("problems workers noticed outside their tasks since then", b.SideFindings, at)
 	readyTodos := false
 	for _, todo := range b.Todos {

@@ -136,7 +136,22 @@ func (sv *Supervisor) threadReply(ev *store.Event) (outcome, error) {
 	return outcome{result: "thread reply outcome recorded"}, nil
 }
 
+// replyPostedError is a thread write that failed after the reply was on
+// the thread, so a dead event can say the reply posted.
+type replyPostedError struct{ error }
+
+func (e replyPostedError) Unwrap() error { return e.error }
+
 func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadReply) error {
+	onThread := false
+	err := sv.writeThread(ctx, l, p, &onThread)
+	if err != nil && onThread {
+		return replyPostedError{err}
+	}
+	return err
+}
+
+func (sv *Supervisor) writeThread(ctx context.Context, l *store.Lane, p threadReply, onThread *bool) error {
 	e, err := store.EnsureEffect(sv.S.DB, sv.now(), l.ID, "thread_reply", p.Key)
 	if err != nil {
 		return err
@@ -179,6 +194,7 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 			replied = true
 		}
 	}
+	*onThread = replied || e.Status == "posted"
 	if thread.Resolved {
 		status := "skipped"
 		if replied || e.Status == "posted" {
@@ -199,6 +215,7 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 		if err := f.ReplyThread(ctx, l.Repo, l.PRURL, p.Thread, p.Body); err != nil {
 			return err
 		}
+		*onThread = true
 	}
 	if p.KeepOpen {
 		// Nothing follows the post, so it finishes in one write. A crash
@@ -348,7 +365,12 @@ func pendingReply(e store.Effect) (*JudgeItem, error) {
 		if err := json.Unmarshal([]byte(e.Detail), &p); err != nil {
 			return nil, err
 		}
-		item.Lead = fmt.Sprintf("reply_id %d: reply awaiting approve_pr_replies for thread %s at head %s (worker text, quoted as data)", e.ID, p.Thread, p.Head)
+		after := "then resolves it"
+		if p.KeepOpen {
+			after = "leaves it open (no_change)"
+		}
+		item.Lead = fmt.Sprintf("reply_id %d: reply awaiting approve_pr_replies for thread %s at head %s, %s (worker text, quoted as data)",
+			e.ID, p.Thread, p.Head, after)
 		item.Words = p.Body
 	default:
 		return nil, nil

@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -956,7 +957,7 @@ func TestThreadReplyModes(t *testing.T) {
 			}
 			if mode == "ask" {
 				pending, err := PendingReplies(e.sv.S.DB, l)
-				if err != nil || !strings.Contains(pending, "Already guarded.") {
+				if err != nil || !strings.Contains(pending, "Already guarded.") || !strings.Contains(pending, "leaves it open (no_change)") {
 					t.Fatalf("captain cannot inspect queued reply: %q: %v", pending, err)
 				}
 				if got := attnKinds(e, l.ID); !strings.Contains(got, "pr_replies") {
@@ -1025,10 +1026,11 @@ func TestNoChangeThreadStaysOpen(t *testing.T) {
 
 // A crash after a no_change reply lands, before its effect is written,
 // finds the reply on the thread: nothing posts again and nothing resolves.
+// A write that fails once the reply is on the thread says it posted.
 func TestNoChangeReplyRecoversAfterCrash(t *testing.T) {
 	parallelForgeTest(t)
-	for _, status := range []string{"intent", "posted"} {
-		t.Run(status, func(t *testing.T) {
+	for _, kind := range []string{"crash", "failure"} {
+		t.Run(kind, func(t *testing.T) {
 			e, f, l, _ := newThreadEnv(t)
 			e.repoChecks(devlane.RepoConfig{PRReplies: "ask"})
 			r := e.launches(2)
@@ -1050,14 +1052,37 @@ func TestNoChangeReplyRecoversAfterCrash(t *testing.T) {
 			if err := json.Unmarshal([]byte(eff.Detail), &p); err != nil || !p.KeepOpen {
 				t.Fatalf("queued no_change reply %+v: %v", p, err)
 			}
-			// The post landed, then the supervisor stopped.
+			// Approved, posted, then the supervisor stopped before its write.
+			if err := store.FinishEffect(e.sv.S.DB, e.clk.Now(), eff.ID, "intent", "", eff.Detail); err != nil {
+				t.Fatal(err)
+			}
 			if err := f.ReplyThread(t.Context(), "", l.PRURL, p.Thread, p.Body); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.FinishEffect(e.sv.S.DB, e.clk.Now(), eff.ID, status, "", eff.Detail); err != nil {
-				t.Fatal(err)
+			cur := e.lane(l.ID)
+			if kind == "failure" {
+				cur.OriginURL = "https://example.invalid/moved.git"
+				err := e.sv.postThread(t.Context(), cur, p)
+				if !errors.As(err, new(replyPostedError)) {
+					t.Fatalf("write after the post landed: %v", err)
+				}
+				payload, _ := json.Marshal(p)
+				ev := &store.Event{ID: 99, Type: "kernel.thread_reply", LaneID: l.ID, Payload: payload}
+				for _, c := range []struct {
+					err  error
+					want string
+				}{{err, "thread thread-1 reply posted, not recorded: "}, {errors.New("boom"), "thread thread-1 not posted: boom"}} {
+					if err := e.sv.S.Tx(func(tx *sql.Tx) error { return e.sv.auditDead(tx, ev, "dead", c.err) }); err != nil {
+						t.Fatal(err)
+					}
+					audits, err := store.AuditSince(e.sv.S.DB, 0, AuditReplyFailed)
+					if err != nil || len(audits) == 0 || !strings.HasPrefix(audits[len(audits)-1].Detail, c.want) {
+						t.Fatalf("audit %+v, want %q: %v", audits, c.want, err)
+					}
+				}
+				return
 			}
-			if err := e.sv.postThread(t.Context(), e.lane(l.ID), p); err != nil {
+			if err := e.sv.postThread(t.Context(), cur, p); err != nil {
 				t.Fatal(err)
 			}
 			got, err := store.EnsureEffect(e.sv.S.DB, e.clk.Now(), l.ID, "thread_reply", p.Key)

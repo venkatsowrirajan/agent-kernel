@@ -22,6 +22,8 @@ func TestThreadRepliesPassDescriptionGate(t *testing.T) {
 		{"Renamed it in `a; b` code.", ""},
 		{"Fixed in l1a2b3c.", "internal lane ID"},
 		{"Pushed to ak/l1a2b3c.", "internal branch name"},
+		{"Updated cmd/ak/main.go.", "put the path in backticks"},
+		{"Updated `cmd/ak/main.go`.", ""},
 		{"See /tmp/wt/l1a2b3c/hello.go.", "worktree path"},
 		{"Committed 0123abc on the branch.", "status-note phrasing"},
 		{"Kept every caller of the old name working until the next release ships as asked.", "copied task text"},
@@ -53,6 +55,26 @@ func TestAdoptedReplyMayUseBranchWord(t *testing.T) {
 		"Pushed to ak/l9f8e7d.":             "internal branch name",
 	} {
 		d := Declaration{Kind: Complete, Note: "Added the test",
+			ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "fix", Reply: reply}}}
+		err := ValidateThreadOutcomes(l, d)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: got %v, want %q", reply, err, want)
+		}
+	}
+}
+
+// A lane that isn't adopted matches its branch as a whole name only, so
+// the branch can't hide in a reply but a longer word containing it is fine.
+func TestReplyMatchesBranchAsWholeName(t *testing.T) {
+	seen := devlane.FollowSeen{Pending: &devlane.FollowFound{Threads: []devlane.PRThread{{ID: "thread-1"}}}}
+	l := &store.Lane{ID: "l1a2b3c", Branch: "fix-empty", FollowSeen: seen.Encode()}
+	for reply, want := range map[string]string{
+		"Pushed fix-empty with the guard.":      "internal branch name",
+		"Pushed to fix-empty.":                  "internal branch name",
+		"Added a fix-empty-input test.":         "",
+		"Added a fix for the empty input case.": "",
+	} {
+		d := Declaration{Kind: Complete, Note: "Added the guard",
 			ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "fix", Reply: reply}}}
 		err := ValidateThreadOutcomes(l, d)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
