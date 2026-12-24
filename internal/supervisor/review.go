@@ -19,7 +19,8 @@ import (
 
 // A review runs in a lane of its own: a fresh worker session in a worktree
 // at the commit under review, told the task and the captain's later
-// direction, and nothing of how the change was made. Its verdict comes back to the lane it reviews as kernel.reviewed.
+// direction, and nothing of how the change was made. Its verdict comes
+// back to the lane it reviews as kernel.reviewed.
 
 // startReview starts a review of l at head.
 func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, title, body *string) (app.Step, app.Change, error) {

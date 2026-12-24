@@ -331,3 +331,41 @@ func TestPREditRetryFindsLandedEdit(t *testing.T) {
 		t.Fatalf("retry: %+v %v, edits=%d", d, err, forge.edits)
 	}
 }
+
+func TestPRBranchNameToken(t *testing.T) {
+	for _, tt := range []struct {
+		prose, branch string
+		want          bool
+	}{
+		{"This change fixes uploads.", "fix", false},
+		{"Pushed to fix-uploads.", "fix", false},
+		{"Pushed to fix-uploads.", "fix-uploads", true},
+		{"Pushed to fix-uploads", "fix-uploads", true},
+		{"See (fix-uploads) here.", "fix-uploads", true},
+		{"Pushed to fix-uploads-2.", "fix-uploads", false},
+		{"Pushed to fix-uploads.v2", "fix-uploads", false},
+		{"Pushed to my/fix-uploads.", "fix-uploads", false},
+		{"Fixes fix and fix-uploads.", "fix-uploads", true},
+		{"anything", "", false},
+	} {
+		if got := containsBranch(tt.prose, tt.branch); got != tt.want {
+			t.Errorf("containsBranch(%q, %q) = %v, want %v", tt.prose, tt.branch, got, tt.want)
+		}
+	}
+}
+
+func TestPRAdoptedShortBranch(t *testing.T) {
+	title := "Retry interrupted uploads"
+	body := "This change fixes uploads that stop on a temporary error. It is a small fix.\n\n## Testing Done\n\n- `go test ./...`"
+	l := &store.Lane{Delivery: DeliverPR, PRURL: "https://example.invalid/pull/1", Branch: "fix",
+		PRTitle: &title, PRBody: &body, FollowSeen: (FollowSeen{Adopted: true}).Encode()}
+	if reject := DescriptionReject(l); reject.Feedback != "" {
+		t.Fatalf("adopted lane with branch %q rejected ordinary prose: %+v", l.Branch, reject)
+	}
+	l.FollowSeen = ""
+	l.Branch = "fix-uploads"
+	body = "Pushed to fix-uploads.\n\n## Testing Done\n\n- `go test ./...`"
+	if reject := DescriptionReject(l); !strings.Contains(reject.Feedback, "internal branch name") {
+		t.Fatalf("lane branch in prose not rejected: %+v", reject)
+	}
+}

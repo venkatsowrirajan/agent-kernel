@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/yuin/goldmark/ast"
@@ -29,7 +30,10 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 	if hasID {
 		reasons = append(reasons, field+" contains an internal lane ID")
 	}
-	if descriptionBranch.MatchString(prose) || (l.Branch != "" && strings.Contains(prose, l.Branch)) {
+	adopted := DecodeFollowSeen(l.FollowSeen).Adopted
+	// An adopted lane keeps the user's own branch, which is public on the PR
+	// and may be a plain word like "fix", so only the ak/ pattern applies.
+	if descriptionBranch.MatchString(prose) || (!adopted && containsBranch(prose, l.Branch)) {
 		reasons = append(reasons, field+" contains an internal branch name")
 	}
 	if l.Worktree != "" && strings.Contains(prose, l.Worktree) {
@@ -55,7 +59,7 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 			reasons = append(reasons, field+" contains the worker's completion summary")
 		}
 	}
-	if DecodeFollowSeen(l.FollowSeen).Adopted {
+	if adopted {
 		return reasons
 	}
 	task := descriptionWords(l.Task)
@@ -71,6 +75,39 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 		}
 	}
 	return reasons
+}
+
+// containsBranch reports whether branch appears in prose as a whole token,
+// not inside a longer word or name. A '.' or '/' right after it still ends
+// the token when nothing name-like follows, as at the end of a sentence.
+func containsBranch(prose, branch string) bool {
+	if branch == "" {
+		return false
+	}
+	nameRune := func(s string, last bool) bool {
+		var r rune
+		if last {
+			r, _ = utf8.DecodeLastRuneInString(s)
+		} else {
+			r, _ = utf8.DecodeRuneInString(s)
+		}
+		return s != "" && (unicode.IsLetter(r) || unicode.IsNumber(r) || strings.ContainsRune("._/-", r))
+	}
+	for i := 0; ; {
+		j := strings.Index(prose[i:], branch)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(branch)
+		rest := prose[end:]
+		if rest != "" && strings.ContainsRune("./", rune(rest[0])) {
+			rest = rest[1:]
+		}
+		if !nameRune(prose[:start], true) && !nameRune(rest, false) {
+			return true
+		}
+		i = start + 1
+	}
 }
 
 func descriptionWords(text string) []string {

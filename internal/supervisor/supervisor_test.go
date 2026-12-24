@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -370,8 +369,6 @@ func (e *env) launches(n int) *stub.Run {
 
 func (e *env) declare(r *stub.Run, d worker.Declaration) int64 {
 	e.t.Helper()
-	// Declare trims findings in place, and parallel tests share fixture slices.
-	d.Findings = slices.Clone(d.Findings)
 	l := e.lane(r.Spec.LaneID)
 	if d.Kind == worker.Complete && !d.NoChange && l.Pack == lane.KindDev && l.Delivery == devlane.DeliverPR &&
 		l.PRURL == "" && d.PRTitle == nil && d.PRBody == nil {
