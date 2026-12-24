@@ -137,14 +137,16 @@ func Main(dir string, args []string) int {
 		if err := c.Start(); err != nil {
 			return fail(1, "spawn", err.Error())
 		}
-		if os.Getenv("AK_FAKE_HC_ENDED") != "" {
-			c.Wait()
-		}
 		st.Next++
 		t.Address, t.PID = fmt.Sprintf("t%d", st.Next), c.Process.Pid
 		t.Start = proc.StartTime(t.PID)
 		_, t.Rm = flags["--rm"]
-		if t.Start == "" {
+		if os.Getenv("AK_FAKE_HC_ENDED") != "" {
+			// Reaped, the pid could be reused by an unrelated process, so
+			// mark the terminal finished rather than probe the pid again.
+			c.Wait()
+			t.State = "finished"
+		} else if t.Start == "" {
 			// The process already ended (a zombie has no start time), so
 			// reap could never finish it.
 			t.State = "finished"
