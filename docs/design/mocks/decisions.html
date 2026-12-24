@@ -35,11 +35,15 @@
   <h3 class="title" id="t-d2"><a href="lanes.html#lane">Move CheckCommand out of Send</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel · claude · verifying 23m · event 16612, <code>kernel.checked</code>, failed 3 times</div>
   <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> redrives kernel.checked: sends again an event that neither pushes nor posts</span>
+    <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> the note box steers the worker. Redrive alone is low: kernel.checked neither pushes nor posts</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
   </div>
   <p class="small">The lane can't leave verifying until this check result is applied, so it waits on you.</p>
   <blockquote class="untrusted" data-who="error, the same 3 times">database is locked (SQLITE_BUSY) after 2000 ms</blockquote>
+  <details class="more"><summary>Send the worker a note</summary>
+    <label class="lbl" for="d2-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="d2-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
   <div class="actions"><button>Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
 </article>
 
@@ -128,23 +132,6 @@
 <p class="small">Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red.</p>
 <div class="grid">
 
-<article class="card" id="dead:16588:1766561100" aria-labelledby="t-d1">
-  <div class="kind">Dead event · 25m · the lane keeps working</div>
-  <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
-  <p class="small">The reply didn't post, but the lane doesn't wait on it, so this isn't red.</p>
-  <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span>
-    <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
-  </div>
-  <blockquote class="untrusted" data-who="error from gh, the same 3 times">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
-  <details class="more"><summary>Send the worker a note</summary>
-    <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
-    <textarea id="d1-text"></textarea>
-    <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><button class="danger">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
-</article>
-
 <article class="card" id="failed:l2d6e7f:8812" aria-labelledby="t-f1">
   <div class="kind">Failed lane · stopped by the kernel 40m</div>
   <h3 class="title" id="t-f1"><a href="lanes.html#lane-failed">Migrate the loader to Arrow</a></h3>
@@ -168,6 +155,24 @@ FAIL	mai/loader	1.84s</blockquote>
     <div class="actions"><button>Send note</button></div></details>
   <div class="actions"><a class="btn" href="lanes.html#lane-failed">Open lane</a></div>
 </article>
+
+<article class="card" id="dead:16588:1766561100" aria-labelledby="t-d1">
+  <div class="kind">Dead event · 25m · the lane keeps working</div>
+  <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
+  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
+  <p class="small">The reply didn't post, but the lane doesn't wait on it, so this isn't red.</p>
+  <div class="bars">
+    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
+  </div>
+  <blockquote class="untrusted" data-who="error from gh, the same 3 times">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
+  <details class="more"><summary>Send the worker a note</summary>
+    <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="d1-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
+  <div class="actions"><button class="danger">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+</article>
+
 
 
 <article class="card" id="memory:65" aria-labelledby="t-m1">
