@@ -1,7 +1,7 @@
 /* Lanes: the flow board */
 main.wide{max-width:1560px}
 .fgroup{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:12px}
-.board{display:grid;grid-template-columns:repeat(8,minmax(150px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+.board{position:relative;display:grid;grid-template-columns:repeat(8,minmax(150px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
 .col{background:#eef0f4;border-radius:12px;padding:8px;min-width:0}
 /* The HTML lists columns in phone order, with Blocked on you first.
    Wide screens place them left to right in flow order. */
@@ -39,7 +39,7 @@ details.attach>summary{min-height:44px;display:flex;align-items:center;cursor:po
 .confirm{border:1px solid var(--caution)}
 .confirm .actions{margin-top:8px}
 
-@media (max-width:640px){
+@media (max-width:860px){
  /* One list in DOM order, with your blocked lanes first */
  .board{display:flex;flex-direction:column;overflow:visible}
  .col{background:none;padding:0}
