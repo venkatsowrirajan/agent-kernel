@@ -685,7 +685,7 @@ func TestThreadPostFailureIsDeadEvent(t *testing.T) {
 	}
 	audits, err := store.AuditSince(e.sv.S.DB, 0, AuditReplyFailed)
 	if err != nil || len(audits) != 1 || audits[0].LaneID != l.ID ||
-		!strings.Contains(audits[0].Detail, "thread thread-1") || !strings.Contains(audits[0].Detail, "posting unavailable") {
+		!strings.HasPrefix(audits[0].Detail, "thread thread-1 not posted: ") || !strings.Contains(audits[0].Detail, "posting unavailable") {
 		t.Fatalf("dead reply audit %+v: %v", audits, err)
 	}
 	f.postErr = nil
@@ -742,6 +742,10 @@ func TestThreadResolveFailureRedrivesWithoutDuplicateReply(t *testing.T) {
 	var id int64
 	if err := e.sv.S.DB.QueryRow(`SELECT id FROM events WHERE type = 'kernel.thread_reply' AND status = 'dead'`).Scan(&id); err != nil {
 		t.Fatal(err)
+	}
+	audits, err := store.AuditSince(e.sv.S.DB, 0, AuditReplyFailed)
+	if err != nil || len(audits) != 1 || !strings.HasPrefix(audits[0].Detail, "thread thread-1 not resolved: ") {
+		t.Fatalf("dead resolve audit %+v: %v", audits, err)
 	}
 	f.resolveErr = nil
 	if _, err := Send(e.sv.S, e.clk.Now(), CmdRedrive, "", Command{Event: id}); err != nil {
@@ -1016,5 +1020,50 @@ func TestNoChangeThreadStaysOpen(t *testing.T) {
 	e.launches(2)
 	if len(f.posts()) != 1 || len(f.resolved) != 0 {
 		t.Fatalf("the open thread was answered again: posts %q resolved %v", f.posts(), f.resolved)
+	}
+}
+
+// A crash after a no_change reply lands, before its effect is written,
+// finds the reply on the thread: nothing posts again and nothing resolves.
+func TestNoChangeReplyRecoversAfterCrash(t *testing.T) {
+	parallelForgeTest(t)
+	for _, status := range []string{"intent", "posted"} {
+		t.Run(status, func(t *testing.T) {
+			e, f, l, _ := newThreadEnv(t)
+			e.repoChecks(devlane.RepoConfig{PRReplies: "ask"})
+			r := e.launches(2)
+			e.hook(r, adapter.HookBusy)
+			e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+				ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+			e.tick()
+			effects, err := store.LaneEffects(e.sv.S.DB, l.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var eff store.Effect
+			for _, x := range effects {
+				if x.Kind == "thread_reply" {
+					eff = x
+				}
+			}
+			var p threadReply
+			if err := json.Unmarshal([]byte(eff.Detail), &p); err != nil || !p.KeepOpen {
+				t.Fatalf("queued no_change reply %+v: %v", p, err)
+			}
+			// The post landed, then the supervisor stopped.
+			if err := f.ReplyThread(t.Context(), "", l.PRURL, p.Thread, p.Body); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishEffect(e.sv.S.DB, e.clk.Now(), eff.ID, status, "", eff.Detail); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.sv.postThread(t.Context(), e.lane(l.ID), p); err != nil {
+				t.Fatal(err)
+			}
+			got, err := store.EnsureEffect(e.sv.S.DB, e.clk.Now(), l.ID, "thread_reply", p.Key)
+			if err != nil || got.Status != "done" || len(f.posts()) != 1 || len(f.resolved) != 0 {
+				t.Fatalf("effect %+v, posts %q, resolved %v: %v", got, f.posts(), f.resolved, err)
+			}
+		})
 	}
 }

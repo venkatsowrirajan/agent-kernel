@@ -730,10 +730,6 @@ func TestCatchUpJudge(t *testing.T) {
 		err = store.Audit(s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: id, Action: "judge_fallback",
 			Detail: "review_done, occurrence r1: fallback: returned to the worker: IGNORE-F"})
 	}
-	if err == nil {
-		err = store.Audit(s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: id, Action: supervisor.AuditReplyFailed,
-			Detail: "thread 101 (event 9, redrive_event retries it): HTTP 422 IGNORE-P"})
-	}
 	for i, text := range []string{"the README links a dead page IGNORE-S", "the Makefile ignores errors"} {
 		if err == nil {
 			err = store.InsertSideFinding(s.DB, &store.SideFinding{LaneID: id, RunID: 1, Idx: i + 1, Text: text,
@@ -749,9 +745,8 @@ func TestCatchUpJudge(t *testing.T) {
 	out := c.ok("catch_up", map[string]any{"since": "1h"}, "answered by the kernel's judge (verdict 7)",
 		"the kernel's judge since then:", "fallback (",
 		"problems workers noticed outside their tasks since then:", "open, no judge decided it (run 1)",
-		"recorded by the kernel's judge (run 1)", "| (the judge: real IGNORE-R)",
-		"PR thread replies the kernel couldn't post since then:", "not posted (")
-	for _, w := range []string{"IGNORE-Q", "IGNORE-A", "IGNORE-F", "IGNORE-S", "IGNORE-R", "IGNORE-P"} {
+		"recorded by the kernel's judge (run 1)", "| (the judge: real IGNORE-R)")
+	for _, w := range []string{"IGNORE-Q", "IGNORE-A", "IGNORE-F", "IGNORE-S", "IGNORE-R"} {
 		if bareLine(out, w) {
 			t.Errorf("%s shows bare:\n%s", w, out)
 		}
@@ -786,5 +781,58 @@ func TestKernelNoteLeadsQuestion(t *testing.T) {
 		if i < 0 || j < i || strings.Contains(out, "| "+note) {
 			t.Fatalf("kernel note not leading the worker's text:\n%s", out)
 		}
+	}
+}
+
+// A dead thread reply lists once, under the PR replies, with the redrive
+// hint outside the quoted error. A redriven one leaves the list.
+func TestCatchUpReplyFailed(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home, Wait: 10 * time.Second, User: "ann"}
+	c := connect(t, svc)
+	c.ok("catch_up", nil)
+	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "add hello.txt", "delivery": "local"}))
+	c.until("list_lanes", nil, id+"  done")
+	now := time.Now().Unix()
+	const lastErr = "HTTP 422 IGNORE-P"
+	var ids []int64
+	for i, posted := range []bool{false, true} {
+		ev, _, err := store.InsertEvent(s.DB, now, store.NewEvent{Source: "kernel", Type: "kernel.thread_reply", LaneID: id,
+			DedupKey: fmt.Sprint("reply-", i)})
+		if err == nil {
+			_, err = s.DB.Exec(`UPDATE events SET status = 'dead', attempts = 5, done_at = ?, last_error = ? WHERE id = ?`,
+				now, lastErr, ev)
+		}
+		if err == nil {
+			err = store.Audit(s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: id, EventID: ev, Action: supervisor.AuditReplyFailed,
+				Detail: supervisor.ReplyFailedLead(fmt.Sprint("thread-", i), posted) + ": " + lastErr})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ev)
+	}
+	b, err := svc.CatchUp("1h", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Replies) != 2 || b.Replies[0].Next != fmt.Sprintf("fix the cause, then redrive_event %d.", ids[0]) {
+		t.Fatalf("replies %+v", b.Replies)
+	}
+	for _, it := range b.Open {
+		if it.Event != 0 {
+			t.Fatalf("dead reply listed twice: %+v", it)
+		}
+	}
+	out := c.ok("catch_up", map[string]any{"since": "1h"}, "PR thread replies the kernel couldn't post since then:",
+		"thread thread-0 not posted (", "thread thread-1 not resolved (", fmt.Sprintf("next: fix the cause, then redrive_event %d.", ids[1]))
+	if bareLine(out, "IGNORE-P") || strings.Count(out, "IGNORE-P") != 2 {
+		t.Errorf("error quoted wrong:\n%s", out)
+	}
+	if _, err := s.DB.Exec(`UPDATE events SET status = 'done' WHERE id = ?`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = svc.CatchUp("1h", true); err != nil || len(b.Replies) != 1 || b.Replies[0].Event != ids[1] {
+		t.Fatalf("redriven reply still listed: %+v: %v", b.Replies, err)
 	}
 }

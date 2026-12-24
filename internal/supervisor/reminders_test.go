@@ -50,31 +50,46 @@ func TestPruneThreadRaisesMatchesCurrentAnswer(t *testing.T) {
 	}
 }
 
+// A thread the kernel answered raises no reminder while it stays open:
+// a fix whose resolve failed, or a no_change reply left open on purpose.
 func TestAnsweredThreadDoesNotRemindAfterResolveFailure(t *testing.T) {
 	parallelForgeTest(t)
-	e, f, l, _ := newThreadEnv(t)
-	e.repoChecks(devlane.RepoConfig{ReplyAgeSeconds: 300})
-	f.resolveErr = errors.New("resolution unavailable")
-	r := e.launches(2)
-	e.hook(r, adapter.HookBusy)
-	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
-		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
-	e.tick()
-	e.want(l.ID, "following")
-	if len(f.posts()) != 1 || len(f.resolved) != 0 {
-		t.Fatalf("expected a posted but unresolved answer: posts %q, resolved %v", f.posts(), f.resolved)
-	}
-	e.clk.Add(301)
-	e.forgeTick()
-	if kinds := attnKinds(e, l.ID); strings.Contains(kinds, "pr_reminder") {
-		t.Fatalf("answered thread raised a false reminder: %s", kinds)
-	}
-	seen := devlane.DecodeFollowSeen(e.lane(l.ID).FollowSeen)
-	if len(seen.Raised) != 0 || seen.ReminderAt != 0 || len(seen.ReminderThreads) != 0 {
-		t.Fatalf("answered thread retained reminder state: %+v", seen)
-	}
-	if len(f.posts()) != 1 || len(f.resolved) != 0 {
-		t.Fatal("reminder duplicated the answer or resolved the thread")
+	for _, action := range []string{"fix", "no_change"} {
+		t.Run(action, func(t *testing.T) {
+			e, f, l, _ := newThreadEnv(t)
+			e.repoChecks(devlane.RepoConfig{ReplyAgeSeconds: 300})
+			if action == "fix" {
+				f.resolveErr = errors.New("resolution unavailable")
+			}
+			r := e.launches(2)
+			e.hook(r, adapter.HookBusy)
+			if action == "fix" {
+				e.declareFix(r, f, l, "Added the guard.")
+			} else {
+				e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+					ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard exists."}}})
+			}
+			e.tick()
+			e.want(l.ID, "following")
+			e.tick()
+			if len(f.posts()) != 1 || len(f.resolved) != 0 {
+				t.Fatalf("expected a posted but unresolved answer: posts %q, resolved %v", f.posts(), f.resolved)
+			}
+			for range 2 {
+				e.clk.Add(301)
+				e.forgeTick()
+				if kinds := attnKinds(e, l.ID); strings.Contains(kinds, "pr_reminder") {
+					t.Fatalf("answered thread raised a false reminder: %s", kinds)
+				}
+			}
+			seen := devlane.DecodeFollowSeen(e.lane(l.ID).FollowSeen)
+			if len(seen.Raised) != 0 || seen.ReminderAt != 0 || len(seen.ReminderThreads) != 0 {
+				t.Fatalf("answered thread retained reminder state: %+v", seen)
+			}
+			if len(f.posts()) != 1 || len(f.resolved) != 0 {
+				t.Fatal("reminder duplicated the answer or resolved the thread")
+			}
+		})
 	}
 }
 

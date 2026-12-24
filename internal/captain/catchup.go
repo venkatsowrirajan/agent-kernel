@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -349,8 +350,12 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		return err
 	}
 	landedWaiting := map[string]bool{}
+	deadReplies := map[int64]bool{} // dead thread replies, which Replies lists instead when it can
 	for _, it := range items {
 		if it.Event != nil {
+			if it.Event.Type == "kernel.thread_reply" {
+				deadReplies[it.Event.ID] = true
+			}
 			e := it.Event
 			bi := BriefItem{Kind: it.Kind, Event: e.ID, Text: supervisor.DeadText(e), At: e.DoneAt, Next: c.next(it),
 				WorkerWords: it.Note().WorkerWords, head: supervisor.DeadLead(e), quote: e.LastError, tool: true}
@@ -479,13 +484,22 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 	if err != nil {
 		return err
 	}
+	shown := map[int64]bool{}
 	for _, a := range replies {
-		bi := BriefItem{Lane: a.LaneID, Text: a.Detail, At: a.At, head: "not posted", quote: a.Detail, tool: true, WorkerWords: true}
+		// A redriven reply is no longer failed, and one event lists once.
+		if !deadReplies[a.EventID] || shown[a.EventID] {
+			continue
+		}
+		shown[a.EventID] = true
+		lead, why, _ := strings.Cut(a.Detail, ": ")
+		bi := BriefItem{Lane: a.LaneID, Event: a.EventID, Text: a.Detail, At: a.At, head: lead, quote: why, tool: true,
+			WorkerWords: true, Next: fmt.Sprintf("fix the cause, then redrive_event %d.", a.EventID)}
 		if v := byID[a.LaneID]; v != nil {
 			bi.Title, bi.Repo, bi.State, bi.PRURL = v.Title, v.Repo, stateOf(&v.Lane), v.PRURL
 		}
 		b.Replies = append(b.Replies, bi)
 	}
+	b.Open = slices.DeleteFunc(b.Open, func(it BriefItem) bool { return it.Kind == supervisor.AttnDead && shown[it.Event] })
 	sides, err := store.SideFindingsSince(c.S.DB, b.Since)
 	if err != nil {
 		return err

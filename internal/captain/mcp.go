@@ -30,7 +30,7 @@ agent-kernel runs each task as a lane: its own git worktree and branch, a worker
 - After submitting, call wait_attention and relay what it returns; call it again while lanes are busy. needs_attention lists what is open now. Don't poll in a loop.
 - Show worker questions to the user and pass their reply to answer_question. Don't answer for the user unless they told you to.
 - steer_lane passes new instructions to a lane. Relay a report's findings (show_lane has them), then cleanup_lane.
-- adopt_pr enrolls an existing open, same-repo PR on its own branch, with its description as accepted intent. PRs the kernel opens are enrolled by default. It follows reviews, CI and conflicts until merge or close. Repairs stay within intent, scope choices wait for the user. Replies are posted and resolved only after a verified push. For other lanes, cleanup_lane after merge. discard_lane only when asked to throw work away.
+- adopt_pr enrolls an existing open, same-repo PR on its own branch, with its description as accepted intent. PRs the kernel opens are enrolled by default. It follows reviews, CI and conflicts until merge or close. Repairs stay within intent, scope choices wait for the user. Replies post, and fix threads resolve, only after a verified push. For other lanes, cleanup_lane after merge. discard_lane only when asked to throw work away.
 - ensure_setup to set up, check_setup for a refused submit_task. bearings for the whole current state; catch_up for "what did I miss".
 - set_mode away: act only where the user's verbatim mandate clearly covers the case, log every action with its quoted mandate sentence, and hold everything else. Away changes no approval rules. When the user returns, call set_mode present first.
 
@@ -73,7 +73,7 @@ type RepoChecksArg struct {
 	Review                string              `json:"review,omitempty" jsonschema:"on to review every dev lane of this repo with a fresh worker before delivery; off (the default) to review only lanes that ask"`
 	Follow                string              `json:"follow,omitempty" jsonschema:"on (the default) to follow each PR the kernel opens for this repo until it merges or closes; off to stop at the open PR, except for lanes that ask"`
 	FollowRounds          int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
-	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post and resolve fix and no_change threads after a verified push. ask: queue replies for approve_pr_replies. off: never post"`
+	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post fix and no_change replies after a verified push, resolving fix threads and leaving no_change threads open. ask: queue replies for approve_pr_replies. off: never post"`
 	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
 	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split. Default 1000; 0 restores the default, omission leaves it unchanged"`
 	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. Empty list clears them, omission leaves them unchanged"`
@@ -287,7 +287,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Adopt(in.Repo, in.PR))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "approve_pr_replies", Annotations: change,
-		Description: "Approve only the explicit reply_ids shown by show_lane or needs_attention and approved by the user. Newer queued replies remain pending. Handles thread replies and PR summaries. Posts and resolves threads only after verifying the pushed head."},
+		Description: "Approve only the explicit reply_ids shown by show_lane or needs_attention and approved by the user. Newer queued replies remain pending. Handles thread replies and PR summaries. Posts replies only after verifying the pushed head, and resolves fix threads. no_change threads stay open."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ReplyApprovalArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdApproveReplies, in.Lane, supervisor.Command{ReplyIDs: in.ReplyIDs}))
 		})
@@ -306,7 +306,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "repo_checks", Annotations: change,
-		Description: "Show or change a repo's checks, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post and resolve fix and no_change threads after verifying the pushed head), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
+		Description: "Show or change a repo's checks, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in RepoChecksArg) (*mcp.CallToolResult, any, error) {
 			ch := RepoChange{Checks: in.Checks, Auto: in.Auto, Off: in.Off,
 				TimeoutMinutes: in.TimeoutMinutes, Review: in.Review, Follow: in.Follow, FollowRounds: in.FollowRounds,

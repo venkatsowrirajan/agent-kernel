@@ -200,11 +200,13 @@ func (sv *Supervisor) postThread(ctx context.Context, l *store.Lane, p threadRep
 			return err
 		}
 	}
+	if p.KeepOpen {
+		// Nothing follows the post, so it finishes in one write. A crash
+		// before it finds the reply on the thread and posts nothing new.
+		return store.FinishEffect(sv.S.DB, sv.now(), e.ID, "done", p.Head, e.Detail)
+	}
 	if err := store.FinishEffect(sv.S.DB, sv.now(), e.ID, "posted", p.Head, e.Detail); err != nil {
 		return err
-	}
-	if p.KeepOpen {
-		return store.FinishEffect(sv.S.DB, sv.now(), e.ID, "done", p.Head, e.Detail)
 	}
 	thread, err = f.ReviewThread(ctx, l.Repo, l.PRURL, p.Thread)
 	if err != nil {

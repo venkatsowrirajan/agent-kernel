@@ -696,8 +696,18 @@ func (sv *Supervisor) fail(ev *store.Event, now int64, herr error) error {
 }
 
 // AuditReplyFailed is the audit action for a thread reply or resolve the
-// kernel gave up on. The captain's catch-up lists these rows.
+// kernel gave up on. Its detail is ReplyFailedLead, ": ", then the error.
+// The captain's catch-up lists these rows while the event stays dead.
 const AuditReplyFailed = "pr_reply_failed"
+
+// ReplyFailedLead is the kernel's part of a pr_reply_failed row. A thread
+// whose reply posted before the resolve failed is "not resolved".
+func ReplyFailedLead(thread string, posted bool) string {
+	if posted {
+		return "thread " + thread + " not resolved"
+	}
+	return "thread " + thread + " not posted"
+}
 
 // auditDead records that ev went dead. A dead thread reply also gets a
 // pr_reply_failed row naming its thread, for the catch-up.
@@ -712,8 +722,17 @@ func (sv *Supervisor) auditDead(tx *sql.Tx, ev *store.Event, lead, why string) e
 	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.Thread == "" {
 		p.Thread = "unknown"
 	}
-	return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, AuditReplyFailed,
-		fmt.Sprintf("thread %s (event %d, redrive_event retries it): %s", p.Thread, ev.ID, why))
+	effects, err := store.LaneEffects(tx, ev.LaneID)
+	if err != nil {
+		return err
+	}
+	posted := false
+	for _, e := range effects {
+		if e.Kind == "thread_reply" && e.IdemKey == p.Key && p.Key != "" {
+			posted = e.Status == "posted"
+		}
+	}
+	return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, AuditReplyFailed, ReplyFailedLead(p.Thread, posted)+": "+why)
 }
 
 func (sv *Supervisor) handle(ev *store.Event) (outcome, error) {
