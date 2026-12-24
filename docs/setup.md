@@ -16,6 +16,19 @@ From a clone, `claude --plugin-dir plugins/agent-kernel` or `copilot --plugin-di
 
 The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
 
+## One-step setup: ensure_setup and ak ensure
+
+`ensure_setup` (or `ak ensure` from a shell) takes a machine from "plugin installed" to "agent-kernel working" in one call, and is safe to run any time. In order, it:
+
+1. Runs the same checks as `check_setup` (not `ak doctor`'s quality-floor report).
+2. Builds `ak` into `$AK_HOME/bin` if it's missing or older than the plugin's source. It runs the launcher's own build (`ak-mcp --ensure-build`), so the symlink and the five-build retention are the same. It waits for a build already under way rather than starting a second one. It waits up to 4 minutes from chat and 15 from a shell. A build still running then carries on, and the step says to run ensure again. Any launcher answer it doesn't know is `needs you`, with the launcher's stderr. With `AK_BIN` set, or no plugin launcher found, it builds nothing. It only runs a marketplace launcher that sits in a clone of agent-kernel.
+3. Starts the supervisor if none is running, from the plugin's newest build. It doesn't start one while a check it needs is failing or the build needs you, and never under a captain server started with `-no-autostart`. A running supervisor on another build than the plugin's newest (on Linux, where it can tell), or one `check_setup` warns about, is `needs you` with how to restart it. Ensure doesn't restart it itself.
+4. Starts the dashboard (`ak dash`) as its own detached process if none it started is serving, and counts it started once it prints its login address. Its log, `$AK_HOME/dash.log`, starts fresh with each start and holds that one-time address. It never runs inside the supervisor, and it runs whatever the supervisor step said, since the dashboard works with no supervisor. `-no-dash` (`no_dash` for the tool) skips it. While `ak dash` isn't in the build, this step says it skipped.
+
+Each step comes back `ok`, `fixed` or `needs you`. A `needs you` line carries the exact fix, for things only you can do: installing Go, git, tmux or the harness, `gh auth login`, a harness login, or an unverified harness version. It never installs packages, changes logins, edits shell profiles or installs a service. It exits 0 when every step is `ok` or `fixed`, and non-zero with a one-line summary otherwise. `ak ensure -json` prints `{"ready": ..., "steps": [...]}`. A second run on a machine it fixed changes nothing.
+
+It doesn't restart a running supervisor yet. After a plugin upgrade, ensure flags the old one, and you restart it as described in [the supervisor](#the-supervisor).
+
 ## What check_setup checks
 
 `check_setup` says what's missing, with a fix for each problem. Until `ak` is built that's whatever stops the build: no Go, no source, a failed build, an `AK_HOME` it can't write to, or an `AK_BIN` that isn't an executable. After that it checks git, tmux, a bad `AK_MAX_LIVE`, Claude Code and its version, whether a worker would be logged in, and `gh` for PR lanes and reports on a PR. A `gh` that isn't logged in is only a warning, since `gh`'s own check can fail while PRs still work. `ak doctor` runs the same checks, then lists registered repos below the [quality floor](checks-and-review.md#the-quality-floor-report) as warnings that don't change its exit status.
@@ -24,7 +37,7 @@ No tool starts the supervisor while a check it needs is failing, and a submit in
 
 ## The skills
 
-The plugin brings seven skills. `agent-kernel` tells the model how to drive lanes. `agent-kernel-bearings` shows the whole current state and takes pending decisions one at a time. `agent-kernel-catch-up` has it brief you on what changed and go through open questions one at a time. `agent-kernel-away` maps "I'm going afk", "quiet mode" and "I'm back" to `set_mode`. `agent-kernel-memory` covers saving, reviewing and tidying notes. `agent-kernel-stow` sweeps a session into kernel memory and captain todos, showing a grouped proposal and waiting for your yes before saving. `agent-kernel-setup` has it run `check_setup`, explain each failure and fix what it can, asking you first before installing Go, cloning the source, stopping a running supervisor or running a live login check.
+The plugin brings seven skills. `agent-kernel` tells the model how to drive lanes. `agent-kernel-bearings` shows the whole current state and takes pending decisions one at a time. `agent-kernel-catch-up` has it brief you on what changed and go through open questions one at a time. `agent-kernel-away` maps "I'm going afk", "quiet mode" and "I'm back" to `set_mode`. `agent-kernel-memory` covers saving, reviewing and tidying notes. `agent-kernel-stow` sweeps a session into kernel memory and captain todos, showing a grouped proposal and waiting for your yes before saving. `agent-kernel-setup` has it run `ensure_setup`, explain each `needs you` item and fix what it can, asking you first before installing Go, cloning the source, stopping a running supervisor or running a live login check.
 
 ## The supervisor
 

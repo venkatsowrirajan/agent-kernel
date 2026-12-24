@@ -269,7 +269,7 @@ proxy() {
   local pending=$1
   shift
   say "handing over to $ak_bin ($launched)"
-  AK_LAUNCHER=$launched AK_LAUNCH_WARN=$launch_warn AK_LAUNCH_BUILD=$launch_build "$ak_bin" mcp-captain "$@" < <(
+  AK_LAUNCH_SCRIPT=$self AK_LAUNCHER=$launched AK_LAUNCH_WARN=$launch_warn AK_LAUNCH_BUILD=$launch_build "$ak_bin" mcp-captain "$@" < <(
     printf '%s\n' "$init_line" '{"jsonrpc":"2.0","method":"notifications/initialized"}'
     [ -z "$pending" ] || printf '%s\n' "$pending"
     # Not the client's stderr: the client hears the server is gone only when
@@ -354,6 +354,63 @@ serve_stub() {
   done
 }
 
+# ensure_build is `ak ensure`'s build step: it builds ak in the foreground
+# when the plugin's build is missing or older than its source, and prints one
+# line, STATUS<tab>DETAIL<tab>FIX, where STATUS is ok, fixed or needs. It
+# never installs anything.
+ensure_build() {
+  if [ -n "${AK_BIN:-}" ]; then
+    printf 'ok\tAK_BIN is set to %s, so the plugin runs it and keeps no build of its own\t\n' "$AK_BIN"
+    return
+  fi
+  if ! find_src; then
+    printf 'needs\tthe plugin could not find its own source to build ak from (looked in:%s)\tclone https://%s and set AK_SRC to it in the environment that starts the assistant\n' \
+      "${searched:- nothing}" "$module"
+    return
+  fi
+  local n st
+  for n in 1 2 3; do
+    # Another session's build may be under way: wait for it, up to 10 minutes.
+    local w=3000
+    while building && [ $w -gt 0 ]; do
+      sleep 0.2
+      w=$((w - 1))
+    done
+    st=$(stamp "$src")
+    if [ -x "$managed" ] && [ "$(cat "$stampf" 2>/dev/null)" = "$st" ]; then
+      if [ $n = 1 ]; then
+        printf 'ok\t%s is built from %s\t\n' "$managed" "$src"
+      else
+        printf 'fixed\tbuilt %s from %s\t\n' "$managed" "$src"
+      fi
+      return
+    fi
+    if [ $n -gt 1 ]; then
+      break # a build ran and didn't produce one
+    fi
+    if ! find_go; then
+      printf 'needs\tak in %s is missing or older than %s, and there is no go command to build it%s\tinstall Go 1.26 or newer (https://go.dev/dl), or set AK_GO to a go binary, then run it again\n' \
+        "$bindir" "$src" "${AK_GO:+ (AK_GO is $AK_GO)}"
+      return
+    fi
+    if ! { mkdir -p "$bindir" && [ -w "$bindir" ]; }; then
+      printf 'needs\tthe plugin cannot write to %s to build ak in\tmake it writable, or set AK_HOME to a writable directory\n' "$bindir"
+      return
+    fi
+    building && continue
+    mkdir "$lock" 2>/dev/null || continue
+    rm -f "$statusf"
+    build_main "$src" "$go" "$st"
+  done
+  printf 'needs\tbuilding ak from %s failed (%s)\tread %s. An old Go (go.mod needs 1.26) or no network are the usual causes. If a newer Go is installed elsewhere, set AK_GO to it\n' \
+    "$src" "$(cat "$statusf" 2>/dev/null)" "$log"
+}
+
+if [ "${1:-}" = --ensure-build ]; then
+  ensure_build
+  exit 0
+fi
+
 if [ "${1:-}" = --build ]; then
   shift
   build_main "$@"
@@ -361,7 +418,7 @@ if [ "${1:-}" = --build ]; then
 fi
 
 if resolve; then
-  AK_LAUNCHER=$launched AK_LAUNCH_WARN=$launch_warn AK_LAUNCH_BUILD=$launch_build exec "$ak_bin" mcp-captain "$@"
+  AK_LAUNCH_SCRIPT=$self AK_LAUNCHER=$launched AK_LAUNCH_WARN=$launch_warn AK_LAUNCH_BUILD=$launch_build exec "$ak_bin" mcp-captain "$@"
 fi
 say "$why"
 serve_stub "$@"

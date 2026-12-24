@@ -67,6 +67,8 @@ type Service struct {
 	// Setup runs check_setup and the login check before a submit; nil skips
 	// both.
 	Setup *Setup
+	// Ensurer runs ensure_setup; nil means the tool isn't available.
+	Ensurer *Ensurer
 	// Poll is how often a wait for attention checks the store; default 1s.
 	Poll time.Duration
 	// User owns the last-seen mark a catch-up reads and moves; default is
@@ -306,6 +308,19 @@ func (c *Service) CheckSetup(live bool) (string, error) {
 		next = "next: fix each FAIL line (ask the user before stopping a running supervisor), then call check_setup again."
 	}
 	return FormatChecks(cs) + next, nil
+}
+
+// EnsureSetup runs the ensure steps and says what the user must still do.
+func (c *Service) EnsureSetup(noDash bool) (string, error) {
+	if c.Ensurer == nil {
+		return "", errors.New("ensure_setup is not available in this server")
+	}
+	steps := c.Ensurer.Run(noDash)
+	next := "next: agent-kernel is ready; submit_task is ready."
+	if !Ready(steps) {
+		next = "next: relay each \"needs you\" line with its fix to the user. Only the user can do these. Call ensure_setup again once they have."
+	}
+	return FormatSteps(steps) + next, nil
 }
 
 // Command sends a captain command for a lane (or, for redrive, an event).
@@ -756,7 +771,7 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 	return "look at the PR."
 }
 
-var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup", "ak doctor",
+var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup", "ak doctor", "ensure_setup", "ak ensure",
 	"adopt_pr", "ak adopt", "approve_pr_replies", "ak approve-replies",
 	"list_lanes", "ak status", "needs_attention", "ak attention", "wait_attention", "ak attention -wait",
 	"recent_events", "ak events", "redrive_event", "ak redrive", "submit_task", "ak submit",
