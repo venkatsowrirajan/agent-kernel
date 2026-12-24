@@ -16,6 +16,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
@@ -52,7 +53,7 @@ func TestReadPathFollowsDataVersion(t *testing.T) {
 	ctx := t.Context()
 	defer r.srv.close()
 
-	r.srv.Refresh(ctx, true)
+	r.srv.refresh(ctx, true)
 	if body := r.page("/"); !strings.Contains(body, "there is no ak.db yet") {
 		t.Fatalf("page with no ak.db:\n%s", body)
 	}
@@ -66,11 +67,11 @@ func TestReadPathFollowsDataVersion(t *testing.T) {
 	defer w.Close()
 	asker(t, w, "one")
 
-	r.srv.Refresh(ctx, false) // not the reopen tick: still no handle
+	r.srv.refresh(ctx, false) // not the reopen tick: still no handle
 	if r.srv.snapshot() != nil {
 		t.Fatal("opened ak.db on the data tick")
 	}
-	r.srv.Refresh(ctx, true)
+	r.srv.refresh(ctx, true)
 	first := r.srv.snapshot()
 	if first == nil || len(first.Decisions) != 1 {
 		t.Fatalf("snapshot = %+v, err %v", first, r.srv.live.err)
@@ -81,12 +82,12 @@ func TestReadPathFollowsDataVersion(t *testing.T) {
 	}
 
 	gen := r.srv.live.gen
-	r.srv.Refresh(ctx, false)
+	r.srv.refresh(ctx, false)
 	if r.srv.snapshot() != first || r.srv.live.gen != gen {
 		t.Fatal("took a new snapshot although data_version didn't move")
 	}
 	asker(t, w, "two")
-	r.srv.Refresh(ctx, false)
+	r.srv.refresh(ctx, false)
 	if s := r.srv.snapshot(); s == first || len(s.Decisions) != 2 || r.srv.live.gen == gen {
 		t.Fatalf("a commit didn't bring a new snapshot: %+v", s)
 	}
@@ -111,7 +112,7 @@ func TestReadFailureKeepsLastSnapshot(t *testing.T) {
 	r := newRig(t)
 	r.srv.cfg.DB = h.DBPath()
 	defer r.srv.close()
-	r.srv.Refresh(t.Context(), true)
+	r.srv.refresh(t.Context(), true)
 
 	r.srv.readFailed(t.Context(), errors.New("disk on fire"))
 	if r.srv.live.ro != nil {
@@ -120,9 +121,24 @@ func TestReadFailureKeepsLastSnapshot(t *testing.T) {
 	if body := r.page("/"); !strings.Contains(body, "disk on fire") || !strings.Contains(body, "1 decision waits") {
 		t.Fatalf("page after a failed read:\n%s", body)
 	}
-	r.srv.Refresh(t.Context(), true)
+	gen := r.srv.live.gen
+	r.srv.refresh(t.Context(), true)
 	if body := r.page("/"); strings.Contains(body, "disk on fire") {
 		t.Fatalf("the reopen tick didn't recover:\n%s", body)
+	}
+	// The reopened connection reports the same data_version, and the page
+	// still has to drop its error notice.
+	if r.srv.live.gen == gen {
+		t.Fatal("recovering didn't move the generation, so open pages keep the error")
+	}
+
+	// A read that fails because Run is stopping is no error to show.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	gen = r.srv.live.gen
+	r.srv.readFailed(ctx, context.Canceled)
+	if r.srv.live.err != nil || r.srv.live.ro == nil || r.srv.live.gen != gen {
+		t.Fatalf("a read cut short by shutdown counted as a failure: %v", r.srv.live.err)
 	}
 }
 
@@ -258,23 +274,23 @@ func TestSlowTickFollowsTheClock(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	r.srv.Refresh(ctx, true)
+	r.srv.refresh(ctx, true)
 	if body := r.page("/"); !strings.Contains(body, "0 decisions wait on you") {
 		t.Fatalf("page with a busy worker:\n%s", body)
 	}
 	r.clock = r.clock.Add(2 * time.Hour)
 	gen := r.srv.live.gen
-	r.srv.Refresh(ctx, false)
+	r.srv.refresh(ctx, false)
 	if r.srv.live.gen != gen {
 		t.Fatal("the data tick re-collected although nothing committed")
 	}
-	r.srv.Refresh(ctx, true)
+	r.srv.refresh(ctx, true)
 	if body := r.page("/"); !strings.Contains(body, "1 decision waits on you") || r.srv.live.gen == gen {
 		t.Fatalf("the slow tick didn't see the worker go silent:\n%s", body)
 	}
 	gen = r.srv.live.gen
 	r.clock = r.clock.Add(time.Second)
-	r.srv.Refresh(ctx, true)
+	r.srv.refresh(ctx, true)
 	if r.srv.live.gen != gen {
 		t.Fatal("a slow tick that changed nothing on the page moved the generation")
 	}
@@ -353,7 +369,7 @@ func TestSchemaGenChangeReachesPage(t *testing.T) {
 	r := newRig(t)
 	r.srv.cfg.DB = h.DBPath()
 	defer r.srv.close()
-	r.srv.Refresh(t.Context(), true)
+	r.srv.refresh(t.Context(), true)
 	if body := r.page("/"); !strings.Contains(body, "1 decision waits") {
 		t.Fatalf("page before the upgrade:\n%s", body)
 	}
@@ -361,11 +377,11 @@ func TestSchemaGenChangeReachesPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = "ak.db is from a newer ak"
-	r.srv.Refresh(t.Context(), false)
+	r.srv.refresh(t.Context(), false)
 	if body := r.page("/"); !strings.Contains(body, want) {
 		t.Fatalf("page after the upgrade:\n%s", body)
 	}
-	r.srv.Refresh(t.Context(), true) // reopens, and OpenReadOnly refuses
+	r.srv.refresh(t.Context(), true) // reopens, and OpenReadOnly refuses
 	if body := r.page("/"); !strings.Contains(body, want) || r.srv.live.ro != nil {
 		t.Fatalf("page after the reopen:\n%s", body)
 	}
@@ -383,5 +399,70 @@ func TestStreamEndsOnDisconnect(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the stream handler outlived its client")
+	}
+}
+
+// sameView tells apart any two snapshots whose pages differ: in the busy
+// count, an item's key or kind at the same count, or a decision.
+func TestSameView(t *testing.T) {
+	base := func() *Snapshot {
+		return &Snapshot{Now: 1, Busy: 2,
+			Items:     []supervisor.AttentionItem{{Key: "a", Kind: supervisor.AttnSilent}, {Key: "b", Kind: supervisor.AttnFailed}},
+			Decisions: []Decision{{Key: "a", Kind: supervisor.AttnSilent}, {Key: "b", Kind: supervisor.AttnFailed}}}
+	}
+	later := base()
+	later.Now = 99
+	if !sameView(base(), later) {
+		t.Fatal("snapshots that differ only in their time count as different")
+	}
+	for name, change := range map[string]func(*Snapshot){
+		"busy":         func(s *Snapshot) { s.Busy++ },
+		"item key":     func(s *Snapshot) { s.Items[1].Key = "c" },
+		"item kind":    func(s *Snapshot) { s.Items[1].Kind = supervisor.AttnBlocked },
+		"item count":   func(s *Snapshot) { s.Items = s.Items[:1] },
+		"decision":     func(s *Snapshot) { s.Decisions[1] = Decision{Key: "c", Kind: supervisor.AttnFailed} },
+		"decision cnt": func(s *Snapshot) { s.Decisions = s.Decisions[:1] },
+	} {
+		b := base()
+		change(b)
+		if sameView(base(), b) {
+			t.Errorf("%s changed and sameView missed it", name)
+		}
+	}
+}
+
+// Run reads at once, before its first tick.
+func TestRunReadsAtStart(t *testing.T) {
+	h, w := openHome(t)
+	asker(t, w, "one")
+	r := newRig(t)
+	r.leader.Store(true)
+	r.srv.cfg.DB, r.srv.cfg.DataEvery, r.srv.cfg.LeaderEvery = h.DBPath(), time.Hour, time.Hour
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { r.srv.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		body := r.page("/")
+		if strings.Contains(body, "1 decision waits") && !strings.Contains(body, "no supervisor running") {
+			return
+		}
+	}
+	t.Fatalf("Run didn't read before its first tick:\n%s", r.page("/"))
+}
+
+// A HEAD of /stream gets the headers and returns at once.
+func TestStreamHead(t *testing.T) {
+	r := newRig(t)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { r.srv.stream(rec, httptest.NewRequest("HEAD", "/stream", nil)); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("HEAD /stream kept the connection open")
+	}
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Fatalf("HEAD /stream: %d %q", rec.Code, rec.Body.String())
 	}
 }

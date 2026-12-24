@@ -40,16 +40,16 @@ func (s *Server) Run(ctx context.Context) {
 	defer leader.Stop()
 	defer s.close()
 	s.Poll()
-	s.Refresh(ctx, true)
+	s.refresh(ctx, true)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-data.C:
-			s.Refresh(ctx, false)
+			s.refresh(ctx, false)
 		case <-leader.C:
 			s.Poll()
-			s.Refresh(ctx, true)
+			s.refresh(ctx, true)
 		}
 	}
 }
@@ -65,14 +65,16 @@ func (s *Server) Poll() {
 	}
 }
 
-// Refresh takes a new snapshot when data_version moved since the last one.
+// refresh takes a new snapshot when data_version moved since the last one.
+// Only Run's goroutine may call it, since it reads and replaces the
+// handles outside s.mu.
 // slow is Run's leader-paced call. Only it opens ak.db when there is no
 // handle yet, so a missing database is retried every LeaderEvery, not every
 // second. And it re-collects even when nothing committed, since some of
 // what a page shows comes from the clock: a busy worker that went silent
 // commits nothing, and neither does a relaunch wait that grew old. That
 // moves the generation only when what a page shows changed.
-func (s *Server) Refresh(ctx context.Context, slow bool) {
+func (s *Server) refresh(ctx context.Context, slow bool) {
 	if s.cfg.DB == "" {
 		return
 	}
@@ -127,7 +129,7 @@ func sameView(a, b *Snapshot) bool {
 	return reflect.DeepEqual(a.Decisions, b.Decisions)
 }
 
-// readFailed drops the handles, so the next slow Refresh opens ak.db
+// readFailed drops the handles, so the next slow refresh opens ak.db
 // afresh. Collect's schema generation check lands here too, and the open
 // then says which ak to use.
 func (s *Server) readFailed(ctx context.Context, err error) {

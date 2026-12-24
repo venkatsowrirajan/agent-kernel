@@ -44,6 +44,7 @@
       delay = 1000;
     }).catch(function () {
       stale.hidden = false;
+      if (document.hidden) return; // showing again listens, and that refetches
       retry = setTimeout(refetch, delay);
       delay = backoff(delay);
     }).then(function () {
@@ -64,12 +65,12 @@
     fetch("/stream", { credentials: "same-origin", signal: ctl.signal }).then(function (r) {
       if (!r.ok || !r.body) throw new Error("status " + r.status);
       gone.hidden = true;
-      streamDelay = 1000;
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
       function read() {
         return reader.read().then(function (c) {
           if (c.done) throw new Error("stream ended");
           buf += dec.decode(c.value, { stream: true });
+          streamDelay = 1000; // reset only once the stream has sent something
           var i;
           while ((i = buf.indexOf("\n\n")) >= 0) {
             var ev = buf.slice(0, i);
@@ -92,6 +93,7 @@
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
       clearTimeout(reconnect);
+      clearTimeout(retry); // the new stream's first event refetches if needed
       if (abort) { var ctl = abort; abort = null; ctl.abort(); }
     } else {
       listen();

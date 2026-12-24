@@ -70,7 +70,12 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		return err
 	}
 
-	go srv.Run(ctx)
+	// Wait for Run on the way out, so its read handle closes before
+	// runDash returns.
+	rctx, stopRun := context.WithCancel(ctx)
+	ran := make(chan struct{})
+	go func() { srv.Run(rctx); close(ran) }()
+	defer func() { stopRun(); <-ran }()
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 		MaxHeaderBytes: 64 << 10, BaseContext: func(_ net.Listener) context.Context { return ctx }}
 	served := make(chan error, 1)
