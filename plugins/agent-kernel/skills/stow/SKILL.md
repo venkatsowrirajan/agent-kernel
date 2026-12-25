@@ -36,14 +36,13 @@ out of the proposal and receipt too. Skip task chronology, speculation, obvious
 facts and things cheap to rediscover.
 
 **Pointer over copy.** Notes reach every worker's brief, but workers load only
-some docs automatically. For a repo, that is AGENTS.md and CLAUDE.md on its
-default branch and their `@` imports, not files they merely link to. For a user
-note, it is only something every repo's workers load, such as a cross-repo
-skill the pinned pack always carries (skills otherwise load on demand). Before
-proposing a repo fact, check that repo: already in an auto-loaded doc, save
-nothing. Elsewhere in it (docs, README, config, code), save a one-line pointer
-to that file instead of a copy. Keep a user preference as a note unless an
-auto-loaded cross-repo home already carries it.
+a repo's CLAUDE.md on its default branch and its `@` imports (which may include
+AGENTS.md) automatically. A bare AGENTS.md, files merely linked, and skills,
+which load only when invoked, don't count. Before proposing a repo fact, check
+that repo: already in an auto-loaded doc, save nothing. Elsewhere in it (docs,
+README, config, code), save a one-line pointer to that file instead of a copy.
+A user preference always stays a note, since nothing else reaches the captain
+and every worker.
 
 **Before proposing any write**, call `list_memory` without a repo, then with
 each relevant repo to see its full notes, including unreviewed ones, and each
@@ -71,22 +70,26 @@ session's evidence, not only the ones a new finding routes to:
   it). If they rejected it, forget the correction first.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
-- Now in an auto-loaded home for its scope: propose `forget_memory` with "now
-  in <path>". A repo note now in another doc of that repo: propose
-  `revise_memory` to a one-line pointer. A user note found anywhere else stays.
+- A repo note now in that repo's auto-loaded docs: propose `forget_memory`
+  with "now in <path>". Now in another repo file or a skill: propose
+  `revise_memory` to a one-line pointer. A user note is never forgotten as
+  moved. After its own relocation merges it becomes a pointer. A repo note the
+  captain acts on before `submit_task` (delivery, base, review policy) is never
+  forgotten as moved either, since the captain doesn't load CLAUDE.md.
 - Perishable with an `until` checkable in this session's evidence: still open
   means `confirm_memory`, resolved means `forget_memory` naming what resolved it.
   Leave one you can't check alone.
 - Matters only in a nameable situation, or its scope is near its byte
-  budget: you may propose moving it. A repo note may move into that repo's
-  docs or a skill. A user note may move only into a skill that applies across
-  repos, never into one repo's doc. Stow never starts the lane, so propose an
-  `add_todo` with no blocker that is the work itself, with `repo` set to the
-  note's repo, or for a user note to the repo hosting that skill (none if
-  unknown): "start a lane to move note #N into <path>, then once it merges ask
-  the user to revise #N to a pointer, or to forget it if <path> is auto-loaded
-  for its scope". A skill counts as auto-loaded only if the pinned pack always
-  carries it. The note stays until then.
+  budget: you may propose moving it, unless an open todo or lane already
+  relocates note #N. A repo note may move into that repo's docs or a skill. A
+  user note may move only into a skill that applies across repos, never into
+  one repo's doc. Stow never starts the lane, so propose an `add_todo` with no
+  blocker that is the work itself, with `repo` set to the note's repo, or for a
+  user note to the repo hosting that skill (none if unknown): "start a lane to
+  move note #N into <path>, then once it merges ask the user to revise #N to a
+  pointer, or to forget it if <path> is this repo's auto-loaded docs". Skills
+  are never auto-loaded, so a note moved into one stays as a pointer. The note
+  stays whole until then.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
 Do not remove or retier notes just to shorten the list.
@@ -97,11 +100,11 @@ Do not remove or retier notes just to shorten the list.
 |---|---|
 | Stated cross-repo user preference | `add_memory` with no `repo` |
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
-| Existing note wrong, a repo note now in a repo doc that isn't auto-loaded, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
+| Existing note wrong, a repo note now in another repo file or a skill, a user note whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
 | Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
-| Worker note the user rejected, or a note done, now in an auto-loaded home for its scope, or no longer wanted | `forget_memory` with its id and reason |
-| Situational note, or a scope near its budget | relocation `add_todo`, no blocker |
+| Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs, unless the captain acts on it before submitting | `forget_memory` with its id and reason |
+| Situational note, or a scope near its budget, unless an open todo or lane already relocates it | relocation `add_todo`, no blocker |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
 | Existing todo the user said is finished | `done_todo` with its id |
 
