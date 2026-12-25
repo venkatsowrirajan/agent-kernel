@@ -62,6 +62,7 @@ type followJob struct {
 	posted  []store.Effect   // reply effects now on the PR
 	logs    map[int64]string // by run id
 	notes   []string         // what failed, for the log
+	base    *baseRead        // the base's failing checks, nil when not read
 }
 
 func (j *forgeJob) ended() bool {
@@ -189,6 +190,7 @@ func (sv *Supervisor) startForgeJob(w devlane.PRWatcher, l *store.Lane, fj *foll
 				}
 			}
 			fj.run(ctx, f, dir, job.prURL, job.st)
+			sv.readBase(ctx, w, dir, job.prURL, job.st, fj)
 		}
 	}()
 }
@@ -968,7 +970,7 @@ func (fj *followJob) run(ctx context.Context, f devlane.PRFollower, dir, prURL s
 		return
 	}
 	n := 0
-	for _, x := range newFails(st, &fj.lane, fj.head, fj.seen) {
+	for _, x := range newFails(st, &fj.lane, fj.head, fj.seen, nil) {
 		if x.RunID == 0 || n == devlane.MaxFailLogs {
 			continue
 		}
@@ -984,7 +986,8 @@ func (fj *followJob) run(ctx context.Context, f devlane.PRFollower, dir, prURL s
 
 // newFails are the failing checks on head, the delivered one, that seen
 // hasn't had a round for.
-func newFails(st *devlane.PRStatus, l *store.Lane, head string, seen devlane.FollowSeen) []devlane.FollowFail {
+// base, when read, tags each failure the base shares.
+func newFails(st *devlane.PRStatus, l *store.Lane, head string, seen devlane.FollowSeen, base *baseRead) []devlane.FollowFail {
 	f := factsOf(st, l, head)
 	if !f.matches {
 		return nil
@@ -998,7 +1001,8 @@ func newFails(st *devlane.PRStatus, l *store.Lane, head string, seen devlane.Fol
 		}
 	}
 	for _, r := range f.pushFails {
-		add(devlane.FollowFail{Key: fmt.Sprintf("%s:run:%d:%d", head, r.ID, r.Attempt), Name: r.Name, RunID: r.ID})
+		add(devlane.FollowFail{Key: fmt.Sprintf("%s:run:%d:%d", head, r.ID, r.Attempt), Name: r.Name, RunID: r.ID,
+			OnBase: base.run(st, r, l.BaseBranch)})
 	}
 	// Each failed run is its own, even two named alike. One of this PR's
 	// pull_request runs has a log too; check runs and statuses are known by
@@ -1006,14 +1010,15 @@ func newFails(st *devlane.PRStatus, l *store.Lane, head string, seen devlane.Fol
 	_, _, prNum, _ := devlane.ParsePRURL(l.PRURL)
 	ours := devlane.RunPR{Number: prNum, Base: l.BaseBranch}
 	for _, r := range f.otherRuns {
-		x := devlane.FollowFail{Key: fmt.Sprintf("%s:run:%d:%d", head, r.ID, r.Attempt), Name: r.Name}
+		x := devlane.FollowFail{Key: fmt.Sprintf("%s:run:%d:%d", head, r.ID, r.Attempt), Name: r.Name,
+			OnBase: base.run(st, r, l.BaseBranch)}
 		if r.Event == "pull_request" && slices.Contains(r.PRs, ours) {
 			x.RunID = r.ID
 		}
 		add(x)
 	}
 	for _, name := range f.otherChecks {
-		add(devlane.FollowFail{Key: head + ":check:" + name, Name: name})
+		add(devlane.FollowFail{Key: head + ":check:" + name, Name: name, OnBase: base.check(name, l.BaseBranch)})
 	}
 	return out
 }
@@ -1088,9 +1093,16 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	var found devlane.FollowFound
 	found.Threads = devlane.FindThreads(st, seen, fj.login, devlane.MaxRoundNotes, sv.now(), 0)
 	found.Reviews, found.Comments = devlane.FindNotes(st, seen, fj.login, devlane.MaxRoundNotes)
-	found.Fails = newFails(st, l, head, seen)
+	found.Fails = newFails(st, l, head, seen, fj.base)
 	for i, x := range found.Fails {
 		found.Fails[i].Log = fj.logs[x.RunID]
+	}
+	if baseRedOnly(found.Fails) {
+		// Every new failure is the base's too: no round for the worker,
+		// one note for the captain.
+		seen.BaseRed = noteBaseRed(seen.BaseRed, found.Fails, l.BaseBranch, fj.base.sha)
+		devlane.FollowFound{Fails: found.Fails}.Mark(&seen)
+		found.Fails = nil
 	}
 	if st.Mergeable != nil && !*st.Mergeable && !slices.Contains(seen.Conflicts, head) {
 		found.Conflict = head

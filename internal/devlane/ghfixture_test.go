@@ -189,9 +189,9 @@ func TestPRStatusRecordedOwnRepo(t *testing.T) {
 		State: "OPEN", Author: "venkatsowrirajan", Head: head, Branch: "fm/ak-captain-mode", Base: "main",
 		BaseSHA: "abff2826f69b7e75d55e823431321208ab69a86e", Mergeable: &yes,
 		Runs: []CIRun{{ID: 47574582459, Attempt: 1, Name: "CI", Event: "pull_request", Branch: "fm/ak-captain-mode",
-			Result: CIPending, PRs: []RunPR{{Number: 211, Base: "main"}}}},
-		Checks: []CICheck{{Name: "test", AppID: 15368, App: ActionsApp, Result: CIPass},
-			{Name: "race", AppID: 15368, App: ActionsApp, Result: CIPending}},
+			Result: CIPending, PRs: []RunPR{{Number: 211, Base: "main"}}, SuiteID: 128641137672}},
+		Checks: []CICheck{{Name: "test", AppID: 15368, App: ActionsApp, Result: CIPass, SuiteID: 128641137672},
+			{Name: "race", AppID: 15368, App: ActionsApp, Result: CIPending, SuiteID: 128641137672}},
 		Required: []RequiredCheck{}, RequiredKnown: true}
 	if !reflect.DeepEqual(st, want) {
 		t.Fatalf("got  %+v\nwant %+v", st, want)
@@ -236,7 +236,8 @@ func TestPRStatusRecordedReviews(t *testing.T) {
 	if len(st.Runs) != 6 || results[CIFail] != 3 || results[CIPass] != 3 {
 		t.Fatalf("runs %v: %+v", results, st.Runs)
 	}
-	if len(st.Checks) != 11 || st.Checks[0] != (CICheck{Name: "CodeQL", AppID: 57789, App: "github-advanced-security", Result: CIPass}) {
+	if len(st.Checks) != 11 || st.Checks[0] != (CICheck{Name: "CodeQL", AppID: 57789, App: "github-advanced-security", Result: CIPass,
+		SuiteID: 128380901950}) {
 		t.Fatalf("checks %+v", st.Checks)
 	}
 	if len(st.Reviews) != 4 {
@@ -268,6 +269,24 @@ func TestPRStatusRecordedReviews(t *testing.T) {
 	// These two replies' comments are on the second page (comments.2.json).
 	if a, b := lines(st.Reviews[2].Comments), lines(st.Reviews[3].Comments); !reflect.DeepEqual(a, []int{534}) || !reflect.DeepEqual(b, []int{620}) {
 		t.Fatalf("second page comment lines %v %v", a, b)
+	}
+}
+
+// CheckRuns reads one commit's check runs, as a base comparison does, with
+// the PR read's own filter.
+func TestCheckRunsRecorded(t *testing.T) {
+	gh, log := replayGH(t, "cli")
+	cs, err := gh.CheckRuns(t.Context(), t.TempDir(), "https://github.com/cli/cli/pull/15248",
+		"4698bcb1b7f7cb2c0a05128b39ba297fc174e21a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 11 || cs[1] != (CICheck{Name: "build (ubuntu-latest)", AppID: 15368, App: ActionsApp, Result: CIPass,
+		SuiteID: 128380768457}) {
+		t.Fatalf("checks %+v", cs)
+	}
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 1 {
+		t.Fatalf("gh calls:\n%s", b)
 	}
 }
 

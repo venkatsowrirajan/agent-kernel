@@ -25,6 +25,20 @@ type followForge struct {
 	logRead []int64
 	postErr error
 	logins  int
+	// The base commit's check runs, by SHA, and how often they were read.
+	base      map[string][]devlane.CICheck
+	baseErr   error
+	baseReads int
+}
+
+func (f *followForge) CheckRuns(ctx context.Context, dir, prURL, sha string) ([]devlane.CICheck, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.baseReads++
+	if f.baseErr != nil {
+		return nil, f.baseErr
+	}
+	return f.base[sha], nil
 }
 
 func (f *followForge) FailedLog(ctx context.Context, dir, prURL string, runID int64) (string, error) {

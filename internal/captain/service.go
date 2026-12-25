@@ -807,6 +807,10 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 	if kind == "pr_reminder" {
 		return "the review threads still await a scope or authority choice. Ask the user, then pass their answer to answer_question."
 	}
+	if kind == supervisor.AttnBaseRed {
+		return "these checks fail on the base too, so the PR may not have caused them. Fix the base, or steer_lane " +
+			"if this PR should fix them. The PR still isn't green."
+	}
 	if kind == supervisor.AttnMergeReady {
 		return "merge the PR yourself if you agree; the kernel never merges. cleanup_lane after it lands."
 	}

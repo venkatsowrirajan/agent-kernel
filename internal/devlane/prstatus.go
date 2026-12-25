@@ -94,6 +94,8 @@ type CIRun struct {
 	Event   string `json:"event"`  // push, pull_request, ...
 	Branch  string `json:"branch"` // the run's head branch
 	Result  string `json:"result"`
+	// SuiteID is the run's check suite, which its jobs' check runs share.
+	SuiteID int64 `json:"suite_id,omitempty"`
 	// PRs are the open PRs whose head matches the run now, with their
 	// current base. GitHub doesn't say which one started the run.
 	PRs []RunPR `json:"prs,omitempty"`
@@ -110,6 +112,8 @@ type CICheck struct {
 	AppID  int64  `json:"app_id,omitempty"`
 	App    string `json:"app,omitempty"` // "" for a commit status
 	Result string `json:"result"`
+	// SuiteID is a check run's check suite: a workflow job's is its run's.
+	SuiteID int64 `json:"suite_id,omitempty"`
 }
 
 // RequiredCheck is a check the base branch requires. AppID <= 0 means any
@@ -164,6 +168,83 @@ func ParsePRURL(s string) (host, repo string, n int, err error) {
 	return u.Host, p[0] + "/" + p[1], n, nil
 }
 
+// apiValues runs gh api on host and returns the values jq prints, from every
+// page when paginate is set.
+func (g GH) apiValues(ctx context.Context, dir, host, path, jq string, paginate bool) ([]json.RawMessage, error) {
+	args := []string{"api", "--hostname", host}
+	if paginate {
+		args = append(args, "--paginate")
+	}
+	args = append(args, "--jq", jq, path)
+	out, err := g.run(ctx, dir, args...)
+	if err != nil {
+		if rateLimited(err.Error()) {
+			err = fmt.Errorf("%w: %v", ErrRateLimited, err)
+		}
+		return nil, err
+	}
+	return jsonValues(out)
+}
+
+// apiEach hands add each value jq prints from every page of path.
+func (g GH) apiEach(ctx context.Context, dir, host, path, jq string, add func(json.RawMessage) error) error {
+	vals, err := g.apiValues(ctx, dir, host, path, jq, true)
+	if err != nil {
+		return err
+	}
+	for _, v := range vals {
+		if err := add(v); err != nil {
+			return fmt.Errorf("gh api %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// BaseChecker reads a commit's check runs on a PR's repo, so the poller can
+// tell a failure the PR's base shares from one the PR brought. It only reads.
+type BaseChecker interface {
+	CheckRuns(ctx context.Context, dir, prURL, sha string) ([]CICheck, error)
+}
+
+// CheckRuns reads commit sha's check runs in the repo of the PR at prURL,
+// one paginated read.
+func (g GH) CheckRuns(ctx context.Context, dir, prURL, sha string) ([]CICheck, error) {
+	host, repo, _, err := ParsePRURL(prURL)
+	if err != nil {
+		return nil, err
+	}
+	var out []CICheck
+	each := func(path, jq string, add func(json.RawMessage) error) error {
+		return g.apiEach(ctx, dir, host, path, jq, add)
+	}
+	if err := checkRuns(each, "repos/"+repo, sha, func(c CICheck) { out = append(out, c) }); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// checkRuns reads commit sha's check runs in repo path r, every page, and
+// hands each to add.
+func checkRuns(each func(path, jq string, add func(json.RawMessage) error) error, r, sha string, add func(CICheck)) error {
+	return each(r+"/commits/"+url.PathEscape(sha)+"/check-runs?per_page=100",
+		`.check_runs[] | {name, status, conclusion, app_id: .app.id, app: .app.slug, suite_id: .check_suite.id}`,
+		func(v json.RawMessage) error {
+			var c struct {
+				Name       string `json:"name"`
+				Status     string `json:"status"`
+				Conclusion string `json:"conclusion"`
+				AppID      int64  `json:"app_id"`
+				App        string `json:"app"`
+				SuiteID    int64  `json:"suite_id"`
+			}
+			if err := json.Unmarshal(v, &c); err != nil {
+				return err
+			}
+			add(CICheck{Name: c.Name, AppID: c.AppID, App: c.App, Result: runResult(c.Status, c.Conclusion), SuiteID: c.SuiteID})
+			return nil
+		})
+}
+
 // PRStatus reads the PR through the GitHub REST API with gh, the access
 // delivery already uses. Every list is read to its last page; a partial list
 // fails the read.
@@ -173,19 +254,7 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 		return nil, err
 	}
 	api := func(path, jq string, paginate bool) ([]json.RawMessage, error) {
-		args := []string{"api", "--hostname", host}
-		if paginate {
-			args = append(args, "--paginate")
-		}
-		args = append(args, "--jq", jq, path)
-		out, err := g.run(ctx, dir, args...)
-		if err != nil {
-			if rateLimited(err.Error()) {
-				err = fmt.Errorf("%w: %v", ErrRateLimited, err)
-			}
-			return nil, err
-		}
-		return jsonValues(out)
+		return g.apiValues(ctx, dir, host, path, jq, paginate)
 	}
 	one := func(path, jq string, v any) error {
 		vals, err := api(path, jq, false)
@@ -198,16 +267,7 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 		return json.Unmarshal(vals[0], v)
 	}
 	each := func(path, jq string, add func(json.RawMessage) error) error {
-		vals, err := api(path, jq, true)
-		if err != nil {
-			return err
-		}
-		for _, v := range vals {
-			if err := add(v); err != nil {
-				return fmt.Errorf("gh api %s: %w", path, err)
-			}
-		}
-		return nil
+		return g.apiEach(ctx, dir, host, path, jq, add)
 	}
 	r := "repos/" + repo
 
@@ -255,7 +315,7 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 	head := url.PathEscape(st.Head)
 
 	if err := each(r+"/actions/runs?per_page=100&head_sha="+head,
-		`.workflow_runs[] | {id, run_attempt, name, event, head_branch, status, conclusion, `+
+		`.workflow_runs[] | {id, run_attempt, name, event, head_branch, status, conclusion, check_suite_id, `+
 			`prs: [.pull_requests[]? | {number, base: .base.ref}]}`, func(v json.RawMessage) error {
 			var w struct {
 				ID         int64   `json:"id"`
@@ -265,32 +325,19 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 				Branch     string  `json:"head_branch"`
 				Status     string  `json:"status"`
 				Conclusion string  `json:"conclusion"`
+				SuiteID    int64   `json:"check_suite_id"`
 				PRs        []RunPR `json:"prs"`
 			}
 			if err := json.Unmarshal(v, &w); err != nil {
 				return err
 			}
 			st.Runs = append(st.Runs, CIRun{ID: w.ID, Attempt: w.Attempt, Name: w.Name, Event: w.Event, Branch: w.Branch,
-				Result: runResult(w.Status, w.Conclusion), PRs: w.PRs})
+				Result: runResult(w.Status, w.Conclusion), PRs: w.PRs, SuiteID: w.SuiteID})
 			return nil
 		}); err != nil {
 		return nil, err
 	}
-	if err := each(r+"/commits/"+head+"/check-runs?per_page=100",
-		`.check_runs[] | {name, status, conclusion, app_id: .app.id, app: .app.slug}`, func(v json.RawMessage) error {
-			var c struct {
-				Name       string `json:"name"`
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
-				AppID      int64  `json:"app_id"`
-				App        string `json:"app"`
-			}
-			if err := json.Unmarshal(v, &c); err != nil {
-				return err
-			}
-			st.Checks = append(st.Checks, CICheck{Name: c.Name, AppID: c.AppID, App: c.App, Result: runResult(c.Status, c.Conclusion)})
-			return nil
-		}); err != nil {
+	if err := checkRuns(each, r, st.Head, func(c CICheck) { st.Checks = append(st.Checks, c) }); err != nil {
 		return nil, err
 	}
 	// Newest first: only each context's latest status counts.

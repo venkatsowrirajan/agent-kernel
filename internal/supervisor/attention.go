@@ -217,6 +217,9 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 		if reminder != nil {
 			items = append(items, *reminder)
 		}
+		if it := baseRedItem(v); it != nil {
+			items = append(items, *it)
+		}
 		effs, err := store.LaneEffects(q, v.ID)
 		if err != nil {
 			return nil, 0, err
