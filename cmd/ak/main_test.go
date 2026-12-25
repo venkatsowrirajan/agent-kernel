@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
@@ -1214,22 +1215,45 @@ func TestMCPCaptainRefusesWorker(t *testing.T) {
 func TestSessionContext(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "ak")
 	env := []string{"AK_HOME=" + home, "AK_TOKEN="}
-	hookOut := func(env []string) string {
+	hookRun := func(env []string, input string) (context, banner string) {
 		t.Helper()
-		out, stderr, code := ak(t, env, `{"source":"compact"}`, "session-context")
+		out, stderr, code := ak(t, env, input, "session-context")
 		if code != 0 || stderr != "" {
 			t.Fatalf("session-context: code %d, stderr %q", code, stderr)
 		}
 		if out == "" {
-			return ""
+			return "", ""
 		}
 		var v struct {
+			SystemMessage      string
 			HookSpecificOutput struct{ HookEventName, AdditionalContext string }
 		}
 		if err := json.Unmarshal([]byte(out), &v); err != nil || v.HookSpecificOutput.HookEventName != "SessionStart" {
 			t.Fatalf("hook output %q: %v", out, err)
 		}
-		return v.HookSpecificOutput.AdditionalContext
+		return v.HookSpecificOutput.AdditionalContext, v.SystemMessage
+	}
+	hookOut := func(env []string) string {
+		t.Helper()
+		context, _ := hookRun(env, `{"source":"compact"}`)
+		return context
+	}
+	// The banner names the mode from the hook input's agent_type, as Claude
+	// Code sends it, on every source the matcher covers.
+	for _, c := range []struct{ input, want string }{
+		{`{"hook_event_name":"SessionStart","source":"startup","agent_type":"agent-kernel:captain"}`, captainBanner},
+		{`{"hook_event_name":"SessionStart","source":"resume","agent_type":"captain"}`, captainBanner},
+		{`{"hook_event_name":"SessionStart","source":"clear"}`, fullBanner},
+		{`{"hook_event_name":"SessionStart","source":"compact","agent_type":"probe:reviewer"}`, fullBanner},
+		{`not json`, fullBanner},
+	} {
+		context, banner := hookRun(env, c.input)
+		if banner != c.want || !strings.Contains(context, "Routing: use agent-kernel") {
+			t.Fatalf("%s: banner %q, context %q", c.input, banner, context)
+		}
+		if strings.Contains(banner, "—") {
+			t.Fatalf("banner has an em dash: %q", banner)
+		}
 	}
 	if got := hookOut(env); !strings.Contains(got, "Routing: use agent-kernel") || strings.Contains(got, "notes when") {
 		t.Fatalf("no home: %q", got)
@@ -1244,8 +1268,114 @@ func TestSessionContext(t *testing.T) {
 		!strings.Contains(got, "#1 Send dev work to agent-kernel.") {
 		t.Fatalf("with a note: %q", got)
 	}
-	if got := hookOut(append(env, "AK_TOKEN="+testenv.Token(t))); got != "" {
+	if out, _, _ := ak(t, append(env, "AK_TOKEN="+testenv.Token(t)), `{"agent_type":"agent-kernel:captain"}`,
+		"session-context"); out != "" {
+		t.Fatalf("in a worker: %q", out)
+	}
+}
+
+// The status line command names the mode from the host's status line input
+// and adds how many lanes need the user from a read-only look at ak.db. It
+// never makes the kernel home, calls the forge or starts a supervisor, and
+// falls back to the mode alone when it can't read the database.
+func TestStatusLine(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "ak")
+	called := filepath.Join(dir, "called")
+	fake := filepath.Join(dir, "fake")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho \"$0 $*\" >>"+called+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"AK_HOME=" + home, "AK_TOKEN=", "AK_GH=" + fake, "AK_CLAUDE=" + fake, "AK_COPILOT=" + fake}
+	line := func(env []string, input string, args ...string) string {
+		t.Helper()
+		out, stderr, code := ak(t, env, input, append([]string{"statusline"}, args...)...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("statusline %v: code %d, stderr %q", args, code, stderr)
+		}
+		return out
+	}
+	captainIn := `{"session_id":"s","agent_type":"agent-kernel:captain","agent":{"name":"agent-kernel:captain"},"model":{"id":"m"}}`
+	cases := []struct {
+		input string
+		args  []string
+		want  string
+	}{
+		{captainIn, nil, "ak: captain\n"},
+		{`{"agent":{"name":"agent-kernel:captain"}}`, nil, "ak: captain\n"},
+		{`{"agent":{"name":"captain"}}`, nil, "ak: captain\n"},
+		{`{"agent":{"name":"probe:reviewer"}}`, nil, "ak: full\n"},
+		{`{"session_id":"s","model":{"id":"m"}}`, nil, "ak: full\n"},
+		{``, nil, "ak: full\n"},
+		{`{"agent_type":`, nil, "ak: full\n"},
+		{`{"session_id":"s","allow_all_enabled":false}`, []string{"copilot"}, "ak\n"},
+	}
+	for _, c := range cases {
+		if got := line(env, c.input, c.args...); got != c.want {
+			t.Fatalf("no home, %s %v: got %q, want %q", c.input, c.args, got, c.want)
+		}
+	}
+	if _, err := os.Stat(home); err == nil {
+		t.Fatal("statusline made the kernel home")
+	}
+	if got := line(append(env, "AK_TOKEN="+testenv.Token(t)), captainIn); got != "" {
 		t.Fatalf("in a worker: %q", got)
+	}
+
+	// A lane waiting on the user's answer shows in the count.
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l1", Title: "t", State: string(lane.Parked),
+		ParkedReason: lane.ReasonDecision, Pack: "dev", WorktreeState: "present"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	before, _ := os.ReadDir(home)
+	// The read has a time budget, so a loaded host can drop the count once.
+	got := ""
+	for range 5 {
+		if got = line(env, captainIn); got == "ak: captain, 1 need you\n" {
+			break
+		}
+	}
+	if got != "ak: captain, 1 need you\n" {
+		t.Fatalf("with a parked lane: %q", got)
+	}
+	for range 5 {
+		if got = line(env, `{}`, "copilot"); got == "ak: 1 need you\n" {
+			break
+		}
+	}
+	if got != "ak: 1 need you\n" {
+		t.Fatalf("copilot with a parked lane: %q", got)
+	}
+	after, _ := os.ReadDir(home)
+	names := func(es []os.DirEntry) (n []string) {
+		for _, e := range es {
+			if !strings.HasPrefix(e.Name(), "ak.db") {
+				n = append(n, e.Name())
+			}
+		}
+		return n
+	}
+	if !slices.Equal(names(before), names(after)) || captain.Leader(home) != nil {
+		t.Fatalf("statusline changed the kernel home: %v -> %v", names(before), names(after))
+	}
+
+	// A database it can't read leaves the count out.
+	if err := os.WriteFile(supervisor.DBPath(home), []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := line(env, captainIn); got != "ak: captain\n" {
+		t.Fatalf("unreadable database: %q", got)
+	}
+	if b, err := os.ReadFile(called); err == nil {
+		t.Fatalf("statusline ran a forge or harness binary: %s", b)
 	}
 }
 

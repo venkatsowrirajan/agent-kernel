@@ -186,6 +186,9 @@ Worker side (run by the kernel inside a session):
                             rule and the user's notes as hook output; prompt and
                             compact are its Copilot CLI hooks, which give them
                             once per session and again after a compaction
+  statusline [copilot]      a status line command: reads the host's status line
+                            JSON and prints the session's mode and how many
+                            lanes need you, from a quick local read
 
 Environment: AK_HOME (default ~/.agent-kernel),
 AK_CLAUDE (claude, or a launcher that execs it, such as maigent-claude; a launcher
@@ -284,6 +287,8 @@ func main() {
 		hook(args) // never fails the harness
 	case "session-context":
 		sessionContext(args, os.Stdin, os.Stdout) // never fails the session
+	case "statusline":
+		statusLine(args, os.Stdin, os.Stdout) // never fails the status line
 	case "doctor":
 		err = doctor(args)
 	case "dash":
@@ -2133,6 +2138,9 @@ func hook(args []string) {
 // sessionContext writes the plugin's SessionStart hook output. Inside a
 // lane's worker or judge (AK_TOKEN set) it writes nothing: the routing rule
 // is for the user's own sessions. SessionStart never creates the kernel home.
+// Besides the model's context it gives the user a one-line banner, the
+// systemMessage, that names the session's mode from the hook input's
+// agent_type.
 //
 // Copilot CLI ignores SessionStart's additionalContext, so the plugin also
 // runs "session-context prompt" on Copilot's userPromptSubmitted and
@@ -2147,11 +2155,106 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 		copilotSessionContext(args[0], b, out)
 		return
 	}
-	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
-		"hookEventName": "SessionStart", "additionalContext": sessionContextText()}})
+	b, err := json.Marshal(map[string]any{"systemMessage": sessionBanner(captainAgent(b)),
+		"hookSpecificOutput": map[string]string{
+			"hookEventName": "SessionStart", "additionalContext": sessionContextText()}})
 	if err == nil {
 		out.Write(append(b, '\n'))
 	}
+}
+
+// The banners the SessionStart hook shows the user, one per mode.
+const (
+	captainBanner = "agent-kernel: captain session. Work goes to lanes. This session can't merge, push or run commands."
+	fullBanner    = "agent-kernel: full session. Routing is on, and this session can also merge and run commands."
+)
+
+func sessionBanner(captainMode bool) string {
+	if captainMode {
+		return captainBanner
+	}
+	return fullBanner
+}
+
+// captainAgent reports whether a Claude Code hook or status line input is
+// from a session started with --agent agent-kernel:captain. Claude Code puts
+// the agent in agent_type (hooks and status line) and agent.name (status
+// line), and leaves both out of a plain session. A captain.md copied to
+// ~/.claude/agents keeps the bare name captain.
+func captainAgent(input []byte) bool {
+	var in struct {
+		AgentType string `json:"agent_type"`
+		Agent     struct {
+			Name string `json:"name"`
+		} `json:"agent"`
+	}
+	json.Unmarshal(input, &in)
+	switch cmp.Or(in.AgentType, in.Agent.Name) {
+	case "agent-kernel:captain", "captain":
+		return true
+	}
+	return false
+}
+
+// statusLineBudget bounds the lane count's read, so a busy database never
+// holds up the host's status line.
+const statusLineBudget = 500 * time.Millisecond
+
+// statusLine is a status line command. It prints the session's mode, as the
+// banner names it, and how many lanes need the user. Under Copilot CLI
+// ("statusline copilot"), whose status line input doesn't name the agent, it
+// leaves the mode out. The count comes from a read-only open of ak.db that
+// never creates the kernel home, upgrades the database, calls the forge or
+// starts a supervisor. Any error, or a read that takes longer than
+// statusLineBudget, leaves the count out. Inside a lane's worker or judge it
+// prints nothing.
+func statusLine(args []string, in io.Reader, out io.Writer) {
+	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
+	if os.Getenv("AK_TOKEN") != "" {
+		return
+	}
+	mode := "full"
+	switch {
+	case len(args) > 0 && args[0] == "copilot":
+		mode = ""
+	case captainAgent(b):
+		mode = "captain"
+	}
+	count := make(chan int, 1)
+	go func() { count <- needYouCount() }()
+	need := ""
+	select {
+	case n := <-count:
+		if n > 0 {
+			need = fmt.Sprintf("%d need you", n)
+		}
+	case <-time.After(statusLineBudget):
+	}
+	line := "ak"
+	if parts := slices.DeleteFunc([]string{mode, need}, func(p string) bool { return p == "" }); len(parts) > 0 {
+		line += ": " + strings.Join(parts, ", ")
+	}
+	signal.Ignore(syscall.SIGPIPE)
+	fmt.Fprintln(out, line)
+}
+
+// needYouCount counts what needs the user, as ak attention lists it, or
+// returns -1 when it can't read the database.
+func needYouCount() int {
+	db := supervisor.DBPath(home())
+	if !isFile(db) {
+		return -1
+	}
+	s, err := store.OpenReadOnly(db)
+	if err != nil {
+		return -1
+	}
+	defer s.Close()
+	items, _, err := supervisor.Attention(s, now(), supervisor.DefaultBusyStale)
+	if err != nil {
+		return -1
+	}
+	return len(items)
 }
 
 func sessionContextText() string {

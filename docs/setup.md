@@ -16,6 +16,55 @@ From a clone, `claude --plugin-dir plugins/agent-kernel` or `copilot --plugin-di
 
 The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
 
+### The two modes and the banner
+
+A session with the plugin runs in one of two modes, and Claude Code shows you which one in a line when the session starts:
+
+- **Captain session**, started with `claude --agent agent-kernel:captain`. It has the agent-kernel tools, Read, Grep, Glob and read-only integrations, so work goes to lanes. The line is `agent-kernel: captain session. Work goes to lanes. This session can't merge, push or run commands.`
+- **Full session**, plain `claude` or `copilot` with the plugin. That's the default, and nothing in the plugin changes it. Routing is on and the session keeps all its tools. The line is `agent-kernel: full session. Routing is on, and this session can also merge and run commands.`
+
+The line comes from the SessionStart hook's `systemMessage`, which Claude Code shows as `SessionStart:startup says: ...`, and you see it again on resume, `/clear` and compaction. The hook reads the mode from `agent_type` in its input, which Claude Code sets only for a session started with `--agent`. A copy of `captain.md` in `~/.claude/agents/` counts too as long as it keeps the name `captain`. A renamed copy shows as a full session. A lane's worker or judge gets no line, and with no `ak`, or one from before the banner, the session starts as it did before.
+
+Copilot CLI shows you nothing from a plugin hook. We checked 1.0.130-9 in a terminal with `sessionStart` and `userPromptSubmitted` hooks that printed `systemMessage`, `additionalContext` and stderr: only the model saw the `additionalContext`. So under Copilot there's no banner. The status line below is the way to see agent-kernel there.
+
+### The status line
+
+`ak statusline` is a status line command. It keeps the mode in view all session, not just at startup, and adds how many lanes need you:
+
+```
+ak: captain, 2 need you
+ak: full
+```
+
+It reads the mode from the status line input Claude Code sends (`agent.name`, or `agent_type`). The count is what `ak attention` lists, from a read-only open of `ak.db`. It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor. If the database can't be read, or the read takes longer than half a second, it shows the mode alone. In a lane's worker it prints nothing.
+
+A plugin can't set the status line, so add it to `~/.claude/settings.json` yourself (use the full path to `ak`, such as `~/.agent-kernel/bin/ak`, if it isn't on PATH):
+
+```json
+{
+  "statusLine": { "type": "command", "command": "ak statusline" }
+}
+```
+
+If you already have a status line command, have it print both. The command gets the status line JSON on stdin, so save it and pass it to each:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "in=$(cat); a=$(printf '%s' \"$in\" | ~/.claude/statusline.sh); b=$(printf '%s' \"$in\" | ak statusline); echo \"$a | $b\""
+  }
+}
+```
+
+Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settings.json`, see `copilot help config`). Its input doesn't name the session's agent, so use `ak statusline copilot`, which leaves the mode out and shows `ak` or `ak: 2 need you`:
+
+```json
+{
+  "statusLine": { "type": "command", "command": "ak statusline copilot" }
+}
+```
+
 ## One-step setup: ensure_setup and ak ensure
 
 `ensure_setup` (or `ak ensure` from a shell) takes a machine from "plugin installed" to "agent-kernel working" in one call, and is safe to run any time. In order, it:
