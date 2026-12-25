@@ -776,6 +776,49 @@ func TestDeliverOffTick(t *testing.T) {
 	}
 }
 
+// A worker's complete starts its delivery without running git on the tick:
+// reading origin, fetching and pushing all happen in the delivery job. A git
+// on PATH that logs each call catches any that run while the job is held at
+// its start.
+func TestDeliverRunsNoGitOnTick(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	e.commit(r, "a.txt")
+
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$*\" >>"+calls+"\nexec "+realGit+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	held, release := make(chan struct{}), make(chan struct{})
+	e.sv.beforeDeliver = func(ctx context.Context, laneID string) {
+		close(held)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tickOnce()
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the delivery never started")
+	}
+	if b, _ := os.ReadFile(calls); len(b) > 0 {
+		t.Errorf("the tick ran git:\n%s", b)
+	}
+	close(release)
+	e.tick()
+	e.want(id, "done")
+}
+
 // A supervisor that stops mid-delivery leaves the event claimed; the next one
 // releases it and delivers again, finding the PR the first one opened rather
 // than opening another.
