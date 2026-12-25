@@ -1194,6 +1194,27 @@ func TestChangesAndConfirmNoChange(t *testing.T) {
 	}
 }
 
+// A report lane's worktree may start at a fetched PR head that no ref holds.
+// That commit counts as held, and a start the repo no longer has is ignored.
+func TestReportChangesStart(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "r")
+	must(t, wt, "checkout", "-q", "-b", "pr")
+	must(t, wt, "commit", "-q", "--allow-empty", "-m", "the PR's head")
+	head := strings.TrimSpace(must(t, wt, "rev-parse", "HEAD"))
+	must(t, wt, "checkout", "-q", "--detach")
+	must(t, wt, "branch", "-q", "-D", "pr")
+	want := "1 local commit(s) on a detached HEAD that no other branch, tag or ref holds, which removing it would lose"
+	for _, start := range []string{"", "0123456789abcdef0123456789abcdef01234567"} {
+		if got, err := ReportChanges(f.wt(wt), "ak/r", start); err != nil || got != want {
+			t.Fatalf("start %q: %q %v", start, got, err)
+		}
+	}
+	if got, err := ReportChanges(f.wt(wt), "ak/r", head); err != nil || got != "" {
+		t.Fatalf("start at the head: %q %v", got, err)
+	}
+}
+
 // The land hint is pasted into a shell, so a repo path with a space or quote
 // must stay one word.
 func TestLandLocalQuotes(t *testing.T) {

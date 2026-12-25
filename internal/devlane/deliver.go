@@ -359,11 +359,7 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 // naming them, since the worker chose the names. It does not fetch, so it
 // needs no network.
 func Changes(w Worktree, branch, base string) (string, error) {
-	return ChangesSince(w, branch, "origin/"+base, "origin/"+base)
-}
-
-// ChangesSince is Changes counting commits beyond from, which what names.
-func ChangesSince(w Worktree, branch, from, what string) (string, error) {
+	from := "origin/" + base
 	// Before the dirty check: a conflicted rebase is more than its files.
 	cur, p, err := HeadState(context.Background(), w)
 	if err != nil {
@@ -390,9 +386,76 @@ func ChangesSince(w Worktree, branch, from, what string) (string, error) {
 	if ahead, err := strconv.Atoi(out); err != nil {
 		return "", err
 	} else if ahead > 0 {
-		return fmt.Sprintf("%d commit(s) beyond %s", ahead, what), nil
+		return fmt.Sprintf("%d commit(s) beyond %s", ahead, from), nil
 	}
 	return "", nil
+}
+
+// ReportChanges describes what in a report lane's worktree w would be lost if
+// it were removed with branch, or "" when there is nothing. A report lane
+// delivers nothing, so HEAD may be detached or on any branch: a reviewer may
+// check out the head it reviews. What counts is a git operation stopped part
+// way, uncommitted or untracked files, and commits on HEAD or branch that no
+// other ref holds. start, the commit the worktree began from, counts as held
+// when the repo still has it, since a fetched PR head may have no ref.
+func ReportChanges(w Worktree, branch, start string) (string, error) {
+	cur, p, err := HeadState(context.Background(), w)
+	if err != nil {
+		return "", err
+	}
+	if p.Kind != "" {
+		return p.String() + " in progress", nil
+	}
+	dirty, err := Dirty(w)
+	if err != nil {
+		return "", err
+	}
+	if dirty != "" {
+		return "uncommitted changes (" + dirtyCount(dirty) + ")", nil
+	}
+	held := []string{"--not", "--exclude=refs/heads/" + branch, "--glob=refs/*"}
+	if start != "" && w.gitOK("rev-parse", "-q", "--verify", start+"^{commit}") {
+		held = append(held, start)
+	}
+	lost := func(tips ...string) (int, error) {
+		out, err := w.git(append(append([]string{"rev-list", "--count"}, tips...), held...)...)
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(out)
+	}
+	tips := []string{"HEAD"}
+	var where []string
+	if n, err := lost("HEAD"); err != nil {
+		return "", err
+	} else if n > 0 {
+		where = append(where, headName(cur))
+	}
+	if cur != branch && w.gitOK("show-ref", "--verify", "--quiet", "refs/heads/"+branch) {
+		tips = append(tips, "refs/heads/"+branch)
+		if n, err := lost("refs/heads/" + branch); err != nil {
+			return "", err
+		} else if n > 0 {
+			where = append(where, "branch "+branch)
+		}
+	}
+	if len(where) == 0 {
+		return "", nil
+	}
+	n, err := lost(tips...)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d local commit(s) on %s that no other branch, tag or ref holds, "+
+		"which removing it would lose", n, strings.Join(where, " and ")), nil
+}
+
+// headName names where HEAD is: on branch cur, or detached when cur is "".
+func headName(cur string) string {
+	if cur == "" {
+		return "a detached HEAD"
+	}
+	return "branch " + cur
 }
 
 // offBranch says HEAD is on cur ("" when detached), not branch.

@@ -1104,15 +1104,11 @@ func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
 		return result, nil
 	}
 	if l.WorktreeState == "present" && l.Pack == lane.KindReport {
-		// No landed check: there is nothing to land. RemoveWorktree also
-		// deletes the branch, so anything the worker left must stop it.
-		var changes string
-		var err error
-		if l.PR > 0 && l.StartAt != "" {
-			changes, err = devlane.ChangesSince(devlane.LaneWorktree(l), l.Branch, l.StartAt, fmt.Sprintf("PR #%d's head as fetched", l.PR))
-		} else {
-			changes, err = devlane.Changes(devlane.LaneWorktree(l), l.Branch, l.BaseBranch)
-		}
+		// No landed check: there is nothing to land, and the findings are in
+		// the lane record. HEAD may be anywhere, since a reviewer may check
+		// out the head it reviews. RemoveWorktree deletes the branch, so
+		// files or commits the worker left that nothing else holds stop it.
+		changes, err := devlane.ReportChanges(devlane.LaneWorktree(l), l.Branch, l.StartAt)
 		if err != nil {
 			return "", reject("%v; fix that, or discard the lane to remove it anyway", err)
 		}
