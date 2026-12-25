@@ -1,6 +1,8 @@
 package supervisor
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +21,8 @@ const (
 
 // hangOrigin moves lane id's origin as a rename would and points the forge at
 // a gh that hangs while hang exists, touching called first. Once hang is
-// gone it answers as fake-gh does, which reads old/r and new/r as the same repo. The
-// origin check's own timeout is long enough to fail a tick bound.
+// gone it answers as fake-gh does, which reads old/r and new/r as the same
+// repo. The origin check's own timeout is long enough to fail a tick bound.
 func hangOrigin(t *testing.T, e *env, id string) (hang, called string) {
 	t.Helper()
 	if err := store.SetLaneOrigin(e.sv.S.DB, id, oldOrigin, oldOrigin, e.clk.Now()); err != nil {
@@ -195,5 +197,202 @@ func TestAcquireReadsOriginOffTick(t *testing.T) {
 	}
 	if l.OriginURL != newOrigin || l.PushURL != newOrigin {
 		t.Fatalf("rename not kept: origin %s (push %s)", l.OriginURL, l.PushURL)
+	}
+}
+
+// cleanedEvent ticks until cleanup event ev is handled and returns it.
+func cleanedEvent(t *testing.T, e *env, ev int64) *store.Event {
+	t.Helper()
+	for range 10 {
+		e.tick()
+		got, err := store.GetEvent(e.sv.S.DB, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != "claimed" && got.Status != "pending" {
+			return got
+		}
+		e.clk.Add(3600) // past a failed attempt's backoff
+	}
+	t.Fatalf("cleanup event %d never ended", ev)
+	return nil
+}
+
+// reachedLanded says whether a cleanup got past the origin check to the
+// landed check, which fails without reaching github.com.
+func reachedLanded(ev *store.Event) bool {
+	return !strings.Contains(ev.Result, "origin in") && strings.Contains(ev.Result+ev.LastError, "landed check")
+}
+
+// Two cleanups of one lane while gh is slow don't cut short each other's
+// origin check. Each one's check runs to its end, and both reach the landed
+// check rather than failing as stopped.
+func TestConcurrentCleanupsKeepOriginChecks(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	e.launches(1)
+	e.send(CmdCancel, id, Command{})
+	hang, called := hangOrigin(t, e, id)
+
+	first, err := Send(e.sv.S, e.clk.Now(), CmdCleanup, id, Command{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quickTick(t, e, "a cleanup's origin check")
+	waitFile(t, called)
+	second, err := Send(e.sv.S, e.clk.Now(), CmdCleanup, id, Command{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quickTick(t, e, "a second cleanup's origin check")
+	if n := len(e.sv.deliveries); n != 2 {
+		t.Fatalf("%d origin checks running, want both cleanups'", n)
+	}
+	for _, j := range e.sv.deliveries {
+		if j.ended() {
+			t.Fatal("the second cleanup stopped the first one's origin check")
+		}
+	}
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	e.tick()
+	for _, ev := range []int64{first, second} {
+		got, err := store.GetEvent(e.sv.S.DB, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(got.LastError, errOriginStopped.Error()) || !reachedLanded(got) {
+			t.Fatalf("cleanup %d: %+v", ev, got)
+		}
+	}
+}
+
+// An origin check stopped before it ended fails its event rather than
+// reading as a moved origin, and the retry checks again.
+func TestStoppedOriginCheckRetries(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	e.launches(1)
+	e.send(CmdCancel, id, Command{})
+	hang, called := hangOrigin(t, e, id)
+
+	ev, err := Send(e.sv.S, e.clk.Now(), CmdCleanup, id, Command{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quickTick(t, e, "a cleanup's origin check")
+	waitFile(t, called)
+	for _, j := range e.sv.deliveries {
+		j.cancel() // as a shutdown would
+	}
+	e.waitDeliveries()
+	e.tick()
+	got, err := store.GetEvent(e.sv.S.DB, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "pending" || got.LastError != errOriginStopped.Error() {
+		t.Fatalf("stopped cleanup: %+v", got)
+	}
+
+	os.Remove(called)
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	e.clk.Add(3600)
+	if got := cleanedEvent(t, e, ev); !reachedLanded(got) {
+		t.Fatalf("retried cleanup: %+v", got)
+	}
+	if l := e.lane(id); l.OriginURL != newOrigin {
+		t.Fatalf("the retry didn't verify the rename: origin %s", l.OriginURL)
+	}
+}
+
+// A no-change completion whose origin moved, and gh can't verify it as a
+// rename, goes dead for the captain to restore the remote and redrive.
+func TestNoChangeMovedOriginGoesDead(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.MaxAttempts = 2 })
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	if err := store.SetLaneOrigin(e.sv.S.DB, id, oldOrigin, oldOrigin, e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	git(t, e.repo, "remote", "set-url", "origin", newOrigin)
+	gh := filepath.Join(t.TempDir(), "gh")
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.sv.cfg.Forge = devlane.GH{Bin: gh}
+
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "already done"})
+	var dead []store.Event
+	for range 6 {
+		e.tick()
+		if dead, _ = store.ListEvents(e.sv.S.DB, "dead", id, 10); len(dead) > 0 {
+			break
+		}
+		e.clk.Add(3600)
+	}
+	if len(dead) != 1 || !strings.Contains(dead[0].LastError, "origin in") ||
+		!strings.Contains(dead[0].LastError, "then redrive the delivery") {
+		t.Fatalf("dead %+v", dead)
+	}
+	if l := e.lane(id); l.State == "done" || l.OriginURL != oldOrigin {
+		t.Fatalf("lane %s with origin %s after a moved origin", l.State, l.OriginURL)
+	}
+}
+
+// originRead starts one check per event and answers errDelivering until it
+// ends, without starting another.
+func TestOriginReadWaitsForItsJob(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	id := e.submitQueued("task")
+	_, called := hangOrigin(t, e, id)
+	l := e.lane(id)
+	if _, err := e.sv.originRead(42, l); !errors.Is(err, errDelivering) {
+		t.Fatalf("first read: %v", err)
+	}
+	job := e.sv.deliveries[42]
+	waitFile(t, called)
+	if _, err := e.sv.originRead(42, l); !errors.Is(err, errDelivering) || e.sv.deliveries[42] != job {
+		t.Fatalf("read in flight: %v, job replaced %v", err, e.sv.deliveries[42] != job)
+	}
+	job.cancel()
+	<-job.done
+	if _, err := e.sv.originRead(42, l); !errors.Is(err, errOriginStopped) {
+		t.Fatalf("stopped read: %v", err)
+	}
+	if e.sv.deliveries[42] != nil {
+		t.Fatal("the ended job is still kept")
+	}
+}
+
+// Only a real delivery counts as one. An origin check or a thread reply
+// sharing an event's job doesn't, so set_checks never restarts it.
+func TestOriginCheckIsNotADelivery(t *testing.T) {
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, c := range []struct {
+		job  *deliverJob
+		want bool
+	}{
+		{&deliverJob{lane: "a"}, true},
+		{&deliverJob{lane: "a", originRead: true}, false},
+		{&deliverJob{lane: "a", forgeWrite: true}, false},
+	} {
+		if got := c.job.delivers(); got != c.want {
+			t.Errorf("%+v delivers() = %v, want %v", c.job, got, c.want)
+		}
+		sv := &Supervisor{deliveries: map[int64]*deliverJob{1: c.job}}
+		c.job.cancel, c.job.done = cancel, make(chan struct{})
+		if got := sv.delivering("a"); got != c.want {
+			t.Errorf("%+v: delivering = %v, want %v", c.job, got, c.want)
+		}
 	}
 }

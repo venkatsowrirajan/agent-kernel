@@ -139,7 +139,10 @@ func (sv *Supervisor) originRead(evID int64, l *store.Lane) (string, error) {
 			defer close(job.done)
 			defer cancel()
 			why := sv.originMoved(ctx, &read)
-			job.res.origin = &originResult{why: why, fetch: read.OriginURL, push: read.PushURL, stopped: ctx.Err() != nil}
+			// A check that found origin unmoved, or verified its rename,
+			// stands even if a cancel landed after it ended.
+			job.res.origin = &originResult{why: why, fetch: read.OriginURL, push: read.PushURL,
+				stopped: why != "" && ctx.Err() != nil}
 		}()
 		return "", errDelivering
 	}

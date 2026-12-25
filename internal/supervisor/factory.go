@@ -209,9 +209,15 @@ func (f *factory) Stop(_ context.Context, l *store.Lane, ev lane.Event, eventID 
 }
 
 // Release removes the lane's worktree: once the guards show nothing would be
-// lost, or with force, the branch too.
+// lost, or with force, the branch too. A cleanup leaves the lane's origin
+// checks running: it runs again when its own ends, and stopping them would
+// cut short another cleanup's check, so both fail and retry in lockstep.
 func (f *factory) Release(_ context.Context, l *store.Lane, force bool, eventID int64) (string, error) {
-	f.sv.stopDeliveries(l.ID)
+	if force {
+		f.sv.stopDeliveries(l.ID)
+	} else {
+		f.sv.stopWrites(l.ID)
+	}
 	if err := f.sv.stopPrep(l.ID); err != nil {
 		return "", reject("%v; try again", err)
 	}

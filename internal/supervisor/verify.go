@@ -520,6 +520,18 @@ func (sv *Supervisor) stopDeliveries(id string) {
 	}
 }
 
+// stopWrites stops lane id's deliveries and thread writes, as stopDeliveries
+// does, and waits for them to end. It leaves the lane's origin checks
+// running, since they write nothing.
+func (sv *Supervisor) stopWrites(id string) {
+	for _, job := range sv.deliveries {
+		if job.lane == id && !job.originRead {
+			job.cancel()
+			<-job.done
+		}
+	}
+}
+
 // takeBackDelivery stops lane id's delivery unless it has begun pushing, and
 // reports whether it stopped.
 func (sv *Supervisor) takeBackDelivery(id string) bool {
