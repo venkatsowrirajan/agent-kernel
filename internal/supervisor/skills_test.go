@@ -23,6 +23,15 @@ import (
 // good is the version of tag good at sha, enough to name its clone.
 func good(sha string) skills.Pin { return skills.Pin{Tag: "good", SHA: sha} }
 
+// built reports whether a launch loads the plugin the kernel built in its run
+// dir, holding the pack's implement skill.
+func built(s adapter.LaunchSpec) bool { return builtWith(s, "implement") }
+
+func builtWith(s adapter.LaunchSpec, skill string) bool {
+	_, err := os.Stat(filepath.Join(s.Skills, "skills", skill, "SKILL.md"))
+	return s.Skills == filepath.Join(s.RunDir, skills.PackDir) && err == nil
+}
+
 var skilled = adapter.Caps{HookLiveness: true, CanResume: true, LoadSkills: true}
 
 // A lane takes the pin at its first launch and keeps it: a later pin changes
@@ -38,7 +47,7 @@ func TestLaneKeepsItsSkills(t *testing.T) {
 	id := e.submit("task")
 	e.tick()
 	r1 := e.launches(1)
-	if l := e.lane(id); l.Skills != "good@"+sha || r1.Spec.Skills != skills.PluginDir(e.cfg.Home, good(sha)) {
+	if l := e.lane(id); l.Skills != "good@"+sha || !built(r1.Spec) {
 		t.Fatalf("lane skills %q, spec %q", l.Skills, r1.Spec.Skills)
 	}
 
@@ -51,10 +60,10 @@ func TestLaneKeepsItsSkills(t *testing.T) {
 	e.tick()
 	e.send(CmdRetry, id, Command{})
 	r2 := e.launches(2)
-	if l := e.lane(id); l.Skills != p.Version() || l.SkillsRepo != url || r2.Spec.Skills != r1.Spec.Skills {
+	if l := e.lane(id); l.Skills != p.Version() || l.SkillsRepo != url || !built(r2.Spec) {
 		t.Fatalf("after a re-pin: lane skills %q, spec %q", l.Skills, r2.Spec.Skills)
 	}
-	if _, err := os.Stat(skills.PluginDir(e.cfg.Home, good(sha))); err != nil {
+	if _, err := os.Stat(skills.Dir(e.cfg.Home, good(sha))); err != nil {
 		t.Fatalf("not cloned again: %v", err)
 	}
 }
@@ -76,7 +85,7 @@ func TestUnpinKeepsLaunchedLanes(t *testing.T) {
 	e.declare(r1, worker.Declaration{Kind: worker.Fail, Note: "broke"})
 	e.tick()
 	e.send(CmdRetry, old, Command{})
-	if r := e.launches(2); e.lane(old).Skills != "good@"+sha || r.Spec.Skills != r1.Spec.Skills {
+	if r := e.launches(2); e.lane(old).Skills != "good@"+sha || !built(r.Spec) {
 		t.Fatalf("launched lane after unpin: %q, spec %q", e.lane(old).Skills, r.Spec.Skills)
 	}
 	id := e.submit("task")
@@ -209,7 +218,7 @@ func TestSkillsCloneOffTick(t *testing.T) {
 	e.waitClones()
 	e.tick()
 	if r := e.launches(3); r.Spec.LaneID != pinned || e.lane(pinned).Skills != "good@"+sha ||
-		r.Spec.Skills != skills.PluginDir(e.cfg.Home, good(sha)) {
+		!built(r.Spec) {
 		t.Fatalf("launched %s with %q", r.Spec.LaneID, r.Spec.Skills)
 	}
 }
@@ -265,7 +274,7 @@ func TestSkillsCloneResultStale(t *testing.T) {
 	// A job for another version doesn't refuse the launch.
 	stale(skills.Pin{Repo: url, Tag: "other", SHA: strings.Repeat("3", 40)})
 	e.send(CmdRetry, id, Command{})
-	if r := e.launches(2); r.Spec.Skills != skills.PluginDir(e.cfg.Home, good(sha)) {
+	if r := e.launches(2); !built(r.Spec) {
 		t.Fatalf("lane %q: spec %q", e.lane(id).OutcomeReason, r.Spec.Skills)
 	}
 }
@@ -352,7 +361,7 @@ func TestLegacyPinIgnoresInvalidReviewer(t *testing.T) {
 	id := e.submitReviewed("change")
 	e.tick()
 	r := e.launches(1)
-	if e.lane(id).Skills != p.Version() || r.Spec.Skills != skills.PluginDir(e.cfg.Home, p) {
+	if e.lane(id).Skills != p.Version() || !built(r.Spec) {
 		t.Fatalf("dev version %q, dir %q", e.lane(id).Skills, r.Spec.Skills)
 	}
 	e.declare(r, worker.Declaration{Kind: worker.Fail, Note: "retry"})
@@ -408,12 +417,12 @@ func TestReportSkillsAdapters(t *testing.T) {
 				}
 				e.tick()
 				r := e.launches(1)
-				wantVersion, wantDir := "", ""
+				wantVersion, wantPack := "", false
 				if tag == "reviewer" {
-					wantVersion = p.Version()
-					wantDir = filepath.Join(skills.Dir(e.cfg.Home, p), "plugins", "factory-reviewer")
+					wantVersion, wantPack = p.Version(), true
 				}
-				if l := e.want(id, "running"); l.Skills != wantVersion || r.Spec.Skills != wantDir ||
+				if l := e.want(id, "running"); l.Skills != wantVersion || builtWith(r.Spec, "review") != wantPack ||
+					wantPack == (r.Spec.Skills == "") ||
 					git(t, l.Worktree, "rev-parse", "HEAD") != head || !strings.Contains(r.Spec.Prompt, "at the head of PR #7") {
 					t.Fatalf("lane %+v, skills %q", l, r.Spec.Skills)
 				}
@@ -430,7 +439,7 @@ func TestReportSkillsAdapters(t *testing.T) {
 					t.Fatalf("isolation:\n%s", script)
 				}
 				if isolated {
-					if !strings.Contains(string(script), wantDir) {
+					if !strings.Contains(string(script), r.Spec.Skills) {
 						t.Fatalf("missing plugin:\n%s", script)
 					}
 					settings, err := os.ReadFile(filepath.Join(workerHome, "settings.json"))
@@ -464,7 +473,7 @@ func TestReportSkillsAdapters(t *testing.T) {
 				e.declare(r, worker.Declaration{Kind: worker.Fail, Note: "retry"})
 				e.tick()
 				e.send(CmdRetry, id, Command{})
-				if r := e.launches(2); e.lane(id).Skills != wantVersion || r.Spec.Skills != wantDir {
+				if r := e.launches(2); e.lane(id).Skills != wantVersion || builtWith(r.Spec, "review") != wantPack || wantPack == (r.Spec.Skills == "") {
 					t.Fatalf("retry version %q, dir %q", e.lane(id).Skills, r.Spec.Skills)
 				}
 			})
@@ -511,7 +520,7 @@ func TestReviewerSkillsLogin(t *testing.T) {
 						t.Fatalf("lane %+v", l)
 					}
 				} else if r := e.launches(launches); l.Skills != p.Version() ||
-					r.Spec.Skills != filepath.Join(skills.Dir(e.cfg.Home, p), "plugins", "factory-reviewer") {
+					!builtWith(r.Spec, "review") {
 					t.Fatalf("lane skills %q, dir %q", l.Skills, r.Spec.Skills)
 				}
 			})

@@ -1,6 +1,18 @@
 # Worker skills pack
 
-Workers load no skills pack until you pin one. With no pin, a worker starts with your own Claude Code or Copilot CLI setup, and `ak show` prints `skills none`. Once you pin a tag, new dev lanes load `plugins/factory-worker` in a worker home of their own. Report and review lanes load `plugins/factory-reviewer` from the same pin when it exists. Older pins without that dir, including v0.1.0, still work. Their report and review lanes use your own setup and record `none`. Judge lanes load no pack.
+Workers load no skills pack until you pin one. With no pin, a worker starts with your own Claude Code or Copilot CLI setup, and `ak show` prints `skills none`. Once you pin a tag, each launch builds a plugin for its lane's role from the pin and loads it in a worker home of its own. Dev lanes get the `dev` role. Report and review lanes get the `review` role when the pin has it. Older pins without it, including v0.1.0, still work. Their report and review lanes use your own setup and record `none`. Judge lanes load no pack.
+
+## Roles and the built plugin
+
+A pack lists its roles in `registry.json`. Each role names the skills it carries:
+
+```
+"roles": {"dev": {"skills": ["implement", "pr-fix", ...]}, "review": {...}, "captain": {...}}
+```
+
+Each launch copies the role's skill dirs from the checked clone into `<run>/pack/skills/<name>/` and writes the kernel's own `<run>/pack/.claude-plugin/plugin.json`, named `factory` whatever the role. So a worker invokes a skill as `factory:implement`. A skill's dir is `skills/<name>/` in the clone, or, in a pack that still keeps skills in plugins (v0.3.x), `plugins/<plugin>/skills/<name>/` for the plugin its registry entry names. Nothing else in the pack comes along: no hooks, agents, commands or `.mcp.json`. Skill names must match `[a-z0-9-]`. Every path is checked with `lstat`, and a symlink, or anything but a dir or a regular file, refuses the build.
+
+A pack with no roles in `registry.json` is a legacy pack. Its roles map to its plugins: `dev` to `factory-worker`, `review` to `factory-reviewer` when present, and `captain` to `factory-captain`. The role's skills are the dirs in `plugins/<plugin>/skills/` that hold a `SKILL.md`, copied the same way.
 
 ## Pinning
 
@@ -13,9 +25,9 @@ ak skills unpin
 
 From chat, the captain tool `pin_skills` does the same, with `tag` and an optional `repo`. With no tag it reports the pin, and with `unpin: true` it clears it. The default repo is https://github.com/venkatsowrirajan/software-factory-skills. A `repo` that is a local path is saved as an absolute path, since the supervisor runs git from another dir. A URL is saved as given.
 
-A pin resolves the tag to a commit with `git ls-remote`, clones that commit to `$AK_HOME/skills/<tag>-<sha12>`, named by the tag and the first 12 characters of the commit so two versions of one tag never share a dir, and checks that `plugins/factory-worker/skills/*/SKILL.md` exists, each with a `name` and a `description`. If `plugins/factory-reviewer` exists, it must also have skills with valid frontmatter. Its absence is allowed. The pin is saved only if those checks pass. It lives in the store's meta table as `skills_pin`, with `reviewer` set to `present` or `absent`. Known worker-only pins need no clone access for report and review launches, even if the clone is missing or changed. Older pin records without that field still need the clone inspected.
+A pin resolves the tag to a commit with `git ls-remote`, clones that commit to `$AK_HOME/skills/<tag>-<sha12>`, named by the tag and the first 12 characters of the commit so two versions of one tag never share a dir, and checks that the `dev` role has skills, each with a `SKILL.md` that has a `name` and a `description`. If the pack has a `review` role, it must pass the same checks. Its absence is allowed. The pin is saved only if those checks pass. It lives in the store's meta table as `skills_pin`, with `reviewer` set to `present` or `absent`. Known worker-only pins need no clone access for report and review launches, even if the clone is missing or changed. Older pin records without that field still need the clone inspected.
 
-An existing clone is used only if it holds the pinned commit and `git status --porcelain --ignored` shows nothing in it: no modified, untracked or ignored files. Workers load whatever is in that dir, so the kernel doesn't trust a changed clone and doesn't overwrite it either. A launch then validates only the plugin it loads. Legacy pins without reviewer metadata treat an unfinished reviewer plugin as absent, so dev, report and review lanes still launch. Reports and reviews record `none`. File access errors still refuse the launch. New pins and lanes that recorded a reviewer version require a valid plugin. A pin or a launch that uses a changed clone is refused with the dir and the files it found. Move the dir aside, and the next pin or launch that needs it clones it again.
+An existing clone is used only if it holds the pinned commit and `git status --porcelain --ignored` shows nothing in it: no modified, untracked or ignored files. Workers load whatever is in that dir, so the kernel doesn't trust a changed clone and doesn't overwrite it either. A launch then validates only the role it loads. Legacy pins without reviewer metadata treat an unfinished review role as absent, so dev, report and review lanes still launch. Reports and reviews record `none`. File access errors still refuse the launch. New pins and lanes that recorded a reviewer version require a valid review role. A pin or a launch that uses a changed clone is refused with the dir and the files it found. Move the dir aside, and the next pin or launch that needs it clones it again.
 
 A supervisor started by an ak from before skills would launch every worker without the pack. So a pin is refused while one is running, with advice to restart it with this ak first. Reviewer support has a separate capability: a dev-only supervisor can't accept a reviewer pin or take over while one is set, or while an open report or review lane has a recorded skills version. Pins without reviewer metadata also require this capability at takeover, since their contents are unknown. A known worker-only pin still works with a dev-only supervisor. An ak from before all skills support can't take over while any pin is set or an open lane has a skills version.
 
@@ -67,7 +79,7 @@ Lanes are picked by when they were created, and an older lane can go wrong later
 
 ## Copilot CLI workers
 
-A Copilot worker with a pack runs with `COPILOT_HOME=$AK_HOME/worker-home/copilot` and its lane's plugin passed with `--plugin-dir`, next to the run's hook plugin. Dev lanes load `factory-worker`. Report and review lanes load `factory-reviewer` when the pin has it, with the same `disabledSkills` and `ignoredSkillsLocations` below. Report lanes keep their PR checkout and context. The worker home is isolated from your own Copilot home, but shared between workers, so a resume finds its session. If your `COPILOT_HOME` is the worker home by another path, such as a symlink to it or in a parent, the launch is refused and your files aren't touched.
+A Copilot worker with a pack runs with `COPILOT_HOME=$AK_HOME/worker-home/copilot` and its lane's plugin passed with `--plugin-dir`, next to the run's hook plugin. Dev lanes load the `dev` role's built plugin. Report and review lanes load the `review` role's when the pin has it, with the same `disabledSkills` and `ignoredSkillsLocations` below. Report lanes keep their PR checkout and context. The worker home is isolated from your own Copilot home, but shared between workers, so a resume finds its session. If your `COPILOT_HOME` is the worker home by another path, such as a symlink to it or in a parent, the launch is refused and your files aren't touched.
 
 On each launch the adapter copies three keys from your `config.json` into the worker home's: `authTokens`, `loggedInUsers` and `lastLoggedInUser`. That's the login `copilot login` stores in the file. Keys the worker's Copilot wrote there itself stay. The file is written with mode 0600. A login held in the system keychain instead wasn't tried. Variable logins (`COPILOT_GITHUB_TOKEN`) and the `gh` fallback don't depend on `COPILOT_HOME`, so they work unchanged.
 
@@ -90,13 +102,13 @@ Copilot's memory belongs to the GitHub account, not the home, so a separate `COP
 
 ## Claude Code workers
 
-A Claude worker with a pack runs with `CLAUDE_CONFIG_DIR=$AK_HOME/worker-home/claude` and these extra flags, using `factory-reviewer` instead of `factory-worker` for report and review lanes:
+A Claude worker with a pack runs with `CLAUDE_CONFIG_DIR=$AK_HOME/worker-home/claude` and these extra flags, where `<run>/pack` holds the lane's role built as above:
 
 ```
-claude --setting-sources user --plugin-dir <pack>/plugins/factory-worker --mcp-config <run>/mcp.json --strict-mcp-config ...
+claude --setting-sources user --plugin-dir <run>/pack --mcp-config <run>/mcp.json --strict-mcp-config ...
 ```
 
-The worker home is isolated from your own config dir, but shared between workers, the same as Copilot's. Report and review lanes get the same `--setting-sources user`, `disableBundledSkills` and login checks as dev lanes. Report lanes keep their PR checkout and context. A pin without `factory-reviewer` leaves report and review launches unchanged, with no isolated config dir or extra flags. A `CLAUDE_CONFIG_DIR` that is the worker home by another path is refused the same way.
+The worker home is isolated from your own config dir, but shared between workers, the same as Copilot's. Report and review lanes get the same `--setting-sources user`, `disableBundledSkills` and login checks as dev lanes. Report lanes keep their PR checkout and context. A pin without a `review` role leaves report and review launches unchanged, with no isolated config dir or extra flags. A `CLAUDE_CONFIG_DIR` that is the worker home by another path is refused the same way.
 
 `--setting-sources user` reads settings from the worker home and the run's `--settings` file only, so a worktree's `.claude/settings.json` and its project skills stay out. Your `CLAUDE.md`, plugins, hooks and skills live in your own config dir, so they stay out too.
 

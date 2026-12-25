@@ -18,11 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
-	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -32,9 +29,10 @@ const DefaultRepo = "https://github.com/venkatsowrirajan/software-factory-skills
 // MetaKey holds the current pin in meta, as JSON.
 const MetaKey = "skills_pin"
 
-// Plugin is the plugin in the pack that workers load.
+// Plugin is the legacy plugin that dev lanes load from a pack with no roles.
 const Plugin = "factory-worker"
 
+// ReviewerPlugin is the legacy plugin that report and review lanes load.
 const ReviewerPlugin = "factory-reviewer"
 
 // Reviewer presence is recorded at pin time. Empty means an older pin did
@@ -43,17 +41,6 @@ const (
 	ReviewerPresent = "present"
 	ReviewerAbsent  = "absent"
 )
-
-// LanePlugin maps lane kinds to plugins. Judges load no pack.
-func LanePlugin(kind string) string {
-	switch kind {
-	case lane.KindDev:
-		return Plugin
-	case lane.KindReport, lane.KindReview:
-		return ReviewerPlugin
-	}
-	return ""
-}
 
 // Pin is a tag of the pack's repo and the commit it pointed at when pinned.
 type Pin struct {
@@ -87,40 +74,50 @@ func Dir(home string, p Pin) string {
 	return filepath.Join(home, "skills", p.Tag+"-"+p.SHA[:min(12, len(p.SHA))])
 }
 
-// PluginDir is the worker plugin inside a version's clone.
-func PluginDir(home string, p Pin) string { return filepath.Join(Dir(home, p), "plugins", Plugin) }
-
-// LaneDir selects and validates a plugin from a checked clone. Legacy pins
-// with no valid reviewer plugin return no pack for report and review lanes.
-// requireReviewer preserves a reviewer version recorded by an earlier run.
-func LaneDir(home string, p Pin, kind string, requireReviewer bool) (string, error) {
-	plugin := LanePlugin(kind)
-	if plugin == "" {
+// LaneRole selects and validates the role a lane loads from a checked clone.
+// Legacy pins with no valid reviewer return no role for report and review
+// lanes. requireReviewer preserves a reviewer version recorded by an earlier run.
+func LaneRole(home string, p Pin, kind string, requireReviewer bool) (string, error) {
+	role := KindRole(kind)
+	if role == "" {
 		return "", nil
 	}
 	reviewer := p.Reviewer
 	if requireReviewer {
 		reviewer = ReviewerPresent
 	}
-	dir := filepath.Join(Dir(home, p), "plugins", plugin)
-	if plugin == ReviewerPlugin {
+	dir := Dir(home, p)
+	if role == RoleReview {
 		if reviewer == ReviewerAbsent {
 			return "", nil
 		}
-		if _, err := os.Stat(dir); os.IsNotExist(err) && reviewer != ReviewerPresent {
+		has, err := HasRole(dir, role)
+		if err != nil {
+			return "", unavailable(p, err)
+		}
+		if !has && reviewer != ReviewerPresent {
 			return "", nil
-		} else if err != nil {
-			return "", err
 		}
 	}
-	if err := validatePlugin(Dir(home, p), p.Tag, plugin); err != nil {
+	if err := validateRole(dir, p.Tag, role); err != nil {
 		var invalid invalidPluginError
-		if plugin == ReviewerPlugin && reviewer == "" && errors.As(err, &invalid) {
+		if role == RoleReview && reviewer == "" && errors.As(err, &invalid) {
 			return "", nil
 		}
 		return "", unavailable(p, err)
 	}
-	return dir, nil
+	return role, nil
+}
+
+// LaneDir builds the plugin a lane's run loads into runDir/PackDir and
+// returns its path, or "" when the lane loads no pack.
+func LaneDir(home string, p Pin, kind string, requireReviewer bool, runDir string) (string, error) {
+	role, err := LaneRole(home, p, kind, requireReviewer)
+	if err != nil || role == "" {
+		return "", err
+	}
+	dst := filepath.Join(runDir, PackDir)
+	return dst, Build(home, p, role, dst)
 }
 
 // Current reads the pin; ok is false when none is set.
@@ -148,7 +145,7 @@ func PinTag(q store.Q, home, repo, tag string) (Pin, error) {
 }
 
 // Fetch resolves tag in repo ("" is DefaultRepo), clones it if this home has
-// no clone yet and checks it holds the worker plugin. It saves nothing.
+// no clone yet and checks it holds the dev role. It saves nothing.
 func Fetch(home, repo, tag string) (Pin, error) {
 	if repo == "" {
 		repo = DefaultRepo
@@ -169,10 +166,10 @@ func Fetch(home, repo, tag string) (Pin, error) {
 		return Pin{}, err
 	}
 	p.Reviewer = ReviewerAbsent
-	if _, err := os.Stat(filepath.Join(Dir(home, p), "plugins", ReviewerPlugin)); err == nil {
-		p.Reviewer = ReviewerPresent
-	} else if !os.IsNotExist(err) {
+	if has, err := HasRole(Dir(home, p), RoleReview); err != nil {
 		return Pin{}, err
+	} else if has {
+		p.Reviewer = ReviewerPresent
 	}
 	return p, nil
 }
@@ -311,8 +308,8 @@ func cloneCommit(ctx context.Context, tmp string, p Pin) error {
 }
 
 // check confirms an existing clone holds p's commit, with nothing changed,
-// added or left in its tree. Pinning also validates both plugins. Launches
-// validate only the selected plugin, after any shared clone job finishes.
+// added or left in its tree. Pinning also validates both lane roles. Launches
+// validate only the selected role, after any shared clone job finishes.
 func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 	head, err := runCtx(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
@@ -340,72 +337,20 @@ func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 	return nil
 }
 
-// validate requires the worker plugin and checks the reviewer plugin when present.
+// validate requires the dev role and checks the review role when present.
 func validate(dir, tag string) error {
-	if err := validatePlugin(dir, tag, Plugin); err != nil {
+	if err := validateRole(dir, tag, RoleDev); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(dir, "plugins", ReviewerPlugin)); os.IsNotExist(err) {
-		return nil
-	} else if err != nil {
+	if has, err := HasRole(dir, RoleReview); err != nil || !has {
 		return err
 	}
-	return validatePlugin(dir, tag, ReviewerPlugin)
+	return validateRole(dir, tag, RoleReview)
 }
 
 type invalidPluginError string
 
 func (e invalidPluginError) Error() string { return string(e) }
-
-func validatePlugin(dir, tag, plugin string) error {
-	skills := filepath.Join(dir, "plugins", plugin, "skills")
-	empty := invalidPluginError(fmt.Sprintf("tag %s has no skills in plugins/%s/skills", tag, plugin))
-	info, err := os.Stat(skills)
-	if os.IsNotExist(err) {
-		return empty
-	} else if err != nil {
-		return err
-	} else if !info.IsDir() {
-		return empty
-	}
-	entries, err := os.ReadDir(skills)
-	if err != nil {
-		return err
-	}
-	found := false
-	for _, entry := range entries {
-		p := filepath.Join(skills, entry.Name())
-		info, err := os.Stat(p)
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			continue
-		}
-		p = filepath.Join(p, "SKILL.md")
-		if _, err := os.Lstat(p); os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		found = true
-		rest, ok := bytes.CutPrefix(b, []byte("---\n"))
-		fm, _, closed := bytes.Cut(rest, []byte("\n---\n"))
-		var meta struct{ Name, Description string }
-		if !ok || !closed || yaml.Unmarshal(fm, &meta) != nil || meta.Name == "" || meta.Description == "" {
-			rel, _ := filepath.Rel(dir, p)
-			return invalidPluginError(fmt.Sprintf("tag %s: %s has no frontmatter with a name and a description", tag, rel))
-		}
-	}
-	if !found {
-		return empty
-	}
-	return nil
-}
 
 // resolve finds the commit tag points at in repo, peeling an annotated tag.
 func resolve(repo, tag string) (string, error) {
