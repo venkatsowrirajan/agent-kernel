@@ -28,6 +28,8 @@ a.back{display:inline-flex;align-items:center;min-height:44px;font-weight:600;te
 .toolbar.lanehead{margin:0 0 8px}
 /* The bar comes last in the lane page's HTML and sticks to the bottom of
    the screen while the page above it scrolls, so its buttons stay in reach. */
+/* The sticky bar covers the bottom of the screen, so a focused control or an anchor target scrolls in above it. The bar is up to 108 px tall where it wraps. */
+html:has(.actionbar){scroll-padding-bottom:130px}
 .actionbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 4px;position:sticky;bottom:0;z-index:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .actionbar .small{flex-basis:100%}
 ol.events{list-style:none;margin:6px 0 0;padding:0}

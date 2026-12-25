@@ -74,8 +74,8 @@ button.chip[aria-pressed=true]{border-color:var(--accent);background:#e8edfd;col
 .dc .sum .go{justify-self:end}
 .bar.risk{font-size:13px;justify-self:end;white-space:nowrap}
 button.tog,button.gtog{width:100%;justify-content:flex-start;gap:6px;padding:0;border:0;background:none;text-align:left;color:var(--ink);font:inherit;font-weight:650;line-height:1.3}
-button.tog::before,button.gtog::before{content:"▸" / "";color:var(--mute)}
-button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾" / ""}
+button.tog::before,button.gtog::before{content:"▸";content:"▸" / "";color:var(--mute)}
+button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾";content:"▾" / ""}
 button.tog:focus-visible,button.gtog:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 /* Above the phone breakpoint the header is sticky, so every in-page link's target scrolls in below it.
    Below about 1240 px the header wraps to two rows (95 px), above that it is one row (57 px).
@@ -223,7 +223,7 @@ td a:not(.btn){display:inline-block;line-height:44px}
  .hide-sm{display:none}
  table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
  /* In-text links get a 44 px tall hit area without changing the line */
- .banner a,.note a{padding:15px 0}
+ .banner a{padding:15px 0}
  /* The mock frames clip overflow, so their banner leaves room for the link's padding */
  .frame .banner{padding-bottom:16px}
  /* Links in a wrapping meta line get a 44 px tall line of their own height, so a padded link never covers the line above */

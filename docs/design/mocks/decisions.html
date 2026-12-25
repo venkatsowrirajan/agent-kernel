@@ -113,7 +113,7 @@
   <div class="meta">claude · branch <code>ak/l6b2d18</code> · worktree present</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l6b2d18</code> and its worktree</span>
-    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> checks passed and the reviewer approved 5b1c9e0</span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-md"><i></i><i></i><i></i></span><b>medium</b> checks passed on 5b1c9e0, and with no PR there's no <code>review-pr</code> review</span>
   </div>
   <ul class="opts">
     <li class="opt"><div class="body">Discard the lane
@@ -162,7 +162,7 @@
   <p class="small">Hypothetical: drawn on a done lane with follow off, which gets a PR review only if the PR review lane may run without following (c), and PR reads only with <code>judge.forge</code>. Under the recommended answers to (c) and (f) this card would sit on a following lane instead, and read the same apart from its meta line and a line saying "the kernel is still following this PR", as (b) recommends.</p>
   <div class="bars">
     <span class="bar flat"><span class="lbl">Risk</span>you merge on GitHub · outward-facing</span>
-    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> checks passed and the reviewer approved 3f9c1e2, and its PR is green · <span class="read">PR read 1m ago</span></span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> checks passed, the <code>review-pr</code> review of 3f9c1e2 came back clean, and its PR is green · <span class="read">PR read 1m ago</span></span>
   </div>
   <ul class="opts">
     <li class="opt rec"><div class="body">Review the diff, then merge it on GitHub <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
@@ -300,22 +300,19 @@ FAIL	mai/loader	1.84s</blockquote>
 <p class="small">This lane is outside the shared snapshot, so the counts above don't include it.</p>
 <div class="variants">
 <article class="card blocking" id="question:4422" aria-labelledby="t-k1">
-  <div class="kind">Kernel question · review limit · blocked 15m</div>
+  <div class="kind">Kernel question · diff size · blocked 15m</div>
   <h3 class="title" id="t-k1"><a href="lanes.html#lane">Split the scheduler loop</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">lf0a1b2</a> · agent-kernel · claude · 5 of 5 review rounds used · head 2d7e9a4</div>
+  <div class="meta"><a class="lid" href="lanes.html#lane">lf0a1b2</a> · agent-kernel · claude · head 2d7e9a4 · 1240 changed lines in 14 files, limit 1000</div>
   <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers past open blocking review findings</span>
-    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> a blocking review finding is open on 2d7e9a4</span>
+    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers a change over the repo's diff limit</span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-md"><i></i><i></i><i></i></span><b>medium</b> checks passed on 2d7e9a4, no PR review yet</span>
   </div>
-  <blockquote class="untrusted" data-who="reviewer's open blocking finding">tick.go:212 holds the store lock across the forge call.</blockquote>
   <fieldset class="kopts"><legend class="sr">Your answer</legend>
   <ul class="opts">
-    <li class="opt rec"><div class="body krow"><label><input type="radio" name="k1" checked> Give it N more rounds</label><input type="number" class="n" name="k1n" value="2" min="1" max="9" aria-label="N, the number of more rounds"> <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
-      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts more review rounds</span><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> no evidence about this choice</span></span></div></li>
-    <li class="opt"><label class="body krow"><input type="radio" name="k1"> Ship anyway
-      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers past open blocking review findings</span></span></label></li>
-    <li class="opt"><label class="body krow"><input type="radio" name="k1"> Fail the lane
-      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> ends the lane as failed</span></span></label></li>
+    <li class="opt rec"><label class="body krow"><input type="radio" name="k1" checked> Split <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
+      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts another full run to cut the change down</span><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> no evidence about this choice</span></span></label></li>
+    <li class="opt"><label class="body krow"><input type="radio" name="k1"> Deliver anyway
+      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers a change over the repo's diff limit</span></span></label></li>
   </ul></fieldset>
   <div class="actions"><button class="primary">Answer</button></div>
   <p class="note">A kernel question takes only its own options, so it has no text box. The judge never sees a kernel question, so its pick is always the kernel rule's.</p>
