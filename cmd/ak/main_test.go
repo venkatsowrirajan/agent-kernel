@@ -507,7 +507,8 @@ func TestDoctorQualityFloor(t *testing.T) {
 
 	out, errOut, code := ak(t, env, "", "doctor")
 	if code != 0 || !strings.Contains(out, "warn  quality floor        repo floorless (") ||
-		!strings.Contains(out, "review is off for this repo's lanes; no checks are saved and none are detected in the checkout") ||
+		!strings.Contains(out, "review is off for this repo's lanes; "+
+			"no checks are saved and none are detected in the checkout, so each lane parks to ask before it delivers") ||
 		!strings.Contains(out, " -review on; ak checks -repo ") {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
@@ -755,8 +756,11 @@ func TestChecksCLI(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
+	// The quality floor: a lane with no checks asks, unless the repo turns
+	// them off. Review stays off unless asked for.
 	if out, _, code := ak(t, env, "", "checks", "-repo", repo); code != 0 || !strings.Contains(out, "saved setting: none") ||
-		!strings.Contains(out, "no checks (none detected)") {
+		!strings.Contains(out, "no checks (none detected), so the lane asks the captain before it delivers") ||
+		!strings.Contains(out, "review: off, except for lanes that ask for one") {
 		t.Fatalf("checks: code %d\n%s", code, out)
 	}
 	out, _, code := ak(t, env, "", "checks", "-repo", repo, "-set", "make test", "-set", "make lint", "-timeout", "5")

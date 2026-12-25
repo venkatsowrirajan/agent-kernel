@@ -36,6 +36,13 @@ type ReviewRound struct {
 	Reason   string    `json:"reason,omitempty"`
 }
 
+// ChecksGate is the no-checks gate's state on a lane. Pending is set while
+// the captain's question about delivering Head with no checks is open.
+type ChecksGate struct {
+	Pending bool   `json:"pending,omitempty"`
+	Head    string `json:"head,omitempty"`
+}
+
 // SizeGate is the diff-size gate's state on a lane. Pending is set while the
 // captain's question about Head, of Lines changed lines in Files files, is
 // open. Allowed is the most changed lines the captain let through; a later

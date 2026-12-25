@@ -98,6 +98,15 @@ func git(t *testing.T, dir string, args ...string) {
 // worker asks a question when the task says ASK FIRST, does nothing when it
 // says HANG, reports no change needed when it says ALREADY DONE, reports
 // findings on a report lane, and otherwise commits a file and reports complete.
+// unregister drops the registration kernelAd gives its repo, for a test of
+// registering it or of a repo with no settings.
+func unregister(t *testing.T, s *store.Store) {
+	t.Helper()
+	if err := store.DeleteRepo(s.DB, "repo"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func kernel(t *testing.T) (home, repo string, s *store.Store) {
 	home, repo, s, _ = kernelAd(t)
 	return
@@ -134,6 +143,11 @@ func kernelAd(t *testing.T) (home, repo string, s *store.Store, ad *stub.Adapter
 	fg.mu.Lock()
 	fg.s = sv.S
 	fg.mu.Unlock()
+	// The fixture repo has no checks, and the tests before the quality floor
+	// expect its lanes to land unchecked and unreviewed: below the floor.
+	if err := devlane.SaveRepoConfig(sv.S, 1, repo, devlane.RepoConfig{NoChecks: true, NoReview: true}); err != nil {
+		t.Fatal(err)
+	}
 	var blockedOnce sync.Once
 	workerDone := make(chan struct{})
 	ad.Behave = func(r *stub.Run) {

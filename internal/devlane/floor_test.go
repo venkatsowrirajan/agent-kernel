@@ -35,23 +35,27 @@ func TestFloorGaps(t *testing.T) {
 		want []string // "reason => fix"
 	}{
 		{name: "meets", rc: RepoConfig{Review: true}, dir: mk},
+		// Review is off by default, so a repo with no settings is below that half.
+		{name: "review off by default", dir: mk, want: []string{
+			"review is off for this repo's lanes => ak checks -repo '" + mk + "' -review on"}},
 		{name: "saved", rc: RepoConfig{Review: true, Checks: []string{"true"}}, dir: bare},
 		{name: "nothing", dir: bare, want: []string{
 			"review is off for this repo's lanes => ak checks -repo " + bare + " -review on",
-			"no checks are saved and none are detected in the checkout => ak checks -repo " + bare + " -set CMD"}},
+			"no checks are saved and none are detected in the checkout, so each lane parks to ask before it delivers => ak checks -repo " + bare + " -set CMD"}},
+		{name: "review off", rc: RepoConfig{NoReview: true}, dir: mk, want: []string{
+			"review is off for this repo's lanes => ak checks -repo '" + mk + "' -review on"}},
 		{name: "off detectable", rc: RepoConfig{Review: true, NoChecks: true}, dir: mk, want: []string{
 			"checks are turned off for this repo => ak checks -repo '" + mk + "' -auto"}},
 		{name: "off nothing to detect", rc: RepoConfig{Review: true, NoChecks: true}, dir: bare, want: []string{
 			"checks are turned off for this repo => ak checks -repo " + bare + " -set CMD"}},
 		{name: "detected tool missing", rc: RepoConfig{Review: true}, dir: gomod, want: []string{
-			"no checks would run => ak checks -repo " + gomod + " -set CMD",
-			"go.mod found but go is not on PATH, so it is not checked => put the tool on the supervisor's PATH, or ak checks -repo " + gomod + " -set CMD"}},
+			"go.mod found but go is not on PATH, so its checks fail => put go on the supervisor's PATH, or ak checks -repo " + gomod + " -set CMD"}},
 		{name: "detected tool missing, others run", rc: RepoConfig{Review: true}, dir: mixed, want: []string{
-			"go.mod found but go is not on PATH, so it is not checked => put the tool on the supervisor's PATH"}},
+			"go.mod found but go is not on PATH, so its checks fail => put go on the supervisor's PATH"}},
 		{name: "saved tool missing, others run", rc: RepoConfig{Review: true, Checks: []string{"true", "ak-no-such-tool test"}}, dir: bare, want: []string{
-			"check `ak-no-such-tool test` can't run: ak-no-such-tool is not on PATH => put ak-no-such-tool on the supervisor's PATH"}},
+			"check `ak-no-such-tool test` can't run: ak-no-such-tool is not on PATH, so the checks fail => put ak-no-such-tool on the supervisor's PATH"}},
 		{name: "saved tool missing, none run", rc: RepoConfig{Review: true, Checks: []string{"ak-no-such-tool test"}}, dir: bare, want: []string{
-			"check `ak-no-such-tool test` can't run: ak-no-such-tool is not on PATH => put ak-no-such-tool on the supervisor's PATH, or ak checks -repo " + bare + " -set CMD"}},
+			"check `ak-no-such-tool test` can't run: ak-no-such-tool is not on PATH, so the checks fail => put ak-no-such-tool on the supervisor's PATH, or ak checks -repo " + bare + " -set CMD"}},
 	}
 	for _, c := range cases {
 		var got []string

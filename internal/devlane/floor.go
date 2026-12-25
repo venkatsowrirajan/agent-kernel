@@ -13,7 +13,10 @@ type FloorGap struct {
 // FloorGaps reports how the settings rc of the repo checked out at dir fall
 // below the quality floor, judging a lane that has no settings of its own by
 // what Resolve picks for it. Tools are looked up on this process's PATH.
-// Nothing is enforced: it is for reporting before the floor is.
+//
+// The kernel holds part of the floor: a lane with no checks parks before it
+// delivers, and a check whose tool is missing fails. Review off and checks
+// turned off for the repo still work, below it.
 func FloorGaps(rc RepoConfig, dir string) []FloorGap {
 	cmd := "ak checks -repo " + ShellQuote(dir)
 	set := cmd + " -set CMD"
@@ -31,10 +34,8 @@ func FloorGaps(rc RepoConfig, dir string) []FloorGap {
 			fix = cmd + " -auto"
 		}
 		gaps = append(gaps, FloorGap{"checks are turned off for this repo", fix})
-	case len(p.Checks) == 0 && len(p.Notes) > 0:
-		gaps = append(gaps, FloorGap{"no checks would run", set})
 	case len(p.Checks) == 0:
-		gaps = append(gaps, FloorGap{"no checks are saved and none are detected in the checkout", set})
+		gaps = append(gaps, FloorGap{"no checks are saved and none are detected in the checkout, so each lane parks to ask before it delivers", set})
 	}
 	// -set replaces the whole list, so it is offered for a missing tool only
 	// when no other check would still run.
@@ -44,8 +45,14 @@ func FloorGaps(rc RepoConfig, dir string) []FloorGap {
 		}
 		return "put " + tool + " on the supervisor's PATH, or " + set
 	}
-	for _, n := range p.Notes {
-		gaps = append(gaps, FloorGap{n, pathFix("the tool", len(p.Checks) > 0)})
+	missing := map[string]bool{}
+	for _, m := range p.Missing {
+		for _, c := range m.Commands {
+			missing[c] = true
+		}
+	}
+	for _, m := range p.Missing {
+		gaps = append(gaps, FloorGap{m.Note(), pathFix(m.Tool, len(missing) < len(p.Checks))})
 	}
 	if !rc.NoChecks {
 		missing := make([]string, len(rc.Checks))
@@ -56,7 +63,7 @@ func FloorGaps(rc RepoConfig, dir string) []FloorGap {
 		}
 		for i, c := range rc.Checks {
 			if t := missing[i]; t != "" {
-				gaps = append(gaps, FloorGap{fmt.Sprintf("check `%s` can't run: %s is not on PATH", c, t),
+				gaps = append(gaps, FloorGap{fmt.Sprintf("check `%s` can't run: %s is not on PATH, so the checks fail", c, t),
 					pathFix(t, working)})
 			}
 		}

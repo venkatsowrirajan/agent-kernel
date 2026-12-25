@@ -528,6 +528,9 @@ func newDemo(t *testing.T, extraEnv ...string) *demo {
 	d.run("git", "-C", d.repo, "remote", "add", "origin", d.origin)
 	d.run("git", "-C", d.repo, "push", "-q", "-u", "origin", "main")
 	d.run("git", "-C", d.repo, "remote", "set-head", "origin", "main")
+	// fake-claude can't review, and the repo has no checks: below the
+	// quality floor, so its lanes deliver without asking.
+	d.run(d.bin, "checks", "-repo", d.repo, "-off", "-review", "off")
 	return d
 }
 

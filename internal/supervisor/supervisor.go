@@ -193,6 +193,9 @@ type Supervisor struct {
 	// beforePush, if set, runs in a delivery job just before it pushes; tests
 	// stall it there.
 	beforePush func(ctx context.Context, laneID string)
+	// beforeDeliver, if set, runs first in a delivery job; tests stall it
+	// there.
+	beforeDeliver func(ctx context.Context, laneID string)
 	// beforeClone, if set, runs in a skills clone job before it clones; tests
 	// stall it there.
 	beforeClone func(ctx context.Context)
@@ -204,8 +207,11 @@ type Supervisor struct {
 	// preps are worktrees being made for queued lanes, by lane id; touched
 	// only by the tick (and Close after it). prepUntil is when the current
 	// launch pass stops waiting for them.
-	preps        map[string]*prepJob
-	prepUntil    time.Time
+	preps     map[string]*prepJob
+	prepUntil time.Time
+	// originChecks caches verified repo renames. Deliveries read it off the
+	// tick, so originMu guards it.
+	originMu     sync.Mutex
 	originChecks map[originCheckKey]originCheck
 	// beforePrep, if set, runs in a prep job before it touches git; tests
 	// stall it there.

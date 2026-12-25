@@ -116,7 +116,7 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 		return nil, err
 	}
 	checkReview := hasReviewer(*c) || (c.Kind == "" || c.Kind == lane.KindDev) &&
-		c.Review != ReviewOff && (c.Review == ReviewOn || rc.Review)
+		c.Review != ReviewOff && (c.Review == ReviewOn || rc.ReviewOn())
 	d.resolveLaunch(c, rc)
 	if err := ValidateHarnessModel(c.Harness, c.Model); err != nil {
 		return nil, err

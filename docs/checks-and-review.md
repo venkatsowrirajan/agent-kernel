@@ -6,7 +6,9 @@ A dev lane's work has to pass the repo's checks before the kernel delivers it. W
 
 1. The lane's own, from `submit_task` (`checks`, or `skip_checks` for none) or `set_lane_checks`.
 2. The repo's, saved with `repo_checks` or `ak checks`. They live in the repo registry in `$AK_HOME/ak.db` (see [repos](repos.md)), so a worker's commits can't change them. A worker runs as you, though, so it could still edit that database.
-3. What the kernel finds at the top of the worktree. A Makefile with `test` or `lint` targets gives `make test` and `make lint`, and nothing else is looked at. Without one, a `go.mod` gives `go vet ./...` and `go test ./...`, `package.json` gives its `test` and `lint` scripts (run with npm, pnpm, yarn or bun, going by the lockfile), and ruff config gives `ruff check .`. Pytest config gives `uv run pytest -q` next to a `uv.lock`, `poetry run pytest -q` next to a `poetry.lock`, and plain `pytest -q` otherwise. A stack whose tool isn't on the supervisor's PATH is skipped with a note saying so.
+3. What the kernel finds at the top of the worktree. A Makefile with `test` or `lint` targets gives `make test` and `make lint`, and nothing else is looked at. Without one, a `go.mod` gives `go vet ./...` and `go test ./...`, `package.json` gives its `test` and `lint` scripts (run with npm, pnpm, yarn or bun, going by the lockfile), and ruff config gives `ruff check .`. Pytest config gives `uv run pytest -q` next to a `uv.lock`, `poetry run pytest -q` next to a `poetry.lock`, and plain `pytest -q` otherwise. A stack whose tool isn't on the supervisor's PATH isn't skipped. Its checks fail before any of them run, with an error that names the command and the missing tool (`go vet ./...` could not run: go is not on the supervisor's PATH), and the lane fails as for any [check that couldn't run](#when-verification-fails).
+
+When none of these gives a check, and neither the lane nor the repo turned checks off, the lane doesn't deliver unchecked. Once its worker reports `complete`, it parks with a kernel question. Add checks with `set_lane_checks` or `repo_checks` (`ak lane-checks`, `ak checks`) and answer `verify again`, or answer `deliver without checks`. `verify again` is refused while the lane still has no checks. `deliver without checks` turns checks off for that lane, as `skip_checks` would, so its later rounds don't ask again. While the question is open, resume and steer are refused. Cancel and discard withdraw it. Checks turned off on purpose, with `skip_checks`, `set_lane_checks` or `ak checks -off`, still deliver without asking, and `ak doctor` lists a repo with them off as below the floor.
 
 `submit_task` says which checks the lane will run, as found in the repo checkout with the caller's PATH (the supervisor looks again in the worktree when the lane verifies). If you asked for passing tests and it found nothing, the assistant asks you for the command.
 
@@ -14,9 +16,20 @@ All the checks of one verification get 15 minutes together. Change that per repo
 
 The checks run the worker's tree, so a detected or saved `make test` uses the worker's Makefile. A worker could weaken the check it's meant to pass, which a review is more likely to catch.
 
-## The quality floor report
+## The quality floor
 
-The kernel doesn't enforce a quality floor yet ([#265](https://github.com/venkatsowrirajan/agent-kernel/issues/265)). To see which repos would fall below one first, run `ak doctor`. It adds a `warn` line for each registered repo whose lanes would run without review or without checks that can run. That covers review off for the repo, checks turned off, no saved checks and none detected in the checkout, and a check whose tool isn't on PATH (a detected stack that's skipped, or a saved command's program). Each line names the reasons and the `ak checks` command that raises the repo, with `CMD` standing for the check you choose. For a missing tool it says to put the tool on the supervisor's PATH, and offers `-set CMD` only when no other check would still run, since `-set` replaces the whole list. `ak doctor -json` gives the same as `quality floor` entries with `repo` and `gaps` (each a `reason` and `fix`). The report never changes doctor's exit status. Tools are looked up on doctor's own PATH, which may differ from a running supervisor's, and only the repo's settings count, not lane overrides.
+The quality floor ([#265](https://github.com/venkatsowrirajan/agent-kernel/issues/265)) is every dev lane reviewed, with checks that exist and can run. The kernel holds the checks half by default:
+
+- A lane with no saved or detected checks parks to ask before it delivers (see [which checks run](#which-checks-run)).
+- A check whose tool isn't on the supervisor's PATH fails the checks with an error naming the tool, instead of being skipped.
+
+A repo can still opt out of the first, for now. `ak checks -repo DIR -off` (or `repo_checks` with `off`) turns its checks off, so its lanes deliver without asking. A lane can do the same with `skip_checks`. That is below the floor, and `ak doctor` says so. Waivers with a reason and an expiry will replace this switch in a later change.
+
+The kernel's own review stays off unless a lane or repo asks for it (see [review by a fresh worker](#review-by-a-fresh-worker)). The review half of the floor is meant to come from factory-reviewer report lanes in a later change. Until then `ak doctor` still lists a repo without review as below the floor.
+
+### The floor report
+
+To see which repos fall below the floor, run `ak doctor`. It adds a `warn` line for each registered repo whose lanes would run without review or without checks that can run. That covers review off for the repo, checks turned off, no saved checks and none detected in the checkout (whose lanes park to ask), and a check whose tool isn't on PATH (a detected stack or a saved command's program, either of which fails the checks). Each line names the reasons and the `ak checks` command that raises the repo, with `CMD` standing for the check you choose. For a missing tool it says to put the tool on the supervisor's PATH, and offers `-set CMD` only when no other check would still run, since `-set` replaces the whole list. `ak doctor -json` gives the same as `quality floor` entries with `repo` and `gaps` (each a `reason` and `fix`). The report never changes doctor's exit status. Tools are looked up on doctor's own PATH, which may differ from a running supervisor's, and only the repo's settings count, not lane overrides.
 
 ## Review by a fresh worker
 

@@ -186,7 +186,7 @@ func TestVerifiedOriginRename(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "accounts", "renamed-account"), []byte("renamed-account-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.InsertRepo(e.sv.S.DB, &store.Repo{Name: "repo", Path: e.repo, Origin: old, Account: "renamed-account"}); err != nil {
+	if err := e.reregister(&store.Repo{Name: "repo", Path: e.repo, Origin: old, Account: "renamed-account"}); err != nil {
 		t.Fatal(err)
 	}
 	devlane.UseAccounts(e.sv.S.DB, bin)

@@ -134,7 +134,7 @@ type AwayLaneArg struct {
 
 type AnswerArg struct {
 	Lane    string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
-	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway or split"`
+	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway or split. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
 }
 
@@ -376,7 +376,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Show(in.Lane))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
-		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway or split. Only the captain can make those calls."},
+		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway or split. When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req)}))
 		})

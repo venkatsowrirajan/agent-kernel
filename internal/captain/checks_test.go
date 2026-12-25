@@ -13,6 +13,7 @@ import (
 // evidence the tools show.
 func TestCheckTools(t *testing.T) {
 	home, repo, s := kernel(t)
+	unregister(t, s)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
 
 	c.ok("repo_checks", map[string]any{"repo": repo}, "repo "+repo, "saved setting: none", "a new lane runs: no checks (none detected)")

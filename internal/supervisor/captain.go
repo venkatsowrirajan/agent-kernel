@@ -612,6 +612,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	if l.State == string(lane.Parked) && l.SizeGate.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the diff size question: %s or %s", SizeDeliver, SizeSplit)
 	}
+	if l.State == string(lane.Parked) && l.ChecksGate.Pending && (kind == CmdResume || kind == CmdSteer) {
+		return outcome{}, reject("answer the no-checks question: %s or %s", ChecksAgain, ChecksWithout)
+	}
 	switch kind {
 	case CmdApproveReplies:
 		return sv.approveReplies(l, c.ReplyIDs)
@@ -632,6 +635,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		}
 		if l.State == string(lane.Parked) && l.SizeGate.Pending {
 			return sv.answerSizeGate(ev, l, c.Answer)
+		}
+		if l.State == string(lane.Parked) && l.ChecksGate.Pending {
+			return sv.answerChecksGate(ev, l, c.Answer)
 		}
 		if why, err := sv.judgeAnsweredFirst(l); err != nil || why != "" {
 			if err != nil {

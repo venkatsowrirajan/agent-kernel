@@ -41,7 +41,38 @@ func (e *env) waitChecks() {
 	}
 }
 
+// repoChecks saves the repo's settings as tests written before the quality
+// floor mean them: review off unless c turns it on, and no checks unless c
+// sets some. The floor's own tests use saveRepoConfig.
 func (e *env) repoChecks(c devlane.RepoConfig) {
+	e.t.Helper()
+	if !c.Review {
+		c.NoReview = true
+	}
+	if c.Checks == nil {
+		c.NoChecks = true
+	}
+	e.saveRepoConfig(c)
+}
+
+// reregister replaces the repo newEnv registered with r, keeping newEnv's
+// settings unless r has its own.
+func (e *env) reregister(r *store.Repo) error {
+	old, err := store.RepoAt(e.sv.S.DB, e.repo)
+	if err != nil {
+		return err
+	}
+	if err := store.DeleteRepo(e.sv.S.DB, old.Name); err != nil {
+		return err
+	}
+	if r.Config == "" {
+		r.Config = old.Config
+	}
+	return store.InsertRepo(e.sv.S.DB, r)
+}
+
+// saveRepoConfig saves the repo's settings as given.
+func (e *env) saveRepoConfig(c devlane.RepoConfig) {
 	e.t.Helper()
 	// Its own store, so it works while the supervisor is closed.
 	s, err := store.Open(DBPath(e.cfg.Home))
@@ -255,21 +286,20 @@ func TestChecksLeftoverKilled(t *testing.T) {
 	}
 }
 
-// With nothing detected and nothing set, delivery goes on as before, and the
+// With nothing detected and nothing set, the lane asks before it delivers
+// (checksgate_test.go). With checks turned off, delivery goes on, and the
 // audit trail says why no checks ran.
 func TestChecksNoneDetected(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
+	e.saveRepoConfig(devlane.RepoConfig{NoReview: true})
 	id := e.submit("task")
 	e.tick()
 	r := e.launches(1)
 	e.commit(r, "a.txt")
 	e.declare(r, worker.Declaration{Kind: worker.Complete})
 	e.tick()
-	e.want(id, "done")
-	if !e.audited(id, "checks_skipped", "no checks (none detected)") {
-		t.Fatal("no checks_skipped audit")
-	}
+	e.checksQuestion(id)
 
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"false"}, NoChecks: true})
 	id = e.submit("task")
@@ -517,7 +547,7 @@ func TestChecksCrashDetectsOnCommit(t *testing.T) {
 	e.want(id, "verifying")
 	e.sv.Close()
 	os.WriteFile(mk, []byte("test:\n\ttrue\nlint:\n\tfalse\n"), 0o644)
-	e.repoChecks(devlane.RepoConfig{})
+	e.saveRepoConfig(devlane.RepoConfig{NoReview: true}) // detect them
 	e.open()
 	e.tick()
 	e.waitChecks()
@@ -707,7 +737,10 @@ func (e *env) runOf(id string) *stub.Run {
 // A delivery stalled on the network holds up only its own lane: the tick goes
 // on, and another lane's hooks, report and delivery are handled meanwhile.
 func TestDeliverOffTick(t *testing.T) {
-	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Second })
+	// Long enough for lane b's real git delivery on a loaded machine, while
+	// a's stays held.
+	const deliverTimeout = 30 * time.Second
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = deliverTimeout })
 	a, b := e.submit("task a"), e.submit("task b")
 	e.tick()
 	ra, rb := e.runOf(a), e.runOf(b)
@@ -725,14 +758,14 @@ func TestDeliverOffTick(t *testing.T) {
 
 	e.hook(rb, adapter.HookBusy)
 	e.declare(rb, worker.Declaration{Kind: worker.Complete})
-	for i := 0; i < 100 && e.lane(b).State != "done"; i++ {
+	for deadline := start.Add(deliverTimeout - 5*time.Second); e.lane(b).State != "done" && time.Now().Before(deadline); {
 		e.tickOnce()
 		time.Sleep(20 * time.Millisecond)
 	}
 	if l := e.want(b, "done"); l.PRURL == "" || e.run(l.CurrentRunID).LastHook == "" {
 		t.Fatalf("lane b %+v", l)
 	}
-	if e.want(a, "verifying"); !e.sv.delivering(a) || time.Since(start) > 5*time.Second {
+	if e.want(a, "verifying"); !e.sv.delivering(a) || time.Since(start) > deliverTimeout {
 		t.Fatalf("lane a's delivery ended (%v) before it was released", time.Since(start).Round(time.Second))
 	}
 
@@ -741,6 +774,49 @@ func TestDeliverOffTick(t *testing.T) {
 	if l := e.want(a, "done"); l.PRURL == "" || e.fg.opened() != 2 {
 		t.Fatalf("lane a %+v, %d PRs", l, e.fg.opened())
 	}
+}
+
+// A worker's complete starts its delivery without running git on the tick:
+// reading origin, fetching and pushing all happen in the delivery job. A git
+// on PATH that logs each call catches any that run while the job is held at
+// its start.
+func TestDeliverRunsNoGitOnTick(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	e.commit(r, "a.txt")
+
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$*\" >>"+calls+"\nexec "+realGit+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	held, release := make(chan struct{}), make(chan struct{})
+	e.sv.beforeDeliver = func(ctx context.Context, laneID string) {
+		close(held)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tickOnce()
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the delivery never started")
+	}
+	if b, _ := os.ReadFile(calls); len(b) > 0 {
+		t.Errorf("the tick ran git:\n%s", b)
+	}
+	close(release)
+	e.tick()
+	e.want(id, "done")
 }
 
 // A supervisor that stops mid-delivery leaves the event claimed; the next one

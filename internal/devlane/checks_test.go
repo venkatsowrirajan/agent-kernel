@@ -89,7 +89,7 @@ func TestDetect(t *testing.T) {
 		{name: "nothing", files: map[string]string{"README": "hi"}},
 		{name: "go", files: map[string]string{"go.mod": "module x"}, cmds: "go vet ./...|go test ./...", found: "go.mod"},
 		{name: "go missing", files: map[string]string{"go.mod": "module x"}, missing: []string{"go"},
-			notes: "go.mod found but go is not on PATH, so it is not checked"},
+			cmds: "go vet ./...|go test ./...", found: "go.mod", notes: "go.mod found but go is not on PATH, so its checks fail"},
 		{name: "make wins", files: map[string]string{"go.mod": "module x",
 			"Makefile": "X := 1\ntest: build\n\tgo test ./...\nlint:\n\tgolangci-lint run\ntest-int:\n"},
 			cmds: "make test|make lint", found: "Makefile"},
@@ -111,13 +111,13 @@ func TestDetect(t *testing.T) {
 		{name: "pytest", files: map[string]string{"pyproject.toml": "[tool.pytest.ini_options]\n[tool.ruff]\n"},
 			cmds: "pytest -q|ruff check .", found: "pytest config|ruff config"},
 		{name: "pytest missing", files: map[string]string{"pytest.ini": ""}, missing: []string{"pytest"},
-			notes: "pytest config found but pytest is not on PATH, so it is not checked"},
+			cmds: "pytest -q", found: "pytest config", notes: "pytest config found but pytest is not on PATH, so its checks fail"},
 		{name: "uv", files: map[string]string{"pyproject.toml": "[tool.pytest.ini_options]\n", "uv.lock": ""},
 			cmds: "uv run pytest -q", found: "pytest config and uv.lock"},
 		{name: "poetry", files: map[string]string{"conftest.py": "", "poetry.lock": ""},
 			cmds: "poetry run pytest -q", found: "pytest config and poetry.lock"},
 		{name: "ruff missing", files: map[string]string{"conftest.py": "", "ruff.toml": ""}, missing: []string{"ruff"},
-			cmds: "pytest -q", found: "pytest config", notes: "ruff config found but ruff is not on PATH, so it is not checked"},
+			cmds: "pytest -q|ruff check .", found: "pytest config|ruff config", notes: "ruff config found but ruff is not on PATH, so its checks fail"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -126,7 +126,11 @@ func TestDetect(t *testing.T) {
 			for name, body := range c.files {
 				write(t, filepath.Join(dir, name), body)
 			}
-			cmds, found, notes := Detect(dir)
+			cmds, found, missing := Detect(dir)
+			var notes []string
+			for _, m := range missing {
+				notes = append(notes, m.Note())
+			}
 			if got := strings.Join(cmds, "|"); got != c.cmds {
 				t.Errorf("cmds %q, want %q", got, c.cmds)
 			}
@@ -147,22 +151,33 @@ func TestResolve(t *testing.T) {
 		name   string
 		rc     RepoConfig
 		lc     LaneChecks
+		dir    string
 		checks string
 		source string
 		review bool
+		off    bool
 	}{
 		{name: "detected", checks: "make test", source: "detected from Makefile"},
+		{name: "none detected", dir: t.TempDir(), source: "none detected"},
 		{name: "repo", rc: RepoConfig{Checks: []string{"./ci.sh"}, Review: true}, checks: "./ci.sh", source: "set for this repo", review: true},
-		{name: "repo off", rc: RepoConfig{NoChecks: true}, source: "turned off for this repo"},
+		// A saved review off wins over an older review on.
+		{name: "repo review off", rc: RepoConfig{Checks: []string{"./ci.sh"}, Review: true, NoReview: true}, checks: "./ci.sh", source: "set for this repo"},
+		{name: "repo off", rc: RepoConfig{NoChecks: true}, source: "turned off for this repo", off: true},
 		{name: "lane wins", rc: RepoConfig{NoChecks: true, Review: true}, lc: LaneChecks{Checks: []string{"x"}, Review: "off"},
 			checks: "x", source: "set for this lane"},
-		{name: "lane off", rc: RepoConfig{Checks: []string{"y"}}, lc: LaneChecks{NoChecks: true, Review: "on"},
-			source: "turned off for this lane", review: true},
+		{name: "lane review on", rc: RepoConfig{NoReview: true}, lc: LaneChecks{Review: "on"},
+			checks: "make test", source: "detected from Makefile", review: true},
+		{name: "lane off", rc: RepoConfig{Checks: []string{"y"}, NoReview: true}, lc: LaneChecks{NoChecks: true, Review: "on"},
+			source: "turned off for this lane", review: true, off: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p := Resolve(c.rc, c.lc, dir)
-			if got := strings.Join(p.Checks, "|"); got != c.checks || p.Source != c.source || p.Review != c.review {
+			d := dir
+			if c.dir != "" {
+				d = c.dir
+			}
+			p := Resolve(c.rc, c.lc, d)
+			if got := strings.Join(p.Checks, "|"); got != c.checks || p.Source != c.source || p.Review != c.review || p.Off != c.off {
 				t.Fatalf("plan %+v", p)
 			}
 			if p.Timeout != DefaultCheckTimeout {
@@ -603,4 +618,29 @@ func TestDetectFIFO(t *testing.T) {
 		t.Fatal(err)
 	}
 	detect("sparse Makefile", dir)
+}
+
+// A plan with no checks says the lane asks first, unless checks are off. A
+// detected stack whose tool is missing fails the checks by name.
+func TestPlanNoChecksAndMissingTool(t *testing.T) {
+	if got := (Plan{Source: "none detected"}).Describe(); got != "no checks (none detected), so the lane asks the captain before it delivers" {
+		t.Errorf("describe %q", got)
+	}
+	if got := (Plan{Source: "turned off for this repo", Off: true}).Describe(); got != "no checks (turned off for this repo)" {
+		t.Errorf("describe %q", got)
+	}
+	m := MissingTool{File: "go.mod", Tool: "go", Commands: []string{"go vet ./...", "go test ./..."}}
+	p := Plan{Checks: m.Commands, Source: "detected from go.mod", Missing: []MissingTool{m}}
+	if got := p.Describe(); got != "go vet ./...; go test ./... (detected from go.mod); go.mod found but go is not on PATH, so its checks fail" {
+		t.Errorf("describe %q", got)
+	}
+	log := filepath.Join(t.TempDir(), "run", CheckLog)
+	r := m.Result(log)
+	if r.Passed || r.Command != "go vet ./..." || r.Missing != "go" || r.Exit != 127 || r.Log != log ||
+		r.Summary() != "check `go vet ./...` could not run: go is not on the supervisor's PATH; log "+log {
+		t.Fatalf("result %+v: %s", r, r.Summary())
+	}
+	if b, err := os.ReadFile(log); err != nil || !strings.Contains(string(b), "go.mod found but go is not on PATH") {
+		t.Fatalf("log %q: %v", b, err)
+	}
 }

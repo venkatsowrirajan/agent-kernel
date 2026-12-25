@@ -107,13 +107,9 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 func (f *factory) Finish(_ context.Context, l *store.Lane, c app.Completion) (app.Step, app.Change, error) {
 	sv := f.sv
 	ev := &store.Event{ID: c.EventID, RunID: c.RunID, LaneID: l.ID}
-	// The event goes dead, not the lane, so restoring the remote and
-	// redriving delivers without a new run.
-	if why := sv.originMoved(l); why != "" {
-		return app.Step{}, nil, errors.New(why + ", then redrive the delivery")
-	}
 	// Infrastructure errors return as errors, so the event retries with
-	// backoff and goes dead for the captain to redrive.
+	// backoff and goes dead for the captain to redrive. A delivery checks
+	// origin off the tick, in its job (deliver), since reading it runs git.
 	if !c.NoChange {
 		if l.VerifyStep != "" {
 			return app.Step{}, nil, reject("lane is waiting on its %s", l.VerifyStep)
@@ -121,6 +117,11 @@ func (f *factory) Finish(_ context.Context, l *store.Lane, c app.Completion) (ap
 		// An event queued by an older ak carries the summary; later ones
 		// find it on the lane.
 		return sv.advance(ev, l, firstOf(c.Summary, l.Summary))
+	}
+	// The event goes dead, not the lane, so restoring the remote and
+	// redriving delivers without a new run.
+	if why := sv.originMoved(l); why != "" {
+		return app.Step{}, nil, errors.New(why + ", then redrive the delivery")
 	}
 	if l.FollowRound != "" {
 		return sv.followNoChange(l, c.Summary)

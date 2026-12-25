@@ -14,7 +14,7 @@ import (
 func TestSubmitByRegistry(t *testing.T) {
 	e := newEnv(t, adapter.Caps{HookLiveness: true}, nil)
 	git(t, e.repo, "push", "-q", "origin", "HEAD:dev")
-	if err := store.InsertRepo(e.sv.S.DB, &store.Repo{Name: "web", Path: e.repo, Delivery: "local", Base: "dev"}); err != nil {
+	if err := e.reregister(&store.Repo{Name: "web", Path: e.repo, Delivery: "local", Base: "dev"}); err != nil {
 		t.Fatal(err)
 	}
 	submit := func(c Command) (string, error) {
@@ -67,7 +67,7 @@ func TestSubmitByRegistry(t *testing.T) {
 func TestParsePRByRegistry(t *testing.T) {
 	e := newEnv(t, adapter.Caps{HookLiveness: true}, nil)
 	git(t, e.repo, "remote", "set-url", "origin", "git@github.com:o/r.git")
-	if err := store.InsertRepo(e.sv.S.DB, &store.Repo{Name: "web", Path: e.repo}); err != nil {
+	if err := e.reregister(&store.Repo{Name: "web", Path: e.repo}); err != nil {
 		t.Fatal(err)
 	}
 	if d := RepoDir(e.sv.S.DB, " web "); d != e.repo {
