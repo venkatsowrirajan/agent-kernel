@@ -132,8 +132,8 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.commitLines(e.launches(2), "more.txt", 6)
 	// hello.txt's one line counts too: the whole PR is measured.
 	e.sizeQuestion(l.ID, "7", SizeRevise)
-	if res := e.send(CmdAnswer, l.ID, Command{Answer: SizeSplit}); !strings.Contains(res, "deliver anyway or revise") {
-		t.Fatalf("split accepted on a follow-up round: %s", res)
+	if res := e.send(CmdAnswer, l.ID, Command{Answer: "ship anyway"}); !strings.Contains(res, "deliver anyway or revise") {
+		t.Fatalf("wrong answer accepted on a follow-up round: %s", res)
 	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeDeliver})
 	e.tick()
@@ -159,6 +159,33 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.want(l.ID, "running")
 	if p := e.launches(5).Spec.Prompt; !strings.Contains(p, "revise this round's change") {
 		t.Fatalf("worker not told to revise:\n%s", p)
+	}
+}
+
+// A question parked on a follow-up round before it offered revise stored
+// split, which the dashboard still shows. Split there means revise.
+func TestSizeGateOldSplitOptionMeansRevise(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
+	e.send(CmdSteer, l.ID, Command{Text: "add more"})
+	e.commitLines(e.launches(2), "more.txt", 6)
+	q := e.sizeQuestion(l.ID, "7", SizeRevise)
+	if _, err := e.sv.S.DB.Exec(`UPDATE decisions SET options = ?, recommendation = ? WHERE id = ?`,
+		`["`+SizeDeliver+`","`+SizeSplit+`"]`, SizeSplit, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.send(CmdAnswer, l.ID, Command{Answer: SizeSplit}); strings.Contains(res, "answer the diff size question") {
+		t.Fatalf("old split option refused: %s", res)
+	}
+	e.tick()
+	e.want(l.ID, "running")
+	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, "revise this round's change") {
+		t.Fatalf("worker not told to revise:\n%s", p)
+	}
+	if !e.audited(l.ID, "diff_size", "captain answered revise") {
+		t.Fatal("answer not audited as revise")
 	}
 }
 

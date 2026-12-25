@@ -134,6 +134,11 @@ func (sv *Supervisor) sizePark(ev *store.Event, l *store.Lane, head string, r si
 func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer string) (outcome, error) {
 	answer = strings.TrimSpace(answer)
 	opts := sizeOptions(l)
+	if answer == SizeSplit && l.PRURL != "" {
+		// A question parked on a PR lane before follow-up rounds offered
+		// revise still shows split, and split there means revise.
+		answer = SizeRevise
+	}
 	if !slices.Contains(opts, answer) {
 		return outcome{}, reject("answer the diff size question with %s", strings.Join(opts, " or "))
 	}
