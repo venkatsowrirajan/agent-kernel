@@ -244,7 +244,7 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 			kind = AttnReview
 		case lane.Done:
 			switch {
-			case v.FollowEnd == "merged" && strings.Contains(v.OutcomeReason, cleanupRefused):
+			case (v.FollowEnd == "merged" || v.FollowEnd == "closed") && strings.Contains(v.OutcomeReason, cleanupRefused):
 				kind = AttnCleanupRefused
 			case v.FollowEnd == "merged":
 				kind = AttnMerged

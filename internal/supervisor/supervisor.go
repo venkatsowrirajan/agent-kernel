@@ -19,6 +19,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
@@ -93,6 +94,9 @@ type Config struct {
 	// tmux or hc: viewer terminals on the user's own hc core.
 	Herdr *session.Herdr
 
+	// Keep are the housekeeping limits; a zero field takes its default.
+	Keep housekeep.Limits
+
 	// CheckAccount checks a submit event's repo account, for a client
 	// from before the check; it defaults to CheckAccount with the gh
 	// UseAccounts set.
@@ -143,6 +147,7 @@ func (c *Config) defaults() {
 	if c.DeliverTimeout == 0 {
 		c.DeliverTimeout = 5 * time.Minute
 	}
+	c.Keep = c.Keep.WithDefaults()
 	if c.CheckAccount == nil {
 		c.CheckAccount = func(q store.Q, cmd Command) error { return CheckAccount(q, devlane.AccountsGH(), cmd) }
 	}
@@ -185,6 +190,9 @@ type Supervisor struct {
 	fellBack map[int64]bool
 	// busyRaised is the last activity pollBusy raised worker_stuck for, by run.
 	busyRaised map[int64]int64
+
+	// unmergedNext is when housekeep next looks for closed-unmerged lanes.
+	unmergedNext int64
 
 	checksMu sync.Mutex
 	checks   map[string]*checkJob // by lane id
@@ -648,6 +656,9 @@ func (sv *Supervisor) Tick() error {
 		return err
 	}
 	if err := sv.noteAttention(); err != nil {
+		return err
+	}
+	if err := sv.housekeep(); err != nil {
 		return err
 	}
 	sv.tickBoard()

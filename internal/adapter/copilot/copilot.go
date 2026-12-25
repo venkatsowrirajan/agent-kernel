@@ -210,11 +210,11 @@ func (a *Adapter) launchScript(s adapter.LaunchSpec) string {
 . %s || exit 1
 %sexport COPILOT_ALLOW_ALL=true COPILOT_AUTO_UPDATE=false
 export AK_HOME=%s AK_LANE=%s AK_TOKEN=%s AK_BIN=%s AK_RUN_DIR=%s
-cd %s || exit 1
+%scd %s || exit 1
 exec %s --no-auto-update --yolo --no-ask-user --disable-mcp-server agent-kernel %s--plugin-dir %s --additional-mcp-config @%s %s -i "$(cat %s)"
 `, s.LaneID, s.Incarnation, term.DropLine(),
 		term.UnsetScript(a.patterns()), run(term.EnvPipe), home, term.Shq(s.AKHome), term.Shq(s.LaneID), term.Shq(s.Token),
-		term.Shq(s.AKBin), term.Shq(s.RunDir), term.Shq(s.Worktree), term.Shq(a.bin()), plugins, run(pluginDir), run("mcp.json"),
+		term.Shq(s.AKBin), term.Shq(s.RunDir), term.ScratchLine(s.Scratch), term.Shq(s.Worktree), term.Shq(a.bin()), plugins, run(pluginDir), run("mcp.json"),
 		flags, run("prompt.md"))
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
@@ -180,6 +181,8 @@ func newEnv(t *testing.T, caps adapter.Caps, tweak func(*Config)) *env {
 		for _, r := range e.ad.Launches() {
 			r.Crash()
 		}
+		// The test home is too long for scratch dirs inside it.
+		os.RemoveAll(housekeep.ScratchRoot(e.cfg.Home))
 	})
 	return e
 }

@@ -204,11 +204,11 @@ func (a *Adapter) launchScript(s adapter.LaunchSpec) string {
 # there re-points the user's shared claude install.
 export CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false CLAUDE_CODE_SEND_FEEDBACK=0 DISABLE_AUTOUPDATER=1
 export AK_HOME=%s AK_LANE=%s AK_TOKEN=%s AK_BIN=%s AK_RUN_DIR=%s
-cd %s || exit 1
+%scd %s || exit 1
 exec %s %s--mcp-config %s --strict-mcp-config %s --dangerously-skip-permissions --settings %s "$(cat %s)"
 `, s.LaneID, s.Incarnation, term.DropLine(),
 		term.UnsetScript(a.patterns()), run(term.EnvPipe), home, shq(s.AKHome), shq(s.LaneID), shq(s.Token), shq(s.AKBin), shq(s.RunDir),
-		shq(s.Worktree), shq(a.bin()), pack, run("mcp.json"), sessionFlag, run("settings.json"), run("prompt.md"))
+		term.ScratchLine(s.Scratch), shq(s.Worktree), shq(a.bin()), pack, run("mcp.json"), sessionFlag, run("settings.json"), run("prompt.md"))
 }
 
 // Prepare writes the run's config files and records workspace trust for the

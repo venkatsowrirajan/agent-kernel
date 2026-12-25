@@ -478,7 +478,7 @@ func passUp(tier string, jm *worker.Judgement, severities []string) string {
 var tierOrder = []string{devlane.TierRule, devlane.TierCheap, devlane.TierStrong}
 
 // dropJudge ends judge lane j's session and closes it. A judge has no
-// worktree to remove.
+// worktree to remove, only its scratch dir.
 func (sv *Supervisor) dropJudge(eventID int64, j *store.Lane, why string) (func(tx *sql.Tx) error, error) {
 	if j.State == string(lane.Closed) {
 		return nil, nil
@@ -487,6 +487,7 @@ func (sv *Supervisor) dropJudge(eventID int64, j *store.Lane, why string) (func(
 	if err != nil {
 		return nil, err
 	}
+	sv.dropScratch(j.ID)
 	return func(tx *sql.Tx) error {
 		if r != nil {
 			if err := sv.endRun(tx, r, why); err != nil {

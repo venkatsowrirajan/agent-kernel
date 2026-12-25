@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -32,6 +33,13 @@ func NewHome(t testing.TB) *Home {
 	if real, err := os.UserHomeDir(); err == nil && within(filepath.Join(real, ".agent-kernel"), h.Dir) {
 		t.Fatalf("test home %s is inside the user's kernel home", h.Dir)
 	}
+	// A test home's path is too long for lane scratch dirs inside it, so
+	// they go under /tmp, which the test's own cleanup doesn't reach.
+	t.Cleanup(func() {
+		if r := housekeep.ScratchRoot(h.Dir); !within(h.Dir, r) {
+			os.RemoveAll(r)
+		}
+	})
 	return h
 }
 

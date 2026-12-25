@@ -17,6 +17,14 @@ Two `cmd/ak` tests run many fake lanes at once. `TestChaosSupervisorKill` SIGKIL
 
 The tests' `TestMain`s call `testenv.ScrubGit`, which drops `GIT_DIR`, the other repo-local git variables and config injected through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` or `GIT_CONFIG_PARAMETERS`, so a hook or agent harness that sets them can't change what the tests' git does. A new test package that runs git should do the same.
 
+A lane's worker runs with `TMPDIR` and `GOTMPDIR` set to the lane's scratch dir, `$AK_HOME/tmp/<lane>` (or `/tmp/ak-<hash>/<lane>` when that path would pass 40 bytes), which goes with the worktree. Inside a lane, run the tests with the worker's own variables cleared and a fresh dir from that scratch dir, so `t.TempDir` and `go build` leave nothing behind in your home or `/tmp`:
+
+```sh
+D=$(mktemp -d)   # under the lane's scratch dir
+env $(env | grep -oE '^(AK_|ANTHROPIC_|CLAUDE_CONFIG_DIR)[A-Z_]*' | sed 's/^/-u /') \
+  TMPDIR=$D GOTMPDIR=$D CGO_ENABLED=0 go test ./...
+```
+
 CI pipes `go test -json` through `scripts/testskips`, which lists every skipped test and fails on one missing from `.github/expected-skips`. The `Race repeat` workflow runs the supervisor, captain, Claude adapter and `cmd/ak` tests under `-race -count=5` every day to catch timing flakes.
 
 The hc backend is tested against a fake `hc`. `TestHcLive` and `TestEndToEndHc` need a real core and skip unless `AK_HC_LIVE_SESSION` and `AK_HC_LIVE_SOCKET` name one. Use a throwaway core with its own XDG dirs, never one you work in.

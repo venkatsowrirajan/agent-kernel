@@ -25,6 +25,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | `AK_BOARD_TARGET` | where `ak board on` and `set_board` on show workers when no target is given: `tmux` or `herdr` ([on Herdr](internals.md#on-herdr)). Unset, the board keeps the target it last had, tmux at first. It is read by the `ak` or MCP server process that switches the board on |
 | `AK_BOARD_HISTORY` | how many lines of a worker's past output a Herdr board viewer of a run on hc starts with in its scrollback, default 10000, 0 for none. Viewers of runs on tmux can't scroll ([on Herdr](internals.md#on-herdr)) |
 | `AK_BOARD_HC_SOCKET` | the hc core socket the Herdr board uses. Default: your own core, hc session `default` |
+| `AK_UNMERGED_CLEANUP_DAYS` | days a lane whose followed PR closed without merging keeps its worktree before the kernel cleans it up through the guards, default 7, at most 3650 ([housekeeping](housekeeping.md)). A value that isn't a positive whole number fails `check_setup` and `ak supervise` |
 | `AK_BIN`, `AK_SRC`, `AK_GO`, `AK_LAUNCH_WAIT` | the plugin's launcher ([setup](setup.md)) |
 
 Workers log in the way you do. The supervisor passes them its own login variables (`ANTHROPIC_*`, cloud provider and proxy ones, and `COPILOT_GITHUB_TOKEN` for Copilot workers) through a FIFO, so the values never touch disk. See [worker login](worker-login.md).

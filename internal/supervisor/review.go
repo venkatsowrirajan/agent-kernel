@@ -276,6 +276,7 @@ func (sv *Supervisor) dropReview(eventID int64, c *store.Lane, why string) (func
 	if err := devlane.ProviderFor(c).Release(context.Background(), devlane.LeaseOf(c), true); err != nil {
 		return nil, err
 	}
+	sv.dropScratch(c.ID)
 	return func(tx *sql.Tx) error {
 		if r != nil {
 			if err := sv.endRun(tx, r, why); err != nil {
