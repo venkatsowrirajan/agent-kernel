@@ -51,6 +51,11 @@ func TestGateHold(t *testing.T) {
 		{"iowait zero", g, with(func(r *Resources) { r.IOWait = 0 }), ""},
 		{"iowait check off", Gate{MaxLoad: 0.8}, with(func(r *Resources) { r.IOWait = 100 }), ""},
 		{"load first", g, Resources{Load1: 99, CPUs: 10, IOWait: 99}, "load 99.0 > 8.0"},
+		{"quota use at limit", g, with(func(r *Resources) { r.Quota, r.CPUUsed = 15, 12 }), ""},
+		{"quota use over", g, with(func(r *Resources) { r.Quota, r.CPUUsed = 15, 13.1 }), "cpu 13.1 > 12.0 of 15"},
+		{"quota ignores load", g, with(func(r *Resources) { r.Load1, r.Quota, r.CPUUsed = 99, 15, 1 }), ""},
+		{"quota use unknown", g, with(func(r *Resources) { r.Load1, r.Quota, r.CPUUsed = 99, 15, -1 }), ""},
+		{"quota check off", Gate{MinMemGB: 4}, with(func(r *Resources) { r.Quota, r.CPUUsed = 15, 15 }), ""},
 		{"nothing known", g, Unknown, ""},
 		{"zero gate", Gate{}, Resources{Load1: 99, CPUs: 1, IOWait: 99}, ""},
 	} {
@@ -220,25 +225,75 @@ func TestCgroupResources(t *testing.T) {
 	put(cg+"memory.max", fmt.Sprint(56*gib))
 	put(cg+"memory.current", fmt.Sprint(50*gib))
 	put(cg+"memory.stat", fmt.Sprintf("anon 1\ninactive_file %d\nactive_file 7\n", 4*gib))
-	p := &procResources{root: root, dir: root, now: time.Now}
+	at := time.Unix(1000, 0)
+	p := &procResources{root: root, dir: root, now: func() time.Time { return at }}
 	read := func() Resources { t.Helper(); return p.Read() }
-	if r := read(); r.CPUs != 15 || r.MemAvail != 10*gib {
+	use := func(secs int64, stat string) Resources {
+		t.Helper()
+		at = time.Unix(secs, 0)
+		put(cg+"cpu.stat", stat)
+		p.Sample()
+		return p.Read()
+	}
+	r := read()
+	if r.CPUs != 96 || r.Quota != 15 || r.CPUUsed != -1 || r.MemAvail != 10*gib {
 		t.Fatalf("cgroup limits: %+v", r)
 	}
-	if h := DefaultGate.Hold(read()); h != "load 20.0 > 12.0" {
+	// Under a quota the machine's load says nothing about this cgroup's
+	// CPUs, so it isn't judged.
+	if h := DefaultGate.Hold(r); h != "" {
+		t.Fatalf("hold %q with no CPU use known", h)
+	}
+	if r = use(1000, "usage_usec 0\nuser_usec 0\n"); r.CPUUsed != -1 {
+		t.Fatalf("one sample: %+v", r)
+	}
+	// 26 CPU-seconds in 2 seconds: 13 CPUs.
+	if r = use(1002, "user_usec 1\nusage_usec 26000000\n"); r.CPUUsed != 13 {
+		t.Fatalf("cpu used %+v", r)
+	}
+	if h := DefaultGate.Hold(r); h != "cpu 13.0 > 12.0 of 15" {
 		t.Fatalf("hold %q", h)
 	}
-	put(cg+"cpu.max", "150000 100000\n")
-	if r := read(); r.CPUs != 1.5 {
-		t.Fatalf("a fractional quota: %+v", r)
+	// Over the window from 1000 to 1004, 48 CPU-seconds is 12, at the limit.
+	if r = use(1004, "usage_usec 48000000\n"); r.CPUUsed != 12 || DefaultGate.Hold(r) != "" {
+		t.Fatalf("at the limit: %+v %q", r, DefaultGate.Hold(r))
 	}
-	// A quota above the machine's CPUs, or none, leaves the machine's.
-	for _, max := range []string{"20000000 100000", "max 100000", "x 100000", "0 100000", "100000 0", "100000"} {
+	// 30s on, only the last ioWindow counts: from the sample at 1004, the
+	// newest one at or before 1010, 26 seconds with no use.
+	if r = use(1030, "usage_usec 48000000\n"); r.CPUUsed != 0 {
+		t.Fatalf("past the window: %+v (%d samples)", r, len(p.usage))
+	}
+	// A count that went back, or a cpu.stat without it, starts over.
+	if r = use(1032, "usage_usec 1\n"); r.CPUUsed != -1 {
+		t.Fatalf("went back: %+v", r)
+	}
+	if r = use(1034, "usage_usec 2000001\n"); r.CPUUsed != 1 {
+		t.Fatalf("after the restart: %+v", r)
+	}
+	if r = use(1036, "user_usec 5\n"); r.CPUUsed != -1 {
+		t.Fatalf("no usage_usec: %+v", r)
+	}
+	if r = use(1038, "usage_usec x\n"); r.CPUUsed != -1 {
+		t.Fatalf("bad usage_usec: %+v", r)
+	}
+	use(1040, "usage_usec 10\n")
+	if r = use(1040, "usage_usec 10\n"); r.CPUUsed != -1 {
+		t.Fatalf("no time between samples: %+v", r)
+	}
+	put(cg+"cpu.max", "150000 100000\n")
+	use(1042, "usage_usec 0\n")
+	if r = use(1044, "usage_usec 4000000\n"); r.Quota != 1.5 || DefaultGate.Hold(r) != "cpu 2.0 > 1.2 of 1.5" {
+		t.Fatalf("a fractional quota: %+v %q", r, DefaultGate.Hold(r))
+	}
+	// With no quota the machine's load counts, against its online CPUs.
+	put("proc/loadavg", "80.0 1 1 1/1 1\n")
+	for _, max := range []string{"max 100000", "x 100000", "0 100000", "100000 0", "100000"} {
 		put(cg+"cpu.max", max)
-		if r := read(); r.CPUs != 96 {
-			t.Errorf("cpu.max %q: %+v", max, r)
+		if r := read(); r.CPUs != 96 || r.Quota != 0 || r.CPUUsed != -1 || DefaultGate.Hold(r) != "load 80.0 > 76.8" {
+			t.Errorf("cpu.max %q: %+v %q", max, r, DefaultGate.Hold(r))
 		}
 	}
+	put("proc/loadavg", "20.0 20.0 20.0 1/1 1\n")
 	// Page cache over what's in use leaves the whole limit.
 	put(cg+"memory.stat", fmt.Sprintf("inactive_file %d\n", 60*gib))
 	if r := read(); r.MemAvail != 56*gib {
@@ -277,18 +332,18 @@ func TestCgroupResources(t *testing.T) {
 	// Outside a cgroup v2 hierarchy, only /proc counts.
 	for _, c := range []string{"1:cpu:/kernel\n", ""} {
 		put("proc/self/cgroup", c)
-		if r := read(); r.CPUs != 96 || r.MemAvail != 268*gib {
+		if r := read(); r.CPUs != 96 || r.Quota != 0 || r.MemAvail != 268*gib {
 			t.Errorf("cgroup %q: %+v", c, r)
 		}
 	}
 	os.Remove(filepath.Join(root, "proc/self/cgroup"))
-	if r := read(); r.CPUs != 96 || r.MemAvail != 268*gib {
+	if r := read(); r.CPUs != 96 || r.Quota != 0 || r.MemAvail != 268*gib {
 		t.Errorf("no /proc/self/cgroup: %+v", r)
 	}
 	// The root cgroup's files sit right under /sys/fs/cgroup.
 	put("proc/self/cgroup", "0::/\n")
 	put("sys/fs/cgroup/cpu.max", "400000 100000\n")
-	if r := read(); r.CPUs != 4 {
+	if r := read(); r.Quota != 4 {
 		t.Errorf("root cgroup: %+v", r)
 	}
 }
@@ -834,4 +889,18 @@ func TestChecksGateSettles(t *testing.T) {
 	e.want(b, "running")
 	os.WriteFile(release, nil, 0o644)
 	e.waitChecks()
+}
+
+// The window keeps the newest sample at or before its start, so a sample
+// exactly ioWindow old still counts.
+func TestTrimWindow(t *testing.T) {
+	at := func(s int64) time.Time { return time.Unix(s, 0) }
+	got := trim([]time.Time{at(0), at(10), at(20), at(30)}, func(t time.Time) time.Time { return t }, at(30))
+	if len(got) != 3 || !got[0].Equal(at(10)) {
+		t.Fatalf("window %v, want it to start at 10", got)
+	}
+	got = trim([]time.Time{at(5)}, func(t time.Time) time.Time { return t }, at(100))
+	if len(got) != 1 {
+		t.Fatalf("window %v, want the one sample kept", got)
+	}
 }

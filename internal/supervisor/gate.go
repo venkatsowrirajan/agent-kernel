@@ -66,17 +66,21 @@ func GateFromEnv(getenv func(string) string) (Gate, error) {
 }
 
 // Resources is one sample of the host. A field the host doesn't give is
-// below 0 (CPUs 0), and the gate skips its check.
+// below 0 (CPUs and Quota 0), and the gate skips its check.
 type Resources struct {
-	Load1    float64 // 1-minute load average
-	CPUs     float64 // online CPUs, or the cgroup's CPU quota if lower
-	MemAvail int64   // bytes, the cgroup's room if lower than MemAvailable
-	DiskFree int64   // bytes free to an unprivileged user
-	IOWait   float64 // percent of CPU time over the last ioWindow
+	Load1 float64 // 1-minute load average, of the whole machine
+	CPUs  float64 // online CPUs
+	// Quota is the cgroup's CPU quota in CPUs, and CPUUsed the CPUs it used
+	// over the last ioWindow. With a quota the gate judges CPUUsed against
+	// it, not the machine's load against CPUs.
+	Quota, CPUUsed float64
+	MemAvail       int64   // bytes, the cgroup's room if lower than MemAvailable
+	DiskFree       int64   // bytes free to an unprivileged user
+	IOWait         float64 // percent of CPU time over the last ioWindow
 }
 
 // Unknown is a sample with nothing known, what a host without /proc gives.
-var Unknown = Resources{Load1: -1, MemAvail: -1, DiskFree: -1, IOWait: -1}
+var Unknown = Resources{Load1: -1, CPUUsed: -1, MemAvail: -1, DiskFree: -1, IOWait: -1}
 
 // ResourceReader samples the host. The supervisor calls both from the tick
 // only: Sample each tick while the gate is on, which keeps the I/O wait's
@@ -88,13 +92,19 @@ type ResourceReader interface {
 
 const gib = 1 << 30
 
-// ioWindow is how far back the I/O wait looks.
+// ioWindow is how far back the I/O wait and the cgroup's CPU use look.
 const ioWindow = 20 * time.Second
 
 // Hold says what holds a launch back, or "" when nothing does. A value at
 // its limit passes, and so does one the host didn't give (below 0).
 func (g Gate) Hold(r Resources) string {
-	if limit := g.MaxLoad * r.CPUs; g.MaxLoad > 0 && r.CPUs > 0 && r.Load1 > limit {
+	if r.Quota > 0 {
+		// The machine's load counts other tenants' work, which the quota
+		// keeps from this cgroup's CPUs.
+		if limit := g.MaxLoad * r.Quota; g.MaxLoad > 0 && r.CPUUsed > limit {
+			return fmt.Sprintf("cpu %.1f > %.1f of %s", r.CPUUsed, limit, fmtNum(r.Quota))
+		}
+	} else if limit := g.MaxLoad * r.CPUs; g.MaxLoad > 0 && r.CPUs > 0 && r.Load1 > limit {
 		return fmt.Sprintf("load %.1f > %.1f", r.Load1, limit)
 	}
 	if r.MemAvail >= 0 && float64(r.MemAvail) < g.MinMemGB*gib {
@@ -118,11 +128,17 @@ type procResources struct {
 	root, dir string
 	now       func() time.Time
 	stats     []cpuStat // /proc/stat's counters over the last ioWindow, oldest first
+	usage     []cpuUse  // the cgroup's cpu.stat usage over the last ioWindow, oldest first
 }
 
 type cpuStat struct {
 	at            time.Time
 	ioWait, total uint64
+}
+
+type cpuUse struct {
+	at   time.Time
+	usec uint64
 }
 
 // NewProcResources reads the host this process runs on. dir is where the
@@ -148,9 +164,9 @@ func (p *procResources) Read() Resources {
 	}
 	if r.Load1 >= 0 {
 		r.CPUs = float64(p.cpus())
-		if q := p.cgroupCPUs(); q > 0 && q < r.CPUs {
-			r.CPUs = q
-		}
+	}
+	if r.Quota = p.cgroupCPUs(); r.Quota > 0 {
+		r.CPUUsed = p.cpuUsed()
 	}
 	if s, ok := p.read("proc/meminfo"); ok {
 		for line := range strings.SplitSeq(s, "\n") {
@@ -268,26 +284,70 @@ func (p *procResources) cgroupMem() int64 {
 	return max(limit-max(used-inactive, 0), 0)
 }
 
-// Sample reads /proc/stat's counters into the window. A read that fails
-// or goes back (a reset) starts the window over.
+// Sample reads /proc/stat's counters and the cgroup's CPU use into their
+// windows. A read that fails or goes back (a reset) starts its window over.
 func (p *procResources) Sample() {
 	now := p.now()
 	c, ok := p.cpuStat()
 	if n := len(p.stats); !ok || n > 0 && (c.total < p.stats[n-1].total || c.ioWait < p.stats[n-1].ioWait) {
 		p.stats = nil
 	}
-	if !ok {
-		return
+	if ok {
+		c.at = now
+		p.stats = trim(append(p.stats, c), func(c cpuStat) time.Time { return c.at }, now)
 	}
-	c.at = now
-	p.stats = append(p.stats, c)
-	// Keep the newest sample at or past the window's start, so the window
-	// spans it even when ticks were slow.
+	u, ok := p.cgroupUsage()
+	if n := len(p.usage); !ok || n > 0 && u < p.usage[n-1].usec {
+		p.usage = nil
+	}
+	if ok {
+		p.usage = trim(append(p.usage, cpuUse{at: now, usec: u}), func(u cpuUse) time.Time { return u.at }, now)
+	}
+}
+
+// trim drops the samples before the window that ends at now, but keeps the
+// newest one at or past its start, so the window spans it even when ticks
+// were slow.
+func trim[T any](s []T, at func(T) time.Time, now time.Time) []T {
 	i := 0
-	for i+1 < len(p.stats) && !p.stats[i+1].at.After(now.Add(-ioWindow)) {
+	for i+1 < len(s) && !at(s[i+1]).After(now.Add(-ioWindow)) {
 		i++
 	}
-	p.stats = p.stats[i:]
+	return s[i:]
+}
+
+// cgroupUsage is usage_usec from the cgroup's cpu.stat: the CPU time it has
+// used, in microseconds.
+func (p *procResources) cgroupUsage() (uint64, bool) {
+	dir := p.cgroup()
+	if dir == "" {
+		return 0, false
+	}
+	s, ok := p.read(filepath.Join(dir, "cpu.stat"))
+	if !ok {
+		return 0, false
+	}
+	for line := range strings.SplitSeq(s, "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "usage_usec" {
+			v, err := strconv.ParseUint(f[1], 10, 64)
+			return v, err == nil
+		}
+	}
+	return 0, false
+}
+
+// cpuUsed is how many CPUs the cgroup used over the window, or -1 until the
+// window holds two samples with time between them.
+func (p *procResources) cpuUsed() float64 {
+	if len(p.usage) < 2 {
+		return -1
+	}
+	a, z := p.usage[0], p.usage[len(p.usage)-1]
+	d := z.at.Sub(a.at).Microseconds()
+	if d <= 0 {
+		return -1
+	}
+	return float64(z.usec-a.usec) / float64(d)
 }
 
 func (p *procResources) cpuStat() (cpuStat, bool) {
