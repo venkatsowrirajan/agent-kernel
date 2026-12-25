@@ -94,7 +94,7 @@
 <tr><td data-label="Dead event">16612 · <code>kernel.checked</code><br><span class="small">3 attempts · 15m ago · the lane waits on it</span></td><td data-label="Lane">Move CheckCommand out of Send<br><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel</td>
 <td data-label="Error"><blockquote class="untrusted" data-who="error">database is locked (SQLITE_BUSY) after 2000 ms</blockquote></td><td><div class="actions"><button>Redrive</button><a class="btn" href="decisions.html#dead:16612:1766562600">Its card</a></div></td></tr>
 <tr><td data-label="Dead event">16588 · <code>kernel.thread_reply</code><br><span class="small">thread PRRT_kwDOM4aQ5c not posted · 3 attempts · 25m ago · the lane keeps working</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo</td>
-<td data-label="Error"><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><div class="actions"><button class="danger">Redrive</button><a class="btn" href="decisions.html#dead:16588:1766561100">Its card</a></div></td></tr>
+<td data-label="Error"><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><div class="actions"><button class="danger">Redrive</button><a class="btn" href="decisions.html#dead:16588:1766562000">Its card</a></div></td></tr>
 </table>
 <p class="note">Redriving <code>kernel.thread_reply</code> is high risk, since it posts a reply on the PR. Redriving <code>kernel.checked</code> is low risk. The card on Decisions shows both bars.</p></section>
 

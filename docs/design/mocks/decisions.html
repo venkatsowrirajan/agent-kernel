@@ -44,7 +44,11 @@
     <label class="lbl" for="d2-text">Note (risk medium: a steer changes the worker's direction)</label>
     <textarea id="d2-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><button>Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  <ul class="opts">
+    <li class="opt"><div class="body">Redrive event 16612
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> redrives kernel.checked: sends again an event that neither pushes nor posts</span></div></div><button>Redrive</button></li>
+  </ul>
+  <div class="actions"><a class="btn" href="lanes.html#lane">Open lane</a></div>
 </article>
 
 </div></section>
@@ -56,7 +60,7 @@
 <article class="card" id="review:l2bfefd:9120" aria-labelledby="t-r2">
   <div class="kind">Ready for review · following 1d</div>
   <h3 class="title" id="t-r2"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · <span class="read stale">PR read failed 25m ago</span> · also has <a href="#dead:16588:1766561100">a dead reply</a></div>
+  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · <span class="read stale">PR read failed 25m ago</span> · also has <a href="#dead:16588:1766562000">a dead reply</a></div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2bfefd</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the last 3 PR reads failed</span>
@@ -65,7 +69,13 @@
     <label class="lbl" for="r2-text">Note (risk medium: a steer changes the worker's direction)</label>
     <textarea id="r2-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><a class="btn" href="#">Open PR #418</a><button>Stop following</button><button class="danger">Discard…</button></div>
+  <ul class="opts">
+    <li class="opt"><div class="body">Stop following
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> reversible: follow starts it again</span></div></div><button>Stop following</button></li>
+    <li class="opt"><div class="body">Discard the lane
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2bfefd</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
+  </ul>
+  <div class="actions"><a class="btn" href="#">Open PR #418</a></div>
 </article>
 
 <article class="card" id="review:l6b2d18:9004" aria-labelledby="t-r1">
@@ -94,7 +104,13 @@
     <label class="lbl" for="r3-text">Note (risk medium: a steer changes the worker's direction)</label>
     <textarea id="r3-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><a class="btn" href="#">Open PR #283</a><button>Stop following</button><button class="danger">Discard…</button></div>
+  <ul class="opts">
+    <li class="opt"><div class="body">Stop following
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> reversible: follow starts it again</span></div></div><button>Stop following</button></li>
+    <li class="opt"><div class="body">Discard the lane
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l8a31f0</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
+  </ul>
+  <div class="actions"><a class="btn" href="#">Open PR #283</a></div>
 </article>
 
 <article class="card" id="merge_ready:731" aria-labelledby="t-p1">
@@ -156,7 +172,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="actions"><a class="btn" href="lanes.html#lane-failed">Open lane</a></div>
 </article>
 
-<article class="card" id="dead:16588:1766561100" aria-labelledby="t-d1">
+<article class="card" id="dead:16588:1766562000" aria-labelledby="t-d1">
   <div class="kind">Dead event · 25m · the lane keeps working</div>
   <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
@@ -232,7 +248,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <fieldset class="kopts"><legend class="sr">Your answer</legend>
   <ul class="opts">
     <li class="opt rec"><div class="body krow"><label><input type="radio" name="k1" checked> Give it N more rounds</label><input type="number" class="n" name="k1n" value="2" min="1" max="9" aria-label="N, the number of more rounds"> <span class="badge rec">recommended</span><span class="badge src">kernel rule</span>
-      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts more review rounds</span><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the kernel's default for a review limit, not a read of this finding</span></span></div></li>
+      <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts more review rounds</span><span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> no evidence about this choice</span></span></div></li>
     <li class="opt"><label class="body krow"><input type="radio" name="k1"> Ship anyway
       <span class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers past open blocking review findings</span></span></label></li>
     <li class="opt"><label class="body krow"><input type="radio" name="k1"> Fail the lane
