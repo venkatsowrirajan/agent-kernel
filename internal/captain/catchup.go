@@ -856,7 +856,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 		w.WriteString("\nnext: give the user a short brief of the above, then act on each item that needs them " +
 			"(each has its own next: line), one at a time.\n")
 	case len(b.Running) > 0:
-		w.WriteString("\nnext: give the user a short brief; nothing needs them now. wait_attention tells you when a running lane does.\n")
+		w.WriteString("\nnext: give the user a short brief; nothing needs them now. The watch command needs_attention prints tells you when a running lane does (wait_attention without a background shell).\n")
 	default:
 		w.WriteString("\nnext: give the user a short brief; nothing needs them and no lane is running.\n")
 	}

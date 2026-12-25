@@ -71,8 +71,10 @@ Captain:
                             Underway, Next; cached forge reads only, no writes
   show LANE                 lane detail: runs, questions, audit trail
   attention [-json]         what needs you now, and a cursor for -wait
-  attention -wait [-since CURSOR] [-timeout D] [-json]
-                            block until something new needs you
+  attention -wait [-since CURSOR] [-timeout D] [-captain] [-json]
+                            block until something new needs you; exits 124
+                            when the timeout passes with nothing new;
+                            -captain keeps the MCP tool names in next steps
   catchup [-since T] [-keep-mark] [-json]
                             what landed, stopped and runs since your last
                             catch-up, and every open question; moves your mark
@@ -1210,7 +1212,14 @@ func attention(args []string) error {
 	since := fs.Int64("since", 0, "with -wait: only items after this cursor (0: every open item the supervisor recorded; a paused lane is never one)")
 	timeout := fs.Duration("timeout", 10*time.Minute, "with -wait: give up after this long")
 	asJSON := fs.Bool("json", false, "print JSON")
+	asCaptain := fs.Bool("captain", false, "name the captain's MCP tools in next steps, for a captain's background watch")
 	fs.Parse(args)
+	// A captain's watch reads tool names (answer_question); a person reads
+	// the ak commands (ak answer).
+	forCLI := captain.ForCLI
+	if *asCaptain {
+		forCLI = func(s string) string { return s }
+	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
 		if !*wait && (f.Name == "since" || f.Name == "timeout") {
@@ -1252,29 +1261,45 @@ func attention(args []string) error {
 		}{cursor, []supervisor.Note{}}
 		for _, it := range items {
 			n := svc.Note(it)
-			n.Next = captain.ForCLI(n.Next)
+			n.Next = forCLI(n.Next)
 			out.Items = append(out.Items, n)
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		if err := enc.Encode(out); err != nil {
+			return err
+		}
+		return waitTimedOut(*wait, items, *timeout)
 	}
 	var text string
 	if *wait {
 		text, err = svc.FormatNew(items, *timeout)
+		if len(items) > 0 {
+			text = fmt.Sprintf("%d new item(s) need you.\n", len(items)) + text
+		}
 	} else {
 		text, err = svc.Attention()
 	}
 	if err != nil {
 		return err
 	}
-	fmt.Print(captain.ForCLI(text))
+	fmt.Print(forCLI(text))
 	if !*wait && captain.Leader(home()) == nil {
 		fmt.Println("\nno supervisor is running, so nothing new will be recorded; `ak supervise` starts one.")
 		return nil
 	}
-	fmt.Printf("\ncursor %d: `ak attention -wait -since %d` waits for anything newer.\n", cursor, cursor)
-	return nil
+	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain))
+	return waitTimedOut(*wait, items, *timeout)
+}
+
+// waitTimedOut is the error ak attention -wait exits with when its timeout
+// passed with nothing new: a status of its own, so a captain's background
+// watch can tell "start me again" from news and from failure.
+func waitTimedOut(wait bool, items []supervisor.AttentionItem, timeout time.Duration) error {
+	if !wait || len(items) > 0 {
+		return nil
+	}
+	return &exitCodeError{captain.ExitWaitTimeout, fmt.Errorf("nothing new in %s", timeout)}
 }
 
 func bearingsCmd(args []string) error {

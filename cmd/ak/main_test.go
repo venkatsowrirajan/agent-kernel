@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
@@ -1373,5 +1374,105 @@ func TestSkillsCommand(t *testing.T) {
 	if _, stderr, code := ak(t, append(env, "AK_TOKEN="+testenv.Token(t)), "", "skills", "pin", "-repo", url, "good"); code == 0 ||
 		!strings.Contains(stderr, "worker run") {
 		t.Fatalf("a worker pinned skills: %d %s", code, stderr)
+	}
+}
+
+// ak attention -wait exits with a status of its own when its timeout passes
+// with nothing new, after a summary and the command to start again, so a
+// captain's background watch can tell that from news and from a failure.
+func TestAttentionWaitTimeout(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// This test process holds the leader lock, as a supervisor would.
+	l, err := lock.Acquire(supervisor.LockPath(home), time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+
+	out, stderr, code := ak(t, env, "", "attention", "-wait", "-since", "0", "-timeout", "1s")
+	if code != captain.ExitWaitTimeout || !strings.Contains(out, "nothing new in 1s") ||
+		!strings.Contains(out, "next: no lane is working") ||
+		!strings.Contains(out, "cursor 0: `") || !strings.Contains(out, " attention -wait -since 0 -timeout 2h` waits") ||
+		!strings.Contains(stderr, "nothing new in 1s") {
+		t.Fatalf("a wait that timed out: code %d, stderr %q\n%s", code, stderr, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-timeout", "1s", "-json")
+	var att struct {
+		Cursor int64
+		Items  []supervisor.Note
+	}
+	if err := json.Unmarshal([]byte(out), &att); code != captain.ExitWaitTimeout || err != nil || len(att.Items) != 0 {
+		t.Fatalf("a JSON wait that timed out: code %d, %+v (%v)\n%s", code, att, err, out)
+	}
+	// Without -wait there is nothing to time out.
+	if out, _, code := ak(t, env, "", "attention"); code != 0 || !strings.Contains(out, "attention -wait -since 0 -timeout 2h") {
+		t.Fatalf("attention: code %d\n%s", code, out)
+	}
+
+	// A failed lane is news. A person reads the ak command for it, a
+	// captain's watch (-captain) the tool name, and the command to start
+	// next keeps -captain.
+	now := time.Now().Unix()
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lfail01", Title: "fails", Task: "x", Repo: home, State: "failed",
+		OutcomeReason: "the worker gave up", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := supervisor.Attention(s, now, supervisor.DefaultBusyStale)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("attention items %+v (%v)", items, err)
+	}
+	if _, _, err := store.RecordAttention(s.DB, now, items[0].Key, "lfail01", items[0].Kind); err != nil {
+		t.Fatal(err)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-since", "0", "-timeout", "5s")
+	if code != 0 || !strings.HasPrefix(out, "1 new item(s) need you.") || !strings.Contains(out, "retry_lane") ||
+		strings.Contains(out, "ak retry") || !strings.Contains(out, " attention -wait -captain -since 1 -timeout 2h` waits") {
+		t.Fatalf("a captain's wait with news: code %d\n%s", code, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-since", "0", "-timeout", "5s")
+	if code != 0 || !strings.Contains(out, "ak retry") || strings.Contains(out, "retry_lane") || strings.Contains(out, "-captain") {
+		t.Fatalf("a person's wait with news: code %d\n%s", code, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-since", "0", "-timeout", "5s", "-json")
+	if err := json.Unmarshal([]byte(out), &att); code != 0 || err != nil || len(att.Items) != 1 ||
+		!strings.Contains(att.Items[0].Next, "retry_lane") {
+		t.Fatalf("a captain's JSON wait with news: code %d, %+v (%v)\n%s", code, att, err, out)
+	}
+	// A bad flag exits 2, apart from a timeout and an error.
+	if _, _, code := ak(t, env, "", "attention", "-wait", "-bogus"); code != 2 {
+		t.Fatalf("a bad flag exited %d", code)
+	}
+
+	// A watch whose supervisor stops ends with an error within seconds,
+	// rather than sitting out its timeout.
+	w := exec.Command(os.Args[0], "attention", "-wait", "-captain", "-since", "1", "-timeout", "2m")
+	w.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
+	var wout, werr bytes.Buffer
+	w.Stdout, w.Stderr = &wout, &werr
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if err := os.Remove(supervisor.LockPath(home)); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		w.Process.Kill()
+		<-done
+		t.Fatalf("the watch outlived its supervisor by 30s\n%s%s", wout.String(), werr.String())
+	}
+	if code := w.ProcessState.ExitCode(); code != 1 || !strings.Contains(werr.String(), "the supervisor stopped") {
+		t.Fatalf("a watch whose supervisor stopped: code %d after %s, stderr %q", code, time.Since(start), werr.String())
 	}
 }

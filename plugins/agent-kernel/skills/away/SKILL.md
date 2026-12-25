@@ -24,7 +24,7 @@ Then tell the user, from the tool result, what away means:
 
 If the result says the running supervisor is an older build, tell the user that its notify command still sends silent workers until the supervisor restarts, and ask before restarting it. The agent-kernel-setup skill says how to stop a running supervisor, and the next agent-kernel call starts a new one.
 
-While away, call `wait_attention` and keep calling it while lanes run. Read the current mandate on each wake. Act only where its words clearly cover the case, never by analogy. Everything else waits for the user, including anything you're unsure of. The results of `needs_attention`, `wait_attention`, `list_lanes` and `catch_up` repeat the mandate in their `mode: away` line.
+While away, keep a watch running while lanes run: the background `ak attention -wait` the agent-kernel skill describes, or `wait_attention` without a background shell. Read the current mandate on each wake. Act only where its words clearly cover the case, never by analogy. Everything else waits for the user, including anything you're unsure of. The results of `needs_attention`, `wait_attention`, `list_lanes` and `catch_up` repeat the mandate in their `mode: away` line.
 
 Log each action with the exact sentence it relied on. Pass that quote as `mandate` to `answer_question`, `retry_lane`, `steer_lane`, `redrive_event` or `cleanup_lane`. Answers still need the user's words to answer that exact question. Cleanup still has its existing safety checks. The kernel saves the action and its command together and reports the command's actual status, so a queued or refused command is never reported as completed.
 

@@ -3,6 +3,7 @@ package captain
 import (
 	"fmt"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
@@ -16,7 +17,15 @@ func (c *Service) Adopt(repo string, pr int) (string, error) {
 		return "", err
 	}
 	note := c.ensureNote()
-	id, ev, err := supervisor.Adopt(c.S, c.now(), cmd)
+	cursor, err := store.MaxAttention(c.S.DB)
+	if err != nil {
+		return "", err
+	}
+	adopt := c.adopt
+	if adopt == nil {
+		adopt = supervisor.Adopt
+	}
+	id, ev, err := adopt(c.S, c.now(), cmd)
 	if err != nil {
 		return "", err
 	}
@@ -24,5 +33,5 @@ func (c *Service) Adopt(repo string, pr int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s\n%s\nlane %s. Use wait_attention for new questions and follow-up outcomes.", note, res, id), nil
+	return fmt.Sprintf("%s\n%s\nlane %s. Watch as below for new questions and follow-up outcomes.\n%s", note, res, id, c.watchLine(cursor)), nil
 }

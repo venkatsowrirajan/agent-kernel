@@ -222,8 +222,11 @@ func endToEnd(t *testing.T, extraEnv []string, banner, sessions func(home string
 		t.Fatalf("attention -wait: %+v (%v)", att, err)
 	}
 	since := strconv.FormatInt(att.Cursor, 10)
-	if out := run(bin, "attention", "-wait", "-since", since, "-timeout", "1s"); !strings.Contains(out, "nothing new in 1s") {
-		t.Fatalf("the question came back:\n%s", out)
+	// A wait with nothing new exits 124, so a background watch knows to start again.
+	wait := exec.Command(bin, "attention", "-wait", "-since", since, "-timeout", "1s")
+	wait.Env = env
+	if out, _ := wait.Output(); wait.ProcessState.ExitCode() != 124 || !strings.Contains(string(out), "nothing new in 1s") {
+		t.Fatalf("the question came back, or the wait exited %d:\n%s", wait.ProcessState.ExitCode(), out)
 	}
 
 	// A restarted supervisor picks the lane up where it was.
@@ -241,7 +244,7 @@ func endToEnd(t *testing.T, extraEnv []string, banner, sessions func(home string
 		t.Fatalf("PR body:\n%s", b)
 	}
 	if out := run(bin, "attention", "-wait", "-since", since, "-timeout", "30s"); !strings.Contains(out, id+"  following") ||
-		!strings.Contains(out, v.PRURL) || strings.Contains(out, "Which greeting?") {
+		!strings.Contains(out, v.PRURL) || strings.Contains(out, "Which greeting?") || !strings.HasPrefix(out, "1 new item(s) need you.\n") {
 		t.Fatalf("attention -wait after the answer:\n%s", out)
 	}
 	// The notify command ran once per item, the restart notwithstanding.

@@ -31,7 +31,7 @@ Captain mode makes a chat session delegate by default: code changes, reviews and
 - Plugin agents ignore `permissionMode`, `hooks` and `mcpServers` (https://code.claude.com/docs/en/plugins-reference), so the agent can't bring its own hooks or servers. The plugin's hook and server cover that.
 - Read can still read credential files such as `~/.ssh` and `~/.config/gh`. Deny rules on those paths apply to Read; adding them to captain mode's setup is planned work.
 - The captain can't answer "is CI green on that PR" itself. It offers a report lane instead.
-- `wait_attention` still blocks the chat while it waits. A watch that doesn't block is planned work.
+- `wait_attention` still blocks the chat while it waits, and this agent has no shell for the background `ak attention -wait` watch other captains use. It watches only while the user agrees to wait. `AK_NOTIFY_CMD` covers the rest.
 - Copilot CLI has its own agents and tool limits (`--agent=`, `--available-tools`). The plugin doesn't ship one for it.
 
 ## Don't box the captain

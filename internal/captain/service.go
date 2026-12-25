@@ -80,6 +80,12 @@ type Service struct {
 	// DetectCaptain reads it; nil for the CLI.
 	Captain *store.CaptainSession
 
+	// submit records a submit event; nil is supervisor.Submit. Tests use it
+	// to record attention while the submit is under way.
+	submit func(s *store.Store, now int64, gh string, cmd supervisor.Command) (string, int64, error)
+	// adopt is supervisor.Adopt when nil, for the same use.
+	adopt func(s *store.Store, now int64, cmd supervisor.Command) (string, int64, error)
+
 	mu     sync.Mutex
 	cursor int64 // the newest attention item wait_attention has returned
 
@@ -198,7 +204,17 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 		return "", err
 	}
 	note := c.supervisorNote() + warn
-	id, ev, err := supervisor.Submit(c.S, c.now(), gh, cmd)
+	// The watch starts from before the submit, so it hears of the lane's
+	// first item however soon it comes.
+	cursor, err := store.MaxAttention(c.S.DB)
+	if err != nil {
+		return "", err
+	}
+	submit := c.submit
+	if submit == nil {
+		submit = supervisor.Submit
+	}
+	id, ev, err := submit(c.S, c.now(), gh, cmd)
 	if err != nil {
 		return "", err
 	}
@@ -209,7 +225,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	out := note + "\n" + res
 	if !done {
 		return out + fmt.Sprintf("\nlane %s: created when the supervisor handles event %d; until then show_lane and "+
-			"the lane commands do not know it.", id, ev), nil
+			"the lane commands do not know it.\n", id, ev) + c.watchLine(cursor), nil
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil && l.Pack == lane.KindReport {
 		at := l.BaseBranch
@@ -217,15 +233,16 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 			at = fmt.Sprintf("PR #%d", l.PR)
 		}
 		out += fmt.Sprintf("\nlane %s: a report on %s at %s.\nnext: a worker investigates in the background and "+
-			"reports its findings; nothing is pushed. Call wait_attention to hear when the findings are ready, "+
+			"reports its findings; nothing is pushed. Watch as below to hear when the findings are ready, "+
 			"or show_lane to follow it.", l.ID, l.Repo, at)
 	} else if err == nil {
 		out += fmt.Sprintf("\nlane %s: %s onto %s, branch %s, delivery %s.\nchecks before delivery: %s\n"+
 			"next: a worker picks it up in the background and %s "+
-			"Call wait_attention to hear when the worker asks a question or the work is ready, or show_lane to follow it.",
+			"Watch as below to hear when the worker asks a question or the work is ready, or show_lane to follow it.",
 			l.ID, l.Repo, l.BaseBranch, l.Branch, l.Delivery, supervisor.ChecksText(c.S.DB, l), onFinish[l.Delivery])
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil {
+		out += "\n" + c.watchLine(cursor)
 		out += c.briefNotes(l.Repo)
 	}
 	return out, nil
@@ -331,6 +348,13 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 		}
 	}
 	note := c.ensureNote()
+	// retry and resume start a worker again, so they say where a watch
+	// starts, from before the command like submit_task.
+	watch := kind == supervisor.CmdRetry || kind == supervisor.CmdResume
+	cursor, err := store.MaxAttention(c.S.DB)
+	if err != nil {
+		return "", err
+	}
 	ev, err := supervisor.Send(c.S, c.now(), kind, laneID, cmd)
 	if err != nil {
 		return "", err
@@ -355,6 +379,9 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 				}
 			}
 		}
+	}
+	if watch {
+		res += "\n" + c.watchLine(cursor)
 	}
 	return res, nil
 }
@@ -814,6 +841,14 @@ func jsonNext(next string, inText bool) string {
 		"(quoted above)", "(show_lane quotes it)").Replace(next)
 }
 
+// ErrSupervisorGone ends a wait whose supervisor stopped.
+var ErrSupervisorGone = errors.New("the supervisor stopped, so nothing new will be recorded; " +
+	"needs_attention or `ak supervise` starts one")
+
+// leaderEvery is how many polls a wait makes between checks that its
+// supervisor is still running.
+const leaderEvery = 5
+
 // WaitNew waits until an attention item recorded after cursor is open, ctx
 // ends or timeout passes. It returns the items, oldest first, and the cursor
 // to pass next time. Cursor 0 returns whatever is open now.
@@ -823,12 +858,17 @@ func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Durati
 		poll = time.Second
 	}
 	deadline := time.Now().Add(timeout)
-	for {
+	for n := 1; ; n++ {
 		items, next, err := c.newAttention(cursor)
 		if err != nil || len(items) > 0 {
 			return items, next, err
 		}
 		cursor = next
+		// A supervisor that dies mid-wait records nothing more, so the
+		// wait ends rather than sitting out its timeout.
+		if n%leaderEvery == 0 && c.Home != "" && Leader(c.Home) == nil {
+			return nil, cursor, ErrSupervisorGone
+		}
 		wait := min(poll, time.Until(deadline))
 		if wait <= 0 {
 			return nil, cursor, nil
@@ -917,6 +957,11 @@ func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration) (str
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	items, next, err := c.WaitNew(ctx, c.cursor, timeout)
+	if errors.Is(err, ErrSupervisorGone) {
+		c.cursor = next
+		return "the supervisor stopped while you waited, so nothing new will be recorded.\n" +
+			"next: call needs_attention, which starts a supervisor if setup allows, then wait again.\n", nil
+	}
 	if err != nil {
 		return "", err
 	}

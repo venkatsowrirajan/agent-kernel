@@ -3,7 +3,12 @@ package captain
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +70,46 @@ func TestWaitAttention(t *testing.T) {
 		t.Fatalf("the paused lane was pushed:\n%s", out)
 	}
 
+	// submit_task and needs_attention give the cursor a background watch
+	// starts from, and a watch from submit_task's cursor hears of that lane.
+	out = c.ok("submit_task", map[string]any{"repo": repo, "task": "ASK FIRST: add bye.txt"}, "watch: cursor ",
+		"attention -wait -captain -since ", "-timeout 2h", "run_in_background", "mode async", "Exit 124", "call wait_attention")
+	bye := laneID(t, out)
+	cursor := watchCursor(t, out)
+	items, next, err := svc.WaitNew(context.Background(), cursor, 30*time.Second)
+	if err != nil || len(items) != 1 || items[0].Lane == nil || items[0].Lane.ID != bye || next <= cursor {
+		t.Fatalf("a watch from submit_task's cursor %d: %+v, next %d, %v", cursor, items, next, err)
+	}
+	if got := watchCursor(t, c.ok("needs_attention", nil, "Which greeting?", "watch: cursor ")); got != next {
+		t.Fatalf("needs_attention's cursor %d, want %d", got, next)
+	}
+
 	// A cancelled call returns at once.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, _, err := svc.WaitNew(ctx, 1<<40, time.Minute); err == nil {
 		t.Fatal("a cancelled wait did not fail")
+	}
+}
+
+// watchCursor is the cursor in a result's watch: line, which must match
+// the one in its command.
+func watchCursor(t *testing.T, out string) int64 {
+	t.Helper()
+	m := regexp.MustCompile("watch: cursor (\\d+)\\. .*`[^`]* attention -wait -captain -since (\\d+) -timeout 2h`").FindStringSubmatch(out)
+	if m == nil || m[1] != m[2] {
+		t.Fatalf("no watch line in:\n%s", out)
+	}
+	n, _ := strconv.ParseInt(m[1], 10, 64)
+	return n
+}
+
+func TestShortDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{2 * time.Hour: "2h", 90 * time.Minute: "1h30m", 10 * time.Minute: "10m",
+		30 * time.Second: "30s", 90 * time.Second: "1m30s", time.Hour + time.Second: "1h0m1s"} {
+		if got := shortDuration(d); got != want {
+			t.Errorf("shortDuration(%s) = %q, want %q", d, got, want)
+		}
 	}
 }
 
@@ -353,4 +393,112 @@ func TestShowLaneMatchesStatusForQueued(t *testing.T) {
 	check("the kernel is preparing the lane's worktree")
 	audit(supervisor.ActionRelaunchWait, "relaunch waits until processes from an earlier run or in the worktree end: sleep (pid 7)")
 	check("relaunch waits until processes")
+}
+
+// submit_task's watch starts from before the submit, so an item recorded
+// while the submit is under way still wakes the watch. retry_lane and
+// resume_lane start a worker again, so they give a watch line too.
+func TestWatchFromBeforeSubmit(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home, Wait: 10 * time.Second, Poll: 20 * time.Millisecond}
+	var during int64
+	svc.submit = func(s *store.Store, now int64, gh string, cmd supervisor.Command) (string, int64, error) {
+		id, ev, err := supervisor.Submit(s, now, gh, cmd)
+		if err == nil {
+			during, _, err = store.RecordAttention(s.DB, now, "test:during-submit", "", "dead")
+		}
+		return id, ev, err
+	}
+	c := connect(t, svc)
+	out := c.ok("submit_task", map[string]any{"repo": repo, "task": "HANG please"}, "watch: cursor ")
+	if cursor := watchCursor(t, out); during == 0 || cursor >= during {
+		t.Fatalf("submit_task's watch starts at %d, not before the item %d recorded during the submit", cursor, during)
+	}
+	// The test's kernel home isn't ~/.agent-kernel, so the command names it.
+	if !strings.Contains(out, "`AK_HOME="+shellWord(home)+" ") {
+		t.Fatalf("the watch command doesn't name the home %s:\n%s", home, out)
+	}
+
+	// adopt_pr's watch starts from before the adopt too. This forge can't
+	// adopt, so the stand-in records an item and answers with the submit's
+	// event, which the supervisor has already done.
+	var adopting int64
+	svc.adopt = func(s *store.Store, now int64, cmd supervisor.Command) (string, int64, error) {
+		evs, err := store.ListEvents(s.DB, "done", "", 1)
+		if err != nil || len(evs) == 0 {
+			return "", 0, fmt.Errorf("no done event to stand in: %v", err)
+		}
+		adopting, _, err = store.RecordAttention(s.DB, now, "test:during-adopt", "", "dead")
+		return "ladopt1", evs[0].ID, err
+	}
+	out = c.ok("adopt_pr", map[string]any{"repo": repo, "pr": 7}, "watch: cursor ")
+	if cursor := watchCursor(t, out); adopting == 0 || cursor >= adopting {
+		t.Fatalf("adopt_pr's watch starts at %d, not before the item %d recorded during the adopt", cursor, adopting)
+	}
+
+	hang := laneID(t, out)
+	c.until("list_lanes", nil, hang+"  running")
+	c.ok("pause_lane", map[string]any{"lane": hang}, "now parked/paused")
+	watchCursor(t, c.ok("resume_lane", map[string]any{"lane": hang}, "watch: cursor "))
+	failed := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "FAIL SPOOF"}))
+	c.until("list_lanes", nil, failed+"  failed")
+	watchCursor(t, c.ok("retry_lane", map[string]any{"lane": failed}, "watch: cursor "))
+}
+
+// The watch command names this ak by its path unless the ak on PATH is this
+// binary, so a captain's shell runs the right one.
+func TestWatchCommandNamesAk(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	u, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := filepath.Join(u, ".agent-kernel")
+	if got := WatchCommand(def, 7, true); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
+		!strings.HasPrefix(got, "'"+self+"' attention") {
+		t.Fatalf("with no ak on PATH, the watch command is %q, want it to name %s", got, self)
+	}
+	if err := os.Symlink(self, filepath.Join(dir, "ak")); err != nil {
+		t.Fatal(err)
+	}
+	if got := WatchCommand(def, 7, false); got != "ak attention -wait -since 7 -timeout 2h" {
+		t.Fatalf("with this ak on PATH, the watch command is %q", got)
+	}
+	// Another home goes in quoted, since the captain's shell may not have
+	// the MCP server's AK_HOME.
+	if got := WatchCommand("/srv/ak homes/it's", 7, false); got != `AK_HOME='/srv/ak homes/it'\''s' ak attention -wait -since 7 -timeout 2h` {
+		t.Fatalf("with another home, the watch command is %q", got)
+	}
+	if got := WatchCommand("/srv/ak", 7, true); got != "AK_HOME=/srv/ak ak attention -wait -captain -since 7 -timeout 2h" {
+		t.Fatalf("with another home, the watch command is %q", got)
+	}
+}
+
+// With no supervisor running a watch would only fail again, so
+// needs_attention gives no watch command, and a wait whose supervisor stops
+// ends rather than sitting out its timeout.
+func TestNoWatchWithoutSupervisor(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	svc := &Service{S: s, Home: home, Poll: 10 * time.Millisecond}
+	out := connect(t, svc).ok("needs_attention", nil, "watch: none", "check_setup")
+	if strings.Contains(out, "attention -wait") {
+		t.Fatalf("needs_attention gave a watch command with no supervisor:\n%s", out)
+	}
+	start := time.Now()
+	if _, _, err := svc.WaitNew(context.Background(), 0, time.Minute); !errors.Is(err, ErrSupervisorGone) {
+		t.Fatalf("a wait with no supervisor: %v", err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("a wait with no supervisor took %s to end", d)
+	}
 }
