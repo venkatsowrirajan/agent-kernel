@@ -322,16 +322,23 @@ func DecodePRStatus(s string) *devlane.PRStatus {
 
 // DeliveredHead is the commit the kernel last pushed for lane id, or "".
 func DeliveredHead(q store.Q, id string) (string, error) {
+	head, _, err := Delivery(q, id)
+	return head, err
+}
+
+// Delivery is the lane's delivered head and when its push or adopt
+// finished, or "" and 0 when nothing was delivered.
+func Delivery(q store.Q, id string) (string, int64, error) {
 	effs, err := store.LaneEffects(q, id)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	for i := len(effs) - 1; i >= 0; i-- {
 		if e := effs[i]; (e.Kind == "push" || e.Kind == "adopt") && e.Status == "done" {
-			return e.ExternalID, nil
+			return e.ExternalID, e.UpdatedAt, nil
 		}
 	}
-	return "", nil
+	return "", 0, nil
 }
 
 // prFacts is what a PR read says about the lane's delivery.

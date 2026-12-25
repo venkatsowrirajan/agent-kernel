@@ -658,7 +658,7 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		return evidence{}.bar(), pr, nil
 	}
 	l := &v.Lane
-	head, deliveredAt, err := delivery(b.q, l.ID)
+	head, deliveredAt, err := supervisor.Delivery(b.q, l.ID)
 	if err != nil {
 		return Bar{}, pr, err
 	}
@@ -761,21 +761,6 @@ func failedCheck(q store.Q, laneID string) (string, int64, error) {
 		return "", 0, nil
 	}
 	return p.Head, at, nil
-}
-
-// delivery is the lane's delivered head and when it was delivered, as
-// supervisor.DeliveredHead reads it.
-func delivery(q store.Q, laneID string) (string, int64, error) {
-	effs, err := store.LaneEffects(q, laneID)
-	if err != nil {
-		return "", 0, err
-	}
-	for i := len(effs) - 1; i >= 0; i-- {
-		if e := effs[i]; (e.Kind == "push" || e.Kind == "adopt") && e.Status == "done" {
-			return e.ExternalID, e.UpdatedAt, nil
-		}
-	}
-	return "", 0, nil
 }
 
 func (b *builder) judged(laneID, class, occurrence string) (judged, error) {

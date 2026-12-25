@@ -814,6 +814,8 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 	red.Runs = []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIFail}}
 	quiet := green
 	asked := green
+	unsure := green
+	unsure.Mergeable = nil
 	asked.Reviews = []devlane.PRReview{{Author: "rev", State: "CHANGES_REQUESTED"}}
 	quiet.Runs, quiet.RequiredKnown = nil, false
 	for _, c := range []struct {
@@ -839,6 +841,11 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 		{"fresh, nothing on record", &unchecked, now - 60, 0, false, Unknown, "no checks, review or CI on record for h", &quiet},
 		// An unknown bar on a stale read names the read as its reason.
 		{"stale, nothing on record", &unchecked, now - 16*60, 0, false, Unknown, "the PR read is stale", &quiet},
+		// Green CI is evidence for the head while the forge works out
+		// whether it merges.
+		{"CI green, mergeability unknown", &unchecked, now - 60, 0, false, Medium,
+			"CI is green on the PR, but no checks passed, no clean review-pr review of it yet, the forge hasn't said whether it merges",
+			&unsure},
 		// A changes request on h holds the size gate's head z low, until
 		// the read goes stale.
 		{"changes request, gate on another head", &gated, now - 60, 0, false, Low,
@@ -987,6 +994,8 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 			Unknown, ""},
 		{"another head before the delivery", "h", "old", -10, fail, "", "", false, Unknown, ""},
 		{"never delivered, passed", "", "h", 0, map[string]any{"passed": true}, "", "", false, Unknown, ""},
+		{"never delivered, a command passed", "", "h", 0, map[string]any{"command": "go test", "passed": true}, "", "",
+			false, Unknown, ""},
 		{"no command", "h", "h", 0, map[string]any{}, "", "", false, Unknown, ""},
 		{"later round failed", "h", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
 		// Times are in seconds, so a delivery in the failure's second
