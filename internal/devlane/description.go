@@ -81,11 +81,6 @@ func descriptionReject(reasons []string) Reject {
 		"\nRewrite pr_title and pr_body, then report complete again.", Reason: "PR description check failed"}
 }
 
-func proseSemicolon(text string) (bool, error) {
-	prose, err := markdownProse(text)
-	return strings.Contains(prose, ";"), err
-}
-
 func markdownLines(text string) []string {
 	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
 }
@@ -96,17 +91,19 @@ func ReplyReasons(l *store.Lane, field, reply string) []string {
 	return append(writingReasons(field, reply), internalDescriptionReasons(l, field, reply, nil)...)
 }
 
-// writingReasons are the user's writing rules: no em-dash, no semicolon
-// in prose.
+// writingReasons are the user's writing rules: no em-dash and no semicolon
+// in prose. Inline code and fenced blocks are not prose, so quoted command
+// output and code keep their punctuation.
 func writingReasons(field, text string) []string {
-	var reasons []string
-	if strings.ContainsRune(text, '\u2014') {
-		reasons = append(reasons, field+" contains an em-dash (U+2014)")
-	}
-	semicolon, err := proseSemicolon(text)
+	prose, err := markdownProse(text)
 	if err != nil {
-		reasons = append(reasons, field+": "+err.Error())
-	} else if semicolon {
+		return []string{field + ": " + err.Error()}
+	}
+	var reasons []string
+	if strings.ContainsRune(prose, '\u2014') {
+		reasons = append(reasons, field+" contains an em-dash (U+2014) outside code")
+	}
+	if strings.Contains(prose, ";") {
 		reasons = append(reasons, field+" contains a semicolon in prose")
 	}
 	return reasons

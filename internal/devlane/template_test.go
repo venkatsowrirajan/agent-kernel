@@ -211,7 +211,7 @@ func TestPRTemplateHeadingPunctuation(t *testing.T) {
 		{"title dash", "Keep \u2014 headings", body, "pr_title contains an em-dash"},
 		{"title semicolon", "Keep; headings", body, "pr_title contains a semicolon"},
 		{"other heading", "Keep template headings", body + "\n\n## Other; section", "semicolon"},
-		{"code example", "Keep template headings", body + "\n\n```md\n" + heading + "\n```", "em-dash"},
+		{"code example", "Keep template headings", body + "\n\n```md\n" + heading + "\n```", ""},
 		{"changed heading", "Keep template headings", strings.ReplaceAll(body, heading, "## Testing rollout plan"), "template headings"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
