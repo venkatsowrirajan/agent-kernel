@@ -61,7 +61,7 @@ button.chip[aria-pressed=true]{border-color:var(--accent);background:#e8edfd;col
 .group>.small{margin:0 0 10px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 /* Three columns from 1300 px, on a page wide enough to give each one room */
-@media (min-width:1300px){main.deck{max-width:1440px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1300px){main.deck,footer.deck{max-width:1440px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .group>h2 button.gtog{font-size:16px;width:auto}
 
 /* A Decisions card folds to a summary: its kind and one risk mark, the title as the toggle, then lane, repo and PR with one button.
@@ -76,6 +76,8 @@ button.tog,button.gtog{width:100%;justify-content:flex-start;gap:6px;padding:0;b
 button.tog::before,button.gtog::before{content:"▸";color:var(--mute)}
 button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾"}
 button.tog:focus-visible,button.gtog:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+/* Above the phone breakpoint the header is sticky, so a linked card scrolls in below it */
+@media (min-width:861px){article.dc{scroll-margin-top:68px}}
 .dc .detail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
 
 /* Cards */

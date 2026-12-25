@@ -13,7 +13,7 @@ The user approved earlier versions of these mocks. This round rewrote each of th
 
 Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css) or [memory.css](memory.css). No mock uses inline styles or inline script, since the real page's CSP allows styles and scripts from `'self'` only. The user dropped the map view, so there is no Map mock.
 
-No mock scrolls sideways at any width from 320 to 1440 px. At phone widths (up to 860 px in the mocks) every control and link is at least 44 px tall, and no padded link covers another. Above 860 px, card-title links and links in tables keep their 44 px, and only links inside a line of text, such as a card's meta line, fall under WCAG 2.5.8's inline exception. Text meets WCAG AA, and control borders and bar segments meet 3:1.
+No mock page scrolls sideways at any width from 320 to 1440 px. The Lanes board scrolls sideways within itself below about 1300 px. At phone widths (up to 860 px in the mocks) every control and link is at least 44 px tall, and no padded link covers another. Above 860 px, card-title links and links in tables keep their 44 px, and only links inside a line of text, such as a card's meta line, fall under WCAG 2.5.8's inline exception. Text meets WCAG AA, and control borders and bar segments meet 3:1.
 
 ## For the build
 
