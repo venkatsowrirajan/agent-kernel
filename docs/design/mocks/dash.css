@@ -76,8 +76,10 @@ button.tog,button.gtog{width:100%;justify-content:flex-start;gap:6px;padding:0;b
 button.tog::before,button.gtog::before{content:"▸";color:var(--mute)}
 button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾"}
 button.tog:focus-visible,button.gtog:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-/* Above the phone breakpoint the header is sticky, so a linked card scrolls in below it */
-@media (min-width:861px){article.dc{scroll-margin-top:68px}}
+/* Above the phone breakpoint the header is sticky, so a linked card scrolls in below it.
+   Below about 1240 px the header wraps to two rows (95 px), above that it is one row (57 px). */
+@media (min-width:861px){article.dc{scroll-margin-top:106px}}
+@media (min-width:1280px){article.dc{scroll-margin-top:68px}}
 .dc .detail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
 
 /* Cards */
