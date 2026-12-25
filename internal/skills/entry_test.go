@@ -59,7 +59,7 @@ func TestRecordAndStart(t *testing.T) {
 		{"not model invocable", pluginDir(t, map[string]string{"review": doc("review", "disable-model-invocation: true\n")}),
 			store.Lane{Pack: lane.KindReview}, "", `{}`, "sets disable-model-invocation"},
 	} {
-		rec, warnings := Record(c.dir, &c.l)
+		rec, warnings := Record(c.dir, &c.l, Starts)
 		if rec != c.record || c.warn == "" && len(warnings) > 0 ||
 			c.warn != "" && (len(warnings) != 1 || !strings.Contains(warnings[0], c.warn)) {
 			t.Errorf("%s: record %s, warnings %q, want %s and %q", c.name, rec, warnings, c.record, c.warn)
@@ -90,7 +90,7 @@ func TestRecordUnreadableSkill(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "skills", "implement"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rec, warnings := Record(dir, &store.Lane{Pack: lane.KindDev})
+	rec, warnings := Record(dir, &store.Lane{Pack: lane.KindDev}, Starts)
 	if rec != "{}" || len(warnings) != 2 || !strings.Contains(warnings[0], "implement") ||
 		!strings.Contains(warnings[1], "pr-fix") {
 		t.Fatalf("record %q, warnings %q", rec, warnings)

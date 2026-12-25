@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -25,9 +26,10 @@ const (
 )
 
 // Starts maps each role to the skill a run in it starts with, in the plugin
-// the lane loads. A report lane that is not on a PR has none. Lanes record
-// their map at their first launch with a pack (see Record), so a change here
-// reaches only new lanes. Tests swap it.
+// the lane loads. A report lane that is not on a PR has none. It is the map
+// the supervisor passes Record unless its config names another. Lanes record
+// their map at their first launch with a pack, so a change here reaches only
+// new lanes.
 var Starts = map[string]string{
 	RoleDev:      "implement",
 	RoleFollow:   "pr-fix",
@@ -35,7 +37,7 @@ var Starts = map[string]string{
 	RolePRReport: "review-pr",
 }
 
-// laneRoles are the roles a lane's runs can take.
+// laneRoles are the roles a lane's runs can take, its first run's first.
 func laneRoles(l *store.Lane) []string {
 	switch l.Pack {
 	case lane.KindDev:
@@ -50,36 +52,32 @@ func laneRoles(l *store.Lane) []string {
 	return nil
 }
 
-// Role is the role of a lane's next run, or "" when it has none.
+// Role is the role of a lane's next run, or "" when it has none: the
+// lane's first role, or its follow role in a follow or steer round.
 func Role(l *store.Lane) string {
-	switch l.Pack {
-	case lane.KindDev:
-		if l.FollowRound != "" {
-			return RoleFollow
-		}
-		return RoleDev
-	case lane.KindReview:
-		return RoleReview
-	case lane.KindReport:
-		if l.PR > 0 {
-			return RolePRReport
-		}
+	roles := laneRoles(l)
+	switch {
+	case len(roles) == 0:
+		return ""
+	case l.FollowRound != "" && slices.Contains(roles, RoleFollow):
+		return RoleFollow
 	}
-	return ""
+	return roles[0]
 }
 
 // Record is the role to skill map a lane keeps, as lanes.skills_start: the
-// roles its runs can take whose skill in Starts the plugin in pluginDir has,
+// roles its runs can take whose skill in starts the plugin in pluginDir has,
 // and the model can invoke. It is "{}" when there are none, so it is never
 // "", which marks a lane from before starting skills. A skill is only a
 // hint, so one Record can't read counts as absent, with a warning to log:
 // the starting-skill check never refuses a launch itself. LaneDir's pack
-// validation runs first, though, and still refuses a plugin with a
-// SKILL.md whose frontmatter doesn't parse.
-func Record(pluginDir string, l *store.Lane) (rec string, warnings []string) {
+// validation runs first, though, and can refuse a plugin with a SKILL.md
+// whose frontmatter doesn't parse. The exception is a reviewer plugin on a
+// pin with no recorded reviewer presence: an invalid one loads no pack.
+func Record(pluginDir string, l *store.Lane, starts map[string]string) (rec string, warnings []string) {
 	m := map[string]string{}
 	for _, role := range laneRoles(l) {
-		skill := Starts[role]
+		skill := starts[role]
 		if skill == "" {
 			continue
 		}

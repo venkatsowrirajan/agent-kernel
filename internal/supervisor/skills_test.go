@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
@@ -803,9 +805,9 @@ func TestStartSkillRecorded(t *testing.T) {
 		t.Fatalf("first launch: start %q\n%s", l.SkillsStart, r1.Spec.Prompt)
 	}
 
-	old := skills.Starts[skills.RoleDev]
-	skills.Starts[skills.RoleDev] = "write-code"
-	t.Cleanup(func() { skills.Starts[skills.RoleDev] = old })
+	changed := maps.Clone(skills.Starts)
+	changed[skills.RoleDev] = "write-code"
+	e.sv.cfg.StartSkills = changed
 	e.declare(r1, worker.Declaration{Kind: worker.Fail, Note: "broke"})
 	e.tick()
 	e.send(CmdRetry, id, Command{})
@@ -875,5 +877,32 @@ func TestStartSkillLogsAndFollowRound(t *testing.T) {
 	r = relaunch(3, func(l *store.Lane) { l.SkillsStart = "{bad" })
 	if strings.Contains(r.Spec.Prompt, "## Skill") || !strings.Contains(logs.String(), "lane "+id+": no starting skill") {
 		t.Fatalf("logs:\n%s\nprompt:\n%s", logs, r.Spec.Prompt)
+	}
+}
+
+// A captain's steer on a followed PR starts a round that names pr-fix.
+func TestStartSkillSteerRound(t *testing.T) {
+	parallelForgeTest(t)
+	caps := hooked
+	caps.LoadSkills, caps.SkillTool, caps.SkillNamespaced = true, "Skill", true
+	var ff *followForge
+	e := newEnv(t, caps, func(c *Config) {
+		ff = &followForge{prForge: &prForge{forge: c.Forge.(*forge), st: map[string]*devlane.PRStatus{}},
+			logs: map[int64]string{}}
+		c.Forge = ff
+	})
+	url, _ := skillstest.OddRepo(t)
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "odd"); err != nil {
+		t.Fatal(err)
+	}
+	l, _, r := e.following(ff)
+	if strings.Contains(r.Spec.Prompt, "## Skill") {
+		t.Fatalf("first run named a skill:\n%s", r.Spec.Prompt)
+	}
+	e.send(CmdSteer, l.ID, Command{Text: "add more"})
+	r = e.launches(2)
+	if e.lane(l.ID).FollowRound != devlane.RoundSteer ||
+		!strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory-worker:pr-fix"`) {
+		t.Fatalf("steer round, follow round %q:\n%s", e.lane(l.ID).FollowRound, r.Spec.Prompt)
 	}
 }

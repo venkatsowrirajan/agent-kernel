@@ -1144,37 +1144,45 @@ func TestBriefVoiceRule(t *testing.T) {
 		"unblocked":         {l: lane("dev", DeliverPR, ""), unblocked: &reason},
 		"report unblocked":  {l: lane("report", "none", ""), unblocked: &reason},
 	}
-	for name, c := range cases {
-		b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked, nil, app.Skill{})
-		// Outside the rule itself, no brief names the skill or the rules file.
-		if v, rest := strings.Count(b, voiceRule), strings.Replace(b, voiceRule, "", 1); v != 1 ||
-			strings.Contains(rest, "write-like-me") || strings.Contains(rest, "WRITE_LIKE_ME_RULES") {
-			t.Errorf("%s brief has the voice rule %d times, want it once and no other skill or rules mention:\n%s", name, v, b)
-		}
-		if c.l.Pack == "review" {
-			if !strings.Contains(b, voiceRule+"## Reporting") {
-				t.Errorf("%s brief does not put the voice rule right before Reporting:\n%s", name, b)
+	// Each case runs with and without a starting skill, which adds a ## Skill
+	// section after the task.
+	implement := app.Skill{Plugin: "factory-worker", Name: "implement", Call: `call the Skill tool with skill "factory-worker:implement"`}
+	for _, skill := range []app.Skill{{}, implement} {
+		for name, c := range cases {
+			b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked, nil, skill)
+			if (skill.Call != "") != strings.Contains(b, "## Skill\n\nStart by invoking the implement skill") {
+				t.Errorf("%s brief with skill %q:\n%s", name, skill.Call, b)
 			}
-		} else if i, m := strings.Index(b, voiceRule), strings.Index(b, "## Memory"); i < 0 || m < 0 || i > m {
-			t.Errorf("%s brief does not put the voice rule before Memory:\n%s", name, b)
-		}
-		for marker, heading := range map[string]string{"adopted": "## Accepted intent",
-			"unblocked": "## Resumed by the captain", "report unblocked": "## Resumed by the captain",
-			"feedback": "## Returned by the kernel"} {
-			if name == marker && !strings.Contains(b, heading) {
-				t.Errorf("%s brief lacks %q, so its branch did not run:\n%s", name, heading, b)
+			// Outside the rule itself, no brief names the skill or the rules file.
+			if v, rest := strings.Count(b, voiceRule), strings.Replace(b, voiceRule, "", 1); v != 1 ||
+				strings.Contains(rest, "write-like-me") || strings.Contains(rest, "WRITE_LIKE_ME_RULES") {
+				t.Errorf("%s brief has the voice rule %d times, want it once and no other skill or rules mention:\n%s", name, v, b)
 			}
-		}
-		if name == "dev pr" {
-			for _, want := range []string{"The kernel checks the punctuation, internal-content and length rules below every time.",
-				"Inline code and fenced blocks are exempt, but quoted prose is not"} {
-				if !strings.Contains(b, want) {
-					t.Errorf("PR section lacks %q:\n%s", want, b)
+			if c.l.Pack == "review" {
+				if !strings.Contains(b, voiceRule+"## Reporting") {
+					t.Errorf("%s brief does not put the voice rule right before Reporting:\n%s", name, b)
+				}
+			} else if i, m := strings.Index(b, voiceRule), strings.Index(b, "## Memory"); i < 0 || m < 0 || i > m {
+				t.Errorf("%s brief does not put the voice rule before Memory:\n%s", name, b)
+			}
+			for marker, heading := range map[string]string{"adopted": "## Accepted intent",
+				"unblocked": "## Resumed by the captain", "report unblocked": "## Resumed by the captain",
+				"feedback": "## Returned by the kernel"} {
+				if name == marker && !strings.Contains(b, heading) {
+					t.Errorf("%s brief lacks %q, so its branch did not run:\n%s", name, heading, b)
 				}
 			}
-		}
-		if strings.HasPrefix(name, "follow") && !strings.Contains(b, "## Follow-up on") {
-			t.Errorf("%s brief has no follow-up section:\n%s", name, b)
+			if name == "dev pr" {
+				for _, want := range []string{"The kernel checks the punctuation, internal-content and length rules below every time.",
+					"Inline code and fenced blocks are exempt, but quoted prose is not"} {
+					if !strings.Contains(b, want) {
+						t.Errorf("PR section lacks %q:\n%s", want, b)
+					}
+				}
+			}
+			if strings.HasPrefix(name, "follow") && !strings.Contains(b, "## Follow-up on") {
+				t.Errorf("%s brief has no follow-up section:\n%s", name, b)
+			}
 		}
 	}
 	// D1 and D2 settled the scope, the meaning rule, the guard and the fallback.

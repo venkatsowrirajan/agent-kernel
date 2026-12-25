@@ -786,7 +786,11 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			starts = l.SkillsStart
 			if l.Skills == "" {
 				var warnings []string
-				starts, warnings = skills.Record(spec.Skills, l)
+				m := sv.cfg.StartSkills
+				if m == nil {
+					m = skills.Starts
+				}
+				starts, warnings = skills.Record(spec.Skills, l, m)
 				for _, w := range warnings {
 					sv.logf("lane %s: skills %s: %s", l.ID, skills.Short(pack.version), w)
 				}
