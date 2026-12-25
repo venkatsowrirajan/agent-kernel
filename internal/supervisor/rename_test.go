@@ -97,14 +97,13 @@ func TestOriginCheckTimeoutAndCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.sv.cfg.Forge, e.sv.cfg.DeliverTimeout = devlane.GH{Bin: bin}, time.Hour
-	oldTimeout, oldCtx := originCheckTimeout, e.sv.ctx
+	oldTimeout := originCheckTimeout
 	originCheckTimeout = time.Hour
-	t.Cleanup(func() { originCheckTimeout, e.sv.ctx = oldTimeout, oldCtx })
+	t.Cleanup(func() { originCheckTimeout = oldTimeout })
 	// hung runs one check whose gh hangs and is cut off only once it has
 	// logged its call, as a timeout would. A cached check never runs gh.
 	hung := func() string {
 		ctx, cancel := context.WithCancel(context.Background())
-		e.sv.ctx = ctx
 		exited := make(chan struct{})
 		go func() {
 			defer close(exited)
@@ -114,7 +113,7 @@ func TestOriginCheckTimeoutAndCache(t *testing.T) {
 			case <-ctx.Done():
 			}
 		}()
-		why := e.sv.originMoved(l)
+		why := e.sv.originMoved(ctx, l)
 		// Wait for the watcher to go, or it could take the next call's log
 		// line and leave that call to its hour-long timeout.
 		cancel()
@@ -146,10 +145,9 @@ func TestOriginCheckTimeoutAndCache(t *testing.T) {
 	// would wait out gh's whole sleep. Whether gh logs before it is cut off
 	// is a race, so no call count follows.
 	e.clk.Add(originCheckEvery)
-	e.sv.ctx = oldCtx
 	originCheckTimeout = 100 * time.Millisecond
 	start := time.Now()
-	if why := e.sv.originMoved(l); why == "" {
+	if why := e.sv.originMoved(context.Background(), l); why == "" {
 		t.Fatal("hung identity check accepted the origin")
 	}
 	if elapsed := time.Since(start); elapsed >= 30*time.Second {
@@ -197,7 +195,7 @@ func TestVerifiedOriginRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if why := e.sv.originMoved(l); why != "" {
+	if why := e.sv.originMoved(context.Background(), l); why != "" {
 		t.Fatal(why)
 	}
 	calls, _ := os.ReadFile(filepath.Join(dir, "tokens.log"))

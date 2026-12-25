@@ -129,3 +129,75 @@ func TestChecksMissingToolFails(t *testing.T) {
 		t.Fatalf("lane %+v", l)
 	}
 }
+
+// Cancel and discard withdraw the no-checks question, so the lane no longer
+// waits on its answer.
+func TestChecksGateCancelDiscard(t *testing.T) {
+	parallelForgeTest(t)
+	for _, kind := range []string{CmdCancel, CmdDiscard} {
+		t.Run(kind, func(t *testing.T) {
+			e := newEnv(t, hooked, nil)
+			e.saveRepoConfig(devlane.RepoConfig{NoReview: true})
+			id := e.submit("x")
+			e.tick()
+			e.commitLines(e.launches(1), "a.txt", 1)
+			e.checksQuestion(id)
+			e.send(kind, id, Command{})
+			want := map[string]string{CmdCancel: "cancelled", CmdDiscard: "closed"}[kind]
+			if l := e.want(id, want); l.ChecksGate.Pending || l.ChecksGate.Head != "" {
+				t.Fatalf("gate left set: %+v", l.ChecksGate)
+			}
+			if qs, _ := store.Decisions(e.sv.S.DB, id, true); len(qs) != 0 {
+				t.Fatalf("open questions %+v", qs)
+			}
+			if res := e.send(CmdAnswer, id, Command{Answer: ChecksWithout}); !strings.HasPrefix(res, "rejected") {
+				t.Fatalf("answer after %s accepted: %s", kind, res)
+			}
+		})
+	}
+}
+
+// A follow round with no checks parks at the gate while its PR is open, and
+// its PR stays where it was.
+func TestChecksGateFollowRoundParks(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.saveRepoConfig(devlane.RepoConfig{NoReview: true})
+	e.send(CmdSteer, l.ID, Command{Text: "add more"})
+	e.commitLines(e.launches(2), "more.txt", 1)
+	e.want(l.ID, "parked/decision")
+	v := e.lane(l.ID)
+	if !v.ChecksGate.Pending || v.FollowEnd != "" || v.PRURL != l.PRURL {
+		t.Fatalf("lane %+v", v)
+	}
+	if !e.audited(l.ID, "checks_gate", "parked") {
+		t.Fatal("parked lane not audited")
+	}
+}
+
+// A no-checks follow round whose PR ended meanwhile ends following, as any
+// round does, instead of asking about checks.
+func TestChecksGatePREndedWins(t *testing.T) {
+	parallelForgeTest(t)
+	for _, state := range []string{"CLOSED", "MERGED"} {
+		t.Run(state, func(t *testing.T) {
+			e, ff := newFollowEnv(t)
+			l, head, _ := e.following(ff)
+			e.saveRepoConfig(devlane.RepoConfig{NoReview: true})
+			e.send(CmdSteer, l.ID, Command{Text: "add more"})
+			st := green(l, head)
+			st.State = state
+			ff.set(l.PRURL, st)
+			e.commitLines(e.launches(2), "more.txt", 1)
+			e.tick()
+			v := e.want(l.ID, "done")
+			if v.FollowEnd != strings.ToLower(state) || v.ChecksGate.Pending {
+				t.Fatalf("lane %+v", v)
+			}
+			if qs, _ := store.Decisions(e.sv.S.DB, l.ID, true); len(qs) != 0 {
+				t.Fatalf("open questions %+v", qs)
+			}
+		})
+	}
+}

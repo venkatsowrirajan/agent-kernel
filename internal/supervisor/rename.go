@@ -25,7 +25,11 @@ type originCheck struct {
 	ok       bool
 }
 
-func (sv *Supervisor) originMoved(l *store.Lane) string {
+// originMoved says how origin in l's repo moved since submit, as
+// devlane.OriginMoved does, or "" if it hasn't or gh verifies the move as a
+// rename of the same repo, which it saves. The gh check runs under ctx, so
+// the caller's cancel cuts it short, and under originCheckTimeout.
+func (sv *Supervisor) originMoved(ctx context.Context, l *store.Lane) string {
 	why := devlane.OriginMoved(l)
 	if why == "" {
 		return ""
@@ -55,7 +59,7 @@ func (sv *Supervisor) originMoved(l *store.Lane) string {
 		gh = devlane.GH{Bin: devlane.AccountsGH()}
 	}
 	if !cached || sv.now()-check.at >= originCheckEvery {
-		ctx, cancel := context.WithTimeout(sv.runCtx(), min(originCheckTimeout, sv.cfg.DeliverTimeout))
+		ctx, cancel := context.WithTimeout(ctx, min(originCheckTimeout, sv.cfg.DeliverTimeout))
 		newFetch, newPush, id, verified := gh.OriginRename(ctx, l)
 		cancel()
 		check = originCheck{at: sv.now(), githubID: id, ok: verified && newFetch == fetch && newPush == push}

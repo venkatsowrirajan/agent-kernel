@@ -819,6 +819,59 @@ func TestDeliverRunsNoGitOnTick(t *testing.T) {
 	e.want(id, "done")
 }
 
+// Cancelling a lane whose delivery is stuck in the origin rename check stops
+// that check, so the tick that stops the delivery doesn't wait out the
+// check's timeout. The fake gh hangs until it is killed.
+func TestDeliverCancelStopsOriginCheck(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Minute })
+	id := e.submit("task")
+	e.tick()
+	r := e.launches(1)
+	e.commit(r, "a.txt")
+
+	const old = "https://github.com/old/r.git"
+	if err := store.SetLaneOrigin(e.sv.S.DB, id, old, old, e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	git(t, e.repo, "remote", "set-url", "origin", "https://github.com/new/r.git")
+	dir := t.TempDir()
+	called := filepath.Join(dir, "called")
+	gh := filepath.Join(dir, "gh")
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\n: > "+called+"\nexec sleep 3600\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.sv.cfg.Forge = devlane.GH{Bin: gh}
+	// Long enough to fail the tick's bound if only the timeout ends the
+	// check, short enough to fail fast.
+	oldTimeout := originCheckTimeout
+	originCheckTimeout = 10 * time.Second
+	t.Cleanup(func() { originCheckTimeout = oldTimeout })
+
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tickOnce()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(called); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the delivery never reached the origin check")
+		}
+	}
+	if _, err := Send(e.sv.S, e.clk.Now(), CmdCancel, id, Command{}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	e.tickOnce()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("tick blocked %v on the cancelled delivery's origin check", d.Round(time.Second))
+	}
+	e.tick()
+	e.want(id, "cancelled")
+	if len(e.sv.deliveries) != 0 {
+		t.Fatalf("%d deliveries left", len(e.sv.deliveries))
+	}
+}
+
 // A supervisor that stops mid-delivery leaves the event claimed; the next one
 // releases it and delivers again, finding the PR the first one opened rather
 // than opening another.

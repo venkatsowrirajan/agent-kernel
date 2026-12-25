@@ -398,7 +398,7 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 	// Reading origin runs git, so it's here rather than on the tick. The
 	// event goes dead, not the lane, so restoring the remote and redriving
 	// delivers without a new run.
-	if why := sv.originMoved(l); why != "" {
+	if why := sv.originMoved(ctx, l); why != "" {
 		r.err = errors.New(why + ", then redrive the delivery")
 		return r
 	}

@@ -94,10 +94,6 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// kernel runs a real supervisor over a stub adapter in this process. The stub
-// worker asks a question when the task says ASK FIRST, does nothing when it
-// says HANG, reports no change needed when it says ALREADY DONE, reports
-// findings on a report lane, and otherwise commits a file and reports complete.
 // unregister drops the registration kernelAd gives its repo, for a test of
 // registering it or of a repo with no settings.
 func unregister(t *testing.T, s *store.Store) {
@@ -107,6 +103,10 @@ func unregister(t *testing.T, s *store.Store) {
 	}
 }
 
+// kernel runs a real supervisor over a stub adapter in this process. The stub
+// worker asks a question when the task says ASK FIRST, does nothing when it
+// says HANG, reports no change needed when it says ALREADY DONE, reports
+// findings on a report lane, and otherwise commits a file and reports complete.
 func kernel(t *testing.T) (home, repo string, s *store.Store) {
 	home, repo, s, _ = kernelAd(t)
 	return
