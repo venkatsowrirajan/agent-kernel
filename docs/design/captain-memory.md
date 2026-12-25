@@ -56,8 +56,8 @@ resume. Today a fresh captain gets some of that and loses the rest.
 - **What doesn't survive.** Anything only in the chat: a decision being formed with the user, review
   findings not yet filed, trade-offs to raise, and which session was the captain. The `stow` skill
   sweeps a chat into notes and todos after a yes from the user
-  (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:161-165`). Its receipt says whether the session
-  is safe to reset (`:182-183`), but nothing checks that it ran.
+  (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:164-168`). Its receipt says whether the session
+  is safe to reset (`:185-186`), but nothing checks that it ran.
 - **Work in flight elsewhere.** Another lane adds a `captain_sessions` table with the harness
   session id and a resume command. This design uses its row id and doesn't redesign it.
   `docs/design/workspaces.md:273-275` plans the same table with a workspace binding. A second lane
@@ -95,7 +95,7 @@ them with one line saying agent-kernel holds their standing rules.
 Until this scope exists, the rules the captain acts on before `submit_task` or a merge (routing,
 delivery, base, review or merge policy) live as user or repo notes. Workers rarely reinforce them,
 so an aging repo note ages out after 90 days or is trimmed over budget
-(`internal/memory/memory.go:609-641`, `:710`). `stow` and the memory skill propose pinning any such
+(`internal/memory/memory.go:609-642`, `:710`). `stow` and the memory skill propose pinning any such
 note that isn't pinned, with `confirm_memory` and `tier: pinned`, after the same yes as their other
 writes.
 

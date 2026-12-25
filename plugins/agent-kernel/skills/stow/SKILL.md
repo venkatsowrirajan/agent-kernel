@@ -80,9 +80,11 @@ session's evidence, not only the ones a new finding routes to:
   use them, so an aging one can age out or be trimmed over budget while the
   captain still depends on it. Propose `confirm_memory` with `tier: pinned`
   for each active one that isn't pinned, naming why the captain relies on it.
-  Skip perishable ones, which are meant to end, and unreviewed worker notes
-  the user hasn't accepted. If pinned notes would fill the scope, propose
-  merging or shortening instead.
+  This pin is the only retier stow proposes on its own, and it protects a
+  note rather than shortening the list. Skip perishable ones, which are meant
+  to end, and an unreviewed worker note the user hasn't accepted. If pinned
+  notes would take most of the scope's budget, propose merging or shortening
+  instead.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
   skill: propose `revise_memory` to a one-line pointer. A user note is never
@@ -104,7 +106,8 @@ session's evidence, not only the ones a new finding routes to:
   stays as a pointer. The note stays whole until then.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
-Do not remove or retier notes just to shorten the list.
+Do not remove or retier notes just to shorten the list. Pinning a captain
+note is not a retier for length.
 
 ## 3. Route and deduplicate
 
