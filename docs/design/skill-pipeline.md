@@ -1,7 +1,7 @@
 # The skill pipeline
 
 **Status:** Proposed
-**Version:** 1.1 (2026-12-25)
+**Version:** 1.2 (2026-12-25)
 **Supersedes:** the parts of [toolchain-composition.md](toolchain-composition.md), [skills.md](../skills.md), [checks-and-review.md](../checks-and-review.md) and PR 305's [dashboard.md](dashboard.md) listed in [§11](#11-what-this-supersedes).
 
 ## 1. Goal
@@ -44,6 +44,7 @@ These are decided. Later lanes build to them.
 - **D12. Kernel questions on a followed or done lane are answered without parking it.** Today an answer reaches a kernel handler only on a parked lane (`internal/supervisor/captain.go:629-635`), and the kernel's questions park the lane they ask about (`internal/supervisor/rotation.go:83-96`). The PR loop's questions ([§4.3](#43-pr-review-lanes)) are asked on a `following` lane, and the one after an unfollow on a lane that is no longer followed. Each gets its own answer handler, routed by the open question rather than by the lane's state, and answering it neither parks the lane nor stops it following, unless the chosen answer is `unfollow`.
 - **D13. The PR loop ships live on agent-kernel.** The kernel runs the pack's `review-pr` on each new head, with findings rounds and the merge recommendation, from day one. There is no `pr_review: shadow` value. This is a user-approved exception to VISION.md:39 ("shadow first") for the PR loop, recorded next to D11's for the pre-delivery switch.
 - **D14. A PR unfollowed before any clean head gets an acknowledge-only question.** When following is turned off (`ak follow -off`) before any head came back clean, and not by a loop question's `unfollow` answer, the kernel asks one kernel question saying no AI review has passed the PR's code, with exactly one answer, `acknowledge`. The lane stays `done`, and nothing else runs.
+- **D15. agent-kernel turns the pack's pre-delivery `review` off.** Its PRs get the PR loop (`pr_review: auto`, the pack's `review-pr` live, D5 and D13) plus the captain's factory-reviewer report lane, and no pre-delivery review. The user's reason: a pre-delivery review would be a third review of the same change. So on agent-kernel every push goes out after the kernel checks only, whatever [P1](#p1-no-pre-delivery-review-on-pr-lanes) decides for other repos.
 
 ## 4. Stage map
 
@@ -404,7 +405,7 @@ Each item is one lane, under about 1,000 changed lines, with the test that must 
 | K17 | kernel | Only under [P1](#p1-no-pre-delivery-review-on-pr-lanes)(c): open `pr_review: auto` PRs as drafts and mark them ready once the first head is clean by [§4.3](#43-pr-review-lanes)'s rule (two models under [P14](#p14-additions-to-d9)(a), one otherwise), recorded as effects like delivery. Whether to mark ready from day one instead is **pending** (P1) | fake gh sees `--draft` at create and `pr ready` exactly once, when the first head is clean, and no draft change after a later finding |
 | K18 | kernel | Remove the kernel rubric (`brief.go:340-360`) and the `kernel` brief path. It lands only after the drain: once no lane has a running `kernel` or `''` review cycle, which a store query checks before the lane starts. (K18 was first the `review: shadow` value for the reviewer switch, which D11 dropped) | no brief contains rubric text, and a store with no `kernel` or `''` running cycle opens and runs a review cycle as `pack` |
 | C1 | config | `ak skills pin v0.3.0` after F4. Update the captain's factory-captain to the same commit | `ak skills show`, `ak show` on the next lane |
-| C2 | config | agent-kernel: `review` on, `pr_review: auto` per D5 and D13, running the pack's `review-pr` live, add `gofmt -l` and the testskips run so the checks match `.github/workflows/ci.yml:21-30`, `require_stages` in shadow | the next lane's `ak show` lists them |
+| C2 | config | agent-kernel: `review` off per D15, `pr_review: auto` per D5 and D13, running the pack's `review-pr` live, add `gofmt -l` and the testskips run so the checks match `.github/workflows/ci.yml:21-30`, `require_stages` in shadow | the next lane's `ak show` lists them |
 | C3 | config | agent-kernel: `stage_mode: enforce` when [P9](#p9-q6-q7-q8-and-mine-attribution)'s bar is met | scorecard evidence rate |
 
 Order and dependencies. MCP inputs are strict (the go-sdk validates each tool call against its inferred schema), so a pack that sends a new field must wait for the kernel that accepts it.
@@ -413,7 +414,7 @@ Order and dependencies. MCP inputs are strict (the go-sdk validates each tool ca
 - The pack's evals run a real `ak` (software-factory-skills `tools/eval/run.go:389`, :506-509), so K3 and K6 come before F2, and K8 before F3.
 - K6 and K8 before C1, since v0.3.0 sends `validation`, `reviewed_head` and nits on `approve`.
 - K1 before K2 and K8. K2 before K9a. K3 before K5, K6 and K11. K4 before K5. K6 before K11.
-- K7 before K8. K8 and F3 before K9a. K8 before C1, so the live switch (D11) reaches agent-kernel with v0.3.0. K8 and C1 before K18. K9a before K9b. K9b before K10. K10 before K11 and K17. K11 before K12. K12 before K13 and K14.
+- K7 before K8. K8 and F3 before K9a. K8 before C1, since v0.3.0 carries the contract the PR review lanes use. K8 and C1 before K18. K9a before K9b. K9b before K10. K10 before K11 and K17. K11 before K12. K12 before K13 and K14.
 - K3 and K6 before K14. K6 before K13. K9a before K6's `review.pr` part. K16 before K12's `fixed_after` and before K14.
 - K15 after K11.
 - SchemaGen bumps land in this order, one number each: K1 (4), K3, K6, K7, K8, K9a, K9b, K10 (`FollowSeen.Verdict` is JSON, so none unless K10 adds a column), K16, K11, K12. A lane that lands out of order takes the next free number and updates `schemaHashes`.
@@ -433,7 +434,7 @@ Order and dependencies. MCP inputs are strict (the go-sdk validates each tool ca
 - `docs/checks-and-review.md`:
   - :23, the review lane, and the reviewer's own criteria it relies on (`brief.go:348-360`).
   - :50, "Only blocking findings require a worker fix", for the PR loop.
-  - :58, "Every kernel push uses this gate, including steers and PR-comment fix rounds", on `pr_review: auto` repos if [P1](#p1-no-pre-delivery-review-on-pr-lanes) drops pre-delivery review there. A `pr` lane's first push and every fix-round push then go out after the kernel checks only. **The safeguard is relaxed:** unreviewed code is on the PR until the PR review comes back, and only the merge recommendation, which needs a clean review on that head, stands behind it. The user's sign-off is **pending** ([P11](#p11-sign-off-on-the-relaxed-pre-push-safeguard)).
+  - :58, "Every kernel push uses this gate, including steers and PR-comment fix rounds", on `pr_review: auto` repos if [P1](#p1-no-pre-delivery-review-on-pr-lanes) drops pre-delivery review there. A `pr` lane's first push and every fix-round push then go out after the kernel checks only. On agent-kernel this holds already by D15, which turns pre-delivery review off. **The safeguard is relaxed:** unreviewed code is on the PR until the PR review comes back, and only the merge recommendation, which needs a clean review on that head, stands behind it. The user's sign-off is **pending** ([P11](#p11-sign-off-on-the-relaxed-pre-push-safeguard)).
   - :123, the `ci_green` to `recommend_merge` bullet, only as [P2](#p2-recommend_merge-without-pr-review) decides.
 - `docs/design/dashboard.md` in PR 305 (open, at 9e7855a), its merge-recommendation section, for the rule and the data. Which document owns them is PR 305's open question (g), **pending** for the user. Both give no recommendation while a follow round is queued or running, both leave merges younger than 14 days unsettled, and both read a fresh forge read as 15 minutes. They differ on:
   - **Schema.** PR 305 has one row per lane and head, with the rule's inputs as JSON. This doc has spans in `merge_recs` plus `pr_outcomes`.
@@ -539,6 +540,7 @@ The rule table in [§9](#9-quality-measurement) and the three questions below.
 - (a) Accept it.
 - (b) Don't, which means P1(b).
 
+For agent-kernel the user has already accepted it, by turning pre-delivery review off (D15). P11 covers other repos with `pr_review: auto`.
 
 **Recommend (a) with P1(c),** so the draft state carries the warning.
 
