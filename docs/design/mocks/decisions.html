@@ -9,9 +9,9 @@
 <main class="deck">
 <div class="toolbar"><h1>Decisions</h1>
   <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 9</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 3</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span>
-  <span class="aside fold" role="group" aria-label="Cards"><button data-all="open">Expand all</button><button data-all="close">Collapse all</button></span></div>
+  <span class="aside fold" role="group" aria-label="Cards" hidden><button data-all="open">Expand all</button><button data-all="close">Collapse all</button></span></div>
 
-<section class="group" aria-labelledby="g-block"><h2 id="g-block"><button class="gtog" aria-expanded="true" aria-controls="gb-block">Blocking a lane <span class="count">2<span class="sr"> cards</span></span></button></h2>
+<section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane <span class="count">2<span class="sr"> cards</span></span><button class="gtog" hidden aria-expanded="true" aria-controls="gb-block"></button></h2>
 <div id="gb-block">
 <p class="small">A lane waits on each of these. Longest blocked first.</p>
 <div class="grid">
@@ -20,7 +20,7 @@
   <div class="sum">
     <div class="kind">Worker question · blocked 2h</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b></span>
-    <h3 class="title" id="t-q1"><button class="tog" aria-expanded="true" aria-controls="x-q1">Corpus Lens: rebase onto upstream ownership</button></h3>
+    <h3 class="title" id="t-q1">Corpus Lens: rebase onto upstream ownership<button class="tog" hidden aria-expanded="true" aria-controls="x-q1"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l532ed4</a> · mai-data-pipelines · <a href="#">PR #12119</a></div>
     <button class="primary go" data-open="q1-o1">Answer</button>
   </div>
@@ -43,7 +43,7 @@
   <div class="sum">
     <div class="kind">Dead event · blocked 15m</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b></span>
-    <h3 class="title" id="t-d2"><button class="tog" aria-expanded="true" aria-controls="x-d2">Move CheckCommand out of Send</button></h3>
+    <h3 class="title" id="t-d2">Move CheckCommand out of Send<button class="tog" hidden aria-expanded="true" aria-controls="x-d2"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel</div>
     <button class="go">Redrive</button>
   </div>
@@ -69,7 +69,7 @@
 
 </div></div></section>
 
-<section class="group" aria-labelledby="g-ready"><h2 id="g-ready"><button class="gtog" aria-expanded="true" aria-controls="gb-ready">Ready for you (PRs) <span class="count quiet">4<span class="sr"> cards</span></span></button></h2>
+<section class="group" aria-labelledby="g-ready"><h2 id="g-ready">Ready for you (PRs) <span class="count quiet">4<span class="sr"> cards</span></span><button class="gtog" hidden aria-expanded="true" aria-controls="gb-ready"></button></h2>
 <div id="gb-ready">
 <p class="small">No lane waits on these, but each is yours to do. Longest waiting first.</p>
 <div class="grid">
@@ -78,7 +78,7 @@
   <div class="sum">
     <div class="kind">Ready for review · following 1d</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
-    <h3 class="title" id="t-r2"><button class="tog" aria-expanded="true" aria-controls="x-r2">Fix the flaky upload test</button></h3>
+    <h3 class="title" id="t-r2">Fix the flaky upload test<button class="tog" hidden aria-expanded="true" aria-controls="x-r2"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · <a href="#">PR #418</a></div>
     <a class="btn go" href="#">Open PR<span class="sr"> #418</span></a>
   </div>
@@ -105,7 +105,7 @@
   <div class="sum">
     <div class="kind">Ready for review · done 3h</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
-    <h3 class="title" id="t-r1"><button class="tog" aria-expanded="true" aria-controls="x-r1">Document the board pane</button></h3>
+    <h3 class="title" id="t-r1">Document the board pane<button class="tog" hidden aria-expanded="true" aria-controls="x-r1"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l6b2d18</a> · agent-kernel · no PR</div>
     <a class="btn go" href="lanes.html#lane">Open lane</a>
   </div>
@@ -126,7 +126,7 @@
   <div class="sum">
     <div class="kind">Ready for review · following 2h</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
-    <h3 class="title" id="t-r3"><button class="tog" aria-expanded="true" aria-controls="x-r3">Name tmux sockets per home</button></h3>
+    <h3 class="title" id="t-r3">Name tmux sockets per home<button class="tog" hidden aria-expanded="true" aria-controls="x-r3"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l8a31f0</a> · agent-kernel · <a href="#">PR #283</a></div>
     <a class="btn go" href="#">Open PR<span class="sr"> #283</span></a>
   </div>
@@ -153,7 +153,7 @@
   <div class="sum">
     <div class="kind">PR ready to merge · ready 12m</div>
     <span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>
-    <h3 class="title" id="t-p1"><button class="tog" aria-expanded="true" aria-controls="x-p1">Record which captain session drives the kernel</button></h3>
+    <h3 class="title" id="t-p1">Record which captain session drives the kernel<button class="tog" hidden aria-expanded="true" aria-controls="x-p1"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l493cdf</a> · agent-kernel · <a href="#">PR #279</a></div>
     <a class="btn primary go" href="#">Open PR<span class="sr"> #279</span></a>
   </div>
@@ -187,7 +187,7 @@
 
 </div></div></section>
 
-<section class="group" aria-labelledby="g-house"><h2 id="g-house"><button class="gtog" aria-expanded="true" aria-controls="gb-house">Housekeeping <span class="count quiet">3<span class="sr"> cards</span></span></button></h2>
+<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping <span class="count quiet">3<span class="sr"> cards</span></span><button class="gtog" hidden aria-expanded="true" aria-controls="gb-house"></button></h2>
 <div id="gb-house">
 <p class="small">Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red.</p>
 <div class="grid">
@@ -196,7 +196,7 @@
   <div class="sum">
     <div class="kind">Failed lane · stopped by the kernel 40m</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
-    <h3 class="title" id="t-f1"><button class="tog" aria-expanded="true" aria-controls="x-f1">Migrate the loader to Arrow</button></h3>
+    <h3 class="title" id="t-f1">Migrate the loader to Arrow<button class="tog" hidden aria-expanded="true" aria-controls="x-f1"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a> · mai-data-pipelines · no PR</div>
     <button class="go" data-open="f1-retry">Retry…</button>
   </div>
@@ -227,7 +227,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="sum">
     <div class="kind">Dead event · 25m · the lane keeps working</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
-    <h3 class="title" id="t-d1"><button class="tog" aria-expanded="true" aria-controls="x-d1">Fix the flaky upload test</button></h3>
+    <h3 class="title" id="t-d1">Fix the flaky upload test<button class="tog" hidden aria-expanded="true" aria-controls="x-d1"></button></h3>
     <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · <a href="#">PR #418</a></div>
     <button class="danger go" data-open="d1-redrive">Redrive…</button>
   </div>
@@ -251,7 +251,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="sum">
     <div class="kind">Memory note from a worker · 5m</div>
     <span class="bar risk"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b></span>
-    <h3 class="title" id="t-m1"><button class="tog" aria-expanded="true" aria-controls="x-m1">Note #65 for agent-kernel, unreviewed</button></h3>
+    <h3 class="title" id="t-m1">Note #65 for agent-kernel, unreviewed<button class="tog" hidden aria-expanded="true" aria-controls="x-m1"></button></h3>
     <div class="meta">from <a class="lid" href="lanes.html#lane">lec22aa</a> · agent-kernel</div>
     <button class="go" data-open="m1-confirm">Confirm…</button>
   </div>

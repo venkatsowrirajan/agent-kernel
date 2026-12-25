@@ -10,8 +10,7 @@ import (
 type Tab struct{ Name, Path, Page string }
 
 // tabs are dashboard.md's tabs, in order. Lanes, Memory and Admin render a
-// placeholder until their phases land. The mocks' Map tab isn't in the
-// design, so it isn't here.
+// placeholder until their phases land.
 var tabs = []Tab{
 	{"Decisions", "/", "decisions"},
 	{"Lanes", "/lanes", "later"},
