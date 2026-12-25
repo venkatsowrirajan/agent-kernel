@@ -36,8 +36,11 @@ out of the proposal and receipt too. Skip task chronology, speculation, obvious
 facts and things cheap to rediscover.
 
 **Pointer over copy.** Before proposing a fact, check whether it already lives
-authoritatively in the repo (docs, README, AGENTS.md, config, the code). If it
-does, save nothing, or a one-line pointer to that file.
+authoritatively in the repo (docs, README, AGENTS.md, config, the code). Notes
+reach every worker's brief, but workers read only the docs they load
+automatically: AGENTS.md or CLAUDE.md on the default branch, and files those
+link to. If the fact is in one of those, save nothing. If it is elsewhere in
+the repo, save a one-line pointer to that file instead of a copy.
 
 **Before proposing any write**, call `list_memory` without a repo, then with
 each relevant repo to see its full notes, including unreviewed ones, and each
@@ -60,19 +63,23 @@ session's evidence, not only the ones a new finding routes to:
   session: propose `confirm_memory`. That is reinforcement and keeps it from
   aging out. Reading a note, or its mere presence in memory, is not evidence.
   Skip pinned notes, which never age. Unreviewed worker notes are confirmed
-  only when the user accepted them in chat. Settle a worker's correction
-  before reinforcing the note it targets.
+  only when the user accepted them in chat. If the user accepted a worker's
+  correction, don't confirm its target (confirming the correction archives
+  it). If they rejected it, forget the correction first.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
-- Now in a repo doc: propose `forget_memory` with "now in <path>".
+- Now in a doc workers load automatically: propose `forget_memory` with "now
+  in <path>". Now in another repo doc: propose `revise_memory` to a one-line
+  pointer to it.
 - Perishable with an `until` checkable in this session's evidence: still open
   means `confirm_memory`, resolved means `forget_memory` naming what resolved it.
   Leave one you can't check alone.
 - Matters only in a nameable situation, or its scope is near its byte
   budget: you may propose moving it into a repo doc or skill. Stow only
-  proposes this and never starts the lane, so propose an `add_todo` with no
-  blocker that is the work itself: "start a lane to move note #N into <path>,
-  then ask the user to forget #N once it merges". The note stays until that change merges.
+  proposes this and never starts the lane, so propose an `add_todo` with the
+  note's `repo` and no blocker that is the work itself: "start a lane to move note #N into <path>,
+  then once it merges ask the user to forget #N, or to revise it to a pointer
+  if workers don't load <path> automatically". The note stays until then.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
 Do not remove or retier notes just to shorten the list.
@@ -83,10 +90,10 @@ Do not remove or retier notes just to shorten the list.
 |---|---|
 | Stated cross-repo user preference | `add_memory` with no `repo` |
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
-| Existing note wrong, or several same-scope notes overlap | `revise_memory` with the id(s) and one concise replacement |
+| Existing note wrong, now in a doc workers don't load automatically, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
 | Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
-| Worker note the user rejected, or a note done, moved or no longer wanted | `forget_memory` with its id and reason |
+| Worker note the user rejected, or a note done, moved into a doc workers load automatically, or no longer wanted | `forget_memory` with its id and reason |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
 | Existing todo the user said is finished | `done_todo` with its id |
 
@@ -141,10 +148,10 @@ lanes as part of stow.
 
 Check tool results. Report refusals, budget-driven archival and failed writes
 honestly, without a success-shaped fallback or a local notes file. Then give a
-receipt with one line per note or todo considered, with its id and scope:
+receipt with one line per note or todo acted on, with its id and scope:
 `added`, `revised`, `confirmed`, `forgotten`, `todo added`, `todo done`, or
-`relocation todo #N added (lane not started)`.
-Collapse unchanged notes into one count per scope. Name skips and why.
+`relocation todo #T for note #N added (lane not started)`. Notes considered
+but left unchanged are counted per scope, not listed. Name skips and why.
 Do not repeat sensitive content.
 
 Say the session is safe to reset only if all agreed durable knowledge and open

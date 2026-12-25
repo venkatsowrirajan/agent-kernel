@@ -56,8 +56,8 @@ resume. Today a fresh captain gets some of that and loses the rest.
 - **What doesn't survive.** Anything only in the chat: a decision being formed with the user, review
   findings not yet filed, trade-offs to raise, and which session was the captain. The `stow` skill
   sweeps a chat into notes and todos after a yes from the user
-  (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:129-133`). Its receipt says whether the session
-  is safe to reset (`:150-151`), but nothing checks that it ran.
+  (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:136-140`). Its receipt says whether the session
+  is safe to reset (`:157-158`), but nothing checks that it ran.
 - **Work in flight elsewhere.** Another lane adds a `captain_sessions` table with the harness
   session id and a resume command. This design uses its row id and doesn't redesign it.
   `docs/design/workspaces.md:273-275` plans the same table with a workspace binding. A second lane
