@@ -115,7 +115,7 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 		if modeOf(l) == DeliverPR {
 			b.WriteString(`## PR title and description
 
-Your complete call's pr_title and pr_body become the PR's title and description under the user's GitHub account. Write for reviewers, not the kernel, in the voice that Writing asks for. The rules below apply in every case, and the kernel checks them.
+Your complete call's pr_title and pr_body become the PR's title and description under the user's GitHub account. Write for reviewers, not the kernel, in the voice that Writing asks for. The kernel checks the punctuation, internal-content and length rules below every time.
 
 Write simple, clear, crisp prose about what changed and why, then a "Testing Done" section listing the exact commands you ran. Do not start with "This PR..." or include internal agent information, lane IDs, branch names, worktree paths, Task or Brief headings, copied task text or your completion status. Do not use em-dashes or semicolons in prose. Inline code and fenced blocks are exempt, but quoted prose is not, so put quoted text with an em-dash in code or replace the dash. The title must fit 256 characters and the body must fit 65536 characters. The kernel uses your body exactly as written, with no footer.
 

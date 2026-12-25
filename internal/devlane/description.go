@@ -34,7 +34,7 @@ func DescriptionReject(l *store.Lane) Reject {
 		reasons = append(reasons, "pr_body is empty")
 	}
 	if l.PRTitle != nil {
-		reasons = append(reasons, internalDescriptionReasons(l, "pr_title", *l.PRTitle, nil)...)
+		reasons = append(reasons, internalTitleReasons(l, *l.PRTitle)...)
 	}
 	var bodyProse *string
 	var requiredHeadings []string
@@ -122,8 +122,8 @@ func proseReasons(field, prose string) []string {
 	return reasons
 }
 
-// withoutInlineCode blanks the inline code spans in text, as CommonMark reads
-// them: a run of backticks opens a span that the next run of the same length
+// withoutInlineCode blanks the inline code spans in text, as GitHub titles
+// render them: a run of backticks opens a span that the next run of the same length
 // closes, and a backslash escapes a backtick outside code.
 func withoutInlineCode(text string) string {
 	out := []byte(text)

@@ -1165,7 +1165,7 @@ func TestBriefVoiceRule(t *testing.T) {
 			}
 		}
 		if name == "dev pr" {
-			for _, want := range []string{"The rules below apply in every case, and the kernel checks them.",
+			for _, want := range []string{"The kernel checks the punctuation, internal-content and length rules below every time.",
 				"Inline code and fenced blocks are exempt, but quoted prose is not"} {
 				if !strings.Contains(b, want) {
 					t.Errorf("PR section lacks %q:\n%s", want, b)
