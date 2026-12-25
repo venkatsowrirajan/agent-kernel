@@ -18,7 +18,7 @@ The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and yo
 
 ### The two modes and the banner
 
-A session with the plugin runs in one of two modes, and Claude Code shows you which one in a line when the session starts:
+A session with the plugin runs in one of two modes, and Claude Code shows you which one in a line when the session starts. This is a different thing from `ak mode`, which says whether you're present or away:
 
 - **Captain session**, started with `claude --agent agent-kernel:captain`. It has the agent-kernel tools, Read, Grep, Glob and read-only integrations, so work goes to lanes. The line is `agent-kernel: captain session. Work goes to lanes. This session can't merge, push or run commands.`
 - **Full session**, plain `claude` or `copilot` with the plugin. That's the default, and nothing in the plugin changes it. Routing is on and the session keeps all its tools. The line is `agent-kernel: full session. Routing is on, and this session can also merge and run commands.`
@@ -29,14 +29,14 @@ Copilot CLI shows you nothing from a plugin hook. We checked 1.0.130-9 in a term
 
 ### The status line
 
-`ak statusline` is a status line command. It keeps the mode in view all session, not just at startup, and adds how many lanes need you:
+`ak statusline` is a status line command. It keeps the mode in view all session, not just at startup, and adds how many items need you:
 
 ```
 ak: captain, 2 need you
 ak: full
 ```
 
-It reads the mode from the status line input Claude Code sends (`agent.name`, or `agent_type`). The count is what `ak attention` lists, from a read-only open of `ak.db`. It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor. If the database can't be read, or the read takes longer than half a second, it shows the mode alone. In a lane's worker it prints nothing.
+It reads the mode from the status line input Claude Code sends (`agent_type`, or `agent.name` when that's missing). The count is what `ak attention` lists. It opens `ak.db` read-only, though SQLite may add the database's `-shm` and `-wal` files if they aren't there. It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor. If the database can't be read, or the read takes longer than half a second, it shows the mode alone. In a lane's worker it prints nothing.
 
 A plugin can't set the status line, so add it to `~/.claude/settings.json` yourself (use the full path to `ak`, such as `~/.agent-kernel/bin/ak`, if it isn't on PATH):
 
@@ -46,22 +46,22 @@ A plugin can't set the status line, so add it to `~/.claude/settings.json` yours
 }
 ```
 
-If you already have a status line command, have it print both. The command gets the status line JSON on stdin, so save it and pass it to each:
+If you already have a status line command, have it print both. The command gets the status line JSON on stdin, so save it and pass it to each. The separator shows only when `ak` printed something:
 
 ```json
 {
   "statusLine": {
     "type": "command",
-    "command": "in=$(cat); a=$(printf '%s' \"$in\" | ~/.claude/statusline.sh); b=$(printf '%s' \"$in\" | ak statusline); echo \"$a | $b\""
+    "command": "in=$(cat); a=$(printf '%s' \"$in\" | ~/.claude/statusline.sh); b=$(printf '%s' \"$in\" | ak statusline); echo \"$a${b:+ | $b}\""
   }
 }
 ```
 
-Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settings.json`, see `copilot help config`). Its input doesn't name the session's agent, so use `ak statusline copilot`, which leaves the mode out and shows `ak` or `ak: 2 need you`:
+Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settings.json`, see `copilot help config`). Its input doesn't name the session's agent, so use `ak statusline copilot`, which leaves the mode out and shows `ak` or `ak: 2 need you`. Copilot reruns the command only on session events unless you set `refreshInterval`, so the snippet sets it to 30 seconds to keep the count fresh while the session sits idle:
 
 ```json
 {
-  "statusLine": { "type": "command", "command": "ak statusline copilot" }
+  "statusLine": { "type": "command", "command": "ak statusline copilot", "refreshInterval": 30 }
 }
 ```
 

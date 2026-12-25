@@ -188,7 +188,7 @@ Worker side (run by the kernel inside a session):
                             once per session and again after a compaction
   statusline [copilot]      a status line command: reads the host's status line
                             JSON and prints the session's mode and how many
-                            lanes need you, from a quick local read
+                            items need you, from a quick local read
 
 Environment: AK_HOME (default ~/.agent-kernel),
 AK_CLAUDE (claude, or a launcher that execs it, such as maigent-claude; a launcher
@@ -2201,11 +2201,12 @@ func captainAgent(input []byte) bool {
 const statusLineBudget = 500 * time.Millisecond
 
 // statusLine is a status line command. It prints the session's mode, as the
-// banner names it, and how many lanes need the user. Under Copilot CLI
+// banner names it, and how many items need the user, as ak attention lists
+// them. Under Copilot CLI
 // ("statusline copilot"), whose status line input doesn't name the agent, it
-// leaves the mode out. The count comes from a read-only open of ak.db that
+// leaves the mode out. The count comes from opening ak.db with mode=ro, which
 // never creates the kernel home, upgrades the database, calls the forge or
-// starts a supervisor. Any error, or a read that takes longer than
+// starts a supervisor. SQLite can still add ak.db's -shm and -wal files. Any error, or a read that takes longer than
 // statusLineBudget, leaves the count out. Inside a lane's worker or judge it
 // prints nothing.
 func statusLine(args []string, in io.Reader, out io.Writer) {

@@ -1305,6 +1305,9 @@ func TestStatusLine(t *testing.T) {
 		{`{"agent":{"name":"agent-kernel:captain"}}`, nil, "ak: captain\n"},
 		{`{"agent":{"name":"captain"}}`, nil, "ak: captain\n"},
 		{`{"agent":{"name":"probe:reviewer"}}`, nil, "ak: full\n"},
+		// agent_type wins when the two disagree.
+		{`{"agent_type":"agent-kernel:captain","agent":{"name":"probe:reviewer"}}`, nil, "ak: captain\n"},
+		{`{"agent_type":"probe:reviewer","agent":{"name":"agent-kernel:captain"}}`, nil, "ak: full\n"},
 		{`{"session_id":"s","model":{"id":"m"}}`, nil, "ak: full\n"},
 		{``, nil, "ak: full\n"},
 		{`{"agent_type":`, nil, "ak: full\n"},
@@ -1355,6 +1358,8 @@ func TestStatusLine(t *testing.T) {
 		t.Fatalf("copilot with a parked lane: %q", got)
 	}
 	after, _ := os.ReadDir(home)
+	// Opening a WAL database with mode=ro makes its -shm and -wal files when
+	// they're missing, as every read-only reader does, so ak.db* is left out.
 	names := func(es []os.DirEntry) (n []string) {
 		for _, e := range es {
 			if !strings.HasPrefix(e.Name(), "ak.db") {
@@ -1365,6 +1370,36 @@ func TestStatusLine(t *testing.T) {
 	}
 	if !slices.Equal(names(before), names(after)) || captain.Leader(home) != nil {
 		t.Fatalf("statusline changed the kernel home: %v -> %v", names(before), names(after))
+	}
+
+	// A database from another ak leaves the count out and isn't upgraded, so a
+	// status line can't move ak.db under an older running supervisor.
+	s, err = store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fmt.Sprint(store.SchemaGen - 1)
+	if err := store.SetMeta(s.DB, store.SchemaGenMeta, older); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if got := line(env, captainIn); got != "ak: captain\n" {
+		t.Fatalf("older database: %q", got)
+	}
+	// The command's time budget can cut a slow upgrade short, so call the
+	// count directly too, with no budget.
+	t.Setenv("AK_HOME", home)
+	if n := needYouCount(); n != -1 {
+		t.Fatalf("older database: count %d, want -1", n)
+	}
+	s, err = store.OpenPeek(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen, _, err := store.MetaValue(s.DB, store.SchemaGenMeta)
+	s.Close()
+	if err != nil || gen != older {
+		t.Fatalf("statusline upgraded ak.db: schema_gen %q, %v, want %s", gen, err, older)
 	}
 
 	// A database it can't read leaves the count out.
