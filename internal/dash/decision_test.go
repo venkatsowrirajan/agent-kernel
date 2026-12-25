@@ -813,6 +813,8 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 	red := green
 	red.Runs = []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIFail}}
 	quiet := green
+	asked := green
+	asked.Reviews = []devlane.PRReview{{Author: "rev", State: "CHANGES_REQUESTED"}}
 	quiet.Runs, quiet.RequiredKnown = nil, false
 	for _, c := range []struct {
 		name           string
@@ -837,9 +839,12 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 		{"fresh, nothing on record", &unchecked, now - 60, 0, false, Unknown, "no checks, review or CI on record for h", &quiet},
 		// An unknown bar on a stale read names the read as its reason.
 		{"stale, nothing on record", &unchecked, now - 16*60, 0, false, Unknown, "the PR read is stale", &quiet},
-		// A read of h says nothing of the size gate's head z.
-		{"stale read of another head", &gated, now - 3*3600, 0, false, Unknown,
-			"no checks, review or CI on record for z", nil},
+		// A changes request on h holds the size gate's head z low, until
+		// the read goes stale.
+		{"changes request, gate on another head", &gated, now - 60, 0, false, Low,
+			"a reviewer asked for changes on the PR", &asked},
+		{"stale changes request, gate on another head", &gated, now - 10800, 0, false, Unknown,
+			"the PR read is stale", &asked},
 	} {
 		st := c.st
 		if st == nil {
@@ -984,6 +989,9 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 		{"never delivered, passed", "", "h", 0, map[string]any{"passed": true}, "", "", false, Unknown, ""},
 		{"no command", "h", "h", 0, map[string]any{}, "", "", false, Unknown, ""},
 		{"later round failed", "h", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		// Times are in seconds, so a delivery in the failure's second
+		// supersedes it.
+		{"delivered in the failure's second", "z", "y", 0, fail, "", "", false, Unknown, ""},
 		// Checks failed on y, then with checks off the lane delivered z.
 		{"checks-off delivery after a failure", "z", "y", -10, fail, "", "", false, Unknown, ""},
 		// Checks failed on y, then the worker pushed z over the diff limit:

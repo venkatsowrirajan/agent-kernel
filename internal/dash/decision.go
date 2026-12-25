@@ -644,11 +644,10 @@ type prRead struct {
 	head  string
 	read  *Read
 	forge supervisor.PREvidence
-	// ofHead is a decoded read of head itself, otherHead one of another
-	// head, and mergeable what it says of merging: "yes", "no" or "" when
-	// the forge hasn't said.
-	ofHead, otherHead bool
-	mergeable         string
+	// ofHead is a decoded read of head itself, and mergeable what it says
+	// of merging: "yes", "no" or "" when the forge hasn't said.
+	ofHead    bool
+	mergeable string
 }
 
 // headBar is the confidence the stored evidence gives v's current head, and
@@ -688,7 +687,6 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 			if st := supervisor.DecodePRStatus(f.Status); st != nil && head != "" {
 				pr.forge = supervisor.PRChecks(st, l, head)
 				pr.ofHead = st.Head == head
-				pr.otherHead = !pr.ofHead
 				if pr.ofHead && st.Mergeable != nil {
 					pr.mergeable = map[bool]string{true: "yes", false: "no"}[*st.Mergeable]
 				}
@@ -704,12 +702,14 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	// the head judged, or when no gate judges a newer head and they ran
 	// after the last delivery: a later round that failed, or a lane that
 	// never delivered. A delivery after them supersedes them, as one with
-	// checks off does.
+	// checks off does. Events and effects share no sequence, so this orders
+	// by their times in seconds, and a delivery in the same second as the
+	// failure supersedes it.
 	failedOn, failedAt, err := failedCheck(b.q, l.ID)
 	if err != nil {
 		return Bar{}, pr, err
 	}
-	if l.PRURL == "" && failedOn != "" && failedOn != head && head == delivered && failedAt > deliveredAt {
+	if l.PRURL == "" && failedOn != "" && head == delivered && failedAt > deliveredAt {
 		return Bar{Low, "checks failed on " + short(failedOn)}, pr, nil
 	}
 	if head == "" {
@@ -724,11 +724,12 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	e.checksFailed = !e.checked && !e.pr && failedOn == head
 	e.unread = e.pr && (pr.read == nil || pr.read.At == 0)
 	bar := e.bar()
-	if e.pr && pr.read != nil && pr.read.Stale && !pr.otherHead && !e.blocking {
-		// Nothing that rests on a stale or failing read of this head reads
-		// fresher than it is, red CI and conflicts included, and an unknown
-		// bar names the read as its reason. Only local evidence against
-		// stays low. A read of another head says nothing of a gate's head.
+	if e.pr && pr.read != nil && pr.read.Stale && !e.blocking {
+		// Nothing that rests on a stale or failing read reads fresher than
+		// it is, red CI, conflicts and changes requests included, and an
+		// unknown bar names the read as its reason. Only local evidence
+		// against stays low. That caps a gate's head too, even when the
+		// read is of another head.
 		bar = Bar{Unknown, staleWhy(pr.read)}
 	}
 	return bar, pr, nil
