@@ -287,6 +287,10 @@ func answerKind(answer string) string {
 		return ActDeliverAnyway
 	case answer == supervisor.SizeSplit:
 		return ActSplit
+	case answer == supervisor.ChecksWithout:
+		return ActDeliverNoCheck
+	case answer == supervisor.ChecksAgain:
+		return ActVerifyAgain
 	case answer == "ship anyway":
 		return ActShipAnyway
 	case answer == "fail":

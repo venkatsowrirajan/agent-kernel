@@ -25,6 +25,7 @@ var rank = map[string]int{Unknown: 0, Low: 1, Medium: 2, High: 3}
 const (
 	ActDiscard        = "discard"
 	ActDeliverAnyway  = "deliver_anyway"
+	ActDeliverNoCheck = "deliver_unchecked"
 	ActShipAnyway     = "ship_anyway"
 	ActMergeLink      = "merge_link"
 	ActApproveReplies = "approve_replies"
@@ -36,6 +37,7 @@ const (
 	ActSteer             = "steer"
 	ActSplit             = "split"
 	ActMoreRounds        = "more_rounds"
+	ActVerifyAgain       = "verify_again"
 	ActFail              = "fail"
 	ActRetry             = "retry"
 	ActConfirmWorkerNote = "confirm_worker_note"
@@ -59,6 +61,7 @@ var riskTable = []struct {
 	{High, "irreversible, deletes your data, outward-facing, or loosens a gate", map[string]string{
 		ActDiscard:        "deletes the lane's branch and its worktree",
 		ActDeliverAnyway:  "delivers a change over the repo's diff limit",
+		ActDeliverNoCheck: "delivers this head unchecked and turns checks off for the lane",
 		ActShipAnyway:     "delivers past open blocking review findings",
 		ActMergeLink:      "merging on the forge lands the change",
 		ActApproveReplies: "posts the worker's replies on the PR",
@@ -71,6 +74,7 @@ var riskTable = []struct {
 		ActSteer:             "a steer changes the worker's direction",
 		ActSplit:             "starts another full run to cut the change down",
 		ActMoreRounds:        "starts more review rounds",
+		ActVerifyAgain:       "runs the lane's checks as they are set now, and delivers only if they pass",
 		ActFail:              "ends the lane as failed",
 		ActRetry:             "starts another full run",
 		ActConfirmWorkerNote: "puts a worker's words in every later brief in that repo",
@@ -110,7 +114,7 @@ func highest(opts []Option) Bar {
 
 // delivers reports whether an action delivers the lane's head.
 func delivers(kind string) bool {
-	return kind == ActShipAnyway || kind == ActDeliverAnyway || kind == ActMergeLink
+	return kind == ActShipAnyway || kind == ActDeliverAnyway || kind == ActDeliverNoCheck || kind == ActMergeLink
 }
 
 // evidence is what the kernel has stored about a lane's current head.

@@ -104,7 +104,7 @@ func TestEveryAttentionKindIsACard(t *testing.T) {
 }
 
 func TestEveryActionHasOneRiskRow(t *testing.T) {
-	all := []string{ActDiscard, ActDeliverAnyway, ActShipAnyway, ActMergeLink, ActApproveReplies, ActRedrivePush,
+	all := []string{ActDiscard, ActDeliverAnyway, ActDeliverNoCheck, ActVerifyAgain, ActShipAnyway, ActMergeLink, ActApproveReplies, ActRedrivePush,
 		ActAnswer, ActSteer, ActSplit, ActMoreRounds, ActFail, ActRetry, ActConfirmWorkerNote,
 		ActPause, ActResume, ActCancel, ActFollow, ActUnfollow, ActRevise, ActForget, ActRedrive}
 	for _, a := range all {
@@ -242,6 +242,21 @@ func TestKernelQuestionsTakeNoText(t *testing.T) {
 	if d.Options[0].Action.Kind != ActDeliverAnyway || d.Options[1].Action.Kind != ActSplit ||
 		d.Options[1].Risk.Level != Medium || d.Options[0].Label.Quote != "" {
 		t.Errorf("diff size options %+v", d.Options)
+	}
+	unchecked := view("unchecked", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.ChecksGate = store.ChecksGate{Pending: true, Head: "abcdef123"}
+		v.Questions = []store.Decision{{ID: 5, Question: "no checks", Asker: store.AskerKernel,
+			Options: []string{supervisor.ChecksAgain, supervisor.ChecksWithout}, Recommendation: supervisor.ChecksAgain}}
+	})
+	d = build(t, supervisor.AttentionItem{Key: "q", Kind: supervisor.AttnQuestion, Lane: unchecked})["q"]
+	if d.Input != "" || d.RecBy != RecKernel || d.Rec != 0 || d.Risk.Level != High ||
+		d.Risk.Why != "delivers this head unchecked and turns checks off for the lane" {
+		t.Errorf("no-checks card %+v", d)
+	}
+	if d.Options[0].Action.Kind != ActVerifyAgain || d.Options[0].Risk.Level != Medium ||
+		d.Options[1].Action.Kind != ActDeliverNoCheck || d.Options[1].Risk.Level != High || !delivers(d.Options[1].Action.Kind) {
+		t.Errorf("no-checks options %+v", d.Options)
 	}
 	rl := reviewLimit(t, func(*store.Lane) {}, 0)
 	if rl.Input != "" || rl.Question.Quote != `m at abcdef123: "bad"` || rl.Question.Who != ByReviewer {
@@ -457,6 +472,8 @@ func TestRedriveTakesItsEventsRisk(t *testing.T) {
 		{"captain.answer", `{"answer":"ship anyway"}`, High},
 		{"captain.answer", `{"answer":"` + supervisor.SizeDeliver + `"}`, High},
 		{"captain.answer", `{"answer":"give it 2 more rounds"}`, Medium},
+		{"captain.answer", `{"answer":"` + supervisor.ChecksWithout + `"}`, High},
+		{"captain.answer", `{"answer":"` + supervisor.ChecksAgain + `"}`, Medium},
 		{"captain.answer", `{"answer":"b"}`, Medium},
 		{"captain.steer", `{"text":"x"}`, Medium},
 		{"captain.retry", `{}`, Medium},
