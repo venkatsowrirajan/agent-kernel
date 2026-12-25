@@ -59,9 +59,15 @@ func (sv *Supervisor) originMoved(ctx context.Context, l *store.Lane) string {
 		gh = devlane.GH{Bin: devlane.AccountsGH()}
 	}
 	if !cached || sv.now()-check.at >= originCheckEvery {
-		ctx, cancel := context.WithTimeout(ctx, min(originCheckTimeout, sv.cfg.DeliverTimeout))
-		newFetch, newPush, id, verified := gh.OriginRename(ctx, l)
+		checkCtx, cancel := context.WithTimeout(ctx, min(originCheckTimeout, sv.cfg.DeliverTimeout))
+		newFetch, newPush, id, verified := gh.OriginRename(checkCtx, l)
 		cancel()
+		// A caller that stopped waiting learned nothing about the origin, so
+		// nothing is cached. A later check, after a cancel say, asks gh
+		// again. A check that timed out is cached like any other failure.
+		if ctx.Err() != nil {
+			return why
+		}
 		check = originCheck{at: sv.now(), githubID: id, ok: verified && newFetch == fetch && newPush == push}
 		sv.originMu.Lock()
 		if sv.originChecks == nil {

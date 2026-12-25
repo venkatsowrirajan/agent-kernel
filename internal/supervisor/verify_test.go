@@ -821,7 +821,7 @@ func TestDeliverRunsNoGitOnTick(t *testing.T) {
 
 // Cancelling a lane whose delivery is stuck in the origin rename check stops
 // that check, so the tick that stops the delivery doesn't wait out the
-// check's timeout. The fake gh hangs until it is killed.
+// check's timeout, and the check it cut off isn't cached.
 func TestDeliverCancelStopsOriginCheck(t *testing.T) {
 	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Minute })
 	id := e.submit("task")
@@ -834,10 +834,16 @@ func TestDeliverCancelStopsOriginCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	git(t, e.repo, "remote", "set-url", "origin", "https://github.com/new/r.git")
+	// The fake gh hangs while the hang file exists, and then answers as
+	// fake-gh does, which reads old/r and new/r as the same repo.
+	fake := prRenameGH(t).Bin
 	dir := t.TempDir()
-	called := filepath.Join(dir, "called")
+	called, hang := filepath.Join(dir, "called"), filepath.Join(dir, "hang")
+	if err := os.WriteFile(hang, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	gh := filepath.Join(dir, "gh")
-	if err := os.WriteFile(gh, []byte("#!/bin/sh\n: > "+called+"\nexec sleep 3600\n"), 0o700); err != nil {
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\nif [ -e "+hang+" ]; then : > "+called+"; exec sleep 3600; fi\nexec "+fake+" \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	e.sv.cfg.Forge = devlane.GH{Bin: gh}
@@ -869,6 +875,21 @@ func TestDeliverCancelStopsOriginCheck(t *testing.T) {
 	e.want(id, "cancelled")
 	if len(e.sv.deliveries) != 0 {
 		t.Fatalf("%d deliveries left", len(e.sv.deliveries))
+	}
+
+	// The cut-off check learned nothing, so it isn't cached: a cleanup right
+	// after asks gh again, which verifies the rename, and goes on to check
+	// whether the work landed. Git may not reach github.com, so that check
+	// fails without trying.
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	if res := e.send(CmdCleanup, id, Command{}); strings.Contains(res, "origin in") || !strings.Contains(res, "landed check") {
+		t.Fatalf("cleanup after the cancel: %q", res)
+	}
+	if l := e.lane(id); l.OriginURL != "https://github.com/new/r.git" {
+		t.Fatalf("rename not saved: %s", l.OriginURL)
 	}
 }
 
