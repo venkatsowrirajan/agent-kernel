@@ -140,6 +140,7 @@ type evidence struct {
 	// per head yet, so it stays false and no head reads high.
 	prReviewClean bool
 	pr            bool
+	unread        bool // nothing has read the lane's PR yet
 	forge         supervisor.PREvidence
 }
 
@@ -214,6 +215,8 @@ func (e evidence) bar() Bar {
 		// A conflict reads low above, so the forge hasn't said yet.
 		for_ = append(for_, "CI is green on the PR")
 		miss = append(miss, "no clean review-pr review of it yet", "the forge hasn't said whether it merges")
+	case e.unread:
+		miss = append(miss, "no clean review-pr review of it yet", "nothing has read the PR yet")
 	default:
 		miss = append(miss, "no clean review-pr review of it yet", "the PR isn't green")
 	}

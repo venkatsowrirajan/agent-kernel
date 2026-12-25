@@ -644,10 +644,11 @@ type prRead struct {
 	head  string
 	read  *Read
 	forge supervisor.PREvidence
-	// ofHead is a decoded read of head itself, and mergeable what it says
-	// of merging: "yes", "no" or "" when the forge hasn't said.
-	ofHead    bool
-	mergeable string
+	// ofHead is a decoded read of head itself, otherHead one of another
+	// head, and mergeable what it says of merging: "yes", "no" or "" when
+	// the forge hasn't said.
+	ofHead, otherHead bool
+	mergeable         string
 }
 
 // headBar is the confidence the stored evidence gives v's current head, and
@@ -658,7 +659,7 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		return evidence{}.bar(), pr, nil
 	}
 	l := &v.Lane
-	head, err := supervisor.DeliveredHead(b.q, l.ID)
+	head, deliveredAt, err := delivery(b.q, l.ID)
 	if err != nil {
 		return Bar{}, pr, err
 	}
@@ -687,6 +688,7 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 			if st := supervisor.DecodePRStatus(f.Status); st != nil && head != "" {
 				pr.forge = supervisor.PRChecks(st, l, head)
 				pr.ofHead = st.Head == head
+				pr.otherHead = !pr.ofHead
 				if pr.ofHead && st.Mergeable != nil {
 					pr.mergeable = map[bool]string{true: "yes", false: "no"}[*st.Mergeable]
 				}
@@ -697,21 +699,18 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 			}
 		}
 	}
-	// VerifyHead outlives its checks, so it isn't the head to judge. But
-	// when the lane's latest checks failed on it, they ran after any
-	// delivery, which needs passing checks, so it's newer than the delivered
-	// head and the failure is evidence against the lane's work. That covers
-	// a lane that never delivered and one whose later round failed. A gate's
-	// head may be newer still, so it's judged on its own. The rule is for
-	// lanes with no PR, since a PR lane's bar is about the head that merges.
-	if l.VerifyHead != "" && l.VerifyHead != head && head == delivered && l.PRURL == "" {
-		failed, err := checksFailed(b.q, l.ID, l.VerifyHead)
-		if err != nil {
-			return Bar{}, pr, err
-		}
-		if failed {
-			return Bar{Low, "checks failed on " + short(l.VerifyHead)}, pr, nil
-		}
+	// Failed local checks count against a lane with no PR, since a PR
+	// lane's bar is about the head that merges. They count when they ran on
+	// the head judged, or when no gate judges a newer head and they ran
+	// after the last delivery: a later round that failed, or a lane that
+	// never delivered. A delivery after them supersedes them, as one with
+	// checks off does.
+	failedOn, failedAt, err := failedCheck(b.q, l.ID)
+	if err != nil {
+		return Bar{}, pr, err
+	}
+	if l.PRURL == "" && failedOn != "" && failedOn != head && head == delivered && failedAt > deliveredAt {
+		return Bar{Low, "checks failed on " + short(failedOn)}, pr, nil
 	}
 	if head == "" {
 		return evidence{}.bar(), pr, nil
@@ -722,32 +721,31 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	}
 	e := evidenceOf(l, head, supervisor.ChecksPassed(l, plan, head))
 	e.pr, e.forge = l.PRURL != "", pr.forge
-	if !e.checked && !e.pr {
-		if e.checksFailed, err = checksFailed(b.q, l.ID, head); err != nil {
-			return Bar{}, pr, err
-		}
-	}
+	e.checksFailed = !e.checked && !e.pr && failedOn == head
+	e.unread = e.pr && (pr.read == nil || pr.read.At == 0)
 	bar := e.bar()
-	if e.pr && pr.read != nil && pr.read.Stale && !e.blocking && !e.checksFailed {
-		// Nothing that rests on a stale or failing read reads fresher than it
-		// is, red CI and conflicts included, and an unknown bar names the read
-		// as its reason. Only local evidence against stays low.
+	if e.pr && pr.read != nil && pr.read.Stale && !pr.otherHead && !e.blocking {
+		// Nothing that rests on a stale or failing read of this head reads
+		// fresher than it is, red CI and conflicts included, and an unknown
+		// bar names the read as its reason. Only local evidence against
+		// stays low. A read of another head says nothing of a gate's head.
 		bar = Bar{Unknown, staleWhy(pr.read)}
 	}
 	return bar, pr, nil
 }
 
-// checksFailed reports whether the lane's last checks result was a failure
-// on head.
-func checksFailed(q store.Q, laneID, head string) (bool, error) {
+// failedCheck is the head the lane's last checks result failed on and
+// when, or "" when it passed, ran no command or missed its tool.
+func failedCheck(q store.Q, laneID string) (string, int64, error) {
 	var payload string
-	err := q.QueryRow(`SELECT payload FROM events WHERE lane_id = ? AND type = 'kernel.checked' AND status = 'done'
-		ORDER BY id DESC LIMIT 1`, laneID).Scan(&payload)
+	var at int64
+	err := q.QueryRow(`SELECT payload, created_at FROM events WHERE lane_id = ? AND type = 'kernel.checked'
+		AND status = 'done' ORDER BY id DESC LIMIT 1`, laneID).Scan(&payload, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return "", 0, nil
 	}
 	if err != nil {
-		return false, err
+		return "", 0, err
 	}
 	var p struct {
 		Head   string `json:"head"`
@@ -757,10 +755,26 @@ func checksFailed(q store.Q, laneID, head string) (bool, error) {
 			Missing string `json:"missing"`
 		} `json:"result"`
 	}
-	if json.Unmarshal([]byte(payload), &p) != nil {
-		return false, nil
+	if json.Unmarshal([]byte(payload), &p) != nil || p.Result.Command == "" || p.Result.Missing != "" ||
+		p.Result.Passed {
+		return "", 0, nil
 	}
-	return p.Head == head && p.Result.Command != "" && p.Result.Missing == "" && !p.Result.Passed, nil
+	return p.Head, at, nil
+}
+
+// delivery is the lane's delivered head and when it was delivered, as
+// supervisor.DeliveredHead reads it.
+func delivery(q store.Q, laneID string) (string, int64, error) {
+	effs, err := store.LaneEffects(q, laneID)
+	if err != nil {
+		return "", 0, err
+	}
+	for i := len(effs) - 1; i >= 0; i-- {
+		if e := effs[i]; (e.Kind == "push" || e.Kind == "adopt") && e.Status == "done" {
+			return e.ExternalID, e.UpdatedAt, nil
+		}
+	}
+	return "", 0, nil
 }
 
 func (b *builder) judged(laneID, class, occurrence string) (judged, error) {
