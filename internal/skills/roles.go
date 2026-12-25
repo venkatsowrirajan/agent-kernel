@@ -32,8 +32,8 @@ const PackName = "factory"
 // PackDir is the dir under a run dir that holds the run's built plugin.
 const PackDir = "pack"
 
-// CaptainPlugin is the legacy captain plugin, served by the skill tool for a
-// pack with no roles.
+// CaptainPlugin is the legacy captain plugin for a pack with no roles. A
+// follow-up change serves the captain role through a skill tool.
 const CaptainPlugin = "factory-captain"
 
 // legacyPlugins maps each role to its plugin in a pack with no roles.
@@ -309,11 +309,18 @@ func Build(home string, p Pin, role, dst string) error {
 	if err != nil {
 		return unavailable(p, err)
 	}
-	if err := os.RemoveAll(dst); err != nil {
+	// Build next to dst and rename, so a failed copy never leaves a
+	// half-built plugin where a launch would load it.
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
 	for _, s := range list {
-		if err := copyTree(filepath.Join(dir, s.Rel), filepath.Join(dst, "skills", s.Name)); err != nil {
+		if err := copyTree(filepath.Join(dir, s.Rel), filepath.Join(tmp, "skills", s.Name)); err != nil {
 			return unavailable(p, err)
 		}
 	}
@@ -322,10 +329,16 @@ func Build(home string, p Pin, role, dst string) error {
 		"version":     "0.0.1",
 		"description": fmt.Sprintf("The %s role's skills from skills pack %s, built by agent-kernel", role, Short(p.Version())),
 	}, "", "  ")
-	if err := os.MkdirAll(filepath.Join(dst, ".claude-plugin"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(tmp, ".claude-plugin"), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dst, ".claude-plugin", "plugin.json"), append(manifest, '\n'), 0o600)
+	if err := os.WriteFile(filepath.Join(tmp, ".claude-plugin", "plugin.json"), append(manifest, '\n'), 0o600); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dst); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 // copyTree copies the dir src to dst, refusing any entry that is not a dir

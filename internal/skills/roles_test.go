@@ -206,6 +206,20 @@ func TestBuildRefusesSymlinks(t *testing.T) {
 		!strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("legacy pack built with a symlinked skill: %v", err)
 	}
+
+	// A legacy plugin dir that links out of the clone is refused too, though
+	// everything under it is plain.
+	home, p = legacyPack(t, Plugin)
+	plugin := filepath.Join(Dir(home, p), "plugins", Plugin)
+	outside := filepath.Join(t.TempDir(), "evil")
+	if err := os.Rename(plugin, outside); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(outside, plugin)
+	if err := Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")); err == nil ||
+		!strings.Contains(err.Error(), "plugins/factory-worker is a symlink") {
+		t.Fatalf("legacy pack built from a linked plugin dir: %v", err)
+	}
 }
 
 func TestBuildRefusesBadNames(t *testing.T) {
@@ -224,6 +238,15 @@ func TestBuildRefusesBadNames(t *testing.T) {
   "roles": {"dev": {"skills": ["gone"]}}}`, 0o644)
 	if err := Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")); err == nil {
 		t.Fatal("followed a plugin that is not a plain name")
+	}
+	// Even when the dir it points at holds a valid skill.
+	home, p = rolesPack(t)
+	put(t, filepath.Join(home, "evil", "skills", "ghost", "SKILL.md"), skillMD("ghost"), 0o644)
+	put(t, filepath.Join(Dir(home, p), "registry.json"), `{"skills": [{"name": "ghost", "plugin": "../../../evil"}],
+  "roles": {"dev": {"skills": ["ghost"]}}}`, 0o644)
+	if err := Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")); err == nil ||
+		!strings.Contains(err.Error(), "no plugin to find it in") {
+		t.Fatalf("followed plugin ../../../evil: %v", err)
 	}
 
 	home, p = legacyPack(t, Plugin)

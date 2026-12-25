@@ -91,8 +91,8 @@ The worker home's `settings.json` is rebuilt on each launch. It keeps your `mode
 We checked this on Copilot CLI 1.0.126-4 with a home seeded from a real `~/.copilot`, in a checkout that has `.github`, `.agents` and `.claude` skill dirs:
 
 ```
-COPILOT_HOME=<worker home> copilot --no-auto-update --plugin-dir <pack>/plugins/factory-worker skill list
-COPILOT_HOME=<worker home> copilot --no-auto-update --plugin-dir <pack>/plugins/factory-worker --allow-all-tools \
+COPILOT_HOME=<worker home> copilot --no-auto-update --plugin-dir <run>/pack skill list
+COPILOT_HOME=<worker home> copilot --no-auto-update --plugin-dir <run>/pack --allow-all-tools \
   -p "List the names of every skill you can invoke, comma separated, nothing else."
 ```
 
@@ -118,9 +118,9 @@ On each launch the adapter writes the worker home's `settings.json` with `skipDa
 
 We ran Claude Code 2.1.348 by hand with a fresh `CLAUDE_CONFIG_DIR` in a checkout with a project skill, and read the skills from the `init` event of `-p --output-format stream-json --verbose`. Reruns on 2.1.349 and 2.1.351 with a one-skill pack gave the same result, except that the only built-in skill left was `doctor`.
 
-- `--plugin-dir <pack>/plugins/factory-worker` on its own loads the pack, but next to it a fresh config dir still shows Claude Code's bundled skills and the project's skill.
+- `--plugin-dir <run>/pack` on its own loads the pack, but next to it a fresh config dir still shows Claude Code's bundled skills and the project's skill.
 - `--setting-sources user` drops the project's skills and settings. It doesn't drop the project's `CLAUDE.md`, which still loaded.
-- `disableBundledSkills` plus turning off `cc-plugin-plugin-authoring@builtin` leaves the five pack skills plus `design` and `doctor`. With the seeded home and the flags above, the `init` event listed `factory-worker:diagnosing-bugs`, `factory-worker:implement`, `factory-worker:pr-fix`, `factory-worker:simplify`, `factory-worker:validate`, `design` and `doctor`, and asked for its skills the model answered with the five pack skills alone.
+- `disableBundledSkills` plus turning off `cc-plugin-plugin-authoring@builtin` leaves the five pack skills plus `design` and `doctor`. With the seeded home and the flags above, the `init` event listed `factory:diagnosing-bugs`, `factory:implement`, `factory:pr-fix`, `factory:simplify`, `factory:validate`, `design` and `doctor`, and asked for its skills the model answered with the five pack skills alone.
 - A `Skill(name)` deny rule in permissions doesn't hide a skill.
 - An interactive session starts with no onboarding, trust or bypass-permissions screen once `.claude.json` has the keys above and the trust entry, and `settings.json` has `skipDangerousModePermissionPrompt`. In tmux it listed the same five skills.
 
