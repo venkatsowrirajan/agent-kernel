@@ -1108,7 +1108,7 @@ func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
 		// the lane record. HEAD may be anywhere, since a reviewer may check
 		// out the head it reviews. RemoveWorktree deletes the branch, so
 		// files or commits the worker left that nothing else holds stop it.
-		changes, err := devlane.ReportChanges(devlane.LaneWorktree(l), l.Branch, l.StartAt)
+		changes, kept, err := devlane.ReportChanges(devlane.LaneWorktree(l), l.Branch, l.StartAt)
 		if err != nil {
 			return "", reject("%v; fix that, or discard the lane to remove it anyway", err)
 		}
@@ -1117,6 +1117,9 @@ func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
 		}
 		if err := removeChecked(l); err != nil {
 			return "", err
+		}
+		if kept != "" {
+			return fmt.Sprintf("worktree removed; %s kept; lane closed", kept), nil
 		}
 	} else if l.WorktreeState == "present" {
 		if why := sv.originMoved(l); why != "" {

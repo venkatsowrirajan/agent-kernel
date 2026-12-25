@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -394,66 +395,105 @@ func Changes(w Worktree, branch, base string) (string, error) {
 // ReportChanges describes what in a report lane's worktree w would be lost if
 // it were removed with branch, or "" when there is nothing. A report lane
 // delivers nothing, so HEAD may be detached or on any branch: a reviewer may
-// check out the head it reviews. What counts is a git operation stopped part
-// way, uncommitted or untracked files, and commits on HEAD or branch that no
-// other ref holds. start, the commit the worktree began from, counts as held
-// when the repo still has it, since a fetched PR head may have no ref.
-func ReportChanges(w Worktree, branch, start string) (string, error) {
-	cur, p, err := HeadState(context.Background(), w)
+// check out the head it reviews. What counts is a git operation or bisect
+// stopped part way, uncommitted or untracked files, and commits on HEAD or
+// branch that no ref outliving the worktree holds. start, the commit the
+// worktree began from, counts as held when the repo still has the object,
+// since a fetched PR head may have no ref. kept names the branch HEAD is on
+// when that is not branch, since removal leaves it.
+func ReportChanges(w Worktree, branch, start string) (lost, kept string, err error) {
+	ctx := context.Background()
+	cur, p, err := HeadState(ctx, w)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if p.Kind != "" {
-		return p.String() + " in progress", nil
+		return p.String() + " in progress", "", nil
+	}
+	gitDir, err := w.git("rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", "", err
+	}
+	if present(filepath.Join(gitDir, "BISECT_LOG")) || present(filepath.Join(gitDir, "BISECT_START")) {
+		return "a git bisect in progress", "", nil
 	}
 	dirty, err := Dirty(w)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if dirty != "" {
-		return "uncommitted changes (" + dirtyCount(dirty) + ")", nil
+		return "uncommitted changes (" + dirtyCount(dirty) + ")", "", nil
 	}
-	held := []string{"--not", "--exclude=refs/heads/" + branch, "--glob=refs/*"}
-	if start != "" && w.gitOK("rev-parse", "-q", "--verify", start+"^{commit}") {
-		held = append(held, start)
+	// Every commit ID is read with replace refs and grafts off, since a
+	// worker can write either to make a lost commit look held.
+	head, err := w.gitEnvCtx(ctx, pinned, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+	if err != nil {
+		return "", "", err
 	}
-	lost := func(tips ...string) (int, error) {
-		out, err := w.git(append(append([]string{"rev-list", "--count"}, tips...), held...)...)
+	// The holders are the refs of the checkout itself, so the lane
+	// worktree's own refs (refs/worktree/, refs/bisect/), which go with it,
+	// don't count. Neither does the lane's branch, which removal deletes, or
+	// a symbolic ref, which can point at that branch.
+	syms, err := gitEnvCtx(ctx, w.Repo, pinned, "for-each-ref", "--format=%(if)%(symref)%(then)%(refname)%(end)")
+	if err != nil {
+		return "", "", err
+	}
+	held := []string{"--not", "--exclude=refs/heads/" + branch}
+	for _, r := range strings.Fields(syms) {
+		held = append(held, "--exclude="+r)
+	}
+	held = append(held, "--glob=refs/*")
+	if start != "" {
+		if id, err := gitEnvCtx(ctx, w.Repo, pinned, "rev-parse", "--verify", "-q", start+"^{commit}"); err == nil {
+			held = append(held, id)
+		}
+	}
+	count := func(tips ...string) (int, error) {
+		out, err := gitEnvCtx(ctx, w.Repo, pinned, append(append([]string{"rev-list", "--count"}, tips...), held...)...)
 		if err != nil {
 			return 0, err
 		}
 		return strconv.Atoi(out)
 	}
-	tips := []string{"HEAD"}
+	tips := []string{head}
 	var where []string
-	if n, err := lost("HEAD"); err != nil {
-		return "", err
+	if n, err := count(head); err != nil {
+		return "", "", err
 	} else if n > 0 {
 		where = append(where, headName(cur))
 	}
-	if cur != branch && w.gitOK("show-ref", "--verify", "--quiet", "refs/heads/"+branch) {
-		tips = append(tips, "refs/heads/"+branch)
-		if n, err := lost("refs/heads/" + branch); err != nil {
-			return "", err
-		} else if n > 0 {
-			where = append(where, "branch "+branch)
+	if cur != branch {
+		if tip, err := gitEnvCtx(ctx, w.Repo, pinned, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}"); err == nil {
+			tips = append(tips, tip)
+			if n, err := count(tip); err != nil {
+				return "", "", err
+			} else if n > 0 {
+				where = append(where, "branch "+branch)
+			}
+		}
+		if cur != "" {
+			kept = headName(cur)
 		}
 	}
 	if len(where) == 0 {
-		return "", nil
+		return "", kept, nil
 	}
-	n, err := lost(tips...)
+	n, err := count(tips...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return fmt.Sprintf("%d local commit(s) on %s that no other branch, tag or ref holds, "+
-		"which removing it would lose", n, strings.Join(where, " and ")), nil
+	return fmt.Sprintf("%d local commit(s) on %s that no ref outliving the worktree holds, "+
+		"which removing it would lose", n, strings.Join(where, " and ")), "", nil
 }
 
 // headName names where HEAD is: on branch cur, or detached when cur is "".
+// A branch name the kernel won't repeat reads as another branch.
 func headName(cur string) string {
-	if cur == "" {
+	switch {
+	case cur == "":
 		return "a detached HEAD"
+	case !branchName(cur):
+		return "another branch"
 	}
 	return "branch " + cur
 }
