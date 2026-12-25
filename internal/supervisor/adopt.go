@@ -159,11 +159,13 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		// the PR's branch checked out and refuse every later adoption. A local
 		// branch this adoption made goes too, or a new push to the PR would
 		// leave it behind the PR's head. One that was there before stays.
+		// Forced, since a fresh checkout can look modified (a CRLF blob under
+		// a text attribute), and the worktree is this adoption's own.
 		branch := ""
 		if created {
 			branch = l.Branch
 		}
-		if rmErr := devlane.RemoveWorktree(root, l.Worktree, branch, false); rmErr != nil {
+		if rmErr := devlane.RemoveWorktree(root, l.Worktree, branch, true); rmErr != nil {
 			return outcome{}, fmt.Errorf("%w; removing the new worktree also failed: %v", err, rmErr)
 		}
 		return outcome{}, err

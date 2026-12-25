@@ -399,35 +399,8 @@ func TestAdoptRemovesWorktreeWhenMeasureFails(t *testing.T) {
 	e.sv.cfg.MaxAttempts = 1
 	// A branch with no history in common with main has no merge base to
 	// measure from. Only origin has it, as with a PR opened elsewhere.
-	git(t, e.repo, "checkout", "-q", "--orphan", "scratch")
-	git(t, e.repo, "commit", "-qm", "unrelated")
-	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/hand-opened")
-	head := git(t, e.repo, "rev-parse", "HEAD")
-	git(t, e.repo, "checkout", "-q", "-f", "main")
-	git(t, e.repo, "branch", "-q", "-D", "scratch")
-	f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
-		PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
-		Title: "Hand opened", Body: "Keep the accepted behavior.", Branch: "hand-opened", Base: "main",
-	}}
-	ff.forge.prs["hand-opened"] = &f.pr.PR
-	e.sv.cfg.Forge, e.cfg.Forge = f, f
-	id, evID, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.tick()
-	if ev, err := store.GetEvent(e.sv.S.DB, evID); err != nil || ev.Status != "dead" {
-		t.Fatalf("adoption with no merge base: %+v %v", ev, err)
-	}
-	if _, err := store.GetLane(e.sv.S.DB, id); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("failed adoption made a lane: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(e.cfg.Home, "worktrees", id)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed adoption left its worktree: %v", err)
-	}
-	if occupied, _, err := devlane.BranchWorktree(context.Background(), e.repo, "hand-opened"); err != nil || occupied != "" {
-		t.Fatalf("branch still checked out at %q: %v", occupied, err)
-	}
+	f, head := orphanPR(t, e, ff, [][2]string{{"x.txt", "x\n"}}, false)
+	adoptFails(t, e)
 	if out, err := exec.Command("git", "-C", e.repo, "branch", "--list", "hand-opened").Output(); err != nil || len(out) != 0 {
 		t.Fatalf("failed adoption left the branch it made: %q %v", out, err)
 	}
@@ -445,4 +418,86 @@ func TestAdoptRemovesWorktreeWhenMeasureFails(t *testing.T) {
 	}
 	e.tick()
 	e.want(again, "following")
+}
+
+// orphanPR pushes a PR branch with no merge base with main to origin, from a
+// commit of files, and returns the forge that shows it and its head. With
+// keepLocal the local branch stays too, at the PR's head.
+func orphanPR(t *testing.T, e *env, ff *followForge, files [][2]string, keepLocal bool) (*adoptForge, string) {
+	t.Helper()
+	git(t, e.repo, "checkout", "-q", "--orphan", "hand-opened")
+	git(t, e.repo, "rm", "-rqf", "--cached", ".")
+	// One add per file, in order, so a .gitattributes added after a file
+	// doesn't normalize it.
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(e.repo, f[0]), []byte(f[1]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(t, e.repo, "add", f[0])
+	}
+	git(t, e.repo, "commit", "-qm", "unrelated")
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/hand-opened")
+	head := git(t, e.repo, "rev-parse", "HEAD")
+	git(t, e.repo, "checkout", "-q", "-f", "main")
+	git(t, e.repo, "clean", "-qfdx")
+	if !keepLocal {
+		git(t, e.repo, "branch", "-q", "-D", "hand-opened")
+	}
+	f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
+		PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
+		Title: "Hand opened", Body: "Keep the accepted behavior.", Branch: "hand-opened", Base: "main",
+	}}
+	ff.forge.prs["hand-opened"] = &f.pr.PR
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	return f, head
+}
+
+// adoptFails adopts PR 81, whose size can't be measured, and checks that the
+// adoption left no lane and no worktree.
+func adoptFails(t *testing.T, e *env) {
+	t.Helper()
+	id, evID, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if ev, err := store.GetEvent(e.sv.S.DB, evID); err != nil || ev.Status != "dead" {
+		t.Fatalf("adoption with no merge base: %+v %v", ev, err)
+	}
+	if _, err := store.GetLane(e.sv.S.DB, id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("failed adoption made a lane: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.cfg.Home, "worktrees", id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed adoption left its worktree: %v", err)
+	}
+	if occupied, _, err := devlane.BranchWorktree(context.Background(), e.repo, "hand-opened"); err != nil || occupied != "" {
+		t.Fatalf("branch still checked out at %q: %v", occupied, err)
+	}
+}
+
+// A fresh checkout of a CRLF blob under a text attribute looks modified to
+// git, which refuses to remove it unforced. A failed adoption removes its
+// worktree and branch anyway.
+func TestAdoptRemovesModifiedLookingWorktree(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.sv.cfg.MaxAttempts = 1
+	orphanPR(t, e, ff, [][2]string{{"a.txt", "one\r\ntwo\r\n"}, {".gitattributes", "*.txt text\n"}}, false)
+	adoptFails(t, e)
+	if out, err := exec.Command("git", "-C", e.repo, "branch", "--list", "hand-opened").Output(); err != nil || len(out) != 0 {
+		t.Fatalf("failed adoption left the branch it made: %q %v", out, err)
+	}
+}
+
+// A local branch that sat at the PR's head before adoption isn't the
+// adoption's to delete, so it stays after a failure.
+func TestAdoptFailureKeepsExistingBranch(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.sv.cfg.MaxAttempts = 1
+	_, head := orphanPR(t, e, ff, [][2]string{{"x.txt", "x\n"}}, true)
+	adoptFails(t, e)
+	if got := git(t, e.repo, "rev-parse", "refs/heads/hand-opened"); got != head {
+		t.Fatalf("local branch at %q, want %s", got, head)
+	}
 }

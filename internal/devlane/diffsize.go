@@ -60,7 +60,8 @@ type DiffStat struct {
 	Files  int // binary ones included
 	Binary int // files with changed lines holding a NUL byte, which don't count
 	// Unmatched is how many files git showed as binary that the recount
-	// couldn't find in the patch. Then Lines counts every patch line.
+	// couldn't find in the patch, even measured over every path. Then Lines
+	// counts every NUL-free patch line outside the excludes.
 	Unmatched int
 }
 
