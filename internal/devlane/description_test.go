@@ -1,6 +1,7 @@
 package devlane
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,13 @@ func TestPRDescriptionGate(t *testing.T) {
 		{"fenced dash", "Write descriptions", "Output:\n```\nfailed \u2014 retry\n```\n", ""},
 		{"quoted list fence dash", "Write descriptions", "> - ~~~\n>   failed \u2014 retry\n>   ~~~", ""},
 		{"title inline dash", "Fix `a \u2014 b` output", "Changed.", ""},
+		{"title backtick fence dash", "```Fix \u2014 the thing", "Changed.", "pr_title contains an em-dash"},
+		{"title tilde fence dash", "~~~ Fix \u2014 it", "Changed.", "pr_title contains an em-dash"},
+		{"title fence semicolon", "```Fix; it", "Changed.", "pr_title contains a semicolon"},
+		{"title indented dash", "    Fix \u2014 it", "Changed.", "pr_title contains an em-dash"},
+		{"title unclosed inline dash", "Fix ` a \u2014 b", "Changed.", "pr_title contains an em-dash"},
+		{"title escaped inline dash", "Fix \\`a \u2014 b\\`", "Changed.", "pr_title contains an em-dash"},
+		{"title double inline dash", "Fix ``a ` \u2014 b`` now", "Changed.", ""},
 		{"quoted prose dash", "Write descriptions", "> The reviewer said \u2014 fix it.", "em-dash"},
 		{"dash after fence", "Write descriptions", "```\na\n```\nChanged \u2014 prose.", "em-dash"},
 		{"title semicolon", "Write; descriptions", "Changed.", "semicolon"},
@@ -151,6 +159,34 @@ func TestPRDescriptionBracketCaret(t *testing.T) {
 					t.Fatal("bracket-caret text disabled ordinary writing checks")
 				}
 			})
+		}
+	}
+}
+
+// A reply gets the description's writing rules, so code in it may carry an
+// em-dash or semicolon and prose may not.
+func TestReplyWritingReasons(t *testing.T) {
+	l := &store.Lane{ID: "l1", Task: "Fix the bug", Branch: "ak/l1", Worktree: "/w"}
+	for _, tt := range []struct{ reply, reason string }{
+		{"Kept the output as `a \u2014 b; c`.", ""},
+		{"Output:\n\n```\na \u2014 b; c\n```", ""},
+		{"Fixed \u2014 thanks.", "em-dash"},
+		{"Fixed; thanks.", "semicolon"},
+	} {
+		reasons := strings.Join(ReplyReasons(l, "reply", tt.reply), "\n")
+		if tt.reason == "" && reasons != "" || !strings.Contains(reasons, tt.reason) {
+			t.Errorf("reply %q: reasons %q, want %q", tt.reply, reasons, tt.reason)
+		}
+	}
+}
+
+// When the Markdown parser fails, nothing is known to be code, so the raw
+// text still gets the em-dash and semicolon checks next to the error.
+func TestWritingReasonsParseError(t *testing.T) {
+	got := strings.Join(parsedWritingReasons("pr_body", "a \u2014 b; c", "", errors.New("parser failed")), "\n")
+	for _, want := range []string{"pr_body: parser failed", "pr_body contains an em-dash", "pr_body contains a semicolon"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reasons %q lack %q", got, want)
 		}
 	}
 }

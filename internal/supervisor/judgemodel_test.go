@@ -571,6 +571,12 @@ func TestJudgePromptFits(t *testing.T) {
 			t.Fatalf("unfenced line %q", line)
 		}
 	}
+	// A judge rules rather than writes, so its prompt asks for no voice pass.
+	for _, bad := range []string{"## Writing", "write-like-me", "WRITE_LIKE_ME_RULES"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("judge prompt has %q", bad)
+		}
+	}
 }
 
 // Every line break a terminal or model would honour gets its own mark, and a

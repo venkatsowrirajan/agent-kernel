@@ -227,6 +227,22 @@ func TestPRTemplateHeadingPunctuation(t *testing.T) {
 	}
 }
 
+// A required heading line inside a list must not change where a fence ends,
+// or the fence swallows the prose after it.
+func TestPRTemplateHeadingKeepsFences(t *testing.T) {
+	dir := t.TempDir()
+	writePRTemplate(t, dir, "PULL_REQUEST_TEMPLATE.md", "## Why\n\n## Testing\n")
+	title := "Keep template headings"
+	body := "## Why\n\n- ```\n## Testing\n  foo \u2014 bar; baz\n  ```\n"
+	l := &store.Lane{Worktree: dir, Delivery: DeliverPR, PRTitle: &title, PRBody: &body}
+	reject := DescriptionReject(l)
+	for _, want := range []string{"pr_body contains an em-dash", "pr_body contains a semicolon"} {
+		if !strings.Contains(reject.Feedback, want) {
+			t.Errorf("rejection %q lacks %q", reject.Feedback, want)
+		}
+	}
+}
+
 func TestPRTemplateReadError(t *testing.T) {
 	for _, kind := range []string{"directory", "outside symlink", "outside github symlink"} {
 		t.Run(kind, func(t *testing.T) {

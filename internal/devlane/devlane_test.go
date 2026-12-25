@@ -1157,6 +1157,13 @@ func TestBriefVoiceRule(t *testing.T) {
 		} else if i, m := strings.Index(b, voiceRule), strings.Index(b, "## Memory"); i < 0 || m < 0 || i > m {
 			t.Errorf("%s brief does not put the voice rule before Memory:\n%s", name, b)
 		}
+		for marker, heading := range map[string]string{"adopted": "## Accepted intent",
+			"unblocked": "## Resumed by the captain", "report unblocked": "## Resumed by the captain",
+			"feedback": "## Returned by the kernel"} {
+			if name == marker && !strings.Contains(b, heading) {
+				t.Errorf("%s brief lacks %q, so its branch did not run:\n%s", name, heading, b)
+			}
+		}
 		if name == "dev pr" {
 			for _, want := range []string{"The rules below apply in every case, and the kernel checks them.",
 				"Inline code and fenced blocks are exempt, but quoted prose is not"} {
@@ -1180,7 +1187,8 @@ func TestBriefVoiceRule(t *testing.T) {
 			t.Errorf("voice rule lacks %q: %q", want, voiceRule)
 		}
 	}
-	// The kernel writes a judge's whole prompt, and a judge rules rather than writes.
+	// BriefPR hands a judge the prompt the kernel wrote, adding no voice rule.
+	// TestJudgePromptFits checks that prompt has none either.
 	b := Brief(lane("judge", "", ""), 1, nil, nil, "")
 	for _, bad := range []string{"## Writing", "write-like-me", "WRITE_LIKE_ME_RULES"} {
 		if strings.Contains(b, bad) {
