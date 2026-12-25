@@ -606,11 +606,11 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("lane %s is the kernel's judge for lane %s and closes when it is over, "+
 			"at its deadline at the latest", l.ID, l.JudgeOf)
 	}
-	if l.ReviewCycle.Pending && (kind == CmdResume || kind == CmdSteer) {
+	if l.State == string(lane.Parked) && l.ReviewCycle.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the review limit question: ship anyway, give it N more rounds, or fail")
 	}
 	if l.State == string(lane.Parked) && l.SizeGate.Pending && (kind == CmdResume || kind == CmdSteer) {
-		return outcome{}, reject("answer the diff size question: %s or %s", SizeDeliver, SizeSplit)
+		return outcome{}, reject("answer the diff size question: %s", strings.Join(sizeOptions(l), " or "))
 	}
 	if l.State == string(lane.Parked) && l.ChecksGate.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the no-checks question: %s or %s", ChecksAgain, ChecksWithout)
@@ -720,7 +720,6 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 				}
 			}
 			if kind == CmdCancel {
-				l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
 				if err := sv.closeQuestions(tx, l, ""); err != nil {
 					return err
 				}
@@ -765,7 +764,6 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 			}
 			l.WorktreeState = "removed"
 			l.FollowRound, l.FollowBrief = "", ""
-			l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
 			if err := sv.closeQuestions(tx, l, ""); err != nil {
 				return err
 			}

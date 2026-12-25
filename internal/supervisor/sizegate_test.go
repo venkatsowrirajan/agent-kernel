@@ -1,7 +1,10 @@
 package supervisor
 
 import (
+	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,18 +28,32 @@ func (e *env) commitLines(r *stub.Run, file string, n int) {
 	e.tick()
 }
 
-// sizeQuestion checks that lane id parked with the diff size question.
-func (e *env) sizeQuestion(id, lines string) {
+// sizeQuestion checks that lane id parked with the diff size question,
+// offering deliver anyway and other.
+func (e *env) sizeQuestion(id, lines, other string) store.Decision {
 	e.t.Helper()
 	l := e.want(id, "parked/decision")
 	qs, err := store.Decisions(e.sv.S.DB, id, true)
 	if err != nil || len(qs) != 1 || qs[0].Asker != store.AskerKernel || !strings.Contains(qs[0].Question, lines+" lines") ||
-		strings.Join(qs[0].Options, "|") != SizeDeliver+"|"+SizeSplit || !l.SizeGate.Pending {
+		strings.Join(qs[0].Options, "|") != SizeDeliver+"|"+other || qs[0].Recommendation != other || !l.SizeGate.Pending {
 		e.t.Fatalf("questions %+v, err %v, gate %+v", qs, err, l.SizeGate)
 	}
 	if !e.audited(id, "diff_size", lines+" changed lines") || !e.audited(id, "diff_size", "parked") {
 		e.t.Fatal("parked diff size not audited")
 	}
+	return qs[0]
+}
+
+// steerLines steers following lane id and has its nth run commit file with
+// lines lines.
+func (e *env) steerLines(id string, n int, file string, lines int) {
+	e.t.Helper()
+	if res := e.send(CmdSteer, id, Command{Text: "more"}); strings.Contains(res, "answer the") {
+		e.t.Fatalf("steer refused: %s", res)
+	}
+	r := e.launches(n)
+	e.hook(r, adapter.HookBusy)
+	e.commitLines(r, file, lines)
 }
 
 func TestSizeGateParksThenDeliverAnyway(t *testing.T) {
@@ -46,7 +63,7 @@ func TestSizeGateParksThenDeliverAnyway(t *testing.T) {
 	id := e.submit("x")
 	e.tick()
 	e.commitLines(e.launches(1), "big.txt", 11)
-	e.sizeQuestion(id, "11")
+	e.sizeQuestion(id, "11", SizeSplit)
 	if remote := git(t, e.repo, "ls-remote", "origin", e.lane(id).Branch); remote != "" {
 		t.Fatalf("pushed past the gate: %s", remote)
 	}
@@ -55,8 +72,10 @@ func TestSizeGateParksThenDeliverAnyway(t *testing.T) {
 			t.Fatalf("%s bypassed the diff size question: %s", kind, res)
 		}
 	}
-	if res := e.send(CmdAnswer, id, Command{Answer: "ship anyway"}); !strings.Contains(res, "deliver anyway or split") {
-		t.Fatalf("wrong answer accepted: %s", res)
+	for _, a := range []string{"ship anyway", SizeRevise} {
+		if res := e.send(CmdAnswer, id, Command{Answer: a}); !strings.Contains(res, "deliver anyway or split") {
+			t.Fatalf("wrong answer %q accepted: %s", a, res)
+		}
 	}
 	e.send(CmdAnswer, id, Command{Answer: SizeDeliver})
 	e.tick()
@@ -64,7 +83,7 @@ func TestSizeGateParksThenDeliverAnyway(t *testing.T) {
 	if l.SizeGate.Pending || l.SizeGate.Allowed != 11 {
 		t.Fatalf("gate %+v", l.SizeGate)
 	}
-	if !e.audited(id, "diff_size", "captain answered deliver anyway") || !e.audited(id, "diff_size", "pass, the captain allowed up to 11") {
+	if !e.audited(id, "diff_size", "captain answered deliver anyway") || !e.audited(id, "diff_size", "pass, within the lane's allowance of 11 lines (asks again past 16)") {
 		t.Fatal("answer or delivery not audited")
 	}
 }
@@ -76,7 +95,7 @@ func TestSizeGateSplitReturnsToWorker(t *testing.T) {
 	id := e.submit("x")
 	e.tick()
 	e.commitLines(e.launches(1), "big.txt", 11)
-	e.sizeQuestion(id, "11")
+	e.sizeQuestion(id, "11", SizeSplit)
 	e.send(CmdAnswer, id, Command{Answer: SizeSplit})
 	e.tick()
 	e.want(id, "running")
@@ -102,6 +121,8 @@ func TestSizeGateExcludedPathsDontCount(t *testing.T) {
 	}
 }
 
+// On a follow-up round the question offers revise, not split. Deliver anyway
+// allows up to 1.5 times the head's lines before asking again.
 func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	t.Parallel()
 	e, ff := newFollowEnv(t)
@@ -110,16 +131,158 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.send(CmdSteer, l.ID, Command{Text: "add more"})
 	e.commitLines(e.launches(2), "more.txt", 6)
 	// hello.txt's one line counts too: the whole PR is measured.
-	e.sizeQuestion(l.ID, "7")
+	e.sizeQuestion(l.ID, "7", SizeRevise)
+	if res := e.send(CmdAnswer, l.ID, Command{Answer: SizeSplit}); !strings.Contains(res, "deliver anyway or revise") {
+		t.Fatalf("split accepted on a follow-up round: %s", res)
+	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeDeliver})
 	e.tick()
-	e.want(l.ID, "following")
+	if v := e.want(l.ID, "following"); v.SizeGate.Allowed != 7 {
+		t.Fatalf("gate %+v", v.SizeGate)
+	}
 
-	e.send(CmdSteer, l.ID, Command{Text: "and more"})
-	r := e.launches(3)
-	e.hook(r, adapter.HookBusy)
-	e.commitLines(r, "more.txt", 9)
-	e.sizeQuestion(l.ID, "10")
+	// 10 lines is within 1.5 times 7.
+	e.steerLines(l.ID, 3, "more.txt", 9)
+	e.want(l.ID, "following")
+	if !e.audited(l.ID, "diff_size", "10 changed lines in 2 files, limit 5: pass, within the lane's allowance of 7 lines") {
+		t.Fatal("pass within the allowance not audited")
+	}
+
+	// 11 is past it.
+	e.steerLines(l.ID, 4, "more.txt", 10)
+	if q := e.sizeQuestion(l.ID, "11", SizeRevise); !strings.Contains(q.Question, "was allowed 7 lines") ||
+		!strings.Contains(q.Question, "follow-up round") {
+		t.Fatalf("question %q", q.Question)
+	}
+	e.send(CmdAnswer, l.ID, Command{Answer: SizeRevise})
+	e.tick()
+	e.want(l.ID, "running")
+	if p := e.launches(5).Spec.Prompt; !strings.Contains(p, "revise this round's change") {
+		t.Fatalf("worker not told to revise:\n%s", p)
+	}
+}
+
+// Lockfiles don't count by default, and a repo's own empty list counts them.
+func TestSizeGateDefaultExcludes(t *testing.T) {
+	parallelForgeTest(t)
+	for _, own := range []bool{false, true} {
+		t.Run(map[bool]string{false: "default", true: "own"}[own], func(t *testing.T) {
+			e := newEnv(t, hooked, nil)
+			rc := devlane.RepoConfig{NoChecks: true, DiffLines: 10}
+			if own {
+				rc.DiffExclude = []string{}
+			}
+			e.repoChecks(rc)
+			id := e.submit("x")
+			e.tick()
+			r := e.launches(1)
+			for _, f := range []string{"go.sum", "package-lock.json", "Cargo.lock"} {
+				if err := os.WriteFile(filepath.Join(r.Spec.Worktree, f), []byte(strings.Repeat("x\n", 50)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.commitLines(r, "small.txt", 3)
+			if own {
+				e.sizeQuestion(id, "153", SizeSplit)
+				return
+			}
+			e.want(id, "done")
+			if !e.audited(id, "diff_size", "3 changed lines in 1 files, limit 10: pass") {
+				t.Fatal("pass not audited")
+			}
+		})
+	}
+}
+
+// Binary files count no lines, but the question says how many there are
+// among the changed files.
+func TestSizeGateQuestionCountsBinaryFiles(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+	id := e.submit("x")
+	e.tick()
+	r := e.launches(1)
+	for _, f := range []string{"a.png", "b.png"} {
+		if err := os.WriteFile(filepath.Join(r.Spec.Worktree, f), []byte(strings.Repeat("\x89PNG\x00\n", 100)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.commitLines(r, "big.txt", 11)
+	if q := e.sizeQuestion(id, "11", SizeSplit); !strings.Contains(q.Question, "11 lines in 3 files (2 binary, whose lines with NUL bytes don't count)") {
+		t.Fatalf("question %q", q.Question)
+	}
+}
+
+// An adopted PR already over the limit has its size allowed, so its first
+// follow-up round doesn't ask, and a round that grows it past 1.5 times that
+// does. One within the limit gets no allowance and is gated like any lane.
+func TestSizeGateAdoptedPR(t *testing.T) {
+	parallelForgeTest(t)
+	for _, c := range []struct {
+		name            string
+		prLines         int
+		allowed         int
+		audit           string
+		rounds          []int // more.txt's lines each follow-up round, the last one parking
+		parkedAt, other string
+	}{
+		{"over", 20, 20, "20 changed lines in 1 files, limit 10: allowed as adopted", []int{10, 11}, "31", "was allowed 20 lines"},
+		{"within", 8, 0, "8 changed lines in 1 files, limit 10: within limit", []int{4}, "12", ""},
+		{"at limit", 10, 0, "10 changed lines in 1 files, limit 10: within limit", []int{1}, "11", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, ff := newFollowEnv(t)
+			e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+			// The base moved on origin since this checkout last fetched it, and the
+			// PR starts from the new base: adoption must measure against that.
+			stale := git(t, e.repo, "rev-parse", "origin/main")
+			if err := os.WriteFile(filepath.Join(e.repo, "base.txt"), []byte(strings.Repeat("x\n", 50)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git(t, e.repo, "add", ".")
+			git(t, e.repo, "commit", "-qm", "base moves")
+			git(t, e.repo, "push", "-q", "origin", "main")
+			git(t, e.repo, "update-ref", "refs/remotes/origin/main", stale)
+			git(t, e.repo, "checkout", "-q", "-b", "hand-opened")
+			if err := os.WriteFile(filepath.Join(e.repo, "big.txt"), []byte(strings.Repeat("x\n", c.prLines)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git(t, e.repo, "add", ".")
+			git(t, e.repo, "commit", "-qm", "big")
+			git(t, e.repo, "push", "-q", "origin", "hand-opened")
+			head := git(t, e.repo, "rev-parse", "HEAD")
+			git(t, e.repo, "checkout", "-q", "main")
+			f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
+				PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
+				Title: "Hand opened", Body: "Keep the accepted behavior.", Branch: "hand-opened", Base: "main",
+			}}
+			ff.forge.prs["hand-opened"] = &f.pr.PR
+			e.sv.cfg.Forge, e.cfg.Forge = f, f
+			id, _, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.tick()
+			l := e.want(id, "following")
+			if l.SizeGate.Allowed != c.allowed || !e.audited(id, "diff_size", c.audit) {
+				t.Fatalf("adoption recorded %+v", l.SizeGate)
+			}
+			e.waitForge()
+			e.tickOnce()
+			ff.set(l.PRURL, green(l, head))
+			for i, n := range c.rounds {
+				e.steerLines(id, i+1, "more.txt", n)
+				if i < len(c.rounds)-1 {
+					e.want(id, "following")
+				}
+			}
+			q := e.sizeQuestion(id, c.parkedAt, SizeRevise)
+			if c.other != "" && !strings.Contains(q.Question, c.other) || c.other == "" && strings.Contains(q.Question, "was allowed") {
+				t.Fatalf("question %q", q.Question)
+			}
+		})
+	}
 }
 
 // An over-limit follow round whose PR ended meanwhile ends following, as any
@@ -148,28 +311,193 @@ func TestSizeGatePREndedWins(t *testing.T) {
 	}
 }
 
-// A PR that ends while the lane waits on the size question withdraws the
-// question, and the lane no longer waits on its answer.
+// A PR that ends while the lane waits on the kernel's diff-size or
+// review-limit question withdraws the question. Followed again after the PR
+// reopens, the lane takes steers instead of waiting on the old answer.
 func TestSizeGatePREndsWhileParked(t *testing.T) {
 	parallelForgeTest(t)
+	for _, question := range []string{"size", "review"} {
+		t.Run(question, func(t *testing.T) {
+			e, ff := newFollowEnv(t)
+			l, head, _ := e.following(ff)
+			if question == "size" {
+				e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
+				e.send(CmdSteer, l.ID, Command{Text: "add more"})
+				e.commitLines(e.launches(2), "more.txt", 6)
+				e.sizeQuestion(l.ID, "7", SizeRevise)
+			} else {
+				e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewRounds: 1})
+				e.send(CmdSteer, l.ID, Command{Text: "add more"})
+				_, rr := e.finish(l.ID, e.launches(2), "more.txt")
+				e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges,
+					Findings: []store.Finding{{Text: "blocking change", Severity: worker.SevBlocking}}})
+				e.tick()
+				e.tick()
+				if v := e.want(l.ID, "parked/decision"); !v.ReviewCycle.Pending {
+					t.Fatalf("not parked on the review limit: %+v", v.ReviewCycle)
+				}
+			}
+			st := green(l, head)
+			st.State = "CLOSED"
+			ff.set(l.PRURL, st)
+			e.clk.Add(e.sv.cfg.FollowEvery)
+			e.forgeTick()
+			v := e.want(l.ID, "done")
+			if v.SizeGate.Pending || v.SizeGate.Head != "" || v.ReviewCycle.Pending || v.ReviewCycle.QuestionHead != "" ||
+				v.FollowEnd != "closed" {
+				t.Fatalf("lane %+v", v)
+			}
+			if qs, _ := store.Decisions(e.sv.S.DB, l.ID, true); len(qs) != 0 {
+				t.Fatalf("open questions %+v", qs)
+			}
+			ff.set(l.PRURL, green(l, head))
+			e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOn})
+			e.want(l.ID, "following")
+			n := len(e.ad.Launches())
+			if res := e.send(CmdSteer, l.ID, Command{Text: "one more thing"}); strings.Contains(res, "answer the") {
+				t.Fatalf("re-followed lane refuses steer over a withdrawn question: %s", res)
+			}
+			e.tick()
+			e.launches(n + 1)
+		})
+	}
+}
+
+// A review-limit flag left set on a lane that isn't parked, by a kernel from
+// before questions were cleared when a PR ends, doesn't refuse steers.
+func TestStaleReviewQuestionDoesntBlockSteer(t *testing.T) {
+	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
-	l, head, _ := e.following(ff)
-	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
-	e.send(CmdSteer, l.ID, Command{Text: "add more"})
-	e.commitLines(e.launches(2), "more.txt", 6)
-	e.sizeQuestion(l.ID, "7")
-	st := green(l, head)
-	st.State = "CLOSED"
-	ff.set(l.PRURL, st)
-	e.clk.Add(e.sv.cfg.FollowEvery)
-	e.forgeTick()
-	if v := e.want(l.ID, "done"); v.SizeGate.Pending || v.FollowEnd != "closed" {
-		t.Fatalf("lane %+v", v)
+	l, _, _ := e.following(ff)
+	l = e.lane(l.ID)
+	l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = true, "abc"
+	if err := store.SaveLane(e.sv.S.DB, l, e.clk.Now()); err != nil {
+		t.Fatal(err)
 	}
-	if qs, _ := store.Decisions(e.sv.S.DB, l.ID, true); len(qs) != 0 {
-		t.Fatalf("open questions %+v", qs)
+	if res := e.send(CmdSteer, l.ID, Command{Text: "one more thing"}); strings.Contains(res, "answer the") {
+		t.Fatalf("stale review question refused a steer: %s", res)
 	}
-	if res := e.send(CmdResume, l.ID, Command{}); strings.Contains(res, "diff size") {
-		t.Fatalf("resume refused: %s", res)
+	e.launches(2)
+}
+
+// The question and the audit say when the count failed closed.
+func TestFilesTextFlagsFailClosed(t *testing.T) {
+	got := filesText(devlane.DiffStat{Lines: 9, Files: 3, Binary: 1, Unmatched: 2})
+	if !strings.Contains(got, "3 files (1 binary") || !strings.Contains(got, "couldn't place the lines of 2 file(s)") {
+		t.Fatalf("got %q", got)
+	}
+	if got := filesText(devlane.DiffStat{Lines: 9, Files: 3}); got != "3 files" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// An adoption whose measurement fails removes the worktree it made, so the
+// PR's branch isn't left checked out and a later adoption goes through.
+func TestAdoptRemovesWorktreeWhenMeasureFails(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.sv.cfg.MaxAttempts = 1
+	// A branch with no history in common with main has no merge base to
+	// measure from. Only origin has it, as with a PR opened elsewhere.
+	f, head := orphanPR(t, e, ff, [][2]string{{"x.txt", "x\n"}}, false)
+	adoptFails(t, e)
+	if out, err := exec.Command("git", "-C", e.repo, "branch", "--list", "hand-opened").Output(); err != nil || len(out) != 0 {
+		t.Fatalf("failed adoption left the branch it made: %q %v", out, err)
+	}
+
+	// The PR gets a new push. Adopting again starts from that head, not from
+	// a branch the failed try left behind.
+	git(t, e.repo, "checkout", "-q", "--detach", head)
+	git(t, e.repo, "merge", "-q", "--allow-unrelated-histories", "-m", "join main", "main")
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/hand-opened")
+	f.pr.HeadRefOid = git(t, e.repo, "rev-parse", "HEAD")
+	git(t, e.repo, "checkout", "-q", "main")
+	again, _, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.want(again, "following")
+}
+
+// orphanPR pushes a PR branch with no merge base with main to origin, from a
+// commit of files, and returns the forge that shows it and its head. With
+// keepLocal the local branch stays too, at the PR's head.
+func orphanPR(t *testing.T, e *env, ff *followForge, files [][2]string, keepLocal bool) (*adoptForge, string) {
+	t.Helper()
+	git(t, e.repo, "checkout", "-q", "--orphan", "hand-opened")
+	git(t, e.repo, "rm", "-rqf", "--cached", ".")
+	// One add per file, in order, so a .gitattributes added after a file
+	// doesn't normalize it.
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(e.repo, f[0]), []byte(f[1]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(t, e.repo, "add", f[0])
+	}
+	git(t, e.repo, "commit", "-qm", "unrelated")
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/hand-opened")
+	head := git(t, e.repo, "rev-parse", "HEAD")
+	git(t, e.repo, "checkout", "-q", "-f", "main")
+	git(t, e.repo, "clean", "-qfdx")
+	if !keepLocal {
+		git(t, e.repo, "branch", "-q", "-D", "hand-opened")
+	}
+	f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
+		PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
+		Title: "Hand opened", Body: "Keep the accepted behavior.", Branch: "hand-opened", Base: "main",
+	}}
+	ff.forge.prs["hand-opened"] = &f.pr.PR
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	return f, head
+}
+
+// adoptFails adopts PR 81, whose size can't be measured, and checks that the
+// adoption left no lane and no worktree.
+func adoptFails(t *testing.T, e *env) {
+	t.Helper()
+	id, evID, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if ev, err := store.GetEvent(e.sv.S.DB, evID); err != nil || ev.Status != "dead" {
+		t.Fatalf("adoption with no merge base: %+v %v", ev, err)
+	}
+	if _, err := store.GetLane(e.sv.S.DB, id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("failed adoption made a lane: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.cfg.Home, "worktrees", id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed adoption left its worktree: %v", err)
+	}
+	if occupied, _, err := devlane.BranchWorktree(context.Background(), e.repo, "hand-opened"); err != nil || occupied != "" {
+		t.Fatalf("branch still checked out at %q: %v", occupied, err)
+	}
+}
+
+// A fresh checkout of a CRLF blob under a text attribute looks modified to
+// git, which refuses to remove it unforced. A failed adoption removes its
+// worktree and branch anyway.
+func TestAdoptRemovesModifiedLookingWorktree(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.sv.cfg.MaxAttempts = 1
+	orphanPR(t, e, ff, [][2]string{{"a.txt", "one\r\ntwo\r\n"}, {".gitattributes", "*.txt text\n"}}, false)
+	adoptFails(t, e)
+	if out, err := exec.Command("git", "-C", e.repo, "branch", "--list", "hand-opened").Output(); err != nil || len(out) != 0 {
+		t.Fatalf("failed adoption left the branch it made: %q %v", out, err)
+	}
+}
+
+// A local branch that sat at the PR's head before adoption isn't the
+// adoption's to delete, so it stays after a failure.
+func TestAdoptFailureKeepsExistingBranch(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.sv.cfg.MaxAttempts = 1
+	_, head := orphanPR(t, e, ff, [][2]string{{"x.txt", "x\n"}}, true)
+	adoptFails(t, e)
+	if got := git(t, e.repo, "rev-parse", "refs/heads/hand-opened"); got != head {
+		t.Fatalf("local branch at %q, want %s", got, head)
 	}
 }

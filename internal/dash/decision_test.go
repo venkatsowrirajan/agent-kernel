@@ -243,6 +243,16 @@ func TestKernelQuestionsTakeNoText(t *testing.T) {
 		d.Options[1].Risk.Level != Medium || d.Options[0].Label.Quote != "" {
 		t.Errorf("diff size options %+v", d.Options)
 	}
+	// A PR follow-up round offers revise in split's place, at split's risk.
+	revise := view("revise", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.Questions = []store.Decision{{ID: 6, Question: "too big", Asker: store.AskerKernel,
+			Options: []string{supervisor.SizeDeliver, supervisor.SizeRevise}, Recommendation: supervisor.SizeRevise}}
+	})
+	d = build(t, supervisor.AttentionItem{Key: "q", Kind: supervisor.AttnQuestion, Lane: revise})["q"]
+	if d.Rec != 1 || d.Options[1].Action.Kind != ActSplit || d.Options[1].Risk.Level != Medium {
+		t.Errorf("revise options %+v", d.Options)
+	}
 	unchecked := view("unchecked", lane.Parked, func(v *supervisor.LaneView) {
 		v.ParkedReason = lane.ReasonDecision
 		v.ChecksGate = store.ChecksGate{Pending: true, Head: "abcdef123"}

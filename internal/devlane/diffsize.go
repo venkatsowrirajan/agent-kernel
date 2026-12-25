@@ -25,16 +25,51 @@ func (c RepoConfig) DiffLimit() int {
 	return DefaultDiffLimit
 }
 
+// DefaultDiffExclude is what the diff limit leaves out for a repo that sets
+// no diff_exclude: lockfiles, which package managers write, not people.
+var DefaultDiffExclude = []string{"go.sum", "go.work.sum", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock",
+	"pnpm-lock.yaml", "bun.lock", "deno.lock", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "pdm.lock",
+	"Gemfile.lock", "composer.lock", "mix.lock", "pubspec.lock", "Podfile.lock", "Package.resolved",
+	"packages.lock.json", "gradle.lockfile", "flake.lock"}
+
+// DiffExcludeDefault in a repo's diff_exclude stands for DefaultDiffExclude,
+// so a repo can add globs to the defaults or get them back.
+const DiffExcludeDefault = "default"
+
+// DiffExcludes is the globs the repo's diff limit doesn't count: its own
+// diff_exclude when it set one, an empty one included, with
+// DiffExcludeDefault expanded, or else DefaultDiffExclude.
+func (c RepoConfig) DiffExcludes() []string {
+	if c.DiffExclude == nil {
+		return DefaultDiffExclude
+	}
+	globs := []string{}
+	for _, g := range c.DiffExclude {
+		if g == DiffExcludeDefault {
+			globs = append(globs, DefaultDiffExclude...)
+		} else {
+			globs = append(globs, g)
+		}
+	}
+	return globs
+}
+
 // DiffStat is how big a lane's change is against its base.
 type DiffStat struct {
-	Lines int // added plus deleted
-	Files int
+	Lines  int // added plus deleted
+	Files  int // binary ones included
+	Binary int // files with changed lines holding a NUL byte, which don't count
+	// Unmatched is how many files git showed as binary that the recount
+	// couldn't find in the patch, even measured over every path. Then Lines
+	// counts every NUL-free patch line outside the excludes.
+	Unmatched int
 }
 
 // DiffSize counts the lines and files that head changes since its merge base
 // with origin/<base>, leaving out paths that match a glob in exclude (see
-// ExcludedPath). Files git shows as binary, which a .gitattributes or
-// info/attributes can make of any file, have their lines counted as text.
+// ExcludedPath). A .gitattributes or info/attributes can make git show any
+// file as binary, so those files have their lines counted as text, except
+// the changed lines that hold a NUL byte, which are binary content.
 func DiffSize(ctx context.Context, l *store.Lane, head string, exclude []string) (DiffStat, error) {
 	w, rng := LaneWorktree(l), "origin/"+l.BaseBranch+"..."+head
 	out, err := w.gitCtx(ctx, "diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "-M", rng, "--")
@@ -45,21 +80,75 @@ func DiffSize(ctx context.Context, l *store.Lane, head string, exclude []string)
 	if err != nil || len(binary) == 0 {
 		return st, err
 	}
-	out, err = w.gitCtx(ctx, append([]string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
-		"--no-color", "--text", "-U0", "-M", rng, "--"}, binary...)...)
+	// One text patch of the range, not one of the binary paths: tens of
+	// thousands of paths don't fit on a command line. Excluded paths are left
+	// out of it. The prefixes are pinned because patchFiles reads paths from
+	// the headers, and diff.noprefix or diff.mnemonicPrefix in any git config
+	// would change them. core.quotePath escapes every byte that isn't
+	// printable ASCII, so unquotePath gets each path back exactly.
+	patch := func(specs []string) ([]patchFile, error) {
+		args := []string{"-c", "core.quotePath=true", "diff", "--no-ext-diff", "--no-textconv",
+			"--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--text", "-U0", "-M", rng, "--"}
+		out, err := w.gitCtx(ctx, append(args, specs...)...)
+		return patchFiles(out), err
+	}
+	specs := excludePathspecs(exclude)
+	files, err := patch(specs)
 	if err != nil {
 		return DiffStat{}, err
 	}
-	st.Lines += countPatchLines(out)
-	return st, nil
+	res := recount(st, binary, files, exclude)
+	if res.Unmatched > 0 && len(specs) > 0 {
+		// Exclude pathspecs apply before rename detection, so they can pair
+		// renames differently, and git reads a few globs unlike ExcludedPath
+		// does. Measure again over every path.
+		if files, err = patch(nil); err != nil {
+			return DiffStat{}, err
+		}
+		res = recount(st, binary, files, exclude)
+	}
+	return res, nil
+}
+
+// recount adds to st the lines of the files numstat showed as binary, from
+// files, the patch of the range. Changed lines holding a NUL byte are binary
+// content and don't count, and a file with any is counted binary. If a
+// binary path isn't found in the patch, renamed from the same path numstat
+// showed, the gate can't tell which lines are whose, so it fails closed:
+// every NUL-free line of the patch outside exclude counts, and st.Unmatched
+// says how many paths were missing.
+func recount(st DiffStat, binary map[string]string, files []patchFile, exclude []string) DiffStat {
+	found, nul, lines, all := map[string]bool{}, map[string]bool{}, 0, 0
+	for _, f := range files {
+		if !ExcludedPath(f.path, exclude) {
+			all += f.lines
+		}
+		if from, ok := binary[f.path]; !ok || f.from != from {
+			continue
+		}
+		found[f.path] = true
+		lines += f.lines
+		if f.nul {
+			nul[f.path] = true
+		}
+	}
+	if len(found) < len(binary) {
+		st.Lines = max(st.Lines+lines, all)
+		st.Unmatched = len(binary) - len(found)
+		return st
+	}
+	st.Lines += lines
+	st.Binary = len(nul)
+	return st
 }
 
 // parseNumstat reads git diff --numstat -z: "added\tdeleted\tpath\0", or for
-// a rename "added\tdeleted\t\0from\0to\0". It returns the paths of files
-// git shows as binary, with "-" for both counts, for counting as text.
-func parseNumstat(out string, exclude []string) (DiffStat, []string, error) {
+// a rename "added\tdeleted\t\0from\0to\0". It returns the paths (the new
+// path of a rename) of files git shows as binary, with "-" for both counts,
+// for counting as text, each with its old path if it was renamed.
+func parseNumstat(out string, exclude []string) (DiffStat, map[string]string, error) {
 	var st DiffStat
-	var binary []string
+	binary := map[string]string{}
 	f := strings.Split(out, "\x00")
 	for i := 0; i < len(f); i++ {
 		if strings.TrimSpace(f[i]) == "" {
@@ -69,17 +158,17 @@ func parseNumstat(out string, exclude []string) (DiffStat, []string, error) {
 		if len(cols) != 3 {
 			return DiffStat{}, nil, fmt.Errorf("unexpected git diff --numstat output %q", f[i])
 		}
-		paths := cols[2:]
-		if cols[2] == "" && i+2 < len(f) {
-			paths = f[i+1 : i+3]
+		p, src := cols[2], ""
+		if p == "" && i+2 < len(f) {
+			src, p = f[i+1], f[i+2]
 			i += 2
 		}
-		if ExcludedPath(paths[len(paths)-1], exclude) {
+		if ExcludedPath(p, exclude) {
 			continue
 		}
 		st.Files++
 		if cols[0] == "-" && cols[1] == "-" {
-			binary = append(binary, paths...)
+			binary[p] = src
 			continue
 		}
 		for _, c := range cols[:2] {
@@ -93,21 +182,74 @@ func parseNumstat(out string, exclude []string) (DiffStat, []string, error) {
 	return st, binary, nil
 }
 
-// countPatchLines counts the added and deleted lines in the hunks of a git
-// diff -U0 patch.
-func countPatchLines(patch string) int {
-	n, inHunk := 0, false
+// patchFile is one file's part of a git diff patch: its path (the new one
+// of a rename), its added and deleted lines without a NUL byte, and whether
+// any changed line holds one.
+type patchFile struct {
+	path  string
+	lines int
+	nul   bool
+	from  string // a rename's old path
+}
+
+// patchFiles splits a git diff -U0 patch, made with core.quotePath=true and
+// the a/ and b/ prefixes, by file. A file whose type changes appears twice.
+func patchFiles(patch string) []patchFile {
+	var fs []patchFile
+	inHunk := false
 	for _, line := range strings.Split(patch, "\n") {
+		n := len(fs) - 1
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
-			inHunk = false
+			fs, inHunk = append(fs, patchFile{path: headerPath(strings.TrimPrefix(line, "diff --git "))}), false
+		case n < 0:
+		case !inHunk && strings.HasPrefix(line, "rename from "):
+			fs[n].from = unquotePath(strings.TrimPrefix(line, "rename from "))
+		case !inHunk && strings.HasPrefix(line, "rename to "):
+			fs[n].path = unquotePath(strings.TrimPrefix(line, "rename to "))
 		case strings.HasPrefix(line, "@@"):
 			inHunk = true
 		case inHunk && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")):
-			n++
+			if strings.Contains(line, "\x00") {
+				fs[n].nul = true
+			} else {
+				fs[n].lines++
+			}
 		}
 	}
-	return n
+	return fs
+}
+
+// headerPath is the path in a diff --git header's "a/<path> b/<path>", which
+// git quotes when it holds a quote, backslash, control character or, with
+// core.quotePath=true, any byte that isn't ASCII. A
+// rename's two paths differ, and its "rename to" line names the new one.
+func headerPath(h string) string {
+	if strings.HasPrefix(h, `"`) {
+		for i := 1; i < len(h); i++ {
+			if h[i] == '\\' {
+				i++
+			} else if h[i] == '"' {
+				return strings.TrimPrefix(unquotePath(h[:i+1]), "a/")
+			}
+		}
+		return h
+	}
+	// "a/" + p + " b/" + p
+	if n := (len(h) - 5) / 2; n > 0 && len(h) >= 2+n {
+		return h[2 : 2+n]
+	}
+	return h
+}
+
+// unquotePath undoes git's C-style quoting of a path.
+func unquotePath(p string) string {
+	if strings.HasPrefix(p, `"`) {
+		if u, err := strconv.Unquote(p); err == nil {
+			return u
+		}
+	}
+	return p
 }
 
 // ExcludedPath reports whether the repo-relative path p matches one of
@@ -146,19 +288,52 @@ func matchSegments(glob, p []string) bool {
 	return m && matchSegments(glob[1:], p[1:])
 }
 
+// excludePathspecs are git pathspecs that leave out what ExcludedPath does
+// for globs. A glob without a slash matches a file name in any directory.
+// Where git's glob reading differs at the edges, a binary path it drops shows
+// as unmatched and DiffSize measures again without them, and anything else
+// it keeps isn't counted.
+// top keeps git from refusing a glob saved before ValidDiffExclude checked
+// for a leading slash or a .. segment.
+func excludePathspecs(globs []string) []string {
+	var specs []string
+	for _, g := range globs {
+		if !strings.Contains(g, "/") {
+			g = "**/" + g
+		}
+		specs = append(specs, ":(top,exclude,glob)"+g)
+	}
+	return specs
+}
+
 // ValidDiffExclude checks diff-size exclusion globs.
 func ValidDiffExclude(globs []string) error {
 	for _, g := range globs {
-		if strings.TrimSpace(g) == "" {
-			return fmt.Errorf("diff_exclude globs must not be empty")
+		if err := validGlob(g); err != nil {
+			return err
 		}
-		if _, err := path.Match(g, ""); err != nil {
-			return fmt.Errorf("diff_exclude glob %q: %v", g, err)
-		}
-		for _, seg := range strings.Split(g, "/") {
-			if seg != "**" && strings.Contains(seg, "**") {
-				return fmt.Errorf("diff_exclude glob %q: ** must be a whole path segment, as in vendor/** or **/*.pb.go", g)
-			}
+	}
+	return nil
+}
+
+// validGlob checks one diff_exclude glob. Paths are relative to the repo
+// root, so a glob can't start with a slash or hold an empty, . or ..
+// segment, which git also refuses as a pathspec.
+func validGlob(g string) error {
+	if strings.TrimSpace(g) == "" {
+		return fmt.Errorf("diff_exclude globs must not be empty")
+	}
+	if _, err := path.Match(g, ""); err != nil {
+		return fmt.Errorf("diff_exclude glob %q: %v", g, err)
+	}
+	for _, seg := range strings.Split(g, "/") {
+		switch {
+		case seg == "" || seg == "." || seg == "..":
+			return fmt.Errorf("diff_exclude glob %q: paths are relative to the repo root, with no leading slash and no empty, . or .. segment", g)
+		case strings.Contains(seg, "[!") || strings.Contains(seg, "[[:"):
+			return fmt.Errorf("diff_exclude glob %q: write a negated class as [^...], and no [:class:] names", g)
+		case seg != "**" && strings.Contains(seg, "**"):
+			return fmt.Errorf("diff_exclude glob %q: ** must be a whole path segment, as in vendor/** or **/*.pb.go", g)
 		}
 	}
 	return nil
