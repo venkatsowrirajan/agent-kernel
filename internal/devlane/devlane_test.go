@@ -1282,6 +1282,15 @@ func TestReportChanges(t *testing.T) {
 	if _, _, err := ReportChanges(f.wt(filepath.Join(f.tmp, "gone")), "ak/gone", ""); err == nil {
 		t.Fatal("a missing worktree must be an error, not unchanged")
 	}
+	// A lane branch that exists but can't be read as a commit is an error,
+	// not a missing branch whose commits need no check.
+	wt := f.worktree(t, "bad")
+	must(t, wt, "checkout", "-q", "--detach")
+	tree := strings.TrimSpace(must(t, wt, "rev-parse", "HEAD^{tree}"))
+	write(t, filepath.Join(f.repo, ".git", "refs", "heads", "ak", "bad"), tree+"\n")
+	if got, _, err := ReportChanges(f.wt(wt), "ak/bad", ""); err == nil {
+		t.Fatalf("an unreadable lane branch: %q, want an error", got)
+	}
 }
 
 // The land hint is pasted into a shell, so a repo path with a space or quote

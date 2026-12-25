@@ -3,7 +3,9 @@ package devlane
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -463,7 +465,19 @@ func ReportChanges(w Worktree, branch, start string) (lost, kept string, err err
 		where = append(where, headName(cur))
 	}
 	if cur != branch {
-		if tip, err := gitEnvCtx(ctx, w.Repo, pinned, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}"); err == nil {
+		// Only a branch show-ref doesn't find is absent, as RemoveWorktree
+		// decides before it deletes one. Any other failure to read it stops
+		// cleanup, since its commits would go unchecked.
+		_, err := gitEnvCtx(ctx, w.Repo, pinned, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+		var exit *exec.ExitError
+		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+			return "", "", err
+		}
+		if err == nil {
+			tip, err := gitEnvCtx(ctx, w.Repo, pinned, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
+			if err != nil {
+				return "", "", err
+			}
 			tips = append(tips, tip)
 			if n, err := count(tip); err != nil {
 				return "", "", err
