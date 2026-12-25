@@ -86,7 +86,9 @@ session's evidence, not only the ones a new finding routes to:
   perishable ones, which are meant to end. An unreviewed worker note is
   pinned only when the user accepted it in chat, in the same call that
   confirms it. If pinned notes would take most of the scope's budget, propose
-  merging or shortening first, then the pin.
+  merging or shortening first, then the pin. Ask about each note's pin once
+  per conversation, and never propose it again for a note the user declined
+  to pin earlier in this conversation.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
   skill: propose `revise_memory` to a one-line pointer. A user note is never
