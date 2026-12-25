@@ -30,10 +30,16 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 
 // internalTitleReasons is internalDescriptionReasons for a title, which GitHub
 // renders as text with inline code, so a leading fence or indent hides
-// nothing. Any Markdown heading the title would make still counts.
+// nothing. Any Markdown heading the title would make still counts. The
+// title's writing check doesn't parse Markdown, so a parse error is reported
+// here.
 func internalTitleReasons(l *store.Lane, title string) []string {
-	_, headings, _ := markdownDescription(title)
-	return internalProseReasons(l, "pr_title", withoutInlineCode(title), headings, nil)
+	_, headings, err := markdownDescription(title)
+	reasons := internalProseReasons(l, "pr_title", withoutInlineCode(title), headings, nil)
+	if err != nil {
+		reasons = append([]string{"pr_title: " + err.Error()}, reasons...)
+	}
+	return reasons
 }
 
 func internalProseReasons(l *store.Lane, field, prose string, headings, requiredHeadings []string) []string {
@@ -67,10 +73,7 @@ func internalProseReasons(l *store.Lane, field, prose string, headings, required
 	words := descriptionWords(prose)
 	summary := descriptionWords(l.Summary)
 	if len(summary) > 0 {
-		matches, err := descriptionIsSummary(prose, summary)
-		if err != nil {
-			reasons = append(reasons, field+": "+err.Error())
-		} else if matches {
+		if descriptionIsSummary(prose, summary) {
 			reasons = append(reasons, field+" contains the worker's completion summary")
 		}
 	}
@@ -131,13 +134,17 @@ func descriptionWords(text string) []string {
 	})
 }
 
-func descriptionIsSummary(prose string, summary []string) (bool, error) {
+// descriptionIsSummary reports whether prose, headings aside, is the summary.
+// When the Markdown can't be parsed, the writing check reports the error for a
+// body or reply, and internalTitleReasons for a title, so this compares all of
+// prose and reports nothing more.
+func descriptionIsSummary(prose string, summary []string) bool {
 	source := []byte(prose)
-	doc, err := parseMarkdown(source, markdownParser())
+	doc, err := parseMarkdown(source, newMarkdownParser())
 	if err != nil {
-		return false, err
+		return slices.Equal(descriptionWords(prose), summary)
 	}
-	err = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if _, ok := node.(*ast.Heading); ok && entering {
 			for i := 0; i < node.Lines().Len(); i++ {
 				span := node.Lines().At(i)
@@ -147,5 +154,5 @@ func descriptionIsSummary(prose string, summary []string) (bool, error) {
 		}
 		return ast.WalkContinue, nil
 	})
-	return slices.Equal(descriptionWords(string(source)), summary), err
+	return slices.Equal(descriptionWords(string(source)), summary)
 }

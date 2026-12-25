@@ -16,7 +16,7 @@
 
   // On a phone, opening one card folds the others. On a wider screen several stay open.
   // Folding the cards above moves this one, so the page scrolls back by the same amount
-  // and the opened card stays where it was.
+  // and the opened card stays on screen. Near the end of the page it can still move.
   function openCard(card) {
     if (phone.matches) {
       var top = card.getBoundingClientRect().top;
