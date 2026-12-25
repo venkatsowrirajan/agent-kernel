@@ -47,7 +47,9 @@ func (sv *Supervisor) originMoved(l *store.Lane) string {
 		account = r.Account
 	}
 	key := originCheckKey{l.ID, l.OriginURL, l.PushURL, fetch, push, handoff, account}
+	sv.originMu.Lock()
 	check, cached := sv.originChecks[key]
+	sv.originMu.Unlock()
 	gh, ok := sv.cfg.Forge.(devlane.GH)
 	if !ok {
 		gh = devlane.GH{Bin: devlane.AccountsGH()}
@@ -57,6 +59,7 @@ func (sv *Supervisor) originMoved(l *store.Lane) string {
 		newFetch, newPush, id, verified := gh.OriginRename(ctx, l)
 		cancel()
 		check = originCheck{at: sv.now(), githubID: id, ok: verified && newFetch == fetch && newPush == push}
+		sv.originMu.Lock()
 		if sv.originChecks == nil {
 			sv.originChecks = map[originCheckKey]originCheck{}
 		}
@@ -66,6 +69,7 @@ func (sv *Supervisor) originMoved(l *store.Lane) string {
 			}
 		}
 		sv.originChecks[key] = check
+		sv.originMu.Unlock()
 	}
 	if !check.ok {
 		return why

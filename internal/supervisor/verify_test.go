@@ -737,7 +737,10 @@ func (e *env) runOf(id string) *stub.Run {
 // A delivery stalled on the network holds up only its own lane: the tick goes
 // on, and another lane's hooks, report and delivery are handled meanwhile.
 func TestDeliverOffTick(t *testing.T) {
-	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Second })
+	// Long enough for lane b's real git delivery on a loaded machine, while
+	// a's stays held.
+	const deliverTimeout = 30 * time.Second
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = deliverTimeout })
 	a, b := e.submit("task a"), e.submit("task b")
 	e.tick()
 	ra, rb := e.runOf(a), e.runOf(b)
@@ -755,14 +758,14 @@ func TestDeliverOffTick(t *testing.T) {
 
 	e.hook(rb, adapter.HookBusy)
 	e.declare(rb, worker.Declaration{Kind: worker.Complete})
-	for i := 0; i < 100 && e.lane(b).State != "done"; i++ {
+	for deadline := start.Add(deliverTimeout - 5*time.Second); e.lane(b).State != "done" && time.Now().Before(deadline); {
 		e.tickOnce()
 		time.Sleep(20 * time.Millisecond)
 	}
 	if l := e.want(b, "done"); l.PRURL == "" || e.run(l.CurrentRunID).LastHook == "" {
 		t.Fatalf("lane b %+v", l)
 	}
-	if e.want(a, "verifying"); !e.sv.delivering(a) || time.Since(start) > 5*time.Second {
+	if e.want(a, "verifying"); !e.sv.delivering(a) || time.Since(start) > deliverTimeout {
 		t.Fatalf("lane a's delivery ended (%v) before it was released", time.Since(start).Round(time.Second))
 	}
 

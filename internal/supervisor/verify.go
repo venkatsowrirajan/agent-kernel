@@ -392,6 +392,13 @@ func (sv *Supervisor) startDelivery(evID int64, l store.Lane, summary string) {
 }
 
 func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lane, summary string) (r deliverResult) {
+	// Reading origin runs git, so it's here rather than on the tick. The
+	// event goes dead, not the lane, so restoring the remote and redriving
+	// delivers without a new run.
+	if why := sv.originMoved(l); why != "" {
+		r.err = errors.New(why + ", then redrive the delivery")
+		return r
+	}
 	if r.reject = devlane.DescriptionReject(l); r.reject.Feedback != "" {
 		return r
 	}
