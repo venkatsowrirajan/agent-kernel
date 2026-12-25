@@ -49,7 +49,7 @@ A page whose dashboard died, or whose phone tunnel dropped, would otherwise look
 
 Each colour means one thing on every page, and the bars never rely on colour alone.
 
-- **Red** means only that you are blocking something now: a card in "Blocking a lane", its count, the "Blocked on you" column and its decision badges, and Map's flags for those same cards, if Map is built. Nothing else is red.
+- **Red** means only that you are blocking something now: a card in "Blocking a lane", its count, the "Blocked on you" column and its decision badges. Nothing else is red.
 - **Amber** means degraded or stale: a slow stream, a stale or failing PR read, a late or stuck tick, no supervisor, an idle worker. Amber text is `#7a5500`. `#b07800` is for fills and dots only, since it reaches only about 3.8:1 on white.
 - **Solid dark** (white on ink) means buttons are off: the offline, guards and schema banners, a card's buttons-off row, and "offline" in the strip in bold ink with a hollow dot.
 - **Violet** means caution: the risk bar's fill at medium and high, low confidence, and danger buttons, which are the high-risk actions such as Discard and redriving an event that pushes or posts. Forget is low risk, so it's a plain button. It's the same on every card, blocking or not. The risk bar fills ink at low. A confidence bar fills green at high and ink at medium.
@@ -397,7 +397,7 @@ Each UI phase (3b and every later one that renders a page) starts from a mock th
 
 ## Out of scope
 
-Remote access, more than one user, a phone channel, editing repo settings or presence mode, and a dismiss button for cards (a card leaves when its cause clears). A goal key for grouping lanes waits for a second app that needs it.
+A map view of lanes, which the user dropped as not needed. Remote access, more than one user, a phone channel, editing repo settings or presence mode, and a dismiss button for cards (a card leaves when its cause clears). A goal key for grouping lanes waits for a second app that needs it.
 
 ## Risks
 

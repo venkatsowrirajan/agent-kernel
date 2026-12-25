@@ -8,11 +8,10 @@ Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a
 | [memory.html](memory.html) | Memory | Revised, pending re-approval |
 | [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Revised, pending re-approval |
 | [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Revised, pending re-approval |
-| [map.html](map.html) | Map, later and optional. The nav has no Map tab until it's built | Revised, pending re-approval |
 
 The user approved earlier versions of these mocks. This round rewrote each of them, so each needs approval again.
 
-Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css), [memory.css](memory.css) or [map.css](map.css). No mock uses inline styles, since the real page's CSP allows styles from `'self'` only. The SVG in map.html uses presentation attributes, which the CSP allows.
+Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css) or [memory.css](memory.css). No mock uses inline styles, since the real page's CSP allows styles from `'self'` only. The user dropped the map view, so there is no Map mock.
 
 No mock scrolls sideways at any width from 320 to 1440 px. At phone widths (up to 860 px in the mocks) every control and link is at least 44 px tall, and no padded link covers another. Above 860 px, card-title links and links in tables keep their 44 px, and only links inside a line of text, such as a card's meta line, fall under WCAG 2.5.8's inline exception. Text meets WCAG AA, and control borders and bar segments meet 3:1.
 
@@ -26,7 +25,6 @@ Known gaps, for the real pages rather than the mocks:
 - At 1440 px the two-column Decisions grid leaves gaps beside tall cards.
 - On a phone the primary button sits on the left, near the danger button, not on the thumb side.
 - The phone header hides presence ("away until 00:40"), which says whether notifications go out.
-- Map's flags are colour-only and can't be focused, although the page says to click them. Its SVG has no title, and at 390 px its 12 px labels shrink to about 5 px. If Map is built, it needs a list fallback.
 - At 1440 px Merged takes a full column for history. It could fold into a count and a link next to PR open.
 - Each Lanes card is one `<a>` around the whole card, so a screen reader reads its title, meta and owes line as one long link name. Use `aria-labelledby` on the title.
 - Admin repeats "attention recorded, delivery unknown" on every notification row. It could say it once in the heading. The Cost link points at a placeholder.
