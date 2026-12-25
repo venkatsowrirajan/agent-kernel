@@ -71,28 +71,31 @@ session's evidence, not only the ones a new finding routes to:
   it). If they rejected it, forget the correction first.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
-- **Captain notes** are repo notes the captain acts on before `submit_task`
-  (delivery, base, review policy). They always stay full notes, since the
-  captain reads repo notes, not CLAUDE.md or other files. Never forget one as
-  moved, turn it into a pointer or relocate it.
+- **Captain notes** are user or repo notes the captain acts on before
+  `submit_task` or a merge: routing work to agent-kernel, delivery, base, and
+  review or merge policy. They always stay full notes, since the captain reads
+  notes, not CLAUDE.md, skills or other files. In either scope, never forget
+  one as moved, turn it into a pointer or relocate it. Revise one when it is
+  wrong, or forget it when done or no longer wanted, as usual.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
   skill: propose `revise_memory` to a one-line pointer. A user note is never
-  forgotten as moved. After its own relocation merges it becomes a pointer.
+  forgotten as moved. One that isn't a captain note becomes a pointer after its
+  own relocation merges.
 - Perishable with an `until` checkable in this session's evidence: still open
   means `confirm_memory`, resolved means `forget_memory` naming what resolved it.
   Leave one you can't check alone.
 - Matters only in a nameable situation, or its scope is near its byte
   budget: you may propose moving it, unless it is a captain note or an open
-  todo or lane already relocates note #N. A repo note may move into that repo's docs or a skill. A
-  user note may move only into a skill that applies across repos, never into
-  one repo's doc. Stow never starts the lane, so propose an `add_todo` with no
-  blocker that is the work itself, with `repo` set to the note's repo, or for a
-  user note to the repo hosting that skill (none if unknown): "start a lane to
-  move note #N into <path>, then once it merges ask the user to revise #N to a
-  pointer, or to forget it if <path> is this repo's auto-loaded docs". Skills
-  are never auto-loaded, so a note moved into one stays as a pointer. The note
-  stays whole until then.
+  todo or lane already relocates it. A repo note may move into that repo's docs
+  or a skill. A user note may move only into a skill that applies across repos,
+  never into one repo's doc. Stow never starts the lane, so propose an
+  `add_todo` with no blocker that is the work itself, with `repo` set to the
+  note's repo, or for a user note to the repo hosting that skill (none if
+  unknown): "start a lane to move note #N into <path>, then once it merges ask
+  the user to revise #N to a pointer, or to forget it if <path> is this repo's
+  auto-loaded docs". Skills are never auto-loaded, so a note moved into one
+  stays as a pointer. The note stays whole until then.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
 Do not remove or retier notes just to shorten the list.
@@ -103,7 +106,7 @@ Do not remove or retier notes just to shorten the list.
 |---|---|
 | Stated cross-repo user preference | `add_memory` with no `repo` |
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
-| Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
+| Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note (not a captain note) whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
 | Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
 | Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs (not a captain note) | `forget_memory` with its id and reason |
