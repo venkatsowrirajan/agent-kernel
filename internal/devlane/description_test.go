@@ -206,8 +206,8 @@ func TestMarkdownParserPanic(t *testing.T) {
 	}
 }
 
-// A description that can't be parsed reports the parser error once, from the
-// writing check, even with a summary to compare. The summary check then
+// A description that can't be parsed reports the parser error once per field,
+// even with a summary to compare. The summary check then
 // compares the whole text.
 func TestPRDescriptionParseErrorOnce(t *testing.T) {
 	newMarkdownParser = func() parser.Parser { return panickingMarkdownParser{} }
@@ -215,8 +215,10 @@ func TestPRDescriptionParseErrorOnce(t *testing.T) {
 	title, body := "Validate records", "Done."
 	l := &store.Lane{Delivery: DeliverPR, Summary: "done", PRTitle: &title, PRBody: &body}
 	feedback := DescriptionReject(l).Feedback
-	if n := strings.Count(feedback, "Markdown parser panicked"); n != 1 {
-		t.Errorf("parser error reported %d times, want 1:\n%s", n, feedback)
+	for _, field := range []string{"pr_title", "pr_body"} {
+		if n := strings.Count(feedback, field+": Markdown parser panicked"); n != 1 {
+			t.Errorf("%s parser error reported %d times, want 1:\n%s", field, n, feedback)
+		}
 	}
 	if !strings.Contains(feedback, "pr_body contains the worker's completion summary") {
 		t.Errorf("unparsed body equal to the summary was not rejected:\n%s", feedback)

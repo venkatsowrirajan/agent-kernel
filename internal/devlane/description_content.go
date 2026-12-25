@@ -30,10 +30,16 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 
 // internalTitleReasons is internalDescriptionReasons for a title, which GitHub
 // renders as text with inline code, so a leading fence or indent hides
-// nothing. Any Markdown heading the title would make still counts.
+// nothing. Any Markdown heading the title would make still counts. The
+// title's writing check doesn't parse Markdown, so a parse error is reported
+// here.
 func internalTitleReasons(l *store.Lane, title string) []string {
-	_, headings, _ := markdownDescription(title)
-	return internalProseReasons(l, "pr_title", withoutInlineCode(title), headings, nil)
+	_, headings, err := markdownDescription(title)
+	reasons := internalProseReasons(l, "pr_title", withoutInlineCode(title), headings, nil)
+	if err != nil {
+		reasons = append([]string{"pr_title: " + err.Error()}, reasons...)
+	}
+	return reasons
 }
 
 func internalProseReasons(l *store.Lane, field, prose string, headings, requiredHeadings []string) []string {
@@ -129,8 +135,9 @@ func descriptionWords(text string) []string {
 }
 
 // descriptionIsSummary reports whether prose, headings aside, is the summary.
-// When the Markdown can't be parsed, the writing check reports the error, so
-// this compares all of prose and reports nothing more.
+// When the Markdown can't be parsed, the writing check reports the error for a
+// body or reply, and internalTitleReasons for a title, so this compares all of
+// prose and reports nothing more.
 func descriptionIsSummary(prose string, summary []string) bool {
 	source := []byte(prose)
 	doc, err := parseMarkdown(source, newMarkdownParser())
