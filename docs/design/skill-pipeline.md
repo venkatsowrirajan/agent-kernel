@@ -34,6 +34,8 @@ These are decided, and later lanes build to them.
 
 **D5. `pr_review` is `auto` for agent-kernel and `off` elsewhere.** It's a repo knob of its own, separate from `review`. With `auto`, the kernel runs the PR loop: on each new head of a followed PR it runs the pack's `review-pr`, and its blocking or should_fix findings go back to the dev worker as a fix round (a findings round), until a head comes back clean. No kernel rubric is involved.
 
+A lane is `following` while the kernel keeps reading its delivered PR, and a follow round is a worker run that fixes what a read found. A steer is a captain message that starts such a round, and a parked lane waits on a question or the user. See [docs/internals.md](../internals.md#following-a-pr).
+
 **D6. One global skills pin** for now (meta `skills_pin`, `internal/skills/skills.go:33`).
 
 **D7. The relay duplicates in `~/.copilot/skills` are the user's to remove.** They are `implement`, `review`, `review-pr`, `validate`, `simplify`, `pr-fix`, `open-pr`, `deliver-pr`, plus the enabled `ship-it` and `prepare-pr`. Worker homes are already isolated from them (`docs/skills.md:70`, :93).
@@ -43,14 +45,14 @@ These are decided, and later lanes build to them.
 **D9. The merge-recommendation bar is the user's:** "agent-kernel should strictly rely on the review skills for merge recommendation".
 - A recommendation needs the latest review-pr run on the PR's current head to have recorded skill evidence and a structured verdict with 0 blocking and 0 should_fix. Nits don't block.
 - It also needs green required CI, no open question, steer or failed gate, and a fresh read of a mergeable PR.
-- The kernel reads only the verdict's severity counts and reviewed head.
+- The kernel derives the severity counts itself from `findings[].severity` and reads only the verdict, those counts and `reviewed_head` ([§7](#7-review-verdict-contract)).
 - Each recommendation and its outcome are recorded and its accuracy measured ([§10](#10-data-model), [§11](#11-quality-measurement)), because "this can be used to incrementally improve the system to measure how many times the recommendations were wrong".
 
 **D10. No outstanding changes request is part of the bar.** No reviewer's latest review on the PR may be `CHANGES_REQUESTED` (condition 4 of [§9](#9-merge-recommendation)). Today's green item already requires it (`internal/supervisor/forge.go:718-719`), as does VISION.md:17.
 
 **D11. The pre-delivery reviewer switch ships live.** K8 swaps the kernel rubric for the pack's `review` with no shadow period. This is a user-approved exception to VISION.md:39 ("shadow first"), because the swap is like for like: one reviewer that gates every push replaces another, and no new step starts acting on a model's verdict. There's no `review: shadow` value.
 
-**D12. The PR loop's questions don't park the lane.** The loop asks its questions while the lane keeps following, and D14's after it's done. Answering runs that question's own handler and leaves the lane where it is, unless the answer is `unfollow`. Today an answer reaches a kernel handler only on a parked lane (`internal/supervisor/captain.go:632-641`), and kernel questions park their lane (`internal/supervisor/rotation.go:83-96`), so K9b adds a route by the open question rather than by the lane's state.
+**D12. The PR loop's questions don't park the lane.** The loop asks its questions while the lane keeps following, and D14's after the lane is `done`. Answering runs that question's own handler and leaves the lane where it is, unless the answer is `unfollow`. Today an answer reaches a kernel handler only on a parked lane (`internal/supervisor/captain.go:632-641`), and kernel questions park their lane (`internal/supervisor/rotation.go:83-96`), so K9b adds a route by the open question rather than by the lane's state.
 
 **D13. The PR loop ships live on agent-kernel,** with findings rounds and the merge recommendation, from day one. There's no `pr_review: shadow` value. This is a second user-approved exception to VISION.md:39.
 
@@ -137,7 +139,7 @@ The PR review is a review lane (`lane.KindReview`), because only review lanes ge
 - One at a time per lane, only while the dev lane is `following` and no round is running.
 - A steer during a PR review starts its round at once and drops the review. A new PR review starts after the round.
 - When the dev lane leaves `following` for any reason other than a fix round (`internal/lane/lane.go:175-185`), the running review is stored `stale` and its findings aren't routed. That includes a foreign push seen twice, which parks the lane with no question (`internal/supervisor/forge.go:1008-1018`). Resume (`captain.go:628-629`) or `ak follow` brings it back.
-- If following goes off before any head came back clean, D14's question is asked.
+- If `ak follow -off` turns following off before any head came back clean (and not through a loop question's `unfollow`), D14's question is asked.
 - If the latest run on the unchanged delivered head is `stale`, the lane is still following and idle, and `seen.Moved` (FollowSeen's mark that a read saw a foreign head once, `forge.go:1011-1013`) is empty, the kernel starts a new review of that head.
 - Findings rounds count against `MaxFollowRounds` (`internal/devlane/checks.go:94-99`). Using `review_rounds` instead is pending ([P8](#p8-pr-loop-budget)).
 
@@ -174,7 +176,7 @@ The loop asks three kinds of question: the dead-end question, the no-reviewer qu
 
 Three dead ends leave the loop with nothing to start: a findings round ends `no_change` on the same head with `changes` still latest, a PR review ends `failed`, or a second PR review in a row on one head ends `invalid`. How to handle each is pending ([P15](#p15-pr-loop-dead-ends)). Until the user picks, each raises a question whose options P15 lists, recommending `review again`.
 
-Unlike an open review-limit, size or no-checks question (`internal/supervisor/captain.go:609-617`), a loop question doesn't refuse a steer. An open dead-end or no-reviewer question is withdrawn as `stale` on every exit from `following` (`lane.go:175-176`, :177, :178, :180, :182, :184-185) and asked again if the lane returns to `following` in the same situation. D14's question is withdrawn when `ak follow` takes the lane back to `following` (`lane.go:173`).
+Unlike an open review-limit, size or no-checks question (`internal/supervisor/captain.go:609-617`), a loop question doesn't refuse a steer. An open dead-end or no-reviewer question is withdrawn as `stale` on every exit from `following` (`lane.go:175-185`) and asked again if the lane returns to `following` in the same situation. D14's question is withdrawn when `ak follow` takes the lane back to `following` (`lane.go:173`).
 
 ### 5.5 Rotation
 
@@ -697,7 +699,7 @@ Each item is one lane, under about 1,000 changed lines, with the test that must 
 - The `pr_review` knob, refused with no reviewer plugin, with a doctor line.
 - Start on delivery and on each new head when idle. Drop on a steer, and on every exit from `following` (stored `stale`). Restart on a `stale` latest run on an unchanged head when `seen.Moved` is empty. A read racing the kernel's push sets `seen.Moved`, and the next matching read clears it (`forge.go:1020`).
 - `willFollow(l)` for [P1](#p1-no-pre-delivery-review-on-pr-lanes)(a) or (c): a dev lane with `pr` delivery, a `PRFollower` forge, and `Follow` and `NoFollow` read as `follows` reads them (`forge.go:840-850`), but without its `PRURL` check. `follows(l)` can't be used, because it's false while `PRURL` is empty (`forge.go:837`), and `deliver()` picks the review step (`internal/supervisor/verify.go:434-438`) before the first push sets `PRURL` (`verify.go:283`).
-- Refuse `pr_review: auto` with `no_follow` and on a lane with following off. Raise D14's question when following goes off before a clean head.
+- Refuse `pr_review: auto` with `no_follow` and on a lane with following off. Raise D14's question when `ak follow -off` turns following off before a clean head, other than through a loop question's `unfollow`.
 - D12's route: a new `decisions.handler` column, and `answer_question` routes to it on a `following` or `done` lane ahead of the parked checks. Handlers for the no-reviewer question and D14's. A foreign-push park (`FollowStop`, `lane.go:177`) inserts no decision, since the only insert sites are `events.go:164`, `checksgate.go:37`, `rotation.go:94` and `sizegate.go:81`, so `answer_question` there stays refused (`captain.go:668-675`).
 - Withdraw open loop questions on every exit from `following`, and D14's on re-follow ([§5.4](#54-questions-in-the-loop)).
 - Under [P9](#p9-q6-q7-q8-and-mine-attribution) Q8(a), PR reviews default to Claude Code until K5 unless `review_harness` is set.
