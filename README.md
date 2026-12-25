@@ -49,6 +49,8 @@ The repo needs an `origin` remote. A dev lane starts from `origin/<base>` (origi
 
 The first time, the plugin builds `ak`, which can take a minute or two. Until then your assistant has only a `check_setup` tool, and the setup skill fixes what's missing. It asks before it installs anything, clones a repo, stops a process or spends a model call on a live login check.
 
+A session started with `claude --agent agent-kernel:captain` is a captain session: it sends work to lanes and can't merge, push or run commands. Plain `claude` or `copilot` with the plugin is a full session, the default, which routes work too but keeps all its tools. Claude Code shows a line at startup that says which one you're in. `ak statusline` keeps it in your status line, along with how many items need you ([setup](docs/setup.md#the-two-modes-and-the-banner) has the settings snippet).
+
 The first submit starts a supervisor in the background. It logs to `~/.agent-kernel/supervise.log` and keeps running after the assistant exits. After that, ask "how are my tasks going?" or "tell me when it's done". [Usage](docs/usage.md) has a sample session, and [setup](docs/setup.md) covers running without the plugin.
 
 ## How a task flows

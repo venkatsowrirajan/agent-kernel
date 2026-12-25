@@ -36,7 +36,9 @@ bin/ak repo list
 bin/ak repo remove web
 ```
 
-`ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output. `ak session-context prompt` and `ak session-context compact` are its Copilot CLI hooks on `userPromptSubmitted` and `preCompact`. The first prints the same text as Copilot hook output once per session, and the second makes the next prompt print it again.
+`ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output, plus a `systemMessage` line that tells you whether the session is a captain or a full session. `ak session-context prompt` and `ak session-context compact` are its Copilot CLI hooks on `userPromptSubmitted` and `preCompact`. The first prints the same text as Copilot hook output once per session, and the second makes the next prompt print it again.
+
+`ak statusline` is a status line command. It reads the status line JSON on stdin and prints the mode and how many items need you, like `ak: captain, 2 need you`. `ak statusline copilot` is the Copilot CLI form, which leaves the mode out. See [the status line](setup.md#the-status-line).
 
 The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` and `events`. Each command is written to the database as an event, and the CLI waits for the supervisor's verdict. With no supervisor running it stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo` and `repo` write to the database directly and need no supervisor.
 
