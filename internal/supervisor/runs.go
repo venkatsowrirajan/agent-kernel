@@ -371,6 +371,13 @@ func (sv *Supervisor) launchQueued() error {
 		return err
 	}
 	pf := &preflight{sv: sv}
+	hold := LaunchHold{Checks: sv.gate.checks}
+	if hold.Checks != nil {
+		hold.ChecksHeld = sv.gate.short
+	}
+	// Checks load the host as much as a worker, so they count toward the
+	// gate's first free start, though not toward the cap.
+	checks := sv.runningChecks()
 	for i := range lanes {
 		if sv.runCtx().Err() != nil {
 			break
@@ -382,7 +389,11 @@ func (sv *Supervisor) launchQueued() error {
 			sv.notePrep(&lanes[i], job)
 			continue
 		}
-		if !held && live >= sv.cfg.MaxLive || lanes[i].NotBefore > sv.now() {
+		if lanes[i].NotBefore > sv.now() || !held && live >= sv.cfg.MaxLive {
+			continue
+		}
+		if short := sv.gated(live + checks); !held && short != "" {
+			hold.Held = short
 			continue
 		}
 		ok, err := sv.launch(&lanes[i], pf)
@@ -392,6 +403,10 @@ func (sv *Supervisor) launchQueued() error {
 		if ok && !held {
 			live++
 		}
+	}
+	if sv.runCtx().Err() == nil {
+		hold.Live, hold.Max = live, sv.cfg.MaxLive
+		sv.noteLaunchHold(hold)
 	}
 	return nil
 }

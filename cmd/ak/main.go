@@ -204,6 +204,11 @@ AK_REVIEW_REASONING_EFFORT (review effort override),
 AK_REVIEW_HARNESS, AK_REVIEW_MODEL (review defaults),
 AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
 server starts),
+AK_LAUNCH_MAX_LOAD, AK_LAUNCH_MIN_MEM_GB, AK_LAUNCH_MIN_DISK_GB,
+AK_LAUNCH_MAX_IOWAIT (below the cap, a queued lane waits while the 1-minute
+load average is above 0.8 per CPU, MemAvailable is below 4 GiB, the worktrees'
+filesystem has under 5 GiB free, or I/O wait is above 50%; 0 turns a check off,
+and the first lane always starts),
 AK_SESSION_BACKEND (tmux or hc), AK_BOARD_SOCKET (the tmux -L socket the board
 uses; default: your tmux server), AK_BOARD_TARGET (tmux or herdr, the target ak
 board on takes without -target), AK_BOARD_HC_SOCKET (the hc core the herdr board
@@ -533,6 +538,10 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	case !explicit && envErr != nil:
 		return envErr
 	}
+	gate, err := supervisor.GateFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	pass, bad := claude.PassPatterns(*passEnv)
 	if len(bad) > 0 {
 		return fmt.Errorf("-pass-env: not a variable name or PREFIX*: %s", strings.Join(bad, ", "))
@@ -605,7 +614,7 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	harnesses = others
 	fp := flagFingerprint(fs, os.Getenv, h, self)
 	cfg := supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary, Fingerprint: &fp,
-		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, AllowUnverified: *allow,
+		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, Gate: gate, AllowUnverified: *allow,
 		NotifyCmd: *notifyCmd, NotifyTimeout: *notifyTimeout, DeliverTimeout: *deliverTimeout,
 		PrepTimeout: *prepTimeout, Board: &session.Board{Socket: os.Getenv("AK_BOARD_SOCKET"), Private: homeTag(h)},
 		Herdr:       herdrBoard(h, bs),
@@ -2360,6 +2369,9 @@ func newSetup(h, backend, self string) *captain.Setup {
 	_, cfg := envMaxLive()
 	_, err := housekeep.FromEnv(os.Getenv)
 	cfg = errors.Join(cfg, err)
+	if _, err := supervisor.GateFromEnv(os.Getenv); err != nil {
+		cfg = errors.Join(cfg, err)
+	}
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {
 		s, err := store.Open(supervisor.DBPath(h))

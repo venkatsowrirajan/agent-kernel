@@ -333,7 +333,7 @@ func TestReviewerCredentialsAdvice(t *testing.T) {
 // for a slot.
 func TestPreparingAdvice(t *testing.T) {
 	v := supervisor.LaneView{Lane: store.Lane{State: string(lane.Queued)}}
-	if got := (&Service{}).nextStep(v); !strings.HasPrefix(got, "waiting for a free worker slot") {
+	if got := (&Service{}).nextStep(v); got != "waiting for the supervisor to start it; nothing to do." {
 		t.Fatalf("queued lane: %q", got)
 	}
 	v.PrepSince, v.Activity = 100, supervisor.PrepActivity(100, 280)
@@ -500,5 +500,51 @@ func TestNoWatchWithoutSupervisor(t *testing.T) {
 	}
 	if d := time.Since(start); d > 10*time.Second {
 		t.Fatalf("a wait with no supervisor took %s to end", d)
+	}
+}
+
+// A queued lane says what holds it: the cap with its numbers, the host's
+// resources with theirs, or nothing, when a slot is free. A verifying lane
+// says when the gate holds its checks.
+func TestLaunchHoldAdvice(t *testing.T) {
+	c := &Service{}
+	v := supervisor.LaneView{Lane: store.Lane{State: string(lane.Queued)}, LaunchKnown: true}
+	if got := c.nextStep(v); got != "a worker slot is free; the supervisor starts the lane on its next pass. Nothing to do." {
+		t.Fatalf("free slot: %q", got)
+	}
+	v.LaunchHold = supervisor.LaunchHold{Live: 20, Max: 20, Held: "load 85.0 > 76.8"}.Text()
+	v.Activity = v.LaunchHold
+	if got := c.nextStep(v); got != "cap reached (20/20 live); the lane starts once a running lane ends. Nothing to do." {
+		t.Fatalf("cap: %q", got)
+	}
+	if got := runningText(&v, nil, 0); got != "queued, cap reached (20/20 live)" {
+		t.Fatalf("brief text %q", got)
+	}
+	v.LaunchHold = supervisor.LaunchHold{Live: 3, Max: 20, Held: "load 85.0 > 76.8"}.Text()
+	v.Activity = v.LaunchHold
+	if got := c.nextStep(v); got != "held: load 85.0 > 76.8, so the kernel starts no more workers until the host has room; nothing to do." {
+		t.Fatalf("resources: %q", got)
+	}
+	if got := runningText(&v, nil, 0); got != "queued, held: load 85.0 > 76.8" {
+		t.Fatalf("brief text %q", got)
+	}
+	if got := (supervisor.LaunchHold{Live: 3, Max: 20}).Text(); got != "" {
+		t.Fatalf("free hold text %q", got)
+	}
+
+	v = supervisor.LaneView{Lane: store.Lane{State: string(lane.Verifying), VerifyStep: supervisor.StepChecks}}
+	h := supervisor.LaunchHold{Live: 1, Max: 20, Checks: []string{"l1"}, ChecksHeld: "memory 1.0 GiB available < 4.0 GiB"}
+	v.ID = "l2"
+	if v.LaunchHold = h.ChecksText(v.ID); v.LaunchHold != "" {
+		t.Fatalf("another lane's checks: %q", v.LaunchHold)
+	}
+	if got := c.nextStep(v); !strings.HasPrefix(got, "the worker finished; the kernel is running the repo's checks") {
+		t.Fatalf("running checks: %q", got)
+	}
+	v.ID = "l1"
+	v.LaunchHold = h.ChecksText(v.ID)
+	if got := c.nextStep(v); got != "the worker finished; checks held: memory 1.0 GiB available < 4.0 GiB, so the kernel "+
+		"starts the repo's checks once the host has room; nothing to do. set_lane_checks changes or skips them." {
+		t.Fatalf("held checks: %q", got)
 	}
 }

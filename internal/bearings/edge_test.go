@@ -2,6 +2,8 @@ package bearings
 
 import (
 	"encoding/json"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -150,4 +152,45 @@ func TestMissingChangedAndInvalidForgeReads(t *testing.T) {
 		!strings.Contains(err.Error(), "invalid stored PR read") {
 		t.Fatalf("invalid cache silently ignored: %v", err)
 	}
+}
+
+// A queued lane's blocker is what the leader's last launch pass found: the
+// cap with its numbers, the host's resources, or a free slot.
+func TestQueuedBlockerLaunchHold(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l := &store.Lane{ID: "l1", State: "queued"}
+	want := func(kind, text string) {
+		t.Helper()
+		k, got, err := queuedBlocker(s.DB, l, clock)
+		if err != nil || k != kind || got != text {
+			t.Fatalf("blocker %q %q (%v), want %q %q", k, got, err, kind, text)
+		}
+	}
+	want("slot", "waiting for a worker slot")
+	epoch, err := store.BumpEpoch(s.DB, store.Leader{PID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("slot", "waiting for a worker slot") // the leader recorded nothing yet
+	set := func(h supervisor.LaunchHold, epoch int64) {
+		t.Helper()
+		b, _ := json.Marshal(h)
+		if err := store.SetMeta(s.DB, store.LaunchHoldMeta, fmt.Sprintf("%d:%s", epoch, b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(supervisor.LaunchHold{Live: 4, Max: 4}, epoch)
+	want("slot", "waiting for a worker slot: cap reached (4/4 live)")
+	set(supervisor.LaunchHold{Live: 2, Max: 4, Held: "disk 1.0 GiB free < 5.0 GiB"}, epoch)
+	want("resources", "held: disk 1.0 GiB free < 5.0 GiB")
+	set(supervisor.LaunchHold{Live: 2, Max: 4}, epoch)
+	want("slot", "a worker slot is free; it starts on the next pass")
+	set(supervisor.LaunchHold{Live: 4, Max: 4}, epoch-1) // an earlier leader's
+	want("slot", "waiting for a worker slot")
+	l.NotBefore = clock + 60
+	want("backoff", "retry in 1m0s")
 }

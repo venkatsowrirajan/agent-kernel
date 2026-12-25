@@ -707,15 +707,37 @@ func (sv *Supervisor) startChecks() error {
 			delete(sv.checks, id)
 		}
 	}
-	for id, l := range want {
-		if sv.checks[id] != nil {
+	// A lane's checks load the host like a worker, so the gate holds them
+	// back the same way, oldest lane first. They don't count toward the
+	// cap: the lane's worker has ended.
+	busy := -1
+	for _, l := range lanes {
+		id := l.ID
+		if want[id] == nil || sv.checks[id] != nil {
 			continue
 		}
-		r, err := store.GetRun(sv.S.DB, l.CurrentRunID)
+		if busy < 0 && sv.cfg.Gate.On() {
+			runs, err := store.UnendedRuns(sv.S.DB)
+			if err != nil {
+				return err
+			}
+			busy = len(runs) + len(sv.preps)
+			for _, j := range sv.checks {
+				if !j.ended() {
+					busy++
+				}
+			}
+		}
+		if sv.gated(busy) != "" {
+			sv.gate.checks = append(sv.gate.checks, id)
+			continue
+		}
+		r, err := store.GetRun(sv.S.DB, want[id].CurrentRunID)
 		if err != nil {
 			return err
 		}
-		sv.runChecks(l, filepath.Join(sv.runDir(l.ID, r.Incarnation), devlane.CheckLog))
+		sv.runChecks(want[id], filepath.Join(sv.runDir(id, r.Incarnation), devlane.CheckLog))
+		busy++
 	}
 	return nil
 }
