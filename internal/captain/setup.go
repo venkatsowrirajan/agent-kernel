@@ -409,9 +409,9 @@ func verifiedList(vs []string) string {
 }
 
 // FloorChecks reports each registered repo below the quality floor, with its
-// gaps and their fixes, or one ok line when none is. It is advisory: the
-// floor isn't enforced yet, so it only warns. Tools are judged by this
-// process's PATH, which may differ from a running supervisor's.
+// gaps and their fixes, or one ok line when none is. Its report doesn't
+// change doctor's exit status. Tools are judged by this process's PATH, which
+// may differ from a running supervisor's.
 func FloorChecks(q store.Q) []Check {
 	const name = "quality floor"
 	rs, err := store.ListRepos(q)

@@ -2326,8 +2326,7 @@ func doctor(args []string) error {
 	}
 	cs := newSetup(home(), *backend, resolveBin(self)).Run(*live)
 	healthy := captain.Healthy(cs)
-	// The floor report is advisory until the floor is enforced, so it
-	// leaves the exit status alone.
+	// The floor report doesn't change doctor's exit status.
 	if db := supervisor.DBPath(home()); isFile(db) {
 		if s, err := store.Open(db); err == nil {
 			cs = append(cs, captain.FloorChecks(s.DB)...)
