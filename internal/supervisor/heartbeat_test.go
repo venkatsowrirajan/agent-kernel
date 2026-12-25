@@ -43,6 +43,9 @@ func TestHeartbeatAdvances(t *testing.T) {
 		t.Fatalf("heartbeat written again within %ds: %+v, was %+v", HeartbeatEvery, h, first)
 	}
 
+	// A pr lane's submit looks up the base PR off the tick, so its event
+	// stays claimed until a tick after that lookup ends takes the result.
+	e.waitDeliveries()
 	e.clk.Add(1)
 	e.tickOnce()
 	h := readBeat(t, e)
@@ -50,7 +53,7 @@ func TestHeartbeatAdvances(t *testing.T) {
 	if err := e.sv.S.DB.QueryRow(`SELECT MAX(id) FROM events WHERE status = 'done'`).Scan(&last); err != nil {
 		t.Fatal(err)
 	}
-	if h.At != e.clk.Now() || h.Event == 0 || h.Event > last {
+	if h.At != e.clk.Now() || h.Event == 0 || h.Event != last {
 		t.Fatalf("heartbeat did not advance: %+v, last acked event %d", h, last)
 	}
 
