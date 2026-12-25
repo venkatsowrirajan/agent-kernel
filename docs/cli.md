@@ -64,7 +64,7 @@ The dashboard never writes `ak.db`, takes the leader lock or ticks, and works wi
 
 ## worker complete
 
-Inside a worker, `ak worker complete -summary TEXT -pr-title TEXT -pr-body TEXT` reports a committed change for an initial `pr` delivery. `summary` is a status note to the kernel, not the PR description. The two PR fields become the title and description reviewers read, with no footer or internal agent information. Write prose about what changed and why, then "Testing Done" with the exact commands run, following the write-like-me skill or `$WRITE_LIKE_ME_RULES` (default `~/write-like-me.md`), which every brief asks workers to use for all their prose. Missing PR text never falls back to the summary or task.
+Inside a worker, `ak worker complete -summary TEXT -pr-title TEXT -pr-body TEXT` reports a committed change for an initial `pr` delivery. `summary` is a status note to the kernel, not the PR description. The two PR fields become the title and description reviewers read, with no footer or internal agent information. Write prose about what changed and why, then "Testing Done" with the exact commands run, following the write-like-me skill or `$WRITE_LIKE_ME_RULES` (default `~/write-like-me.md`), which every dev, report and review brief asks workers to use for all their prose. Missing PR text never falls back to the summary or task.
 
 A code follow-up may supply both PR flags to edit the description after the push, or neither to leave it alone. If a check or review rejects that completion, a retry without the flags retains any pending PR text until delivery succeeds or `-no-change` ends the round. Other deliveries, report lanes and `-no-change` refuse the PR flags. Empty text and writing-rule failures return to the worker through verification.
 

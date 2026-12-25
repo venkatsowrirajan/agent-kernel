@@ -1127,12 +1127,21 @@ func TestBriefVoiceRule(t *testing.T) {
 		"report": lane("report", "none", ""), "review": lane("review", "", ""),
 	} {
 		b := Brief(l, 1, nil, nil, "")
-		if n := strings.Count(b, "write-like-me skill"); n != 1 || !strings.Contains(b, voiceRule) {
-			t.Errorf("%s brief names the write-like-me skill %d times, want the voice rule once:\n%s", name, n, b)
+		if n, r := strings.Count(b, "write-like-me skill"), strings.Count(b, "WRITE_LIKE_ME_RULES"); n != 1 || r != 1 ||
+			!strings.Contains(b, voiceRule) {
+			t.Errorf("%s brief names the skill %d and the rules %d times, want the voice rule once:\n%s", name, n, r, b)
 		}
 		if name == "follow round" && !strings.Contains(b, "## Follow-up on") {
 			t.Errorf("follow round brief has no follow-up section:\n%s", b)
 		}
+	}
+	if !strings.Contains(voiceRule, "Leave code, identifiers, commands, file:line references, quoted text and command output exactly as they are.") ||
+		!strings.Contains(voiceRule, "If neither is available, write plain, clear prose and go on.") {
+		t.Errorf("voice rule lacks its guard or fallback: %q", voiceRule)
+	}
+	// The kernel writes a judge's whole prompt, and a judge rules rather than writes.
+	if b := Brief(lane("judge", "", ""), 1, nil, nil, ""); strings.Contains(b, "## Writing") {
+		t.Errorf("judge brief has a Writing section:\n%s", b)
 	}
 }
 

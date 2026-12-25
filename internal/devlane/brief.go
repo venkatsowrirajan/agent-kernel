@@ -22,9 +22,11 @@ var afterComplete = map[string]string{
 
 // voiceRule asks for a voice pass on every bit of prose a worker writes, said
 // once per brief.
-const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, code comments, commit messages, PR text, review findings " +
-	"and replies), use the write-like-me skill when available. Otherwise read $WRITE_LIKE_ME_RULES if set, or ~/write-like-me.md. " +
-	"It changes how things are said, never what: keep every fact, citation and decision.\n\n"
+const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, new code comments, commit messages, PR text, review " +
+	"findings and replies), use the write-like-me skill when available. Otherwise read $WRITE_LIKE_ME_RULES if set, or " +
+	"~/write-like-me.md. If neither is available, write plain, clear prose and go on. It changes how things are said, never " +
+	"what: keep every fact, citation and decision. Leave code, identifiers, commands, file:line references, quoted text " +
+	"and command output exactly as they are.\n\n"
 
 // Brief is the prompt a worker starts with, written for the lane's kind.
 // answered carries the captain's answers to earlier questions, messages the
