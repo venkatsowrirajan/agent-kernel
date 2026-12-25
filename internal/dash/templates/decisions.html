@@ -1,10 +1,71 @@
-{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
-<main id="main" data-live>
-<div class="toolbar"><h1>Waiting on you</h1></div>
+<main id="main" data-live class="deck">
+<div class="toolbar"><h1>Decisions</h1>
+<span class="aside fold" role="group" aria-label="Cards" hidden><button type="button" data-all="open">Expand all</button><button type="button" data-all="close">Collapse all</button></span></div>
 {{template "state" .}}
-{{with .Snap}}<p>{{if eq (len .Decisions) 1}}1 decision waits{{else}}{{len .Decisions}} decisions wait{{end}} on you.
-Their cards come in the next version of ak dash. Until then ak attention or chat lists them.</p>{{end}}
+{{- with .Snap}}
+{{- $groups := .Groups}}
+{{- if $groups}}<p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>{{end}}
+{{- range $groups}}
+<section class="group" aria-labelledby="g-{{.ID}}"><h2 id="g-{{.ID}}">{{.Name}} <span class="count{{if not .Blocking}} quiet{{end}}">{{len .Cards}}<span class="sr"> cards</span></span><button type="button" class="gtog" hidden aria-expanded="true" aria-controls="gb-{{.ID}}"></button></h2>
+<div id="gb-{{.ID}}">
+<p class="small">{{.Blurb}}</p>
+<div class="grid">
+{{range .Cards}}{{template "card" .}}{{end}}
+</div></div></section>
+{{- else}}
+<div class="empty"><p><b>Nothing waits on you.</b></p><p class="small">Worker questions, failed lanes, PRs ready for you and notes to review show here as they come.</p></div>
+{{- end}}
+{{- end}}
 </main>
 {{template "foot"}}
 </body></html>{{end}}
+
+{{define "card"}}<article class="card dc{{if eq .Group "blocking"}} blocking{{end}}" id="{{.Key}}" aria-labelledby="t-{{.N}}"{{if .StartOpen}} data-start-open{{end}}>
+<div class="sum">
+ <div class="kind">{{.KindName}}{{with .AgeWord}} · {{.}}{{else}} ·{{end}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{if .KeepsWorking}} · the lane keeps working{{end}}</div>
+ {{if eq .Risk.Level "neutral"}}<span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>
+ {{- else}}<span class="bar risk"><span class="lbl">Risk</span><span class="seg {{segs .Risk false}}"><i></i><i></i><i></i></span><b>{{.Risk.Level}}</b></span>{{end}}
+ <h3 class="title" id="t-{{.N}}">{{.Title}}<button type="button" class="tog" hidden aria-expanded="true" aria-controls="x-{{.N}}"></button></h3>
+ <div class="meta">{{if .Lane}}{{if eq .Kind "memory"}}from {{end}}<span class="lid">{{.Lane}}</span>{{end}}{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if and .L (ne .Kind "memory")}} · no PR{{end}}</div>
+ {{with .PR}}<a class="btn go{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open PR<span class="sr"> {{$.PRName}}</span></a>{{end}}
+</div>
+<div class="detail" id="x-{{.N}}">
+ {{- $read := .ReadLine}}
+ <div class="meta">{{with .L}}{{with .Harness}}{{.}} · {{end}}{{end}}{{.StateLine}}{{with .EventLine}} · {{.}}{{end}}{{with $read}}{{if .Text}} · <span class="read{{if .Stale}} stale{{end}}">{{.Text}}</span>{{end}}{{end}}</div>
+ <div class="bars">
+  {{- if eq .Risk.Level "neutral"}}<span class="bar flat"><span class="lbl">Risk</span>{{.Risk.Why}}</span>
+  {{- else if not .SameBars}}{{template "bar" bar "Risk" .Risk false}}{{end}}
+  {{template "bar" bar "Confidence" .Confidence true}}</div>
+ {{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
+ {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
+ {{- if .ReadOnly}}<p class="note">Its actions stay in chat.</p>{{end}}
+</div>
+</article>
+{{end}}
+
+{{define "question"}}
+ {{- if eq .Question.Who "worker"}}
+ <blockquote class="untrusted" data-who="worker's question and options">{{vis .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li class="wopt"><span class="num">{{inc $i}}</span><span>{{vis $o.Label.Quote}}</span>{{if $.Recommended $i}}<span class="badge rec">recommended</span><span class="badge src">{{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
+ {{- with .WorkerRec.Quote}}<blockquote class="untrusted" data-who="worker's recommendation, not an option">{{vis .}}</blockquote>{{end}}
+ {{- if .SameBars}}{{with index .Options 0}}<div class="bars every"><span class="lbl">The kernel's read, the same for every option{{with $.WorkerPick}} <span class="badge src">worker's pick: {{.}}, not pre-selected</span>{{end}}</span>
+  {{template "bar" bar "Risk" .Risk false}}
+  {{template "bar" bar "Confidence" .Confidence true}}</div>{{end}}
+ {{- else}}{{with .WorkerPick}}<p class="small"><span class="badge src">worker's pick: {{.}}, not pre-selected</span></p>{{end}}{{end}}
+ {{- else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
+{{- end}}
+
+{{define "options"}}{{if .Options}}
+ <ul class="opts">{{range $i, $o := .Options}}
+  <li class="opt{{if $.Recommended $i}} rec{{end}}"><div class="body">{{if $o.Label.Quote}}<blockquote class="untrusted" data-who="{{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{else}}{{$o.Label.Kernel}}{{end}}
+   {{- if $.Recommended $i}} <span class="badge rec">recommended</span><span class="badge src">{{$.RecSource}}</span>{{end}}
+   {{- if eq $o.Action.Kind "merge_link"}}{{template "facts" $}}{{end}}
+   <div class="bars">{{template "bar" bar "Risk" $o.Risk false}}{{if ne $o.Confidence.Level "unknown"}}{{template "bar" bar "Confidence" $o.Confidence true}}{{end}}</div></div>
+   {{- if and (eq $o.Action.Kind "merge_link") $.PR}}<a class="btn" href="{{$.PR}}" rel="noreferrer">Open {{$.PRName}}</a>{{end}}</li>{{end}}
+ </ul>{{end}}{{end}}
+
+{{define "facts"}}<ul class="facts" aria-label="The merge rule's facts">
+ <li><span class="no">✗</span> <b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.</li>
+ {{- range .Facts}}<li>{{if .Holds}}<span class="ok">✓</span>{{else}}<span class="no">✗</span>{{end}} {{.Value}}</li>{{end}}</ul>
+ <div class="small">The kernel won't merge it. Your merge on GitHub is the merge.</div>{{end}}

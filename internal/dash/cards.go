@@ -1,0 +1,308 @@
+package dash
+
+import (
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+)
+
+// Group is one of the Decisions page's three groups of cards.
+type Group struct {
+	ID, Name, Blurb string
+	Blocking        bool
+	Cards           []Card
+}
+
+// Card is a Decision with what its card shows of the lane and event.
+type Card struct {
+	Decision
+	N         int // the card's place on the page, for element ids
+	L         *supervisor.LaneView
+	Ev        *store.Event
+	StartOpen bool
+	now       int64
+}
+
+var groupNames = []struct{ id, name, blurb string }{
+	{GroupBlocking, "Blocking a lane", "A lane waits on each of these. Longest blocked first."},
+	{GroupReady, "Ready for you (PRs)", "No lane waits on these, but each is yours to do. Longest waiting first."},
+	{GroupHousekeeping, "Housekeeping",
+		"Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red."},
+}
+
+// Groups are the snapshot's cards by group, in the page's order. A group
+// with no cards is left out.
+func (s *Snapshot) Groups() []Group {
+	lanes := map[string]*supervisor.LaneView{}
+	for i := range s.Lanes {
+		lanes[s.Lanes[i].ID] = &s.Lanes[i]
+	}
+	events := map[string]*store.Event{}
+	for _, it := range s.Items {
+		if it.Event != nil {
+			events[it.Key] = it.Event
+		}
+	}
+	var out []Group
+	n := 0
+	for _, g := range groupNames {
+		grp := Group{ID: g.id, Name: g.name, Blurb: g.blurb, Blocking: g.id == GroupBlocking}
+		for _, d := range s.Decisions {
+			if d.Group != g.id {
+				continue
+			}
+			n++
+			grp.Cards = append(grp.Cards, Card{Decision: d, N: n, L: lanes[d.Lane], Ev: events[d.Key], now: s.Now})
+		}
+		if len(grp.Cards) == 0 {
+			continue
+		}
+		// The only card holding a lane up starts open.
+		if grp.Blocking && len(grp.Cards) == 1 {
+			grp.Cards[0].StartOpen = true
+		}
+		out = append(out, grp)
+	}
+	return out
+}
+
+// Counts are the Decisions tab's two counts: cards blocking a lane, and the rest.
+type Counts struct{ Blocking, Rest int }
+
+func (s *Snapshot) Counts() Counts {
+	var c Counts
+	for _, d := range s.Decisions {
+		if d.Group == GroupBlocking {
+			c.Blocking++
+		} else {
+			c.Rest++
+		}
+	}
+	return c
+}
+
+var kindNames = map[string]string{
+	supervisor.AttnBlocked: "Blocked", supervisor.AttnStale: "Stale lane", supervisor.AttnSilent: "Worker gone quiet",
+	supervisor.AttnFollow: "Follow round stopped", supervisor.AttnDead: "Dead event",
+	supervisor.AttnJudge: "Judge verdict", supervisor.AttnUnread: "Unread message",
+	supervisor.AttnMergeReady: "PR green", supervisor.AttnReview: "Ready for review",
+	"pr_reminder": "PR reminder", "pr_replies": "PR replies to approve", supervisor.AttnMerged: "PR merged",
+	supervisor.AttnPRClosed: "PR closed", supervisor.AttnCleanupRefused: "Cleanup refused",
+	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane",
+	KindMemory: "Memory note from a worker", KindSideFinding: "Side finding",
+}
+
+// KindName is what the card's kind line calls it. A merge_ready card reads
+// "PR green", since it shows no merge recommendation until the rule's
+// review facts exist.
+func (c Card) KindName() string {
+	if c.Kind == supervisor.AttnQuestion {
+		if c.Question.Who == ByWorker {
+			return "Worker question"
+		}
+		return "Kernel question"
+	}
+	if n, ok := kindNames[c.Kind]; ok {
+		return n
+	}
+	return c.Kind
+}
+
+// AgeWord is what the age on the kind line counts: blocked on you, or the
+// lane's state.
+func (c Card) AgeWord() string {
+	switch {
+	case c.Group == GroupBlocking:
+		return "blocked"
+	case c.L == nil || c.Kind == KindMemory || c.Kind == KindSideFinding:
+		return ""
+	}
+	return c.AgeWordState()
+}
+
+// KeepsWorking is a grey dead event on a lane that doesn't wait on it.
+func (c Card) KeepsWorking() bool {
+	return c.Kind == supervisor.AttnDead && c.Group != GroupBlocking && c.L != nil && working(c.L.State)
+}
+
+// Title is the card's heading: the lane's title, or what the card is about.
+func (c Card) Title() string {
+	_, id, _ := strings.Cut(c.Key, ":")
+	switch {
+	case c.Kind == KindMemory:
+		return "Note #" + id + ", unreviewed"
+	case c.Kind == KindSideFinding:
+		return "Side finding #" + id
+	case c.L != nil && c.L.Title != "":
+		return c.L.Title
+	case c.Ev != nil && c.Lane == "":
+		return fmt.Sprintf("Event %d", c.Ev.ID)
+	}
+	return "Lane " + c.Lane
+}
+
+// Repo is the lane's repo by its directory name.
+func (c Card) Repo() string {
+	if c.L == nil || c.L.Repo == "" {
+		return ""
+	}
+	return path.Base(c.L.Repo)
+}
+
+// PR is the lane's PR link, only when the kernel stored an https:// URL.
+func (c Card) PR() string {
+	if c.L == nil || !strings.HasPrefix(c.L.PRURL, "https://") {
+		return ""
+	}
+	return c.L.PRURL
+}
+
+// PRName is "PR #12", or "PR" when the URL doesn't end in a number.
+func (c Card) PRName() string {
+	n := path.Base(c.PR())
+	if n == "" || strings.Trim(n, "0123456789") != "" {
+		return "PR"
+	}
+	return "PR #" + n
+}
+
+// SameBars is a worker question's options, whose bars are all the same,
+// so the card shows them once and drops its own risk bar.
+func (c Card) SameBars() bool {
+	if len(c.Options) < 2 || c.Question.Who != ByWorker {
+		return false
+	}
+	for _, o := range c.Options[1:] {
+		if o.Risk != c.Options[0].Risk || o.Confidence != c.Options[0].Confidence {
+			return false
+		}
+	}
+	return true
+}
+
+// WorkerPick is the option a worker recommended, from 1, or 0. It is never
+// pre-selected.
+func (c Card) WorkerPick() int {
+	if c.RecBy == RecWorker && c.Rec >= 0 {
+		return c.Rec + 1
+	}
+	return 0
+}
+
+// Recommended reports whether option i is a kernel's or judge's pick.
+func (c Card) Recommended(i int) bool {
+	return i == c.Rec && (c.RecBy == RecKernel || c.RecBy == RecJudge)
+}
+
+// RecSource names who recommended.
+func (c Card) RecSource() string {
+	if c.RecBy == RecJudge {
+		return "judge's draft"
+	}
+	return "kernel rule"
+}
+
+// EventLine says which event went dead and how often it failed.
+func (c Card) EventLine() string {
+	if c.Ev == nil {
+		return ""
+	}
+	n := "once"
+	if c.Ev.Attempts != 1 {
+		n = fmt.Sprintf("%d times", c.Ev.Attempts)
+	}
+	return fmt.Sprintf("event %d, %s, failed %s", c.Ev.ID, c.Ev.Type, n)
+}
+
+// ReadLine is the PR read's age in words, and whether it shows amber.
+type ReadLine struct {
+	Text  string
+	Stale bool
+}
+
+func (c Card) ReadLine() ReadLine {
+	r := c.Read
+	switch {
+	case r == nil:
+		return ReadLine{}
+	case r.Failures > 1:
+		return ReadLine{fmt.Sprintf("last %d PR reads failed", r.Failures), true}
+	case r.Failures == 1:
+		return ReadLine{"PR read failed", true}
+	case r.At == 0:
+		return ReadLine{"PR not read yet", false}
+	case r.Finished:
+		return ReadLine{"PR read " + ago(c.now, r.At) + " ago, final", false}
+	}
+	return ReadLine{"PR read " + ago(c.now, r.At) + " ago", r.Stale}
+}
+
+// ago is a short age: 9s, 4m, 3h, 2d.
+func ago(now, at int64) string {
+	s := max(now-at, 0)
+	switch {
+	case s < 60:
+		return fmt.Sprintf("%ds", s)
+	case s < 3600:
+		return fmt.Sprintf("%dm", s/60)
+	case s < 48*3600:
+		return fmt.Sprintf("%dh", s/3600)
+	}
+	return fmt.Sprintf("%dd", s/86400)
+}
+
+// segs is a bar's segment class.
+func segs(b Bar, confidence bool) string {
+	cls := map[string]string{Low: "lo", Medium: "md", High: "hi"}[b.Level]
+	switch {
+	case cls == "":
+		return "unk"
+	case confidence:
+		return "c-" + cls
+	}
+	return cls
+}
+
+// whoLabel labels a quote by who wrote it.
+func whoLabel(who string) string {
+	if l, ok := map[string]string{ByWorker: "worker's words", ByReviewer: "reviewer's findings",
+		ByJudge: "judge's words", ByForge: "from the forge", ByCaptain: "your message", ByError: "last error",
+		ByUnknown: "may quote a worker, reviewer or check"}[who]; ok {
+		return l
+	}
+	return "quoted"
+}
+
+// Ago is how long ago at was, as of the snapshot.
+func (c Card) Ago(at int64) string { return ago(c.now, at) }
+
+// StateLine is the lane's state on the card's meta line, with a verifying
+// lane's step.
+func (c Card) StateLine() string {
+	if c.L == nil {
+		return ""
+	}
+	if c.L.State == string(lane.Verifying) {
+		switch c.L.VerifyStep {
+		case supervisor.StepReview:
+			return "verifying · kernel review running"
+		case supervisor.StepJudge:
+			return "verifying · waiting on the judge"
+		case supervisor.StepChecks:
+			return "verifying · checks running"
+		}
+	}
+	return c.AgeWordState()
+}
+
+// AgeWordState is the lane's state name, "paused" for a lane you paused.
+func (c Card) AgeWordState() string {
+	if c.L.State == string(lane.Parked) && c.L.ParkedReason == lane.ReasonPaused {
+		return "paused"
+	}
+	return c.L.State
+}

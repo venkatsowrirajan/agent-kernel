@@ -5,17 +5,26 @@
 
 {{define "shell"}}<header>
 <span class="brand">agent-kernel</span>
-<span class="status" id="status" data-live>{{if .Leader}}<span><span class="dot"></span>supervisor running</span>
-{{- else}}<span><span class="dot warn"></span>no supervisor running</span>{{end}}
-{{- with .Snap}}<span class="hide-sm">{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}</span>{{end}}</span>
-<nav aria-label="Tabs">{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} class="on" aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>
+<span class="status"><span class="st" id="stream"><span class="dot off"></span><span id="stream-w">not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span>
+{{- with .Tick}}<span class="st{{if eq .State "late" "stuck" "none"}} warn{{end}}" id="tick" data-live data-state="{{.State}}"><span class="dot{{if eq .State "unknown"}} off{{end}}"></span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span>{{end}}
+{{- with .Snap}}<span class="st hide-sm" id="busy" data-live>{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}</span>{{end}}</span>
+<nav aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
+{{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if .Blocking}} <span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}} <span class="count quiet">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
+<span class="sr" role="status" id="announce"></span>
 </header>
-<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
-<p class="notice" id="gone" hidden>This page lost touch with ak dash. If it restarted, open the new address it printed.</p>
-<p class="notice" id="stale" hidden>This page couldn't refresh. It keeps trying.</p>{{end}}
+<div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<div class="banner off" id="offline" hidden><b>Offline.</b> The page lost the dashboard <span class="age" id="offline-age"></span> ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div>
+<div class="banner warn" id="stale" hidden>This page couldn't refresh. It keeps trying.</div>
+<div id="banners" data-live>
+{{- if .Schema}}<div class="banner off"><b>Lane and memory buttons are off.</b> {{.Schema}}</div>{{end}}
+{{- if not .Leader}}<div class="banner warn"><b>No supervisor runs.</b> {{with .Tick}}{{if .At}}You see the state it left <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago.{{else}}You see the last state it committed.{{end}}{{end}} Lane actions queue until one starts.</div>{{end}}
+</div>{{end}}
 
 {{define "state"}}{{if .Err}}<p class="notice">{{.Err}}</p>{{end}}
-{{- if and (not .Snap) (not .Err)}}<p class="notice">Reading ak.db.</p>{{end}}
-{{- if not .Leader}}<p class="notice">No supervisor runs, so this is the last state it committed. Nothing moves until one starts.</p>{{end}}{{end}}
+{{- if and (not .Snap) (not .Err) (not .Schema)}}<p class="notice">Reading ak.db.</p>{{end}}{{end}}
 
-{{define "foot"}}<footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>{{end}}
+{{define "foot"}}<footer class="deck">ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>{{end}}
+
+{{define "bar"}}<span class="bar"><span class="lbl">{{.Name}}</span><span class="seg {{segs .Bar .Conf}}"><i></i><i></i><i></i></span><b>{{.Bar.Level}}</b> {{.Bar.Why}}</span>{{end}}
+
+{{define "quote"}}{{if .Kernel}}<p class="lead">{{.Kernel}}</p>{{end}}{{if .Quote}}<blockquote class="untrusted" data-who="{{who .Who}}">{{vis .Quote}}</blockquote>{{end}}{{end}}

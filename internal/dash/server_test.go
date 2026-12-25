@@ -282,13 +282,13 @@ func TestStaticListsNoDirectory(t *testing.T) {
 
 func TestPageFollowsLeader(t *testing.T) {
 	r := newRig(t)
-	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "no supervisor running") {
+	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "No supervisor runs") {
 		t.Fatalf("page without a leader:\n%s", body)
 	}
 	r.leader.Store(true)
 	r.srv.Poll()
-	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "supervisor running") ||
-		strings.Contains(body, "no supervisor") {
+	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "supervisor · last tick unknown") ||
+		strings.Contains(body, "no supervisor") || strings.Contains(body, "No supervisor") {
 		t.Fatalf("page with a leader:\n%s", body)
 	}
 }

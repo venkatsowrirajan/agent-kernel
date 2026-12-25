@@ -159,7 +159,7 @@ func TestDashFollowsCommits(t *testing.T) {
 		}
 		t.Fatalf("the page never said %q:\n%s", want, get("/"))
 	}
-	waitFor("1 decision waits on you")
+	waitFor(`<span class="count">1<span class="sr"> blocking a lane`)
 
 	sctx, scancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer scancel()
@@ -185,5 +185,5 @@ func TestDashFollowsCommits(t *testing.T) {
 	if got := next(); got == first {
 		t.Fatalf("stream repeated %q", got)
 	}
-	waitFor("2 decisions wait on you")
+	waitFor(`<span class="count">2<span class="sr"> blocking a lane`)
 }
