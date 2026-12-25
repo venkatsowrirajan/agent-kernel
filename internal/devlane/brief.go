@@ -20,6 +20,12 @@ var afterComplete = map[string]string{
 		"which reviews and tests it, then pushes it and opens the PR.",
 }
 
+// voiceRule asks for a voice pass on every bit of prose a worker writes, said
+// once per brief.
+const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, code comments, commit messages, PR text, review findings " +
+	"and replies), use the write-like-me skill when available. Otherwise read $WRITE_LIKE_ME_RULES if set, or ~/write-like-me.md. " +
+	"It changes how things are said, never what: keep every fact, citation and decision.\n\n"
+
 // Brief is the prompt a worker starts with, written for the lane's kind.
 // answered carries the captain's answers to earlier questions, messages the
 // captain's messages no worker has acknowledged, mem the memory section (or
@@ -53,6 +59,7 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 	} else {
 		fmt.Fprintf(&b, "## Task\n\n%s\n\n", strings.TrimSpace(l.Task))
 	}
+	b.WriteString(voiceRule)
 	complete := "- complete: your change is committed on the branch. Give a short summary, then end your turn. " +
 		"If the task needs no change, commit nothing, set no_change and say why."
 	if !report && modeOf(l) == DeliverPR {
@@ -106,7 +113,7 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 		if modeOf(l) == DeliverPR {
 			b.WriteString(`## PR title and description
 
-Your complete call's pr_title and pr_body become the PR's title and description under the user's GitHub account. Write for reviewers, not the kernel. Use the write-like-me skill when available. Otherwise read $WRITE_LIKE_ME_RULES if set, or ~/write-like-me.md. If neither skill nor rules file is available, follow the rules here.
+Your complete call's pr_title and pr_body become the PR's title and description under the user's GitHub account. Write for reviewers, not the kernel, in the voice that Writing asks for. If neither skill nor rules file is available, follow the rules here.
 
 Write simple, clear, crisp prose about what changed and why, then a "Testing Done" section listing the exact commands you ran. Do not start with "This PR..." or include internal agent information, lane IDs, branch names, worktree paths, Task or Brief headings, copied task text or your completion status. Do not use em-dashes or semicolons in prose. The title must fit 256 characters and the body must fit 65536 characters. The kernel uses your body exactly as written, with no footer.
 
@@ -324,7 +331,7 @@ Another worker made a change for the task below. Review the change with fresh ey
 %s
 %s
 
-## Reporting
+%s## Reporting
 
 Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h lists the same reports as commands.
 
@@ -334,7 +341,7 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 - blocked: you cannot review (a broken environment, say). Say why, then end your turn.
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
-`, l.ID, incarnation, strings.TrimSpace(l.Task), direction, l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), look, reviewDescription(l), request)
+`, l.ID, incarnation, strings.TrimSpace(l.Task), direction, l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), look, reviewDescription(l), voiceRule, request)
 }
 
 func reviewDescription(l *store.Lane) string {

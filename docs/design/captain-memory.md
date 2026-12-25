@@ -43,7 +43,7 @@ resume. Today a fresh captain gets some of that and loses the rest.
   Their standing rules live in Copilot Memory, `~/AGENTS.md` and `~/write-like-me.md`. A Claude
   Code or agy captain sees none of Copilot Memory and may not load `~/AGENTS.md`. The kernel
   already points at a rules file instead of copying it: a worker's brief names
-  `$WRITE_LIKE_ME_RULES` or `~/write-like-me.md` (`internal/devlane/brief.go:108`),
+  `$WRITE_LIKE_ME_RULES` or `~/write-like-me.md` (`voiceRule` in `internal/devlane/brief.go`),
   and every adapter passes that variable through (`internal/adapter/claude/env.go:21`,
   `internal/adapter/copilot/copilot.go:39`, `internal/adapter/agy/agy.go:37`).
 - **Captain state that survives a restart.** Lanes, decisions and attention items

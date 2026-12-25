@@ -1113,6 +1113,29 @@ func TestBriefByKind(t *testing.T) {
 	}
 }
 
+// Every brief a worker writes prose from asks once for the voice pass, and
+// the PR section does not repeat it.
+func TestBriefVoiceRule(t *testing.T) {
+	lane := func(pack, delivery, round string) *store.Lane {
+		return &store.Lane{ID: "l1", Pack: pack, Delivery: delivery, FollowRound: round, PRURL: "https://github.com/o/r/pull/1",
+			Task: "Fix the bug", Repo: "/r", Worktree: "/w", Branch: "ak/l1", BaseBranch: "main", StartAt: "abc"}
+	}
+	for name, l := range map[string]*store.Lane{
+		"dev pr": lane("dev", DeliverPR, ""), "dev push": lane("dev", DeliverPush, ""),
+		"dev local": lane("dev", DeliverLocal, ""), "dev no-mistakes": lane("dev", DeliverNoMistakes, ""),
+		"follow round": lane("dev", DeliverPR, RoundReview), "follow steer": lane("dev", DeliverPR, RoundSteer),
+		"report": lane("report", "none", ""), "review": lane("review", "", ""),
+	} {
+		b := Brief(l, 1, nil, nil, "")
+		if n := strings.Count(b, "write-like-me skill"); n != 1 || !strings.Contains(b, voiceRule) {
+			t.Errorf("%s brief names the write-like-me skill %d times, want the voice rule once:\n%s", name, n, b)
+		}
+		if name == "follow round" && !strings.Contains(b, "## Follow-up on") {
+			t.Errorf("follow round brief has no follow-up section:\n%s", b)
+		}
+	}
+}
+
 func TestChangesAndConfirmNoChange(t *testing.T) {
 	f := newFixture(t)
 	wt := f.worktree(t, "n")
