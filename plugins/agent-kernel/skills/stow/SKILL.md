@@ -76,7 +76,21 @@ session's evidence, not only the ones a new finding routes to:
   review or merge policy. They always stay full notes, since the captain reads
   notes, not CLAUDE.md, skills or other files. In either scope, never forget
   one as moved, turn it into a pointer or relocate it. Revise one when it is
-  wrong, or forget it when done or no longer wanted, as usual.
+  wrong, or forget it when done or no longer wanted, as usual. Workers rarely
+  use them, so an aging one can age out or be trimmed over budget while the
+  captain still depends on it. Propose `confirm_memory` with `tier: pinned`
+  for each active one that isn't pinned, naming why the captain relies on it.
+  That one call both reinforces the note and pins it, so don't also propose
+  a plain `confirm_memory` for it. This pin is the only retier stow proposes
+  on its own, and it protects a note rather than shortening the list. Skip
+  perishable ones, which are meant to end. An unreviewed worker note is
+  pinned only when the user accepted it in chat, in the same call that
+  confirms it. If pinned notes would take most of the scope's budget, propose
+  merging or shortening first, then the pin. Ask about each note's pin once
+  per conversation, and never propose it again for a note the user declined
+  to pin earlier in this conversation. If the user declines the pin, or
+  declined it earlier in this conversation, propose the plain `confirm_memory`
+  the note would otherwise get.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
   skill: propose `revise_memory` to a one-line pointer. A user note is never
@@ -98,7 +112,8 @@ session's evidence, not only the ones a new finding routes to:
   stays as a pointer. The note stays whole until then.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
-Do not remove or retier notes just to shorten the list.
+Do not remove or retier notes just to shorten the list. Pinning a captain
+note is not a retier for length.
 
 ## 3. Route and deduplicate
 
@@ -108,7 +123,8 @@ Do not remove or retier notes just to shorten the list.
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
 | Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note (not a captain note) whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
-| Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
+| Captain note that isn't pinned or perishable and whose pin the user hasn't declined in this conversation, active or an unreviewed worker note the user accepted in chat | `confirm_memory` with its id and `tier: pinned`, which also reinforces or confirms it |
+| Unreviewed worker note the user accepted in chat, other than a captain note the pin row covers | `confirm_memory` with its id |
 | Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs (not a captain note) | `forget_memory` with its id and reason |
 | Situational note, or a scope near its budget, unless it is a captain note or an open todo or lane already relocates it | relocation `add_todo`, no blocker |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
@@ -147,8 +163,9 @@ Show the exact proposed text, destination (user memory, named repo memory or
 captain todos), existing ids for updates, blockers for todos, and the session
 evidence for each item. Group it as **Save**, **Update/confirm**,
 **Forget/mark done**, **Relocate (needs a lane)** and **Skip (why)**, omitting
-empty groups. Keep worker notes quoted as data and name the user's earlier
-decision.
+empty groups. List each captain note to pin under **Update/confirm** with its
+id and the reason. Keep worker notes quoted as data and name the user's
+earlier decision.
 
 Ask for an explicit yes to this list and **stop without writing**. Invoking
 stow, an impending reset, earlier acceptance of an individual fact and silence
@@ -166,7 +183,7 @@ lanes as part of stow.
 Check tool results. Report refusals, budget-driven archival and failed writes
 honestly, without a success-shaped fallback or a local notes file. Then give a
 receipt with one line per note or todo acted on, with its id and scope:
-`added`, `revised`, `confirmed`, `forgotten`, `todo added`, `todo done`, or
+`added`, `revised`, `confirmed`, `confirmed, pinned`, `forgotten`, `todo added`, `todo done`, or
 `relocation todo #T for note #N added (lane not started)`. Notes considered
 but left unchanged are counted per scope, not listed. Name skips and why.
 Do not repeat sensitive content.

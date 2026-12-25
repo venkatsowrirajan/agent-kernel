@@ -516,6 +516,22 @@ func TestReinforceSkipsExpired(t *testing.T) {
 	}
 }
 
+// One Confirm with tier pinned on a worker's unreviewed note activates it,
+// pins it and reinforces it, as the stow and memory skills rely on.
+func TestConfirmPinsUnreviewed(t *testing.T) {
+	s := open(t)
+	w := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Deliver app PRs against release.", Source: FromWorker}).Note
+	if w.Status != Unreviewed || w.Tier != Aging || w.Reinforced != 0 {
+		t.Fatalf("worker note: %+v", w)
+	}
+	if _, err := Confirm(s.DB, 200, []int64{w.ID}, Pinned); err != nil {
+		t.Fatal(err)
+	}
+	if m := get(t, s, w.ID); m.Status != Active || m.Tier != Pinned || m.ReinforcedAt != 200 || m.Reinforced != w.Reinforced+1 {
+		t.Fatalf("pinned note: %+v", m)
+	}
+}
+
 func TestConfirmForget(t *testing.T) {
 	s := open(t)
 	old := learned(t, s, 100, "Tests run with make test.")

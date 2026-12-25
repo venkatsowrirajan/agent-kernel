@@ -56,8 +56,8 @@ resume. Today a fresh captain gets some of that and loses the rest.
 - **What doesn't survive.** Anything only in the chat: a decision being formed with the user, review
   findings not yet filed, trade-offs to raise, and which session was the captain. The `stow` skill
   sweeps a chat into notes and todos after a yes from the user
-  (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:153-157`). Its receipt says whether the session
-  is safe to reset (`:174-175`), but nothing checks that it ran.
+  (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:170-174`). Its receipt says whether the session
+  is safe to reset (`:191-192`), but nothing checks that it ran.
 - **Work in flight elsewhere.** Another lane adds a `captain_sessions` table with the harness
   session id and a resume command. This design uses its row id and doesn't redesign it.
   `docs/design/workspaces.md:273-275` plans the same table with a workspace binding. A second lane
@@ -91,6 +91,13 @@ Memory, and never edits either. Moving rules in is a one-time sweep: `stow` gain
 lists the standing rules the captain can see in its context, proposes `user` or `captain` notes for
 them, and writes only after a yes. The user then trims the copies in their own files, or replaces
 them with one line saying agent-kernel holds their standing rules.
+
+Until this scope exists, the rules the captain acts on before `submit_task` or a merge (routing,
+delivery, base, review or merge policy) live as user or repo notes. Workers rarely reinforce them,
+so an aging repo note ages out after 90 days or is trimmed over budget
+(`internal/memory/memory.go:609-642`, `:710`). `stow` and the memory skill propose pinning any such
+note that isn't pinned, with `confirm_memory` and `tier: pinned`, after the same yes as their other
+writes.
 
 **Why 2500.** Session context is capped at 9000 characters. The header and routing rule take about
 2900, user notes up to 3000 and the resume pointer about 250, which leaves about 2850. 2500 keeps a
