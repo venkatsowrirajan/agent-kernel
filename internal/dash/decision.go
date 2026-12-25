@@ -316,33 +316,46 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 	h := short(pr.head)
 	fresh := pr.read != nil && pr.read.At > 0 && !pr.read.Stale
+	// The PR's facts hold only on a fresh read of this head.
+	known := fresh && pr.ofHead
 	open := len(v.Questions) > 0 || len(v.Unread) > 0 || v.SizeGate.Pending || v.ChecksGate.Pending ||
 		v.ReviewCycle.Pending
 	fs := []Fact{
 		{"PR review", false, "PR review pending on " + h},
-		{"CI", pr.forge.Green, "CI is green on " + h},
-		{"changes request", !pr.forge.ChangesAsked, "no outstanding changes request on the PR"},
+		{"CI", known && pr.forge.Green, "CI is green on " + h},
+		{"changes request", known && !pr.forge.ChangesAsked, "no outstanding changes request on the PR"},
 		// Narrower than the spec's open steer and failed gate: it doesn't
-		// see a queued or running follow round or a check that failed on the
-		// head. Phase 7b builds the full rule.
+		// see a queued or running follow round, a follow round stopped at its
+		// budget, or a check that failed on the head. Phase 7b builds the
+		// full rule.
 		{"lane", !open, "no open question, no open steer and no failed gate"},
 		{"forge read", fresh, "the PR read is fresh"},
-		{"mergeable", !pr.forge.Conflict, "mergeable, no conflict"},
+		{"mergeable", known && pr.mergeable == "yes", "mergeable, no conflict"},
 	}
-	if !pr.forge.Green {
-		fs[1].Value = "CI isn't green on " + h
-	}
-	if pr.forge.ChangesAsked {
-		fs[2].Value = "a reviewer asked for changes on the PR"
+	switch {
+	case !known:
+		fs[1].Value = "no fresh read of " + h + "'s CI"
+		fs[2].Value = "no fresh read of the PR's reviews"
+		fs[5].Value = "no fresh read of whether " + h + " merges"
+	default:
+		if !pr.forge.Green {
+			fs[1].Value = "CI isn't green on " + h
+		}
+		if pr.forge.ChangesAsked {
+			fs[2].Value = "a reviewer asked for changes on the PR"
+		}
+		switch pr.mergeable {
+		case "no":
+			fs[5].Value = "the PR has merge conflicts"
+		case "":
+			fs[5].Value = "the forge hasn't said whether " + h + " merges"
+		}
 	}
 	if open {
 		fs[3].Value = "the lane has an open question, steer or failed gate"
 	}
 	if !fresh {
 		fs[4].Value = staleWhy(pr.read)
-	}
-	if pr.forge.Conflict {
-		fs[5].Value = "the PR has merge conflicts"
 	}
 	return fs
 }
@@ -631,6 +644,10 @@ type prRead struct {
 	head  string
 	read  *Read
 	forge supervisor.PREvidence
+	// ofHead is a decoded read of head itself, and mergeable what it says
+	// of merging: "yes", "no" or "" when the forge hasn't said.
+	ofHead    bool
+	mergeable string
 }
 
 // headBar is the confidence the stored evidence gives v's current head, and
@@ -668,6 +685,10 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 			pr.read.Stale = !f.Finished && (f.Failures > 0 || f.ReadAt > 0 && b.now-f.ReadAt > StaleRead)
 			if st := supervisor.DecodePRStatus(f.Status); st != nil && head != "" {
 				pr.forge = supervisor.PRChecks(st, l, head)
+				pr.ofHead = st.Head == head
+				if pr.ofHead && st.Mergeable != nil {
+					pr.mergeable = map[bool]string{true: "yes", false: "no"}[*st.Mergeable]
+				}
 				if st.Head != head {
 					// An older head's checks and mergeability say nothing of this one.
 					pr.forge.Failing, pr.forge.Conflict = false, false
@@ -675,19 +696,21 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 			}
 		}
 	}
-	if head == "" {
-		// VerifyHead outlives its checks, so a lane that never delivered has
-		// no head to judge. Its last checks failing on it is still evidence
-		// against.
-		if l.VerifyHead != "" && l.PRURL == "" {
-			failed, err := checksFailed(b.q, l.ID, l.VerifyHead)
-			if err != nil {
-				return Bar{}, pr, err
-			}
-			if failed {
-				return Bar{Low, "checks failed on " + short(l.VerifyHead)}, pr, nil
-			}
+	// VerifyHead outlives its checks, so it isn't the head to judge. But
+	// when the lane's latest checks failed on it, they ran after any
+	// delivery, which needs passing checks, so it's newer than the delivered
+	// head and the failure is evidence against the lane's work. That covers
+	// a lane that never delivered and one whose later round failed.
+	if l.VerifyHead != "" && l.VerifyHead != head && l.PRURL == "" {
+		failed, err := checksFailed(b.q, l.ID, l.VerifyHead)
+		if err != nil {
+			return Bar{}, pr, err
 		}
+		if failed {
+			return Bar{Low, "checks failed on " + short(l.VerifyHead)}, pr, nil
+		}
+	}
+	if head == "" {
 		return evidence{}.bar(), pr, nil
 	}
 	plan, err := supervisor.CheckPlan(b.q, l)
@@ -702,10 +725,10 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		}
 	}
 	bar := e.bar()
-	if e.pr && pr.read != nil && pr.read.Stale && bar.Level != Low {
+	if e.pr && pr.read != nil && pr.read.Stale && !e.blocking && !e.checksFailed {
 		// Nothing that rests on a stale or failing read reads fresher than it
-		// is, and an unknown bar names the read as its reason. Low comes from
-		// evidence against, which a stale read doesn't undo.
+		// is, red CI and conflicts included, and an unknown bar names the read
+		// as its reason. Only local evidence against stays low.
 		bar = Bar{Unknown, staleWhy(pr.read)}
 	}
 	return bar, pr, nil
