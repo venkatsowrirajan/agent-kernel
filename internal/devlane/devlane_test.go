@@ -1113,6 +1113,38 @@ func TestBriefByKind(t *testing.T) {
 	}
 }
 
+// Every brief a worker writes prose from asks once for the voice pass, and
+// the PR section does not repeat it.
+func TestBriefVoiceRule(t *testing.T) {
+	lane := func(pack, delivery, round string) *store.Lane {
+		return &store.Lane{ID: "l1", Pack: pack, Delivery: delivery, FollowRound: round, PRURL: "https://github.com/o/r/pull/1",
+			Task: "Fix the bug", Repo: "/r", Worktree: "/w", Branch: "ak/l1", BaseBranch: "main", StartAt: "abc"}
+	}
+	for name, l := range map[string]*store.Lane{
+		"dev pr": lane("dev", DeliverPR, ""), "dev push": lane("dev", DeliverPush, ""),
+		"dev local": lane("dev", DeliverLocal, ""), "dev no-mistakes": lane("dev", DeliverNoMistakes, ""),
+		"follow round": lane("dev", DeliverPR, RoundReview), "follow steer": lane("dev", DeliverPR, RoundSteer),
+		"report": lane("report", "none", ""), "review": lane("review", "", ""),
+	} {
+		b := Brief(l, 1, nil, nil, "")
+		if n, r := strings.Count(b, "write-like-me skill"), strings.Count(b, "WRITE_LIKE_ME_RULES"); n != 1 || r != 1 ||
+			!strings.Contains(b, voiceRule) {
+			t.Errorf("%s brief names the skill %d and the rules %d times, want the voice rule once:\n%s", name, n, r, b)
+		}
+		if name == "follow round" && !strings.Contains(b, "## Follow-up on") {
+			t.Errorf("follow round brief has no follow-up section:\n%s", b)
+		}
+	}
+	if !strings.Contains(voiceRule, "Leave code, identifiers, commands, file:line references, quoted text and command output exactly as they are.") ||
+		!strings.Contains(voiceRule, "If neither is available, write plain, clear prose and go on.") {
+		t.Errorf("voice rule lacks its guard or fallback: %q", voiceRule)
+	}
+	// The kernel writes a judge's whole prompt, and a judge rules rather than writes.
+	if b := Brief(lane("judge", "", ""), 1, nil, nil, ""); strings.Contains(b, "## Writing") {
+		t.Errorf("judge brief has a Writing section:\n%s", b)
+	}
+}
+
 func TestChangesAndConfirmNoChange(t *testing.T) {
 	f := newFixture(t)
 	wt := f.worktree(t, "n")
