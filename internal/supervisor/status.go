@@ -230,7 +230,7 @@ func (v *LaneView) NoteQueued(q store.Q, now int64) error {
 		return err
 	}
 	v.LaunchKnown = known
-	if v.LaunchHold = h.Text(); v.LaunchHold != "" {
+	if v.LaunchHold = h.LaneText(v.ID); v.LaunchHold != "" {
 		v.Activity = v.LaunchHold
 	}
 	return nil

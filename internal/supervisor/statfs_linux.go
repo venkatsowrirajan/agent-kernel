@@ -9,5 +9,10 @@ func diskFree(dir string) int64 {
 	if syscall.Statfs(dir, &st) != nil {
 		return -1
 	}
-	return int64(st.Bavail) * st.Bsize
+	return freeBytes(&st)
 }
+
+// freeBytes is the space st leaves an unprivileged user: Bavail, not Bfree,
+// which counts the blocks kept for root. The fields' types vary by
+// architecture.
+func freeBytes(st *syscall.Statfs_t) int64 { return int64(st.Bavail) * int64(st.Bsize) }

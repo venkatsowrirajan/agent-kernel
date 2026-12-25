@@ -531,6 +531,14 @@ func TestLaunchHoldAdvice(t *testing.T) {
 	if got := (supervisor.LaunchHold{Live: 3, Max: 20}).Text(); got != "" {
 		t.Fatalf("free hold text %q", got)
 	}
+	v.LaunchHold = supervisor.LaunchHold{Live: 3, Max: 20, Held: "settling after the last start (one per 45s)"}.Text()
+	if got := c.nextStep(v); got != "held: settling after the last start (one per 45s), so the last start shows in the load before the next; nothing to do." {
+		t.Fatalf("settling: %q", got)
+	}
+	v.LaunchHold = supervisor.LaunchHold{Live: 3, Max: 20, Waits: map[string]string{"l9": "waiting for its run #2 to end"}}.LaneText("l9")
+	if got := c.nextStep(v); got != "the lane is waiting for its run #2 to end, and the kernel launches it then; nothing to do." {
+		t.Fatalf("own wait: %q", got)
+	}
 
 	v = supervisor.LaneView{Lane: store.Lane{State: string(lane.Verifying), VerifyStep: supervisor.StepChecks}}
 	h := supervisor.LaunchHold{Live: 1, Max: 20, Checks: []string{"l1"}, ChecksHeld: "memory 1.0 GiB available < 4.0 GiB"}

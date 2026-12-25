@@ -2,6 +2,8 @@ package supervisor
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -103,11 +106,9 @@ func TestGateFromEnv(t *testing.T) {
 	}
 }
 
-// The reader takes the load, CPUs, MemAvailable and the I/O wait between two
-// reads from /proc and /sys, and gives -1 for what it can't read.
-func TestProcResources(t *testing.T) {
-	root := t.TempDir()
-	put := func(name, body string) {
+// putter writes fake /proc, /sys and cgroup files under a test root.
+func putter(t *testing.T, root string) func(name, body string) {
+	return func(name, body string) {
 		t.Helper()
 		p := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -117,33 +118,67 @@ func TestProcResources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// The reader takes the load, CPUs and MemAvailable from /proc and /sys,
+// and the I/O wait over the last ioWindow of samples. It gives -1 for what
+// it can't read.
+func TestProcResources(t *testing.T) {
+	root := t.TempDir()
+	put := putter(t, root)
 	put("proc/loadavg", "85.03 66.11 60.77 133/10652 2794711\n")
 	put("sys/devices/system/cpu/online", "0-3,8-11,16\n")
 	put("proc/meminfo", "MemTotal:       396222876 kB\nMemFree: 1 kB\nMemAvailable:    2097152 kB\n")
 	put("proc/stat", "cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1 2 3\n")
-	p := &procResources{root: root, dir: filepath.Join(root, "worktrees", "none")}
-	r := p.Read()
+	at := time.Unix(1000, 0)
+	p := &procResources{root: root, dir: filepath.Join(root, "worktrees", "none"), now: func() time.Time { return at }}
+	sample := func(secs int64, stat string) Resources {
+		t.Helper()
+		at = time.Unix(secs, 0)
+		if stat != "" {
+			put("proc/stat", stat)
+		}
+		p.Sample()
+		return p.Read()
+	}
+	r := sample(1000, "")
 	if r.Load1 != 85.03 || r.CPUs != 9 || r.MemAvail != 2*gib || r.IOWait != -1 || r.DiskFree <= 0 {
 		t.Fatalf("first read %+v", r)
 	}
 	// 1000 more ticks of CPU time, 300 of them waiting on I/O.
-	put("proc/stat", "cpu  250 0 150 1200 400 0 0 0 99 99\n")
-	if r = p.Read(); r.IOWait != 30 {
+	if r = sample(1002, "cpu  250 0 150 1200 400 0 0 0 99 99\n"); r.IOWait != 30 {
 		t.Fatalf("second read %+v", r)
 	}
-	// No time passed: nothing to say.
-	if r = p.Read(); r.IOWait != -1 {
-		t.Fatalf("same counters read %+v", r)
+	// The window still starts at the first sample.
+	if r = sample(1004, "cpu  250 0 150 2200 400 0 0 0 99 99\n"); r.IOWait != 15 {
+		t.Fatalf("third read %+v", r)
 	}
-	// An I/O wait count that went back says nothing.
-	put("proc/stat", "cpu  450 0 150 1200 300 0 0 0 0 0\n")
-	if r = p.Read(); r.IOWait != -1 {
+	// 30s on, only the last ioWindow counts: from the sample at 1004, the
+	// newest one at or before 1010, 1000 ticks with no I/O wait.
+	if r = sample(1030, "cpu  250 0 150 3200 400 0 0 0 99 99\n"); r.IOWait != 0 {
+		t.Fatalf("read past the window %+v (%d samples)", r, len(p.stats))
+	}
+	// An I/O wait count that went back starts the window over.
+	if r = sample(1032, "cpu  250 0 150 4200 300 0 0 0 0 0\n"); r.IOWait != -1 {
 		t.Fatalf("iowait went back, read %+v", r)
 	}
-	// Counters that went back (a reset) say nothing.
-	put("proc/stat", "cpu  1 0 1 1 1 0 0 0\n")
-	if r = p.Read(); r.IOWait != -1 {
+	if r = sample(1034, "cpu  250 0 150 5100 400 0 0 0 0 0\n"); r.IOWait != 10 {
+		t.Fatalf("read after the restart %+v", r)
+	}
+	// So do counters that went back (a reset), and an unreadable file.
+	if r = sample(1036, "cpu  1 0 1 1 1 0 0 0\n"); r.IOWait != -1 {
 		t.Fatalf("reset read %+v", r)
+	}
+	if r = sample(1038, "cpu  1 0 1 101 1 0 0 0\n"); r.IOWait != 0 {
+		t.Fatalf("read after the reset %+v", r)
+	}
+	if r = sample(1040, "garbage\n"); r.IOWait != -1 {
+		t.Fatalf("unreadable stat %+v", r)
+	}
+	// No time between samples says nothing.
+	sample(1042, "cpu  1 0 1 101 1 0 0 0\n")
+	if r = sample(1043, ""); r.IOWait != -1 {
+		t.Fatalf("same counters read %+v", r)
 	}
 	for _, online := range []string{"", "x", "3-1", "1-x"} {
 		put("sys/devices/system/cpu/online", online)
@@ -159,7 +194,8 @@ func TestProcResources(t *testing.T) {
 	}
 
 	// Nothing to read: the gate has nothing to go on but the cap.
-	gone := &procResources{root: filepath.Join(root, "none"), dir: filepath.Join(root, "none")}
+	gone := &procResources{root: filepath.Join(root, "none"), dir: filepath.Join(root, "none"), now: time.Now}
+	gone.Sample()
 	if r := gone.Read(); r.Load1 != -1 || r.CPUs != 0 || r.MemAvail != -1 || r.IOWait != -1 || DefaultGate.Hold(r) != "" {
 		t.Fatalf("unreadable /proc: %+v", r)
 	}
@@ -168,11 +204,100 @@ func TestProcResources(t *testing.T) {
 	}
 }
 
-// fakeRes is a host whose sample a test sets, counting reads.
+// In a cgroup v2 container the reader takes the lower of the machine's
+// CPUs and the cgroup's quota, and the lower of MemAvailable and the room
+// left under memory.max, counting inactive_file as free. A cgroup without
+// a limit, or files it can't read, leave the /proc values.
+func TestCgroupResources(t *testing.T) {
+	root := t.TempDir()
+	put := putter(t, root)
+	put("proc/loadavg", "20.0 20.0 20.0 1/1 1\n")
+	put("sys/devices/system/cpu/online", "0-95\n")
+	put("proc/meminfo", fmt.Sprintf("MemAvailable: %d kB\n", 268<<20))
+	put("proc/self/cgroup", "0::/kernel\n")
+	cg := "sys/fs/cgroup/kernel/"
+	put(cg+"cpu.max", "1500000 100000\n")
+	put(cg+"memory.max", fmt.Sprint(56*gib))
+	put(cg+"memory.current", fmt.Sprint(50*gib))
+	put(cg+"memory.stat", fmt.Sprintf("anon 1\ninactive_file %d\nactive_file 7\n", 4*gib))
+	p := &procResources{root: root, dir: root, now: time.Now}
+	read := func() Resources { t.Helper(); return p.Read() }
+	if r := read(); r.CPUs != 15 || r.MemAvail != 10*gib {
+		t.Fatalf("cgroup limits: %+v", r)
+	}
+	if h := DefaultGate.Hold(read()); h != "load 20.0 > 12.0" {
+		t.Fatalf("hold %q", h)
+	}
+	put(cg+"cpu.max", "150000 100000\n")
+	if r := read(); r.CPUs != 1.5 {
+		t.Fatalf("a fractional quota: %+v", r)
+	}
+	// A quota above the machine's CPUs, or none, leaves the machine's.
+	for _, max := range []string{"20000000 100000", "max 100000", "x 100000", "0 100000", "100000 0", "100000"} {
+		put(cg+"cpu.max", max)
+		if r := read(); r.CPUs != 96 {
+			t.Errorf("cpu.max %q: %+v", max, r)
+		}
+	}
+	// Page cache over what's in use leaves the whole limit.
+	put(cg+"memory.stat", fmt.Sprintf("inactive_file %d\n", 60*gib))
+	if r := read(); r.MemAvail != 56*gib {
+		t.Fatalf("cache over use: %+v", r)
+	}
+	// Use over the limit leaves nothing.
+	put(cg+"memory.stat", "inactive_file 0\n")
+	put(cg+"memory.current", fmt.Sprint(57*gib))
+	if r := read(); r.MemAvail != 0 {
+		t.Fatalf("use over the limit: %+v", r)
+	}
+	// More room under the limit than the machine has leaves MemAvailable.
+	put(cg+"memory.max", fmt.Sprint(1024*gib))
+	put(cg+"memory.current", fmt.Sprint(1*gib))
+	if r := read(); r.MemAvail != 268*gib {
+		t.Fatalf("a roomy limit: %+v", r)
+	}
+	// The cgroup's room counts even when MemAvailable can't be read.
+	put("proc/meminfo", "")
+	if r := read(); r.MemAvail != 1023*gib {
+		t.Fatalf("no meminfo: %+v", r)
+	}
+	put("proc/meminfo", fmt.Sprintf("MemAvailable: %d kB\n", 268<<20))
+	for name, body := range map[string]string{"memory.max": "max", "memory.current": "x", "memory.stat": "anon 1\n"} {
+		old, _ := p.read(cg + name)
+		put(cg+name, body)
+		if r := read(); r.MemAvail != 268*gib {
+			t.Errorf("%s %q: %+v", name, body, r)
+		}
+		put(cg+name, old)
+	}
+	os.Remove(filepath.Join(root, cg+"memory.stat"))
+	if r := read(); r.MemAvail != 268*gib {
+		t.Errorf("no memory.stat: %+v", r)
+	}
+	// Outside a cgroup v2 hierarchy, only /proc counts.
+	for _, c := range []string{"1:cpu:/kernel\n", ""} {
+		put("proc/self/cgroup", c)
+		if r := read(); r.CPUs != 96 || r.MemAvail != 268*gib {
+			t.Errorf("cgroup %q: %+v", c, r)
+		}
+	}
+	os.Remove(filepath.Join(root, "proc/self/cgroup"))
+	if r := read(); r.CPUs != 96 || r.MemAvail != 268*gib {
+		t.Errorf("no /proc/self/cgroup: %+v", r)
+	}
+	// The root cgroup's files sit right under /sys/fs/cgroup.
+	put("proc/self/cgroup", "0::/\n")
+	put("sys/fs/cgroup/cpu.max", "400000 100000\n")
+	if r := read(); r.CPUs != 4 {
+		t.Errorf("root cgroup: %+v", r)
+	}
+}
+
+// fakeRes is a host whose sample a test sets, counting reads and samples.
 type fakeRes struct {
-	mu    sync.Mutex
-	r     Resources
-	reads int
+	mu             sync.Mutex
+	r              Resources
+	reads, samples int
 }
 
 func (f *fakeRes) Read() Resources {
@@ -180,6 +305,12 @@ func (f *fakeRes) Read() Resources {
 	defer f.mu.Unlock()
 	f.reads++
 	return f.r
+}
+
+func (f *fakeRes) Sample() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.samples++
 }
 
 func (f *fakeRes) set(load float64) {
@@ -194,17 +325,28 @@ func (f *fakeRes) count() int {
 	return f.reads
 }
 
-func gateEnv(t *testing.T, maxLive int, tweak func(*Config)) (*env, *fakeRes) {
+func gateEnvCaps(t *testing.T, caps adapter.Caps, maxLive int, tweak func(*Config)) (*env, *fakeRes) {
 	res := &fakeRes{}
 	res.set(1)
-	e := newEnv(t, hooked, func(c *Config) {
+	e := newEnv(t, caps, func(c *Config) {
 		c.MaxLive, c.Gate, c.Resources = maxLive, Gate{MaxLoad: 0.5}, res
+		// The stub's runs send no hooks, and these tests move the clock on
+		// by GateSettle at a time.
+		c.LaunchGrace = 1 << 30
 		if tweak != nil {
 			tweak(c)
 		}
 	})
 	return e, res
 }
+
+func gateEnv(t *testing.T, maxLive int, tweak func(*Config)) (*env, *fakeRes) {
+	return gateEnvCaps(t, hooked, maxLive, tweak)
+}
+
+// settle moves the clock past GateSettle, so the gate lets one more start
+// through.
+func (e *env) settle() { e.clk.Add(GateSettle) }
 
 func (e *env) hold() LaunchHold {
 	e.t.Helper()
@@ -230,9 +372,16 @@ func (e *env) view(id string) LaneView {
 	return LaneView{}
 }
 
+func (e *env) checking(id string) bool {
+	e.sv.checksMu.Lock()
+	defer e.sv.checksMu.Unlock()
+	return e.sv.checks[id] != nil
+}
+
 // A busy host holds queued lanes back below the cap, but never the first,
 // and the cap still holds once the host has room. The host is read at most
-// once a tick, and not at all while the cap holds.
+// once a tick, and not at all while the cap holds. It is sampled each
+// tick while the gate is on.
 func TestLaunchGate(t *testing.T) {
 	parallelForgeTest(t)
 	e, res := gateEnv(t, 3, nil)
@@ -260,22 +409,103 @@ func TestLaunchGate(t *testing.T) {
 	}
 
 	res.set(2) // at the limit
-	e.tick()
+	for i := 0; i < 2; i++ {
+		e.settle()
+		e.tick()
+	}
 	e.launches(3)
-	if n := res.count(); n != 2 {
-		t.Fatalf("%d host reads after two ticks, want 2", n)
+	if n := res.count(); n != 3 {
+		t.Fatalf("%d host reads after three ticks, want 3", n)
 	}
 	if h := e.hold(); h.Live != 3 || h.Held != "" || h.Text() != "cap reached (3/3 live)" {
 		t.Fatalf("hold %+v", h)
 	}
 	d := e.submit("d")
+	e.settle()
 	e.tick()
 	e.launches(3)
-	if n := res.count(); n != 2 {
+	if n := res.count(); n != 3 {
 		t.Fatalf("the host was read while the cap held: %d reads", n)
 	}
 	if v := e.view(d); v.Activity != "cap reached (3/3 live)" || v.LaunchHold != v.Activity {
 		t.Fatalf("view %+v", v)
+	}
+	samples := func() int { res.mu.Lock(); defer res.mu.Unlock(); return res.samples }
+	before := samples()
+	e.tickOnce()
+	e.tickOnce()
+	if n := samples() - before; n != 2 {
+		t.Fatalf("%d samples in two ticks, want 2", n)
+	}
+}
+
+// Open samples the host once, so the first tick has an I/O wait, and a
+// supervisor with the gate off never samples it.
+func TestGateSamplesFromOpen(t *testing.T) {
+	_, res := gateEnv(t, 3, nil)
+	if res.samples != 1 {
+		t.Fatalf("%d samples at Open, want 1", res.samples)
+	}
+	off := &fakeRes{}
+	e := newEnv(t, hooked, func(c *Config) { c.Resources = off })
+	e.tickOnce()
+	if off.samples != 0 || off.reads != 0 {
+		t.Fatalf("gate off: %d samples, %d reads", off.samples, off.reads)
+	}
+}
+
+// A burst of lanes on a host with room starts one at a time, a GateSettle
+// apart, so each start can show in the load before the next. The first,
+// with nothing running, starts at once.
+func TestLaunchGateSettles(t *testing.T) {
+	parallelForgeTest(t)
+	e, _ := gateEnv(t, 20, nil)
+	var ids []string
+	for i := 0; i < 10; i++ {
+		ids = append(ids, e.submit(fmt.Sprintf("task %d", i)))
+	}
+	e.tick()
+	e.launches(1)
+	e.tick()
+	e.launches(1)
+	if h := e.hold(); h.Text() != "held: "+settling {
+		t.Fatalf("hold %+v", h)
+	}
+	for _, id := range ids {
+		if l := e.lane(id); l.State == "queued" {
+			if v := e.view(id); v.Activity != "held: settling after the last start (one per 45s)" {
+				t.Fatalf("view %+v", v)
+			}
+			break
+		}
+	}
+	e.clk.Add(GateSettle - 1)
+	e.tick()
+	e.launches(1)
+	for n := 2; n <= 10; n++ {
+		e.clk.Add(1)
+		e.tick()
+		e.launches(n)
+		e.clk.Add(GateSettle - 1)
+		e.tick()
+		e.launches(n)
+	}
+	if h := e.hold(); h.Held != "" || h.Live != 10 {
+		t.Fatalf("hold %+v", h)
+	}
+}
+
+// With the gate off, a burst starts at once.
+func TestLaunchGateOffNoSettle(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, func(c *Config) { c.MaxLive = 5 })
+	for i := 0; i < 5; i++ {
+		e.submit(fmt.Sprintf("task %d", i))
+	}
+	e.tick()
+	e.launches(5)
+	if e.sv.lastStart != 0 {
+		t.Fatalf("lastStart %d with the gate off", e.sv.lastStart)
 	}
 }
 
@@ -288,6 +518,8 @@ func TestLaunchGateFallsBackToCap(t *testing.T) {
 	res.r = Unknown
 	res.mu.Unlock()
 	a, b, c := e.submit("a"), e.submit("b"), e.submit("c")
+	e.tick()
+	e.settle()
 	e.tick()
 	e.launches(2)
 	if h := e.hold(); h.Held != "" || h.Live != 2 || h.Text() != "cap reached (2/2 live)" {
@@ -334,6 +566,97 @@ func TestLaunchGateSparesPreparedLane(t *testing.T) {
 	e.want(b, "queued")
 }
 
+// A judge has a deadline, so the gate lets it launch on a busy host while
+// another lane runs.
+func TestLaunchGateSparesJudge(t *testing.T) {
+	parallelForgeTest(t)
+	e, res := gateEnvCaps(t, judgeCaps, 5, nil)
+	e.judgeTiers(map[string][]string{ClassWorkerQuestion: {"rule", "strong"}})
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	res.set(40)
+	other := e.submit("other")
+	e.hook(r1, adapter.HookBusy)
+	e.declare(r1, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API?", Options: []string{"v1", "v2"}})
+	e.tick()
+	e.tick()
+	e.want(id, "parked/decision")
+	if e.judgeRun(id+"-j1") == nil {
+		t.Fatal("the judge didn't launch on a busy host")
+	}
+	e.want(other, "queued")
+	if v := e.view(other); v.Activity != "held: load 40.0 > 2.0" {
+		t.Fatalf("view %+v", v)
+	}
+}
+
+// A queued lane that launch left waiting on its own run or skills says so,
+// not that it starts on the next pass.
+func TestLaunchHoldLaneWaits(t *testing.T) {
+	h := LaunchHold{Live: 1, Max: 3, Waits: map[string]string{"l1": "waiting for its run #2 to end"}}
+	if h.LaneText("l1") != "waiting for its run #2 to end" || h.LaneText("l2") != "" {
+		t.Fatalf("lane texts %q %q", h.LaneText("l1"), h.LaneText("l2"))
+	}
+	h.Live = 3
+	if h.LaneText("l1") != "waiting for its run #2 to end" || h.LaneText("l2") != "cap reached (3/3 live)" {
+		t.Fatalf("lane texts %q %q", h.LaneText("l1"), h.LaneText("l2"))
+	}
+}
+
+// launch records why it left a lane queued when its last run hasn't ended.
+func TestLaunchRecordsRunWait(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	id := e.submitQueued("a")
+	l := e.lane(id)
+	err := e.sv.S.Tx(func(tx *sql.Tx) error {
+		r := &store.Run{LaneID: id, Incarnation: 1, Token: "t", Phase: store.PhaseLaunching, StartedAt: e.clk.Now()}
+		if err := store.InsertRun(tx, r); err != nil {
+			return err
+		}
+		l.CurrentRunID = r.ID
+		return store.SaveLane(tx, l, e.clk.Now())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.launches(0)
+	if v := e.view(id); v.Activity != "waiting for its run #1 to end" {
+		t.Fatalf("view %+v, hold %+v", v, e.hold())
+	}
+}
+
+// A queued lane in backoff and a verifying lane past its checks don't take
+// the launch hold's words.
+func TestNoteQueuedGuards(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	id := e.submitQueued("a")
+	b, _ := json.Marshal(LaunchHold{Live: 3, Max: 3, Checks: []string{id}, ChecksHeld: "load 9.0 > 2.0"})
+	if err := store.SetMeta(e.sv.S.DB, store.LaunchHoldMeta, fmt.Sprintf("%d:%s", e.sv.epoch, b)); err != nil {
+		t.Fatal(err)
+	}
+	now := e.clk.Now()
+	v := LaneView{Lane: store.Lane{ID: id, State: "queued", NotBefore: now + 60}}
+	if err := v.NoteQueued(e.sv.S.DB, now); err != nil || v.LaunchHold != "" || v.Activity != "" {
+		t.Fatalf("lane in backoff: %+v %v", v, err)
+	}
+	v = LaneView{Lane: store.Lane{ID: id, State: "queued", NotBefore: now}}
+	if err := v.NoteQueued(e.sv.S.DB, now); err != nil || v.LaunchHold != "cap reached (3/3 live)" {
+		t.Fatalf("lane due now: %+v %v", v, err)
+	}
+	v = LaneView{Lane: store.Lane{ID: id, State: "verifying", VerifyStep: StepReview}, Activity: "in review"}
+	if err := v.NoteQueued(e.sv.S.DB, now); err != nil || v.LaunchHold != "" || v.Activity != "in review" {
+		t.Fatalf("lane in review: %+v %v", v, err)
+	}
+	v = LaneView{Lane: store.Lane{ID: id, State: "verifying", VerifyStep: StepChecks}, Activity: "running checks"}
+	if err := v.NoteQueued(e.sv.S.DB, now); err != nil || v.Activity != "checks held: load 9.0 > 2.0" {
+		t.Fatalf("lane at checks: %+v %v", v, err)
+	}
+}
+
 // A verifying lane's worker has ended, so it holds no launch slot, but its
 // checks load the host. The gate holds them back while anything else runs,
 // and the lane says so.
@@ -343,10 +666,12 @@ func TestChecksGate(t *testing.T) {
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"true"}})
 	a, b := e.submit("a"), e.submit("b")
 	e.tick()
-	runs := e.launches(2)
+	e.settle()
+	e.tick()
+	e.launches(2)
 	ra := e.ad.Launches()[0]
 	if ra.Spec.LaneID != a {
-		ra = runs
+		ra = e.ad.Launches()[1]
 	}
 	res.set(40)
 	e.commit(ra, "a.txt")
@@ -358,7 +683,7 @@ func TestChecksGate(t *testing.T) {
 	if err != nil || len(unended) != 1 || unended[0].LaneID != b {
 		t.Fatalf("unended runs %+v: %v", unended, err)
 	}
-	if e.sv.checks[a] != nil {
+	if e.checking(a) {
 		t.Fatal("checks started on a busy host while lane b runs")
 	}
 	h := e.hold()
@@ -373,11 +698,9 @@ func TestChecksGate(t *testing.T) {
 	}
 
 	res.set(1)
+	e.settle()
 	e.tick()
-	e.sv.checksMu.Lock()
-	started := e.sv.checks[a] != nil
-	e.sv.checksMu.Unlock()
-	if !started {
+	if !e.checking(a) {
 		t.Fatal("checks didn't start once the host had room")
 	}
 	if h := e.hold(); h.ChecksText(a) != "" {
@@ -387,6 +710,46 @@ func TestChecksGate(t *testing.T) {
 		t.Fatalf("view %+v", v)
 	}
 	e.waitChecks()
+}
+
+// A worktree being made counts as busy for the checks gate too.
+func TestChecksGateCountsPreps(t *testing.T) {
+	e, res := gateEnv(t, 3, nil)
+	e.repoChecks(devlane.RepoConfig{Checks: []string{"true"}})
+	a := e.submit("a")
+	e.tick()
+	ra := e.launches(1)
+	e.sv.cfg.PrepWait = 10 * time.Millisecond
+	release := e.release()
+	e.sv.beforePrep = func(ctx context.Context, _ string) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	e.settle()
+	b := e.submitQueued("b")
+	e.tick()
+	if e.sv.preps[b] == nil {
+		t.Fatalf("b isn't being prepared: %v", e.sv.preps)
+	}
+	res.set(40)
+	e.commit(ra, "a.txt")
+	e.declare(ra, worker.Declaration{Kind: worker.Complete})
+	e.settle()
+	for i := 0; i < 3 && e.lane(a).State == "running"; i++ {
+		e.tick()
+	}
+	e.tick()
+	e.want(a, "verifying")
+	if e.checking(a) {
+		t.Fatal("checks started on a busy host while b's worktree is made")
+	}
+	if h := e.hold(); h.ChecksText(a) != "checks held: load 40.0 > 2.0" {
+		t.Fatalf("hold %+v", h)
+	}
+	e.unblock(release)
+	<-e.sv.preps[b].done
 }
 
 // With nothing else running, one lane's checks start however busy the
@@ -400,12 +763,15 @@ func TestChecksGateFirstFree(t *testing.T) {
 	t.Cleanup(func() { os.WriteFile(release, nil, 0o644) })
 	ids := []string{e.submit("a"), e.submit("b")}
 	e.tick()
+	e.settle()
+	e.tick()
 	e.launches(2)
 	res.set(40)
 	for _, r := range e.ad.Launches() {
 		e.commit(r, r.Spec.LaneID+".txt")
 		e.declare(r, worker.Declaration{Kind: worker.Complete})
 	}
+	e.settle()
 	for i := 0; i < 5 && (e.lane(ids[0]).State == "running" || e.lane(ids[1]).State == "running"); i++ {
 		e.tick()
 	}
@@ -420,6 +786,7 @@ func TestChecksGateFirstFree(t *testing.T) {
 		t.Fatalf("hold %+v", h)
 	}
 	c := e.submit("c")
+	e.settle()
 	e.tick()
 	e.want(c, "queued")
 	if v := e.view(c); v.Activity != "held: load 40.0 > 2.0" {
@@ -428,5 +795,43 @@ func TestChecksGateFirstFree(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	e.waitChecks()
+}
+
+// Checks wait out GateSettle after a launch like another launch would.
+func TestChecksGateSettles(t *testing.T) {
+	parallelForgeTest(t)
+	e, _ := gateEnv(t, 3, nil)
+	release := filepath.Join(e.tmp, "release")
+	e.repoChecks(devlane.RepoConfig{Checks: []string{"until [ -e " + release + " ]; do sleep 0.01; done"}})
+	t.Cleanup(func() { os.WriteFile(release, nil, 0o644) })
+	a, b := e.submit("a"), e.submit("b")
+	e.tick()
+	e.settle()
+	e.tick()
+	e.launches(2)
+	ra := e.ad.Launches()[0]
+	if ra.Spec.LaneID != a {
+		ra = e.ad.Launches()[1]
+	}
+	e.commit(ra, "a.txt")
+	e.declare(ra, worker.Declaration{Kind: worker.Complete})
+	for i := 0; i < 3 && e.lane(a).State == "running"; i++ {
+		e.tick()
+	}
+	e.want(a, "verifying")
+	if e.checking(a) {
+		t.Fatal("checks started inside the settle window")
+	}
+	if h := e.hold(); h.ChecksText(a) != "checks held: "+settling {
+		t.Fatalf("hold %+v", h)
+	}
+	e.settle()
+	e.tick()
+	if !e.checking(a) {
+		t.Fatalf("checks didn't start after the window: %+v", e.hold())
+	}
+	e.want(b, "running")
+	os.WriteFile(release, nil, 0o644)
 	e.waitChecks()
 }

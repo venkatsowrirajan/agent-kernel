@@ -229,6 +229,9 @@ type Supervisor struct {
 	// gate is this tick's sample of the host, read at most once a tick;
 	// see hostShort. Touched only by the tick.
 	gate tickGate
+	// lastStart is when the gate last let a lane launch or its checks
+	// start, in unix seconds; see GateSettle.
+	lastStart int64
 	// originChecks caches verified repo renames. Deliveries read it off the
 	// tick, so originMu guards it.
 	originMu     sync.Mutex
@@ -409,6 +412,9 @@ func Open(cfg Config) (*Supervisor, error) {
 		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{}}
 	if sv.cfg.Resources == nil {
 		sv.cfg.Resources = NewProcResources(filepath.Join(cfg.Home, "worktrees"))
+	}
+	if sv.cfg.Gate.On() {
+		sv.cfg.Resources.Sample() // so the first tick has an I/O wait
 	}
 	sv.logf("leader epoch %d (pid %d)", epoch, o.PID)
 	// Publish the launch policy at once: the captain sees this leader from
@@ -650,6 +656,9 @@ func (sv *Supervisor) Tick() error {
 	}
 	sv.syncBrokers(runs)
 	sv.gate = tickGate{}
+	if sv.cfg.Gate.On() {
+		sv.cfg.Resources.Sample()
+	}
 	if _, err := sv.S.FireDueTimers(sv.now()); err != nil {
 		return err
 	}

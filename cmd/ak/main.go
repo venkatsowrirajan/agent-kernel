@@ -206,9 +206,10 @@ AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
 server starts),
 AK_LAUNCH_MAX_LOAD, AK_LAUNCH_MIN_MEM_GB, AK_LAUNCH_MIN_DISK_GB,
 AK_LAUNCH_MAX_IOWAIT (below the cap, a queued lane waits while the 1-minute
-load average is above 0.8 per CPU, MemAvailable is below 4 GiB, the worktrees'
-filesystem has under 5 GiB free, or I/O wait is above 50%; 0 turns a check off,
-and the first lane always starts),
+load average is above 0.8 per CPU, available memory is below 4 GiB, the
+worktrees' filesystem has under 5 GiB free, or I/O wait is above 50%, using a
+cgroup v2 container's limits where lower; 0 turns a check off, the first lane
+always starts, and past it one lane starts per 45s),
 AK_SESSION_BACKEND (tmux or hc), AK_BOARD_SOCKET (the tmux -L socket the board
 uses; default: your tmux server), AK_BOARD_TARGET (tmux or herdr, the target ak
 board on takes without -target), AK_BOARD_HC_SOCKET (the hc core the herdr board

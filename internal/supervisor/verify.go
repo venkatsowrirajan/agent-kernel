@@ -728,8 +728,8 @@ func (sv *Supervisor) startChecks() error {
 				}
 			}
 		}
-		if sv.gated(busy) != "" {
-			sv.gate.checks = append(sv.gate.checks, id)
+		if why := sv.gated(busy); why != "" {
+			sv.gate.checks, sv.gate.checksWhy = append(sv.gate.checks, id), why
 			continue
 		}
 		r, err := store.GetRun(sv.S.DB, want[id].CurrentRunID)
@@ -738,6 +738,7 @@ func (sv *Supervisor) startChecks() error {
 		}
 		sv.runChecks(want[id], filepath.Join(sv.runDir(id, r.Incarnation), devlane.CheckLog))
 		busy++
+		sv.started()
 	}
 	return nil
 }

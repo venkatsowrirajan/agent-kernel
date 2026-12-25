@@ -139,11 +139,13 @@ func queuedBlocker(q store.Q, l *store.Lane, now int64) (kind, text string, err 
 		return "slot", supervisor.PrepActivity(at, now), err
 	}
 	h, known, err := supervisor.ReadLaunchHold(q)
-	switch text := h.Text(); {
+	switch text := h.LaneText(l.ID); {
 	case err != nil:
 		return "", "", err
 	case strings.HasPrefix(text, "held: "):
 		return "resources", text, nil
+	case strings.HasPrefix(text, "waiting for "):
+		return "slot", text, nil
 	case text != "":
 		return "slot", "waiting for a worker slot: " + text, nil
 	case known:

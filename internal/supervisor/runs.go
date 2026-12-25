@@ -371,10 +371,7 @@ func (sv *Supervisor) launchQueued() error {
 		return err
 	}
 	pf := &preflight{sv: sv}
-	hold := LaunchHold{Checks: sv.gate.checks}
-	if hold.Checks != nil {
-		hold.ChecksHeld = sv.gate.short
-	}
+	hold := LaunchHold{Checks: sv.gate.checks, ChecksHeld: sv.gate.checksWhy}
 	// Checks load the host as much as a worker, so they count toward the
 	// gate's first free start, though not toward the cap.
 	checks := sv.runningChecks()
@@ -392,7 +389,9 @@ func (sv *Supervisor) launchQueued() error {
 		if lanes[i].NotBefore > sv.now() || !held && live >= sv.cfg.MaxLive {
 			continue
 		}
-		if short := sv.gated(live + checks); !held && short != "" {
+		// A judge has a deadline to meet, so the gate lets it through.
+		judge := lanes[i].Pack == lane.KindJudge
+		if short := sv.gated(live + checks); !held && !judge && short != "" {
 			hold.Held = short
 			continue
 		}
@@ -402,9 +401,11 @@ func (sv *Supervisor) launchQueued() error {
 		}
 		if ok && !held {
 			live++
+			sv.started()
 		}
 	}
 	if sv.runCtx().Err() == nil {
+		hold.Waits = pf.waits
 		hold.Live, hold.Max = live, sv.cfg.MaxLive
 		sv.noteLaunchHold(hold)
 	}
@@ -419,6 +420,16 @@ func (sv *Supervisor) launchQueued() error {
 type preflight struct {
 	sv  *Supervisor
 	got map[string]*harnessCheck // by adapter name
+	// waits are the lanes launch left queued on a wait of their own, and
+	// why, by lane id; see LaunchHold.Waits.
+	waits map[string]string
+}
+
+func (p *preflight) wait(id, why string) {
+	if p.waits == nil {
+		p.waits = map[string]string{}
+	}
+	p.waits[id] = why
 }
 
 type harnessCheck struct {
@@ -652,6 +663,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		}
 		if prev.Phase != store.PhaseExited {
 			sv.logf("lane %s: run %d has not ended; not launching", l.ID, prev.ID)
+			pf.wait(l.ID, fmt.Sprintf("waiting for its run #%d to end", prev.Incarnation))
 			return false, nil
 		}
 		if wait, err := sv.leftovers(l); err != nil || wait {
@@ -690,6 +702,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			return refuse(err.Error())
 		}
 		if wait {
+			pf.wait(l.ID, "waiting for its skills pack "+pack.version+" to clone")
 			return false, nil
 		}
 		spec.Skills, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", spec.RunDir)

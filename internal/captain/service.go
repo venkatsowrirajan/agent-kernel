@@ -579,8 +579,12 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 				"The lane holds a worker slot meanwhile and starts once it is ready; nothing to do."
 		}
 		switch {
+		case strings.HasPrefix(v.LaunchHold, "held: settling"):
+			return v.LaunchHold + ", so the last start shows in the load before the next; nothing to do."
 		case strings.HasPrefix(v.LaunchHold, "held: "):
 			return v.LaunchHold + ", so the kernel starts no more workers until the host has room; nothing to do."
+		case strings.HasPrefix(v.LaunchHold, "waiting for "):
+			return "the lane is " + v.LaunchHold + ", and the kernel launches it then; nothing to do."
 		case v.LaunchHold != "":
 			return v.LaunchHold + "; the lane starts once a running lane ends. Nothing to do."
 		case v.LaunchKnown:

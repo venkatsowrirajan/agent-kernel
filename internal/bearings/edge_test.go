@@ -189,6 +189,8 @@ func TestQueuedBlockerLaunchHold(t *testing.T) {
 	want("resources", "held: disk 1.0 GiB free < 5.0 GiB")
 	set(supervisor.LaunchHold{Live: 2, Max: 4}, epoch)
 	want("slot", "a worker slot is free; it starts on the next pass")
+	set(supervisor.LaunchHold{Live: 4, Max: 4, Waits: map[string]string{"l1": "waiting for its skills pack v1 to clone"}}, epoch)
+	want("slot", "waiting for its skills pack v1 to clone")
 	set(supervisor.LaunchHold{Live: 4, Max: 4}, epoch-1) // an earlier leader's
 	want("slot", "waiting for a worker slot")
 	l.NotBefore = clock + 60
