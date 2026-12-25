@@ -13,6 +13,8 @@ const (
 	Low     = "low"
 	Medium  = "medium"
 	High    = "high"
+	// Neutral is a merge card's risk: the dashboard never carries it out.
+	Neutral = "neutral"
 )
 
 // Bar is low, medium, high or unknown, with a one-line reason in kernel words.
@@ -50,6 +52,11 @@ const (
 	ActRevise   = "revise"
 	ActForget   = "forget"
 	ActRedrive  = "redrive" // redriving any other event
+
+	// Memory actions phase 5 offers, rated now so every action has a row.
+	ActConfirmNote       = "confirm_note"        // your own note
+	ActRestoreNote       = "restore_note"        // your own note
+	ActRestoreWorkerNote = "restore_worker_note" // a worker's note
 )
 
 // riskTable is the only source of risk: never a model or a worker. Each row
@@ -78,6 +85,7 @@ var riskTable = []struct {
 		ActFail:              "ends the lane as failed",
 		ActRetry:             "starts another full run",
 		ActConfirmWorkerNote: "puts a worker's words in every later brief in that repo",
+		ActRestoreWorkerNote: "puts a worker's words back on the path to every later brief in that repo",
 	}},
 	{Low, "reversible bookkeeping", map[string]string{
 		ActPause:    "reversible: resume picks it up",
@@ -88,6 +96,9 @@ var riskTable = []struct {
 		ActRevise:   "reversible: edits your own copy of the note",
 		ActForget:   "reversible: archives the note, which restore brings back",
 		ActRedrive:  "sends again an event that neither pushes nor posts",
+
+		ActConfirmNote: "reversible: marks your own note as still true",
+		ActRestoreNote: "reversible: brings your own note back, and forget archives it again",
 	}},
 }
 
@@ -119,12 +130,17 @@ func delivers(kind string) bool {
 
 // evidence is what the kernel has stored about a lane's current head.
 type evidence struct {
-	head     string
-	checked  bool // local checks passed on head, with the commands the lane runs now
-	approved bool // the reviewer approved head and no blocking finding is open
-	blocking bool // an open blocking finding on head
-	pr       bool
-	forge    supervisor.PREvidence
+	head         string
+	checked      bool // local checks passed on head, with the commands the lane runs now
+	checksFailed bool // the lane's last checks failed on head
+	approved     bool // the kernel's reviewer approved head and no blocking finding is open
+	blocking     bool // an open blocking finding on head
+	// prReviewClean is the latest review-pr PR review of head coming back
+	// with no blocking or should-fix finding. Nothing records those reviews
+	// per head yet, so it stays false and no head reads high.
+	prReviewClean bool
+	pr            bool
+	forge         supervisor.PREvidence
 }
 
 // evidenceOf reads l's review rounds for head. checked says whether the
@@ -156,32 +172,48 @@ func evidenceOf(l *store.Lane, head string, checked bool) evidence {
 }
 
 // bar is the confidence the evidence gives the head: low for any evidence
-// against it, high only when every kind of evidence is for it.
+// against it, high only when checks passed, the latest review-pr review of
+// the head came back clean and its PR is green. The kernel's own reviewer
+// counts as evidence for, never as enough for high.
 func (e evidence) bar() Bar {
-	h := e.head[:min(7, len(e.head))]
-	var miss []string
-	for i, ok := range []bool{e.checked, e.approved, !e.pr || e.forge.Green} {
-		if !ok {
-			miss = append(miss, []string{"no checks passed", "no review approved it", "the PR isn't green"}[i])
-		}
-	}
+	h := short(e.head)
 	switch {
 	case e.head == "":
 		return Bar{Unknown, "no head to judge yet"}
 	case e.blocking:
 		return Bar{Low, "a blocking review finding is open on " + h}
+	case e.checksFailed:
+		return Bar{Low, "checks failed on " + h}
 	case e.forge.Failing:
 		return Bar{Low, "checks fail on the PR"}
 	case e.forge.ChangesAsked:
 		return Bar{Low, "a reviewer asked for changes on the PR"}
 	case e.forge.Conflict:
 		return Bar{Low, "the PR has merge conflicts"}
-	case len(miss) == 0:
-		return Bar{High, "checks passed and the reviewer approved " + h + ", and its PR is green if it has one"}
-	case e.checked || e.approved || e.forge.Green:
-		return Bar{Medium, "some evidence for " + h + " and none against, but " + strings.Join(miss, ", ")}
+	case e.checked && e.prReviewClean && e.pr && e.forge.Green:
+		return Bar{High, "checks passed, the review-pr review of " + h + " came back clean, and its PR is green"}
+	case !e.checked && !e.approved && !e.forge.Green:
+		return Bar{Unknown, "no checks, review or CI on record for " + h}
 	}
-	return Bar{Unknown, "no checks, review or CI on record for " + h}
+	var for_, miss []string
+	if e.checked {
+		for_ = append(for_, "checks passed on "+h)
+	} else {
+		miss = append(miss, "no checks passed")
+	}
+	if e.approved {
+		for_ = append(for_, "the kernel's reviewer approved it")
+	}
+	switch {
+	case !e.pr:
+		miss = append(miss, "with no PR there's no review-pr review")
+	case e.forge.Green:
+		for_ = append(for_, "the PR is green")
+		miss = append(miss, "no clean review-pr review of it yet")
+	default:
+		miss = append(miss, "no clean review-pr review of it yet", "the PR isn't green")
+	}
+	return Bar{Medium, strings.Join(for_, ", ") + ", but " + strings.Join(miss, ", ")}
 }
 
 // judged is what the judge's verdicts say about one decision.

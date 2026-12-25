@@ -55,6 +55,17 @@ func LastMove(q Q, laneID string) (int64, error) {
 	return id, err
 }
 
+// LastMoveAt is the id and time of the audit row of the lane's latest state
+// change, or zeros.
+func LastMoveAt(q Q, laneID string) (id, at int64, err error) {
+	err = q.QueryRow(`SELECT id, at FROM audit WHERE lane_id = ? AND before != after ORDER BY id DESC LIMIT 1`,
+		laneID).Scan(&id, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, at, err
+}
+
 // SinceMove returns the lane's audit rows with one of actions written after
 // its latest state change, oldest first.
 func SinceMove(q Q, laneID string, actions ...string) ([]AuditRow, error) {

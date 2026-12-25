@@ -9,14 +9,15 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // DataEvery is how often Run checks PRAGMA data_version, by default.
 const DataEvery = time.Second
 
-// StreamPing is how often /stream writes a comment line, so a proxy or the
-// browser doesn't close a quiet stream.
-const StreamPing = 25 * time.Second
+// StreamPing is how often /stream writes a comment line. Pages judge the
+// stream by it: reconnecting after 5 seconds without one, offline after 30.
+const StreamPing = 2 * time.Second
 
 // live is what the read path last saw. Server.mu guards it.
 type live struct {
@@ -118,7 +119,7 @@ func (s *Server) refresh(ctx context.Context, slow bool) {
 // pages. It skips what moves every second, like an idle worker's age. A
 // page that starts showing more of the snapshot must compare it here.
 func sameView(a, b *Snapshot) bool {
-	if a.Busy != b.Busy || len(a.Items) != len(b.Items) {
+	if a.Busy != b.Busy || len(a.Items) != len(b.Items) || !sameBeat(a.Heartbeat, b.Heartbeat) {
 		return false
 	}
 	for i := range a.Items {
@@ -127,6 +128,16 @@ func sameView(a, b *Snapshot) bool {
 		}
 	}
 	return reflect.DeepEqual(a.Decisions, b.Decisions)
+}
+
+// sameBeat compares what the status strip shows of two heartbeats: the
+// tick's time and whether its age reads in time, late or stuck. A
+// supervisor that stops writing goes late and stuck by the clock alone.
+func sameBeat(a, b *supervisor.Heartbeat) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.LastTick == b.LastTick && a.Ticked == b.Ticked && tickState(a) == tickState(b)
 }
 
 // readFailed drops the handles, so the next slow refresh opens ak.db

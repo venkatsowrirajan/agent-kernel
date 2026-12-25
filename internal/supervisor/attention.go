@@ -346,22 +346,35 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 }
 
 // stalled reports whether a lane cannot move until a dead event it waits on
-// is redriven: its delivery, checks or review result, the exit of its current run, the launch check of
-// a run with no hook yet, or the idle check of a worker that is still idle.
-// The dead item covers it. Any other dead event leaves the lane working.
+// is redriven. The dead item covers it. Any other dead event leaves the lane
+// working.
 func stalled(v *LaneView) bool {
-	for _, e := range v.Dead {
-		if e.RunID != v.CurrentRunID {
-			continue
-		}
-		switch {
-		case (e.Type == "kernel.deliver" || e.Type == "kernel.checked" || e.Type == "kernel.reviewed") &&
-			lane.State(v.State) == lane.Verifying,
-			e.Type == "kernel.run_exited" && lane.State(v.State) == lane.Running,
-			e.Type == "timer.launch_grace" && lane.State(v.State) == lane.Running && v.Run != nil && v.Run.LastHookAt == 0,
-			e.Type == "timer.idle_check" && lane.State(v.State) == lane.Running && idleCheckFor(&e, v.Run):
+	for i := range v.Dead {
+		if Stalls(v, &v.Dead[i]) {
 			return true
 		}
+	}
+	return false
+}
+
+// Stalls reports whether dead event e holds lane v until it is redriven: its
+// delivery, checks or review result, the exit of its current run, the launch
+// check of a run with no hook yet, or the idle check of a worker that is
+// still idle. Only events from the lane's current run count.
+func Stalls(v *LaneView, e *store.Event) bool {
+	if v == nil || e.RunID != v.CurrentRunID {
+		return false
+	}
+	s := lane.State(v.State)
+	switch e.Type {
+	case "kernel.deliver", "kernel.checked", "kernel.reviewed":
+		return s == lane.Verifying
+	case "kernel.run_exited":
+		return s == lane.Running
+	case "timer.launch_grace":
+		return s == lane.Running && v.Run != nil && v.Run.LastHookAt == 0
+	case "timer.idle_check":
+		return s == lane.Running && idleCheckFor(e, v.Run)
 	}
 	return false
 }

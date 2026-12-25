@@ -63,7 +63,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	ds, err := decisions(q, items)
+	ds, err := decisions(q, items, now)
 	if err != nil {
 		return nil, err
 	}

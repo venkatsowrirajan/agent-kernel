@@ -4,6 +4,8 @@ import (
 	"html/template"
 	"io/fs"
 	"strings"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Tab is one tab in the header. Page names its template.
@@ -36,6 +38,51 @@ type View struct {
 	Gen    uint64    // the generation /stream compares against
 	Snap   *Snapshot // nil until the first read
 	Err    string    // why the page can't show fresh state, "" when it can
+}
+
+// Tick is what the status strip says of the supervisor.
+type Tick struct {
+	State string // "", "late", "stuck", "none" (no supervisor) or "unknown"
+	Text  string // before the age
+	At    int64  // what the age counts from, 0 for no age
+	After string // after the age
+}
+
+// Tick reads the leader poll and the heartbeat. A supervisor that records
+// no heartbeat reads "last tick unknown", never stuck.
+func (v View) Tick() Tick {
+	var hb *supervisor.Heartbeat
+	if v.Snap != nil {
+		hb = v.Snap.Heartbeat
+	}
+	switch st := tickState(hb); {
+	case !v.Leader && hb == nil:
+		return Tick{State: "none", Text: "no supervisor"}
+	case !v.Leader:
+		return Tick{State: "none", Text: "no supervisor · last tick ", At: hb.LastTick, After: " ago"}
+	case hb == nil:
+		return Tick{State: "unknown", Text: "supervisor · last tick unknown"}
+	case !hb.Ticked:
+		return Tick{State: st, Text: "supervisor · started ", At: hb.LastTick, After: " ago, no tick yet"}
+	case st == "stuck":
+		return Tick{State: st, Text: "supervisor stuck · last tick ", At: hb.LastTick, After: " ago"}
+	default:
+		return Tick{State: st, Text: "supervisor · last tick ", At: hb.LastTick, After: " ago"}
+	}
+}
+
+// tickState is "" for a heartbeat in time, "late" past half of StuckAfter
+// and "stuck" past it.
+func tickState(hb *supervisor.Heartbeat) string {
+	switch {
+	case hb == nil:
+		return ""
+	case hb.Stuck:
+		return "stuck"
+	case hb.AgeSeconds > hb.Limit/2:
+		return "late"
+	}
+	return ""
 }
 
 func (s *Server) view(t *Tab) View {
