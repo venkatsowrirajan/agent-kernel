@@ -109,9 +109,9 @@ func (f *factory) Finish(_ context.Context, l *store.Lane, c app.Completion) (ap
 	sv := f.sv
 	ev := &store.Event{ID: c.EventID, RunID: c.RunID, LaneID: l.ID}
 	// Infrastructure errors return as errors, so the event retries with
-	// backoff and goes dead for the captain to redrive. Both paths check
-	// origin off the tick, since reading it runs git and gh: a delivery in
-	// its job (deliver), and no change in originRead.
+	// backoff and goes dead for the captain to redrive. Both paths keep the
+	// gh check of a moved origin off the tick: a delivery in its job
+	// (deliver), and no change in originRead.
 	if !c.NoChange {
 		if l.VerifyStep != "" {
 			return app.Step{}, nil, reject("lane is waiting on its %s", l.VerifyStep)
@@ -121,7 +121,8 @@ func (f *factory) Finish(_ context.Context, l *store.Lane, c app.Completion) (ap
 		return sv.advance(ev, l, firstOf(c.Summary, l.Summary))
 	}
 	// The event goes dead, not the lane, so restoring the remote and
-	// redriving delivers without a new run. Origin is read off the tick.
+	// redriving delivers without a new run. A moved origin is checked off
+	// the tick.
 	if why, err := sv.originRead(c.EventID, l); err != nil {
 		return app.Step{}, nil, err
 	} else if why != "" {

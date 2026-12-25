@@ -522,7 +522,7 @@ func (sv *Supervisor) stopDeliveries(id string) {
 
 // stopWrites stops lane id's deliveries and thread writes, as stopDeliveries
 // does, and waits for them to end. It leaves the lane's origin checks
-// running, since they write nothing.
+// running, since they don't touch the worktree.
 func (sv *Supervisor) stopWrites(id string) {
 	for _, job := range sv.deliveries {
 		if job.lane == id && !job.originRead {

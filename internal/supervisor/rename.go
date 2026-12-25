@@ -121,15 +121,20 @@ type originResult struct {
 // It says nothing about origin, so the event fails and is retried.
 var errOriginStopped = errors.New("the origin check was stopped before it ended")
 
-// originRead runs originMoved for event evID's lane l off the tick, so a slow
-// or hung gh holds up only that event. Reading origin runs git, and checking
-// a move runs gh. The check runs in a deliverJob, which stopDeliveries cuts
-// short, so a cancel or discard of the lane doesn't wait it out. Until the
-// job ends originRead returns errDelivering, and the event comes back here
-// when it does. It then returns why origin moved, as originMoved does, and
-// sets l's origin to what a verified rename saved.
+// originRead runs originMoved for event evID's lane l, keeping its gh check
+// off the tick, so a slow or hung gh holds up only that event. An origin
+// that hasn't moved answers at once: reading the remotes is local git, as
+// the rest of a cleanup or no-change completion already runs on the tick.
+// A moved one is checked in a deliverJob, which stopDeliveries cuts short,
+// so a cancel or discard of the lane doesn't wait it out. Until the job ends
+// originRead returns errDelivering, and the event comes back here when it
+// does. It then returns why origin moved, as originMoved does, and sets l's
+// origin to what a verified rename saved.
 func (sv *Supervisor) originRead(evID int64, l *store.Lane) (string, error) {
 	job := sv.deliveries[evID]
+	if job == nil && devlane.OriginMoved(l) == "" {
+		return "", nil
+	}
 	if job == nil {
 		ctx, cancel := context.WithCancel(sv.runCtx())
 		job = &deliverJob{lane: l.ID, originRead: true, cancel: cancel, done: make(chan struct{})}

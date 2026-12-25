@@ -1083,8 +1083,8 @@ func leftBehind(effs []store.Effect, branch string) string {
 // cleanWorktree removes a finished lane's worktree once the guards show
 // nothing in it would be lost, for the captain's cleanup and the kernel's
 // after a merge, in event evID. A refusal comes back as a reject;
-// l.WorktreeState says whether there was a worktree. Origin is read off the
-// tick, so until that read ends it returns errDelivering.
+// l.WorktreeState says whether there was a worktree. A moved origin is
+// checked off the tick, so until that check ends it returns errDelivering.
 func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 	if HasWorktree(l) {
 		l.WorktreeState = "present"

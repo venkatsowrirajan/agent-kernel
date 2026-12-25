@@ -93,14 +93,6 @@ func TestBasePRLookupDoesNotBlockAnotherLane(t *testing.T) {
 		t.Fatal("base PR lookup blocked the supervisor tick")
 	}
 	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "No change needed"})
-	// The completion reads origin off the tick, while the lookup still
-	// holds its own job.
-	e.tickOnce()
-	for _, j := range e.sv.deliveries {
-		if j.lane == first {
-			<-j.done
-		}
-	}
 	e.tickOnce()
 	e.want(first, "done")
 }

@@ -70,9 +70,9 @@ func quickTick(t *testing.T, e *env, what string) {
 	}
 }
 
-// A no-change completion reads origin off the tick: a hung gh holds up no
-// tick, and a cancel stops the read. A cleanup then reads origin off the tick
-// too, and finishes once gh answers.
+// A no-change completion checks a moved origin off the tick: a hung gh
+// holds up no tick, and a cancel stops the check. A cleanup then checks it
+// off the tick too, and finishes once gh answers.
 func TestNoChangeAndCleanupReadOriginOffTick(t *testing.T) {
 	e := newEnv(t, hooked, nil)
 	id := e.submit("task")
