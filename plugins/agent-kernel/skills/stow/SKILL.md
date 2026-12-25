@@ -88,7 +88,9 @@ session's evidence, not only the ones a new finding routes to:
   confirms it. If pinned notes would take most of the scope's budget, propose
   merging or shortening first, then the pin. Ask about each note's pin once
   per conversation, and never propose it again for a note the user declined
-  to pin earlier in this conversation.
+  to pin earlier in this conversation. If the user declines the pin, or
+  declined it earlier in this conversation, propose the plain `confirm_memory`
+  the note would otherwise get.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
   skill: propose `revise_memory` to a one-line pointer. A user note is never
@@ -121,8 +123,8 @@ note is not a retier for length.
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
 | Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note (not a captain note) whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
-| Captain note that isn't pinned or perishable, active or an unreviewed worker note the user accepted in chat | `confirm_memory` with its id and `tier: pinned`, which also reinforces or confirms it |
-| Unreviewed worker note the user accepted in chat, other than a captain note | `confirm_memory` with its id |
+| Captain note that isn't pinned or perishable and whose pin the user hasn't declined in this conversation, active or an unreviewed worker note the user accepted in chat | `confirm_memory` with its id and `tier: pinned`, which also reinforces or confirms it |
+| Unreviewed worker note the user accepted in chat, other than a captain note the pin row covers | `confirm_memory` with its id |
 | Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs (not a captain note) | `forget_memory` with its id and reason |
 | Situational note, or a scope near its budget, unless it is a captain note or an open todo or lane already relocates it | relocation `add_todo`, no blocker |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
@@ -181,7 +183,7 @@ lanes as part of stow.
 Check tool results. Report refusals, budget-driven archival and failed writes
 honestly, without a success-shaped fallback or a local notes file. Then give a
 receipt with one line per note or todo acted on, with its id and scope:
-`added`, `revised`, `confirmed`, `forgotten`, `todo added`, `todo done`, or
+`added`, `revised`, `confirmed`, `confirmed, pinned`, `forgotten`, `todo added`, `todo done`, or
 `relocation todo #T for note #N added (lane not started)`. Notes considered
 but left unchanged are counted per scope, not listed. Name skips and why.
 Do not repeat sensitive content.
