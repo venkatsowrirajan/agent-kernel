@@ -201,16 +201,20 @@ func TestRepoHarnessPreflight(t *testing.T) {
 
 func TestRepoChecksDiffLimit(t *testing.T) {
 	c, s, _, _, repo := repoKit(t)
-	c.ok("repo_checks", map[string]any{"repo": repo}, "diff limit: 1000 changed lines")
+	c.ok("repo_checks", map[string]any{"repo": repo}, "not counted (the default lockfiles): go.sum, go.work.sum, package-lock.json")
 	c.ok("repo_checks", map[string]any{"repo": repo, "diff_limit": 300, "diff_exclude": []string{"go.sum", "vendor/**"}},
 		"not counted: go.sum, vendor/**")
 	if out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "diff_limit": -1}); !isErr || !strings.Contains(out, "diff_limit") {
 		t.Fatalf("negative limit accepted: %s", out)
 	}
-	// Omitted fields keep their values; an empty list clears the globs.
+	c.ok("repo_checks", map[string]any{"repo": repo, "diff_exclude": []string{"default", "*.gen.go"}},
+		"not counted: go.sum, go.work.sum, package-lock.json")
+	c.ok("repo_checks", map[string]any{"repo": repo}, "flake.lock, *.gen.go")
+	// Omitted fields keep their values; an empty list counts every path.
 	c.ok("repo_checks", map[string]any{"repo": repo, "diff_exclude": []string{}}, "diff limit: 300 changed lines")
+	c.ok("repo_checks", map[string]any{"repo": repo}, "every path counts")
 	rc, err := devlane.LoadRepoConfig(s.DB, repo)
-	if err != nil || rc.DiffLines != 300 || rc.DiffExclude != nil {
+	if err != nil || rc.DiffLines != 300 || rc.DiffExclude == nil || len(rc.DiffExcludes()) != 0 {
 		t.Fatalf("settings %+v %v", rc, err)
 	}
 }

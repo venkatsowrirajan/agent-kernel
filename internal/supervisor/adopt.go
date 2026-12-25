@@ -144,8 +144,27 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		OriginURL: fetch, PushURL: push, CreatedAt: sv.now(), Harness: c.Harness,
 		Model: c.Model, ReasoningEffort: c.ReasoningEffort,
 		FollowSeen: (devlane.FollowSeen{Adopted: true}).Encode()}
-	if err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, pr.HeadRefOid); err != nil {
+	if err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, l.BaseBranch, pr.HeadRefOid); err != nil {
 		return outcome{}, err
+	}
+	// A PR already over the limit when adopted has its size allowed, so its
+	// first follow-up round doesn't park on the diff size question. It asks
+	// again only past 1.5 times that. One within the limit gets no allowance
+	// and is gated like any lane. A failed measurement fails the event, and
+	// the adoption is retried.
+	size, err := sv.sizeGate(ctx, l, pr.HeadRefOid)
+	if err != nil {
+		// No lane row holds the new worktree, so remove it, or it would keep
+		// the PR's branch checked out and refuse every later adoption. The
+		// local branch stays: it is the PR's.
+		if rmErr := devlane.RemoveWorktree(root, l.Worktree, "", false); rmErr != nil {
+			return outcome{}, fmt.Errorf("%w; removing the new worktree also failed: %v", err, rmErr)
+		}
+		return outcome{}, err
+	}
+	sizeResult := "within limit"
+	if size.Lines > size.Limit {
+		l.SizeGate.Allowed, sizeResult = size.Lines, "allowed as adopted"
 	}
 	return outcome{fmt.Sprintf("lane %s follows %s on its own branch %s. Its description is the accepted intent",
 		l.ID, l.PRURL, l.Branch), func(tx *sql.Tx) error {
@@ -159,6 +178,9 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		if err := store.FinishEffect(tx, sv.now(), e.ID, "done", pr.HeadRefOid, pr.URL); err != nil {
 			return err
 		}
-		return sv.audit(tx, l, 0, ev.ID, "pr_adopted", l.PRURL)
+		if err := sv.audit(tx, l, 0, ev.ID, "pr_adopted", l.PRURL); err != nil {
+			return err
+		}
+		return sv.audit(tx, l, 0, ev.ID, "diff_size", sizeAudit(pr.HeadRefOid, size, sizeResult))
 	}}, nil
 }

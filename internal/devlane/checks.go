@@ -58,9 +58,10 @@ type RepoConfig struct {
 	ReplyAgeSeconds int64  `json:"reply_age_seconds,omitempty"`
 	// DiffLines is the most changed lines a lane delivers without asking the
 	// captain, 0 meaning DefaultDiffLimit. DiffExclude names paths that
-	// don't count (ExcludedPath).
+	// don't count (ExcludedPath): nil for DefaultDiffExclude, empty to count
+	// every path. omitzero keeps the two apart in the JSON.
 	DiffLines   int      `json:"diff_limit,omitempty"`
-	DiffExclude []string `json:"diff_exclude,omitempty"`
+	DiffExclude []string `json:"diff_exclude,omitzero"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -72,7 +73,7 @@ func (c RepoConfig) IsZero() bool {
 		c.FollowRounds == 0 && c.Account == "" && c.Harness == "" && c.Model == "" &&
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
-		c.DiffLines == 0 && len(c.DiffExclude) == 0
+		c.DiffLines == 0 && c.DiffExclude == nil
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say

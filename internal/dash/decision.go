@@ -285,7 +285,7 @@ func answerKind(answer string) string {
 	switch {
 	case answer == supervisor.SizeDeliver:
 		return ActDeliverAnyway
-	case answer == supervisor.SizeSplit:
+	case answer == supervisor.SizeSplit || answer == supervisor.SizeRevise:
 		return ActSplit
 	case answer == supervisor.ChecksWithout:
 		return ActDeliverNoCheck

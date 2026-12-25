@@ -28,7 +28,7 @@ type RepoChange struct {
 	PRReplies             string
 	ReplyAgeSeconds       *int64
 	DiffLimit             *int     // nil keeps it, 0 restores the default
-	DiffExclude           []string // nil keeps them, empty clears them
+	DiffExclude           []string // nil keeps them, empty counts every path
 }
 
 // RepoChecks shows a repo's check settings, after applying ch. The settings
@@ -184,8 +184,13 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			"back for review comments, failing checks and conflicts, at most %d rounds a PR\n", rc.MaxFollowRounds())
 	}
 	fmt.Fprintf(&b, "diff limit: %d changed lines against the base; a bigger delivery waits for your decision\n", rc.DiffLimit())
-	if len(rc.DiffExclude) > 0 {
-		fmt.Fprintf(&b, "  not counted: %s\n", strings.Join(rc.DiffExclude, ", "))
+	switch {
+	case rc.DiffExclude == nil:
+		fmt.Fprintf(&b, "  not counted (the default lockfiles): %s\n", strings.Join(devlane.DefaultDiffExclude, ", "))
+	case len(rc.DiffExclude) > 0:
+		fmt.Fprintf(&b, "  not counted: %s\n", strings.Join(rc.DiffExcludes(), ", "))
+	default:
+		b.WriteString("  every path counts\n")
 	}
 	if s.RepoFileErr != nil {
 		fmt.Fprintf(&b, "warning: %v\n", s.RepoFileErr)

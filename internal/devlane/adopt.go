@@ -63,13 +63,15 @@ func BranchWorktree(ctx context.Context, repo, branch string) (string, bool, err
 	return "", false, nil
 }
 
-// AdoptWorktree never resets an existing local branch.
-func AdoptWorktree(ctx context.Context, repo, path, branch, head string) error {
-	if !ValidBranch(branch) || head == "" {
+// AdoptWorktree never resets an existing local branch. It fetches base too,
+// for measuring the PR against it.
+func AdoptWorktree(ctx context.Context, repo, path, branch, base, head string) error {
+	if !ValidBranch(branch) || !ValidBranch(base) || head == "" {
 		return fmt.Errorf("PR has no valid head branch or commit")
 	}
 	if err := fetching(ctx, repo, func() error {
-		_, err := gitCtx(ctx, repo, "fetch", "--no-tags", "origin", "refs/heads/"+branch)
+		_, err := gitCtx(ctx, repo, "fetch", "--no-tags", "origin", "refs/heads/"+branch,
+			"+refs/heads/"+base+":refs/remotes/origin/"+base)
 		return err
 	}); err != nil {
 		return err

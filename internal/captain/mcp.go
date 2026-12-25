@@ -75,8 +75,8 @@ type RepoChecksArg struct {
 	FollowRounds          int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
 	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post fix and no_change replies after a verified push, resolving fix threads and leaving no_change threads open. ask: queue replies for approve_pr_replies. off: never post"`
 	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
-	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split. Default 1000; 0 restores the default, omission leaves it unchanged"`
-	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. Empty list clears them, omission leaves them unchanged"`
+	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split (revise on a PR follow-up round). Default 1000; 0 restores the default, omission leaves it unchanged"`
+	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. A list replaces the default lockfile globs (go.sum, package-lock.json, yarn.lock, Cargo.lock and the like), and the entry default stands for them. An empty list counts every path, omission leaves the setting unchanged"`
 }
 
 type FollowArg struct {
@@ -134,7 +134,7 @@ type AwayLaneArg struct {
 
 type AnswerArg struct {
 	Lane    string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
-	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway or split. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
+	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway, or split on a first delivery and revise on a PR follow-up round. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
 }
 
@@ -376,7 +376,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.Show(in.Lane))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
-		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway or split. When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
+		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway, or split (first delivery) or revise (PR follow-up round). When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req)}))
 		})
