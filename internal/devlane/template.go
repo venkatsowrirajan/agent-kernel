@@ -119,12 +119,19 @@ func prTemplateReasons(template, body string) []string {
 	return reasons
 }
 
+// prTemplateWritingText is the body's prose with the required template
+// heading lines blanked. It blanks them after finding the code, so a heading
+// line never changes where a fence starts or ends.
 func prTemplateWritingText(required []string, body string) (string, error) {
 	bodyProse, _, _, err := prTemplateProse(body)
 	if err != nil {
 		return "", fmt.Errorf("pr_body: %w", err)
 	}
-	lines := markdownLines(body)
+	prose, err := markdownProse(body)
+	if err != nil {
+		return "", fmt.Errorf("pr_body: %w", err)
+	}
+	lines := strings.Split(prose, "\n")
 	for i, line := range strings.Split(bodyProse, "\n") {
 		heading, ok, err := prTemplateHeading(line)
 		if err != nil {

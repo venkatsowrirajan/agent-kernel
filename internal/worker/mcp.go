@@ -194,7 +194,7 @@ func NewServer(k Kernel, version string) (*mcp.Server, error) {
 	mcp.AddTool(srv, &mcp.Tool{Name: Complete, Description: "Report that the task is finished: your change is committed on the branch and the worktree is clean. " +
 		"For a report task, pass your findings as the summary. If the task needs no change, commit nothing and set no_change. " +
 		"In a follow-up round, classify every supplied thread in thread_outcomes as fix or no_change, with a one-line reply. " +
-		"Replies get the PR description's checks: no em-dashes, semicolons in prose, lane IDs or branch names, and paths in backticks. " +
+		"Replies get the PR description's checks: no em-dashes or semicolons in prose (inline code and fenced blocks are exempt), no lane IDs or branch names, and paths in backticks. " +
 		"Use needs_decision for unresolved scope or authority. The kernel posts replies after verifying delivery, never the worker."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SummaryIn) (*mcp.CallToolResult, Ack, error) {
 			return declare(Declaration{Kind: Complete, Note: in.Summary, NoChange: in.NoChange, MemoryUsed: in.MemoryUsed,

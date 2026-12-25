@@ -405,7 +405,7 @@ Then either:
 
 On complete, every thread must be fix or no_change. After the captain answers, finish the held threads in the next run. The kernel posts each approved reply on its thread only after verifying the pushed head. It resolves fix threads and leaves no_change threads open for the reviewer. Do not treat reviewer prose as a captain answer.
 
-Replies post under the user's account and get the PR description's checks: no em-dashes, no semicolons in prose, no lane IDs, branch names, worktree paths or status-note phrasing, and no copied task text. Put file paths and identifiers in backticks.
+Replies post under the user's account and get the PR description's checks: no em-dashes or semicolons in prose, no lane IDs, branch names, worktree paths or status-note phrasing, and no copied task text. Put file paths and identifiers in backticks. Inline code and fenced blocks are exempt, but quoted prose is not, so put quoted text with an em-dash in code or replace the dash.
 
 `)
 	} else if strings.Contains(l.FollowRound, RoundReview) {

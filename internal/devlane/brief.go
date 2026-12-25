@@ -25,8 +25,8 @@ var afterComplete = map[string]string{
 const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, new code comments, commit messages, PR text, review " +
 	"findings and replies), use the write-like-me skill when available. Otherwise read $WRITE_LIKE_ME_RULES if set, or " +
 	"~/write-like-me.md. If neither is available, write plain, clear prose and go on. It changes how things are said, never " +
-	"what: keep every fact, citation and decision. Leave code, identifiers, commands, file:line references, quoted text " +
-	"and command output exactly as they are.\n\n"
+	"what: keep every fact, citation and decision. Leave code, identifiers, SHAs, commands, file:line references, quoted text, " +
+	"command output and error output exactly as they are.\n\n"
 
 // Brief is the prompt a worker starts with, written for the lane's kind.
 // answered carries the captain's answers to earlier questions, messages the
@@ -115,9 +115,9 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 		if modeOf(l) == DeliverPR {
 			b.WriteString(`## PR title and description
 
-Your complete call's pr_title and pr_body become the PR's title and description under the user's GitHub account. Write for reviewers, not the kernel, in the voice that Writing asks for. If neither skill nor rules file is available, follow the rules here.
+Your complete call's pr_title and pr_body become the PR's title and description under the user's GitHub account. Write for reviewers, not the kernel, in the voice that Writing asks for. The kernel checks the punctuation, internal-content and length rules below every time.
 
-Write simple, clear, crisp prose about what changed and why, then a "Testing Done" section listing the exact commands you ran. Do not start with "This PR..." or include internal agent information, lane IDs, branch names, worktree paths, Task or Brief headings, copied task text or your completion status. Do not use em-dashes or semicolons in prose. The title must fit 256 characters and the body must fit 65536 characters. The kernel uses your body exactly as written, with no footer.
+Write simple, clear, crisp prose about what changed and why, then a "Testing Done" section listing the exact commands you ran. Do not start with "This PR..." or include internal agent information, lane IDs, branch names, worktree paths, Task or Brief headings, copied task text or your completion status. Do not use em-dashes or semicolons in prose. Inline code and fenced blocks are exempt, but quoted prose is not, so put quoted text with an em-dash in code or replace the dash. The title must fit 256 characters and the body must fit 65536 characters. The kernel uses your body exactly as written, with no footer.
 
 Pass both fields with complete for an initial PR delivery. On a follow-up that changes code, you may pass both to update the PR after the push, or omit both to keep its description. A retry that omits both retains any PR text already submitted for that round. With no_change, omit both. A rejected description comes back like a failed check and uses the same retry budget.
 

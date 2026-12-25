@@ -17,11 +17,26 @@ var (
 	descriptionStatus = regexp.MustCompile(`(?mi)\bcommitted[ \t]+[0-9a-f]{7,40}[ \t]+on\b|\bworktree[ \t]+is[ \t]+clean\b|\bnothing[ \t]+pushed\b|^[ \t]*PR[ \t]+(?:title|description):|\bopened by agent-kernel\b`)
 )
 
+// internalDescriptionReasons finds internal agent content in a Markdown body
+// or reply outside its code. When the Markdown can't be parsed, the writing
+// check reports the error, and all of input counts as prose here.
 func internalDescriptionReasons(l *store.Lane, field, input string, requiredHeadings []string) []string {
 	prose, headings, err := markdownDescription(input)
 	if err != nil {
-		return []string{field + ": " + err.Error()}
+		prose, headings = input, nil
 	}
+	return internalProseReasons(l, field, prose, headings, requiredHeadings)
+}
+
+// internalTitleReasons is internalDescriptionReasons for a title, which GitHub
+// renders as text with inline code, so a leading fence or indent hides
+// nothing. Any Markdown heading the title would make still counts.
+func internalTitleReasons(l *store.Lane, title string) []string {
+	_, headings, _ := markdownDescription(title)
+	return internalProseReasons(l, "pr_title", withoutInlineCode(title), headings, nil)
+}
+
+func internalProseReasons(l *store.Lane, field, prose string, headings, requiredHeadings []string) []string {
 	var reasons []string
 	hasID := descriptionLaneID.MatchString(prose)
 	if l.ID != "" {
