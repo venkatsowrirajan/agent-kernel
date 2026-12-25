@@ -6,34 +6,49 @@
   <span class="sr" role="status">supervisor live</span>
 </header>
 <div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
-<main>
+<main class="deck">
 <div class="toolbar"><h1>Decisions</h1>
-  <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 9</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 3</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span></div>
+  <span class="filter" role="group" aria-label="Show"><button class="chip" aria-pressed="true">All 9</button><button class="chip" aria-pressed="false">Questions 1</button><button class="chip" aria-pressed="false">Failures 3</button><button class="chip" aria-pressed="false">PRs and reviews 4</button><button class="chip" aria-pressed="false">Memory 1</button></span>
+  <span class="aside fold" role="group" aria-label="Cards"><button data-all="open">Expand all</button><button data-all="close">Collapse all</button></span></div>
 
-<section class="group" aria-labelledby="g-block"><h2 id="g-block">Blocking a lane <span class="count">2<span class="sr"> cards</span></span></h2>
+<section class="group" aria-labelledby="g-block"><h2 id="g-block"><button class="gtog" aria-expanded="true" aria-controls="gb-block">Blocking a lane <span class="count">2<span class="sr"> cards</span></span></button></h2>
+<div id="gb-block">
 <p class="small">A lane waits on each of these. Longest blocked first.</p>
 <div class="grid">
 
-<article class="card blocking" id="question:4410" aria-labelledby="t-q1">
-  <div class="kind">Worker question · blocked 2h</div>
-  <h3 class="title" id="t-q1"><a href="lanes.html#lane">Corpus Lens: rebase onto upstream ownership</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l532ed4</a> · mai-data-pipelines · copilot · <a href="#">PR #12119</a> · 4 of 5 fix rounds used</div>
+<article class="card blocking dc" id="question:4410" aria-labelledby="t-q1">
+  <div class="sum">
+    <div class="kind">Worker question · blocked 2h</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b></span>
+    <h3 class="title" id="t-q1"><button class="tog" aria-expanded="true" aria-controls="x-q1">Corpus Lens: rebase onto upstream ownership</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l532ed4</a> · mai-data-pipelines · <a href="#">PR #12119</a></div>
+    <button class="primary go" data-open="q1-o1">Answer</button>
+  </div>
+  <div class="detail" id="x-q1">
+  <div class="meta">copilot · 4 of 5 fix rounds used</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> checks fail on the PR · CI red on 9b0e4d1 · <span class="read">PR read 2m ago</span></span>
   </div>
-  <blockquote class="untrusted" data-who="worker's question and options">Upstream 303be4c26e9 sets submitted_by_this_run from a timestamp. Our branch follows your earlier ruling: cancel only when the gateway returns this run's submitter. These are incompatible behaviors.<fieldset class="wopts"><legend class="sr">Your answer</legend><label class="wopt"><input type="radio" name="q1"><span class="num">1</span><span>Keep your ruling: exact submitter equality</span></label><label class="wopt"><input type="radio" name="q1"><span class="num">2</span><span>Take upstream's timestamp policy, drop our submitter code</span></label><label class="wopt"><input type="radio" name="q1"><span class="num">3</span><span>Keep both fields, cancel only on exact submitter</span></label></fieldset></blockquote>
+  <blockquote class="untrusted" data-who="worker's question and options">Upstream 303be4c26e9 sets submitted_by_this_run from a timestamp. Our branch follows your earlier ruling: cancel only when the gateway returns this run's submitter. These are incompatible behaviors.<fieldset class="wopts"><legend class="sr">Your answer</legend><label class="wopt"><input type="radio" name="q1" id="q1-o1"><span class="num">1</span><span>Keep your ruling: exact submitter equality</span></label><label class="wopt"><input type="radio" name="q1"><span class="num">2</span><span>Take upstream's timestamp policy, drop our submitter code</span></label><label class="wopt"><input type="radio" name="q1"><span class="num">3</span><span>Keep both fields, cancel only on exact submitter</span></label></fieldset></blockquote>
   <div class="bars every"><span class="lbl">The kernel's read, the same for every option <span class="badge src">worker's pick: 1, not pre-selected</span></span>
     <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> the answer steers the worker's next run</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> no evidence about this choice</span></div>
   <label class="lbl" for="q1-text">Your own answer, or a note with the option you picked (optional)</label>
   <textarea id="q1-text"></textarea>
   <div class="actions"><button class="primary">Answer</button><button>Send a note, don't answer</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  </div>
 </article>
 
-<article class="card blocking" id="dead:16612:1766562600" aria-labelledby="t-d2">
-  <div class="kind">Dead event · blocked 15m</div>
-  <h3 class="title" id="t-d2"><a href="lanes.html#lane">Move CheckCommand out of Send</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel · claude · verifying 23m · event 16612, <code>kernel.checked</code>, failed 3 times</div>
+<article class="card blocking dc" id="dead:16612:1766562600" aria-labelledby="t-d2">
+  <div class="sum">
+    <div class="kind">Dead event · blocked 15m</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b></span>
+    <h3 class="title" id="t-d2"><button class="tog" aria-expanded="true" aria-controls="x-d2">Move CheckCommand out of Send</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel</div>
+    <button class="go">Redrive</button>
+  </div>
+  <div class="detail" id="x-d2">
+  <div class="meta">claude · verifying 23m · event 16612, <code>kernel.checked</code>, failed 3 times</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> a steer changes the worker's direction</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
@@ -49,18 +64,26 @@
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> redrives kernel.checked: sends again an event that neither pushes nor posts</span></div></div><button>Redrive</button></li>
   </ul>
   <div class="actions"><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  </div>
 </article>
 
-</div></section>
+</div></div></section>
 
-<section class="group" aria-labelledby="g-ready"><h2 id="g-ready">Ready for you (PRs) <span class="count quiet">4<span class="sr"> cards</span></span></h2>
+<section class="group" aria-labelledby="g-ready"><h2 id="g-ready"><button class="gtog" aria-expanded="true" aria-controls="gb-ready">Ready for you (PRs) <span class="count quiet">4<span class="sr"> cards</span></span></button></h2>
+<div id="gb-ready">
 <p class="small">No lane waits on these, but each is yours to do. Longest waiting first.</p>
 <div class="grid">
 
-<article class="card" id="review:l2bfefd:9120" aria-labelledby="t-r2">
-  <div class="kind">Ready for review · following 1d</div>
-  <h3 class="title" id="t-r2"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · <span class="read stale">PR read failed 25m ago</span> · also has <a href="#dead:16588:1766562000">a dead reply</a></div>
+<article class="card dc" id="review:l2bfefd:9120" aria-labelledby="t-r2">
+  <div class="sum">
+    <div class="kind">Ready for review · following 1d</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
+    <h3 class="title" id="t-r2"><button class="tog" aria-expanded="true" aria-controls="x-r2">Fix the flaky upload test</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · <a href="#">PR #418</a></div>
+    <a class="btn go" href="#">Open PR<span class="sr"> #418</span></a>
+  </div>
+  <div class="detail" id="x-r2">
+  <div class="meta">copilot · <span class="read stale">PR read failed 25m ago</span> · also has <a href="#dead:16588:1766562000">a dead reply</a></div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2bfefd</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the last 3 PR reads failed</span>
@@ -75,13 +98,19 @@
     <li class="opt"><div class="body">Discard the lane
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2bfefd</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
   </ul>
-  <div class="actions"><a class="btn" href="#">Open PR #418</a></div>
+  </div>
 </article>
 
-<article class="card" id="review:l6b2d18:9004" aria-labelledby="t-r1">
-  <div class="kind">Ready for review · done 3h</div>
-  <h3 class="title" id="t-r1"><a href="lanes.html#lane">Document the board pane</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l6b2d18</a> · agent-kernel · claude · branch <code>ak/l6b2d18</code> · no PR · worktree present</div>
+<article class="card dc" id="review:l6b2d18:9004" aria-labelledby="t-r1">
+  <div class="sum">
+    <div class="kind">Ready for review · done 3h</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
+    <h3 class="title" id="t-r1"><button class="tog" aria-expanded="true" aria-controls="x-r1">Document the board pane</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l6b2d18</a> · agent-kernel · no PR</div>
+    <a class="btn go" href="lanes.html#lane">Open lane</a>
+  </div>
+  <div class="detail" id="x-r1">
+  <div class="meta">claude · branch <code>ak/l6b2d18</code> · worktree present</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l6b2d18</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-hi"><i></i><i></i><i></i></span><b>high</b> checks passed and the reviewer approved 5b1c9e0</span>
@@ -90,12 +119,19 @@
     <li class="opt"><div class="body">Discard the lane
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l6b2d18</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
   </ul>
+  </div>
 </article>
 
-<article class="card" id="review:l8a31f0:9077" aria-labelledby="t-r3">
-  <div class="kind">Ready for review · following 2h</div>
-  <h3 class="title" id="t-r3"><a href="lanes.html#lane">Name tmux sockets per home</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l8a31f0</a> · agent-kernel · copilot · <a href="#">PR #283</a> · head 7d01a9e · <span class="read">PR read 3m ago</span></div>
+<article class="card dc" id="review:l8a31f0:9077" aria-labelledby="t-r3">
+  <div class="sum">
+    <div class="kind">Ready for review · following 2h</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
+    <h3 class="title" id="t-r3"><button class="tog" aria-expanded="true" aria-controls="x-r3">Name tmux sockets per home</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l8a31f0</a> · agent-kernel · <a href="#">PR #283</a></div>
+    <a class="btn go" href="#">Open PR<span class="sr"> #283</span></a>
+  </div>
+  <div class="detail" id="x-r3">
+  <div class="meta">copilot · head 7d01a9e · <span class="read">PR read 3m ago</span></div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l8a31f0</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-md"><i></i><i></i><i></i></span><b>medium</b> some evidence for 7d01a9e and none against, but the PR isn't green · CI running</span>
@@ -110,13 +146,19 @@
     <li class="opt"><div class="body">Discard the lane
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l8a31f0</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
   </ul>
-  <div class="actions"><a class="btn" href="#">Open PR #283</a></div>
+  </div>
 </article>
 
-<article class="card" id="merge_ready:731" aria-labelledby="t-p1">
-  <div class="kind">PR ready to merge · ready 12m</div>
-  <h3 class="title" id="t-p1"><a href="lanes.html#lane">Record which captain session drives the kernel</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l493cdf</a> · agent-kernel · claude · <a href="#">PR #279</a> · +412 −38 · head 3f9c1e2</div>
+<article class="card dc" id="merge_ready:731" aria-labelledby="t-p1">
+  <div class="sum">
+    <div class="kind">PR ready to merge · ready 12m</div>
+    <span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>
+    <h3 class="title" id="t-p1"><button class="tog" aria-expanded="true" aria-controls="x-p1">Record which captain session drives the kernel</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l493cdf</a> · agent-kernel · <a href="#">PR #279</a></div>
+    <a class="btn primary go" href="#">Open PR<span class="sr"> #279</span></a>
+  </div>
+  <div class="detail" id="x-p1">
+  <div class="meta">claude · +412 −38 · head 3f9c1e2</div>
   <p class="small">Hypothetical: drawn on a done lane with follow off, which gets a PR review only if the PR review lane may run without following (c), and PR reads only with <code>judge.forge</code>. Under the recommended answers to (c) and (f) this card would sit on a following lane instead, and read the same apart from its meta line and a line saying "the kernel is still following this PR", as (b) recommends.</p>
   <div class="bars">
     <span class="bar flat"><span class="lbl">Risk</span>you merge on GitHub · outward-facing</span>
@@ -140,18 +182,26 @@
     <label class="lbl" for="p1-text">What the worker should change</label>
     <textarea id="p1-text"></textarea>
     <div class="actions"><button>Send back</button></div></details>
+  </div>
 </article>
 
-</div></section>
+</div></div></section>
 
-<section class="group" aria-labelledby="g-house"><h2 id="g-house">Housekeeping <span class="count quiet">3<span class="sr"> cards</span></span></h2>
+<section class="group" aria-labelledby="g-house"><h2 id="g-house"><button class="gtog" aria-expanded="true" aria-controls="gb-house">Housekeeping <span class="count quiet">3<span class="sr"> cards</span></span></button></h2>
+<div id="gb-house">
 <p class="small">Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red.</p>
 <div class="grid">
 
-<article class="card" id="failed:l2d6e7f:8812" aria-labelledby="t-f1">
-  <div class="kind">Failed lane · stopped by the kernel 40m</div>
-  <h3 class="title" id="t-f1"><a href="lanes.html#lane-failed">Migrate the loader to Arrow</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a> · mai-data-pipelines · codex · checks failed 3 times · no PR</div>
+<article class="card dc" id="failed:l2d6e7f:8812" aria-labelledby="t-f1">
+  <div class="sum">
+    <div class="kind">Failed lane · stopped by the kernel 40m</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
+    <h3 class="title" id="t-f1"><button class="tog" aria-expanded="true" aria-controls="x-f1">Migrate the loader to Arrow</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a> · mai-data-pipelines · no PR</div>
+    <button class="go" data-open="f1-retry">Retry…</button>
+  </div>
+  <div class="detail" id="x-f1">
+  <div class="meta">codex · checks failed 3 times</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2d6e7f</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> checks failed on 4c81f07</span>
@@ -161,7 +211,7 @@
 FAIL	mai/loader	1.84s</blockquote>
   <ul class="opts">
     <li class="opt"><div class="body">Retry
-      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts another full run</span></div></div><button>Retry</button></li>
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> starts another full run</span></div></div><button id="f1-retry">Retry</button></li>
     <li class="opt"><div class="body">Discard the lane
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2d6e7f</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
   </ul>
@@ -170,12 +220,19 @@ FAIL	mai/loader	1.84s</blockquote>
     <textarea id="f1-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
   <div class="actions"><a class="btn" href="lanes.html#lane-failed">Open lane</a></div>
+  </div>
 </article>
 
-<article class="card" id="dead:16588:1766562000" aria-labelledby="t-d1">
-  <div class="kind">Dead event · 25m · the lane keeps working</div>
-  <h3 class="title" id="t-d1"><a href="lanes.html#lane">Fix the flaky upload test</a></h3>
-  <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · copilot · <a href="#">PR #418</a> · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
+<article class="card dc" id="dead:16588:1766562000" aria-labelledby="t-d1">
+  <div class="sum">
+    <div class="kind">Dead event · 25m · the lane keeps working</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b></span>
+    <h3 class="title" id="t-d1"><button class="tog" aria-expanded="true" aria-controls="x-d1">Fix the flaky upload test</button></h3>
+    <div class="meta"><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo · <a href="#">PR #418</a></div>
+    <button class="danger go" data-open="d1-redrive">Redrive…</button>
+  </div>
+  <div class="detail" id="x-d1">
+  <div class="meta">copilot · event 16588, <code>kernel.thread_reply</code>, failed 3 times · <span class="read stale">PR read failed 25m ago</span></div>
   <p class="small">thread PRRT_kwDOM4aQ5c not posted. The lane doesn't wait on it, so this isn't red.</p>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span>
@@ -186,25 +243,31 @@ FAIL	mai/loader	1.84s</blockquote>
     <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
     <textarea id="d1-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><button class="danger">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  <div class="actions"><button class="danger" id="d1-redrive">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  </div>
 </article>
 
-
-
-<article class="card" id="memory:65" aria-labelledby="t-m1">
-  <div class="kind">Memory note from a worker · 5m</div>
-  <h3 class="title" id="t-m1">Note #65 for agent-kernel, unreviewed</h3>
-  <div class="meta">from <a class="lid" href="lanes.html#lane">lec22aa</a> · cites <span class="cite">internal/store/store.go:178</span>, which resolves on main · citations drawn for the look only, they wait for #276</div>
+<article class="card dc" id="memory:65" aria-labelledby="t-m1">
+  <div class="sum">
+    <div class="kind">Memory note from a worker · 5m</div>
+    <span class="bar risk"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b></span>
+    <h3 class="title" id="t-m1"><button class="tog" aria-expanded="true" aria-controls="x-m1">Note #65 for agent-kernel, unreviewed</button></h3>
+    <div class="meta">from <a class="lid" href="lanes.html#lane">lec22aa</a> · agent-kernel</div>
+    <button class="go" data-open="m1-confirm">Confirm…</button>
+  </div>
+  <div class="detail" id="x-m1">
+  <div class="meta">cites <span class="cite">internal/store/store.go:178</span>, which resolves on main · citations drawn for the look only, they wait for #276</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> puts a worker's words in every later brief in that repo</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing checks a note's text</span>
   </div>
   <blockquote class="untrusted" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
-  <div class="actions"><button>Confirm</button><button>Revise</button><button>Forget</button></div>
+  <div class="actions"><button id="m1-confirm">Confirm</button><button>Revise</button><button>Forget</button></div>
   <p class="note">Forget archives the note. Restore brings it back.</p>
+  </div>
 </article>
 
-</div></section>
+</div></div></section>
 
 <p class="note">Mock data. Risk comes from kernel rules only. Confidence comes from checks, CI, the reviewer and the judge, and reads "unknown" without them or when the PR read is stale or failed. Worker text is always quoted and labelled. Only a kernel or judge recommendation is ever pre-selected.</p>
 
@@ -348,4 +411,5 @@ FAIL	mai/loader	1.84s</blockquote>
 </div>
 </main>
 <footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>
+<script src="decisions.js"></script>
 </body></html>
