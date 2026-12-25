@@ -1448,4 +1448,31 @@ func TestAttentionWaitTimeout(t *testing.T) {
 	if _, _, code := ak(t, env, "", "attention", "-wait", "-bogus"); code != 2 {
 		t.Fatalf("a bad flag exited %d", code)
 	}
+
+	// A watch whose supervisor stops ends with an error within seconds,
+	// rather than sitting out its timeout.
+	w := exec.Command(os.Args[0], "attention", "-wait", "-captain", "-since", "1", "-timeout", "2m")
+	w.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
+	var wout, werr bytes.Buffer
+	w.Stdout, w.Stderr = &wout, &werr
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if err := os.Remove(supervisor.LockPath(home)); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		w.Process.Kill()
+		<-done
+		t.Fatalf("the watch outlived its supervisor by 30s\n%s%s", wout.String(), werr.String())
+	}
+	if code := w.ProcessState.ExitCode(); code != 1 || !strings.Contains(werr.String(), "the supervisor stopped") {
+		t.Fatalf("a watch whose supervisor stopped: code %d after %s, stderr %q", code, time.Since(start), werr.String())
+	}
 }

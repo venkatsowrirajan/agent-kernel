@@ -21,7 +21,11 @@ func (c *Service) Adopt(repo string, pr int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, ev, err := supervisor.Adopt(c.S, c.now(), cmd)
+	adopt := c.adopt
+	if adopt == nil {
+		adopt = supervisor.Adopt
+	}
+	id, ev, err := adopt(c.S, c.now(), cmd)
 	if err != nil {
 		return "", err
 	}
@@ -29,5 +33,5 @@ func (c *Service) Adopt(repo string, pr int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s\n%s\nlane %s. Watch as below for new questions and follow-up outcomes.\n%s", note, res, id, watchLine(cursor)), nil
+	return fmt.Sprintf("%s\n%s\nlane %s. Watch as below for new questions and follow-up outcomes.\n%s", note, res, id, c.watchLine(cursor)), nil
 }

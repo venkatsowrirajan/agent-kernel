@@ -3,6 +3,8 @@ package captain
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -412,6 +414,27 @@ func TestWatchFromBeforeSubmit(t *testing.T) {
 	if cursor := watchCursor(t, out); during == 0 || cursor >= during {
 		t.Fatalf("submit_task's watch starts at %d, not before the item %d recorded during the submit", cursor, during)
 	}
+	// The test's kernel home isn't ~/.agent-kernel, so the command names it.
+	if !strings.Contains(out, "`AK_HOME="+shellWord(home)+" ") {
+		t.Fatalf("the watch command doesn't name the home %s:\n%s", home, out)
+	}
+
+	// adopt_pr's watch starts from before the adopt too. This forge can't
+	// adopt, so the stand-in records an item and answers with the submit's
+	// event, which the supervisor has already done.
+	var adopting int64
+	svc.adopt = func(s *store.Store, now int64, cmd supervisor.Command) (string, int64, error) {
+		evs, err := store.ListEvents(s.DB, "done", "", 1)
+		if err != nil || len(evs) == 0 {
+			return "", 0, fmt.Errorf("no done event to stand in: %v", err)
+		}
+		adopting, _, err = store.RecordAttention(s.DB, now, "test:during-adopt", "", "dead")
+		return "ladopt1", evs[0].ID, err
+	}
+	out = c.ok("adopt_pr", map[string]any{"repo": repo, "pr": 7}, "watch: cursor ")
+	if cursor := watchCursor(t, out); adopting == 0 || cursor >= adopting {
+		t.Fatalf("adopt_pr's watch starts at %d, not before the item %d recorded during the adopt", cursor, adopting)
+	}
 
 	hang := laneID(t, out)
 	c.until("list_lanes", nil, hang+"  running")
@@ -431,14 +454,51 @@ func TestWatchCommandNamesAk(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	if got := WatchCommand(7, true); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
+	u, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := filepath.Join(u, ".agent-kernel")
+	if got := WatchCommand(def, 7, true); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
 		!strings.HasPrefix(got, "'"+self+"' attention") {
 		t.Fatalf("with no ak on PATH, the watch command is %q, want it to name %s", got, self)
 	}
 	if err := os.Symlink(self, filepath.Join(dir, "ak")); err != nil {
 		t.Fatal(err)
 	}
-	if got := WatchCommand(7, false); got != "ak attention -wait -since 7 -timeout 2h" {
+	if got := WatchCommand(def, 7, false); got != "ak attention -wait -since 7 -timeout 2h" {
 		t.Fatalf("with this ak on PATH, the watch command is %q", got)
+	}
+	// Another home goes in quoted, since the captain's shell may not have
+	// the MCP server's AK_HOME.
+	if got := WatchCommand("/srv/ak homes/it's", 7, false); got != `AK_HOME='/srv/ak homes/it'\''s' ak attention -wait -since 7 -timeout 2h` {
+		t.Fatalf("with another home, the watch command is %q", got)
+	}
+	if got := WatchCommand("/srv/ak", 7, true); got != "AK_HOME=/srv/ak ak attention -wait -captain -since 7 -timeout 2h" {
+		t.Fatalf("with another home, the watch command is %q", got)
+	}
+}
+
+// With no supervisor running a watch would only fail again, so
+// needs_attention gives no watch command, and a wait whose supervisor stops
+// ends rather than sitting out its timeout.
+func TestNoWatchWithoutSupervisor(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	svc := &Service{S: s, Home: home, Poll: 10 * time.Millisecond}
+	out := connect(t, svc).ok("needs_attention", nil, "watch: none", "check_setup")
+	if strings.Contains(out, "attention -wait") {
+		t.Fatalf("needs_attention gave a watch command with no supervisor:\n%s", out)
+	}
+	start := time.Now()
+	if _, _, err := svc.WaitNew(context.Background(), 0, time.Minute); !errors.Is(err, ErrSupervisorGone) {
+		t.Fatalf("a wait with no supervisor: %v", err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("a wait with no supervisor took %s to end", d)
 	}
 }

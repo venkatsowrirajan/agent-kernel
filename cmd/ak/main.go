@@ -1288,7 +1288,7 @@ func attention(args []string) error {
 		fmt.Println("\nno supervisor is running, so nothing new will be recorded; `ak supervise` starts one.")
 		return nil
 	}
-	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(cursor, *asCaptain))
+	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain))
 	return waitTimedOut(*wait, items, *timeout)
 }
 
