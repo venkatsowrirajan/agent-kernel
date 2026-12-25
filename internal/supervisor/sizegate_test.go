@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -397,12 +398,13 @@ func TestAdoptRemovesWorktreeWhenMeasureFails(t *testing.T) {
 	e, ff := newFollowEnv(t)
 	e.sv.cfg.MaxAttempts = 1
 	// A branch with no history in common with main has no merge base to
-	// measure from.
-	git(t, e.repo, "checkout", "-q", "--orphan", "hand-opened")
+	// measure from. Only origin has it, as with a PR opened elsewhere.
+	git(t, e.repo, "checkout", "-q", "--orphan", "scratch")
 	git(t, e.repo, "commit", "-qm", "unrelated")
-	git(t, e.repo, "push", "-q", "origin", "hand-opened")
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/hand-opened")
 	head := git(t, e.repo, "rev-parse", "HEAD")
 	git(t, e.repo, "checkout", "-q", "-f", "main")
+	git(t, e.repo, "branch", "-q", "-D", "scratch")
 	f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
 		PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
 		Title: "Hand opened", Body: "Keep the accepted behavior.", Branch: "hand-opened", Base: "main",
@@ -426,10 +428,15 @@ func TestAdoptRemovesWorktreeWhenMeasureFails(t *testing.T) {
 	if occupied, _, err := devlane.BranchWorktree(context.Background(), e.repo, "hand-opened"); err != nil || occupied != "" {
 		t.Fatalf("branch still checked out at %q: %v", occupied, err)
 	}
+	if out, err := exec.Command("git", "-C", e.repo, "branch", "--list", "hand-opened").Output(); err != nil || len(out) != 0 {
+		t.Fatalf("failed adoption left the branch it made: %q %v", out, err)
+	}
 
-	git(t, e.repo, "checkout", "-q", "hand-opened")
+	// The PR gets a new push. Adopting again starts from that head, not from
+	// a branch the failed try left behind.
+	git(t, e.repo, "checkout", "-q", "--detach", head)
 	git(t, e.repo, "merge", "-q", "--allow-unrelated-histories", "-m", "join main", "main")
-	git(t, e.repo, "push", "-q", "origin", "hand-opened")
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/hand-opened")
 	f.pr.HeadRefOid = git(t, e.repo, "rev-parse", "HEAD")
 	git(t, e.repo, "checkout", "-q", "main")
 	again, _, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})

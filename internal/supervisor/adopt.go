@@ -144,7 +144,8 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		OriginURL: fetch, PushURL: push, CreatedAt: sv.now(), Harness: c.Harness,
 		Model: c.Model, ReasoningEffort: c.ReasoningEffort,
 		FollowSeen: (devlane.FollowSeen{Adopted: true}).Encode()}
-	if err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, l.BaseBranch, pr.HeadRefOid); err != nil {
+	created, err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, l.BaseBranch, pr.HeadRefOid)
+	if err != nil {
 		return outcome{}, err
 	}
 	// A PR already over the limit when adopted has its size allowed, so its
@@ -155,9 +156,14 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	size, err := sv.sizeGate(ctx, l, pr.HeadRefOid)
 	if err != nil {
 		// No lane row holds the new worktree, so remove it, or it would keep
-		// the PR's branch checked out and refuse every later adoption. The
-		// local branch stays: it is the PR's.
-		if rmErr := devlane.RemoveWorktree(root, l.Worktree, "", false); rmErr != nil {
+		// the PR's branch checked out and refuse every later adoption. A local
+		// branch this adoption made goes too, or a new push to the PR would
+		// leave it behind the PR's head. One that was there before stays.
+		branch := ""
+		if created {
+			branch = l.Branch
+		}
+		if rmErr := devlane.RemoveWorktree(root, l.Worktree, branch, false); rmErr != nil {
 			return outcome{}, fmt.Errorf("%w; removing the new worktree also failed: %v", err, rmErr)
 		}
 		return outcome{}, err

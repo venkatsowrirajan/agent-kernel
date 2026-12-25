@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,14 +17,14 @@ import (
 func TestParseNumstat(t *testing.T) {
 	out := "3\t1\tmain.go\x00" + "-\t-\tlogo.png\x00" + "2\t2\t\x00old/name.go\x00new/name.go\x00" +
 		"500\t0\tgo.sum\x00" + "40\t0\tvendor/x/y.go\x00" + "7\t0\tsub/yarn.lock\x00"
-	st, bin, _, err := parseNumstat(out, []string{"go.sum", "vendor/**", "*.lock"})
-	if err != nil || st.Lines != 8 || st.Files != 3 || len(bin) != 1 || !bin["logo.png"] {
+	st, bin, err := parseNumstat(out, []string{"go.sum", "vendor/**", "*.lock"})
+	if from, ok := bin["logo.png"]; err != nil || st.Lines != 8 || st.Files != 3 || len(bin) != 1 || !ok || from != "" {
 		t.Fatalf("got %+v %v, %v; want 8 lines in 3 files, logo.png binary", st, bin, err)
 	}
-	if st, _, _, _ := parseNumstat(out, nil); st.Lines != 555 || st.Files != 6 {
+	if st, _, _ := parseNumstat(out, nil); st.Lines != 555 || st.Files != 6 {
 		t.Fatalf("without exclusions got %+v", st)
 	}
-	if _, _, _, err := parseNumstat("x\ty\n", nil); err == nil {
+	if _, _, err := parseNumstat("x\ty\n", nil); err == nil {
 		t.Fatal("malformed output accepted")
 	}
 }
@@ -32,9 +33,9 @@ func TestParseNumstat(t *testing.T) {
 // out of an excluded path.
 func TestParseNumstatBinaryRenameSources(t *testing.T) {
 	out := "-\t-\t\x00vendor/big.bin\x00big.bin\x00" + "1\t0\t\x00a.go\x00b.go\x00" + "-\t-\tlogo.png\x00"
-	_, bin, sources, err := parseNumstat(out, nil)
-	if err != nil || !bin["big.bin"] || !bin["logo.png"] || !slices.Equal(sources, []string{"vendor/big.bin"}) {
-		t.Fatalf("got %v %q, %v", bin, sources, err)
+	_, bin, err := parseNumstat(out, nil)
+	if err != nil || !maps.Equal(bin, map[string]string{"big.bin": "vendor/big.bin", "logo.png": ""}) {
+		t.Fatalf("got %q, %v", bin, err)
 	}
 }
 
@@ -67,7 +68,8 @@ func TestValidDiffExclude(t *testing.T) {
 	if err := ValidDiffExclude([]string{"go.sum", "vendor/**", "**/*.pb.go", "a/**/b"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, g := range []string{"", "a/[", "a**/x", "gen/**.go", "/vendor/**", "../x", "a//b", "./x", "a/", "x/../y"} {
+	for _, g := range []string{"", "a/[", "a**/x", "gen/**.go", "/vendor/**", "../x", "a//b", "./x", "a/", "x/../y",
+		"[!x]ig.dat", "a/[[:alpha:]].go"} {
 		if err := ValidDiffExclude([]string{g}); err == nil {
 			t.Errorf("ValidDiffExclude(%q) accepted", g)
 		}
@@ -120,15 +122,22 @@ func TestDiffSizeIgnoresPrefixConfig(t *testing.T) {
 	}
 }
 
-// A binary path the patch parser can't find makes every patch line count,
-// never 0.
+// A binary path the patch parser can't find, or finds renamed from another
+// path than numstat showed, makes every patch line outside the excludes
+// count, never 0.
 func TestRecountFailsClosed(t *testing.T) {
-	files := []patchFile{{"go.sum", 40, false}, {"odd", 500, false}, {"logo.png", 3, true}}
-	st := recount(DiffStat{Lines: 2, Files: 3}, map[string]bool{"logo.png": true, "missing": true}, files)
-	if st.Lines != 543 || st.Unmatched != 1 {
-		t.Fatalf("got %+v, want all 543 patch lines", st)
+	files := []patchFile{{path: "go.sum", lines: 40}, {path: "odd", lines: 500}, {path: "logo.png", lines: 3, nul: true},
+		{path: "moved.bin", lines: 7, from: "other.txt"}}
+	exclude := []string{"go.sum"}
+	st := recount(DiffStat{Lines: 2, Files: 3}, map[string]string{"logo.png": "", "missing": ""}, files, exclude)
+	if st.Lines != 510 || st.Unmatched != 1 {
+		t.Fatalf("got %+v, want the 510 patch lines outside the excludes", st)
 	}
-	st = recount(DiffStat{Lines: 2, Files: 3}, map[string]bool{"logo.png": true, "odd": true}, files)
+	st = recount(DiffStat{Lines: 2, Files: 3}, map[string]string{"moved.bin": "vendor/moved.bin"}, files, exclude)
+	if st.Lines != 510 || st.Unmatched != 1 {
+		t.Fatalf("a rename from another path matched: %+v", st)
+	}
+	st = recount(DiffStat{Lines: 2, Files: 3}, map[string]string{"logo.png": "", "odd": ""}, files, exclude)
 	if st != (DiffStat{Lines: 505, Files: 3, Binary: 1}) {
 		t.Fatalf("got %+v", st)
 	}
@@ -210,7 +219,7 @@ func TestDiffSizeRealBinaryCountsNulFreeLines(t *testing.T) {
 // A deleted line with a NUL byte doesn't count either.
 func TestPatchFilesDeletedNulLine(t *testing.T) {
 	got := patchFiles("diff --git a/x b/x\n@@ -1,2 +0,0 @@\n-a\x00b\n-text\n")
-	if !slices.Equal(got, []patchFile{{"x", 1, true}}) {
+	if !slices.Equal(got, []patchFile{{path: "x", lines: 1, nul: true}}) {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -250,6 +259,45 @@ func TestDiffSizeRenameOutOfExcluded(t *testing.T) {
 	}
 }
 
+// A glob git reads unlike ExcludedPath, saved before validation refused it,
+// drops a binary file from the recount patch that ExcludedPath keeps: the
+// recount measures again over every path instead of counting it as 0.
+func TestDiffSizeGlobReadDifferently(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "neg")
+	write(t, filepath.Join(wt, ".gitattributes"), "*.dat binary\n")
+	head := commit(t, wt, "big.dat", strings.Repeat("x\n", 5000))
+	l := &store.Lane{Repo: f.repo, Worktree: wt, BaseBranch: "main"}
+	st, err := DiffSize(context.Background(), l, head, []string{"[!x]ig.dat", ".gitattributes"})
+	if err != nil || st != (DiffStat{Lines: 5000, Files: 1}) {
+		t.Fatalf("got %+v, %v; want 5000 lines in 1 file", st, err)
+	}
+}
+
+// An excluded path can make git pair renames differently in the recount
+// patch: with a file moved into vendor/ left out, a new binary file pairs
+// with the moved file's old path. The recount measures again over every
+// path and counts the new file in full.
+func TestDiffSizeExcludeRepairsRename(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "pair")
+	write(t, filepath.Join(wt, ".gitattributes"), "*.bin binary\n")
+	body := strings.Repeat("shared line\n", 70)
+	commit(t, wt, "s.txt", body+strings.Repeat("s\n", 30))
+	must(t, wt, "push", "-q", "origin", "HEAD:main")
+	must(t, wt, "fetch", "-q", "origin")
+	if err := os.MkdirAll(filepath.Join(wt, "vendor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	must(t, wt, "mv", "s.txt", "vendor/z.txt")
+	head := commit(t, wt, "y.bin", body+strings.Repeat("y\n", 30))
+	l := &store.Lane{Repo: f.repo, Worktree: wt, BaseBranch: "main"}
+	st, err := DiffSize(context.Background(), l, head, []string{"vendor/**", ".gitattributes"})
+	if err != nil || st != (DiffStat{Lines: 100, Files: 1}) {
+		t.Fatalf("got %+v, %v; want 100 lines in 1 file", st, err)
+	}
+}
+
 func TestPatchFiles(t *testing.T) {
 	patch := "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-old\n+++new\n+--more\n\\ No newline at end of file\n" +
 		"diff --git a/dir with space/y b/dir with space/y\nnew file mode 100644\n--- /dev/null\n+++ b/dir with space/y\n@@ -0,0 +1 @@\n+y\x00z\n" +
@@ -258,8 +306,8 @@ func TestPatchFiles(t *testing.T) {
 		"diff --git a/l b/l\ndeleted file mode 120000\n@@ -1 +0,0 @@\n-x\n" +
 		"diff --git a/l b/l\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\n"
 	got := patchFiles(patch)
-	want := []patchFile{{"x", 3, false}, {"dir with space/y", 0, true}, {"new name", 2, false}, {`q"uote`, 1, false},
-		{"l", 1, false}, {"l", 1, false}}
+	want := []patchFile{{path: "x", lines: 3}, {path: "dir with space/y", nul: true},
+		{path: "new name", lines: 2, from: "old name"}, {path: `q"uote`, lines: 1}, {path: "l", lines: 1}, {path: "l", lines: 1}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}

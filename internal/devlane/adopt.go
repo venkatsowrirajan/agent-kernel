@@ -64,28 +64,31 @@ func BranchWorktree(ctx context.Context, repo, branch string) (string, bool, err
 }
 
 // AdoptWorktree never resets an existing local branch. It fetches base too,
-// for measuring the PR against it.
-func AdoptWorktree(ctx context.Context, repo, path, branch, base, head string) error {
+// for measuring the PR against it. created reports whether it made the
+// local branch, so a caller undoing the adoption knows to delete it.
+func AdoptWorktree(ctx context.Context, repo, path, branch, base, head string) (created bool, err error) {
 	if !ValidBranch(branch) || !ValidBranch(base) || head == "" {
-		return fmt.Errorf("PR has no valid head branch or commit")
+		return false, fmt.Errorf("PR has no valid head branch or commit")
 	}
 	if err := fetching(ctx, repo, func() error {
 		_, err := gitCtx(ctx, repo, "fetch", "--no-tags", "origin", "refs/heads/"+branch,
 			"+refs/heads/"+base+":refs/remotes/origin/"+base)
 		return err
 	}); err != nil {
-		return err
+		return false, err
 	}
-	if exists, err := hasBranch(ctx, repo, branch); err != nil {
-		return err
-	} else if exists {
+	exists, err := hasBranch(ctx, repo, branch)
+	if err != nil {
+		return false, err
+	}
+	if exists {
 		got, err := gitCtx(ctx, repo, "rev-parse", "refs/heads/"+branch)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if got != head {
-			return fmt.Errorf("local branch %s is at %s, not PR head %s. Reconcile it before adopting", branch, got, head)
+			return false, fmt.Errorf("local branch %s is at %s, not PR head %s. Reconcile it before adopting", branch, got, head)
 		}
 	}
-	return EnsureWorktree(ctx, repo, path, branch, "", head)
+	return !exists, EnsureWorktree(ctx, repo, path, branch, "", head)
 }

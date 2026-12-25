@@ -59,7 +59,7 @@ func filesText(st devlane.DiffStat) string {
 	}
 	if st.Unmatched > 0 {
 		t += fmt.Sprintf(" (the kernel couldn't place the lines of %d file(s) git shows as binary, "+
-			"so every changed line outside diff_exclude counts)", st.Unmatched)
+			"so every changed line outside diff_exclude counts, except lines with NUL bytes)", st.Unmatched)
 	}
 	return t
 }
