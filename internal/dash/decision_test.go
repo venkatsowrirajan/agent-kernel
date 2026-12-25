@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -768,9 +769,13 @@ func TestReviewCardYieldsToMergeReady(t *testing.T) {
 	}
 }
 
-// A stale or failing PR read caps the head's bar at unknown. A finished
-// PR's read is never stale.
+// A stale or failing PR read caps the head's bar at unknown when the bar
+// rests on it. A finished PR's read is never stale, and evidence against
+// stays low.
 func TestStaleReadCapsConfidence(t *testing.T) {
+	if StaleRead != 15*60 {
+		t.Fatalf("StaleRead = %ds, want 15 minutes", StaleRead)
+	}
 	f := newFixture(t)
 	l := f.lane(f.s.DB, "pr", string(lane.Following), func(l *store.Lane) {
 		l.PRURL = "https://github.com/o/r/pull/1"
@@ -783,45 +788,91 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
 		t.Fatal(err)
 	}
+	blocking := *l
+	blocking.ReviewCycle.History = []store.ReviewRound{{Model: "m", Head: "h", Verdict: worker.VerdictChanges, Blocking: 1}}
 	for _, c := range []struct {
+		name           string
+		l              *store.Lane
 		readAt         int64
 		failures       int
+		finished       bool
 		level, because string
 	}{
-		{now - 60, 0, Medium, ""},
-		{now - StaleRead - 1, 0, Unknown, "the PR read is stale"},
-		{now - 60, 1, Unknown, "the last PR read failed"},
-		{now - 60, 3, Unknown, "the last 3 PR reads failed"},
+		{"fresh", l, now - 60, 0, false, Medium, ""},
+		{"14 minutes", l, now - 14*60, 0, false, Medium, ""},
+		{"16 minutes", l, now - 16*60, 0, false, Unknown, "the PR read is stale"},
+		{"one failure", l, now - 60, 1, false, Unknown, "the last PR read failed"},
+		{"three failures", l, now - 60, 3, false, Unknown, "the last 3 PR reads failed"},
+		{"finished and old", l, now - 86400, 0, true, Medium, ""},
+		{"blocking and stale", &blocking, now - 16*60, 0, false, Low, "a blocking review finding is open on h"},
 	} {
 		raw, _ := json.Marshal(green)
 		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
-			ReadAt: c.readAt, Failures: c.failures}); err != nil {
+			ReadAt: c.readAt, Failures: c.failures, Finished: c.finished}); err != nil {
 			t.Fatal(err)
 		}
-		b, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
-		if err != nil || b.Level != c.level || c.because != "" && b.Why != c.because || pr.read == nil {
-			t.Errorf("read at %d, %d failures: %+v %+v %v", c.readAt, c.failures, b, pr.read, err)
+		b, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *c.l})
+		if err != nil || b.Level != c.level || c.because != "" && b.Why != c.because || pr.read == nil ||
+			pr.read.Stale != (c.level == Unknown || c.l == &blocking) {
+			t.Errorf("%s: %+v %+v %v", c.name, b, pr.read, err)
+		}
+	}
+	// A row nothing has read yet isn't a fresh read.
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL}); err != nil {
+		t.Fatal(err)
+	}
+	_, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range mergeFacts(&supervisor.LaneView{Lane: *l}, pr) {
+		if fact.Name == "forge read" && (fact.Holds || fact.Value != "nothing has read the PR yet") {
+			t.Errorf("unread PR: %+v", fact)
 		}
 	}
 }
 
-// Failed local checks on a head with no PR are evidence against it.
+// Failed local checks on a head with no PR are evidence against it, also
+// on a lane that never delivered. A missing check tool isn't the head's
+// failure, and neither is a failure on another head.
 func TestFailedChecksWithoutPRIsLow(t *testing.T) {
-	f := newFixture(t)
-	l := f.lane(f.s.DB, "local", string(lane.Failed), func(l *store.Lane) { l.Checks = []string{"go test"} })
-	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
-	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
-		t.Fatal(err)
-	}
-	id, _, err := store.InsertEvent(f.s.DB, now, store.NewEvent{Source: "kernel", Type: "kernel.checked", LaneID: l.ID,
-		DedupKey: "c", Payload: map[string]any{"head": "h", "result": map[string]any{"command": "go test"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.exec(`UPDATE events SET status = 'done' WHERE id = ?`, id)
-	b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
-	if err != nil || b.Level != Low {
-		t.Errorf("failed checks: %+v %v", b, err)
+	for _, c := range []struct {
+		name      string
+		delivered bool
+		head      string
+		result    map[string]any
+		want      string
+	}{
+		{"delivered", true, "h", map[string]any{"command": "go test"}, Low},
+		{"never delivered", false, "h", map[string]any{"command": "go test"}, Low},
+		{"missing tool", true, "h", map[string]any{"command": "go test", "missing": "go"}, Unknown},
+		{"another head", true, "old", map[string]any{"command": "go test"}, Unknown},
+		{"never delivered, passed", false, "h", map[string]any{"passed": true}, Unknown},
+	} {
+		f := newFixture(t)
+		l := f.lane(f.s.DB, "local", string(lane.Failed), func(l *store.Lane) {
+			l.Checks = []string{"go test"}
+			l.VerifyHead = "h"
+		})
+		if c.delivered {
+			eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
+			if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
+				t.Fatal(err)
+			}
+		}
+		id, _, err := store.InsertEvent(f.s.DB, now, store.NewEvent{Source: "kernel", Type: "kernel.checked",
+			LaneID: l.ID, DedupKey: "c", Payload: map[string]any{"head": c.head, "result": c.result}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`UPDATE events SET status = 'done' WHERE id = ?`, id)
+		b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+		if err != nil || b.Level != c.want {
+			t.Errorf("%s: %+v %v", c.name, b, err)
+		}
+		if ok, err := checksFailed(f.s.DB, l.ID, "h"); err != nil || ok != (c.want == Low) {
+			t.Errorf("%s: checksFailed %v %v", c.name, ok, err)
+		}
 	}
 }
 
@@ -865,6 +916,9 @@ func TestTickStates(t *testing.T) {
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
 			"supervisor stuck · last tick "},
 		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "supervisor · started "},
+		// A first tick that overruns reads stuck, not just started.
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
+			"supervisor stuck · started "},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 600, Limit: 60, Stuck: true}, false, "none",
 			"no supervisor · last tick "},
 	} {
@@ -877,5 +931,12 @@ func TestTickStates(t *testing.T) {
 	b := &Snapshot{Heartbeat: &supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 40, Limit: 60}}
 	if sameView(a, b) {
 		t.Error("a heartbeat gone late by the clock alone doesn't move the page")
+	}
+}
+
+// Pages judge the stream by its ping: reconnecting after 5 quiet seconds.
+func TestStreamPingsEveryTwoSeconds(t *testing.T) {
+	if StreamPing != 2*time.Second {
+		t.Fatalf("StreamPing = %v, want 2s", StreamPing)
 	}
 }

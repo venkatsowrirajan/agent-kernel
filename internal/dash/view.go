@@ -62,10 +62,13 @@ func (v View) Tick() Tick {
 		return Tick{State: "none", Text: "no supervisor · last tick ", At: hb.LastTick, After: " ago"}
 	case hb == nil:
 		return Tick{State: "unknown", Text: "supervisor · last tick unknown"}
-	case !hb.Ticked:
-		return Tick{State: st, Text: "supervisor · started ", At: hb.LastTick, After: " ago, no tick yet"}
+	case st == "stuck" && !hb.Ticked:
+		// A first tick that runs past the limit reads stuck too.
+		return Tick{State: st, Text: "supervisor stuck · started ", At: hb.LastTick, After: " ago, no tick yet"}
 	case st == "stuck":
 		return Tick{State: st, Text: "supervisor stuck · last tick ", At: hb.LastTick, After: " ago"}
+	case !hb.Ticked:
+		return Tick{State: st, Text: "supervisor · started ", At: hb.LastTick, After: " ago, no tick yet"}
 	default:
 		return Tick{State: st, Text: "supervisor · last tick ", At: hb.LastTick, After: " ago"}
 	}

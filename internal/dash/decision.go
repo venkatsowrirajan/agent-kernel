@@ -315,13 +315,16 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 // that fact never holds and the card shows no merge recommendation.
 func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 	h := short(pr.head)
-	fresh := pr.read != nil && !pr.read.Stale
+	fresh := pr.read != nil && pr.read.At > 0 && !pr.read.Stale
 	open := len(v.Questions) > 0 || len(v.Unread) > 0 || v.SizeGate.Pending || v.ChecksGate.Pending ||
 		v.ReviewCycle.Pending
 	fs := []Fact{
 		{"PR review", false, "PR review pending on " + h},
 		{"CI", pr.forge.Green, "CI is green on " + h},
 		{"changes request", !pr.forge.ChangesAsked, "no outstanding changes request on the PR"},
+		// Narrower than the spec's open steer and failed gate: it doesn't
+		// see a queued or running follow round or a check that failed on the
+		// head. Phase 7b builds the full rule.
 		{"lane", !open, "no open question, no open steer and no failed gate"},
 		{"forge read", fresh, "the PR read is fresh"},
 		{"mergeable", !pr.forge.Conflict, "mergeable, no conflict"},
@@ -673,6 +676,18 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		}
 	}
 	if head == "" {
+		// VerifyHead outlives its checks, so a lane that never delivered has
+		// no head to judge. Its last checks failing on it is still evidence
+		// against.
+		if l.VerifyHead != "" && l.PRURL == "" {
+			failed, err := checksFailed(b.q, l.ID, l.VerifyHead)
+			if err != nil {
+				return Bar{}, pr, err
+			}
+			if failed {
+				return Bar{Low, "checks failed on " + short(l.VerifyHead)}, pr, nil
+			}
+		}
 		return evidence{}.bar(), pr, nil
 	}
 	plan, err := supervisor.CheckPlan(b.q, l)
@@ -687,8 +702,9 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		}
 	}
 	bar := e.bar()
-	if e.pr && pr.read != nil && pr.read.Stale {
-		// Nothing that rests on a stale or failing read reads fresher than it is.
+	if e.pr && pr.read != nil && pr.read.Stale && (bar.Level == High || bar.Level == Medium) {
+		// Nothing that rests on a stale or failing read reads fresher than it
+		// is. Low comes from evidence against, which a stale read doesn't undo.
 		bar = Bar{Unknown, staleWhy(pr.read)}
 	}
 	return bar, pr, nil
