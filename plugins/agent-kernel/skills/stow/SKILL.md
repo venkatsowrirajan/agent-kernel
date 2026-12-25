@@ -75,11 +75,14 @@ session's evidence, not only the ones a new finding routes to:
   means `confirm_memory`, resolved means `forget_memory` naming what resolved it.
   Leave one you can't check alone.
 - Matters only in a nameable situation, or its scope is near its byte
-  budget: you may propose moving it into a repo doc or skill. Stow only
-  proposes this and never starts the lane, so propose an `add_todo` with the
-  note's `repo` and no blocker that is the work itself: "start a lane to move note #N into <path>,
-  then once it merges ask the user to forget #N, or to revise it to a pointer
-  if workers don't load <path> automatically". The note stays until then.
+  budget: you may propose moving it. A repo note may move into that repo's
+  docs or a skill. A user note may move only into a skill that applies across
+  repos, never into one repo's doc. Stow never starts the lane, so propose an
+  `add_todo` with no blocker that is the work itself, with `repo` set to the
+  note's repo, or for a user note to the repo hosting that skill (none if
+  unknown): "start a lane to move note #N into <path>, then once it merges ask
+  the user to forget #N, or to revise it to a pointer if workers don't load
+  <path> automatically". The note stays until then.
 
 Never drop a unique current fact. When merging, the replacement keeps it.
 Do not remove or retier notes just to shorten the list.
