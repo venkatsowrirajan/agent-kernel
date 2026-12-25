@@ -39,7 +39,7 @@ func TestPinClonesTheTagAndSavesIt(t *testing.T) {
 	if p != (Pin{Repo: repo, Tag: "good", SHA: sha, Reviewer: ReviewerAbsent}) {
 		t.Fatalf("pin %+v, want the tag's commit %s", p, sha)
 	}
-	if _, err := os.Stat(filepath.Join(PluginDir(home, p), "skills", "implement", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "implement", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := Current(s.DB)
@@ -131,7 +131,7 @@ func TestLaneDirLegacyReviewer(t *testing.T) {
 			} {
 				t.Run(mode.name, func(t *testing.T) {
 					p.Reviewer = mode.presence
-					dir, err := LaneDir(home, p, "report", mode.recorded)
+					dir, err := LaneRole(home, p, "report", mode.recorded)
 					if mode.name == "legacy" && (invalid == "empty" || invalid == "frontmatter") {
 						if dir != "" || err != nil {
 							t.Fatalf("legacy reviewer: %q, %v", dir, err)
@@ -158,7 +158,7 @@ func TestEnsureReclonesAMissingVersion(t *testing.T) {
 	if err := Ensure(context.Background(), home, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(PluginDir(home, p), "skills", "implement", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "implement", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	// A clone of another commit isn't the lane's version.
@@ -204,7 +204,7 @@ func TestUnpin(t *testing.T) {
 	if _, ok, _ := Current(s.DB); ok {
 		t.Fatal("still pinned")
 	}
-	if _, err := os.Stat(PluginDir(home, p)); err != nil {
+	if _, err := os.Stat(filepath.Join(Dir(home, p), "plugins", Plugin)); err != nil {
 		t.Fatalf("unpin removed the clone lanes still use: %v", err)
 	}
 }
@@ -217,7 +217,7 @@ func TestDirtyCloneRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skill := filepath.Join(PluginDir(home, p), "skills", "implement", "SKILL.md")
+	skill := filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "implement", "SKILL.md")
 	orig, _ := os.ReadFile(skill)
 	for name, dirty := range map[string]func() func(){
 		"modified": func() func() {
@@ -225,7 +225,7 @@ func TestDirtyCloneRefused(t *testing.T) {
 			return func() { os.WriteFile(skill, orig, 0o644) }
 		},
 		"untracked": func() func() {
-			extra := filepath.Join(PluginDir(home, p), "skills", "extra", "SKILL.md")
+			extra := filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "extra", "SKILL.md")
 			os.MkdirAll(filepath.Dir(extra), 0o755)
 			os.WriteFile(extra, []byte("---\nname: extra\ndescription: more\n---\n"), 0o644)
 			return func() { os.RemoveAll(filepath.Dir(extra)) }
