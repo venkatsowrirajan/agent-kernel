@@ -441,7 +441,7 @@ func (sv *Supervisor) gated(busy int) string {
 	if short := sv.hostShort(); short != "" {
 		return short
 	}
-	if sv.lastStart != 0 && sv.now()-sv.lastStart < GateSettle {
+	if sv.now()-sv.lastStart < GateSettle {
 		return settling
 	}
 	return ""

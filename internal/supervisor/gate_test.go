@@ -764,6 +764,12 @@ func TestChecksGate(t *testing.T) {
 	if v := e.view(a); v.Activity != "running checks" {
 		t.Fatalf("view %+v", v)
 	}
+	// Starting the checks opened a settle window, like a launch.
+	c := e.submit("c")
+	e.tick()
+	if v := e.view(c); v.Activity != "held: "+settling {
+		t.Fatalf("lane after the checks started: %+v", v)
+	}
 	e.waitChecks()
 }
 
