@@ -832,6 +832,11 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 				Type: "launch_grace", LaneID: l.ID, RunID: r.ID, DedupKey: fmt.Sprintf("grace:%d", r.ID)}); err != nil {
 				return err
 			}
+			if _, ok := a.(adapter.TrustPrompt); ok {
+				if err := sv.armTrustCheck(tx, r, trustCheck{N: 1}); err != nil {
+					return err
+				}
+			}
 		}
 		return sv.audit(tx, l, r.ID, 0, "live", fmt.Sprintf("pid %d, session %s", h.PID, h.SessionName))
 	})
@@ -1286,6 +1291,9 @@ func (sv *Supervisor) handleTimer(ev *store.Event) (outcome, error) {
 		cause := fmt.Sprintf("no hook within %ds of launch; %s", sv.cfg.LaunchGrace, savedTo(path))
 		return outcome{cause, func(tx *sql.Tx) error { return sv.runLost(tx, l, r, ev.ID, cause, "") }}, nil
 
+	case "timer.trust_check":
+		return sv.trustCheck(ev, l, r, a, h), nil
+
 	case "timer.idle_check":
 		var p struct {
 			HookEvent int64 `json:"hook_event"`
@@ -1312,6 +1320,65 @@ func (sv *Supervisor) handleTimer(ev *store.Event) (outcome, error) {
 		return sv.idleLadder(ev.ID, l, r, p.HookEvent, screen, saved)
 	}
 	return outcome{}, reject("unknown timer %q", ev.Type)
+}
+
+// trustCheck is a trust_check timer's payload: which look this is, and
+// whether an earlier one answered the dialog.
+type trustCheck struct {
+	N        int  `json:"n"`
+	Answered bool `json:"answered"`
+}
+
+// armTrustCheck arms look c at r's screen, unless launch grace comes first.
+func (sv *Supervisor) armTrustCheck(tx *sql.Tx, r *store.Run, c trustCheck) error {
+	at := r.StartedAt + int64(c.N)*sv.cfg.TrustCheck
+	if at >= r.StartedAt+sv.cfg.LaunchGrace {
+		return nil
+	}
+	return store.ArmTimer(tx, sv.now(), store.NewTimer{FireAt: at, Type: "trust_check", LaneID: r.LaneID, RunID: r.ID,
+		Payload: c, DedupKey: fmt.Sprintf("trust:%d:%d", r.ID, c.N)})
+}
+
+// trustCheck looks at the screen of a launch that has sent no hook for the
+// harness's trust dialog, which can show although Prepare recorded trust: a
+// live worker sharing the store can save its own copy over the new entry.
+// The adapter answers yes only for the run's own directory, and only once. A
+// dialog it refuses, or one still there after the answer, is left for launch
+// grace to end the run, with the reason in the audit.
+func (sv *Supervisor) trustCheck(ev *store.Event, l *store.Lane, r *store.Run, a adapter.Adapter, h adapter.Handle) outcome {
+	tp, ok := a.(adapter.TrustPrompt)
+	if !ok {
+		return outcome{result: "no trust dialog to read"}
+	}
+	if r.LastHookAt > 0 {
+		return outcome{result: "hooks seen"}
+	}
+	var c trustCheck
+	json.Unmarshal(ev.Payload, &c)
+	next := c
+	next.N++
+	dir, shown := tp.TrustDialog(a.Capture(h))
+	switch {
+	case !shown && c.Answered:
+		return outcome{result: "trust dialog gone"}
+	case !shown:
+		return outcome{"no trust dialog", func(tx *sql.Tx) error { return sv.armTrustCheck(tx, r, next) }}
+	case c.Answered:
+		why := fmt.Sprintf("the trust dialog for %q is still on screen after the kernel answered it; launch grace ends the run", dir)
+		return outcome{why, func(tx *sql.Tx) error { return sv.audit(tx, l, r.ID, ev.ID, "trust_dialog_persists", why) }}
+	}
+	if err := tp.AnswerTrust(h, dir); err != nil {
+		why := fmt.Sprintf("trust dialog left unanswered: %v; launch grace ends the run", err)
+		return outcome{why, func(tx *sql.Tx) error { return sv.audit(tx, l, r.ID, ev.ID, "trust_dialog_refused", why) }}
+	}
+	next.Answered = true
+	done := fmt.Sprintf("recorded trust for %s again and answered its trust dialog yes", dir)
+	return outcome{done, func(tx *sql.Tx) error {
+		if err := sv.audit(tx, l, r.ID, ev.ID, "trust_dialog_answered", done); err != nil {
+			return err
+		}
+		return sv.armTrustCheck(tx, r, next)
+	}}
 }
 
 // idleGuard is the idle check's guard: why the worker no longer counts as

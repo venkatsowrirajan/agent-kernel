@@ -267,6 +267,20 @@ type StallScreen interface {
 	StallScreen(screen, stopError string) (reason string, ok bool)
 }
 
+// TrustPrompt is implemented by adapters whose harness can still show its
+// trust dialog after Prepare recorded trust, because another process
+// rewrote the trust store before the harness read it.
+type TrustPrompt interface {
+	// TrustDialog reads the screen of a run that has sent no hook. ok
+	// reports the trust dialog, and dir is the directory it names, or "".
+	TrustDialog(screen string) (dir string, ok bool)
+	// AnswerTrust records trust again for the directory Prepare trusted for
+	// h's run and answers the dialog yes. It refuses, pressing nothing, when
+	// dir is not exactly that directory or this process did not prepare the
+	// run.
+	AnswerTrust(h Handle, dir string) error
+}
+
 // CredentialsNotLoaded leads the reason of a worker parked because its cloud
 // provider credentials didn't load.
 const CredentialsNotLoaded = "worker's cloud credentials didn't load"

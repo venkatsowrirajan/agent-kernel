@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
@@ -29,6 +30,7 @@ var (
 	_ adapter.LoginChecker = (*Adapter)(nil)
 	_ adapter.LoginScreen  = (*Adapter)(nil)
 	_ adapter.StallScreen  = (*Adapter)(nil)
+	_ adapter.TrustPrompt  = (*Adapter)(nil)
 )
 
 type Adapter struct {
@@ -42,6 +44,11 @@ type Adapter struct {
 	// EnvTimeout bounds how long a launch waits for the session to read its
 	// environment; zero means 20 seconds.
 	EnvTimeout time.Duration
+
+	mu sync.Mutex
+	// trusts is what Prepare trusted for each session it prepared, for
+	// AnswerTrust.
+	trusts map[string]prepared
 }
 
 func (a *Adapter) term() term.Host { return term.Host{Backend: a.Backend, Others: a.Others} }
@@ -247,10 +254,21 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 		}
 		p.TrustStore = filepath.Join(WorkerHome(s.AKHome), ".claude.json")
 	}
+	key, err := "", error(nil)
 	if s.NoTools {
-		return TrustRun(p.TrustStore, s)
+		key, err = trustRun(p.TrustStore, s)
+	} else {
+		key, err = trust(p.TrustStore, s.Worktree)
 	}
-	return Trust(p.TrustStore, s.Worktree)
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.Abs(s.Worktree)
+	if err != nil {
+		return err
+	}
+	a.setPrepared(s.SessionName, &prepared{store: p.TrustStore, key: key, dir: dir})
+	return nil
 }
 
 // Launch starts the session and hands it the login environment through a
@@ -275,7 +293,11 @@ func (a *Adapter) Interrupt(h adapter.Handle) error { return a.term().Keys(h, "E
 
 // Exit ends the session; see term.Host.Exit.
 func (a *Adapter) Exit(h adapter.Handle, timeout time.Duration) error {
-	return a.term().Exit(h, timeout, "claude")
+	err := a.term().Exit(h, timeout, "claude")
+	if err == nil {
+		a.setPrepared(h.SessionName, nil)
+	}
+	return err
 }
 
 func (a *Adapter) Capture(h adapter.Handle) string { return a.term().Capture(h, 80) }

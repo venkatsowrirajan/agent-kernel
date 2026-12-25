@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
@@ -18,6 +20,12 @@ import (
 // Trust registers only the worktree's own entry (Claude Code's trust check
 // walks up from the working directory to it) and never sets the external
 // CLAUDE.md import approval, which stays the user's decision.
+//
+// Every live Claude Code rewrites the shared store from its own copy, so one
+// can save over a new entry after record confirmed it and before the new
+// worker reads it. The dialog then shows anyway. TrustDialog and AnswerTrust
+// let the kernel record trust again and answer yes, but only for the exact
+// directory Prepare trusted for that run.
 
 // ConfigEnv moves Claude Code's config dir and .claude.json.
 const ConfigEnv = "CLAUDE_CONFIG_DIR"
@@ -47,21 +55,103 @@ func (a *Adapter) Profile(env []string) (adapter.Profile, error) {
 // else (a primary checkout, a subdirectory, a plain directory) is refused, so
 // the kernel only ever trusts the directories it created.
 func Trust(store, worktree string) error {
+	_, err := trust(store, worktree)
+	return err
+}
+
+// trust is Trust, returning the key it recorded.
+func trust(store, worktree string) (string, error) {
 	key, err := term.LinkedWorktree(worktree)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return record(store, key)
+	return key, record(store, key)
 }
 
 // TrustRun records trust for a run that holds no worktree, a judge's: its
 // cwd must be the work dir the kernel made in its run dir under AK_HOME/runs.
 func TrustRun(store string, s adapter.LaunchSpec) error {
+	_, err := trustRun(store, s)
+	return err
+}
+
+func trustRun(store string, s adapter.LaunchSpec) (string, error) {
 	key, err := term.RunWorkDir(s.AKHome, s.RunDir, s.Worktree)
 	if err != nil {
+		return "", err
+	}
+	return key, record(store, key)
+}
+
+// Lines of the trust dialog, as 2.1.351 draws it. "No, exit" is preselected.
+const (
+	trustTitle = "Trust this repository?"
+	trustYes   = "Yes, I trust this repository"
+	openedFrom = "Opened from "
+)
+
+// prepared is the trust a run's Prepare recorded: the store, the resolved
+// key, and the directory as the launch named it.
+type prepared struct{ store, key, dir string }
+
+func (a *Adapter) setPrepared(session string, p *prepared) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p == nil {
+		delete(a.trusts, session)
+		return
+	}
+	if a.trusts == nil {
+		a.trusts = map[string]prepared{}
+	}
+	a.trusts[session] = *p
+}
+
+// TrustDialog reports the trust dialog on screen and the directory its
+// "Opened from" line names. A dialog with no such line, or more than one,
+// names "".
+func (a *Adapter) TrustDialog(screen string) (string, bool) {
+	if !strings.Contains(screen, trustTitle) || !strings.Contains(screen, trustYes) {
+		return "", false
+	}
+	dir, n := "", 0
+	for _, line := range strings.Split(screen, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), openedFrom); ok {
+			dir, n = rest, n+1
+		}
+	}
+	if n != 1 {
+		return "", true
+	}
+	return dir, true
+}
+
+// trustKeyGap separates the keys that pick "Yes" and confirm it, so the TUI
+// reads them as two presses.
+var trustKeyGap = 300 * time.Millisecond
+
+// AnswerTrust records trust for h's run again and answers its dialog yes.
+// dir must be exactly the directory Prepare trusted for the run, as launched
+// or resolved, so the kernel never answers for one it did not create. A run
+// this process did not prepare, after a supervisor restart say, is refused.
+func (a *Adapter) AnswerTrust(h adapter.Handle, dir string) error {
+	a.mu.Lock()
+	p, ok := a.trusts[h.SessionName]
+	a.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("session %s was not prepared by this supervisor, so its trusted directory is unknown", h.SessionName)
+	}
+	if dir == "" || (dir != p.key && dir != p.dir) {
+		return fmt.Errorf("the dialog names %q, not the run's own %s", dir, p.key)
+	}
+	if err := record(p.store, p.key); err != nil {
 		return err
 	}
-	return record(store, key)
+	if err := a.term().Keys(h, "Down"); err != nil {
+		return err
+	}
+	time.Sleep(trustKeyGap)
+	return a.term().Keys(h, "Enter")
 }
 
 func record(store, key string) error {
