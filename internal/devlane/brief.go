@@ -85,7 +85,7 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 - Work only inside this worktree. Investigate or answer; do not change the code for the task.
 - Your findings are the whole deliverable: the kernel stores the summary you pass to complete and shows it to the captain. Write it for a reader who will not see your session: the answer, the evidence (file:line, commands and their output), and anything you could not settle.
 - Do not commit, push or open a PR. Remove any scratch files you create, so the worktree is as you found it.
-- TMPDIR and GOTMPDIR name this lane's own scratch dir, removed with the worktree. Make temporary dirs there (mktemp -d), not in your home.
+- If TMPDIR and GOTMPDIR are set, they name this lane's own scratch dir, removed with the worktree. Make temporary dirs there (mktemp -d), not in your home.
 
 `, l.Repo, l.Worktree, start)
 		if l.PR > 0 && prDir != "" {
@@ -110,7 +110,7 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 - Commit your finished change on %s and leave the worktree clean (no uncommitted or untracked files).
 - Do not push, open a PR, or merge. %s
 - If the task turns out to need no change (already done, or not a real problem), commit nothing and report complete with no_change, saying why.
-- TMPDIR and GOTMPDIR name this lane's own scratch dir, removed with the worktree. Make temporary dirs there (mktemp -d), not in your home.
+- If TMPDIR and GOTMPDIR are set, they name this lane's own scratch dir, removed with the worktree. Make temporary dirs there (mktemp -d), not in your home.
 
 `, l.Repo, l.Worktree, l.Branch, l.BaseBranch, l.Branch, afterComplete[modeOf(l)])
 		b.WriteString(pausedNote(l))

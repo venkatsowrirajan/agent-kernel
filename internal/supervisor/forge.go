@@ -1279,6 +1279,9 @@ func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, a
 			if err != nil {
 				return err
 			}
+			if ended == " merged" {
+				l.FollowEnd = "merged"
+			}
 			l.OutcomeReason = l.PRURL + ended + "; " + why + base
 			if err := store.SaveLane(tx, l, sv.now()); err != nil {
 				return err

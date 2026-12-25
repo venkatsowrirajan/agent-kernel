@@ -205,6 +205,28 @@ func TestUnmergedCleanupMergedAfterAll(t *testing.T) {
 	}
 }
 
+// A PR that merged after all but fails a guard is recorded as merged, so the
+// reason and FollowEnd agree.
+func TestUnmergedCleanupMergedRefused(t *testing.T) {
+	e, ff, l := closedUnmerged(t)
+	st := green(l, git(t, l.Worktree, "rev-parse", "HEAD"))
+	st.State = "MERGED"
+	ff.set(l.PRURL, st)
+	if err := os.WriteFile(filepath.Join(l.Worktree, "wip.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if v.FollowEnd != "merged" || !HasWorktree(v) || !strings.Contains(v.OutcomeReason, l.PRURL+" merged; cleanup refused") {
+		t.Fatalf("lane %+v", v)
+	}
+	if k := attnKinds(e, l.ID); k != AttnCleanupRefused {
+		t.Fatalf("attention %q", k)
+	}
+}
+
 // A commit made after the close and never pushed stops the cleanup.
 func TestUnmergedCleanupUnpushedCommit(t *testing.T) {
 	e, _, l := closedUnmerged(t)
