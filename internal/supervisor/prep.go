@@ -15,14 +15,17 @@ import (
 // makes off the tick. The lane holds a slot meanwhile.
 var errPreparing = errors.New("the worktree is being prepared")
 
-// prepJob fetches a queued lane's PR head and makes its worktree off the
-// tick. A worktree add on a big repo takes most of a minute, and the tick
+// prepJob checks a queued lane's origin, fetches its PR head and makes its
+// worktree off the tick. A worktree add on a big repo takes most of a minute, and the tick
 // must not wait that long for each of 20 lanes. The job touches only git:
 // the tick saves what it found when the lane next launches.
 type prepJob struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	head   string // the PR head fetched, "" if none was
+	// origin is the lane's origin as the job's check found it unmoved,
+	// which a verified rename updates. nil if the check didn't pass.
+	origin *originResult
 	why    string // why the launch is refused, "" if the worktree is ready
 	// stopped is the job's context ending before it did, as a shutdown
 	// does. Its failure says nothing about the lane.
@@ -177,6 +180,7 @@ func (sv *Supervisor) startPrep(l *store.Lane) *prepJob {
 	sv.preps[l.ID] = job
 	req := devlane.Acquire{Lane: l.ID, Repo: l.Repo, Dir: l.Worktree, Branch: l.Branch, Base: l.BaseBranch, Start: l.StartAt}
 	id, pr := l.ID, l.PR
+	read := *l
 	provider := devlane.ProviderFor(l)
 	hook := sv.beforePrep
 	timeout := sv.cfg.PrepTimeout
@@ -214,6 +218,13 @@ func (sv *Supervisor) startPrep(l *store.Lane) *prepJob {
 		if hook != nil {
 			hook(ctx, id)
 		}
+		// Reading origin runs git, and checking a move runs gh, so it's here
+		// rather than on the tick, where a hung gh would stall every lane.
+		if why := sv.originMoved(ctx, &read); why != "" {
+			job.why = why + ", then retry the lane"
+			return
+		}
+		job.origin = &originResult{fetch: read.OriginURL, push: read.PushURL}
 		// The kernel fetches it, so the worker needs no forge access.
 		if pr > 0 && req.Start == "" {
 			var head string

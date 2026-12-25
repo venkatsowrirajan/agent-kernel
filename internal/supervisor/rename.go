@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -107,4 +108,63 @@ func (sv *Supervisor) originMoved(ctx context.Context, l *store.Lane) string {
 	}
 	*l = updated
 	return ""
+}
+
+// originResult is what an origin check off the tick found: why origin moved,
+// or "" with the lane's origin URLs, which a verified rename updates.
+type originResult struct {
+	why, fetch, push string
+	stopped          bool // the job's context ended first, as a cancel does
+}
+
+// errOriginStopped is an origin check a cancel, discard or shutdown cut short.
+// It says nothing about origin, so the event fails and is retried.
+var errOriginStopped = errors.New("the origin check was stopped before it ended")
+
+// originRead runs originMoved for event evID's lane l, keeping its gh check
+// off the tick, so a slow or hung gh holds up only that event. An origin
+// that hasn't moved answers at once: reading the remotes is local git, as
+// the rest of a cleanup or no-change completion already runs on the tick.
+// A moved one is checked in a deliverJob, which stopDeliveries cuts short,
+// so a cancel or discard of the lane doesn't wait it out. Until the job ends
+// originRead returns errDelivering, and the event comes back here when it
+// does. It then returns why origin moved, as originMoved does, and sets l's
+// origin to what a verified rename saved.
+func (sv *Supervisor) originRead(evID int64, l *store.Lane) (string, error) {
+	job := sv.deliveries[evID]
+	if job == nil && devlane.OriginMoved(l) == "" {
+		return "", nil
+	}
+	if job == nil {
+		ctx, cancel := context.WithCancel(sv.runCtx())
+		job = &deliverJob{lane: l.ID, originRead: true, cancel: cancel, done: make(chan struct{})}
+		sv.deliveries[evID] = job
+		read := *l
+		go func() {
+			defer close(job.done)
+			defer cancel()
+			why := sv.originMoved(ctx, &read)
+			// A check that found origin unmoved, or verified its rename,
+			// stands even if a cancel landed after it ended.
+			job.res.origin = &originResult{why: why, fetch: read.OriginURL, push: read.PushURL,
+				stopped: why != "" && ctx.Err() != nil}
+		}()
+		return "", errDelivering
+	}
+	if !job.ended() {
+		return "", errDelivering
+	}
+	// A result counts once: if this event fails, its retry reads again.
+	delete(sv.deliveries, evID)
+	res := job.res.origin
+	if res == nil {
+		return "", fmt.Errorf("event %d's job for lane %s was not an origin check", evID, l.ID)
+	}
+	if res.stopped {
+		return "", errOriginStopped
+	}
+	if res.why == "" {
+		l.OriginURL, l.PushURL = res.fetch, res.push
+	}
+	return res.why, nil
 }

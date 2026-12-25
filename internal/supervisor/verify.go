@@ -226,7 +226,7 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 	job := sv.deliveries[ev.ID]
 	if job == nil {
 		for _, j := range sv.deliveries {
-			if j.lane == l.ID && !j.forgeWrite && !j.ended() {
+			if j.lane == l.ID && j.delivers() && !j.ended() {
 				return app.Step{}, nil, reject("lane %s is delivering already", l.ID)
 			}
 		}
@@ -312,6 +312,7 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 // releases the claim; effect rows keep it from pushing or opening a PR twice.
 type deliverJob struct {
 	forgeWrite bool
+	originRead bool // an origin check alone; see originRead
 	lane       string
 	round      int // the lane's VerifyRound when it started
 	phase      atomic.Int32
@@ -327,6 +328,10 @@ const (
 	jobPushing               // in devlane.DeliverHead, whose effects can't be taken back
 	jobStopped               // taken back before it pushed
 )
+
+// delivers says whether j is a delivery, not a forge write or an origin
+// check that only shares its event's job.
+func (j *deliverJob) delivers() bool { return !j.forgeWrite && !j.originRead }
 
 func (j *deliverJob) ended() bool {
 	select {
@@ -353,6 +358,7 @@ type deliverResult struct {
 	prEnd   string
 	err     error
 	command *outcome
+	origin  *originResult
 }
 
 func (sv *Supervisor) commandIO(ev *store.Event, run func(context.Context) (outcome, error)) (outcome, error) {
@@ -495,7 +501,7 @@ func (sv *Supervisor) finishDeliveries() error {
 // not taken yet.
 func (sv *Supervisor) delivering(id string) bool {
 	for _, job := range sv.deliveries {
-		if job.lane == id && !job.forgeWrite {
+		if job.lane == id && job.delivers() {
 			return true
 		}
 	}
@@ -514,11 +520,23 @@ func (sv *Supervisor) stopDeliveries(id string) {
 	}
 }
 
+// stopWrites stops lane id's deliveries and thread writes, as stopDeliveries
+// does, and waits for them to end. It leaves the lane's origin checks
+// running, since they don't touch the worktree.
+func (sv *Supervisor) stopWrites(id string) {
+	for _, job := range sv.deliveries {
+		if job.lane == id && !job.originRead {
+			job.cancel()
+			<-job.done
+		}
+	}
+}
+
 // takeBackDelivery stops lane id's delivery unless it has begun pushing, and
 // reports whether it stopped.
 func (sv *Supervisor) takeBackDelivery(id string) bool {
 	for _, job := range sv.deliveries {
-		if job.lane == id && !job.forgeWrite && !job.phase.CompareAndSwap(jobDeciding, jobStopped) && job.phase.Load() == jobPushing {
+		if job.lane == id && job.delivers() && !job.phase.CompareAndSwap(jobDeciding, jobStopped) && job.phase.Load() == jobPushing {
 			return false
 		}
 	}

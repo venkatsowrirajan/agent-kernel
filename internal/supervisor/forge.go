@@ -1226,7 +1226,7 @@ func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, a
 	if l.State != string(lane.Done) || l.FollowEnd != "merged" {
 		return app.Step{}, nil, reject("lane %s is %s, not done after its PR merged", l.ID, l.State)
 	}
-	result, err := sv.cleanWorktree(l)
+	result, err := sv.cleanWorktree(ev.ID, l)
 	var refused *rejectErr
 	if errors.As(err, &refused) {
 		why := cleanupRefused + ": " + refused.Msg

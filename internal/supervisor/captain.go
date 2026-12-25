@@ -736,7 +736,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		})}, nil
 
 	case CmdCleanup:
-		result, err := sv.appOf(l).Release(sv.runCtx(), l, false)
+		result, err := sv.appOf(l).Release(sv.runCtx(), l, false, ev.ID)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -752,7 +752,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		if err != nil {
 			return outcome{}, err
 		}
-		result, err := sv.appOf(l).Release(sv.runCtx(), l, true)
+		result, err := sv.appOf(l).Release(sv.runCtx(), l, true, ev.ID)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -1082,9 +1082,10 @@ func leftBehind(effs []store.Effect, branch string) string {
 
 // cleanWorktree removes a finished lane's worktree once the guards show
 // nothing in it would be lost, for the captain's cleanup and the kernel's
-// after a merge. A refusal comes back as a reject; l.WorktreeState says
-// whether there was a worktree.
-func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
+// after a merge, in event evID. A refusal comes back as a reject;
+// l.WorktreeState says whether there was a worktree. A moved origin is
+// checked off the tick, so until that check ends it returns errDelivering.
+func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 	if HasWorktree(l) {
 		l.WorktreeState = "present"
 	}
@@ -1121,7 +1122,9 @@ func (sv *Supervisor) cleanWorktree(l *store.Lane) (string, error) {
 			return "", err
 		}
 	} else if l.WorktreeState == "present" {
-		if why := sv.originMoved(sv.runCtx(), l); why != "" {
+		if why, err := sv.originRead(evID, l); err != nil {
+			return "", err
+		} else if why != "" {
 			return "", reject("%s, then clean it up again; or discard the lane to remove it anyway", why)
 		}
 		ctx, cancel := context.WithTimeout(sv.runCtx(), sv.cfg.DeliverTimeout)

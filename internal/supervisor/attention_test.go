@@ -101,7 +101,12 @@ func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(20 * time.Millisecond) {
+	waitWithin(t, 5*time.Second, what, cond)
+}
+
+func waitWithin(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(d); !cond(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
@@ -136,7 +141,9 @@ func TestNotifyCommand(t *testing.T) {
 	e.tick()
 	e.tick()
 
-	waitFor(t, "the second note", func() bool { b, _ := os.ReadFile(out); return len(b) > 0 })
+	// The second note waits out the first one's 3s timeout, and a loaded
+	// machine can add seconds to that.
+	waitWithin(t, 20*time.Second, "the second note", func() bool { b, _ := os.ReadFile(out); return len(b) > 0 })
 	waitFor(t, "the failure logs", func() bool { return strings.Count(logs.String(), "notify: attention item") == 2 })
 	raw, _ := os.ReadFile(out)
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")

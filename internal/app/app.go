@@ -165,8 +165,9 @@ type App interface {
 	// Stop halts the lane's app work before a pause or cancel.
 	Stop(ctx context.Context, l *Lane, ev lane.Event, eventID int64) (Stopped, error)
 	// Release frees the lane's workspace for a cleanup, or with force a
-	// discard, and says what it did.
-	Release(ctx context.Context, l *Lane, force bool) (string, error)
+	// discard, in event eventID, and says what it did. It may return
+	// ErrPending while its I/O runs off the tick.
+	Release(ctx context.Context, l *Lane, force bool, eventID int64) (string, error)
 	// Close stops all the app's work when the kernel shuts down.
 	Close()
 

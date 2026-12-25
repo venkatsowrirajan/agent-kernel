@@ -49,12 +49,13 @@ func (f *factory) Acquire(_ context.Context, l *store.Lane) error {
 	if l.Pack == lane.KindJudge {
 		return nil // a judge works in an empty dir of its run
 	}
-	if why := sv.originMoved(sv.runCtx(), l); why != "" {
-		return app.Refuse("%s, then retry the lane", why)
-	}
+	// The prep job checks origin first, off the tick.
 	job := sv.prepared(l)
 	if job == nil {
 		return errPreparing
+	}
+	if job.origin != nil {
+		l.OriginURL, l.PushURL = job.origin.fetch, job.origin.push
 	}
 	// Once fetched, the lane keeps that commit as its start.
 	if job.head != "" && l.StartAt == "" {
@@ -108,8 +109,9 @@ func (f *factory) Finish(_ context.Context, l *store.Lane, c app.Completion) (ap
 	sv := f.sv
 	ev := &store.Event{ID: c.EventID, RunID: c.RunID, LaneID: l.ID}
 	// Infrastructure errors return as errors, so the event retries with
-	// backoff and goes dead for the captain to redrive. A delivery checks
-	// origin off the tick, in its job (deliver), since reading it runs git.
+	// backoff and goes dead for the captain to redrive. Both paths keep the
+	// gh check of a moved origin off the tick: a delivery in its job
+	// (deliver), and no change in originRead.
 	if !c.NoChange {
 		if l.VerifyStep != "" {
 			return app.Step{}, nil, reject("lane is waiting on its %s", l.VerifyStep)
@@ -119,8 +121,11 @@ func (f *factory) Finish(_ context.Context, l *store.Lane, c app.Completion) (ap
 		return sv.advance(ev, l, firstOf(c.Summary, l.Summary))
 	}
 	// The event goes dead, not the lane, so restoring the remote and
-	// redriving delivers without a new run.
-	if why := sv.originMoved(sv.runCtx(), l); why != "" {
+	// redriving delivers without a new run. A moved origin is checked off
+	// the tick.
+	if why, err := sv.originRead(c.EventID, l); err != nil {
+		return app.Step{}, nil, err
+	} else if why != "" {
 		return app.Step{}, nil, errors.New(why + ", then redrive the delivery")
 	}
 	if l.FollowRound != "" {
@@ -205,14 +210,20 @@ func (f *factory) Stop(_ context.Context, l *store.Lane, ev lane.Event, eventID 
 }
 
 // Release removes the lane's worktree: once the guards show nothing would be
-// lost, or with force, the branch too.
-func (f *factory) Release(_ context.Context, l *store.Lane, force bool) (string, error) {
-	f.sv.stopDeliveries(l.ID)
+// lost, or with force, the branch too. A cleanup leaves the lane's origin
+// checks running: it runs again when its own ends, and stopping them would
+// cut short another cleanup's check, so both fail and retry in lockstep.
+func (f *factory) Release(_ context.Context, l *store.Lane, force bool, eventID int64) (string, error) {
+	if force {
+		f.sv.stopDeliveries(l.ID)
+	} else {
+		f.sv.stopWrites(l.ID)
+	}
 	if err := f.sv.stopPrep(l.ID); err != nil {
 		return "", reject("%v; try again", err)
 	}
 	if !force {
-		return f.sv.cleanWorktree(l)
+		return f.sv.cleanWorktree(eventID, l)
 	}
 	lease := devlane.LeaseOf(l)
 	if devlane.DecodeFollowSeen(l.FollowSeen).Adopted {
