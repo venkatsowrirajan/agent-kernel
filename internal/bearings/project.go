@@ -95,6 +95,13 @@ func prRead(q store.Q, l *store.Lane, now int64) (*PRRead, bool, error) {
 		return nil, false, err
 	}
 	p.State, p.Head = st.State, st.Head
+	if _, _, n, err := devlane.ParsePRURL(l.PRURL); err == nil {
+		v, err := supervisor.HeadVerdict(q, l.Repo, n, st.Head)
+		if err != nil {
+			return nil, false, err
+		}
+		p.Verdict = verdictOf(v)
+	}
 	rc, err := devlane.LoadRepoConfig(q, l.Repo)
 	if err != nil {
 		return nil, false, err

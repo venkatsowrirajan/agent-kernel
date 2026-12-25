@@ -1175,6 +1175,11 @@ func show(args []string) error {
 	for _, e := range dead {
 		fmt.Printf("dead      %s; fix the cause, then ak redrive %d\n", supervisor.DeadText(&e), e.ID)
 	}
+	if line, err := supervisor.PRVerdictLine(s.DB, l); err != nil {
+		return err
+	} else if line != "" {
+		fmt.Printf("verdict   %s\n", line)
+	}
 	if l.Report != "" {
 		fmt.Printf("\n%s:\n%s\n", supervisor.ReportHeading(l), l.Report)
 	}

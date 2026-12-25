@@ -2895,9 +2895,36 @@ func TestReportLanePR(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dir, devlane.PRPackView)); err != nil || string(b) != `{"number":7}` {
 		t.Fatalf("pack: %q %v", b, err)
 	}
-	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "looks fine"})
+	// The report ends in a typed verdict on the head the kernel fetched.
+	block := `{"schema":1,"head_sha":"` + head + `","base_sha":"` + head + `","verdict":"request_changes",` +
+		`"risk":{"level":"low","reason":"one file"},` +
+		`"findings":[{"severity":"should_fix","where":"f.txt:1","text":"t","confidence":90}],` +
+		`"coverage":{"reviewed":["f.txt"],"unreviewed":[]}}`
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "looks fine\n\n```json review-verdict\n" + block + "\n```\n"})
 	e.tick()
-	e.want(id, "done")
+	l = e.want(id, "done")
+	v, err := HeadVerdict(e.sv.S.DB, e.repo, 7, head)
+	if err != nil || v == nil || v.Lane != id || v.Verdict.Clean() || v.Verdict.Count("should_fix") != 1 {
+		t.Fatalf("stored verdict %+v %v", v, err)
+	}
+	line, err := PRVerdictLine(e.sv.S.DB, l)
+	if err != nil || line != "typed verdict on PR #7: request_changes at "+head[:7]+", risk low: 0 blocking, 1 should_fix, 0 ask_user, 0 nit" ||
+		!e.audited(id, "pr_verdict", "request_changes at") {
+		t.Fatalf("verdict line %q %v", line, err)
+	}
+	// A report whose block names another head keeps its prose and drops the
+	// lane's stored verdict.
+	other := strings.Replace(block, `"head_sha":"`+head, `"head_sha":"`+strings.Repeat("a", 40), 1)
+	if err := e.sv.recordPRVerdict(e.sv.S.DB, l, 0, 0, "```json review-verdict\n"+other+"\n```"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := HeadVerdict(e.sv.S.DB, e.repo, 7, head); v != nil || err != nil ||
+		!e.audited(id, "pr_verdict_rejected", "but the lane reviewed "+head) {
+		t.Fatalf("after a wrong head: %+v %v", v, err)
+	}
+	if line, _ := PRVerdictLine(e.sv.S.DB, l); !strings.Contains(line, "none stored") {
+		t.Fatalf("verdict line %q", line)
+	}
 	if res := e.send(CmdCleanup, id, Command{}); res != "worktree removed; lane closed" {
 		t.Fatalf("cleanup: %q", res)
 	}

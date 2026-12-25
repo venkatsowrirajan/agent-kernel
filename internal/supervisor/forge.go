@@ -643,6 +643,11 @@ func forgeItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error)
 			continue
 		}
 		if it, kind, ok := judgeItem(v, &lv.Lane, r.st, r.head); ok {
+			if kind == AttnMergeReady {
+				if it.Lead, err = withVerdict(q, &lv.Lane, r.head, it.Lead); err != nil {
+					return nil, err
+				}
+			}
 			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d", kind, v.ID), Kind: kind, Lane: lv, Judge: it})
 		}
 	}
