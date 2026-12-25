@@ -28,10 +28,12 @@ a.back{display:inline-flex;align-items:center;min-height:44px;font-weight:600;te
 .toolbar.lanehead{margin:0 0 8px}
 /* The bar comes last in the lane page's HTML and sticks to the bottom of
    the screen while the page above it scrolls, so its buttons stay in reach. */
-/* The sticky bar covers the bottom of the screen, so a focused control or an anchor target scrolls in above it. The bar is up to 108 px tall where it wraps. */
+/* The sticky bar covers the bottom of the screen, so a focused control or an anchor target scrolls in above it. The bar is 61 px tall on a phone, 89 px in one row and 108 px where it wraps above the phone breakpoint. */
 html:has(.actionbar){scroll-padding-bottom:130px}
 .actionbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 4px;position:sticky;bottom:0;z-index:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .actionbar .small{flex-basis:100%}
+/* Each button carries its risk word, so a phone that hides the note still shows it */
+.actionbar .rk{font-weight:400;white-space:pre}
 ol.events{list-style:none;margin:6px 0 0;padding:0}
 ol.events li{display:grid;grid-template-columns:5.5em 6.5em 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;align-items:baseline}
 ol.events .when{color:var(--mute);font-size:13px}
@@ -51,6 +53,10 @@ details.attach>summary{min-height:44px;display:flex;align-items:center;cursor:po
  .actionbar{border-radius:0;border-width:1px 0 0;margin:12px -10px 0}
  .actionbar>*{flex:1 1 auto}
  .actionbar .small{display:none}
+ /* On a phone the risk word sits under each button's label, so the bar stays one row */
+ .actionbar>.btn,.actionbar>button{flex-direction:column;line-height:1.2;padding:4px 8px}
+ .actionbar .rk{font-size:12px}
+ .actionbar .sep{display:none}
  ol.events li{grid-template-columns:5em 1fr}
  ol.events li>span:last-child{grid-column:1/-1}
 }

@@ -15,8 +15,14 @@
   function tog(card) { return card.querySelector('button.tog'); }
 
   // On a phone, opening one card folds the others. On a wider screen several stay open.
+  // Folding the cards above moves this one, so the page scrolls back by the same amount
+  // and the opened card stays where it was.
   function openCard(card) {
-    if (phone.matches) cards.forEach(function (c) { if (c !== card) set(tog(c), false); });
+    if (phone.matches) {
+      var top = card.getBoundingClientRect().top;
+      cards.forEach(function (c) { if (c !== card) set(tog(c), false); });
+      window.scrollBy(0, card.getBoundingClientRect().top - top);
+    }
     set(tog(card), true);
     var g = card.closest('.group');
     if (g) set(g.querySelector('button.gtog'), true);

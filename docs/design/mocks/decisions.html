@@ -55,14 +55,14 @@
   </div>
   <p class="small">The lane can't leave verifying until this check result is applied, so it waits on you.</p>
   <blockquote class="untrusted" data-who="error, the same 3 times">database is locked (SQLITE_BUSY) after 2000 ms</blockquote>
-  <details class="more"><summary>Send the worker a note</summary>
-    <label class="lbl" for="d2-text">Note (risk medium: a steer changes the worker's direction)</label>
-    <textarea id="d2-text"></textarea>
-    <div class="actions"><button>Send note</button></div></details>
   <ul class="opts">
     <li class="opt"><div class="body">Redrive event 16612
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> redrives kernel.checked: sends again an event that neither pushes nor posts</span></div></div><button>Redrive</button></li>
   </ul>
+  <details class="more"><summary>Send the worker a note</summary>
+    <label class="lbl" for="d2-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="d2-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
   <div class="actions"><a class="btn" href="lanes.html#lane">Open lane</a></div>
   </div>
 </article>
@@ -88,16 +88,16 @@
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2bfefd</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> the last 3 PR reads failed</span>
   </div>
-  <details class="more"><summary>Send the worker a note</summary>
-    <label class="lbl" for="r2-text">Note (risk medium: a steer changes the worker's direction)</label>
-    <textarea id="r2-text"></textarea>
-    <div class="actions"><button>Send note</button></div></details>
   <ul class="opts">
     <li class="opt"><div class="body">Stop following
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> reversible: follow starts it again</span></div></div><button>Stop following</button></li>
     <li class="opt"><div class="body">Discard the lane
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l2bfefd</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
   </ul>
+  <details class="more"><summary>Send the worker a note</summary>
+    <label class="lbl" for="r2-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="r2-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
   </div>
 </article>
 
@@ -136,16 +136,16 @@
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l8a31f0</code> and its worktree</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-md"><i></i><i></i><i></i></span><b>medium</b> some evidence for 7d01a9e and none against, but the PR isn't green · CI running</span>
   </div>
-  <details class="more"><summary>Send the worker a note</summary>
-    <label class="lbl" for="r3-text">Note (risk medium: a steer changes the worker's direction)</label>
-    <textarea id="r3-text"></textarea>
-    <div class="actions"><button>Send note</button></div></details>
   <ul class="opts">
     <li class="opt"><div class="body">Stop following
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg lo"><i></i><i></i><i></i></span><b>low</b> reversible: follow starts it again</span></div></div><button>Stop following</button></li>
     <li class="opt"><div class="body">Discard the lane
       <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> deletes branch <code>ak/l8a31f0</code> and its worktree</span></div></div><button class="danger">Discard…</button></li>
   </ul>
+  <details class="more"><summary>Send the worker a note</summary>
+    <label class="lbl" for="r3-text">Note (risk medium: a steer changes the worker's direction)</label>
+    <textarea id="r3-text"></textarea>
+    <div class="actions"><button>Send note</button></div></details>
   </div>
 </article>
 
@@ -239,11 +239,15 @@ FAIL	mai/loader	1.84s</blockquote>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
   </div>
   <blockquote class="untrusted" data-who="error from gh, the same 3 times">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
+  <ul class="opts">
+    <li class="opt"><div class="body">Redrive event 16588
+      <div class="bars"><span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> redrives kernel.thread_reply: sends again an event that pushes, posts or deletes your data</span></div></div><button class="danger" id="d1-redrive">Redrive</button></li>
+  </ul>
   <details class="more"><summary>Send the worker a note</summary>
     <label class="lbl" for="d1-text">Note (risk medium: a steer changes the worker's direction)</label>
     <textarea id="d1-text"></textarea>
     <div class="actions"><button>Send note</button></div></details>
-  <div class="actions"><button class="danger" id="d1-redrive">Redrive</button><a class="btn" href="lanes.html#lane">Open lane</a></div>
+  <div class="actions"><a class="btn" href="lanes.html#lane">Open lane</a></div>
   </div>
 </article>
 
@@ -269,7 +273,7 @@ FAIL	mai/loader	1.84s</blockquote>
 
 </div></div></section>
 
-<p class="note">Mock data. Risk comes from kernel rules only. Confidence comes from checks, CI, the reviewer and the judge, and reads "unknown" without them or when the PR read is stale or failed. Worker text is always quoted and labelled. Only a kernel or judge recommendation is ever pre-selected.</p>
+<p class="note">Mock data. Risk comes from kernel rules only. Confidence comes from checks, CI, the <code>review-pr</code> PR review (and the kernel reviewer when a repo turns it on) and the judge, and reads "unknown" without them or when the PR read is stale or failed. Worker text is always quoted and labelled. Only a kernel or judge recommendation is ever pre-selected.</p>
 
 <div class="mockcut">The status layer: header and banner states</div>
 <p class="small">The header strip is on every page. A banner shows on every page when the page is offline, no supervisor runs, its guards aren't written or the schema doesn't match. It's a solid dark banner when buttons are off, and amber when actions queue. A slow stream and a stuck supervisor show in the strip only, since actions still work or queue. The strip isn't a live region: a hidden status region announces only state changes.</p>
@@ -305,7 +309,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <div class="meta"><a class="lid" href="lanes.html#lane">lf0a1b2</a> · agent-kernel · claude · head 2d7e9a4 · 1240 changed lines in 14 files, limit 1000</div>
   <div class="bars">
     <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers a change over the repo's diff limit</span>
-    <span class="bar"><span class="lbl">Confidence</span><span class="seg c-md"><i></i><i></i><i></i></span><b>medium</b> checks passed on 2d7e9a4, no PR review yet</span>
+    <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> no checks on 2d7e9a4 yet, the size gate runs first</span>
   </div>
   <fieldset class="kopts"><legend class="sr">Your answer</legend>
   <ul class="opts">
