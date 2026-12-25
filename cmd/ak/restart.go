@@ -324,7 +324,9 @@ func restartCmd(h string, wait time.Duration) error {
 				r.PID, r.Build, r.Epoch, before.Epoch)
 			return nil
 		}
-		if captain.Leader(h) == nil {
+		// The lock is free for a moment while the new image starts and takes
+		// it again, so only a process that is gone has exited.
+		if captain.Leader(h) == nil && !proc.Alive(o.PID, o.PIDStart) {
 			return fmt.Errorf("the supervisor (pid %d) exited during its restart: %s", o.PID, lastLines(logPath, 5))
 		}
 		if time.Now().After(deadline) {
