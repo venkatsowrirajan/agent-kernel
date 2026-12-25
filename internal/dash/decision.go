@@ -702,9 +702,10 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		}
 	}
 	bar := e.bar()
-	if e.pr && pr.read != nil && pr.read.Stale && (bar.Level == High || bar.Level == Medium) {
+	if e.pr && pr.read != nil && pr.read.Stale && bar.Level != Low {
 		// Nothing that rests on a stale or failing read reads fresher than it
-		// is. Low comes from evidence against, which a stale read doesn't undo.
+		// is, and an unknown bar names the read as its reason. Low comes from
+		// evidence against, which a stale read doesn't undo.
 		bar = Bar{Unknown, staleWhy(pr.read)}
 	}
 	return bar, pr, nil
