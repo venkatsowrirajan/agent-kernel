@@ -80,11 +80,13 @@ session's evidence, not only the ones a new finding routes to:
   use them, so an aging one can age out or be trimmed over budget while the
   captain still depends on it. Propose `confirm_memory` with `tier: pinned`
   for each active one that isn't pinned, naming why the captain relies on it.
-  This pin is the only retier stow proposes on its own, and it protects a
-  note rather than shortening the list. Skip perishable ones, which are meant
-  to end, and an unreviewed worker note the user hasn't accepted. If pinned
-  notes would take most of the scope's budget, propose merging or shortening
-  instead.
+  That one call both reinforces the note and pins it, so don't also propose
+  a plain `confirm_memory` for it. This pin is the only retier stow proposes
+  on its own, and it protects a note rather than shortening the list. Skip
+  perishable ones, which are meant to end. An unreviewed worker note is
+  pinned only when the user accepted it in chat, in the same call that
+  confirms it. If pinned notes would take most of the scope's budget, propose
+  merging or shortening first, then the pin.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
   skill: propose `revise_memory` to a one-line pointer. A user note is never
@@ -117,8 +119,8 @@ note is not a retier for length.
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
 | Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note (not a captain note) whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
-| Active captain note that isn't pinned or perishable | `confirm_memory` with its id and `tier: pinned` |
-| Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
+| Captain note that isn't pinned or perishable, active or an unreviewed worker note the user accepted in chat | `confirm_memory` with its id and `tier: pinned`, which also reinforces or confirms it |
+| Unreviewed worker note the user accepted in chat, other than a captain note | `confirm_memory` with its id |
 | Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs (not a captain note) | `forget_memory` with its id and reason |
 | Situational note, or a scope near its budget, unless it is a captain note or an open todo or lane already relocates it | relocation `add_todo`, no blocker |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
