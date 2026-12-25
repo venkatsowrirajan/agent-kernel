@@ -28,8 +28,11 @@ a.back{display:inline-flex;align-items:center;min-height:44px;font-weight:600;te
 .toolbar.lanehead{margin:0 0 8px}
 /* The bar comes last in the lane page's HTML and sticks to the bottom of
    the screen while the page above it scrolls, so its buttons stay in reach. */
-/* The sticky bar covers the bottom of the screen, so a focused control or an anchor target scrolls in above it. The bar is 61 px tall on a phone, 89 px in one row and 108 px where it wraps above the phone breakpoint. */
-html:has(.actionbar){scroll-padding-bottom:130px}
+/* The sticky bar covers the bottom of the screen, so a focused control or an anchor target scrolls in above it.
+   The mock's bars are 61 px tall on a phone, 89 px in one row and 108 px where they wrap above the phone breakpoint.
+   A lane state with more buttons wraps on a phone too, so these constants fit the mock's sample bars only.
+   The build takes the offset from the bar's real height. */
+html:has(.actionbar){scroll-padding-bottom:120px}
 .actionbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 4px;position:sticky;bottom:0;z-index:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .actionbar .small{flex-basis:100%}
 /* Each button carries its risk word, so a phone that hides the note still shows it */
@@ -53,7 +56,8 @@ details.attach>summary{min-height:44px;display:flex;align-items:center;cursor:po
  .actionbar{border-radius:0;border-width:1px 0 0;margin:12px -10px 0}
  .actionbar>*{flex:1 1 auto}
  .actionbar .small{display:none}
- /* On a phone the risk word sits under each button's label, so the bar stays one row */
+ html:has(.actionbar){scroll-padding-bottom:72px}
+ /* On a phone the risk word sits under each button's label, so the mock's three-button bars fit one row. A bar with more buttons wraps. */
  .actionbar>.btn,.actionbar>button{flex-direction:column;line-height:1.2;padding:4px 8px}
  .actionbar .rk{font-size:12px}
  .actionbar .sep{display:none}

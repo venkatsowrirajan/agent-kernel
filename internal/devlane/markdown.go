@@ -47,6 +47,10 @@ func (p inlineRangeParser) Parse(parent ast.Node, reader text.Reader, pc parser.
 	return node
 }
 
+// newMarkdownParser makes the parser for descriptions. Tests swap it to make
+// parsing fail.
+var newMarkdownParser = markdownParser
+
 func markdownParser() parser.Parser {
 	blocks := parser.DefaultBlockParsers()
 	for i, block := range blocks {
@@ -80,7 +84,7 @@ func markdownProse(input string) (string, error) {
 
 func markdownDescription(input string) (string, []string, error) {
 	source := []byte(strings.Join(markdownLines(input), "\n"))
-	doc, err := parseMarkdown(source, markdownParser())
+	doc, err := parseMarkdown(source, newMarkdownParser())
 	if err != nil {
 		return "", nil, err
 	}

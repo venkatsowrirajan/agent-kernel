@@ -206,6 +206,48 @@ func TestMarkdownParserPanic(t *testing.T) {
 	}
 }
 
+// A description that can't be parsed reports the parser error once, from the
+// writing check, even with a summary to compare. The summary check then
+// compares the whole text.
+func TestPRDescriptionParseErrorOnce(t *testing.T) {
+	newMarkdownParser = func() parser.Parser { return panickingMarkdownParser{} }
+	t.Cleanup(func() { newMarkdownParser = markdownParser })
+	title, body := "Validate records", "Done."
+	l := &store.Lane{Delivery: DeliverPR, Summary: "done", PRTitle: &title, PRBody: &body}
+	feedback := DescriptionReject(l).Feedback
+	if n := strings.Count(feedback, "Markdown parser panicked"); n != 1 {
+		t.Errorf("parser error reported %d times, want 1:\n%s", n, feedback)
+	}
+	if !strings.Contains(feedback, "pr_body contains the worker's completion summary") {
+		t.Errorf("unparsed body equal to the summary was not rejected:\n%s", feedback)
+	}
+}
+
+// withoutInlineCode follows GitHub's code spans: only a run of the same length
+// closes one, a backslash escapes a backtick outside code but not inside it,
+// and an unclosed run stays text.
+func TestWithoutInlineCode(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"a `b;` c", "a      c"},
+		{"`a``b`", "      "},
+		{"``a`b``", "       "},
+		{"``a``b``", "     b``"},
+		{"`a", "`a"},
+		{"`a``", "`a``"},
+		{"``a`", "``a`"},
+		{"a `b` `c", "a     `c"},
+		{"\\`a;` b", "\\`a;` b"},
+		{"\\``a;` b", "\\`     b"},
+		{"`a\\`b;", "    b;"},
+		{"a\\", "a\\"},
+		{"`\u00e9`;", "    ;"},
+	} {
+		if got := withoutInlineCode(tt.in); got != tt.want {
+			t.Errorf("withoutInlineCode(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
 type panickingMarkdownParser struct{ parser.Parser }
 
 func (panickingMarkdownParser) Parse(text.Reader, ...parser.ParseOption) ast.Node {

@@ -34,7 +34,7 @@ These are decided, and later lanes build to them.
 
 **D5. `pr_review` is `auto` for agent-kernel and `off` elsewhere.** It's a repo knob of its own, separate from `review`. With `auto`, the kernel runs the PR loop: on each new head of a followed PR it runs the pack's `review-pr`, and its blocking or should_fix findings go back to the dev worker as a fix round (a findings round), until a head comes back clean. No kernel rubric is involved.
 
-A lane is `following` while the kernel keeps reading its delivered PR, and a follow round is a worker run started while the lane is following, by a read, a review's findings or a steer. A steer is a captain message to a worker. It also starts a fix round for a lane parked on its PR (`docs/internals.md:139`). A parked lane waits on a question or the user. See [docs/internals.md](../internals.md#following-a-pr) and [Steering a worker](../internals.md#steering-a-worker).
+A lane is `following` while the kernel keeps reading its delivered PR, and a follow round is a worker run started while the lane is following, by a read, a review's findings or a steer. A steer is a captain message to a worker. It also starts a fix round for a lane parked on its PR (`docs/internals.md:141`). A parked lane waits on a question or the user. See [docs/internals.md](../internals.md#following-a-pr) and [Steering a worker](../internals.md#steering-a-worker).
 
 **D6. One global skills pin** for now (meta `skills_pin`, `internal/skills/skills.go:33`).
 
@@ -274,7 +274,7 @@ This rule covers followed `pr` lanes on `pr_review: auto` repos. The forge rule'
 
 A followed lane never gets `merge_ready` today (`internal/dash/owes.go:37-38`, `docs/known-gaps.md:48`). Lifting that is pending ([P7](#p7-merge_ready-on-followed-lanes)), and K11 lists what changes.
 
-docs/design/dashboard.md renders the card (`docs/design/dashboard.md:167-199`). This doc proposes to own the rule and the data, which is that doc's open question (g).
+docs/design/dashboard.md renders the card (`docs/design/dashboard.md:168-200`). This doc proposes to own the rule and the data, which is that doc's open question (g).
 
 ## 10. Data model
 
@@ -436,10 +436,10 @@ Stage attribution for `ak mine` replaces the text regex (`internal/captain/mine.
   - :63, "Only blocking findings require a worker fix", for the PR loop.
   - :71, "Every kernel push uses this gate", on `pr_review: auto` repos if [P1](#p1-no-pre-delivery-review-on-pr-lanes) drops pre-delivery review there, and on agent-kernel already by D15. This relaxes a safeguard: unreviewed code is on the PR until the PR review comes back, and only the merge recommendation stands behind it. Sign-off for other repos is pending ([P11](#p11-sign-off-on-the-relaxed-pre-push-safeguard)).
   - :136, the `ci_green` to `recommend_merge` bullet, only as [P2](#p2-recommend_merge-without-pr-review) decides.
-- `docs/design/dashboard.md` (merged in PR 305 as 23472f5), its merge-recommendation section (`docs/design/dashboard.md:167-199`), for the rule and the data. Which document owns them is its open question (g) (`docs/design/dashboard.md:429`), pending. Both leave merges younger than 14 days unsettled and use a 15-minute fresh read, which exists only in these documents, not in code. The dashboard design gives none while a follow round is queued or running. This doc does the same only under P14(a). They differ on:
+- `docs/design/dashboard.md` (merged in PR 305 as 23472f5), its merge-recommendation section (`docs/design/dashboard.md:168-200`), for the rule and the data. Which document owns them is its open question (g) (`docs/design/dashboard.md:430`), pending. Both leave merges younger than 14 days unsettled and use a 15-minute fresh read, which exists only in these documents, not in code. The dashboard design gives none while a follow round is queued or running. This doc does the same only under P14(a). They differ on:
   - Schema: dashboard.md has one row per lane and head with the inputs as JSON. This doc has spans in `merge_recs` plus `pr_outcomes`.
   - Outcomes: dashboard.md counts only its card's send-back as sent back, counts a merge at a different head as wrong unless a CI or conflict round or the user's push made it, and counts the user's own push as superseded. This doc counts any steer, changes request or human review that starts a round as `sent_back`, uses `superseded` only for CI or conflict rounds, adds `withdrawn`, and counts a merge with no span apart.
-  - Open steer: dashboard.md counts a steer message not yet read, or a follow round queued or running (`docs/design/dashboard.md:175`). This doc counts a steer not finished, and under P14(a) any pending round, including deferred items.
+  - Open steer: dashboard.md counts a steer message not yet read, or a follow round queued or running (`docs/design/dashboard.md:176`). This doc counts a steer not finished, and under P14(a) any round running or pending, including deferred items.
   - Failed gate: dashboard.md's includes an open review-limit, diff-size or no-checks question and a round at its budget. This doc's is a failed check or refused stage gate, with the budget only under P14(a). Those questions still block here as open questions.
   - Verdict status: this doc needs an `accepted` latest run. The dashboard design reads the counts with no named status.
   - Repos: this rule applies only to followed `pr` lanes on `pr_review: auto` repos. The dashboard design has no such limit.
