@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -738,24 +737,48 @@ func TestNotifyTimeoutKillsGroup(t *testing.T) {
 // No notify command outlives stop: the supervisor exits right after it, and
 // nothing would then kill a command at its timeout.
 func TestNotifyStopKillsRunning(t *testing.T) {
-	pids := filepath.Join(t.TempDir(), "pids")
-	// The first command ends in time; the second starts about 1s in, during
-	// stop's 2s wait, so its own timeout (about 3s in) is past the limit: only
-	// stop can end it in time.
-	n := startNotifier("echo $$ >> "+pids+`; if [ "$(wc -l < `+pids+`)" -eq 1 ]; then sleep 1; else sleep 30; fi`,
-		2*time.Second, log.New(io.Discard, "", 0).Printf)
+	dir := t.TempDir()
+	pids, release := filepath.Join(dir, "pids"), filepath.Join(dir, "release")
+	// The first command waits for the test's release, given once stop has
+	// begun, so the second starts during stop's wait and its own timeout
+	// falls after stop's: only stop can end it in time. Fixed sleeps here
+	// raced the 2s wait on a loaded machine.
+	logs := &syncBuf{}
+	n := startNotifier("echo $$ >> "+pids+`; if [ "$(wc -l < `+pids+`)" -eq 1 ]; then `+
+		`while [ ! -e `+release+` ]; do sleep 0.02; done; else sleep 30; fi`,
+		3*time.Second, func(f string, a ...any) { fmt.Fprintf(logs, f+"\n", a...) })
 	for i := int64(1); i <= 4; i++ {
 		n.send(Note{ID: i})
 	}
-	start := time.Now()
-	n.stop()
-	if d := time.Since(start); d > 2600*time.Millisecond {
-		t.Fatalf("stop took %v", d)
+	waitFor(t, "the first command to start", func() bool {
+		b, _ := os.ReadFile(pids)
+		return len(strings.Fields(string(b))) == 1
+	})
+	stopped := make(chan struct{})
+	go func() {
+		n.stop()
+		close(stopped)
+	}()
+	time.Sleep(100 * time.Millisecond) // let stop close the queue and start its wait
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the second command to start", func() bool {
+		b, _ := os.ReadFile(pids)
+		return len(strings.Fields(string(b))) == 2
+	})
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stop never returned")
 	}
 	select {
 	case <-n.done:
 	default:
 		t.Fatal("stop returned before the running command was reaped")
+	}
+	if !strings.Contains(logs.String(), "not sent") {
+		t.Fatalf("stop didn't end its wait by killing the command: %q", logs.String())
 	}
 	b, _ := os.ReadFile(pids)
 	if len(strings.Fields(string(b))) != 2 {
