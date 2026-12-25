@@ -29,17 +29,11 @@ func internalDescriptionReasons(l *store.Lane, field, input string, requiredHead
 }
 
 // internalTitleReasons is internalDescriptionReasons for a title, which GitHub
-// renders as one line of text with inline code: a leading fence or indent
-// hides nothing, and only a leading # makes a heading.
+// renders as text with inline code, so a leading fence or indent hides
+// nothing. Any Markdown heading the title would make still counts.
 func internalTitleReasons(l *store.Lane, title string) []string {
-	prose := withoutInlineCode(title)
-	var headings []string
-	if trimmed := strings.TrimLeft(prose, " "); len(prose)-len(trimmed) <= 3 && strings.HasPrefix(trimmed, "#") {
-		if _, h, err := markdownDescription(trimmed); err == nil {
-			headings = h
-		}
-	}
-	return internalProseReasons(l, "pr_title", prose, headings, nil)
+	_, headings, _ := markdownDescription(title)
+	return internalProseReasons(l, "pr_title", withoutInlineCode(title), headings, nil)
 }
 
 func internalProseReasons(l *store.Lane, field, prose string, headings, requiredHeadings []string) []string {
