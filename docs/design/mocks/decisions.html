@@ -35,7 +35,7 @@
   <h3 class="title" id="t-d2"><a href="lanes.html#lane">Move CheckCommand out of Send</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel · claude · verifying 23m · event 16612, <code>kernel.checked</code>, failed 3 times</div>
   <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> the note box steers the worker. Redrive alone is low: kernel.checked neither pushes nor posts</span>
+    <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> a steer changes the worker's direction</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing says whether a redrive will succeed</span>
   </div>
   <p class="small">The lane can't leave verifying until this check result is applied, so it waits on you.</p>
@@ -180,7 +180,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <h3 class="title" id="t-m1">Note #65 for agent-kernel, unreviewed</h3>
   <div class="meta">from <a class="lid" href="lanes.html#lane">lec22aa</a> · cites <span class="cite">internal/store/store.go:178</span>, which resolves on main · citations drawn for the look only, they wait for #276</div>
   <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> confirming puts a worker's words in every later brief in that repo</span>
+    <span class="bar"><span class="lbl">Risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> puts a worker's words in every later brief in that repo</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> nothing checks a note's text</span>
   </div>
   <blockquote class="untrusted" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
@@ -225,7 +225,7 @@ FAIL	mai/loader	1.84s</blockquote>
   <h3 class="title" id="t-k1"><a href="lanes.html#lane">Split the scheduler loop</a></h3>
   <div class="meta"><a class="lid" href="lanes.html#lane">lf0a1b2</a> · agent-kernel · claude · 5 of 5 review rounds used · head 2d7e9a4</div>
   <div class="bars">
-    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> ship anyway delivers past open blocking review findings</span>
+    <span class="bar"><span class="lbl">Risk</span><span class="seg hi"><i></i><i></i><i></i></span><b>high</b> delivers past open blocking review findings</span>
     <span class="bar"><span class="lbl">Confidence</span><span class="seg c-lo"><i></i><i></i><i></i></span><b>low</b> a blocking review finding is open on 2d7e9a4</span>
   </div>
   <blockquote class="untrusted" data-who="reviewer's open blocking finding">tick.go:212 holds the store lock across the forge call.</blockquote>
