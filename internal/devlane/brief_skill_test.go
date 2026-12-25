@@ -22,14 +22,14 @@ func TestBriefEntrySkill(t *testing.T) {
 			claude, copilt string
 			keeps          string
 		}{
-			{store.Lane{ID: "l1", Pack: lane.KindDev, Task: "t", Delivery: DeliverPR}, "factory-worker", "implement",
-				`call the Skill tool with skill "factory-worker:implement"`, `call the skill tool with skill "implement"`, "- complete:"},
-			{store.Lane{ID: "l1", Pack: lane.KindDev, Task: "t", Delivery: DeliverPR, FollowRound: "r"}, "factory-worker", "pr-fix",
-				`call the Skill tool with skill "factory-worker:pr-fix"`, `call the skill tool with skill "pr-fix"`, "- complete:"},
-			{store.Lane{ID: "l1", Pack: lane.KindReview, Task: "t"}, "factory-reviewer", "review",
-				`call the Skill tool with skill "factory-reviewer:review"`, `call the skill tool with skill "review"`, "- request_changes:"},
-			{store.Lane{ID: "l1", Pack: lane.KindReport, Task: "t", PR: 7}, "factory-reviewer", "review-pr",
-				`call the Skill tool with skill "factory-reviewer:review-pr"`, `call the skill tool with skill "review-pr"`, "- complete:"},
+			{store.Lane{ID: "l1", Pack: lane.KindDev, Task: "t", Delivery: DeliverPR}, "factory", "implement",
+				`call the Skill tool with skill "factory:implement"`, `call the skill tool with skill "implement"`, "- complete:"},
+			{store.Lane{ID: "l1", Pack: lane.KindDev, Task: "t", Delivery: DeliverPR, FollowRound: "r"}, "factory", "pr-fix",
+				`call the Skill tool with skill "factory:pr-fix"`, `call the skill tool with skill "pr-fix"`, "- complete:"},
+			{store.Lane{ID: "l1", Pack: lane.KindReview, Task: "t"}, "factory", "review",
+				`call the Skill tool with skill "factory:review"`, `call the skill tool with skill "review"`, "- request_changes:"},
+			{store.Lane{ID: "l1", Pack: lane.KindReport, Task: "t", PR: 7}, "factory", "review-pr",
+				`call the Skill tool with skill "factory:review-pr"`, `call the skill tool with skill "review-pr"`, "- complete:"},
 		} {
 			want := map[string]string{"claude": c.claude, "copilot": c.copilt}[harness]
 			skill := app.Skill{Plugin: c.plugin, Name: c.skill, Call: caps.SkillCall(c.plugin, c.skill)}

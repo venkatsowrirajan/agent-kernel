@@ -45,16 +45,15 @@ func ReviewerRepo(t testing.TB) (url, sha string) {
 }
 
 // OddRepo adds tag odd to Repo. Its factory-worker plugin has the skill
-// pr-fix, and a file named implement where that skill's dir would be.
+// pr-fix, and an implement dir whose SKILL.md names the skill write-code.
+// The pack is valid, so it reaches a lane's built plugin, but implement
+// isn't the skill its dir says.
 func OddRepo(t testing.TB) (url, sha string) {
 	t.Helper()
 	url, _ = Repo(t)
 	repo := strings.TrimPrefix(url, "file://")
 	skills := filepath.Join(repo, "plugins", "factory-worker", "skills")
-	if err := os.RemoveAll(filepath.Join(skills, "implement")); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(skills, "implement"), "not a skill dir\n")
+	write(t, filepath.Join(skills, "implement", "SKILL.md"), "---\nname: write-code\ndescription: write the code\n---\nDo it.\n")
 	write(t, filepath.Join(skills, "pr-fix", "SKILL.md"), "---\nname: pr-fix\ndescription: fix the PR\n---\nFix it.\n")
 	git(t, repo, "add", "-A")
 	git(t, repo, "commit", "-qm", "odd pack")

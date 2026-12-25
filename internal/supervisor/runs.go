@@ -795,7 +795,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 					sv.logf("lane %s: skills %s: %s", l.ID, skills.Short(pack.version), w)
 				}
 			}
-			name, err := skills.Start(starts, skills.Role(l))
+			name, err := skills.Start(starts, skills.StartContext(l))
 			if err != nil {
 				sv.logf("lane %s: no starting skill: %v", l.ID, err)
 			}

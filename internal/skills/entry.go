@@ -13,71 +13,75 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// Starting skill roles: what a lane's run is doing, which picks the pack
-// skill its prompt tells the worker to start with. lanes.skills_start
-// stores them. They match the context names of the role registry proposed
-// for the skills pack (software-factory-skills PR 22), which no pack
-// release has yet.
+// Start contexts: what a lane's run is doing, which picks the pack skill
+// its prompt tells the worker to start with. They are finer than the
+// registry roles in roles.go, which pick the skills a lane loads: a dev
+// lane's follow round, say, is the dev role in the dev.follow context.
+// lanes.skills_start stores them, keyed by the context names proposed for
+// the pack's registry (software-factory-skills PR 22).
 const (
-	RoleDev      = "dev"        // a dev lane's run outside a follow round
-	RoleFollow   = "dev.follow" // a dev lane's follow or steer round, or a retry of one
-	RoleReview   = "review"     // the kernel's review of a lane's change
-	RolePRReport = "report.pr"  // a report lane on a PR
+	StartDev      = "dev"        // a dev lane's run outside a follow round
+	StartFollow   = "dev.follow" // a dev lane's follow or steer round, or a retry of one
+	StartReview   = "review"     // the kernel's review of a lane's change
+	StartPRReport = "report.pr"  // a report lane on a PR
 )
 
-// Starts maps each role to the skill a run in it starts with, in the plugin
+// Starts maps each start context to the skill a run in it starts with, in the plugin
 // the lane loads. A report lane that is not on a PR has none. It is the map
 // the supervisor passes Record unless its config names another. Lanes record
 // their map at their first launch with a pack, so a change here reaches only
 // new lanes.
 var Starts = map[string]string{
-	RoleDev:      "implement",
-	RoleFollow:   "pr-fix",
-	RoleReview:   "review",
-	RolePRReport: "review-pr",
+	StartDev:      "implement",
+	StartFollow:   "pr-fix",
+	StartReview:   "review",
+	StartPRReport: "review-pr",
 }
 
-// laneRoles are the roles a lane's runs can take, its first run's first.
-func laneRoles(l *store.Lane) []string {
+// laneContexts are the start contexts a lane's runs can take, its first
+// run's first.
+func laneContexts(l *store.Lane) []string {
 	switch l.Pack {
 	case lane.KindDev:
-		return []string{RoleDev, RoleFollow}
+		return []string{StartDev, StartFollow}
 	case lane.KindReview:
-		return []string{RoleReview}
+		return []string{StartReview}
 	case lane.KindReport:
 		if l.PR > 0 {
-			return []string{RolePRReport}
+			return []string{StartPRReport}
 		}
 	}
 	return nil
 }
 
-// Role is the role of a lane's next run, or "" when it has none: the
-// lane's first role, or its follow role in a follow or steer round.
-func Role(l *store.Lane) string {
-	roles := laneRoles(l)
+// StartContext is the start context of a lane's next run, or "" when it
+// has none: the lane's first context, or dev.follow in a follow or steer
+// round.
+func StartContext(l *store.Lane) string {
+	contexts := laneContexts(l)
 	switch {
-	case len(roles) == 0:
+	case len(contexts) == 0:
 		return ""
-	case l.FollowRound != "" && slices.Contains(roles, RoleFollow):
-		return RoleFollow
+	case l.FollowRound != "" && slices.Contains(contexts, StartFollow):
+		return StartFollow
 	}
-	return roles[0]
+	return contexts[0]
 }
 
-// Record is the role to skill map a lane keeps, as lanes.skills_start: the
-// roles its runs can take whose skill in starts the plugin in pluginDir has,
-// and the model can invoke. It is "{}" when there are none, so it is never
-// "", which marks a lane from before starting skills. A skill is only a
-// hint, so one Record can't read counts as absent, with a warning to log:
-// the starting-skill check never refuses a launch itself. LaneDir's pack
-// validation runs first, though, and can refuse a plugin with a SKILL.md
-// whose frontmatter doesn't parse. The exception is a reviewer plugin on a
-// pin with no recorded reviewer presence: an invalid one loads no pack.
+// Record is the start context to skill map a lane keeps, as
+// lanes.skills_start: the contexts its runs can take whose skill in starts
+// the built plugin in pluginDir has, and the model can invoke. It is "{}"
+// when there are none, so it is never "", which marks a lane from before
+// starting skills. A skill is only a hint, so one Record can't read counts
+// as absent, with a warning to log: the starting-skill check never refuses
+// a launch itself. LaneDir's pack validation and build run first, though,
+// and can refuse a role with a SKILL.md whose frontmatter doesn't parse.
+// The exception is the review role on a pin with no recorded reviewer
+// presence: an invalid one loads no pack.
 func Record(pluginDir string, l *store.Lane, starts map[string]string) (rec string, warnings []string) {
 	m := map[string]string{}
-	for _, role := range laneRoles(l) {
-		skill := starts[role]
+	for _, ctx := range laneContexts(l) {
+		skill := starts[ctx]
 		if skill == "" {
 			continue
 		}
@@ -86,24 +90,24 @@ func Record(pluginDir string, l *store.Lane, starts map[string]string) (rec stri
 			warnings = append(warnings, warn)
 		}
 		if ok {
-			m[role] = skill
+			m[ctx] = skill
 		}
 	}
 	b, _ := json.Marshal(m) // a map of strings always encodes
 	return string(b), warnings
 }
 
-// Start is the skill a lane that recorded starts runs in role with, or "".
-// A record it can't parse names none, and is an error to log.
-func Start(recorded, role string) (string, error) {
-	if recorded == "" || role == "" {
+// Start is the skill a lane that recorded starts runs in context ctx with,
+// or "". A record it can't parse names none, and is an error to log.
+func Start(recorded, ctx string) (string, error) {
+	if recorded == "" || ctx == "" {
 		return "", nil
 	}
 	var m map[string]string
 	if err := json.Unmarshal([]byte(recorded), &m); err != nil {
 		return "", fmt.Errorf("skills_start %q: %w", recorded, err)
 	}
-	return m[role], nil
+	return m[ctx], nil
 }
 
 // hasSkill says whether the plugin has a skill named name, in the dir of

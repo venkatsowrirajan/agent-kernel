@@ -722,9 +722,9 @@ func TestSkillsCloneStoppedByShutdown(t *testing.T) {
 func TestEntrySkillPrompts(t *testing.T) {
 	harnesses := map[string]adapter.Adapter{"claude": &claude.Adapter{}, "copilot": &copilot.Adapter{}}
 	want := map[string]map[string]string{
-		"claude": {"dev": `call the Skill tool with skill "factory-worker:implement"`,
-			"review": `call the Skill tool with skill "factory-reviewer:review"`,
-			"report": `call the Skill tool with skill "factory-reviewer:review-pr"`},
+		"claude": {"dev": `call the Skill tool with skill "factory:implement"`,
+			"review": `call the Skill tool with skill "factory:review"`,
+			"report": `call the Skill tool with skill "factory:review-pr"`},
 		"copilot": {"dev": `call the skill tool with skill "implement"`,
 			"review": `call the skill tool with skill "review"`,
 			"report": `call the skill tool with skill "review-pr"`},
@@ -797,7 +797,7 @@ func TestStartSkillRecorded(t *testing.T) {
 	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "good"); err != nil {
 		t.Fatal(err)
 	}
-	const implement = `call the Skill tool with skill "factory-worker:implement"`
+	const implement = `call the Skill tool with skill "factory:implement"`
 	id := e.submit("task")
 	e.tick()
 	r1 := e.launches(1)
@@ -806,7 +806,7 @@ func TestStartSkillRecorded(t *testing.T) {
 	}
 
 	changed := maps.Clone(skills.Starts)
-	changed[skills.RoleDev] = "write-code"
+	changed[skills.StartDev] = "write-code"
 	e.sv.cfg.StartSkills = changed
 	e.declare(r1, worker.Declaration{Kind: worker.Fail, Note: "broke"})
 	e.tick()
@@ -837,7 +837,7 @@ func TestStartSkillRecorded(t *testing.T) {
 	}
 }
 
-// A skill file the kernel can't read is logged and counts as absent, a
+// A skill file that names another skill is logged and counts as absent, a
 // follow round, or a retry of one, starts pr-fix, and a skills_start the
 // kernel can't parse is logged and names no skill.
 func TestStartSkillLogsAndFollowRound(t *testing.T) {
@@ -871,7 +871,7 @@ func TestStartSkillLogsAndFollowRound(t *testing.T) {
 		return e.launches(n)
 	}
 	r = relaunch(2, func(l *store.Lane) { l.FollowRound = "r1" })
-	if !strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory-worker:pr-fix"`) {
+	if !strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory:pr-fix"`) {
 		t.Fatalf("follow round retry:\n%s", r.Spec.Prompt)
 	}
 	r = relaunch(3, func(l *store.Lane) { l.SkillsStart = "{bad" })
@@ -902,7 +902,7 @@ func TestStartSkillSteerRound(t *testing.T) {
 	e.send(CmdSteer, l.ID, Command{Text: "add more"})
 	r = e.launches(2)
 	if e.lane(l.ID).FollowRound != devlane.RoundSteer ||
-		!strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory-worker:pr-fix"`) {
+		!strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory:pr-fix"`) {
 		t.Fatalf("steer round, follow round %q:\n%s", e.lane(l.ID).FollowRound, r.Spec.Prompt)
 	}
 }

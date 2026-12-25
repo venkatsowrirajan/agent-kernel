@@ -1146,7 +1146,7 @@ func TestBriefVoiceRule(t *testing.T) {
 	}
 	// Each case runs with and without a starting skill, which adds a ## Skill
 	// section after the task.
-	implement := app.Skill{Plugin: "factory-worker", Name: "implement", Call: `call the Skill tool with skill "factory-worker:implement"`}
+	implement := app.Skill{Plugin: "factory", Name: "implement", Call: `call the Skill tool with skill "factory:implement"`}
 	for _, skill := range []app.Skill{{}, implement} {
 		for name, c := range cases {
 			b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked, nil, skill)
