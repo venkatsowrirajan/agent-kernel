@@ -280,7 +280,7 @@ Every class has a fallback: what the kernel does today for that event. When a de
 |---|---|---|
 | `review_done` from the kernel's reviewer | `verifying` | return the lane with only the `blocking` findings (`review.go:113-117`), or deliver as on approve (`:101-112`) when there are none. Before the reviewer sends severities (rollout step 2), every finding counts as `blocking`, which is today's path |
 | `review_done` from the forge, `ci_red`, `merge_conflict` | `done` or `closed`, or `failed` with its PR open for a forge review | nothing moves. A `judge` item carries the PR URL, and the user handles the PR as today |
-| `ci_green` | `done` or `closed` | nothing moves and nothing is raised. The user merges by hand, as today |
+| `ci_green` | `done` or `closed` | nothing moves and nothing is raised. The user merges by hand, as today. A `closed` lane never shows a `merge_ready` item, since cleanup or discard put it past merging |
 | `worker_stuck` | `running` | the ladder's next step, nudge or park (`runs.go:1006-1034`), if the worker is still stuck (rule 9). For busy-stale, the `silent` item, as today |
 | `worker_question` | `parked` | the question waits for the captain, as today (`events.go:120`) |
 | `side_finding` | any | the finding stays in its verdict row and the catch-up |
@@ -299,6 +299,7 @@ It's hidden while one of these holds on the poller's latest read, and shows agai
 
 - the lane's PR is merged or closed
 - the lane is `closed` or `failed` and its PR isn't open
+- the lane is `closed` and nothing keeps its read current: its follow ended with the PR merged or closed, the repo's `judge.forge` is off, or the last good read is more than two hours old (`closedReadLive` in `internal/supervisor/forge.go`). Such a read can predate a merge by hand
 - for one of rule 10's escalations about a PR that didn't match, the PR matches its delivery again
 - for a `ci_red`, the run it's about passed on a later attempt, and for a `merge_conflict`, `mergeable` is true
 

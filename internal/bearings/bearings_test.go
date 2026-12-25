@@ -244,9 +244,14 @@ func TestSnapshotMergeGates(t *testing.T) {
 		{"unknown mergeability", func(_ *store.Lane, st *devlane.PRStatus) { st.Mergeable = nil }},
 		{"closed PR", func(_ *store.Lane, st *devlane.PRStatus) { st.State = "CLOSED" }},
 		{"moved head", func(_ *store.Lane, st *devlane.PRStatus) { st.Head = "other" }},
-		// Cleanup or discard closed the lane, and nobody reads its PR now, so
-		// a cached open and green read may predate its merge.
+		// Cleanup or discard closed the lane, so it's past merging whatever
+		// its read says.
 		{"closed lane", func(l *store.Lane, _ *devlane.PRStatus) { l.State, l.WorktreeState = "closed", "removed" }},
+		// Only a done or following lane gets merge advice. A failed,
+		// cancelled or parked lane has something else to settle first.
+		{"cancelled lane", func(l *store.Lane, _ *devlane.PRStatus) { l.State = "cancelled" }},
+		{"failed lane", func(l *store.Lane, _ *devlane.PRStatus) { l.State = "failed" }},
+		{"parked lane", func(l *store.Lane, _ *devlane.PRStatus) { l.State, l.ParkedReason = "parked", "follow" }},
 		{"changes requested", func(_ *store.Lane, st *devlane.PRStatus) {
 			st.Reviews = []devlane.PRReview{{Author: "reviewer", State: "CHANGES_REQUESTED"}}
 		}},

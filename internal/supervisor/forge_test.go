@@ -383,6 +383,63 @@ func TestForgeClosedLaneNotMergeReady(t *testing.T) {
 	}
 }
 
+// A closed lane keeps its red check while the poller still reads its open PR.
+// The item goes once the PR merged, or once nothing keeps the read current,
+// as after cleanup following a merge by hand with judge.forge off.
+func TestForgeClosedLaneJudgeItems(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(e *env, pf *prForge, l *store.Lane, st devlane.PRStatus)
+		want int
+	}{
+		{"open red PR read now", func(*env, *prForge, *store.Lane, devlane.PRStatus) {}, 1},
+		{"follow ended merged", func(e *env, _ *prForge, l *store.Lane, _ devlane.PRStatus) {
+			if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET follow_end = 'merged' WHERE id = ?`, l.ID); err != nil {
+				e.t.Fatal(err)
+			}
+		}, 0},
+		{"follow ended closed", func(e *env, _ *prForge, l *store.Lane, _ devlane.PRStatus) {
+			if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET follow_end = 'closed' WHERE id = ?`, l.ID); err != nil {
+				e.t.Fatal(err)
+			}
+		}, 0},
+		{"read shows the PR merged", func(e *env, pf *prForge, l *store.Lane, st devlane.PRStatus) {
+			st.State = "MERGED"
+			pf.set(l.PRURL, st)
+			e.clk.Add(e.sv.cfg.ForgeEvery)
+			e.forgeTick()
+		}, 0},
+		{"judge.forge off", func(e *env, _ *prForge, _ *store.Lane, _ devlane.PRStatus) {
+			e.forgeOn(false)
+		}, 0},
+		{"stale read", func(e *env, _ *prForge, _ *store.Lane, _ devlane.PRStatus) {
+			e.clk.Add(forgeStaleRead + 1)
+		}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, pf := newForgeEnv(t)
+			e.forgeOn(true)
+			l, head := e.delivered()
+			st := green(l, head)
+			st.Runs[0].Result = devlane.CIFail
+			pf.set(l.PRURL, st)
+			e.forgeTick()
+			if items := e.forgeItems(); len(items) != 1 || items[0].Kind != AttnJudge {
+				t.Fatalf("done lane items %q", itemText(items))
+			}
+			if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'closed', worktree_state = 'removed' WHERE id = ?`, l.ID); err != nil {
+				t.Fatal(err)
+			}
+			c.edit(e, pf, l, st)
+			items := e.forgeItems()
+			if len(items) != c.want || c.want == 1 && (items[0].Kind != AttnJudge ||
+				items[0].Judge.Verdict.Class != ClassCIRed) {
+				t.Fatalf("closed lane items %q, want %d ci_red", itemText(items), c.want)
+			}
+		})
+	}
+}
+
 func TestFactsOf(t *testing.T) {
 	l := &store.Lane{Branch: "ak/l1", BaseBranch: "main", PRURL: "https://github.com/o/r/pull/3"}
 	yes, no := true, false

@@ -14,18 +14,22 @@ func laneSet(ids []string) string {
 }
 
 // StatusLanes lists, in submit order, every lane that isn't closed, every
-// closed lane that can still raise attention, and the recent newest other
-// closed lanes by updated_at. A closed lane can raise attention while the
-// forge poller still reads its PR, or while it has a dead event, a PR reply
-// awaiting approval or a reply reminder.
+// closed lane that may still raise attention, and the recent newest other
+// closed lanes by updated_at. A closed lane may raise attention while its PR
+// read is unfinished, or while it has a dead event, a PR reply awaiting
+// approval or a reply reminder. For the PR read, the supervisor decides at
+// read time whether its items show, since that depends on the repo's settings
+// and the read's age.
 func StatusLanes(q Q, recent int) ([]Lane, error) {
-	return queryLanes(q, `WITH attn AS (SELECT l.id FROM lanes l WHERE l.state = 'closed' AND (
+	// may_raise is the closed lanes kept in scope because they may raise
+	// attention.
+	return queryLanes(q, `WITH may_raise AS (SELECT l.id FROM lanes l WHERE l.state = 'closed' AND (
 			EXISTS (SELECT 1 FROM forge_prs f WHERE f.lane_id = l.id AND f.pr_url = l.pr_url AND f.finished = 0)
 			OR l.id IN (SELECT lane_id FROM events WHERE status = 'dead')
 			OR l.id IN (SELECT lane_id FROM effects WHERE status = 'approval')
 			OR l.follow_seen LIKE '%"reminder_at"%'))
-		SELECT `+laneCols+` FROM lanes WHERE state != 'closed' OR id IN attn
-			OR id IN (SELECT id FROM lanes WHERE state = 'closed' AND id NOT IN attn
+		SELECT `+laneCols+` FROM lanes WHERE state != 'closed' OR id IN may_raise
+			OR id IN (SELECT id FROM lanes WHERE state = 'closed' AND id NOT IN may_raise
 				ORDER BY updated_at DESC, id DESC LIMIT ?)
 		ORDER BY created_at, id`, recent)
 }
