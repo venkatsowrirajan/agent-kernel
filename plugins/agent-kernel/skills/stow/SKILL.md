@@ -41,6 +41,7 @@ AGENTS.md) automatically. A bare AGENTS.md, files merely linked, and skills,
 which load only when invoked, don't count. Before proposing a repo fact, check
 that repo: already in an auto-loaded doc, save nothing. Elsewhere in it (docs,
 README, config, code), save a one-line pointer to that file instead of a copy.
+A captain note (section 2) is saved in full either way.
 A user preference always stays a note, since nothing else reaches the captain
 and every worker.
 
@@ -70,18 +71,20 @@ session's evidence, not only the ones a new finding routes to:
   it). If they rejected it, forget the correction first.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
-- A repo note now in that repo's auto-loaded docs: propose `forget_memory`
-  with "now in <path>". Now in another repo file or a skill: propose
-  `revise_memory` to a one-line pointer. A user note is never forgotten as
-  moved. After its own relocation merges it becomes a pointer. A repo note the
-  captain acts on before `submit_task` (delivery, base, review policy) is never
-  forgotten as moved either, since the captain doesn't load CLAUDE.md.
+- **Captain notes** are repo notes the captain acts on before `submit_task`
+  (delivery, base, review policy). They always stay full notes, since the
+  captain reads repo notes, not CLAUDE.md or other files. Never forget one as
+  moved, turn it into a pointer or relocate it.
+- A repo note, other than a captain note, now in that repo's auto-loaded docs:
+  propose `forget_memory` with "now in <path>". Now in another repo file or a
+  skill: propose `revise_memory` to a one-line pointer. A user note is never
+  forgotten as moved. After its own relocation merges it becomes a pointer.
 - Perishable with an `until` checkable in this session's evidence: still open
   means `confirm_memory`, resolved means `forget_memory` naming what resolved it.
   Leave one you can't check alone.
 - Matters only in a nameable situation, or its scope is near its byte
-  budget: you may propose moving it, unless an open todo or lane already
-  relocates note #N. A repo note may move into that repo's docs or a skill. A
+  budget: you may propose moving it, unless it is a captain note or an open
+  todo or lane already relocates note #N. A repo note may move into that repo's docs or a skill. A
   user note may move only into a skill that applies across repos, never into
   one repo's doc. Stow never starts the lane, so propose an `add_todo` with no
   blocker that is the work itself, with `repo` set to the note's repo, or for a
@@ -100,11 +103,11 @@ Do not remove or retier notes just to shorten the list.
 |---|---|
 | Stated cross-repo user preference | `add_memory` with no `repo` |
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
-| Existing note wrong, a repo note now in another repo file or a skill, a user note whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
+| Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
 | Active aging or perishable note reinforced by this session's evidence | `confirm_memory` with its id |
 | Unreviewed worker note the user accepted in chat | `confirm_memory` with its id |
-| Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs, unless the captain acts on it before submitting | `forget_memory` with its id and reason |
-| Situational note, or a scope near its budget, unless an open todo or lane already relocates it | relocation `add_todo`, no blocker |
+| Worker note the user rejected, a note done or no longer wanted, or a repo note now in that repo's auto-loaded docs (not a captain note) | `forget_memory` with its id and reason |
+| Situational note, or a scope near its budget, unless it is a captain note or an open todo or lane already relocates it | relocation `add_todo`, no blocker |
 | Agreed open work not already owned by a lane or todo | `add_todo` with text, optional `repo` and optional `blocker` |
 | Existing todo the user said is finished | `done_todo` with its id |
 
