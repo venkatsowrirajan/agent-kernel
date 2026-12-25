@@ -30,15 +30,17 @@ import (
 // ReportNudgeText into a report worker, who must not commit.
 const (
 	NudgeText = "agent-kernel: you are idle without reporting. If the task is finished, commit and call the complete tool; if it needs no change, commit nothing and call complete with no_change and why. " +
-		"If you need the captain, call needs_decision. If you are stuck, call blocked. Otherwise continue."
+		"If you need the captain, call needs_decision. If you are stuck, call blocked." +
+		" If you are waiting on a command running in the background, call progress with wait_minutes. Otherwise continue."
 	ReportNudgeText = "agent-kernel: you are idle without reporting. If you have the answer, call the complete tool " +
-		"with your findings as the summary. If you need the captain, call needs_decision. If you are stuck, call blocked. " +
-		"Otherwise continue."
+		"with your findings as the summary. If you need the captain, call needs_decision. If you are stuck, call blocked." +
+		" If you are waiting on a command running in the background, call progress with wait_minutes. Otherwise continue."
 )
 
 // ReviewNudgeText is typed into an idle reviewer.
 const ReviewNudgeText = "agent-kernel: you are idle without reporting. If you have reviewed the change, call approve " +
-	"or request_changes with your findings. If you are stuck, call blocked. Otherwise continue."
+	"or request_changes with your findings. If you are stuck, call blocked." +
+	" If you are waiting on a command running in the background, call progress with wait_minutes. Otherwise continue."
 
 // JudgeNudgeText is typed into an idle judge.
 const JudgeNudgeText = "agent-kernel: you are idle without answering. Call exactly one of your answer tools, " +
@@ -1356,7 +1358,10 @@ func (sv *Supervisor) idleLadder(eventID int64, l *store.Lane, r *store.Run, hoo
 			if err := store.SaveRun(tx, r); err != nil {
 				return err
 			}
-			if err := sv.armIdle(tx, r, hookEvent, sv.now()+sv.cfg.IdleAfter, strconv.Itoa(r.Nudges)); err != nil {
+			// The nudge count restarts after a progress report, so the event
+			// keeps this check's key apart from an earlier stretch's.
+			suffix := fmt.Sprintf("%d.%d", r.Nudges, eventID)
+			if err := sv.armIdle(tx, r, hookEvent, sv.now()+sv.cfg.IdleAfter, suffix); err != nil {
 				return err
 			}
 			return sv.audit(tx, l, r.ID, eventID, "nudge", fmt.Sprintf("%d of %d", r.Nudges, sv.cfg.MaxNudges))

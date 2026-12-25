@@ -1172,6 +1172,58 @@ func TestIdleNudgesThenPark(t *testing.T) {
 	}
 }
 
+// A progress report restarts the nudge count, so a worker idle in separate
+// stretches gets its nudges for each one. Hooks between nudges don't reset it
+// (TestIdleNudgesThenPark), and a stretch with no report still parks.
+func TestProgressResetsNudges(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	e.hook(r1, adapter.HookBusy)
+	e.hook(r1, adapter.HookIdle)
+	e.tick()
+	e.clk.Add(61)
+	e.tick()
+	if s := r1.Sent(); len(s) != 1 || !strings.Contains(s[0], "wait_minutes") {
+		t.Fatalf("sent %q", s)
+	}
+	// The report comes with a new turn: idle, nudge, idle again.
+	e.declare(r1, worker.Declaration{Kind: worker.Progress, Note: "tests running"})
+	e.hook(r1, adapter.HookBusy)
+	e.hook(r1, adapter.HookIdle)
+	e.tick()
+	e.clk.Add(61)
+	e.tick()
+	e.hook(r1, adapter.HookBusy)
+	e.hook(r1, adapter.HookIdle)
+	e.tick()
+	e.clk.Add(61)
+	e.tick()
+	if s := r1.Sent(); len(s) != 3 {
+		t.Fatalf("sent %q", s)
+	}
+	e.want(id, "running")
+	// A report with no hook after it leaves the idle check the last nudge
+	// armed. That check nudges again under a key of its own.
+	e.declare(r1, worker.Declaration{Kind: worker.Progress, Note: "still running"})
+	e.tick()
+	e.clk.Add(61)
+	e.tick()
+	e.clk.Add(61)
+	e.tick()
+	if s := r1.Sent(); len(s) != 5 {
+		t.Fatalf("sent %q", s)
+	}
+	e.want(id, "running")
+	e.clk.Add(61)
+	e.tick()
+	if l := e.want(id, "parked/stale"); !strings.Contains(l.OutcomeReason, "after 2 nudges") {
+		t.Fatalf("lane %+v", l)
+	}
+}
+
 // The hooks fire even when Claude Code only shows "Not logged in", so the idle
 // check reads the screen and fails the lane instead of nudging into it.
 func TestIdleLoginScreenFails(t *testing.T) {
