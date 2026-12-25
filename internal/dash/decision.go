@@ -322,7 +322,7 @@ func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 		v.ReviewCycle.Pending
 	fs := []Fact{
 		{"PR review", false, "PR review pending on " + h},
-		{"CI", known && pr.forge.Green, "CI is green on " + h},
+		{"CI", known && pr.forge.CIGreen, "CI is green on " + h},
 		{"changes request", known && !pr.forge.ChangesAsked, "no outstanding changes request on the PR"},
 		// Narrower than the spec's open steer and failed gate: it doesn't
 		// see a queued or running follow round, a follow round stopped at its
@@ -338,7 +338,7 @@ func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 		fs[2].Value = "no fresh read of the PR's reviews"
 		fs[5].Value = "no fresh read of whether " + h + " merges"
 	default:
-		if !pr.forge.Green {
+		if !pr.forge.CIGreen {
 			fs[1].Value = "CI isn't green on " + h
 		}
 		if pr.forge.ChangesAsked {
@@ -662,6 +662,7 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	if err != nil {
 		return Bar{}, pr, err
 	}
+	delivered := head
 	switch {
 	case l.SizeGate.Pending:
 		head = l.SizeGate.Head
@@ -700,8 +701,10 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	// when the lane's latest checks failed on it, they ran after any
 	// delivery, which needs passing checks, so it's newer than the delivered
 	// head and the failure is evidence against the lane's work. That covers
-	// a lane that never delivered and one whose later round failed.
-	if l.VerifyHead != "" && l.VerifyHead != head && l.PRURL == "" {
+	// a lane that never delivered and one whose later round failed. A gate's
+	// head may be newer still, so it's judged on its own. The rule is for
+	// lanes with no PR, since a PR lane's bar is about the head that merges.
+	if l.VerifyHead != "" && l.VerifyHead != head && head == delivered && l.PRURL == "" {
 		failed, err := checksFailed(b.q, l.ID, l.VerifyHead)
 		if err != nil {
 			return Bar{}, pr, err

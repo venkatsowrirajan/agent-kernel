@@ -192,7 +192,7 @@ func (e evidence) bar() Bar {
 		return Bar{Low, "the PR has merge conflicts"}
 	case e.checked && e.prReviewClean && e.pr && e.forge.Green:
 		return Bar{High, "checks passed, the review-pr review of " + h + " came back clean, and its PR is green"}
-	case !e.checked && !e.approved && !e.forge.Green:
+	case !e.checked && !e.approved && !e.forge.CIGreen:
 		return Bar{Unknown, "no checks, review or CI on record for " + h}
 	}
 	var for_, miss []string
@@ -210,6 +210,10 @@ func (e evidence) bar() Bar {
 	case e.forge.Green:
 		for_ = append(for_, "the PR is green")
 		miss = append(miss, "no clean review-pr review of it yet")
+	case e.forge.CIGreen:
+		// A conflict reads low above, so the forge hasn't said yet.
+		for_ = append(for_, "CI is green on the PR")
+		miss = append(miss, "no clean review-pr review of it yet", "the forge hasn't said whether it merges")
 	default:
 		miss = append(miss, "no clean review-pr review of it yet", "the PR isn't green")
 	}

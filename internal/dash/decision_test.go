@@ -873,21 +873,34 @@ func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		st    devlane.PRStatus
+		age   int64 // seconds since the read
 		holds map[string]bool
+		why   string // part of the head's bar
 	}{
-		{"fresh read of the head", green, map[string]bool{"CI": true, "changes request": true, "mergeable": true}},
-		{"mergeability unknown", unknown, map[string]bool{"changes request": true, "mergeable": false}},
-		{"conflict", conflict, map[string]bool{"mergeable": false}},
-		{"a read of another head", other, map[string]bool{"CI": false, "changes request": false, "mergeable": false}},
+		{"fresh read of the head", green, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": true,
+			"forge read": true}, "the PR is green"},
+		// Each failing fact alone names what's missing: CI holds while the
+		// forge works out mergeability or reports a conflict.
+		{"mergeability unknown", unknown, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
+			"the forge hasn't said whether it merges"},
+		{"conflict", conflict, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
+			"the PR has merge conflicts"},
+		{"a read of another head", other, 60, map[string]bool{"CI": false, "changes request": false, "mergeable": false},
+			""},
+		{"a stale read of the head", green, 3 * 3600, map[string]bool{"CI": false, "changes request": false,
+			"mergeable": false, "forge read": false}, "the PR read is stale"},
 	} {
 		raw, _ := json.Marshal(c.st)
 		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
-			ReadAt: now - 60}); err != nil {
+			ReadAt: now - c.age}); err != nil {
 			t.Fatal(err)
 		}
-		_, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+		bar, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(bar.Why, c.why) {
+			t.Errorf("%s: bar %+v, want %q", c.name, bar, c.why)
 		}
 		for _, fact := range mergeFacts(&supervisor.LaneView{Lane: *l}, pr) {
 			if want, ok := c.holds[fact.Name]; ok && fact.Holds != want {
@@ -910,16 +923,20 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 		verify    string // the lane's VerifyHead, "" for h
 		head      string
 		result    map[string]any
+		gate      string // a pending size gate's head
 		want      string
 	}{
-		{"delivered", true, "", "h", map[string]any{"command": "go test"}, Low},
-		{"never delivered", false, "", "h", map[string]any{"command": "go test"}, Low},
-		{"missing tool", true, "", "h", map[string]any{"command": "go test", "missing": "go"}, Unknown},
-		{"another head", true, "", "old", map[string]any{"command": "go test"}, Unknown},
-		{"never delivered, passed", false, "", "h", map[string]any{"passed": true}, Unknown},
-		{"no command", true, "", "h", map[string]any{}, Unknown},
+		{"delivered", true, "", "h", map[string]any{"command": "go test"}, "", Low},
+		{"never delivered", false, "", "h", map[string]any{"command": "go test"}, "", Low},
+		{"missing tool", true, "", "h", map[string]any{"command": "go test", "missing": "go"}, "", Unknown},
+		{"another head", true, "", "old", map[string]any{"command": "go test"}, "", Unknown},
+		{"never delivered, passed", false, "", "h", map[string]any{"passed": true}, "", Unknown},
+		{"no command", true, "", "h", map[string]any{}, "", Unknown},
 		// Delivered h, then a later round's checks failed on h2.
-		{"later round failed", true, "h2", "h2", map[string]any{"command": "go test"}, Low},
+		{"later round failed", true, "h2", "h2", map[string]any{"command": "go test"}, "", Low},
+		// Checks failed on y, then the worker pushed z over the diff limit:
+		// the size gate judges z, which nothing has checked.
+		{"size gate after a failed round", false, "y", "y", map[string]any{"command": "go test"}, "z", Unknown},
 	} {
 		f := newFixture(t)
 		verify := c.verify
@@ -929,6 +946,9 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 		l := f.lane(f.s.DB, "local", string(lane.Failed), func(l *store.Lane) {
 			l.Checks = []string{"go test"}
 			l.VerifyHead = verify
+			if c.gate != "" {
+				l.SizeGate.Pending, l.SizeGate.Head = true, c.gate
+			}
 		})
 		if c.delivered {
 			eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
@@ -946,7 +966,7 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 		if err != nil || b.Level != c.want {
 			t.Errorf("%s: %+v %v", c.name, b, err)
 		}
-		if ok, err := checksFailed(f.s.DB, l.ID, verify); err != nil || ok != (c.want == Low) {
+		if ok, err := checksFailed(f.s.DB, l.ID, verify); err != nil || ok != (c.want == Low || c.gate != "") {
 			t.Errorf("%s: checksFailed %v %v", c.name, ok, err)
 		}
 	}
