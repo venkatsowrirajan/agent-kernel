@@ -1,13 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agent-kernel · Admin</title><link rel="stylesheet" href="dash.css"><link rel="stylesheet" href="admin.css"></head><body>
 <header>
   <span class="brand">agent-kernel</span>
-  <span class="status"><span><span class="dot"></span>supervisor running</span><span class="hide-sm"><span class="dot warn"></span>away until 00:40</span><span class="hide-sm">6 workers, 3 busy</span></span>
-  <nav><a href="decisions.html">Decisions<span class="count">5</span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a class="on" href="#">Admin</a><a href="map.html">Map</a></nav>
+  <span class="status"><span class="st"><span class="dot"></span>live · updated 3s ago</span><span class="st"><span class="dot"></span>supervisor · last tick 2s ago</span><span class="st hide-sm"><span class="dot off"></span>away until 00:40</span><span class="st hide-sm">6 workers, 3 busy</span></span>
+  <nav aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span> <span class="count quiet">7<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <span class="sr" role="status">supervisor live</span>
 </header>
-<div class="boundary">The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
+<div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main>
-<div class="toolbar"><h1>Admin</h1>
-  <a class="chip on" href="#">All</a><a class="chip" href="#supervisor">Supervisor</a><a class="chip" href="#workers">Workers 6</a><a class="chip" href="#failures">Failures 2</a><a class="chip" href="#outbox">Outbox 1</a><a class="chip" href="#cost">Cost</a></div>
+<div class="toolbar"><h1>Admin</h1></div>
+<ul class="jumps" aria-label="On this page"><li><a href="#supervisor">Supervisor</a></li><li><a href="#workers">Workers (6)</a></li><li><a href="#failures">Failures (3)</a></li><li><a href="#outbox">Outbox (2 not finished)</a></li><li><a href="#recs">Merge recommendations</a></li><li><a href="#cost">Cost</a></li></ul>
 
 <section id="supervisor"><h2>Supervisor</h2>
 <div class="health">
@@ -15,81 +16,118 @@
   <div class="kind">Leader</div>
   <dl class="facts">
     <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
+    <dt>Last tick</dt><dd><span class="ok">2s ago</span> · from the heartbeat in <code>meta</code></dd>
     <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
     <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
     <dt>Dash guards</dt><dd><span class="ok">written</span> · <code>41:1</code></dd>
   </dl>
 </div>
-<div class="card down">
+<div class="card degraded">
+  <div class="kind">State: tick stuck</div>
+  <dl class="facts">
+    <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
+    <dt>Last tick</dt><dd><span class="warn">3m ago</span></dd>
+    <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
+    <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
+    <dt>Dash guards</dt><dd><span class="ok">written</span> · <code>41:1</code></dd>
+  </dl>
+  <div class="note">The process is alive but hasn't finished a tick in 3 minutes. Cleanup's landed check can hold a tick that long. Actions queue until the tick ends. Past 60 seconds, or three tick intervals when that is longer, the strip reads "supervisor stuck", still amber.</div>
+</div>
+<div class="card degraded">
   <div class="kind">State: no supervisor</div>
   <dl class="facts">
     <dt>Running</dt><dd><span class="warn">no</span> · the last one stopped 9m ago</dd>
+    <dt>Last tick</dt><dd>9m ago</dd>
     <dt>Epoch</dt><dd>41, last recorded</dd>
     <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
     <dt>Dash guards</dt><dd>written by epoch 41 · <code>41:1</code></dd>
   </dl>
-  <div class="note">The page shows the last committed state. Lane buttons stay on, and an action queues until a supervisor runs, as the CLI does.</div>
+  <div class="note">The page shows the last committed state, and an amber banner says so on every page. Lane buttons stay on, and an action queues until a supervisor runs, as the CLI does.</div>
 </div>
-<div class="card down">
+<div class="card off">
   <div class="kind">State: schema mismatch</div>
   <dl class="facts">
     <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
+    <dt>Last tick</dt><dd><span class="ok">2s ago</span></dd>
     <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
-    <dt>Schema</dt><dd><span class="warn">gen 6</span> · this ak 7</dd>
+    <dt>Schema</dt><dd><span class="off">gen 6</span> · this ak 7</dd>
     <dt>Dash guards</dt><dd><span class="ok">written</span> · <code>41:1</code></dd>
   </dl>
-  <div class="note">The database is older than this ak. Run <code>ak status</code> once. A database newer than this ak says to use the newer ak instead.</div>
+  <div class="note">The database is older than this ak, so every button is off and a solid dark banner says so on every page. Run <code>ak status</code> once. A database newer than this ak says to use the newer ak instead.</div>
 </div>
-<div class="card down">
+<div class="card off">
   <div class="kind">State: guards not written</div>
   <dl class="facts">
     <dt>Running</dt><dd><span class="ok">yes</span> · lock owner read 1s ago</dd>
+    <dt>Last tick</dt><dd>unknown · this supervisor records no heartbeat, so it is never called stuck</dd>
     <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
     <dt>Schema</dt><dd>gen 7 · this ak 7 · <span class="ok">match</span></dd>
-    <dt>Dash guards</dt><dd><span class="warn">not written</span></dd>
+    <dt>Dash guards</dt><dd><span class="off">not written</span></dd>
   </dl>
-  <div class="note">The running supervisor is from an older ak, so every lane button is off. Restart it with this ak.</div>
+  <div class="note">The running supervisor is from an older ak, so every lane button is off and a solid dark banner says so on every page. Restart it with this ak.</div>
 </div>
 </div></section>
 
-<section id="workers"><h2>Workers <span class="small">· 6 live runs</span></h2>
-<table><tr><th class="hide-sm">Agent</th><th>Lane</th><th class="hide-sm">Repo</th><th class="hide-sm">Age</th><th class="hide-sm">Phase</th><th>Busy</th><th>Activity</th><th class="hide-sm">Last hook</th><th>Next move</th></tr>
-<tr><td class="hide-sm">claude</td><td><a class="cite" href="lanes.html">l8be401</a></td><td class="hide-sm">agent-kernel</td><td class="hide-sm">24m</td><td class="hide-sm">live</td><td>busy</td>
-<td><blockquote class="untrusted" data-who="worker's words">Reading internal/supervisor/runs.go</blockquote></td><td class="hide-sm">tool use · 6s ago</td><td><span class="who worker">worker</span></td></tr>
-<tr><td class="hide-sm">codex</td><td><a class="cite" href="lanes.html">l61c3aa</a></td><td class="hide-sm">mai-data-pipelines</td><td class="hide-sm">1h 10m</td><td class="hide-sm">live</td><td>waiting</td>
-<td><blockquote class="untrusted" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</blockquote></td><td class="hide-sm">progress · 2m ago</td><td><span class="who worker">worker</span> <span class="small">wait, 18m left</span></td></tr>
-<tr><td class="hide-sm">copilot</td><td><a class="cite" href="lanes.html">l9e0b2d</a></td><td class="hide-sm">agent-kernel</td><td class="hide-sm">52m</td><td class="hide-sm">live</td><td>idle</td>
-<td><blockquote class="untrusted" data-who="worker's words">Ran go test ./internal/brief/...</blockquote></td><td class="hide-sm">stop · 12m ago</td><td><span class="who kernel">kernel</span> <span class="small">nudge due</span></td></tr>
-<tr><td class="hide-sm">claude</td><td><a class="cite" href="lanes.html">l7f22e8</a> <span class="small">review</span></td><td class="hide-sm">agent-kernel</td><td class="hide-sm">4m</td><td class="hide-sm">live</td><td>busy</td>
-<td><blockquote class="untrusted" data-who="reviewer's words">Reviewing the events_lane index migration</blockquote></td><td class="hide-sm">tool use · 3s ago</td><td><span class="who kernel">kernel</span></td></tr>
-<tr><td class="hide-sm">claude</td><td><a class="cite" href="lanes.html">lb04e61</a> <span class="small">judge</span></td><td class="hide-sm">mai-data-pipelines</td><td class="hide-sm">2m</td><td class="hide-sm">live</td><td>busy</td>
-<td><blockquote class="untrusted" data-who="judge's words">Comparing the diff against the brief</blockquote></td><td class="hide-sm">tool use · 11s ago</td><td><span class="who kernel">kernel</span></td></tr>
-<tr><td class="hide-sm">copilot</td><td><a class="cite" href="lanes.html">l6ad0e1</a></td><td class="hide-sm">agent-kernel</td><td class="hide-sm">8s</td><td class="hide-sm">launching</td><td>no</td>
-<td><span class="small">no activity yet</span></td><td class="hide-sm">none</td><td><span class="who kernel">kernel</span></td></tr>
+<section id="workers"><h2>Workers <span class="small">· 6 live runs, 3 busy</span></h2>
+<table class="stack"><tr><th>Lane</th><th class="hide-sm">Agent</th><th class="hide-sm">Repo</th><th class="hide-sm">Age</th><th class="hide-sm">Phase</th><th>Busy · last hook</th><th>Activity</th><th>Next move</th></tr>
+<tr><td data-label="Lane">Show cost from Claude transcripts<br><a class="lid" href="lanes.html#lane">l8be401</a></td><td class="hide-sm">claude</td><td class="hide-sm">agent-kernel</td><td class="hide-sm">24m</td><td class="hide-sm">live</td><td data-label="Busy · last hook">busy · tool use 6s ago</td>
+<td data-label="Activity"><blockquote class="untrusted" data-who="worker's words">Reading internal/supervisor/runs.go</blockquote></td><td data-label="Next move"><span class="who">worker</span>busy</td></tr>
+<tr><td data-label="Lane">Backfill partition stats for March<br><a class="lid" href="lanes.html#lane">l61c3aa</a></td><td class="hide-sm">codex</td><td class="hide-sm">mai-data-pipelines</td><td class="hide-sm">1h 10m</td><td class="hide-sm">live</td><td data-label="Busy · last hook">idle · stop 2m ago</td>
+<td data-label="Activity"><blockquote class="untrusted" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</blockquote></td><td data-label="Next move"><span class="who">worker</span>declared wait, 18m left</td></tr>
+<tr><td data-label="Lane">Trim the brief's memory section<br><a class="lid" href="lanes.html#lane">l9e0b2d</a></td><td class="hide-sm">copilot</td><td class="hide-sm">agent-kernel</td><td class="hide-sm">52m</td><td class="hide-sm">live</td><td data-label="Busy · last hook"><span class="warn">idle</span> · stop 12m ago</td>
+<td data-label="Activity"><blockquote class="untrusted" data-who="worker's words">Ran go test ./internal/brief/...</blockquote></td><td data-label="Next move"><span class="who">kernel</span>nudge or park as stale next</td></tr>
+<tr><td data-label="Lane">PR review of Name tmux sockets per home<br><a class="lid" href="lanes.html#lane">l7f22e8</a> <span class="small">serves l8a31f0</span></td><td class="hide-sm">claude</td><td class="hide-sm">agent-kernel</td><td class="hide-sm">4m</td><td class="hide-sm">live</td><td data-label="Busy · last hook">busy · tool use 3s ago</td>
+<td data-label="Activity"><blockquote class="untrusted" data-who="reviewer's words">Reading the diff of 7d01a9e against the brief</blockquote></td><td data-label="Next move"><span class="who">worker</span>busy</td></tr>
+<tr><td data-label="Lane">Judge of Split the ingest job by region<br><a class="lid" href="lanes.html#lane">lb04e61</a> <span class="small">serves l85e2a7</span></td><td class="hide-sm">claude</td><td class="hide-sm">mai-data-pipelines</td><td class="hide-sm">2m</td><td class="hide-sm">live</td><td data-label="Busy · last hook">busy · tool use 11s ago</td>
+<td data-label="Activity"><blockquote class="untrusted" data-who="judge's words">Comparing the diff against the brief</blockquote></td><td data-label="Next move"><span class="who">worker</span>busy</td></tr>
+<tr><td data-label="Lane">Page the lane timeline by 100 rows<br><a class="lid" href="lanes.html#lane">l6ad0e1</a></td><td class="hide-sm">copilot</td><td class="hide-sm">agent-kernel</td><td class="hide-sm">8s</td><td class="hide-sm">launching</td><td data-label="Busy · last hook">no · no hook yet</td>
+<td data-label="Activity"><span class="small">no activity yet</span></td><td data-label="Next move"><span class="who">kernel</span>nudge or park as stale next</td></tr>
 </table>
-<p class="note">With no supervisor, this heading reads "Workers, as the last supervisor recorded them".</p></section>
+<p class="note">On a phone each row is a card: lane title and id, busy state with the last hook's age, the activity line and who owes the next move. With no supervisor, this heading reads "Workers, as the last supervisor recorded them".</p></section>
 
 <section id="failures"><h2>Failures</h2>
-<table><tr><th>Failed lane</th><th class="hide-sm">Repo</th><th>Reason</th><th class="hide-sm">When</th><th></th></tr>
-<tr><td><a class="cite" href="lanes.html">l2d6e7f</a><br><span class="small">Migrate the loader to Arrow</span></td><td class="hide-sm">mai-data-pipelines</td>
-<td>checks failed 3 times</td><td class="hide-sm">40m ago</td><td><button>Open lane</button></td></tr>
+<table class="stack"><tr><th>Failed lane</th><th class="hide-sm">Repo</th><th>Reason</th><th class="hide-sm">When</th><th><span class="sr">Actions</span></th></tr>
+<tr><td data-label="Failed lane">Migrate the loader to Arrow<br><a class="lid" href="lanes.html#lane-failed">l2d6e7f</a></td><td class="hide-sm">mai-data-pipelines</td>
+<td data-label="Reason">checks failed 3 times</td><td class="hide-sm">40m ago</td><td><div class="actions"><button>Retry</button><a class="btn" href="lanes.html#lane-failed">Open lane</a></div></td></tr>
 </table>
-<table class="next"><tr><th>Dead event</th><th class="hide-sm">Lane</th><th>Error</th><th></th></tr>
-<tr><td>16588 · PR follow-up<br><span class="small">3 attempts · 25m ago</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l2bfefd</a> · yolo</td>
-<td><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><button class="primary">Redrive</button></td></tr>
-</table></section>
+<table class="stack next"><tr><th>Dead event</th><th>Lane</th><th>Error</th><th><span class="sr">Actions</span></th></tr>
+<tr><td data-label="Dead event">16612 · <code>kernel.checked</code><br><span class="small">3 attempts · 15m ago · the lane waits on it</span></td><td data-label="Lane">Move CheckCommand out of Send<br><a class="lid" href="lanes.html#lane">l1b7c35</a> · agent-kernel</td>
+<td data-label="Error"><blockquote class="untrusted" data-who="error">database is locked (SQLITE_BUSY) after 2000 ms</blockquote></td><td><div class="actions"><button>Redrive</button><a class="btn" href="decisions.html#dead:16612:1766562600">Its card</a></div></td></tr>
+<tr><td data-label="Dead event">16588 · <code>kernel.thread_reply</code><br><span class="small">thread PRRT_kwDOM4aQ5c not posted · 3 attempts · 25m ago · the lane keeps working</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a> · yolo</td>
+<td data-label="Error"><blockquote class="untrusted" data-who="error from gh">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote></td><td><div class="actions"><button class="danger">Redrive</button><a class="btn" href="decisions.html#dead:16588:1766562000">Its card</a></div></td></tr>
+</table>
+<p class="note">Redriving <code>kernel.thread_reply</code> is high risk, since it posts a reply on the PR. Redriving <code>kernel.checked</code> is low risk. The card on Decisions shows both bars.</p></section>
 
 <section id="outbox"><h2>Outbox</h2>
-<table><tr><th>Effect</th><th class="hide-sm">Lane</th><th>State</th><th class="hide-sm">Result</th></tr>
-<tr><td>pr_edit<br><span class="small">effect 9031</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td><span class="warn">not finished for 14 minutes</span></td><td class="hide-sm"><span class="small">intent recorded, no result yet</span></td></tr>
-<tr><td>pr<br><span class="small">effect 9027</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td>done · 18m ago</td><td class="hide-sm"><a class="cite" href="#">PR #279</a></td></tr>
-<tr><td>pr_replies<br><span class="small">effect 9019</span></td><td class="hide-sm"><a class="cite" href="lanes.html">l532ed4</a></td><td>done · 2h ago</td><td class="hide-sm"><span class="small">2 replies posted</span></td></tr>
+<table class="stack"><tr><th>Effect</th><th>Lane</th><th>State</th><th class="hide-sm">Result</th></tr>
+<tr><td data-label="Effect">pr_edit<br><span class="small">effect 9031</span></td><td data-label="Lane">Record which captain session drives the kernel<br><a class="lid" href="lanes.html#lane">l493cdf</a></td><td data-label="State"><span class="warn">not finished for 14 minutes</span></td><td class="hide-sm"><span class="small">intent recorded, no result yet</span></td></tr>
+<tr><td data-label="Effect">thread_reply<br><span class="small">effect 9044</span></td><td data-label="Lane">Fix the flaky upload test<br><a class="lid" href="lanes.html#lane">l2bfefd</a></td><td data-label="State"><span class="warn">reply not posted</span> · not finished for 25 minutes<br><span class="small">its event went dead, <a href="#failures">redrive 16588</a></span></td><td class="hide-sm"><span class="small">intent recorded, no result yet</span></td></tr>
+<tr><td data-label="Effect">pr<br><span class="small">effect 9027</span></td><td data-label="Lane">Record which captain session drives the kernel<br><a class="lid" href="lanes.html#lane">l493cdf</a></td><td data-label="State">done · 18m ago</td><td class="hide-sm"><a class="cite" href="#">PR #279</a></td></tr>
+<tr><td data-label="Effect">thread_reply<br><span class="small">effect 9020</span></td><td data-label="Lane">Corpus Lens: rebase onto upstream ownership<br><a class="lid" href="lanes.html#lane">l532ed4</a></td><td data-label="State">done · 2h ago</td><td class="hide-sm"><span class="small">reply posted, thread resolved, PR #12119</span></td></tr>
+<tr><td data-label="Effect">thread_reply<br><span class="small">effect 9019</span></td><td data-label="Lane">Corpus Lens: rebase onto upstream ownership<br><a class="lid" href="lanes.html#lane">l532ed4</a></td><td data-label="State">done · 2h ago</td><td class="hide-sm"><span class="small">reply posted, the kernel left the thread open (a no_change reply), PR #12119</span></td></tr>
 </table>
-<table class="next"><tr><th>Notification</th><th class="hide-sm">Lane</th><th>State</th></tr>
-<tr><td>question · Corpus Lens rebase</td><td class="hide-sm"><a class="cite" href="lanes.html">l532ed4</a></td><td>attention recorded, delivery unknown</td></tr>
-<tr><td>merge_ready · PR #279</td><td class="hide-sm"><a class="cite" href="lanes.html">l493cdf</a></td><td>attention recorded, delivery unknown</td></tr>
+<table class="stack next"><tr><th>Notification</th><th>Lane</th><th>State</th></tr>
+<tr><td data-label="Notification">question · Corpus Lens rebase</td><td data-label="Lane"><a class="lid" href="lanes.html#lane">l532ed4</a></td><td data-label="State">attention recorded, delivery unknown</td></tr>
+<tr><td data-label="Notification">merge_ready · PR #279</td><td data-label="Lane"><a class="lid" href="lanes.html#lane">l493cdf</a></td><td data-label="State">attention recorded, delivery unknown</td></tr>
 </table>
-<p class="note">Dead events sit under Failures, since nothing links them to effect rows. An effect left at intent may or may not have happened, so it never reads "failed".</p></section>
+<p class="note">Dead events sit under Failures. A dead <code>kernel.thread_reply</code> shares its effect's key, so its Outbox row links to it. Other dead events link to no effect row. An effect left at intent may or may not have happened, so it never reads "failed". A thread reply's row says which step stopped: "reply not posted", "reply posted, not recorded" or "reply posted, resolve not finished".</p></section>
+
+<section id="recs"><h2>Merge recommendations <span class="small">· last 30 days</span></h2>
+<div class="card">
+  <dl class="facts">
+    <dt>Made</dt><dd>25, each by rule on one lane and head, after a clean <code>review-pr</code> round</dd>
+    <dt>Held up</dt><dd>18 merged at the recommended head, with no revert or fix lane in the 14 days after</dd>
+    <dt>Wrong</dt><dd>3 · 14% of the 21 settled</dd>
+    <dt>Not settled</dt><dd>2 · 1 PR still open, 1 merged 5 days ago and still inside its 14 days</dd>
+    <dt>Outside accuracy</dt><dd>2 · 1 steered for another reason, 1 new head from a CI fix round</dd>
+  </dl>
+</div>
+<table class="stack next"><tr><th>Lane</th><th>Head</th><th>Outcome</th><th class="hide-sm">When</th><th class="hide-sm">Inputs that held</th></tr>
+<tr><td data-label="Lane">Check git-lfs before checkout<br><a class="lid" href="lanes.html#lane">l9c3e11</a></td><td data-label="Head"><code>a41c0de</code></td><td data-label="Outcome">closed without merging</td><td class="hide-sm">1d ago</td><td class="hide-sm"><span class="small">review-pr clean on the head, CI green, PR read 2m before, mergeable</span></td></tr>
+<tr><td data-label="Lane">Batch the forge reads<br><a class="lid" href="lanes.html#lane">lc31a07</a></td><td data-label="Head"><code>77be210</code></td><td data-label="Outcome">sent back with a note before a merge</td><td class="hide-sm">3d ago</td><td class="hide-sm"><span class="small">review-pr clean on the head, CI green, PR read 4m before, mergeable</span></td></tr>
+<tr><td data-label="Lane">Cache the brief's repo notes<br><a class="lid" href="lanes.html#lane">l7e22b9</a></td><td data-label="Head"><code>d0f3a61</code></td><td data-label="Outcome">merged, then reverted 2 days later</td><td class="hide-sm">9d ago</td><td class="hide-sm"><span class="small">review-pr clean on the head, CI green, PR read 1m before, mergeable</span></td></tr>
+</table>
+<p class="note">A recommendation is wrong when you sent the PR back from its card, merged a different head that came neither from a CI or conflict round nor from a push of your own, closed it, or its merge was reverted or got a fix lane within 14 days of the merge. Other steers stay outside accuracy until you decide whether they count. The kernel never merges on a recommendation.</p></section>
 
 <section id="cost"><h2>Cost</h2>
 <div class="card">
@@ -97,5 +135,7 @@
   <div class="placeholder">Token counts and a dollar estimate per lane, for Claude Code runs only, from their transcripts. Counts read "reported by the agent's transcript" and dollars read "estimate". Other agents show "not measured".</div>
 </div></section>
 
-<p class="note">Mock data. Activity lines and errors come from workers and the forge, so they render quoted and labeled.</p>
-</main></body></html>
+<p class="note">Mock data. Activity lines and errors come from workers and the forge, so they render quoted and labelled.</p>
+</main>
+<footer>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>
+</body></html>
