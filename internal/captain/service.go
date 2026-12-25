@@ -664,8 +664,13 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 			}
 			return "the PR merged; the kernel is cleaning up the worktree. Nothing to do."
 		case "closed":
-			return "the PR was closed without merging. The worktree and branch are kept: tell the user, who may reopen it " +
-				"(then follow_lane), or cleanup_lane or discard_lane once they are done with the work."
+			if strings.Contains(v.OutcomeReason, "cleanup refused") {
+				return fmt.Sprintf("%s. The PR was not merged, so the kernel won't try again: tell the user, who may fix "+
+					"that and cleanup_lane, or discard_lane once they are done with the work.", reason)
+			}
+			return "the PR was closed without merging. The kernel keeps the worktree and branch for AK_UNMERGED_CLEANUP_DAYS " +
+				"(default 7) after the close, then cleans them up if its guards allow. Tell the user, who may reopen it " +
+				"(then follow_lane), or cleanup_lane or discard_lane sooner once they are done with the work."
 		}
 		if f, err := store.GetForgePR(c.S.DB, v.ID); err == nil && f.PRURL == v.PRURL {
 			return "ready for review in the PR. The kernel never merges; it reads the PR for CI, conflicts and reviews " +

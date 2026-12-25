@@ -327,3 +327,19 @@ func TestJudgeScratchRemoved(t *testing.T) {
 		t.Fatalf("judge lane closed but its scratch dir is still there: %v", err)
 	}
 }
+
+// A grace set away from its default is part of the fingerprint, so a
+// supervisor started with another value shows as stale.
+func TestUnmergedGraceFingerprinted(t *testing.T) {
+	for val, want := range map[string]string{"14": "14", "7": "", "": ""} {
+		f := EnvFingerprint(func(k string) string {
+			if k == housekeep.UnmergedEnv {
+				return val
+			}
+			return ""
+		}, t.TempDir(), "/ak")
+		if got := f.Env[housekeep.UnmergedEnv]; got != want {
+			t.Errorf("%q: fingerprint has %q, want %q", val, got, want)
+		}
+	}
+}
