@@ -35,13 +35,15 @@ func TestFloorGaps(t *testing.T) {
 		want []string // "reason => fix"
 	}{
 		{name: "meets", rc: RepoConfig{Review: true}, dir: mk},
-		// Review is on by default, so a repo with no settings meets that half.
-		{name: "meets by default", dir: mk},
+		// Review is off by default, so a repo with no settings is below that half.
+		{name: "review off by default", dir: mk, want: []string{
+			"review is off for this repo's lanes => ak checks -repo '" + mk + "' -review on"}},
 		{name: "saved", rc: RepoConfig{Review: true, Checks: []string{"true"}}, dir: bare},
 		{name: "nothing", dir: bare, want: []string{
+			"review is off for this repo's lanes => ak checks -repo " + bare + " -review on",
 			"no checks are saved and none are detected in the checkout, so each lane parks to ask before it delivers => ak checks -repo " + bare + " -set CMD"}},
 		{name: "review off", rc: RepoConfig{NoReview: true}, dir: mk, want: []string{
-			"review is turned off for this repo's lanes, where it is on by default => ak checks -repo '" + mk + "' -review on"}},
+			"review is off for this repo's lanes => ak checks -repo '" + mk + "' -review on"}},
 		{name: "off detectable", rc: RepoConfig{Review: true, NoChecks: true}, dir: mk, want: []string{
 			"checks are turned off for this repo => ak checks -repo '" + mk + "' -auto"}},
 		{name: "off nothing to detect", rc: RepoConfig{Review: true, NoChecks: true}, dir: bare, want: []string{

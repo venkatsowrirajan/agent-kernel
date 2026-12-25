@@ -507,7 +507,7 @@ func TestDoctorQualityFloor(t *testing.T) {
 
 	out, errOut, code := ak(t, env, "", "doctor")
 	if code != 0 || !strings.Contains(out, "warn  quality floor        repo floorless (") ||
-		!strings.Contains(out, "review is turned off for this repo's lanes, where it is on by default; "+
+		!strings.Contains(out, "review is off for this repo's lanes; "+
 			"no checks are saved and none are detected in the checkout, so each lane parks to ask before it delivers") ||
 		!strings.Contains(out, " -review on; ak checks -repo ") {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
@@ -525,7 +525,7 @@ func TestDoctorQualityFloor(t *testing.T) {
 		}
 	}
 	if code != 0 || len(floor) != 1 || floor[0].Repo != "floorless" || floor[0].Status != captain.Warn || len(floor[0].Gaps) != 2 ||
-		floor[0].Gaps[0].Reason != "review is turned off for this repo's lanes, where it is on by default" || !strings.HasSuffix(floor[0].Gaps[0].Fix, " -review on") ||
+		floor[0].Gaps[0].Reason != "review is off for this repo's lanes" || !strings.HasSuffix(floor[0].Gaps[0].Fix, " -review on") ||
 		!strings.HasSuffix(floor[0].Gaps[1].Fix, " -set CMD") {
 		t.Fatalf("exit %d %+v\n%s", code, floor, errOut)
 	}
@@ -756,16 +756,12 @@ func TestChecksCLI(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	// The quality floor: review on and a lane with no checks asks, unless
-	// the repo turns them off.
+	// The quality floor: a lane with no checks asks, unless the repo turns
+	// them off. Review stays off unless asked for.
 	if out, _, code := ak(t, env, "", "checks", "-repo", repo); code != 0 || !strings.Contains(out, "saved setting: none") ||
 		!strings.Contains(out, "no checks (none detected), so the lane asks the captain before it delivers") ||
-		!strings.Contains(out, "review: on;") {
+		!strings.Contains(out, "review: off, except for lanes that ask for one") {
 		t.Fatalf("checks: code %d\n%s", code, out)
-	}
-	if out, _, code := ak(t, env, "", "checks", "-repo", repo, "-review", "off"); code != 0 ||
-		!strings.Contains(out, "review: off, except for lanes that ask for one; this is below the quality floor (ak doctor)") {
-		t.Fatalf("checks -review off: code %d\n%s", code, out)
 	}
 	out, _, code := ak(t, env, "", "checks", "-repo", repo, "-set", "make test", "-set", "make lint", "-timeout", "5")
 	if code != 0 || !strings.Contains(out, "a new lane runs: make test; make lint (set for this repo)") ||

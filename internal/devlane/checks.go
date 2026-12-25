@@ -43,9 +43,9 @@ type RepoConfig struct {
 	ReviewRounds          int                 `json:"review_rounds,omitempty"`
 	Checks                []string            `json:"checks,omitempty"`    // nil: detect them
 	NoChecks              bool                `json:"no_checks,omitempty"` // run none
-	Review                bool                `json:"review,omitempty"`    // review asked for explicitly
-	// NoReview turns review off for the repo's lanes, which have it on by
-	// default. It is below the quality floor, and ak doctor says so.
+	Review                bool                `json:"review,omitempty"`    // review every lane by default
+	// NoReview records an explicit review off. Review stays off by default
+	// either way; ak doctor reports a repo without review as below the floor.
 	NoReview       bool         `json:"no_review,omitempty"`
 	TimeoutMinutes int          `json:"timeout_minutes,omitempty"`
 	Judge          *JudgeConfig `json:"judge,omitempty"`
@@ -76,8 +76,8 @@ func (c RepoConfig) IsZero() bool {
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say
-// otherwise: always, unless review is turned off for the repo.
-func (c RepoConfig) ReviewOn() bool { return !c.NoReview }
+// otherwise: only when the repo asks for it.
+func (c RepoConfig) ReviewOn() bool { return c.Review && !c.NoReview }
 
 // SetReview records the repo's review setting, on or off.
 func (c *RepoConfig) SetReview(on bool) { c.Review, c.NoReview = on, !on }
@@ -257,8 +257,8 @@ func (p Plan) Describe() string {
 }
 
 // Resolve picks a lane's checks: the lane's own, else the repo's settings,
-// else what Detect finds in dir. Review is on unless the lane or the repo
-// turns it off.
+// else what Detect finds in dir. Review is on only when the lane or the repo
+// asks for it.
 func Resolve(rc RepoConfig, lc LaneChecks, dir string) Plan {
 	p := Plan{Timeout: DefaultCheckTimeout, Review: ReviewEnabled(rc, lc)}
 	if rc.TimeoutMinutes > 0 {

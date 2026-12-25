@@ -412,8 +412,8 @@ func repoChecksLine(r *store.Repo) string {
 	case len(rc.Checks) > 0:
 		s = strings.Join(rc.Checks, "; ")
 	}
-	if !rc.ReviewOn() {
-		s += "; review off"
+	if rc.ReviewOn() {
+		s += "; review on"
 	}
 	if rc.Judge != nil {
 		s += "; judge on"

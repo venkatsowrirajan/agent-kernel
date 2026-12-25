@@ -14,16 +14,16 @@ type FloorGap struct {
 // below the quality floor, judging a lane that has no settings of its own by
 // what Resolve picks for it. Tools are looked up on this process's PATH.
 //
-// The kernel holds part of the floor: review is on unless turned off, a lane
-// with no checks parks before it delivers, and a check whose tool is missing
-// fails. Turning review or checks off for the repo still works, below it.
+// The kernel holds part of the floor: a lane with no checks parks before it
+// delivers, and a check whose tool is missing fails. Review off and checks
+// turned off for the repo still work, below it.
 func FloorGaps(rc RepoConfig, dir string) []FloorGap {
 	cmd := "ak checks -repo " + ShellQuote(dir)
 	set := cmd + " -set CMD"
 	var gaps []FloorGap
 	p := Resolve(rc, LaneChecks{}, dir)
 	if !p.Review {
-		gaps = append(gaps, FloorGap{"review is turned off for this repo's lanes, where it is on by default", cmd + " -review on"})
+		gaps = append(gaps, FloorGap{"review is off for this repo's lanes", cmd + " -review on"})
 	}
 	switch {
 	case rc.NoChecks:

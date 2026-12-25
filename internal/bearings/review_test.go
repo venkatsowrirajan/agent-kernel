@@ -11,8 +11,8 @@ func TestReviewConfigurationInSnapshot(t *testing.T) {
 		name, laneReview, repoConfig, want string
 		ready                              bool
 	}{
-		{"default on", "", "{}", "pending", false},
-		{"repo off", "", `{"no_review":true}`, "none", true},
+		{"default off", "", "{}", "none", true},
+		{"repo off", "", `{"review":true,"no_review":true}`, "none", true},
 		{"repo on", "", `{"review":true}`, "pending", false},
 		{"lane on", "on", "{}", "pending", false},
 		{"lane off overrides repo", "off", `{"review":true}`, "none", true},

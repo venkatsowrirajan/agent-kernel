@@ -175,7 +175,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if rc.ReviewOn() {
 		b.WriteString("review: on; a fresh worker reviews each lane's change after its checks pass\n")
 	} else {
-		b.WriteString("review: off, except for lanes that ask for one; this is below the quality floor (ak doctor)\n")
+		b.WriteString("review: off, except for lanes that ask for one\n")
 	}
 	if rc.NoFollow {
 		b.WriteString("follow: off; the kernel opens a PR lane's PR and stops there, except for lanes that ask\n")

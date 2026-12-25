@@ -157,12 +157,12 @@ func TestResolve(t *testing.T) {
 		review bool
 		off    bool
 	}{
-		// Review is on by default: the quality floor.
-		{name: "detected", checks: "make test", source: "detected from Makefile", review: true},
-		{name: "none detected", dir: t.TempDir(), source: "none detected", review: true},
+		{name: "detected", checks: "make test", source: "detected from Makefile"},
+		{name: "none detected", dir: t.TempDir(), source: "none detected"},
 		{name: "repo", rc: RepoConfig{Checks: []string{"./ci.sh"}, Review: true}, checks: "./ci.sh", source: "set for this repo", review: true},
-		{name: "repo review off", rc: RepoConfig{Checks: []string{"./ci.sh"}, NoReview: true}, checks: "./ci.sh", source: "set for this repo"},
-		{name: "repo off", rc: RepoConfig{NoChecks: true}, source: "turned off for this repo", review: true, off: true},
+		// A saved review off wins over an older review on.
+		{name: "repo review off", rc: RepoConfig{Checks: []string{"./ci.sh"}, Review: true, NoReview: true}, checks: "./ci.sh", source: "set for this repo"},
+		{name: "repo off", rc: RepoConfig{NoChecks: true}, source: "turned off for this repo", off: true},
 		{name: "lane wins", rc: RepoConfig{NoChecks: true, Review: true}, lc: LaneChecks{Checks: []string{"x"}, Review: "off"},
 			checks: "x", source: "set for this lane"},
 		{name: "lane review on", rc: RepoConfig{NoReview: true}, lc: LaneChecks{Review: "on"},
