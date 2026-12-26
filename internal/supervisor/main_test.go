@@ -19,22 +19,6 @@ func TestMain(m *testing.M) {
 	}
 	testenv.ScrubGit()
 	testenv.ScrubAK("AK_KNOWN_BUGS")
-	// Runs' tmp dirs go in the user's cache dir. Give the tests one of their
-	// own, short enough that the dirs go in it rather than in /tmp, so they
-	// go with it.
-	real, err := os.UserCacheDir()
-	if err != nil || len(real) > 30 {
-		real = "/tmp"
-	}
-	os.MkdirAll(real, 0o700)
-	cache, err := os.MkdirTemp(real, "akc")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Setenv("XDG_CACHE_HOME", cache)
-	code := 0
-	defer func() { os.RemoveAll(cache); os.Exit(code) }()
 	// Shared fixture defaults must be set before parallel tests start.
 	for key, value := range map[string]string{
 		"GIT_CONFIG_GLOBAL":   os.DevNull,
@@ -46,11 +30,10 @@ func TestMain(m *testing.M) {
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			code = 1
-			return
+			os.Exit(1)
 		}
 	}
-	code = runForgeTests(m)
+	os.Exit(testenv.WithCache(func() int { return runForgeTests(m) }))
 }
 
 // Immutable after seeding. Tests copy their own refs, objects and index.

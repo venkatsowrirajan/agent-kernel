@@ -10,5 +10,5 @@ import (
 func TestMain(m *testing.M) {
 	testenv.ScrubGit()
 	testenv.ScrubAK()
-	os.Exit(m.Run())
+	os.Exit(testenv.WithCache(m.Run))
 }

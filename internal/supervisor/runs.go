@@ -894,6 +894,8 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		// takes the pin as it is then.
 		sv.logf("lane %s: the skills pin changed during the launch; launching again", l.ID)
 		sv.unlisten(spec.Token)
+		// Before the run dir goes with the record in it, which the deferred
+		// drop would need.
 		sv.dropRunTmp(spec.RunDir)
 		os.RemoveAll(spec.RunDir)
 		return false, nil

@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 	for _, s := range supervisor.GateSettings {
 		os.Setenv(s.Name, "0")
 	}
-	os.Exit(raceChildren(m))
+	os.Exit(testenv.WithCache(func() int { return raceChildren(m) }))
 }
 
 // raceChildren, under -race, sends the race reports of the ak processes the

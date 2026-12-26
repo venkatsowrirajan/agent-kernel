@@ -152,6 +152,23 @@ func TestRunTmpPerRun(t *testing.T) {
 	}
 }
 
+// A launch that fails before its run is recorded removes the run's tmp dir.
+func TestRunTmpGoesWithFailedLaunch(t *testing.T) {
+	e := newEnv(t, adapter.Caps{}, nil)
+	var d string
+	e.ad.OnPrepare = func(s adapter.LaunchSpec) { d = s.Scratch }
+	e.ad.PrepareErr = errors.New("trust store locked")
+	id := e.submit("Add hello.txt")
+	e.tick()
+	e.want(id, "failed")
+	if d == "" {
+		t.Fatal("Prepare saw no tmp dir")
+	}
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Fatalf("failed launch left its tmp dir: %v", err)
+	}
+}
+
 // A supervisor that starts removes the tmp dirs recorded for runs that are no
 // longer live, and nothing else.
 func TestRunTmpSweptOnRestart(t *testing.T) {

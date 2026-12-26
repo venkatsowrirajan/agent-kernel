@@ -51,9 +51,12 @@ func MakeRunTmp(runDir string) (string, error) {
 }
 
 // RemoveRunTmp removes the TMPDIR recorded in runDir, then the record, and
-// returns the dir's size in bytes. The worker can write its run dir, so it
-// removes only a dir named as MakeRunTmp names them, in a dir it makes them
-// in, that this user owns. No record is no error.
+// returns the dir's size in bytes. No record is no error. It removes only a
+// dir named as MakeRunTmp names them, directly in a dir it makes them in,
+// that only this user can write, so a bad record can't reach anything else.
+// The worker can write its run dir, though, so a record it rewrites can
+// still name another run's tmp dir. A refused record is dropped, and the dir
+// it once named stays.
 func RemoveRunTmp(runDir string) (int64, error) {
 	rec := filepath.Join(runDir, RunTmp)
 	b, err := os.ReadFile(rec)

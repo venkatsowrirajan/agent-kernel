@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 )
 
 // ScrubAK removes inherited kernel configuration before m.Run. Keep names
@@ -50,4 +51,26 @@ func ScrubGit() {
 // fixtures lets one test's cleanup kill another test's processes.
 func Token(t testing.TB) string {
 	return fmt.Sprintf("tok-%d-%s", os.Getpid(), t.Name())
+}
+
+// WithCache runs run with XDG_CACHE_HOME pointing at a fresh dir and removes
+// that dir after. A supervisor puts each worker run's TMPDIR in the user's
+// cache dir, and a test can end with runs still live, so their dirs would
+// otherwise stay in the real one. The dir goes in the real cache dir when
+// that is short, so runs' dirs fit in it rather than falling back to /tmp.
+func WithCache(run func() int) int {
+	// MkdirTemp adds "/akc" and up to 10 digits.
+	base, err := os.UserCacheDir()
+	if err != nil || len(base)+14 > housekeep.MaxScratch {
+		base = "/tmp"
+	}
+	os.MkdirAll(base, 0o700)
+	dir, err := os.MkdirTemp(base, "akc")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	os.Setenv("XDG_CACHE_HOME", dir)
+	return run()
 }

@@ -74,8 +74,15 @@ func TestRemoveRunTmpRefuses(t *testing.T) {
 	other := filepath.Join(c, runTmpPrefix+"other")
 	write(t, filepath.Join(other, "f"), 1)
 	os.Chmod(other, 0o770)
+	// Run tmp dirs in every way but where they are.
+	nested := filepath.Join(c, "sub", runTmpPrefix+"x")
+	outside := filepath.Join(t.TempDir(), runTmpPrefix+"y")
+	for _, d := range []string{nested, outside} {
+		write(t, filepath.Join(d, "f"), 1)
+		os.Chmod(d, 0o700)
+	}
 	for _, rec := range []string{"", "\n", c, victim, "precious", filepath.Join(other, "..", "precious"),
-		filepath.Join(c, runTmpPrefix+"x", "..", "precious"), other, "/", "/tmp"} {
+		filepath.Join(c, runTmpPrefix+"x", "..", "precious"), other, nested, outside, "/", "/tmp"} {
 		run := t.TempDir()
 		write(t, filepath.Join(run, RunTmp), 0)
 		os.WriteFile(filepath.Join(run, RunTmp), []byte(rec), 0o600)
@@ -83,7 +90,8 @@ func TestRemoveRunTmpRefuses(t *testing.T) {
 			t.Errorf("record %q: no error", rec)
 		}
 	}
-	if !exists(filepath.Join(victim, "f")) || !exists(filepath.Join(other, "f")) {
+	if !exists(filepath.Join(victim, "f")) || !exists(filepath.Join(other, "f")) ||
+		!exists(filepath.Join(nested, "f")) || !exists(filepath.Join(outside, "f")) {
 		t.Fatal("removal reached a dir the kernel didn't make")
 	}
 }
