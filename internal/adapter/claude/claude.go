@@ -55,10 +55,11 @@ func (a *Adapter) term() term.Host { return term.Host{Backend: a.Backend, Others
 
 func (a *Adapter) Name() string { return "claude-code" }
 
-// Caps: a skills pack loads with --plugin-dir in WorkerHome.
+// Caps: a skills pack loads with --plugin-dir in WorkerHome, and the Skill
+// tool takes its skills as plugin:skill.
 func (a *Adapter) Caps() adapter.Caps {
 	return adapter.Caps{HookLiveness: true, CanResume: true, CanInterrupt: true, NeedsTrustPrep: true, PickModel: true,
-		NoBuiltinTools: true, LoadSkills: true, PickReasoningEffort: true}
+		NoBuiltinTools: true, LoadSkills: true, PickReasoningEffort: true, SkillTool: "Skill", SkillNamespaced: true}
 }
 
 // Binary is the claude the adapter launches.

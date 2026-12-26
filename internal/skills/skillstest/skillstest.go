@@ -28,16 +28,36 @@ func Repo(t testing.TB) (url, sha string) {
 	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
 }
 
-// ReviewerRepo adds a reviewer plugin to Repo, tagged reviewer.
+// ReviewerRepo adds a reviewer plugin with the skills review and review-pr
+// to Repo, tagged reviewer.
 func ReviewerRepo(t testing.TB) (url, sha string) {
 	t.Helper()
 	url, _ = Repo(t)
 	repo := strings.TrimPrefix(url, "file://")
 	write(t, filepath.Join(repo, "plugins", "factory-reviewer", "skills", "review", "SKILL.md"),
 		"---\nname: review\ndescription: review the code\n---\nReview it.\n")
+	write(t, filepath.Join(repo, "plugins", "factory-reviewer", "skills", "review-pr", "SKILL.md"),
+		"---\nname: review-pr\ndescription: review a PR\n---\nReview the PR.\n")
 	git(t, repo, "add", ".")
 	git(t, repo, "commit", "-qm", "reviewer pack")
 	git(t, repo, "tag", "reviewer")
+	return url, git(t, repo, "rev-parse", "HEAD")
+}
+
+// OddRepo adds tag odd to Repo. Its factory-worker plugin has the skill
+// pr-fix, and an implement dir whose SKILL.md names the skill write-code.
+// The pack is valid, so it reaches a lane's built plugin, but implement
+// isn't the skill its dir says.
+func OddRepo(t testing.TB) (url, sha string) {
+	t.Helper()
+	url, _ = Repo(t)
+	repo := strings.TrimPrefix(url, "file://")
+	skills := filepath.Join(repo, "plugins", "factory-worker", "skills")
+	write(t, filepath.Join(skills, "implement", "SKILL.md"), "---\nname: write-code\ndescription: write the code\n---\nDo it.\n")
+	write(t, filepath.Join(skills, "pr-fix", "SKILL.md"), "---\nname: pr-fix\ndescription: fix the PR\n---\nFix it.\n")
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-qm", "odd pack")
+	git(t, repo, "tag", "odd")
 	return url, git(t, repo, "rev-parse", "HEAD")
 }
 

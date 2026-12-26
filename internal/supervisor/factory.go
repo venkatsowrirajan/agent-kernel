@@ -82,7 +82,7 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 		if err != nil {
 			return app.LaunchPlan{}, app.Refuse("%s", err.Error())
 		}
-		return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, "", nil, nil),
+		return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, "", nil, nil, app.Skill{}),
 			Workdir: filepath.Join(r.Dir, "work"), Model: js.Model, NoTools: true, Tools: js.Tools(), Fresh: true}, nil
 	}
 	if l.Pack == lane.KindReview && l.ReviewOf != "" {
@@ -107,7 +107,7 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 			checks = &p
 		}
 	}
-	return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, prDir, r.Unblocked, checks)}, nil
+	return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, prDir, r.Unblocked, checks, r.Skill)}, nil
 }
 
 // Finish takes a worker's claim that it finished: deliver the change, or

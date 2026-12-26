@@ -85,8 +85,11 @@ func TestValidateOptionalReviewer(t *testing.T) {
 	if err := validate(dir, "reviewer"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {
 		t.Fatalf("invalid reviewer accepted: %v", err)
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
+	// Skill dirs with no SKILL.md in them.
+	for _, skill := range []string{"review", "review-pr"} {
+		if err := os.Remove(filepath.Join(dir, "plugins", "factory-reviewer", "skills", skill, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := validate(dir, "reviewer"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {
 		t.Fatalf("empty reviewer accepted: %v", err)

@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 11
+const SchemaGen = 12
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -288,6 +288,8 @@ var added = []struct{ table, column, def string }{
 	{"repos", "account", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "skills", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "skills_repo", "TEXT NOT NULL DEFAULT ''"},
+	// '' is a lane from before starting skills, which keeps its old prompt.
+	{"lanes", "skills_start", "TEXT NOT NULL DEFAULT ''"},
 	{"leader", "skills_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"leader", "reviewer_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "first_check", "TEXT NOT NULL DEFAULT ''"},

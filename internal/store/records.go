@@ -129,6 +129,10 @@ type Lane struct {
 	// repo it came from, which a lost clone is cloned from again.
 	Skills     string
 	SkillsRepo string
+	// SkillsStart is the start context to skill map the lane took with
+	// Skills, as JSON: the pack skill a run in each start context starts with. "" is a lane from
+	// before starting skills, or one with no pack.
+	SkillsStart string
 	// FirstCheck is pass or fail: how the lane's checks went the first time
 	// they ran, kept for the scorecard. "" until they run.
 	FirstCheck string
@@ -149,7 +153,7 @@ const laneCols = `id, pack, title, task, repo, base_branch, branch, worktree, wo
 	current_run_id, relaunches, verify_attempts, not_before, feedback, pr_url, outcome_reason, created_at, updated_at, delivery,
 	report, checks, no_checks, review, summary, verify_step, verify_round, checked_head, reviewed_head, review_lane, review_of,
 	start_at, verdict, verify_head, origin_url, push_url, handoff_url, harness, severities, findings, judge_of, judge,
-	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait`
+	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait`
 
 func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	var l Lane
@@ -160,7 +164,7 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 		&l.Summary, &l.VerifyStep, &l.VerifyRound, &l.CheckedHead, &l.ReviewedHead, &l.ReviewLane, &l.ReviewOf, &l.StartAt,
 		&l.Verdict, &l.VerifyHead, &l.OriginURL, &l.PushURL, &l.HandoffURL, &l.Harness,
 		&l.Severities, &findings, &l.JudgeOf, &l.Judge, &l.ProceedVerdict, &l.PR,
-		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.FirstCheck,
+		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.SkillsStart, &l.FirstCheck,
 		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -207,7 +211,7 @@ func InsertLane(q Q, l *Lane) error {
 		l.OutcomeReason, l.CreatedAt, l.UpdatedAt, l.Delivery, l.Report, checksJSON(l.Checks), l.NoChecks, l.Review,
 		l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.ReviewOf, l.StartAt, l.Verdict,
 		l.VerifyHead, l.OriginURL, l.PushURL, l.HandoffURL, l.Harness, l.Severities, findingsJSON(l.Findings), l.JudgeOf,
-		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.FirstCheck,
+		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.SkillsStart, l.FirstCheck,
 		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait)
 	return err
 }
@@ -234,13 +238,13 @@ func SaveLane(q Q, l *Lane, now int64) error {
 		checks = ?, no_checks = ?, review = ?, summary = ?, verify_step = ?, verify_round = ?, checked_head = ?,
 		reviewed_head = ?, review_lane = ?, verdict = ?, verify_head = ?, findings = ?, proceed_verdict = ?, start_at = ?,
 		follow = ?, follow_rounds = ?, follow_round = ?, follow_seen = ?, follow_brief = ?, follow_end = ?, follow_total = ?,
-		skills = ?, skills_repo = ?, first_check = ?, review_harness = ?, review_model = ?, review_reasoning_effort = ?, review_cycle = ?, pr_title = ?, pr_body = ?, size_gate = ?, checks_gate = ?, updated_at = ? WHERE id = ?`,
+		skills = ?, skills_repo = ?, skills_start = ?, first_check = ?, review_harness = ?, review_model = ?, review_reasoning_effort = ?, review_cycle = ?, pr_title = ?, pr_body = ?, size_gate = ?, checks_gate = ?, updated_at = ? WHERE id = ?`,
 		l.Worktree, l.WorktreeState, l.State, l.ParkedReason, l.CurrentRunID, l.Relaunches,
 		l.VerifyAttempts, l.NotBefore, l.Feedback, l.ID, l.PRURL, l.PRURL, l.OutcomeReason, l.Report,
 		checksJSON(l.Checks), l.NoChecks, l.Review, l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead,
 		l.ReviewedHead, l.ReviewLane, l.Verdict, l.VerifyHead, findingsJSON(l.Findings), l.ProceedVerdict, l.StartAt,
 		l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal,
-		l.Skills, l.SkillsRepo, l.FirstCheck, l.ReviewHarness, l.ReviewModel, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.UpdatedAt, l.ID)
+		l.Skills, l.SkillsRepo, l.SkillsStart, l.FirstCheck, l.ReviewHarness, l.ReviewModel, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.UpdatedAt, l.ID)
 	if err != nil {
 		return err
 	}

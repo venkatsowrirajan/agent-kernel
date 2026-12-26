@@ -67,10 +67,10 @@ func (a *Adapter) Name() string { return Name }
 
 // Caps: --model picks the model, and --available-tools keeps only the tools
 // it names, built-in or MCP, so a judge can run here. A skills pack loads
-// with --plugin-dir in WorkerHome.
+// with --plugin-dir in WorkerHome, and its skill tool takes their bare names.
 func (a *Adapter) Caps() adapter.Caps {
 	return adapter.Caps{HookLiveness: true, CanResume: true, CanInterrupt: true, NeedsTrustPrep: true,
-		PickModel: true, NoBuiltinTools: true, LoadSkills: true, PickReasoningEffort: true}
+		PickModel: true, NoBuiltinTools: true, LoadSkills: true, PickReasoningEffort: true, SkillTool: "skill"}
 }
 
 func (a *Adapter) bin() string {

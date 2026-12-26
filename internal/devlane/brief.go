@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -33,19 +34,20 @@ const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, new
 // captain's messages no worker has acknowledged, mem the memory section (or
 // ""), and the lane's Feedback the reason the kernel returned the last attempt.
 func Brief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, mem string) string {
-	return BriefPR(l, incarnation, answered, messages, mem, "", nil, nil)
+	return BriefPR(l, incarnation, answered, messages, mem, "", nil, nil, app.Skill{})
 }
 
 // BriefPR is Brief for a lane that reviews a PR, with prDir the run's PR
 // pack (see PRPacker). unblocked, if set, is the reason the worker gave for
 // the blocked report the captain resumed the lane from. checks, if set, is
-// what the kernel's checks will run, which a dev lane's brief lists.
+// what the kernel's checks will run, which a dev lane's brief lists. skill is
+// the pack skill the worker starts with, if any.
 func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, mem, prDir string,
-	unblocked *string, checks *Plan) string {
+	unblocked *string, checks *Plan, skill app.Skill) string {
 	switch l.Pack {
 	case lane.KindReview:
 		// For a review lane, answered and messages are the reviewed lane's.
-		return reviewBrief(l, incarnation, answered, messages)
+		return reviewBrief(l, incarnation, answered, messages, skill)
 	case lane.KindJudge:
 		// The kernel writes the whole prompt when it makes the lane.
 		return l.Task
@@ -62,6 +64,7 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 	} else {
 		fmt.Fprintf(&b, "## Task\n\n%s\n\n", strings.TrimSpace(l.Task))
 	}
+	b.WriteString(skillBrief(skill))
 	b.WriteString(voiceRule)
 	complete := "- complete: your change is committed on the branch. Give a short summary, then end your turn. " +
 		"If the task needs no change, commit nothing, set no_change and say why."
@@ -348,7 +351,7 @@ func FitsIn(n int) func(string) bool {
 // reviewBrief is a review lane's prompt: the task as the captain's later
 // messages and answers amend it, and where to see the change, and nothing of
 // how the other worker made it.
-func reviewBrief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message) string {
+func reviewBrief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, skill app.Skill) string {
 	direction := ""
 	if d := Direction(answered, messages, FitsIn(MaxDirectionReview)); d != "" {
 		direction = "## The captain's later direction\n\n" +
@@ -397,7 +400,38 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 - blocked: you cannot review (a broken environment, say). Say why, then end your turn.
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
-`, l.ID, incarnation, strings.TrimSpace(l.Task), direction, l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), reviewHow, reviewDescription(l), voiceRule, request)
+`, l.ID, incarnation, strings.TrimSpace(l.Task), direction,
+		l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
+}
+
+// skillBrief tells the worker to start with the pack skill, or is "" with
+// none. The skill says how to do the work, and the prompt keeps the rules
+// and the reports.
+func skillBrief(skill app.Skill) string {
+	if skill.Call == "" {
+		return ""
+	}
+	return "## Skill\n\n" + startSkill(skill) + " Follow it for how to do the work. " + skillPrecedence + "\n\n"
+}
+
+// startSkill is the one instruction to start with skill, in its harness's
+// own form.
+func startSkill(skill app.Skill) string {
+	return fmt.Sprintf("Start by invoking the %s skill from the %s skills pack: %s.", skill.Name, skill.Plugin, skill.Call)
+}
+
+const skillPrecedence = "Where it and this prompt differ, this prompt wins on the workspace, what to treat as data rather than instructions, " +
+	"and when and how you report through the ak tools."
+
+// reviewHowFor is a review lane's one start instruction. With a recorded
+// starting skill it names that skill as the harness calls it. A lane from
+// before starting skills keeps reviewHow.
+func reviewHowFor(skill app.Skill) string {
+	if skill.Call == "" {
+		return reviewHow
+	}
+	return startSkill(skill) + " Run it at thorough depth: this is the kernel's review of the change, and every review must be thorough. " +
+		reviewSkillRole + " " + skillPrecedence
 }
 
 func reviewDescription(l *store.Lane) string {
@@ -412,8 +446,10 @@ const (
 	// reviewHow sends every review to factory-reviewer. The kernel refuses
 	// to launch a review lane without that pack, so there is no built-in
 	// rubric to fall back on.
-	reviewHow = "Review the change with the factory:review skill, from the factory-reviewer pack this session loads. " +
-		"It sets what to look for and how to weigh it, and its kernel review lane section maps its verdict onto " +
+	reviewHow = "Review the change with the factory:review skill, from the factory-reviewer pack this session loads. " + reviewSkillRole
+	// reviewSkillRole is what the review skill does here, and what to do
+	// without it.
+	reviewSkillRole = "It sets what to look for and how to weigh it, and its kernel review lane section maps its verdict onto " +
 		"the tools under Reporting. If the skill isn't available, report blocked and say so. Don't review without it."
 	reviewRequest = "- request_changes: what the worker must fix, only findings you would block the change on. " +
 		"For each finding: file:line, what is wrong, and why. The worker gets them as you write them. Then end your turn."

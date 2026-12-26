@@ -6,6 +6,7 @@ package adapter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -34,6 +35,24 @@ type Caps struct {
 	// LoadSkills: a launch can load a skills pack (LaunchSpec.Skills) in a
 	// harness home of its own, without the user's skills and plugins.
 	LoadSkills bool
+	// SkillTool names the tool a worker invokes a pack skill with, and
+	// SkillNamespaced says it takes the skill as plugin:skill rather than
+	// by its bare name. A harness with no SkillTool is never told to start
+	// with a skill.
+	SkillTool       string
+	SkillNamespaced bool
+}
+
+// SkillCall says how a worker invokes skill from plugin, or "" when the
+// harness can't.
+func (c Caps) SkillCall(plugin, skill string) string {
+	if c.SkillTool == "" || skill == "" {
+		return ""
+	}
+	if c.SkillNamespaced {
+		skill = plugin + ":" + skill
+	}
+	return fmt.Sprintf("call the %s tool with skill %q", c.SkillTool, skill)
 }
 
 // Refuses says why an adapter with these caps can't launch s, or "".

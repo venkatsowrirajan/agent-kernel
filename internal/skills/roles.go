@@ -286,13 +286,21 @@ func ReadSkill(dir string, s Skill) (body []byte, description string, err error)
 	if err != nil {
 		return nil, "", err
 	}
-	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
-	fm, _, closed := bytes.Cut(rest, []byte("\n---\n"))
 	var meta struct{ Name, Description string }
-	if !ok || !closed || yaml.Unmarshal(fm, &meta) != nil || meta.Name == "" || meta.Description == "" {
+	if frontmatter(b, &meta) != nil || meta.Name == "" || meta.Description == "" {
 		return nil, "", invalidPluginError(fmt.Sprintf("%s has no frontmatter with a name and a description", filepath.ToSlash(rel)))
 	}
 	return b, meta.Description, nil
+}
+
+// frontmatter decodes a SKILL.md's YAML frontmatter into v.
+func frontmatter(b []byte, v any) error {
+	rest, ok := bytes.CutPrefix(b, []byte("---\n"))
+	fm, _, closed := bytes.Cut(rest, []byte("\n---\n"))
+	if !ok || !closed {
+		return errors.New("no frontmatter between --- lines")
+	}
+	return yaml.Unmarshal(fm, v)
 }
 
 // Build writes role's plugin from p's checked clone into dst, replacing what
