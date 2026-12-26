@@ -43,6 +43,19 @@ func TestShowReportTerse(t *testing.T) {
 	if !strings.Contains(b.String(), "Long prose.") || !strings.Contains(b.String(), "review-verdict") {
 		t.Fatalf("detail:\n%s", b.String())
 	}
+	// A verdict with only nits has no findings to act on, so no heading.
+	nits := store.PRVerdict{Schema: 1, HeadSHA: sha, Verdict: "approve", Findings: []store.PRFinding{
+		{Severity: "nit", Where: "a.go:1", Text: "rename"}}}
+	if err := store.SavePRVerdict(s.DB, "lnit", "/r", 42, sha, nits, 1); err != nil {
+		t.Fatal(err)
+	}
+	b.Reset()
+	if err := showReport(&b, s.DB, &store.Lane{ID: "lnit", Pack: lane.KindReport, PR: 42, Report: "ok"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if want := "left out: 1 nit(s) and the report's prose; ak show -detail lnit prints them.\n"; b.String() != want {
+		t.Fatalf("nits only: %q, want %q", b.String(), want)
+	}
 	// A report with no typed verdict prints in full.
 	b.Reset()
 	if err := showReport(&b, s.DB, &store.Lane{ID: "lx", Pack: lane.KindReport, Report: "Just prose."}, false); err != nil {

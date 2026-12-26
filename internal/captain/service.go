@@ -1277,11 +1277,15 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 	if !detail {
 		history = terseHistory
 	}
-	audit, err := store.AuditLog(c.S.DB, l.ID, history)
+	// One row more than shown tells whether there is more.
+	audit, err := store.AuditLog(c.S.DB, l.ID, history+1)
 	if err != nil {
 		return "", err
 	}
-	hidden = hidden || !detail && len(audit) == history
+	if len(audit) > history {
+		audit = audit[:history]
+		hidden = hidden || !detail
+	}
 	b.WriteString("\nrecent history (oldest first):\n")
 	for i := len(audit) - 1; i >= 0; i-- {
 		a := audit[i]
@@ -1322,7 +1326,8 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 }
 
 // What a terse show_lane keeps: the newest runs and history rows, and the
-// first bytes of a report with no typed verdict.
+// first bytes of a no-change reason or other report that isn't a report
+// lane's findings.
 const (
 	terseRuns    = 3
 	terseHistory = 6
@@ -1332,7 +1337,9 @@ const (
 // reportText is a lane's report for show_lane, and whether it leaves part
 // out. In detail it is the report in full. Terse, a PR review with a typed
 // verdict lists only the findings to act on (the verdict line above has the
-// counts), and any other report is cut at reportBytes.
+// counts). A report lane's findings are its deliverable, so without a typed
+// verdict they show whole. Any other report, such as a no-change reason, is
+// cut at reportBytes.
 func reportText(q store.Q, l *store.Lane, detail bool) (string, bool, error) {
 	if !detail && l.Pack == lane.KindReport && l.PR > 0 {
 		v, err := store.LanePRVerdict(q, l.ID)
@@ -1352,7 +1359,7 @@ func reportText(q store.Q, l *store.Lane, detail bool) (string, bool, error) {
 			return "", false, err
 		}
 	}
-	if detail || len(l.Report) <= reportBytes {
+	if detail || l.Pack == lane.KindReport || len(l.Report) <= reportBytes {
 		return fmt.Sprintf("\n%s, %s\n", supervisor.ReportHeading(l), quoted(l.Report, "  ")), false, nil
 	}
 	r := strings.ToValidUTF8(l.Report[:reportBytes], "") + " ..."

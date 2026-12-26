@@ -1385,9 +1385,11 @@ func showReport(w io.Writer, q store.Q, l *store.Lane, detail bool) error {
 	if !detail && l.Pack == lane.KindReport && l.PR > 0 {
 		v, err := store.LanePRVerdict(q, l.ID)
 		if err == nil {
-			fmt.Fprintln(w, "\nfindings to act on:")
-			for _, f := range v.Verdict.ToAct() {
-				fmt.Fprintf(w, "  %s\n", f.Line())
+			if act := v.Verdict.ToAct(); len(act) > 0 {
+				fmt.Fprintln(w, "\nfindings to act on:")
+				for _, f := range act {
+					fmt.Fprintf(w, "  %s\n", f.Line())
+				}
 			}
 			fmt.Fprintf(w, "left out: %d nit(s) and the report's prose; ak show -detail %s prints them.\n",
 				v.Verdict.Count("nit"), l.ID)

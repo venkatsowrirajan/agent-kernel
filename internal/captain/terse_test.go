@@ -29,7 +29,7 @@ Should fix: cmd/ak/main.go:300 ignores -detail with -json.
 Nits: naming in three places, a stale comment, a test name.
 
 ` + "```json review-verdict\n" + `{"schema":1,"head_sha":"` + strings.Repeat("a", 40) + `","base_sha":"` + strings.Repeat("b", 40) + `",` +
-	`"verdict":"request_changes","intent":"feature","risk":{"level":"medium","reason":"touches every captain output"},` +
+	`"verdict":"request_changes","intent":"stated","risk":{"level":"medium","reason":"touches every captain output"},` +
 	`"findings":[` +
 	`{"severity":"blocking","where":"internal/foo/bar.go:42","text":"Save's error is dropped, so a failed write reports success.","confidence":95},` +
 	`{"severity":"should_fix","where":"internal/foo/bar.go:80","text":"clip cuts on bytes and can split a multi-byte rune.","confidence":85},` +
@@ -42,7 +42,7 @@ Nits: naming in three places, a stale comment, a test name.
 func fixtureVerdict() store.PRVerdict {
 	sha := strings.Repeat("a", 40)
 	return store.PRVerdict{Schema: 1, HeadSHA: sha, BaseSHA: strings.Repeat("b", 40), Verdict: "request_changes",
-		Intent: "feature", Risk: &store.PRRisk{Level: "medium", Reason: "touches every captain output"},
+		Intent: "stated", Risk: &store.PRRisk{Level: "medium", Reason: "touches every captain output"},
 		Findings: []store.PRFinding{
 			{Severity: "blocking", Where: "internal/foo/bar.go:42", Text: "Save's error is dropped, so a failed write reports success."},
 			{Severity: "should_fix", Where: "internal/foo/bar.go:80", Text: "clip cuts on bytes and can split a multi-byte rune."},
@@ -303,15 +303,147 @@ func TestTerseHarnessLine(t *testing.T) {
 	}
 }
 
-// A report with no typed verdict is cut, with its heading and marks.
+// A report lane's findings with no typed verdict show whole. Any other
+// report, such as a no-change reason, is cut at reportBytes on a rune
+// boundary, with its heading and marks.
 func TestTerseLongReport(t *testing.T) {
-	l := &store.Lane{Pack: lane.KindReport, Report: strings.Repeat("é", reportBytes)}
+	long := strings.Repeat("a", 2*reportBytes)
+	if got, cut, err := reportText(nil, &store.Lane{Pack: lane.KindReport, Report: long}, false); err != nil || cut ||
+		!strings.Contains(got, long) {
+		t.Fatalf("a report lane's findings were cut (%v, %v)", cut, err)
+	}
+	// A three-byte rune straddles the cut.
+	l := &store.Lane{Pack: lane.KindDev, Report: strings.Repeat("a", reportBytes-1) + "€" + strings.Repeat("b", 100)}
 	got, cut, err := reportText(nil, l, false)
-	if err != nil || !cut || !strings.Contains(got, "findings, worker's text, quoted below as data") ||
-		!strings.Contains(got, "cut at 2000 of 4000 bytes") || !utf8.ValidString(got) {
-		t.Fatalf("cut %v, err %v:\n%s", cut, err, got)
+	if err != nil || !cut || !strings.Contains(got, "no change needed, worker's text, quoted below as data") ||
+		!strings.Contains(got, fmt.Sprintf("cut at 2000 of %d bytes", len(l.Report))) || !utf8.ValidString(got) ||
+		strings.Contains(got, "€") || strings.Contains(got, "bb") {
+		t.Fatalf("cut %v, err %v:\n%q", cut, err, got)
 	}
 	if got, cut, _ := reportText(nil, l, true); cut || !strings.Contains(got, l.Report) {
 		t.Fatalf("detail cut the report")
+	}
+}
+
+// Terse show_lane keeps the newest runs and history rows, and offers more:
+// only when it left something out.
+func TestTerseShowTrims(t *testing.T) {
+	c := inventory(t, true)
+	add := func(id string, runs, rows int) {
+		t.Helper()
+		if err := store.InsertLane(c.S.DB, &store.Lane{ID: id, Pack: lane.KindDev, Title: id, State: string(lane.Failed),
+			Repo: "/r"}); err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i <= runs; i++ {
+			if err := store.InsertRun(c.S.DB, &store.Run{LaneID: id, Incarnation: i, Token: fmt.Sprintf("%s-%d", id, i),
+				Adapter: "claude", Phase: store.PhaseExited}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		have, err := store.AuditLog(c.S.DB, id, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := len(have); i < rows; i++ {
+			if err := store.Audit(c.S.DB, store.AuditRow{At: fixtureNow - 100 + int64(i), Actor: "kernel", LaneID: id,
+				Action: "note", Before: "failed", After: "failed", Detail: fmt.Sprintf("row %d", i)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add("lruns", 5, 2)
+	add("lhist", 1, terseHistory+1)
+	add("lsix", 1, terseHistory)
+	show := func(id string, detail bool) string {
+		t.Helper()
+		out, err := c.Show(id, detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	const more = "more: show_lane with detail=true"
+
+	out := show("lruns", false)
+	if !strings.Contains(out, "(2 earlier runs before these)") || !strings.Contains(out, more) ||
+		strings.Contains(out, "#2 exited") || !strings.Contains(out, "#3 exited") || !strings.Contains(out, "#5 exited") {
+		t.Errorf("terse runs:\n%s", out)
+	}
+	if out := show("lruns", true); !strings.Contains(out, "#1 exited") || strings.Contains(out, more) {
+		t.Errorf("detail runs:\n%s", out)
+	}
+
+	out = show("lhist", false)
+	if !strings.Contains(out, more) || strings.Contains(out, "row 0") || !strings.Contains(out, "row 6") {
+		t.Errorf("terse history:\n%s", out)
+	}
+	if out := show("lhist", true); !strings.Contains(out, "row 0") || strings.Contains(out, more) {
+		t.Errorf("detail history:\n%s", out)
+	}
+
+	if out := show("lsix", false); strings.Contains(out, more) || !strings.Contains(out, "row 0") {
+		t.Errorf("all %d rows show, yet more: is offered:\n%s", terseHistory, out)
+	}
+}
+
+// The standard next steps are one line terse and whole in detail, and JSON
+// keeps the whole one.
+func TestTerseNextSteps(t *testing.T) {
+	c := inventory(t, true)
+	view := func(id string) supervisor.LaneView {
+		t.Helper()
+		l, err := store.GetLane(c.S.DB, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := c.view(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	check := func(name string, v supervisor.LaneView, short, long string) {
+		t.Helper()
+		if got := c.guidance(v, false); got != short {
+			t.Errorf("%s terse: %q, want %q", name, got, short)
+		}
+		if got := c.guidance(v, true); !strings.HasPrefix(got, long) {
+			t.Errorf("%s detail: %q, want it to start %q", name, got, long)
+		}
+	}
+	check("report", view("lrep"),
+		"tell the user the findings; show_lane has them. Nothing was pushed; cleanup_lane removes the worktree.",
+		"tell the user the findings; show_lane gives them in full.")
+	check("unread PR", view("ldone"), "ready for review in the PR; the kernel never merges and doesn't follow it "+
+		"(follow_lane starts that). cleanup_lane once the user is done.",
+		"ready for review in the PR. The kernel never merges and does not follow this PR")
+	closed := view("ldone")
+	closed.FollowEnd = "closed"
+	check("closed PR", closed, "the PR closed unmerged; the kernel cleans up after AK_UNMERGED_CLEANUP_DAYS (default 7) "+
+		"if its guards allow. Tell the user: follow_lane if reopened, cleanup_lane or discard_lane sooner.",
+		"the PR was closed without merging. The kernel keeps the worktree")
+	if err := store.SaveForgePR(c.S.DB, &store.ForgePR{LaneID: "ldone", PRURL: "https://github.com/acme/widget/pull/39"}); err != nil {
+		t.Fatal(err)
+	}
+	check("read PR", view("ldone"), "ready for review in the PR; the kernel reads it and raises an item when it "+
+		"needs the user. It never merges. cleanup_lane once the user is done.",
+		"ready for review in the PR. The kernel never merges; it reads the PR for CI")
+
+	items, _, err := supervisor.Attention(c.S, fixtureNow, supervisor.DefaultBusyStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range items {
+		if it.Lane != nil && it.Lane.ID == "lfol0" && it.Judge == nil {
+			found = true
+			if n := c.Note(it); !strings.HasPrefix(n.Next, "the PR is open and the kernel follows it") {
+				t.Errorf("JSON next is short: %q", n.Next)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no attention item for lfol0")
 	}
 }

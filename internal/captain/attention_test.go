@@ -446,6 +446,10 @@ func TestWatchFromBeforeSubmit(t *testing.T) {
 	if !strings.Contains(out, "`AK_HOME="+shellWord(home)+" ") {
 		t.Fatalf("the watch command doesn't name the home %s:\n%s", home, out)
 	}
+	// The watch line is the short form.
+	if strings.Contains(out, "one watch covers all lanes") || !strings.Contains(out, "one covers all lanes") {
+		t.Fatalf("submit_task's watch line isn't the short one:\n%s", out)
+	}
 
 	// adopt_pr's watch starts from before the adopt too. This forge can't
 	// adopt, so the stand-in records an item and answers with the submit's
