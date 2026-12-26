@@ -95,16 +95,16 @@ A todo is ready with no blocker, when its blocker lane's PR merged (even if clea
 
 ## metrics
 
-`ak metrics [-since T] [-by F] [-json]` reports how the kernel did over a window, from ak.db alone. It opens the database read-only, moves no mark and never calls the forge. `-since` takes the catchup forms and defaults to 7d. `-by` groups by `pack`, `harness`, `model` or `effort`, and a lane with that field empty goes in `(unset)`. Model and effort come from the lane's own fields until runs record their own, and then a lane's latest run with one set wins. The captain tool `metrics` takes the same `since`, `by` and `json` and returns the same text.
+`ak metrics [-since T] [-by F] [-json]` reports how the kernel did over a window, from ak.db alone. It opens the database read-only, moves no mark and never calls the forge. `-since` takes the catchup forms and defaults to 7d. `-by` groups by `pack`, `harness`, `model` or `effort`, and a lane with that field empty goes in `(unset)`. For model and effort, a lane's latest run with one set wins, and a lane with none falls back to its own field. The captain tool `metrics` takes the same `since`, `by` and `json` and returns the same text.
 
-- Velocity: p50 and p90 minutes from a lane's creation to its PR opening (its first follow) and to the merge, for PRs that opened or merged in the window, and follow-up rounds per merged PR.
+- Velocity: p50 and p90 minutes from a lane's creation to its PR opening (its first follow) and to the merge, for PRs that opened or merged in the window, and follow-up rounds per merged PR. An adopted PR is left out, since its lane was made after the PR already existed.
 - Time in state: total time in each live state inside the window, from the audit trail's `after` and `at`, and the p50 of the visits that ended in the window.
 - Stale now: lanes that have sat in one live state for over 24h, and followed PRs whose last good forge read is over 24h old. These are as of now, whatever the window.
 - Reliability: lanes that failed, by the audit action that failed them, captain retries, runs the kernel found lost, and events that went dead.
 - Flaky checks: a kernel check run that failed and later passed on the same head with the same commands. Nothing reruns a check to tell, so it's a proxy.
 - Concurrent runs: the peak and the average number of runs going at once.
 
-A run with `started_at` 0 can't be placed in time, so it's left out of concurrency and counted on a data quality line. It has no cost or token numbers yet.
+A run with `started_at` 0 can't be placed in time, so it's left out of concurrency. A data quality line counts them across the whole database, whatever the window or grouping. It has no cost or token numbers yet.
 
 ## cleanup
 

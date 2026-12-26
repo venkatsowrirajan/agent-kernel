@@ -28,8 +28,8 @@ type Metrics struct {
 	Until  int64          `json:"until"`
 	By     string         `json:"by,omitempty"`
 	Groups []MetricsGroup `json:"groups"`
-	// RunsWithoutStart counts runs with started_at 0, which no interval can
-	// hold, so concurrency leaves them out.
+	// RunsWithoutStart counts the runs in the whole database with started_at
+	// 0. No window or group can place them, so concurrency leaves them out.
 	RunsWithoutStart int `json:"runs_without_start"`
 }
 
@@ -129,30 +129,22 @@ func LaneMetrics(q Q, now, since int64, by string) (*Metrics, error) {
 	return m, nil
 }
 
-// laneKeys maps each lane to its group. The model and effort groups take
-// the lane's own fields; when runs record their model and effort, a lane's
-// latest run with one set wins, since that is what actually ran.
+// laneKeys maps each lane to its group. For model and effort, a lane's
+// latest run with one set wins, since that is what actually ran, and a lane
+// with none falls back to its own field.
 func laneKeys(q Q, by string) (map[string]string, error) {
 	col := ""
 	switch by {
 	case "":
 		return nil, nil
-	case "pack", "harness", "model":
+	case "pack", "harness":
 		col = "l." + by
-	case "effort":
-		col = "l.reasoning_effort"
+	case "model", "effort":
+		lane := map[string]string{"model": "l.model", "effort": "l.reasoning_effort"}[by]
+		col = fmt.Sprintf(`coalesce((SELECT r.%s FROM runs r WHERE r.lane_id = l.id AND r.%s != ''
+			ORDER BY r.incarnation DESC LIMIT 1), %s)`, by, by, lane)
 	default:
 		return nil, fmt.Errorf("can't group by %q; use one of %s", by, strings.Join(MetricsBy, ", "))
-	}
-	if by == "model" || by == "effort" {
-		var n int
-		if err := q.QueryRow(`SELECT count(*) FROM pragma_table_info('runs') WHERE name = ?`, by).Scan(&n); err != nil {
-			return nil, err
-		}
-		if n > 0 {
-			col = fmt.Sprintf(`coalesce((SELECT r.%s FROM runs r WHERE r.lane_id = l.id AND r.%s != ''
-				ORDER BY r.incarnation DESC LIMIT 1), %s)`, by, by, col)
-		}
 	}
 	rows, err := q.Query(`SELECT l.id, ` + col + ` FROM lanes l`)
 	if err != nil {
@@ -278,12 +270,14 @@ func percentile(sorted []float64, p int) *float64 {
 
 // velocity times each lane whose PR opened or merged in the window. A lane
 // may follow more than once (after a park), so its first follow is when its
-// PR opened.
+// PR opened. A PR the kernel adopted rather than opened is left out: its
+// lane was made when the PR already existed.
 func velocity(q Q, m *Metrics, a *metricsAcc) error {
 	rows, err := q.Query(`SELECT l.id, l.created_at,
 		coalesce((SELECT min(at) FROM audit x WHERE x.lane_id = l.id AND x.action = 'follow'), 0),
 		coalesce((SELECT min(at) FROM audit x WHERE x.lane_id = l.id AND x.action = 'pr_merged'), 0),
-		(SELECT count(*) FROM audit x WHERE x.lane_id = l.id AND x.action = 'follow_up')
+		(SELECT count(*) FROM audit x WHERE x.lane_id = l.id AND x.action = 'follow_up'),
+		EXISTS (SELECT 1 FROM audit x WHERE x.lane_id = l.id AND x.action = 'pr_adopted')
 		FROM lanes l WHERE l.id IN (SELECT lane_id FROM audit WHERE action IN ('follow', 'pr_merged') AND at >= ? AND at <= ?)`,
 		m.Since, m.Until)
 	if err != nil {
@@ -295,8 +289,12 @@ func velocity(q Q, m *Metrics, a *metricsAcc) error {
 		var id string
 		var created, opened, merged int64
 		var rounds int
-		if err := rows.Scan(&id, &created, &opened, &merged, &rounds); err != nil {
+		var adopted bool
+		if err := rows.Scan(&id, &created, &opened, &merged, &rounds, &adopted); err != nil {
 			return err
+		}
+		if adopted {
+			continue
 		}
 		g := a.lane(id)
 		if in(opened) {

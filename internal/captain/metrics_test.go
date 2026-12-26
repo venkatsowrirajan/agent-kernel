@@ -39,7 +39,7 @@ flaky checks (a proxy: failed, then passed on the same head with no rerun)
 
 concurrent runs: peak 1, avg 0.01
 
-data quality: 1 run(s) with started_at=0 left out of concurrency.
+data quality: 1 run(s) in the database have started_at=0 and are left out of concurrency.
 `
 
 // seedMetrics gives s a dev lane that opens a PR 90m after it was created

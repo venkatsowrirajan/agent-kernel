@@ -69,7 +69,7 @@ func FormatMetrics(m *store.Metrics) string {
 		writeGroup(&b, indent, g)
 	}
 	if m.RunsWithoutStart > 0 {
-		fmt.Fprintf(&b, "\ndata quality: %d run(s) with started_at=0 left out of concurrency.\n", m.RunsWithoutStart)
+		fmt.Fprintf(&b, "\ndata quality: %d run(s) in the database have started_at=0 and are left out of concurrency.\n", m.RunsWithoutStart)
 	}
 	return b.String()
 }

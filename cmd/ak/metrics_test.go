@@ -70,7 +70,7 @@ func TestMetricsCLI(t *testing.T) {
 	}
 	for _, want := range []string{", by harness\n\nharness copilot\n", "PRs opened: 1, lane created to PR p50 1h00m, p90 1h00m\n",
 		"running    10m    1       10m\n", "failed lanes: 1 (verify_reject_final 1)\n",
-		"data quality: 1 run(s) with started_at=0 left out of concurrency.\n"} {
+		"data quality: 1 run(s) in the database have started_at=0 and are left out of concurrency.\n"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text lacks %q:\n%s", want, text)
 		}
