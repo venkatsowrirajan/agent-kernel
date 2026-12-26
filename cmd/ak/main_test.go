@@ -1281,6 +1281,41 @@ func TestSessionContext(t *testing.T) {
 		"session-context"); out != "" {
 		t.Fatalf("in a worker: %q", out)
 	}
+
+	// After a compaction the context adds the kernel snapshot, read from
+	// ak.db; on the other sources it doesn't.
+	const snapshot = "The kernel's state when this session was compacted (call bearings for the full view):\n" +
+		"Your call:\n  None.\nUnderway:\n  None.\nWatch: none, no supervisor is running."
+	if got := hookOut(env); !strings.Contains(got, snapshot) || !strings.Contains(got, "#1 Send dev work to agent-kernel.") ||
+		strings.Index(got, snapshot) > strings.Index(got, "The user's notes") || len(got) > 9000 {
+		t.Fatalf("compact: %q", got)
+	}
+	for _, source := range []string{"startup", "resume", "clear"} {
+		if got, _ := hookRun(env, `{"source":"`+source+`"}`); strings.Contains(got, "compacted") {
+			t.Fatalf("%s has the snapshot: %q", source, got)
+		}
+	}
+
+	// The PreCompact hook prints the summary instructions as plain text, but
+	// not under Copilot CLI, which only notifies the hook, nor in a worker.
+	payload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}`
+	for _, c := range []struct {
+		env  []string
+		want string
+	}{
+		{nil, captain.CompactInstructions},
+		{[]string{"COPILOT_CLI=1"}, ""},
+		{[]string{"AK_TOKEN=" + testenv.Token(t)}, ""},
+	} {
+		out, stderr, code := ak(t, append(append([]string{}, env...), c.env...), payload, "session-context", "pre-compact")
+		if code != 0 || stderr != "" || out != c.want || len(out) >= 10_000 {
+			t.Fatalf("pre-compact %v: code %d, stderr %q, out %q", c.env, code, stderr, out)
+		}
+	}
+	if !strings.Contains(captain.CompactInstructions, "Keep in the summary") ||
+		!strings.Contains(captain.CompactInstructions, "Drop from the summary") {
+		t.Fatalf("PreCompact text: %q", captain.CompactInstructions)
+	}
 }
 
 // The status line command names the mode from the host's status line input
@@ -1442,6 +1477,9 @@ func TestCopilotSessionContext(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &v); err != nil || !strings.Contains(v.AdditionalContext, "Routing: use agent-kernel") {
 			t.Fatalf("hook output %q: %v", out, err)
 		}
+		if strings.Contains(v.AdditionalContext, "when this session was compacted") {
+			return "snapshot"
+		}
 		return "context"
 	}
 	s1, s2 := `{"sessionId":"s1","prompt":"hi"}`, `{"session_id":"s2","prompt":"hi"}`
@@ -1504,6 +1542,29 @@ func TestCopilotSessionContext(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 5 {
 		t.Fatalf("markers: %v", ents)
+	}
+
+	// With ak.db there, the first prompt after a compaction adds the kernel
+	// snapshot, once. A first prompt that follows no compaction doesn't.
+	if _, stderr, code := ak(t, env, "", "memory", "add", "Send dev work to agent-kernel."); code != 0 {
+		t.Fatal(stderr)
+	}
+	for i, c := range []struct{ event, payload, want string }{
+		{"prompt", `{"sessionId":"s5"}`, "context"},
+		{"compact", `{"sessionId":"s5","trigger":"auto"}`, ""},
+		{"prompt", `{"sessionId":"s5"}`, "snapshot"},
+		{"prompt", `{"sessionId":"s5"}`, ""},
+		{"compact", `{"sessionId":"s5","trigger":"manual"}`, ""},
+		{"compact", `{"sessionId":"s5","trigger":"auto"}`, ""},
+		{"prompt", `{"sessionId":"s5"}`, "snapshot"},
+		{"prompt", `{"sessionId":"s6"}`, "context"},
+	} {
+		if got := hook(env, c.event, c.payload); got != c.want {
+			t.Fatalf("db step %d %s %s: got %q, want %q", i, c.event, c.payload, got, c.want)
+		}
+	}
+	if ents, _ := os.ReadDir(dir); slices.ContainsFunc(ents, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".compacted") }) {
+		t.Fatalf("a delivery left its compaction flag: %v", ents)
 	}
 }
 

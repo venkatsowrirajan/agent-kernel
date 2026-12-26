@@ -16,6 +16,15 @@ From a clone, `claude --plugin-dir plugins/agent-kernel` or `copilot --plugin-di
 
 The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
 
+### Compaction
+
+Long captain sessions compact a lot, and the kernel already stores most of what a summary used to carry by hand. So the plugin handles both ends of a compaction:
+
+- **Before.** On Claude Code, the plugin's PreCompact hook (manual and auto) prints a short note that Claude Code adds to the summary's instructions. It tells the summary to keep what lives only in the chat: decisions and answers you gave that aren't saved anywhere yet, reasoning still in progress, and what the session promised you. And it tells it to drop tool output, findings already stored in lanes, and anything `bearings` can read again.
+- **After.** When the SessionStart hook runs for a compaction, it adds a short snapshot of the kernel's state between the routing rule and your notes: the Your call items, the lanes underway, the attention cursor and the exact watch command to start again. The snapshot gets about 2,500 characters. When it runs out of room it ends with a line to call `bearings` for the rest, and the whole text stays under 9,000 characters. Startup, resume and clear don't get the snapshot.
+
+Copilot CLI has no hook after a compaction, and its `preCompact` hook is a notification only, so nothing it prints changes the summary ([known gaps](known-gaps.md)). Under Copilot the first prompt after a compaction adds the snapshot along with the routing rule and your notes. Both hooks read `ak.db` and never call the forge. The snapshot opens it read-only. A lane's worker or judge gets none of this.
+
 ### The two modes and the banner
 
 A session with the plugin runs in one of two modes, and Claude Code shows you which one in a line when the session starts. This is a different thing from `ak mode`, which says whether you're present or away:

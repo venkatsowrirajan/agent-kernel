@@ -12,6 +12,18 @@
         ]
       }
     ],
+    "PreCompact": [
+      {
+        "matcher": "manual|auto",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/ak-session-start\" pre-compact",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
     "userPromptSubmitted": [
       {
         "hooks": [
