@@ -176,6 +176,22 @@ A head counts as reviewed when any finished report lane with `pr` set to that PR
 
 The kernel doesn't act on these items itself and never merges. With `pr_review` on, the default, it has usually started a review of each new head already ([reviewing each new head](#reviewing-each-new-head)), and that lane, queued or running at the head, holds `unreviewed_head` back until it finishes.
 
+### Merged-tree check after a base move
+
+A clean review and green CI only cover the PR as it was on the base its review saw. Once another PR merges into the base branch, nothing used to check the PR against the new tip, so the captain built the merged tree and ran the tests by hand. Now the kernel does it.
+
+A followed PR is a candidate when its settled head, as the poller last read it, is open with green CI and has a clean typed verdict (`approve` with no `blocking`, `should_fix` or `ask_user` finding). Every 3 minutes (`FollowEvery`), for each candidate, the supervisor fetches the lane's base branch from origin. If its tip isn't the `base_sha` the verdict names, and no check of this head on that tip has finished, the kernel:
+
+1. records the check as `running` in `merged_checks`, with the head and the new base SHA,
+2. waits for a lane check slot (`-max-checks`), the same cap lane checks use, so it adds no pool of its own,
+3. merges the head onto the new tip with `git merge-tree` in your repo checkout, and checks out the result in a detached worktree in the lane's scratch dir. The lane's own worktree isn't touched.
+4. runs the repo's checks there like a lane's, in their own `TMPDIR` and under the repo's time limit. In a Go module whose checks have a `go vet` step and whose `go test` checks name `./...`, it runs the vet steps as they are and the test checks on the packages the PR touches instead of `./...`. Any other repo runs its checks whole.
+5. stores `passed`, `failed`, `conflict` or `error`, with the log under `runs/<lane>/merged/`, and removes the worktree.
+
+A head that doesn't merge onto the new tip is stored as `conflict`, with the conflicting files in the log, and no check runs. One check per lane runs at a time, so main merges that land while it runs fold into the next one, which takes the tip as it is by then. A new head, a verdict that isn't clean, CI that isn't green, or a PR that merged or closed starts nothing, and a new head stops a check under way. A check that ended in `error` isn't retried on the same tip. A supervisor that stops leaves its check `running`, and the next one runs it again at once.
+
+`ak show` and `show_lane` print the latest check, such as `merged-tree check passed: head abc1234 merged onto main at def5678; checks passed in 812s; log ...`, and say when the PR has moved past its head. Bearings puts the check of the PR's current head under the cached read as `pr.merged_check`. The check is kernel evidence for the merge rule. The kernel still never merges.
+
 ## Steering a worker
 
 `steer_lane` and `ak steer` store the message as a row and leave the run alone. The kernel never pastes the message into the worker's terminal. It types one line telling the worker to call `read_messages`, which returns the text and marks it read. A worker that hasn't read it is told again 2 minutes later, 3 times in all. After that the message shows as unread in `ak status` and `needs_attention`, and pausing and resuming the lane hands it over in the prompt.
