@@ -1291,8 +1291,8 @@ func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 	return result, nil
 }
 
-// dropScratch removes lane id's scratch dir, which goes with its worktree.
-// A failure only logs, and the dir stays.
+// dropScratch removes the scratch dir an older kernel made for lane id, which
+// goes with its worktree. A failure only logs, and the dir stays.
 func (sv *Supervisor) dropScratch(id string) {
 	n, err := housekeep.RemoveScratch(sv.cfg.Home, id)
 	switch {

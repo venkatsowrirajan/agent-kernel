@@ -1,10 +1,14 @@
 package testenv
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 func TestScrubAK(t *testing.T) {
@@ -59,5 +63,34 @@ func TestScrubGit(t *testing.T) {
 	out, _ := exec.Command("git", "-C", dir, "config", "--get", "core.hooksPath").Output()
 	if s := strings.TrimSpace(string(out)); s != "" {
 		t.Errorf("core.hooksPath = %q after scrub", s)
+	}
+}
+
+// A WithCache dir whose test binary is gone is swept, and one whose binary
+// lives, or with no owner file, stays.
+func TestSweepCaches(t *testing.T) {
+	base := t.TempDir()
+	pid := os.Getpid()
+	owners := map[string]string{
+		"akcdead":    fmt.Sprintf("%d %s", pid, "not-its-start"),
+		"akclive":    fmt.Sprintf("%d %s", pid, proc.StartTime(pid)),
+		"akcnone":    "",
+		"akcnostart": fmt.Sprintf("%d ", pid),
+	}
+	for name, owner := range owners {
+		d := filepath.Join(base, name)
+		if err := os.MkdirAll(filepath.Join(d, "ak-run-1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if owner != "" {
+			os.WriteFile(filepath.Join(d, cacheOwner), []byte(owner), 0o600)
+		}
+	}
+	sweepCaches(base)
+	for name := range owners {
+		_, err := os.Stat(filepath.Join(base, name))
+		if gone := os.IsNotExist(err); gone != (name == "akcdead") {
+			t.Errorf("%s gone %v: %v", name, gone, err)
+		}
 	}
 }

@@ -5,11 +5,15 @@ package testenv
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 // ScrubAK removes inherited kernel configuration before m.Run. Keep names
@@ -50,4 +54,59 @@ func ScrubGit() {
 // fixtures lets one test's cleanup kill another test's processes.
 func Token(t testing.TB) string {
 	return fmt.Sprintf("tok-%d-%s", os.Getpid(), t.Name())
+}
+
+// WithCache runs run with XDG_CACHE_HOME pointing at a fresh dir and removes
+// that dir after. A supervisor puts each worker run's TMPDIR in the user's
+// cache dir, and a test can end with runs still live, so their dirs would
+// otherwise stay in the real one. The dir goes in the real cache dir when
+// that is short, so runs' dirs fit in it rather than falling back to /tmp.
+func WithCache(run func() int) int {
+	real, err := os.UserCacheDir()
+	// go test doesn't pass GOCACHE on, and the go builds the tests run would
+	// otherwise start from an empty build cache in the fresh dir.
+	if err == nil && os.Getenv("GOCACHE") == "" {
+		os.Setenv("GOCACHE", filepath.Join(real, "go-build"))
+	}
+	base := real
+	// MkdirTemp adds "/akc" and up to 10 digits.
+	if err != nil || len(base)+14 > housekeep.MaxScratch {
+		base = "/tmp"
+	}
+	os.MkdirAll(base, 0o700)
+	sweepCaches(base)
+	dir, err := os.MkdirTemp(base, "akc")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	pid := os.Getpid()
+	if err := os.WriteFile(filepath.Join(dir, cacheOwner), []byte(fmt.Sprintf("%d %s", pid, proc.StartTime(pid))), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	os.Setenv("XDG_CACHE_HOME", dir)
+	return run()
+}
+
+// cacheOwner is the file in a WithCache dir that names the test binary that
+// made it, as "pid start".
+const cacheOwner = "owner"
+
+// sweepCaches removes the WithCache dirs in base whose test binary is gone. A
+// binary killed or timed out never removed its own. A dir with no owner file
+// is still being made, or isn't one of them, and stays.
+func sweepCaches(base string) {
+	dirs, _ := filepath.Glob(filepath.Join(base, "akc*"))
+	for _, d := range dirs {
+		b, err := os.ReadFile(filepath.Join(d, cacheOwner))
+		if err != nil {
+			continue
+		}
+		p, start, _ := strings.Cut(string(b), " ")
+		if pid, err := strconv.Atoi(p); err == nil && start != "" && !proc.Alive(pid, start) {
+			os.RemoveAll(d)
+		}
+	}
 }

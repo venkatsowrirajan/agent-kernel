@@ -646,9 +646,10 @@ func TestSkillsPinChangesDuringPrepare(t *testing.T) {
 		t.Fatal(err)
 	}
 	once := true
-	e.ad.OnPrepare = func(adapter.LaunchSpec) {
+	var tmp string
+	e.ad.OnPrepare = func(s adapter.LaunchSpec) {
 		if once {
-			once = false
+			once, tmp = false, s.Scratch
 			skills.Unpin(e.sv.S.DB)
 		}
 	}
@@ -657,6 +658,10 @@ func TestSkillsPinChangesDuringPrepare(t *testing.T) {
 	e.launches(0)
 	if l := e.lane(id); l.State != "queued" || l.Skills != "" {
 		t.Fatalf("lane %s %q %q", l.State, l.Skills, l.OutcomeReason)
+	}
+	// The abandoned launch's run tmp dir goes with it.
+	if _, err := os.Stat(tmp); tmp == "" || !os.IsNotExist(err) {
+		t.Fatalf("abandoned launch's tmp dir %q: %v", tmp, err)
 	}
 	e.tick()
 	if r := e.launches(1); e.lane(id).Skills != "" || r.Spec.Skills != "" {

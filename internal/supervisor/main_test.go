@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	os.Exit(runForgeTests(m))
+	os.Exit(testenv.WithCache(func() int { return runForgeTests(m) }))
 }
 
 // Immutable after seeding. Tests copy their own refs, objects and index.

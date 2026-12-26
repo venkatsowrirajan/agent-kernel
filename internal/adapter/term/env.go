@@ -97,7 +97,7 @@ func Names(env []string) []string {
 }
 
 // ScratchLine is the launch script line that points TMPDIR and GOTMPDIR at
-// a run's scratch dir, or "" when it has none. It comes after the env pipe,
+// a run's own tmp dir, or "" when it has none. It comes after the env pipe,
 // so it wins over a TMPDIR the supervisor's environment passes on.
 func ScratchLine(dir string) string {
 	if dir == "" {

@@ -1,5 +1,5 @@
 // Package housekeep keeps what the kernel makes for itself from piling up,
-// starting with each lane's scratch dir. It deletes only the kernel's own
+// starting with each worker run's tmp dir. It deletes only the kernel's own
 // files: a lane's branch and worktree go through the lane's cleanup and its
 // guards, never through here.
 package housekeep

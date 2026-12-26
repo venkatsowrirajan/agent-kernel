@@ -17,10 +17,10 @@ Two `cmd/ak` tests run many fake lanes at once. `TestChaosSupervisorKill` SIGKIL
 
 The tests' `TestMain`s call `testenv.ScrubGit`, which drops `GIT_DIR`, the other repo-local git variables and config injected through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` or `GIT_CONFIG_PARAMETERS`, so a hook or agent harness that sets them can't change what the tests' git does. A new test package that runs git should do the same.
 
-A lane's worker runs with `TMPDIR` and `GOTMPDIR` set to the lane's scratch dir, `$AK_HOME/tmp/<lane>` (or `/tmp/ak-<hash>/<lane>` when that path would pass 40 bytes), which goes with the worktree. Inside a lane, run the tests with the worker's own variables cleared and a fresh dir from that scratch dir, so `t.TempDir` and `go build` leave nothing behind in your home or `/tmp`:
+A lane's worker runs with `TMPDIR` and `GOTMPDIR` set to a private tmp dir of its run's own, removed when the run ends (see [run tmp dirs](housekeeping.md#run-tmp-dirs)). Inside a lane, run the tests with the worker's own variables cleared and a fresh dir from that tmp dir, so `t.TempDir` and `go build` leave nothing behind in your home or `/tmp`:
 
 ```sh
-D=$(mktemp -d)   # under the lane's scratch dir
+D=$(mktemp -d)   # under the run's tmp dir
 env $(env | grep -oE '^(AK_|ANTHROPIC_|CLAUDE_CONFIG_DIR)[A-Z_]*' | sed 's/^/-u /') \
   TMPDIR=$D GOTMPDIR=$D CGO_ENABLED=0 go test ./...
 ```

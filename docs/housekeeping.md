@@ -2,11 +2,13 @@
 
 The kernel makes files for itself as lanes run. It removes them once they're provably unused, and never deletes a branch or a worktree outside a lane's own cleanup and its guards.
 
-## Scratch dirs
+## Run tmp dirs
 
-Each lane gets a scratch dir, `$AK_HOME/tmp/<lane>`. Its workers run with `TMPDIR` and `GOTMPDIR` set to it, on every harness, so a `go test` or `go build` that's killed leaves its `Test*` and `go-build*` dirs there instead of in `/tmp` or your home. Tests make Unix sockets under `TMPDIR`, and a socket path can't pass 108 bytes, so when a plain lane's `$AK_HOME/tmp/<lane>` would be longer than 40 bytes the lanes use `/tmp/ak-<hash of AK_HOME>/<lane>` instead. That is the same limit the lane checks use for their own `TMPDIR`, which is unchanged: the checks still get a fresh `ak-chk-*` dir of their own. A review or judge lane's id adds `-rN` or `-jN`, so its dir can be a few bytes longer. The scratch root must be a dir only you can write, not a symlink, or the kernel neither makes nor removes scratch dirs in it.
+Each worker run gets a fresh private dir of its own, mode 0700, and runs with `TMPDIR` and `GOTMPDIR` set to it on every harness. So a `go test` or `go build` that's killed leaves its `Test*` and `go-build*` dirs there instead of in `/tmp` or your home, and workers don't need to make a tmp dir themselves. The dir is `ak-run-*` in your cache dir (`$XDG_CACHE_HOME`, else `~/.cache`). It isn't directly in `/tmp`, where other sessions on the host may delete entries mid-run, and it isn't under `$AK_HOME`, since `testenv.NewHome` refuses a test home inside `~/.agent-kernel` and the repo's tests would fail there. Tests make Unix sockets under `TMPDIR`, and a socket path can't pass 108 bytes. So when the cache dir is longer than 40 bytes the dir goes in `/tmp` instead, the same limit the lane checks use. The checks still get a fresh `ak-chk-*` dir of their own, as before.
 
-The scratch dir goes when the lane's worktree goes: on cleanup, on discard, when a review lane is dropped and when a judge lane closes. If that removal fails, the supervisor logs it and the dir stays.
+The run dir's `run.tmp` names the dir. The kernel removes it when the run ends, however it ends: complete, fail, lost, cancel or discard. A supervisor that starts removes the dirs recorded for runs that aren't live anymore. It only removes a dir `run.tmp` names when that dir is an `ak-run-*` dir in the cache dir or `/tmp` that you own and no one else can write. If removal fails, the supervisor logs it and the dir stays.
+
+Kernels before this gave each lane a scratch dir, `$AK_HOME/tmp/<lane>` (or `/tmp/ak-<hash of AK_HOME>/<lane>`), instead. One that's left still goes when the lane's worktree goes: on cleanup, on discard, when a review lane is dropped and when a judge lane closes.
 
 ## PRs closed without merging
 

@@ -256,10 +256,40 @@ func (sv *Supervisor) exitCurrent(l *store.Lane) (*store.Run, error) {
 func (sv *Supervisor) endRun(q store.Q, r *store.Run, cause string) error {
 	now := sv.now()
 	r.Phase, r.EndedAt, r.EndCause, r.ExitConfirmed = store.PhaseExited, now, cause, true
+	// The process is gone, so its tmp dir can go even if q rolls back.
+	sv.dropRunTmp(sv.runDir(r.LaneID, r.Incarnation))
 	if err := store.SaveRun(q, r); err != nil {
 		return err
 	}
 	return store.CancelTimers(q, now, r.ID)
+}
+
+// dropRunTmp removes the tmp dir recorded in runDir. A failure only logs,
+// and the dir stays.
+func (sv *Supervisor) dropRunTmp(runDir string) {
+	if _, err := housekeep.RemoveRunTmp(runDir); err != nil {
+		sv.logf("removing a run's tmp dir: %v", err)
+	}
+}
+
+// sweepRunTmps removes the tmp dirs of runs that ended while no supervisor
+// was there to remove them.
+func (sv *Supervisor) sweepRunTmps() error {
+	runs, err := store.UnendedRuns(sv.S.DB)
+	if err != nil {
+		return err
+	}
+	live := map[string]bool{}
+	for _, r := range runs {
+		live[sv.runDir(r.LaneID, r.Incarnation)] = true
+	}
+	left, _ := filepath.Glob(filepath.Join(sv.cfg.Home, "runs", "*", "*", housekeep.RunTmp))
+	for _, p := range left {
+		if d := filepath.Dir(p); !live[d] {
+			sv.dropRunTmp(d)
+		}
+	}
+	return nil
 }
 
 // runLost ends a run that died or was given up on, and requeues its lane with
@@ -726,10 +756,6 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	spec := adapter.LaunchSpec{LaneID: l.ID, Incarnation: inc, Token: randHex(16), Worktree: l.Worktree,
 		RunDir: sv.runDir(l.ID, inc), SessionName: fmt.Sprintf("ak-%s-%d", l.ID, inc), HarnessSessionID: newUUID(),
 		AKBin: sv.cfg.AKBin, AKHome: sv.cfg.Home}
-	if spec.Scratch, err = housekeep.MakeScratch(sv.cfg.Home, l.ID); err != nil {
-		// The worker keeps the supervisor's TMPDIR, as before scratch dirs.
-		sv.logf("lane %s: no scratch dir: %v", l.ID, err)
-	}
 	pack, err := sv.laneSkills(sv.S.DB, l, a, inc)
 	if err != nil {
 		return false, err
@@ -800,6 +826,17 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	if why := a.Caps().Refuses(spec); why != "" {
 		return refuse(why)
 	}
+	if spec.Scratch, err = housekeep.MakeRunTmp(spec.RunDir); err != nil {
+		// The worker keeps the supervisor's TMPDIR.
+		sv.logf("lane %s: no tmp dir for run %d: %v", l.ID, inc, err)
+	}
+	// Until the run is recorded, nothing else would remove its tmp dir.
+	recorded := false
+	defer func() {
+		if !recorded {
+			sv.dropRunTmp(spec.RunDir)
+		}
+	}()
 	if plan.Workdir != "" {
 		if err := os.MkdirAll(spec.Worktree, 0o700); err != nil {
 			return false, err
@@ -857,6 +894,9 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		// takes the pin as it is then.
 		sv.logf("lane %s: the skills pin changed during the launch; launching again", l.ID)
 		sv.unlisten(spec.Token)
+		// Before the run dir goes with the record in it, which the deferred
+		// drop would need.
+		sv.dropRunTmp(spec.RunDir)
 		os.RemoveAll(spec.RunDir)
 		return false, nil
 	} else if err != nil {
@@ -864,6 +904,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		sv.unlisten(spec.Token)
 		return false, err
 	}
+	recorded = true
 
 	h, lerr := a.Launch(spec)
 	if lerr != nil {

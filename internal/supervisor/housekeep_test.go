@@ -101,19 +101,114 @@ func TestUnmergedCleanupReopened(t *testing.T) {
 	}
 }
 
-// A worker gets the lane's scratch dir as TMPDIR, and it goes with the
-// worktree on cleanup.
+// A worker gets a private tmp dir of its run's own as TMPDIR, and it goes
+// when the run ends.
+func TestRunTmpGoesWithRun(t *testing.T) {
+	e := newEnv(t, adapter.Caps{}, nil)
+	id := e.submit("Add hello.txt")
+	e.tick()
+	r := e.launches(1)
+	d := r.Spec.Scratch
+	if fi, err := os.Stat(d); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("run tmp dir %q: %v", d, err)
+	}
+	if strings.HasPrefix(d, e.cfg.Home+"/") {
+		t.Fatalf("run tmp dir %s is inside the kernel home", d)
+	}
+	os.WriteFile(filepath.Join(d, "go-build1"), []byte("x"), 0o600)
+	e.hook(r, adapter.HookBusy)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "nothing to do"})
+	e.tick()
+	e.want(id, "done")
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Fatalf("run ended but its tmp dir is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Spec.RunDir, housekeep.RunTmp)); !os.IsNotExist(err) {
+		t.Fatalf("record kept: %v", err)
+	}
+}
+
+// Each run gets a fresh tmp dir, and a lost run's goes too.
+func TestRunTmpPerRun(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	id := e.submit("Add hello.txt")
+	e.tick()
+	r1 := e.launches(1)
+	crash(t, r1)
+	e.tick()
+	e.tick()
+	e.want(id, "queued")
+	e.clk.Add(e.sv.cfg.RelaunchBackoff)
+	e.tick()
+	r2 := e.launches(2)
+	if r2.Spec.Scratch == "" || r2.Spec.Scratch == r1.Spec.Scratch {
+		t.Fatalf("runs share tmp dir %q", r1.Spec.Scratch)
+	}
+	if _, err := os.Stat(r1.Spec.Scratch); !os.IsNotExist(err) {
+		t.Fatalf("lost run's tmp dir kept: %v", err)
+	}
+	if _, err := os.Stat(r2.Spec.Scratch); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A launch that fails before its run is recorded removes the run's tmp dir.
+func TestRunTmpGoesWithFailedLaunch(t *testing.T) {
+	e := newEnv(t, adapter.Caps{}, nil)
+	var d string
+	e.ad.OnPrepare = func(s adapter.LaunchSpec) { d = s.Scratch }
+	e.ad.PrepareErr = errors.New("trust store locked")
+	id := e.submit("Add hello.txt")
+	e.tick()
+	e.want(id, "failed")
+	if d == "" {
+		t.Fatal("Prepare saw no tmp dir")
+	}
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Fatalf("failed launch left its tmp dir: %v", err)
+	}
+}
+
+// A supervisor that starts removes the tmp dirs recorded for runs that are no
+// longer live, and nothing else.
+func TestRunTmpSweptOnRestart(t *testing.T) {
+	e := newEnv(t, adapter.Caps{}, nil)
+	e.submit("Add hello.txt")
+	e.tick()
+	live := e.launches(1).Spec.Scratch
+	gone := filepath.Join(e.cfg.Home, "runs", "lgone", "1")
+	left, err := housekeep.MakeRunTmp(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No run records this one, so only a sweep that globbed for run tmp dirs
+	// by name, not by record, would take it.
+	unrelated, err := os.MkdirTemp(filepath.Dir(left), "ak-run-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(unrelated) })
+	e.reopen()
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("leftover tmp dir kept: %v", err)
+	}
+	for _, d := range []string{live, unrelated} {
+		if _, err := os.Stat(d); err != nil {
+			t.Fatalf("restart removed %s: %v", d, err)
+		}
+	}
+}
+
+// A scratch dir a kernel before run tmp dirs made goes with the worktree on
+// cleanup.
 func TestScratchFollowsWorktree(t *testing.T) {
 	e := newEnv(t, adapter.Caps{}, nil)
 	id := e.submit("Add hello.txt")
 	e.tick()
 	r := e.launches(1)
 	d := housekeep.ScratchDir(e.cfg.Home, id)
-	if r.Spec.Scratch != d {
-		t.Fatalf("scratch %q, want %q", r.Spec.Scratch, d)
-	}
-	if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
-		t.Fatalf("no scratch dir: %v", err)
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(d, "go-build1"), []byte("x"), 0o600)
 	e.hook(r, adapter.HookBusy)
@@ -302,7 +397,7 @@ func TestUnmergedCleanupSecondClose(t *testing.T) {
 	}
 }
 
-// A judge lane's scratch dir goes when the judge lane closes.
+// A judge run's tmp dir goes when the judge lane closes.
 func TestJudgeScratchRemoved(t *testing.T) {
 	parallelForgeTest(t)
 	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
@@ -311,10 +406,7 @@ func TestJudgeScratchRemoved(t *testing.T) {
 	if r == nil {
 		t.Fatal("judge never launched")
 	}
-	d := housekeep.ScratchDir(e.cfg.Home, j)
-	if r.Spec.Scratch != d {
-		t.Fatalf("judge scratch %q, want %q", r.Spec.Scratch, d)
-	}
+	d := r.Spec.Scratch
 	if _, err := os.Stat(d); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +416,7 @@ func TestJudgeScratchRemoved(t *testing.T) {
 			{Ref: 2, Disposition: "nit"}}})
 	e.want(j, "closed")
 	if _, err := os.Stat(d); !os.IsNotExist(err) {
-		t.Fatalf("judge lane closed but its scratch dir is still there: %v", err)
+		t.Fatalf("judge lane closed but its tmp dir is still there: %v", err)
 	}
 }
 
