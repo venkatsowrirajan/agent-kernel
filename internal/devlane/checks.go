@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -573,11 +574,12 @@ func KillLeftoverChecks(pidPath string) {
 // they end. It returns an error only when the checks could not be run
 // at all, or ctx ended them.
 func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, timeout time.Duration) (CheckResult, error) {
-	return runChecks(ctx, dir, cmds, "", logPath, timeout)
+	return runChecks(ctx, dir, cmds, "", logPath, timeout, goenv.Settings{})
 }
 
 // runChecks is RunChecks with note written at the top of the log.
-func runChecks(ctx context.Context, dir string, cmds []string, note, logPath string, timeout time.Duration) (res CheckResult, err error) {
+func runChecks(ctx context.Context, dir string, cmds []string, note, logPath string, timeout time.Duration,
+	gs goenv.Settings) (res CheckResult, err error) {
 	res.Log = logPath
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		return res, err
@@ -610,6 +612,10 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 	defer cancel()
 	start := time.Now()
 	defer func() { res.Seconds = int(time.Since(start).Seconds()) }()
+	// CI makes test runners exit instead of watching, and keeps colour
+	// codes out of the output the worker reads.
+	cmdEnv := env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp)
+	cmdEnv = append(cmdEnv, gs.Env(tctx, cmdEnv, dir)...)
 	for _, c := range cmds {
 		fmt.Fprintf(f, "$ %s\n", c)
 		off, err := f.Seek(0, io.SeekCurrent)
@@ -618,9 +624,7 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 		}
 		cmd := exec.CommandContext(tctx, "/bin/sh", "-c", c)
 		cmd.Dir = dir
-		// CI makes test runners exit instead of watching, and keeps colour
-		// codes out of the output the worker reads.
-		cmd.Env = env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp)
+		cmd.Env = cmdEnv
 		// The file, not a pipe: Wait would otherwise wait on anything the
 		// command left running that holds its output.
 		cmd.Stdout, cmd.Stderr = f, f
@@ -709,12 +713,13 @@ func fileTail(f *os.File, off int64) string {
 // then puts w back at head with nothing uncommitted: what the checks wrote
 // (build output, caches the repo does not ignore) must not block or reach the
 // delivery. The worker has exited, so nothing else writes there.
-func RunLaneChecks(ctx context.Context, w Worktree, head string, cmds []string, note, logPath string, timeout time.Duration) (CheckResult, error) {
+func RunLaneChecks(ctx context.Context, w Worktree, head string, cmds []string, note, logPath string, timeout time.Duration,
+	gs goenv.Settings) (CheckResult, error) {
 	// Checks cut off by a supervisor that died may have left w off head.
 	if _, err := ResetTo(w, head); err != nil {
 		return CheckResult{Log: logPath}, err
 	}
-	res, err := runChecks(ctx, w.Dir, cmds, note, logPath, timeout)
+	res, err := runChecks(ctx, w.Dir, cmds, note, logPath, timeout, gs)
 	left, rerr := ResetTo(w, head)
 	if left != "" {
 		if f, ferr := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0); ferr == nil {

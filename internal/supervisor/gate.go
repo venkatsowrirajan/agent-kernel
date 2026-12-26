@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -217,38 +218,11 @@ func (p *procResources) cpus() int {
 
 // cgroup is this process's cgroup v2 directory, relative to root, or "" if
 // it isn't in one.
-func (p *procResources) cgroup() string {
-	s, ok := p.read("proc/self/cgroup")
-	if !ok {
-		return ""
-	}
-	for line := range strings.SplitSeq(s, "\n") {
-		if path, ok := strings.CutPrefix(line, "0::"); ok {
-			return filepath.Join("sys/fs/cgroup", filepath.Clean("/"+path))
-		}
-	}
-	return ""
-}
+func (p *procResources) cgroup() string { return goenv.CgroupDir(p.root) }
 
-// cgroupCPUs is the cgroup's CPU quota in CPUs (cpu.max's quota over its
-// period), or 0 when it has none or it can't be read.
-func (p *procResources) cgroupCPUs() float64 {
-	dir := p.cgroup()
-	if dir == "" {
-		return 0
-	}
-	s, ok := p.read(filepath.Join(dir, "cpu.max"))
-	f := strings.Fields(s)
-	if !ok || len(f) != 2 || f[0] == "max" {
-		return 0
-	}
-	quota, err1 := strconv.ParseFloat(f[0], 64)
-	period, err2 := strconv.ParseFloat(f[1], 64)
-	if err1 != nil || err2 != nil || quota <= 0 || period <= 0 {
-		return 0
-	}
-	return quota / period
-}
+// cgroupCPUs is the cgroup's CPU quota in CPUs, or 0 when it has none or it
+// can't be read.
+func (p *procResources) cgroupCPUs() float64 { return goenv.CPUQuota(p.root) }
 
 // cgroupMem is the memory the cgroup can still take before memory.max:
 // the limit less what it uses, not counting file page cache the kernel can

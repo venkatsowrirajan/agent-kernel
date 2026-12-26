@@ -215,7 +215,7 @@ export AK_HOME=%s AK_LANE=%s AK_TOKEN=%s AK_BIN=%s AK_RUN_DIR=%s
 exec %s %s--mcp-config %s --strict-mcp-config %s --dangerously-skip-permissions --settings %s "$(cat %s)"
 `, s.LaneID, s.Incarnation, term.DropLine(),
 		term.UnsetScript(a.patterns()), run(term.EnvPipe), home, shq(s.AKHome), shq(s.LaneID), shq(s.Token), shq(s.AKBin), shq(s.RunDir),
-		term.ScratchLine(s.Scratch), shq(s.Worktree), shq(a.bin()), pack, run("mcp.json"), sessionFlag, run("settings.json"), run("prompt.md"))
+		term.ScratchLine(s.Scratch)+s.Go.Script(), shq(s.Worktree), shq(a.bin()), pack, run("mcp.json"), sessionFlag, run("settings.json"), run("prompt.md"))
 }
 
 // Prepare writes the run's config files and records workspace trust for the

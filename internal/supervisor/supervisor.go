@@ -19,6 +19,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
@@ -51,6 +52,8 @@ type Config struct {
 	// MaxChecks is how many lanes' checks run at once, DefaultMaxChecks if
 	// 0. The rest wait their turn, first come, first served.
 	MaxChecks int
+	// Go caps the Go builds of workers and checks.
+	Go goenv.Settings
 	// PrepWait is how long one launch pass waits for worktrees being made
 	// before the tick moves on. A lane whose worktree isn't ready launches
 	// on a later tick.

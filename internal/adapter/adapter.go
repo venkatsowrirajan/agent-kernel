@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 )
 
 type Caps struct {
@@ -80,6 +82,8 @@ type LaunchSpec struct {
 	// Scratch is the run's own private tmp dir, which it gets as TMPDIR and
 	// GOTMPDIR; "" leaves them as the supervisor's environment has them.
 	Scratch string
+	// Go caps the run's Go builds.
+	Go goenv.Settings
 }
 
 // Handle identifies a live run. The kernel persists it in the runs table, so

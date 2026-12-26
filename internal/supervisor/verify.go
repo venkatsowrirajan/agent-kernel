@@ -803,7 +803,7 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 		default:
 			// The time limit starts here, so waiting for a slot doesn't use it.
 			cmds, skipped, note := laneCmds(ctx, l, head, p)
-			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, cmds, note, logPath, p.Timeout)
+			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, cmds, note, logPath, p.Timeout, sv.cfg.Go)
 			out.Result.Skipped = skipped
 		}
 		if ctx.Err() != nil {
