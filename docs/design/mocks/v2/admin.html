@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-kernel · Admin</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;family=Nunito:wght@400;600;700&amp;family=Fira+Code:wght@400;600&amp;display=swap"><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
+<body class="has-rail">
+<svg class="sprite" aria-hidden="true" focusable="false"><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8"/><path d="M12 17h.01"/></symbol><symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3-3 3 3 3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7"/><path d="M6 8.5c0 3 3 3.5 9.5 3.5"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></symbol><symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/></symbol><symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol></svg>
+<header class="top">
+  <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
+  <details class="live"><summary><span class="dot pulse"></span><span class="sr">Status. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <span class="sr" role="status"></span>
+</header>
+
+<main id="main">
+<div class="head"><h1>Admin</h1><p class="hello">What runs under the hood: the supervisor, workers, failures and outbox.</p></div>
+<nav class="jumps" aria-label="On this page"><a class="chip" href="#supervisor">Supervisor</a><a class="chip" href="#workers">Workers 6</a><a class="chip" href="#failures">Failures 2</a><a class="chip" href="#outbox">Outbox 1 not finished</a></nav>
+
+<section id="supervisor" class="green" aria-labelledby="a-sup">
+<h2 id="a-sup"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg>Supervisor</h2>
+<div class="list">
+<article class="card green">
+  <details><summary><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg></span>
+    <span class="t">Running</span>
+    <span class="s"><span class="chip-s">Healthy</span>last tick 2s ago · epoch 41 · schema match</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Running</dt><dd>yes</dd><dt>Last tick</dt><dd>2s ago</dd><dt>Epoch</dt><dd>41 · started 3h 12m ago</dd><dt>Schema</dt><dd>gen 7 · this ak 7 · match</dd><dt>Dash guards</dt><dd>written · <code>41:1</code></dd></dl>
+  </div></details>
+</article>
+</div></section>
+
+<section id="workers" class="blue" aria-labelledby="a-wk">
+<h2 id="a-wk"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg>Workers <span class="count calm">6 live runs, 3 busy</span></h2>
+<div class="list">
+<article class="card blue">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg></span>
+    <span class="t">Show cost from Claude transcripts</span>
+    <span class="s"><span class="chip-s">worker</span>busy · hook 6s ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l8be401</span> · agent-kernel · claude</dd><dt>Run</dt><dd>24m · phase live</dd></dl>
+    <blockquote class="q" data-who="worker's words">Reading internal/supervisor/runs.go</blockquote>
+  </div></details>
+</article>
+<article class="card blue">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg></span>
+    <span class="t">PR review of Name tmux sockets per home</span>
+    <span class="s"><span class="chip-s">worker</span>busy · hook 11s ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l7f22e8</span> · serves <span class="id">l8a31f0</span> · agent-kernel · claude</dd><dt>Run</dt><dd>4m · phase live</dd></dl>
+    <blockquote class="q" data-who="reviewer's words">Reading the diff of 7d01a9e against the brief</blockquote>
+  </div></details>
+</article>
+<article class="card blue">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg></span>
+    <span class="t">Judge for Split the ingest job by region</span>
+    <span class="s"><span class="chip-s">worker</span>busy · hook 3s ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">lb04e61</span> · serves <span class="id">l85e2a7</span> · mai-data-pipelines · claude</dd><dt>Run</dt><dd>2m · phase live</dd><dt>Activity</dt><dd>no activity yet</dd></dl>
+  </div></details>
+</article>
+<article class="card blue">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span>
+    <span class="t">Backfill partition stats for March</span>
+    <span class="s"><span class="chip-s">worker</span>declared wait, 18m left</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l61c3aa</span> · mai-data-pipelines · codex</dd><dt>Run</dt><dd>1h 10m · phase live · not busy, hook 2m ago</dd></dl>
+    <blockquote class="q" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</blockquote>
+  </div></details>
+</article>
+<article class="card amber">
+  <details><summary><span class="tile amber"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></span>
+    <span class="t">Trim the brief's memory section</span>
+    <span class="s"><span class="chip-s">kernel</span>idle 12m, nudge or park as stale next</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l9e0b2d</span> · agent-kernel · copilot</dd><dt>Run</dt><dd>52m · phase live · <span class="warn">idle, hook 12m ago</span></dd></dl>
+    <blockquote class="q" data-who="worker's words">Ran go test ./internal/brief/...</blockquote>
+  </div></details>
+</article>
+<article class="card blue">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></span>
+    <span class="t">Page the lane timeline by 100 rows</span>
+    <span class="s"><span class="chip-s">kernel</span>launching</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l6ad0e1</span> · agent-kernel · copilot</dd><dt>Run</dt><dd>8s · phase launching · no hook yet</dd><dt>Activity</dt><dd>no activity yet</dd></dl>
+  </div></details>
+</article>
+</div></section>
+
+<section id="failures" class="grey" aria-labelledby="a-fail">
+<h2 id="a-fail"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg>Failures <span class="count calm">2</span></h2>
+<div class="list">
+<article class="card grey">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></span>
+    <span class="t">Migrate the loader to Arrow</span>
+    <span class="s"><span class="chip-s">Failed lane</span>checks failed 3 times · 40m ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l2d6e7f</span> · mai-data-pipelines</dd><dt>Reason</dt><dd>the kernel stopped it: checks failed 3 times</dd></dl>
+    <blockquote class="q mono" data-who="tail of the last check">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
+FAIL	mai/loader	1.84s</blockquote>
+  </div></details>
+  <div class="act"><a class="btn calm" href="decisions.html#failed:l2d6e7f:8812">Its card</a></div>
+</article>
+<article class="card red" id="dead-16612">
+  <details><summary><span class="tile red"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+    <span class="t">Dead event 16612 · <code>kernel.checked</code></span>
+    <span class="s"><span class="chip-s">Blocks a lane</span>Move CheckCommand out of Send · 3 attempts · 15m ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Lane</dt><dd><span class="id">l1b7c35</span> · Move CheckCommand out of Send · agent-kernel</dd><dt>Event</dt><dd>16612 · <code>kernel.checked</code> · 3 attempts · 15m ago</dd></dl>
+    <blockquote class="q mono" data-who="error">database is locked (SQLITE_BUSY) after 2000 ms</blockquote>
+  </div></details>
+  <div class="act"><a class="btn calm" href="decisions.html#dead:16612:1766562600">Its card</a></div>
+</article>
+</div></section>
+
+<section id="outbox" class="teal" aria-labelledby="a-out">
+<h2 id="a-out"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Outbox <span class="count calm">3 effects, 1 not finished</span></h2>
+<div class="list">
+<article class="card amber">
+  <details><summary><span class="tile amber"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></span>
+    <span class="t">thread_reply · <span class="id">l2bfefd</span></span>
+    <span class="s"><span class="chip-s">At intent</span>25m ago, may or may not have happened</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Effect</dt><dd>effect 902 · lane <span class="id">l2bfefd</span></dd><dt>State</dt><dd><span class="warn">intent 25m ago</span></dd><dt>Result</dt><dd>none recorded</dd></dl>
+  </div></details>
+</article>
+<article class="card teal">
+  <details><summary><span class="tile teal"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></span>
+    <span class="t">pr_open · <span class="id">l493cdf</span></span>
+    <span class="s"><span class="chip-s">Done</span>1h ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Effect</dt><dd>effect 897 · lane <span class="id">l493cdf</span></dd><dt>State</dt><dd>done 1h ago</dd></dl>
+    <blockquote class="q" data-who="from the forge">https://github.com/venkatsowrirajan/agent-kernel/pull/279</blockquote>
+  </div></details>
+</article>
+<article class="card teal">
+  <details><summary><span class="tile teal"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></span>
+    <span class="t">push · <span class="id">l493cdf</span></span>
+    <span class="s"><span class="chip-s">Done</span>1h ago</span></summary>
+  <div class="body">
+    <dl class="kv"><dt>Effect</dt><dd>effect 896 · lane <span class="id">l493cdf</span></dd><dt>State</dt><dd>done 1h ago</dd><dt>Result</dt><dd>pushed ak/l493cdf at <span class="id">3f9c1e2</span></dd></dl>
+  </div></details>
+</article>
+</div>
+<p class="sum-note">An effect left at intent may or may not have happened, so it never reads "failed".</p>
+
+<h2 class="next"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>Notifications <span class="count calm">attention recorded, delivery unknown</span></h2>
+<ul class="list rows">
+  <li><span class="id muted">l532ed4</span><span>question · Corpus Lens: rebase onto upstream ownership</span></li>
+  <li><span class="id muted">l493cdf</span><span>merge_ready · Record which captain session drives the kernel</span></li>
+</ul>
+<p class="sum-note">The supervisor doesn't record whether the notifier delivered an attention item.</p>
+</section>
+</main>
+
+<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>
+<footer>
+  <p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
+  <p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>
+</footer>
+</body></html>

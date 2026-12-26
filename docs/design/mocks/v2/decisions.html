@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-kernel · Decisions</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;family=Nunito:wght@400;600;700&amp;family=Fira+Code:wght@400;600&amp;display=swap"><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
+<body class="has-rail">
+<svg class="sprite" aria-hidden="true" focusable="false"><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8"/><path d="M12 17h.01"/></symbol><symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3-3 3 3 3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7"/><path d="M6 8.5c0 3 3 3.5 9.5 3.5"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></symbol><symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/></symbol><symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol></svg>
+<header class="top">
+  <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
+  <details class="live"><summary><span class="dot pulse"></span><span class="sr">Status. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <span class="sr" role="status"></span>
+</header>
+
+<main id="main">
+<div class="head"><h1>Decisions</h1>
+  <span class="aside"><button type="button" class="ghost" data-all="open" hidden>Expand all</button><button type="button" class="ghost" data-all="close" hidden>Collapse all</button></span>
+  <p class="hello">Two lanes are waiting on you. Clear those and the rest can wait.</p></div>
+<nav class="pills" aria-label="Groups"><a class="pill red" href="#g-block"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a><a class="pill green" href="#g-ready"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg><b>2</b> ready for you</a><a class="pill grey" href="#g-house"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><b>2</b> to tidy up</a></nav>
+
+<section class="red" aria-labelledby="g-block">
+<h2 id="g-block"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>Needs you now <span class="count">2<span class="sr"> cards blocking a lane</span></span></h2>
+<div class="list">
+<article class="card red" id="question:4410">
+  <details><summary><span class="tile red"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>
+    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="s"><span class="chip-s">Needs your answer</span>worker question · 2h</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l532ed4</span> · mai-data-pipelines · <a href="#">PR #12119</a></dd>
+      <dt>Worker</dt><dd>copilot · parked 2h · 4 of 5 fix rounds used</dd>
+      <dt>PR read</dt><dd>2m ago</dd>
+      <dt>Risk</dt><dd>Medium. The answer steers the worker's next run.</dd>
+      <dt>Confidence</dt><dd>Low. Checks fail on the PR, CI red on <span class="id">9b0e4d1</span>.</dd>
+    </dl>
+    <blockquote class="q" data-who="worker's question">Upstream 303be4c26e9 sets submitted_by_this_run from a timestamp. Our branch follows your earlier ruling: cancel only when the gateway returns this run's submitter. These are incompatible behaviors.</blockquote>
+    <fieldset><legend class="small">Pick one. The kernel's read is the same for every option: risk medium, confidence unknown.</legend>
+    <ol class="opts">
+      <li><label><input type="radio" name="q1"><span><b>1</b> Keep exact submitter equality and drop upstream's timestamp check. <span class="rec">· the judge recommends this</span><span class="why">worker's pick: 1, not pre-selected</span></span></label></li>
+      <li><label><input type="radio" name="q1"><span><b>2</b> Take upstream's timestamp rule and retire the ruling.</span></label></li>
+      <li><label><input type="radio" name="q1"><span><b>3</b> Keep both, behind a flag that defaults to the ruling.</span></label></li>
+    </ol></fieldset>
+    <div><label class="lbl" for="q1-text">Your own answer, or a note with the option you picked (optional)</label><textarea id="q1-text"></textarea></div>
+    <div class="row-actions"><button type="button" class="btn">Send a note, don't answer</button></div>
+  </div></details>
+  <div class="act"><button type="button" class="btn primary">Answer</button></div>
+</article>
+<article class="card red" id="dead:16612:1766562600">
+  <details><summary><span class="tile red"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+    <span class="t">Move CheckCommand out of Send</span>
+    <span class="s"><span class="chip-s">Stuck on you</span>a check result went dead · 15m</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l1b7c35</span> · agent-kernel · no PR</dd>
+      <dt>Worker</dt><dd>claude · verifying 23m</dd>
+      <dt>Event</dt><dd>16612, <code>kernel.checked</code>, failed 3 times</dd>
+      <dt>Risk</dt><dd>Low. Redrives <code>kernel.checked</code>, which neither pushes nor posts.</dd>
+      <dt>Confidence</dt><dd>Unknown. Nothing says whether a redrive will succeed.</dd>
+    </dl>
+    <p class="lead">The lane can't leave verifying until this check result is applied, so it waits on you.</p>
+    <blockquote class="q mono" data-who="error, the same 3 times">database is locked (SQLITE_BUSY) after 2000 ms</blockquote>
+    <div><label class="lbl" for="d2-text">Or send the worker a note (risk medium: a steer changes the worker's direction)</label><textarea id="d2-text"></textarea></div>
+    <div class="row-actions"><button type="button" class="btn">Send note</button></div>
+  </div></details>
+  <div class="act"><button type="button" class="btn primary">Redrive</button></div>
+</article>
+</div></section>
+
+<section class="green" aria-labelledby="g-ready">
+<h2 id="g-ready"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg>Ready for you <span class="count calm">2<span class="sr"> cards</span></span></h2>
+<div class="list">
+<article class="card green" id="merge_ready:731">
+  <details><summary><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-merge"/></svg></span>
+    <span class="t">Record which captain session drives the kernel</span>
+    <span class="s"><span class="chip-s">Ready to merge</span>all green · 12m</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l493cdf</span> · agent-kernel · <a href="#">PR #279</a></dd>
+      <dt>Worker</dt><dd>claude · done 12m · +412 −38 · head <span class="id">3f9c1e2</span></dd>
+      <dt>PR read</dt><dd>1m ago</dd>
+      <dt>Risk</dt><dd>You merge on GitHub. Merging lands the change.</dd>
+      <dt>Confidence</dt><dd>High. Checks passed, the <code>review-pr</code> review of <span class="id">3f9c1e2</span> came back clean, and the PR is green.</dd>
+    </dl>
+    <div>
+      <p><b>Review the diff, then merge it on GitHub</b> <span class="rec">· the kernel rule recommends this</span></p>
+      <ul class="facts" aria-label="The merge rule's facts">
+        <li><span class="g">✓</span><span>PR review round 1 on <span class="id">3f9c1e2</span>: 0 blocking, 0 should-fix, 2 nits</span></li>
+        <li><span class="g">✓</span><span>CI is green on <span class="id">3f9c1e2</span></span></li>
+        <li><span class="g">✓</span><span>No open question, no open steer and no failed gate</span></li>
+        <li><span class="g">✓</span><span>Mergeable, no conflict, PR read 1m ago</span></li>
+      </ul>
+      <p class="small">The kernel won't merge it. Your merge on GitHub is the merge.</p>
+    </div>
+    <div><label class="lbl" for="p1-text">Or send it back: what the worker should change (risk medium: starts another full run)</label><textarea id="p1-text"></textarea></div>
+    <div class="row-actions"><button type="button" class="btn">Send back</button></div>
+  </div></details>
+  <div class="act"><a class="btn primary" href="#">Open PR #279</a></div>
+</article>
+<article class="card amber" id="review:l2bfefd:9120">
+  <details><summary><span class="tile amber"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></span>
+    <span class="t">Fix the flaky upload test</span>
+    <span class="s"><span class="chip-s">PR read failing</span>ready for review · 25m</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="#">PR #418</a></dd>
+      <dt>Worker</dt><dd>copilot · following 1d</dd>
+      <dt>PR read</dt><dd class="warn"><span class="dot warn"></span>failed 25m ago, the last 3 reads failed</dd>
+      <dt>Risk</dt><dd>High. Discard deletes branch <code>ak/l2bfefd</code> and its worktree.</dd>
+      <dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>
+    </dl>
+    <ul class="opts">
+      <li><div class="row"><span>Stop following <span class="why">Risk low. Reversible, follow starts it again.</span></span><button type="button" class="btn">Stop following</button></div></li>
+      <li><div class="row"><span>Discard the lane <span class="why">Risk high. Deletes branch <code>ak/l2bfefd</code> and its worktree.</span></span><button type="button" class="btn">Discard… <span class="tag">high risk</span></button></div></li>
+    </ul>
+  </div></details>
+  <div class="act"><a class="btn" href="#">Open PR #418</a></div>
+</article>
+</div></section>
+
+<section class="grey" aria-labelledby="g-house">
+<h2 id="g-house"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>Tidy-up <span class="count calm">2<span class="sr"> cards</span></span></h2>
+<div class="list">
+<article class="card grey" id="failed:l2d6e7f:8812">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></span>
+    <span class="t">Migrate the loader to Arrow</span>
+    <span class="s"><span class="chip-s">Failed</span>checks failed 3 times · 40m</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l2d6e7f</span> · mai-data-pipelines · no PR</dd>
+      <dt>Worker</dt><dd>codex · failed 40m · the kernel stopped it: checks failed 3 times</dd>
+      <dt>Risk</dt><dd>Medium. Retry starts another full run.</dd>
+      <dt>Confidence</dt><dd>Low. Checks failed on <span class="id">4c81f07</span>.</dd>
+    </dl>
+    <blockquote class="q mono" data-who="tail of the last check, go test ./...">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
+    loader_test.go:118: got 3 rows, want 4
+FAIL	mai/loader	1.84s</blockquote>
+    <ul class="opts">
+      <li><div class="row"><span>Discard the lane <span class="why">Risk high. Deletes branch <code>ak/l2d6e7f</code> and its worktree.</span></span><button type="button" class="btn">Discard… <span class="tag">high risk</span></button></div></li>
+    </ul>
+  </div></details>
+  <div class="act"><button type="button" class="btn">Retry…</button></div>
+</article>
+<article class="card purple" id="memory:65">
+  <details><summary><span class="tile purple"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></span>
+    <span class="t">Note #65 from a worker, unreviewed</span>
+    <span class="s"><span class="chip-s">New note</span>from <span class="id">lec22aa</span> · 5m</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Scope</dt><dd>agent-kernel · cites <code>internal/store/store.go:178</code></dd>
+      <dt>Risk</dt><dd>Medium. Confirming puts a worker's words in every later brief in that repo.</dd>
+      <dt>Confidence</dt><dd>Unknown. Nothing checks a note's text.</dd>
+    </dl>
+    <blockquote class="q" data-who="worker's words">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
+    <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
+  </div></details>
+  <div class="act"><button type="button" class="btn">Confirm…</button></div>
+</article>
+</div></section>
+</main>
+
+<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>
+<footer>
+  <p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
+  <p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>
+</footer>
+</body></html>

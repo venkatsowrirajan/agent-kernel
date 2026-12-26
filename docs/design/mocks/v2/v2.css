@@ -1,0 +1,534 @@
+/* ak dash v2 mocks: one stylesheet for every page.
+   Colour comes only from the tokens below. Light is the default, and
+   prefers-color-scheme: dark swaps in the dark set. data-theme and
+   data-font on <html> are mock-only hooks set by mock.js for screenshots. */
+
+:root {
+  color-scheme: light;
+  --bg: #f6f5fb;          /* page */
+  --surface: #ffffff;     /* lists, cards, panels */
+  --hover: #f0eef9;
+  --line: #e4e1ef;        /* hairlines, decorative only */
+  --mark: #85829a;        /* control borders, hollow dots: 3:1 */
+  --ink: #17151f;
+  --muted: #5a5770;
+  --accent: #5b3df5;      /* links, focus, the brand mark */
+  --accent-fill: #5b3df5; /* primary button */
+  --on-accent: #ffffff;
+  --solid: #17151f;       /* buttons-off banner */
+  --on-solid: #ffffff;
+  --dot-live: #1d8048;
+  --dot-stale: #b07800;
+  /* Tones: an ink for text and icons, and a tint behind it. Red means only
+     "you are blocking this". Amber means stale or degraded. */
+  --red-ink: #b42318;    --red-bg: #fde8e5;
+  --amber-ink: #7a5500;  --amber-bg: #fcf0d4;
+  --blue-ink: #1452b5;   --blue-bg: #e3edff;
+  --teal-ink: #0b6a61;   --teal-bg: #d9f4ef;
+  --purple-ink: #7a2fd0; --purple-bg: #f1e7fe;
+  --green-ink: #146c3a;  --green-bg: #dcf4e5;
+  --grey-ink: #4f4c63;   --grey-bg: #edecf3;
+  --violet-ink: #4c2fd6; --violet-bg: #ece7fe;
+  --font: "Plus Jakarta Sans", -apple-system, "Segoe UI", Inter, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+/* Pairing B from fonts.html, mock only. */
+:root[data-font="b"] {
+  --font: "Nunito", -apple-system, "Segoe UI", Inter, sans-serif;
+  --mono: "Fira Code", ui-monospace, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f0e16;
+    --surface: #18171f;
+    --hover: #211f2b;
+    --line: #2d2b3a;
+    --mark: #78758d;
+    --ink: #efeef6;
+    --muted: #a8a5bb;
+    --accent: #a898ff;
+    --accent-fill: #6a4ff6;
+    --on-accent: #ffffff;
+    --solid: #efeef6;
+    --on-solid: #0f0e16;
+    --dot-live: #3fbc70;
+    --dot-stale: #d99a2b;
+    --red-ink: #ff8f84;    --red-bg: #3b1915;
+    --amber-ink: #f0c060;  --amber-bg: #33270d;
+    --blue-ink: #8fb9ff;   --blue-bg: #172541;
+    --teal-ink: #6fdfcd;   --teal-bg: #10302c;
+    --purple-ink: #cfa9ff; --purple-bg: #2b1b46;
+    --green-ink: #75e0a0;  --green-bg: #12301f;
+    --grey-ink: #c4c1d5;   --grey-bg: #282735;
+    --violet-ink: #b9abff; --violet-bg: #272052;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f0e16;
+  --surface: #18171f;
+  --hover: #211f2b;
+  --line: #2d2b3a;
+  --mark: #78758d;
+  --ink: #efeef6;
+  --muted: #a8a5bb;
+  --accent: #a898ff;
+  --accent-fill: #6a4ff6;
+  --on-accent: #ffffff;
+  --solid: #efeef6;
+  --on-solid: #0f0e16;
+  --dot-live: #3fbc70;
+  --dot-stale: #d99a2b;
+  --red-ink: #ff8f84;    --red-bg: #3b1915;
+  --amber-ink: #f0c060;  --amber-bg: #33270d;
+  --blue-ink: #8fb9ff;   --blue-bg: #172541;
+  --teal-ink: #6fdfcd;   --teal-bg: #10302c;
+  --purple-ink: #cfa9ff; --purple-bg: #2b1b46;
+  --green-ink: #75e0a0;  --green-bg: #12301f;
+  --grey-ink: #c4c1d5;   --grey-bg: #282735;
+  --violet-ink: #b9abff; --violet-bg: #272052;
+}
+
+/* A tone class sets --ti (ink) and --tb (tint) for everything inside it:
+   the icon tile, the status chip and the progress bar. */
+.red    { --ti: var(--red-ink);    --tb: var(--red-bg); }
+.amber  { --ti: var(--amber-ink);  --tb: var(--amber-bg); }
+.blue   { --ti: var(--blue-ink);   --tb: var(--blue-bg); }
+.teal   { --ti: var(--teal-ink);   --tb: var(--teal-bg); }
+.purple { --ti: var(--purple-ink); --tb: var(--purple-bg); }
+.green  { --ti: var(--green-ink);  --tb: var(--green-bg); }
+.grey   { --ti: var(--grey-ink);   --tb: var(--grey-bg); }
+.violet { --ti: var(--violet-ink); --tb: var(--violet-bg); }
+
+/* Base. Sizes 12, 13, 14, 15 and 24 px. Weights 400, 600 and 700. */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 14px/1.55 var(--font);
+}
+h1, h2, h3, p, dl, dd, ol, ul, blockquote { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+b, strong, dt { font-weight: 600; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .id { font: 12.5px var(--mono); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; color: var(--muted); }
+.warn { color: var(--amber-ink); }
+/* The icon sprite at the top of each page draws nothing itself. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Header: brand, live dot, tabs. */
+.top {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 4px;
+  padding: 0 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; margin-right: 4px; }
+.logo {
+  display: inline-grid; place-items: center; width: 26px; height: 26px;
+  border-radius: 8px; background: var(--accent-fill); color: var(--on-accent);
+  font: 700 12px var(--mono);
+}
+.tabs { display: flex; margin-left: auto; gap: 2px; }
+.tabs a {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 52px; padding: 0 12px;
+  color: var(--muted); font-weight: 600;
+  border-bottom: 2px solid transparent;
+}
+.tabs a:hover { color: var(--ink); text-decoration: none; }
+.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); }
+.count {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 999px; font-size: 12px; font-weight: 700;
+  color: var(--red-ink); background: var(--red-bg);
+}
+.count.calm { color: var(--grey-ink); background: var(--grey-bg); }
+
+/* The live dot opens a small panel with the status strip's facts. */
+.live { position: relative; }
+.live summary {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px;
+  list-style: none; cursor: pointer; border-radius: 10px;
+}
+.live summary::-webkit-details-marker { display: none; }
+.live summary:hover { background: var(--hover); }
+.panel {
+  position: absolute; left: 0; top: 48px; z-index: 20;
+  width: 280px; padding: 8px 0;
+  background: var(--surface);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(20 10 60 / 0.14);
+}
+.panel li { display: flex; align-items: center; gap: 8px; padding: 6px 14px; }
+.panel .plain { padding-left: 30px; }
+
+/* Status dots: green live, amber stale or degraded, hollow off. Live pulses once a beat. */
+.dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--dot-live); }
+.dot.pulse { box-shadow: 0 0 0 0 var(--dot-live); animation: pulse 2.4s ease-out infinite; }
+.dot.warn { background: var(--dot-stale); }
+.dot.off { background: transparent; border: 1.5px solid var(--mark); }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgb(29 128 72 / 0.45); } 70%, 100% { box-shadow: 0 0 0 7px rgb(29 128 72 / 0); } }
+
+/* Banners: solid when buttons are off, amber when actions queue. */
+.banner { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.banner.off { background: var(--solid); color: var(--on-solid); border-bottom-color: var(--solid); }
+.banner.off code { color: inherit; }
+.banner.warn { background: var(--amber-bg); color: var(--amber-ink); }
+.banner .wrap { max-width: 928px; margin: 0 auto; }
+
+/* Page. The right edge keeps a slim rail for a future captain panel. */
+main { max-width: 960px; margin: 0 auto; padding: 28px 16px 40px; }
+main.wide { max-width: 1440px; }
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 18px; }
+h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.hello { width: 100%; margin-top: -4px; color: var(--muted); }
+.head .aside { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.ghost {
+  min-height: 36px; padding: 0 10px;
+  font: inherit; font-weight: 600; color: var(--muted);
+  background: none; border: 0; border-radius: 8px; cursor: pointer;
+}
+.ghost:hover { background: var(--hover); color: var(--ink); }
+
+/* Group summary pills under the title: one per section, each a jump link. */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 14px 0 10px;
+  border-radius: 999px; font-weight: 600;
+  color: var(--ti); background: var(--tb);
+}
+.pill:hover { text-decoration: none; filter: brightness(0.97); }
+.pill b { font-weight: 700; }
+
+section + section { margin-top: 30px; }
+h2 {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 10px; padding: 0 2px;
+  font-size: 15px; font-weight: 700;
+}
+h2 .i { color: var(--ti, var(--muted)); }
+
+/* A list: one rounded surface, rows split by hairlines. */
+.list {
+  background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(20 10 60 / 0.04);
+}
+.list > * + * { border-top: 1px solid var(--line); }
+
+/* Empty states. */
+.empty { display: flex; align-items: center; gap: 10px; padding: 14px 16px; color: var(--muted); }
+.empty .i { color: var(--green-ink); }
+.empty-page { padding: 40px 16px; text-align: center; }
+.empty-page .tile { width: 52px; height: 52px; border-radius: 16px; margin: 0 auto 12px; }
+.empty-page .tile .i { width: 26px; height: 26px; }
+.empty-page p + p { margin-top: 4px; }
+
+/* A card: the face is a <summary> with a kind icon, the title and one status
+   line, beside one action. Everything else opens inline below the face. */
+.card {
+  position: relative;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px; align-items: start;
+  padding: 12px 14px 12px 14px;
+  scroll-margin-top: 112px; /* clears the sticky header, two rows on a phone */
+}
+.card > details { grid-column: 1; grid-row: 1; min-width: 0; }
+.card > .act { grid-column: 2; grid-row: 1; display: flex; gap: 8px; padding-top: 4px; }
+.card summary {
+  position: relative; display: block;
+  min-height: 44px; padding: 0 20px 0 46px;
+  list-style: none; cursor: pointer;
+}
+.card summary::-webkit-details-marker { display: none; }
+.card summary::after {
+  content: "›"; position: absolute; right: 0; top: 0;
+  font-size: 18px; line-height: 24px; color: var(--muted);
+}
+.card details[open] > summary::after { transform: rotate(90deg); }
+.card summary .tile { position: absolute; left: 0; top: 2px; }
+.tile {
+  display: inline-grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 10px;
+  color: var(--ti); background: var(--tb);
+}
+.tile .i { width: 18px; height: 18px; }
+/* Folded, the title keeps at most two lines and the status one, so a face
+   is never more than three lines. Open, both show in full. */
+.t {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 15px; font-weight: 600; line-height: 1.4;
+}
+.t.note { font-weight: 400; font-size: 14px; }
+.s {
+  display: block; margin-top: 3px;
+  font-size: 13px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+details[open] > summary .t { display: block; }
+details[open] > summary .s { white-space: normal; }
+.s .dot { margin-right: 6px; vertical-align: 0; }
+/* The status chip: the lane's state or the card's kind, in its tone. */
+.chip-s {
+  display: inline-block; margin-right: 8px; padding: 0 8px;
+  border-radius: 999px; line-height: 20px;
+  font-size: 12px; font-weight: 700;
+  color: var(--ti); background: var(--tb);
+}
+
+/* Progress along queued, running, checks, review, PR and landed. A thin bar
+   at the card's foot, filled in the lane's tone. */
+.prog::before, .prog::after {
+  content: ""; position: absolute; left: 14px; bottom: 6px; height: 3px; border-radius: 3px;
+}
+.prog::before { right: 14px; background: var(--line); }
+.prog::after { background: var(--ti); width: 0; }
+.p1::after { width: calc((100% - 28px) * 1 / 6); }
+.p2::after { width: calc((100% - 28px) * 2 / 6); }
+.p3::after { width: calc((100% - 28px) * 3 / 6); }
+.p4::after { width: calc((100% - 28px) * 4 / 6); }
+.p5::after { width: calc((100% - 28px) * 5 / 6); }
+.p6::after { width: calc(100% - 28px); }
+.prog { padding-bottom: 18px; }
+
+/* What opens on a click: facts, quotes, options, other actions. */
+.body { padding: 12px 20px 6px 46px; display: grid; gap: 14px; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: 13px; }
+.kv dt { color: var(--muted); font-weight: 400; }
+.kv dd { overflow-wrap: anywhere; }
+.kv .dot { margin-right: 6px; }
+.lead { color: var(--muted); }
+
+/* Words a worker, reviewer or forge wrote: quoted and labelled. */
+.q {
+  display: block;
+  padding: 8px 12px;
+  background: var(--bg); border-radius: 10px;
+  border-left: 3px solid var(--mark);
+  overflow-wrap: anywhere;
+}
+.q::before {
+  content: attr(data-who);
+  display: block; margin-bottom: 2px;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+.q.mono { font: 12.5px/1.55 var(--mono); white-space: pre-wrap; }
+.q.mono::before { font-family: var(--font); }
+.t.note.quoted { padding-left: 10px; border-left: 3px solid var(--mark); }
+
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+fieldset legend { padding: 0; margin-bottom: 6px; }
+
+/* A worker's options: one row per option, the whole row is the tap target. */
+.opts { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.opts > li + li { border-top: 1px solid var(--line); }
+.opts label, .opts .row {
+  display: flex; align-items: flex-start; gap: 10px;
+  min-height: 44px; padding: 10px 12px; cursor: pointer;
+}
+.opts label:hover { background: var(--hover); }
+.opts .row { cursor: default; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.opts input { margin: 4px 0 0; accent-color: var(--accent-fill); }
+.rec { font-size: 13px; font-weight: 600; color: var(--violet-ink); }
+.why { display: block; font-size: 13px; color: var(--muted); }
+
+.facts li { display: flex; gap: 8px; }
+.facts .g { width: 16px; flex: none; text-align: center; color: var(--green-ink); font-weight: 700; }
+
+label.lbl { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+textarea {
+  display: block; width: 100%; min-height: 72px; padding: 8px 10px;
+  font: inherit; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--mark); border-radius: 10px; resize: vertical;
+}
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Buttons and button-like links. */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 14px;
+  font: inherit; font-weight: 600; white-space: nowrap;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--mark); border-radius: 10px; cursor: pointer;
+}
+.btn:hover { background: var(--hover); text-decoration: none; }
+.btn.primary {
+  color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill);
+  box-shadow: 0 2px 8px rgb(91 61 245 / 0.28);
+}
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.calm { font-weight: 600; color: var(--muted); }
+.btn.you { color: var(--red-ink); border-color: var(--red-ink); }
+.btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
+/* A high-risk action keeps a small text tag on its button. */
+.tag {
+  font-size: 12px; font-weight: 600;
+  padding: 0 6px; border: 1px solid currentColor; border-radius: 6px;
+  line-height: 18px;
+}
+
+/* A celebration when a PR merges or a lane lands. One short pop, then it
+   stays put. No motion when the system asks for less. */
+.toast {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 12px;
+  margin: 0 0 24px; padding: 12px 16px;
+  border-radius: 14px;
+  color: var(--green-ink); background: var(--green-bg);
+  animation: pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.toast .tile { background: var(--surface); }
+.toast p { color: var(--ink); }
+.toast b { color: var(--green-ink); }
+.confetti { position: absolute; inset: 0; pointer-events: none; }
+.confetti i {
+  position: absolute; top: 8px; width: 6px; height: 10px; border-radius: 2px;
+  animation: fall 1.2s ease-out both;
+}
+.confetti i:nth-child(1) { right: 22%; background: var(--accent-fill); transform: rotate(20deg); }
+.confetti i:nth-child(2) { right: 18%; top: 30px; background: var(--dot-stale); transform: rotate(-30deg); animation-delay: 0.08s; }
+.confetti i:nth-child(3) { right: 13%; background: var(--blue-ink); transform: rotate(45deg); animation-delay: 0.16s; }
+.confetti i:nth-child(4) { right: 9%; top: 34px; background: var(--purple-ink); transform: rotate(-12deg); animation-delay: 0.04s; }
+.confetti i:nth-child(5) { right: 5%; background: var(--teal-ink); transform: rotate(70deg); animation-delay: 0.12s; }
+.confetti i:nth-child(6) { right: 27%; top: 32px; background: var(--green-ink); transform: rotate(-50deg); animation-delay: 0.2s; }
+@keyframes pop { from { transform: scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fall { from { translate: 0 -24px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .toast, .confetti i, .dot.pulse { animation: none; }
+}
+
+/* Lanes board: the columns in reading order, four across on a wide screen. */
+.board { display: grid; gap: 28px 18px; }
+.board section + section { margin-top: 0; }
+.board h2 .count { margin-left: auto; }
+.board .card { grid-template-columns: minmax(0, 1fr); }
+.board .card > .act { grid-column: 1; grid-row: 2; padding: 0 0 0 46px; }
+.filters summary { list-style: none; }
+.filters summary::-webkit-details-marker { display: none; }
+.filters[open] .fl { display: flex; }
+.fl { display: none; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
+.chip {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px;
+  color: var(--muted); font-weight: 600;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+}
+.chip[aria-current] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }
+.chip:hover { text-decoration: none; background: var(--hover); }
+.fl .small { min-width: 48px; }
+.folded { margin-top: 32px; }
+.folded > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 600; }
+.rows li { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 2px 12px; padding: 10px 16px; }
+.rows .small { grid-column: 2; }
+
+/* Memory and Admin. */
+.budget { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.meter { width: 96px; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.meter i { display: block; width: 61%; height: 100%; background: var(--accent-fill); }
+.jumps { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 24px; }
+.sum-note { margin-top: 10px; padding: 0 2px; font-size: 13px; color: var(--muted); }
+h2.next { margin-top: 28px; }
+
+/* The future captain panel: a placeholder rail on wide screens and a
+   placeholder tab on a phone. Its behaviour isn't designed yet. */
+.captain {
+  position: fixed; z-index: 11; right: 0; top: 0; bottom: 0; width: 64px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding-top: 18px;
+  color: var(--muted); background: var(--surface);
+  border-left: 1px dashed var(--mark);
+  font-size: 12px; font-weight: 600;
+}
+.captain .tile { width: 36px; height: 36px; }
+.captain span { writing-mode: vertical-rl; letter-spacing: 0.04em; }
+body.has-rail { padding-right: 64px; }
+
+/* Mock-only: frames on the states page. */
+.frame { margin-bottom: 20px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg); }
+.frame .top { position: static; }
+.frame.tall { overflow: visible; min-height: 220px; }
+.frame-list { margin: 12px 16px 16px; }
+.blurb { margin: -4px 2px 10px; font-size: 13px; color: var(--muted); }
+.state { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+.state.warn { color: var(--amber-ink); background: var(--amber-bg); border-color: transparent; }
+.state.off { background: var(--solid); color: var(--on-solid); border-color: var(--solid); }
+.sketch { display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 260px; }
+.sketch .page { padding: 16px; }
+.sketch .rail { padding: 16px; border-left: 1px dashed var(--mark); background: var(--surface); color: var(--muted); }
+.sketch .bar { height: 12px; border-radius: 6px; background: var(--line); margin: 10px 0; }
+.sketch .bar.short { width: 60%; }
+
+/* Footer: the boundary line and the host warning, on every page. */
+footer {
+  max-width: 960px; margin: 0 auto; padding: 16px 16px 40px;
+  border-top: 1px solid var(--line);
+  font-size: 13px; color: var(--muted);
+}
+footer p + p { margin-top: 4px; }
+main.wide + footer { max-width: 1440px; }
+
+/* Phone and small tablet. Every tap target is at least 44 px tall. */
+@media (max-width: 640px) {
+  .top { flex-wrap: wrap; padding: 0 8px 0 16px; }
+  .tabs { order: 3; width: calc(100% + 24px); margin: 0 -8px 0 -16px; padding: 0 4px; gap: 0; border-top: 1px solid var(--line); justify-content: space-between; }
+  .tabs a { min-height: 44px; padding: 0 6px; }
+  .count { min-width: 18px; padding: 0 5px; }
+  .live { margin-left: auto; }
+  .panel { left: auto; right: 0; width: min(300px, calc(100vw - 24px)); }
+  main { padding-top: 20px; padding-bottom: 88px; }
+  h1 { font-size: 22px; }
+  .card { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
+  .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
+  .board .card > .act { padding-left: 0; }
+  .body { padding-left: 0; padding-right: 0; }
+  .kv a, .q a, .facts a, .rows a, footer a, .blurb a, .banner a { display: inline-flex; align-items: center; min-height: 44px; }
+  label.lbl { display: flex; align-items: flex-end; min-height: 44px; }
+  .btn, .ghost, .chip, .pill { min-height: 44px; }
+  .head .aside { margin-left: 0; }
+  .rows li { grid-template-columns: minmax(0, 1fr); }
+  .rows .small { grid-column: 1; }
+  .sketch { grid-template-columns: minmax(0, 1fr); }
+  .sketch .rail { border-left: 0; border-top: 1px dashed var(--mark); }
+  body.has-rail { padding-right: 0; }
+  .captain {
+    top: auto; left: auto; right: 12px; bottom: 12px; width: auto; height: 44px;
+    flex-direction: row; padding: 0 14px 0 6px; gap: 8px;
+    border: 1px dashed var(--mark); border-radius: 999px;
+    box-shadow: 0 6px 18px rgb(20 10 60 / 0.16);
+  }
+  .captain .tile { width: 32px; height: 32px; }
+  .captain span { writing-mode: horizontal-tb; letter-spacing: 0; }
+}
+@media (max-width: 360px) {
+  .tabs a { padding: 0 3px; }
+}
+@media (min-width: 641px) {
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1000px) {
+  .board { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Mock-only: the font comparison page. Each column sets its own pairing. */
+.pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.pair { display: grid; gap: 16px; align-content: start; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; font-family: var(--font); }
+.pair-a { --font: "Plus Jakarta Sans", sans-serif; --mono: "JetBrains Mono", monospace; }
+.pair-b { --font: "Nunito", sans-serif; --mono: "Fira Code", monospace; }
+.pair .name { font-size: 13px; font-weight: 700; color: var(--violet-ink); }
+.pair .big { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.pair .mono { font: 13px/1.6 var(--mono); }
+.pair .list { box-shadow: none; }
+@media (max-width: 760px) { .pairs { grid-template-columns: minmax(0, 1fr); } }
