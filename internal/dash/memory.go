@@ -207,9 +207,10 @@ const MaxActionBody = 16 << 10
 // memoryAction runs one memory call in one write transaction, behind the
 // stale guard. It answers 200 with what the call did, including any notes
 // it archived to keep a scope in budget or because a confirmed note
-// corrects them, or 409 with the refusal. The stream then refreshes the
-// page. Seam: phase 4's shared action helper will own the POST checks
-// (done by ServeHTTP); this keeps only what is memory's own.
+// corrects them, or 409 with the refusal (412 when the stale guard refused
+// it). The stream then refreshes the page. Seam: phase 4's shared action
+// helper will own the POST checks (done by ServeHTTP); this keeps only
+// what is memory's own.
 func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Write == nil {
 		http.Error(w, "this ak dash can't change notes", http.StatusServiceUnavailable)
@@ -234,6 +235,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.cfg.Now().Unix()
 	var said []string
+	stale := false
 	err = s.cfg.Write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
@@ -249,6 +251,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if noteHash(m) != hash {
+			stale = true
 			return refusal(fmt.Sprintf("note %d changed since you looked", id))
 		}
 		said, err = runMemory(tx, now, verb, id, text)
@@ -258,7 +261,11 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &rf), memory.IsRefused(err):
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusConflict)
+		code := http.StatusConflict
+		if stale {
+			code = http.StatusPreconditionFailed // the script offers to re-base a draft
+		}
+		w.WriteHeader(code)
 		fmt.Fprint(w, err.Error())
 	case err != nil:
 		http.Error(w, "ak dash couldn't change the note: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)

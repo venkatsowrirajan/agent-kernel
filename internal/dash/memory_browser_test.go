@@ -174,7 +174,9 @@ done({ held: held, left: { open: !t2.closest(".revise").hidden, text: t2.value, 
 }
 
 // A draft kept across a refresh still posts the hash its box opened with,
-// so a tier change from the CLI while you type refuses the save.
+// so a tier change from the CLI while you type refuses the save. Only that
+// refusal offers to keep the draft, and Revise then puts it over the note
+// as it is now, so the next Save goes through.
 func TestMemoryScriptDraftKeepsItsGuard(t *testing.T) {
 	m := newMemRig(t)
 	b := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a fact"})
@@ -185,34 +187,82 @@ func TestMemoryScriptDraftKeepsItsGuard(t *testing.T) {
 		}
 	}
 	v := inBrowser(t, m, `
-var r = row(`+itoa(b.ID)+`);
-r.querySelector('button[data-verb="revise"]').click();
-var ta = r.querySelector("textarea");
-ta.value = "an edited fact";
-ta.dispatchEvent(new Event("input", { bubbles: true }));
+var id = `+itoa(b.ID)+`;
+function btn(verb) { return row(id).querySelector('button[data-verb="' + verb + '"]'); }
+function type(text) {
+  var ta = row(id).querySelector("textarea");
+  ta.value = text;
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+}
+async function save() {
+  var said = "";
+  btn("save").click();
+  await until(function () {
+    said = row(id) ? row(id).querySelector(".msg").textContent : "";
+    return said && said !== "Sending.";
+  }, 10000);
+  return said;
+}
+btn("revise").click();
+type(" ");
+var empty = await save();
+type("an edited fact");
 var sw = swapped(); await step("retier"); await sw; await wait(100);
-row(`+itoa(b.ID)+`).querySelector('button[data-verb="save"]').click();
-var said = "";
-await until(function () {
-  var r = row(`+itoa(b.ID)+`);
-  said = r ? r.querySelector(".msg").textContent : "(the row is gone)";
-  return said && said !== "Sending.";
-}, 10000);
-var box = row(`+itoa(b.ID)+`) && row(`+itoa(b.ID)+`).querySelector("textarea");
-done({ said: said, text: box ? box.value : "" });
+var stale = await save();
+var again = await save(); // Save alone stays refused
+type("an edited fact"); // typing after the refusal keeps the offer
+btn("revise").click();
+var rebased = row(id).querySelector(".msg").textContent;
+btn("save").click();
+var flash = document.getElementById("memflash");
+await until(function () { return flash.textContent !== ""; }, 10000);
+done({ empty: empty, stale: stale, again: again, rebased: rebased, flash: flash.textContent });
 `, map[string]func(){"retier": retier})
-	if said, _ := v["said"].(string); !strings.HasPrefix(said, "note "+itoa(b.ID)+" changed since you looked") ||
-		!strings.Contains(said, "Your draft is kept") || v["text"] != "an edited fact" {
+	staleSaid := "note " + itoa(b.ID) + " changed since you looked. Your draft is kept. Press Revise to put it over the note as it is now, then Save."
+	if said, _ := v["empty"].(string); said == "" || strings.Contains(said, "draft") {
+		t.Errorf("an empty draft's refusal: %q", said)
+	}
+	if v["stale"] != staleSaid || v["again"] != staleSaid {
 		t.Errorf("save after a tier change: %v", v)
 	}
-	if n := m.note(b.ID); n.Status != memory.Active || n.Tier != memory.Pinned {
-		t.Errorf("the note is now %+v", n)
+	if v["rebased"] != "" {
+		t.Errorf("Revise on the refused draft left %q", v["rebased"])
 	}
+	if f, _ := v["flash"].(string); !strings.Contains(f, "Saved note") {
+		t.Errorf("the re-based save said %q", f)
+	}
+	var saved bool
 	for _, n := range m.rows() {
-		if n.Text == "an edited fact" {
-			t.Errorf("the stale save went through as note %d", n.ID)
-		}
+		saved = saved || n.Text == "an edited fact" && n.Status == memory.Active
+	}
+	if old := m.note(b.ID); !saved || old.Status != memory.Archived {
+		t.Errorf("after the re-based save, saved=%v and the old note is %+v", saved, old)
 	}
 }
 
-func itoa(id int64) string { return strconv.FormatInt(id, 10) }
+// Confirming a note with an open Revise box keeps the draft, so the box is
+// still there with its text after the refresh, whichever lands first.
+func TestMemoryScriptConfirmKeepsDraft(t *testing.T) {
+	m := newMemRig(t)
+	w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a worker's fact",
+		Source: memory.FromWorker, LaneID: "lw1"})
+	m.memPage()
+	write := func() { m.add(memory.Note{Scope: memory.User, Text: "a note added in the background"}) }
+	v := inBrowser(t, m, `
+var id = `+itoa(w.ID)+`;
+row(id).querySelector('button[data-verb="revise"]').click();
+var ta = row(id).querySelector("textarea");
+ta.value = "a draft in progress";
+ta.dispatchEvent(new Event("input", { bubbles: true }));
+row(id).querySelector('button[data-verb="confirm"]').click();
+var flash = document.getElementById("memflash");
+await until(function () { return flash.textContent !== ""; }, 10000);
+await wait(300);
+var sw = swapped(); await step("write"); await sw; await wait(100);
+var t2 = row(id).querySelector("textarea");
+done({ flash: flash.textContent, open: !t2.closest(".revise").hidden, text: t2.value });
+`, map[string]func(){"write": write})
+	if f, _ := v["flash"].(string); !strings.Contains(f, "Confirmed note") || v["open"] != true || v["text"] != "a draft in progress" {
+		t.Errorf("a draft after confirming its note: %v", v)
+	}
+}

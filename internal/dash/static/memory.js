@@ -4,9 +4,11 @@
 // tier, and the server refuses it when the note changed since. Confirm,
 // forget and restore send the hash the row shows now. Revise sends the one
 // the row showed when its box opened, so an edit to the note while you
-// type is refused too. After a refusal the page refetches. What an action
-// did, including any notes it archived, shows in the flash above the
-// notes, and a refusal stays on its note until the next action.
+// type is refused too. After a refusal the page refetches. A draft the
+// stale guard refused stays open, and Revise then puts it over the note as
+// it is now. What an action did, including any notes it archived, shows in
+// the flash above the notes, and a refusal stays on its note until the
+// next action.
 //
 // A background refetch replaces the notes. An open Revise box comes back
 // with its draft, selection and scroll, and with focus only if it had
@@ -72,7 +74,7 @@
   function keep(ta, id, hash) {
     var n = ta.value.length, open = hash !== undefined;
     drafts[id] = { text: ta.value, start: open ? n : ta.selectionStart, end: open ? n : ta.selectionEnd,
-      scroll: ta.scrollTop, hash: open ? hash : drafts[id].hash };
+      scroll: ta.scrollTop, hash: open ? hash : drafts[id].hash, stale: !open && drafts[id].stale };
   }
 
   function say(r, text) {
@@ -101,7 +103,7 @@
       return resp.text().then(function (t) {
         var now = row(id) || r; // a refetch may have replaced the row meanwhile
         if (resp.ok) {
-          delete drafts[id];
+          if (d) delete drafts[id]; // a confirm or forget keeps an open draft
           say(now, "");
           flash(t.trim() || "Done.");
           return;
@@ -109,7 +111,10 @@
         // Only the action's own refusals are text. A 403 page is HTML.
         var plain = (resp.headers.get("Content-Type") || "").indexOf("text/plain") === 0;
         var why = plain && t.trim() ? t.trim() : "ak dash refused this (status " + resp.status + ").";
-        if (d) why += " Your draft is kept. Cancel and open Revise again to edit the note as it is now.";
+        if (d && resp.status === 412 && drafts[id]) {
+          drafts[id].stale = true;
+          why += ". Your draft is kept. Press Revise to put it over the note as it is now, then Save.";
+        }
         say(now, why);
         document.dispatchEvent(new Event("ak:refetch"));
       });
@@ -134,7 +139,13 @@
     if (!r || !verb) return;
     var id = r.dataset.note, box = r.querySelector(".revise");
     if (verb === "revise") {
-      if (!drafts[id]) keep(box.querySelector("textarea"), id, r.dataset.hash);
+      var d = drafts[id];
+      if (!d) keep(box.querySelector("textarea"), id, r.dataset.hash);
+      else if (d.stale) {
+        d.hash = r.dataset.hash;
+        d.stale = false;
+        say(r, "");
+      }
       focused = id;
       apply();
       return;
@@ -143,6 +154,7 @@
       var ta = box.querySelector("textarea");
       ta.value = ta.defaultValue;
       delete drafts[id];
+      say(r, "");
       box.hidden = true;
       return;
     }

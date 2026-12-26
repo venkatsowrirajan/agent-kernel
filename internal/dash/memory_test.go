@@ -257,7 +257,7 @@ func TestMemoryStaleGuard(t *testing.T) {
 	for _, id := range []int64{a.ID, b.ID} {
 		for _, verb := range []string{VerbForget, VerbRevise, VerbConfirm} {
 			code, body := m.act(verb, id, hashOf(t, page, id), "new text")
-			if code != http.StatusConflict || body != "note "+strconv.FormatInt(id, 10)+" changed since you looked" {
+			if code != http.StatusPreconditionFailed || body != "note "+strconv.FormatInt(id, 10)+" changed since you looked" {
 				t.Errorf("%s on changed note %d: %d %q", verb, id, code, body)
 			}
 		}
