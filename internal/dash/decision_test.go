@@ -749,6 +749,8 @@ func TestCleanPRReviewReadsHigh(t *testing.T) {
 	clean := store.PRVerdict{Verdict: "approve", Risk: &store.PRRisk{Level: Low, Reason: "r"}}
 	fix := clean
 	fix.Findings = []store.PRFinding{{Severity: "should_fix"}}
+	ask := clean
+	ask.Findings = []store.PRFinding{{Severity: "ask_user"}}
 	changes := clean
 	changes.Verdict = "request_changes"
 	for _, c := range []struct {
@@ -760,6 +762,7 @@ func TestCleanPRReviewReadsHigh(t *testing.T) {
 		{"clean on the head", "h", &clean, High},
 		{"clean on an older head", "old", &clean, Medium},
 		{"a should_fix finding", "h", &fix, Medium},
+		{"an ask_user finding", "h", &ask, Medium},
 		{"request_changes", "h", &changes, Medium},
 	} {
 		f.exec(`DELETE FROM pr_verdicts`)
