@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
@@ -133,6 +134,25 @@ func queuedBlocker(q store.Q, l *store.Lane, now int64) (kind, text string, err 
 	}
 	if l.NotBefore > now {
 		return "backoff", fmt.Sprintf("retry in %s", age(l.NotBefore-now)), nil
+	}
+	if at, err := supervisor.Preparing(q, l.ID); err != nil || at != 0 {
+		return "slot", supervisor.PrepActivity(at, now), err
+	}
+	h, known, err := supervisor.ReadLaunchHold(q)
+	switch text := h.LaneText(l.ID); {
+	case err != nil:
+		return "", "", err
+	case text == "held: "+supervisor.Settling:
+		// Pacing, not a short host: it passes on its own within GateSettle.
+		return "slot", text, nil
+	case strings.HasPrefix(text, "held: "):
+		return "resources", text, nil
+	case strings.HasPrefix(text, "waiting for "):
+		return "slot", text, nil
+	case text != "":
+		return "slot", "waiting for a worker slot: " + text, nil
+	case known:
+		return "slot", "a worker slot is free; it starts on the next pass", nil
 	}
 	return "slot", "waiting for a worker slot", nil
 }

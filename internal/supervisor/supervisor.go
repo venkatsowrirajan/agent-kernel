@@ -41,6 +41,13 @@ type Config struct {
 	Backend   string // session backend name, recorded on each run
 
 	MaxLive int // lanes running at once
+	// Gate holds a launch back while the host is short of CPU, memory,
+	// disk or I/O, as long as at least one lane holds a slot. MaxLive stays
+	// the ceiling. The zero Gate holds nothing.
+	Gate Gate
+	// Resources samples the host for Gate, at most once a launch pass. nil
+	// reads /proc, and the filesystem holding Home's worktrees.
+	Resources ResourceReader
 	// PrepWait is how long one launch pass waits for worktrees being made
 	// before the tick moves on. A lane whose worktree isn't ready launches
 	// on a later tick.
@@ -217,6 +224,14 @@ type Supervisor struct {
 	// launch pass stops waiting for them.
 	preps     map[string]*prepJob
 	prepUntil time.Time
+	// lastHold is the launch hold last recorded; see noteLaunchHold.
+	lastHold *LaunchHold
+	// gate is this tick's sample of the host, read at most once a tick;
+	// see hostShort. Touched only by the tick.
+	gate tickGate
+	// lastStart is when the gate last let a lane launch or its checks
+	// start, in unix seconds; see GateSettle.
+	lastStart int64
 	// originChecks caches verified repo renames. Deliveries read it off the
 	// tick, so originMu guards it.
 	originMu     sync.Mutex
@@ -395,6 +410,12 @@ func Open(cfg Config) (*Supervisor, error) {
 	sv := &Supervisor{cfg: cfg, defaults: defaults, S: s, lock: lk, epoch: epoch, owner: claimOwner(o.PID, epoch, o.PIDStart),
 		checks: map[string]*checkJob{}, deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
 		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{}}
+	if sv.cfg.Resources == nil {
+		sv.cfg.Resources = NewProcResources(filepath.Join(cfg.Home, "worktrees"))
+	}
+	if sv.cfg.Gate.On() {
+		sv.cfg.Resources.Sample() // so the first tick has an I/O wait
+	}
 	sv.logf("leader epoch %d (pid %d)", epoch, o.PID)
 	// Publish the launch policy at once: the captain sees this leader from
 	// the lock on, and the version read below can take seconds.
@@ -634,6 +655,10 @@ func (sv *Supervisor) Tick() error {
 		return err
 	}
 	sv.syncBrokers(runs)
+	sv.gate = tickGate{}
+	if sv.cfg.Gate.On() {
+		sv.cfg.Resources.Sample()
+	}
 	if _, err := sv.S.FireDueTimers(sv.now()); err != nil {
 		return err
 	}

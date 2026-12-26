@@ -137,6 +137,11 @@ const (
 	BoardHerdrStatusMeta = "board_status_herdr"
 )
 
+// LaunchHoldMeta is "<epoch>:<json>", what the leader of that epoch found
+// on its last launch pass: the lanes holding a slot, the cap, and what held
+// a launch back on host resources. See supervisor.ReadLaunchHold.
+const LaunchHoldMeta = "launch_hold"
+
 // BoardCleanupMeta is set while removing the board's windows is owed after
 // the board was switched off: the captain sets it with the setting, and a
 // supervisor clears it once the removal succeeds. A new supervisor takes up
@@ -147,9 +152,9 @@ const (
 	BoardHerdrCleanupMeta = "board_cleanup_herdr"
 )
 
-// LeaderBoard reads what the current leader last said about the board under
-// key, BoardStatusMeta or BoardHerdrStatusMeta. known is false when there is
-// no leader or it said nothing.
+// LeaderBoard reads what the current leader last said under key, an
+// "<epoch>:<text>" record such as BoardStatusMeta, BoardHerdrStatusMeta or
+// LaunchHoldMeta. known is false when there is no leader or it said nothing.
 func LeaderBoard(q Q, key string) (status string, known bool, err error) {
 	l, err := CurrentLeader(q)
 	if errors.Is(err, ErrNotFound) {

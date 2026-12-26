@@ -578,7 +578,19 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 			return "the kernel is preparing the lane's worktree (a fetch and a checkout, which take minutes on a big repo). " +
 				"The lane holds a worker slot meanwhile and starts once it is ready; nothing to do."
 		}
-		return "waiting for a free worker slot; nothing to do."
+		switch {
+		case v.LaunchHold == "held: "+supervisor.Settling:
+			return v.LaunchHold + ", so the last start shows in the load before the next; nothing to do."
+		case strings.HasPrefix(v.LaunchHold, "held: "):
+			return v.LaunchHold + ", so the kernel starts no more workers until the host has room; nothing to do."
+		case strings.HasPrefix(v.LaunchHold, "waiting for "):
+			return "the lane is " + v.LaunchHold + ", and the kernel launches it then; nothing to do."
+		case v.LaunchHold != "":
+			return v.LaunchHold + "; the lane starts once a running lane ends. Nothing to do."
+		case v.LaunchKnown:
+			return "a worker slot is free; the supervisor starts the lane on its next pass. Nothing to do."
+		}
+		return "waiting for the supervisor to start it; nothing to do."
 	case lane.Running:
 		if strings.HasPrefix(v.Activity, "busy-stale") {
 			return "the worker has been silent a long time. show_lane gives a command to watch it; pause_lane or cancel_lane if it is stuck."
@@ -611,6 +623,14 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 			"once the PR merges it cleans up the worktree. steer_lane gives the worker a round with the user's instructions; " +
 			"follow_lane with off stops following."
 	case lane.Verifying:
+		if v.VerifyStep == supervisor.StepChecks && v.LaunchHold == "checks held: "+supervisor.Settling {
+			return "the worker finished; " + v.LaunchHold + ", so the last start shows in the load before the " +
+				"kernel starts the repo's checks; nothing to do. set_lane_checks changes or skips them."
+		}
+		if v.VerifyStep == supervisor.StepChecks && v.LaunchHold != "" {
+			return "the worker finished; " + v.LaunchHold + ", so the kernel starts the repo's checks once the host " +
+				"has room; nothing to do. set_lane_checks changes or skips them."
+		}
 		if v.VerifyStep == supervisor.StepChecks {
 			return "the worker finished; the kernel is running the repo's checks on its commits (show_lane has the log). " +
 				"If they fail, the worker gets the output and tries again. set_lane_checks changes or skips them."

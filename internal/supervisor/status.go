@@ -27,6 +27,14 @@ type LaneView struct {
 	// PrepSince is when a queued lane's worktree prep began, 0 if none is
 	// under way; see Preparing.
 	PrepSince int64
+	// LaunchHold is why a queued lane that is free to launch hasn't, as the
+	// leader's last launch pass found: "cap reached (20/20 live)" or "held:
+	// load 85.0 > 76.8". For a verifying lane it is why its checks haven't
+	// started: "checks held: load 85.0 > 76.8". It is "" when nothing holds
+	// the lane, or no leader said.
+	// LaunchKnown is whether the leader said.
+	LaunchHold  string
+	LaunchKnown bool
 	// ReasonByWorker is whether OutcomeReason is a worker's own blocked or
 	// fail note rather than the kernel's words.
 	ReasonByWorker bool
@@ -181,9 +189,18 @@ func StatusOf(q store.Q, now, busyStale int64, scope Scope) ([]LaneView, error) 
 }
 
 // NoteQueued shows what holds a queued lane: leftover processes that hold
-// its relaunch, or else its worktree being prepared. Status and show_lane
+// its relaunch, its worktree being prepared, or else the cap or the host's
+// resources, as the leader's last launch pass found. For a verifying lane
+// it shows the gate holding its checks back. Status and show_lane
 // both use it, so they agree.
 func (v *LaneView) NoteQueued(q store.Q, now int64) error {
+	if v.State == string(lane.Verifying) && v.VerifyStep == StepChecks {
+		h, _, err := ReadLaunchHold(q)
+		if v.LaunchHold = h.ChecksText(v.ID); v.LaunchHold != "" {
+			v.Activity = v.LaunchHold
+		}
+		return err
+	}
 	if v.State != string(lane.Queued) {
 		return nil
 	}
@@ -198,10 +215,24 @@ func (v *LaneView) NoteQueued(q store.Q, now int64) error {
 		}
 	}
 	at, err := Preparing(q, v.ID)
-	if err != nil || at == 0 {
+	if err != nil {
 		return err
 	}
-	v.PrepSince, v.Activity = at, PrepActivity(at, now)
+	if at != 0 {
+		v.PrepSince, v.Activity = at, PrepActivity(at, now)
+		return nil
+	}
+	if v.NotBefore > now {
+		return nil
+	}
+	h, known, err := ReadLaunchHold(q)
+	if err != nil {
+		return err
+	}
+	v.LaunchKnown = known
+	if v.LaunchHold = h.LaneText(v.ID); v.LaunchHold != "" {
+		v.Activity = v.LaunchHold
+	}
 	return nil
 }
 
