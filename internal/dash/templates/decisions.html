@@ -26,7 +26,7 @@
 <div class="sum">
  <div class="kind">{{.KindName}}{{with .AgeWord}} · {{.}}{{else}} ·{{end}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{if .KeepsWorking}} · the lane keeps working{{end}}</div>
  {{if eq .Risk.Level "neutral"}}<span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>
- {{- else}}<span class="bar risk"><span class="lbl">Risk</span><span class="seg {{segs .Risk false}}"><i></i><i></i><i></i></span><b>{{.Risk.Level}}</b></span>{{end}}
+ {{- else}}<span class="bar risk"><span class="lbl">{{.RiskName}}</span><span class="seg {{segs .Risk false}}"><i></i><i></i><i></i></span><b>{{.Risk.Level}}</b></span>{{end}}
  <h3 class="title" id="t-{{.N}}">{{.Title}}<button type="button" class="tog" hidden aria-expanded="true" aria-controls="x-{{.N}}"></button></h3>
  <div class="meta">{{if .Lane}}{{if eq .Kind "memory"}}from {{end}}<span class="lid">{{.Lane}}</span>{{end}}{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if and .L (ne .Kind "memory")}} · no PR{{end}}</div>
  {{with .PR}}<a class="btn go{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open PR<span class="sr"> {{$.PRName}}</span></a>{{end}}
@@ -36,8 +36,9 @@
  <div class="meta">{{with .L}}{{with .Harness}}{{.}} · {{end}}{{end}}{{.StateLine}}{{with .EventLine}} · {{.}}{{end}}{{with $read}}{{if .Text}} · <span class="read{{if .Stale}} stale{{end}}">{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{$.Ago .At}}</span>{{.After}}{{end}}</span>{{end}}{{end}}</div>
  <div class="bars">
   {{- if eq .Risk.Level "neutral"}}<span class="bar flat"><span class="lbl">Risk</span>{{.Risk.Why}}</span>
-  {{- else if not .SameBars}}{{template "bar" bar "Risk" .Risk false}}{{end}}
+  {{- else if or .ChangeRisk (not .SameBars)}}{{template "bar" bar .RiskName .Risk false}}{{end}}
   {{template "bar" bar "Confidence" .Confidence true}}</div>
+ {{- with .RiskReason}}<blockquote class="untrusted" data-who="AI review verdict">{{vis .}}</blockquote>{{end}}
  {{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
  {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
  {{- if .ReadOnly}}<p class="note">Its actions stay in chat.</p>{{end}}

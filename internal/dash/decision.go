@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -57,6 +58,12 @@ type Decision struct {
 	// MemoryRepo is the repo key a memory_budget card is about, "" for the
 	// user's notes.
 	MemoryRepo string
+	// ChangeRisk marks Risk as the PR change's risk, from its factory-reviewer
+	// verdict, rather than the riskiest option's.
+	ChangeRisk bool
+	// RiskReason is the reviewer's own reason for that risk, quoted apart
+	// from the kernel's bar reason.
+	RiskReason string
 }
 
 // Option is one choice on a card.
@@ -318,6 +325,12 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Input = InputSteer
 	}
 	d.Risk = cardRisk(d)
+	if v != nil && v.PRURL != "" && it.Event == nil && d.Kind != supervisor.AttnMergeReady {
+		d.Risk, d.ChangeRisk = changeRisk(pr), true
+		if d.Risk.Level != Unknown {
+			d.RiskReason = pr.review.Risk.Reason
+		}
+	}
 	return d, nil
 }
 
@@ -461,6 +474,17 @@ func cardRisk(d Decision) Bar {
 		opts = append(slices.Clip(opts), option(kernel(""), Action{Kind: kind}))
 	}
 	return highest(opts)
+}
+
+// changeRisk is a PR lane's change risk: the level of the factory-reviewer
+// verdict on its current head. Its reason is the reviewer's text, so the card
+// quotes it apart (RiskReason). Each option keeps its own action risk.
+func changeRisk(pr prRead) Bar {
+	if pr.review == nil || rank[pr.review.RiskLevel()] == 0 {
+		return Bar{Unknown, "not reviewed: no factory-reviewer review of the current head"}
+	}
+	return Bar{pr.review.RiskLevel(), "the factory-reviewer review of " + short(pr.head) + " rates the change " +
+		pr.review.RiskLevel()}
 }
 
 func option(label Text, a Action) Option {
@@ -666,6 +690,7 @@ type prRead struct {
 	// of merging: "yes", "no" or "" when the forge hasn't said.
 	ofHead    bool
 	mergeable string
+	review    *store.PRVerdict // the factory-reviewer verdict on head, nil for none
 }
 
 // headBar is the confidence the stored evidence gives v's current head, and
@@ -741,6 +766,16 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	}
 	e := evidenceOf(l, head, supervisor.ChecksPassed(l, plan, head))
 	e.pr, e.forge = l.PRURL != "", pr.forge
+	if _, _, n, err := devlane.ParsePRURL(l.PRURL); err == nil {
+		sv, err := supervisor.HeadVerdict(b.q, l.Repo, n, head)
+		if err != nil {
+			return Bar{}, pr, err
+		}
+		if sv != nil {
+			pr.review = &sv.Verdict
+		}
+	}
+	e.prReviewClean = pr.review != nil && pr.review.Clean()
 	e.checksFailed = !e.checked && !e.pr && failedOn == head
 	e.unread = e.pr && (pr.read == nil || pr.read.At == 0)
 	bar := e.bar()

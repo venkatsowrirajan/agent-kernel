@@ -213,6 +213,15 @@ func (c Card) PRName() string {
 	return "PR #" + n
 }
 
+// RiskName labels the card's risk bar: a PR change's risk, or the riskiest
+// option's.
+func (c Card) RiskName() string {
+	if c.ChangeRisk {
+		return "Change risk"
+	}
+	return "Risk"
+}
+
 // SameBars is a worker question's options, whose bars are all the same,
 // so the card shows them once and drops its own risk bar.
 func (c Card) SameBars() bool {
