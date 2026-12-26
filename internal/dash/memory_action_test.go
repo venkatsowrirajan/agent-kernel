@@ -116,6 +116,13 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		if code != http.StatusConflict || !strings.HasPrefix(body, want) || m.note(ws[0].ID).Status != memory.Archived {
 			t.Fatalf("confirm of a trimmed note: %d %q", code, body)
 		}
+		// The curate it kept archived the others too, and the reply says so.
+		for _, w := range ws[1:] {
+			line := fmt.Sprintf("Archived note %d (%s).", w.ID, m.note(w.ID).ArchiveReason)
+			if m.note(w.ID).Status != memory.Archived || !strings.Contains(body, line) {
+				t.Errorf("the reply %q doesn't say %q", body, line)
+			}
+		}
 		m.memPage()
 		var shown bool
 		for _, r := range m.srv.snapshot().Notes.Archived.Notes {

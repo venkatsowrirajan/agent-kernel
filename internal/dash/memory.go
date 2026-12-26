@@ -265,7 +265,13 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 			// curate and say so, or every later try would be refused too.
 			for _, c := range curated {
 				if c.ID == m.ID {
-					gone = fmt.Sprintf("note %d was archived just now (%s), so nothing else changed", id, c.ArchiveReason)
+					lines := []string{fmt.Sprintf("note %d was archived just now (%s).", id, c.ArchiveReason)}
+					for _, o := range curated {
+						if o.ID != m.ID {
+							lines = append(lines, fmt.Sprintf("Archived note %d (%s).", o.ID, o.ArchiveReason))
+						}
+					}
+					gone = strings.Join(lines, "\n")
 					return nil
 				}
 			}
