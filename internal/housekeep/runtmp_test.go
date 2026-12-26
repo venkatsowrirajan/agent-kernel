@@ -81,8 +81,15 @@ func TestRemoveRunTmpRefuses(t *testing.T) {
 		write(t, filepath.Join(d, "f"), 1)
 		os.Chmod(d, 0o700)
 	}
+	// A run tmp dir's name, in the right place, that links to another dir.
+	target := t.TempDir()
+	write(t, filepath.Join(target, "f"), 1)
+	link := filepath.Join(c, runTmpPrefix+"link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
 	for _, rec := range []string{"", "\n", c, victim, "precious", filepath.Join(other, "..", "precious"),
-		filepath.Join(c, runTmpPrefix+"x", "..", "precious"), other, nested, outside, "/", "/tmp"} {
+		filepath.Join(c, runTmpPrefix+"x", "..", "precious"), other, nested, outside, link, "/", "/tmp"} {
 		run := t.TempDir()
 		write(t, filepath.Join(run, RunTmp), 0)
 		os.WriteFile(filepath.Join(run, RunTmp), []byte(rec), 0o600)
@@ -91,7 +98,8 @@ func TestRemoveRunTmpRefuses(t *testing.T) {
 		}
 	}
 	if !exists(filepath.Join(victim, "f")) || !exists(filepath.Join(other, "f")) ||
-		!exists(filepath.Join(nested, "f")) || !exists(filepath.Join(outside, "f")) {
+		!exists(filepath.Join(nested, "f")) || !exists(filepath.Join(outside, "f")) ||
+		!exists(filepath.Join(target, "f")) || !exists(link) {
 		t.Fatal("removal reached a dir the kernel didn't make")
 	}
 }

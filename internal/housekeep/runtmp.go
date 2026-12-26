@@ -16,8 +16,9 @@ const runTmpPrefix = "ak-run-"
 
 // runTmpBases are the dirs a run's TMPDIR can go in, in order: the user's
 // cache dir when it is short enough for the sockets tests make there, then
-// /tmp, as the lane checks fall back. Not the kernel home, since dash live
-// tests refuse a home inside it.
+// /tmp, as the lane checks fall back. Not the kernel home, since
+// testenv.NewHome refuses a test home inside ~/.agent-kernel, so tests a
+// worker runs there would fail.
 func runTmpBases() []string {
 	var bases []string
 	if c, err := os.UserCacheDir(); err == nil && filepath.IsAbs(c) && len(filepath.Clean(c)) <= MaxScratch {

@@ -181,6 +181,8 @@ func TestRunTmpSweptOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// No run records this one, so only a sweep that globbed for run tmp dirs
+	// by name, not by record, would take it.
 	unrelated, err := os.MkdirTemp(filepath.Dir(left), "ak-run-")
 	if err != nil {
 		t.Fatal(err)
