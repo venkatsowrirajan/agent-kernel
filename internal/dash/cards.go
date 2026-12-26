@@ -88,19 +88,24 @@ func (s *Snapshot) Counts() Counts {
 var kindNames = map[string]string{
 	supervisor.AttnBlocked: "Blocked", supervisor.AttnStale: "Stale lane", supervisor.AttnSilent: "Worker gone quiet",
 	supervisor.AttnFollow: "Follow round stopped", supervisor.AttnDead: "Dead event",
-	supervisor.AttnJudge: "Judge verdict", supervisor.AttnUnread: "Unread message",
-	supervisor.AttnMergeReady: "PR green", supervisor.AttnReview: "Ready for review",
+	supervisor.AttnJudge: "Judge verdict", supervisor.AttnUnread: "Unread message", supervisor.AttnReview: "Ready for review",
 	"pr_reminder": "PR reminder", "pr_replies": "PR replies to approve", supervisor.AttnMerged: "PR merged",
 	supervisor.AttnPRClosed: "PR closed", supervisor.AttnCleanupRefused: "Cleanup refused",
 	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane",
 	KindMemory: "Memory note from a worker", KindSideFinding: "Side finding",
 }
 
-// KindName is what the card's kind line calls it. A merge_ready card reads
-// "PR green", since it shows no merge recommendation until the rule's
-// review facts exist.
+// KindName is what the card's kind line calls it. A merge_ready card says
+// "ready to merge" only when a clean PR review of its current head backs it.
+// Green CI alone isn't enough.
 func (c Card) KindName() string {
-	if c.Kind == supervisor.AttnQuestion {
+	switch c.Kind {
+	case supervisor.AttnMergeReady:
+		if c.reviewed() {
+			return "PR ready to merge"
+		}
+		return "PR green, no PR review on this head"
+	case supervisor.AttnQuestion:
 		if c.Question.Who == ByWorker {
 			return "Worker question"
 		}
@@ -110,6 +115,17 @@ func (c Card) KindName() string {
 		return n
 	}
 	return c.Kind
+}
+
+// reviewed reports whether the merge rule's "PR review" fact holds: a clean
+// PR review of the card's current head.
+func (c Card) reviewed() bool {
+	for _, f := range c.Facts {
+		if f.Name == "PR review" {
+			return f.Holds
+		}
+	}
+	return false
 }
 
 // AgeWord is what the age on the kind line counts: blocked on you, or the

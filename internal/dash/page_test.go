@@ -192,12 +192,13 @@ func TestDecisionsPage(t *testing.T) {
 
 	// The merge rule's facts: no recommendation until review-pr reviews are recorded.
 	for _, want := range []string{"PR review pending on 3f9c1e2", "CI is green on 3f9c1e2",
-		`<span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>`, "PR green ·"} {
+		`<span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>`,
+		"PR green, no PR review on this head ·"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("merge card lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `badge rec">recommended`) {
+	if strings.Contains(body, `badge rec">recommended`) || strings.Contains(body, "ready to merge") {
 		t.Error("a merge recommendation showed without its review facts")
 	}
 	// A verifying lane names its step.
@@ -228,6 +229,28 @@ func TestDecisionsPage(t *testing.T) {
 
 // While the forge works out mergeability, the merge card's CI fact still
 // holds and only the mergeable fact fails, saying the forge hasn't said.
+// TestMergeCardKindLine checks that green CI alone never reads "ready to
+// merge": only a clean PR review of the card's head earns it.
+func TestMergeCardKindLine(t *testing.T) {
+	facts := func(reviewed bool) []Fact {
+		return []Fact{{"PR review", reviewed, "PR review of 3f9c1e2"}, {"CI", true, "CI is green on 3f9c1e2"}}
+	}
+	for _, tc := range []struct {
+		name  string
+		facts []Fact
+		want  string
+	}{
+		{"green CI, no review", facts(false), "PR green, no PR review on this head"},
+		{"no facts at all", nil, "PR green, no PR review on this head"},
+		{"clean review of this head", facts(true), "PR ready to merge"},
+	} {
+		c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Facts: tc.facts}}
+		if got := c.KindName(); got != tc.want {
+			t.Errorf("%s: kind line %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestMergeCardMergeabilityUnknown(t *testing.T) {
 	r, f := demoRig(t, true)
 	l, err := store.GetLane(f.s.DB, "l493cdf")
