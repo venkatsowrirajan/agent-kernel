@@ -10,8 +10,8 @@ cmd/ak TestEndToEndHc
 internal/session TestHcLive
 
 # Need a headless Chrome (AK_TEST_CHROME or google-chrome on PATH). They skip
-# only where Chrome is missing outside CI. With CI=true, as on GitHub's
-# runners, which have google-chrome, a missing Chrome fails them instead.
+# only where Chrome is missing off GitHub Actions. With GITHUB_ACTIONS=true,
+# on runners that have google-chrome, a missing Chrome fails them instead.
 internal/dash TestMemoryScriptKeepsFocusOnlyIfHeld
 internal/dash TestMemoryScriptDraftKeepsItsGuard
 internal/dash TestMemoryScriptConfirmKeepsDraft

@@ -19,8 +19,9 @@ import (
 )
 
 // chrome finds a headless Chrome: AK_TEST_CHROME, else one on PATH.
-// GitHub's Ubuntu runners have google-chrome, so in CI a missing one fails
-// the test instead of skipping it, and memory.js stays covered there.
+// GitHub's Ubuntu runners have google-chrome, so on GitHub Actions a
+// missing one fails the test instead of skipping it, and memory.js stays
+// covered there. Other runners set CI too, without Chrome, so it skips there.
 func chrome(t *testing.T) string {
 	t.Helper()
 	if p := os.Getenv("AK_TEST_CHROME"); p != "" {
@@ -31,8 +32,8 @@ func chrome(t *testing.T) string {
 			return p
 		}
 	}
-	if os.Getenv("CI") == "true" {
-		t.Fatal("no headless Chrome in CI: put google-chrome on PATH or set AK_TEST_CHROME")
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		t.Fatal("no headless Chrome on GitHub Actions: put google-chrome on PATH or set AK_TEST_CHROME")
 	}
 	t.Skip("no headless Chrome: set AK_TEST_CHROME or put google-chrome on PATH")
 	return ""
