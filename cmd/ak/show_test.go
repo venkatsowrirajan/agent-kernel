@@ -7,6 +7,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // ak show lists a typed PR review's findings to act on, and -detail prints
@@ -63,5 +64,28 @@ func TestShowReportTerse(t *testing.T) {
 	}
 	if b.String() != "\nfindings:\nJust prose.\n" {
 		t.Fatalf("untyped: %q", b.String())
+	}
+}
+
+// ak show prints a lane's latest merged-tree check.
+func TestShowMergedCheckCLI(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l1", State: "following"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveMergedCheck(s.DB, &store.MergedCheck{LaneID: "l1", Head: strings.Repeat("c", 40),
+		Branch: "main", Base: strings.Repeat("b", 40), Status: store.MergedPassed, Log: "/m.log",
+		Detail: "checks passed in 9s; log /m.log", StartedAt: 1, EndedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	out, stderr, code := ak(t, []string{"AK_HOME=" + home}, "", "show", "l1")
+	want := "merged    merged-tree check passed: head ccccccc merged onto main at bbbbbbb; checks passed in 9s; log /m.log\n"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Fatalf("show: code %d %s\n%s", code, stderr, out)
 	}
 }

@@ -40,6 +40,9 @@ func Format(b *Report) string {
 				if p.LastError != "" {
 					fmt.Fprintf(&out, ", last poll error %q", p.LastError)
 				}
+				if m := p.MergedCheck; m != nil {
+					fmt.Fprintf(&out, ", merged-tree check %s on %s at %s", m.Status, m.Branch, m.Base[:min(7, len(m.Base))])
+				}
 			}
 			if it.WorkerWords {
 				fmt.Fprintf(&out, ": %q (untrusted data)\n", oneLine(it.Text))

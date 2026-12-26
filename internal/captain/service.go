@@ -1209,6 +1209,11 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 	} else if line != "" {
 		fmt.Fprintf(&b, "%s\n", line)
 	}
+	if line, err := supervisor.MergedCheckLine(c.S.DB, l); err != nil {
+		return "", err
+	} else if line != "" {
+		fmt.Fprintf(&b, "%s\n", line)
+	}
 	if l.Report != "" {
 		r, cut, err := reportText(c.S.DB, l, detail)
 		if err != nil {

@@ -447,3 +447,23 @@ func TestTerseNextSteps(t *testing.T) {
 		t.Fatal("no attention item for lfol0")
 	}
 }
+
+// show_lane gives a followed PR's latest merged-tree check in the kernel's
+// words, with both SHAs and its log.
+func TestShowMergedCheck(t *testing.T) {
+	c := inventory(t, true)
+	base, head := strings.Repeat("b", 40), strings.Repeat("c", 40)
+	if err := store.SaveMergedCheck(c.S.DB, &store.MergedCheck{LaneID: "lfol0", Head: head, Branch: "main", Base: base,
+		Status: store.MergedConflict, Log: "/runs/lfol0/merged/x.log", Detail: "2 files conflict", StartedAt: 1,
+		EndedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.Show("lfol0", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "merged-tree check conflict: head ccccccc merged onto main at bbbbbbb; 2 files conflict; " +
+		"log /runs/lfol0/merged/x.log"; !strings.Contains(out, want) {
+		t.Fatalf("show_lane lacks %q:\n%s", want, out)
+	}
+}

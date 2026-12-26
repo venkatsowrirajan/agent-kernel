@@ -102,6 +102,13 @@ func prRead(q store.Q, l *store.Lane, now int64) (*PRRead, bool, error) {
 		}
 		p.Verdict = verdictOf(v)
 	}
+	switch m, err := store.LaneMergedCheck(q, l.ID); {
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return nil, false, err
+	case m != nil && m.Head == st.Head:
+		p.MergedCheck = &MergedCheck{Status: m.Status, Head: m.Head, Branch: m.Branch, Base: m.Base, Log: m.Log,
+			Text: supervisor.MergedCheckText(m), At: m.EndedAt}
+	}
 	rc, err := devlane.LoadRepoConfig(q, l.Repo)
 	if err != nil {
 		return nil, false, err
