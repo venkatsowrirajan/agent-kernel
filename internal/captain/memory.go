@@ -612,6 +612,29 @@ func (c *Service) ReviseMemory(ids []int64, text, tier, until string) (string, e
 	return b.String(), nil
 }
 
+// RestoreMemory saves an archived note again under a new id, keeping its
+// source: a worker's note comes back unreviewed.
+func (c *Service) RestoreMemory(id int64) (string, error) {
+	var res memory.Result
+	err := c.memoryTx(func(tx *sql.Tx) (err error) {
+		res, err = memory.Restore(tx, c.now(), id)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	m := &res.Note
+	var b strings.Builder
+	fmt.Fprintf(&b, "restored #%d as #%d in %s (%s).\n", id, m.ID, scopeTitle(m), tags(m, c.now()))
+	writeArchived(&b, res.Archived)
+	if m.Status == memory.Unreviewed {
+		fmt.Fprintf(&b, "It is still a worker's note, so it reaches a brief only once %s confirms it.\n", c.tool("confirm_memory"))
+		return b.String(), nil
+	}
+	b.WriteString(reach(m))
+	return b.String(), nil
+}
+
 // laneMemory is the notes a lane's workers saved, cleaned and with those that
 // have aged out shown as archived, as the next memory call would leave them.
 func (c *Service) laneMemory(laneID string) ([]store.Memory, error) {

@@ -1787,6 +1787,8 @@ unreviewed until the user confirms them.
                             archive notes; nothing is deleted
   revise [-tier T] [-until TEXT] ID[,ID...] TEXT...
                             replace notes with one: correct one, or merge several
+  restore ID                save an archived note again under a new id; a
+                            worker's comes back unreviewed
 
 Tiers: pinned never ages (the default for user notes); aging is archived after
 90 days unconfirmed (the default for repo notes); perishable is for a fact that
@@ -1803,7 +1805,7 @@ within it. Only unreviewed notes are dropped over their own budget.
 // memoryFlags are the flags each memory command takes.
 var memoryFlags = map[string][]string{
 	"list": {"repo", "archived"}, "add": {"repo", "tier", "until"}, "confirm": {"tier"}, "forget": {"reason"},
-	"revise": {"tier", "until"},
+	"revise": {"tier", "until"}, "restore": {},
 }
 
 func memoryCmd(args []string) error {
@@ -1904,6 +1906,11 @@ func memoryCmd(args []string) error {
 		out, err = svc.ForgetMemory(ids, *reason)
 	case "revise":
 		out, err = svc.ReviseMemory(ids, text, *tier, *until)
+	case "restore":
+		if len(ids) != 1 {
+			return errors.New("usage: ak memory restore ID")
+		}
+		out, err = svc.RestoreMemory(ids[0])
 	}
 	if err != nil {
 		return err

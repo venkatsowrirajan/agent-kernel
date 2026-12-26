@@ -49,12 +49,16 @@ type req struct {
 	name, method, path string
 	host, origin       string // "" means the right one, "-" none
 	cookie, secret     string // "" means the right one, "-" none
+	form               url.Values
 }
 
 func (r *rig) do(q req) *httptest.ResponseRecorder {
 	r.t.Helper()
 	host := "127.0.0.1:" + strconv.Itoa(port)
-	hr := httptest.NewRequest(q.method, "http://"+host+q.path, nil)
+	hr := httptest.NewRequest(q.method, "http://"+host+q.path, strings.NewReader(q.form.Encode()))
+	if q.form != nil {
+		hr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	if q.host != "" {
 		hr.Host = q.host
 	}

@@ -1177,6 +1177,11 @@ func TestMemoryCLI(t *testing.T) {
 	run("archived #6 (replaced by #7)", "revise", "5,", "6", "Tests need Docker, locally and in CI.")
 	run("saved #8 in user memory (pinned)", "add", "--", "Pass", "-tier", "pinned", "to", "pin.")
 	run("- #8 (pinned) Pass -tier pinned to pin.", "list")
+
+	// Restore saves a forgotten note again under a new id, once.
+	run("restored #2 as #9 in memory for github.com/o/r (aging, last confirmed today).", "restore", "2")
+	fails("that text is already note #9", "restore", "2")
+	fails("usage: ak memory restore ID", "restore", "2", "9")
 }
 
 // A cut through a multi-byte character drops the partial bytes.

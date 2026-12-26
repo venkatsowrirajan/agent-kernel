@@ -1,0 +1,38 @@
+/* The Memory tab. Mobile first: each note is a card on a phone, and a
+   table row from 861 px. Every control is at least 44 px tall. */
+.mem h2{font-size:16px;margin:18px 0 8px}
+.mem .filter{display:flex;flex-wrap:wrap;gap:6px}
+.mem button{font:inherit;font-weight:600;border-radius:8px;padding:0 14px;border:1px solid #7c8597;background:var(--card);color:var(--ink);min-height:44px;cursor:pointer}
+.mem button.chip{font-weight:400;font-size:13px;border-radius:22px;padding:0 12px}
+.mem button.chip[aria-pressed=true]{border-color:var(--accent);background:#e8edfd;color:var(--accent);font-weight:600}
+.mem button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.mem button:disabled{color:var(--mute);background:#eef0f4;cursor:not-allowed}
+.mem .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mem .actions>button{flex:1 1 auto}
+.mem textarea{display:block;width:100%;min-height:88px;margin:6px 0;border:1px solid #7c8597;border-radius:8px;padding:8px;font:inherit}
+.mem blockquote.untrusted{margin:0;padding:8px 10px;background:var(--quote);border-left:3px solid #7c8597;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mem blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;margin-bottom:2px;white-space:normal}
+.mem td.note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.mem .tier{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:#eef0f4}
+.mem .tier.pin{background:#e8edfd;color:var(--accent)}
+.mem .flag.stale{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:#fdf8ec;color:#7a5500}
+.mem .lid{font-family:ui-monospace,Menlo,monospace}
+.mem .msg:empty{display:none}
+.mem .note{font-size:13px;color:var(--mute)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mem table.stack,.mem table.stack tbody,.mem table.stack tr,.mem table.stack td{display:block;width:100%}
+.mem table.stack tr:first-child{display:none}
+.mem table.stack tr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 4px;margin-bottom:8px}
+.mem table.stack td{padding:4px 8px;min-width:0}
+.mem table.stack td[data-label]::before{content:attr(data-label);display:block;font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase}
+
+@media (min-width:861px){
+ .mem table.stack{display:table;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+ .mem table.stack tbody{display:table-row-group}
+ .mem table.stack tr,.mem table.stack tr:first-child{display:table-row;border:0}
+ .mem table.stack td,.mem table.stack th{display:table-cell;width:auto;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+ .mem table.stack th{font-size:12px;color:var(--mute);text-transform:uppercase}
+ .mem table.stack td[data-label]::before{display:none}
+ .mem td.note-text{max-width:520px}
+ .mem .actions>button{flex:0 0 auto}
+}

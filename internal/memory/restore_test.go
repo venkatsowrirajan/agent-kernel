@@ -1,0 +1,111 @@
+package memory
+
+import (
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+func count(t *testing.T, s *store.Store) int {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM memory`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Forget archives, restore brings the text back under a new id, and
+// nothing is deleted.
+func TestRestoreUserNote(t *testing.T) {
+	s := open(t)
+	m := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "run race tests alone", Until: "PR 9 lands"}).Note
+	if _, err := Forget(s.DB, 200, []int64{m.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Restore(s.DB, 300, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := res.Note
+	if n.ID == m.ID || n.Status != Active || n.Source != FromUser || n.Text != m.Text || n.Tier != Perishable ||
+		n.Until != "PR 9 lands" || n.CreatedAt != 300 || n.ReinforcedAt != 300 {
+		t.Fatalf("restored = %+v", n)
+	}
+	if old := get(t, s, m.ID); old.Status != Archived {
+		t.Fatalf("the old note is %s, want it left archived", old.Status)
+	}
+	if count(t, s) != 2 {
+		t.Fatalf("%d notes, want the archived one and its restored copy", count(t, s))
+	}
+	// Restoring again finds the text live.
+	if _, err := Restore(s.DB, 301, m.ID); !IsRefused(err) {
+		t.Fatalf("second restore: %v", err)
+	}
+	refused(t, func() error { _, err := Restore(s.DB, 302, n.ID); return err }(), "isn't archived")
+	refused(t, func() error { _, err := Restore(s.DB, 302, 999); return err }(), "no note #999")
+	if count(t, s) != 2 {
+		t.Fatalf("a refused restore inserted a note")
+	}
+}
+
+// A restored worker note stays the worker's: unreviewed, with its lane and
+// the note it corrects, and out of briefs until the user confirms it.
+func TestRestoreKeepsWorkerSource(t *testing.T) {
+	s := open(t)
+	wrong := learned(t, s, 100, "tests need -p 1")
+	m := add(t, s, 110, Note{Scope: Repo, Repo: repo, Text: "tests run in parallel fine", Source: FromWorker,
+		LaneID: "l1", Corrects: wrong.ID}).Note
+	if _, err := Forget(s.DB, 120, []int64{m.ID}, "not sure"); err != nil {
+		t.Fatal(err)
+	}
+	// Add refuses a worker's copy of a rejected note; Restore is the user's word.
+	if _, err := Add(s.DB, 125, Note{Scope: Repo, Repo: repo, Text: m.Text, Source: FromWorker}); !IsRefused(err) {
+		t.Fatalf("worker re-add of a rejected note: %v", err)
+	}
+	res, err := Restore(s.DB, 130, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := res.Note
+	if n.Status != Unreviewed || n.Source != FromWorker || n.LaneID != "l1" || n.Corrects != wrong.ID || n.Tier != Aging {
+		t.Fatalf("restored = %+v", n)
+	}
+	set, err := Load(s.DB, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, shown, _ := set.Section(130); has(shown, n.ID) {
+		t.Fatalf("an unreviewed restored note reached the brief: %v", shown)
+	}
+	// Once the corrected note is gone, the restored copy names nothing.
+	if _, err := Forget(s.DB, 140, []int64{n.ID, wrong.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = Restore(s.DB, 150, n.ID); err != nil || res.Note.Corrects != 0 {
+		t.Fatalf("restore with an archived target: %+v, %v", res.Note, err)
+	}
+}
+
+// A worker's note the user pinned comes back aging, since only the user
+// pins, and a note archived for a secret can't come back.
+func TestRestoreRefusesWhatAddWould(t *testing.T) {
+	s := open(t)
+	m := learned(t, s, 100, "the deploy key lives in vault")
+	if _, err := Confirm(s.DB, 110, []int64{m.ID}, Pinned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Forget(s.DB, 120, []int64{m.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Restore(s.DB, 130, m.ID)
+	if err != nil || res.Note.Tier != Aging || res.Note.Status != Unreviewed {
+		t.Fatalf("restore of a pinned worker note: %+v, %v", res.Note, err)
+	}
+	leak := store.Memory{Scope: User, Text: "token ghp_" + "abcdefghijklmnopqrstuvwxyz0123", Norm: "x", Tier: Pinned,
+		Status: Archived, Source: FromUser, ArchiveReason: "holds a secret (a token or private key)"}
+	if err := store.InsertMemory(s.DB, &leak); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, func() error { _, err := Restore(s.DB, 140, leak.ID); return err }(), "secret")
+}

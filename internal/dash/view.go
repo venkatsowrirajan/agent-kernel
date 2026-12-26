@@ -13,12 +13,11 @@ import (
 // Tab is one tab in the header. Page names its template.
 type Tab struct{ Name, Path, Page string }
 
-// tabs are dashboard.md's tabs, in order. Memory renders a
-// placeholder until its phase lands.
+// tabs are dashboard.md's tabs, in order.
 var tabs = []Tab{
 	{"Decisions", "/", "decisions"},
 	{"Lanes", "/lanes", "lanes"},
-	{"Memory", "/memory", "later"},
+	{"Memory", "/memory", "memory"},
 	{"Admin", "/admin", "admin"},
 }
 
@@ -44,6 +43,7 @@ type View struct {
 	// when it does. Its banner turns lane and memory buttons off.
 	Schema string
 	Now    int64 // when the page rendered, the clock its ages count from
+	Write  bool  // whether memory actions can write
 }
 
 // Tick is what the status strip says of the supervisor.
@@ -98,7 +98,7 @@ func (s *Server) view(t *Tab) View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap,
-		Now: s.cfg.Now().Unix()}
+		Now: s.cfg.Now().Unix(), Write: s.cfg.Write != nil}
 	var se *store.SchemaGenError
 	switch {
 	case errors.As(s.live.err, &se):

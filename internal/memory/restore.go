@@ -1,0 +1,81 @@
+package memory
+
+import "github.com/venkatsowrirajan/agent-kernel/internal/store"
+
+// Restore saves an archived note's text again in its scope, with its tier
+// and until, under a new id. The old note stays archived. Unlike Add, it
+// keeps the note's source, lane and corrects: the user's note comes back
+// active, and a worker's comes back unreviewed and still the worker's, so it
+// reaches a brief only once the user confirms it. It is the user's word, so
+// a note they forgot or rejected may come back. A corrects that no longer
+// names a live note a worker may correct is dropped, as Add drops it.
+func Restore(q store.Q, now int64, id int64) (Result, error) {
+	var res Result
+	id, err := store.MemoryID(q, id)
+	if err != nil {
+		return res, err
+	}
+	old, err := store.GetMemory(q, id)
+	if err != nil {
+		return res, refuse("there is no note #%d", id)
+	}
+	if old.Status != Archived {
+		return res, refuse("note #%d isn't archived, so there is nothing to restore", id)
+	}
+	text, err := CheckText(old.Text)
+	if err != nil {
+		return res, err
+	}
+	until, err := CheckUntil(old.Until)
+	if err != nil {
+		return res, err
+	}
+	repo := old.Repo
+	if old.Scope == Repo {
+		if repo, err = store.MemoryRepo(q, repo); err != nil {
+			return res, err
+		}
+	}
+	status, source := Active, FromUser
+	if old.Source == FromWorker {
+		status, source = Unreviewed, FromWorker
+	}
+	tier := old.Tier
+	if tier == Pinned && source == FromWorker {
+		tier = Aging // the user pinned it once confirmed, and pinning is theirs to do again
+	}
+	tier, err = tierOf(old.Scope, tier, until, source)
+	if err != nil {
+		return res, err
+	}
+	corrects := old.Corrects
+	if corrects != 0 {
+		if c, err := store.GetMemory(q, corrects); err != nil || source != FromWorker || c.Status == Archived ||
+			c.Scope != old.Scope || c.Repo != repo || Protected(c) {
+			corrects = 0
+		}
+	}
+	norm := Normalize(text)
+	same, err := find(q, old.Scope, repo, norm, nil)
+	if err != nil {
+		return res, err
+	}
+	if same != nil {
+		return res, refuse("that text is already note #%d, so there is nothing to restore", same.ID)
+	}
+	before, err := sizes(q, old.Scope, repo)
+	if err != nil {
+		return res, err
+	}
+	m := store.Memory{Scope: old.Scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: status,
+		Source: source, LaneID: old.LaneID, Corrects: corrects, CreatedAt: now, ReinforcedAt: now}
+	if err := store.InsertMemory(q, &m); err != nil {
+		return res, err
+	}
+	if err := checkSize(&m); err != nil {
+		return res, err
+	}
+	res.Note = m
+	res.Archived, err = fit(q, now, m.Scope, m.Repo, []int64{m.ID}, before)
+	return res, err
+}

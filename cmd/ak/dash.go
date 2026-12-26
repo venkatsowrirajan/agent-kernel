@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/dash"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
@@ -60,6 +62,15 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
 		DB:     supervisor.DBPath(h),
+		// Memory actions open ak.db for writing per action, as ak memory does.
+		Write: func(f func(tx *sql.Tx) error) error {
+			s, err := store.Open(supervisor.DBPath(h))
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			return s.Tx(f)
+		},
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()

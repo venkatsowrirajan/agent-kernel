@@ -3,6 +3,7 @@ package dash
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"database/sql"
 	"embed"
 	"encoding/hex"
 	"fmt"
@@ -39,6 +40,9 @@ type Config struct {
 	// How often Run checks data_version, and the leader and the clock.
 	// Defaults: DataEvery and LeaderEvery.
 	DataEvery, LeaderEvery time.Duration
+	// Write runs f in one write transaction on ak.db, for the Memory tab's
+	// actions. Nil leaves the page read-only.
+	Write func(f func(tx *sql.Tx) error) error
 }
 
 // Server is the dashboard's HTTP side and its live state. It only reads:
@@ -199,7 +203,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.deny(w, "Actions need the page's script and the secret it got at login. Reload from the address ak dash printed.")
 			return
 		}
-		// No actions yet: they arrive with the Decisions tab's buttons.
+		if r.URL.Path == "/memory/act" {
+			s.memoryAction(w, r)
+			return
+		}
+		// Lane actions arrive with the Decisions tab's buttons.
 		http.NotFound(w, r)
 		return
 	}
