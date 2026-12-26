@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-kernel · Memory</title><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
+<body>
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live"><summary><span class="dot"></span><span class="sr">Status: live. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot"></span>Live · updated 3s ago</li>
+      <li><span class="dot"></span>Supervisor · last tick 2s ago</li>
+      <li class="plain">3 lanes moving</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
+  <span class="sr" role="status"></span>
+</header>
+
+<main id="main">
+<div class="head"><h1>Memory</h1>
+  <span class="aside budget">agent-kernel: 3,681 of 6,000 bytes</span></div>
+
+<section aria-labelledby="m-new">
+<h2 id="m-new">Unreviewed, from workers <span class="count quiet">1</span></h2>
+<div class="list">
+  <article class="card" id="note-65"><details><summary>
+    <span class="t note">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</span>
+    <span class="s">#65 · from lec22aa · 5m ago · worker's words</span></summary>
+    <div class="body">
+      <blockquote class="q" data-who="worker's words, in full">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
+      <dl class="kv">
+        <dt>Scope</dt><dd>agent-kernel</dd>
+        <dt>Source</dt><dd>lane lec22aa · cites <code>internal/store/store.go:178</code></dd>
+        <dt>Confirm</dt><dd>Risk medium. It puts a worker's words in every later brief in that repo.</dd>
+      </dl>
+      <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
+      <p class="small">The same note is a card under Housekeeping on Decisions.</p>
+    </div></details>
+    <div class="act"><button type="button" class="btn">Confirm…</button></div></article>
+</div></section>
+
+<section aria-labelledby="m-repo">
+<h2 id="m-repo">agent-kernel repo <span class="count quiet">3</span></h2>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t note">Inside an ak worker, run Go tests with the worker env cleared: env -u AK_LANE -u AK_RUN_DIR -u AK_TOKEN go test ./...</span>
+    <span class="s">#7 · aging · confirmed today · your words</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Source</dt><dd>your words · cites <code>cmd/ak/main_test.go:41</code></dd></dl>
+      <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t note">In a Copilot CLI worker, TMPDIR is long, so tmux tests fail with "File name too long". Use TMPDIR=$(mktemp -d /tmp/akt.XXXX).</span>
+    <span class="s">#62 · aging · confirmed today · your words</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Source</dt><dd>your words</dd></dl>
+      <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t note">Busy and activity hooks are best-effort and may be lost. Accepted terminal hooks always land.</span>
+    <span class="s warn"><span class="dot warn"></span>#51 · check it still holds · confirmed 32 days ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Source</dt><dd>your words · cites <code>internal/supervisor/hooks.go:88</code>, <span class="warn">file changed since</span></dd></dl>
+      <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div></div></details>
+    <div class="act"><button type="button" class="btn">Confirm</button></div></article>
+</div></section>
+
+<section aria-labelledby="m-cap">
+<h2 id="m-cap">Captain <span class="count quiet">1</span></h2>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t note">Merge only when review has no blockers, CI is green on head, threads are resolved and the body is crisp. Greptile approval isn't needed.</span>
+    <span class="s">#12 · pinned · your words</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Scope</dt><dd>Captain, drawn for the look only. It waits for a captain-memory design.</dd></dl>
+      <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div></div></details></article>
+</div></section>
+
+<details class="folded"><summary>Archived (2)</summary>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t note">The flaky upload test passes when GOMAXPROCS=1, so run it that way in CI.</span>
+    <span class="s">#38 · from l2bfefd · forgotten 3 days ago · worker's words</span></summary>
+    <div class="body"><p class="small">Restore is medium risk: it comes back unreviewed, still the worker's words, and stays out of briefs until you confirm it.</p></div></details>
+    <div class="act"><button type="button" class="btn">Restore</button></div></article>
+  <article class="card"><details><summary>
+    <span class="t note">Run the race tests on their own with -timeout 45m.</span>
+    <span class="s">#29 · you · forgotten 9 days ago</span></summary>
+    <div class="body"><p class="small">Restore is low risk: reversible, Forget archives it again.</p></div></details>
+    <div class="act"><button type="button" class="btn">Restore</button></div></article>
+</div>
+<p class="sum-note">Forget archives a note. Restore brings it back.</p>
+</details>
+</main>
+
+<footer>
+  <p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
+  <p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>
+</footer>
+</body></html>

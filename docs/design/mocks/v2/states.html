@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-kernel · States</title><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
+<body>
+<main id="main">
+<div class="head"><h1>States</h1><span class="aside small">Mock only: the header, banner and card states every page shares</span></div>
+
+<section aria-labelledby="s-live">
+<h2 id="s-live">Live, with the status panel open</h2>
+<p class="blurb">Tap the dot to see the stream, the supervisor's tick and how many lanes move. The dot takes the worst of the first two.</p>
+<div class="frame tall">
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live" open><summary><span class="dot"></span><span class="sr">Status: live. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot"></span>Live · updated 3s ago</li>
+      <li><span class="dot"></span>Supervisor · last tick 2s ago</li>
+      <li class="plain">3 lanes moving</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+</header>
+</div></section>
+
+<section aria-labelledby="s-off">
+<h2 id="s-off">Offline</h2>
+<p class="blurb">After 30 seconds with no ping. The dot goes hollow, a solid banner says so on every page, and every button is off until the stream comes back.</p>
+<div class="frame">
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live"><summary><span class="dot off"></span><span class="sr">Status: offline. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot off"></span><b>Offline</b> · updated 2m ago</li>
+      <li><span class="dot off"></span>Supervisor · tick age not judged while offline</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+</header>
+<div class="banner off"><div class="wrap"><b>Offline.</b> The page lost the dashboard 2 minutes ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div></div>
+<div class="list frame-list">
+  <article class="card"><details><summary>
+    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="s you">Waits on you · worker question · 2h</span></summary></details>
+    <div class="act"><button type="button" class="btn primary" disabled>Answer</button></div></article>
+</div>
+</div></section>
+
+<section aria-labelledby="s-slow">
+<h2 id="s-slow">Reconnecting, or the supervisor is stuck</h2>
+<p class="blurb">Amber dot, in the header only. Actions still queue, so there's no banner.</p>
+<div class="frame">
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live"><summary><span class="dot warn"></span><span class="sr">Status: reconnecting. Open for details</span></summary>
+    <ul class="panel">
+      <li class="warn"><span class="dot warn"></span>Reconnecting… · updated 9s ago</li>
+      <li><span class="dot"></span>Supervisor · last tick 2s ago</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+</header>
+</div>
+<p class="caption">Open, the stuck case reads: <span class="warn">Supervisor stuck · last tick 3m ago</span></p>
+</section>
+
+<section aria-labelledby="s-nosup">
+<h2 id="s-nosup">No supervisor runs</h2>
+<p class="blurb">Amber banner. Lane actions queue until one starts, and ages on Lanes say they stopped with it.</p>
+<div class="frame">
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live"><summary><span class="dot warn"></span><span class="sr">Status: no supervisor. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot"></span>Live · updated 1s ago</li>
+      <li class="warn"><span class="dot warn"></span>No supervisor · last tick 9m ago</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+</header>
+<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> You see the state it left 9 minutes ago. Lane actions queue until one starts. <a href="admin.html#supervisor">Supervisor</a></div></div>
+<div class="list frame-list">
+  <article class="card"><details open><summary>
+    <span class="t">Show cost from Claude transcripts</span>
+    <span class="s"><span class="who">worker</span>busy · hook 6s ago</span></summary>
+    <div class="body"><dl class="kv"><dt>Lane</dt><dd>l8be401 · agent-kernel · claude</dd><dt>State</dt><dd>running 24m when the supervisor stopped</dd></dl></div></details></article>
+</div>
+</div></section>
+
+<section aria-labelledby="s-schema">
+<h2 id="s-schema">Buttons off: schema or guards</h2>
+<div class="frame">
+<div class="banner off"><div class="wrap"><b>Lane and memory buttons are off.</b> The database is schema gen 6 and this ak is gen 7. Run <code>ak status</code> once to upgrade it.</div></div>
+</div>
+<div class="frame">
+<div class="banner off"><div class="wrap"><b>Lane buttons are off.</b> The running supervisor is from an older ak and hasn't written its guards. Restart it with this ak.</div></div>
+</div>
+<div class="frame">
+<div class="banner warn"><div class="wrap">This page couldn't refresh. It keeps trying.</div></div>
+</div>
+</section>
+
+<section aria-labelledby="s-empty">
+<h2 id="s-empty">Nothing waits on you</h2>
+<p class="blurb">The Decisions count shows only when it isn't zero.</p>
+<div class="frame">
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live"><summary><span class="dot"></span><span class="sr">Status: live. Open for details</span></summary>
+    <ul class="panel"><li><span class="dot"></span>Live · updated 1s ago</li><li><span class="dot"></span>Supervisor · last tick 1s ago</li></ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions</a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+</header>
+<div class="empty-page"><p><b>Nothing waits on you.</b></p><p class="small">Worker questions, failed lanes, PRs ready for you and notes to review show here as they come.</p></div>
+</div></section>
+
+<section aria-labelledby="s-act">
+<h2 id="s-act">A card after you act</h2>
+<div class="list">
+  <article class="card"><details open><summary>
+    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="s">Pending · you answered 1</span></summary>
+    <div class="body"><p class="state" role="status">Answer sent as event 21390. Waiting for the supervisor to apply it.</p></div></details>
+    <div class="act"><button type="button" class="btn primary" disabled>Answer</button></div></article>
+  <article class="card"><details open><summary>
+    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="s warn">Queued · no supervisor</span></summary>
+    <div class="body"><p class="state warn" role="status"><b>Queued</b> as event 21390. No supervisor runs, so it applies when one starts, as with the CLI.</p></div></details></article>
+  <article class="card"><details open><summary>
+    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="s you">Waits on you · not sent, the question changed</span></summary>
+    <div class="body"><p class="state warn" role="status"><b>Not sent.</b> Lane l532ed4's question 4410 is no longer open, and it now asks question 4417. Your text is kept. Pick again.</p></div></details>
+    <div class="act"><button type="button" class="btn primary">Answer</button></div></article>
+  <article class="card"><details open><summary>
+    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="s you">Waits on you · worker question · 2h</span></summary>
+    <div class="body"><p class="state off"><b>Buttons are off.</b> Answer in chat for now. Its actions stay in chat.</p></div></details>
+    <div class="act"><button type="button" class="btn primary" disabled>Answer</button></div></article>
+</div></section>
+</main>
+</body></html>

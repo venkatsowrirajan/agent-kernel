@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-kernel · Admin</title><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
+<body>
+<header class="top">
+  <span class="brand">agent-kernel</span>
+  <details class="live"><summary><span class="dot"></span><span class="sr">Status: live. Open for details</span></summary>
+    <ul class="panel">
+      <li><span class="dot"></span>Live · updated 3s ago</li>
+      <li><span class="dot"></span>Supervisor · last tick 2s ago</li>
+      <li class="plain">3 lanes moving</li>
+    </ul></details>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html" aria-current="page">Admin</a></nav>
+  <span class="sr" role="status"></span>
+</header>
+
+<main id="main">
+<div class="head"><h1>Admin</h1></div>
+<nav class="jumps" aria-label="On this page"><a class="chip" href="#supervisor">Supervisor</a><a class="chip" href="#workers">Workers 6</a><a class="chip" href="#failures">Failures 2</a><a class="chip" href="#outbox">Outbox 1 not finished</a></nav>
+
+<section id="supervisor" aria-labelledby="a-sup">
+<h2 id="a-sup">Supervisor</h2>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t">Running</span>
+    <span class="s"><span class="dot"></span>last tick 2s ago · epoch 41 · schema match</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Running</dt><dd>yes</dd>
+      <dt>Last tick</dt><dd>2s ago</dd>
+      <dt>Epoch</dt><dd>41 · started 3h 12m ago</dd>
+      <dt>Schema</dt><dd>gen 7 · this ak 7 · match</dd>
+      <dt>Dash guards</dt><dd>written · <code>41:1</code></dd>
+    </dl></div></details></article>
+</div></section>
+
+<section id="workers" aria-labelledby="a-wk">
+<h2 id="a-wk">Workers <span class="count quiet">6 live runs, 3 busy</span></h2>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t">Show cost from Claude transcripts</span>
+    <span class="s"><span class="dot"></span><span class="who">worker</span>busy · hook 6s ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l8be401 · agent-kernel · claude</dd><dt>Run</dt><dd>24m · phase live</dd>
+      <dt>Activity</dt><dd><span class="q" data-who="worker's words">Reading internal/supervisor/runs.go</span></dd></dl></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">PR review of Name tmux sockets per home</span>
+    <span class="s"><span class="dot"></span><span class="who">worker</span>busy · hook 11s ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l7f22e8 · serves l8a31f0 · agent-kernel · claude</dd><dt>Run</dt><dd>4m · phase live</dd>
+      <dt>Activity</dt><dd><span class="q" data-who="reviewer's words">Reading the diff of 7d01a9e against the brief</span></dd></dl></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">Judge for Split the ingest job by region</span>
+    <span class="s"><span class="dot"></span><span class="who">worker</span>busy · hook 3s ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>lb04e61 · serves l85e2a7 · mai-data-pipelines · claude</dd><dt>Run</dt><dd>2m · phase live</dd>
+      <dt>Activity</dt><dd>no activity yet</dd></dl></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">Backfill partition stats for March</span>
+    <span class="s"><span class="who">worker</span>declared wait, 18m left</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l61c3aa · mai-data-pipelines · codex</dd><dt>Run</dt><dd>1h 10m · phase live · not busy, hook 2m ago</dd>
+      <dt>Activity</dt><dd><span class="q" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</span></dd></dl></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">Trim the brief's memory section</span>
+    <span class="s warn"><span class="dot warn"></span><span class="who">kernel</span>idle 12m, nudge or park as stale next</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l9e0b2d · agent-kernel · copilot</dd><dt>Run</dt><dd>52m · phase live · <span class="warn">idle, hook 12m ago</span></dd>
+      <dt>Activity</dt><dd><span class="q" data-who="worker's words">Ran go test ./internal/brief/...</span></dd></dl></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">Page the lane timeline by 100 rows</span>
+    <span class="s"><span class="who">kernel</span>launching</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l6ad0e1 · agent-kernel · copilot</dd><dt>Run</dt><dd>8s · phase launching · no hook yet</dd>
+      <dt>Activity</dt><dd>no activity yet</dd></dl></div></details></article>
+</div></section>
+
+<section id="failures" aria-labelledby="a-fail">
+<h2 id="a-fail">Failures <span class="count quiet">2</span></h2>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t">Migrate the loader to Arrow</span>
+    <span class="s">Failed lane · checks failed 3 times · 40m ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l2d6e7f · mai-data-pipelines</dd>
+      <dt>Reason</dt><dd>the kernel stopped it: checks failed 3 times</dd></dl>
+      <blockquote class="q mono" data-who="tail of the last check">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
+FAIL	mai/loader	1.84s</blockquote></div></details>
+    <div class="act"><a class="btn quiet" href="decisions.html#failed:l2d6e7f:8812">Its card</a></div></article>
+  <article class="card" id="dead-16612"><details><summary>
+    <span class="t">Dead event 16612 · <code>kernel.checked</code></span>
+    <span class="s">Move CheckCommand out of Send · 3 attempts · 15m ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Lane</dt><dd>l1b7c35 · Move CheckCommand out of Send · agent-kernel</dd>
+      <dt>Event</dt><dd>16612 · <code>kernel.checked</code> · 3 attempts · 15m ago</dd></dl>
+      <blockquote class="q" data-who="error">database is locked (SQLITE_BUSY) after 2000 ms</blockquote></div></details>
+    <div class="act"><a class="btn quiet" href="decisions.html#dead:16612:1766562600">Its card</a></div></article>
+</div></section>
+
+<section id="outbox" aria-labelledby="a-out">
+<h2 id="a-out">Outbox <span class="count quiet">3 effects, 1 not finished</span></h2>
+<div class="list">
+  <article class="card"><details><summary>
+    <span class="t">thread_reply · l2bfefd</span>
+    <span class="s warn"><span class="dot warn"></span>intent 25m ago, may or may not have happened</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Effect</dt><dd>effect 902 · lane l2bfefd</dd>
+      <dt>State</dt><dd class="warn">intent 25m ago</dd>
+      <dt>Result</dt><dd>none recorded</dd></dl></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">pr_open · l493cdf</span>
+    <span class="s">done 1h ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Effect</dt><dd>effect 897 · lane l493cdf</dd>
+      <dt>State</dt><dd>done 1h ago</dd></dl>
+      <blockquote class="q" data-who="from the forge">https://github.com/venkatsowrirajan/agent-kernel/pull/279</blockquote></div></details></article>
+  <article class="card"><details><summary>
+    <span class="t">push · l493cdf</span>
+    <span class="s">done 1h ago</span></summary>
+    <div class="body"><dl class="kv">
+      <dt>Effect</dt><dd>effect 896 · lane l493cdf</dd>
+      <dt>State</dt><dd>done 1h ago</dd><dt>Result</dt><dd>pushed ak/l493cdf at 3f9c1e2</dd></dl></div></details></article>
+</div>
+<p class="sum-note">An effect left at intent may or may not have happened, so it never reads "failed".</p>
+
+<h2 class="next">Notifications <span class="count quiet">attention recorded, delivery unknown</span></h2>
+<ul class="list rows">
+  <li><span class="muted">l532ed4</span><span>question · Corpus Lens: rebase onto upstream ownership</span></li>
+  <li><span class="muted">l493cdf</span><span>merge_ready · Record which captain session drives the kernel</span></li>
+</ul>
+<p class="sum-note">The supervisor doesn't record whether the notifier delivered an attention item.</p>
+</section>
+</main>
+
+<footer>
+  <p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
+  <p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>
+</footer>
+</body></html>

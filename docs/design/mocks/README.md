@@ -9,6 +9,8 @@ Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a
 | [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Revised, pending re-approval |
 | [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Revised, pending re-approval |
 
+[v2/](v2/README.md) holds a lighter redesign of the same pages, with less on each card until you open it and light and dark themes. It's pending the user's approval, and these mocks stay until then.
+
 The user approved earlier versions of these mocks. This round rewrote each of them, so each needs approval again.
 
 Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css) or [memory.css](memory.css). No mock uses inline styles or inline script, since the real page's CSP allows styles and scripts from `'self'` only. The user dropped the map view, so there is no Map mock.
