@@ -184,6 +184,9 @@ func TestReviewerCredentialsNotLoaded(t *testing.T) {
 	if l.OutcomeReason != want {
 		t.Fatalf("reason %q", l.OutcomeReason)
 	}
+	if s := rr.Sent(); len(s) != 2 || s[0] != ReviewNudgeText || !strings.Contains(s[0], "wait_minutes") {
+		t.Fatalf("reviewer sent %q", s)
+	}
 }
 
 // Cancelling a lane in review stops its reviewer; turning review off moves on

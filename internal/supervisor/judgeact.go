@@ -370,7 +370,7 @@ func (s *idleSubject) stale(eventID int64) (string, func(tx *sql.Tx) error, erro
 }
 
 func (s *idleSubject) refuse(v *store.Verdict) (string, string, error) {
-	if (v.Action == "wait" || s.r.Nudges >= s.sv.cfg.MaxNudges) && s.r.JudgeLooks >= MaxJudgeLooks {
+	if (v.Action == "wait" || !s.sv.nudgesLeft(s.r)) && s.r.JudgeLooks >= MaxJudgeLooks {
 		return "rule 8", fmt.Sprintf("run %d has had %d extra looks", s.r.ID, s.r.JudgeLooks), nil
 	}
 	return "", "", nil
@@ -380,7 +380,7 @@ func (s *idleSubject) act(eventID int64, v *store.Verdict) (string, func(tx *sql
 	sv, l, r := s.sv, s.l, s.r
 	switch v.Action {
 	case "nudge":
-		if r.Nudges < sv.cfg.MaxNudges {
+		if sv.nudgesLeft(r) {
 			o, err := sv.idleLadder(eventID, l, r, s.hook, s.screen, s.saved)
 			return "the judge nudged: " + o.result, o.apply, err
 		}

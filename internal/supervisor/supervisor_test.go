@@ -1224,6 +1224,57 @@ func TestProgressResetsNudges(t *testing.T) {
 	}
 }
 
+// A worker that answers every nudge with a progress report, and does nothing
+// else, still parks once the run has had RunNudgeFactor*MaxNudges nudges.
+// One report declares a wait, which defers the next nudge but doesn't reset
+// the run's count.
+func TestProgressOnlyHitsRunNudgeBound(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	bound := RunNudgeFactor * e.sv.cfg.MaxNudges
+	idle := func() {
+		e.hook(r1, adapter.HookBusy)
+		e.hook(r1, adapter.HookIdle)
+		e.tick()
+		e.clk.Add(61)
+		e.tick()
+	}
+	for i := 1; i <= bound; i++ {
+		if i != 3 {
+			idle()
+		} // else the check after the declared wait sent this one
+		if s := r1.Sent(); len(s) != i {
+			t.Fatalf("nudge %d: sent %d", i, len(s))
+		}
+		e.want(id, "running")
+		d := worker.Declaration{Kind: worker.Progress, Note: "still on it"}
+		if i == 2 {
+			d.WaitMinutes = 5
+		}
+		e.declare(r1, d)
+		e.tick()
+		if i == 2 {
+			idle()
+			if s := r1.Sent(); len(s) != i {
+				t.Fatalf("nudged during the declared wait: sent %d", len(s))
+			}
+			e.clk.Add(300)
+			e.tick()
+		}
+	}
+	idle()
+	l := e.want(id, "parked/stale")
+	if alive(r1) || !strings.Contains(l.OutcomeReason, fmt.Sprintf("after %d nudges in this run", bound)) {
+		t.Fatalf("lane %+v alive=%v", l, alive(r1))
+	}
+	if s := r1.Sent(); len(s) != bound {
+		t.Fatalf("sent %d nudges, want %d", len(s), bound)
+	}
+}
+
 // The hooks fire even when Claude Code only shows "Not logged in", so the idle
 // check reads the screen and fails the lane instead of nudging into it.
 func TestIdleLoginScreenFails(t *testing.T) {
@@ -2135,7 +2186,7 @@ func TestReportLane(t *testing.T) {
 	e.tick()
 	e.clk.Add(61)
 	e.tick()
-	if s := r.Sent(); len(s) != 1 || s[0] != ReportNudgeText {
+	if s := r.Sent(); len(s) != 1 || s[0] != ReportNudgeText || !strings.Contains(s[0], "wait_minutes") {
 		t.Fatalf("sent %q", s)
 	}
 
