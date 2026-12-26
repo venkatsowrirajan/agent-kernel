@@ -97,7 +97,7 @@ type Ago struct {
 	Text string
 }
 
-func ago(now, at int64) *Ago { return &Ago{at, span(now - at)} }
+func since(now, at int64) *Ago { return &Ago{at, span(now - at)} }
 
 // WorkerRow is one live run.
 type WorkerRow struct {
@@ -186,7 +186,7 @@ func (v View) Admin() *Admin {
 		if lane.State(l.State) == lane.Failed {
 			why := failedReason(l)
 			a.Failed = append(a.Failed, FailedRow{Lane: l.ID, Title: printable(l.Title), Repo: repoName(l.Repo),
-				Reason: why, Label: quoteLabel(why.Who), Ago: ago(s.Now, l.UpdatedAt)})
+				Reason: why, Label: quoteLabel(why.Who), Ago: since(s.Now, l.UpdatedAt)})
 		}
 	}
 	dead := map[string]*store.Event{} // a dead event's key, less ":approved", to it
@@ -216,7 +216,7 @@ func (v View) Admin() *Admin {
 					// status, and the age reads after it.
 					state, result := replyState(lead)
 					r.State, r.Result, r.Warn, r.After = state+" · not finished for ", result, true, ""
-					r.Ago = ago(s.Now, e.UpdatedAt)
+					r.Ago = since(s.Now, e.UpdatedAt)
 				default:
 					r.Error = printable(ev.LastError)
 				}
@@ -239,16 +239,16 @@ func supervisorFacts(s *Snapshot, up bool, readErr string) ([]SupFact, bool) {
 	case hb == nil:
 		tick.Text = "unknown · this supervisor records no heartbeat, so it is never called stuck"
 	case !up:
-		tick.Ago, tick.After = ago(s.Now, hb.LastTick), " ago, as the last supervisor left it"
+		tick.Ago, tick.After = since(s.Now, hb.LastTick), " ago, as the last supervisor left it"
 	case hb.Stuck:
-		tick.Text, tick.Warn, tick.Ago, tick.After = "stuck · ", true, ago(s.Now, hb.LastTick), " ago"
+		tick.Text, tick.Warn, tick.Ago, tick.After = "stuck · ", true, since(s.Now, hb.LastTick), " ago"
 		if !hb.Ticked {
 			tick.After = " ago since it started, no tick yet"
 		}
 		degraded = true
 	default:
 		tick.Warn = hb.AgeSeconds > hb.Limit/2
-		tick.Ago, tick.After = ago(s.Now, hb.LastTick), " ago"
+		tick.Ago, tick.After = since(s.Now, hb.LastTick), " ago"
 		if !hb.Ticked {
 			tick.Text, tick.After = "started ", " ago, no tick yet"
 		}
@@ -256,7 +256,7 @@ func supervisorFacts(s *Snapshot, up bool, readErr string) ([]SupFact, bool) {
 	}
 	epoch := SupFact{Name: "Epoch", Text: "none recorded"}
 	if l := s.Admin.Leader; l != nil && up {
-		epoch = SupFact{Name: "Epoch", Text: fmt.Sprintf("%d · started ", l.Epoch), Ago: ago(s.Now, l.AcquiredAt), After: " ago"}
+		epoch = SupFact{Name: "Epoch", Text: fmt.Sprintf("%d · started ", l.Epoch), Ago: since(s.Now, l.AcquiredAt), After: " ago"}
 	} else if l != nil {
 		epoch.Text = fmt.Sprintf("%d, last recorded", l.Epoch)
 	}
@@ -272,14 +272,14 @@ func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 	r := l.Run
 	lead, note := supervisor.SplitActivity(r, l.Activity)
 	w := WorkerRow{Lane: l.ID, Title: printable(l.Title), Agent: r.Adapter, Repo: repoName(l.Repo), Phase: r.Phase,
-		Age: ago(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: Owes(l, s.Items, up)}
+		Age: since(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: Owes(l, s.Items, up)}
 	switch {
 	case r.LastHookAt == 0:
 		w.Busy = "no · no hook yet"
 	case r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity:
-		w.Busy, w.Hook = "busy · "+r.LastHook+" ", ago(s.Now, r.LastHookAt)
+		w.Busy, w.Hook = "busy · "+r.LastHook+" ", since(s.Now, r.LastHookAt)
 	default:
-		w.Busy, w.Hook = r.Busy+" · "+r.LastHook+" ", ago(s.Now, r.LastHookAt)
+		w.Busy, w.Hook = r.Busy+" · "+r.LastHook+" ", since(s.Now, r.LastHookAt)
 		w.Idle = r.Busy == adapter.HookIdle
 	}
 	return w
@@ -287,7 +287,7 @@ func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 
 func deadRow(s *Snapshot, it supervisor.AttentionItem, l *supervisor.LaneView) DeadRow {
 	ev := it.Event
-	d := DeadRow{ID: ev.ID, Type: ev.Type, Lane: ev.LaneID, Attempts: ev.Attempts, Ago: ago(s.Now, ev.DoneAt),
+	d := DeadRow{ID: ev.ID, Type: ev.Type, Lane: ev.LaneID, Attempts: ev.Attempts, Ago: since(s.Now, ev.DoneAt),
 		Error: printable(ev.LastError), Card: it.Key}
 	if l != nil {
 		d.Title, d.Repo = printable(l.Title), repoName(l.Repo)
@@ -312,7 +312,7 @@ func effectRow(s *Snapshot, e store.Effect) EffectRow {
 	case "intent", "posted":
 		// RunEffect records the intent first and finishes it only on
 		// success, so an old intent may or may not have happened.
-		r.State, r.Warn, r.Ago = "not finished for ", true, ago(s.Now, e.UpdatedAt)
+		r.State, r.Warn, r.Ago = "not finished for ", true, since(s.Now, e.UpdatedAt)
 		r.Result = "intent recorded, no result yet"
 		if e.Status == "posted" {
 			r.State, r.Result = "reply posted, resolve not finished for ", "reply posted"
@@ -321,10 +321,10 @@ func effectRow(s *Snapshot, e store.Effect) EffectRow {
 		r.State, r.Warn = "waits for your approval", true
 	case "approved":
 		// You approved it, and the kernel posts it on a later tick.
-		r.State, r.Warn, r.Ago = "approved, not posted for ", true, ago(s.Now, e.UpdatedAt)
+		r.State, r.Warn, r.Ago = "approved, not posted for ", true, since(s.Now, e.UpdatedAt)
 		r.Result = "approved, no reply posted yet"
 	default:
-		r.State, r.Ago, r.After = e.Status+" · ", ago(s.Now, e.UpdatedAt), " ago"
+		r.State, r.Ago, r.After = e.Status+" · ", since(s.Now, e.UpdatedAt), " ago"
 	}
 	if e.Kind == "thread_reply" && e.Status == "done" {
 		var p struct {

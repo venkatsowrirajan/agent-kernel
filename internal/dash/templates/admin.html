@@ -1,5 +1,5 @@
 {{define "age"}}{{with .}}<span class="age" data-at="{{.At}}">{{.Text}}</span>{{end}}{{end}}
-{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 <link rel="stylesheet" href="/static/admin.css">
 {{template "shell" .}}
 <main id="main" data-live>
