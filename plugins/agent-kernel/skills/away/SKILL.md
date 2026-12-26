@@ -19,12 +19,14 @@ Then tell the user, from the tool result, what away means:
 
 - Worker questions keep their lanes parked until the user answers. The one exception is a repo whose judge config gives `worker_question` a model tier: there the kernel's judge may answer with one of the worker's own options when it's confident and the question trips none of the kernel's safety keywords. Anything else waits for the user, with the judge's draft.
 - Lanes keep running and delivering PRs while a supervisor runs. `set_mode` starts one if none is running and setup checks pass; if the result says none is running, tell the user nothing runs until one starts.
-- The supervisor's notify command (`AK_NOTIFY_CMD`), if one is set, still runs for worker questions, failures and finished work. A worker that has gone silent is held for the catch-up. Without a notify command nothing reaches the user outside this chat.
+- The supervisor's notify command (`AK_NOTIFY_CMD`), if one is set, still runs for worker questions, failures and finished work. A worker that has gone silent is held for the catch-up. Away mode posts nothing in this chat either, so without a notify command nothing reaches the user until they return. Say that plainly.
 - Coming back gives a catch-up for the whole time away.
 
 If the result says the running supervisor is an older build, tell the user that its notify command still sends silent workers until the supervisor restarts, and ask before restarting it. The agent-kernel-setup skill says how to stop a running supervisor, and the next agent-kernel call starts a new one.
 
 While away, keep a watch running while lanes run: the background `ak attention -wait` the agent-kernel skill describes, or `wait_attention` without a background shell. Read the current mandate on each wake. Act only where its words clearly cover the case, never by analogy. Everything else waits for the user, including anything you're unsure of. The results of `needs_attention`, `wait_attention`, `list_lanes` and `catch_up` repeat the mandate in their `mode: away` line.
+
+Handle each wake silently. Nobody is reading the chat, and the return brief already records the actions, what waited and the mandate words. So on a wake, read the mandate, act where its words clearly cover the case (logged as below), restart the watch and post nothing. This overrides the usual rule to relay the watch's output. The one exception is a failure you hit yourself and can't log through the kernel, such as a refused tool call or a failed watch command: that may get one short line.
 
 Log each action with the exact sentence it relied on. Pass that quote as `mandate` to `answer_question`, `retry_lane`, `steer_lane`, `redrive_event` or `cleanup_lane`. Answers still need the user's words to answer that exact question. Cleanup still has its existing safety checks. The kernel saves the action and its command together and reports the command's actual status, so a queued or refused command is never reported as completed.
 

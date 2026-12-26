@@ -464,7 +464,7 @@ func (c *Service) Lanes(all bool) (string, error) {
 			closed++
 			continue
 		}
-		c.writeLane(&b, v)
+		c.writeLane(&b, v, false)
 	}
 	if len(views) == closed {
 		b.WriteString("no open lanes. submit_task starts one.\n")
@@ -475,7 +475,7 @@ func (c *Service) Lanes(all bool) (string, error) {
 	return b.String(), nil
 }
 
-func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView) {
+func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away bool) {
 	repo := filepath.Base(v.Repo)
 	if v.Pack == lane.KindReport {
 		repo += ", report"
@@ -509,8 +509,19 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView) {
 	}
 	c.writeLaneNotes(b, v.ID)
 	if g := c.guidance(v); g != "" {
-		fmt.Fprintf(b, "  next: %s\n", g)
+		fmt.Fprintf(b, "  next: %s\n", awayStep(g, away))
 	}
+}
+
+// awayStep turns a next step that involves the user into one that waits for
+// the return brief, so an away wake never tells the captain to ask or tell
+// the user in a chat nobody reads.
+func awayStep(step string, away bool) string {
+	if !away || !strings.Contains(strings.ToLower(step), "the user") {
+		return step
+	}
+	return "this needs the user, so it waits for the return brief unless the away mandate clearly covers it. " +
+		"Post nothing in chat."
 }
 
 func writeQuestion(b *strings.Builder, q store.Decision) {
@@ -753,7 +764,7 @@ func (c *Service) attention(note string) (string, error) {
 	var b strings.Builder
 	b.WriteString(note + "\n" + c.modeLine())
 	for _, it := range items {
-		c.writeItem(&b, it)
+		c.writeItem(&b, it, false)
 	}
 	if len(items) == 0 {
 		b.WriteString("nothing needs you right now.\n")
@@ -764,9 +775,9 @@ func (c *Service) attention(note string) (string, error) {
 	return b.String(), nil
 }
 
-func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem) {
+func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, away bool) {
 	if it.Memory != nil {
-		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, c.next(it))
+		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it), away))
 		return
 	}
 	if e := it.Event; e != nil {
@@ -774,7 +785,7 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem) {
 		if v := it.Lane; v != nil {
 			fmt.Fprintf(b, "\n  lane %s  %s  %q  (%s)", v.ID, stateOf(&v.Lane), v.Title, filepath.Base(v.Repo))
 		}
-		fmt.Fprintf(b, "\n  next: %s\n", c.next(it))
+		fmt.Fprintf(b, "\n  next: %s\n", awayStep(c.next(it), away))
 		return
 	}
 	if j := it.Judge; j != nil {
@@ -783,10 +794,10 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem) {
 		if j.Words != "" {
 			fmt.Fprintf(b, ", %s", forgeText(j.Words, "    "))
 		}
-		fmt.Fprintf(b, "\n  next: %s\n", c.next(it))
+		fmt.Fprintf(b, "\n  next: %s\n", awayStep(c.next(it), away))
 		return
 	}
-	c.writeLane(b, *it.Lane)
+	c.writeLane(b, *it.Lane, away)
 }
 
 func (c *Service) next(it supervisor.AttentionItem) string {
@@ -949,10 +960,19 @@ func (c *Service) newAttention(cursor int64) ([]supervisor.AttentionItem, int64,
 
 // FormatNew describes what a wait returned and what to do next.
 func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration) (string, error) {
+	p, err := store.GetPresence(c.S.DB)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	b.WriteString(c.modeLine())
 	for _, it := range items {
-		c.writeItem(&b, it)
+		c.writeItem(&b, it, p.Mode == store.Away)
+	}
+	if len(items) > 0 && p.Mode == store.Away {
+		b.WriteString("\nnext: while away, act only where the mandate clearly covers an item, post nothing in chat, " +
+			"and wait again to keep watching.\n")
+		return b.String(), nil
 	}
 	if len(items) > 0 {
 		b.WriteString("\nnext: act on each item above (ask the user where it needs them), then wait again to keep watching.\n")
@@ -965,10 +985,6 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	fmt.Fprintf(&b, "nothing new in %s.\n", waited)
 	// A lane can wait on one of these (a queued lane behind a slot whose dead
 	// event holds it), so say so rather than only "wait again".
-	p, err := store.GetPresence(c.S.DB)
-	if err != nil {
-		return "", err
-	}
 	shown, silent, budgets := 0, 0, 0
 	for _, it := range open {
 		switch {

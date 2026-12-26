@@ -928,6 +928,7 @@ func (c *Service) modeLine() string {
 		s += fmt.Sprintf("The user's away mandate, verbatim: %q. Act only where these words clearly cover the case, "+
 			"quote the covering sentence in mandate, and log every action. Everything else waits.", p.Instructions)
 	}
+	s += " Post nothing in chat on a watch wake: the return brief carries it."
 	if p.ExpectedReturn != "" {
 		s += fmt.Sprintf(" Expected return: %s.", p.ExpectedReturn)
 	}
@@ -1186,8 +1187,8 @@ func (c *Service) awayText() string {
 	case st == notifyOn:
 		b.WriteString("- The supervisor's notify command runs only for worker questions, failures and finished work.\n")
 	default:
-		b.WriteString("- The supervisor has no notify command (AK_NOTIFY_CMD), so nothing reaches the user outside " +
-			"this chat; there is no phone channel.\n")
+		b.WriteString("- The supervisor has no notify command (AK_NOTIFY_CMD), and away mode posts nothing in this " +
+			"chat, so nothing reaches the user until they return; say so plainly.\n")
 	}
 	if st != notifyNoLeader {
 		b.WriteString("- Lanes keep running and delivering as before.\n")
