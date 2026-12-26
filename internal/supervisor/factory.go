@@ -180,6 +180,11 @@ func (f *factory) Transition(q store.Q, l *store.Lane, from, to lane.State) erro
 			return err
 		}
 	}
+	if lane.Terminal(to) && !lane.Terminal(from) {
+		if err := f.sv.queuePRReviewEnd(q, l); err != nil {
+			return err
+		}
+	}
 	return f.sv.reviewEnded(q, l)
 }
 

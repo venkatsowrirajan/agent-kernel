@@ -1444,6 +1444,8 @@ func (sv *Supervisor) handleKernel(ev *store.Event) (outcome, error) {
 		return sv.taken(ev, l, st, ch, err)
 	case "kernel.pr_review":
 		return sv.prReview(ev)
+	case "kernel.pr_review_end":
+		return sv.prReviewEnd(ev)
 	case "kernel.decide":
 		return sv.decide(ev)
 	case "kernel.judged":

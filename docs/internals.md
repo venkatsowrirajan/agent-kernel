@@ -161,7 +161,7 @@ The kernel skips a head, with a `pr_review_skipped` audit row on the followed la
 
 The event's key is permanent, so a head the kernel skipped once is never reviewed automatically later, even after the reason goes away. `unreviewed_head` still shows it, and you can start a review by hand.
 
-A newer head closes the kernel's reviews of older heads still queued, running or parked. They end with no verdict, so no finding about an older head is reported against the new one. A finished review of an older head stays, naming the head it reviewed.
+A newer head closes the kernel's reviews of older heads still queued, running or parked. They end with no verdict, so no finding about an older head is reported against the new one. A finished review of an older head stays, naming the head it reviewed. A captain's report on the PR is never closed this way. When the followed lane ends, because its PR merged or closed or the lane was cancelled, a `kernel.pr_review_end` event closes the kernel's reviews of it that haven't finished in the same way.
 
 Idempotency: `follow_seen` keeps review and comment IDs, thread fingerprints from comment IDs and edit times, failing-check keys per head and conflicting heads. Pending rounds survive a restart without spending their tokens. Reply effects separate posting from resolution, so a failed resolve never requires posting again. A crash after a forge call checks the authenticated marker or resolved state before retrying. Round numbers never reset for reply identity. Cleanup retains its event key per lane and PR. A closed-unmerged cleanup's key also has the time the lane went `done` on the close, so a PR closed again after a reopen gets a new try.
 

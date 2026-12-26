@@ -176,6 +176,60 @@ func (sv *Supervisor) prReview(ev *store.Event) (outcome, error) {
 	})}, nil
 }
 
+// queuePRReviewEnd queues the close of the kernel's reviews of l's PR still
+// under way as l ends, since the PR they review merged or closed, or the
+// kernel stopped following it.
+func (sv *Supervisor) queuePRReviewEnd(q store.Q, l *store.Lane) error {
+	if l.Pack != lane.KindDev || l.PRURL == "" {
+		return nil
+	}
+	lanes, err := store.PRReportLanes(q)
+	if err != nil {
+		return err
+	}
+	for _, c := range lanes {
+		if c.PRReviewOf == l.ID && !lane.Terminal(lane.State(c.State)) {
+			_, _, err := store.InsertEvent(q, sv.now(), store.NewEvent{Source: "kernel", Type: "kernel.pr_review_end",
+				LaneID: l.ID, DedupKey: fmt.Sprintf("pr-review-end:%s:%d", l.ID, sv.now())})
+			return err
+		}
+	}
+	return nil
+}
+
+// prReviewEnd closes the kernel's reviews of an ended lane's PR that haven't
+// finished. A finished one stays.
+func (sv *Supervisor) prReviewEnd(ev *store.Event) (outcome, error) {
+	l, err := store.GetLane(sv.S.DB, ev.LaneID)
+	if errors.Is(err, store.ErrNotFound) {
+		return outcome{result: "the lane is gone"}, nil
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	if !lane.Terminal(lane.State(l.State)) {
+		return outcome{result: "lane " + l.ID + " is " + l.State + " again"}, nil
+	}
+	lanes, err := store.PRReportLanes(sv.S.DB)
+	if err != nil {
+		return outcome{}, err
+	}
+	var drops func(*sql.Tx) error
+	closed := 0
+	for i := range lanes {
+		c := &lanes[i]
+		if c.PRReviewOf != l.ID || lane.Terminal(lane.State(c.State)) {
+			continue
+		}
+		drop, err := sv.dropReview(ev.ID, c, "lane "+l.ID+" is "+l.State+": the kernel no longer follows the PR")
+		if err != nil {
+			return outcome{}, err
+		}
+		drops, closed = then(drops, drop), closed+1
+	}
+	return outcome{fmt.Sprintf("%d PR review(s) closed", closed), drops}, nil
+}
+
 // prNumber is the N of a PR URL ending /pull/N, or 0.
 func prNumber(url string) int {
 	i := strings.LastIndex(url, "/pull/")

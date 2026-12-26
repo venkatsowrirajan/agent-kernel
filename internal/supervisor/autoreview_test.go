@@ -3,6 +3,7 @@ package supervisor
 import (
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,8 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -106,14 +109,7 @@ func TestPRReviewEachHead(t *testing.T) {
 
 	// A fix round pushes a new head: its review starts and the old one,
 	// still running, closes without a verdict.
-	st := green(l, head)
-	st.Runs[0].Result = devlane.CIFail
-	ff.set(l.PRURL, st)
-	e.clk.Add(e.sv.cfg.FollowEvery)
-	e.forgeTick()
-	dev := e.runsOf(l.ID)
-	head2 := e.round(ff, l, dev[len(dev)-1], "fix.txt", "Fixed it.")
-	e.tick()
+	head2 := e.fixPush(ff, l, head, "fix.txt")
 	reports = e.prReports(l)
 	if len(reports) != 2 {
 		t.Fatalf("%d report lanes, want 2: %+v", len(reports), reports)
@@ -124,23 +120,6 @@ func TestPRReviewEachHead(t *testing.T) {
 	p2 := reports[1]
 	if p2.ID != l.ID+"-p2" || p2.StartAt != head2 || p2.PRReviewOf != l.ID || !strings.Contains(p2.Task, "first head") {
 		t.Fatalf("new review lane %+v", p2)
-	}
-
-	// Once a review has reported, the next head's review says so.
-	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'done', report = 'Looks fine.' WHERE id = ?`, p2.ID); err != nil {
-		t.Fatal(err)
-	}
-	st = green(l, head2)
-	st.Runs[0].Result = devlane.CIFail
-	ff.set(l.PRURL, st)
-	e.clk.Add(e.sv.cfg.FollowEvery)
-	e.forgeTick()
-	dev = e.runsOf(l.ID)
-	head3 := e.round(ff, l, dev[len(dev)-1], "fix2.txt", "Fixed it again.")
-	e.tick()
-	p3 := e.lane(l.ID + "-p3")
-	if p3.StartAt != head3 || !strings.Contains(p3.Task, "earlier head") {
-		t.Fatalf("third review lane %+v", p3)
 	}
 }
 
@@ -349,5 +328,175 @@ func TestPRReviewAdopted(t *testing.T) {
 	}
 	if got := git(t, e.lane(id+"-p1").Worktree, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("review worktree at %s, want %s", got, head)
+	}
+}
+
+// fixPush runs a fix round on lane l's PR that pushes a new head, as a
+// failing check at head starts one, and returns the new head.
+func (e *env) fixPush(ff *followForge, l *store.Lane, head, file string) string {
+	e.t.Helper()
+	st := green(l, head)
+	st.Runs[0].Result = devlane.CIFail
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	dev := e.runsOf(l.ID)
+	head2 := e.round(ff, l, dev[len(dev)-1], file, "Fixed it.")
+	e.tick()
+	return head2
+}
+
+// A review of an older head that closed before it reported doesn't make the
+// next head's review a re-review.
+func TestPRReviewClosedUnreportedIsNotEarlier(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.prReviewOn(true)
+	l, head, _ := e.following(ff)
+	p1 := l.ID + "-p1"
+	e.send(CmdCancel, p1, Command{})
+	e.tick()
+	e.send(CmdDiscard, p1, Command{})
+	if got := e.lane(p1); got.State != string(lane.Closed) || got.Report != "" {
+		t.Fatalf("%s is %s with report %q", p1, got.State, got.Report)
+	}
+	head2 := e.fixPush(ff, l, head, "fix.txt")
+	if p2 := e.lane(l.ID + "-p2"); p2.StartAt != head2 || !strings.Contains(p2.Task, "first head") {
+		t.Fatalf("review lane %+v", p2)
+	}
+}
+
+// A newer head closes only the kernel's own unfinished reviews: a finished
+// one and a captain's report on an older head stay.
+func TestPRReviewKeepsOthersOnNewHead(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.prReviewOn(true)
+	l, head, _ := e.following(ff)
+	p1 := l.ID + "-p1"
+	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'done', report = 'Looks fine.' WHERE id = ?`, p1); err != nil {
+		t.Fatal(err)
+	}
+	capt := &store.Lane{ID: "capt", Pack: lane.KindReport, Task: "review it", Repo: l.Repo, BaseBranch: l.BaseBranch,
+		Branch: "ak/capt", State: string(lane.Parked), Delivery: devlane.DeliverNone, PR: prNumber(l.PRURL),
+		StartAt: strings.Repeat("0", 40)}
+	if err := store.InsertLane(e.sv.S.DB, capt); err != nil {
+		t.Fatal(err)
+	}
+	head2 := e.fixPush(ff, l, head, "fix.txt")
+	if got := e.lane(p1).State; got != string(lane.Done) {
+		t.Fatalf("finished review %s is %s, want done", p1, got)
+	}
+	if got := e.lane("capt").State; got != string(lane.Parked) {
+		t.Fatalf("captain's report is %s, want parked", got)
+	}
+	if p2 := e.lane(l.ID + "-p2"); p2.StartAt != head2 || !strings.Contains(p2.Task, "earlier head") {
+		t.Fatalf("review lane %+v", p2)
+	}
+}
+
+// The kernel skips the review when the pinned pack has no factory-reviewer
+// or the harness can't load a pack.
+func TestPRReviewSkipsWithoutSkills(t *testing.T) {
+	for _, tc := range []struct {
+		name, why string
+		setup     func(e *env)
+	}{
+		{"no reviewer", "no skills pack with", func(e *env) {
+			url, _ := skillstest.Repo(e.t)
+			if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "good"); err != nil {
+				e.t.Fatal(err)
+			}
+			e.ad.Capability.LoadSkills = true
+		}},
+		{"no load", "can't load a skills pack", func(e *env) {
+			e.pinReviewPack()
+			e.ad.Capability.LoadSkills = false
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parallelForgeTest(t)
+			e, ff := newFollowEnv(t)
+			e.noReviewPack = true
+			e.prReviewOn(true)
+			tc.setup(e)
+			l, _, _ := e.following(ff)
+			if got := e.prReports(l); len(got) != 0 {
+				t.Fatalf("report lanes %+v", got)
+			}
+			if s := e.prSkips(l.ID); len(s) != 1 || !strings.Contains(s[0], tc.why) {
+				t.Fatalf("skips %q, want one with %q", s, tc.why)
+			}
+		})
+	}
+}
+
+// A kernel review still under way closes, with no verdict, once its PR
+// merges.
+func TestPRReviewEndsWithPR(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.prReviewOn(true)
+	l, head, _ := e.following(ff)
+	p1 := l.ID + "-p1"
+	if got := e.lane(p1).State; lane.Terminal(lane.State(got)) {
+		t.Fatalf("%s is %s before the merge", p1, got)
+	}
+	st := green(l, head)
+	st.State = "MERGED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.tick()
+	if got := e.lane(l.ID); !lane.Terminal(lane.State(got.State)) {
+		t.Fatalf("lane %s is %s after the merge", l.ID, got.State)
+	}
+	if got := e.lane(p1); got.State != string(lane.Closed) || got.Verdict != "" {
+		t.Fatalf("review %s is %s (verdict %q), want closed", p1, got.State, got.Verdict)
+	}
+}
+
+// A kernel review loads the pack's review.pr role when the pack has one.
+func TestPRReviewLoadsPRRole(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.noReviewPack = true
+	e.prReviewOn(true)
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	md := func(name string) string {
+		return "---\nname: " + name + "\ndescription: " + name + " it\n---\nDo it.\n"
+	}
+	for path, text := range map[string]string{
+		"registry.json": `{"schema": 1,
+  "skills": [{"name": "implement", "plugin": "factory-worker"}, {"name": "review", "plugin": "factory-reviewer"},
+    {"name": "review-pr", "plugin": "factory-reviewer"}],
+  "roles": {"dev": {"skills": ["implement"], "entry": {"dev": "implement"}}, "review": {"skills": ["review"]},
+    "review.pr": {"skills": ["review", "review-pr"]}}}`,
+		"skills/implement/SKILL.md": md("implement"), "skills/review/SKILL.md": md("review"),
+		"skills/review-pr/SKILL.md": md("review-pr"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, path), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "pack")
+	git(t, repo, "tag", "v1")
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, "file://"+repo, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	e.ad.Capability.LoadSkills = true
+	l, _, _ := e.following(ff)
+	runs := e.runsOf(l.ID + "-p1")
+	if len(runs) != 1 {
+		p1 := e.lane(l.ID + "-p1")
+		t.Fatalf("%d runs of the review: %s %q", len(runs), p1.State, p1.OutcomeReason)
+	}
+	if _, err := os.Stat(filepath.Join(runs[0].Spec.Skills, "skills", "review-pr", "SKILL.md")); err != nil {
+		t.Fatalf("review run loads no review-pr skill: %v", err)
 	}
 }
