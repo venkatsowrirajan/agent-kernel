@@ -54,6 +54,10 @@ func TestParsePRVerdict(t *testing.T) {
 	if v, err := ParsePRVerdict(crlf, vHead); v == nil || err != nil {
 		t.Fatalf("CRLF report: %v %v", v, err)
 	}
+	// The block can sit anywhere in the report, not only at its end.
+	if v, err := ParsePRVerdict(verdictBlock(goodVerdict("approve", "[]"))+"\nReview log follows.\n", vHead); v == nil || err != nil {
+		t.Fatalf("block before more prose: %v %v", v, err)
+	}
 	// request_changes with no finding is a review that couldn't finish clean.
 	if v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", "[]")), vHead); v == nil || err != nil || v.Clean() {
 		t.Fatalf("request_changes with no findings: %v %v", v, err)
@@ -69,7 +73,7 @@ func TestParsePRVerdict(t *testing.T) {
 		"wrong head":      {verdictBlock(good), vBase, "but the lane reviewed"},
 		"short head":      {verdictBlock(strings.Replace(good, vHead, vHead[:12], 1)), vHead, "full lowercase hex"},
 		"no kernel head":  {verdictBlock(good), "", "no recorded head"},
-		"two blocks":      {verdictBlock(good) + verdictBlock(good), vHead, "2 verdict blocks"},
+		"two blocks":      {verdictBlock(good) + verdictBlock(good), vHead, "2 verdict blocks; it must hold exactly one"},
 		"malformed":       {verdictBlock(`{"schema":1,"head_sha":`), vHead, "malformed"},
 		"unclosed fence":  {"```json review-verdict\n" + good, vHead, "never closes"},
 		"four-tick close": {"```json review-verdict\n" + good + "\n````\n", vHead, "never closes"},
@@ -106,8 +110,11 @@ func TestParsePRVerdict(t *testing.T) {
 			`[{"severity":"critical","where":"a.go","text":"x","confidence":90}]`)), vHead, "severity"},
 		"bad confidence": {verdictBlock(goodVerdict("request_changes",
 			`[{"severity":"nit","where":"a.go","text":"x","confidence":101}]`)), vHead, "confidence"},
-		"no findings": {verdictBlock(strings.Replace(good, `"findings":[],`, ``, 1)), vHead, "findings is missing"},
-		"no coverage": {verdictBlock(strings.Replace(good, `,"coverage":{"reviewed":["a.go"],"unreviewed":[]}`, ``, 1)), vHead, "coverage"},
+		"no findings":        {verdictBlock(strings.Replace(good, `"findings":[],`, ``, 1)), vHead, "findings is missing"},
+		"blank reviewed":     {verdictBlock(strings.Replace(good, `"reviewed":["a.go"]`, `"reviewed":["a.go"," "]`, 1)), vHead, "coverage reviewed entry 2 is blank"},
+		"null unreviewed":    {verdictBlock(strings.Replace(goodVerdict("request_changes", "[]"), `"unreviewed":[]`, `"unreviewed":[null]`, 1)), vHead, "coverage unreviewed entry 1 is blank"},
+		"approve unreviewed": {verdictBlock(strings.Replace(good, `"reviewed":["a.go"]`, `"reviewed":[]`, 1)), vHead, "approve needs at least one reviewed path"},
+		"no coverage":        {verdictBlock(strings.Replace(good, `,"coverage":{"reviewed":["a.go"],"unreviewed":[]}`, ``, 1)), vHead, "coverage"},
 		"approve should_fix": {verdictBlock(goodVerdict("approve",
 			`[{"severity":"should_fix","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
 		"approve ask_user": {verdictBlock(goodVerdict("approve",

@@ -31,8 +31,8 @@ var (
 	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// ParsePRVerdict finds the typed verdict block a PR review's report ends in
-// and parses it strictly. head is the PR head the kernel fetched for the
+// ParsePRVerdict finds the typed verdict block a PR review's report holds
+// and parses it strictly. The report holds exactly one block, anywhere. head is the PR head the kernel fetched for the
 // review: the report is the worker's text and untrusted, so the block's
 // head_sha only has to agree with it. It returns nil and no error when the
 // report has no block. A block opens with a line of exactly
@@ -48,7 +48,7 @@ func ParsePRVerdict(report, head string) (*store.PRVerdict, error) {
 		return nil, nil
 	case 1:
 	default:
-		return nil, fmt.Errorf("the report has %d verdict blocks; it must end in exactly one", len(blocks))
+		return nil, fmt.Errorf("the report has %d verdict blocks; it must hold exactly one", len(blocks))
 	}
 	raw := []byte(blocks[0])
 	// json.Unmarshal refuses trailing text, so this also holds the block to
@@ -108,6 +108,14 @@ func checkPRVerdict(v *store.PRVerdict) error {
 	case v.Coverage == nil || v.Coverage.Reviewed == nil || v.Coverage.Unreviewed == nil:
 		return errors.New("coverage needs reviewed and unreviewed lists")
 	}
+	for name, paths := range map[string][]string{"reviewed": v.Coverage.Reviewed, "unreviewed": v.Coverage.Unreviewed} {
+		for i, p := range paths {
+			// A null entry decodes as "".
+			if strings.TrimSpace(p) == "" {
+				return fmt.Errorf("coverage %s entry %d is blank", name, i+1)
+			}
+		}
+	}
 	for i, f := range v.Findings {
 		switch {
 		case !slices.Contains(prSeverities, f.Severity):
@@ -125,6 +133,9 @@ func checkPRVerdict(v *store.PRVerdict) error {
 	}
 	if v.Verdict == "approve" && len(v.Coverage.Unreviewed) > 0 {
 		return errors.New("approve can't leave paths unreviewed")
+	}
+	if v.Verdict == "approve" && len(v.Coverage.Reviewed) == 0 {
+		return errors.New("approve needs at least one reviewed path")
 	}
 	return nil
 }

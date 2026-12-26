@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -455,9 +456,13 @@ func TestReviewNeedsReviewerPack(t *testing.T) {
 		name, want string
 		caps       adapter.Caps
 		pin        bool
+		rotation   bool
 	}{
-		{"no pin", "no skills pack with factory-reviewer is pinned", skilled, false},
-		{"harness can't load", "harness stub can't load a skills pack", hooked, true},
+		{"no pin", "no skills pack with factory-reviewer is pinned", skilled, false, false},
+		{"harness can't load", "harness stub can't load a skills pack", hooked, true, false},
+		// On the rotation path the refusal is final too: a retry would be
+		// refused the same way and lose the reason.
+		{"rotation", "no skills pack with factory-reviewer is pinned", skilled, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			parallelForgeTest(t)
@@ -469,7 +474,13 @@ func TestReviewNeedsReviewerPack(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			id := e.submitReviewed("x")
+			var id string
+			if c.rotation {
+				e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewRounds: 4})
+				id = e.submit("x")
+			} else {
+				id = e.submitReviewed("x")
+			}
 			e.tick()
 			r := e.launches(1)
 			e.commit(r, "a.txt")
@@ -478,11 +489,40 @@ func TestReviewNeedsReviewerPack(t *testing.T) {
 			e.tick()
 			e.tick()
 			l := e.want(id, "failed")
-			if !strings.Contains(l.OutcomeReason, "review lanes run the factory-reviewer skills, but "+c.want) ||
-				len(e.ad.Launches()) != 1 {
+			want := "review could not finish: review lane " + id + "-r1 ended failed: " +
+				"review lanes run the factory-reviewer skills, but " + c.want
+			if !strings.HasPrefix(l.OutcomeReason, want) || len(e.ad.Launches()) != 1 {
 				t.Fatalf("lane %+v, %d launches", l, len(e.ad.Launches()))
 			}
 			e.want(id+"-r1", "closed")
+			if _, err := store.GetLane(e.sv.S.DB, id+"-r2"); err == nil {
+				t.Fatal("a second review lane started after the refusal")
+			}
 		})
+	}
+}
+
+// A review lane refuses when its pack's review role has no review skill, and
+// a relaunch whose first run had no pack says it needs a fresh review.
+func TestReviewPackMissingReasons(t *testing.T) {
+	a := &stub.Adapter{Capability: skilled}
+	pack := lanePack{version: "v1@0123456789abcdef"}
+	dir := t.TempDir()
+	if got := reviewPackMissing(a, pack, dir, false); !strings.HasPrefix(got, reviewPackLead+"the skills pack v1@0123456 "+
+		"has no review skill in its review role") {
+		t.Errorf("no review skill: %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "skills", "review"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "skills", "review", "SKILL.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := reviewPackMissing(a, pack, dir, false); got != "" {
+		t.Errorf("with the review skill: %q", got)
+	}
+	if got := reviewPackMissing(a, lanePack{}, "", true); !strings.HasPrefix(got, reviewPackLead+
+		"this review lane first ran without a skills pack and keeps none; it needs a fresh review") {
+		t.Errorf("packless relaunch: %q", got)
 	}
 }
