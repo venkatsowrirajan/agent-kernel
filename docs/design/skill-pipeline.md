@@ -638,7 +638,7 @@ Each item is one lane, under about 1,000 changed lines, with the test that must 
 
 ### 14.2 Kernel
 
-**K1. Land PR 308.** Entry skill per role and `lanes.skills_start`, at SchemaGen 9.
+**K1. Land PR 308.** Entry skill per role and `lanes.skills_start`, at SchemaGen 10.
 - Tests: those in PR 308.
 
 **K2. Roles at pin time.** Read `roles.*.entry`. Refuse an unknown `schema`, an entry naming a missing or non-invocable skill, or an unknown context. Record roles in the pin. PR 308's map is the fallback for a legacy pack.
