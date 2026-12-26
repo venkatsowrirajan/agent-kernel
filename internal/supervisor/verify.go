@@ -709,7 +709,9 @@ func (sv *Supervisor) startChecks() error {
 	}
 	// A lane's checks load the host like a worker, so the gate holds them
 	// back the same way, oldest lane first. They don't count toward the
-	// cap: the lane's worker has ended.
+	// cap: the lane's worker has ended. Lanes come in submit order, so
+	// those that ask in the same tick get check slots first come, first
+	// served.
 	busy := -1
 	for _, l := range lanes {
 		id := l.ID
@@ -764,9 +766,17 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 	job := &checkJob{round: l.VerifyRound, cancel: cancel, done: make(chan struct{})}
 	sv.checks[l.ID] = job
 	sv.logf("lane %s: running checks: %s", l.ID, p.Describe())
+	// In line now, under checksMu, so slots go in the order lanes asked.
+	var slot *slotTicket
+	if perr == nil && len(p.Missing) == 0 && len(p.Checks) > 0 {
+		slot = sv.checkSlots.join()
+	}
 	go func() {
 		defer close(job.done)
 		defer cancel()
+		if slot != nil {
+			defer sv.checkSlots.leave(slot)
+		}
 		out := checkedPayload{Round: l.VerifyRound, Head: head, Key: CheckKey(head, p.Checks)}
 		var err error
 		switch {
@@ -776,8 +786,12 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 			// A detected stack whose tool is missing fails the checks by name,
 			// instead of being skipped.
 			out.Result = p.Missing[0].Result(logPath)
+		case !sv.awaitCheckSlot(ctx, l, slot):
+			// Stopped while waiting, which the check below returns on.
 		default:
-			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, p.Checks, logPath, p.Timeout)
+			// The time limit starts here, so waiting for a slot doesn't use it.
+			cmds, note := laneCmds(ctx, l, head, p)
+			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, cmds, note, logPath, p.Timeout)
 		}
 		if ctx.Err() != nil {
 			return // stopped: the lane moved on, or the supervisor is closing
@@ -796,6 +810,59 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 			sv.checksMu.Unlock()
 		}
 	}()
+}
+
+// awaitCheckSlot waits until slot holds a check slot, and reports false if
+// ctx ends first. While it waits, l's activity says so. Checks with no
+// commands take no slot, and their nil slot needs no wait.
+func (sv *Supervisor) awaitCheckSlot(ctx context.Context, l *store.Lane, slot *slotTicket) bool {
+	if slot == nil {
+		return true
+	}
+	select {
+	case <-slot.ready:
+		return true
+	default:
+	}
+	sv.logf("lane %s: checks wait for a check slot (%d run at once)", l.ID, sv.cfg.MaxChecks)
+	if err := store.SetCheckWait(sv.S.DB, l.ID, l.VerifyRound); err != nil {
+		sv.logf("lane %s: recording the wait for a check slot: %v", l.ID, err)
+	}
+	defer func() {
+		if err := store.SetCheckWait(sv.S.DB, l.ID, 0); err != nil {
+			sv.logf("lane %s: clearing the wait for a check slot: %v", l.ID, err)
+		}
+	}()
+	select {
+	case <-slot.ready:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// laneCmds is which of p's checks l runs on head, and the note checks.log
+// starts with about those it skips: its test checks, when every path the
+// lane changes is a docs path.
+func laneCmds(ctx context.Context, l *store.Lane, head string, p devlane.Plan) ([]string, string) {
+	if len(p.DocsPaths) == 0 || len(p.TestChecks) == 0 {
+		return p.Checks, ""
+	}
+	files, err := devlane.ChangedPaths(ctx, l, head)
+	if err != nil {
+		return p.Checks, fmt.Sprintf("[could not list the changed paths, so every check runs: %v]\n\n", err)
+	}
+	skip := p.DocsSkip(files)
+	if len(skip) == 0 {
+		return p.Checks, ""
+	}
+	var cmds []string
+	for _, c := range p.Checks {
+		if !slices.Contains(skip, c) {
+			cmds = append(cmds, c)
+		}
+	}
+	return cmds, devlane.DocsSkipNote(files, skip)
 }
 
 // stopChecks stops lane id's checks, if any run, and waits for them to end,
@@ -827,6 +894,9 @@ func (sv *Supervisor) stopAllChecks() {
 func VerifyActivity(l *store.Lane) string {
 	switch l.VerifyStep {
 	case StepChecks:
+		if l.CheckWait != 0 && l.CheckWait == l.VerifyRound {
+			return "waiting for a check slot"
+		}
 		return "running checks"
 	case StepReview:
 		return "in review by lane " + l.ReviewLane

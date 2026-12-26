@@ -3,6 +3,7 @@ package captain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -29,6 +30,8 @@ type RepoChange struct {
 	ReplyAgeSeconds       *int64
 	DiffLimit             *int     // nil keeps it, 0 restores the default
 	DiffExclude           []string // nil keeps them, empty counts every path
+	DocsPaths             []string // nil keeps them, empty turns the docs-only skip off
+	TestChecks            []string // nil keeps them, empty clears them
 }
 
 // RepoChecks shows a repo's check settings, after applying ch. The settings
@@ -79,10 +82,17 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if err := devlane.ValidDiffExclude(ch.DiffExclude); err != nil {
 		return "", err
 	}
+	if err := devlane.ValidDocsPaths(ch.DocsPaths); err != nil {
+		return "", err
+	}
+	if err := devlane.ValidTestChecks(ch.TestChecks); err != nil {
+		return "", err
+	}
 	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 ||
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
-		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil
+		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
+		ch.DocsPaths != nil || ch.TestChecks != nil
 	var rc devlane.RepoConfig
 	if changed {
 		rc, err = devlane.UpdateRepoConfigChecked(s, now, root, func(rc *devlane.RepoConfig) error {
@@ -139,6 +149,12 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			if ch.DiffExclude != nil {
 				rc.DiffExclude = ch.DiffExclude
 			}
+			if ch.DocsPaths != nil {
+				rc.DocsPaths = ch.DocsPaths
+			}
+			if ch.TestChecks != nil {
+				rc.TestChecks = ch.TestChecks
+			}
 			return nil
 		})
 	} else {
@@ -172,6 +188,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		b.WriteString("  (detected in the repo checkout now; a lane looks again in its own worktree when it verifies)\n")
 	}
 	fmt.Fprintf(&b, "time limit: %s for all of one verification's checks\n", p.Timeout)
+	b.WriteString(docsSkipText(p))
 	if rc.ReviewOn() {
 		b.WriteString("review: on; a fresh worker reviews each lane's change after its checks pass\n")
 	} else {
@@ -204,4 +221,31 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		}
 	}
 	return b.String(), nil
+}
+
+// docsSkipText says which checks a lane changing only docs skips, under
+// the repo's plan p.
+func docsSkipText(p devlane.Plan) string {
+	if len(p.DocsPaths) == 0 || len(p.TestChecks) == 0 {
+		s := "docs-only skip: off; set docs_paths and test_checks to skip test checks on a change to docs only\n"
+		if len(p.DocsPaths) > 0 || len(p.TestChecks) > 0 {
+			s += fmt.Sprintf("  docs paths: %s; test checks: %s\n", listOr(p.DocsPaths), listOr(p.TestChecks))
+		}
+		return s
+	}
+	s := fmt.Sprintf("docs-only skip: a lane whose every changed path matches %s skips %s\n",
+		strings.Join(p.DocsPaths, ", "), strings.Join(p.TestChecks, "; "))
+	for _, c := range p.TestChecks {
+		if !slices.Contains(p.Checks, c) {
+			s += fmt.Sprintf("  warning: test check %q is not one of the checks a new lane runs, so it skips nothing\n", c)
+		}
+	}
+	return s
+}
+
+func listOr(l []string) string {
+	if len(l) == 0 {
+		return "none"
+	}
+	return strings.Join(l, "; ")
 }
