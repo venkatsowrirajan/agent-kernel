@@ -24,7 +24,8 @@ import (
 )
 
 // dashCmd serves the dashboard on a loopback address until interrupted. It
-// never writes ak.db, takes the leader lock or ticks.
+// never takes the leader lock or ticks. It writes ak.db only for a Memory
+// tab action, in one transaction per action.
 func dashCmd(args []string) error {
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +

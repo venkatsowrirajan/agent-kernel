@@ -394,3 +394,26 @@ func TestMemoryCSSSmallScreens(t *testing.T) {
 		t.Errorf("memory.css: %s changes display or visibility on hover", bad)
 	}
 }
+
+// Each group's header measures its notes against the budget that applies:
+// the environment's for your notes, and a repo's own memory_budget for its.
+func TestMemoryGroupBudgets(t *testing.T) {
+	t.Setenv(memory.EnvUserBudget, "7000")
+	m := newMemRig(t)
+	if err := store.InsertRepo(m.w.DB, &store.Repo{Name: "r", Path: "/src/r", Origin: "https://" + memRepo,
+		Config: `{"memory_budget":15000}`}); err != nil {
+		t.Fatal(err)
+	}
+	mine := m.add(memory.Note{Scope: memory.User, Text: "my note"})
+	theirs := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a repo note"})
+	page := m.memPage()
+	for _, c := range []struct {
+		n      store.Memory
+		budget string
+	}{{mine, "7000"}, {theirs, "15000"}} {
+		want := "· " + strconv.Itoa(memory.Size([]store.Memory{c.n})) + " of " + c.budget + " bytes"
+		if !strings.Contains(page, want) {
+			t.Errorf("no header says %q", want)
+		}
+	}
+}

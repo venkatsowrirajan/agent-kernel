@@ -80,6 +80,51 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 			t.Errorf("restore: %d %q, want it to name %q", code, body, want)
 		}
 	})
+	t.Run("restore over budget", func(t *testing.T) {
+		t.Setenv(memory.EnvRepoBudget, "2000")
+		m := newMemRig(t)
+		notes := m.fill(3, memory.FromUser)
+		w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9), Source: memory.FromWorker})
+		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID, w.ID}, ""); err != nil {
+			t.Fatal(err)
+		}
+		page := m.memPage()
+		code, body := m.act(VerbRestore, notes[2].ID, hashOf(t, page, notes[2].ID), "")
+		if code != http.StatusOK {
+			t.Fatalf("restore: %d %s", code, body)
+		}
+		over(t, m, "restore", body, notes[0].ID)
+		// A worker's note comes back unreviewed, outside the confirmed
+		// notes' budget, so its restore doesn't report them over.
+		page = m.memPage()
+		code, body = m.act(VerbRestore, w.ID, hashOf(t, page, w.ID), "")
+		if code != http.StatusOK || strings.Contains(body, "Every note is kept.") {
+			t.Errorf("restore of a worker's note: %d %q", code, body)
+		}
+	})
+	// The page doesn't model the unreviewed budget's trim, so an action's
+	// own curate can archive the note it targets. That curate is kept and
+	// the reply says so, so the next render shows the note archived and
+	// the user isn't stuck on "changed since you looked".
+	t.Run("trimmed target", func(t *testing.T) {
+		m := newMemRig(t)
+		ws := m.fill(3, memory.FromWorker)
+		t.Setenv(memory.EnvUnreviewedBudget, "1000")
+		page := m.memPage()
+		code, body := m.act(VerbConfirm, ws[0].ID, hashOf(t, page, ws[0].ID), "")
+		want := fmt.Sprintf("note %d was archived just now (unreviewed notes over their budget", ws[0].ID)
+		if code != http.StatusConflict || !strings.HasPrefix(body, want) || m.note(ws[0].ID).Status != memory.Archived {
+			t.Fatalf("confirm of a trimmed note: %d %q", code, body)
+		}
+		m.memPage()
+		var shown bool
+		for _, r := range m.srv.snapshot().Notes.Archived.Notes {
+			shown = shown || r.ID == ws[0].ID
+		}
+		if !shown {
+			t.Errorf("the next render doesn't show note %d archived", ws[0].ID)
+		}
+	})
 	t.Run("curate", func(t *testing.T) {
 		m := newMemRig(t)
 		p := m.add(memory.Note{Scope: memory.User, Text: "the build is red today", Until: "the build is green"})

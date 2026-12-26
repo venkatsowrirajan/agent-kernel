@@ -243,7 +243,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.cfg.Now().Unix()
 	var said []string
-	stale := false
+	stale, gone := false, ""
 	err = s.cfg.Write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
@@ -260,12 +260,24 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if noteHash(m) != hash {
+			// The page doesn't model the unreviewed budget's trim, so the
+			// curate above can archive the very note you acted on. Keep that
+			// curate and say so, or every later try would be refused too.
+			for _, c := range curated {
+				if c.ID == m.ID {
+					gone = fmt.Sprintf("note %d was archived just now (%s), so nothing else changed", id, c.ArchiveReason)
+					return nil
+				}
+			}
 			stale = true
 			return refusal(fmt.Sprintf("note %d changed since you looked", id))
 		}
 		said, err = runMemory(tx, now, verb, id, text, curated)
 		return err
 	})
+	if err == nil && gone != "" {
+		err = refusal(gone)
+	}
 	var rf refusal
 	switch {
 	case errors.As(err, &rf), memory.IsRefused(err):
@@ -361,9 +373,12 @@ func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string, curate
 		}
 		said = append(said, fmt.Sprintf("Restored note %d as note %d.", id, res.Note.ID))
 		if res.Note.Status == memory.Unreviewed {
+			// It doesn't count against the confirmed notes' budget yet.
 			said = append(said, "It's still a worker's note, so it reaches a brief only once you confirm it.")
+			archived(res.Dropped)
+		} else {
+			budget(res)
 		}
-		budget(res)
 	}
 	return said, nil
 }

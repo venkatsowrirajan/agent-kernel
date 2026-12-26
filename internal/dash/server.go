@@ -45,8 +45,9 @@ type Config struct {
 	Write func(f func(tx *sql.Tx) error) error
 }
 
-// Server is the dashboard's HTTP side and its live state. It only reads:
-// it never takes the leader lock, never opens a write handle and never ticks.
+// Server is the dashboard's HTTP side and its live state. It never takes
+// the leader lock or ticks, and its own handle only reads. A memory action
+// writes through Config.Write.
 type Server struct {
 	cfg  Config
 	addr *net.TCPAddr // where it listens
