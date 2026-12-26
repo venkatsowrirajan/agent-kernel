@@ -102,10 +102,17 @@ func leaks(text string) string {
 const zwsp = "\u200b" // breaks an @mention or closing keyword, reading the same
 
 // SanitizeReview defuses untrusted review text: no tag, forged marker,
-// encoded path, @mention or closing keyword gets through. It skips the
-// &amp; and &lt; it writes, so a second pass changes nothing.
+// encoded path, @mention or closing keyword gets through. Control
+// characters go first, so none splits a pattern, and it skips the &amp;
+// and &lt; it writes, so a second pass changes nothing.
 func SanitizeReview(s string) string {
-	s = htmlComment.ReplaceAllString(strings.ReplaceAll(s, "\r", ""), "")
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
+	s = htmlComment.ReplaceAllString(s, "")
 	s = entity.ReplaceAllStringFunc(s, func(m string) string {
 		if m == "&amp;" || m == "&lt;" {
 			return m
@@ -114,13 +121,7 @@ func SanitizeReview(s string) string {
 	})
 	s = tagOpen.ReplaceAllString(s, "&lt;$1")
 	s = mention.ReplaceAllString(s, "@"+zwsp+"$1")
-	s = closing.ReplaceAllString(s, "$1"+zwsp+"$2")
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, s)
+	return closing.ReplaceAllString(s, "$1"+zwsp+"$2")
 }
 
 // unclosedFence reports whether lines leave a code fence open.

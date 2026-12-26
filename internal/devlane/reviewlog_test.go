@@ -12,8 +12,6 @@ func entry(first string, rest ...string) string {
 	return ReviewLogStart + "\n" + strings.Join(append([]string{first}, rest...), "\n") + "\n" + ReviewLogEnd
 }
 
-func xs(n int) []string { return strings.Split(strings.Repeat("x", n), "") }
-
 const firstLine = "**Review at abc1234:** changes requested. Blocking 1, should-fix 2, nits 3."
 
 func TestParseReviewLog(t *testing.T) {
@@ -46,7 +44,7 @@ func TestParseReviewLog(t *testing.T) {
 		"bad count":      {entry("**Review at abc1234:** clean. Blocking one, should-fix 0, nits 0."), "first line"},
 		"bad sha":        {entry("**Review at main:** clean. Blocking 0, should-fix 0, nits 0."), "first line"},
 		"empty":          {entry(""), "empty"},
-		"too long":       {entry(firstLine, xs(10)...), "over the limit of 10"},
+		"too long":       {entry(firstLine, strings.Split(strings.Repeat("x", 10), "")...), "over the limit of 10"},
 		"too big":        {entry(firstLine, strings.Repeat("y ", MaxReviewBytes/2)), "bytes"},
 		"paths":          {entry(firstLine, "See ~/a.go."), "local path"},
 		"windows path":   {entry(firstLine, "See C:\\Users\\me\\a.go."), "local path"},
@@ -64,7 +62,7 @@ func TestParseReviewLog(t *testing.T) {
 		}
 	}
 	// Ten lines is the limit, not over it.
-	if _, err := ParseReviewLog(entry(firstLine, xs(9)...)); err != nil {
+	if _, err := ParseReviewLog(entry(firstLine, strings.Split(strings.Repeat("x", 9), "")...)); err != nil {
 		t.Fatalf("ten lines: %v", err)
 	}
 }
@@ -88,8 +86,13 @@ func TestParseReviewLogDefuses(t *testing.T) {
 			t.Errorf("entry lacks %q:\n%s", want, e.Text)
 		}
 	}
-	if tagOpen.MatchString(e.Text) || SanitizeReview(e.Text) != e.Text {
-		t.Fatalf("entry not defused, or changed on a second pass:\n%s", e.Text)
+	if tagOpen.MatchString(e.Text) {
+		t.Fatalf("entry not defused:\n%s", e.Text)
+	}
+	for _, x := range []string{e.Text, "<!\x01-- c -->", "<\x01!-- c -->", "<\x01img", "&\x01#47;", "@\x01alice", "Fixes #\x0112"} {
+		if once := SanitizeReview(x); SanitizeReview(once) != once || x == e.Text && once != x {
+			t.Errorf("%q: %q changes on a second pass", x, once)
+		}
 	}
 	for name, lines := range map[string][]string{"backticks": {"```go", "x"}, "tildes": {"~~~", "x"}, "short": {"````", "x", "```"}, "nbsp": {"```", "x", "```\u00a0"}} {
 		if _, err := ParseReviewLog(entry(firstLine, lines...)); err == nil || !strings.Contains(err.Error(), "unclosed code fence") {

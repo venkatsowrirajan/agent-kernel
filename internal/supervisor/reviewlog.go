@@ -22,8 +22,7 @@ type reviewLog struct {
 	Entry string `json:"entry"` // sanitized, so data even in ak.db
 }
 
-// queueReviewLog queues the copy of the review-log entry in findings, which
-// report lane l wrote about its PR, or records why there is none.
+// queueReviewLog queues the copy of report lane l's review-log entry.
 func (sv *Supervisor) queueReviewLog(tx *sql.Tx, l *store.Lane, runID, evID int64, findings string) error {
 	if l.Pack != lane.KindReport || l.PR <= 0 {
 		return nil
@@ -40,8 +39,7 @@ func (sv *Supervisor) queueReviewLog(tx *sql.Tx, l *store.Lane, runID, evID int6
 	return err
 }
 
-// reviewLogPR is the URL of PR n when a lane of l's repo delivered, follows
-// or adopted it, or why the kernel won't edit it.
+// reviewLogPR is PR n's URL if a lane of l's repo manages it, else why not.
 func reviewLogPR(q store.Q, l *store.Lane, n int) (url, why string, err error) {
 	err = q.QueryRow(`SELECT pr_url FROM lanes WHERE repo = ? AND id != ? AND pr_url LIKE ? ORDER BY updated_at DESC LIMIT 1`,
 		l.Repo, l.ID, fmt.Sprintf("%%/pull/%d", n)).Scan(&url)
@@ -51,8 +49,7 @@ func reviewLogPR(q store.Q, l *store.Lane, n int) (url, why string, err error) {
 	return url, "", err
 }
 
-// reviewLogEvent copies a queued review-log entry into the PR description,
-// off the tick, sharing the forge's rate-limit hold and write slots.
+// reviewLogEvent writes a queued entry off the tick, in the forge's slots.
 func (sv *Supervisor) reviewLogEvent(ev *store.Event) (outcome, error) {
 	job := sv.deliveries[ev.ID]
 	if job == nil {
@@ -90,11 +87,10 @@ func (sv *Supervisor) reviewLogEvent(ev *store.Event) (outcome, error) {
 		job = &deliverJob{lane: l.ID, forgeWrite: true, prURL: url, cancel: cancel, done: make(chan struct{})}
 		job.phase.Store(jobPushing)
 		sv.deliveries[ev.ID] = job
-		repo, id := l.Repo, l.ID
 		go func() {
 			defer close(job.done)
 			defer cancel()
-			job.res.note, job.res.err = writeReviewLog(ctx, f, repo, url, id, p)
+			job.res.note, job.res.err = writeReviewLog(ctx, f, l.Repo, url, l.ID, p)
 		}()
 		return outcome{}, errDelivering
 	}
@@ -106,20 +102,14 @@ func (sv *Supervisor) reviewLogEvent(ev *store.Event) (outcome, error) {
 	if job.res.err != nil {
 		return outcome{}, job.res.err
 	}
-	note := job.res.note
-	return outcome{"review log: " + note, func(tx *sql.Tx) error {
-		return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, AuditReviewLog, note)
+	return outcome{"review log: " + job.res.note, func(tx *sql.Tx) error {
+		return sv.auditLane(tx, ev.LaneID, ev.RunID, ev.ID, AuditReviewLog, job.res.note)
 	}}, nil
 }
 
-// writeReviewLog reads the PR's description fresh and writes back lane's
-// entry, replacing a shown review only with one of the PR's head or a
-// later head. It returns what it did.
+// writeReviewLog writes p.Entry, as queued, into the PR's fresh description,
+// replacing a shown review only with one of the PR's head or a later head.
 func writeReviewLog(ctx context.Context, f devlane.PRBodyEditor, repo, url, laneID string, p reviewLog) (string, error) {
-	e, err := devlane.ParseReviewLog(devlane.ReviewLogStart + "\n" + p.Entry + "\n" + devlane.ReviewLogEnd)
-	if err != nil {
-		return fmt.Sprintf("%s description not updated: %v", url, err), nil
-	}
 	pr, err := f.PRDescription(ctx, repo, url)
 	if err != nil {
 		return "", err
@@ -138,7 +128,7 @@ func writeReviewLog(ctx context.Context, f devlane.PRBodyEditor, repo, url, lane
 		return fmt.Sprintf("%s description not updated: %s is not the PR's head and not newer than the shown review of %s",
 			url, short(p.Head), short(shown.Head)), nil
 	}
-	body, _, err := devlane.UpsertReview(pr.Body, laneID, p.Head, e)
+	body, _, err := devlane.UpsertReview(pr.Body, laneID, p.Head, devlane.ReviewEntry{Head: p.Head, Text: p.Entry})
 	if err != nil {
 		return fmt.Sprintf("%s description not updated: %v", url, err), nil
 	}

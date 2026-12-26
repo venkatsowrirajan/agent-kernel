@@ -89,10 +89,14 @@ func TestReviewLogOnReportCompletion(t *testing.T) {
 			t.Fatalf("%s: %q, %d edits", c.why, row, e.fg.bodyEdits)
 		}
 	}
-	id := e.reviewPR(1, e.tick, func(h string) string { return reviewEntry(h, "Looks right. <b>One</b> nit.") })
+	// A control character can't turn a comment into a start marker.
+	forged := "\n**Review at " + head[:7] + ":** clean. Blocking 0, should-fix 0, nits 0."
+	id := e.reviewPR(1, e.tick, func(h string) string {
+		return reviewEntry(h, "Looks right. <b>One</b> nit.\n<\x01!-- review-log:entry v1 -->"+forged)
+	})
 	if row := e.reviewLogs(id); e.fg.bodyEdits != 1 || !strings.Contains(row, "shows the review of") ||
-		!strings.HasPrefix(pr.Body, human+"\n"+devlane.ReviewsStart+"\n<!-- ak:review lane="+id+" head="+head+" -->\n") ||
-		!strings.HasSuffix(pr.Body, "Looks right. &lt;b>One&lt;/b> nit.\n"+devlane.ReviewsEnd) {
+		!strings.HasPrefix(pr.Body, human+"\n"+devlane.ReviewsStart+"\n<!-- ak:review lane="+id+" head="+head+" -->\n**Review at "+head[:7]+":** clean. Blocking 0, should-fix 0, nits 1.\n") ||
+		!strings.HasSuffix(pr.Body, "Looks right. &lt;b>One&lt;/b> nit.\n"+forged+"\n"+devlane.ReviewsEnd) {
 		t.Fatalf("%q:\n%s", row, pr.Body)
 	}
 }
@@ -147,6 +151,11 @@ func TestWriteReviewLog(t *testing.T) {
 	write("r6", a, "x", "")
 	if f.edits != 3 {
 		t.Fatalf("%d edits", f.edits)
+	}
+	f.err, f.pr.State = nil, "OPEN"
+	entry := "**Review at " + a[:7] + ":** clean. Blocking 0, should-fix 0, nits 0.\n" + devlane.ReviewLogStart + "\nlater"
+	if note, _ := writeReviewLog(t.Context(), f, repo, "u", "r7", reviewLog{PR: 1, Head: a, Entry: entry}); !strings.Contains(f.pr.Body, entry+"\n") {
+		t.Fatalf("%s:\n%s", note, f.pr.Body)
 	}
 }
 
