@@ -534,11 +534,11 @@ func (c *Service) ForgetMemory(ids []int64, reason string) (string, error) {
 	}
 	var b strings.Builder
 	writeArchived(&b, gone)
-	shows := "list_memory with archived"
+	shows, restore := "list_memory with archived", "ak memory restore ID"
 	if c.CLI {
 		shows = "ak memory list -archived"
 	}
-	fmt.Fprintf(&b, "Later workers no longer see them. %s shows them; adding a note's text again saves it as a new note. Workers can't.\n", shows)
+	fmt.Fprintf(&b, "Later workers no longer see them. %s shows them; %s saves one again as a new note. Workers can't.\n", shows, restore)
 	return b.String(), nil
 }
 

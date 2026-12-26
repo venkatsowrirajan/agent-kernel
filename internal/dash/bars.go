@@ -43,6 +43,7 @@ const (
 	ActFail              = "fail"
 	ActRetry             = "retry"
 	ActConfirmWorkerNote = "confirm_worker_note"
+	ActReviseWorkerNote  = "revise_worker_note"
 
 	ActPause    = "pause"
 	ActResume   = "resume"
@@ -85,6 +86,7 @@ var riskTable = []struct {
 		ActFail:              "ends the lane as failed",
 		ActRetry:             "starts another full run",
 		ActConfirmWorkerNote: "puts a worker's words in every later brief in that repo",
+		ActReviseWorkerNote:  "saving it makes the worker's text an active note in every later brief in that repo",
 		ActRestoreWorkerNote: "puts a worker's words back on the path to every later brief in that repo",
 	}},
 	{Low, "reversible bookkeeping", map[string]string{

@@ -146,6 +146,29 @@ func ListMemory(q Q, f MemoryFilter) ([]Memory, error) {
 	return out, rows.Err()
 }
 
+// RecentArchivedMemory returns the n most recently archived notes, newest
+// first, and how many notes are archived in all.
+func RecentArchivedMemory(q Q, n int) ([]Memory, int, error) {
+	var total int
+	if err := q.QueryRow(`SELECT count(*) FROM memory WHERE status = 'archived'`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := q.Query(`SELECT `+memoryCols+` FROM memory WHERE status = 'archived' ORDER BY archived_at DESC, id DESC LIMIT ?`, n)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Memory
+	for rows.Next() {
+		m, err := scanMemory(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *m)
+	}
+	return out, total, rows.Err()
+}
+
 // MemoryRepos lists the repo keys that have notes, in order.
 func MemoryRepos(q Q) ([]string, error) {
 	rows, err := q.Query(`SELECT DISTINCT repo FROM memory WHERE scope = 'repo' ORDER BY repo`)

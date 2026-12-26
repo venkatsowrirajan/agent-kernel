@@ -19,6 +19,7 @@
 .mem .lid{font-family:ui-monospace,Menlo,monospace}
 .mem .msg:empty{display:none}
 .mem .note{font-size:13px;color:var(--mute)}
+#memflash{white-space:pre-line;max-width:1080px;margin:8px auto 0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .mem table.stack,.mem table.stack tbody,.mem table.stack tr,.mem table.stack td{display:block;width:100%}
 .mem table.stack tr:first-child{display:none}

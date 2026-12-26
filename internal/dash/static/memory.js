@@ -2,14 +2,21 @@
 //
 // Each action posts the note's id and the hash of its text, status and
 // tier as the page rendered them. The server refuses it when the note
-// changed since, and the page refetches. A refusal stays on its note
-// across refetches until the next action.
+// changed since, and the page refetches. What an action did, including any
+// notes it archived, shows in the flash above the notes. A refusal stays on
+// its note across refetches until the next action. A background refetch
+// replaces the notes, so an open Revise box, its draft and its focus are
+// put back after each one.
 (function () {
   "use strict";
-  var filter = "all", said = {};
+  var filter = "all", said = {}, drafts = {}, focused = null;
 
   function secret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
+  }
+
+  function row(id) {
+    return document.querySelector('#main tr[data-note="' + id + '"]');
   }
 
   function apply() {
@@ -28,60 +35,94 @@
     });
     main.querySelectorAll("button[data-verb]").forEach(function (b) { b.disabled = !on; });
     Object.keys(said).forEach(function (id) {
-      var m = main.querySelector('tr[data-note="' + id + '"] .msg');
-      if (m) m.textContent = said[id];
+      var r = row(id);
+      if (r) r.querySelector(".msg").textContent = said[id];
+    });
+    Object.keys(drafts).forEach(function (id) {
+      var r = row(id), box = r && r.querySelector(".revise");
+      if (!box) { delete drafts[id]; return; } // the note is gone
+      box.hidden = false;
+      var ta = box.querySelector("textarea");
+      ta.value = drafts[id];
+      if (focused === id) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
     });
   }
 
-  function say(row, text) {
-    said[row.dataset.note] = text;
-    row.querySelector(".msg").textContent = text;
+  function say(r, text) {
+    if (text) said[r.dataset.note] = text; else delete said[r.dataset.note];
+    r.querySelector(".msg").textContent = text;
   }
 
-  function send(row, verb) {
-    var body = new URLSearchParams();
+  function flash(text) {
+    var f = document.getElementById("memflash");
+    if (!f) return;
+    f.textContent = text;
+    f.hidden = !text;
+  }
+
+  function send(r, verb) {
+    var id = r.dataset.note, body = new URLSearchParams();
     body.set("verb", verb);
-    body.set("note", row.dataset.note);
-    body.set("hash", row.dataset.hash);
-    if (verb === "revise") body.set("text", row.querySelector("textarea").value);
-    var buttons = row.querySelectorAll("button[data-verb]");
+    body.set("note", id);
+    body.set("hash", r.dataset.hash);
+    if (verb === "revise") body.set("text", r.querySelector("textarea").value);
+    var buttons = r.querySelectorAll("button[data-verb]");
     buttons.forEach(function (b) { b.disabled = true; });
-    say(row, "Sending.");
-    fetch("/memory/act", { method: "POST", credentials: "same-origin", redirect: "manual",
-      headers: { "X-Ak-Dash": secret() || "" }, body: body }).then(function (r) {
-      if (r.type === "opaqueredirect" || r.ok) {
-        say(row, "Done. The page updates in a moment.");
-        return;
-      }
-      return r.text().then(function (t) {
-        say(row, t.trim() || "ak dash refused this (status " + r.status + ").");
-        buttons.forEach(function (b) { b.disabled = false; });
+    say(r, "Sending.");
+    fetch("/memory/act", { method: "POST", credentials: "same-origin",
+      headers: { "X-Ak-Dash": secret() || "" }, body: body }).then(function (resp) {
+      return resp.text().then(function (t) {
+        var now = row(id) || r; // a refetch may have replaced the row meanwhile
+        if (resp.ok) {
+          delete drafts[id];
+          say(now, "");
+          flash(t.trim() || "Done.");
+          return;
+        }
+        say(now, t.trim() || "ak dash refused this (status " + resp.status + ").");
         document.dispatchEvent(new Event("ak:refetch"));
       });
     }).catch(function () {
-      say(row, "ak dash couldn't be reached. Nothing changed.");
-      buttons.forEach(function (b) { b.disabled = false; });
-    });
+      say(row(id) || r, "ak dash couldn't be reached. Nothing changed.");
+    }).then(apply);
   }
 
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest && ev.target.closest("button");
-    if (!b || b.disabled || !document.getElementById("main").contains(b)) return;
+    var main = document.getElementById("main");
+    if (!b || b.disabled || !main || !main.contains(b)) return;
     if (b.classList.contains("chip")) {
       filter = b.dataset.filter;
       apply();
       return;
     }
-    var row = b.closest("tr[data-note]"), verb = b.dataset.verb;
-    if (!row || !verb) return;
-    var box = row.querySelector(".revise");
-    if (verb === "revise" || verb === "cancel") {
-      box.hidden = verb === "cancel";
-      if (!box.hidden) row.querySelector("textarea").focus();
+    var r = b.closest("tr[data-note]"), verb = b.dataset.verb;
+    if (!r || !verb) return;
+    var id = r.dataset.note, box = r.querySelector(".revise");
+    if (verb === "revise") {
+      drafts[id] = box.querySelector("textarea").value;
+      focused = id;
+      apply();
       return;
     }
-    delete said[row.dataset.note];
-    send(row, verb === "save" ? "revise" : verb);
+    if (verb === "cancel") {
+      delete drafts[id];
+      box.hidden = true;
+      return;
+    }
+    flash("");
+    send(r, verb === "save" ? "revise" : verb);
+  });
+  document.addEventListener("input", function (ev) {
+    var r = ev.target.closest && ev.target.closest("tr[data-note]");
+    if (r && ev.target.tagName === "TEXTAREA") drafts[r.dataset.note] = ev.target.value;
+  });
+  document.addEventListener("focusin", function (ev) {
+    var r = ev.target.closest && ev.target.closest("tr[data-note]");
+    focused = r && ev.target.tagName === "TEXTAREA" ? r.dataset.note : null;
   });
   document.addEventListener("ak:swapped", apply);
   apply();

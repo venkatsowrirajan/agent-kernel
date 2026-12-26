@@ -48,6 +48,7 @@ type MemoryRow struct {
 	Hash             string // the stale guard: text, status and tier
 	Actions          []NoteAction
 	Revise           bool // whether Revise is one of them
+	Unreviewed       bool // confirming it archives the note it corrects
 }
 
 // NoteAction is one button. Verb is what the page posts.
@@ -73,11 +74,19 @@ func noteHash(m *store.Memory) string {
 }
 
 func notesOf(q store.Q, now int64) (*Notes, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{})
+	ms, err := store.ListMemory(q, store.MemoryFilter{Statuses: []string{memory.Active, memory.Unreviewed}})
 	if err != nil {
 		return nil, err
 	}
-	var unrev, user, archived []store.Memory
+	// Only the newest archived notes show, so only they are read.
+	archived, total, err := store.RecentArchivedMemory(q, ArchivedShown)
+	if err != nil {
+		return nil, err
+	}
+	for i := range archived {
+		memory.Clean(&archived[i])
+	}
+	var unrev, user []store.Memory
 	repos := map[string][]store.Memory{}
 	for i := range ms {
 		m := ms[i]
@@ -88,8 +97,9 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			}
 		}
 		switch {
-		case m.Status == memory.Archived:
+		case m.Status == memory.Archived: // its time is up, and the next curate archives it
 			archived = append(archived, m)
+			total++
 		case m.Status == memory.Unreviewed:
 			unrev = append(unrev, m)
 		case m.Scope == memory.User:
@@ -98,7 +108,7 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			repos[m.Repo] = append(repos[m.Repo], m)
 		}
 	}
-	n := &Notes{ArchivedTotal: len(archived)}
+	n := &Notes{ArchivedTotal: total}
 	group := func(title, filter string, ms []store.Memory, budget int) {
 		if len(ms) == 0 {
 			return
@@ -148,8 +158,9 @@ func noteRow(m *store.Memory, now int64) MemoryRow {
 			act(VerbRestore, "Restore", ActRestoreNote)
 		}
 	case memory.Unreviewed:
+		r.Unreviewed = true
 		act(VerbConfirm, "Confirm", ActConfirmWorkerNote)
-		act(VerbRevise, "Revise", ActRevise)
+		act(VerbRevise, "Revise", ActReviseWorkerNote)
 		act(VerbForget, "Forget", ActForget)
 		r.Revise = true
 	default:
@@ -175,19 +186,21 @@ func daysAgo(now, t int64) string {
 	}
 }
 
-// staleNote is the guard's refusal.
-type staleNote struct{ id int64 }
+// refusal is the page's own refusal of an action, like the stale guard's.
+type refusal string
 
-func (e staleNote) Error() string { return fmt.Sprintf("note %d changed since you looked", e.id) }
+func (e refusal) Error() string { return string(e) }
 
 // MaxActionBody bounds a memory action's form: a revised note is at most
 // memory.MaxText bytes, escaped.
 const MaxActionBody = 16 << 10
 
 // memoryAction runs one memory call in one write transaction, behind the
-// stale guard. It answers 303 to the Memory tab, or 409 with the refusal.
-// Seam: phase 4's shared action helper will own the POST checks (done by
-// ServeHTTP) and the redirect; this keeps only what is memory's own.
+// stale guard. It answers 200 with what the call did, including any notes
+// it archived to keep a scope in budget or because a confirmed note
+// corrects them, or 409 with the refusal. The stream then refreshes the
+// page. Seam: phase 4's shared action helper will own the POST checks
+// (done by ServeHTTP); this keeps only what is memory's own.
 func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Write == nil {
 		http.Error(w, "this ak dash can't change notes", http.StatusServiceUnavailable)
@@ -211,7 +224,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.cfg.Now().Unix()
-	at := id
+	var said []string
 	err = s.cfg.Write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
@@ -221,40 +234,99 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 		}
 		m, err := store.GetMemory(tx, id)
 		if errors.Is(err, store.ErrNotFound) {
-			return staleNote{id}
+			return refusal(fmt.Sprintf("there is no note %d", id))
 		}
 		if err != nil {
 			return err
 		}
 		if noteHash(m) != hash {
-			return staleNote{id}
+			return refusal(fmt.Sprintf("note %d changed since you looked", id))
 		}
-		ids := []int64{id}
-		switch verb {
-		case VerbConfirm:
-			_, err = memory.Confirm(tx, now, ids, "")
-		case VerbForget:
-			_, err = memory.Forget(tx, now, ids, "")
-		case VerbRevise:
-			var res memory.Result
-			res, err = memory.Revise(tx, now, ids, text, "", "")
-			at = res.Note.ID
-		case VerbRestore:
-			var res memory.Result
-			res, err = memory.Restore(tx, now, id)
-			at = res.Note.ID
-		}
+		said, err = runMemory(tx, now, verb, id, text)
 		return err
 	})
-	var sn staleNote
+	var rf refusal
 	switch {
-	case errors.As(err, &sn), memory.IsRefused(err):
+	case errors.As(err, &rf), memory.IsRefused(err):
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
 		fmt.Fprint(w, err.Error())
 	case err != nil:
 		http.Error(w, "ak dash couldn't change the note: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
 	default:
-		http.Redirect(w, r, "/memory#note-"+strconv.FormatInt(at, 10), http.StatusSeeOther)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, strings.Join(said, "\n"))
 	}
+}
+
+// runMemory makes one memory call and says what it did, as the CLI's
+// replies do.
+func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string) ([]string, error) {
+	var said []string
+	archived := func(ms []store.Memory) {
+		for _, m := range ms {
+			said = append(said, fmt.Sprintf("Archived note %d (%s).", m.ID, m.ArchiveReason))
+		}
+	}
+	// A confirmed correction archives the note it names, unless that one
+	// is protected. Then both stand, and the user should know.
+	stands := func(by, wrong int64) error {
+		m, err := store.GetMemory(tx, wrong)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return nil
+		case err != nil:
+			return err
+		case m.Status != memory.Archived:
+			said = append(said, fmt.Sprintf("Note %d says note %d is wrong, and note %d still stands. Forget it if you agree.",
+				by, wrong, wrong))
+		}
+		return nil
+	}
+	switch verb {
+	case VerbConfirm:
+		rs, err := memory.Confirm(tx, now, []int64{id}, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rs {
+			said = append(said, fmt.Sprintf("Confirmed note %d.", r.Note.ID))
+			archived(r.Archived)
+			if r.Note.Corrects != 0 {
+				if err := stands(r.Note.ID, r.Note.Corrects); err != nil {
+					return nil, err
+				}
+			}
+		}
+	case VerbForget:
+		if _, err := memory.Forget(tx, now, []int64{id}, ""); err != nil {
+			return nil, err
+		}
+		said = append(said, fmt.Sprintf("Archived note %d. Restore brings it back from the Archived filter.", id))
+	case VerbRevise:
+		res, err := memory.Revise(tx, now, []int64{id}, text, "", "")
+		if err != nil {
+			return nil, err
+		}
+		said = append(said, fmt.Sprintf("Saved note %d.", res.Note.ID))
+		archived(res.Archived)
+		for _, old := range res.Archived {
+			if old.Corrects != 0 && old.ReplacedBy == res.Note.ID {
+				if err := stands(old.ID, old.Corrects); err != nil {
+					return nil, err
+				}
+			}
+		}
+	case VerbRestore:
+		res, err := memory.Restore(tx, now, id)
+		if err != nil {
+			return nil, err
+		}
+		said = append(said, fmt.Sprintf("Restored note %d as note %d.", id, res.Note.ID))
+		if res.Note.Status == memory.Unreviewed {
+			said = append(said, "It's still a worker's note, so it reaches a brief only once you confirm it.")
+		}
+		archived(res.Archived)
+	}
+	return said, nil
 }

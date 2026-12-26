@@ -1,6 +1,8 @@
 package memory
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -108,4 +110,33 @@ func TestRestoreRefusesWhatAddWould(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused(t, func() error { _, err := Restore(s.DB, 140, leak.ID); return err }(), "secret")
+}
+
+// Restore keeps the scope in budget, as Add does.
+func TestRestoreKeepsBudget(t *testing.T) {
+	s := open(t)
+	var ids []int64
+	for i := range 6 {
+		text := strings.Repeat("x", 980) + " fact " + strconv.Itoa(i)
+		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: text}).Note.ID)
+		if i == 4 {
+			if _, err := Forget(s.DB, 105, []int64{ids[4]}, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	res, err := Restore(s.DB, 200, ids[4])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Archived) != 1 || res.Archived[0].ID != ids[0] {
+		t.Fatalf("restore archived %+v, want note %d", res.Archived, ids[0])
+	}
+	live, err := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Size(live) > RepoBudget {
+		t.Fatalf("the repo takes %d bytes after restore", Size(live))
+	}
 }

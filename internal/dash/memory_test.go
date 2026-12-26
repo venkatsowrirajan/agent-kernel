@@ -192,21 +192,21 @@ func TestMemoryActions(t *testing.T) {
 	n := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "use -p 1"})
 	page := m.memPage()
 	code, _ := m.act(VerbForget, n.ID, hashOf(t, page, n.ID), "")
-	if code != http.StatusSeeOther || m.note(n.ID).Status != memory.Archived {
+	if code != http.StatusOK || m.note(n.ID).Status != memory.Archived {
 		t.Fatalf("forget: %d, status %s", code, m.note(n.ID).Status)
 	}
 	page = m.memPage()
 	w := m.do(req{method: "POST", path: "/memory/act", form: url.Values{"verb": {VerbRestore},
 		"note": {strconv.FormatInt(n.ID, 10)}, "hash": {hashOf(t, page, n.ID)}}})
-	if w.Code != http.StatusSeeOther {
+	if w.Code != http.StatusOK {
 		t.Fatalf("restore: %d %s", w.Code, w.Body.String())
 	}
 	ms := m.rows()
 	if len(ms) != 2 || ms[0].Status != memory.Archived || ms[1].Status != memory.Active || ms[1].Text != n.Text {
 		t.Fatalf("after restore: %+v", ms)
 	}
-	if loc := w.Header().Get("Location"); loc != "/memory#note-"+strconv.FormatInt(ms[1].ID, 10) {
-		t.Errorf("restore redirects to %q", loc)
+	if want := "Restored note " + strconv.FormatInt(n.ID, 10) + " as note " + strconv.FormatInt(ms[1].ID, 10) + "."; w.Body.String() != want {
+		t.Errorf("restore says %q, want %q", w.Body.String(), want)
 	}
 	// A second click on the same Restore finds the text live already.
 	if code, body := m.act(VerbRestore, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusConflict ||
@@ -215,7 +215,7 @@ func TestMemoryActions(t *testing.T) {
 	}
 
 	page = m.memPage()
-	if code, _ := m.act(VerbRevise, ms[1].ID, hashOf(t, page, ms[1].ID), "use -p 1 in CI"); code != http.StatusSeeOther {
+	if code, _ := m.act(VerbRevise, ms[1].ID, hashOf(t, page, ms[1].ID), "use -p 1 in CI"); code != http.StatusOK {
 		t.Fatalf("revise: %d", code)
 	}
 	ms = m.rows()
@@ -276,7 +276,7 @@ func TestMemoryStaleGuard(t *testing.T) {
 	if done, err := memory.Reinforce(m.w.DB, m.now(), []int64{c.ID}, memRepo); err != nil || len(done) != 1 {
 		t.Fatalf("reinforce: %v %v", done, err)
 	}
-	if code, body := m.act(VerbForget, c.ID, hashOf(t, page, c.ID), ""); code != http.StatusSeeOther {
+	if code, body := m.act(VerbForget, c.ID, hashOf(t, page, c.ID), ""); code != http.StatusOK {
 		t.Fatalf("forget after a worker used the note: %d %s", code, body)
 	}
 }
@@ -289,7 +289,7 @@ func TestRestoreWorkerNote(t *testing.T) {
 	n := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "flaky upload test passes with GOMAXPROCS=1",
 		Source: memory.FromWorker, LaneID: "l2bfefd"})
 	page := m.memPage()
-	if code, _ := m.act(VerbForget, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusSeeOther {
+	if code, _ := m.act(VerbForget, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusOK {
 		t.Fatalf("forget: %d", code)
 	}
 	if m.note(n.ID).ArchiveReason != "rejected by the user" {
@@ -304,7 +304,7 @@ func TestRestoreWorkerNote(t *testing.T) {
 	if !strings.Contains(page, "Restore is risk medium: it comes back unreviewed, still the worker&#39;s words") {
 		t.Error("the page doesn't rate restoring a worker's note medium")
 	}
-	if code, body := m.act(VerbRestore, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusSeeOther {
+	if code, body := m.act(VerbRestore, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusOK {
 		t.Fatalf("restore: %d %s", code, body)
 	}
 	ms := m.rows()
@@ -321,7 +321,7 @@ func TestRestoreWorkerNote(t *testing.T) {
 	if !strings.Contains(page, `id="note-`+strconv.FormatInt(back.ID, 10)+`"`) || strings.Count(page, quoted) != 2 {
 		t.Error("the restored note doesn't render quoted beside its archived copy")
 	}
-	if code, _ := m.act(VerbConfirm, back.ID, hashOf(t, page, back.ID), ""); code != http.StatusSeeOther {
+	if code, _ := m.act(VerbConfirm, back.ID, hashOf(t, page, back.ID), ""); code != http.StatusOK {
 		t.Fatalf("confirm: %d", code)
 	}
 	if !briefShows(t, m.w.DB, m.now(), back.ID) {
