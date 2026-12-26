@@ -142,6 +142,9 @@ func TestAdminWorkers(t *testing.T) {
 		t.Errorf("with no supervisor a worker row owes %+v", w.Owe)
 	}
 	page := renderAdmin(t, v)
+	if !strings.Contains(page, `<td class="hide-sm"><span class="age" data-at="`+itoa(now-6)+`">6s</span></td>`) {
+		t.Error("the Workers Age column isn't a span.age the page script can tick")
+	}
 	if !strings.Contains(page, "Workers, as the last supervisor recorded them") {
 		t.Error("with no supervisor the Workers heading doesn't say whose rows these are")
 	}
@@ -296,7 +299,7 @@ func TestAdminOutbox(t *testing.T) {
 		"pr_edit:intent recorded, no result yet:not finished for ",
 		"thread_reply:reply posted, thread resolved:done · ",
 		"thread_reply:reply posted, the kernel left the thread open:done · ",
-		"thread_reply:intent recorded, no result yet:reply not posted · not finished for ",
+		"thread_reply:no reply on the thread:reply not posted · not finished for ",
 	}
 	for _, k := range want {
 		if _, ok := got[k]; !ok {
@@ -404,6 +407,9 @@ func TestAdminSmallScreens(t *testing.T) {
 	if !strings.Contains(base, ".stack tr.head,.stack th{display:none}") {
 		t.Error("phones show each table's header row as an empty card")
 	}
+	if !strings.Contains(wide, ".stack tr,.stack tr.head{display:table-row") {
+		t.Error("the wide layout doesn't show the tables' header rows")
+	}
 	if !strings.Contains(base, "table.stack{width:100%") || !strings.Contains(wide, "table-layout:fixed") {
 		t.Error("tables aren't held to the page's width")
 	}
@@ -422,6 +428,9 @@ func TestAdminSmallScreens(t *testing.T) {
 		t.Error("no viewport tag")
 	}
 	main := page[strings.Index(page, "<main"):strings.Index(page, "</main>")]
+	if tables, heads := strings.Count(main, `<table class="stack`), strings.Count(main, `<tr class="head">`); tables < 3 || heads != tables {
+		t.Errorf("%d stack tables have %d head rows; each needs one so phones hide it", tables, heads)
+	}
 	links := regexp.MustCompile(`(<li>|<span class="small">[^<]*)?<a [^>]*>`).FindAllStringSubmatch(main, -1)
 	if len(links) < 6 {
 		t.Fatalf("only %d links rendered", len(links))
@@ -437,13 +446,13 @@ func TestAdminSmallScreens(t *testing.T) {
 // reply approved later still links to its dead event, a redriven event's
 // old lead no longer counts, and with no lead the cell quotes the error.
 func TestAdminReplyStates(t *testing.T) {
-	for _, c := range []struct{ lead, want string }{
-		{"thread T not posted", "reply not posted"},
-		{"thread T not resolved", "reply posted, resolve not finished"},
-		{"thread T reply posted, not recorded", "reply posted, not recorded"},
+	for _, c := range []struct{ lead, state, result string }{
+		{"thread T not posted", "reply not posted", "no reply on the thread"},
+		{"thread T not resolved", "reply posted, resolve not finished", "reply posted, thread not resolved"},
+		{"thread T reply posted, not recorded", "reply posted, not recorded", "reply on the thread, its record not written"},
 	} {
-		if got := replyState(c.lead); got != c.want {
-			t.Errorf("replyState(%q) = %q, want %q", c.lead, got, c.want)
+		if state, result := replyState(c.lead); state != c.state || result != c.result {
+			t.Errorf("replyState(%q) = %q, %q, want %q, %q", c.lead, state, result, c.state, c.result)
 		}
 	}
 	f := newFixture(t)
@@ -456,7 +465,10 @@ func TestAdminReplyStates(t *testing.T) {
 		return e.ID
 	}
 	approved, plain, redriven, retired := mk("K1"), mk("K2"), mk("K3"), mk("K4")
+	posted, superseded := mk("K5"), mk("K6")
 	f.exec(`UPDATE effects SET status = 'skipped' WHERE id = ?`, retired)
+	f.exec(`UPDATE effects SET status = 'posted' WHERE id = ?`, posted)
+	f.exec(`UPDATE effects SET status = 'superseded' WHERE id = ?`, superseded)
 	event := func(key, status string) int64 {
 		id, _, err := store.InsertEvent(f.s.DB, now-50, store.NewEvent{Source: "kernel", Type: "kernel.thread_reply",
 			LaneID: l.ID, DedupKey: key})
@@ -467,14 +479,14 @@ func TestAdminReplyStates(t *testing.T) {
 		return id
 	}
 	appEv, plainEv, oldEv := event("K1:approved", "dead"), event("K2", "dead"), event("K3", "done")
-	retiredEv := event("K4", "dead")
+	retiredEv, postedEv, supersededEv := event("K4", "dead"), event("K5", "dead"), event("K6", "dead")
 	// event_dead shares the lane and event id, so only the action tells it
 	// from a pr_reply_failed row.
 	if err := store.Audit(f.s.DB, store.AuditRow{At: now + 1, Actor: "kernel", LaneID: l.ID, EventID: plainEv,
 		Action: "event_dead", Detail: "event went dead after 5 attempts: gh: 502"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []int64{appEv, oldEv, retiredEv} {
+	for _, id := range []int64{appEv, oldEv, retiredEv, postedEv, supersededEv} {
 		if err := store.Audit(f.s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: l.ID, EventID: id,
 			Action: supervisor.AuditReplyFailed, Detail: "thread T not resolved: HTTP 502"}); err != nil {
 			t.Fatal(err)
@@ -489,7 +501,8 @@ func TestAdminReplyStates(t *testing.T) {
 	for _, r := range v.Admin().Outbox {
 		rows[r.ID] = r
 	}
-	if r := rows[approved]; r.Dead != appEv || r.State != "reply posted, resolve not finished · not finished for " {
+	if r := rows[approved]; r.Dead != appEv || r.State != "reply posted, resolve not finished · not finished for " ||
+		r.Result != "reply posted, thread not resolved" {
 		t.Errorf("approved reply's row = %+v, want a link to %d", r, appEv)
 	}
 	if r := rows[plain]; r.Dead != plainEv || r.Error != "gh: 502" || r.State != "not finished for " {
@@ -500,6 +513,12 @@ func TestAdminReplyStates(t *testing.T) {
 	}
 	if r := rows[retired]; r.Dead != retiredEv || r.Warn || r.State != "skipped · " {
 		t.Errorf("a skipped reply with a dead event reads %+v, want skipped and not amber", r)
+	}
+	if r := rows[superseded]; r.Dead != supersededEv || r.Warn || r.State != "superseded · " {
+		t.Errorf("a superseded reply with a dead event reads %+v, want superseded and not amber", r)
+	}
+	if r := rows[posted]; r.Dead != postedEv || !r.Warn || r.State != "reply posted, resolve not finished · not finished for " {
+		t.Errorf("a posted reply with a dead event reads %+v, want its lead", r)
 	}
 	if page := renderAdmin(t, v); !strings.Contains(page, `<blockquote class="untrusted" data-who="error">gh: 502</blockquote></td>`) {
 		t.Error("the reply with no lead doesn't quote its event's error in the State cell")
@@ -569,5 +588,34 @@ func TestFailedReasonHarnessExit(t *testing.T) {
 	l := &supervisor.LaneView{Lane: store.Lane{OutcomeReason: "harness process exited; screen ends: rm -rf done"}}
 	if got := failedReason(l); got.Who != ByWorker || got.Kernel != "harness process exited" || got.Quote != "rm -rf done" {
 		t.Errorf("failedReason = %+v, want the screen quoted as the worker's", got)
+	}
+}
+
+// You approved a PR summary reply and the kernel hasn't posted it yet, so
+// it's unfinished: amber, counted, and listed with the unfinished rows.
+func TestAdminApprovedReplyIsUnfinished(t *testing.T) {
+	f := newFixture(t)
+	l := f.lane(f.s.DB, "lpr", string(lane.Following), nil)
+	e, err := store.EnsureEffect(f.s.DB, now-600, l.ID, "reply", "summary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishEffect(f.s.DB, now-300, e.ID, "approved", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.EnsureEffect(f.s.DB, now-10, l.ID, "pr", "pr-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishEffect(f.s.DB, now-10, d.ID, "done", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	a := View{Leader: true, Snap: f.adminSnap()}.Admin()
+	if a.Open != 1 || len(a.Outbox) != 2 || a.Outbox[0].ID != e.ID {
+		t.Fatalf("Open %d, outbox %+v; want the approved reply counted and first", a.Open, a.Outbox)
+	}
+	if r := a.Outbox[0]; !r.Warn || r.State != "approved, not posted for " || r.Ago.Text != "5m" ||
+		r.Result != "approved, no reply posted yet" {
+		t.Errorf("approved reply's row = %+v", r)
 	}
 }

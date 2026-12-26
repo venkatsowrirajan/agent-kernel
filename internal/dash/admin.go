@@ -32,7 +32,7 @@ type adminRead struct {
 }
 
 // unfinished are the effect statuses that leave work outstanding.
-const unfinished = `status IN ('intent', 'posted', 'approval')`
+const unfinished = `status IN ('intent', 'posted', 'approval', 'approved')`
 
 func readAdmin(q store.Q, items []supervisor.AttentionItem) (adminRead, error) {
 	a := adminRead{ReplyFailed: map[int64]string{}}
@@ -214,7 +214,8 @@ func (v View) Admin() *Admin {
 				case ok:
 					// The lead says which step stopped, so it wins over the
 					// status, and the age reads after it.
-					r.State, r.Warn, r.After = replyState(lead)+" · not finished for ", true, ""
+					state, result := replyState(lead)
+					r.State, r.Result, r.Warn, r.After = state+" · not finished for ", result, true, ""
 					r.Ago = ago(s.Now, e.UpdatedAt)
 				default:
 					r.Error = printable(ev.LastError)
@@ -294,8 +295,8 @@ func deadRow(s *Snapshot, it supervisor.AttentionItem, l *supervisor.LaneView) D
 	if lead, why, ok := strings.Cut(s.Admin.ReplyFailed[ev.ID], ": "); ok {
 		d.Lead, d.Error = printable(lead), printable(why)
 	}
-	// Decisions' per-event stall check isn't on main yet. A thread reply
-	// never stalls its lane, so a live lane with one keeps working.
+	// A thread reply never stalls its lane, so a live lane with one keeps
+	// working.
 	if l != nil && ev.Type == "kernel.thread_reply" {
 		switch lane.State(l.State) {
 		case lane.Running, lane.Verifying, lane.Following:
@@ -318,6 +319,10 @@ func effectRow(s *Snapshot, e store.Effect) EffectRow {
 		}
 	case "approval":
 		r.State, r.Warn = "waits for your approval", true
+	case "approved":
+		// You approved it, and the kernel posts it on a later tick.
+		r.State, r.Warn, r.Ago = "approved, not posted for ", true, ago(s.Now, e.UpdatedAt)
+		r.Result = "approved, no reply posted yet"
 	default:
 		r.State, r.Ago, r.After = e.Status+" · ", ago(s.Now, e.UpdatedAt), " ago"
 	}
@@ -336,28 +341,25 @@ func effectRow(s *Snapshot, e store.Effect) EffectRow {
 	return r
 }
 
-// replyState words a pr_reply_failed lead for the outbox's State cell.
-func replyState(lead string) string {
+// replyState words a pr_reply_failed lead for the outbox's State and
+// Result cells.
+func replyState(lead string) (state, result string) {
 	switch {
 	case strings.HasSuffix(lead, " reply posted, not recorded"):
-		return "reply posted, not recorded"
+		return "reply posted, not recorded", "reply on the thread, its record not written"
 	case strings.HasSuffix(lead, " not resolved"):
-		return "reply posted, resolve not finished"
+		return "reply posted, resolve not finished", "reply posted, thread not resolved"
 	case strings.HasSuffix(lead, " not posted"):
-		return "reply not posted"
+		return "reply not posted", "no reply on the thread"
 	}
-	return lead
+	return lead, ""
 }
 
 // sameAdmin compares what the Admin tab shows that moves with the clock and
 // commits nothing: the heartbeat's state and each run's activity, with its
 // counters left out, so an idle worker's seconds don't refresh every page.
 func sameAdmin(a, b *Snapshot) bool {
-	if len(a.Lanes) != len(b.Lanes) || (a.Heartbeat == nil) != (b.Heartbeat == nil) {
-		return false
-	}
-	if h, g := a.Heartbeat, b.Heartbeat; h != nil &&
-		(h.LastTick != g.LastTick || h.Stuck != g.Stuck || h.AgeSeconds > h.Limit/2 != (g.AgeSeconds > g.Limit/2)) {
+	if len(a.Lanes) != len(b.Lanes) || !sameBeat(a.Heartbeat, b.Heartbeat) {
 		return false
 	}
 	for i := range a.Lanes {
