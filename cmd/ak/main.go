@@ -187,11 +187,14 @@ Worker side (run by the kernel inside a session):
   worker read               print and acknowledge the captain's messages
   mcp                       worker MCP server on stdio
   hook claude|copilot EVENT Claude Code or Copilot CLI hook entry point
-  session-context [prompt|compact]
+  session-context [pre-compact|prompt|compact]
                             the plugin's SessionStart hook: prints the routing
-                            rule and the user's notes as hook output; prompt and
-                            compact are its Copilot CLI hooks, which give them
-                            once per session and again after a compaction
+                            rule and the user's notes as hook output, and after
+                            a compaction a short kernel snapshot; pre-compact is
+                            its PreCompact hook, which prints what the summary
+                            should keep; prompt and compact are its Copilot CLI
+                            hooks, which give the context once per session and
+                            again, with the snapshot, after a compaction
   statusline [copilot]      a status line command: reads the host's status line
                             JSON and prints the session's mode and how many
                             items need you, from a quick local read
@@ -2255,18 +2258,35 @@ func hook(args []string) {
 // runs "session-context prompt" on Copilot's userPromptSubmitted and
 // "session-context compact" on its preCompact: see copilotSessionContext.
 // The prompt path creates AK_HOME/session-context for its markers.
+//
+// After a compaction (SessionStart's source compact) the context also holds a
+// short kernel snapshot, and "session-context pre-compact", Claude Code's
+// PreCompact hook, prints what the summary should keep and drop. Claude Code
+// adds that plain text to the summarizer's instructions. Copilot CLI runs
+// PreCompact too, but only as a notification, so there it prints nothing.
 func sessionContext(args []string, in io.Reader, out io.Writer) {
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	if os.Getenv("AK_TOKEN") != "" {
+		return
+	}
+	if len(args) > 0 && args[0] == "pre-compact" {
+		if os.Getenv("COPILOT_CLI") != "1" {
+			io.WriteString(out, captain.CompactInstructions)
+		}
 		return
 	}
 	if len(args) > 0 {
 		copilotSessionContext(args[0], b, out)
 		return
 	}
-	b, err := json.Marshal(map[string]any{"systemMessage": sessionBanner(captainAgent(b)),
+	var start struct {
+		Source string `json:"source"`
+	}
+	json.Unmarshal(b, &start)
+	captainMode := captainAgent(b)
+	b, err := json.Marshal(map[string]any{"systemMessage": sessionBanner(captainMode),
 		"hookSpecificOutput": map[string]string{
-			"hookEventName": "SessionStart", "additionalContext": sessionContextText()}})
+			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", captainMode)}})
 	if err == nil {
 		out.Write(append(b, '\n'))
 	}
@@ -2367,7 +2387,14 @@ func needYouCount() int {
 	return len(items)
 }
 
-func sessionContextText() string {
+// sessionContextText is the session's context, with the kernel snapshot
+// when the session was just compacted. Only a captain session's snapshot
+// has the watch line.
+func sessionContextText(compacted, captainSession bool) string {
+	var snapshot func(int) string
+	if compacted {
+		snapshot = kernelSnapshot(captainSession)
+	}
 	var s *store.Store
 	if db := supervisor.DBPath(home()); isFile(db) {
 		if st, err := store.Open(db); err == nil {
@@ -2375,7 +2402,43 @@ func sessionContextText() string {
 			s = st
 		}
 	}
-	return captain.SessionContext(s, now())
+	return captain.SessionContext(s, now(), snapshot)
+}
+
+// kernelSnapshot reads the attention cursor and then the bearings snapshot
+// from ak.db opened read-only, in that order so nothing recorded between the
+// two reads is missed by the watch, and returns what formats them for a
+// compacted session in a given budget. It never creates the kernel home,
+// upgrades the database or calls the forge. With no ak.db it is nil, and a
+// failed read gives captain.SnapshotUnavailable.
+func kernelSnapshot(captainSession bool) func(int) string {
+	db := supervisor.DBPath(home())
+	if !isFile(db) {
+		return nil
+	}
+	b, cursor, err := readSnapshot(db)
+	if err != nil {
+		return func(int) string { return captain.SnapshotUnavailable }
+	}
+	watch := ""
+	if captainSession {
+		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil)
+	}
+	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
+}
+
+func readSnapshot(db string) (*bearings.Report, int64, error) {
+	s, err := store.OpenReadOnly(db)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer s.Close()
+	cursor, err := store.MaxAttention(s.DB)
+	if err != nil {
+		return nil, 0, err
+	}
+	b, err := bearings.Snapshot(s, bearings.Options{Now: now()})
+	return b, cursor, err
 }
 
 // sessionMarkerAge is how long a Copilot session's marker is kept. A session
@@ -2385,7 +2448,11 @@ const sessionMarkerAge = 7 * 24 * time.Hour
 // copilotSessionContext gives a Copilot CLI session the SessionStart text on
 // its first prompt, and again on the first prompt after a compaction. A
 // marker per session in AK_HOME/session-context, which it creates along with
-// the kernel home, records that it was given. Only
+// the kernel home, records that it was given. preCompact also leaves a
+// ".compacted" flag next to it, so that the next prompt adds the kernel
+// snapshot, as SessionStart does under Claude Code: Copilot has no hook after
+// a compaction, and its preCompact output can't steer the summary. Its hook
+// input doesn't name a captain agent, so the snapshot has no watch line. Only
 // Copilot runs these hooks (Claude Code ignores the camelCase event names),
 // and COPILOT_CLI guards against any other host. Errors print nothing.
 func copilotSessionContext(event string, payload []byte, out io.Writer) {
@@ -2403,9 +2470,13 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 	}
 	dir := filepath.Join(home(), "session-context")
 	marker := filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256([]byte(id))))
+	compacted := marker + ".compacted"
 	switch event {
 	case "compact":
 		os.Remove(marker)
+		// Only a delivery makes the directory: without one there is no
+		// marker to redo, and the next prompt is the first anyway.
+		os.WriteFile(compacted, nil, 0o600)
 		return
 	case "prompt":
 	default:
@@ -2414,10 +2485,11 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 	if _, err := os.Lstat(marker); err == nil {
 		return
 	}
+	_, flagErr := os.Lstat(compacted)
 	// Build the text before claiming the marker, and drop the claim if the
 	// write fails, so a slow store or a closed stdout doesn't use up the
 	// session's one delivery. SIGPIPE would end the process before that.
-	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText()})
+	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText(flagErr == nil, false)})
 	if err != nil {
 		return
 	}
@@ -2433,7 +2505,9 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 	signal.Ignore(syscall.SIGPIPE)
 	if _, err := out.Write(append(b, '\n')); err != nil {
 		os.Remove(marker)
+		return
 	}
+	os.Remove(compacted)
 }
 
 func pruneSessionMarkers(dir string, before time.Time) {

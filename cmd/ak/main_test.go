@@ -1281,6 +1281,64 @@ func TestSessionContext(t *testing.T) {
 		"session-context"); out != "" {
 		t.Fatalf("in a worker: %q", out)
 	}
+
+	// After a compaction the context adds the kernel snapshot, read from
+	// ak.db; on the other sources it doesn't. Only a captain session's
+	// snapshot has the watch line, here the one for no supervisor.
+	const snapshot = "The kernel's state when this session was compacted (call bearings for the full view):\n" +
+		"Your call:\n  None.\nUnderway:\n  None.\n"
+	got := hookOut(env)
+	if !strings.Contains(got, snapshot) || !strings.Contains(got, "#1 Send dev work to agent-kernel.") ||
+		strings.Index(got, snapshot) > strings.Index(got, "The user's notes") || len(got) > 9000 {
+		t.Fatalf("compact: %q", got)
+	}
+	if strings.Contains(got, "watch: ") || strings.Contains(got, "attention -wait") {
+		t.Fatalf("a plain session's snapshot has a watch line: %q", got)
+	}
+	for _, agent := range []string{"agent-kernel:captain", "captain"} {
+		got, _ := hookRun(env, `{"source":"compact","agent_type":"`+agent+`"}`)
+		if !strings.Contains(got, snapshot+"watch: none. No supervisor is running") {
+			t.Fatalf("captain %s compact: %q", agent, got)
+		}
+	}
+	for _, source := range []string{"startup", "resume", "clear"} {
+		if got, _ := hookRun(env, `{"source":"`+source+`"}`); strings.Contains(got, "compacted") {
+			t.Fatalf("%s has the snapshot: %q", source, got)
+		}
+	}
+
+	// A database the snapshot can't read says so in its place.
+	db := filepath.Join(home, "ak.db")
+	saved, err := os.ReadFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(db, []byte("not a database"), 0o600)
+	if got := hookOut(env); !strings.Contains(got, "The kernel's state couldn't be read after this compaction") {
+		t.Fatalf("unreadable ak.db: %q", got)
+	}
+	os.WriteFile(db, saved, 0o600)
+
+	// The PreCompact hook prints the summary instructions as plain text, but
+	// not under Copilot CLI, which only notifies the hook, nor in a worker.
+	payload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}`
+	for _, c := range []struct {
+		env  []string
+		want string
+	}{
+		{nil, captain.CompactInstructions},
+		{[]string{"COPILOT_CLI=1"}, ""},
+		{[]string{"AK_TOKEN=" + testenv.Token(t)}, ""},
+	} {
+		out, stderr, code := ak(t, append(append([]string{}, env...), c.env...), payload, "session-context", "pre-compact")
+		if code != 0 || stderr != "" || out != c.want || len(out) >= 10_000 {
+			t.Fatalf("pre-compact %v: code %d, stderr %q, out %q", c.env, code, stderr, out)
+		}
+	}
+	if !strings.Contains(captain.CompactInstructions, "Keep in the summary") ||
+		!strings.Contains(captain.CompactInstructions, "Drop from the summary") {
+		t.Fatalf("PreCompact text: %q", captain.CompactInstructions)
+	}
 }
 
 // The status line command names the mode from the host's status line input
@@ -1442,6 +1500,13 @@ func TestCopilotSessionContext(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &v); err != nil || !strings.Contains(v.AdditionalContext, "Routing: use agent-kernel") {
 			t.Fatalf("hook output %q: %v", out, err)
 		}
+		if strings.Contains(v.AdditionalContext, "when this session was compacted") {
+			// Copilot's hook input names no captain agent: no watch line.
+			if strings.Contains(v.AdditionalContext, "watch: ") {
+				t.Fatalf("a Copilot snapshot has a watch line: %q", v.AdditionalContext)
+			}
+			return "snapshot"
+		}
 		return "context"
 	}
 	s1, s2 := `{"sessionId":"s1","prompt":"hi"}`, `{"session_id":"s2","prompt":"hi"}`
@@ -1472,20 +1537,24 @@ func TestCopilotSessionContext(t *testing.T) {
 
 	// A write to a closed stdout neither fails the prompt nor uses up the
 	// session's delivery.
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	closedPrompt := func(payload string) {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Close()
+		cmd := exec.Command(os.Args[0], "session-context", "prompt")
+		cmd.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
+		cmd.Stdin = strings.NewReader(payload)
+		cmd.Stdout = w
+		err = cmd.Run()
+		w.Close()
+		if err != nil {
+			t.Fatalf("closed stdout: %v", err)
+		}
 	}
-	r.Close()
-	cmd := exec.Command(os.Args[0], "session-context", "prompt")
-	cmd.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
-	cmd.Stdin = strings.NewReader(`{"sessionId":"s4"}`)
-	cmd.Stdout = w
-	err = cmd.Run()
-	w.Close()
-	if err != nil {
-		t.Fatalf("closed stdout: %v", err)
-	}
+	closedPrompt(`{"sessionId":"s4"}`)
 	if hook(env, "prompt", `{"sessionId":"s4"}`) != "context" {
 		t.Fatal("a failed write used up s4's delivery")
 	}
@@ -1504,6 +1573,35 @@ func TestCopilotSessionContext(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 5 {
 		t.Fatalf("markers: %v", ents)
+	}
+
+	// With ak.db there, the first prompt after a compaction adds the kernel
+	// snapshot, once. A first prompt that follows no compaction doesn't.
+	if _, stderr, code := ak(t, env, "", "memory", "add", "Send dev work to agent-kernel."); code != 0 {
+		t.Fatal(stderr)
+	}
+	for i, c := range []struct{ event, payload, want string }{
+		{"prompt", `{"sessionId":"s5"}`, "context"},
+		{"compact", `{"sessionId":"s5","trigger":"auto"}`, ""},
+		{"prompt", `{"sessionId":"s5"}`, "snapshot"},
+		{"prompt", `{"sessionId":"s5"}`, ""},
+		{"compact", `{"sessionId":"s5","trigger":"manual"}`, ""},
+		{"compact", `{"sessionId":"s5","trigger":"auto"}`, ""},
+		{"prompt", `{"sessionId":"s5"}`, "snapshot"},
+		{"prompt", `{"sessionId":"s6"}`, "context"},
+	} {
+		if got := hook(env, c.event, c.payload); got != c.want {
+			t.Fatalf("db step %d %s %s: got %q, want %q", i, c.event, c.payload, got, c.want)
+		}
+	}
+	// A failed write after a compaction keeps the flag for the next prompt.
+	hook(env, "compact", `{"sessionId":"s5"}`)
+	closedPrompt(`{"sessionId":"s5"}`)
+	if got := hook(env, "prompt", `{"sessionId":"s5"}`); got != "snapshot" {
+		t.Fatalf("after a failed write: %q", got)
+	}
+	if ents, _ := os.ReadDir(dir); slices.ContainsFunc(ents, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".compacted") }) {
+		t.Fatalf("a delivery left its compaction flag: %v", ents)
 	}
 }
 

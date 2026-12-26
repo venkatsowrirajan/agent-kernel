@@ -633,10 +633,14 @@ func TestSessionStartHook(t *testing.T) {
 			t.Fatalf("hooks.json %s: %s", event, b)
 		}
 	}
-	for _, event := range []string{"UserPromptSubmit", "PreCompact"} {
-		if _, ok := hooks.Hooks[event]; ok {
-			t.Fatalf("hooks.json has %s, which Claude Code runs too: %s", event, b)
-		}
+	if _, ok := hooks.Hooks["UserPromptSubmit"]; ok {
+		t.Fatalf("hooks.json has UserPromptSubmit, which Claude Code runs too: %s", b)
+	}
+	// Claude Code's PreCompact, on manual and auto compactions, prints what
+	// the summary should keep. Copilot runs it too, and ak prints nothing there.
+	if pc := hooks.Hooks["PreCompact"]; len(pc) != 1 || pc[0].Matcher != "manual|auto" || len(pc[0].Hooks) != 1 ||
+		!strings.HasSuffix(pc[0].Hooks[0].Command, "${CLAUDE_PLUGIN_ROOT}/scripts/ak-session-start\" pre-compact") {
+		t.Fatalf("hooks.json PreCompact: %s", b)
 	}
 	script, _ := filepath.Abs("../../plugins/agent-kernel/scripts/ak-session-start")
 	dir := t.TempDir()
@@ -675,6 +679,8 @@ func TestSessionStartHook(t *testing.T) {
 	}{
 		{"", nil, "path session-context\n"},
 		{"prompt", nil, "path session-context prompt\n"},
+		{"pre-compact", nil, "path session-context pre-compact\n"},
+		{"pre-compact", []string{"AK_TOKEN=" + testenv.Token(t)}, ""},
 		{"compact", []string{"AK_HOME=" + filepath.Join(dir, "home")}, "managed session-context compact\n"},
 		{"prompt", []string{"AK_HOME=" + filepath.Join(dir, "home"), "AK_TOKEN=" + testenv.Token(t)}, ""},
 		{"", []string{"AK_HOME=" + filepath.Join(dir, "home")}, "managed session-context\n"},

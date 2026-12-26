@@ -5,9 +5,11 @@
 # one: ak-mcp does that. With no ak, or an older one, it prints nothing and
 # the session starts as usual. Bash 3.2 (macOS) compatible.
 #
-# Copilot CLI ignores SessionStart's context, so it also runs this as
-# `ak-session-start prompt` on userPromptSubmitted and `ak-session-start
-# compact` on preCompact. Claude Code ignores those camelCase event names.
+# Claude Code also runs it as `ak-session-start pre-compact` on PreCompact,
+# which prints what the compaction summary should keep. Copilot CLI ignores
+# SessionStart's context, so it also runs this as `ak-session-start prompt`
+# on userPromptSubmitted and `ak-session-start compact` on preCompact. Claude
+# Code ignores those camelCase event names.
 set -u
 
 # A lane's worker or judge: the routing rule is for the user's own sessions.
