@@ -9,7 +9,7 @@
     <ul class="panel">
       <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html" aria-current="page">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status"></span>
 </header>
 
@@ -17,6 +17,7 @@
 <div class="head"><h1>Memory</h1>
   <span class="aside budget">agent-kernel notes <span class="meter" aria-hidden="true"><i></i></span>3,681 of 6,000 bytes</span>
   <p class="hello">What every new lane in a repo starts out knowing.</p></div>
+<div class="filters-row" role="group" aria-label="Show"><button type="button" class="chip" aria-pressed="true">All</button><button type="button" class="chip" aria-pressed="false">Fresh from workers (1)</button><button type="button" class="chip" aria-pressed="false">agent-kernel (3)</button><button type="button" class="chip" aria-pressed="false">Captain (1)</button><button type="button" class="chip" aria-pressed="false">Archived (9)</button></div>
 
 <section class="purple" aria-labelledby="m-new">
 <h2 id="m-new"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>Fresh from workers <span class="count calm">1</span></h2>
@@ -29,7 +30,7 @@
     <blockquote class="q" data-who="worker's words, in full">store.Open runs schema.sql in an IMMEDIATE transaction, so never add an index there that the dashboard would build. Build it in supervisor.Open.</blockquote>
     <dl class="kv">
       <dt>Scope</dt><dd>agent-kernel</dd>
-      <dt>Source</dt><dd>lane <span class="id">lec22aa</span> · cites <code>internal/store/store.go:178</code></dd>
+      <dt>Source</dt><dd>a worker's words, lane <a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">lec22aa</a>, says note 51 is wrong, and confirming archives note 51 · cites <code>internal/store/store.go:178</code> · saved 5m ago</dd>
       <dt>Confirm</dt><dd>Risk medium. It puts a worker's words in every later brief in that repo.</dd>
     </dl>
     <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
@@ -47,7 +48,7 @@
     <span class="t note">Inside an ak worker, run Go tests with the worker env cleared: env -u AK_LANE -u AK_RUN_DIR -u AK_TOKEN go test ./...</span>
     <span class="s"><span class="chip-s">Aging</span>#7 · confirmed today · your words</span></summary>
   <div class="body">
-    <dl class="kv"><dt>Source</dt><dd>your words · cites <code>cmd/ak/main_test.go:41</code></dd></dl>
+    <dl class="kv"><dt>Source</dt><dd>your words · cites <code>cmd/ak/main_test.go:41</code> · saved 12 days ago</dd></dl>
     <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
   </div></details>
 </article>
@@ -56,7 +57,7 @@
     <span class="t note">In a Copilot CLI worker, TMPDIR is long, so tmux tests fail with "File name too long". Use TMPDIR=$(mktemp -d /tmp/akt.XXXX).</span>
     <span class="s"><span class="chip-s">Aging</span>#62 · confirmed today · your words</span></summary>
   <div class="body">
-    <dl class="kv"><dt>Source</dt><dd>your words</dd></dl>
+    <dl class="kv"><dt>Source</dt><dd>your words · saved 3 days ago</dd></dl>
     <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
   </div></details>
 </article>
@@ -65,7 +66,7 @@
     <span class="t note">Busy and activity hooks are best-effort and may be lost. Accepted terminal hooks always land.</span>
     <span class="s"><span class="chip-s">Check it still holds</span>#51 · confirmed 32 days ago</span></summary>
   <div class="body">
-    <dl class="kv"><dt>Source</dt><dd>your words · cites <code>internal/supervisor/hooks.go:88</code>, <span class="warn">file changed since</span></dd></dl>
+    <dl class="kv"><dt>Source</dt><dd>your words · cites <code>internal/supervisor/hooks.go:88</code>, <span class="warn">file changed since</span> · saved 40 days ago</dd></dl>
     <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
   </div></details>
   <div class="act"><button type="button" class="btn">Confirm</button></div>
@@ -80,13 +81,13 @@
     <span class="t note">Merge only when review has no blockers, CI is green on head, threads are resolved and the body is crisp. Greptile approval isn't needed.</span>
     <span class="s"><span class="chip-s">Pinned</span>#12 · your words</span></summary>
   <div class="body">
-    <dl class="kv"><dt>Scope</dt><dd>Captain, drawn for the look only. It waits for a captain-memory design.</dd></dl>
+    <dl class="kv"><dt>Scope</dt><dd>Captain, drawn for the look only. It waits for a captain-memory design.</dd><dt>Source</dt><dd>your words · saved 2 months ago</dd></dl>
     <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
   </div></details>
 </article>
 </div></section>
 
-<details class="folded"><summary>Archived (2)</summary>
+<details class="folded"><summary>Archived (9)</summary>
 <div class="list">
 <article class="card grey">
   <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></span>
@@ -107,7 +108,8 @@
   <div class="act"><button type="button" class="btn">Restore</button></div>
 </article>
 </div>
-<p class="sum-note">Forget archives a note. Restore brings it back.</p>
+<p class="sum-note">The newest 2 of 9 archived notes show here. <code>ak memory list -archived</code> lists them too.</p>
+<p class="sum-note">Forget archives a note and deletes nothing. Restore brings it back.</p>
 </details>
 </main>
 

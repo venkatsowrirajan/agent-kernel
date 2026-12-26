@@ -9,7 +9,7 @@
     <ul class="panel">
       <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">4<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status"></span>
 </header>
 
@@ -32,7 +32,7 @@
     <span class="s"><span class="chip-s">you</span>open question</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l532ed4</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l532ed4</a></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>copilot</dd>
       <dt>State</dt><dd>parked 2h</dd><dt>Next move</dt><dd>you: open question</dd><dt>PR</dt><dd><a href="#">#12119</a> open · read 2m ago</dd>
     </dl>
   </div></details>
@@ -44,7 +44,7 @@
     <span class="s"><span class="chip-s">you</span>dead event, check result</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l1b7c35</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l1b7c35</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>verifying 23m</dd><dt>Next move</dt><dd>you: dead event, the check result can't be applied</dd><dt>PR</dt><dd>none yet</dd>
     </dl>
   </div></details>
@@ -60,7 +60,7 @@
     <span class="s"><span class="chip-s">kernel</span>launching</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l6ad0e1</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l6ad0e1</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
       <dt>State</dt><dd>running 8s</dd><dt>Next move</dt><dd>kernel: nudge or park as stale next · launching</dd>
     </dl>
   </div></details>
@@ -71,9 +71,9 @@
     <span class="s"><span class="chip-s">worker</span>busy · hook 6s ago</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l8be401</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l8be401</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>running 24m</dd>
-    </dl>
+    <dt>Next move</dt><dd>worker: busy · hook 6s ago</dd></dl>
   </div></details>
 </article>
 <article class="card blue prog p2">
@@ -82,9 +82,9 @@
     <span class="s"><span class="chip-s">worker</span>declared wait, 18m left</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l61c3aa</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l61c3aa</a></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
       <dt>State</dt><dd>running 1h 10m</dd>
-    </dl>
+    <dt>Next move</dt><dd>worker: declared wait, 18m left</dd></dl>
   </div></details>
 </article>
 <article class="card amber prog p2">
@@ -93,7 +93,7 @@
     <span class="s"><span class="chip-s">kernel</span>idle 12m, nudge or park next</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l9e0b2d</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l9e0b2d</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
       <dt>State</dt><dd>running 52m</dd><dt>Next move</dt><dd>kernel: nudge or park as stale next · <span class="warn">idle 12m</span></dd>
     </dl>
   </div></details>
@@ -113,9 +113,9 @@
     <span class="s"><span class="chip-s">kernel</span>waiting on the judge</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l85e2a7</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
-      <dt>State</dt><dd>in review 6m</dd><dt>Served by</dt><dd>Judge lane <span class="id">lb04e61</span> · running 2m</dd>
-    </dl>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l85e2a7</a></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
+      <dt>State</dt><dd>in review 6m</dd><dt>Served by</dt><dd>Judge lane <a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">lb04e61</a> · running 2m</dd>
+    <dt>Next move</dt><dd>kernel: waiting on the judge</dd></dl>
   </div></details>
 </article>
 </div></section>
@@ -128,9 +128,9 @@
     <span class="s"><span class="chip-s">kernel</span>waiting for a worker slot</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l5e09b1</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l5e09b1</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>queued 3m</dd>
-    </dl>
+    <dt>Next move</dt><dd>kernel: waiting for a worker slot</dd></dl>
   </div></details>
 </article>
 <article class="card grey prog p1">
@@ -139,9 +139,9 @@
     <span class="s"><span class="chip-s">kernel</span>requeued after your answer</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l7d4a20</span></dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l7d4a20</a></dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
       <dt>State</dt><dd>queued 1m</dd>
-    </dl>
+    <dt>Next move</dt><dd>kernel: requeued after your answer</dd></dl>
   </div></details>
 </article>
 </div></section>
@@ -154,11 +154,11 @@
     <span class="s"><span class="chip-s">forge</span>PR read failed 25m ago</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l2bfefd</span></dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l2bfefd</a></dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
       <dt>State</dt><dd>following 1d</dd><dt>PR</dt><dd><a href="#">#418</a> · <span class="warn">read failed 25m ago</span></dd><dt>Next move</dt><dd>forge: waiting on the PR's CI, reviews or merge</dd>
     </dl>
   </div></details>
-  <div class="act"><a class="btn calm" href="decisions.html#review:l2bfefd:9120">1 decision</a></div>
+  <div class="act"><a class="btn calm" href="decisions.html#review:l2bfefd:9120">2 decisions</a></div>
 </article>
 <article class="card green prog p5" id="l493cdf">
   <details><summary><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-merge"/></svg></span>
@@ -166,9 +166,9 @@
     <span class="s"><span class="chip-s">you</span>PR ready to merge</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l493cdf</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l493cdf</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>done 12m · follow off</dd><dt>PR</dt><dd><a href="#">#279</a> open · read 1m ago</dd>
-    </dl>
+    <dt>Next move</dt><dd>you: PR ready to merge</dd></dl>
   </div></details>
   <div class="act"><a class="btn calm" href="decisions.html#merge_ready:731">1 decision</a></div>
 </article>
@@ -178,9 +178,9 @@
     <span class="s"><span class="chip-s">kernel</span>PR review running</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l8a31f0</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>following 2h</dd><dt>PR</dt><dd><a href="#">#283</a> open · read 3m ago</dd><dt>Served by</dt><dd>Review lane <span class="id">l7f22e8</span> · running 4m</dd>
-    </dl>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l8a31f0</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>following 2h</dd><dt>PR</dt><dd><a href="#">#283</a> open · read 3m ago</dd><dt>Served by</dt><dd>Review lane <a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l7f22e8</a> · running 4m</dd>
+    <dt>Next move</dt><dd>kernel: PR review running</dd></dl>
   </div></details>
 </article>
 </div></section>
@@ -193,7 +193,7 @@
     <span class="s"><span class="chip-s">you</span>retry or discard</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l2d6e7f</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane-failed" title="Lane page (v1 mock)">l2d6e7f</a></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
       <dt>State</dt><dd>failed 40m</dd><dt>Next move</dt><dd>you: the kernel stopped it, checks failed 3 times, retry or discard</dd>
     </dl>
   </div></details>
@@ -205,9 +205,9 @@
     <span class="s"><span class="chip-s">you</span>you paused it</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l4f1a9c</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l4f1a9c</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>paused 1d</dd>
-    </dl>
+    <dt>Next move</dt><dd>you: you paused it</dd></dl>
   </div></details>
 </article>
 <article class="card grey prog p4">
@@ -216,9 +216,9 @@
     <span class="s"><span class="chip-s">you</span>done, worktree still present</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l6b2d18</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l6b2d18</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>done 3h</dd><dt>PR</dt><dd>none</dd>
-    </dl>
+    <dt>Next move</dt><dd>you: done, worktree still present</dd></dl>
   </div></details>
 </article>
 </div></section>
@@ -231,9 +231,9 @@
     <span class="s"><span class="chip-s">nobody</span>closed after the merge</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l3e7c02</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l3e7c02</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
       <dt>State</dt><dd>closed 1h</dd><dt>PR</dt><dd><a href="#">#281</a> merged</dd>
-    </dl>
+    <dt>Next move</dt><dd>nobody: closed after the merge</dd></dl>
   </div></details>
 </article>
 <article class="card green prog p6">
@@ -242,9 +242,9 @@
     <span class="s"><span class="chip-s">you</span>done, PR read as merged</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l9d55b3</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l9d55b3</a></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
       <dt>State</dt><dd>done 3h · follow off</dd><dt>PR</dt><dd><a href="#">#284</a> merged · read 3h ago</dd>
-    </dl>
+    <dt>Next move</dt><dd>you: done, PR read as merged</dd></dl>
   </div></details>
 </article>
 </div></section>
@@ -252,10 +252,10 @@
 
 <details class="folded"><summary>Other closed and done lanes (37)</summary>
 <ul class="list rows">
-  <li><span class="id muted">l0aa4c2</span><span>Retry the soak run on a busy host</span><span class="small">agent-kernel · 5h · closed, discarded</span></li>
-  <li><span class="id muted">l9c3e11</span><span>Check git-lfs before checkout</span><span class="small">yolo · 1d · closed, PR closed unmerged</span></li>
-  <li><span class="id muted">l47b8d0</span><span>Answer: why did the nightly race job time out?</span><span class="small">agent-kernel · 2d · done, no worktree</span></li>
-  <li><span class="id muted">l12fe9a</span><span>Spike a DuckDB reader</span><span class="small">mai-data-pipelines · 4d · you cancelled it</span></li>
+  <li><a class="id" href="../lanes.html#lane">l0aa4c2</a><span>Retry the soak run on a busy host</span><span class="small">agent-kernel · 5h · closed, discarded</span></li>
+  <li><a class="id" href="../lanes.html#lane">l9c3e11</a><span>Check git-lfs before checkout</span><span class="small">yolo · 1d · closed, PR closed unmerged</span></li>
+  <li><a class="id" href="../lanes.html#lane">l47b8d0</a><span>Answer: why did the nightly race job time out?</span><span class="small">agent-kernel · 2d · done, no worktree</span></li>
+  <li><a class="id" href="../lanes.html#lane">l12fe9a</a><span>Spike a DuckDB reader</span><span class="small">mai-data-pipelines · 4d · you cancelled it</span></li>
 </ul>
 <p class="sum-note">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
 </details>

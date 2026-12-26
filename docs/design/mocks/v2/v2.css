@@ -532,3 +532,9 @@ main.wide + footer { max-width: 1440px; }
 .pair .mono { font: 13px/1.6 var(--mono); }
 .pair .list { box-shadow: none; }
 @media (max-width: 760px) { .pairs { grid-template-columns: minmax(0, 1fr); } }
+
+/* Memory's filter chips: buttons with aria-pressed, as the real page's
+   script filters in place. */
+.filters-row { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 24px; }
+.filters-row .chip { font: inherit; font-weight: 600; cursor: pointer; }
+.chip[aria-pressed="true"] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }

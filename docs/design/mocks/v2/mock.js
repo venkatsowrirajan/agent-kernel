@@ -18,8 +18,9 @@
     try { return decodeURIComponent(raw); } catch (e) { return raw; }
   }
   function openCard(id) {
+    // Only a card's own fold opens, never a <details> inside some other element.
     var el = id && document.getElementById(id);
-    var d = el && el.querySelector('details');
+    var d = el && el.matches('article.card') && el.querySelector(':scope > details');
     if (d) d.open = true;
   }
 

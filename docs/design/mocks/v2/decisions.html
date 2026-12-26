@@ -9,7 +9,7 @@
     <ul class="panel">
       <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">4<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status"></span>
 </header>
 
@@ -17,7 +17,7 @@
 <div class="head"><h1>Decisions</h1>
   <span class="aside"><button type="button" class="ghost" data-all="open" hidden>Expand all</button><button type="button" class="ghost" data-all="close" hidden>Collapse all</button></span>
   <p class="hello">Two lanes are waiting on you. Clear those and the rest can wait.</p></div>
-<nav class="pills" aria-label="Groups"><a class="pill red" href="#g-block"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a><a class="pill green" href="#g-ready"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg><b>2</b> ready for you</a><a class="pill grey" href="#g-house"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><b>2</b> to tidy up</a></nav>
+<nav class="pills" aria-label="Groups"><a class="pill red" href="#g-block"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a><a class="pill green" href="#g-ready"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg><b>2</b> ready for you</a><a class="pill grey" href="#g-house"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><b>3</b> to tidy up</a></nav>
 
 <section class="red" aria-labelledby="g-block">
 <h2 id="g-block"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>Needs you now <span class="count">2<span class="sr"> cards blocking a lane</span></span></h2>
@@ -28,7 +28,7 @@
     <span class="s"><span class="chip-s">Needs your answer</span>worker question · 2h</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l532ed4</span> · mai-data-pipelines · <a href="#">PR #12119</a></dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l532ed4</a> · mai-data-pipelines · <a href="#">PR #12119</a></dd>
       <dt>Worker</dt><dd>copilot · parked 2h · 4 of 5 fix rounds used</dd>
       <dt>PR read</dt><dd>2m ago</dd>
       <dt>Risk</dt><dd>Medium. The answer steers the worker's next run.</dd>
@@ -52,7 +52,7 @@
     <span class="s"><span class="chip-s">Stuck on you</span>a check result went dead · 15m</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l1b7c35</span> · agent-kernel · no PR</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l1b7c35</a> · agent-kernel · no PR</dd>
       <dt>Worker</dt><dd>claude · verifying 23m</dd>
       <dt>Event</dt><dd>16612, <code>kernel.checked</code>, failed 3 times</dd>
       <dt>Risk</dt><dd>Low. Redrives <code>kernel.checked</code>, which neither pushes nor posts.</dd>
@@ -76,7 +76,7 @@
     <span class="s"><span class="chip-s">Ready to merge</span>all green · 12m</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l493cdf</span> · agent-kernel · <a href="#">PR #279</a></dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l493cdf</a> · agent-kernel · <a href="#">PR #279</a></dd>
       <dt>Worker</dt><dd>claude · done 12m · +412 −38 · head <span class="id">3f9c1e2</span></dd>
       <dt>PR read</dt><dd>1m ago</dd>
       <dt>Risk</dt><dd>You merge on GitHub. Merging lands the change.</dd>
@@ -88,7 +88,9 @@
         <li><span class="g">✓</span><span>PR review round 1 on <span class="id">3f9c1e2</span>: 0 blocking, 0 should-fix, 2 nits</span></li>
         <li><span class="g">✓</span><span>CI is green on <span class="id">3f9c1e2</span></span></li>
         <li><span class="g">✓</span><span>No open question, no open steer and no failed gate</span></li>
-        <li><span class="g">✓</span><span>Mergeable, no conflict, PR read 1m ago</span></li>
+        <li><span class="g">✓</span><span>No outstanding changes request on the PR</span></li>
+        <li><span class="g">✓</span><span>The PR read is fresh (1m ago)</span></li>
+        <li><span class="g">✓</span><span>Mergeable, no conflict</span></li>
       </ul>
       <p class="small">The kernel won't merge it. Your merge on GitHub is the merge.</p>
     </div>
@@ -103,7 +105,7 @@
     <span class="s"><span class="chip-s">PR read failing</span>ready for review · 25m</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="#">PR #418</a></dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l2bfefd</a> · yolo · <a href="#">PR #418</a></dd>
       <dt>Worker</dt><dd>copilot · following 1d</dd>
       <dt>PR read</dt><dd class="warn"><span class="dot warn"></span>failed 25m ago, the last 3 reads failed</dd>
       <dt>Risk</dt><dd>High. Discard deletes branch <code>ak/l2bfefd</code> and its worktree.</dd>
@@ -119,7 +121,7 @@
 </div></section>
 
 <section class="grey" aria-labelledby="g-house">
-<h2 id="g-house"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>Tidy-up <span class="count calm">2<span class="sr"> cards</span></span></h2>
+<h2 id="g-house"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>Tidy-up <span class="count calm">3<span class="sr"> cards</span></span></h2>
 <div class="list">
 <article class="card grey" id="failed:l2d6e7f:8812">
   <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></span>
@@ -127,7 +129,7 @@
     <span class="s"><span class="chip-s">Failed</span>checks failed 3 times · 40m</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><span class="id">l2d6e7f</span> · mai-data-pipelines · no PR</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane-failed" title="Lane page (v1 mock)">l2d6e7f</a> · mai-data-pipelines · no PR</dd>
       <dt>Worker</dt><dd>codex · failed 40m · the kernel stopped it: checks failed 3 times</dd>
       <dt>Risk</dt><dd>Medium. Retry starts another full run.</dd>
       <dt>Confidence</dt><dd>Low. Checks failed on <span class="id">4c81f07</span>.</dd>
@@ -155,6 +157,22 @@ FAIL	mai/loader	1.84s</blockquote>
     <div class="row-actions"><button type="button" class="btn">Revise</button><button type="button" class="btn">Forget</button></div>
   </div></details>
   <div class="act"><button type="button" class="btn">Confirm…</button></div>
+</article>
+<article class="card grey" id="dead:16588:1766562000">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+    <span class="t">Fix the flaky upload test</span>
+    <span class="s"><span class="chip-s">Reply not posted</span>the lane keeps working · 25m</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l2bfefd</a> · yolo · <a href="#">PR #418</a></dd>
+      <dt>Worker</dt><dd>copilot · following 1d · the lane keeps working</dd>
+      <dt>Event</dt><dd>16588, <code>kernel.thread_reply</code>, failed 3 times · thread PRRT_kwDOM4aQ5c not posted</dd>
+      <dt>Risk</dt><dd>High. Redrives <code>kernel.thread_reply</code>, which posts to the PR.</dd>
+      <dt>Confidence</dt><dd>Unknown. Nothing says whether a redrive will succeed.</dd>
+    </dl>
+    <blockquote class="q mono" data-who="error from gh, the same 3 times">HTTP 502: Server Error (https://api.github.com/graphql)</blockquote>
+  </div></details>
+  <div class="act"><button type="button" class="btn">Redrive… <span class="tag">high risk</span></button></div>
 </article>
 </div></section>
 </main>

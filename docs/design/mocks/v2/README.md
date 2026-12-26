@@ -1,17 +1,31 @@
 # Dashboard mocks, v2
 
-A cleaner, livelier take on the [`ak dash`](../../dashboard.md) pages. The rules from the [first mocks](../README.md) stay the same. Two things change. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. And the page has more personality: a confident violet accent, coloured status chips, an icon per kind of lane or card, progress along each lane, friendlier words and a small celebration when a PR lands. These pages are for review from screenshots. Nothing under `internal/` changes until they're approved.
+A cleaner, livelier take on the [`ak dash`](../../dashboard.md) pages. The user approved this design. It keeps the spec's data rules (what's red, what blocks, what's quoted, what each card holds) but changes how they look, and the list below says where it departs from the spec. Two things change most. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. And the page has more personality: a confident violet accent, coloured status chips, an icon per kind of lane or card, progress along each lane, friendlier words and a small celebration when a PR lands. These pages are for review from screenshots. Nothing under `internal/` changes until they're approved.
 
 | Mock | Page |
 |---|---|
-| [decisions.html](decisions.html) | Decisions: two cards block a lane (a worker question with options, a dead check result), one PR is ready to merge, one PR has a failing read, and Tidy-up has a failed lane and a worker's note |
+| [decisions.html](decisions.html) | Decisions: two cards block a lane (a worker question with options, a dead check result), one PR is ready to merge, one PR has a failing read, and Tidy-up has a failed lane, a review-thread reply that went dead while its lane keeps working, and a worker's note |
 | [lanes.html](lanes.html) | Lanes: 17 lanes across the eight columns, a "Landed!" celebration for the newest merge, and the folded list of older closed ones |
-| [memory.html](memory.html) | Memory: an unreviewed worker note, three repo notes (one to check again), a pinned captain note, and two archived notes |
+| [memory.html](memory.html) | Memory: filter chips, an unreviewed worker note that corrects another, three repo notes (one to check again), a pinned captain note, and the newest two of nine archived notes |
 | [admin.html](admin.html) | Admin: supervisor, workers, failures, outbox and notifications |
-| [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act and a sketch of the captain panel |
+| [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act, Memory's notices, Admin's empty states and a sketch of the captain panel |
 | [fonts.html](fonts.html) | Mock only: the two font pairings side by side, to pick one |
 
 Every page links [v2.css](v2.css) and [mock.js](mock.js), and opens from `file://`. There's no inline style or script. The one thing outside the page's own files is the Google Fonts stylesheet, which the real page's CSP wouldn't allow. The build would serve the chosen font files from `/static` instead. Both pairings are under the SIL Open Font License, which allows that. Each page draws its icons from an SVG sprite at the top of the page, so they need no extra file either.
+
+## No lane page in v2
+
+v2 has no lane page and no lane action controls (pause, resume, cancel, retry, discard, steer). The [v1 lane page](../lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for phase 6. A v2 card reaches it the way the spec says (`dashboard.md:243`): every lane id in an open card links to the lane page. In these mocks that link goes to the v1 mock.
+
+## Where v2 departs from dashboard.md
+
+The build PRs update `dashboard.md` to match. Until then these are the differences:
+
+- **Colours.** The spec (`dashboard.md:50-57`) makes blue the colour for links, the primary action and recommendations, violet the colour for caution (risk fill, low confidence, danger buttons), and who-owes chips neutral grey apart from solid-ink "you". v2 makes violet the one accent for links, the logo, the active tab and the primary button, uses blue for running lanes, and colours each status chip, icon tile and progress bar by the card's tone. Red still means only that you're blocking something, and amber still means stale or degraded.
+- **Risk and confidence.** The spec draws them as three-segment bars on the card (`dashboard.md:243`). v2 writes them as words in the open card ("Medium. The answer steers…"), and only a high-risk action keeps a tag on its face button.
+- **The Lanes board.** The spec has flow-order columns that scroll sideways within the board below about 1300 px (`dashboard.md:298`, `:404`). v2 wraps the eight columns into a grid four across from 1000 px, two from 641 px and one on a phone, so nothing scrolls sideways.
+- **Themes.** The spec's mocks are light only (`dashboard.md:59`). v2 has light and dark from `prefers-color-scheme`, with every pair rechecked below.
+- **Filter chips.** The spec's chips are buttons with `aria-pressed` (`dashboard.md:243`, `:286`). v2's Lanes filters are links with `aria-current`, since each one loads a filtered page, as `templates/lanes.html` does today. Memory's chips stay buttons with `aria-pressed`, as `templates/memory.html` has them.
 
 ## Fonts
 
@@ -62,32 +76,32 @@ Every fact the current templates (`internal/dash/templates/*.html`) show is stil
 | Decisions blocking count, other count | Decisions tab, each only when it isn't zero |
 | Boundary line, shared-host warning | Footer of every page |
 | Offline, couldn't-refresh, schema and no-supervisor banners | Under the header, as now (see `states.html`) |
-| "Read-only for now" line, a card's "Its actions stay in chat" | The buttons-off state in an open card (see `states.html`) |
+| "Read-only for now: answer, steer and redrive in chat or with `ak`", a card's "Its actions stay in chat" | The buttons-off card in `states.html`, both lines in full |
 | Decisions group name, card count | Section heading ("Needs you now" for Blocking a lane, "Tidy-up" for Housekeeping), and the pills under the title |
 | Group blurb | Dropped as page text. The heading names the group, and each card's status line says what it waits on |
 | Expand all, Collapse all | Decisions toolbar |
-| Card kind, age, "the lane keeps working" | Face: the icon tile and status chip give the kind, the status line the rest |
+| Card kind, age, "the lane keeps working" | Face: the icon tile and status chip give the kind, the status line the rest (see the dead reply card under Tidy-up) |
 | Card risk level | Open card, Risk row. A high-risk action's button carries a tag on the face |
 | Title | Face |
 | Lane id, repo, PR link or "no PR" | Open card, Lane row |
 | Open PR button | Face action |
 | Agent (harness), state line, event line | Open card, Worker and Event rows |
-| PR read age, stale or failed | Open card, PR read row. A stale or failed read also puts an amber dot and its age on the face |
+| PR read age, stale or failed | Open card, PR read row, with an amber dot when stale or failed. The face's chip turns amber and reads "PR read failing" |
 | Risk and confidence with reasons | Open card, Risk and Confidence rows |
 | Kernel lead and quoted question | Open card |
 | Worker options, recommended, by whom, worker's pick | Open card, options list |
 | Worker's recommendation that isn't an option | Open card, quoted like the question (none in this sample) |
 | Each option's risk and confidence | Open card, under each option |
-| The merge rule's facts | Open card, under the recommendation |
+| The merge rule's facts (review round, CI green, no outstanding changes request, no open work, the PR read is fresh, mergeable) | Open card, under the recommendation, one line each |
 | The judge's draft | Open card, quoted (none in this sample) |
 | Empty Decisions page | `states.html` |
 | Repo and agent filters | Lanes toolbar, behind one button that names the current filter |
 | Column name and count | Column heading |
 | Lane title | Face |
-| Who owes the next move and why | Face: the status chip names who, the status line why (shortened if it doesn't fit). The full reason is in the open card's Next move row |
+| Who owes the next move and why | Face: the status chip names who, the status line why (shortened if it doesn't fit). Every Lanes card's open part has the full reason in a Next move row |
 | Lane id, repo, agent, age | Open card |
 | "when the supervisor stopped" | Open card, State row (see `states.html`) |
-| PR state and read age, or read failed | Open card, PR row. A failed read also shows on the face with an amber dot |
+| PR state and read age, or read failed | Open card, PR row. A failed read also turns the face's chip amber and puts "PR read failed 25m ago" on the status line |
 | Review or judge lane serving this one | Open card, Served by row |
 | Decision count, link to its card | Face action ("1 decision"), red when it blocks |
 | Other closed and done lanes, `ak show` hint | Folded list under the board |
@@ -95,16 +109,27 @@ Every fact the current templates (`internal/dash/templates/*.html`) show is stil
 | Supervisor running, last tick, epoch, schema, dash guards | Supervisor row: the face has the tick, epoch and schema state, the open row has all five |
 | Workers count and busy count | Section heading |
 | Worker title, lane, agent, repo, age, phase | Face has the title. The open row has the rest |
-| Busy and last hook, idle warning | Face, status line, with an amber dot when idle |
+| Busy and last hook, idle warning | Face, status line. An idle worker's chip and icon turn amber |
 | Activity and the worker's note | Open row, quoted |
 | Next move | Face, status line |
 | Failed lane title, lane, repo, reason, when | Face has the title, reason and age. The open row has the rest and the quote |
 | Dead event id, type, lead, attempts, age, lane, error | Face has the id, type, lane title, attempts and age. The open row has the rest |
-| Dead event's card | Row action, "Its card" |
+| Dead event's card, "the lane keeps working" | Row action, "Its card". The face's chip reads "Lane keeps working" for a dead event that doesn't stall its lane (16588), and the open row says it in full |
+| An effect's dead event | Outbox row's State, "its event went dead: see 16588 under Failures", linking to that row |
 | Outbox effect kind, id, lane, state and age, error, result | Face has the kind, lane and state. The open row has the rest |
-| "Showing N of M effects" | Section heading |
+| "Showing N of M effects, unfinished ones first" | Under the outbox list when it's cut (see `states.html`) |
+| Admin empty states (no live runs, no failed lanes, no dead events, no effects recorded) | `states.html`, one line each |
 | Notifications and "delivery unknown" | One list, with "attention recorded, delivery unknown" said once in its heading |
 | The intent note | Under the outbox list |
+| Memory filter chips with counts | Chips under the Memory title |
+| Note text, tier, until (none in this sample), "check it still holds", confirmed or archived age | Face: the text, a chip for the tier and the status line. Open: the rest |
+| A note's source: your words or a worker's, the lane, "says note N is wrong, and confirming archives note N", saved age | Open card, Source row (note #65 shows the correction) |
+| Each action's risk | Open card, or the face action's tag when high |
+| "This ak dash can't change notes" read-only notice | `states.html`, Memory notices |
+| Rescued drafts notice with Dismiss | `states.html`, Memory notices |
+| "The newest N of M archived notes show here" | Under the Archived list |
+| No notes yet | `states.html`, Memory notices |
+| "Forget archives a note and deletes nothing" | Under the Archived list |
 
 ## Contrast
 
