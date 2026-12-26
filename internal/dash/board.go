@@ -76,8 +76,8 @@ type Badge struct {
 	Blocking bool
 }
 
-// prRead decodes a lane's PR record.
-func prRead(f *store.ForgePR, now int64) *PRRead {
+// lanePR decodes a lane's PR record.
+func lanePR(f *store.ForgePR, now int64) *PRRead {
 	if f == nil {
 		return nil
 	}
@@ -90,26 +90,6 @@ func prRead(f *store.ForgePR, now int64) *PRRead {
 		r.Failed, r.Age = true, ago(now-f.PolledAt)
 	}
 	return r
-}
-
-// blocks reports whether an item is in Decisions' "Blocking a lane" group.
-// It mirrors phase 3b's groupOf, to fold into it once both land.
-func blocks(it supervisor.AttentionItem) bool {
-	v := it.Lane
-	working := v != nil && slices.Contains([]lane.State{lane.Queued, lane.Running, lane.Parked, lane.Verifying,
-		lane.Following}, lane.State(v.State))
-	switch it.Kind {
-	case supervisor.AttnQuestion, supervisor.AttnBlocked, supervisor.AttnStale, supervisor.AttnSilent,
-		supervisor.AttnFollow:
-		return true
-	case supervisor.AttnDead:
-		return supervisor.Stalls(v, it.Event)
-	case supervisor.AttnJudge:
-		return working && (it.Judge == nil || it.Judge.Verdict.Class != supervisor.ClassSideFinding)
-	case supervisor.AttnUnread:
-		return working
-	}
-	return false
 }
 
 // columnOf places a lane, first match wins. "" is the folded list.
@@ -152,7 +132,7 @@ func ageWord(v *supervisor.LaneView) string {
 
 // laneCard makes one lane's card from the snapshot.
 func laneCard(snap *Snapshot, v *supervisor.LaneView, leaderUp bool) LaneCard {
-	c := LaneCard{V: v, Agent: v.Harness, PR: prRead(snap.PRs[v.ID], snap.Now)}
+	c := LaneCard{V: v, Agent: v.Harness, PR: lanePR(snap.PRs[v.ID], snap.Now)}
 	if c.Agent == "" {
 		c.Agent = "default agent"
 	}
@@ -162,7 +142,7 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, leaderUp bool) LaneCard {
 	}
 	blocking := false
 	for _, it := range snap.Items {
-		if (it.Lane != nil && it.Lane.ID == v.ID || it.Event != nil && it.Event.LaneID == v.ID) && blocks(it) {
+		if (it.Lane != nil && it.Lane.ID == v.ID || it.Event != nil && it.Event.LaneID == v.ID) && groupOf(it) == GroupBlocking {
 			blocking = true
 		}
 	}
