@@ -2283,9 +2283,10 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 		Source string `json:"source"`
 	}
 	json.Unmarshal(b, &start)
-	b, err := json.Marshal(map[string]any{"systemMessage": sessionBanner(captainAgent(b)),
+	captainMode := captainAgent(b)
+	b, err := json.Marshal(map[string]any{"systemMessage": sessionBanner(captainMode),
 		"hookSpecificOutput": map[string]string{
-			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact")}})
+			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", captainMode)}})
 	if err == nil {
 		out.Write(append(b, '\n'))
 	}
@@ -2387,11 +2388,12 @@ func needYouCount() int {
 }
 
 // sessionContextText is the session's context, with the kernel snapshot
-// when the session was just compacted.
-func sessionContextText(compacted bool) string {
-	snapshot := ""
+// when the session was just compacted. Only a captain session's snapshot
+// has the watch line.
+func sessionContextText(compacted, captainSession bool) string {
+	var snapshot func(int) string
 	if compacted {
-		snapshot = kernelSnapshot()
+		snapshot = kernelSnapshot(captainSession)
 	}
 	var s *store.Store
 	if db := supervisor.DBPath(home()); isFile(db) {
@@ -2405,28 +2407,38 @@ func sessionContextText(compacted bool) string {
 
 // kernelSnapshot reads the attention cursor and then the bearings snapshot
 // from ak.db opened read-only, in that order so nothing recorded between the
-// two reads is missed by the watch, and formats them for a compacted
-// session. It never creates the kernel home, upgrades the database or calls
-// the forge. Any error gives "".
-func kernelSnapshot() string {
+// two reads is missed by the watch, and returns what formats them for a
+// compacted session in a given budget. It never creates the kernel home,
+// upgrades the database or calls the forge. With no ak.db it is nil, and a
+// failed read gives captain.SnapshotUnavailable.
+func kernelSnapshot(captainSession bool) func(int) string {
 	db := supervisor.DBPath(home())
 	if !isFile(db) {
-		return ""
+		return nil
 	}
+	b, cursor, err := readSnapshot(db)
+	if err != nil {
+		return func(int) string { return captain.SnapshotUnavailable }
+	}
+	watch := ""
+	if captainSession {
+		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil)
+	}
+	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
+}
+
+func readSnapshot(db string) (*bearings.Report, int64, error) {
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
-		return ""
+		return nil, 0, err
 	}
 	defer s.Close()
 	cursor, err := store.MaxAttention(s.DB)
 	if err != nil {
-		return ""
+		return nil, 0, err
 	}
 	b, err := bearings.Snapshot(s, bearings.Options{Now: now()})
-	if err != nil {
-		return ""
-	}
-	return captain.Snapshot(b, cursor, home(), captain.Leader(home()) != nil, captain.SnapshotBudget)
+	return b, cursor, err
 }
 
 // sessionMarkerAge is how long a Copilot session's marker is kept. A session
@@ -2439,7 +2451,8 @@ const sessionMarkerAge = 7 * 24 * time.Hour
 // the kernel home, records that it was given. preCompact also leaves a
 // ".compacted" flag next to it, so that the next prompt adds the kernel
 // snapshot, as SessionStart does under Claude Code: Copilot has no hook after
-// a compaction, and its preCompact output can't steer the summary. Only
+// a compaction, and its preCompact output can't steer the summary. Its hook
+// input doesn't name a captain agent, so the snapshot has no watch line. Only
 // Copilot runs these hooks (Claude Code ignores the camelCase event names),
 // and COPILOT_CLI guards against any other host. Errors print nothing.
 func copilotSessionContext(event string, payload []byte, out io.Writer) {
@@ -2476,7 +2489,7 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 	// Build the text before claiming the marker, and drop the claim if the
 	// write fails, so a slow store or a closed stdout doesn't use up the
 	// session's one delivery. SIGPIPE would end the process before that.
-	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText(flagErr == nil)})
+	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText(flagErr == nil, false)})
 	if err != nil {
 		return
 	}

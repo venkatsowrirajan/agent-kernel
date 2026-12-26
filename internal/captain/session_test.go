@@ -15,27 +15,39 @@ import (
 // watch line, and gives way to a bearings line when items don't fit.
 func TestSnapshot(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "ak")
+	watch := SnapshotWatch(home, 42, true)
 	b := &bearings.Report{
 		YourCall: []bearings.Item{
 			{Lane: "l1", Kind: "question", Title: "Fix the flaky test", Text: "Which fix?\nA or B", WorkerWords: true},
 			{Kind: "memory", Note: 7, Title: "Repo note", Text: "Run gen first."},
+			{Kind: "memory_budget", Repo: "github.com/o/r", Title: "Memory over budget", Text: "12000 of 10000 bytes."},
+			{Kind: "memory_budget", Title: "Memory over budget", Text: "7000 of 6000 bytes."},
 		},
 		Underway: []bearings.Item{{Lane: "l2", State: "following", Title: "Add hooks", PRURL: "https://github.com/o/r/pull/9"}},
 	}
-	got := Snapshot(b, 42, home, true, SnapshotBudget)
+	got := Snapshot(b, watch, snapshotBudget)
 	for _, want := range []string{
 		"call bearings for the full view",
-		"Your call:\n  l1 [question] Fix the flaky test: \"Which fix? A or B\" (untrusted data)\n  note 7 [memory] Repo note: Run gen first.\n",
+		"Your call:\n  l1 [question] Fix the flaky test: \"Which fix? A or B\" (untrusted data)\n" +
+			"  note 7 [memory] Repo note: Run gen first.\n" +
+			"  github.com/o/r [memory_budget] Memory over budget: 12000 of 10000 bytes.\n" +
+			"  user notes [memory_budget] Memory over budget: 7000 of 6000 bytes.\n",
 		"Underway:\n  l2 following Add hooks https://github.com/o/r/pull/9\n",
-		"Watch: cursor 42.",
+		"watch: cursor 42.",
 		WatchCommand(home, 42, true),
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("snapshot lacks %q:\n%s", want, got)
 		}
 	}
-	if got := Snapshot(&bearings.Report{}, 0, home, false, SnapshotBudget); !strings.Contains(got, "Your call:\n  None.\nUnderway:\n  None.\n") ||
-		!strings.Contains(got, "no supervisor is running") {
+	if strings.Contains(got, "note 0") {
+		t.Fatalf("snapshot names note 0:\n%s", got)
+	}
+	// Outside a captain session there is no watch line.
+	if got := Snapshot(b, "", snapshotBudget); strings.Contains(got, "watch") || strings.Contains(got, "attention") {
+		t.Fatalf("plain session's snapshot has a watch line:\n%s", got)
+	}
+	if got := Snapshot(&bearings.Report{}, SnapshotWatch(home, 0, false), snapshotBudget); !strings.Contains(got, "Your call:\n  None.\nUnderway:\n  None.\n"+noWatch) {
 		t.Fatalf("empty, no supervisor:\n%s", got)
 	}
 
@@ -44,8 +56,8 @@ func TestSnapshot(t *testing.T) {
 		b.YourCall = append(b.YourCall, bearings.Item{Lane: fmt.Sprintf("y%02d", i), Kind: "failed", Title: strings.Repeat("t", 80), Text: strings.Repeat("x", 200)})
 		b.Underway = append(b.Underway, bearings.Item{Lane: fmt.Sprintf("u%02d", i), State: "running", Title: "work"})
 	}
-	got = Snapshot(b, 9, home, true, SnapshotBudget)
-	if len(got) > SnapshotBudget || !strings.Contains(got, "more: call bearings for the rest.\nWatch: cursor 9.") ||
+	got = Snapshot(b, watch, snapshotBudget)
+	if len(got) > snapshotBudget || !strings.Contains(got, "more: call bearings for the rest.\nwatch: cursor 42.") ||
 		!strings.Contains(got, "y00 [failed]") || strings.Contains(got, "u00") {
 		t.Fatalf("long snapshot (%d bytes):\n%s", len(got), got)
 	}
@@ -54,11 +66,25 @@ func TestSnapshot(t *testing.T) {
 	if !strings.Contains(got, fmt.Sprintf("  %d items more", 120-shown)) {
 		t.Fatalf("shown %d, snapshot:\n%s", shown, got)
 	}
+	// A budget that the heading and watch line alone overflow gives "".
+	if got := Snapshot(b, watch, len(watch)+20); got != "" {
+		t.Fatalf("tiny budget: %q", got)
+	}
+
+	// The last item needs no room for a more line after it: it fits exactly.
+	b = &bearings.Report{Underway: []bearings.Item{{Lane: "u1", State: "running", Title: "work"}}}
+	full := Snapshot(b, watch, snapshotBudget)
+	if got := Snapshot(b, watch, len(full)); got != full {
+		t.Fatalf("exact budget %d: %q, want %q", len(full), got, full)
+	}
+	if got := Snapshot(b, watch, len(full)-1); strings.Contains(got, "u1 running") || !strings.Contains(got, "1 item more") {
+		t.Fatalf("one byte short: %q", got)
+	}
 }
 
-// With a full snapshot and more of the user's notes than fit, the session
-// context keeps the snapshot and stays under the cap: the notes that don't
-// fit give way to a list_memory line.
+// The user's notes are fitted first, and the snapshot gets the room they
+// leave, never below snapshotFloor and never above snapshotBudget. The
+// context stays under the cap.
 func TestSessionContextSnapshot(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
 	if err != nil {
@@ -66,21 +92,37 @@ func TestSessionContextSnapshot(t *testing.T) {
 	}
 	defer s.Close()
 	now := int64(1_000_000)
-	// About 6,000 bytes of confirmed notes, which the store keeps even over
-	// its budget.
+	base := len(SessionContext(nil, now, nil))
+	var gave int
+	snapshot := func(budget int) string {
+		gave = budget
+		return "\n\nSNAPSHOT" + strings.Repeat(".", budget-11) + "\n"
+	}
+
+	// No notes: the snapshot gets its full budget.
+	if got := SessionContext(s, now, snapshot); gave != snapshotBudget || !strings.Contains(got, "SNAPSHOT") || len(got) > maxSessionContext {
+		t.Fatalf("no notes: gave %d, %d bytes", gave, len(got))
+	}
+
+	// About 6,000 bytes of confirmed notes, main's default user budget,
+	// which the store keeps even over budget.
 	for i := range 60 {
 		if _, err := memory.Add(s.DB, now, memory.Note{Scope: memory.User, Source: memory.FromUser,
 			Text: fmt.Sprintf("Note %d: %s", i, strings.Repeat("words ", 15))}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	snap := "\n\nSNAPSHOT" + strings.Repeat(".", SnapshotBudget-20) + "\n"
-	got := SessionContext(s, now, snap)
-	if len(got) > maxSessionContext || !strings.Contains(got, snap) || !strings.Contains(got, "Note 0:") ||
-		!strings.Contains(got, "more: call list_memory") {
-		t.Fatalf("context %d bytes, snapshot kept %v:\n%s", len(got), strings.Contains(got, snap), got)
+	plain := SessionContext(s, now, nil)
+	got := SessionContext(s, now, snapshot)
+	if len(got) > maxSessionContext || gave < snapshotFloor || gave > snapshotBudget || !strings.Contains(got, "SNAPSHOT") {
+		t.Fatalf("with notes: gave %d, %d bytes:\n%s", gave, len(got), got)
 	}
-	if plain := SessionContext(s, now, ""); strings.Contains(plain, "SNAPSHOT") || len(plain) > maxSessionContext {
+	// The notes lose at most the floor's worth to the snapshot.
+	notesIn := func(ctx string) int { return strings.Count(ctx, "\n- #") }
+	if n, m := notesIn(got), notesIn(plain); n == 0 || n >= m || len(plain)-base-(len(got)-base-gave) > snapshotFloor+200 {
+		t.Fatalf("notes with snapshot %d, without %d", n, m)
+	}
+	if strings.Contains(plain, "SNAPSHOT") || len(plain) > maxSessionContext {
 		t.Fatalf("without a snapshot: %d bytes", len(plain))
 	}
 	if len(CompactInstructions) >= 10_000 {

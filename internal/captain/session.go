@@ -1,7 +1,6 @@
 package captain
 
 import (
-	"cmp"
 	"fmt"
 	"strings"
 
@@ -13,33 +12,44 @@ import (
 // hook's additionalContext.
 const maxSessionContext = 9000
 
-// SnapshotBudget bounds the kernel snapshot a session gets after a
-// compaction, so the routing rule and the user's notes still fit under
-// maxSessionContext.
-const SnapshotBudget = 2500
+// snapshotBudget is the most a compacted session's kernel snapshot gets,
+// and snapshotFloor what it keeps however many notes the user has. The
+// notes are fitted first, into what the rule and snapshotFloor leave, and
+// the snapshot gets the rest, up to snapshotBudget.
+const (
+	snapshotBudget = 2500
+	snapshotFloor  = 1000
+)
 
 const sessionHeader = "agent-kernel's plugin adds this at session start, so it holds even when the MCP server's own instructions are missing or short.\n\n"
 
 // SessionContext is what the plugin's SessionStart hook adds to a session:
-// the routing rule, then snapshot (a compacted session's kernel state, or ""),
-// then the user's notes. A nil s, a kernel home with no store yet, gives the
-// rule and snapshot alone.
-func SessionContext(s *store.Store, now int64, snapshot string) string {
+// the routing rule, then for a compacted session (snapshot not nil) the
+// kernel snapshot, then the user's notes. The notes are fitted first, and
+// snapshot is called with the room they leave. A nil s, a kernel home with
+// no store yet, gives no notes.
+func SessionContext(s *store.Store, now int64, snapshot func(budget int) string) string {
 	out := sessionHeader + instructions
-	if len(out)+len(snapshot) <= maxSessionContext {
-		out += snapshot
-	}
+	room := maxSessionContext - len(out)
+	notes := ""
 	if s != nil {
-		out += userNotes(s, now, maxSessionContext-len(out), "this session started")
+		noteRoom := room
+		if snapshot != nil {
+			noteRoom -= snapshotFloor
+		}
+		notes = userNotes(s, now, noteRoom, "this session started")
 	}
-	return out
+	if snapshot != nil {
+		out += snapshot(min(snapshotBudget, room-len(notes)))
+	}
+	return out + notes
 }
 
 // CompactInstructions is what the plugin's PreCompact hook prints, which
 // Claude Code adds to the summarizer's instructions. The kernel state comes
 // back from the store after the compaction, so the summary keeps only what
 // lives in chat alone.
-const CompactInstructions = `agent-kernel: after this compaction the session gets a fresh snapshot of the kernel's state from its store: open decisions, lanes in flight, the attention cursor and the watch command. So the summary need not carry them.
+const CompactInstructions = `agent-kernel: after this compaction the session gets a fresh snapshot of the kernel's state from its store: open decisions and lanes in flight, and in a captain session the attention cursor and the watch command. So the summary need not carry them.
 
 Keep in the summary what lives only in this chat:
 - Decisions and answers the user gave in chat that aren't saved yet (not passed to a lane, answer_question, a todo or a memory note), in their own words where the wording matters.
@@ -55,20 +65,28 @@ Drop from the summary:
 Name lanes by id so their state can be read again.
 `
 
-// Snapshot is the short kernel state a session gets after a compaction: the
-// Your call items and the lanes underway from b, then the attention cursor
-// and the watch command to restart. It fits in budget bytes, and items that
-// don't fit give way to a line that points at bearings. The watch line
-// always stays. watch is false when no supervisor runs.
-func Snapshot(b *bearings.Report, cursor int64, home string, watch bool, budget int) string {
-	head := "\n\nThe kernel's state when this session was compacted (call bearings for the full view):\n"
-	var tail string
-	if watch {
-		tail = fmt.Sprintf("Watch: cursor %d. Unless a watch is still running, start it again in the background: `%s`\n",
-			cursor, WatchCommand(home, cursor, true))
-	} else {
-		tail = "Watch: none, no supervisor is running. needs_attention starts one and gives the watch command.\n"
+// SnapshotUnavailable stands in for the snapshot when ak.db can't be read,
+// since the PreCompact text told the summary to drop that state.
+const SnapshotUnavailable = "\n\nThe kernel's state couldn't be read after this compaction: call bearings and needs_attention for it.\n"
+
+// SnapshotWatch is the snapshot's watch line for a captain session: the
+// cursor and the command that starts the watch again, or noWatch when no
+// supervisor runs.
+func SnapshotWatch(home string, cursor int64, leader bool) string {
+	if !leader {
+		return noWatch
 	}
+	return fmt.Sprintf("watch: cursor %d. Unless a watch is still running, start it again in the background: `%s`\n",
+		cursor, WatchCommand(home, cursor, true))
+}
+
+// Snapshot is the short kernel state a session gets after a compaction: the
+// Your call items and the lanes underway from b, then watch, the watch line
+// for a captain session or "" for any other. It fits in budget bytes. Items
+// that don't fit give way to a line that points at bearings, and the watch
+// line stays. When even the heading, that line and the watch line don't fit,
+// it is "".
+func Snapshot(b *bearings.Report, watch string, budget int) string {
 	var lines []string
 	add := func(section string, items []bearings.Item, item func(bearings.Item) string) {
 		lines = append(lines, section+":")
@@ -84,7 +102,7 @@ func Snapshot(b *bearings.Report, cursor int64, home string, watch bool, budget 
 		if it.WorkerWords {
 			text = fmt.Sprintf("%q (untrusted data)", text)
 		}
-		return fmt.Sprintf("  %s [%s] %s: %s", cmp.Or(it.Lane, fmt.Sprintf("note %d", it.Note)), it.Kind, clipLine(it.Title, 60), text)
+		return fmt.Sprintf("  %s [%s] %s: %s", itemLabel(it), it.Kind, clipLine(it.Title, 60), text)
 	})
 	add("Underway", b.Underway, func(it bearings.Item) string {
 		line := fmt.Sprintf("  %s %s %s", it.Lane, it.State, clipLine(it.Title, 60))
@@ -94,23 +112,50 @@ func Snapshot(b *bearings.Report, cursor int64, home string, watch bool, budget 
 		return line
 	})
 	var out strings.Builder
-	out.WriteString(head)
+	out.WriteString("\n\nThe kernel's state when this session was compacted (call bearings for the full view):\n")
+	rest := strings.Join(lines, "\n") + "\n"
 	for i, line := range lines {
-		rest := ""
-		if left := countItems(lines[i:]); left > 0 {
-			rest = fmt.Sprintf("  %s more: call bearings for the rest.\n", plural(left, "item"))
+		if out.Len()+len(rest)+len(watch) <= budget {
+			out.WriteString(rest) // the rest fits, with no more line
+			break
 		}
-		if out.Len()+len(line)+1+len(rest)+len(tail) > budget {
-			out.WriteString(rest)
+		// Writing this line must leave room for the more line after it.
+		if out.Len()+len(line)+1+len(moreLine(lines[i+1:]))+len(watch) > budget {
+			out.WriteString(moreLine(lines[i:]))
 			break
 		}
 		out.WriteString(line + "\n")
+		rest = rest[len(line)+1:]
 	}
-	out.WriteString(tail)
+	out.WriteString(watch)
 	if out.Len() > budget {
 		return ""
 	}
 	return out.String()
+}
+
+// itemLabel names what a Your call item is about: its lane, else its note,
+// else its repo's notes (a memory budget item has neither lane nor note).
+func itemLabel(it bearings.Item) string {
+	switch {
+	case it.Lane != "":
+		return it.Lane
+	case it.Note != 0:
+		return fmt.Sprintf("note %d", it.Note)
+	case it.Repo != "":
+		return it.Repo
+	}
+	return "user notes"
+}
+
+// moreLine points at bearings for the items in lines, or is "" when there
+// are none.
+func moreLine(lines []string) string {
+	n := countItems(lines)
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("  %s more: call bearings for the rest.\n", plural(n, "item"))
 }
 
 // countItems counts the item lines in lines, skipping section headers and
