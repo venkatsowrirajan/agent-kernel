@@ -38,6 +38,7 @@
   {{- if eq .Risk.Level "neutral"}}<span class="bar flat"><span class="lbl">Risk</span>{{.Risk.Why}}</span>
   {{- else if or .ChangeRisk (not .SameBars)}}{{template "bar" bar .RiskName .Risk false}}{{end}}
   {{template "bar" bar "Confidence" .Confidence true}}</div>
+ {{- with .RiskReason}}<blockquote class="untrusted" data-who="AI review verdict">{{vis .}}</blockquote>{{end}}
  {{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
  {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
  {{- if .ReadOnly}}<p class="note">Its actions stay in chat.</p>{{end}}

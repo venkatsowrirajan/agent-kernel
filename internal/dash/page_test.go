@@ -55,6 +55,13 @@ func (f *fixture) demo() {
 		Recommendation: "Keep your ruling: exact submitter equality", CreatedAt: now - 7200}); err != nil {
 		f.t.Fatal(err)
 	}
+	// Its PR's head has a factory-reviewer verdict whose reason is the reviewer's text.
+	f.delivered(asks, "a1b2c3d", devlane.PRStatus{State: "OPEN", Head: "a1b2c3d", Branch: asks.Branch, Base: "main"},
+		now-60, 0)
+	if err := store.SavePRVerdict(db, "rev", asks.Repo, 12119, "a1b2c3d", store.PRVerdict{Verdict: "request_changes",
+		Risk: &store.PRRisk{Level: "medium", Reason: "touches the store " + hostile}}, now-60); err != nil {
+		f.t.Fatal(err)
+	}
 
 	verifying := f.lane(db, "l1b7c35", string(lane.Verifying), func(l *store.Lane) {
 		l.Title, l.Repo, l.VerifyStep = "Move CheckCommand out of Send", "/src/agent-kernel", "checks"
@@ -204,10 +211,13 @@ func TestDecisionsPage(t *testing.T) {
 		t.Error("a merge recommendation showed without its review facts")
 	}
 	// A PR lane's card shows the change's risk, labelled as such, and the
-	// worker question's shared option bars don't hide it.
-	if q := section(GroupBlocking); !strings.Contains(q, `<span class="bar risk"><span class="lbl">Change risk</span>`) ||
-		!strings.Contains(q, `<span class="lbl">Change risk</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> not reviewed`) {
-		t.Errorf("the PR question card lacks its change risk:\n%s", q)
+	// worker question's shared option bars don't hide it. The reviewer's
+	// reason is its own labelled quote, never part of the kernel's reason.
+	q := section(GroupBlocking)
+	if !strings.Contains(q, `<span class="bar risk"><span class="lbl">Change risk</span>`) ||
+		!strings.Contains(q, `<span class="lbl">Change risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> the factory-reviewer review of a1b2c3d rates the change medium</span>`) ||
+		!strings.Contains(q, `<blockquote class="untrusted" data-who="AI review verdict">touches the store &lt;script&gt;`) {
+		t.Errorf("the PR question card lacks its change risk or the reviewer's reason:\n%s", q)
 	}
 	// A verifying lane names its step.
 	if !strings.Contains(body, "verifying · checks running") {

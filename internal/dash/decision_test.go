@@ -844,7 +844,10 @@ func TestPRCardShowsTheChangesRisk(t *testing.T) {
 	f.review(l, "old", store.PRVerdict{Verdict: "approve", Risk: &store.PRRisk{Level: Medium, Reason: "r"}})
 	check("verdict on an older head", Bar{Unknown, "not reviewed: no factory-reviewer review of the current head"})
 	f.review(l, "h", store.PRVerdict{Verdict: "request_changes", Risk: &store.PRRisk{Level: Medium, Reason: "touches the store"}})
-	check("verdict on the head", Bar{Medium, `the factory-reviewer review of h rates the change medium: "touches the store"`})
+	check("verdict on the head", Bar{Medium, "the factory-reviewer review of h rates the change medium"})
+	if d := cards()["review"]; d.RiskReason != "touches the store" {
+		t.Errorf("the reviewer's reason %q", d.RiskReason)
+	}
 	if d := cards()["review"]; highest(d.Options).Level != High {
 		t.Errorf("the review card's options lost their high action risk: %+v", d.Options)
 	}
