@@ -57,6 +57,15 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 		case supervisor.AttnReport:
 			it.Options = []string{"show_lane", "cleanup_lane", "leave open"}
 			it.Recommendation = "Read the findings, then clean up when finished with them."
+		case supervisor.AttnUnreviewedHead:
+			it.Options = []string{"submit_task", "leave unreviewed"}
+			it.Recommendation = "Review the PR's current head with a report lane before deciding on it."
+		case supervisor.AttnReviewUnacted:
+			// The item's lane is the PR's, which stays open: cleanup is for
+			// the review lane its text names.
+			it.Options = []string{"show_lane", "leave open"}
+			it.Recommendation = "Read the findings on the review lane the text names, act on them or review again, " +
+				"then clean up that review lane."
 		}
 		b.YourCall = append(b.YourCall, it)
 	}

@@ -810,6 +810,13 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 	if kind == supervisor.AttnMergeReady {
 		return "merge the PR yourself if you agree; the kernel never merges. cleanup_lane after it lands."
 	}
+	if kind == supervisor.AttnUnreviewedHead {
+		return "submit_task with kind report and pr set to review the PR's current head. The kernel launches no review itself."
+	}
+	if kind == supervisor.AttnReviewUnacted {
+		return "show_lane on the review lane named here for its findings, then act on them or review again. " +
+			"cleanup_lane on that review lane once handled clears this."
+	}
 	switch j.Verdict.Class {
 	case supervisor.ClassCIRed:
 		return "look at the PR's checks; the kernel doesn't act on CI after delivery yet. Fix it on the PR by hand, " +

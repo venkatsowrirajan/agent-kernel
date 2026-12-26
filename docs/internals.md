@@ -149,6 +149,17 @@ When the PR merges, the lane goes to `done`, an attention item says so, and a `k
 
 Idempotency: `follow_seen` keeps review and comment IDs, thread fingerprints from comment IDs and edit times, failing-check keys per head and conflicting heads. Pending rounds survive a restart without spending their tokens. Reply effects separate posting from resolution, so a failed resolve never requires posting again. A crash after a forge call checks the authenticated marker or resolved state before retrying. Round numbers never reset for reply identity. Cleanup retains its event key per lane and PR. A closed-unmerged cleanup's key also has the time the lane went `done` on the close, so a PR closed again after a reopen gets a new try.
 
+### Review state of a followed PR
+
+Fix rounds, rebases and conflict repairs all push a new head, and nothing used to say the PR's review was now for an older one. So the kernel works it out from stored state on every tick, for each PR it follows: lanes in `following` (adopted PRs included), lanes parked with reason `follow`, which is where an outside push or a used-up round count leaves a head, and lanes parked on a question in the middle of a follow round. It makes no forge call of its own and no model call.
+
+A head counts as reviewed when any finished report lane with `pr` set to that PR has it as its `start_at`, the PR head the lane's worktree was fetched at. A report lane gets that head when it launches, not when it's submitted, so the order lanes were submitted in doesn't matter. A finished review is a report lane that's `done` or `closed` with findings, so a review you've cleaned up still counts. The PR's current head comes from the poller's cached read, and neither item shows while a new read is due, such as right after a fix round, or while the last read failed.
+
+- `unreviewed_head`: "PR N head abc1234 has no review (last review at def5678)", or "(never reviewed)". It's raised once two reads in a row have shown a head with no review, so a push in the middle of a round raises nothing. Its time is when the head settled. A report lane on the PR that hasn't finished at that head, or one queued or running that hasn't fetched a head yet, holds the item back. The key is the lane and the head, so each head reaches you once, and a supervisor restart keeps it. It goes away when a review at that head finishes, or the PR merges or closes.
+- `review_unacted`: "review of PR N at abc1234 finished (lane lXXXXXX); act or re-review". It shows while a review of the PR's current head is still `done`, naming the latest submitted one, and no other report lane on the PR is queued or running at that head, or yet to fetch one. Cleaning up the review lane says you've handled it. It pairs with that lane's own `report` item. A new head replaces it with `unreviewed_head`.
+
+The kernel never launches a review or merges on these items. Launching a review lane on its own could become a repo setting later.
+
 ## Steering a worker
 
 `steer_lane` and `ak steer` store the message as a row and leave the run alone. The kernel never pastes the message into the worker's terminal. It types one line telling the worker to call `read_messages`, which returns the text and marks it read. A worker that hasn't read it is told again 2 minutes later, 3 times in all. After that the message shows as unread in `ak status` and `needs_attention`, and pausing and resuming the lane hands it over in the prompt.
