@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -720,10 +721,23 @@ func TestFleetPRReviewItems(t *testing.T) {
 		}
 		return m
 	}
-	recorded := func(key string) int {
-		var n int
-		f.s.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE key = ?`, key).Scan(&n)
-		return n
+	// recorded lists the unreviewed-head items recorded for the lane, oldest
+	// first. Attention dedupes by key, so an item raised again on a later
+	// poll shows here only if its key changed.
+	recorded := func() []string {
+		rows, err := f.s.DB.Query(`SELECT key FROM attention WHERE key LIKE ? ORDER BY id`,
+			supervisor.AttnUnreviewedHead+":"+id+":%")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var keys []string
+		for rows.Next() {
+			var k string
+			rows.Scan(&k)
+			keys = append(keys, k)
+		}
+		return keys
 	}
 	waitFor := func(what string, ok func(map[string]item) bool) map[string]item {
 		t.Helper()
@@ -791,8 +805,9 @@ func TestFleetPRReviewItems(t *testing.T) {
 	}
 	key := supervisor.AttnUnreviewedHead + ":" + id + ":" + h2
 	time.Sleep(3 * time.Second) // a few more polls
-	if n := recorded(key); n != 1 {
-		t.Errorf("item %s recorded %d times, want 1", key, n)
+	want := []string{supervisor.AttnUnreviewedHead + ":" + id + ":" + h1, key}
+	if got := recorded(); !slices.Equal(got, want) {
+		t.Errorf("unreviewed-head items recorded %q, want one per head: %q", got, want)
 	}
 	var first int64
 	f.s.DB.QueryRow(`SELECT id FROM attention WHERE key = ?`, key).Scan(&first)
@@ -806,8 +821,9 @@ func TestFleetPRReviewItems(t *testing.T) {
 	}
 	var again int64
 	f.s.DB.QueryRow(`SELECT id FROM attention WHERE key = ?`, key).Scan(&again)
-	if again != first || recorded(key) != 1 {
-		t.Errorf("after the restart item %s is record %d (%d of them), want %d", key, again, recorded(key), first)
+	if got := recorded(); again != first || !slices.Equal(got, want) {
+		t.Errorf("after the restart item %s is record %d, want %d, and the items are %q, want %q", key, again, first,
+			got, want)
 	}
 
 	// (b) A review at the new head clears it. (e) That review stays an item

@@ -283,8 +283,8 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 		}
 		// A head two reads in a row show has settled: the unreviewed-head item
 		// waits for that, so a push mid-round raises nothing.
-		if prev != nil && prev.Head == st.Head {
-			f.StableHead = st.Head
+		if prev != nil && prev.Head == st.Head && f.StableHead != st.Head {
+			f.StableHead, f.StableAt = st.Head, now
 		}
 		b, err := json.Marshal(st.Bounded())
 		if err != nil {
