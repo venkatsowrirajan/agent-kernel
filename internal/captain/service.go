@@ -225,7 +225,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	out := note + "\n" + res
 	if !done {
 		return out + fmt.Sprintf("\nlane %s: created when the supervisor handles event %d; until then show_lane and "+
-			"the lane commands do not know it.\n", id, ev) + c.watchLine(cursor), nil
+			"the lane commands do not know it.\n", id, ev) + c.watchLine(cursor, false), nil
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil && l.Pack == lane.KindReport {
 		at := l.BaseBranch
@@ -242,7 +242,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 			l.ID, l.Repo, l.BaseBranch, l.Branch, l.Delivery, supervisor.ChecksText(c.S.DB, l), onFinish[l.Delivery])
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil {
-		out += "\n" + c.watchLine(cursor)
+		out += "\n" + c.watchLine(cursor, false)
 		out += c.briefNotes(l.Repo)
 	}
 	return out, nil
@@ -374,14 +374,14 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 		if l, err := store.GetLane(c.S.DB, laneID); err == nil {
 			res += fmt.Sprintf("\nlane %s is now %s.", l.ID, stateOf(l))
 			if v, err := c.view(l); err == nil {
-				if g := c.guidance(v); g != "" {
+				if g := c.guidance(v, false); g != "" {
 					res += "\nnext: " + g
 				}
 			}
 		}
 	}
 	if watch {
-		res += "\n" + c.watchLine(cursor)
+		res += "\n" + c.watchLine(cursor, false)
 	}
 	return res, nil
 }
@@ -450,7 +450,7 @@ func stateOf(l *store.Lane) string {
 }
 
 // Lanes lists lanes, active ones first, with what each needs.
-func (c *Service) Lanes(all bool) (string, error) {
+func (c *Service) Lanes(all, detail bool) (string, error) {
 	note := c.ensureNote()
 	views, err := supervisor.Status(c.S, c.now(), supervisor.DefaultBusyStale)
 	if err != nil {
@@ -464,7 +464,7 @@ func (c *Service) Lanes(all bool) (string, error) {
 			closed++
 			continue
 		}
-		c.writeLane(&b, v, false)
+		c.writeLane(&b, v, false, detail)
 	}
 	if len(views) == closed {
 		b.WriteString("no open lanes. submit_task starts one.\n")
@@ -475,14 +475,15 @@ func (c *Service) Lanes(all bool) (string, error) {
 	return b.String(), nil
 }
 
-func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away bool) {
+func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away, detail bool) {
 	repo := filepath.Base(v.Repo)
 	if v.Pack == lane.KindReport {
 		repo += ", report"
 	}
 	fmt.Fprintf(b, "\n%s  %s  %q  (%s)\n", v.ID, stateOf(&v.Lane), v.Title, repo)
-	fmt.Fprintf(b, "  harness: %s, model: %s, reasoning effort: %s\n", firstOf(v.Harness, "supervisor default"),
-		firstOf(v.Model, "harness default"), firstOf(v.ReasoningEffort, "harness default"))
+	if h := harnessLine(&v.Lane, detail); h != "" {
+		fmt.Fprintf(b, "  %s\n", h)
+	}
 	if v.Activity != "" {
 		fmt.Fprintf(b, "  activity: %s\n", activityText(v.Run, v.Activity, "    "))
 	}
@@ -492,7 +493,11 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away bool
 		fmt.Fprintf(b, "  reason: %s\n", reasonText(&v, "    "))
 	}
 	if v.Report != "" {
-		fmt.Fprintf(b, "  %s, %s\n", supervisor.ReportHeading(&v.Lane), quoted(clip(v.Report, 300), "    "))
+		if s := c.verdictSummary(&v.Lane, detail); s != "" {
+			fmt.Fprintf(b, "  %s\n", s)
+		} else {
+			fmt.Fprintf(b, "  %s, %s\n", supervisor.ReportHeading(&v.Lane), quoted(clip(v.Report, 300), "    "))
+		}
 	} else if v.PRURL != "" {
 		fmt.Fprintf(b, "  pr: %s\n", v.PRURL)
 		if f := supervisor.FollowText(c.S.DB, &v.Lane); f != "" {
@@ -508,7 +513,7 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away bool
 		fmt.Fprintf(b, "  unread message %d: %s\n", m.Seq, clip(m.Text, 200))
 	}
 	c.writeLaneNotes(b, v.ID)
-	if g := c.guidance(v); g != "" {
+	if g := c.guidance(v, detail); g != "" {
 		fmt.Fprintf(b, "  next: %s\n", awayStep(g, away))
 	}
 }
@@ -524,6 +529,19 @@ func awayStep(step string, away bool) string {
 		"Post nothing in chat."
 }
 
+// verdictSummary is the one-line typed verdict a terse lane line gives for a
+// PR review in place of the report's first words, or "".
+func (c *Service) verdictSummary(l *store.Lane, detail bool) string {
+	if detail || l.Pack != lane.KindReport || l.PR <= 0 {
+		return ""
+	}
+	v, err := store.LanePRVerdict(c.S.DB, l.ID)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("typed verdict on PR #%d: %s", v.PR, v.Verdict.Summary())
+}
+
 func writeQuestion(b *strings.Builder, q store.Decision) {
 	fmt.Fprintf(b, "  question, %s%s\n", askNoted(q.KernelNote, q.Question, q.Options, q.Recommendation, "    "),
 		judgeText(q.Draft, q.Refusal, "    "))
@@ -533,9 +551,16 @@ func writeQuestion(b *strings.Builder, q store.Decision) {
 // harness could not run, and captures why.
 var reviewHarness = regexp.MustCompile(`(?s)^review could not finish: review lane \S+ could not run: (.*)$`)
 
-// guidance says what the captain can do about a lane now.
-func (c *Service) guidance(v supervisor.LaneView) string {
-	g := c.nextStep(v)
+// shortFollowing is the one-line next step for a lane following its PR,
+// whose state and following line already say it follows. The full text
+// (detail, and the agent-kernel skill) says how a round runs.
+const shortFollowing = "the worker fixes new reviews, failing checks and conflicts; the kernel never " +
+	"merges. steer_lane or follow_lane off."
+
+// guidance says what the captain can do about a lane now. Terse, the
+// standard text of a kind is one line; detail gives it in full.
+func (c *Service) guidance(v supervisor.LaneView, detail bool) string {
+	g := c.nextStep(v, detail)
 	if len(v.Unread) > 0 && lane.State(v.State) == lane.Done {
 		if v.Unread[len(v.Unread)-1].Via == "prompt" {
 			g = "the worker's prompt carried your message but it never acknowledged it; check the work includes it, " +
@@ -555,7 +580,7 @@ func (c *Service) guidance(v supervisor.LaneView) string {
 var reviewerCredentials = regexp.MustCompile(`^review could not finish: review lane \S+ ended parked/` +
 	lane.ReasonStale + `: ` + regexp.QuoteMeta(adapter.CredentialsNotLoaded))
 
-func (c *Service) nextStep(v supervisor.LaneView) string {
+func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 	if len(v.Dead) > 0 {
 		e := &v.Dead[0]
 		return fmt.Sprintf("%s; needs_attention quotes its error. Fix the cause, then redrive_event %d.",
@@ -629,6 +654,9 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 				"starts a fresh round limit; follow_lane with off stops following.", reason)
 		}
 	case lane.Following:
+		if !detail {
+			return shortFollowing
+		}
 		return "the PR is open and the kernel follows it: new review comments, a failing check or a conflict send the " +
 			"same worker back to fix it, and the kernel pushes the fix after the usual checks. The kernel never merges; " +
 			"once the PR merges it cleans up the worktree. steer_lane gives the worker a round with the user's instructions; " +
@@ -667,6 +695,9 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 		if v.Report != "" {
 			// The kernel checked a no-change lane's worktree; a report
 			// worker's is checked only at cleanup.
+			if v.Pack == lane.KindReport && !detail {
+				return "tell the user the findings; show_lane has them. Nothing was pushed; cleanup_lane removes the worktree."
+			}
 			if v.Pack == lane.KindReport {
 				return "tell the user the findings; show_lane gives them in full. Nothing was pushed. " +
 					"cleanup_lane removes the worktree, unless the worker left changes in it."
@@ -699,11 +730,24 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 				return fmt.Sprintf("%s. The PR was not merged, so the kernel won't try again: tell the user, who may fix "+
 					"that and cleanup_lane, or discard_lane once they are done with the work.", reason)
 			}
+			if !detail {
+				return "the PR closed unmerged; the kernel cleans up after AK_UNMERGED_CLEANUP_DAYS (default 7) if its " +
+					"guards allow. Tell the user: follow_lane if reopened, cleanup_lane or discard_lane sooner."
+			}
 			return "the PR was closed without merging. The kernel keeps the worktree and branch for AK_UNMERGED_CLEANUP_DAYS " +
 				"(default 7) after the close, then cleans them up if its guards allow. Tell the user, who may reopen it " +
 				"(then follow_lane), or cleanup_lane or discard_lane sooner once they are done with the work."
 		}
-		if f, err := store.GetForgePR(c.S.DB, v.ID); err == nil && f.PRURL == v.PRURL {
+		f, err := store.GetForgePR(c.S.DB, v.ID)
+		read := err == nil && f.PRURL == v.PRURL
+		switch {
+		case !detail && read:
+			return "ready for review in the PR; the kernel reads it and raises an item when it needs the user. " +
+				"It never merges. cleanup_lane once the user is done."
+		case !detail:
+			return "ready for review in the PR; the kernel never merges and doesn't follow it (follow_lane starts that). " +
+				"cleanup_lane once the user is done."
+		case read:
 			return "ready for review in the PR. The kernel never merges; it reads the PR for CI, conflicts and reviews " +
 				"and raises an item when one needs the user. The branch is safe on origin, so cleanup_lane can remove " +
 				"the worktree once the user is done with it."
@@ -754,9 +798,9 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 // Attention lists what needs the captain: open questions, parked and failed
 // lanes, work ready for review, silent workers, unread messages and dead
 // events.
-func (c *Service) Attention() (string, error) { return c.attention(c.ensureNote()) }
+func (c *Service) Attention(detail bool) (string, error) { return c.attention(c.ensureNote(), detail) }
 
-func (c *Service) attention(note string) (string, error) {
+func (c *Service) attention(note string, detail bool) (string, error) {
 	items, busy, err := supervisor.Attention(c.S, c.now(), supervisor.DefaultBusyStale)
 	if err != nil {
 		return "", err
@@ -764,7 +808,7 @@ func (c *Service) attention(note string) (string, error) {
 	var b strings.Builder
 	b.WriteString(note + "\n" + c.modeLine())
 	for _, it := range items {
-		c.writeItem(&b, it, false)
+		c.writeItem(&b, it, false, detail)
 	}
 	if len(items) == 0 {
 		b.WriteString("nothing needs you right now.\n")
@@ -775,9 +819,9 @@ func (c *Service) attention(note string) (string, error) {
 	return b.String(), nil
 }
 
-func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, away bool) {
+func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, away, detail bool) {
 	if it.Memory != nil {
-		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it), away))
+		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
 	}
 	if e := it.Event; e != nil {
@@ -785,7 +829,7 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		if v := it.Lane; v != nil {
 			fmt.Fprintf(b, "\n  lane %s  %s  %q  (%s)", v.ID, stateOf(&v.Lane), v.Title, filepath.Base(v.Repo))
 		}
-		fmt.Fprintf(b, "\n  next: %s\n", awayStep(c.next(it), away))
+		fmt.Fprintf(b, "\n  next: %s\n", awayStep(c.next(it, detail), away))
 		return
 	}
 	if j := it.Judge; j != nil {
@@ -794,15 +838,15 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		if j.Words != "" {
 			fmt.Fprintf(b, ", %s", forgeText(j.Words, "    "))
 		}
-		fmt.Fprintf(b, "\n  next: %s\n", awayStep(c.next(it), away))
+		fmt.Fprintf(b, "\n  next: %s\n", awayStep(c.next(it, detail), away))
 		return
 	}
-	c.writeLane(b, *it.Lane, away)
+	c.writeLane(b, *it.Lane, away, detail)
 }
 
-func (c *Service) next(it supervisor.AttentionItem) string {
+func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	if it.Kind == "pr_reminder" && it.Lane != nil && it.Lane.ParkedReason != lane.ReasonDecision {
-		return c.guidance(*it.Lane)
+		return c.guidance(*it.Lane, detail)
 	}
 	if it.Event != nil {
 		return fmt.Sprintf("fix the cause, then redrive_event %d.", it.Event.ID)
@@ -813,7 +857,7 @@ func (c *Service) next(it supervisor.AttentionItem) string {
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)
 	}
-	return c.guidance(*it.Lane)
+	return c.guidance(*it.Lane, detail)
 }
 
 // judgeNext says what the captain can do about a forge item. The kernel
@@ -876,7 +920,7 @@ func ForCLI(s string) string { return cliNames.Replace(s) }
 // Note is an item as JSON readers see it, with its next step.
 func (c *Service) Note(it supervisor.AttentionItem) supervisor.Note {
 	n := it.Note()
-	n.Next = c.next(it)
+	n.Next = c.next(it, true)
 	if v := it.Lane; v != nil && it.Judge == nil {
 		_, words := supervisor.SplitWords(v.OutcomeReason, v.ReasonByWorker)
 		n.Next = jsonNext(n.Next, words != "" && strings.Contains(n.Text, words))
@@ -959,7 +1003,7 @@ func (c *Service) newAttention(cursor int64) ([]supervisor.AttentionItem, int64,
 }
 
 // FormatNew describes what a wait returned and what to do next.
-func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration) (string, error) {
+func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration, detail bool) (string, error) {
 	p, err := store.GetPresence(c.S.DB)
 	if err != nil {
 		return "", err
@@ -967,7 +1011,7 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	var b strings.Builder
 	b.WriteString(c.modeLine())
 	for _, it := range items {
-		c.writeItem(&b, it, p.Mode == store.Away)
+		c.writeItem(&b, it, p.Mode == store.Away, detail)
 	}
 	if len(items) > 0 && p.Mode == store.Away {
 		b.WriteString("\nnext: while away, act only where the mandate clearly covers an item, post nothing in chat, " +
@@ -1016,10 +1060,10 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 
 // WaitAttention is wait_attention: it returns items this server has not
 // shown its client yet, blocking up to timeout for one.
-func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration) (string, error) {
+func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration, detail bool) (string, error) {
 	note := c.ensureNote()
 	if Leader(c.Home) == nil {
-		out, err := c.attention(note)
+		out, err := c.attention(note, detail)
 		return out + "\nnext: no supervisor is running, so nothing new will be recorded; don't wait on it.\n", err
 	}
 	c.mu.Lock()
@@ -1034,11 +1078,34 @@ func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration) (str
 		return "", err
 	}
 	c.cursor = next
-	out, err := c.FormatNew(items, timeout)
+	out, err := c.FormatNew(items, timeout, detail)
 	if strings.HasPrefix(note, "supervisor: started") {
 		out = note + "\n" + out
 	}
 	return out, err
+}
+
+// harnessLine names the lane's harness, model and reasoning effort. Terse,
+// it names only those the lane sets, and is "" when it takes every default.
+func harnessLine(l *store.Lane, detail bool) string {
+	return settingsLine(detail, [3]string{"harness", l.Harness, "supervisor default"},
+		[3]string{"model", l.Model, "harness default"}, [3]string{"reasoning effort", l.ReasoningEffort, "harness default"})
+}
+
+// settingsLine joins name: value pairs. Each setting is {name, value, what an
+// empty value means}; terse, empty values are left out, since a default
+// tells the captain nothing.
+func settingsLine(detail bool, settings ...[3]string) string {
+	var parts []string
+	for _, kv := range settings {
+		switch {
+		case kv[1] != "":
+			parts = append(parts, kv[0]+": "+kv[1])
+		case detail:
+			parts = append(parts, kv[0]+": "+kv[2])
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 func firstOf(a, b string) string {
@@ -1050,12 +1117,13 @@ func firstOf(a, b string) string {
 
 // Show describes one lane: state, runs, questions, messages, recent audit
 // and how to watch the worker.
-func (c *Service) Show(laneID string) (string, error) {
+func (c *Service) Show(laneID string, detail bool) (string, error) {
 	l, err := store.GetLane(c.S.DB, laneID)
 	if err != nil {
 		return "", fmt.Errorf("no lane %q; list_lanes shows the lane ids", laneID)
 	}
 	var b strings.Builder
+	hidden := false // whether detail would show more
 	delivery := "delivery " + l.Delivery
 	switch l.Pack {
 	case lane.KindReport:
@@ -1070,10 +1138,19 @@ func (c *Service) Show(laneID string) (string, error) {
 	}
 	fmt.Fprintf(&b, "lane %s (%s): %q\nrepo %s onto %s, branch %s, %s\nworktree %s (%s)\n", l.ID, stateOf(l),
 		l.Title, l.Repo, l.BaseBranch, l.Branch, delivery, l.Worktree, l.WorktreeState)
-	fmt.Fprintf(&b, "harness: %s, model: %s, reasoning effort: %s\n", firstOf(l.Harness, "supervisor default"),
-		firstOf(l.Model, "harness default"), firstOf(l.ReasoningEffort, "harness default"))
-	fmt.Fprintf(&b, "review harness: %s, model: %s, reasoning effort: %s\n", firstOf(l.ReviewHarness, "repo or worker harness"),
-		firstOf(l.ReviewModel, "repo or harness default"), firstOf(l.ReviewReasoningEffort, "repo or harness default"))
+	if h := harnessLine(l, detail); h != "" {
+		fmt.Fprintf(&b, "%s\n", h)
+	}
+	// Terse, each review setting says it is the review's.
+	model, effort := "model", "reasoning effort"
+	if !detail {
+		model, effort = "review model", "review reasoning effort"
+	}
+	if h := settingsLine(detail, [3]string{"review harness", l.ReviewHarness, "repo or worker harness"},
+		[3]string{model, l.ReviewModel, "repo or harness default"},
+		[3]string{effort, l.ReviewReasoningEffort, "repo or harness default"}); h != "" {
+		fmt.Fprintf(&b, "%s\n", h)
+	}
 	if len(l.ReviewCycle.Models) > 0 || l.ReviewCycle.Rounds > 0 {
 		fmt.Fprintf(&b, "review rotation: %+v; round cap: %d (0 uses repo/env/default)\n", l.ReviewCycle.Models, l.ReviewCycle.Rounds)
 	}
@@ -1133,7 +1210,12 @@ func (c *Service) Show(laneID string) (string, error) {
 		fmt.Fprintf(&b, "%s\n", line)
 	}
 	if l.Report != "" {
-		fmt.Fprintf(&b, "\n%s, %s\n", supervisor.ReportHeading(l), quoted(l.Report, "  "))
+		r, cut, err := reportText(c.S.DB, l, detail)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(r)
+		hidden = hidden || cut
 	}
 
 	runs, err := store.LaneRuns(c.S.DB, l.ID)
@@ -1146,12 +1228,20 @@ func (c *Service) Show(laneID string) (string, error) {
 	var live *store.Run
 	if len(runs) > 0 {
 		b.WriteString("\nruns:\n")
+		first := 0
+		if !detail && len(runs) > terseRuns {
+			first = len(runs) - terseRuns
+			fmt.Fprintf(&b, "  (%s before these)\n", plural(first, "earlier run"))
+			hidden = true
+		}
 		for i := range runs {
 			r := &runs[i]
-			fmt.Fprintf(&b, "  #%d %s %s %s: %s\n", r.Incarnation, r.Phase, r.Adapter, r.AdapterVersion,
-				firstOf(r.EndCause, activityText(r, supervisor.Activity(r, c.now(), supervisor.DefaultBusyStale), "    ")))
 			if r.Phase != store.PhaseExited {
 				live = r
+			}
+			if i >= first {
+				fmt.Fprintf(&b, "  #%d %s %s %s: %s\n", r.Incarnation, r.Phase, r.Adapter, r.AdapterVersion,
+					firstOf(r.EndCause, activityText(r, supervisor.Activity(r, c.now(), supervisor.DefaultBusyStale), "    ")))
 			}
 		}
 		if r, path, screen := supervisor.LastScreen(c.Home, runs); r != nil {
@@ -1183,10 +1273,15 @@ func (c *Service) Show(laneID string) (string, error) {
 	if err := c.laneRulings(&b, l.ID); err != nil {
 		return "", err
 	}
-	audit, err := store.AuditLog(c.S.DB, l.ID, 15)
+	history := 15
+	if !detail {
+		history = terseHistory
+	}
+	audit, err := store.AuditLog(c.S.DB, l.ID, history)
 	if err != nil {
 		return "", err
 	}
+	hidden = hidden || !detail && len(audit) == history
 	b.WriteString("\nrecent history (oldest first):\n")
 	for i := len(audit) - 1; i >= 0; i-- {
 		a := audit[i]
@@ -1217,10 +1312,52 @@ func (c *Service) Show(laneID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if g := c.guidance(v); g != "" {
+	if g := c.guidance(v, detail); g != "" {
 		fmt.Fprintf(&b, "\nnext: %s\n", g)
 	}
+	if hidden {
+		b.WriteString("more: show_lane with detail=true gives what is left out above.\n")
+	}
 	return b.String(), nil
+}
+
+// What a terse show_lane keeps: the newest runs and history rows, and the
+// first bytes of a report with no typed verdict.
+const (
+	terseRuns    = 3
+	terseHistory = 6
+	reportBytes  = 2000
+)
+
+// reportText is a lane's report for show_lane, and whether it leaves part
+// out. In detail it is the report in full. Terse, a PR review with a typed
+// verdict lists only the findings to act on (the verdict line above has the
+// counts), and any other report is cut at reportBytes.
+func reportText(q store.Q, l *store.Lane, detail bool) (string, bool, error) {
+	if !detail && l.Pack == lane.KindReport && l.PR > 0 {
+		v, err := store.LanePRVerdict(q, l.ID)
+		if err == nil {
+			s := "\n"
+			if act := v.Verdict.ToAct(); len(act) > 0 {
+				lines := make([]string, len(act))
+				for i, f := range act {
+					lines[i] = f.Line()
+				}
+				s += fmt.Sprintf("findings to act on, %s\n", quoted(strings.Join(lines, "\n"), "  "))
+			}
+			return s + fmt.Sprintf("left out: %s and the report's prose (%d bytes).\n",
+				plural(v.Verdict.Count("nit"), "nit"), len(l.Report)), true, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return "", false, err
+		}
+	}
+	if detail || len(l.Report) <= reportBytes {
+		return fmt.Sprintf("\n%s, %s\n", supervisor.ReportHeading(l), quoted(l.Report, "  ")), false, nil
+	}
+	r := strings.ToValidUTF8(l.Report[:reportBytes], "") + " ..."
+	return fmt.Sprintf("\n%s, %s\n(the report is cut at %d of %d bytes)\n", supervisor.ReportHeading(l), quoted(r, "  "),
+		reportBytes, len(l.Report)), true, nil
 }
 
 // messageState says how far a steer message got.

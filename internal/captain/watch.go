@@ -53,11 +53,18 @@ const noWatch = "watch: none. No supervisor is running, so nothing new will be r
 	"don't start one until check_setup's problems are fixed; then needs_attention starts a supervisor and gives the command.\n"
 
 // watchLine says where a captain's background watch starts, from cursor,
-// and how to run it. A captain without a background shell uses
+// and how to run it; detail adds why each exit means what it does. A captain without a background shell uses
 // wait_attention instead.
-func (c *Service) watchLine(cursor int64) string {
+func (c *Service) watchLine(cursor int64, detail bool) string {
 	if Leader(c.Home) == nil {
 		return noWatch
+	}
+	if !detail {
+		return fmt.Sprintf("watch: cursor %d. Unless one runs already (one covers all lanes), run `%s` as a background "+
+			"shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). When it exits, "+
+			"relay what it printed and start the command it ends with. Exit %d: nothing new, start it again while lanes "+
+			"are busy. Exit 1: call needs_attention. Without a background shell, call wait_attention.\n",
+			cursor, WatchCommand(c.Home, cursor, true), ExitWaitTimeout)
 	}
 	return fmt.Sprintf("watch: cursor %d. Unless a watch is already running (one watch covers all lanes), run `%s` "+
 		"as a background shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). "+
@@ -115,14 +122,14 @@ func shortDuration(d time.Duration) string {
 
 // AttentionWatch is needs_attention: what is open now, then where a
 // background watch for anything newer starts.
-func (c *Service) AttentionWatch() (string, error) {
+func (c *Service) AttentionWatch(detail bool) (string, error) {
 	cursor, err := store.MaxAttention(c.S.DB)
 	if err != nil {
 		return "", err
 	}
-	out, err := c.Attention()
+	out, err := c.Attention(detail)
 	if err != nil {
 		return "", err
 	}
-	return out + "\n" + c.watchLine(cursor), nil
+	return out + "\n" + c.watchLine(cursor, detail), nil
 }

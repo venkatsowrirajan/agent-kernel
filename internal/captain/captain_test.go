@@ -679,7 +679,7 @@ func TestThreadReminderGuidanceUsesTheActualHold(t *testing.T) {
 		it := supervisor.AttentionItem{Kind: "pr_reminder",
 			Lane:  &supervisor.LaneView{Lane: store.Lane{State: "parked", ParkedReason: reason}},
 			Judge: &supervisor.JudgeItem{}}
-		got := c.next(it)
+		got := c.next(it, true)
 		if strings.Contains(got, "answer_question") != (reason == "decision") {
 			t.Fatalf("%s hold has wrong guidance: %s", reason, got)
 		}
@@ -689,11 +689,11 @@ func TestThreadReminderGuidanceUsesTheActualHold(t *testing.T) {
 func TestGuidanceUnreadOnDoneLane(t *testing.T) {
 	v := supervisor.LaneView{Lane: store.Lane{State: "done", Pack: "report", Report: "r", WorktreeState: "present"}}
 	v.Unread = []store.Message{{Via: "prompt", DeliveredAt: 1}}
-	if g := (&Service{}).guidance(v); !strings.HasPrefix(g, "the worker's prompt carried your message") {
+	if g := (&Service{}).guidance(v, true); !strings.HasPrefix(g, "the worker's prompt carried your message") {
 		t.Fatalf("prompt: %q", g)
 	}
 	v.Unread[0].Via = "doorbell"
-	if g := (&Service{}).guidance(v); !strings.HasPrefix(g, "the lane finished before the worker read your message") {
+	if g := (&Service{}).guidance(v, true); !strings.HasPrefix(g, "the lane finished before the worker read your message") {
 		t.Fatalf("doorbell: %q", g)
 	}
 }
@@ -701,7 +701,7 @@ func TestGuidanceUnreadOnDoneLane(t *testing.T) {
 // A lane stuck after a failed launch is not "nothing to do".
 func TestGuidanceStuckLaunch(t *testing.T) {
 	v := supervisor.LaneView{Lane: store.Lane{State: "running"}, Activity: supervisor.ActivityStuckLaunch}
-	if g := (&Service{}).guidance(v); !strings.HasPrefix(g, "the launch failed and the kernel can't kill its session") {
+	if g := (&Service{}).guidance(v, true); !strings.HasPrefix(g, "the launch failed and the kernel can't kill its session") {
 		t.Fatalf("guidance: %q", g)
 	}
 }
@@ -711,7 +711,7 @@ func TestGuidanceStuckLaunch(t *testing.T) {
 func TestGuidanceRelaunchWait(t *testing.T) {
 	wait := `relaunch waits until processes from an earlier run or in the worktree end: pid 7 "bash"`
 	v := supervisor.LaneView{Lane: store.Lane{State: "queued", CurrentRunID: 1, NotBefore: 30}, RelaunchWait: wait}
-	g := (&Service{Clock: func() int64 { return 0 }}).guidance(v)
+	g := (&Service{Clock: func() int64 { return 0 }}).guidance(v, true)
 	if !strings.HasPrefix(g, wait) || !strings.Contains(g, "end them") || strings.Contains(g, "nothing to do") {
 		t.Fatalf("guidance: %q", g)
 	}

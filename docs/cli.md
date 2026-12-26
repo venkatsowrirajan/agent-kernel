@@ -12,7 +12,7 @@ bin/ak supervise &                 # the one supervisor per AK_HOME
 bin/ak submit -repo ~/src/app "Fix the flaky retry test in pkg/client"
 bin/ak status                      # whether the supervisor runs, then lanes, activity, open questions, PR links
 bin/ak bearings -json              # whole current state, cached forge facts and their ages
-bin/ak show <lane>                 # runs, questions, findings, audit trail, attach command
+bin/ak show <lane>                 # runs, questions, findings, audit trail, attach command (-detail: a typed PR review's full report)
 bin/ak attention -wait             # block until something new needs you
 bin/ak answer <lane> "use v2"      # answer a worker's question
 bin/ak steer <lane> "add tests"    # new instructions for a worker ("-" reads stdin)
@@ -87,7 +87,7 @@ A todo is ready with no blocker, when its blocker lane's PR merged (even if clea
 
 `ak bearings [-json] [-repo R] [-since D]` is the whole current state: Your call, Recently landed, Underway, Next. `-repo` accepts a registered name, stored checkout path or repo key. `-since` changes only the landed window (default 24h), using the same time formats as catchup. Bearings moves no mark, starts no supervisor and never calls the forge. It reports cached read ages, queued blockers and kernel warnings. See [bearings](usage.md#bearings-snapshot).
 
-`ak attention` lists what needs you now. `ak attention -wait` blocks until something new does, or until `-timeout` (default 10m). Each answer ends with a cursor and the command that waits for anything newer. Pass the cursor as `-since` next time to hear only about newer items. `-json` prints the cursor and the items. `-wait` exits 0 with new items, 124 when the timeout passed with nothing new (start it again), 1 on an error such as no running supervisor, and 2 on a bad flag. `-captain` keeps the captain's MCP tool names in the `next:` lines and in the command it ends with. A captain runs it in the background ([watching without blocking](attention.md#what-needs-you)).
+`ak attention` lists what needs you now. `ak attention -wait` blocks until something new does, or until `-timeout` (default 10m). Each answer ends with a cursor and the command that waits for anything newer. Pass the cursor as `-since` next time to hear only about newer items. `-json` prints the cursor and the items. `-wait` exits 0 with new items, 124 when the timeout passed with nothing new (start it again), 1 on an error such as no running supervisor, and 2 on a bad flag. `-captain` keeps the captain's MCP tool names in the `next:` lines and in the command it ends with. `-detail` gives each item's full `next:` text and every harness setting, where the default gives a standard step in one line. A captain runs it in the background ([watching without blocking](attention.md#what-needs-you)).
 
 `ak catchup -since 3h` looks back from a time you name, `-keep-mark` leaves your mark where it was, and `-json` prints the brief as JSON, with `worker_words` set on items whose text may hold a worker's or reviewer's own words, as in `ak attention -json`. Open captain todos appear regardless of that lookback; only ready ones need action now. `ak mode` with no mode prints the current one. `ak board` with no setting prints whether the [board](internals.md#the-board) is on, its target, and what the supervisor last found keeping it. `-target tmux` or `-target herdr` goes with `on`. Without one, `on` takes `AK_BOARD_TARGET`, else the target last set, else tmux.
 
