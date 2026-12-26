@@ -284,7 +284,7 @@ proxy() {
   exit
 }
 
-stub_instructions="agent-kernel runs coding tasks in the background. Its ak binary is not ready yet, so only check_setup is available: call it, tell the user what it reports (each problem comes with a fix), and call it again after a fix. The full tool set appears once ak is ready. From then on follow the agent-kernel skill and the next: lines in each result: relay worker questions to the user rather than answering them, and never tell the user a PR merged on the kernel's word."
+stub_instructions="agent-kernel runs coding tasks in the background. Its ak binary is not ready yet, so only check_setup is available: call it, tell the user what it reports (each problem comes with a fix), and call it again after a fix. The full tool set appears once ak is ready. From then on follow the agent-kernel skill and the next: lines in each result: relay worker questions to the user rather than answering them, and never tell the user a PR merged on a worker's word."
 
 serve_stub() {
   local line buf='' rc method id name pv head inited=0 re_method re_id re_name re_pv timed=0 text
