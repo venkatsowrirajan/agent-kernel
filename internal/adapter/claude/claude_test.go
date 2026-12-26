@@ -564,6 +564,15 @@ func TestExitNoPIDSweepsToken(t *testing.T) {
 		t.Cleanup(func() { cmd.Process.Kill() })
 		pid := cmd.Process.Pid
 		start := proc.StartTime(pid)
+		// Start returns once execve releases the parent, which can be before
+		// the kernel fills in the new environment, so wait until the token
+		// shows the way the sweep reads it.
+		for i := 0; len(proc.WithEnv(adapter.TokenEnv, tok)) == 0; i++ {
+			if i == 200 {
+				t.Fatal("the token never showed in the process's environment")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		var calls []string
 		a := &Adapter{Backend: killBackend{recBackend{"tmux", &calls}, nil, stuck}}
 		err := a.Exit(adapter.Handle{Backend: "tmux", SessionName: "gone", Token: tok}, 600*time.Millisecond)
