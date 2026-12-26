@@ -322,16 +322,23 @@ func DecodePRStatus(s string) *devlane.PRStatus {
 
 // DeliveredHead is the commit the kernel last pushed for lane id, or "".
 func DeliveredHead(q store.Q, id string) (string, error) {
+	head, _, err := Delivery(q, id)
+	return head, err
+}
+
+// Delivery is the head the kernel last pushed or adopted for lane id and
+// when the kernel delivered it, or "" and 0 when it delivered nothing.
+func Delivery(q store.Q, id string) (string, int64, error) {
 	effs, err := store.LaneEffects(q, id)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	for i := len(effs) - 1; i >= 0; i-- {
 		if e := effs[i]; (e.Kind == "push" || e.Kind == "adopt") && e.Status == "done" {
-			return e.ExternalID, nil
+			return e.ExternalID, e.UpdatedAt, nil
 		}
 	}
-	return "", nil
+	return "", 0, nil
 }
 
 // prFacts is what a PR read says about the lane's delivery.
@@ -348,6 +355,8 @@ type prFacts struct {
 	otherRuns   []devlane.CIRun
 	otherChecks []string
 	green       bool
+	// ciGreen: green but for mergeability.
+	ciGreen bool
 	// changesAsked: an author's latest deciding review requests changes.
 	changesAsked bool
 }
@@ -367,6 +376,9 @@ func (f prFacts) failNames() []string {
 type PREvidence struct {
 	// Green: the read shows head green, as a merge_ready item needs it.
 	Green bool
+	// CIGreen: CI alone is green on head, whatever the forge says of
+	// mergeability.
+	CIGreen bool
 	// Failing: a check on the PR fails.
 	Failing bool
 	// ChangesAsked: a reviewer's latest deciding review requests changes.
@@ -379,7 +391,7 @@ type PREvidence struct {
 // the supervisor acts on.
 func PRChecks(st *devlane.PRStatus, l *store.Lane, head string) PREvidence {
 	f := factsOf(st, l, head)
-	return PREvidence{Green: f.green, Failing: f.failing(), ChangesAsked: f.changesAsked,
+	return PREvidence{Green: f.green, CIGreen: f.ciGreen, Failing: f.failing(), ChangesAsked: f.changesAsked,
 		Conflict: st.Mergeable != nil && !*st.Mergeable}
 }
 
@@ -447,8 +459,8 @@ func factsOf(st *devlane.PRStatus, l *store.Lane, head string) prFacts {
 	for _, s := range latest {
 		f.changesAsked = f.changesAsked || s == "CHANGES_REQUESTED"
 	}
-	f.green = f.matches && st.Mergeable != nil && *st.Mergeable && !f.failing() && !pending && required &&
-		(pushPassed || prPassed || pinned)
+	f.ciGreen = f.matches && !f.failing() && !pending && required && (pushPassed || prPassed || pinned)
+	f.green = f.ciGreen && st.Mergeable != nil && *st.Mergeable
 	return f
 }
 

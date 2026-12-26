@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -30,7 +31,7 @@ func view(id string, s lane.State, tweak func(*supervisor.LaneView)) *supervisor
 
 func build(t *testing.T, items ...supervisor.AttentionItem) map[string]Decision {
 	t.Helper()
-	ds, err := decisions(newFixture(t).s.DB, items)
+	ds, err := decisions(newFixture(t).s.DB, items, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,8 @@ func TestEveryAttentionKindIsACard(t *testing.T) {
 func TestEveryActionHasOneRiskRow(t *testing.T) {
 	all := []string{ActDiscard, ActDeliverAnyway, ActDeliverNoCheck, ActVerifyAgain, ActShipAnyway, ActMergeLink, ActApproveReplies, ActRedrivePush,
 		ActAnswer, ActSteer, ActSplit, ActMoreRounds, ActFail, ActRetry, ActConfirmWorkerNote,
-		ActPause, ActResume, ActCancel, ActFollow, ActUnfollow, ActRevise, ActForget, ActRedrive}
+		ActPause, ActResume, ActCancel, ActFollow, ActUnfollow, ActRevise, ActForget, ActRedrive,
+		ActConfirmNote, ActRestoreNote, ActRestoreWorkerNote}
 	for _, a := range all {
 		n := 0
 		for _, r := range riskTable {
@@ -188,7 +190,7 @@ func reviewLimitAs(t *testing.T, tweak func(*store.Lane), pick int, status strin
 	}
 	q.Draft = "would answer"
 	v := &supervisor.LaneView{Lane: *l, Questions: []store.Decision{*q}}
-	ds, err := decisions(f.s.DB, []supervisor.AttentionItem{{Key: "q", Kind: supervisor.AttnQuestion, Lane: v}})
+	ds, err := decisions(f.s.DB, []supervisor.AttentionItem{{Key: "q", Kind: supervisor.AttnQuestion, Lane: v}}, now)
 	if err != nil || len(ds) != 1 {
 		t.Fatal(ds, err)
 	}
@@ -288,17 +290,19 @@ func TestNotesAndSideFindings(t *testing.T) {
 		}
 		f.exec(`UPDATE side_findings SET status = ? WHERE id = ?`, st, sf.ID)
 	}
-	ds, err := decisions(f.s.DB, nil)
+	ds, err := decisions(f.s.DB, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ds) != 2 || ds[0].Kind != KindSideFinding || ds[1].Kind != KindMemory {
+	// Both are housekeeping, the longest waiting first.
+	if len(ds) != 2 || ds[0].Kind != KindMemory || ds[1].Kind != KindSideFinding ||
+		ds[0].Group != GroupHousekeeping || ds[1].Group != GroupHousekeeping {
 		t.Fatalf("cards %+v", ds)
 	}
-	if sf := ds[0]; !sf.ReadOnly || sf.Question.Quote != "flaky open" || sf.Input != "" {
+	if sf := ds[1]; !sf.ReadOnly || sf.Question.Quote != "flaky open" || sf.Input != "" {
 		t.Errorf("side finding %+v", sf)
 	}
-	n := ds[1]
+	n := ds[0]
 	if n.Question.Quote != "run make" || n.NoteHash == "" || n.Input != "" || n.Risk.Level != Medium ||
 		n.Confidence.Level != Unknown || n.Options[0].Action != (Action{Kind: ActConfirmWorkerNote, Note: m.ID}) {
 		t.Errorf("note card %+v", n)
@@ -394,7 +398,7 @@ func TestPRAtAnOlderHead(t *testing.T) {
 		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(st)}); err != nil {
 			t.Fatal(err)
 		}
-		if b, err := (&builder{f.s.DB}).headBar(&supervisor.LaneView{Lane: *l}); err != nil || b.Level != Medium {
+		if b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l}); err != nil || b.Level != Medium {
 			t.Errorf("a %s PR at the older head: %+v, %v", result, b, err)
 		}
 	}
@@ -429,8 +433,9 @@ func TestEvidenceAfterDelivery(t *testing.T) {
 		rounds []store.ReviewRound
 		want   string
 	}{
+		// The kernel's own review is evidence for, never enough for high.
 		{"approved then delivered", nil,
-			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictApprove}}, High},
+			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictApprove}}, Medium},
 		{"blocking, shipped, delivered", []store.ReviewModel{{Model: "a"}, {Model: "b"}},
 			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictChanges, Blocking: 1},
 				{Model: "b", Head: "h", Verdict: worker.VerdictChanges, Blocking: 2}}, Low},
@@ -439,7 +444,7 @@ func TestEvidenceAfterDelivery(t *testing.T) {
 				{Model: "b", Head: "h", Verdict: "failed"}, {Model: "b", Head: "h", Verdict: "failed"}}, Medium},
 		{"two clean models", []store.ReviewModel{{Model: "a"}, {Model: "b"}},
 			[]store.ReviewRound{{Model: "a", Head: "h", Verdict: worker.VerdictApprove},
-				{Model: "b", Head: "h", Verdict: worker.VerdictChanges}}, High},
+				{Model: "b", Head: "h", Verdict: worker.VerdictChanges}}, Medium},
 	} {
 		// Every delivery resets the review budget.
 		l := &store.Lane{ReviewedHead: "h", CheckedHead: "h", ReviewCycle: store.ReviewCycle{
@@ -561,13 +566,14 @@ func TestEvidenceAgainstIsLow(t *testing.T) {
 		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw)}); err != nil {
 			t.Fatal(err)
 		}
-		b, err := (&builder{f.s.DB}).headBar(&supervisor.LaneView{Lane: *l})
+		b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return b
 	}
-	if b := bar(green, l); b.Level != High {
+	// High needs a clean review-pr review of the head, which nothing records yet.
+	if b := bar(green, l); b.Level != Medium || !strings.Contains(b.Why, "no clean review-pr review") {
 		t.Fatalf("green, checked and approved: %+v", b)
 	}
 	changes := green
@@ -589,7 +595,7 @@ func TestEvidenceAgainstIsLow(t *testing.T) {
 	// VerifyHead outlives its checks: a parked lane with no delivery has no head.
 	stale := store.Lane{ID: "stale", State: string(lane.Parked), VerifyHead: "h", CheckedHead: l.CheckedHead,
 		Checks: l.Checks}
-	if b, err := (&builder{f.s.DB}).headBar(&supervisor.LaneView{Lane: stale}); err != nil || b.Level != Unknown {
+	if b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: stale}); err != nil || b.Level != Unknown {
 		t.Errorf("stale VerifyHead: %+v, %v", b, err)
 	}
 }
@@ -668,5 +674,461 @@ func TestFollowOptions(t *testing.T) {
 	parked := view("p", lane.Parked, func(v *supervisor.LaneView) { v.PRURL, v.ParkedReason = pr, lane.ReasonFollow })
 	if k := kinds(parked); !slices.Contains(k, ActFollow) || slices.Contains(k, ActResume) {
 		t.Errorf("a lane parked on its PR offers %v", k)
+	}
+}
+
+// Every kind lands in one group by its kind and its lane's state. Done,
+// closed, failed and cancelled lanes never block.
+func TestGroups(t *testing.T) {
+	judge := &supervisor.JudgeItem{Lead: "lead", Words: "words"}
+	side := &supervisor.JudgeItem{Lead: "lead", Words: "w", Verdict: store.Verdict{Class: supervisor.ClassSideFinding}}
+	run := func(v *supervisor.LaneView) { v.CurrentRunID = 7 }
+	cases := []struct {
+		it   supervisor.AttentionItem
+		want string
+	}{
+		{supervisor.AttentionItem{Kind: supervisor.AttnQuestion}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnBlocked}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnStale}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnSilent}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnFollow}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnJudge, Judge: judge, Lane: view("a", lane.Running, nil)}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnJudge, Judge: judge, Lane: view("a", lane.Done, nil)}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnJudge, Judge: side, Lane: view("a", lane.Running, nil)}, GroupHousekeeping},
+		{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", lane.Following, nil)}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", lane.Cancelled, nil)}, GroupHousekeeping},
+		// A paused lane is parked, so its unread steer blocks it.
+		{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", lane.Parked, func(v *supervisor.LaneView) {
+			v.ParkedReason = lane.ReasonPaused
+			v.Unread = []store.Message{{ID: 1}}
+		})}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnDead, Lane: view("a", lane.Verifying, run),
+			Event: &store.Event{Type: "kernel.checked", RunID: 7}}, GroupBlocking},
+		{supervisor.AttentionItem{Kind: supervisor.AttnDead, Lane: view("a", lane.Verifying, run),
+			Event: &store.Event{Type: "kernel.checked", RunID: 6}}, GroupHousekeeping},
+		{supervisor.AttentionItem{Kind: supervisor.AttnDead, Lane: view("a", lane.Following, run),
+			Event: &store.Event{Type: "kernel.thread_reply", RunID: 7}}, GroupHousekeeping},
+		{supervisor.AttentionItem{Kind: supervisor.AttnDead, Event: &store.Event{Type: "kernel.cleanup"}}, GroupHousekeeping},
+		{supervisor.AttentionItem{Kind: supervisor.AttnMergeReady}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnReview}, GroupReady},
+		{supervisor.AttentionItem{Kind: "pr_reminder"}, GroupReady},
+		{supervisor.AttentionItem{Kind: "pr_replies"}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnMerged}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnPRClosed}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnCleanupRefused}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnReport}, GroupHousekeeping},
+		{supervisor.AttentionItem{Kind: supervisor.AttnFailed}, GroupHousekeeping},
+	}
+	// A lane still working toward a delivery is blocked by what it waits on.
+	for _, s := range []lane.State{lane.Queued, lane.Running, lane.Parked, lane.Verifying, lane.Following,
+		lane.Done, lane.Closed, lane.Failed} {
+		want := GroupHousekeeping
+		if s != lane.Done && s != lane.Closed && s != lane.Failed {
+			want = GroupBlocking
+		}
+		cases = append(cases, struct {
+			it   supervisor.AttentionItem
+			want string
+		}{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", s, nil)}, want})
+	}
+	for _, c := range cases {
+		if got := groupOf(c.it); got != c.want {
+			t.Errorf("%s on %v: %s, want %s", c.it.Kind, c.it.Lane != nil, got, c.want)
+		}
+	}
+}
+
+// Cards sort by group, then longest blocked first. A plain lane-state item
+// waits from when its lane entered its state, not its last write.
+func TestOrderAndSince(t *testing.T) {
+	f := newFixture(t)
+	for _, id := range []string{"old", "new"} {
+		f.lane(f.s.DB, id, string(lane.Done), func(l *store.Lane) { l.UpdatedAt = now })
+	}
+	f.moved("old", "verifying", "done", now-500)
+	f.moved("new", "verifying", "done", now-100)
+	ds, err := decisions(f.s.DB, []supervisor.AttentionItem{
+		{Key: "f", Kind: supervisor.AttnFailed, Lane: view("x", lane.Failed, func(v *supervisor.LaneView) { v.UpdatedAt = 1 })},
+		{Key: "new", Kind: supervisor.AttnReview, Lane: view("new", lane.Done, nil)},
+		{Key: "old", Kind: supervisor.AttnReview, Lane: view("old", lane.Done, nil)},
+		{Key: "b", Kind: supervisor.AttnBlocked, Lane: view("y", lane.Parked, func(v *supervisor.LaneView) { v.UpdatedAt = 50 })},
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, d := range ds {
+		keys = append(keys, d.Key)
+	}
+	if strings.Join(keys, " ") != "b old new f" {
+		t.Errorf("order %v", keys)
+	}
+	if ds[1].Since != now-500 {
+		t.Errorf("Since %d, want the move's time", ds[1].Since)
+	}
+	// A lane with no move on record waits from its last write.
+	if ds[0].Since != 50 || ds[3].Since != 1 {
+		t.Errorf("Since %d and %d, want the lanes' last writes", ds[0].Since, ds[3].Since)
+	}
+}
+
+func TestReviewCardYieldsToMergeReady(t *testing.T) {
+	v := view("m", lane.Done, nil)
+	cards := build(t, supervisor.AttentionItem{Key: "review:m", Kind: supervisor.AttnReview, Lane: v},
+		supervisor.AttentionItem{Key: "merge_ready:1", Kind: supervisor.AttnMergeReady, Lane: v,
+			Judge: &supervisor.JudgeItem{Lead: "green"}})
+	if _, ok := cards["review:m"]; ok || len(cards) != 1 {
+		t.Fatalf("cards %v", cards)
+	}
+	d := cards["merge_ready:1"]
+	if d.Risk.Level != Neutral || d.Options[0].Risk.Level != High {
+		t.Errorf("merge link sets the card's risk: %+v", d)
+	}
+	// No review-pr facts exist yet, so the rule never holds.
+	if len(d.Facts) == 0 || d.Facts[0].Holds || d.Rec != -1 {
+		t.Errorf("facts %+v rec %d", d.Facts, d.Rec)
+	}
+}
+
+// A stale or failing PR read caps the head's bar at unknown when the bar
+// rests on it. A finished PR's read is never stale, and evidence against
+// stays low.
+func TestStaleReadCapsConfidence(t *testing.T) {
+	if StaleRead != 15*60 {
+		t.Fatalf("StaleRead = %ds, want 15 minutes", StaleRead)
+	}
+	f := newFixture(t)
+	l := f.lane(f.s.DB, "pr", string(lane.Following), func(l *store.Lane) {
+		l.PRURL = "https://github.com/o/r/pull/1"
+		checkedAt("h")(l)
+	})
+	yes := true
+	green := devlane.PRStatus{State: "OPEN", Head: "h", Branch: l.Branch, Base: "main", Mergeable: &yes,
+		RequiredKnown: true, Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
+	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
+	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
+		t.Fatal(err)
+	}
+	blocking := *l
+	blocking.ReviewCycle.History = []store.ReviewRound{{Model: "m", Head: "h", Verdict: worker.VerdictChanges, Blocking: 1}}
+	unchecked := *l
+	unchecked.CheckedHead = ""
+	gated := *l
+	gated.SizeGate.Pending, gated.SizeGate.Head = true, "z"
+	red := green
+	red.Runs = []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIFail}}
+	quiet := green
+	asked := green
+	unsure := green
+	unsure.Mergeable = nil
+	asked.Reviews = []devlane.PRReview{{Author: "rev", State: "CHANGES_REQUESTED"}}
+	quiet.Runs, quiet.RequiredKnown = nil, false
+	for _, c := range []struct {
+		name           string
+		l              *store.Lane
+		readAt         int64
+		failures       int
+		finished       bool
+		level, because string
+		st             *devlane.PRStatus
+	}{
+		{"fresh", l, now - 60, 0, false, Medium, "", nil},
+		{"14 minutes", l, now - 14*60, 0, false, Medium, "", nil},
+		{"16 minutes", l, now - 16*60, 0, false, Unknown, "the PR read is stale", nil},
+		{"one failure", l, now - 60, 1, false, Unknown, "the last PR read failed", nil},
+		{"three failures", l, now - 60, 3, false, Unknown, "the last 3 PR reads failed", nil},
+		{"finished and old", l, now - 86400, 0, true, Medium, "", nil},
+		{"exactly 15 minutes", l, now - 15*60, 0, false, Medium, "", nil},
+		{"blocking and stale", &blocking, now - 16*60, 0, false, Low, "a blocking review finding is open on h", nil},
+		{"fresh and red CI", l, now - 60, 0, false, Low, "checks fail on the PR", &red},
+		// Red CI rests on the read, so a stale read caps it too.
+		{"stale and red CI", l, now - 3*3600, 0, false, Unknown, "the PR read is stale", &red},
+		{"fresh, nothing on record", &unchecked, now - 60, 0, false, Unknown, "no checks, review or CI on record for h", &quiet},
+		// An unknown bar on a stale read names the read as its reason.
+		{"stale, nothing on record", &unchecked, now - 16*60, 0, false, Unknown, "the PR read is stale", &quiet},
+		// Green CI is evidence for the head while the forge works out
+		// whether it merges.
+		{"CI green, mergeability unknown", &unchecked, now - 60, 0, false, Medium,
+			"CI is green on the PR, but no checks passed, no clean review-pr review of it yet, the forge hasn't said whether it merges",
+			&unsure},
+		// A changes request on h holds the size gate's head z low, until
+		// the read goes stale.
+		{"changes request, gate on another head", &gated, now - 60, 0, false, Low,
+			"a reviewer asked for changes on the PR", &asked},
+		{"stale changes request, gate on another head", &gated, now - 10800, 0, false, Unknown,
+			"the PR read is stale", &asked},
+	} {
+		st := c.st
+		if st == nil {
+			st = &green
+		}
+		raw, _ := json.Marshal(st)
+		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+			ReadAt: c.readAt, Failures: c.failures, Finished: c.finished}); err != nil {
+			t.Fatal(err)
+		}
+		b, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *c.l})
+		if err != nil || b.Level != c.level || c.because != "" && b.Why != c.because || pr.read == nil ||
+			pr.read.Stale != (!c.finished && (c.failures > 0 || now-c.readAt > 15*60)) {
+			t.Errorf("%s: %+v %+v %v", c.name, b, pr.read, err)
+		}
+	}
+	// A row nothing has read yet isn't a fresh read.
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL}); err != nil {
+		t.Fatal(err)
+	}
+	bar, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bar.Level != Medium || !strings.HasSuffix(bar.Why, ", nothing has read the PR yet") {
+		t.Errorf("unread PR: %+v", bar)
+	}
+	for _, fact := range mergeFacts(&supervisor.LaneView{Lane: *l}, pr) {
+		if fact.Name == "forge read" && (fact.Holds || fact.Value != "nothing has read the PR yet") {
+			t.Errorf("unread PR: %+v", fact)
+		}
+		if fact.Name != "lane" && fact.Holds {
+			t.Errorf("unread PR: %s holds", fact.Name)
+		}
+	}
+}
+
+// The PR's merge facts hold only on a fresh read of the current head, and
+// mergeable only when the forge said so.
+func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
+	f := newFixture(t)
+	l := f.lane(f.s.DB, "pr", string(lane.Done), func(l *store.Lane) {
+		l.PRURL = "https://github.com/o/r/pull/1"
+		checkedAt("h")(l)
+	})
+	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
+	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
+		t.Fatal(err)
+	}
+	yes, no := true, false
+	green := devlane.PRStatus{State: "OPEN", Head: "h", Branch: l.Branch, Base: "main", Mergeable: &yes,
+		RequiredKnown: true, Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
+	unknown, conflict, other := green, green, green
+	unknown.Mergeable, conflict.Mergeable, other.Head = nil, &no, "older"
+	red := green
+	red.Runs = []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIFail}}
+	// What each fact says, where its case pins it.
+	values := map[string]map[string]string{
+		"conflict":             {"CI": "CI is green on h", "mergeable": "the PR has merge conflicts"},
+		"mergeability unknown": {"CI": "CI is green on h", "mergeable": "the forge hasn't said whether h merges"},
+		"red CI":               {"CI": "CI isn't green on h"},
+	}
+	for _, c := range []struct {
+		name  string
+		st    devlane.PRStatus
+		age   int64 // seconds since the read
+		holds map[string]bool
+		why   string // part of the head's bar
+	}{
+		{"fresh read of the head", green, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": true,
+			"forge read": true}, "the PR is green"},
+		// Each failing fact alone names what's missing: CI holds while the
+		// forge works out mergeability or reports a conflict.
+		{"mergeability unknown", unknown, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
+			"the forge hasn't said whether it merges"},
+		{"conflict", conflict, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
+			"the PR has merge conflicts"},
+		{"red CI", red, 60, map[string]bool{"CI": false, "changes request": true, "mergeable": true},
+			"checks fail on the PR"},
+		{"a read of another head", other, 60, map[string]bool{"CI": false, "changes request": false, "mergeable": false},
+			""},
+		{"a stale read of the head", green, 3 * 3600, map[string]bool{"CI": false, "changes request": false,
+			"mergeable": false, "forge read": false}, "the PR read is stale"},
+	} {
+		raw, _ := json.Marshal(c.st)
+		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+			ReadAt: now - c.age}); err != nil {
+			t.Fatal(err)
+		}
+		bar, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(bar.Why, c.why) {
+			t.Errorf("%s: bar %+v, want %q", c.name, bar, c.why)
+		}
+		for _, fact := range mergeFacts(&supervisor.LaneView{Lane: *l}, pr) {
+			if want, ok := c.holds[fact.Name]; ok && fact.Holds != want {
+				t.Errorf("%s: %+v", c.name, fact)
+			}
+			if want, ok := values[c.name][fact.Name]; ok && fact.Value != want {
+				t.Errorf("%s: %+v, want %q", c.name, fact, want)
+			}
+			if fact.Name == "PR review" && fact.Holds {
+				t.Errorf("%s: the review fact holds before R1", c.name)
+			}
+		}
+	}
+	// A captain message no worker has read is an open steer.
+	for _, v := range []*supervisor.LaneView{{Lane: *l}, {Lane: *l, Unread: []store.Message{{ID: 1}}}} {
+		for _, fact := range mergeFacts(v, prRead{head: "h"}) {
+			if fact.Name == "lane" && fact.Holds != (len(v.Unread) == 0) {
+				t.Errorf("%d unread: %+v", len(v.Unread), fact)
+			}
+		}
+	}
+}
+
+// Failed local checks on a head with no PR are evidence against it, also
+// on a lane that never delivered or whose later round failed. A missing
+// check tool isn't the head's failure. A failure on another head counts
+// only when it came after the last delivery and no gate judges a newer
+// head, and never on a PR lane, whose bar is about the head that merges.
+func TestFailedChecksWithoutPRIsLow(t *testing.T) {
+	fail := map[string]any{"command": "go test"}
+	for _, c := range []struct {
+		name      string
+		delivered string // the delivered head, at now
+		mode      string // how it was delivered: "" for a push, handoff or local
+		checked   string // the head the last checks ran on
+		after     int64  // when they ran, from now
+		result    map[string]any
+		gate      string // "size" or "checks", pending on gateHead
+		gateHead  string
+		pr        bool
+		want, why string
+	}{
+		{"delivered", "h", "", "h", 0, fail, "", "", false, Low, "checks failed on h"},
+		{"never delivered", "", "", "h", 0, fail, "", "", false, Low, "checks failed on h"},
+		{"missing tool", "h", "", "h", 0, map[string]any{"command": "go test", "missing": "go"}, "", "", false,
+			Unknown, ""},
+		{"another head before the delivery", "h", "", "old", -10, fail, "", "", false, Unknown, ""},
+		{"never delivered, passed", "", "", "h", 0, map[string]any{"passed": true}, "", "", false, Unknown, ""},
+		{"never delivered, a command passed", "", "", "h", 0, map[string]any{"command": "go test", "passed": true}, "", "",
+			false, Unknown, ""},
+		{"no command", "h", "", "h", 0, map[string]any{}, "", "", false, Unknown, ""},
+		{"later round failed", "h", "", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		// Times are in seconds, so a delivery in the failure's second
+		// supersedes it.
+		{"delivered in the failure's second", "z", "", "y", 0, fail, "", "", false, Unknown, ""},
+		// Checks failed on y, then with checks off the lane delivered z.
+		{"checks-off delivery after a failure", "z", "", "y", -10, fail, "", "", false, Unknown, ""},
+		// Checks failed on y, then the worker pushed z over the diff limit:
+		// the size gate judges z, which nothing has checked.
+		{"size gate after a failed round", "", "", "y", 0, fail, "size", "z", false, Unknown, ""},
+		{"checks gate on the failed head", "", "", "z", 0, fail, "checks", "z", false, Low, "checks failed on z"},
+		{"checks gate on a newer head", "h", "", "y", 10, fail, "checks", "z", false, Unknown, ""},
+		// A no-mistakes handoff and a local delivery count as deliveries too.
+		{"checks-off handoff after a failure", "z", "handoff", "y", -10, fail, "", "", false, Unknown, ""},
+		{"handoff, later round failed", "h", "handoff", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		{"checks-off local delivery after a failure", "z", "local", "y", -10, fail, "", "", false, Unknown, ""},
+		{"local, later round failed", "h", "local", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		{"local, failed on the delivered head", "h", "local", "h", 0, fail, "", "", false, Low, "checks failed on h"},
+		{"PR lane, later round failed", "h", "", "h2", 10, fail, "", "", true, Unknown, ""},
+	} {
+		f := newFixture(t)
+		l := f.lane(f.s.DB, "local", string(lane.Failed), func(l *store.Lane) {
+			l.Checks = []string{"go test"}
+			l.VerifyHead = c.checked
+			switch c.gate {
+			case "size":
+				l.SizeGate.Pending, l.SizeGate.Head = true, c.gateHead
+			case "checks":
+				l.ChecksGate.Pending, l.ChecksGate.Head = true, c.gateHead
+			}
+			if c.pr {
+				l.PRURL = "https://github.com/o/r/pull/1"
+			}
+		})
+		switch {
+		case c.delivered == "":
+		case c.mode == "local":
+			// A local delivery records no effect, only its verify_pass move.
+			if err := store.Audit(f.s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: l.ID,
+				Action: string(lane.VerifyPass), Before: "verifying", After: "done",
+				Detail: "ready in the worktree at " + c.delivered}); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			kind := c.mode
+			if kind == "" {
+				kind = "push"
+			}
+			eff, err := store.EnsureEffect(f.s.DB, now, l.ID, kind, kind+":"+c.delivered)
+			if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", c.delivered, "") != nil {
+				t.Fatal(err)
+			}
+		}
+		id, _, err := store.InsertEvent(f.s.DB, now+c.after, store.NewEvent{Source: "kernel", Type: "kernel.checked",
+			LaneID: l.ID, DedupKey: "c", Payload: map[string]any{"head": c.checked, "result": c.result}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(`UPDATE events SET status = 'done' WHERE id = ?`, id)
+		b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+		if err != nil || b.Level != c.want || c.why != "" && b.Why != c.why {
+			t.Errorf("%s: %+v %v", c.name, b, err)
+		}
+	}
+}
+
+// worker.remember, worker.read and worker.ruling push and post nothing, so
+// their redrive never claims to.
+func TestRedriveReasonLines(t *testing.T) {
+	for _, typ := range []string{"worker.remember", "worker.read", "worker.ruling"} {
+		o := redrive(&store.Event{ID: 1, Type: typ})
+		if strings.Contains(o.Risk.Why, "pushes") || o.Risk.Why == "redrives "+typ+": " {
+			t.Errorf("%s: %+v", typ, o.Risk)
+		}
+	}
+	for _, a := range []string{ActConfirmNote, ActRestoreNote, ActRestoreWorkerNote} {
+		if RiskOf(a).Level == Unknown {
+			t.Errorf("%s has no risk row", a)
+		}
+	}
+}
+
+// moved audits a lane entering its state at at.
+func (f *fixture) moved(id, before, after string, at int64) {
+	f.t.Helper()
+	if err := store.Audit(f.s.DB, store.AuditRow{At: at, Actor: "kernel", LaneID: id, Action: "move", Before: before,
+		After: after}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// The heartbeat's state reads in the strip: late past half its limit,
+// stuck past it.
+func TestTickStates(t *testing.T) {
+	for _, c := range []struct {
+		hb     *supervisor.Heartbeat
+		leader bool
+		state  string
+		text   string
+	}{
+		{nil, true, "unknown", "supervisor · last tick unknown"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "supervisor · last tick "},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "supervisor · last tick "},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
+			"supervisor stuck · last tick "},
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "supervisor · started "},
+		// A first tick that overruns reads stuck, not just started.
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
+			"supervisor stuck · started "},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 600, Limit: 60, Stuck: true}, false, "none",
+			"no supervisor · last tick "},
+	} {
+		got := View{Leader: c.leader, Snap: &Snapshot{Heartbeat: c.hb}}.Tick()
+		if got.State != c.state || got.Text != c.text {
+			t.Errorf("%+v leader %v: %+v", c.hb, c.leader, got)
+		}
+	}
+	a := &Snapshot{Heartbeat: &supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}}
+	b := &Snapshot{Heartbeat: &supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 40, Limit: 60}}
+	if sameView(a, b) {
+		t.Error("a heartbeat gone late by the clock alone doesn't move the page")
+	}
+}
+
+// Pages judge the stream by its ping: reconnecting after 5 quiet seconds.
+func TestStreamPingsEveryTwoSeconds(t *testing.T) {
+	if StreamPing != 2*time.Second {
+		t.Fatalf("StreamPing = %v, want 2s", StreamPing)
 	}
 }

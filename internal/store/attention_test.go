@@ -33,4 +33,11 @@ func TestLastMove(t *testing.T) {
 	if id, _ := LastMove(s.DB, "nope"); id != 0 {
 		t.Fatalf("unknown lane: %d", id)
 	}
+	// LastMoveAt skips rows that didn't change the state, like the nudge.
+	if id, at, err := LastMoveAt(s.DB, "l1"); err != nil || id != rows[1].ID || at != 1 {
+		t.Fatalf("last move at: %d %d %v, want %d at 1", id, at, err, rows[1].ID)
+	}
+	if id, at, err := LastMoveAt(s.DB, "nope"); err != nil || id != 0 || at != 0 {
+		t.Fatalf("unknown lane: %d %d %v", id, at, err)
+	}
 }

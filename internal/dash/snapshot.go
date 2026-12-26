@@ -26,7 +26,7 @@ type Snapshot struct {
 	Lanes []supervisor.LaneView
 	Items []supervisor.AttentionItem // Lane points into Lanes
 	Busy  int                        // lanes that will move without the captain
-	// Decisions are the cards of the Decisions page, newest-blocking first.
+	// Decisions are the cards of the Decisions page, by group, longest blocked first inside each.
 	Decisions []Decision
 	// Heartbeat is the recorded leader's last finished tick, nil when it
 	// recorded none. Whether that leader still runs is the leader poll's.
@@ -63,7 +63,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	ds, err := decisions(q, items)
+	ds, err := decisions(q, items, now)
 	if err != nil {
 		return nil, err
 	}
