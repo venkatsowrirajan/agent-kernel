@@ -94,8 +94,8 @@ them with one line saying agent-kernel holds their standing rules.
 
 Until this scope exists, the rules the captain acts on before `submit_task` or a merge (routing,
 delivery, base, review or merge policy) live as user or repo notes. Workers rarely reinforce them,
-so an aging repo note ages out after 90 days or is trimmed over budget
-(`internal/memory/memory.go:609-642`, `:710`). `stow` and the memory skill propose pinning any such
+so an aging repo note ages out after 90 days
+(`internal/memory/memory.go:683`). `stow` and the memory skill propose pinning any such
 note that isn't pinned, with `confirm_memory` and `tier: pinned`, after the same yes as their other
 writes.
 
