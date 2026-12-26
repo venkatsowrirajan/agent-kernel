@@ -56,8 +56,9 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
-// With a full snapshot and the user's notes at the store's cap, the session
-// context still fits under the cap with every note in it.
+// With a full snapshot and more of the user's notes than fit, the session
+// context keeps the snapshot and stays under the cap: the notes that don't
+// fit give way to a list_memory line.
 func TestSessionContextSnapshot(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
 	if err != nil {
@@ -65,16 +66,18 @@ func TestSessionContextSnapshot(t *testing.T) {
 	}
 	defer s.Close()
 	now := int64(1_000_000)
-	// Fill the user's notes to the store's cap.
-	for i := 0; ; i++ {
+	// About 6,000 bytes of confirmed notes, which the store keeps even over
+	// its budget.
+	for i := range 60 {
 		if _, err := memory.Add(s.DB, now, memory.Note{Scope: memory.User, Source: memory.FromUser,
 			Text: fmt.Sprintf("Note %d: %s", i, strings.Repeat("words ", 15))}); err != nil {
-			break
+			t.Fatal(err)
 		}
 	}
 	snap := "\n\nSNAPSHOT" + strings.Repeat(".", SnapshotBudget-20) + "\n"
 	got := SessionContext(s, now, snap)
-	if len(got) > maxSessionContext || !strings.Contains(got, snap) || strings.Contains(got, "more: call list_memory") {
+	if len(got) > maxSessionContext || !strings.Contains(got, snap) || !strings.Contains(got, "Note 0:") ||
+		!strings.Contains(got, "more: call list_memory") {
 		t.Fatalf("context %d bytes, snapshot kept %v:\n%s", len(got), strings.Contains(got, snap), got)
 	}
 	if plain := SessionContext(s, now, ""); strings.Contains(plain, "SNAPSHOT") || len(plain) > maxSessionContext {
