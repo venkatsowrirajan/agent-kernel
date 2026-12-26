@@ -5,9 +5,10 @@
 # "ASK FIRST" makes it ask the captain before working; "WAIT FOR CAPTAIN" makes
 # it wait for the steer doorbell and use the message; "ALREADY DONE" makes it
 # report that no change is needed; "FAKE DELAY 1.5" makes it work that many
-# seconds first; "FAKE CRASH" makes it print an error and exit; "MAKE A RULING" makes it
-# record a ruling before it completes. On a report lane it reports findings and
-# commits nothing. FAKE_CLAUDE_LOGIN=none
+# seconds first; "FAKE BUMP" makes every run commit a new change, so a steer
+# round pushes a new head; "FAKE CRASH" makes it print an error and exit;
+# "MAKE A RULING" makes it record a ruling before it completes. On a report
+# lane it reports findings and commits nothing. FAKE_CLAUDE_LOGIN=none
 # makes it report no login; =rejected makes the API refuse it at run time.
 set -euo pipefail
 if [ "${1:-}" = --version ]; then
@@ -65,6 +66,8 @@ if [[ $prompt =~ FAKE\ DELAY\ ([0-9.]+) ]]; then
   sleep "${BASH_REMATCH[1]}"
 fi
 echo "${answer:-hello} from lane $AK_LANE" > GREETING.txt
+# "FAKE BUMP" (a steer, say) makes each run commit something new.
+[[ $prompt != *"FAKE BUMP"* ]] || echo "bump $(date +%s%N)" >> GREETING.txt
 git add GREETING.txt
 hook PostToolUse
 # A relaunched run may find its commit already made.

@@ -18,6 +18,7 @@ var schemaHashes = map[int]string{
 	4: "0ca61451efe85f22e6d0497c847d84ea699d4e0d7df566243d839896a7d4561f",
 	5: "c5372b0b290adced78503d6ff628a6bd08b20feb547745c940e0bf668d7d8740",
 	6: "60705bfebe5911f748b4fea65e6550ea47eaba8ff4124ebb2ee698e74f858749",
+	7: "899ebc17da819f03bcbbb37185d06d6e751f7ff2e918dcd08f93f0bb7e536eed",
 }
 
 func TestSchemaGenHash(t *testing.T) {

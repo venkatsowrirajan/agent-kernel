@@ -277,9 +277,14 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 		}
 		// Unknown changes nothing: a mergeable GitHub is still working out
 		// keeps the last answer for the same head and base.
-		if prev := DecodePRStatus(f.Status); st.Mergeable == nil && prev != nil && prev.Head == st.Head &&
-			prev.BaseSHA == st.BaseSHA {
+		prev := DecodePRStatus(f.Status)
+		if st.Mergeable == nil && prev != nil && prev.Head == st.Head && prev.BaseSHA == st.BaseSHA {
 			st.Mergeable = prev.Mergeable
+		}
+		// A head two reads in a row show has settled: the unreviewed-head item
+		// waits for that, so a push mid-round raises nothing.
+		if prev != nil && prev.Head == st.Head {
+			f.StableHead = st.Head
 		}
 		b, err := json.Marshal(st.Bounded())
 		if err != nil {

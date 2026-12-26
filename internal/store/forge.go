@@ -17,14 +17,17 @@ type ForgePR struct {
 	Failures  int
 	LastError string
 	Finished  bool
+	// StableHead is the PR head two reads in a row have shown, or "". A
+	// head that differs from it has moved since the read before.
+	StableHead string
 }
 
-const forgeCols = `lane_id, pr_url, status, read_at, polled_at, next_at, failures, last_error, finished`
+const forgeCols = `lane_id, pr_url, status, read_at, polled_at, next_at, failures, last_error, finished, stable_head`
 
 func scanForgePR(sc interface{ Scan(...any) error }) (*ForgePR, error) {
 	var f ForgePR
 	err := sc.Scan(&f.LaneID, &f.PRURL, &f.Status, &f.ReadAt, &f.PolledAt, &f.NextAt, &f.Failures, &f.LastError,
-		&f.Finished)
+		&f.Finished, &f.StableHead)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -37,11 +40,13 @@ func GetForgePR(q Q, laneID string) (*ForgePR, error) {
 
 func SaveForgePR(q Q, f *ForgePR) error {
 	_, err := q.Exec(`INSERT INTO forge_prs (`+forgeCols+`)
-		VALUES (?,`+stalePRURLSQL("?")+`,?,?,?,?,?,?,?)
+		VALUES (?,`+stalePRURLSQL("?")+`,?,?,?,?,?,?,?,?)
 		ON CONFLICT (lane_id) DO UPDATE SET pr_url = excluded.pr_url, status = excluded.status,
 		read_at = excluded.read_at, polled_at = excluded.polled_at, next_at = excluded.next_at,
-		failures = excluded.failures, last_error = excluded.last_error, finished = excluded.finished`,
-		f.LaneID, f.LaneID, f.PRURL, f.PRURL, f.Status, f.ReadAt, f.PolledAt, f.NextAt, f.Failures, f.LastError, f.Finished)
+		failures = excluded.failures, last_error = excluded.last_error, finished = excluded.finished,
+		stable_head = excluded.stable_head`,
+		f.LaneID, f.LaneID, f.PRURL, f.PRURL, f.Status, f.ReadAt, f.PolledAt, f.NextAt, f.Failures, f.LastError, f.Finished,
+		f.StableHead)
 	if err != nil {
 		return err
 	}
@@ -65,6 +70,12 @@ func OpenForgePRs(q Q) (map[string]*ForgePR, error) {
 		out[f.LaneID] = f
 	}
 	return out, rows.Err()
+}
+
+// PRReportLanes lists the report lanes on a PR, oldest first, in every
+// state, so a cleaned-up review still counts as one.
+func PRReportLanes(q Q) ([]Lane, error) {
+	return queryLanes(q, `SELECT `+laneCols+` FROM lanes WHERE pack = 'report' AND pr > 0 ORDER BY created_at, id`)
 }
 
 // ForgeDue lists the lanes whose PR is due a poll at now: delivered to a PR,

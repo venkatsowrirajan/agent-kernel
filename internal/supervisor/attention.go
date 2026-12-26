@@ -316,6 +316,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 		return nil, 0, err
 	}
 	items = append(items, judged...)
+	if judged, err = prReviewItems(q, views); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
 	dead, err := store.ListEvents(q, "dead", "", deadLimit)
 	if err != nil {
 		return nil, 0, err

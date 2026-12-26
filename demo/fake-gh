@@ -13,8 +13,8 @@
 # PR URLs are https://example.invalid/pull/N, which the kernel can't read. With
 # FAKE_GH_REPO=owner/repo they are https://github.com/owner/repo/pull/N, and
 # the `api` reads of PR status on that repo answer as an open PR at the
-# branch's head on origin with no comments, runs, checks or reviews, and
-# `api --jq .login user` prints fake-gh.
+# branch's head on origin with no comments, runs, checks, reviews or review
+# threads, and `api --jq .login user` prints fake-gh.
 set -euo pipefail
 dir=${FAKE_GH_DIR:?FAKE_GH_DIR must be set}
 mkdir -p "$dir/prs"
@@ -46,6 +46,8 @@ fi
 if [ -n "${FAKE_GH_REPO:-}" ] && [ "${1:-} ${2:-}" = "api --hostname" ]; then
   path=${!#}
   [ "$path" != user ] || { echo fake-gh; exit 0; }
+  # A followed PR's review threads: none.
+  [ "$path" != .data.repository.pullRequest.reviewThreads ] || { echo '{"pageInfo":{"hasNextPage":false},"nodes":[]}'; exit 0; }
   r=repos/$FAKE_GH_REPO
   case $path in
     "$r"/pulls/*/reviews\?*|"$r"/pulls/*/comments\?*|"$r"/issues/*/comments\?*|"$r"/actions/runs\?*|\

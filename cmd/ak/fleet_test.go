@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -678,5 +679,170 @@ func TestFleetRedeliversToRecordedPR(t *testing.T) {
 		t.Errorf("fake-gh never read the PR (%s); calls:\n%s", strings.TrimSpace(want), calls)
 	}
 	f.checkInvariants(map[string]want{id: {states: []string{"following"}, deliver: "pr"}})
+	f.report()
+}
+
+// TestFleetPRReviewItems follows a PR through new heads and report-lane
+// reviews and checks the review-state items: a settled head with no review
+// raises one item, once, that a supervisor restart keeps; a review at that
+// head clears it; a finished review stays an item until its lane is cleaned
+// up; and a merge clears the rest.
+func TestFleetPRReviewItems(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the real binary")
+	}
+	f := newFleet(t)
+	f.start("-follow-every", "1s")
+	id := f.submit("add a greeting file FAKE BUMP")
+	l := f.settle([]string{id}, time.Minute)[id]
+	if l.State != "following" || l.PRURL == "" {
+		t.Fatalf("lane %s is %s with PR %q, want following a PR", id, stateOf(l), l.PRURL)
+	}
+	num := l.PRURL[strings.LastIndex(l.PRURL, "/")+1:]
+	head := func() string {
+		return strings.TrimSpace(f.run("git", "-C", f.origin, "rev-parse", "refs/heads/"+l.Branch))
+	}
+	type item struct{ key, kind, text string }
+	items := func() map[string]item {
+		var att struct{ Items []supervisor.Note }
+		out, err := f.ak("attention", "-json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(out), &att); err != nil {
+			t.Fatalf("attention -json: %v\n%s", err, out)
+		}
+		m := map[string]item{}
+		for _, n := range att.Items {
+			if n.Lane == id && (n.Kind == supervisor.AttnUnreviewedHead || n.Kind == supervisor.AttnReviewUnacted) {
+				m[n.Kind] = item{kind: n.Kind, text: n.Text}
+			}
+		}
+		return m
+	}
+	recorded := func(key string) int {
+		var n int
+		f.s.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE key = ?`, key).Scan(&n)
+		return n
+	}
+	waitFor := func(what string, ok func(map[string]item) bool) map[string]item {
+		t.Helper()
+		deadline := time.Now().Add(time.Minute)
+		for {
+			m := items()
+			if ok(m) {
+				return m
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: never happened; items %+v; lanes %s", what, m, census(f.lanes()))
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	// review runs a report lane on the PR at its current head, as GitHub's
+	// refs/pull/N/head would show it.
+	review := func() string {
+		t.Helper()
+		f.run("git", "-C", f.origin, "update-ref", "refs/pull/"+num+"/head", head())
+		rid := f.submit("-kind", "report", "-pr", num, "review the PR")
+		if r := f.settle([]string{rid}, time.Minute)[rid]; r.State != "done" || r.StartAt != head() {
+			t.Fatalf("review lane %s is %s at %q, want done at %s", rid, stateOf(r), r.StartAt, head())
+		}
+		return rid
+	}
+	// fixRound steers the lane, whose worker then pushes a new head.
+	fixRound := func() string {
+		t.Helper()
+		before := head()
+		if _, err := f.ak("steer", id, "another round"); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(time.Minute)
+		for head() == before || f.lanes()[id].State != "following" {
+			if time.Now().After(deadline) {
+				t.Fatalf("no new head after the steer; lanes %s", census(f.lanes()))
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return head()
+	}
+
+	// Never reviewed: the delivered head gets an item.
+	h1 := head()
+	waitFor("item for the unreviewed delivered head", func(m map[string]item) bool {
+		return strings.Contains(m[supervisor.AttnUnreviewedHead].text, "head "+h1[:7]+" has no review (never reviewed)")
+	})
+	// A review at that head clears it, and the finished review stays.
+	r1 := review()
+	m := waitFor("review of the head is an item", func(m map[string]item) bool {
+		_, unreviewed := m[supervisor.AttnUnreviewedHead]
+		return !unreviewed && strings.Contains(m[supervisor.AttnReviewUnacted].text,
+			"review of PR "+num+" at "+h1[:7]+" finished (lane "+r1+"); act or re-review")
+	})
+
+	// (a) A new head after the review: one item, never repeated.
+	h2 := fixRound()
+	m = waitFor("item for the new head", func(m map[string]item) bool {
+		return strings.Contains(m[supervisor.AttnUnreviewedHead].text,
+			"head "+h2[:7]+" has no review (last review at "+h1[:7]+")")
+	})
+	if _, ok := m[supervisor.AttnReviewUnacted]; ok {
+		t.Errorf("the old head's review is still an item after the PR moved on: %+v", m)
+	}
+	key := supervisor.AttnUnreviewedHead + ":" + id + ":" + h2
+	time.Sleep(3 * time.Second) // a few more polls
+	if n := recorded(key); n != 1 {
+		t.Errorf("item %s recorded %d times, want 1", key, n)
+	}
+	var first int64
+	f.s.DB.QueryRow(`SELECT id FROM attention WHERE key = ?`, key).Scan(&first)
+
+	// (c) A restart keeps the item, as the same record.
+	f.stop(syscall.SIGTERM)
+	f.start("-follow-every", "1s")
+	time.Sleep(2 * time.Second)
+	if _, ok := items()[supervisor.AttnUnreviewedHead]; !ok {
+		t.Errorf("the item is gone after a restart")
+	}
+	var again int64
+	f.s.DB.QueryRow(`SELECT id FROM attention WHERE key = ?`, key).Scan(&again)
+	if again != first || recorded(key) != 1 {
+		t.Errorf("after the restart item %s is record %d (%d of them), want %d", key, again, recorded(key), first)
+	}
+
+	// (b) A review at the new head clears it. (e) That review stays an item
+	// until its lane is cleaned up.
+	r2 := review()
+	waitFor("review at the new head clears the item", func(m map[string]item) bool {
+		_, unreviewed := m[supervisor.AttnUnreviewedHead]
+		return !unreviewed && strings.Contains(m[supervisor.AttnReviewUnacted].text, "(lane "+r2+")")
+	})
+	time.Sleep(2 * time.Second)
+	if _, ok := items()[supervisor.AttnReviewUnacted]; !ok {
+		t.Errorf("the unhandled review stopped being an item before its cleanup")
+	}
+	if _, err := f.ak("cleanup", r2); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("cleanup clears the review item", func(m map[string]item) bool { return len(m) == 0 })
+	if l := f.lanes()[r2]; l.State != "closed" {
+		t.Fatalf("review lane %s is %s after cleanup", r2, stateOf(l))
+	}
+	// A cleaned-up review still counts as the head's review.
+	time.Sleep(2 * time.Second)
+	if m := items(); len(m) != 0 {
+		t.Errorf("items after the review's cleanup: %+v", m)
+	}
+
+	// (d) A merge clears an open item.
+	h3 := fixRound()
+	waitFor("item for the third head", func(m map[string]item) bool {
+		return strings.Contains(m[supervisor.AttnUnreviewedHead].text, "head "+h3[:7]+" has no review")
+	})
+	rec := filepath.Join(f.tmp, "gh", "prs", strings.ReplaceAll(l.Branch, "/", "_"))
+	if err := os.WriteFile(rec, []byte(num+" MERGED\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the merge clears the item", func(m map[string]item) bool { return len(m) == 0 })
 	f.report()
 }
