@@ -203,6 +203,11 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 				if err := sv.queueReviewLog(tx, l, r.ID, ev.ID, d.Note); err != nil {
 					return err
 				}
+				if l.Pack == lane.KindReport && l.PR > 0 {
+					if err := sv.recordPRVerdict(tx, l, r.ID, ev.ID, d.Note); err != nil {
+						return err
+					}
+				}
 				break
 			}
 			l.Summary = d.Note

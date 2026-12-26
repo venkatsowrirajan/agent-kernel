@@ -1095,6 +1095,11 @@ func (c *Service) Show(laneID string) (string, error) {
 	if l.ReviewLane != "" {
 		fmt.Fprintf(&b, "latest review: lane %s\n", l.ReviewLane)
 	}
+	if line, err := supervisor.PRVerdictLine(c.S.DB, l); err != nil {
+		return "", err
+	} else if line != "" {
+		fmt.Fprintf(&b, "%s\n", line)
+	}
 	if l.Report != "" {
 		fmt.Fprintf(&b, "\n%s, %s\n", supervisor.ReportHeading(l), quoted(l.Report, "  "))
 	}

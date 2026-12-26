@@ -41,6 +41,8 @@ To see which repos fall below the floor, run `ak doctor`. It adds a `warn` line 
 
 Review is off unless you ask for it, per lane or for every lane of a repo, because each round costs a second harness session and a worker slot. With it on, once the checks pass the kernel starts a review lane `<lane>-r<round>`: a new session in a new worktree at the commit under review. Its prompt has the task and the git commands that show the change, and nothing from the first worker's session or report. It answers with `approve` or `request_changes` (see [judge verdicts](#the-judge) for findings with severities). The kernel then closes the review lane and removes its worktree and branch.
 
+Every review lane runs factory-reviewer. Its prompt sends the reviewer to the `factory:review` skill, built from the pinned skills pack's `review` role, and there's no built-in rubric to fall back on. So a review lane refuses to launch when it can't load that skill. That happens when no pack is pinned, when the pinned version has no valid `review` role or its role has no `review` skill, or when the review harness can't load a skills pack. A review lane relaunched after a first run that loaded no pack keeps none, so it needs a fresh review. The refusal says which and how to fix it, for example `review lanes run the factory-reviewer skills, but no skills pack with factory-reviewer is pinned; pin one with ak skills pin TAG, then retry the review`. The review then ends failed like any [review that couldn't finish](#when-verification-fails), and the change isn't reviewed without the pack. That holds with reviewer rotation too: the refusal fails the lane at once with its reason, without spending a round on a retry that would be refused the same way. Pin a pack with the role (see [skills](skills.md)) and retry the lane.
+
 Reviews can use any configured harness. Set `review_harness` and `review_model` on `submit_task` or `set_lane_checks`, or save repo defaults with `repo_checks`. The CLI equivalents are `-review-harness` and `-review-model` on `ak submit`, `ak lane-checks` and `ak checks`. Harness precedence is lane, repo, `AK_REVIEW_HARNESS`, then the reviewed lane's harness. Model precedence is lane, repo, `AK_REVIEW_MODEL`, then the review harness's model variable, then `AK_MODEL`, then the harness's own default. The worker's explicit model does not become the reviewer's model. Review settings are resolved for each fresh review, and that review lane keeps them across relaunches.
 
 For adversarial review, choose a different model from the worker. For example, with `AK_HARNESS=copilot`, submit `model: "mai-experimental-internal"`, `review: "on"` and `review_model: "claude-opus-5.5"`. Both sessions run on Copilot CLI, on different models. To cross harnesses too, set `review_harness: "claude-code"` and use a Claude Code model ID. Model IDs are not translated between harnesses. A reviewer still sees only the task, your later messages and answers, and the change, not the worker's reasoning.
@@ -130,6 +132,30 @@ The kernel acts on a verdict only after checking it against the hard rules:
 A verdict for something that has moved on, such as a worker that started working again or a question you already answered, is stored as `stale` and changes nothing. One past the deadline is `late`. A verdict a hard rule refuses is stored as `refused`, and a `judge` item names the rule (for a question, the `question` item names the rule and carries the draft). In each of those cases, and when no tier decides, the kernel does what it would without the block: it returns the lane with its `blocking` findings, takes the idle ladder's next step, leaves the question for you with the judge's draft, or keeps the finding open in the catch-up. `show_lane` and `ak show` list verdicts with the lane's other moves, and the catch-up lists them, the questions the judge answered and the side findings.
 
 A `review_done` entry also changes the review. The reviewer gives each finding a severity, `blocking`, `should_fix` or `nit`, and only the `blocking` ones go back to the worker. A review with none counts as approved, and the lane's audit says `review_nonblocking`.
+
+## Typed verdict on a PR review
+
+A report lane on a PR (`ak submit -kind report -pr N`, or "review PR #12") starts at the PR's head, which the kernel fetches itself. The factory-reviewer `review-pr` skill ends its report with one verdict block, schema 1 (`plugins/factory-reviewer/skills/review-core/references/verdict.md` in software-factory-skills). It opens with a line of exactly `` ```json review-verdict `` and closes with a line of exactly three backticks. Only a trailing carriage return is ignored on those lines:
+
+```
+{"schema":1,"head_sha":"<40 hex>","base_sha":"<40 hex>","verdict":"approve|request_changes",
+ "intent":"stated|missing","risk":{"level":"low|medium|high","reason":"..."},
+ "findings":[{"severity":"blocking|should_fix|nit|ask_user","where":"file:line","text":"...","confidence":80-100}],
+ "coverage":{"reviewed":["..."],"unreviewed":["..."]}}
+```
+
+When the lane completes, the kernel looks for that block and parses it strictly. Only that fence counts, so a report can quote other JSON, such as `registry.json` or a JSON Schema, without it being read as a verdict. The block can sit anywhere in the report. The kernel stores the verdict against the lane, the PR and the head it fetched, never a head the worker names. It reads the verdict from the block alone, so the findings an `approve` carries are kept. It refuses the block when:
+
+- The report has more than one, or one that never closes.
+- The JSON is malformed, or has a duplicate or unknown key. Keys must match the schema exactly, so `Verdict` or `HEAD_SHA` is unknown.
+- The schema isn't 1.
+- A SHA isn't 40 lowercase hex characters, a finding has no `where` or `text`, a coverage entry is blank, or an enum or confidence is out of range.
+- `approve` carries a `blocking`, `should_fix` or `ask_user` finding or unreviewed paths, or has no reviewed path.
+- `head_sha` isn't the head the lane reviewed.
+
+A `request_changes` with no findings is valid. It means the review couldn't finish clean, for example because of a limitation. A refused or missing block stores nothing and drops any verdict the lane stored before. The report's prose stays either way, and the audit says why with `pr_verdict_rejected` or `pr_verdict_missing`. A stored one is audited as `pr_verdict`.
+
+So a stored `approve` is always clean: no `blocking`, `should_fix` or `ask_user` finding and nothing unreviewed. A `request_changes` never is. `show_lane` and `ak show` print a one-line summary on the report lane, such as `approve (clean) at abc1234, risk low: 0 blocking, 0 should_fix, 0 ask_user, 1 nit`. A lane that delivered a PR shows the newest verdict on its delivered head, or says none is stored. The `merge_ready` item adds the same summary, and bearings puts it under the PR's cached read as `pr.verdict` (with `clean` and a count per severity) and on a report item as `verdict`. This is advice for the captain. It doesn't change readiness, and the kernel still never merges.
 
 ## Reading the PR after delivery
 

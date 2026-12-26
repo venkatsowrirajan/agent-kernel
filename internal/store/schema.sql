@@ -481,3 +481,16 @@ CREATE TABLE IF NOT EXISTS mined (
   at      INTEGER NOT NULL,              -- when a run last saw it, or sent it
   PRIMARY KEY (item, skill)
 );
+
+-- The typed verdict a report lane's review of a PR ended in, its latest one
+-- per lane. head is the PR head the kernel fetched for the lane, never the
+-- worker's word; verdict is the block as JSON (PRVerdict).
+CREATE TABLE IF NOT EXISTS pr_verdicts (
+  lane_id TEXT    PRIMARY KEY,
+  repo    TEXT    NOT NULL,
+  pr      INTEGER NOT NULL,
+  head    TEXT    NOT NULL,
+  verdict TEXT    NOT NULL,
+  at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pr_verdicts_pr ON pr_verdicts(repo, pr, head);

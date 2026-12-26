@@ -753,6 +753,13 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			}
 		}
 	}
+	if l.Pack == lane.KindReview {
+		// Every review runs factory-reviewer's review skill, never a review
+		// without it.
+		if why := reviewPackMissing(a, pack, spec.Skills, l.Skills == "" && inc > 1); why != "" {
+			return refuse(why)
+		}
+	}
 	answered, err := answeredDecisions(sv.S.DB, l.ID)
 	if err != nil {
 		return false, err
@@ -942,6 +949,36 @@ func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, in
 		return lanePack{}, nil
 	}
 	return lanePack{cur.Version(), cur}, nil
+}
+
+// reviewPackLead starts every refusal of a review lane that has no
+// factory-reviewer review skill to run.
+const reviewPackLead = "review lanes run the factory-reviewer skills, but "
+
+// reviewPackMissing says why a review lane launching with plugin dir (""
+// for none) has no factory-reviewer review skill to run, and how to give it
+// one, or "" when it has one. packless is a relaunch of a lane whose first
+// run loaded no pack, which keeps none.
+func reviewPackMissing(a adapter.Adapter, pack lanePack, dir string, packless bool) string {
+	switch {
+	case dir != "":
+		if _, err := os.Stat(filepath.Join(dir, "skills", "review", "SKILL.md")); err == nil {
+			return ""
+		}
+		return reviewPackLead + "the skills pack " + skills.Short(pack.version) + " has no review skill in its " +
+			"review role; pin a version that has one with ak skills pin TAG, then retry the review"
+	case packless:
+		return reviewPackLead + "this review lane first ran without a skills pack and keeps none; " +
+			"it needs a fresh review, so retry the reviewed lane"
+	case pack.version != "":
+		return reviewPackLead + "the skills pack " + skills.Short(pack.version) + " has no valid " + skills.ReviewerPlugin +
+			" review role; pin a version that has one with ak skills pin TAG, then retry the review"
+	case !a.Caps().LoadSkills:
+		return reviewPackLead + "harness " + a.Name() + " can't load a skills pack; review with a harness that can " +
+			"(review_harness), then retry the review"
+	}
+	return reviewPackLead + "no skills pack with " + skills.ReviewerPlugin + " is pinned; pin one with ak skills pin TAG, " +
+		"then retry the review"
 }
 
 // skillsJob clones a lost skills pack off the tick, for every queued lane

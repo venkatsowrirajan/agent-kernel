@@ -53,7 +53,7 @@ func TestCheckTools(t *testing.T) {
 
 // Review from chat: per repo, per lane at submit, and off again.
 func TestReviewTools(t *testing.T) {
-	home, repo, s := kernel(t)
+	home, repo, s := kernelReviewed(t)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
 
 	c.ok("repo_checks", map[string]any{"repo": repo}, "review: off, except for lanes that ask for one")

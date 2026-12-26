@@ -3,6 +3,7 @@ package bearings
 import (
 	"testing"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -47,5 +48,97 @@ func TestReviewConfigurationInSnapshot(t *testing.T) {
 				t.Fatalf("want review %s, ready %v; matching review=%v, ready=%v", tc.want, tc.ready, found, ready)
 			}
 		})
+	}
+}
+
+// The PR's cached read carries the newest typed review verdict on its head,
+// and clean means approve with no blocking, should_fix or ask_user finding.
+func TestPRReadVerdict(t *testing.T) {
+	s := fixture(t)
+	l, err := store.GetLane(s.DB, "l07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, n, err := devlane.ParsePRURL(l.PRURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() *PRRead {
+		b, err := Snapshot(s, Options{Now: clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range b.Underway {
+			if it.Lane == l.ID {
+				return it.PR
+			}
+		}
+		t.Fatal("l07 isn't underway")
+		return nil
+	}
+	pr := read()
+	if pr == nil || pr.Head == "" || pr.Verdict != nil {
+		t.Fatalf("before a verdict: %+v", pr)
+	}
+	conf := 90
+	for i, c := range []struct {
+		lane, verdict, sev string
+		clean              bool
+	}{
+		{"l90", "request_changes", "ask_user", false},
+		{"l91", "approve", "nit", true},
+	} {
+		v := store.PRVerdict{Schema: 1, HeadSHA: pr.Head, Verdict: c.verdict, Risk: &store.PRRisk{Level: "low"},
+			Findings: []store.PRFinding{{Severity: c.sev, Text: "t", Confidence: &conf}}}
+		if err := store.SavePRVerdict(s.DB, c.lane, l.Repo, n, pr.Head, v, clock+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+		got := read().Verdict
+		if got == nil || got.Lane != c.lane || got.Clean != c.clean || got.AskUser+got.Nit != 1 {
+			t.Fatalf("%s: verdict %+v", c.lane, got)
+		}
+	}
+	// A verdict on another head says nothing of this one.
+	if err := store.SavePRVerdict(s.DB, "l91", l.Repo, n, "other", store.PRVerdict{Verdict: "approve"}, clock+9); err != nil {
+		t.Fatal(err)
+	}
+	if got := read().Verdict; got == nil || got.Lane != "l90" {
+		t.Fatalf("after another head: %+v", got)
+	}
+}
+
+// A PR report lane's item carries the verdict its report ended in, or none.
+func TestReportItemVerdict(t *testing.T) {
+	s := fixture(t)
+	if _, err := s.DB.Exec(`UPDATE lanes SET pr = 5 WHERE id = 'l08'`); err != nil {
+		t.Fatal(err)
+	}
+	item := func() Item {
+		b, err := Snapshot(s, Options{Now: clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range b.YourCall {
+			if it.Lane == "l08" && it.Kind == "report" {
+				return it
+			}
+		}
+		t.Fatalf("no report item for l08: %+v", b.YourCall)
+		return Item{}
+	}
+	if v := item().Verdict; v != nil {
+		t.Fatalf("before a verdict: %+v", v)
+	}
+	conf := 90
+	v := store.PRVerdict{Schema: 1, HeadSHA: "h", Verdict: "request_changes", Risk: &store.PRRisk{Level: "high"},
+		Findings: []store.PRFinding{{Severity: "blocking", Where: "a.go", Text: "t", Confidence: &conf},
+			{Severity: "ask_user", Where: "a.go", Text: "t", Confidence: &conf}}}
+	if err := store.SavePRVerdict(s.DB, "l08", "/repo/app", 5, "h", v, clock); err != nil {
+		t.Fatal(err)
+	}
+	got := item().Verdict
+	if got == nil || got.Lane != "l08" || got.Head != "h" || got.Verdict != "request_changes" || got.Risk != "high" ||
+		got.Clean || got.Blocking != 1 || got.AskUser != 1 || got.ShouldFix+got.Nit != 0 {
+		t.Fatalf("verdict %+v", got)
 	}
 }

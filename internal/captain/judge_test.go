@@ -11,7 +11,7 @@ import (
 // With a judge block, show_lane lists the rule tier's verdicts and its
 // fallbacks among the lane's moves; the lanes end as they would without it.
 func TestShowLaneJudge(t *testing.T) {
-	home, repo, s := kernel(t)
+	home, repo, s := kernelReviewed(t)
 	if err := devlane.SaveRepoConfig(s, 1, repo, devlane.RepoConfig{Judge: &devlane.JudgeConfig{}, NoChecks: true}); err != nil {
 		t.Fatal(err)
 	}

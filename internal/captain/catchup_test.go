@@ -179,7 +179,7 @@ func TestRunningText(t *testing.T) {
 
 // The kernel's review lanes show only as the lane they review.
 func TestCatchUpLeavesOutReviewLanes(t *testing.T) {
-	home, repo, s := kernel(t)
+	home, repo, s := kernelReviewed(t)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second, User: "ann"})
 	c.ok("catch_up", nil)
 	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "add hello.txt", "review": "on"}))
@@ -609,7 +609,7 @@ func TestWorkerReasonQuoted(t *testing.T) {
 // A reviewer's words that copy the kernel's own lead stay quoted: the split
 // is at the kernel's prefix, not at the last copy of it.
 func TestReviewerReasonQuoted(t *testing.T) {
-	home, repo, s := kernel(t)
+	home, repo, s := kernelReviewed(t)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
 	c.ok("catch_up", nil)
 	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "add hello.txt RBLOCK", "review": "on"}))

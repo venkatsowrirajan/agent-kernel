@@ -44,6 +44,15 @@ func (sv *Supervisor) rotationReviewed(ev *store.Event, l, c *store.Lane, models
 				r.Lane, r.Model, firstOf(r.ModelSource, "unrecorded"), r.Harness, r.Effort, r.Head, r.Verdict, r.Blocking))
 	})
 	l.VerifyStep = ""
+	if r.Verdict == "failed" && packRefused(c) {
+		// A new reviewer would be refused the same way, so a retry would
+		// only spend the round and lose the reason.
+		why := fmt.Sprintf("review could not finish: review lane %s ended %s: %s", c.ID, c.State, c.OutcomeReason)
+		return app.Step{Kind: app.BackToWorkerFinal, Result: why, Detail: why}, then(record, func(*sql.Tx) error {
+			l.OutcomeReason = why
+			return nil
+		}), nil
+	}
 	if r.Verdict == "failed" {
 		if len(l.ReviewCycle.History)-l.ReviewCycle.Since >= limit {
 			l.ReviewCycle.Retry = !l.ReviewCycle.Retry
@@ -78,6 +87,13 @@ func (sv *Supervisor) rotationReviewed(ev *store.Event, l, c *store.Lane, models
 		}
 		return sv.queueDeliver(tx, l)
 	}), nil
+}
+
+// packRefused is a review lane the kernel refused at its first launch for
+// want of a factory-reviewer pack. It never ran, so no reviewer wrote its
+// reason.
+func packRefused(c *store.Lane) bool {
+	return c.CurrentRunID == 0 && strings.HasPrefix(c.OutcomeReason, reviewPackLead)
 }
 
 func (sv *Supervisor) reviewLimit(l *store.Lane, head string, limit int, before app.Change) (app.Step, app.Change, error) {

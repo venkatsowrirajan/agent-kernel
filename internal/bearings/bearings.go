@@ -57,6 +57,8 @@ type Item struct {
 	DuplicateOf    []int64  `json:"duplicate_of,omitempty"`
 	Blocker        string   `json:"blocker,omitempty"`
 	BlockerLane    string   `json:"blocker_lane,omitempty"`
+	// Verdict is the typed verdict a PR report lane's report ended in.
+	Verdict *Verdict `json:"verdict,omitempty"`
 }
 
 type PRRead struct {
@@ -67,6 +69,32 @@ type PRRead struct {
 	ReadAt     int64  `json:"read_at"`
 	AgeSeconds *int64 `json:"age_seconds,omitempty"`
 	LastError  string `json:"last_error,omitempty"`
+	// Verdict is the newest typed review verdict on the PR's head as read.
+	// It is advice for the user: the kernel never merges.
+	Verdict *Verdict `json:"verdict,omitempty"`
+}
+
+// Verdict is a stored typed review verdict. Clean is an approve with no
+// blocking, should_fix or ask_user finding.
+type Verdict struct {
+	Lane      string `json:"lane"`
+	Head      string `json:"head"`
+	Verdict   string `json:"verdict"`
+	Risk      string `json:"risk"`
+	Clean     bool   `json:"clean"`
+	Blocking  int    `json:"blocking"`
+	ShouldFix int    `json:"should_fix"`
+	AskUser   int    `json:"ask_user"`
+	Nit       int    `json:"nit"`
+}
+
+func verdictOf(v *store.StoredPRVerdict) *Verdict {
+	if v == nil {
+		return nil
+	}
+	p := &v.Verdict
+	return &Verdict{Lane: v.Lane, Head: v.Head, Verdict: p.Verdict, Risk: p.RiskLevel(), Clean: p.Clean(),
+		Blocking: p.Count("blocking"), ShouldFix: p.Count("should_fix"), AskUser: p.Count("ask_user"), Nit: p.Count("nit")}
 }
 
 // Snapshot captures all four sections and open todos in one short read transaction. Options

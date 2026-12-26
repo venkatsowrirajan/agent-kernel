@@ -1,6 +1,7 @@
 package bearings
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -55,6 +56,13 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 			it.Options = []string{"redrive_event", "leave dead"}
 			it.Recommendation = "Fix the event's cause before redriving it."
 		case supervisor.AttnReport:
+			if v.PR > 0 {
+				sv, err := store.LanePRVerdict(q, v.ID)
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+				it.Verdict = verdictOf(sv)
+			}
 			it.Options = []string{"show_lane", "cleanup_lane", "leave open"}
 			it.Recommendation = "Read the findings, then clean up when finished with them."
 		case supervisor.AttnUnreviewedHead:

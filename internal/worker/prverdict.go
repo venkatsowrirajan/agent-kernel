@@ -1,0 +1,219 @@
+package worker
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// PRVerdictSchema is the verdict block schema the kernel reads.
+const PRVerdictSchema = 1
+
+// PRVerdictFence is the info string of the verdict block's opening fence.
+const PRVerdictFence = "json review-verdict"
+
+// SevAskUser marks a finding that challenges what looks like deliberate
+// intent: the user decides it, not the author.
+const SevAskUser = "ask_user"
+
+var (
+	prSeverities = []string{SevBlocking, SevShouldFix, SevNit, SevAskUser}
+	prVerdicts   = []string{"approve", "request_changes"}
+	prRisks      = []string{"low", "medium", "high"}
+	prIntents    = []string{"stated", "missing"}
+	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// ParsePRVerdict finds the typed verdict block a PR review's report holds
+// and parses it strictly. The report holds exactly one block, anywhere. head is the PR head the kernel fetched for the
+// review: the report is the worker's text and untrusted, so the block's
+// head_sha only has to agree with it. It returns nil and no error when the
+// report has no block. A block opens with a line of exactly
+// "```json review-verdict" and closes with a line of exactly "```". Other
+// fenced blocks, such as quoted JSON with a schema key, are never verdicts.
+func ParsePRVerdict(report, head string) (*store.PRVerdict, error) {
+	blocks, err := verdictBlocks(report)
+	if err != nil {
+		return nil, err
+	}
+	switch len(blocks) {
+	case 0:
+		return nil, nil
+	case 1:
+	default:
+		return nil, fmt.Errorf("the report has %d verdict blocks; it must hold exactly one", len(blocks))
+	}
+	raw := []byte(blocks[0])
+	// json.Unmarshal refuses trailing text, so this also holds the block to
+	// one object.
+	var probe struct {
+		Schema json.RawMessage `json:"schema"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
+	if s := string(probe.Schema); s != fmt.Sprint(PRVerdictSchema) {
+		return nil, fmt.Errorf("unknown verdict schema %s; the kernel reads schema %d", s, PRVerdictSchema)
+	}
+	if err := uniqueReviewKeys(json.NewDecoder(bytes.NewReader(raw))); err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
+	// encoding/json matches keys case-insensitively even with
+	// DisallowUnknownFields, so "Verdict" would fill verdict. Check every key
+	// exactly first.
+	if err := exactKeys(raw); err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var v store.PRVerdict
+	if err := dec.Decode(&v); err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
+	if err := checkPRVerdict(&v); err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
+	if head == "" {
+		return nil, errors.New("the kernel has no recorded head for this review")
+	}
+	if v.HeadSHA != strings.ToLower(head) {
+		return nil, fmt.Errorf("the verdict is for head %s, but the lane reviewed %s", v.HeadSHA, head)
+	}
+	return &v, nil
+}
+
+func checkPRVerdict(v *store.PRVerdict) error {
+	switch {
+	case !shaRE.MatchString(v.HeadSHA):
+		return fmt.Errorf("head_sha %q isn't a full lowercase hex commit", v.HeadSHA)
+	case !shaRE.MatchString(v.BaseSHA):
+		return fmt.Errorf("base_sha %q isn't a full lowercase hex commit", v.BaseSHA)
+	case !slices.Contains(prVerdicts, v.Verdict):
+		return fmt.Errorf("verdict %q isn't approve or request_changes", v.Verdict)
+	case !slices.Contains(prIntents, v.Intent):
+		return fmt.Errorf("intent %q isn't stated or missing", v.Intent)
+	case v.Risk == nil || !slices.Contains(prRisks, v.Risk.Level):
+		return errors.New("risk needs a level of low, medium or high")
+	case strings.TrimSpace(v.Risk.Reason) == "":
+		return errors.New("risk needs a reason")
+	case v.Findings == nil:
+		return errors.New("findings is missing; pass [] for none")
+	case v.Coverage == nil || v.Coverage.Reviewed == nil || v.Coverage.Unreviewed == nil:
+		return errors.New("coverage needs reviewed and unreviewed lists")
+	}
+	for name, paths := range map[string][]string{"reviewed": v.Coverage.Reviewed, "unreviewed": v.Coverage.Unreviewed} {
+		for i, p := range paths {
+			// A null entry decodes as "".
+			if strings.TrimSpace(p) == "" {
+				return fmt.Errorf("coverage %s entry %d is blank", name, i+1)
+			}
+		}
+	}
+	for i, f := range v.Findings {
+		switch {
+		case !slices.Contains(prSeverities, f.Severity):
+			return fmt.Errorf("finding %d: severity %q isn't blocking, should_fix, nit or ask_user", i+1, f.Severity)
+		case strings.TrimSpace(f.Where) == "":
+			return fmt.Errorf("finding %d has no where", i+1)
+		case strings.TrimSpace(f.Text) == "":
+			return fmt.Errorf("finding %d has no text", i+1)
+		case f.Confidence == nil || *f.Confidence < 80 || *f.Confidence > 100:
+			return fmt.Errorf("finding %d: confidence must be 80 to 100", i+1)
+		}
+	}
+	if v.Verdict == "approve" && v.Count(SevBlocking)+v.Count(SevShouldFix)+v.Count(SevAskUser) > 0 {
+		return errors.New("approve can't carry a blocking, should_fix or ask_user finding")
+	}
+	if v.Verdict == "approve" && len(v.Coverage.Unreviewed) > 0 {
+		return errors.New("approve can't leave paths unreviewed")
+	}
+	if v.Verdict == "approve" && len(v.Coverage.Reviewed) == 0 {
+		return errors.New("approve needs at least one reviewed path")
+	}
+	return nil
+}
+
+// verdictBlocks is the text of each verdict block in s.
+func verdictBlocks(s string) ([]string, error) {
+	var out, cur []string
+	open := false
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		switch {
+		case !open && line == "```"+PRVerdictFence:
+			open, cur = true, nil
+		case open && line == "```":
+			out, open = append(out, strings.TrimSpace(strings.Join(cur, "\n"))), false
+		case open:
+			cur = append(cur, line)
+		}
+	}
+	if open {
+		return nil, errors.New("malformed verdict block: it never closes with a line of exactly ```")
+	}
+	return out, nil
+}
+
+// Every key a schema 1 block may hold, by object.
+var (
+	verdictKeys  = []string{"schema", "head_sha", "base_sha", "verdict", "intent", "risk", "findings", "coverage"}
+	riskKeys     = []string{"level", "reason"}
+	findingKeys  = []string{"severity", "where", "text", "confidence"}
+	coverageKeys = []string{"reviewed", "unreviewed"}
+)
+
+// exactKeys refuses any key, at any level of the block, that isn't spelled
+// exactly as the schema has it.
+func exactKeys(raw []byte) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return err
+	}
+	if err := keysIn("the block", top, verdictKeys); err != nil {
+		return err
+	}
+	for name, keys := range map[string][]string{"risk": riskKeys, "coverage": coverageKeys} {
+		if err := objectKeys(name, top[name], keys); err != nil {
+			return err
+		}
+	}
+	var findings []json.RawMessage
+	if f := top["findings"]; f != nil && string(f) != "null" {
+		if err := json.Unmarshal(f, &findings); err != nil {
+			return fmt.Errorf("findings: %v", err)
+		}
+	}
+	for i, f := range findings {
+		if err := objectKeys(fmt.Sprintf("finding %d", i+1), f, findingKeys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func objectKeys(name string, raw json.RawMessage, keys []string) error {
+	if raw == nil || string(raw) == "null" {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("%s: %v", name, err)
+	}
+	return keysIn(name, m, keys)
+}
+
+func keysIn(name string, m map[string]json.RawMessage, keys []string) error {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if !slices.Contains(keys, k) {
+			return fmt.Errorf("%s has unknown key %q", name, k)
+		}
+	}
+	return nil
+}
