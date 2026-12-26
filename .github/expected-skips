@@ -9,6 +9,11 @@ internal/lock TestHelperHoldLock
 cmd/ak TestEndToEndHc
 internal/session TestHcLive
 
+# Need a headless Chrome (AK_TEST_CHROME or google-chrome on PATH). GitHub's
+# Ubuntu runners have one, so these skip only where Chrome is missing.
+internal/dash TestMemoryScriptKeepsFocusOnlyIfHeld
+internal/dash TestMemoryScriptDraftKeepsItsGuard
+
 # Known bugs. Late tmux session left after a mid-launch SIGKILL; product fix
 # deferred under the test-first posture.
 internal/adapter/term TestExitKillsLateSession

@@ -140,3 +140,76 @@ func TestRestoreKeepsBudget(t *testing.T) {
 		t.Fatalf("the repo takes %d bytes after restore", Size(live))
 	}
 }
+
+// Restore follows a renamed repo and an aliased note id, keeps a user
+// note's scope, and keeps corrects only for a worker's note whose target
+// is live, in the same scope and not protected.
+func TestRestoreBranches(t *testing.T) {
+	s := open(t)
+	archived := func(m store.Memory) store.Memory {
+		t.Helper()
+		m.Status, m.ArchiveReason, m.Norm = Archived, "forgotten by the user", Normalize(m.Text)
+		if m.Tier == "" {
+			m.Tier = Aging
+		}
+		if err := store.InsertMemory(s.DB, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	restore := func(id int64) store.Memory {
+		t.Helper()
+		res, err := Restore(s.DB, 500, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Note
+	}
+
+	// A note saved under a repo's old key comes back under its new one.
+	if _, err := s.DB.Exec(`INSERT INTO memory_repo_aliases (old_key, repo) VALUES (?, ?)`, "github.com/o/old", repo); err != nil {
+		t.Fatal(err)
+	}
+	if n := restore(archived(store.Memory{Scope: Repo, Repo: "github.com/o/old", Text: "renamed", Source: FromUser}).ID); n.Repo != repo {
+		t.Errorf("restored under %q, want %q", n.Repo, repo)
+	}
+	// An id merged into another names that note.
+	old := archived(store.Memory{Scope: Repo, Repo: repo, Text: "aliased", Source: FromUser})
+	if _, err := s.DB.Exec(`INSERT INTO memory_note_aliases (old_id, note_id) VALUES (?, ?)`, 9000, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := restore(9000); n.Text != "aliased" {
+		t.Errorf("restoring an aliased id gave %+v", n)
+	}
+	// A user note stays in user scope, pinned, and never corrects anything.
+	target := learned(t, s, 100, "a worker's fact")
+	if n := restore(archived(store.Memory{Scope: User, Text: "mine", Tier: Pinned, Source: FromUser,
+		Corrects: target.ID}).ID); n.Scope != User || n.Repo != "" || n.Tier != Pinned || n.Status != Active || n.Corrects != 0 {
+		t.Errorf("user note restored as %+v", n)
+	}
+	// A worker's correction keeps a live target, and drops one another
+	// scope holds or one the user pinned.
+	if n := restore(archived(store.Memory{Scope: Repo, Repo: repo, Text: "fix 1", Source: FromWorker,
+		Corrects: target.ID}).ID); n.Corrects != target.ID {
+		t.Errorf("a live target was dropped: %+v", n)
+	}
+	if n := restore(archived(store.Memory{Scope: Repo, Repo: repo, Text: "my fix", Source: FromUser,
+		Corrects: target.ID}).ID); n.Corrects != 0 {
+		t.Errorf("a user note kept a corrects: %+v", n)
+	}
+	other := learned(t, s, 100, "another fact")
+	if _, err := s.DB.Exec(`UPDATE memory SET repo = 'github.com/o/elsewhere' WHERE id = ?`, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := restore(archived(store.Memory{Scope: Repo, Repo: repo, Text: "fix 2", Source: FromWorker,
+		Corrects: other.ID}).ID); n.Corrects != 0 {
+		t.Errorf("a target in another repo was kept: %+v", n)
+	}
+	if _, err := Confirm(s.DB, 200, []int64{target.ID}, Pinned); err != nil {
+		t.Fatal(err)
+	}
+	if n := restore(archived(store.Memory{Scope: Repo, Repo: repo, Text: "fix 3", Source: FromWorker,
+		Corrects: target.ID}).ID); n.Corrects != 0 {
+		t.Errorf("a pinned target was kept: %+v", n)
+	}
+}

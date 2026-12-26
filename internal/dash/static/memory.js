@@ -1,15 +1,20 @@
 // The Memory tab's script: the filter chips and the note actions.
 //
 // Each action posts the note's id and the hash of its text, status and
-// tier as the page rendered them. The server refuses it when the note
-// changed since, and the page refetches. What an action did, including any
-// notes it archived, shows in the flash above the notes. A refusal stays on
-// its note across refetches until the next action. A background refetch
-// replaces the notes, so an open Revise box, its draft, its focus, its
-// selection and its scroll are put back after each one.
+// tier, and the server refuses it when the note changed since. Confirm,
+// forget and restore send the hash the row shows now. Revise sends the one
+// the row showed when its box opened, so an edit to the note while you
+// type is refused too. After a refusal the page refetches. What an action
+// did, including any notes it archived, shows in the flash above the
+// notes, and a refusal stays on its note until the next action.
+//
+// A background refetch replaces the notes. An open Revise box comes back
+// with its draft, selection and scroll, and with focus only if it had
+// focus. A draft whose note was archived or replaced meanwhile goes to the
+// flash, so the text isn't lost.
 (function () {
   "use strict";
-  var filter = "all", said = {}, drafts = {}, focused = null;
+  var filter = "all", said = {}, drafts = {}, busy = {}, focused = null;
 
   function secret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
@@ -33,32 +38,41 @@
       var f = s.dataset.filter;
       s.hidden = filter === "all" ? f === "archived" : f !== filter;
     });
-    main.querySelectorAll("button[data-verb]").forEach(function (b) { b.disabled = !on; });
+    main.querySelectorAll("button[data-verb]").forEach(function (b) {
+      var r = b.closest("tr[data-note]");
+      b.disabled = !on || !!(r && busy[r.dataset.note]);
+    });
     Object.keys(said).forEach(function (id) {
       var r = row(id);
       if (r) r.querySelector(".msg").textContent = said[id];
     });
     Object.keys(drafts).forEach(function (id) {
-      var r = row(id), box = r && r.querySelector(".revise");
-      if (!box) { delete drafts[id]; return; } // the note is gone
+      var r = row(id), box = r && r.querySelector(".revise"), d = drafts[id];
+      if (!box) { // archived or replaced: Revise no longer applies
+        if (busy[id]) return; // its own save replaced it, and the reply says so
+        delete drafts[id];
+        if (focused === id) focused = null;
+        flash("Note " + id + " was archived or replaced while you revised it. Your draft was:\n" + d.text);
+        return;
+      }
       box.hidden = false;
       var ta = box.querySelector("textarea");
-      var d = drafts[id];
       ta.value = d.text;
       if (focused === id) {
-        ta.focus();
+        ta.focus({ preventScroll: true });
         ta.setSelectionRange(d.start, d.end);
       }
       ta.scrollTop = d.scroll;
     });
   }
 
-  // keep records a draft as it stands: its text, selection and scroll. A
-  // box that just opened puts the caret at the end.
-  function keep(ta, id, opened) {
-    var n = ta.value.length;
-    drafts[id] = { text: ta.value, start: opened ? n : ta.selectionStart, end: opened ? n : ta.selectionEnd,
-      scroll: ta.scrollTop };
+  // keep records a draft as it stands: its text, selection and scroll, and
+  // the note's hash when the box opened. A box that just opens puts the
+  // caret at the end.
+  function keep(ta, id, hash) {
+    var n = ta.value.length, open = hash !== undefined;
+    drafts[id] = { text: ta.value, start: open ? n : ta.selectionStart, end: open ? n : ta.selectionEnd,
+      scroll: ta.scrollTop, hash: open ? hash : drafts[id].hash };
   }
 
   function say(r, text) {
@@ -74,14 +88,14 @@
   }
 
   function send(r, verb) {
-    var id = r.dataset.note, body = new URLSearchParams();
+    var id = r.dataset.note, body = new URLSearchParams(), d = verb === "revise" && drafts[id];
     body.set("verb", verb);
     body.set("note", id);
-    body.set("hash", r.dataset.hash);
-    if (verb === "revise") body.set("text", r.querySelector("textarea").value);
-    var buttons = r.querySelectorAll("button[data-verb]");
-    buttons.forEach(function (b) { b.disabled = true; });
+    body.set("hash", d ? d.hash : r.dataset.hash);
+    if (d) body.set("text", d.text);
+    busy[id] = true;
     say(r, "Sending.");
+    apply();
     fetch("/memory/act", { method: "POST", credentials: "same-origin",
       headers: { "X-Ak-Dash": secret() || "" }, body: body }).then(function (resp) {
       return resp.text().then(function (t) {
@@ -92,12 +106,19 @@
           flash(t.trim() || "Done.");
           return;
         }
-        say(now, t.trim() || "ak dash refused this (status " + resp.status + ").");
+        // Only the action's own refusals are text. A 403 page is HTML.
+        var plain = (resp.headers.get("Content-Type") || "").indexOf("text/plain") === 0;
+        var why = plain && t.trim() ? t.trim() : "ak dash refused this (status " + resp.status + ").";
+        if (d) why += " Your draft is kept. Cancel and open Revise again to edit the note as it is now.";
+        say(now, why);
         document.dispatchEvent(new Event("ak:refetch"));
       });
     }).catch(function () {
-      say(row(id) || r, "ak dash couldn't be reached. Nothing changed.");
-    }).then(apply);
+      say(row(id) || r, "ak dash couldn't be reached.");
+    }).then(function () {
+      delete busy[id];
+      apply();
+    });
   }
 
   document.addEventListener("click", function (ev) {
@@ -113,12 +134,14 @@
     if (!r || !verb) return;
     var id = r.dataset.note, box = r.querySelector(".revise");
     if (verb === "revise") {
-      keep(box.querySelector("textarea"), id, true);
+      if (!drafts[id]) keep(box.querySelector("textarea"), id, r.dataset.hash);
       focused = id;
       apply();
       return;
     }
     if (verb === "cancel") {
+      var ta = box.querySelector("textarea");
+      ta.value = ta.defaultValue;
       delete drafts[id];
       box.hidden = true;
       return;
@@ -135,6 +158,16 @@
   document.addEventListener("focusin", function (ev) {
     var r = ev.target.closest && ev.target.closest("tr[data-note]");
     focused = r && ev.target.tagName === "TEXTAREA" ? r.dataset.note : null;
+  });
+  // Leaving a box for plain text moves focus to the body, which fires no
+  // focusin. A box a refetch removed keeps its focus for its replacement.
+  document.addEventListener("focusout", function (ev) {
+    var t = ev.target, r = t.closest && t.closest("tr[data-note]");
+    if (!r || t.tagName !== "TEXTAREA") return;
+    var id = r.dataset.note;
+    setTimeout(function () {
+      if (t.isConnected && focused === id && document.activeElement !== t) focused = null;
+    }, 0);
   });
   document.addEventListener("ak:swapped", apply);
   apply();

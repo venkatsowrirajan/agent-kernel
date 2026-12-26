@@ -2,7 +2,7 @@
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
 {{template "shell" .}}
 <p class="notice" id="memflash" role="status" hidden></p>
-<main id="main" data-live class="mem" data-act="{{if and .Write .Snap (not .Err)}}on{{else}}off{{end}}">
+<main id="main" data-live class="mem" data-act="{{if and .Write .Snap (not .Err) (not .Schema)}}on{{else}}off{{end}}">
 <div class="toolbar"><h1>Memory</h1>
 {{- with .Snap}}{{with .Notes}}
 <span class="filter" role="group" aria-label="Show" hidden><button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>

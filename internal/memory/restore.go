@@ -1,6 +1,10 @@
 package memory
 
-import "github.com/venkatsowrirajan/agent-kernel/internal/store"
+import (
+	"errors"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
 
 // Restore saves an archived note's text again in its scope, with its tier
 // and until, under a new id. The old note stays archived. Unlike Add, it
@@ -11,16 +15,15 @@ import "github.com/venkatsowrirajan/agent-kernel/internal/store"
 // names a live note a worker may correct is dropped, as Add drops it.
 func Restore(q store.Q, now int64, id int64) (Result, error) {
 	var res Result
-	id, err := store.MemoryID(q, id)
+	old, err := store.GetMemory(q, id) // follows an id merged into another
+	if errors.Is(err, store.ErrNotFound) {
+		return res, refuse("there is no note #%d", id)
+	}
 	if err != nil {
 		return res, err
 	}
-	old, err := store.GetMemory(q, id)
-	if err != nil {
-		return res, refuse("there is no note #%d", id)
-	}
 	if old.Status != Archived {
-		return res, refuse("note #%d isn't archived, so there is nothing to restore", id)
+		return res, refuse("note #%d isn't archived, so there is nothing to restore", old.ID)
 	}
 	text, err := CheckText(old.Text)
 	if err != nil {
