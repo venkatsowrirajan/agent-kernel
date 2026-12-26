@@ -164,6 +164,12 @@ func TestHeartbeatInterval(t *testing.T) {
 	}
 }
 
+// stalledDeliverTimeout bounds a stalled delivery in these tests. Its
+// deadline starts before the stall, so it covers the stall and the push
+// after release. 5s ran out on a loaded host, and the release ends the
+// stall long before this.
+const stalledDeliverTimeout = 2 * time.Minute
+
 // stallDelivery leaves lane id's delivery claimed and stalled before its
 // push, returning the kernel.deliver event and the release.
 func stallDelivery(e *env) (laneID string, deliver int64, release func()) {
@@ -186,7 +192,7 @@ func stallDelivery(e *env) (laneID string, deliver int64, release func()) {
 // A delivery's event can be acked after a later event: the heartbeat keeps
 // the highest event handled.
 func TestHeartbeatLastEventHighest(t *testing.T) {
-	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Second })
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = stalledDeliverTimeout })
 	_, deliver, release := stallDelivery(e)
 	later, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "nosuch", Type: "nosuch.event",
 		DedupKey: "heartbeat-test-later"})
@@ -214,7 +220,7 @@ func TestHeartbeatLastEventHighest(t *testing.T) {
 
 // An event whose ack fails to commit is released for a retry, not handled.
 func TestHeartbeatCommitFailure(t *testing.T) {
-	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = 5 * time.Second })
+	e := newEnv(t, hooked, func(c *Config) { c.DeliverTimeout = stalledDeliverTimeout })
 	_, deliver, release := stallDelivery(e)
 	before := e.sv.lastEvent
 	if before >= deliver {

@@ -1246,6 +1246,105 @@ func TestChangesAndConfirmNoChange(t *testing.T) {
 	}
 }
 
+// ReportChanges counts a commit as held only by a ref that outlives the
+// worktree, read with replace refs and grafts off. A worktree may start at a
+// fetched PR head that no ref holds: that start counts as held, and a start
+// the repo no longer has is ignored.
+func TestReportChanges(t *testing.T) {
+	const lost = " that no ref outliving the worktree holds, which removing it would lose"
+	detachedCommit := func(t *testing.T, wt string) string {
+		must(t, wt, "checkout", "-q", "--detach")
+		must(t, wt, "commit", "-q", "--allow-empty", "-m", "local only")
+		return strings.TrimSpace(must(t, wt, "rev-parse", "HEAD"))
+	}
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, f *fixture, wt string) (start string)
+		want  string
+		kept  string
+	}{
+		{"clean on its branch", func(*testing.T, *fixture, string) string { return "" }, "", ""},
+		{"start held by object only", func(t *testing.T, _ *fixture, wt string) string {
+			return detachedCommit(t, wt)
+		}, "", ""},
+		{"start the repo lacks", func(t *testing.T, _ *fixture, wt string) string {
+			detachedCommit(t, wt)
+			return "0123456789abcdef0123456789abcdef01234567"
+		}, "1 local commit(s) on a detached HEAD" + lost, ""},
+		{"tag", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "tag", "keep", detachedCommit(t, wt))
+			return ""
+		}, "", ""},
+		{"remote-tracking ref", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "update-ref", "refs/remotes/origin/keep", detachedCommit(t, wt))
+			return ""
+		}, "", ""},
+		{"other branch kept", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "checkout", "-q", "-b", "side")
+			must(t, wt, "commit", "-q", "--allow-empty", "-m", "on side")
+			return ""
+		}, "", "branch side"},
+		{"refs/worktree", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "update-ref", "refs/worktree/keep", detachedCommit(t, wt))
+			return ""
+		}, "1 local commit(s) on a detached HEAD" + lost, ""},
+		{"refs/bisect", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "update-ref", "refs/bisect/bad", detachedCommit(t, wt))
+			return ""
+		}, "1 local commit(s) on a detached HEAD" + lost, ""},
+		{"bisect in progress", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "bisect", "start")
+			return ""
+		}, "a git bisect in progress", ""},
+		{"merge in progress", func(t *testing.T, _ *fixture, wt string) string {
+			gitDir := strings.TrimSpace(must(t, wt, "rev-parse", "--absolute-git-dir"))
+			write(t, filepath.Join(gitDir, "MERGE_HEAD"), must(t, wt, "rev-parse", "HEAD")+"\n")
+			return ""
+		}, "a merge in progress", ""},
+		{"symbolic ref to the lane branch", func(t *testing.T, f *fixture, wt string) string {
+			must(t, wt, "commit", "-q", "--allow-empty", "-m", "on the lane branch")
+			must(t, wt, "checkout", "-q", "--detach", "HEAD~1")
+			must(t, f.repo, "symbolic-ref", "refs/heads/alias", "refs/heads/ak/r")
+			return ""
+		}, "1 local commit(s) on branch ak/r" + lost, ""},
+		{"grafts", func(t *testing.T, f *fixture, wt string) string {
+			c := detachedCommit(t, wt)
+			main := strings.TrimSpace(must(t, f.repo, "rev-parse", "origin/main"))
+			write(t, filepath.Join(f.repo, ".git", "info", "grafts"), main+" "+c+"\n")
+			return ""
+		}, "1 local commit(s) on a detached HEAD" + lost, ""},
+		{"HEAD and the lane branch", func(t *testing.T, _ *fixture, wt string) string {
+			must(t, wt, "commit", "-q", "--allow-empty", "-m", "on the lane branch")
+			must(t, wt, "checkout", "-q", "--detach", "HEAD~1")
+			must(t, wt, "commit", "-q", "--allow-empty", "-m", "detached")
+			return ""
+		}, "2 local commit(s) on a detached HEAD and branch ak/r" + lost, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			wt := f.worktree(t, "r")
+			start := c.setup(t, f, wt)
+			got, kept, err := ReportChanges(f.wt(wt), "ak/r", start)
+			if err != nil || got != c.want || kept != c.kept {
+				t.Fatalf("got %q kept %q %v, want %q kept %q", got, kept, err, c.want, c.kept)
+			}
+		})
+	}
+	f := newFixture(t)
+	if _, _, err := ReportChanges(f.wt(filepath.Join(f.tmp, "gone")), "ak/gone", ""); err == nil {
+		t.Fatal("a missing worktree must be an error, not unchanged")
+	}
+	// A lane branch that exists but can't be read as a commit is an error,
+	// not a missing branch whose commits need no check.
+	wt := f.worktree(t, "bad")
+	must(t, wt, "checkout", "-q", "--detach")
+	tree := strings.TrimSpace(must(t, wt, "rev-parse", "HEAD^{tree}"))
+	write(t, filepath.Join(f.repo, ".git", "refs", "heads", "ak", "bad"), tree+"\n")
+	if got, _, err := ReportChanges(f.wt(wt), "ak/bad", ""); err == nil {
+		t.Fatalf("an unreadable lane branch: %q, want an error", got)
+	}
+}
+
 // The land hint is pasted into a shell, so a repo path with a space or quote
 // must stay one word.
 func TestLandLocalQuotes(t *testing.T) {

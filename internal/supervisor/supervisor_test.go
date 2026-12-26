@@ -2137,10 +2137,106 @@ func TestReportLane(t *testing.T) {
 	e.declare(r2, worker.Declaration{Kind: worker.Complete, Note: "answer"})
 	e.tick()
 	e.want(id2, "done")
-	if res := e.send(CmdCleanup, id2, Command{}); !strings.Contains(res, "1 commit(s) beyond origin/main") {
+	if res := e.send(CmdCleanup, id2, Command{}); !strings.Contains(res, "1 local commit(s) on branch ak/"+id2+" that no ref outliving") {
 		t.Fatalf("cleanup with a commit: %q", res)
 	}
 	e.want(id2, "done")
+}
+
+// A report lane delivers nothing, so cleanup takes HEAD wherever a reviewer
+// left it, as long as nothing in the worktree or its commits would be lost.
+func TestReportCleanupHead(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	for i, c := range []struct {
+		name  string
+		setup func(wt string)
+		want  string // "" or "kept" for cleaned, the second keeping branch other
+	}{
+		{"own branch", func(string) {}, ""},
+		{"clean detached", func(wt string) {
+			git(t, wt, "checkout", "-q", "--detach", "HEAD")
+		}, ""},
+		{"detached on another branch's commit", func(wt string) {
+			git(t, wt, "checkout", "-q", "-b", "side")
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "kept by side")
+			git(t, wt, "checkout", "-q", "--detach", "side")
+		}, ""},
+		{"tagged detached commit", func(wt string) {
+			git(t, wt, "checkout", "-q", "--detach", "HEAD")
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "kept by a tag")
+			git(t, wt, "tag", "kept")
+		}, ""},
+		{"on another branch", func(wt string) {
+			git(t, wt, "checkout", "-q", "-b", "other")
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "kept by other")
+		}, "kept"},
+		{"merge in progress", func(wt string) {
+			gitDir := git(t, wt, "rev-parse", "--absolute-git-dir")
+			os.WriteFile(filepath.Join(gitDir, "MERGE_HEAD"), []byte(git(t, wt, "rev-parse", "HEAD")+"\n"), 0o644)
+		}, "a merge in progress"},
+		{"dirty detached", func(wt string) {
+			git(t, wt, "checkout", "-q", "--detach", "HEAD")
+			os.WriteFile(filepath.Join(wt, "notes.txt"), []byte("x"), 0o644)
+		}, "uncommitted changes"},
+		{"detached with a local commit", func(wt string) {
+			git(t, wt, "checkout", "-q", "--detach", "HEAD")
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "nowhere else")
+		}, "1 local commit(s) on a detached HEAD that no ref outliving the worktree holds"},
+		{"detached off the lane branch's commit", func(wt string) {
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "only on the lane branch")
+			git(t, wt, "checkout", "-q", "--detach", "HEAD~1")
+		}, "1 local commit(s) on branch ak/"},
+		{"detached with commits there and on the lane branch", func(wt string) {
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "only on this lane branch")
+			git(t, wt, "checkout", "-q", "--detach", "HEAD~1")
+			git(t, wt, "commit", "-q", "--allow-empty", "-m", "only on HEAD")
+		}, "2 local commit(s) on a detached HEAD and branch ak/"},
+	} {
+		id := e.submitReport(c.name)
+		e.tick()
+		r := e.launches(i + 1)
+		c.setup(r.Spec.Worktree)
+		e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "findings"})
+		e.tick()
+		e.want(id, "done")
+		res := e.send(CmdCleanup, id, Command{})
+		if c.want != "" && c.want != "kept" {
+			if !strings.Contains(res, c.want) || !strings.HasPrefix(res, "rejected: ") || !exists(r.Spec.Worktree) {
+				t.Fatalf("%s: cleanup %q, want %q", c.name, res, c.want)
+			}
+			e.want(id, "done")
+			continue
+		}
+		want := "worktree removed; lane closed"
+		if c.want == "kept" {
+			want = "worktree removed; branch other kept; lane closed"
+		}
+		if res != want || exists(r.Spec.Worktree) {
+			t.Fatalf("%s: cleanup %q", c.name, res)
+		}
+		if out := git(t, e.repo, "branch", "--list", "ak/"+id); out != "" {
+			t.Fatalf("%s: lane branch left: %q", c.name, out)
+		}
+		if l := e.want(id, "closed"); l.Report != "findings" {
+			t.Fatalf("%s: report %q", c.name, l.Report)
+		}
+	}
+
+	// A dev lane on a detached HEAD is still refused, even when clean.
+	id := e.submitDelivery("x", devlane.DeliverLocal)
+	e.tick()
+	r := e.launches(11)
+	e.commit(r, "a.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tick()
+	l := e.want(id, "done")
+	git(t, e.repo, "merge", "-q", "--no-edit", l.Branch)
+	git(t, r.Spec.Worktree, "checkout", "-q", "--detach", "HEAD")
+	if res := e.send(CmdCleanup, id, Command{}); !strings.Contains(res, "a detached HEAD, not ak/"+id) || !exists(r.Spec.Worktree) {
+		t.Fatalf("dev lane cleanup: %q", res)
+	}
+	e.want(id, "done")
 }
 
 // A dev lane may finish with no commits when its worker says no change is
