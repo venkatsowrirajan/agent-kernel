@@ -48,7 +48,9 @@ type MemoryRow struct {
 	Hash             string // the stale guard: text, status and tier
 	Actions          []NoteAction
 	Revise           bool // whether Revise is one of them
-	Unreviewed       bool // confirming it archives the note it corrects
+	// ArchivesCorrected says confirming it archives the note it corrects,
+	// which holds only while that note is live and not the user's or pinned.
+	ArchivesCorrected bool
 }
 
 // NoteAction is one button. Verb is what the page posts.
@@ -88,6 +90,7 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 	}
 	var unrev, user []store.Memory
 	repos := map[string][]store.Memory{}
+	live := map[int64]*store.Memory{}
 	for i := range ms {
 		m := ms[i]
 		memory.Clean(&m)
@@ -95,6 +98,9 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			if why := memory.Expired(&m, now); why != "" {
 				m.Status, m.ArchiveReason, m.ArchivedAt = memory.Archived, why, now
 			}
+		}
+		if m.Status != memory.Archived {
+			live[m.ID] = &ms[i]
 		}
 		switch {
 		case m.Status == memory.Archived: // its time is up, and the next curate archives it
@@ -119,7 +125,11 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			g.Budget = fmt.Sprintf("%d of %d bytes", memory.Size(ms), budget)
 		}
 		for i := range ms {
-			g.Notes = append(g.Notes, noteRow(&ms[i], now))
+			r := noteRow(&ms[i], now)
+			if c := live[r.Corrects]; ms[i].Status == memory.Unreviewed && c != nil && !memory.Protected(c) {
+				r.ArchivesCorrected = true
+			}
+			g.Notes = append(g.Notes, r)
 		}
 		n.Groups = append(n.Groups, g)
 	}
@@ -158,7 +168,6 @@ func noteRow(m *store.Memory, now int64) MemoryRow {
 			act(VerbRestore, "Restore", ActRestoreNote)
 		}
 	case memory.Unreviewed:
-		r.Unreviewed = true
 		act(VerbConfirm, "Confirm", ActConfirmWorkerNote)
 		act(VerbRevise, "Revise", ActReviseWorkerNote)
 		act(VerbForget, "Forget", ActForget)

@@ -28,9 +28,9 @@
 <td class="note-text" data-label="Note #{{.ID}}">{{if .Text.Quote}}<blockquote class="untrusted" data-who="a worker's words">{{.Text.Quote}}</blockquote>{{else}}{{.Text.Kernel}}{{end}}</td>
 <td data-label="State"><span class="tier{{if eq .Tier "pinned"}} pin{{end}}">{{.Tier}}</span>{{with .Until}} <span class="small">until {{.}}</span>{{end}}{{if .Stale}} <span class="flag stale">check it still holds</span>{{end}}<br>
 <span class="small">{{with .Archived}}archived: {{.}}{{else}}confirmed {{.Confirmed}}{{end}}</span></td>
-<td data-label="Source"><span class="small">{{if .Worker}}a worker's words{{with .Lane}}, lane <span class="lid">{{.}}</span>{{end}}{{else}}your words{{end}}{{if .Corrects}}, says note {{.Corrects}} is wrong{{if .Unreviewed}}, and confirming archives note {{.Corrects}}{{end}}{{end}}, saved {{.Saved}}</span></td>
+<td data-label="Source"><span class="small">{{if .Worker}}a worker's words{{with .Lane}}, lane <span class="lid">{{.}}</span>{{end}}{{else}}your words{{end}}{{if .Corrects}}, says note {{.Corrects}} is wrong{{if .ArchivesCorrected}}, and confirming archives note {{.Corrects}}{{end}}{{end}}, saved {{.Saved}}</span></td>
 <td><div class="actions">{{range .Actions}}<button type="button" data-verb="{{.Verb}}" disabled>{{.Label}}</button>{{end}}</div>
-{{- range .Actions}}{{if or (ne .Risk.Level "low") (eq .Verb "restore")}}<p class="small">{{.Label}} is risk {{.Risk.Level}}: {{.Risk.Why}}.</p>{{end}}{{end}}
+{{- range .Actions}}{{if or (ne .Risk.Level "low") (eq .Verb "restore")}}<p class="small">{{.Label}}: risk {{.Risk.Level}}, {{.Risk.Why}}.</p>{{end}}{{end}}
 {{- if .Revise}}<div class="revise" hidden><label>New text, saved as your note<textarea name="text" maxlength="1000">{{if .Text.Quote}}{{.Text.Quote}}{{else}}{{.Text.Kernel}}{{end}}</textarea></label>
 <div class="actions"><button type="button" data-verb="save" class="primary" disabled>Save</button><button type="button" data-verb="cancel" disabled>Cancel</button></div></div>{{end}}
 <p class="small msg" role="status"></p></td></tr>

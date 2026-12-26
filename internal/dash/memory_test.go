@@ -134,8 +134,8 @@ func TestMemoryTabRenders(t *testing.T) {
 		`<blockquote class="untrusted" data-who="a worker's words">&lt;img src=x onerror=alert(3)&gt; [x](javascript:y)</blockquote>`,
 		`&lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(2)`, `lane <span class="lid">lw1</span>`,
 		"Actions need JavaScript", `data-act="on"`,
-		"Restore is risk low: reversible, forget archives it again.",
-		"Confirm is risk medium: puts a worker&#39;s words in every later brief in that repo."} {
+		"Restore: risk low, reversible: brings your own note back, and forget archives it again.",
+		"Confirm: risk medium, puts a worker&#39;s words in every later brief in that repo."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -301,11 +301,12 @@ func TestRestoreWorkerNote(t *testing.T) {
 	if row.ID != n.ID || len(row.Actions) != 1 || row.Actions[0].Risk.Level != Medium {
 		t.Fatalf("archived row = %+v", row)
 	}
-	if !strings.Contains(page, "Restore is risk medium: it comes back unreviewed, still the worker&#39;s words") {
+	if !strings.Contains(page, "Restore: risk medium, puts a worker&#39;s words back on the path to every later brief") {
 		t.Error("the page doesn't rate restoring a worker's note medium")
 	}
-	if code, body := m.act(VerbRestore, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusOK {
-		t.Fatalf("restore: %d %s", code, body)
+	if code, body := m.act(VerbRestore, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusOK ||
+		!strings.Contains(body, "It's still a worker's note, so it reaches a brief only once you confirm it.") {
+		t.Fatalf("restore: %d %q", code, body)
 	}
 	ms := m.rows()
 	back := ms[len(ms)-1]

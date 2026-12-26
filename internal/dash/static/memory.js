@@ -5,8 +5,8 @@
 // changed since, and the page refetches. What an action did, including any
 // notes it archived, shows in the flash above the notes. A refusal stays on
 // its note across refetches until the next action. A background refetch
-// replaces the notes, so an open Revise box, its draft and its focus are
-// put back after each one.
+// replaces the notes, so an open Revise box, its draft, its focus, its
+// selection and its scroll are put back after each one.
 (function () {
   "use strict";
   var filter = "all", said = {}, drafts = {}, focused = null;
@@ -43,12 +43,22 @@
       if (!box) { delete drafts[id]; return; } // the note is gone
       box.hidden = false;
       var ta = box.querySelector("textarea");
-      ta.value = drafts[id];
+      var d = drafts[id];
+      ta.value = d.text;
       if (focused === id) {
         ta.focus();
-        ta.setSelectionRange(ta.value.length, ta.value.length);
+        ta.setSelectionRange(d.start, d.end);
       }
+      ta.scrollTop = d.scroll;
     });
+  }
+
+  // keep records a draft as it stands: its text, selection and scroll. A
+  // box that just opened puts the caret at the end.
+  function keep(ta, id, opened) {
+    var n = ta.value.length;
+    drafts[id] = { text: ta.value, start: opened ? n : ta.selectionStart, end: opened ? n : ta.selectionEnd,
+      scroll: ta.scrollTop };
   }
 
   function say(r, text) {
@@ -103,7 +113,7 @@
     if (!r || !verb) return;
     var id = r.dataset.note, box = r.querySelector(".revise");
     if (verb === "revise") {
-      drafts[id] = box.querySelector("textarea").value;
+      keep(box.querySelector("textarea"), id, true);
       focused = id;
       apply();
       return;
@@ -116,9 +126,11 @@
     flash("");
     send(r, verb === "save" ? "revise" : verb);
   });
-  document.addEventListener("input", function (ev) {
-    var r = ev.target.closest && ev.target.closest("tr[data-note]");
-    if (r && ev.target.tagName === "TEXTAREA") drafts[r.dataset.note] = ev.target.value;
+  ["input", "select", "keyup", "click", "scroll"].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      var t = ev.target, r = t.closest && t.closest("tr[data-note]");
+      if (r && t.tagName === "TEXTAREA" && drafts[r.dataset.note]) keep(t, r.dataset.note);
+    }, true);
   });
   document.addEventListener("focusin", function (ev) {
     var r = ev.target.closest && ev.target.closest("tr[data-note]");

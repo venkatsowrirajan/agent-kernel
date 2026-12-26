@@ -289,7 +289,7 @@ The actions are confirm, revise, forget and restore, and the buttons use those w
 
 Each edit carries a stale guard: the note's id and a hash of its text, status and tier. If the note was revised, forgotten or confirmed since the page rendered, the edit is refused with "note N changed since you looked" and the page refetches. The guard skips `reinforced_at`, since a worker using the note moves it without changing anything you saw.
 
-An action answers with what it did, the way `ak memory` does, and the page shows it above the notes. That includes every note it archived, whether to keep the scope in budget or because a confirmed note corrects it. An unreviewed note that corrects another says on its row that confirming archives that note. A note that no longer exists is refused with "there is no note N". A worker's note you pinned comes back aging when restored, since only you pin. A refresh while a Revise box is open keeps the box, its draft and its focus.
+An action answers with what it did, the way `ak memory` does, and the page shows it above the notes. That includes every note it archived, whether to keep the scope in budget or because a confirmed note corrects it. An unreviewed note that corrects another says on its row that confirming archives that note. A note that no longer exists is refused with "there is no note N". A worker's note you pinned comes back aging when restored, since only you pin. A refresh while a Revise box is open keeps the box, its draft, its focus, its caret or selection and its scroll.
 
 Presence mode stays read-only in the header.
 
