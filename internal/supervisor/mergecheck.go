@@ -128,6 +128,11 @@ func (sv *Supervisor) pollMergeChecks() error {
 	for _, c := range cands {
 		heads[c.lane.ID] = c.head
 	}
+	for id := range sv.mergeNext {
+		if _, ok := heads[id]; !ok {
+			delete(sv.mergeNext, id)
+		}
+	}
 	for id, j := range sv.mergeJobs {
 		if j.ended() {
 			delete(sv.mergeJobs, id)
