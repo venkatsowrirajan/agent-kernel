@@ -197,6 +197,9 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 				if d.Verdict != "" {
 					detail = d.Verdict + ": " + d.Note
 				}
+				if err := sv.queueReviewLog(tx, l, r.ID, ev.ID, d.Note); err != nil {
+					return err
+				}
 				break
 			}
 			l.Summary = d.Note

@@ -44,6 +44,10 @@ type forge struct {
 	creates int
 	edits   int
 	fail    error
+	// bodyEdits counts body edits. descErr fails, and descHold stalls, PRDescription.
+	bodyEdits int
+	descErr   error
+	descHold  chan struct{}
 	// hold, by branch, stalls FindPR until the channel closes or the call's
 	// ctx ends, as a hung network call would.
 	hold map[string]chan struct{}
@@ -108,6 +112,44 @@ func (f *forge) EditPR(_ context.Context, dir, url, title, body string) error {
 		if pr.URL == url {
 			pr.Title, pr.Body = title, body
 			f.edits++
+			return nil
+		}
+	}
+	return fmt.Errorf("no PR %s", url)
+}
+
+func (f *forge) PRDescription(ctx context.Context, dir, url string) (*devlane.PR, error) {
+	f.mu.Lock()
+	held := f.descHold
+	f.mu.Unlock()
+	if held != nil {
+		select {
+		case <-held:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.descErr != nil {
+		return nil, f.descErr
+	}
+	for _, pr := range f.prs {
+		if pr.URL == url {
+			c := *pr
+			return &c, nil
+		}
+	}
+	return nil, fmt.Errorf("no PR %s", url)
+}
+
+func (f *forge) EditPRBody(_ context.Context, dir, url, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, pr := range f.prs {
+		if pr.URL == url {
+			pr.Body = body
+			f.bodyEdits++
 			return nil
 		}
 	}

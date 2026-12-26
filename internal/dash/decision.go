@@ -306,7 +306,8 @@ func answerKind(answer string) string {
 // delivers past blocking findings, so it counts as one that pushes. A type
 // missing here counts as one that pushes too.
 var redriveKinds = map[string]string{
-	"kernel.deliver": ActRedrivePush, "kernel.thread_reply": ActRedrivePush, "kernel.cleanup": ActCleanup,
+	"kernel.deliver": ActRedrivePush, "kernel.thread_reply": ActRedrivePush,
+	"kernel.review_log": ActRedrivePush, "kernel.cleanup": ActCleanup,
 	"kernel.judged": ActRedrivePush, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
 	"kernel.ring": ActRedrive, "kernel.run_exited": ActRedrive, "kernel.decide": ActRedrive,
 

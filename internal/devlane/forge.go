@@ -136,3 +136,34 @@ func (g GH) EditPR(ctx context.Context, dir, url, title, body string) error {
 	_, err := g.runInput(ctx, dir, strings.NewReader(body), "pr", "edit", url, "--title", title, "--body-file", "-")
 	return err
 }
+
+// PRBodyEditor reads a PR by URL and rewrites only its description, for
+// the reviews section the kernel manages (reviewlog.go).
+type PRBodyEditor interface {
+	PRDescription(ctx context.Context, dir, prURL string) (*PR, error)
+	EditPRBody(ctx context.Context, dir, prURL, body string) error
+}
+
+func limited(err error) error {
+	if err != nil && rateLimited(err.Error()) {
+		return fmt.Errorf("%w: %v", ErrRateLimited, err)
+	}
+	return err
+}
+
+func (g GH) PRDescription(ctx context.Context, dir, prURL string) (*PR, error) {
+	out, err := g.run(ctx, dir, "pr", "view", prURL, "--json", "number,url,state,headRefOid,isCrossRepository,title,body")
+	if err != nil {
+		return nil, limited(err)
+	}
+	var pr PR
+	if err := json.Unmarshal([]byte(out), &pr); err != nil {
+		return nil, fmt.Errorf("parse gh pr view: %w", err)
+	}
+	return &pr, nil
+}
+
+func (g GH) EditPRBody(ctx context.Context, dir, prURL, body string) error {
+	_, err := g.runInput(ctx, dir, strings.NewReader(body), "pr", "edit", prURL, "--body-file", "-")
+	return limited(err)
+}

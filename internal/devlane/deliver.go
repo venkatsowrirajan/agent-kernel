@@ -180,7 +180,7 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 			if got != head {
 				return app.Result{}, fmt.Errorf("origin has %s at %q, not HEAD %s; not opening a PR for it", l.Branch, got, head)
 			}
-			if pr, err = forge.CreatePR(ctx, wt, l.BaseBranch, l.Branch, *l.PRTitle, *l.PRBody); err != nil {
+			if pr, err = forge.CreatePR(ctx, wt, l.BaseBranch, l.Branch, *l.PRTitle, KeepReviews("", *l.PRBody)); err != nil {
 				// A gh pr create that a killed supervisor left running may have
 				// opened the PR since FindPR looked, and this one failed on it.
 				// A cancelled or timed-out delivery stops here instead.
@@ -207,6 +207,7 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 		}
 		title, body := *l.PRTitle, *l.PRBody
 		digest := sha256.Sum256([]byte(title + "\x00" + body))
+		write := body
 		_, err := app.RunEffect(ctx, s.DB, now, l.ID, app.Effect{Kind: "pr_edit",
 			Key: fmt.Sprintf("pr_edit:%s:%s:%x", l.ID, head, digest),
 			Find: func(ctx context.Context) (app.Result, bool, error) {
@@ -217,10 +218,11 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 				if found == nil || found.URL != l.PRURL || found.State != "OPEN" || (found.HeadRefOid != "" && found.HeadRefOid != head) {
 					return app.Result{}, false, fmt.Errorf("PR changed before its description could be edited")
 				}
-				return app.Result{ExternalID: found.URL}, found.Title == title && found.Body == body, nil
+				write = KeepReviews(found.Body, body)
+				return app.Result{ExternalID: found.URL}, found.Title == title && found.Body == write, nil
 			},
 			Do: func(ctx context.Context) (app.Result, error) {
-				err := forge.EditPR(ctx, wt, l.PRURL, title, body)
+				err := forge.EditPR(ctx, wt, l.PRURL, title, write)
 				return app.Result{ExternalID: l.PRURL}, err
 			}})
 		if err != nil {

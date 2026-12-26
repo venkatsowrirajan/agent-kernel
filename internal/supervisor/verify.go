@@ -230,6 +230,12 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 				return app.Step{}, nil, reject("lane %s is delivering already", l.ID)
 			}
 		}
+		if sv.prWriting(l.PRURL) {
+			if err := store.Defer(sv.S.DB, ev.ID, sv.owner, sv.now()+1); err != nil {
+				return app.Step{}, nil, err
+			}
+			return app.Step{}, nil, errDelivering
+		}
 		sv.startDelivery(ev.ID, *l, summary)
 		return app.Step{}, nil, errDelivering
 	}
@@ -319,6 +325,8 @@ type deliverJob struct {
 	cancel     context.CancelFunc
 	done       chan struct{}
 	res        deliverResult // set before done closes
+	// prURL is the PR the job may edit. Two on one PR never run at once.
+	prURL string
 }
 
 // A deliverJob's phase. It moves from deciding to pushing in the job, or to
@@ -359,6 +367,7 @@ type deliverResult struct {
 	err     error
 	command *outcome
 	origin  *originResult
+	note    string // what a review-log write did
 }
 
 func (sv *Supervisor) commandIO(ev *store.Event, run func(context.Context) (outcome, error)) (outcome, error) {
@@ -387,7 +396,7 @@ func (sv *Supervisor) commandIO(ev *store.Event, run func(context.Context) (outc
 // deadline for all its git and gh calls.
 func (sv *Supervisor) startDelivery(evID int64, l store.Lane, summary string) {
 	ctx, cancel := context.WithTimeout(sv.runCtx(), sv.cfg.DeliverTimeout)
-	job := &deliverJob{lane: l.ID, round: l.VerifyRound, cancel: cancel, done: make(chan struct{})}
+	job := &deliverJob{lane: l.ID, round: l.VerifyRound, prURL: l.PRURL, cancel: cancel, done: make(chan struct{})}
 	sv.deliveries[evID] = job
 	sv.logf("lane %s: delivering", l.ID)
 	go func() {
@@ -395,6 +404,16 @@ func (sv *Supervisor) startDelivery(evID int64, l store.Lane, summary string) {
 		defer cancel()
 		job.res = sv.deliver(ctx, job, &l, summary)
 	}()
+}
+
+// prWriting reports whether a running job may edit the PR at url.
+func (sv *Supervisor) prWriting(url string) bool {
+	for _, j := range sv.deliveries {
+		if url != "" && j.prURL == url && !j.ended() {
+			return true
+		}
+	}
+	return false
 }
 
 func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lane, summary string) (r deliverResult) {

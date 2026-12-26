@@ -149,6 +149,22 @@ Each verdict shows as an attention item while what it's about still holds: `judg
 
 This section is about lanes whose PR the kernel doesn't follow. A followed PR is read whether or not the judge is on, and what it shows goes back to the worker instead ([following a PR](internals.md#following-a-pr)). For an unfollowed lane the kernel only reads. It never merges, reruns a check, or sends a review to a worker, and the lane stays where it is. You merge the PR, and fix red CI or a conflict by hand or with a new task. Check names, review bodies and comments are text from whoever can post them, so the kernel quotes them as data and never follows them. It doesn't read job logs.
 
+## The review on the PR
+
+A report lane that reviews a PR (`submit_task` with `pr`) may end its findings with a review-log entry, as the factory-reviewer `review-pr` skill writes:
+
+```
+<!-- review-log:entry v1 -->
+**Review at abc1234:** changes requested. Blocking 1, should-fix 2, nits 0.
+A few lines of prose about the review.
+<!-- review-log:end -->
+```
+
+When the lane ends, the kernel copies the entry into the PR's description, between `<!-- ak:reviews:start -->` and `<!-- ak:reviews:end -->` lines at its end, with no model call. The section holds only the latest review, and everything outside it stays byte for byte. A marker counts only on a line of its own.
+
+- The entry is the last start marker and the end marker after it, which must be the findings' last non-blank line. Its first line must match `**Review at <sha>:** <clean|changes requested|incomplete>. Blocking <b>, should-fix <s>, nits <n>.` for the head the lane reviewed, and it may have at most 10 lines and 3000 bytes. The kernel drops control characters and HTML comments, escapes every `<` that could open a tag and every `&` that could start a character reference, and breaks `@` mentions and closing keywords like `Fixes #12` with a zero-width space. It refuses an entry that leaves a code fence open, holds a local path or holds a token-like string.
+- It writes only to a PR a lane delivered, follows or adopted, never to a merged or closed one, and reads the description right before writing it. A review log and a delivery on the same PR never run at once. A new review replaces the shown one only when its head is the PR's head, or the shown review's head is an ancestor of it. Anything else writes nothing, and the lane's audit gets a `review_log` row saying why. A dev lane that rewrites its PR description keeps the section. The kernel defuses any reviews marker line in the worker's `pr_body` by escaping its `<!--`.
+
 ## Handing off to no-mistakes
 
 `delivery: no-mistakes` (`ak submit -deliver no-mistakes`) is for a repo already set up with `no-mistakes init`. The kernel's checks and review run as usual. Then, instead of pushing to origin, the kernel pushes the lane's branch to the URL the repo's `no-mistakes` remote had at submit and the lane is done. The no-mistakes pipeline takes it from there.
