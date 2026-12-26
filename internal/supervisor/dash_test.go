@@ -78,6 +78,11 @@ func TestDashStaleAnswerRejected(t *testing.T) {
 	if res := e.send(CmdAnswer, id, Command{Answer: "v2"}); res != "answered; lane requeued" {
 		t.Fatalf("chat's answer: %q", res)
 	}
+	// With no question open, an answer to A says the lane asks nothing now.
+	if res := e.dashSend(CmdAnswer, id, Command{Answer: "v1", Decision: a, AtMove: e.atMove(id)}); res !=
+		fmt.Sprintf("rejected: lane %s's question %d is no longer open, and it asks nothing now", id, a) {
+		t.Fatalf("answer with nothing open: %q", res)
+	}
 	r2 := e.launches(2)
 	e.hook(r2, adapter.HookBusy)
 	e.declare(r2, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which port?", Options: []string{"80", "8080"}})
@@ -216,10 +221,125 @@ func TestSendBackRunsOnNote(t *testing.T) {
 		t.Fatalf("prompt:\n%s", r.Spec.Prompt)
 	}
 
+	// A lane already on a round for its PR isn't waiting to be sent back.
+	if res := e.dashSend(CmdFollow, l.ID, Command{Follow: devlane.FollowOn, Text: "again", AtMove: e.atMove(l.ID)}); res !=
+		"rejected: lane "+l.ID+" is running on a round for its PR, so it isn't waiting to be sent back; steer it instead" {
+		t.Fatalf("note mid round: %q", res)
+	}
+
 	// A note with follow off, or on a lane that hasn't delivered, isn't sent back.
 	id := e.submit("task two")
 	e.tick()
 	if res := e.send(CmdFollow, id, Command{Follow: devlane.FollowOn, Text: "a note"}); !strings.Contains(res, "steer it instead") {
 		t.Fatalf("early note: %q", res)
 	}
+}
+
+// An adopted lane's adoption is its first move, so the dashboard's commands
+// for it carry a last move the guard checks.
+func TestDashGuardsAdoptedLane(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	git(t, e.repo, "checkout", "-b", "hand-opened")
+	git(t, e.repo, "push", "origin", "hand-opened")
+	head := git(t, e.repo, "rev-parse", "HEAD")
+	git(t, e.repo, "checkout", "main")
+	f := &adoptForge{threadForge: &threadForge{followForge: ff}, pr: devlane.ExistingPR{
+		PR:    devlane.PR{Number: 81, URL: "https://github.com/o/r/pull/81", State: "OPEN", HeadRefOid: head},
+		Title: "Hand opened", Body: "Keep the accepted behavior.", Branch: "hand-opened", Base: "main",
+	}}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	id, _, err := Adopt(e.sv.S, e.clk.Now(), Command{Repo: e.repo, PR: 81})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.want(id, "following")
+	at := e.atMove(id)
+	if at == 0 {
+		t.Fatal("adoption left the lane with no last move")
+	}
+	var steer int64
+	for i, c := range []struct {
+		kind string
+		c    Command
+	}{
+		{CmdSteer, Command{Text: "keep the old name", AtMove: at}},
+		{CmdFollow, Command{Follow: devlane.FollowOff, AtMove: at}},
+		{CmdDiscard, Command{AtMove: at}},
+	} {
+		ev, _, err := SendDash(e.sv.S, e.clk.Now(), c.kind, id, fmt.Sprintf("adopted-%016d", i), c.c)
+		if err != nil {
+			t.Fatalf("%s: %v", c.kind, err)
+		}
+		if i == 0 {
+			steer = ev
+		}
+	}
+	e.tick()
+	if ev, err := store.GetEvent(e.sv.S.DB, steer); err != nil || ev.Result != "message queued; the worker resumes on the PR with it" {
+		t.Fatalf("steer on the adopted lane: %+v, %v", ev, err)
+	}
+}
+
+// A dashboard answer to a question the judge already answered says what the
+// judge did.
+func TestDashAnswerAfterJudge(t *testing.T) {
+	parallelForgeTest(t)
+	e, id, _, q := askJudged(t, []string{"rule", "strong"}, whichAPI)
+	at := e.atMove(id)
+	e.verdict(id+"-j1", worker.Judgement{Action: "answer", Answer: 2, Confidence: "high", Reason: "v2 is current"})
+	e.want(id, "running")
+	res := e.dashSend(CmdAnswer, id, Command{Answer: "v1", Decision: q.ID, AtMove: at})
+	if !strings.HasPrefix(res, fmt.Sprintf("rejected: the kernel's judge already answered lane %s's question %d", id, q.ID)) {
+		t.Fatalf("answer after the judge: %q", res)
+	}
+}
+
+// Send-back is refused once the lane's PR closed, and still works on a lane
+// parked for its PR.
+func TestSendBackClosedAndParked(t *testing.T) {
+	parallelForgeTest(t)
+	t.Run("closed", func(t *testing.T) {
+		e, ff := newFollowEnv(t)
+		l, head, _ := e.following(ff)
+		st := green(l, head)
+		st.State = "CLOSED"
+		ff.set(l.PRURL, st)
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.tick()
+		if v := e.want(l.ID, "done"); v.FollowEnd != "closed" {
+			t.Fatalf("lane %+v", v)
+		}
+		res := e.dashSend(CmdFollow, l.ID, Command{Follow: devlane.FollowOn, Text: "fix it", AtMove: e.atMove(l.ID)})
+		if !strings.HasPrefix(res, "rejected: lane "+l.ID+"'s PR is closed") {
+			t.Fatalf("send back to a closed PR: %q", res)
+		}
+		e.want(l.ID, "done")
+	})
+	t.Run("parked", func(t *testing.T) {
+		e, ff := newFollowEnv(t)
+		e.repoChecks(devlane.RepoConfig{FollowRounds: 1})
+		l, head, _ := e.following(ff)
+		st := green(l, head)
+		st.Comments = []devlane.PRNote{{ID: 1, Author: "a", Body: "one"}}
+		ff.set(l.PRURL, st)
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		head2 := e.round(ff, l, e.launches(2), "one.txt", "Did one.")
+		st = green(l, head2)
+		st.Comments = []devlane.PRNote{{ID: 1, Author: "a", Body: "one"}, {ID: 2, Author: "a", Body: "two"}}
+		ff.set(l.PRURL, st)
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.want(l.ID, "parked/follow")
+		res := e.dashSend(CmdFollow, l.ID, Command{Follow: devlane.FollowOn, Text: "rename one.txt", AtMove: e.atMove(l.ID)})
+		if res != "sent back with your note; the worker resumes on "+l.PRURL {
+			t.Fatalf("send back from parked: %q", res)
+		}
+		if r := e.launches(3); !strings.Contains(r.Spec.Prompt, "rename one.txt") {
+			t.Fatalf("prompt:\n%s", r.Spec.Prompt)
+		}
+	})
 }

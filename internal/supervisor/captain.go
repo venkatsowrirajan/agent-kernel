@@ -669,7 +669,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("lane %s is the kernel's judge for lane %s and closes when it is over, "+
 			"at its deadline at the latest", l.ID, l.JudgeOf)
 	}
-	if err := guard(sv.S.DB, l, kind, c); err != nil {
+	if err := sv.guard(l, kind, c); err != nil {
 		return outcome{}, err
 	}
 	if l.State == string(lane.Parked) && l.ReviewCycle.Pending && (kind == CmdResume || kind == CmdSteer) {
@@ -906,7 +906,8 @@ func (sv *Supervisor) steerRound(tx *sql.Tx, l *store.Lane, ev *store.Event, tex
 // guard rejects a guarded command the lane has moved past: an answer to a
 // question that is no longer the lane's open one, or any command for a lane
 // that changed state since the page that sent it rendered.
-func guard(q store.Q, l *store.Lane, kind string, c Command) error {
+func (sv *Supervisor) guard(l *store.Lane, kind string, c Command) error {
+	q := sv.S.DB
 	if kind == CmdAnswer && c.Decision != 0 {
 		open, err := store.Decisions(q, l.ID, true)
 		if err != nil {
@@ -914,6 +915,13 @@ func guard(q store.Q, l *store.Lane, kind string, c Command) error {
 		}
 		switch {
 		case len(open) == 0:
+			// The judge may have answered it, which says more.
+			if why, err := sv.judgeAnsweredFirst(l); err != nil || why != "" {
+				if err != nil {
+					return err
+				}
+				return reject("%s", why)
+			}
 			return reject("lane %s's question %d is no longer open, and it asks nothing now", l.ID, c.Decision)
 		case !slices.ContainsFunc(open, func(d store.Decision) bool { return d.ID == c.Decision }):
 			return reject("lane %s's question %d is no longer open, and it now asks question %d",
@@ -973,8 +981,15 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 		return outcome{}, reject("lane %s has no PR to follow", l.ID)
 	case l.State == string(lane.Done) && l.FollowEnd == "merged":
 		return outcome{}, reject("lane %s's PR is merged", l.ID)
+	case note != "" && l.State == string(lane.Done) && l.FollowEnd == "closed":
+		return outcome{}, reject("lane %s's PR is closed, so there's nothing to send back to; "+
+			"reopen it and follow the lane, or submit a new lane", l.ID)
 	case l.State != string(lane.Done) && l.State != string(lane.Parked):
-		if note != "" {
+		switch {
+		case note != "" && l.PRURL != "":
+			return outcome{}, reject("lane %s is %s on a round for its PR, so it isn't waiting to be sent back; steer it instead",
+				l.ID, l.State)
+		case note != "":
 			return outcome{}, reject("lane %s hasn't delivered its PR yet, so there's nothing to send back; steer it instead", l.ID)
 		}
 		if l.Follow == devlane.FollowOn {

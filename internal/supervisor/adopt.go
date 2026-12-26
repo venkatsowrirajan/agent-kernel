@@ -179,6 +179,12 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		if err := store.InsertLane(tx, l); err != nil {
 			return err
 		}
+		// Adoption is the lane's first move, as submit is for others, so
+		// every lane has a last move the dashboard's guards can name.
+		if err := store.Audit(tx, store.AuditRow{At: sv.now(), Actor: string(lane.Captain), LaneID: l.ID, EventID: ev.ID,
+			Action: CmdAdopt, Before: string(lane.None), After: l.State, Detail: l.PRURL}); err != nil {
+			return err
+		}
 		e, err := store.EnsureEffect(tx, sv.now(), l.ID, "adopt", "adopt:"+l.ID)
 		if err != nil {
 			return err
