@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
@@ -18,6 +20,13 @@ import (
 // Trust registers only the worktree's own entry (Claude Code's trust check
 // walks up from the working directory to it) and never sets the external
 // CLAUDE.md import approval, which stays the user's decision.
+//
+// Every live Claude Code rewrites the shared store from its own copy, so one
+// can save over a new entry after record confirmed it and before the new
+// worker reads it. The dialog then shows anyway. TrustDialog and Retrust let
+// the kernel record trust again for the exact worktree Prepare trusted for
+// that run, so a relaunch finds it. The kernel never answers the dialog, and
+// a judge's work dir is not retrusted.
 
 // ConfigEnv moves Claude Code's config dir and .claude.json.
 const ConfigEnv = "CLAUDE_CONFIG_DIR"
@@ -47,11 +56,17 @@ func (a *Adapter) Profile(env []string) (adapter.Profile, error) {
 // else (a primary checkout, a subdirectory, a plain directory) is refused, so
 // the kernel only ever trusts the directories it created.
 func Trust(store, worktree string) error {
+	_, err := trust(store, worktree)
+	return err
+}
+
+// trust is Trust, returning the key it recorded.
+func trust(store, worktree string) (string, error) {
 	key, err := term.LinkedWorktree(worktree)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return record(store, key)
+	return key, record(store, key)
 }
 
 // TrustRun records trust for a run that holds no worktree, a judge's: its
@@ -62,6 +77,93 @@ func TrustRun(store string, s adapter.LaunchSpec) error {
 		return err
 	}
 	return record(store, key)
+}
+
+// Lines of the trust dialog for a linked worktree, as 2.1.358 draws it.
+// "No, exit" is preselected. A directory outside git gets "Trust this
+// folder?" with no "Opened from" line, and that is not recognised.
+const (
+	trustTitle = "Trust this repository?"
+	trustYes   = "Yes, I trust this repository"
+	openedFrom = "Opened from "
+)
+
+// prepared is the trust a run's Prepare recorded: the store, the resolved
+// key, the directory as the launch named it, and when.
+type prepared struct {
+	store, key, dir string
+	at              time.Time
+}
+
+// preparedFor bounds how long a run's entry stays in trusts when nothing
+// ends it through Exit. The dialog only matters until launch grace.
+const preparedFor = time.Hour
+
+func (a *Adapter) setPrepared(session string, p *prepared) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if p == nil {
+		delete(a.trusts, session)
+		return
+	}
+	if a.trusts == nil {
+		a.trusts = map[string]prepared{}
+	}
+	for name, old := range a.trusts {
+		if p.at.Sub(old.at) > preparedFor {
+			delete(a.trusts, name)
+		}
+	}
+	a.trusts[session] = *p
+}
+
+// TrustDialog reads a screen for a trust dialog. shown reports anything that
+// looks like one. dir is the directory of a dialog it recognises exactly:
+// the title and the Yes option on lines of their own, and one line that
+// starts "Opened from ". Any other trust dialog names "".
+//
+// A pane narrower than the "Opened from" line wraps the path onto the next
+// line, so the dialog names a cut path and is refused. That fails safe:
+// launch grace ends the run as it did before.
+func (a *Adapter) TrustDialog(screen string) (dir string, shown bool) {
+	title, yes, n := false, false, 0
+	for _, line := range strings.Split(screen, "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "❯"))
+		switch {
+		case line == trustTitle:
+			title = true
+		case line == trustYes:
+			yes = true
+		case strings.HasPrefix(line, openedFrom):
+			dir, n = strings.TrimPrefix(line, openedFrom), n+1
+		}
+		if strings.HasPrefix(line, "Yes, I trust this") || strings.HasPrefix(line, "Trust ") && strings.HasSuffix(line, "?") {
+			shown = true
+		}
+	}
+	if !title || !yes || n != 1 {
+		return "", shown
+	}
+	return dir, true
+}
+
+// Retrust records trust for h's worktree again, verified through EditStore.
+// dir must be exactly the worktree Prepare trusted for the run, as launched
+// or resolved, so the kernel never records one it did not create. A run this
+// process did not prepare is refused. It presses nothing: "Yes" on a linked
+// worktree's dialog records the primary checkout, which would trust every
+// worktree of the repo.
+func (a *Adapter) Retrust(h adapter.Handle, dir string) error {
+	a.mu.Lock()
+	p, ok := a.trusts[h.SessionName]
+	a.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("session %s was not prepared by this process, so its trusted worktree is unknown", h.SessionName)
+	}
+	if dir == "" || (dir != p.key && dir != p.dir) {
+		return fmt.Errorf("the dialog names %q, not the run's own %s", dir, p.key)
+	}
+	return record(p.store, p.key)
 }
 
 func record(store, key string) error {

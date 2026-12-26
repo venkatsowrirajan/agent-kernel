@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
@@ -29,6 +30,7 @@ var (
 	_ adapter.LoginChecker = (*Adapter)(nil)
 	_ adapter.LoginScreen  = (*Adapter)(nil)
 	_ adapter.StallScreen  = (*Adapter)(nil)
+	_ adapter.TrustPrompt  = (*Adapter)(nil)
 )
 
 type Adapter struct {
@@ -42,6 +44,11 @@ type Adapter struct {
 	// EnvTimeout bounds how long a launch waits for the session to read its
 	// environment; zero means 20 seconds.
 	EnvTimeout time.Duration
+
+	mu sync.Mutex
+	// trusts is what Prepare trusted for each session it prepared, for
+	// Retrust.
+	trusts map[string]prepared
 }
 
 func (a *Adapter) term() term.Host { return term.Host{Backend: a.Backend, Others: a.Others} }
@@ -250,7 +257,16 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 	if s.NoTools {
 		return TrustRun(p.TrustStore, s)
 	}
-	return Trust(p.TrustStore, s.Worktree)
+	key, err := trust(p.TrustStore, s.Worktree)
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.Abs(s.Worktree)
+	if err != nil {
+		return err
+	}
+	a.setPrepared(s.SessionName, &prepared{store: p.TrustStore, key: key, dir: dir, at: time.Now()})
+	return nil
 }
 
 // Launch starts the session and hands it the login environment through a
@@ -259,10 +275,12 @@ func (a *Adapter) Launch(s adapter.LaunchSpec) (adapter.Handle, error) {
 	h, err := term.Start(a.Backend, s.SessionName, s.Worktree, s.RunDir, filepath.Join(s.RunDir, "launch.sh"),
 		a.loginEnv(), a.EnvTimeout)
 	if err != nil {
+		a.setPrepared(s.SessionName, nil)
 		return adapter.Handle{}, err
 	}
 	h.Token = s.Token
 	if h.PIDStart == "" {
+		a.setPrepared(s.SessionName, nil)
 		a.Backend.Kill(s.SessionName)
 		return adapter.Handle{}, fmt.Errorf("claude exited immediately (pid %d)", h.PID)
 	}
@@ -275,6 +293,9 @@ func (a *Adapter) Interrupt(h adapter.Handle) error { return a.term().Keys(h, "E
 
 // Exit ends the session; see term.Host.Exit.
 func (a *Adapter) Exit(h adapter.Handle, timeout time.Duration) error {
+	// Even a failed Exit ends the run's need for Retrust: the session is
+	// on its way out.
+	a.setPrepared(h.SessionName, nil)
 	return a.term().Exit(h, timeout, "claude")
 }
 

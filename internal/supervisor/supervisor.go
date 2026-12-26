@@ -54,8 +54,11 @@ type Config struct {
 	PrepWait time.Duration
 	// PrepTimeout bounds one lane's worktree prep: its fetches and checkout.
 	// One that runs past it fails the lane, which a retry prepares again.
-	PrepTimeout      time.Duration
-	LaunchGrace      int64 // seconds a launch may go without any hook
+	PrepTimeout time.Duration
+	LaunchGrace int64 // seconds a launch may go without any hook
+	// TrustCheck is seconds between looks at a hookless launch's screen for
+	// the harness's trust dialog, while launch grace runs.
+	TrustCheck       int64
 	IdleAfter        int64 // seconds idle before a nudge
 	JudgeIdleAfter   int64 // IdleAfter for a judge run's first nudge
 	MaxNudges        int
@@ -128,6 +131,7 @@ func (c *Config) defaults() {
 		}
 	}
 	def(&c.LaunchGrace, 120)
+	def(&c.TrustCheck, 15)
 	def(&c.IdleAfter, 60)
 	def(&c.JudgeIdleAfter, 5)
 	def(&c.BusyStale, 30*60)
