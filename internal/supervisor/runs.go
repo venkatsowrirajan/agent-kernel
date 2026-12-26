@@ -750,7 +750,8 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 
 	r := &store.Run{LaneID: l.ID, Incarnation: inc, Token: spec.Token, Adapter: a.Name(), AdapterVersion: ver,
 		Backend: sv.cfg.Backend, SessionName: spec.SessionName, HarnessSessionID: spec.HarnessSessionID,
-		Phase: store.PhaseLaunching, MemoryIDs: memIDs}
+		Phase: store.PhaseLaunching, MemoryIDs: memIDs, Model: spec.Model, Effort: spec.ReasoningEffort,
+		ModelSource: runSource(spec.Model, l.ModelSource), EffortSource: runSource(spec.ReasoningEffort, l.EffortSource)}
 	if err := sv.S.Tx(func(tx *sql.Tx) error {
 		// The pin may have changed while the launch prepared (a login check
 		// can take seconds), and the version a lane takes is fixed here.
@@ -766,7 +767,8 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		if spec.Skills != "" {
 			l.Skills, l.SkillsRepo = pack.version, pack.pin.Repo
 		}
-		detail := fmt.Sprintf("run %d (incarnation %d, %s %s)", r.ID, inc, a.Name(), ver)
+		detail := fmt.Sprintf("run %d (incarnation %d, %s %s), model %s, effort %s", r.ID, inc, a.Name(), ver,
+			LaunchValue(r.Model, r.ModelSource), LaunchValue(r.Effort, r.EffortSource))
 		if spec.Resume {
 			detail += ", resuming " + spec.HarnessSessionID
 		}

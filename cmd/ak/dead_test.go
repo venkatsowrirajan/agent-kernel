@@ -113,7 +113,8 @@ func TestDeadDelivery(t *testing.T) {
 	out, _, _ = ak(t, env, "", "status")
 	has("status", out, id, "verifying", "event"+evs+" dead, ak redrive"+evs)
 	out, _, _ = ak(t, env, "", "show", id)
-	has("show", out, "dead      "+head, "then ak redrive"+evs, "event_dead", "went dead after 1 attempts")
+	has("show", out, "dead      "+head, "then ak redrive"+evs, "event_dead", "went dead after 1 attempts",
+		"model (harness default) effort (harness default)")
 	out, _, _ = ak(t, env, "", "attention")
 	has("attention", out, lead+", tool output, quoted below", "lane "+id+"  verifying  \"add hello.txt\"", "then ak redrive"+evs, "-wait -since")
 	if strings.Contains(out, "redrive_event") {

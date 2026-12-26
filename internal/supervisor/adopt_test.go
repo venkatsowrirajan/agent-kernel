@@ -305,6 +305,7 @@ func TestAdoptedThreadFixSurvivesRestart(t *testing.T) {
 	e.clk.Add(1000)
 	e.forgeTick()
 	r := e.launches(1)
+	e.wantLaunch(id, "", store.SourceDefault, "", store.SourceDefault)
 	e.hook(r, adapter.HookBusy)
 	e.reopen()
 	e.clk.Add(e.sv.cfg.FollowEvery)

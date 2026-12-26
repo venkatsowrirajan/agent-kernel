@@ -25,6 +25,7 @@ func TestRotationBouncesPastLegacyLimitAndRestartsOnNewHead(t *testing.T) {
 		if rr.Spec.Model != []string{"a", "b"}[i%2] {
 			t.Fatalf("rotation order: round %d, model %s", i, rr.Spec.Model)
 		}
+		e.wantLaunch(e.lane(id).ReviewLane, rr.Spec.Model, store.SourceRepo, "", store.SourceDefault)
 		e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges,
 			Findings: []store.Finding{{Text: "must fix", Severity: worker.SevBlocking}}})
 		e.tick()
@@ -46,5 +47,8 @@ func TestRotationBouncesPastLegacyLimitAndRestartsOnNewHead(t *testing.T) {
 	l := e.want(id, "done")
 	if l.VerifyAttempts != 0 || len(l.ReviewCycle.History) != 5 {
 		t.Fatalf("cycle %+v", l)
+	}
+	if h := l.ReviewCycle.History[0]; h.Model != "a" || h.ModelSource != store.SourceRepo {
+		t.Fatalf("history round %+v", h)
 	}
 }

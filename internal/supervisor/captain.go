@@ -90,6 +90,10 @@ type Command struct {
 	// Follow is on or off: whether the kernel follows the lane's PR once it
 	// delivers it, or (follow) from now on. Empty takes the repo's setting.
 	Follow string `json:"follow,omitempty"`
+	// ModelSource and EffortSource are where resolveLaunch found Model and
+	// ReasoningEffort. The supervisor sets them, so they never travel.
+	ModelSource  string `json:"-"`
+	EffortSource string `json:"-"`
 }
 
 // Review settings; see Command.Review.
@@ -208,9 +212,9 @@ func oldLeader(s *store.Store, c Command) error {
 		}
 		d.resolveLaunch(&c, rc)
 		c.ReviewHarness = firstOf(c.ReviewHarness, firstOf(rc.ReviewHarness, d.Env["AK_REVIEW_HARNESS"]))
-		rh, rm := d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
+		rh, rm, _ := d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
 		c.ReviewModel = rm
-		c.ReviewReasoningEffort = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, rh)
+		c.ReviewReasoningEffort, _ = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, rh)
 	}
 	if c.ReasoningEffort != "" || c.ReviewReasoningEffort != "" {
 		v, _, err := store.MetaValue(s.DB, store.EffortMeta)
@@ -979,6 +983,7 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, HandoffURL: handoff, Harness: c.Harness, PR: c.PR,
 		Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
+		ModelSource: c.ModelSource, EffortSource: c.EffortSource,
 		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
 	if kind == lane.KindDev && delivery == devlane.DeliverPR {
 		return sv.commandIO(ev, func(ctx context.Context) (outcome, error) {

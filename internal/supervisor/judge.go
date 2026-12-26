@@ -271,7 +271,11 @@ func (sv *Supervisor) prepareJudge(d decision, after string) (*judgeStart, error
 	id := fmt.Sprintf("%s-j%d", d.l.ID, forLane+1)
 	j := &store.Lane{ID: id, Pack: lane.KindJudge, Title: clipLine(fmt.Sprintf("judge %s: %s", d.p.Class, d.l.Title), 72),
 		Task: judgePrompt(spec, in), Repo: d.l.Repo, WorktreeState: "none", Delivery: devlane.DeliverNone,
-		CreatedAt: sv.now(), JudgeOf: d.l.ID, Harness: harness, Model: spec.Model}
+		CreatedAt: sv.now(), JudgeOf: d.l.ID, Harness: harness, Model: spec.Model,
+		ModelSource: store.SourceDefault, EffortSource: store.SourceDefault}
+	if cfg.ModelFromRepo(d.p.Class, tier) {
+		j.ModelSource = store.SourceRepo
+	}
 	return &judgeStart{sv: sv, d: d, j: j, spec: spec}, nil
 }
 

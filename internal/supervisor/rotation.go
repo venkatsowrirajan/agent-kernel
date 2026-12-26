@@ -20,7 +20,7 @@ func resetReviewBudget(l *store.Lane) {
 
 func (sv *Supervisor) rotationReviewed(ev *store.Event, l, c *store.Lane, models []store.ReviewModel, limit int, drop func(*sql.Tx) error) (app.Step, app.Change, error) {
 	r := store.ReviewRound{Lane: c.ID, Model: c.Model, Harness: c.Harness, Effort: c.ReasoningEffort,
-		Head: c.StartAt, Verdict: c.Verdict, Findings: c.Findings}
+		ModelSource: c.ModelSource, Head: c.StartAt, Verdict: c.Verdict, Findings: c.Findings}
 	var blocking, optional []store.Finding
 	for _, f := range c.Findings {
 		if f.Severity == worker.SevBlocking {
@@ -40,8 +40,8 @@ func (sv *Supervisor) rotationReviewed(ev *store.Event, l, c *store.Lane, models
 	}
 	record := then(drop, func(tx *sql.Tx) error {
 		return sv.audit(tx, l, ev.RunID, ev.ID, "review_round",
-			fmt.Sprintf("%s model %q harness %q effort %q head %s verdict %s blocking %d",
-				r.Lane, r.Model, r.Harness, r.Effort, r.Head, r.Verdict, r.Blocking))
+			fmt.Sprintf("%s model %q (%s) harness %q effort %q head %s verdict %s blocking %d",
+				r.Lane, r.Model, firstOf(r.ModelSource, "unrecorded"), r.Harness, r.Effort, r.Head, r.Verdict, r.Blocking))
 	})
 	l.VerifyStep = ""
 	if r.Verdict == "failed" {
@@ -192,11 +192,22 @@ func validReview(c *store.Lane) bool {
 }
 
 func (d launchDefaults) reviewRotation(l *store.Lane, rc devlane.RepoConfig, workerHarness string) ([]store.ReviewModel, int, bool, error) {
-	models := l.ReviewCycle.Models
+	models, _, rounds, enabled, err := d.reviewSources(l, rc, workerHarness)
+	return models, rounds, enabled, err
+}
+
+// reviewerSource is where a reviewer's model and effort came from.
+type reviewerSource struct{ model, effort string }
+
+// reviewSources is reviewRotation with, for each reviewer, where its model and
+// effort came from.
+func (d launchDefaults) reviewSources(l *store.Lane, rc devlane.RepoConfig, workerHarness string) ([]store.ReviewModel, []reviewerSource, int, bool, error) {
+	models, listSource := l.ReviewCycle.Models, store.SourceLane
 	if len(models) == 0 {
-		models = rc.ReviewModels
+		models, listSource = rc.ReviewModels, store.SourceRepo
 	}
 	if len(models) == 0 && d.Env["AK_REVIEW_MODELS"] != "" {
+		listSource = store.SourceEnv
 		for _, entry := range strings.Split(d.Env["AK_REVIEW_MODELS"], ",") {
 			model, effort, _ := strings.Cut(strings.TrimSpace(entry), ":")
 			models = append(models, store.ReviewModel{Model: model, Effort: effort})
@@ -204,34 +215,41 @@ func (d launchDefaults) reviewRotation(l *store.Lane, rc devlane.RepoConfig, wor
 	}
 	rounds, explicitCap, err := d.reviewRoundLimit(l, rc)
 	if err != nil {
-		return nil, 0, false, err
+		return nil, nil, 0, false, err
 	}
 	enabled := len(models) > 0 || explicitCap
 	if err := ValidateReviewOptions(models, 0); err != nil {
-		return nil, 0, false, err
+		return nil, nil, 0, false, err
 	}
-	h, m := d.resolveReview(l.ReviewHarness, l.ReviewModel, rc, workerHarness)
+	h, m, mSource := d.resolveReview(l.ReviewHarness, l.ReviewModel, rc, workerHarness)
+	var sources []reviewerSource
 	if len(models) == 0 {
-		models = []store.ReviewModel{{Harness: h, Model: m, Effort: d.resolveReviewEffort(l.ReviewReasoningEffort, rc, h)}}
+		effort, eSource := d.resolveReviewEffort(l.ReviewReasoningEffort, rc, h)
+		models = []store.ReviewModel{{Harness: h, Model: m, Effort: effort}}
+		sources = []reviewerSource{{mSource, eSource}}
 	} else {
 		models = append([]store.ReviewModel(nil), models...)
 		for i := range models {
 			if strings.TrimSpace(models[i].Model) == "" {
-				return nil, 0, false, fmt.Errorf("review_models needs a nonempty model in every entry")
+				return nil, nil, 0, false, fmt.Errorf("review_models needs a nonempty model in every entry")
 			}
 			models[i].Harness = firstOf(models[i].Harness, h)
-			models[i].Effort = d.resolveReviewEffort(firstOf(models[i].Effort, l.ReviewReasoningEffort), rc, models[i].Harness)
+			src := reviewerSource{model: listSource, effort: listSource}
+			if models[i].Effort == "" {
+				models[i].Effort, src.effort = d.resolveReviewEffort(l.ReviewReasoningEffort, rc, models[i].Harness)
+			}
+			sources = append(sources, src)
 		}
 	}
 	for _, model := range models {
 		if err := ValidateHarnessModel(model.Harness, model.Model); err != nil {
-			return nil, 0, false, err
+			return nil, nil, 0, false, err
 		}
 		if err := ValidateHarnessEffort(model.Harness, model.Effort); err != nil {
-			return nil, 0, false, err
+			return nil, nil, 0, false, err
 		}
 	}
-	return models, rounds, enabled, nil
+	return models, sources, rounds, enabled, nil
 }
 
 func (d launchDefaults) reviewRoundLimit(l *store.Lane, rc devlane.RepoConfig) (int, bool, error) {

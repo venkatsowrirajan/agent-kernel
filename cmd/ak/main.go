@@ -1144,8 +1144,13 @@ func show(args []string) error {
 		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		for _, r := range runs {
 			act := supervisor.Activity(&r, now(), supervisor.DefaultBusyStale)
-			fmt.Fprintf(w, "  #%d\t%s\tpid %d\t%s\t%s %s\t%s\n", r.Incarnation, r.Phase, r.PID, r.SessionName, r.Adapter,
-				r.AdapterVersion, firstOf(r.EndCause, act))
+			launch := "launch unrecorded" // a run from before the kernel recorded it
+			if r.ModelSource != "" {
+				launch = "model " + supervisor.LaunchValue(r.Model, r.ModelSource) + " effort " +
+					supervisor.LaunchValue(r.Effort, r.EffortSource)
+			}
+			fmt.Fprintf(w, "  #%d\t%s\tpid %d\t%s\t%s %s\t%s\t%s\n", r.Incarnation, r.Phase, r.PID, r.SessionName, r.Adapter,
+				r.AdapterVersion, launch, firstOf(r.EndCause, act))
 		}
 		w.Flush()
 		if last := runs[len(runs)-1]; last.Phase != store.PhaseExited {

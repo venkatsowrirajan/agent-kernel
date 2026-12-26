@@ -142,7 +142,7 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		Follow: devlane.FollowOn, State: string(lane.Following), WorktreeState: "present",
 		Worktree: worktree, StartAt: pr.HeadRefOid,
 		OriginURL: fetch, PushURL: push, CreatedAt: sv.now(), Harness: c.Harness,
-		Model: c.Model, ReasoningEffort: c.ReasoningEffort,
+		Model: c.Model, ReasoningEffort: c.ReasoningEffort, ModelSource: c.ModelSource, EffortSource: c.EffortSource,
 		FollowSeen: (devlane.FollowSeen{Adopted: true}).Encode()}
 	created, err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, l.BaseBranch, pr.HeadRefOid)
 	if err != nil {

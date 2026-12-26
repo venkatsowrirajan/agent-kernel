@@ -28,24 +28,25 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 	if err != nil {
 		return app.Step{}, nil, err
 	}
-	models, limit, rotating, err := sv.defaults.reviewRotation(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+	models, sources, limit, rotating, err := sv.defaults.reviewSources(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
 	if err != nil {
 		return app.Step{}, nil, err
 	}
 	if rotating && len(l.ReviewCycle.History)-l.ReviewCycle.Since >= limit {
 		return sv.reviewLimit(l, head, limit, nil)
 	}
-	reviewer, retry := models[l.ReviewCycle.Next%len(models)], l.ReviewCycle.Retry
+	at, retry := l.ReviewCycle.Next%len(models), l.ReviewCycle.Retry
 	if retry && len(l.ReviewCycle.History) > 0 {
 		last := l.ReviewCycle.History[len(l.ReviewCycle.History)-1]
 		failed := store.ReviewModel{Model: last.Model, Harness: last.Harness, Effort: last.Effort}
 		// The rotation may have changed since that reviewer failed.
-		if slices.Contains(models, failed) {
-			reviewer = failed
+		if i := slices.Index(models, failed); i >= 0 {
+			at = i
 		} else {
 			retry = false
 		}
 	}
+	reviewer, source := models[at], sources[at]
 	round := max(l.ReviewCycle.Started, l.VerifyRound) + 1
 	id := fmt.Sprintf("%s-r%d", l.ID, round)
 	delta := ""
@@ -56,7 +57,7 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 		Repo: l.Repo, BaseBranch: l.BaseBranch, Branch: "ak/" + id, Worktree: filepath.Join(sv.cfg.Home, "worktrees", id),
 		WorktreeState: "none", Delivery: devlane.DeliverNone, CreatedAt: sv.now(), ReviewOf: l.ID, StartAt: head,
 		Severities: rotating || sv.judgeConfig(l).Severities(), Harness: reviewer.Harness, Model: reviewer.Model,
-		ReasoningEffort: reviewer.Effort, ReviewDelta: delta}
+		ReasoningEffort: reviewer.Effort, ModelSource: source.model, EffortSource: source.effort, ReviewDelta: delta}
 	if rotating {
 		c.ReviewCycle.Models, c.ReviewCycle.Rounds = models, limit
 	}
@@ -79,7 +80,8 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 			return err
 		}
 		return sv.audit(tx, l, ev.RunID, ev.ID, "review_started",
-			fmt.Sprintf("lane %s model %s harness %s effort %s reviews %s", id, reviewer.Model, reviewer.Harness, reviewer.Effort, head))
+			fmt.Sprintf("lane %s model %s harness %s effort %s reviews %s", id, LaunchValue(reviewer.Model, source.model),
+				reviewer.Harness, LaunchValue(reviewer.Effort, source.effort), head))
 	}, nil
 }
 
@@ -174,7 +176,7 @@ func (sv *Supervisor) reviewed(ev *store.Event, l *store.Lane) (app.Step, app.Ch
 			fs = []store.Finding{{Text: c.Report, Severity: worker.SevBlocking}}
 		}
 		l.ReviewCycle.History = append(l.ReviewCycle.History, store.ReviewRound{Lane: c.ID,
-			Model: c.Model, Harness: c.Harness, Effort: c.ReasoningEffort, Head: c.StartAt, Verdict: verdict,
+			Model: c.Model, ModelSource: c.ModelSource, Harness: c.Harness, Effort: c.ReasoningEffort, Head: c.StartAt, Verdict: verdict,
 			Blocking: count, Findings: fs})
 		return store.SaveLane(tx, l, sv.now())
 	}

@@ -79,29 +79,79 @@ func LeaderHarness(q store.Q) (string, error) {
 }
 
 func (d launchDefaults) defaultModel(harness string) string {
+	m, _ := d.envModel(harness)
+	return m
+}
+
+// envModel is the model the AK_* environment names for harness, and
+// SourceEnv, or "" and SourceDefault when it names none.
+func (d launchDefaults) envModel(harness string) (string, string) {
 	if harness == "agy" {
-		return ""
+		return "", store.SourceDefault
 	}
 	key := map[string]string{"copilot": "AK_COPILOT_MODEL", "claude-code": "AK_CLAUDE_MODEL"}[harness]
-	return firstOf(d.Env[key], d.Env["AK_MODEL"])
+	return pick(layer{d.Env[key], store.SourceEnv}, layer{d.Env["AK_MODEL"], store.SourceEnv})
 }
 
-func (d launchDefaults) defaultEffort(harness string) string {
+func (d launchDefaults) envEffort(harness string) (string, string) {
 	if harness == "agy" {
-		return ""
+		return "", store.SourceDefault
 	}
 	key := map[string]string{"copilot": "AK_COPILOT_REASONING_EFFORT", "claude-code": "AK_CLAUDE_REASONING_EFFORT"}[harness]
-	return firstOf(d.Env[key], d.Env["AK_REASONING_EFFORT"])
+	return pick(layer{d.Env[key], store.SourceEnv}, layer{d.Env["AK_REASONING_EFFORT"], store.SourceEnv})
 }
 
+// LaunchValue shows a launch setting and where it came from: "opus [repo]",
+// or "(harness default)" when the kernel passed none.
+func LaunchValue(value, source string) string {
+	if value == "" {
+		return "(harness default)"
+	}
+	return value + " [" + firstOf(source, "unrecorded") + "]"
+}
+
+// runSource is where a run's value came from, given the source its lane
+// recorded. A lane made before sources were recorded holds the value it
+// launches with, so a set one counts as the lane's.
+func runSource(value, laneSource string) string {
+	switch {
+	case laneSource != "":
+		return laneSource
+	case value == "":
+		return store.SourceDefault
+	}
+	return store.SourceLane
+}
+
+// layer is one place a launch setting can be set, and its store.Source*.
+type layer struct{ value, source string }
+
+// pick is the first layer with a value, or "" and SourceDefault.
+func pick(layers ...layer) (string, string) {
+	for _, l := range layers {
+		if l.value != "" {
+			return l.value, l.source
+		}
+	}
+	return "", store.SourceDefault
+}
+
+// resolveLaunch fills c's harness, model and effort from the repo and the
+// environment where c leaves them unset, and records where each came from.
 func (d launchDefaults) resolveLaunch(c *Command, rc devlane.RepoConfig) {
 	c.Harness = firstOf(c.Harness, firstOf(rc.Harness, d.Harness))
-	if c.Model == "" && c.Harness != "agy" {
-		c.Model = firstOf(rc.Model, d.defaultModel(c.Harness))
+	if c.Harness == "agy" {
+		// agy picks its own, and a set value is refused later.
+		_, c.ModelSource = pick(layer{c.Model, store.SourceLane})
+		_, c.EffortSource = pick(layer{c.ReasoningEffort, store.SourceLane})
+		return
 	}
-	if c.ReasoningEffort == "" && c.Harness != "agy" {
-		c.ReasoningEffort = firstOf(rc.ReasoningEffort, d.defaultEffort(c.Harness))
-	}
+	model, modelSource := d.envModel(c.Harness)
+	c.Model, c.ModelSource = pick(layer{c.Model, store.SourceLane}, layer{rc.Model, store.SourceRepo},
+		layer{model, modelSource})
+	effort, effortSource := d.envEffort(c.Harness)
+	c.ReasoningEffort, c.EffortSource = pick(layer{c.ReasoningEffort, store.SourceLane},
+		layer{rc.ReasoningEffort, store.SourceRepo}, layer{effort, effortSource})
 }
 
 // resolveCommand also returns the active or explicitly selected reviewers.
@@ -124,8 +174,8 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 	if err := ValidateHarnessEffort(c.Harness, c.ReasoningEffort); err != nil {
 		return nil, err
 	}
-	c.ReviewHarness, c.ReviewModel = d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
-	c.ReviewReasoningEffort = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, c.ReviewHarness)
+	c.ReviewHarness, c.ReviewModel, _ = d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
+	c.ReviewReasoningEffort, _ = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, c.ReviewHarness)
 	models, _, _, err := d.reviewRotation(&store.Lane{ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ReviewCycle:           store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}, rc, c.Harness)
@@ -135,19 +185,28 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 	return models, nil
 }
 
-func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig, harness string) string {
+// resolveReviewEffort is a reviewer's effort and where it came from.
+func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig, harness string) (string, string) {
 	if effort != "" || harness == "agy" {
-		return effort
+		return pick(layer{effort, store.SourceLane})
 	}
-	return firstOf(rc.ReviewReasoningEffort, firstOf(d.Env["AK_REVIEW_REASONING_EFFORT"], d.defaultEffort(harness)))
+	env, envSource := d.envEffort(harness)
+	return pick(layer{rc.ReviewReasoningEffort, store.SourceRepo},
+		layer{d.Env["AK_REVIEW_REASONING_EFFORT"], store.SourceEnv}, layer{env, envSource})
 }
 
-func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConfig, workerHarness string) (string, string) {
+// resolveReview is a reviewer's harness and model, and where the model came
+// from.
+func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConfig, workerHarness string) (string, string, string) {
 	harness = firstOf(harness, firstOf(rc.ReviewHarness, firstOf(d.Env["AK_REVIEW_HARNESS"], workerHarness)))
-	if model == "" && harness != "agy" {
-		model = firstOf(rc.ReviewModel, firstOf(d.Env["AK_REVIEW_MODEL"], d.defaultModel(harness)))
+	if model != "" || harness == "agy" {
+		model, source := pick(layer{model, store.SourceLane})
+		return harness, model, source
 	}
-	return harness, model
+	env, envSource := d.envModel(harness)
+	model, source := pick(layer{rc.ReviewModel, store.SourceRepo}, layer{d.Env["AK_REVIEW_MODEL"], store.SourceEnv},
+		layer{env, envSource})
+	return harness, model, source
 }
 
 // ValidateHarnessModel checks public harness settings without rewriting model IDs.
