@@ -58,10 +58,6 @@ func TestParsePRVerdict(t *testing.T) {
 	if v, err := ParsePRVerdict(verdictBlock(goodVerdict("approve", "[]"))+"\nReview log follows.\n", vHead); v == nil || err != nil {
 		t.Fatalf("block before more prose: %v %v", v, err)
 	}
-	// request_changes with no finding is a review that couldn't finish clean.
-	if v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", "[]")), vHead); v == nil || err != nil || v.Clean() {
-		t.Fatalf("request_changes with no findings: %v %v", v, err)
-	}
 	// Prose and other fenced blocks, such as quoted code, aren't verdicts.
 	none, err := ParsePRVerdict("No block.\n\n```go\nfunc f() {}\n```\n", vHead)
 	if none != nil || err != nil {
@@ -131,5 +127,17 @@ func TestParsePRVerdict(t *testing.T) {
 		if v != nil || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v %v, want an error with %q", name, v, err, c.want)
 		}
+	}
+}
+
+// A request_changes verdict with no findings is accepted, not rejected: it is
+// a review that couldn't finish clean, and it never reads as clean.
+func TestPRVerdictRequestChangesNoFindings(t *testing.T) {
+	v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", "[]")), vHead)
+	if err != nil || v == nil {
+		t.Fatalf("request_changes with no findings rejected: %v", err)
+	}
+	if v.Verdict != "request_changes" || len(v.Findings) != 0 || v.Clean() {
+		t.Fatalf("request_changes with no findings: %+v, clean %v", v, v.Clean())
 	}
 }
