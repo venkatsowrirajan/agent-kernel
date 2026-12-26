@@ -1,7 +1,7 @@
 # The skill pipeline
 
 **Status:** Proposed
-**Version:** 1.4 (2026-12-25)
+**Version:** 1.5 (2026-12-26)
 **Supersedes:** the parts of [toolchain-composition.md](toolchain-composition.md), [skills.md](../skills.md), [checks-and-review.md](../checks-and-review.md) and [dashboard.md](dashboard.md) listed in [§12](#12-what-this-supersedes).
 
 ## 1. Goal
@@ -28,7 +28,7 @@ These are decided, and later lanes build to them.
 
 **D2. The pack owns which skill each stage runs,** through `registry.json` `roles.*.entry` (software-factory-skills PR 22). The kernel owns when it runs, validates the map at pin time, and keeps PR 308's built-in map as the fallback.
 
-**D3. implement chains validate, then simplify, inside the pack.** The kernel doesn't run each stage as its own run. It gates on recorded evidence that each required stage's skill was invoked.
+**D3. implement chains simplify, then validate, inside the pack.** validate is a gate that doesn't edit code (factory-worker `validate/SKILL.md`), so it runs last, on the final tree. simplify edits code, and when it ran last only the kernel checks covered its edits. The kernel doesn't run each stage as its own run. It gates on recorded evidence that each required stage's skill was invoked.
 
 **D4. Missing evidence is recorded in shadow first,** then refused per repo through `require_stages`.
 
@@ -60,6 +60,8 @@ A lane is `following` while the kernel keeps reading its delivered PR, and a fol
 
 **D15. agent-kernel turns the pack's pre-delivery `review` off.** Its PRs get the PR loop (D5, D13) plus the captain's factory-reviewer report lane. The user's reason: a pre-delivery review would be a third review of the same change. So on agent-kernel every push goes out after the kernel checks only, whatever [P1](#p1-no-pre-delivery-review-on-pr-lanes) decides for other repos.
 
+**D16. simplify always runs,** and returns at once on a tiny diff. It doesn't wait for a changed-line threshold. The gate stays a plain presence check, and a no-op simplify costs about one skill load (an estimate, not measured).
+
 ## 3. Why: what the audit found
 
 The gap audit (report lane l5dcfdb, 2026-12-23) found five problems.
@@ -78,20 +80,20 @@ The gap audit (report lane l5dcfdb, 2026-12-23) found five problems.
 |---|---|---|---|---|
 | Clarify, plan | factory-captain `clarify`, `plan` | the captain, before `submit_task` | optional `plan` field on `submit_task` (K16) | none, measured only (pending, [Q3](#q3-plan-artifact)) |
 | Implement | `implement` (`dev`) | the kernel, at each dev run, through PR 308's `## Skill` section | `run_skills` row | `require_stages.dev` |
-| Validate | `validate` | the pack: implement invokes it | `run_skills` row, plus the `validation` field on `complete` (K6) | `require_stages.dev` |
-| Simplify | `simplify` | the pack: implement invokes it after validate, on every diff (pending, [Q2](#q2-simplify-always-or-above-a-size)) | `run_skills` row | `require_stages.dev` |
+| Simplify | `simplify` | the pack: implement invokes it on every diff (D16) | `run_skills` row | `require_stages.dev` |
+| Validate | `validate` | the pack: implement invokes it after simplify | `run_skills` row, plus the `validation` field on `complete` (K6) | `require_stages.dev` |
 | Kernel checks | none | the kernel, after `complete` | the check run | a failing check returns the lane (unchanged) |
 | Pre-delivery review | `review` (`review`) | the kernel, after checks pass, when `review` is on ([§4.3](#43-where-review-runs)) | `run_skills` row in the review lane, and a `review_verdicts` row | clean verdict on the checked head |
 | PR review | `review-pr` (`review.pr`, new) | the kernel, when `pr_review` is `auto`, on each new head of a followed PR ([§5](#5-pr-review-lanes)) | `run_skills` row in the PR review lane, and a `review_verdicts` row | findings start a fix round. A clean verdict feeds the merge recommendation |
 | Captain-submitted PR review | `review-pr` (`report.pr`) | the captain, as today (`plugins/agent-kernel/skills/agent-kernel/SKILL.md:25`) | `run_skills` row | none. It stays a report lane |
 | Fix round | `pr-fix` (`dev.follow`) | the kernel, on each follow round | `run_skills` rows | `require_stages.dev.follow` |
 
-Simplify runs after validate, so validate's verdict doesn't cover simplify's edits. Simplify must not change behavior, and the kernel checks run after `complete` on the final tree.
+Validate runs after simplify, so its verdict covers the final tree, simplify's edits included. Simplify still must not change behavior, and the kernel checks run after `complete` on the same tree.
 
-When a repo turns `require_stages` on, the default is D3's skills plus the fix round's entry skill. If [Q2](#q2-simplify-always-or-above-a-size) goes to (b), `simplify` leaves the `dev` default:
+When a repo turns `require_stages` on, the default is D3's skills plus the fix round's entry skill:
 
 ```json
-"require_stages": {"dev": ["implement", "validate", "simplify"], "dev.follow": ["pr-fix"]},
+"require_stages": {"dev": ["implement", "simplify", "validate"], "dev.follow": ["pr-fix"]},
 "stage_mode": "shadow"
 ```
 
@@ -604,14 +606,7 @@ D1's quote is about reviews "before a merge recommendation".
 
 The doc uses each recommendation below as a working assumption and marks it pending where it does.
 
-Earlier items that moved: Q1 (one review knob or two) became D5. P13 became D11. P10 became D13, and P17 (gating during shadow) went with it. Part of P16 became D14, and part of P14 became D10. Q5 became P3, and P3 was removed because D1 makes the no-reviewer refusal part of D1. Q6 to Q8 moved under P9.
-
-#### Q2. Simplify always or above a size
-
-- (a) Always, and simplify returns at once on a tiny diff.
-- (b) Only above a changed-line threshold set by the pack.
-
-**Recommend (a).** The gate stays a plain presence check, and a no-op simplify costs about one skill load (an estimate, not measured).
+Earlier items that moved: Q1 (one review knob or two) became D5. Q2 (simplify always or above a size) became D16. P13 became D11. P10 became D13, and P17 (gating during shadow) went with it. Part of P16 became D14, and part of P14 became D10. Q5 became P3, and P3 was removed because D1 makes the no-reviewer refusal part of D1. Q6 to Q8 moved under P9.
 
 #### Q3. Plan artifact
 
@@ -636,7 +631,7 @@ Each item is one lane, under about 1,000 changed lines, with the test that must 
 | # | Work | Test |
 |---|---|---|
 | F1 | Merge PR 22 (roles with `entry`, `schema: 1`), rebased on pack #23, with a `review.pr` context whose entry is `review-pr` | skillcheck tests in PR 22, plus one for `review.pr` |
-| F2 | implement ends by invoking validate, then simplify, and passes validate's verdict as `complete`'s `validation` field. Drop "no next skill was invoked". pr-fix invokes validate only if [P5](#p5-stage-gates-beyond-d3) says so | eval task asserting both skills ran in that order and the field is set, on both harnesses. The order is the pack's to keep, since the kernel doesn't gate it |
+| F2 | implement ends by invoking simplify, then validate, and passes validate's verdict as `complete`'s `validation` field. Drop "no next skill was invoked". pr-fix invokes validate only if [P5](#p5-stage-gates-beyond-d3) says so | eval task asserting both skills ran in that order and the field is set, on both harnesses. The order is the pack's to keep, since the kernel doesn't gate it |
 | F3 | review and review-pr in kernel review lanes: thorough depth, finish through `approve` or `request_changes` with `reviewed_head`, `summary` and severities. review-core gains the PR-text-vs-code role that leaves the kernel with D1 | reviewer eval with a golden diff and expected severities |
 | F4 | Cut v0.3.0 after a fresh eval run | release tool's checks |
 | F5 | Under [P9](#p9-q6-q7-q8-and-mine-attribution) Q7(a): the pack's VISION and pr-fix drop the no-marker rule for replies the kernel posts. The kernel adds the marker itself (`internal/devlane/follow.go:280-282`) | skillcheck passes, and a skillcheck rule fails if pr-fix tells a kernel-lane worker to write or avoid a marker |
