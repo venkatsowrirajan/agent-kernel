@@ -62,6 +62,11 @@ type RepoConfig struct {
 	// every path. omitzero keeps the two apart in the JSON.
 	DiffLines   int      `json:"diff_limit,omitempty"`
 	DiffExclude []string `json:"diff_exclude,omitzero"`
+	// DocsPaths are globs of the paths that hold only docs (see DocsPath),
+	// and TestChecks the check commands that a lane whose diff touches only
+	// those paths skips. Both empty: every check always runs.
+	DocsPaths  []string `json:"docs_paths,omitempty"`
+	TestChecks []string `json:"test_checks,omitempty"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -73,7 +78,7 @@ func (c RepoConfig) IsZero() bool {
 		c.FollowRounds == 0 && c.Account == "" && c.Harness == "" && c.Model == "" &&
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
-		c.DiffLines == 0 && c.DiffExclude == nil
+		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say
@@ -218,6 +223,9 @@ type Plan struct {
 	Missing []MissingTool
 	Review  bool
 	Timeout time.Duration
+	// The repo's docs paths and test checks; see RepoConfig.DocsPaths.
+	DocsPaths  []string
+	TestChecks []string
 }
 
 // MissingTool is a stack Detect found whose tool is not on PATH.
@@ -261,7 +269,7 @@ func (p Plan) Describe() string {
 // else what Detect finds in dir. Review is on only when the lane or the repo
 // asks for it.
 func Resolve(rc RepoConfig, lc LaneChecks, dir string) Plan {
-	p := Plan{Timeout: DefaultCheckTimeout, Review: ReviewEnabled(rc, lc)}
+	p := Plan{Timeout: DefaultCheckTimeout, Review: ReviewEnabled(rc, lc), DocsPaths: rc.DocsPaths, TestChecks: rc.TestChecks}
 	if rc.TimeoutMinutes > 0 {
 		p.Timeout = time.Duration(min(rc.TimeoutMinutes, MaxTimeoutMinutes)) * time.Minute
 	}
@@ -430,11 +438,16 @@ type CheckResult struct {
 	Tail    string `json:"tail,omitempty"` // the end of the failed command's output
 	Log     string `json:"log,omitempty"`
 	Seconds int    `json:"seconds,omitempty"`
+	// Skipped are the test checks a docs-only change didn't run.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // Summary says in one line how the checks went and where the log is.
 func (r CheckResult) Summary() string {
 	switch {
+	case r.Passed && len(r.Skipped) > 0:
+		return fmt.Sprintf("checks passed in %ds, test checks skipped on a docs-only change (%s); log %s",
+			r.Seconds, strings.Join(r.Skipped, "; "), r.Log)
 	case r.Passed:
 		return fmt.Sprintf("checks passed in %ds; log %s", r.Seconds, r.Log)
 	case r.TimedOut:
@@ -553,7 +566,12 @@ func KillLeftoverChecks(pidPath string) {
 // timeout or ctx. The commands share a fresh, short TMPDIR, removed when
 // they end. It returns an error only when the checks could not be run
 // at all, or ctx ended them.
-func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, timeout time.Duration) (res CheckResult, err error) {
+func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, timeout time.Duration) (CheckResult, error) {
+	return runChecks(ctx, dir, cmds, "", logPath, timeout)
+}
+
+// runChecks is RunChecks with note written at the top of the log.
+func runChecks(ctx context.Context, dir string, cmds []string, note, logPath string, timeout time.Duration) (res CheckResult, err error) {
 	res.Log = logPath
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		return res, err
@@ -565,6 +583,7 @@ func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, t
 		return res, err
 	}
 	defer f.Close()
+	f.WriteString(note)
 	// A TMPDIR inherited from the supervisor's shell can be long enough
 	// (Copilot CLI's /tmp/copilot-<uuid>) that Unix sockets made under it
 	// overflow sun_path's 108 bytes, so checks get one of their own.
@@ -680,15 +699,16 @@ func fileTail(f *os.File, off int64) string {
 }
 
 // RunLaneChecks runs cmds as RunChecks does in worktree w at commit head,
+// with note at the top of the log,
 // then puts w back at head with nothing uncommitted: what the checks wrote
 // (build output, caches the repo does not ignore) must not block or reach the
 // delivery. The worker has exited, so nothing else writes there.
-func RunLaneChecks(ctx context.Context, w Worktree, head string, cmds []string, logPath string, timeout time.Duration) (CheckResult, error) {
+func RunLaneChecks(ctx context.Context, w Worktree, head string, cmds []string, note, logPath string, timeout time.Duration) (CheckResult, error) {
 	// Checks cut off by a supervisor that died may have left w off head.
 	if _, err := ResetTo(w, head); err != nil {
 		return CheckResult{Log: logPath}, err
 	}
-	res, err := RunChecks(ctx, w.Dir, cmds, logPath, timeout)
+	res, err := runChecks(ctx, w.Dir, cmds, note, logPath, timeout)
 	left, rerr := ResetTo(w, head)
 	if left != "" {
 		if f, ferr := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0); ferr == nil {

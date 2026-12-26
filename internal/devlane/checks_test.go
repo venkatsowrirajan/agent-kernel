@@ -533,7 +533,7 @@ func TestRunLaneChecksRestores(t *testing.T) {
 		"mkdir -p cache && touch cache/x out.txt && echo changed > a.txt",
 		"git -c user.name=x -c user.email=x@x add -A && git -c user.name=x -c user.email=x@x commit -qm sneaky",
 		"git init -q nested",
-	}, log, time.Minute)
+	}, "", log, time.Minute)
 	if err != nil || !res.Passed {
 		t.Fatalf("%+v %v", res, err)
 	}

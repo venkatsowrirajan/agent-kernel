@@ -1144,7 +1144,7 @@ func TestBriefVoiceRule(t *testing.T) {
 		"report unblocked":  {l: lane("report", "none", ""), unblocked: &reason},
 	}
 	for name, c := range cases {
-		b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked)
+		b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked, nil)
 		// Outside the rule itself, no brief names the skill or the rules file.
 		if v, rest := strings.Count(b, voiceRule), strings.Replace(b, voiceRule, "", 1); v != 1 ||
 			strings.Contains(rest, "write-like-me") || strings.Contains(rest, "WRITE_LIKE_ME_RULES") {

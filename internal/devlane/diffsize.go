@@ -309,31 +309,31 @@ func excludePathspecs(globs []string) []string {
 // ValidDiffExclude checks diff-size exclusion globs.
 func ValidDiffExclude(globs []string) error {
 	for _, g := range globs {
-		if err := validGlob(g); err != nil {
+		if err := validGlob("diff_exclude", g); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// validGlob checks one diff_exclude glob. Paths are relative to the repo
-// root, so a glob can't start with a slash or hold an empty, . or ..
+// validGlob checks one glob of the setting field. Paths are relative to the
+// repo root, so a glob can't start with a slash or hold an empty, . or ..
 // segment, which git also refuses as a pathspec.
-func validGlob(g string) error {
+func validGlob(field, g string) error {
 	if strings.TrimSpace(g) == "" {
-		return fmt.Errorf("diff_exclude globs must not be empty")
+		return fmt.Errorf("%s globs must not be empty", field)
 	}
 	if _, err := path.Match(g, ""); err != nil {
-		return fmt.Errorf("diff_exclude glob %q: %v", g, err)
+		return fmt.Errorf("%s glob %q: %v", field, g, err)
 	}
 	for _, seg := range strings.Split(g, "/") {
 		switch {
 		case seg == "" || seg == "." || seg == "..":
-			return fmt.Errorf("diff_exclude glob %q: paths are relative to the repo root, with no leading slash and no empty, . or .. segment", g)
+			return fmt.Errorf("%s glob %q: paths are relative to the repo root, with no leading slash and no empty, . or .. segment", field, g)
 		case strings.Contains(seg, "[!") || strings.Contains(seg, "[[:"):
-			return fmt.Errorf("diff_exclude glob %q: write a negated class as [^...], and no [:class:] names", g)
+			return fmt.Errorf("%s glob %q: write a negated class as [^...], and no [:class:] names", field, g)
 		case seg != "**" && strings.Contains(seg, "**"):
-			return fmt.Errorf("diff_exclude glob %q: ** must be a whole path segment, as in vendor/** or **/*.pb.go", g)
+			return fmt.Errorf("%s glob %q: ** must be a whole path segment, as in vendor/** or **/*.pb.go", field, g)
 		}
 	}
 	return nil

@@ -77,6 +77,8 @@ type RepoChecksArg struct {
 	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
 	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split (revise on a PR follow-up round). Default 1000; 0 restores the default, omission leaves it unchanged"`
 	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. A list replaces the default lockfile globs (go.sum, package-lock.json, yarn.lock, Cargo.lock and the like), and the entry default stands for them. An empty list counts every path, omission leaves the setting unchanged"`
+	DocsPaths             []string            `json:"docs_paths,omitempty" jsonschema:"globs of the paths that hold only docs, such as docs/**/*.md, matched as diff_exclude's are, so *.md matches in any directory. A glob starting with / matches from the repo root only, such as /*.md, and one starting with ! leaves paths out, such as !internal/**. When every path a lane changes is a docs path, its test_checks are skipped. An empty list turns the skip off, omission leaves it unchanged"`
+	TestChecks            []string            `json:"test_checks,omitempty" jsonschema:"the check commands, exactly as saved in checks, that a lane changing only docs_paths skips. An empty list clears them, omission leaves them unchanged"`
 }
 
 type FollowArg struct {
@@ -312,13 +314,14 @@ func NewServer(c *Service, version string) *mcp.Server {
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "repo_checks", Annotations: change,
-		Description: "Show or change a repo's checks, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
+		Description: "Show or change a repo's checks, docs-only skip, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in RepoChecksArg) (*mcp.CallToolResult, any, error) {
 			ch := RepoChange{Checks: in.Checks, Auto: in.Auto, Off: in.Off,
 				TimeoutMinutes: in.TimeoutMinutes, Review: in.Review, Follow: in.Follow, FollowRounds: in.FollowRounds,
 				ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels,
-				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds, DiffLimit: in.DiffLimit, DiffExclude: in.DiffExclude}
+				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds, DiffLimit: in.DiffLimit, DiffExclude: in.DiffExclude,
+				DocsPaths: in.DocsPaths, TestChecks: in.TestChecks}
 			if in.ReviewRounds != nil {
 				ch.ReviewRounds, ch.ReviewRoundsSet = *in.ReviewRounds, true
 			}

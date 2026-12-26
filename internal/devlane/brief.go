@@ -33,14 +33,15 @@ const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, new
 // captain's messages no worker has acknowledged, mem the memory section (or
 // ""), and the lane's Feedback the reason the kernel returned the last attempt.
 func Brief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, mem string) string {
-	return BriefPR(l, incarnation, answered, messages, mem, "", nil)
+	return BriefPR(l, incarnation, answered, messages, mem, "", nil, nil)
 }
 
 // BriefPR is Brief for a lane that reviews a PR, with prDir the run's PR
 // pack (see PRPacker). unblocked, if set, is the reason the worker gave for
-// the blocked report the captain resumed the lane from.
+// the blocked report the captain resumed the lane from. checks, if set, is
+// what the kernel's checks will run, which a dev lane's brief lists.
 func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, mem, prDir string,
-	unblocked *string) string {
+	unblocked *string, checks *Plan) string {
 	switch l.Pack {
 	case lane.KindReview:
 		// For a review lane, answered and messages are the reviewed lane's.
@@ -113,6 +114,7 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 - If TMPDIR and GOTMPDIR are set, they name this lane's own scratch dir, removed with the worktree. Make temporary dirs there (mktemp -d), not in your home.
 
 `, l.Repo, l.Worktree, l.Branch, l.BaseBranch, l.Branch, afterComplete[modeOf(l)])
+		b.WriteString(checksBrief(checks))
 		b.WriteString(pausedNote(l))
 		if modeOf(l) == DeliverPR {
 			b.WriteString(`## PR title and description
@@ -188,6 +190,53 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `)
 	return b.String()
+}
+
+// checksBrief tells a dev worker which commands the kernel's checks run
+// after complete, so its own validation needn't run them again. It is ""
+// when the checks aren't known, or there are none and the captain decides.
+func checksBrief(p *Plan) string {
+	switch {
+	case p == nil:
+		return ""
+	case p.Off:
+		return "## Kernel checks\n\nThe kernel runs no checks on this branch, so your own validation is the only gate before delivery.\n\n"
+	case len(p.Checks) == 0:
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Kernel checks\n\nAfter you report complete, the kernel runs these commands in the worktree, in order, " +
+		"and sends the branch back to you if one fails:\n\n")
+	for _, c := range p.Checks {
+		fmt.Fprintf(&b, "- %s\n", codeSpan(c))
+	}
+	b.WriteString("\nYour own validation can skip a gate these already cover.")
+	var skip []string
+	for _, c := range p.Checks {
+		if slices.Contains(p.TestChecks, c) {
+			skip = append(skip, codeSpan(c))
+		}
+	}
+	if len(skip) > 0 && len(p.DocsPaths) > 0 {
+		fmt.Fprintf(&b, " If every path the branch changes matches the repo's docs paths (%s), the kernel skips %s.",
+			strings.Join(p.DocsPaths, ", "), strings.Join(skip, ", "))
+	}
+	b.WriteString("\n\n")
+	return b.String()
+}
+
+// codeSpan puts c in a Markdown code span, with a fence longer than any run
+// of backticks in it.
+func codeSpan(c string) string {
+	fence := "`"
+	for strings.Contains(c, fence) {
+		fence += "`"
+	}
+	pad := ""
+	if strings.HasPrefix(c, "`") || strings.HasSuffix(c, "`") {
+		pad = " "
+	}
+	return fence + pad + c + pad + fence
 }
 
 // Caps on Direction, in bytes: each message, question or answer, and the

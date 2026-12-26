@@ -66,6 +66,7 @@ var FingerprintSettings = []Setting{
 	{Name: "GH_CONFIG_DIR", Hashed: true},
 	{Name: "AK_MAX_LIVE", Default: strconv.Itoa(DefaultMaxLive)},
 	GateSettings[0], GateSettings[1], GateSettings[2], GateSettings[3],
+	{Name: "AK_MAX_CHECKS", Default: strconv.Itoa(DefaultMaxChecks)},
 	{Name: "AK_NOTIFY_CMD", Hashed: true},
 	{Name: "AK_MODEL"}, {Name: "AK_COPILOT_MODEL"}, {Name: "AK_CLAUDE_MODEL"},
 	{Name: "AK_REASONING_EFFORT"}, {Name: "AK_COPILOT_REASONING_EFFORT"}, {Name: "AK_CLAUDE_REASONING_EFFORT"},

@@ -208,7 +208,7 @@ AK_REASONING_EFFORT, AK_COPILOT_REASONING_EFFORT, AK_CLAUDE_REASONING_EFFORT,
 AK_REVIEW_REASONING_EFFORT (review effort override),
 AK_REVIEW_HARNESS, AK_REVIEW_MODEL (review defaults),
 AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
-server starts),
+server starts), AK_MAX_CHECKS (-max-checks' default, else 3, set the same way),
 AK_LAUNCH_MAX_LOAD, AK_LAUNCH_MIN_MEM_GB, AK_LAUNCH_MIN_DISK_GB,
 AK_LAUNCH_MAX_IOWAIT (below the cap, a queued lane waits while the 1-minute
 load average is above 0.8 per CPU, available memory is below 4 GiB, the
@@ -345,14 +345,20 @@ func envOr(k, def string) string {
 
 // envMaxLive is -max-live's default. The supervisor the captain's MCP server
 // starts inherits its environment, so this is how chat sets the cap.
-func envMaxLive() (int, error) {
-	v := os.Getenv("AK_MAX_LIVE")
+func envMaxLive() (int, error) { return envCount("AK_MAX_LIVE", supervisor.DefaultMaxLive) }
+
+// envMaxChecks is -max-checks' default, set the same way.
+func envMaxChecks() (int, error) { return envCount("AK_MAX_CHECKS", supervisor.DefaultMaxChecks) }
+
+// envCount reads the positive whole number in variable name, def if unset.
+func envCount(name string, def int) (int, error) {
+	v := os.Getenv(name)
 	if v == "" {
-		return supervisor.DefaultMaxLive, nil
+		return def, nil
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
-		return supervisor.DefaultMaxLive, fmt.Errorf("AK_MAX_LIVE: want a positive whole number, got %q", v)
+		return def, fmt.Errorf("%s: want a positive whole number, got %q", name, v)
 	}
 	return n, nil
 }
@@ -472,25 +478,28 @@ func attach(h string, r *store.Run) (cmd, detach string) {
 // setting, by the setting's variable.
 var fingerprintFlags = map[string]string{"session-backend": "AK_SESSION_BACKEND", "harness": "AK_HARNESS",
 	"allow-unverified": "AK_ALLOW_UNVERIFIED", "claude": "AK_CLAUDE", "copilot": "AK_COPILOT", "agy": "AK_AGY",
-	"gh": "AK_GH", "pass-env": "AK_PASS_ENV", "max-live": "AK_MAX_LIVE", "notify-cmd": "AK_NOTIFY_CMD"}
+	"gh": "AK_GH", "pass-env": "AK_PASS_ENV", "max-live": "AK_MAX_LIVE", "max-checks": "AK_MAX_CHECKS", "notify-cmd": "AK_NOTIFY_CMD"}
 
 // superviseOpts are the values ak supervise's flags parse into.
 type superviseOpts struct {
 	interval, notifyTimeout, deliverTimeout, prepTimeout, followEvery, restartWait *time.Duration
-	maxLive                                                                        *int
+	maxLive, maxChecks                                                             *int
 	allow, restart                                                                 *bool
 	claudeBin, harness, agyBin, copilotBin, gh, backend, passEnv, notifyCmd        *string
 }
 
 // superviseFlags defines ak supervise's flags, whose defaults come from the
-// environment. envErr is a bad AK_MAX_LIVE, which matters only when
-// -max-live isn't given.
-func superviseFlags() (fs *flag.FlagSet, f superviseOpts, envErr error) {
+// environment. envErr is a bad AK_MAX_LIVE or AK_MAX_CHECKS, which matters
+// only when its flag isn't given.
+func superviseFlags() (fs *flag.FlagSet, f superviseOpts, envErr map[string]error) {
 	fs = flag.NewFlagSet("supervise", flag.ContinueOnError)
-	var defLive int
-	defLive, envErr = envMaxLive()
+	defLive, liveErr := envMaxLive()
+	defChecks, checksErr := envMaxChecks()
+	envErr = map[string]error{"max-live": liveErr, "max-checks": checksErr}
 	f.interval = fs.Duration("interval", 2*time.Second, "tick interval")
 	f.maxLive = fs.Int("max-live", defLive, fmt.Sprintf("lanes running at once (default $AK_MAX_LIVE, else %d)", supervisor.DefaultMaxLive))
+	f.maxChecks = fs.Int("max-checks", defChecks,
+		fmt.Sprintf("lanes' checks running at once, the rest waiting their turn (default $AK_MAX_CHECKS, else %d)", supervisor.DefaultMaxChecks))
 	f.allow = fs.Bool("allow-unverified", os.Getenv("AK_ALLOW_UNVERIFIED") == "1", "launch harness versions outside the verified range")
 	f.claudeBin = fs.String("claude", envOr("AK_CLAUDE", "claude"), "claude binary")
 	f.harness = fs.String("harness", supervisor.DefaultHarness(), "default worker harness: claude-code, copilot or agy")
@@ -539,13 +548,18 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	if *restart {
 		return restartCmd(home(), *restartWait)
 	}
-	explicit := false
-	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "max-live" })
-	switch {
-	case explicit && *maxLive < 1:
-		return fmt.Errorf("-max-live: want a positive whole number, got %d", *maxLive)
-	case !explicit && envErr != nil:
-		return envErr
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for _, c := range []struct {
+		name string
+		v    int
+	}{{"max-live", *maxLive}, {"max-checks", *f.maxChecks}} {
+		switch {
+		case given[c.name] && c.v < 1:
+			return fmt.Errorf("-%s: want a positive whole number, got %d", c.name, c.v)
+		case !given[c.name] && envErr[c.name] != nil:
+			return envErr[c.name]
+		}
 	}
 	gate, err := supervisor.GateFromEnv(os.Getenv)
 	if err != nil {
@@ -623,7 +637,7 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	harnesses = others
 	fp := flagFingerprint(fs, os.Getenv, h, self)
 	cfg := supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary, Fingerprint: &fp,
-		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, Gate: gate, AllowUnverified: *allow,
+		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, MaxChecks: *f.maxChecks, Gate: gate, AllowUnverified: *allow,
 		NotifyCmd: *notifyCmd, NotifyTimeout: *notifyTimeout, DeliverTimeout: *deliverTimeout,
 		PrepTimeout: *prepTimeout, Board: &session.Board{Socket: os.Getenv("AK_BOARD_SOCKET"), Private: homeTag(h)},
 		Herdr:       herdrBoard(h, bs),
@@ -923,10 +937,13 @@ func repoChecks(args []string) error {
 	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
+	var docsPaths, testChecks multi
+	fs.Var(&docsPaths, "docs-path", "a glob of paths that hold only docs, like docs/**/*.md, /GLOB to match from the repo root only, like /*.md, or !GLOB to leave paths out (repeatable; replaces the saved ones; '' alone turns the docs-only skip off)")
+	fs.Var(&testChecks, "test-check", "a saved check command a lane changing only docs paths skips (repeatable; replaces the saved ones; '' alone clears them)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
-			"[-follow on|off] [-follow-rounds N] [-diff-limit N] [-diff-exclude GLOB]...")
+			"[-follow on|off] [-follow-rounds N] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]...")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -948,12 +965,11 @@ func repoChecks(args []string) error {
 		case "diff-limit":
 			ch.DiffLimit = diffLimit
 		case "diff-exclude":
-			ch.DiffExclude = []string{}
-			for _, g := range diffExclude {
-				if g != "" {
-					ch.DiffExclude = append(ch.DiffExclude, g)
-				}
-			}
+			ch.DiffExclude = nonEmpty(diffExclude)
+		case "docs-path":
+			ch.DocsPaths = nonEmpty(docsPaths)
+		case "test-check":
+			ch.TestChecks = nonEmpty(testChecks)
 		}
 	})
 	out, err := captain.RepoChecks(s, home(), now(), *repo, ch)
@@ -962,6 +978,18 @@ func repoChecks(args []string) error {
 	}
 	fmt.Print(captain.ForCLI(out))
 	return nil
+}
+
+// nonEmpty is a repeated flag's values without the empty ones, never nil,
+// so a lone empty value clears the setting.
+func nonEmpty(vs []string) []string {
+	out := []string{}
+	for _, v := range vs {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func laneChecks(args []string) error {
@@ -2414,10 +2442,11 @@ func newSetup(h, backend, self string) *captain.Setup {
 	}
 	gh := envOr("AK_GH", "gh")
 	_, cfg := envMaxLive()
+	_, checksErr := envMaxChecks()
 	_, err := housekeep.FromEnv(os.Getenv)
-	cfg = errors.Join(cfg, err)
+	cfg = errors.Join(cfg, checksErr, err)
 	if _, err := supervisor.GateFromEnv(os.Getenv); err != nil {
-		cfg = errors.Join(cfg, err)
+		cfg = errors.Join(cfg, checksErr, err)
 	}
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {

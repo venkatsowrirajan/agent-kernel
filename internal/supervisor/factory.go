@@ -82,7 +82,7 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 		if err != nil {
 			return app.LaunchPlan{}, app.Refuse("%s", err.Error())
 		}
-		return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, "", nil),
+		return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, "", nil, nil),
 			Workdir: filepath.Join(r.Dir, "work"), Model: js.Model, NoTools: true, Tools: js.Tools(), Fresh: true}, nil
 	}
 	if l.Pack == lane.KindReview && l.ReviewOf != "" {
@@ -100,7 +100,14 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 			return app.LaunchPlan{}, app.Refuse("PR #%d context: %v", l.PR, err)
 		}
 	}
-	return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, prDir, r.Unblocked)}, nil
+	var checks *devlane.Plan
+	if l.Pack != lane.KindReport {
+		// A dev lane's brief lists them, so the worker needn't run them too.
+		if p, err := CheckPlan(f.sv.S.DB, l); err == nil {
+			checks = &p
+		}
+	}
+	return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, prDir, r.Unblocked, checks)}, nil
 }
 
 // Finish takes a worker's claim that it finished: deliver the change, or

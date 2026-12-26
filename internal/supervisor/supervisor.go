@@ -48,6 +48,9 @@ type Config struct {
 	// Resources samples the host for Gate, at most once a launch pass. nil
 	// reads /proc, and the filesystem holding Home's worktrees.
 	Resources ResourceReader
+	// MaxChecks is how many lanes' checks run at once, DefaultMaxChecks if
+	// 0. The rest wait their turn, first come, first served.
+	MaxChecks int
 	// PrepWait is how long one launch pass waits for worktrees being made
 	// before the tick moves on. A lane whose worktree isn't ready launches
 	// on a later tick.
@@ -141,6 +144,7 @@ func (c *Config) defaults() {
 	def(&c.ForgeEvery, 300)
 	def(&c.FollowEvery, 180)
 	defInt(&c.MaxLive, DefaultMaxLive)
+	defInt(&c.MaxChecks, DefaultMaxChecks)
 	defInt(&c.MaxNudges, 2)
 	defInt(&c.MaxRings, 3)
 	defInt(&c.MaxRelaunches, 2)
@@ -207,6 +211,8 @@ type Supervisor struct {
 
 	checksMu sync.Mutex
 	checks   map[string]*checkJob // by lane id
+	// checkSlots caps the checks running at once at cfg.MaxChecks.
+	checkSlots *checkSlots
 	// deliveries is touched only by the tick (and Close after it).
 	deliveries map[int64]*deliverJob // by kernel.deliver event id
 	// beforePush, if set, runs in a delivery job just before it pushes; tests
@@ -424,7 +430,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, err
 	}
 	sv := &Supervisor{cfg: cfg, defaults: defaults, S: s, lock: lk, epoch: epoch, owner: claimOwner(o.PID, epoch, o.PIDStart),
-		checks: map[string]*checkJob{}, deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
+		checks: map[string]*checkJob{}, checkSlots: newCheckSlots(cfg.MaxChecks), deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
 		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{}}
 	if sv.cfg.Resources == nil {
 		sv.cfg.Resources = NewProcResources(filepath.Join(cfg.Home, "worktrees"))

@@ -218,3 +218,24 @@ func TestRepoChecksDiffLimit(t *testing.T) {
 		t.Fatalf("settings %+v %v", rc, err)
 	}
 }
+
+func TestRepoChecksDocsSkip(t *testing.T) {
+	c, s, _, _, repo := repoKit(t)
+	c.ok("repo_checks", map[string]any{"repo": repo}, "docs-only skip: off")
+	c.ok("repo_checks", map[string]any{"repo": repo, "checks": []string{"go vet ./...", "go test ./..."},
+		"docs_paths": []string{"docs/**", "*.md", "!internal/**"}, "test_checks": []string{"go test ./...", "make e2e"}},
+		"docs-only skip: a lane whose every changed path matches docs/**, *.md, !internal/** skips go test ./...; make e2e")
+	c.ok("repo_checks", map[string]any{"repo": repo}, `warning: test check "make e2e" is not one of the checks a new lane runs`)
+	for _, bad := range []map[string]any{{"docs_paths": []string{"!//abs"}}, {"test_checks": []string{""}}} {
+		bad["repo"] = repo
+		if out, isErr := c.call("repo_checks", bad); !isErr {
+			t.Fatalf("%v accepted: %s", bad, out)
+		}
+	}
+	// An empty list turns the skip off.
+	c.ok("repo_checks", map[string]any{"repo": repo, "docs_paths": []string{}}, "docs-only skip: off")
+	rc, err := devlane.LoadRepoConfig(s.DB, repo)
+	if err != nil || len(rc.DocsPaths) != 0 || len(rc.TestChecks) != 2 {
+		t.Fatalf("settings %+v %v", rc, err)
+	}
+}
