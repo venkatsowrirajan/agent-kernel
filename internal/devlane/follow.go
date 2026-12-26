@@ -85,6 +85,28 @@ type FollowSeen struct {
 	// Moved is a PR head that isn't the kernel's delivery, seen on the last
 	// read. Seen twice in a row, the kernel stops for the captain.
 	Moved string `json:"moved,omitempty"`
+	// BaseRed is the last set of new failures the kernel started no round
+	// for, because each also failed on the base. It lasts while they fail
+	// on that head and no round starts.
+	BaseRed *BaseRed `json:"base_red,omitempty"`
+}
+
+// BaseRed is failing checks on the delivered head Head that also fail on
+// the base commit SHA the PR names. ID names the base SHA and the check set
+// it started with, so the captain hears once about it.
+type BaseRed struct {
+	ID     string         `json:"id"`
+	Base   string         `json:"base"`
+	SHA    string         `json:"sha"`
+	Head   string         `json:"head"`
+	Checks []BaseRedCheck `json:"checks"`
+}
+
+// BaseRedCheck is one base-red failure: its key, as in FollowSeen.Fails, and
+// its name.
+type BaseRedCheck struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 func DecodeFollowSeen(s string) FollowSeen {
@@ -106,6 +128,9 @@ type FollowFail struct {
 	Name  string
 	RunID int64 // a workflow run's, or 0
 	Log   string
+	// OnBase is where the same check also fails, as "<base> at <sha7>", or
+	// "" when it doesn't or nobody knows.
+	OnBase string `json:",omitempty"`
 }
 
 // FollowFound is what a PR read shows that the worker hasn't seen.
@@ -348,6 +373,9 @@ func FollowText(f FollowFound, base string) string {
 				fmt.Fprintf(&b, "Workflow run %d, %s:\n\n", x.RunID, quote(x.Name))
 			} else {
 				fmt.Fprintf(&b, "Check %s:\n\n", quote(x.Name))
+			}
+			if x.OnBase != "" {
+				fmt.Fprintf(&b, "Also failing on %s, so this PR may not have caused it.\n\n", x.OnBase)
 			}
 			if x.Log != "" {
 				fmt.Fprintf(&b, "The end of its failed jobs' log:\n\n%s\n\n", quote(x.Log))

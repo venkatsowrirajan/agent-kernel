@@ -781,6 +781,7 @@ func TestGroups(t *testing.T) {
 		{supervisor.AttentionItem{Kind: supervisor.AttnReview}, GroupReady},
 		{supervisor.AttentionItem{Kind: "pr_reminder"}, GroupReady},
 		{supervisor.AttentionItem{Kind: "pr_replies"}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnBaseRed, Lane: view("a", lane.Following, nil)}, GroupReady},
 		{supervisor.AttentionItem{Kind: supervisor.AttnMerged}, GroupReady},
 		{supervisor.AttentionItem{Kind: supervisor.AttnPRClosed}, GroupReady},
 		{supervisor.AttentionItem{Kind: supervisor.AttnCleanupRefused}, GroupReady},

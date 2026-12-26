@@ -226,8 +226,8 @@ func groupOf(it supervisor.AttentionItem) string {
 			return GroupBlocking
 		}
 		return GroupHousekeeping
-	case supervisor.AttnMergeReady, supervisor.AttnReview, "pr_reminder", "pr_replies", supervisor.AttnMerged,
-		supervisor.AttnPRClosed, supervisor.AttnCleanupRefused:
+	case supervisor.AttnMergeReady, supervisor.AttnReview, "pr_reminder", "pr_replies", supervisor.AttnBaseRed,
+		supervisor.AttnMerged, supervisor.AttnPRClosed, supervisor.AttnCleanupRefused:
 		return GroupReady
 	}
 	return GroupHousekeeping // report, failed and anything new
