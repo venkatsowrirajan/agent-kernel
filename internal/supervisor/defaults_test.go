@@ -347,17 +347,18 @@ func TestReasoningEffortDefaults(t *testing.T) {
 		cmd  Command
 		repo devlane.RepoConfig
 		want string
+		src  string
 	}{
-		{"harness", Command{Harness: "copilot"}, devlane.RepoConfig{}, "high"},
-		{"claude", Command{Harness: "claude-code"}, devlane.RepoConfig{}, "low"},
-		{"repo", Command{Harness: "copilot"}, devlane.RepoConfig{ReasoningEffort: "xhigh"}, "xhigh"},
-		{"lane", Command{Harness: "copilot", ReasoningEffort: "max"}, devlane.RepoConfig{ReasoningEffort: "low"}, "max"},
-		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, ""},
+		{"harness", Command{Harness: "copilot"}, devlane.RepoConfig{}, "high", "env"},
+		{"claude", Command{Harness: "claude-code"}, devlane.RepoConfig{}, "low", "env"},
+		{"repo", Command{Harness: "copilot"}, devlane.RepoConfig{ReasoningEffort: "xhigh"}, "xhigh", "repo"},
+		{"lane", Command{Harness: "copilot", ReasoningEffort: "max"}, devlane.RepoConfig{ReasoningEffort: "low"}, "max", "lane"},
+		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			environmentDefaults("").resolveLaunch(&tt.cmd, tt.repo)
-			if tt.cmd.ReasoningEffort != tt.want {
-				t.Fatalf("effort %q, want %q", tt.cmd.ReasoningEffort, tt.want)
+			if tt.cmd.ReasoningEffort != tt.want || tt.cmd.EffortSource != tt.src {
+				t.Fatalf("effort %q from %q, want %q from %q", tt.cmd.ReasoningEffort, tt.cmd.EffortSource, tt.want, tt.src)
 			}
 		})
 	}
@@ -370,8 +371,8 @@ func TestReasoningEffortDefaults(t *testing.T) {
 	t.Setenv("AK_REASONING_EFFORT", "")
 	c = Command{Harness: "copilot"}
 	environmentDefaults("").resolveLaunch(&c, devlane.RepoConfig{})
-	if c.ReasoningEffort != "" {
-		t.Fatalf("kernel effort %q", c.ReasoningEffort)
+	if c.ReasoningEffort != "" || c.EffortSource != "default" {
+		t.Fatalf("kernel effort %q from %q", c.ReasoningEffort, c.EffortSource)
 	}
 }
 
@@ -419,28 +420,28 @@ func TestReviewDefaults(t *testing.T) {
 	t.Setenv("AK_REVIEW_HARNESS", "")
 	t.Setenv("AK_REVIEW_MODEL", "")
 	rc := devlane.RepoConfig{}
-	check := func(h, m, wantH, wantM string) {
+	check := func(h, m, wantH, wantM, wantSrc string) {
 		t.Helper()
-		gotH, gotM := environmentDefaults("").resolveReview(h, m, rc, "copilot")
-		if gotH != wantH || gotM != wantM {
-			t.Fatalf("review = %q %q, want %q %q", gotH, gotM, wantH, wantM)
+		gotH, gotM, gotSrc := environmentDefaults("").resolveReview(h, m, rc, "copilot")
+		if gotH != wantH || gotM != wantM || gotSrc != wantSrc {
+			t.Fatalf("review = %q %q %q, want %q %q %q", gotH, gotM, gotSrc, wantH, wantM, wantSrc)
 		}
 	}
-	check("", "", "copilot", "copilot-default")
+	check("", "", "copilot", "copilot-default", "env")
 	t.Setenv("AK_REVIEW_HARNESS", "claude-code")
 	t.Setenv("AK_REVIEW_MODEL", "global-review")
-	check("", "", "claude-code", "global-review")
+	check("", "", "claude-code", "global-review", "env")
 	rc.ReviewHarness, rc.ReviewModel = "copilot", "repo-review"
-	check("", "", "copilot", "repo-review")
-	check("claude-code", "lane-review", "claude-code", "lane-review")
+	check("", "", "copilot", "repo-review", "repo")
+	check("claude-code", "lane-review", "claude-code", "lane-review", "lane")
 	t.Setenv("AK_REVIEW_HARNESS", "")
 	t.Setenv("AK_REVIEW_MODEL", "")
 	t.Setenv("AK_COPILOT_MODEL", "")
 	t.Setenv("AK_MODEL", "global-model")
 	rc = devlane.RepoConfig{}
-	check("", "", "copilot", "global-model")
+	check("", "", "copilot", "global-model", "env")
 	t.Setenv("AK_MODEL", "")
-	check("", "", "copilot", "")
+	check("", "", "copilot", "", "default")
 }
 
 func TestReviewUsesLaneHarnessAndModel(t *testing.T) {
@@ -462,34 +463,37 @@ func TestReviewUsesLaneHarnessAndModel(t *testing.T) {
 	if rv.ReasoningEffort != "max" || rr.Spec.ReasoningEffort != "max" {
 		t.Fatalf("review effort: lane %q, spec %q", rv.ReasoningEffort, rr.Spec.ReasoningEffort)
 	}
+	e.wantLaunch(rv.ID, "review-model", store.SourceLane, "max", store.SourceLane)
+	if !e.audited(id, "review_started", "model review-model [lane] harness "+e.ad.Name()+" effort max [lane]") {
+		t.Fatal("review_started lacks the resolved reviewer")
+	}
 }
 
 func TestReviewReasoningEffortDefaults(t *testing.T) {
 	t.Setenv("AK_REASONING_EFFORT", "low")
 	t.Setenv("AK_COPILOT_REASONING_EFFORT", "medium")
 	t.Setenv("AK_REVIEW_REASONING_EFFORT", "")
-	if got := environmentDefaults("").resolveReviewEffort("", devlane.RepoConfig{}, "copilot"); got != "medium" {
-		t.Fatalf("harness effort %q", got)
-	}
-	t.Setenv("AK_COPILOT_REASONING_EFFORT", "")
-	if got := environmentDefaults("").resolveReviewEffort("", devlane.RepoConfig{}, "copilot"); got != "low" {
-		t.Fatalf("global effort %q", got)
-	}
-	t.Setenv("AK_REVIEW_REASONING_EFFORT", "high")
 	rc := devlane.RepoConfig{}
-	if got := environmentDefaults("").resolveReviewEffort("", rc, "copilot"); got != "high" {
-		t.Fatalf("review env effort %q", got)
+	check := func(effort, harness, want, wantSrc string) {
+		t.Helper()
+		got, src := environmentDefaults("").resolveReviewEffort(effort, rc, harness)
+		if got != want || src != wantSrc {
+			t.Fatalf("review effort %q from %q, want %q from %q", got, src, want, wantSrc)
+		}
 	}
+	check("", "copilot", "medium", "env")
+	t.Setenv("AK_COPILOT_REASONING_EFFORT", "")
+	check("", "copilot", "low", "env")
+	t.Setenv("AK_REVIEW_REASONING_EFFORT", "high")
+	check("", "copilot", "high", "env")
 	rc.ReviewReasoningEffort = "xhigh"
-	if got := environmentDefaults("").resolveReviewEffort("", rc, "copilot"); got != "xhigh" {
-		t.Fatalf("repo effort %q", got)
-	}
-	if got := environmentDefaults("").resolveReviewEffort("none", rc, "copilot"); got != "none" {
-		t.Fatalf("lane effort %q", got)
-	}
-	if got := environmentDefaults("").resolveReviewEffort("", rc, "agy"); got != "" {
-		t.Fatalf("agy inherited effort %q", got)
-	}
+	check("", "copilot", "xhigh", "repo")
+	check("none", "copilot", "none", "lane")
+	check("", "agy", "", "default")
+	t.Setenv("AK_REVIEW_REASONING_EFFORT", "")
+	t.Setenv("AK_REASONING_EFFORT", "")
+	rc = devlane.RepoConfig{}
+	check("", "copilot", "", "default")
 }
 
 func TestSubmitRejectsAgyReasoningEffort(t *testing.T) {

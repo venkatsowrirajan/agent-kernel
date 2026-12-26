@@ -174,6 +174,7 @@ func TestJudgeCheapTier(t *testing.T) {
 	if r.Spec.Model != devlane.DefaultCheapModel || !r.Spec.NoTools {
 		t.Fatalf("judge launch %+v", r.Spec)
 	}
+	e.wantLaunch(j, devlane.DefaultCheapModel, store.SourceDefault, "", store.SourceDefault)
 	// The Claude adapter trusts a judge's dir only if RunWorkDir accepts it.
 	if _, err := term.RunWorkDir(r.Spec.AKHome, r.Spec.RunDir, r.Spec.Worktree); err != nil {
 		t.Fatalf("judge dir: %v", err)

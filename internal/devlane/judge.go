@@ -112,6 +112,19 @@ func (j *JudgeConfig) Model(class, tier, harness string) string {
 	return ""
 }
 
+// ModelFromRepo reports whether Model's answer for class and tier comes from
+// the repo's judge config rather than the kernel's built-in defaults.
+func (j *JudgeConfig) ModelFromRepo(class, tier string) bool {
+	c := j.Classes[class].Models
+	switch tier {
+	case TierCheap:
+		return cmp.Or(c.Cheap, j.Models.Cheap) != ""
+	case TierStrong:
+		return cmp.Or(c.Strong, j.Models.Strong) != ""
+	}
+	return false
+}
+
 // Severities reports whether the kernel's reviewer gives each finding a
 // severity: only for a repo whose judge config has a review_done entry.
 func (j *JudgeConfig) Severities() bool {

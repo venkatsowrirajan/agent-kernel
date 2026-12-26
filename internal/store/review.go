@@ -25,15 +25,18 @@ type ReviewCycle struct {
 }
 
 type ReviewRound struct {
-	Lane     string    `json:"lane"`
-	Model    string    `json:"model"`
-	Harness  string    `json:"harness"`
-	Effort   string    `json:"effort,omitempty"`
-	Head     string    `json:"head"`
-	Verdict  string    `json:"verdict"`
-	Blocking int       `json:"blocking"`
-	Findings []Finding `json:"findings,omitempty"`
-	Reason   string    `json:"reason,omitempty"`
+	Lane    string `json:"lane"`
+	Model   string `json:"model"`
+	Harness string `json:"harness"`
+	Effort  string `json:"effort,omitempty"`
+	// ModelSource is where Model came from (a Source* value), so a round
+	// whose model is "" reads as the harness's default. '' on older rounds.
+	ModelSource string    `json:"model_source,omitempty"`
+	Head        string    `json:"head"`
+	Verdict     string    `json:"verdict"`
+	Blocking    int       `json:"blocking"`
+	Findings    []Finding `json:"findings,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
 }
 
 // ChecksGate is the no-checks gate's state on a lane. Pending is set while

@@ -81,10 +81,15 @@ type Lane struct {
 	ReviewModel           string
 	ReasoningEffort       string
 	ReviewReasoningEffort string
-	ReviewCycle           ReviewCycle
-	ReviewDelta           string // previous reviewed head, for the reviewer brief
-	SizeGate              SizeGate
-	ChecksGate            ChecksGate
+	// ModelSource and EffortSource name the layer Model and ReasoningEffort
+	// came from when the lane was made: a Source* value, or '' on a lane
+	// made before they were recorded.
+	ModelSource  string
+	EffortSource string
+	ReviewCycle  ReviewCycle
+	ReviewDelta  string // previous reviewed head, for the reviewer brief
+	SizeGate     SizeGate
+	ChecksGate   ChecksGate
 
 	// Severities: a review lane's reviewer gives each finding a severity, and
 	// Findings holds them once it asks for changes.
@@ -140,7 +145,7 @@ const laneCols = `id, pack, title, task, repo, base_branch, branch, worktree, wo
 	current_run_id, relaunches, verify_attempts, not_before, feedback, pr_url, outcome_reason, created_at, updated_at, delivery,
 	report, checks, no_checks, review, summary, verify_step, verify_round, checked_head, reviewed_head, review_lane, review_of,
 	start_at, verdict, verify_head, origin_url, push_url, handoff_url, harness, severities, findings, judge_of, judge,
-	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate`
+	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source`
 
 func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	var l Lane
@@ -152,7 +157,7 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 		&l.Verdict, &l.VerifyHead, &l.OriginURL, &l.PushURL, &l.HandoffURL, &l.Harness,
 		&l.Severities, &findings, &l.JudgeOf, &l.Judge, &l.ProceedVerdict, &l.PR,
 		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.FirstCheck,
-		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate)
+		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -199,7 +204,7 @@ func InsertLane(q Q, l *Lane) error {
 		l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.ReviewOf, l.StartAt, l.Verdict,
 		l.VerifyHead, l.OriginURL, l.PushURL, l.HandoffURL, l.Harness, l.Severities, findingsJSON(l.Findings), l.JudgeOf,
 		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.FirstCheck,
-		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate))
+		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource)
 	return err
 }
 
@@ -292,7 +297,24 @@ type Run struct {
 	// TotalNudges counts every nudge the run got. A progress report resets
 	// Nudges but never this.
 	TotalNudges int
+	// Model and Effort are what the kernel passed to the harness at launch,
+	// "" when it passed none and the harness picks. ModelSource and
+	// EffortSource name the layer each came from: SourceLane, SourceRepo,
+	// SourceEnv or SourceDefault. All four are '' on runs from before they
+	// were recorded. Set at insert.
+	Model        string
+	Effort       string
+	ModelSource  string
+	EffortSource string
 }
+
+// The layers a launch setting can come from, most specific first.
+const (
+	SourceLane    = "lane"    // set on the lane, or on the lane's own reviewer settings
+	SourceRepo    = "repo"    // the repo's settings
+	SourceEnv     = "env"     // an AK_* variable of the supervisor
+	SourceDefault = "default" // nothing set; the value is the kernel's own default, or "" when the harness picks
+)
 
 const (
 	PhaseLaunching = "launching"
@@ -302,7 +324,8 @@ const (
 
 const runCols = `id, lane_id, incarnation, token, adapter, adapter_version, backend, session_name, harness_session_id,
 	pid, pid_start, phase, busy, last_hook, last_hook_at, last_hook_event, last_activity_at, wait_until, wait_reason,
-	nudges, started_at, ended_at, end_cause, exit_confirmed, memory_ids, judge_looks, total_nudges`
+	nudges, started_at, ended_at, end_cause, exit_confirmed, memory_ids, judge_looks, total_nudges,
+	model, effort, model_source, effort_source`
 
 func scanRun(sc interface{ Scan(...any) error }) (*Run, error) {
 	var r Run
@@ -310,7 +333,8 @@ func scanRun(sc interface{ Scan(...any) error }) (*Run, error) {
 	err := sc.Scan(&r.ID, &r.LaneID, &r.Incarnation, &r.Token, &r.Adapter, &r.AdapterVersion, &r.Backend,
 		&r.SessionName, &r.HarnessSessionID, &r.PID, &r.PIDStart, &r.Phase, &r.Busy, &r.LastHook, &r.LastHookAt,
 		&r.LastHookEvent, &r.LastActivityAt, &r.WaitUntil, &r.WaitReason, &r.Nudges, &r.StartedAt, &r.EndedAt,
-		&r.EndCause, &r.ExitConfirmed, &mem, &r.JudgeLooks, &r.TotalNudges)
+		&r.EndCause, &r.ExitConfirmed, &mem, &r.JudgeLooks, &r.TotalNudges,
+		&r.Model, &r.Effort, &r.ModelSource, &r.EffortSource)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -334,9 +358,10 @@ func InsertRun(q Q, r *Run) error {
 		mem[i] = strconv.FormatInt(id, 10)
 	}
 	res, err := q.Exec(`INSERT INTO runs (lane_id, incarnation, token, adapter, adapter_version, backend, session_name,
-		harness_session_id, phase, started_at, memory_ids) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		harness_session_id, phase, started_at, memory_ids, model, effort, model_source, effort_source)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.LaneID, r.Incarnation, r.Token, r.Adapter, r.AdapterVersion, r.Backend, r.SessionName,
-		r.HarnessSessionID, r.Phase, r.StartedAt, strings.Join(mem, " "))
+		r.HarnessSessionID, r.Phase, r.StartedAt, strings.Join(mem, " "), r.Model, r.Effort, r.ModelSource, r.EffortSource)
 	if err != nil {
 		return err
 	}
