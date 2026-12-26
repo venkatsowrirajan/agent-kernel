@@ -165,12 +165,23 @@ func (f *factory) Observe(_ context.Context, l *store.Lane, e app.Event) (app.St
 	return app.Step{}, nil, fmt.Errorf("factory: no observer for %s", e.Type)
 }
 
-// Transition resets review attempts on retry and notifies a review's parent
-// when that review stops.
+// Transition resets review attempts on retry, notifies a review's parent
+// when that review stops, and queues a PR review of each head a followed
+// lane delivers.
 func (f *factory) Transition(q store.Q, l *store.Lane, from, to lane.State) error {
 	if to == lane.Queued && (from == lane.Failed || from == lane.Cancelled) {
 		resetReviewBudget(l)
 		if err := store.SaveLane(q, l, f.sv.now()); err != nil {
+			return err
+		}
+	}
+	if to == lane.Following {
+		if err := f.sv.queuePRReview(q, l); err != nil {
+			return err
+		}
+	}
+	if lane.Terminal(to) && !lane.Terminal(from) {
+		if err := f.sv.queuePRReviewEnd(q, l); err != nil {
 			return err
 		}
 	}

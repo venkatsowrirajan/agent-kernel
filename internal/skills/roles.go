@@ -23,6 +23,9 @@ const (
 	RoleDev     = "dev"
 	RoleReview  = "review"
 	RoleCaptain = "captain"
+	// RolePRReview is the role a kernel-started PR review loads, when the
+	// pack has it.
+	RolePRReview = "review.pr"
 )
 
 // PackName is the name of every plugin the kernel builds, whatever the role,

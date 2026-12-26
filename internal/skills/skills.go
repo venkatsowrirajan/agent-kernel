@@ -20,6 +20,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -115,6 +116,25 @@ func LaneDir(home string, p Pin, kind string, requireReviewer bool, runDir strin
 	role, err := LaneRole(home, p, kind, requireReviewer)
 	if err != nil || role == "" {
 		return "", err
+	}
+	dst := filepath.Join(runDir, PackDir)
+	return dst, Build(home, p, role, dst)
+}
+
+// PRReviewDir is LaneDir for a report lane the kernel started on a followed
+// PR's new head. It loads the pack's RolePRReview when the pack has it, and
+// else the role a captain's PR report loads.
+func PRReviewDir(home string, p Pin, requireReviewer bool, runDir string) (string, error) {
+	role, err := LaneRole(home, p, lane.KindReport, requireReviewer)
+	if err != nil || role == "" {
+		return "", err
+	}
+	has, err := HasRole(Dir(home, p), RolePRReview)
+	if err != nil {
+		return "", unavailable(p, err)
+	}
+	if has {
+		role = RolePRReview
 	}
 	dst := filepath.Join(runDir, PackDir)
 	return dst, Build(home, p, role, dst)

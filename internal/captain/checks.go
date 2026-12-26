@@ -27,6 +27,7 @@ type RepoChange struct {
 	ReviewRoundsSet       bool
 	Follow                string // on or off: follow PR lanes' PRs once delivered, or "" to leave it
 	FollowRounds          int    // the automatic fix rounds a followed PR gets, when positive
+	PRReview              string // on or off: review each new head of a followed PR, or "" to leave it
 	PRReplies             string
 	ReplyAgeSeconds       *int64
 	DiffLimit             *int     // nil keeps it, 0 restores the default
@@ -66,6 +67,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if ch.Follow != "" && ch.Follow != devlane.FollowOn && ch.Follow != devlane.FollowOff {
 		return "", fmt.Errorf("follow is on or off, not %q", ch.Follow)
 	}
+	if ch.PRReview != "" && ch.PRReview != devlane.FollowOn && ch.PRReview != devlane.FollowOff {
+		return "", fmt.Errorf("pr_review is on or off, not %q", ch.PRReview)
+	}
 	if ch.FollowRounds < 0 || ch.FollowRounds > devlane.MaxFollowRounds {
 		return "", fmt.Errorf("follow_rounds must be from 1 to %d", devlane.MaxFollowRounds)
 	}
@@ -104,7 +108,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			return "", err
 		}
 	}
-	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 ||
+	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 || ch.PRReview != "" ||
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
 		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
@@ -153,6 +157,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			}
 			if ch.FollowRounds > 0 {
 				rc.FollowRounds = ch.FollowRounds
+			}
+			if ch.PRReview != "" {
+				rc.NoPRReview = ch.PRReview == devlane.FollowOff
 			}
 			if ch.PRReplies != "" {
 				rc.PRReplies = ch.PRReplies
@@ -222,6 +229,11 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	} else {
 		fmt.Fprintf(&b, "follow: on; the kernel follows each PR it opens until it merges or closes, sending the worker "+
 			"back for review comments, failing checks and conflicts, at most %d rounds a PR\n", rc.MaxFollowRounds())
+	}
+	if rc.PRReviewOn() {
+		b.WriteString("pr_review: on; the kernel starts a factory-reviewer review lane on each new head of a PR it follows\n")
+	} else {
+		b.WriteString("pr_review: off; a followed PR is reviewed only when you submit a review\n")
 	}
 	fmt.Fprintf(&b, "diff limit: %d changed lines against the base; a bigger delivery waits for your decision\n", rc.DiffLimit())
 	switch {

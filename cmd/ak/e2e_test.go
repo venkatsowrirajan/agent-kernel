@@ -532,8 +532,10 @@ func newDemo(t *testing.T, extraEnv ...string) *demo {
 	d.run("git", "-C", d.repo, "push", "-q", "-u", "origin", "main")
 	d.run("git", "-C", d.repo, "remote", "set-head", "origin", "main")
 	// fake-claude can't review, and the repo has no checks: below the
-	// quality floor, so its lanes deliver without asking.
-	d.run(d.bin, "checks", "-repo", d.repo, "-off", "-review", "off")
+	// quality floor, so its lanes deliver without asking. The kernel's own
+	// PR review would add a report lane on each delivered head, which the
+	// tests that count lanes don't expect.
+	d.run(d.bin, "checks", "-repo", d.repo, "-off", "-review", "off", "-pr-review", "off")
 	return d
 }
 

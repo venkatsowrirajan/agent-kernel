@@ -274,3 +274,30 @@ func TestValidateRoles(t *testing.T) {
 		t.Fatal("a dev skill with no dir accepted")
 	}
 }
+
+// A kernel-started PR review loads the pack's review.pr role when it has
+// one, and the review role a captain's PR report loads when it doesn't.
+func TestPRReviewDir(t *testing.T) {
+	home, p := rolesPack(t)
+	run := t.TempDir()
+	dst, err := PRReviewDir(home, p, false, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files(t, dst), " "); got != ".claude-plugin/plugin.json skills/review/SKILL.md" {
+		t.Fatalf("without review.pr built %s", got)
+	}
+
+	dir := Dir(home, p)
+	put(t, filepath.Join(dir, "registry.json"), `{"schema": 1,
+  "skills": [{"name": "review", "plugin": "factory-reviewer"}, {"name": "review-pr", "plugin": "factory-reviewer"}],
+  "roles": {"dev": {"skills": ["implement"]}, "review": {"skills": ["review"]},
+    "review.pr": {"skills": ["review", "review-pr"]}}}`, 0o644)
+	put(t, filepath.Join(dir, "skills", "review-pr", "SKILL.md"), skillMD("review-pr"), 0o644)
+	if dst, err = PRReviewDir(home, p, false, run); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files(t, dst), " "); got != ".claude-plugin/plugin.json skills/review/SKILL.md skills/review-pr/SKILL.md" {
+		t.Fatalf("with review.pr built %s", got)
+	}
+}

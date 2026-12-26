@@ -2,6 +2,7 @@
 
 **Status:** Proposed
 **Version:** 1.5 (2026-12-26)
+**Built so far:** the review-submission part of the PR loop (D5, D13). On each new head of a PR it follows, the kernel now starts the factory-reviewer review lane itself, as a report lane on the PR at that head ([docs/internals.md](../internals.md#reviewing-each-new-head)). The repo knob is `pr_review`, on by default with values `on` and `off`, not `auto` and `off`. The review stays a report lane, so its findings reach the captain and don't start a findings round yet. The rest of §5 (review lanes of kind `review`, verdict routing, findings rounds and loop questions, K9a and K9b) is still to build.
 **Supersedes:** the parts of [toolchain-composition.md](toolchain-composition.md), [skills.md](../skills.md), [checks-and-review.md](../checks-and-review.md) and [dashboard.md](dashboard.md) listed in [§12](#12-what-this-supersedes).
 
 ## 1. Goal
