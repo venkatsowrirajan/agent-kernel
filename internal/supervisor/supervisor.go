@@ -39,8 +39,8 @@ type Config struct {
 	Clock     func() int64 // unix seconds
 	Log       *log.Logger
 	Backend   string // session backend name, recorded on each run
-	// StartSkills maps each starting-skill role to its pack skill for lanes
-	// that record theirs from now on. nil is skills.Starts.
+	// StartSkills is a test seam: the start context to skill map that lanes
+	// record from now on. nil is skills.Starts.
 	StartSkills map[string]string
 
 	MaxLive int // lanes running at once

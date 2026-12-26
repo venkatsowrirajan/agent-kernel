@@ -129,8 +129,8 @@ type Lane struct {
 	// repo it came from, which a lost clone is cloned from again.
 	Skills     string
 	SkillsRepo string
-	// SkillsStart is the role to skill map the lane took with Skills, as
-	// JSON: the pack skill a run in each role starts with. "" is a lane from
+	// SkillsStart is the start context to skill map the lane took with
+	// Skills, as JSON: the pack skill a run in each start context starts with. "" is a lane from
 	// before starting skills, or one with no pack.
 	SkillsStart string
 	// FirstCheck is pass or fail: how the lane's checks went the first time
