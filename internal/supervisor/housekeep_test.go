@@ -1,8 +1,10 @@
 package supervisor
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -387,11 +389,24 @@ func TestHousekeepPrunesDaily(t *testing.T) {
 	}
 	e.clk.Add(10 * testDay)
 	first := hooks()
+	// Two days old, inside the default three-day window.
+	recent, _, err := store.InsertEvent(db, e.clk.Now()-2*testDay, store.NewEvent{Source: "hook", Type: "hook.activity",
+		LaneID: "lprune", RunID: r.ID, DedupKey: "hook:prune:recent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE events SET status = 'done' WHERE id = ?`, recent); err != nil {
+		t.Fatal(err)
+	}
+	hooks() // so recent isn't the newest row
 	if err := e.sv.housekeep(); err != nil {
 		t.Fatal(err)
 	}
 	if there(first) {
 		t.Fatal("an old hook event of an exited run wasn't pruned")
+	}
+	if !there(recent) {
+		t.Fatal("a hook event inside the window was pruned")
 	}
 	second := hooks()
 	e.clk.Add(PruneEvery - 1)
@@ -416,5 +431,57 @@ func TestHousekeepPrunesDaily(t *testing.T) {
 	}
 	if !there(third) {
 		t.Fatal("pruned with KeepEvents set")
+	}
+}
+
+// A prune that fails doesn't fail the tick, so the heartbeat goes on, and
+// it's tried again after PruneRetry rather than on every tick.
+func TestHousekeepPruneFailure(t *testing.T) {
+	var logs bytes.Buffer
+	e := newEnv(t, hooked, func(c *Config) { c.Log = log.New(&logs, "", 0) })
+	db := e.sv.S.DB
+	if _, err := db.Exec(`CREATE TRIGGER no_prune BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'disk on fire'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertLane(db, &store.Lane{ID: "lprune", Pack: "dev", State: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	r := &store.Run{LaneID: "lprune", Incarnation: 1, Token: "prune-tok", Phase: store.PhaseExited}
+	if err := store.InsertRun(db, r); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		id, _, err := store.InsertEvent(db, 0, store.NewEvent{Source: "hook", Type: "hook.activity",
+			LaneID: "lprune", RunID: r.ID, DedupKey: fmt.Sprint("hook:prune:", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE events SET status = 'done' WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.clk.Add(10 * testDay)
+	if err := e.sv.Tick(); err != nil {
+		t.Fatalf("a failed prune failed the tick: %v", err)
+	}
+	if e.sv.beatAt != e.clk.Now() {
+		t.Fatalf("the heartbeat is at %d, want %d", e.sv.beatAt, e.clk.Now())
+	}
+	if !strings.Contains(logs.String(), "disk on fire") {
+		t.Fatalf("the failure wasn't logged:\n%s", logs.String())
+	}
+	if e.sv.pruneNext != e.clk.Now()+PruneRetry {
+		t.Fatalf("next prune at %d, want %d", e.sv.pruneNext, e.clk.Now()+PruneRetry)
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_prune`); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Add(PruneRetry)
+	if err := e.sv.housekeep(); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE run_id = ?`, r.ID).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("%d events left after the retry, want the newest only: %v", left, err)
 	}
 }

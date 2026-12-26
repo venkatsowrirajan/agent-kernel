@@ -66,19 +66,14 @@ func (f *pruneFixture) timer(t *testing.T, now int64, lane string, run int64) in
 	if err := f.s.DB.QueryRow(`SELECT id FROM timers WHERE dedup_key = ?`, key).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	f.done(t)
+	// Handled, as the supervisor would.
+	if _, err := f.s.DB.Exec(`UPDATE events SET status = 'done' WHERE dedup_key = ?`, fmt.Sprint("timer:", id)); err != nil {
+		t.Fatal(err)
+	}
 	return id
 }
 
 func (f *pruneFixture) next() int { f.n++; return f.n }
-
-// done marks every timer event done, as the supervisor would.
-func (f *pruneFixture) done(t *testing.T) {
-	t.Helper()
-	if _, err := f.s.DB.Exec(`UPDATE events SET status = 'done' WHERE source = 'timer' AND status = 'pending'`); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func (f *pruneFixture) ids(t *testing.T, table string) []int64 {
 	t.Helper()
@@ -125,9 +120,14 @@ func TestPruneRows(t *testing.T) {
 	}
 	liveTimer := f.timer(t, old, "open", f.live)
 	recentTimer := f.timer(t, recent, "open", f.exited)
-	deadEventTimer := f.timer(t, old, "open", f.exited)
-	if _, err := f.s.DB.Exec(`UPDATE events SET status = 'dead' WHERE dedup_key = ?`, fmt.Sprint("timer:", deadEventTimer)); err != nil {
-		t.Fatal(err)
+	// A timer whose event isn't done yet stays, whatever that event's status.
+	var unhandled []int64
+	for _, status := range []string{"pending", "claimed", "dead"} {
+		id := f.timer(t, old, "open", f.exited)
+		if _, err := f.s.DB.Exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, status, fmt.Sprint("timer:", id)); err != nil {
+			t.Fatal(err)
+		}
+		unhandled = append(unhandled, id)
 	}
 	if err := ArmTimer(f.s.DB, old, NewTimer{FireAt: now + day, Type: "x", LaneID: "open", RunID: f.exited, DedupKey: "pending"}); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestPruneRows(t *testing.T) {
 	if slices.Contains(timers, firedGone) || slices.Contains(timers, cancelledGone) {
 		t.Errorf("finished timers past the window stayed: %v", timers)
 	}
-	for _, id := range []int64{liveTimer, recentTimer, deadEventTimer, pendingTimer, maxTimer} {
+	for _, id := range append(unhandled, liveTimer, recentTimer, pendingTimer, maxTimer) {
 		if !slices.Contains(timers, id) {
 			t.Errorf("timer %d was pruned", id)
 		}

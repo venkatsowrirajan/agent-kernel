@@ -16,6 +16,9 @@ const UnmergedEvery = 60 * 60
 // prune is on the supervisor's first tick.
 const PruneEvery = 24 * 60 * 60
 
+// PruneRetry is seconds before a prune that failed is tried again.
+const PruneRetry = 60 * 60
+
 // housekeep queues the cleanup of lanes whose PR closed without merging
 // long enough ago, and prunes old events and timers, each when it's due.
 func (sv *Supervisor) housekeep() error {
@@ -27,10 +30,13 @@ func (sv *Supervisor) housekeep() error {
 		sv.unmergedNext = now + UnmergedEvery
 	}
 	if now >= sv.pruneNext && !sv.cfg.Keep.KeepEvents {
-		if err := sv.pruneRows(now); err != nil {
-			return err
-		}
+		// A prune that fails is tried again in an hour. It doesn't fail the
+		// tick, since nothing else waits on it.
 		sv.pruneNext = now + PruneEvery
+		if err := sv.pruneRows(now); err != nil {
+			sv.logf("pruning old events and timers, trying again in an hour: %v", err)
+			sv.pruneNext = now + PruneRetry
+		}
 	}
 	return nil
 }
