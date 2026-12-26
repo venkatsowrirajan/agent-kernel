@@ -46,7 +46,7 @@ type View struct {
 	Write  bool  // whether memory actions can write
 }
 
-// Tick is what the status strip says of the supervisor.
+// Tick is what the status panel says of the supervisor.
 type Tick struct {
 	State string // "", "late", "stuck", "none" (no supervisor) or "unknown"
 	Text  string // before the age
@@ -63,21 +63,32 @@ func (v View) Tick() Tick {
 	}
 	switch st := tickState(hb); {
 	case !v.Leader && hb == nil:
-		return Tick{State: "none", Text: "no supervisor"}
+		return Tick{State: "none", Text: "No supervisor"}
 	case !v.Leader:
-		return Tick{State: "none", Text: "no supervisor · last tick ", At: hb.LastTick, After: " ago"}
+		return Tick{State: "none", Text: "No supervisor · last tick ", At: hb.LastTick, After: " ago"}
 	case hb == nil:
-		return Tick{State: "unknown", Text: "supervisor · last tick unknown"}
+		return Tick{State: "unknown", Text: "Supervisor · last tick unknown"}
 	case st == "stuck" && !hb.Ticked:
 		// A first tick that runs past the limit reads stuck too.
-		return Tick{State: st, Text: "supervisor stuck · started ", At: hb.LastTick, After: " ago, no tick yet"}
+		return Tick{State: st, Text: "Supervisor stuck · started ", At: hb.LastTick, After: " ago, no tick yet"}
 	case st == "stuck":
-		return Tick{State: st, Text: "supervisor stuck · last tick ", At: hb.LastTick, After: " ago"}
+		return Tick{State: st, Text: "Supervisor stuck · last tick ", At: hb.LastTick, After: " ago"}
 	case !hb.Ticked:
-		return Tick{State: st, Text: "supervisor · started ", At: hb.LastTick, After: " ago, no tick yet"}
+		return Tick{State: st, Text: "Supervisor · started ", At: hb.LastTick, After: " ago, no tick yet"}
 	default:
-		return Tick{State: st, Text: "supervisor · last tick ", At: hb.LastTick, After: " ago"}
+		return Tick{State: st, Text: "Supervisor · last tick ", At: hb.LastTick, After: " ago"}
 	}
+}
+
+// DotState is the header dot's state as the server renders it: "warn" when
+// the supervisor is late, stuck or not running, else "live". The page
+// script then shows the worse of this and the stream's state.
+func (v View) DotState() string {
+	switch v.Tick().State {
+	case "late", "stuck", "none":
+		return "warn"
+	}
+	return "live"
 }
 
 // tickState is "" for a heartbeat in time, "late" past half of StuckAfter

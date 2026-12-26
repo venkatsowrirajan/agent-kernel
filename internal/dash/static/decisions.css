@@ -1,0 +1,85 @@
+/* ak dash: the Decisions tab's rules, as they were in dash.css before the
+   v2 shell. They stay until Decisions moves to v2 cards. Colours name the
+   alias tokens dash.css maps onto v2's, so the page reads in both themes. */
+.toolbar .fold{display:inline-flex;gap:8px;flex-wrap:wrap}
+.empty{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.empty p{margin:0 0 4px}
+/* Decision groups and the card grid: one column on a phone, two above, three from 1300 px */
+.group{margin-bottom:22px}
+.group>h2{font-size:16px;margin:4px 0 2px;display:flex;align-items:center;gap:4px}
+.group>div>.small{margin:0 0 10px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+
+/* Cards fold to a summary: the kind and one risk mark, the title as the toggle, then lane, repo and PR with one button */
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.card.blocking{border-left:4px solid var(--bad)}
+.card:target{outline:3px solid var(--accent);outline-offset:2px}
+.kind{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.card.blocking .kind{color:var(--bad)}
+.title{font-weight:650;font-size:16px;margin:2px 0;line-height:1.3;overflow-wrap:anywhere}
+.meta{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.meta a{display:inline-block;line-height:44px;white-space:nowrap}
+.lid{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.read{white-space:nowrap}
+.read.stale{color:var(--warn);font-weight:600}
+.dc .sum{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;cursor:pointer}
+.dc .sum .title{grid-column:1/-1;margin:0}
+.dc .sum .go{justify-self:end}
+.dc .detail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
+.bar.risk{font-size:13px;justify-self:end;white-space:nowrap}
+button.tog,button.gtog{width:100%;justify-content:flex-start;gap:6px;padding:0;border:0;background:none;text-align:left;color:var(--ink);font:inherit;font-weight:650;line-height:1.3}
+button.tog::before,button.gtog::before{content:"▸";content:"▸" / "";color:var(--mute)}
+button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾";content:"▾" / ""}
+button.tog:focus-visible,button.gtog:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.group>h2 button.gtog{font-size:16px;width:auto}
+
+/* Bars: three segments, the word and a reason in ink */
+.bars{display:flex;gap:6px 18px;margin:10px 0 6px;flex-wrap:wrap}
+.bar{display:flex;align-items:baseline;gap:6px;font-size:14px;color:var(--ink);flex-wrap:wrap;min-width:0}
+.bar>.lbl{color:var(--mute);font-size:13px}
+.bar b{font-weight:650}
+.bar.flat{color:var(--mute)}
+.seg{display:inline-flex;gap:2px;align-self:center}
+.seg i{width:16px;height:8px;border-radius:2px;border:1px solid var(--ctl);background:var(--card)}
+.seg.lo i:nth-child(1){background:var(--ink);border-color:var(--ink)}
+.seg.md i:nth-child(-n+2){background:var(--caution);border-color:var(--caution)}
+.seg.hi i{background:var(--caution);border-color:var(--caution)}
+.seg.c-lo i:nth-child(1){background:var(--caution);border-color:var(--caution)}
+.seg.c-md i:nth-child(-n+2){background:var(--ink);border-color:var(--ink)}
+.seg.c-hi i{background:var(--lo);border-color:var(--lo)}
+.seg.unk i{background:repeating-linear-gradient(45deg,var(--ctl) 0 2px,var(--card) 2px 4px)}
+.bars.every{margin:6px 0 10px;padding:6px 10px;background:var(--quote);border-radius:8px}
+.bars.every>.lbl{font-size:13px;color:var(--mute);width:100%}
+
+/* Worker, reviewer and forge text: always quoted and labelled */
+.lead{margin:8px 0 0;font-size:14px}
+blockquote.untrusted{margin:8px 0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--ctl);border-radius:4px;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere}
+blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px;white-space:normal}
+.opt blockquote.untrusted{margin:0}
+
+/* A worker's options, numbered, never pre-selected */
+ol.wopts{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;white-space:normal}
+.wopt{display:flex;gap:10px;align-items:center;min-height:44px;border:1px solid var(--ctl);border-radius:8px;padding:8px 10px;background:var(--card)}
+.num{font-weight:700;color:var(--mute);font-size:13px}
+
+/* Kernel options: label and bars, with a link on the right */
+.opts{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:8px}
+.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.opt>.body{flex:1 1 260px;min-width:0}
+.opt .bars{margin:4px 0 0}
+.opt.rec{border-color:var(--accent);background:var(--hover)}
+.badge{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+.badge.rec{background:var(--accent-fill);color:var(--on-accent)}
+.badge.src{background:var(--grey-bg);color:var(--ink);font-weight:600}
+
+/* The merge rule's facts */
+ul.facts{list-style:none;margin:6px 0;padding:0;font-size:14px}
+ul.facts li{padding:1px 0}
+span.ok{color:var(--ok);font-weight:600}
+span.no{color:var(--ink);font-weight:700}
+
+@media (min-width:861px){
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .meta a{display:inline;line-height:inherit}
+}
+@media (min-width:1300px){main.deck,main.deck+footer{max-width:1440px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -172,7 +173,7 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	// Red only for blocking: the tab's red count is the first group's size.
 	if !strings.Contains(body, `<span class="count">2<span class="sr"> blocking a lane`) ||
-		!strings.Contains(body, `<span class="count quiet">6<span class="sr"> more waiting`) {
+		!strings.Contains(body, `<span class="count calm">6<span class="sr"> more waiting`) {
 		t.Errorf("tab counts:\n%s", body[:strings.Index(body, "</nav>")])
 	}
 	if n := strings.Count(body, `class="card dc blocking"`); n != 2 {
@@ -235,7 +236,7 @@ func TestDecisionsPage(t *testing.T) {
 		t.Error("a card starts open with two blocking cards")
 	}
 	for _, want := range []string{"Workers run unsandboxed, as your OS user with your credentials.",
-		`id="offline" hidden`, "supervisor · last tick unknown"} {
+		`id="offline" hidden`, "Supervisor · last tick unknown"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -339,8 +340,10 @@ func TestDecisionsBanners(t *testing.T) {
 	}
 	r.srv.live.snap = snap
 	body := r.page("/")
-	for _, want := range []string{`<div class="banner warn"><b>No supervisor runs.</b> You see the state it left`,
-		`id="tick" data-live data-state="none"`, "no supervisor · last tick <span"} {
+	for _, want := range []string{`<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> You see the state it left`,
+		`Lane actions queue until one starts. <a href="/admin#supervisor">Supervisor</a>`,
+		`<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span>No supervisor · last tick <span`,
+		`<span class="dot warn" id="dot">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no supervisor: lacks %q", want)
 		}
@@ -352,7 +355,7 @@ func TestDecisionsBanners(t *testing.T) {
 
 	r.srv.setErr(&store.SchemaGenError{Have: 1, Want: store.SchemaGen})
 	body = r.page("/")
-	if !strings.Contains(body, `<div class="banner off"><b>Lane and memory buttons are off.</b> ak.db is from an older ak`) ||
+	if !strings.Contains(body, `<div class="banner off"><div class="wrap"><b>Lane and memory buttons are off.</b> ak.db is from an older ak`) ||
 		strings.Contains(body, `<p class="notice">`) {
 		t.Errorf("schema banner:\n%s", body)
 	}
@@ -388,16 +391,16 @@ func TestOnlyBlockingCardStartsOpen(t *testing.T) {
 	}
 }
 
-// The status strip's busy count is live even before the first snapshot, so
+// The status panel's busy count is live even before the first snapshot, so
 // a refetch has an element to swap it into.
 func TestBusyBeforeFirstSnapshot(t *testing.T) {
 	r := newRig(t)
 	body := r.page("/")
-	if !strings.Contains(body, `<span class="st hide-sm" id="busy" data-live></span>`) {
+	if !strings.Contains(body, `<li class="plain" id="busy" data-live></li>`) {
 		t.Errorf("no empty busy element before the first snapshot:\n%s", body)
 	}
 	r.srv.live.snap = &Snapshot{Now: now, Busy: 2}
-	if body := r.page("/"); !strings.Contains(body, `id="busy" data-live>2 lanes moving</span>`) {
+	if body := r.page("/"); !strings.Contains(body, `id="busy" data-live>2 lanes moving</li>`) {
 		t.Errorf("busy count:\n%s", body)
 	}
 }
@@ -559,4 +562,105 @@ func closeAt(s, name string) int {
 		}
 	}
 	return len(s)
+}
+
+// Every tab carries the v2 shell: the brand, the live dot whose panel holds
+// the stream, the tick and the lanes moving, the tabs, the footer with the
+// boundary line and the host warning, and the captain placeholder. The
+// boundary line sits only in the footer.
+func TestShellOnEveryTab(t *testing.T) {
+	r := pageRig(t, snapOf(boardCases()))
+	r.leader.Store(true)
+	r.srv.Poll()
+	for _, tab := range tabs {
+		body := r.page(tab.Path)
+		for _, want := range []string{`<body class="has-rail"`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
+			`<header class="top">`, `<span class="logo" aria-hidden="true">ak</span>agent-kernel</span>`,
+			`<details class="live"><summary><span class="dot pulse" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
+			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
+			`<li id="tick" data-live`, `<li class="plain" id="busy" data-live>`,
+			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
+			"<footer>\n<p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>\n" +
+				"<p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>\n</footer>",
+			`<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", tab.Path, want)
+			}
+		}
+		if n := strings.Count(body, "Workers run unsandboxed"); n != 1 {
+			t.Errorf("%s says the boundary line %d times, want once in the footer", tab.Path, n)
+		}
+		// The rail is inert: no control inside it.
+		rail := body[strings.Index(body, `<aside class="captain"`):]
+		rail = rail[:strings.Index(rail, "</aside>")]
+		for _, tag := range []string{"<a ", "<button", "<input", "<details"} {
+			if strings.Contains(rail, tag) {
+				t.Errorf("%s: the captain placeholder holds %s", tab.Path, tag)
+			}
+		}
+	}
+	for _, p := range []string{"/login?t=x", "/nope-with-no-cookie"} {
+		w := r.do(req{method: "GET", path: p, cookie: "-"})
+		if body := w.Body.String(); !strings.Contains(body, "<footer>") || strings.Contains(body, `class="captain"`) {
+			t.Errorf("GET %s: the footer without the rail:\n%s", p, body)
+		}
+	}
+}
+
+// The dot panel says the supervisor's state in each tick state, and the
+// server renders the header dot amber for late, stuck and no supervisor.
+func TestDotPanel(t *testing.T) {
+	hb := func(age int64, ticked, stuck bool) *supervisor.Heartbeat {
+		return &supervisor.Heartbeat{LastTick: now - age, Ticked: ticked, AgeSeconds: age, Limit: 60, Stuck: stuck}
+	}
+	for _, c := range []struct {
+		name   string
+		leader bool
+		hb     *supervisor.Heartbeat
+		tick   string
+		dot    string
+	}{
+		{"in time", true, hb(2, true, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · last tick <span class="age" data-at="99998">2s</span> ago</span></li>`, "pulse"},
+		{"late", true, hb(31, true, false), `<li id="tick" data-live data-state="late" class="warn"><span class="dot warn"></span><span>Supervisor · last tick <span class="age" data-at="99969">31s</span> ago</span></li>`, "warn"},
+		{"stuck", true, hb(180, true, true), `<li id="tick" data-live data-state="stuck" class="warn"><span class="dot warn"></span><span>Supervisor stuck · last tick <span class="age" data-at="99820">3m</span> ago</span></li>`, "warn"},
+		{"first tick", true, hb(8, false, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · started <span class="age" data-at="99992">8s</span> ago, no tick yet</span></li>`, "pulse"},
+		{"no heartbeat", true, nil, `<li id="tick" data-live data-state="unknown"><span class="dot off"></span><span>Supervisor · last tick unknown</span></li>`, "pulse"},
+		{"no supervisor", false, hb(540, true, true), `<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span>No supervisor · last tick <span class="age" data-at="99460">9m</span> ago</span></li>`, "warn"},
+	} {
+		r := pageRig(t, &Snapshot{Now: now, Heartbeat: c.hb, Busy: 3})
+		r.clock = time.Unix(now, 0)
+		r.leader.Store(c.leader)
+		r.srv.Poll()
+		body := r.page("/")
+		for _, want := range []string{c.tick, `<span class="dot ` + c.dot + `" id="dot">`, `<li class="plain" id="busy" data-live>3 lanes moving</li>`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: the panel lacks %s", c.name, want)
+			}
+		}
+	}
+}
+
+// The Decisions tab shows its red count only with blocking cards and its
+// grey count only with others.
+func TestTabCountsOnlyWhenNonZero(t *testing.T) {
+	d := func(g string) Decision { return Decision{Key: "k" + g, Group: g} }
+	for _, c := range []struct {
+		name string
+		ds   []Decision
+		tab  string
+	}{
+		{"none", nil, `<a href="/" aria-current="page">Decisions</a>`},
+		{"blocking only", []Decision{d(GroupBlocking)},
+			`<a href="/" aria-current="page">Decisions<span class="count">1<span class="sr"> blocking a lane</span></span></a>`},
+		{"others only", []Decision{d(GroupReady), d(GroupHousekeeping)},
+			`<a href="/" aria-current="page">Decisions<span class="count calm">2<span class="sr"> more waiting</span></span></a>`},
+		{"both", []Decision{d(GroupBlocking), d(GroupHousekeeping)},
+			`<a href="/" aria-current="page">Decisions<span class="count">1<span class="sr"> blocking a lane</span></span><span class="count calm">1<span class="sr"> more waiting</span></span></a>`},
+	} {
+		r := pageRig(t, &Snapshot{Now: now, Decisions: c.ds})
+		if body := r.page("/"); !strings.Contains(body, c.tab) {
+			t.Errorf("%s: tab reads\n%s", c.name, body[strings.Index(body, `<nav class="tabs"`):strings.Index(body, "</nav>")])
+		}
+	}
 }

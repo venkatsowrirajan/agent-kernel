@@ -87,12 +87,15 @@ func inlineCode(html string) string {
 // Small screens have no hover, so no :hover rule may show or hide a
 // control.
 func TestCSSHoverShowsNothing(t *testing.T) {
-	css, err := fs.ReadFile(assets, "static/dash.css")
-	if err != nil {
-		t.Fatal(err)
+	files, err := fs.Glob(assets, "static/*.css")
+	if err != nil || len(files) < 5 {
+		t.Fatalf("stylesheets %v: %v", files, err)
 	}
-	if bad := hoverToggles(string(css)); bad != "" {
-		t.Errorf("dash.css: %s changes display or visibility on hover", bad)
+	for _, f := range files {
+		css, _ := fs.ReadFile(assets, f)
+		if bad := hoverToggles(string(css)); bad != "" {
+			t.Errorf("%s: %s changes display or visibility on hover", f, bad)
+		}
 	}
 	if hoverToggles(`nav a:hover{display:block}`) == "" || hoverToggles(`a:hover{color:red}`) != "" {
 		t.Fatal("the lint misjudges a :hover rule")

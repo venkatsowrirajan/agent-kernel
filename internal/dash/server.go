@@ -156,7 +156,7 @@ func Listen(addr string) (net.Listener, error) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "+
-		"connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		"connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
@@ -191,6 +191,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") {
 			http.NotFound(w, r) // no directory listings
 			return
+		}
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			h.Set("Content-Type", "font/woff2") // Go's own type table lacks it
 		}
 		s.static.ServeHTTP(w, r)
 		return

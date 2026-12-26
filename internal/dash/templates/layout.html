@@ -3,27 +3,63 @@
 <title>agent-kernel · {{.Title}}</title><link rel="stylesheet" href="/static/dash.css">
 <script src="/static/dash.js" defer></script>{{block "more" .}}{{end}}</head>{{end}}
 
-{{define "shell"}}<header>
-<span class="brand">agent-kernel</span>
-<span class="status"><span class="st" id="stream"><span class="dot off"></span><span id="stream-w">not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span>
-{{- with .Tick}}<span class="st{{if eq .State "late" "stuck" "none"}} warn{{end}}" id="tick" data-live data-state="{{.State}}"><span class="dot{{if eq .State "unknown"}} off{{end}}"></span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span>{{end}}
-{{- /* busy always renders, so a refetch has an element to swap */}}<span class="st hide-sm" id="busy" data-live>{{with .Snap}}{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}{{end}}</span></span>
-<nav aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
-{{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if .Blocking}} <span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}} <span class="count quiet">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
+{{/* The icons, drawn by <use href="#i-…">. The sprite itself draws nothing. */}}
+{{define "sprite"}}<svg class="sprite" aria-hidden="true" focusable="false">
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+<symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3-3 3 3 3"/></symbol>
+<symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7"/><path d="M6 8.5c0 3 3 3.5 9.5 3.5"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h4"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="i-out" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/></symbol>
+<symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
+</svg>{{end}}
+
+{{define "shell"}}{{template "sprite"}}
+<header class="top">
+<span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
+<details class="live"><summary><span class="dot {{if eq .DotState "warn"}}warn{{else}}pulse{{end}}" id="dot"></span><span class="sr">Status. Open for details</span></summary>
+<ul class="panel">
+<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span></li>
+{{- with .Tick}}<li id="tick" data-live data-state="{{.State}}"{{if eq .State "late" "stuck" "none"}} class="warn"{{end}}><span class="dot{{if eq .State "unknown"}} off{{else if eq .State "late" "stuck" "none"}} warn{{end}}"></span><span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span></li>{{end}}
+{{- /* busy always renders, so a refetch has an element to swap */}}<li class="plain" id="busy" data-live>{{with .Snap}}{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}{{end}}</li>
+</ul></details>
+<nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
+{{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if .Blocking}}<span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}}<span class="count calm">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
 <span class="sr" role="status" id="announce"></span>
 </header>
-<div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
-<div class="banner off" id="offline" hidden><b>Offline.</b> The page lost the dashboard <span class="age" id="offline-age"></span> ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div>
-<div class="banner warn" id="stale" hidden>This page couldn't refresh. It keeps trying.</div>
+<div class="banner off" id="offline" hidden><div class="wrap"><b>Offline.</b> The page lost the dashboard <span class="age" id="offline-age"></span> ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div></div>
+<div class="banner warn" id="stale" hidden><div class="wrap">This page couldn't refresh. It keeps trying.</div></div>
 <div id="banners" data-live>
-{{- if .Schema}}<div class="banner off"><b>Lane and memory buttons are off.</b> {{.Schema}}</div>{{end}}
-{{- if not .Leader}}<div class="banner warn"><b>No supervisor runs.</b> {{with .Tick}}{{if .At}}You see the state it left <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago.{{else}}You see the last state it committed.{{end}}{{end}} Lane actions queue until one starts.</div>{{end}}
+{{- if .Schema}}<div class="banner off"><div class="wrap"><b>Lane and memory buttons are off.</b> {{.Schema}}</div></div>{{end}}
+{{- if not .Leader}}<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> {{with .Tick}}{{if .At}}You see the state it left <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago.{{else}}You see the last state it committed.{{end}}{{end}} Lane actions queue until one starts. <a href="/admin#supervisor">Supervisor</a></div></div>{{end}}
 </div>{{end}}
 
 {{define "state"}}{{if .Err}}<p class="notice">{{.Err}}</p>{{end}}
 {{- if and (not .Snap) (not .Err) (not .Schema)}}<p class="notice">Reading ak.db.</p>{{end}}{{end}}
 
-{{define "foot"}}<footer class="deck">ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</footer>{{end}}
+{{/* footer is the boundary line and the host warning, on every page. */}}
+{{define "footer"}}<footer>
+<p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
+<p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>
+</footer>{{end}}
+
+{{/* foot is a tab's footer and the captain placeholder, which does nothing yet. */}}
+{{define "foot"}}{{template "footer"}}
+<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>{{end}}
 
 {{define "bar"}}<span class="bar"><span class="lbl">{{.Name}}</span><span class="seg {{segs .Bar .Conf}}"><i></i><i></i><i></i></span><b>{{.Bar.Level}}</b> {{.Bar.Why}}</span>{{end}}
 

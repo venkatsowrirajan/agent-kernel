@@ -10,9 +10,9 @@
 // the page and swaps in each element marked data-live, matched by id. The
 // server escaped that HTML, and DOMParser runs no script.
 //
-// The status strip says whether the stream is live: reconnecting after 5
-// seconds with no ping, offline after 30, with the dark banner. Ages tick
-// from the timestamps the server rendered.
+// The header's live dot and its panel say whether the stream is live:
+// reconnecting after 5 seconds with no ping, offline after 30, with the
+// dark banner. Ages tick from the timestamps the server rendered.
 //
 // On Decisions it folds the cards. The page arrives with every card open
 // and every toggle hidden, so with scripts off nothing is folded and no
@@ -47,7 +47,7 @@
   }
 
   // A visually hidden status region announces state changes only, since
-  // the strip's ages change every second.
+  // the panel's ages change every second.
   var said = "";
   function announce(text) {
     if (text === said) return;
@@ -199,19 +199,21 @@
     });
   }
 
-  // ---- The stream and the status strip ----
+  // ---- The stream and the live dot ----
   var abort = null, reconnect = null, streamDelay = 1000;
   var lastPing = 0; // when the stream last sent anything, 0 before it ever did
   var wasOffline = false;
 
-  // status redraws the strip's stream part and the offline banner.
+  // status redraws the panel's stream line, the header dot and the offline
+  // banner. The dot shows the worse of the stream and the supervisor's tick:
+  // hollow offline, amber when either is degraded, else a pulsing green.
   function status() {
     var quiet = now() - (lastPing || applied);
     var st = $("stream"), word = $("stream-w"), tick = $("tick");
     var state = quiet > 30 ? "offline" : !lastPing && quiet <= 5 ? "connecting…" : quiet <= 5 ? "live" : "reconnecting…";
-    st.className = "st" + (state === "offline" ? " off" : state === "reconnecting…" ? " warn" : "");
-    st.firstChild.className = "dot" + (state === "connecting…" ? " off" : "");
-    word.textContent = state;
+    st.className = state === "offline" ? "off" : state === "reconnecting…" ? "warn" : "";
+    st.firstChild.className = "dot" + (state === "offline" || state === "connecting…" ? " off" : state === "reconnecting…" ? " warn" : "");
+    word.textContent = state.charAt(0).toUpperCase() + state.slice(1);
     var off = state === "offline";
     $("offline").hidden = !off;
     if (off) {
@@ -219,15 +221,17 @@
       // While offline the tick age isn't judged, since the page can't read it.
       if (tick && !tick.dataset.unjudged) {
         tick.dataset.unjudged = "1";
-        tick.className = "st";
+        tick.className = "";
         var dot = document.createElement("span");
         dot.className = "dot off";
-        tick.replaceChildren(dot, "supervisor · tick age not judged while offline");
+        tick.replaceChildren(dot, "Supervisor · tick age not judged while offline");
       }
     }
     if (wasOffline && !off) refetch(); // brings back the tick and everything else
     wasOffline = off;
     var ts = tick ? tick.dataset.state : "";
+    var late = ts === "late" || ts === "stuck" || ts === "none";
+    $("dot").className = "dot " + (off ? "off" : late || state === "reconnecting…" ? "warn" : "pulse");
     announce(off ? "offline, buttons off" : state === "reconnecting…" ? "reconnecting" : state !== "live" ? "" :
       ts === "stuck" ? "supervisor stuck" : ts === "none" ? "no supervisor" : "live");
   }
