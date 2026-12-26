@@ -755,7 +755,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	inc++
 	spec := adapter.LaunchSpec{LaneID: l.ID, Incarnation: inc, Token: randHex(16), Worktree: l.Worktree,
 		RunDir: sv.runDir(l.ID, inc), SessionName: fmt.Sprintf("ak-%s-%d", l.ID, inc), HarnessSessionID: newUUID(),
-		AKBin: sv.cfg.AKBin, AKHome: sv.cfg.Home}
+		AKBin: sv.cfg.AKBin, AKHome: sv.cfg.Home, Go: sv.cfg.Go}
 	pack, err := sv.laneSkills(sv.S.DB, l, a, inc)
 	if err != nil {
 		return false, err

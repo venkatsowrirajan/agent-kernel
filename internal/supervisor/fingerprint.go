@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
@@ -67,6 +68,7 @@ var FingerprintSettings = []Setting{
 	{Name: "AK_MAX_LIVE", Default: strconv.Itoa(DefaultMaxLive)},
 	GateSettings[0], GateSettings[1], GateSettings[2], GateSettings[3],
 	{Name: "AK_MAX_CHECKS", Default: strconv.Itoa(DefaultMaxChecks)},
+	{Name: goenv.PVar, Default: strconv.Itoa(goenv.DefaultP)},
 	{Name: "AK_NOTIFY_CMD", Hashed: true},
 	{Name: "AK_MODEL"}, {Name: "AK_COPILOT_MODEL"}, {Name: "AK_CLAUDE_MODEL"},
 	{Name: "AK_REASONING_EFFORT"}, {Name: "AK_COPILOT_REASONING_EFFORT"}, {Name: "AK_CLAUDE_REASONING_EFFORT"},

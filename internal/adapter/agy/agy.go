@@ -163,7 +163,7 @@ export AK_HOME=%s AK_LANE=%s AK_TOKEN=%s AK_BIN=%s AK_RUN_DIR=%s
 exec %s --prompt-interactive "$(cat %s)" --dangerously-skip-permissions
 `, s.LaneID, s.Incarnation, term.DropLine(),
 		term.UnsetScript(a.patterns()), run(term.EnvPipe), term.Shq(s.AKHome), term.Shq(s.LaneID), term.Shq(s.Token),
-		term.Shq(s.AKBin), term.Shq(s.RunDir), term.ScratchLine(s.Scratch), term.Shq(s.Worktree), term.Shq(a.bin()), run("prompt.md"))
+		term.Shq(s.AKBin), term.Shq(s.RunDir), term.ScratchLine(s.Scratch)+s.Go.Script(), term.Shq(s.Worktree), term.Shq(a.bin()), run("prompt.md"))
 }
 
 // Prepare writes the run's files and records trust for the worktree. A

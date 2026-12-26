@@ -32,6 +32,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
@@ -209,6 +210,7 @@ AK_REVIEW_REASONING_EFFORT (review effort override),
 AK_REVIEW_HARNESS, AK_REVIEW_MODEL (review defaults),
 AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
 server starts), AK_MAX_CHECKS (-max-checks' default, else 3, set the same way),
+AK_GO_P (-p for workers' and checks' go commands, else 4, 0 for none),
 AK_LAUNCH_MAX_LOAD, AK_LAUNCH_MIN_MEM_GB, AK_LAUNCH_MIN_DISK_GB,
 AK_LAUNCH_MAX_IOWAIT (below the cap, a queued lane waits while the 1-minute
 load average is above 0.8 per CPU, available memory is below 4 GiB, the
@@ -573,6 +575,10 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	if err != nil {
 		return err
 	}
+	goSet, err := goenv.FromEnv(os.Getenv, "/")
+	if err != nil {
+		return err
+	}
 	agyPass, _ := agy.PassPatterns(*passEnv)
 	copilotPass, _ := copilot.PassPatterns(*passEnv)
 
@@ -637,7 +643,7 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	harnesses = others
 	fp := flagFingerprint(fs, os.Getenv, h, self)
 	cfg := supervisor.Config{Home: h, AKBin: self, Backend: *backend, Adapter: primary, Fingerprint: &fp,
-		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, MaxChecks: *f.maxChecks, Gate: gate, AllowUnverified: *allow,
+		Harnesses: harnesses, Forge: devlane.GH{Bin: *gh}, MaxLive: *maxLive, MaxChecks: *f.maxChecks, Go: goSet, Gate: gate, AllowUnverified: *allow,
 		NotifyCmd: *notifyCmd, NotifyTimeout: *notifyTimeout, DeliverTimeout: *deliverTimeout,
 		PrepTimeout: *prepTimeout, Board: &session.Board{Socket: os.Getenv("AK_BOARD_SOCKET"), Private: homeTag(h)},
 		Herdr:       herdrBoard(h, bs),
@@ -2462,7 +2468,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 	_, cfg := envMaxLive()
 	_, checksErr := envMaxChecks()
 	_, err := housekeep.FromEnv(os.Getenv)
-	cfg = errors.Join(cfg, checksErr, err)
+	_, goErr := goenv.FromEnv(os.Getenv, "/")
+	cfg = errors.Join(cfg, checksErr, err, goErr)
 	if _, err := supervisor.GateFromEnv(os.Getenv); err != nil {
 		cfg = errors.Join(cfg, checksErr, err)
 	}

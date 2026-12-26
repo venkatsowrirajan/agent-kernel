@@ -691,6 +691,21 @@ func TestSuperviseMaxLiveEnv(t *testing.T) {
 	}
 }
 
+// A bad AK_GO_P fails supervise before the claude binary, and fails setup.
+func TestSuperviseGoPEnv(t *testing.T) {
+	env := []string{"AK_HOME=" + filepath.Join(t.TempDir(), "home"), "AK_CLAUDE=/nonexistent/claude"}
+	want := `AK_GO_P: want a whole number, 0 or more, got "-1"`
+	if _, stderr, code := ak(t, append(env, "AK_GO_P=-1"), "", "supervise"); code == 0 || !strings.Contains(stderr, want) {
+		t.Fatalf("supervise: exit %d, stderr %q", code, stderr)
+	}
+	if _, stderr, _ := ak(t, append(env, "AK_GO_P=0"), "", "supervise"); strings.Contains(stderr, "AK_GO_P") || !strings.Contains(stderr, "claude binary") {
+		t.Fatalf("AK_GO_P=0: %q", stderr)
+	}
+	if out, _, code := ak(t, append(env, "AK_GO_P=-1"), "", "doctor"); code == 0 || !strings.Contains(out, want) {
+		t.Fatalf("doctor: code %d\n%s", code, out)
+	}
+}
+
 // ak status says when no supervisor runs, since its lanes still read running.
 func TestStatusSupervisorLine(t *testing.T) {
 	out, _, code := ak(t, []string{"AK_HOME=" + t.TempDir()}, "", "status")

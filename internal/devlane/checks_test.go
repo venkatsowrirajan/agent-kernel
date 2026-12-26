@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -522,8 +523,12 @@ func TestTailBuffer(t *testing.T) {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// What the checks change, even a commit, is undone; ignored files stay.
+// What the checks change, even a commit, is undone; ignored files stay. The
+// checks' go commands get the lane's Go settings.
 func TestRunLaneChecksRestores(t *testing.T) {
+	t.Setenv("GOENV", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOMAXPROCS", "")
 	f := newFixture(t)
 	wt := f.worktree(t, "c")
 	commit(t, wt, ".gitignore", "cache/\n")
@@ -533,7 +538,8 @@ func TestRunLaneChecksRestores(t *testing.T) {
 		"mkdir -p cache && touch cache/x out.txt && echo changed > a.txt",
 		"git -c user.name=x -c user.email=x@x add -A && git -c user.name=x -c user.email=x@x commit -qm sneaky",
 		"git init -q nested",
-	}, "", log, time.Minute)
+		`echo "go: GOFLAGS=$GOFLAGS GOMAXPROCS=$GOMAXPROCS"`,
+	}, "", log, time.Minute, goenv.Settings{P: 4, Procs: 7})
 	if err != nil || !res.Passed {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -549,7 +555,8 @@ func TestRunLaneChecksRestores(t *testing.T) {
 	if !exists(filepath.Join(wt, "cache", "x")) {
 		t.Fatal("removed an ignored file")
 	}
-	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "the kernel reset the worktree to "+head) {
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "the kernel reset the worktree to "+head) ||
+		!strings.Contains(string(b), "go: GOFLAGS=-p=4 -mod=mod GOMAXPROCS=7\n") {
 		t.Fatalf("log:\n%s", b)
 	}
 }
