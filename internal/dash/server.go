@@ -212,6 +212,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if t.Page == "lanes" {
+		s.lanes(w, r, t)
+		return
+	}
 	s.render(w, t.Page, s.view(t))
 }
 

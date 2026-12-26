@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -58,7 +59,20 @@ func SaveForgePR(q Q, f *ForgePR) error {
 
 // OpenForgePRs is every record whose PR the poller still watches, by lane.
 func OpenForgePRs(q Q) (map[string]*ForgePR, error) {
-	rows, err := q.Query(`SELECT ` + forgeCols + ` FROM forge_prs WHERE finished = 0`)
+	return queryForgePRs(q, `WHERE finished = 0`)
+}
+
+// ForgePRsOf is the records of the given lanes, finished or not, by lane.
+func ForgePRsOf(q Q, laneIDs []string) (map[string]*ForgePR, error) {
+	ids, err := json.Marshal(laneIDs)
+	if err != nil {
+		return nil, err
+	}
+	return queryForgePRs(q, `WHERE lane_id IN (SELECT value FROM json_each(?))`, string(ids))
+}
+
+func queryForgePRs(q Q, where string, args ...any) (map[string]*ForgePR, error) {
+	rows, err := q.Query(`SELECT `+forgeCols+` FROM forge_prs `+where, args...)
 	if err != nil {
 		return nil, err
 	}

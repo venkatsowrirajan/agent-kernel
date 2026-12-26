@@ -313,50 +313,106 @@ func TestOwes(t *testing.T) {
 	at := func(s lane.State, busy string, wait bool) *supervisor.LaneView {
 		return view("x", s, func(v *supervisor.LaneView) {
 			if busy != "" {
-				v.Run = &store.Run{Phase: store.PhaseLive, Busy: busy, LastActivityAt: now, LastHookAt: now}
+				v.Run = &store.Run{Phase: store.PhaseLive, Busy: busy, LastActivityAt: now, LastHookAt: now - 6}
 				if wait {
-					v.Run.WaitUntil, v.Run.WaitReason = now+60, "ci"
+					v.Run.WaitUntil, v.Run.WaitReason = now+18*60, "ci"
 				}
 				v.Activity = supervisor.Activity(v.Run, now, stale)
 			}
 		})
 	}
-	green := []supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: at(lane.Done, "", false)}}
-	asks := at(lane.Parked, "", false)
-	asks.Questions = []store.Decision{{ID: 2}}
+	with := func(v *supervisor.LaneView, f func(*supervisor.LaneView)) *supervisor.LaneView { f(v); return v }
+	green := func(s lane.State) []supervisor.AttentionItem {
+		return []supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: at(s, "", false)}}
+	}
+	asks := with(at(lane.Parked, "", false), func(v *supervisor.LaneView) { v.Questions = []store.Decision{{ID: 2}} })
+	held := with(at(lane.Parked, "", false), func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.Questions = []store.Decision{{ID: 2, HeldUntil: now + 60}}
+	})
+	// A dead check result from the current run stalls a verifying lane, and
+	// a dead review-thread reply leaves a following lane working.
+	checked := &store.Event{ID: 1, LaneID: "x", RunID: 7, Type: "kernel.checked"}
+	stalled := with(at(lane.Verifying, "", false), func(v *supervisor.LaneView) { v.CurrentRunID = 7 })
+	reply := &store.Event{ID: 2, LaneID: "x", RunID: 7, Type: "kernel.thread_reply"}
+	following := with(at(lane.Following, "", false), func(v *supervisor.LaneView) { v.CurrentRunID = 7 })
+	dead := func(e *store.Event) []supervisor.AttentionItem {
+		return []supervisor.AttentionItem{{Kind: supervisor.AttnDead, Event: e}}
+	}
+	state := func(s lane.State, f func(*supervisor.LaneView)) *supervisor.LaneView {
+		return with(at(s, "", false), f)
+	}
 	cases := []struct {
 		name  string
 		v     *supervisor.LaneView
 		items []supervisor.AttentionItem
 		up    bool
-		who   string
+		pr    string
+		owe   Owe
 	}{
-		{"dead event", at(lane.Running, adapter.HookBusy, false),
-			[]supervisor.AttentionItem{{Kind: supervisor.AttnDead, Event: &store.Event{ID: 1, LaneID: "x"}}}, true, OwesYou},
-		{"question", asks, nil, false, OwesYou},
-		{"paused", at(lane.Parked, "", false), nil, true, OwesYou},
-		{"merge_ready", at(lane.Done, "", false), green, true, OwesYou},
-		{"merge_ready on a closed lane", at(lane.Closed, "", false), green, true, OwesYou},
-		{"followed lanes never get merge_ready", at(lane.Following, "", false), green, true, OwesForge},
-		{"busy", at(lane.Running, adapter.HookBusy, false), nil, true, OwesWorker},
-		{"declared wait", at(lane.Running, adapter.HookIdle, true), nil, true, OwesWorker},
-		{"idle", at(lane.Running, adapter.HookIdle, false), nil, true, OwesKernel},
-		{"busy without a supervisor", at(lane.Running, adapter.HookBusy, false), nil, false, OwesNobody},
-		{"queued", at(lane.Queued, "", false), nil, true, OwesKernel},
-		{"queued without a supervisor", at(lane.Queued, "", false), nil, false, OwesNobody},
-		{"verifying", at(lane.Verifying, "", false), nil, true, OwesKernel},
-		{"following", at(lane.Following, "", false), nil, false, OwesForge},
-		{"done", at(lane.Done, "", false), nil, true, OwesYou},
-		{"failed", at(lane.Failed, "", false), nil, true, OwesYou},
-		{"cancelled", at(lane.Cancelled, "", false), nil, true, OwesYou},
-		{"closed", at(lane.Closed, "", false), nil, true, OwesNobody},
+		{"a dead event that stalls the lane", stalled, dead(checked), true, "",
+			Owe{OwesYou, "dead event: the check result can't be applied"}},
+		{"a dead event that doesn't stall the lane names its usual party", following, dead(reply), true, "",
+			Owe{OwesForge, "waiting on the PR's CI, reviews or merge"}},
+		{"question", asks, nil, false, "", Owe{OwesYou, "open question"}},
+		{"a question the judge holds", held, nil, true, "", Owe{OwesKernel, "waiting on the judge"}},
+		{"a held question without a supervisor", held, nil, false, "", Owe{OwesNobody, NoSupervisor}},
+		{"paused", state(lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason = lane.ReasonPaused }), nil, true,
+			"", Owe{OwesYou, "you paused it"}},
+		{"parked as stale", state(lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason = lane.ReasonStale }), nil,
+			true, "", Owe{OwesYou, "parked as stale"}},
+		{"merge_ready", at(lane.Done, "", false), green(lane.Done), true, "", Owe{OwesYou, WhyMergeNoReview}},
+		{"merge_ready on a followed lane", at(lane.Following, "", false), green(lane.Following), true, "",
+			Owe{OwesYou, WhyMergeNoReview}},
+		{"busy", at(lane.Running, adapter.HookBusy, false), nil, true, "", Owe{OwesWorker, "busy · hook 6s ago"}},
+		{"declared wait", at(lane.Running, adapter.HookIdle, true), nil, true, "",
+			Owe{OwesWorker, "declared wait, 18m left"}},
+		{"idle", at(lane.Running, adapter.HookIdle, false), nil, true, "",
+			Owe{OwesKernel, "nudge or park as stale next · idle 6s"}},
+		{"busy without a supervisor", at(lane.Running, adapter.HookBusy, false), nil, false, "",
+			Owe{OwesNobody, NoSupervisor}},
+		{"queued", at(lane.Queued, "", false), nil, true, "", Owe{OwesKernel, "waiting for a worker slot"}},
+		{"queued without a supervisor", at(lane.Queued, "", false), nil, false, "", Owe{OwesNobody, NoSupervisor}},
+		{"checks", at(lane.Verifying, "", false), nil, true, "", Owe{OwesKernel, "running checks"}},
+		{"kernel review", state(lane.Verifying, func(v *supervisor.LaneView) { v.VerifyStep = "review" }), nil, true,
+			"", Owe{OwesKernel, "kernel review running"}},
+		{"following", at(lane.Following, "", false), nil, false, "",
+			Owe{OwesForge, "waiting on the PR's CI, reviews or merge"}},
+		{"done with its worktree", state(lane.Done, func(v *supervisor.LaneView) { v.WorktreeState = "present" }), nil,
+			true, "", Owe{OwesYou, "done, worktree still present"}},
+		{"done, its PR read as merged", at(lane.Done, "", false), nil, true, "MERGED",
+			Owe{OwesYou, "done, PR read as merged"}},
+		{"failed by the kernel", state(lane.Failed, func(v *supervisor.LaneView) { v.OutcomeReason = "checks failed 3 times" }),
+			nil, true, "", Owe{OwesYou, "the kernel stopped it: checks failed 3 times, retry or discard"}},
+		{"failed by the worker", state(lane.Failed, func(v *supervisor.LaneView) {
+			v.OutcomeReason, v.ReasonByWorker = "<b>gave up</b>", true
+		}), nil, true, "", Owe{OwesYou, "the worker failed it, retry or discard"}},
+		{"cancelled", state(lane.Cancelled, func(v *supervisor.LaneView) { v.WorktreeState = "present" }), nil, true, "",
+			Owe{OwesYou, "you cancelled it, the worktree stays"}},
+		{"closed after the merge", state(lane.Closed, func(v *supervisor.LaneView) { v.FollowEnd = "merged" }), nil,
+			true, "", Owe{OwesNobody, "closed after the merge"}},
+		{"closed", at(lane.Closed, "", false), nil, true, "", Owe{OwesNobody, "closed"}},
 		{"another lane's item", at(lane.Closed, "", false),
-			[]supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: view("y", lane.Done, nil)}}, true, OwesNobody},
+			[]supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: view("y", lane.Done, nil)}}, true, "",
+			Owe{OwesNobody, "closed"}},
 	}
 	for _, c := range cases {
-		o := Owes(c.v, c.items, c.up)
-		if o.Who != c.who || o.Why == "" || !c.up && o.Who == OwesNobody && o.Why != NoSupervisor {
-			t.Errorf("%s: %+v, want %s", c.name, o, c.who)
+		if o := Owes(c.v, c.items, c.up, now, c.pr); o != c.owe {
+			t.Errorf("%s: %+v, want %+v", c.name, o, c.owe)
+		}
+	}
+}
+
+// The merge wording never says ready to merge without the recommendation,
+// as (f) and (h) decided.
+func TestMergeWhy(t *testing.T) {
+	for _, c := range []struct {
+		rec, reviewed bool
+		want          string
+	}{{true, true, "PR ready to merge"}, {false, true, "PR green, see the merge facts"},
+		{false, false, "PR green, no PR review on this head"}} {
+		if got := mergeWhy(c.rec, c.reviewed); got != c.want {
+			t.Errorf("mergeWhy(%v, %v) = %q, want %q", c.rec, c.reviewed, got, c.want)
 		}
 	}
 }

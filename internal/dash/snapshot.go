@@ -33,6 +33,9 @@ type Snapshot struct {
 	Heartbeat *supervisor.Heartbeat
 	// Admin is the leader row, the outbox and dead thread replies' leads.
 	Admin adminRead
+	// PRs are the lanes' PR records, finished or not, by lane. The board
+	// places a lane by its latest PR read.
+	PRs map[string]*store.ForgePR
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -77,5 +80,14 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad}, nil
+	ids := make([]string, len(views))
+	for i := range views {
+		ids[i] = views[i].ID
+	}
+	prs, err := store.ForgePRsOf(q, ids)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
+		PRs: prs}, nil
 }
