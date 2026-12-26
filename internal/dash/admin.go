@@ -272,7 +272,7 @@ func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 	r := l.Run
 	lead, note := supervisor.SplitActivity(r, l.Activity)
 	w := WorkerRow{Lane: l.ID, Title: printable(l.Title), Agent: r.Adapter, Repo: repoName(l.Repo), Phase: r.Phase,
-		Age: since(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: Owes(l, s.Items, up)}
+		Age: since(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: s.owe(l, up)}
 	switch {
 	case r.LastHookAt == 0:
 		w.Busy = "no · no hook yet"

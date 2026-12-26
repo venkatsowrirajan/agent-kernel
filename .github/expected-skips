@@ -32,7 +32,3 @@ internal/supervisor TestKnownStuckItemRetires
 internal/supervisor TestKnownStuckNoSlotHoldsAtMostRule8
 internal/supervisor TestKnownTripwireNormalizes
 internal/worker TestKnownIdleConnDoesNotStallEnd
-
-# Waits on the dashboard's Owes change for a dead event that doesn't stall
-# its lane. Drop this line once that change is on main.
-internal/dash TestAdminWorkerOwesDeadThreadReply

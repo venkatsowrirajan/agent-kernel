@@ -58,7 +58,16 @@ func SaveForgePR(q Q, f *ForgePR) error {
 
 // OpenForgePRs is every record whose PR the poller still watches, by lane.
 func OpenForgePRs(q Q) (map[string]*ForgePR, error) {
-	rows, err := q.Query(`SELECT ` + forgeCols + ` FROM forge_prs WHERE finished = 0`)
+	return queryForgePRs(q, `WHERE finished = 0`)
+}
+
+// ForgePRsOf is the records of the given lanes, finished or not, by lane.
+func ForgePRsOf(q Q, laneIDs []string) (map[string]*ForgePR, error) {
+	return queryForgePRs(q, `WHERE lane_id `+inLanes, laneSet(laneIDs))
+}
+
+func queryForgePRs(q Q, where string, args ...any) (map[string]*ForgePR, error) {
+	rows, err := q.Query(`SELECT `+forgeCols+` FROM forge_prs `+where, args...)
 	if err != nil {
 		return nil, err
 	}

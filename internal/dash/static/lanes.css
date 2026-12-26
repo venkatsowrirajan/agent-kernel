@@ -1,0 +1,44 @@
+/* ak dash: the Lanes tab. Mobile first, like dash.css, with the same
+   641 px breakpoint. Rules for cards and chips that the Decisions tab
+   will also carry can fold into dash.css. */
+:root{--bad:#b42318;--badbg:#fdf0ef;--ctl:#8a93a3}
+main.wide{max-width:1560px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;overflow-wrap:anywhere}
+.card.blocking{border-left:4px solid var(--bad)}
+.lid{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.who{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:6px;text-transform:uppercase;letter-spacing:.04em;background:#eef0f4;color:var(--ink);border:1px solid var(--line)}
+.who.you{background:var(--ink);color:#fff;border-color:var(--ink)}
+.who.nobody{background:var(--card);color:var(--mute)}
+.read.stale{color:#7a5500}
+
+.fgroup{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:12px}
+a.chip{display:inline-flex;align-items:center;min-height:44px;border:1px solid var(--ctl);border-radius:22px;padding:0 12px;color:var(--ink);text-decoration:none;font-size:13px}
+a.chip[aria-current]{border-color:var(--accent);background:#e8edfd;color:var(--accent);font-weight:600}
+
+/* On a phone the columns stack into one list in reading order, with
+   Blocked on you first. */
+.board{display:flex;flex-direction:column}
+.col{min-width:0}
+.col>h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin:16px 2px 6px}
+.col.c-blocked>h2{color:var(--bad)}
+.col>h2 .count{background:var(--bad);color:#fff;border-radius:9px;padding:0 6px}
+.title{font-weight:600}
+.meta,.serves{font-size:13px;color:var(--mute)}
+.serves{border-top:1px dashed var(--ctl);margin-top:6px;padding-top:4px}
+.owes{font-size:13px;margin-top:6px}
+a.badge{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;padding:0 10px;border-radius:6px;font-size:13px;font-weight:700;text-decoration:none;background:var(--bad);color:#fff}
+a.badge.quiet{background:var(--card);color:var(--ink);border:1px solid var(--ctl)}
+details.folded{margin-top:18px}
+details>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.foldlist{list-style:none;padding:0;margin:0}
+.foldlist li{padding:4px 0;border-top:1px solid var(--line)}
+
+/* Wider screens lay the board out left to right in flow order, and it
+   scrolls sideways within itself below about 1300 px. */
+@media (min-width:641px){
+ .board{display:grid;grid-template-columns:repeat(8,minmax(150px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+ .board>.col{grid-row:1;background:#eef0f4;border-radius:12px;padding:8px}
+ .col>h2{font-size:12px;margin:2px 4px 8px}
+ .col.c-queued{grid-column:1}.col.c-running{grid-column:2}.col.c-checks{grid-column:3}.col.c-review{grid-column:4}
+ .col.c-blocked{grid-column:5;background:var(--badbg)}.col.c-stopped{grid-column:6}.col.c-propen{grid-column:7}.col.c-merged{grid-column:8}
+}

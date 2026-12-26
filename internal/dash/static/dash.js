@@ -169,7 +169,7 @@
     if (fetching) { again = true; return; }
     clearTimeout(retry);
     fetching = true;
-    fetch(location.pathname, { credentials: "same-origin" }).then(function (r) {
+    fetch(location.pathname + location.search, { credentials: "same-origin" }).then(function (r) {
       if (!r.ok) throw new Error("status " + r.status);
       return r.text();
     }).then(function (html) {

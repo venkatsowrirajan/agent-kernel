@@ -1,0 +1,36 @@
+{{define "owes"}}<span class="who{{if eq .Who "you"}} you{{else if eq .Who "nobody"}} nobody{{end}}">{{.Who}}</span>{{.Why}}{{end}}
+
+{{define "pr"}}{{with .PR}} · {{if .Failed}}<span class="read stale">PR read failed {{.Age}} ago</span>{{else}}PR {{if .State}}{{.State}}{{else}}not read{{end}} · <span class="read">read {{.Age}} ago</span>{{end}}{{end}}{{end}}
+
+{{define "lanecard"}}<div class="card{{if eq .Col "blocked"}} blocking{{end}}">
+<div class="title">{{.V.Title}}</div>
+<div class="meta"><span class="lid">{{.V.ID}}</span> · {{.V.Repo}} · {{.Agent}} · {{.Age}}{{if .Frozen}} when the supervisor stopped{{end}}{{template "pr" .}}</div>
+<div class="owes">{{template "owes" .Owe}}</div>
+{{range .Serves}}<div class="serves">{{if .ReviewOf}}Review{{else}}Judge{{end}} lane <span class="lid">{{.ID}}</span> · {{.State}}</div>{{end}}
+{{with .Badge}}<a class="badge{{if not .Blocking}} quiet{{end}}" href="/#{{.Key}}">{{if eq .N 1}}1 decision{{else}}{{.N}} decisions{{end}}</a>{{end}}</div>{{end}}
+
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
+{{template "shell" .}}
+<main id="main" data-live class="wide">
+<link rel="stylesheet" href="/static/lanes.css">
+<div class="toolbar"><h1>Lanes</h1>
+{{with .Board}}<div class="fgroup" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span>
+<a class="chip" href="?agent={{.Agent}}"{{if not .Repo}} aria-current="true"{{end}}>All</a>
+{{- range .Repos}}<a class="chip" href="?repo={{.}}&amp;agent={{$.Board.Agent}}"{{if eq . $.Board.Repo}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
+<div class="fgroup" role="group" aria-labelledby="f-agent"><span class="small" id="f-agent">Agent</span>
+<a class="chip" href="?repo={{.Repo}}"{{if not .Agent}} aria-current="true"{{end}}>All</a>
+{{- range .Agents}}<a class="chip" href="?repo={{$.Board.Repo}}&amp;agent={{.}}"{{if eq . $.Board.Agent}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>{{end}}
+</div>
+{{template "state" .}}
+{{with .Board}}<div class="board">
+{{range .Columns}}<section class="col c-{{.Key}}" aria-labelledby="h-{{.Key}}"><h2 id="h-{{.Key}}">{{.Name}} <span{{if and (eq .Key "blocked") .Cards}} class="count"{{end}}>{{len .Cards}}</span></h2>
+{{range .Cards}}{{template "lanecard" .}}{{else}}<p class="small">No lane here.</p>{{end}}
+</section>
+{{end}}</div>
+{{if .Folded}}<details class="folded"><summary>Other closed and done lanes ({{len .Folded}})</summary>
+<ul class="foldlist">{{range .Folded}}<li><span class="lid">{{.V.ID}}</span> {{.V.Title}} <span class="small">{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
+<p class="small">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
+</details>{{end}}{{end}}
+</main>
+{{template "foot"}}
+</body></html>{{end}}
