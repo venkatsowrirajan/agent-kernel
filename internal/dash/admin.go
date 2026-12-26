@@ -102,7 +102,7 @@ func ago(now, at int64) *Ago { return &Ago{at, span(now - at)} }
 // WorkerRow is one live run.
 type WorkerRow struct {
 	Lane, Title, Agent, Repo, Phase string
-	Age                             string
+	Age                             *Ago
 	Busy                            string // "busy · activity", "idle · idle" or "no · no hook yet"
 	Idle                            bool   // drawn amber
 	Hook                            *Ago   // nil when no hook came yet
@@ -206,12 +206,17 @@ func (v View) Admin() *Admin {
 		if e.Kind == "thread_reply" {
 			if ev, ok := dead[e.IdemKey]; ok {
 				r.Dead = ev.ID
-				if lead, _, ok := strings.Cut(s.Admin.ReplyFailed[ev.ID], ": "); ok {
+				lead, _, ok := strings.Cut(s.Admin.ReplyFailed[ev.ID], ": ")
+				switch {
+				case e.Status != "intent" && e.Status != "posted":
+					// The kernel retired it (skipped, superseded), so the
+					// lead no longer says what's left.
+				case ok:
 					// The lead says which step stopped, so it wins over the
 					// status, and the age reads after it.
 					r.State, r.Warn, r.After = replyState(lead)+" · not finished for ", true, ""
 					r.Ago = ago(s.Now, e.UpdatedAt)
-				} else {
+				default:
 					r.Error = printable(ev.LastError)
 				}
 			}
@@ -266,7 +271,7 @@ func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 	r := l.Run
 	lead, note := supervisor.SplitActivity(r, l.Activity)
 	w := WorkerRow{Lane: l.ID, Title: printable(l.Title), Agent: r.Adapter, Repo: repoName(l.Repo), Phase: r.Phase,
-		Age: span(s.Now - r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: Owes(l, s.Items, up)}
+		Age: ago(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: Owes(l, s.Items, up)}
 	switch {
 	case r.LastHookAt == 0:
 		w.Busy = "no · no hook yet"

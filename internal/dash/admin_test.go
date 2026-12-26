@@ -131,7 +131,7 @@ func TestAdminWorkers(t *testing.T) {
 	}
 	b := rows["lbusy"]
 	if b.Title != "Busy one" || b.Agent != "stub" || b.Busy != "busy · activity " ||
-		b.Hook == nil || b.Hook.Text != "6s" || b.Owe.Who != OwesWorker {
+		b.Hook == nil || b.Hook.Text != "6s" || b.Age == nil || b.Age.At != now-6 || b.Owe.Who != OwesWorker {
 		t.Errorf("busy row = %+v", b)
 	}
 	if i := rows["lidle"]; !i.Idle || i.Owe.Who != OwesKernel || i.Hook.Text != "12m" {
@@ -401,6 +401,9 @@ func TestAdminSmallScreens(t *testing.T) {
 			t.Errorf("%s doesn't wrap long text anywhere", rule)
 		}
 	}
+	if !strings.Contains(base, ".stack tr.head,.stack th{display:none}") {
+		t.Error("phones show each table's header row as an empty card")
+	}
 	if !strings.Contains(base, "table.stack{width:100%") || !strings.Contains(wide, "table-layout:fixed") {
 		t.Error("tables aren't held to the page's width")
 	}
@@ -452,7 +455,8 @@ func TestAdminReplyStates(t *testing.T) {
 		}
 		return e.ID
 	}
-	approved, plain, redriven := mk("K1"), mk("K2"), mk("K3")
+	approved, plain, redriven, retired := mk("K1"), mk("K2"), mk("K3"), mk("K4")
+	f.exec(`UPDATE effects SET status = 'skipped' WHERE id = ?`, retired)
 	event := func(key, status string) int64 {
 		id, _, err := store.InsertEvent(f.s.DB, now-50, store.NewEvent{Source: "kernel", Type: "kernel.thread_reply",
 			LaneID: l.ID, DedupKey: key})
@@ -463,7 +467,14 @@ func TestAdminReplyStates(t *testing.T) {
 		return id
 	}
 	appEv, plainEv, oldEv := event("K1:approved", "dead"), event("K2", "dead"), event("K3", "done")
-	for _, id := range []int64{appEv, oldEv} {
+	retiredEv := event("K4", "dead")
+	// event_dead shares the lane and event id, so only the action tells it
+	// from a pr_reply_failed row.
+	if err := store.Audit(f.s.DB, store.AuditRow{At: now + 1, Actor: "kernel", LaneID: l.ID, EventID: plainEv,
+		Action: "event_dead", Detail: "event went dead after 5 attempts: gh: 502"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{appEv, oldEv, retiredEv} {
 		if err := store.Audit(f.s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: l.ID, EventID: id,
 			Action: supervisor.AuditReplyFailed, Detail: "thread T not resolved: HTTP 502"}); err != nil {
 			t.Fatal(err)
@@ -486,6 +497,9 @@ func TestAdminReplyStates(t *testing.T) {
 	}
 	if r := rows[redriven]; r.Dead != 0 || r.Error != "" {
 		t.Errorf("redriven reply's row = %+v", r)
+	}
+	if r := rows[retired]; r.Dead != retiredEv || r.Warn || r.State != "skipped · " {
+		t.Errorf("a skipped reply with a dead event reads %+v, want skipped and not amber", r)
 	}
 	if page := renderAdmin(t, v); !strings.Contains(page, `<blockquote class="untrusted" data-who="error">gh: 502</blockquote></td>`) {
 		t.Error("the reply with no lead doesn't quote its event's error in the State cell")
@@ -547,5 +561,13 @@ func TestPrintable(t *testing.T) {
 	in := "a\x1b\u0085\u202e\u2067\u2028\u2029\n\tz é"
 	if got, want := printable(in), "a\u241b\ufffd\ufffd\ufffd\ufffd\ufffd\n\tz é"; got != want {
 		t.Errorf("printable(%q) = %q, want %q", in, got, want)
+	}
+}
+
+// A harness exit's screen is the worker's, though the kernel wrote the lead.
+func TestFailedReasonHarnessExit(t *testing.T) {
+	l := &supervisor.LaneView{Lane: store.Lane{OutcomeReason: "harness process exited; screen ends: rm -rf done"}}
+	if got := failedReason(l); got.Who != ByWorker || got.Kernel != "harness process exited" || got.Quote != "rm -rf done" {
+		t.Errorf("failedReason = %+v, want the screen quoted as the worker's", got)
 	}
 }
