@@ -307,6 +307,7 @@ func restartCmd(h string, wait time.Duration) error {
 	}
 	logPath := filepath.Join(h, "supervise.log")
 	deadline := time.Now().Add(wait)
+	gone := 0 // polls in a row that saw no process and no leader
 	for {
 		time.Sleep(200 * time.Millisecond)
 		r, err := readRestart(s.DB)
@@ -325,9 +326,15 @@ func restartCmd(h string, wait time.Duration) error {
 			return nil
 		}
 		// The lock is free for a moment while the new image starts and takes
-		// it again, so only a process that is gone has exited.
+		// it again, so only a process that is gone has exited. An exec from a
+		// thread other than the group leader also shows the leader as a
+		// zombie for a moment, so it must look gone on a few polls in a row.
 		if captain.Leader(h) == nil && !proc.Alive(o.PID, o.PIDStart) {
-			return fmt.Errorf("the supervisor (pid %d) exited during its restart: %s", o.PID, lastLines(logPath, 5))
+			if gone++; gone >= 3 {
+				return fmt.Errorf("the supervisor (pid %d) exited during its restart: %s", o.PID, lastLines(logPath, 5))
+			}
+		} else {
+			gone = 0
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("the supervisor (pid %d) did not restart within %v; see %s", o.PID, wait, logPath)
