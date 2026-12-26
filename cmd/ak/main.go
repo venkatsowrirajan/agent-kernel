@@ -1577,10 +1577,11 @@ func metrics(args []string) error {
 	}
 	defer s.Close()
 	svc := &captain.Service{S: s, Home: home(), CLI: true}
-	out, err := svc.MetricsText(*since, *by)
+	read := svc.MetricsText
 	if *asJSON {
-		out, err = svc.MetricsJSON(*since, *by)
+		read = svc.MetricsJSON
 	}
+	out, err := read(*since, *by)
 	if err != nil {
 		return err
 	}

@@ -119,7 +119,7 @@ func f(v float64) *float64 { return &v }
 
 func states(total [5]float64, visits [5]int, p50 [5]*float64) []StateTime {
 	var out []StateTime
-	for i, s := range LiveStates {
+	for i, s := range liveStates {
 		out = append(out, StateTime{State: s, TotalMinutes: total[i], Visits: visits[i], P50: p50[i]})
 	}
 	return out
@@ -127,7 +127,7 @@ func states(total [5]float64, visits [5]int, p50 [5]*float64) []StateTime {
 
 func stale(n [5]int) []StateCount {
 	var out []StateCount
-	for i, s := range LiveStates {
+	for i, s := range liveStates {
 		out = append(out, StateCount{State: s, Lanes: n[i]})
 	}
 	return out

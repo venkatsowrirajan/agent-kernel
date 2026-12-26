@@ -13,13 +13,13 @@ var MetricsBy = []string{"pack", "harness", "model", "effort"}
 // Unset is the group of lanes whose grouping field is empty.
 const Unset = "(unset)"
 
-// StaleAfter is how long a lane sits in one state, or a followed PR goes
+// staleAfter is how long a lane sits in one state, or a followed PR goes
 // without a good read, before Metrics calls it stale.
-const StaleAfter = 24 * 60 * 60
+const staleAfter = 24 * 60 * 60
 
-// LiveStates are the states a lane can sit in waiting on something, in the
+// liveStates are the states a lane can sit in waiting on something, in the
 // order Metrics reports them. The others end the lane until a captain acts.
-var LiveStates = []string{"queued", "running", "parked", "verifying", "following"}
+var liveStates = []string{"queued", "running", "parked", "verifying", "following"}
 
 // Metrics is how the kernel did between Since and Until, read from ak.db
 // alone. Staleness is as of Until, whatever the window.
@@ -67,7 +67,7 @@ type StateTime struct {
 	P50          *float64 `json:"p50_minutes"`
 }
 
-// Staleness counts lanes that have sat in a live state over StaleAfter, and
+// Staleness counts lanes that have sat in a live state over staleAfter, and
 // followed PRs whose last good forge read is older than that.
 type Staleness struct {
 	Lanes     []StateCount `json:"lanes"`
@@ -120,7 +120,7 @@ func LaneMetrics(q Q, now, since int64, by string) (*Metrics, error) {
 		return nil, err
 	}
 	acc := newMetricsAcc(by, keys)
-	for _, f := range []func(Q, *Metrics, *metricsAcc) error{velocity, statesAndStaleness, reliability, flake, concurrency} {
+	for _, f := range []func(Q, *Metrics, *metricsAcc) error{velocity, statesAndStaleness, unreadPRs, reliability, flake, concurrency} {
 		if err := f(q, m, acc); err != nil {
 			return nil, err
 		}
@@ -241,7 +241,7 @@ func (g *groupAcc) group(key string) MetricsGroup {
 		Merged: len(g.toMerge), ToMergeP50: percentile(g.toMerge, 50), ToMergeP90: percentile(g.toMerge, 90),
 		Rounds: g.rounds, RoundsPerMerge: per(g.rounds, len(g.toMerge))}
 	out := MetricsGroup{Key: key, Velocity: v, States: []StateTime{}, Stale: Staleness{Lanes: []StateCount{}, PRsUnread: g.prsUnread}}
-	for _, s := range LiveStates {
+	for _, s := range liveStates {
 		vs := g.stateVisits[s]
 		sort.Float64s(vs)
 		out.States = append(out.States, StateTime{State: s, TotalMinutes: minutes(g.stateTotal[s]), Visits: len(vs),
@@ -312,7 +312,8 @@ func velocity(q Q, m *Metrics, a *metricsAcc) error {
 
 // statesAndStaleness walks the audit history of each lane active in the
 // window or still live. A row's after is the state from its at until the
-// next row's, and a run of rows with one after is one visit.
+// next row's, and a run of rows with one after is one visit. A lane still in
+// its last visit's state past staleAfter is stale.
 func statesAndStaleness(q Q, m *Metrics, a *metricsAcc) error {
 	rows, err := q.Query(`SELECT x.lane_id, x.at, x.after, l.state FROM audit x JOIN lanes l ON l.id = x.lane_id
 		WHERE x.after != '' AND x.lane_id IN (SELECT lane_id FROM audit WHERE at >= ? AND lane_id != ''
@@ -323,7 +324,7 @@ func statesAndStaleness(q Q, m *Metrics, a *metricsAcc) error {
 	}
 	defer rows.Close()
 	live := map[string]bool{}
-	for _, s := range LiveStates {
+	for _, s := range liveStates {
 		live[s] = true
 	}
 	var lane, state, now string
@@ -339,7 +340,7 @@ func statesAndStaleness(q Q, m *Metrics, a *metricsAcc) error {
 		if ended && to >= m.Since && to <= m.Until {
 			g.stateVisits[state] = append(g.stateVisits[state], minutes(to-from))
 		}
-		if !ended && state == now && m.Until-from > StaleAfter {
+		if !ended && state == now && m.Until-from > staleAfter {
 			g.stale[state]++
 		}
 	}
@@ -362,11 +363,15 @@ func statesAndStaleness(q Q, m *Metrics, a *metricsAcc) error {
 		return err
 	}
 	visit(m.Until, false)
-	// A PR the poller still reads whose last good read is old. One it never
-	// read counts from when the poller first tried.
+	return nil
+}
+
+// unreadPRs counts followed PRs the poller still reads whose last good read
+// is old. One it never read counts from when the poller first tried.
+func unreadPRs(q Q, m *Metrics, a *metricsAcc) error {
 	pr, err := q.Query(`SELECT f.lane_id FROM forge_prs f JOIN lanes l ON l.id = f.lane_id
 		WHERE l.state = 'following' AND f.finished = 0 AND f.polled_at != 0
-			AND (CASE WHEN f.read_at != 0 THEN f.read_at ELSE f.polled_at END) < ?`, m.Until-StaleAfter)
+			AND (CASE WHEN f.read_at != 0 THEN f.read_at ELSE f.polled_at END) < ?`, m.Until-staleAfter)
 	if err != nil {
 		return err
 	}
