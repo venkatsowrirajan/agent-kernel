@@ -140,9 +140,12 @@ func laneKeys(q Q, by string) (map[string]string, error) {
 	case "pack", "harness":
 		col = "l." + by
 	case "model", "effort":
-		lane := map[string]string{"model": "l.model", "effort": "l.reasoning_effort"}[by]
+		own := "l.model"
+		if by == "effort" {
+			own = "l.reasoning_effort"
+		}
 		col = fmt.Sprintf(`coalesce((SELECT r.%s FROM runs r WHERE r.lane_id = l.id AND r.%s != ''
-			ORDER BY r.incarnation DESC LIMIT 1), %s)`, by, by, lane)
+			ORDER BY r.incarnation DESC LIMIT 1), %s)`, by, by, own)
 	default:
 		return nil, fmt.Errorf("can't group by %q; use one of %s", by, strings.Join(MetricsBy, ", "))
 	}
@@ -276,9 +279,9 @@ func velocity(q Q, m *Metrics, a *metricsAcc) error {
 	rows, err := q.Query(`SELECT l.id, l.created_at,
 		coalesce((SELECT min(at) FROM audit x WHERE x.lane_id = l.id AND x.action = 'follow'), 0),
 		coalesce((SELECT min(at) FROM audit x WHERE x.lane_id = l.id AND x.action = 'pr_merged'), 0),
-		(SELECT count(*) FROM audit x WHERE x.lane_id = l.id AND x.action = 'follow_up'),
-		EXISTS (SELECT 1 FROM audit x WHERE x.lane_id = l.id AND x.action = 'pr_adopted')
-		FROM lanes l WHERE l.id IN (SELECT lane_id FROM audit WHERE action IN ('follow', 'pr_merged') AND at >= ? AND at <= ?)`,
+		(SELECT count(*) FROM audit x WHERE x.lane_id = l.id AND x.action = 'follow_up')
+		FROM lanes l WHERE l.id IN (SELECT lane_id FROM audit WHERE action IN ('follow', 'pr_merged') AND at >= ? AND at <= ?)
+			AND NOT EXISTS (SELECT 1 FROM audit x WHERE x.lane_id = l.id AND x.action = 'pr_adopted')`,
 		m.Since, m.Until)
 	if err != nil {
 		return err
@@ -289,12 +292,8 @@ func velocity(q Q, m *Metrics, a *metricsAcc) error {
 		var id string
 		var created, opened, merged int64
 		var rounds int
-		var adopted bool
-		if err := rows.Scan(&id, &created, &opened, &merged, &rounds, &adopted); err != nil {
+		if err := rows.Scan(&id, &created, &opened, &merged, &rounds); err != nil {
 			return err
-		}
-		if adopted {
-			continue
 		}
 		g := a.lane(id)
 		if in(opened) {
