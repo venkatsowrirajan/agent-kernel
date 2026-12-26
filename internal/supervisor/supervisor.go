@@ -208,6 +208,8 @@ type Supervisor struct {
 
 	// unmergedNext is when housekeep next looks for closed-unmerged lanes.
 	unmergedNext int64
+	// pruneNext is when housekeep next prunes old events and timers.
+	pruneNext int64
 
 	checksMu sync.Mutex
 	checks   map[string]*checkJob // by lane id
@@ -263,8 +265,9 @@ type Supervisor struct {
 	// The forge poller's state, touched only by the tick (and Close after it).
 	forgeJobs        map[string]*forgeJob // PR reads running, by lane id
 	notificationJobs map[string]*notificationJob
-	forgeSkip        map[string]int64 // lanes whose repo has the poller off, until when
-	forgeHold        int64            // no reads before this, after a rate limit
+	loginJobs        map[string]*loginJob // gh's active login read, by host
+	forgeSkip        map[string]int64     // lanes whose repo has the poller off, until when
+	forgeHold        int64                // no reads before this, after a rate limit
 	forgeHoldFor     int64
 	forgeLogins      map[string]string // the login gh posts replies as, by host and repo account
 

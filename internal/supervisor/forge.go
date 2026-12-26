@@ -201,6 +201,10 @@ func (sv *Supervisor) stopForge() {
 		j.cancel()
 		<-j.done
 	}
+	for _, j := range sv.loginJobs {
+		j.cancel()
+		<-j.done
+	}
 	for _, job := range sv.forgeJobs {
 		job.cancel()
 		<-job.done

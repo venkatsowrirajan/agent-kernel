@@ -216,6 +216,24 @@ func SetMeta(q Q, key, value string) error {
 	return err
 }
 
+// MetaKeys lists the meta keys that start with prefix.
+func MetaKeys(q Q, prefix string) ([]string, error) {
+	rows, err := q.Query(`SELECT key FROM meta WHERE substr(key, 1, length(?)) = ? ORDER BY key`, prefix, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
 func ClearMeta(q Q, key string) error {
 	_, err := q.Exec(`DELETE FROM meta WHERE key = ?`, key)
 	return err

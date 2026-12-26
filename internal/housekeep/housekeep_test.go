@@ -95,6 +95,21 @@ func TestFromEnv(t *testing.T) {
 	if got := (Limits{}).WithDefaults(); got != Defaults {
 		t.Fatalf("%+v", got)
 	}
+	if l, err := FromEnv(func(k string) string { return map[string]string{EventRetentionEnv: "5"}[k] }); err != nil ||
+		l.EventRetentionDays != 5 || l.KeepEvents {
+		t.Fatalf("%+v: %v", l, err)
+	}
+	// 0 turns the prune off rather than taking the default.
+	if l, err := FromEnv(func(k string) string { return map[string]string{EventRetentionEnv: "0"}[k] }); err != nil ||
+		!l.KeepEvents || !l.WithDefaults().KeepEvents {
+		t.Fatalf("%+v: %v", l, err)
+	}
+	for _, bad := range []string{"-1", "3651", "two"} {
+		l, err := FromEnv(func(k string) string { return map[string]string{EventRetentionEnv: bad}[k] })
+		if err == nil || !strings.Contains(err.Error(), EventRetentionEnv) || l.EventRetentionDays != 3 || l.KeepEvents {
+			t.Fatalf("%s: %+v: %v", bad, l, err)
+		}
+	}
 }
 
 // Only a dir this user owns and no one else can write passes.

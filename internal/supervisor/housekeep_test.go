@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -341,5 +342,79 @@ func TestUnmergedGraceFingerprinted(t *testing.T) {
 		if got := f.Env[housekeep.UnmergedEnv]; got != want {
 			t.Errorf("%q: fingerprint has %q, want %q", val, got, want)
 		}
+	}
+}
+
+// housekeep prunes old hook events at most once a PruneEvery, and not at
+// all with KeepEvents set.
+func TestHousekeepPrunesDaily(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	db := e.sv.S.DB
+	if err := store.InsertLane(db, &store.Lane{ID: "lprune", Pack: "dev", State: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	r := &store.Run{LaneID: "lprune", Incarnation: 1, Token: "prune-tok", Phase: store.PhaseExited}
+	if err := store.InsertRun(db, r); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	// hooks adds an old done hook event of the exited run, then a newer
+	// event so the old one isn't the newest row, and returns the old one.
+	hooks := func() int64 {
+		t.Helper()
+		var ids [2]int64
+		for i := range ids {
+			n++
+			id, _, err := store.InsertEvent(db, 0, store.NewEvent{Source: "hook", Type: "hook.activity",
+				LaneID: "lprune", RunID: r.ID, DedupKey: fmt.Sprint("hook:prune:", n)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`UPDATE events SET status = 'done' WHERE id = ?`, id); err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = id
+		}
+		return ids[0]
+	}
+	there := func(id int64) bool {
+		t.Helper()
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM events WHERE id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	e.clk.Add(10 * testDay)
+	first := hooks()
+	if err := e.sv.housekeep(); err != nil {
+		t.Fatal(err)
+	}
+	if there(first) {
+		t.Fatal("an old hook event of an exited run wasn't pruned")
+	}
+	second := hooks()
+	e.clk.Add(PruneEvery - 1)
+	if err := e.sv.housekeep(); err != nil {
+		t.Fatal(err)
+	}
+	if !there(second) {
+		t.Fatal("pruned again within a day")
+	}
+	e.clk.Add(1)
+	if err := e.sv.housekeep(); err != nil {
+		t.Fatal(err)
+	}
+	if there(second) {
+		t.Fatal("no prune a day later")
+	}
+	e.sv.cfg.Keep.KeepEvents = true
+	third := hooks()
+	e.clk.Add(PruneEvery)
+	if err := e.sv.housekeep(); err != nil {
+		t.Fatal(err)
+	}
+	if !there(third) {
+		t.Fatal("pruned with KeepEvents set")
 	}
 }

@@ -17,20 +17,31 @@ type Limits struct {
 	// merging keeps its worktree before the kernel cleans it up through the
 	// usual guards.
 	UnmergedDays int
+	// EventRetentionDays is how long the kernel keeps the done hook events
+	// of exited runs, and the fired or cancelled timers of exited runs or
+	// closed lanes, before it deletes them.
+	EventRetentionDays int
+	// KeepEvents turns that delete off, so EventRetentionDays is unused.
+	KeepEvents bool
 }
 
 // Defaults are the limits when no variable sets them.
-var Defaults = Limits{UnmergedDays: 7}
+var Defaults = Limits{UnmergedDays: 7, EventRetentionDays: 3}
 
-// MaxUnmergedDays is the longest grace UnmergedEnv may set: ten years.
+// MaxUnmergedDays is the longest grace UnmergedEnv may set, and the
+// longest window EventRetentionEnv may set: ten years.
 const MaxUnmergedDays = 3650
 
 // UnmergedEnv sets Limits.UnmergedDays.
 const UnmergedEnv = "AK_UNMERGED_CLEANUP_DAYS"
 
+// EventRetentionEnv sets Limits.EventRetentionDays. 0 sets
+// Limits.KeepEvents instead.
+const EventRetentionEnv = "AK_EVENT_RETENTION_DAYS"
+
 // FromEnv is Defaults with each variable in getenv that is set put in. A
-// value that isn't a positive whole number is an error, and its default
-// stays.
+// value that isn't a whole number in range is an error, and its default
+// stays. UnmergedEnv must be positive, and EventRetentionEnv may be 0.
 func FromEnv(getenv func(string) string) (Limits, error) {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -43,6 +54,13 @@ func FromEnv(getenv func(string) string) (Limits, error) {
 		}
 		l.UnmergedDays = n
 	}
+	if v := getenv(EventRetentionEnv); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > MaxUnmergedDays {
+			return l, fmt.Errorf("%s: want a whole number of days from 0 to %d, got %q", EventRetentionEnv, MaxUnmergedDays, v)
+		}
+		l.EventRetentionDays, l.KeepEvents = n, n == 0
+	}
 	return l, nil
 }
 
@@ -50,6 +68,9 @@ func FromEnv(getenv func(string) string) (Limits, error) {
 func (l Limits) WithDefaults() Limits {
 	if l.UnmergedDays == 0 {
 		l.UnmergedDays = Defaults.UnmergedDays
+	}
+	if l.EventRetentionDays == 0 {
+		l.EventRetentionDays = Defaults.EventRetentionDays
 	}
 	return l
 }

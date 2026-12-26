@@ -227,7 +227,9 @@ AK_NOTIFY_CMD (a shell command the supervisor runs at most once per new attentio
 item, with the item as JSON on stdin; an item not yet sent when the supervisor
 dies is not sent, but ak attention still lists it),
 AK_UNMERGED_CLEANUP_DAYS (days before the kernel cleans up a lane whose PR
-closed without merging, default 7; see docs/housekeeping.md).
+closed without merging, default 7; see docs/housekeeping.md),
+AK_EVENT_RETENTION_DAYS (days the kernel keeps done hook events of exited runs
+and finished timers, default 3, 0 keeps them all; see docs/housekeeping.md).
 `
 
 func main() {
