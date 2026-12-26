@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -32,6 +33,10 @@ type RepoChange struct {
 	DiffExclude           []string // nil keeps them, empty counts every path
 	DocsPaths             []string // nil keeps them, empty turns the docs-only skip off
 	TestChecks            []string // nil keeps them, empty clears them
+	// MemoryBudget and MemoryUnreviewedBudget are the repo's memory budgets
+	// in bytes: nil keeps one, 0 restores the kernel-wide default.
+	MemoryBudget           *int
+	MemoryUnreviewedBudget *int
 }
 
 // RepoChecks shows a repo's check settings, after applying ch. The settings
@@ -88,11 +93,23 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if err := devlane.ValidTestChecks(ch.TestChecks); err != nil {
 		return "", err
 	}
+	if ch.MemoryBudget != nil {
+		if err := memory.CheckRepoBudget("memory_budget", *ch.MemoryBudget, memory.MaxRepoBudget); err != nil {
+			return "", err
+		}
+	}
+	if ch.MemoryUnreviewedBudget != nil {
+		if err := memory.CheckRepoBudget("memory_unreviewed_budget", *ch.MemoryUnreviewedBudget,
+			memory.MaxUnreviewedBudget); err != nil {
+			return "", err
+		}
+	}
 	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 ||
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
 		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
-		ch.DocsPaths != nil || ch.TestChecks != nil
+		ch.DocsPaths != nil || ch.TestChecks != nil ||
+		ch.MemoryBudget != nil || ch.MemoryUnreviewedBudget != nil
 	var rc devlane.RepoConfig
 	if changed {
 		rc, err = devlane.UpdateRepoConfigChecked(s, now, root, func(rc *devlane.RepoConfig) error {
@@ -155,6 +172,12 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			if ch.TestChecks != nil {
 				rc.TestChecks = ch.TestChecks
 			}
+			if ch.MemoryBudget != nil {
+				rc.MemoryBudget = *ch.MemoryBudget
+			}
+			if ch.MemoryUnreviewedBudget != nil {
+				rc.MemoryUnreviewedBudget = *ch.MemoryUnreviewedBudget
+			}
 			return nil
 		})
 	} else {
@@ -209,6 +232,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	default:
 		b.WriteString("  every path counts\n")
 	}
+	writeMemoryBudgets(&b, rc)
 	if s.RepoFileErr != nil {
 		fmt.Fprintf(&b, "warning: %v\n", s.RepoFileErr)
 	}
@@ -248,4 +272,19 @@ func listOr(l []string) string {
 		return "none"
 	}
 	return strings.Join(l, "; ")
+}
+
+// writeMemoryBudgets says the budgets of the repo's memory notes: its own
+// settings, else the kernel-wide ones.
+func writeMemoryBudgets(b *strings.Builder, rc devlane.RepoConfig) {
+	env := memory.EnvBudgets()
+	budget := func(own, def int) string {
+		if own > 0 {
+			return fmt.Sprintf("%d bytes", own)
+		}
+		return fmt.Sprintf("%d bytes (the default)", def)
+	}
+	fmt.Fprintf(b, "memory budget: %s of confirmed notes, %s of unreviewed ones; over budget, confirmed notes are kept "+
+		"and you get an item proposing merges\n", budget(rc.MemoryBudget, env.Repo),
+		budget(rc.MemoryUnreviewedBudget, env.Unreviewed))
 }

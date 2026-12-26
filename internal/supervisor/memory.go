@@ -86,12 +86,13 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 		if res.Existing {
 			detail = fmt.Sprintf("#%d restated, left as it was", res.Note.ID)
 		}
-		if len(res.Archived) > 0 {
-			ids := make([]int64, len(res.Archived))
-			for i, m := range res.Archived {
+		if len(res.Dropped) > 0 {
+			ids := make([]int64, len(res.Dropped))
+			for i, m := range res.Dropped {
 				ids[i] = m.ID
 			}
-			detail = fmt.Sprintf("archived %s over budget, %s", noteIDs(ids), detail)
+			detail = fmt.Sprintf("%s, dropped unreviewed %s to keep the repo's unreviewed notes within their budget",
+				detail, noteIDs(ids))
 		}
 		return sv.audit(tx, l, r.ID, ev.ID, "memory_noted", detail)
 	}}, nil

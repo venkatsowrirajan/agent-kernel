@@ -67,6 +67,11 @@ type RepoConfig struct {
 	// those paths skips. Both empty: every check always runs.
 	DocsPaths  []string `json:"docs_paths,omitempty"`
 	TestChecks []string `json:"test_checks,omitempty"`
+	// MemoryBudget and MemoryUnreviewedBudget are the byte budgets of the
+	// repo's confirmed and unreviewed memory notes, 0 meaning the kernel-wide
+	// default (memory.EnvBudgets).
+	MemoryBudget           int `json:"memory_budget,omitempty"`
+	MemoryUnreviewedBudget int `json:"memory_unreviewed_budget,omitempty"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -78,7 +83,8 @@ func (c RepoConfig) IsZero() bool {
 		c.FollowRounds == 0 && c.Account == "" && c.Harness == "" && c.Model == "" &&
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
-		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0
+		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0 &&
+		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say

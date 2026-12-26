@@ -269,6 +269,10 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Question = Text{Kernel: supervisor.DeadLead(e), Quote: e.LastError, Who: ByError}
 		d.Options = []Option{redrive(e)}
 		head = Bar{Unknown, "nothing says whether a redrive will succeed"}
+	case it.Memory != nil:
+		// Merging notes takes the user's approval in chat, so the card only reports.
+		d.Question = kernel(it.Note().Text)
+		d.ReadOnly = true
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err

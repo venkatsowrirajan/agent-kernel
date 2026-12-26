@@ -935,6 +935,8 @@ func repoChecks(args []string) error {
 	replies := fs.String("pr-replies", "", "auto, ask or off: post review-thread replies and resolve fix threads (default auto)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
 	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
+	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
+	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are dropped over it (default 4000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
 	var docsPaths, testChecks multi
@@ -943,7 +945,8 @@ func repoChecks(args []string) error {
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
-			"[-follow on|off] [-follow-rounds N] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]...")
+			"[-follow on|off] [-follow-rounds N] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
+			"[-memory-budget N] [-memory-unreviewed-budget N]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -964,6 +967,10 @@ func repoChecks(args []string) error {
 			ch.ReviewReasoningEffort = reviewEffort
 		case "diff-limit":
 			ch.DiffLimit = diffLimit
+		case "memory-budget":
+			ch.MemoryBudget = memBudget
+		case "memory-unreviewed-budget":
+			ch.MemoryUnreviewedBudget = memUnreviewed
 		case "diff-exclude":
 			ch.DiffExclude = nonEmpty(diffExclude)
 		case "docs-path":
@@ -1735,6 +1742,12 @@ Tiers: pinned never ages (the default for user notes); aging is archived after
 90 days unconfirmed (the default for repo notes); perishable is for a fact that
 stops holding at a known point, given with -until, and is archived 7 days after
 it was saved, confirmed or used. The kernel doesn't check -until: it's a label.
+
+Budgets: 6000 bytes of user notes, 12000 of each repo's and 4000 of each repo's
+unreviewed notes, unless AK_MEMORY_*_BUDGET or ak checks -memory-budget says
+otherwise. Over budget, a note the user wrote or confirmed is kept, the command
+says so, and an attention item stays open until revise merges notes back
+within it. Only unreviewed notes are dropped over their own budget.
 `
 
 // memoryFlags are the flags each memory command takes.

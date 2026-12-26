@@ -48,15 +48,11 @@ const (
 	FromWorker = "worker"
 )
 
-// MaxText and MaxUntil are bytes of a note's text and until. Budgets are bytes
-// of the notes' lines in a brief (Size), per scope; a repo's unreviewed notes
-// have their own, so workers cannot crowd out what the user approved.
+// MaxText and MaxUntil are bytes of a note's text and until. Budgets
+// (Budgets) are bytes of the notes' lines in a brief (Size).
 const (
-	MaxText          = 1000
-	MaxUntil         = 200
-	UserBudget       = 3000
-	RepoBudget       = 6000
-	UnreviewedBudget = 2000
+	MaxText  = 1000
+	MaxUntil = 200
 )
 
 // Days without reinforcement after which a note goes stale (flagged) or is
@@ -84,17 +80,6 @@ func IsRefused(err error) bool {
 	return errors.As(err, &r)
 }
 
-// Budget is the byte budget for a scope's notes in status.
-func Budget(scope, status string) int {
-	switch {
-	case scope == User:
-		return UserBudget
-	case status == Unreviewed:
-		return UnreviewedBudget
-	}
-	return RepoBudget
-}
-
 // Size is the most bytes ms can take in a brief, the measure budgets use. It
 // counts each note's longest tags, so it doesn't grow as notes age.
 func Size(ms []store.Memory) int {
@@ -106,9 +91,9 @@ func Size(ms []store.Memory) int {
 }
 
 // CheckSize refuses a note Add would refuse for its size, before it has an
-// id. It assumes a 10-digit one, so a note it passes never fails for size.
-// n.Text is as CheckText returns it.
-func CheckSize(n Note) error {
+// id, given the budget it counts against. It assumes a 10-digit id, so a
+// note it passes never fails for size. n.Text is as CheckText returns it.
+func CheckSize(n Note, budget int) error {
 	tier, err := tierOf(n.Scope, n.Tier, n.Until, n.Source)
 	if err != nil {
 		return err
@@ -117,15 +102,22 @@ func CheckSize(n Note) error {
 	if n.Source == FromWorker {
 		status = Unreviewed
 	}
-	return checkSize(&store.Memory{ID: 9_999_999_999, Scope: n.Scope, Repo: n.Repo, Text: n.Text, Tier: tier, Until: n.Until,
-		Status: status, LaneID: n.LaneID, Corrects: n.Corrects})
+	return sizeFits(&store.Memory{ID: 9_999_999_999, Scope: n.Scope, Repo: n.Repo, Text: n.Text, Tier: tier, Until: n.Until,
+		Status: status, LaneID: n.LaneID, Corrects: n.Corrects}, budget)
 }
 
 // checkSize refuses a note that would fill its budget alone, which blank
 // lines can do: each one is indented in a brief.
-func checkSize(m *store.Memory) error {
-	n, budget := Size([]store.Memory{*m}), Budget(m.Scope, m.Status)
-	if n > budget {
+func checkSize(q store.Q, m *store.Memory) error {
+	budget, err := budgetOf(q, m.Scope, m.Repo, m.Status)
+	if err != nil {
+		return err
+	}
+	return sizeFits(m, budget)
+}
+
+func sizeFits(m *store.Memory, budget int) error {
+	if n := Size([]store.Memory{*m}); n > budget {
 		return refuse("this note takes %d bytes in a brief, over the %d-byte budget of %s. Shorten it.",
 			n, budget, scopeName(m.Scope, m.Repo))
 	}
@@ -317,9 +309,16 @@ type Result struct {
 	Note store.Memory
 	// Existing: the text was already a note, which stands for it.
 	Existing bool
-	// Archived lists notes the change archived: replaced ones, and older
-	// ones archived to keep the scope within its budget.
+	// Archived lists notes the change replaced: the note a confirmed
+	// correction names, or the notes a revision merged.
 	Archived []store.Memory
+	// Dropped lists a repo's unreviewed notes archived, least recently
+	// reinforced first, to keep them within their own budget.
+	Dropped []store.Memory
+	// Over is the note's scope when its confirmed notes are over their budget
+	// after the change. Nothing confirmed is archived for that: the captain
+	// gets an attention item to propose merges.
+	Over *Overage
 }
 
 func tierOf(scope, tier, until, source string) (string, error) {
@@ -363,9 +362,10 @@ func scopeName(scope, repo string) string {
 // text of a note the user forgot or rejected. The user restating a note
 // reinforces it, confirms it if it is a worker's, and applies any tier or
 // until they give. A worker restating one leaves it as it was, unless its
-// time is up: then it is archived and the worker's note is new. Older notes
-// are archived to keep the scope in budget; if pinned notes alone fill it,
-// Add refuses.
+// time is up: then it is archived and the worker's note is new. A worker's
+// note may drop older unreviewed ones to keep them within their budget; a
+// note the user wrote or confirmed is kept over budget, and Result.Over says
+// so.
 func Add(q store.Q, now int64, n Note) (Result, error) {
 	var res Result
 	text, err := CheckText(n.Text)
@@ -432,10 +432,6 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		// A worker restating a note is not the user's word, so its clock stays.
 		return Result{Note: *same, Existing: true}, nil
 	}
-	before, err := sizes(q, n.Scope, n.Repo)
-	if err != nil {
-		return res, err
-	}
 	if same != nil {
 		res.Existing = true
 		same.ReinforcedAt = now
@@ -452,8 +448,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 			return res, err
 		}
 		res.Note = *same
-		arch, err := fit(q, now, n.Scope, n.Repo, []int64{same.ID}, before)
-		res.Archived = append(res.Archived, arch...)
+		res.Dropped, res.Over, err = fit(q, now, n.Scope, n.Repo, []int64{same.ID})
 		return res, err
 	}
 	status := Active
@@ -465,11 +460,11 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
-	if err := checkSize(&m); err != nil {
+	if err := checkSize(q, &m); err != nil {
 		return res, err
 	}
 	res.Note = m
-	res.Archived, err = fit(q, now, n.Scope, n.Repo, []int64{m.ID}, before)
+	res.Dropped, res.Over, err = fit(q, now, n.Scope, n.Repo, []int64{m.ID})
 	return res, err
 }
 
@@ -549,65 +544,38 @@ func archive(q store.Q, now int64, m *store.Memory, reason string, by int64) err
 	return store.SaveMemory(q, m)
 }
 
-// fit keeps a scope within its budgets, archiving notes that are not pinned,
-// least recently reinforced first, never one in keep. It refuses when that is
-// not enough for a budget a note in keep counts against, so the caller's
-// transaction rolls back. When pinned notes alone had that budget over before
-// the change (sizes, measured by the caller), it refuses only a kept note that
-// isn't pinned, which the next Curate would archive, or a change that leaves
-// more than the pinned notes were: merging or shortening is how the user gets
-// back in. Another budget left over by pinned notes is the user's to fix, as
-// in Curate, and doesn't block this change.
-func fit(q store.Q, now int64, scope, repo string, keep []int64, before map[string]int) ([]store.Memory, error) {
-	statuses := []string{Active}
+// fit keeps a repo's unreviewed notes within their budget, archiving the
+// least recently reinforced first, never one in keep, and measures the
+// scope's confirmed notes against theirs. Confirmed notes are never archived
+// for a budget: over it, they stay and the Overage says by how much. It
+// refuses when unreviewed notes in keep alone are over their budget, so the
+// caller's transaction rolls back.
+func fit(q store.Q, now int64, scope, repo string, keep []int64) ([]store.Memory, *Overage, error) {
+	var dropped []store.Memory
 	if scope == Repo {
-		statuses = append(statuses, Unreviewed)
-	}
-	var out []store.Memory
-	for _, st := range statuses {
-		arch, over, kept, err := trim(q, now, scope, repo, st, keep)
+		budget, err := budgetOf(q, Repo, repo, Unreviewed)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(out, arch...)
-		if over == 0 || len(kept) == 0 {
-			continue
+		var left int
+		var kept []store.Memory
+		if dropped, left, kept, err = trim(q, now, repo, budget, keep); err != nil {
+			return nil, nil, err
 		}
-		name, budget, was, after := scopeName(scope, repo), Budget(scope, st), before[st], over+Budget(scope, st)
-		switch {
-		case was <= budget:
-			return nil, refuse("%s is full: its pinned notes and this one come to %d bytes, over its %d-byte budget. "+
-				"Merge or forget some notes first.", name, after, budget)
-		case slices.ContainsFunc(kept, func(m store.Memory) bool { return m.Tier != Pinned }):
-			return nil, refuse("%s is full: its pinned notes alone come to %d bytes, over its %d-byte budget, so a note "+
-				"that isn't pinned would be archived at once. Merge or forget some pinned notes first.", name, was, budget)
-		case after > was:
-			return nil, refuse("%s is full: its pinned notes come to %d bytes, over its %d-byte budget, and this would "+
-				"make them %d. Shorten it by %d bytes, or merge or forget some notes first.", name, was, budget, after, after-was)
+		if left > 0 && len(kept) > 0 {
+			return nil, nil, refuse("the unreviewed notes for %s would be %d bytes over their %d-byte budget. Confirm or "+
+				"forget some first.", repo, left, budget)
 		}
 	}
-	return out, nil
+	over, err := overage(q, now, scope, repo)
+	return dropped, over, err
 }
 
-// sizes measures a scope's pinned notes per status, the part of a budget
-// trim can't free, for fit.
-func sizes(q store.Q, scope, repo string) (map[string]int, error) {
-	out := map[string]int{}
-	for _, st := range live {
-		ms, err := store.ListMemory(q, store.MemoryFilter{Scope: scope, Repo: repo, Statuses: []string{st}})
-		if err != nil {
-			return nil, err
-		}
-		out[st] = Size(slices.DeleteFunc(ms, func(m store.Memory) bool { return m.Tier != Pinned }))
-	}
-	return out, nil
-}
-
-// trim archives notes in one scope and status until they fit their budget,
-// and returns them, how many bytes remain over, and the notes in keep that
-// have this status.
-func trim(q store.Q, now int64, scope, repo, status string, keep []int64) ([]store.Memory, int, []store.Memory, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: scope, Repo: repo, Statuses: []string{status}})
+// trim archives a repo's unreviewed notes, least recently reinforced first
+// and never one in keep or pinned, until they fit budget, and returns them, how many
+// bytes remain over, and the notes in keep that are unreviewed.
+func trim(q store.Q, now int64, repo string, budget int, keep []int64) ([]store.Memory, int, []store.Memory, error) {
+	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Unreviewed}})
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -617,7 +585,7 @@ func trim(q store.Q, now int64, scope, repo, status string, keep []int64) ([]sto
 			kept = append(kept, m)
 		}
 	}
-	over := Size(ms) - Budget(scope, status)
+	over := Size(ms) - budget
 	if over <= 0 {
 		return nil, 0, kept, nil
 	}
@@ -628,11 +596,12 @@ func trim(q store.Q, now int64, scope, repo, status string, keep []int64) ([]sto
 		if over <= 0 {
 			break
 		}
+		// A pinned unreviewed note is only reachable by hand; the user pinned it.
 		if m.Tier == Pinned || has(keep, m.ID) {
 			continue
 		}
-		size := Size(ms[i : i+1]) // before archiving changes its tag
-		if err := archive(q, now, m, "over budget: least recently reinforced", 0); err != nil {
+		size := Size(ms[i : i+1])
+		if err := archive(q, now, m, overBudget, 0); err != nil {
 			return nil, 0, nil, err
 		}
 		over -= size
@@ -641,17 +610,20 @@ func trim(q store.Q, now int64, scope, repo, status string, keep []int64) ([]sto
 	return out, max(over, 0), kept, nil
 }
 
+// overBudget is why trim archives an unreviewed note.
+const overBudget = "unreviewed notes over their budget: least recently reinforced"
+
 // Curate cleans notes saved before a text check existed, archives notes that
-// aged out, then keeps every scope within its budget. It is idempotent and
-// cheap, so it runs before every read that matters. Pinned notes alone over a
-// budget are left for the user.
+// aged out, then keeps every repo's unreviewed notes within their budget. It
+// is idempotent and cheap, so it runs before every read that matters.
+// Confirmed notes over a budget are left for the user: Overages lists them.
 func Curate(q store.Q, now int64) ([]store.Memory, error) {
 	ms, err := store.ListMemory(q, store.MemoryFilter{})
 	if err != nil {
 		return nil, err
 	}
 	var out []store.Memory
-	scopes := map[[2]string]bool{}
+	repos := map[string]bool{}
 	for i := range ms {
 		m := &ms[i]
 		// Archived notes too, since list_memory shows them and a dropped
@@ -664,7 +636,9 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 		if !slices.Contains(live, m.Status) {
 			continue
 		}
-		scopes[[2]string{m.Scope, m.Repo}] = true
+		if m.Scope == Repo {
+			repos[m.Repo] = true
+		}
 		if reason := Expired(m, now); reason != "" {
 			if err := archive(q, now, m, reason, 0); err != nil {
 				return nil, err
@@ -672,22 +646,21 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 			out = append(out, *m)
 		}
 	}
-	keys := make([][2]string, 0, len(scopes))
-	for k := range scopes {
+	keys := make([]string, 0, len(repos))
+	for k := range repos {
 		keys = append(keys, k)
 	}
-	sort.Slice(keys, func(i, j int) bool { return keys[i][0]+keys[i][1] < keys[j][0]+keys[j][1] })
+	sort.Strings(keys)
 	for _, k := range keys {
-		for _, st := range live {
-			if k[0] == User && st == Unreviewed {
-				continue
-			}
-			arch, _, _, err := trim(q, now, k[0], k[1], st, nil)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, arch...)
+		budget, err := budgetOf(q, Repo, k, Unreviewed)
+		if err != nil {
+			return nil, err
 		}
+		arch, _, _, err := trim(q, now, k, budget, nil)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, arch...)
 	}
 	return out, nil
 }
@@ -800,10 +773,6 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 			return nil, err
 		}
 		var res Result
-		before, err := sizes(q, m.Scope, m.Repo)
-		if err != nil {
-			return nil, err
-		}
 		if tier != "" {
 			t, err := tierOf(m.Scope, tier, untilFor(tier, m.Until), FromUser)
 			if err != nil {
@@ -822,12 +791,17 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 			return nil, err
 		}
 		// Every note in this call holds, so none of them makes room for another.
-		arch, err := fit(q, now, m.Scope, m.Repo, ids, before)
-		if err != nil {
+		if res.Dropped, _, err = fit(q, now, m.Scope, m.Repo, ids); err != nil {
 			return nil, err
 		}
-		res.Note, res.Archived = *m, append(res.Archived, arch...)
+		res.Note = *m
 		out = append(out, res)
+	}
+	// Measured once every note is in, so each result says where its scope ends up.
+	for i := range out {
+		if out[i].Over, err = overage(q, now, out[i].Note.Scope, out[i].Note.Repo); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -985,16 +959,12 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 	if same != nil {
 		return res, refuse("that text is already note #%d; include #%d in the ids to merge them", same.ID, same.ID)
 	}
-	before, err := sizes(q, scope, repo)
-	if err != nil {
-		return res, err
-	}
 	m := store.Memory{Scope: scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: Active,
 		Source: FromUser, CreatedAt: now, ReinforcedAt: now, Reinforced: reinforced}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
-	if err := checkSize(&m); err != nil {
+	if err := checkSize(q, &m); err != nil {
 		return res, err
 	}
 	for _, old := range olds {
@@ -1003,11 +973,10 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 		}
 		res.Archived = append(res.Archived, *old)
 	}
-	arch, err := fit(q, now, scope, repo, []int64{m.ID}, before)
-	if err != nil {
+	if res.Dropped, res.Over, err = fit(q, now, scope, repo, []int64{m.ID}); err != nil {
 		return res, err
 	}
-	res.Note, res.Archived = m, append(res.Archived, arch...)
+	res.Note = m
 	return res, nil
 }
 

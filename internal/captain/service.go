@@ -765,6 +765,10 @@ func (c *Service) attention(note string) (string, error) {
 }
 
 func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem) {
+	if it.Memory != nil {
+		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, c.next(it))
+		return
+	}
 	if e := it.Event; e != nil {
 		fmt.Fprintf(b, "\n%s", deadText(e, "  "))
 		if v := it.Lane; v != nil {
@@ -791,6 +795,9 @@ func (c *Service) next(it supervisor.AttentionItem) string {
 	}
 	if it.Event != nil {
 		return fmt.Sprintf("fix the cause, then redrive_event %d.", it.Event.ID)
+	}
+	if it.Memory != nil {
+		return supervisor.MemoryNext
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)

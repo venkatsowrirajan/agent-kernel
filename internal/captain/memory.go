@@ -304,10 +304,15 @@ func (c *Service) ListMemory(repo string, archived bool) (string, error) {
 	now := c.now()
 	var set memory.Set
 	var all, gone []store.Memory
+	var budgets memory.Budgets
+	repoBudgets := map[string]int{}
 	olds := map[int64]*store.Memory{}
 	err := memoryView(c.S, now, func(tx *sql.Tx) error {
 		var err error
 		if set, err = memory.Load(tx, key); err != nil {
+			return err
+		}
+		if budgets, err = memory.BudgetsFor(tx, key); err != nil {
 			return err
 		}
 		for _, m := range set.Unreviewed {
@@ -320,6 +325,15 @@ func (c *Service) ListMemory(repo string, archived bool) (string, error) {
 				Statuses: []string{memory.Active, memory.Unreviewed}}); err != nil {
 				return err
 			}
+			for _, m := range all {
+				if _, ok := repoBudgets[m.Repo]; !ok {
+					b, err := memory.BudgetsFor(tx, m.Repo)
+					if err != nil {
+						return err
+					}
+					repoBudgets[m.Repo] = b.Repo
+				}
+			}
 		}
 		if archived {
 			gone, err = c.archivedNotes(tx, key)
@@ -331,17 +345,17 @@ func (c *Service) ListMemory(repo string, archived bool) (string, error) {
 	}
 	var b strings.Builder
 	lookup := func(id int64) *store.Memory { return olds[id] }
-	writeNotes(&b, fmt.Sprintf("user memory, for every repo (%d of %d bytes)", memory.Size(set.User), memory.UserBudget),
-		set.User, now, lookup)
+	writeNotes(&b, fmt.Sprintf("user memory, for every repo (%s)", ofBudget(set.User, budgets.User)), set.User, now, lookup)
 	if key != "" {
 		if len(set.Approved)+len(set.Unreviewed) == 0 {
 			fmt.Fprintf(&b, "\nno notes for %s yet.\n", key)
 		}
-		writeNotes(&b, fmt.Sprintf("memory for %s (%d of %d bytes)", key, memory.Size(set.Approved), memory.RepoBudget),
+		writeNotes(&b, fmt.Sprintf("memory for %s (%s)", key, ofBudget(set.Approved, budgets.Repo)),
 			set.Approved, now, lookup)
 		writeNotes(&b, fmt.Sprintf("unreviewed notes from workers on %s (%d of %d bytes; archived after %d days (%d for "+
-			"a note with an until) unless confirmed)", key, memory.Size(set.Unreviewed), memory.UnreviewedBudget,
-			memory.UnreviewedDays, memory.PerishableDays), set.Unreviewed, now, lookup)
+			"a note with an until) unless confirmed, and the least recently confirmed first when they're over budget)",
+			key, memory.Size(set.Unreviewed), budgets.Unreviewed, memory.UnreviewedDays, memory.PerishableDays),
+			set.Unreviewed, now, lookup)
 		if len(set.User)+len(set.Approved) > 0 {
 			except := ""
 			if len(set.Unreviewed) > 0 {
@@ -353,7 +367,7 @@ func (c *Service) ListMemory(repo string, archived bool) (string, error) {
 			b.WriteString("no worker sees an unreviewed note until the user confirms it. If a task needs one, ask the user to confirm it; don't copy its text into the task.\n")
 		}
 	} else {
-		writeRepos(&b, all)
+		writeRepos(&b, all, repoBudgets)
 	}
 	if archived {
 		if len(gone) == 0 {
@@ -363,6 +377,10 @@ func (c *Service) ListMemory(repo string, archived bool) (string, error) {
 	}
 	if set.Count()+len(all)+len(gone) == 0 && key == "" {
 		return fmt.Sprintf("no notes yet. %s saves one; workers save notes about a repo as they learn them.", c.tool("add_memory")), nil
+	}
+	if memory.Size(set.User) > budgets.User || key != "" && memory.Size(set.Approved) > budgets.Repo {
+		fmt.Fprintf(&b, "\na scope over its budget keeps every note; the kernel archives nothing for it. Propose merges "+
+			"with %s, or drops with %s, and make them once the user approves.\n", c.tool("revise_memory"), c.tool("forget_memory"))
 	}
 	fmt.Fprintf(&b, "\nnext: %s corrects or merges notes, %s drops one, %s keeps a worker's note or pins one.\n",
 		c.tool("revise_memory"), c.tool("forget_memory"), c.tool("confirm_memory"))
@@ -382,11 +400,21 @@ func (c *Service) archivedNotes(q store.Q, key string) ([]store.Memory, error) {
 	return ms[:min(len(ms), maxArchived)], nil
 }
 
+// ofBudget is the size of a scope's confirmed notes against its budget.
+func ofBudget(ms []store.Memory, budget int) string {
+	n := memory.Size(ms)
+	if n > budget {
+		return fmt.Sprintf("%d of %d bytes, %d over budget", n, budget, n-budget)
+	}
+	return fmt.Sprintf("%d of %d bytes", n, budget)
+}
+
 // writeRepos gives a line for each repo with live notes.
-func writeRepos(b *strings.Builder, ms []store.Memory) {
+func writeRepos(b *strings.Builder, ms []store.Memory, budgets map[string]int) {
 	type tally struct {
-		notes, bytes int
-		unreviewed   []string
+		notes      int
+		ms         []store.Memory
+		unreviewed []string
 	}
 	var keys []string
 	by := map[string]*tally{}
@@ -402,7 +430,7 @@ func writeRepos(b *strings.Builder, ms []store.Memory) {
 			continue
 		}
 		t.notes++
-		t.bytes += memory.Size([]store.Memory{m})
+		t.ms = append(t.ms, m)
 	}
 	if len(keys) == 0 {
 		return
@@ -411,7 +439,7 @@ func writeRepos(b *strings.Builder, ms []store.Memory) {
 	b.WriteString("\nrepos with notes (pass one as repo to see its notes):\n")
 	for _, k := range keys {
 		t := by[k]
-		fmt.Fprintf(b, "- %s: %s (%d of %d bytes)", k, plural(t.notes, "note"), t.bytes, memory.RepoBudget)
+		fmt.Fprintf(b, "- %s: %s (%s)", k, plural(t.notes, "note"), ofBudget(t.ms, budgets[k]))
 		if len(t.unreviewed) > 0 {
 			fmt.Fprintf(b, ", %d unreviewed (%s)", len(t.unreviewed), strings.Join(t.unreviewed, " "))
 		}
@@ -447,6 +475,7 @@ func (c *Service) AddMemory(repo, text, tier, until string) (string, error) {
 		fmt.Fprintf(&b, "saved #%d in %s (%s).\n", m.ID, scopeTitle(m), tags(m, c.now()))
 	}
 	writeArchived(&b, res.Archived)
+	c.writeBudget(&b, res.Dropped, res.Over)
 	b.WriteString(reach(m))
 	return b.String(), nil
 }
@@ -457,6 +486,30 @@ func reach(m *store.Memory) string {
 		return "Every worker launched from now on gets it in its brief, on any repo; workers already running do not.\n"
 	}
 	return "Every worker launched on this repo from now on gets it in its brief; workers already running do not.\n"
+}
+
+// writeBudget says which unreviewed notes a change dropped for their budget,
+// and whether the scope's confirmed notes are over theirs.
+func (c *Service) writeBudget(b *strings.Builder, dropped []store.Memory, over *memory.Overage) {
+	for _, m := range dropped {
+		fmt.Fprintf(b, "dropped unreviewed #%d to keep the repo's unreviewed notes within their budget, %s\n", m.ID,
+			quoted(clip(m.Text, 120), "  "))
+	}
+	if over == nil {
+		return
+	}
+	fmt.Fprintf(b, "%s is now %d bytes, %d over its %d-byte budget. Every note is kept, and the captain has an "+
+		"attention item until the scope is within budget. Propose to the user merging overlapping notes with %s, or "+
+		"dropping ones that no longer hold with %s: %s\n", over.Name(), over.Size, over.Over(), over.Budget,
+		c.tool("revise_memory"), c.tool("forget_memory"), noteList(over.IDs))
+}
+
+func noteList(ids []int64) string {
+	s := make([]string, len(ids))
+	for i, id := range ids {
+		s[i] = fmt.Sprintf("#%d", id)
+	}
+	return strings.Join(s, " ")
 }
 
 func writeArchived(b *strings.Builder, ms []store.Memory) {
@@ -501,12 +554,27 @@ func (c *Service) ConfirmMemory(ids []int64, tier string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
+	var dropped []store.Memory
+	overs := map[string]*memory.Overage{}
+	var scopes []string
 	for _, r := range res {
 		fmt.Fprintf(&b, "confirmed #%d in %s (%s).\n", r.Note.ID, scopeTitle(&r.Note), tags(&r.Note, c.now()))
 		writeArchived(&b, r.Archived)
 		if r.Note.Corrects != 0 {
 			c.stillStands(&b, r.Note.ID, r.Note.Corrects)
 		}
+		dropped = append(dropped, r.Dropped...)
+		if r.Over != nil {
+			k := r.Over.Scope + " " + r.Over.Repo
+			if overs[k] == nil {
+				scopes = append(scopes, k)
+			}
+			overs[k] = r.Over
+		}
+	}
+	c.writeBudget(&b, dropped, nil)
+	for _, k := range scopes {
+		c.writeBudget(&b, nil, overs[k])
 	}
 	return b.String(), nil
 }
@@ -539,6 +607,7 @@ func (c *Service) ReviseMemory(ids []int64, text, tier, until string) (string, e
 		}
 		c.stillStands(&b, old.ID, old.Corrects)
 	}
+	c.writeBudget(&b, res.Dropped, res.Over)
 	b.WriteString(reach(&res.Note))
 	return b.String(), nil
 }

@@ -47,9 +47,11 @@ func status(q store.Q, scope, repo, st string) ([]store.Memory, error) {
 func (s Set) Count() int { return len(s.User) + len(s.Approved) + len(s.Unreviewed) }
 
 // MaxSection bounds the memory section of a brief. Budgets count each note's
-// longest line in a brief, so live notes within their budgets always fit;
-// this guards against pinned notes the user kept over a budget.
-const MaxSection = 16 << 10
+// longest line in a brief, and it has room for the largest user and repo
+// budgets with their headings, so notes within their budgets always fit.
+// Confirmed notes over a budget stay (see Overages), and this keeps them from
+// growing the brief: what doesn't fit is left out, and the brief says so.
+const MaxSection = MaxUserBudget + MaxRepoBudget + 2<<10
 
 // tail is room kept under MaxSection for the lines after the notes.
 const tail = 64

@@ -47,8 +47,8 @@ and every worker.
 
 **Before proposing any write**, call `list_memory` without a repo, then with
 each relevant repo to see its full notes, including unreviewed ones, and each
-scope's "N of M bytes" budget (3000 for user notes, 6000 per repo, 2000 for a
-repo's unreviewed notes). The no-repo listing only summarizes repo notes and is
+scope's "N of M bytes" budget (by default 6000 for user notes, 12000 per repo,
+4000 for a repo's unreviewed notes). The no-repo listing only summarizes repo notes and is
 not a deduplication check. Call `list_todos` and `list_lanes`, both with
 `all: true`, to check open work against existing todos, completed work and lanes. Use
 `show_lane` if a lane's summary doesn't settle whether it owns the work.
@@ -77,8 +77,8 @@ session's evidence, not only the ones a new finding routes to:
   notes, not CLAUDE.md, skills or other files. In either scope, never forget
   one as moved, turn it into a pointer or relocate it. Revise one when it is
   wrong, or forget it when done or no longer wanted, as usual. Workers rarely
-  use them, so an aging one can age out or be trimmed over budget while the
-  captain still depends on it. Propose `confirm_memory` with `tier: pinned`
+  use them, so an aging one can age out while the captain still depends on
+  it. Propose `confirm_memory` with `tier: pinned`
   for each active one that isn't pinned, naming why the captain relies on it.
   That one call both reinforces the note and pins it, so don't also propose
   a plain `confirm_memory` for it. This pin is the only retier stow proposes
@@ -180,7 +180,7 @@ changes the actions materially, show the revised proposal and wait for yes
 again. Apply only the approved calls. Never start, steer, clean up or discard
 lanes as part of stow.
 
-Check tool results. Report refusals, budget-driven archival and failed writes
+Check tool results. Report refusals, a scope left over budget and failed writes
 honestly, without a success-shaped fallback or a local notes file. Then give a
 receipt with one line per note or todo acted on, with its id and scope:
 `added`, `revised`, `confirmed`, `confirmed, pinned`, `forgotten`, `todo added`, `todo done`, or

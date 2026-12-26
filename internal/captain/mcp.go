@@ -60,25 +60,27 @@ type RepoTask struct {
 }
 
 type RepoChecksArg struct {
-	ReviewModels          []store.ReviewModel `json:"review_models,omitempty" jsonschema:"default ordered reviewer rotation with model and optional harness and effort; overrides AK_REVIEW_MODELS. Empty list clears the override; omission leaves it unchanged"`
-	ReviewRounds          *int                `json:"review_rounds,omitempty" jsonschema:"review round cap per delivery, 1 to 1000; zero clears the override and omission leaves it unchanged. At the cap the captain chooses ship anyway, more rounds, or fail"`
-	ReviewReasoningEffort *string             `json:"review_reasoning_effort,omitempty" jsonschema:"default reviewer reasoning effort, over AK_REVIEW_REASONING_EFFORT and harness effort environment. A lane override wins. Empty clears the default, omission leaves it unchanged"`
-	ReviewHarness         *string             `json:"review_harness,omitempty" jsonschema:"default reviewer harness: copilot, claude-code or agy. A lane override wins. Empty clears the default, omission leaves it unchanged"`
-	ReviewModel           *string             `json:"review_model,omitempty" jsonschema:"default reviewer model ID, passed unchanged. A lane override wins. agy refuses a model. Empty clears the default, omission leaves it unchanged"`
-	Repo                  string              `json:"repo" jsonschema:"path of a local git checkout"`
-	Checks                []string            `json:"checks,omitempty" jsonschema:"shell commands every lane of this repo must pass before delivery, in order; replaces detection"`
-	Auto                  bool                `json:"auto,omitempty" jsonschema:"drop the saved commands and the off switch, so checks are detected again"`
-	Off                   bool                `json:"off,omitempty" jsonschema:"run no checks for this repo's lanes"`
-	TimeoutMinutes        int                 `json:"timeout_minutes,omitempty" jsonschema:"time limit for all the checks of one verification, in minutes (default 15)"`
-	Review                string              `json:"review,omitempty" jsonschema:"on to review every dev lane of this repo with a fresh worker before delivery; off (the default) to review only lanes that ask"`
-	Follow                string              `json:"follow,omitempty" jsonschema:"on (the default) to follow each PR the kernel opens for this repo until it merges or closes; off to stop at the open PR, except for lanes that ask"`
-	FollowRounds          int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
-	PRReplies             string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post fix and no_change replies after a verified push, resolving fix threads and leaving no_change threads open. ask: queue replies for approve_pr_replies. off: never post"`
-	ReplyAgeSeconds       *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
-	DiffLimit             *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split (revise on a PR follow-up round). Default 1000; 0 restores the default, omission leaves it unchanged"`
-	DiffExclude           []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. A list replaces the default lockfile globs (go.sum, package-lock.json, yarn.lock, Cargo.lock and the like), and the entry default stands for them. An empty list counts every path, omission leaves the setting unchanged"`
-	DocsPaths             []string            `json:"docs_paths,omitempty" jsonschema:"globs of the paths that hold only docs, such as docs/**/*.md, matched as diff_exclude's are, so *.md matches in any directory. A glob starting with / matches from the repo root only, such as /*.md, and one starting with ! leaves paths out, such as !internal/**. When every path a lane changes is a docs path, its test_checks are skipped. An empty list turns the skip off, omission leaves it unchanged"`
-	TestChecks            []string            `json:"test_checks,omitempty" jsonschema:"the check commands, exactly as saved in checks, that a lane changing only docs_paths skips. An empty list clears them, omission leaves them unchanged"`
+	ReviewModels           []store.ReviewModel `json:"review_models,omitempty" jsonschema:"default ordered reviewer rotation with model and optional harness and effort; overrides AK_REVIEW_MODELS. Empty list clears the override; omission leaves it unchanged"`
+	ReviewRounds           *int                `json:"review_rounds,omitempty" jsonschema:"review round cap per delivery, 1 to 1000; zero clears the override and omission leaves it unchanged. At the cap the captain chooses ship anyway, more rounds, or fail"`
+	ReviewReasoningEffort  *string             `json:"review_reasoning_effort,omitempty" jsonschema:"default reviewer reasoning effort, over AK_REVIEW_REASONING_EFFORT and harness effort environment. A lane override wins. Empty clears the default, omission leaves it unchanged"`
+	ReviewHarness          *string             `json:"review_harness,omitempty" jsonschema:"default reviewer harness: copilot, claude-code or agy. A lane override wins. Empty clears the default, omission leaves it unchanged"`
+	ReviewModel            *string             `json:"review_model,omitempty" jsonschema:"default reviewer model ID, passed unchanged. A lane override wins. agy refuses a model. Empty clears the default, omission leaves it unchanged"`
+	Repo                   string              `json:"repo" jsonschema:"path of a local git checkout"`
+	Checks                 []string            `json:"checks,omitempty" jsonschema:"shell commands every lane of this repo must pass before delivery, in order; replaces detection"`
+	Auto                   bool                `json:"auto,omitempty" jsonschema:"drop the saved commands and the off switch, so checks are detected again"`
+	Off                    bool                `json:"off,omitempty" jsonschema:"run no checks for this repo's lanes"`
+	TimeoutMinutes         int                 `json:"timeout_minutes,omitempty" jsonschema:"time limit for all the checks of one verification, in minutes (default 15)"`
+	Review                 string              `json:"review,omitempty" jsonschema:"on to review every dev lane of this repo with a fresh worker before delivery; off (the default) to review only lanes that ask"`
+	Follow                 string              `json:"follow,omitempty" jsonschema:"on (the default) to follow each PR the kernel opens for this repo until it merges or closes; off to stop at the open PR, except for lanes that ask"`
+	FollowRounds           int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
+	PRReplies              string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post fix and no_change replies after a verified push, resolving fix threads and leaving no_change threads open. ask: queue replies for approve_pr_replies. off: never post"`
+	ReplyAgeSeconds        *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
+	DiffLimit              *int                `json:"diff_limit,omitempty" jsonschema:"changed lines (added plus deleted, against the base) a lane may deliver before the kernel parks it to ask deliver anyway or split (revise on a PR follow-up round). Default 1000; 0 restores the default, omission leaves it unchanged"`
+	DiffExclude            []string            `json:"diff_exclude,omitempty" jsonschema:"globs of paths the diff limit doesn't count, such as go.sum, *.lock, vendor/** or **/*.pb.go. A glob without a slash matches file names in any directory, and a ** segment matches any number of directories. A list replaces the default lockfile globs (go.sum, package-lock.json, yarn.lock, Cargo.lock and the like), and the entry default stands for them. An empty list counts every path, omission leaves the setting unchanged"`
+	DocsPaths              []string            `json:"docs_paths,omitempty" jsonschema:"globs of the paths that hold only docs, such as docs/**/*.md, matched as diff_exclude's are, so *.md matches in any directory. A glob starting with / matches from the repo root only, such as /*.md, and one starting with ! leaves paths out, such as !internal/**. When every path a lane changes is a docs path, its test_checks are skipped. An empty list turns the skip off, omission leaves it unchanged"`
+	TestChecks             []string            `json:"test_checks,omitempty" jsonschema:"the check commands, exactly as saved in checks, that a lane changing only docs_paths skips. An empty list clears them, omission leaves them unchanged"`
+	MemoryBudget           *int                `json:"memory_budget,omitempty" jsonschema:"bytes of the repo's confirmed memory notes before the kernel raises an item proposing merges; over it, every note is kept. From 1000 to 20000. Default 12000, or AK_MEMORY_REPO_BUDGET; 0 restores the default, omission leaves it unchanged"`
+	MemoryUnreviewedBudget *int                `json:"memory_unreviewed_budget,omitempty" jsonschema:"bytes of the repo's unreviewed worker notes; over it, the least recently confirmed are dropped. From 1000 to 20000. Default 4000, or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores the default, omission leaves it unchanged"`
 }
 
 type FollowArg struct {
@@ -321,7 +323,8 @@ func NewServer(c *Service, version string) *mcp.Server {
 				ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels,
 				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds, DiffLimit: in.DiffLimit, DiffExclude: in.DiffExclude,
-				DocsPaths: in.DocsPaths, TestChecks: in.TestChecks}
+				DocsPaths: in.DocsPaths, TestChecks: in.TestChecks,
+				MemoryBudget: in.MemoryBudget, MemoryUnreviewedBudget: in.MemoryUnreviewedBudget}
 			if in.ReviewRounds != nil {
 				ch.ReviewRounds, ch.ReviewRoundsSet = *in.ReviewRounds, true
 			}
@@ -506,12 +509,12 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.ListMemory(in.Repo, in.Archived))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "add_memory", Annotations: change,
-		Description: "Save a note for later tasks, at the user's word: when they ask you to remember something, or state a preference or rule that should outlast this task. Without repo it is a user note: every worker on any repo gets it, and you follow it too. With repo it is about that repo: how to build or test it, a gotcha, a convention, a decision. Text that matches a note already kept confirms that note instead. Tiers: " + tierDoc + ". Each scope has a size budget; when it is full the least recently confirmed notes that aren't pinned are archived, and if pinned notes alone fill it the note is refused. Never save a secret."},
+		Description: "Save a note for later tasks, at the user's word: when they ask you to remember something, or state a preference or rule that should outlast this task. Without repo it is a user note: every worker on any repo gets it, and you follow it too. With repo it is about that repo: how to build or test it, a gotcha, a convention, a decision. Text that matches a note already kept confirms that note instead. Tiers: " + tierDoc + ". Each scope has a size budget. Over it, nothing the user wrote or confirmed is archived: the note is kept, the result says by how much the scope is over and lists its ids, and a memory_budget attention item stays open until you merge notes back within it (revise_memory, once the user approves). Never save a secret."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryAddArg) (*mcp.CallToolResult, any, error) {
 			return text(c.AddMemory(in.Repo, in.Text, in.Tier, in.Until))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "confirm_memory", Annotations: change,
-		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes the repo's (unconfirmed ones are archived after 14 days, 7 for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned."},
+		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes the repo's (unconfirmed ones are archived after 14 days, 7 for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned. Confirming never archives a note for the scope's budget: over it, the result says by how much and lists the ids, and a memory_budget attention item stays open until notes are merged back within it."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryConfirmArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ConfirmMemory(in.IDs, in.Tier))
 		})
@@ -521,7 +524,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.ForgetMemory(in.IDs, in.Reason))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "revise_memory", Annotations: change,
-		Description: "Replace notes with one new note: one id corrects a note, several merge near-duplicates or related notes into one. The new note is the user's and active, keeps the replaced notes' confirmations, and the old ones are archived as replaced by it. All ids must be in one scope (the user's, or one repo's)."},
+		Description: "Replace notes with one new note: one id corrects a note, several merge near-duplicates or related notes into one. The new note is the user's and active, keeps the replaced notes' confirmations, and the old ones are archived as replaced by it. All ids must be in one scope (the user's, or one repo's). It is how a scope over its budget gets back within it: propose the merge, and make it once the user approves."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryReviseArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ReviseMemory(in.IDs, in.Text, in.Tier, in.Until))
 		})
