@@ -15,6 +15,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -206,7 +207,7 @@ func TestProcResources(t *testing.T) {
 	// Nothing to read: the gate has nothing to go on but the cap.
 	gone := &procResources{root: filepath.Join(root, "none"), dir: filepath.Join(root, "none"), now: time.Now}
 	gone.Sample()
-	if r := gone.Read(); r.Load1 != -1 || r.CPUs != 0 || r.MemAvail != -1 || r.IOWait != -1 || DefaultGate.Hold(r) != "" {
+	if r := gone.Read(); r.Load1 != -1 || r.CPUs != 0 || r.MemAvail != -1 || r.IOWait != -1 || noDisk.Hold(r) != "" {
 		t.Fatalf("unreadable /proc: %+v", r)
 	}
 	if existing(filepath.Join(root, "a", "b")) != root {
@@ -214,10 +215,14 @@ func TestProcResources(t *testing.T) {
 	}
 }
 
+// noDisk is DefaultGate without its disk check, which would judge the free
+// space where the test's temp dir is.
+var noDisk = func() Gate { g := DefaultGate; g.MinDiskGB = 0; return g }()
+
 // In a cgroup v2 container the reader takes the lower of the machine's
 // CPUs and the cgroup's quota, and the lower of MemAvailable and the room
-// left under memory.max, counting inactive_file as free. A cgroup without
-// a limit, or files it can't read, leave the /proc values.
+// left under memory.max, counting the file page cache less shmem as free.
+// A cgroup without a limit, or files it can't read, leave the /proc values.
 func TestCgroupResources(t *testing.T) {
 	root := t.TempDir()
 	put := putter(t, root)
@@ -246,7 +251,7 @@ func TestCgroupResources(t *testing.T) {
 	}
 	// Under a quota the machine's load says nothing about this cgroup's
 	// CPUs, so it isn't judged.
-	if h := DefaultGate.Hold(r); h != "" {
+	if h := noDisk.Hold(r); h != "" {
 		t.Fatalf("hold %q with no CPU use known", h)
 	}
 	if r = use(1000, "usage_usec 0\nuser_usec 0\n"); r.CPUUsed != -1 {
@@ -256,12 +261,12 @@ func TestCgroupResources(t *testing.T) {
 	if r = use(1002, "user_usec 1\nusage_usec 26000000\n"); r.CPUUsed != 13 {
 		t.Fatalf("cpu used %+v", r)
 	}
-	if h := DefaultGate.Hold(r); h != "cpu 13.0 > 12.0 of 15" {
+	if h := noDisk.Hold(r); h != "cpu 13.0 > 12.0 of 15" {
 		t.Fatalf("hold %q", h)
 	}
 	// Over the window from 1000 to 1004, 48 CPU-seconds is 12, at the limit.
-	if r = use(1004, "usage_usec 48000000\n"); r.CPUUsed != 12 || DefaultGate.Hold(r) != "" {
-		t.Fatalf("at the limit: %+v %q", r, DefaultGate.Hold(r))
+	if r = use(1004, "usage_usec 48000000\n"); r.CPUUsed != 12 || noDisk.Hold(r) != "" {
+		t.Fatalf("at the limit: %+v %q", r, noDisk.Hold(r))
 	}
 	// 30s on, only the last ioWindow counts: from the sample at 1004, the
 	// newest one at or before 1010, 26 seconds with no use.
@@ -287,22 +292,22 @@ func TestCgroupResources(t *testing.T) {
 	}
 	put(cg+"cpu.max", "150000 100000\n")
 	use(1042, "usage_usec 0\n")
-	if r = use(1044, "usage_usec 4000000\n"); r.Quota != 1.5 || DefaultGate.Hold(r) != "cpu 2.0 > 1.2 of 1.5" {
-		t.Fatalf("a fractional quota: %+v %q", r, DefaultGate.Hold(r))
+	if r = use(1044, "usage_usec 4000000\n"); r.Quota != 1.5 || noDisk.Hold(r) != "cpu 2.0 > 1.2 of 1.5" {
+		t.Fatalf("a fractional quota: %+v %q", r, noDisk.Hold(r))
 	}
 	// A quota above the machine's CPUs is held to them. Only this cgroup's
 	// own cpu.max counts, not a parent's.
 	put(cg+"cpu.max", "20000000 100000\n")
 	use(1046, "usage_usec 0\n")
-	if r = use(1048, "usage_usec 160000000\n"); r.Quota != 96 || DefaultGate.Hold(r) != "cpu 80.0 > 76.8 of 96" {
-		t.Fatalf("a quota over the CPUs: %+v %q", r, DefaultGate.Hold(r))
+	if r = use(1048, "usage_usec 160000000\n"); r.Quota != 96 || noDisk.Hold(r) != "cpu 80.0 > 76.8 of 96" {
+		t.Fatalf("a quota over the CPUs: %+v %q", r, noDisk.Hold(r))
 	}
 	// With no quota the machine's load counts, against its online CPUs.
 	put("proc/loadavg", "80.0 1 1 1/1 1\n")
 	for _, max := range []string{"max 100000", "x 100000", "0 100000", "100000 0", "100000"} {
 		put(cg+"cpu.max", max)
-		if r := read(); r.CPUs != 96 || r.Quota != 0 || r.CPUUsed != -1 || DefaultGate.Hold(r) != "load 80.0 > 76.8" {
-			t.Errorf("cpu.max %q: %+v %q", max, r, DefaultGate.Hold(r))
+		if r := read(); r.CPUs != 96 || r.Quota != 0 || r.CPUUsed != -1 || noDisk.Hold(r) != "load 80.0 > 76.8" {
+			t.Errorf("cpu.max %q: %+v %q", max, r, noDisk.Hold(r))
 		}
 	}
 	put("proc/loadavg", "20.0 20.0 20.0 1/1 1\n")
@@ -581,7 +586,7 @@ func TestLaunchGateSettles(t *testing.T) {
 	e.launches(1)
 	e.tick()
 	e.launches(1)
-	if h := e.hold(); h.Text() != "held: "+settling {
+	if h := e.hold(); h.Text() != "held: "+Settling {
 		t.Fatalf("hold %+v", h)
 	}
 	for _, id := range ids {
@@ -729,19 +734,29 @@ func TestLaunchHoldLaneWaits(t *testing.T) {
 	}
 }
 
-// launch records why it left a lane queued when its last run hasn't ended.
+// launch records why it left a lane queued when its last run hasn't ended,
+// and keeps that wait under the gate or the cap only while the run lasts.
 func TestLaunchRecordsRunWait(t *testing.T) {
 	parallelForgeTest(t)
 	e, res := gateEnv(t, 3, nil)
-	id := e.submitQueued("a")
-	l := e.lane(id)
+	// Lane b's run keeps the host busy, so the gate still applies once
+	// lane a's run ends.
+	id, other := e.submitQueued("a"), e.submitQueued("b")
+	runs := map[string]*store.Run{}
 	err := e.sv.S.Tx(func(tx *sql.Tx) error {
-		r := &store.Run{LaneID: id, Incarnation: 1, Token: "t", Phase: store.PhaseLaunching, StartedAt: e.clk.Now()}
-		if err := store.InsertRun(tx, r); err != nil {
-			return err
+		for _, lid := range []string{id, other} {
+			l := e.lane(lid)
+			r := &store.Run{LaneID: lid, Incarnation: 1, Token: "t" + lid, Phase: store.PhaseLaunching, StartedAt: e.clk.Now()}
+			if err := store.InsertRun(tx, r); err != nil {
+				return err
+			}
+			runs[lid] = r
+			l.CurrentRunID = r.ID
+			if err := store.SaveLane(tx, l, e.clk.Now()); err != nil {
+				return err
+			}
 		}
-		l.CurrentRunID = r.ID
-		return store.SaveLane(tx, l, e.clk.Now())
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -762,13 +777,76 @@ func TestLaunchRecordsRunWait(t *testing.T) {
 		t.Fatalf("held by the gate: %+v, hold %+v", v, e.hold())
 	}
 	// Nor does the cap.
-	e.sv.cfg.MaxLive = 1
+	e.sv.cfg.MaxLive = 2
 	e.tick()
-	if h := e.hold(); h.Text() != "cap reached (1/1 live)" {
+	if h := e.hold(); h.Text() != "cap reached (2/2 live)" {
 		t.Fatalf("hold %+v", h)
 	}
 	if v := e.view(id); v.Activity != wait {
 		t.Fatalf("held by the cap: %+v, hold %+v", v, e.hold())
+	}
+	// Once the run ends, the gate is what holds the lane.
+	e.sv.cfg.MaxLive = 3
+	r := runs[id]
+	r.Phase, r.EndedAt = store.PhaseExited, e.clk.Now()
+	if err := store.SaveRun(e.sv.S.DB, r); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.launches(0)
+	if v := e.view(id); v.Activity != "held: load 40.0 > 2.0" {
+		t.Fatalf("after its run ended: %+v, hold %+v", v, e.hold())
+	}
+}
+
+// launch records why it left a lane queued while its skills pack clones,
+// and keeps that wait under the gate only while the clone runs.
+func TestLaunchRecordsSkillsWait(t *testing.T) {
+	parallelForgeTest(t)
+	e, res := gateEnvCaps(t, skilled, 5, nil)
+	ids, _ := e.lostClone(1)
+	id := ids[0]
+	// Lane busy launches with no pack, while lane id needs its pack back.
+	if _, _, err := skills.Unpin(e.sv.S.DB); err != nil {
+		t.Fatal(err)
+	}
+	release := e.release()
+	e.sv.beforeClone = func(ctx context.Context) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	if _, err := Send(e.sv.S, e.clk.Now(), CmdRetry, id, Command{}); err != nil {
+		t.Fatal(err)
+	}
+	busy := e.submit("busy")
+	e.settle()
+	e.tickOnce()
+	e.tickOnce()
+	r := e.launches(2)
+	if r.Spec.LaneID != busy {
+		t.Fatalf("launched %s", r.Spec.LaneID)
+	}
+	e.hook(r, adapter.HookBusy)
+	if v := e.view(id); !strings.HasPrefix(v.Activity, "waiting for its skills pack ") ||
+		!strings.HasSuffix(v.Activity, " to clone") {
+		t.Fatalf("view %+v, hold %+v", v, e.hold())
+	}
+	wait := e.view(id).Activity
+	// The gate holding the lane doesn't hide its own wait.
+	res.set(40)
+	e.tickOnce()
+	if v := e.view(id); v.Activity != wait {
+		t.Fatalf("held by the gate: %+v, hold %+v", v, e.hold())
+	}
+	// Once the clone ends, the gate is what holds the lane.
+	e.unblock(release)
+	e.waitClones()
+	e.tickOnce()
+	e.launches(2)
+	if v := e.view(id); v.Activity != "held: load 40.0 > 2.0" {
+		t.Fatalf("after its clone ended: %+v, hold %+v", v, e.hold())
 	}
 }
 
@@ -875,7 +953,7 @@ func TestChecksGate(t *testing.T) {
 	// Starting the checks opened a settle window, like a launch.
 	c := e.submit("c")
 	e.tick()
-	if v := e.view(c); v.Activity != "held: "+settling {
+	if v := e.view(c); v.Activity != "held: "+Settling {
 		t.Fatalf("lane after the checks started: %+v", v)
 	}
 	e.waitChecks()
@@ -992,7 +1070,7 @@ func TestChecksGateSettles(t *testing.T) {
 	if e.checking(a) {
 		t.Fatal("checks started inside the settle window")
 	}
-	if h := e.hold(); h.ChecksText(a) != "checks held: "+settling {
+	if h := e.hold(); h.ChecksText(a) != "checks held: "+Settling {
 		t.Fatalf("hold %+v", h)
 	}
 	e.settle()
@@ -1016,5 +1094,18 @@ func TestTrimWindow(t *testing.T) {
 	got = trim([]time.Time{at(5)}, func(t time.Time) time.Time { return t }, at(100))
 	if len(got) != 1 {
 		t.Fatalf("window %v, want the one sample kept", got)
+	}
+}
+
+// A lane's skills wait lasts while a clone it waits on runs, and no other.
+func TestCloning(t *testing.T) {
+	ended := make(chan struct{})
+	close(ended)
+	sv := &Supervisor{skillsJobs: map[skills.Pin]*skillsJob{
+		{Repo: "r", Tag: "a"}: {lanes: map[string]bool{"l1": true}, done: make(chan struct{})},
+		{Repo: "r", Tag: "b"}: {lanes: map[string]bool{"l2": true}, done: ended},
+	}}
+	if !sv.cloning("l1") || sv.cloning("l2") || sv.cloning("l3") {
+		t.Fatalf("cloning l1 %v, l2 %v, l3 %v", sv.cloning("l1"), sv.cloning("l2"), sv.cloning("l3"))
 	}
 }

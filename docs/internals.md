@@ -65,7 +65,7 @@ A verifying lane's worker has ended, so it holds no slot, but its checks (often 
 
 The gate never holds the first start: with no worker run, worktree prep or checks under way, a lane launches or its checks start however busy the host is, so the kernel can't starve itself. Where `/proc` can't be read (off Linux, say), a check with nothing to read passes, and only the cap holds.
 
-Each launch pass records what it found (`launch_hold` in `meta`, under the leader's epoch), and `ak status`, `ak bearings`, `list_lanes` and `show_lane` show a queued lane's reason from it: `cap reached (20/20 live)`, `held: load 85.0 > 76.8` with the numbers, or the lane's own wait, such as `waiting for its run #2 to end` or `waiting for its skills pack <version> to clone`. A verifying lane whose checks wait shows `checks held: ...` the same way.
+Each launch pass records what it found (`launch_hold` in `meta`, under the leader's epoch), and `ak status`, `ak bearings`, `list_lanes` and `show_lane` show a queued lane's reason from it: `cap reached (20/20 live)`, `held: load 85.0 > 76.8` with the numbers, or the lane's own wait, such as `waiting for its run #2 to end` or `waiting for its skills pack <version> to clone`. The cap or the gate holding the lane doesn't hide its own wait, but once the run ends or the clone finishes, the lane shows the cap or the gate instead. A verifying lane whose checks wait shows `checks held: ...` the same way.
 
 ## Pre-push review state
 

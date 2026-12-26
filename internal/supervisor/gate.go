@@ -427,8 +427,8 @@ type tickGate struct {
 // once.
 const GateSettle = 45 // seconds
 
-// settling is what the gate says while it waits out GateSettle.
-var settling = fmt.Sprintf("settling after the last start (one per %ds)", GateSettle)
+// Settling is what the gate says while it waits out GateSettle.
+var Settling = fmt.Sprintf("settling after the last start (one per %ds)", GateSettle)
 
 // hostShort says what the host is short of, or "" if nothing, sampling it
 // at most once a tick and only when a start asks.
@@ -452,7 +452,7 @@ func (sv *Supervisor) gated(busy int) string {
 		return short
 	}
 	if sv.now()-sv.lastStart < GateSettle {
-		return settling
+		return Settling
 	}
 	return ""
 }

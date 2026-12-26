@@ -142,6 +142,9 @@ func queuedBlocker(q store.Q, l *store.Lane, now int64) (kind, text string, err 
 	switch text := h.LaneText(l.ID); {
 	case err != nil:
 		return "", "", err
+	case text == "held: "+supervisor.Settling:
+		// Pacing, not a short host: it passes on its own within GateSettle.
+		return "slot", text, nil
 	case strings.HasPrefix(text, "held: "):
 		return "resources", text, nil
 	case strings.HasPrefix(text, "waiting for "):

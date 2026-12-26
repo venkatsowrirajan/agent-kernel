@@ -370,7 +370,10 @@ func (sv *Supervisor) launchQueued() error {
 	if err := sv.recheckWaits(lanes); err != nil {
 		return err
 	}
-	pf := &preflight{sv: sv}
+	pf := &preflight{sv: sv, unended: map[int64]bool{}}
+	for i := range runs {
+		pf.unended[runs[i].ID] = true
+	}
 	hold := LaunchHold{Checks: sv.gate.checks, ChecksHeld: sv.gate.checksWhy}
 	// Checks load the host as much as a worker, so they count toward the
 	// gate's first free start, though not toward the cap.
@@ -390,14 +393,14 @@ func (sv *Supervisor) launchQueued() error {
 			continue
 		}
 		if !held && live >= sv.cfg.MaxLive {
-			pf.keepWait(lanes[i].ID, sv.lastHold)
+			pf.keepWait(&lanes[i], sv.lastHold)
 			continue
 		}
 		// A judge has a deadline to meet, so the gate lets it through.
 		judge := lanes[i].Pack == lane.KindJudge
 		if short := sv.gated(live + checks); !held && !judge && short != "" {
 			hold.Held = short
-			pf.keepWait(lanes[i].ID, sv.lastHold)
+			pf.keepWait(&lanes[i], sv.lastHold)
 			continue
 		}
 		ok, err := sv.launch(&lanes[i], pf)
@@ -428,6 +431,8 @@ type preflight struct {
 	// waits are the lanes launch left queued on a wait of their own, and
 	// why, by lane id; see LaunchHold.Waits.
 	waits map[string]string
+	// unended are the ids of the runs that had not ended when the pass began.
+	unended map[int64]bool
 }
 
 func (p *preflight) wait(id, why string) {
@@ -437,14 +442,33 @@ func (p *preflight) wait(id, why string) {
 	p.waits[id] = why
 }
 
-// keepWait carries lane id's own wait over from the last pass, prev, when
+// keepWait carries lane l's own wait over from the last pass, prev, when
 // this pass doesn't try the lane: the cap or the gate holding it says
-// nothing about that wait having ended.
-func (p *preflight) keepWait(id string, prev *LaunchHold) {
-	if prev != nil && prev.Waits[id] != "" {
-		p.wait(id, prev.Waits[id])
+// nothing about that wait having ended. A wait that has ended since is
+// dropped, so the lane shows what holds it now.
+func (p *preflight) keepWait(l *store.Lane, prev *LaunchHold) {
+	if prev == nil || prev.Waits[l.ID] == "" {
+		return
 	}
+	why := prev.Waits[l.ID]
+	switch {
+	case strings.HasPrefix(why, runWait):
+		if !p.unended[l.CurrentRunID] {
+			return
+		}
+	case strings.HasPrefix(why, skillsWait):
+		if !p.sv.cloning(l.ID) {
+			return
+		}
+	}
+	p.wait(l.ID, why)
 }
+
+// The starts of a lane's own waits, which keepWait tells apart.
+const (
+	runWait    = "waiting for its run #"
+	skillsWait = "waiting for its skills pack "
+)
 
 type harnessCheck struct {
 	verRead, loginRead, skillsRead bool
@@ -677,7 +701,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		}
 		if prev.Phase != store.PhaseExited {
 			sv.logf("lane %s: run %d has not ended; not launching", l.ID, prev.ID)
-			pf.wait(l.ID, fmt.Sprintf("waiting for its run #%d to end", prev.Incarnation))
+			pf.wait(l.ID, fmt.Sprintf(runWait+"%d to end", prev.Incarnation))
 			return false, nil
 		}
 		if wait, err := sv.leftovers(l); err != nil || wait {
@@ -716,7 +740,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			return refuse(err.Error())
 		}
 		if wait {
-			pf.wait(l.ID, "waiting for its skills pack "+pack.version+" to clone")
+			pf.wait(l.ID, skillsWait+pack.version+" to clone")
 			return false, nil
 		}
 		spec.Skills, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", spec.RunDir)
@@ -979,6 +1003,21 @@ func (sv *Supervisor) skillsReady(l *store.Lane, p skills.Pin) (wait bool, err e
 		}
 	}()
 	return true, nil
+}
+
+// cloning reports whether a skills clone lane id waits on still runs.
+func (sv *Supervisor) cloning(id string) bool {
+	for _, job := range sv.skillsJobs {
+		if !job.lanes[id] {
+			continue
+		}
+		select {
+		case <-job.done:
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // sweepSkills drops the lanes that left the queue from the clones they

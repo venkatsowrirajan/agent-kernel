@@ -555,4 +555,11 @@ func TestLaunchHoldAdvice(t *testing.T) {
 		"starts the repo's checks once the host has room; nothing to do. set_lane_checks changes or skips them." {
 		t.Fatalf("held checks: %q", got)
 	}
+	h.ChecksHeld = supervisor.Settling
+	v.LaunchHold = h.ChecksText(v.ID)
+	if got := c.nextStep(v); got != "the worker finished; checks held: settling after the last start (one per 45s), "+
+		"so the last start shows in the load before the kernel starts the repo's checks; nothing to do. "+
+		"set_lane_checks changes or skips them." {
+		t.Fatalf("checks settling: %q", got)
+	}
 }

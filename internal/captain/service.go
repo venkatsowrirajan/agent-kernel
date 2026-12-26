@@ -579,7 +579,7 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 				"The lane holds a worker slot meanwhile and starts once it is ready; nothing to do."
 		}
 		switch {
-		case strings.HasPrefix(v.LaunchHold, "held: settling"):
+		case v.LaunchHold == "held: "+supervisor.Settling:
 			return v.LaunchHold + ", so the last start shows in the load before the next; nothing to do."
 		case strings.HasPrefix(v.LaunchHold, "held: "):
 			return v.LaunchHold + ", so the kernel starts no more workers until the host has room; nothing to do."
@@ -623,6 +623,10 @@ func (c *Service) nextStep(v supervisor.LaneView) string {
 			"once the PR merges it cleans up the worktree. steer_lane gives the worker a round with the user's instructions; " +
 			"follow_lane with off stops following."
 	case lane.Verifying:
+		if v.VerifyStep == supervisor.StepChecks && v.LaunchHold == "checks held: "+supervisor.Settling {
+			return "the worker finished; " + v.LaunchHold + ", so the last start shows in the load before the " +
+				"kernel starts the repo's checks; nothing to do. set_lane_checks changes or skips them."
+		}
 		if v.VerifyStep == supervisor.StepChecks && v.LaunchHold != "" {
 			return "the worker finished; " + v.LaunchHold + ", so the kernel starts the repo's checks once the host " +
 				"has room; nothing to do. set_lane_checks changes or skips them."
