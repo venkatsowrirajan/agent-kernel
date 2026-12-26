@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -64,11 +63,7 @@ func OpenForgePRs(q Q) (map[string]*ForgePR, error) {
 
 // ForgePRsOf is the records of the given lanes, finished or not, by lane.
 func ForgePRsOf(q Q, laneIDs []string) (map[string]*ForgePR, error) {
-	ids, err := json.Marshal(laneIDs)
-	if err != nil {
-		return nil, err
-	}
-	return queryForgePRs(q, `WHERE lane_id IN (SELECT value FROM json_each(?))`, string(ids))
+	return queryForgePRs(q, `WHERE lane_id `+inLanes, laneSet(laneIDs))
 }
 
 func queryForgePRs(q Q, where string, args ...any) (map[string]*ForgePR, error) {

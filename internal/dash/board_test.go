@@ -3,6 +3,7 @@ package dash
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,7 +99,7 @@ func TestBoardColumns(t *testing.T) {
 	cs := boardCases()
 	snap := snapOf(cs)
 	for i, c := range cs {
-		card := laneCard(snap, &snap.Lanes[i], true)
+		card := laneCard(snap, &snap.Lanes[i], nil, true)
 		if card.Col != c.col {
 			t.Errorf("%s: column %q, want %q", c.name, card.Col, c.col)
 		}
@@ -119,7 +120,8 @@ func TestBoardPlacesEveryLaneOnce(t *testing.T) {
 		})})
 	}
 	snap := snapOf(cs)
-	snap.Lanes = append(snap.Lanes, *view("lrv", lane.Running, func(v *supervisor.LaneView) { v.ReviewOf = "lrev" }))
+	snap.Lanes = append(snap.Lanes, *view("lrv", lane.Running, func(v *supervisor.LaneView) { v.ReviewOf = "lrev" }),
+		*view("lrvc", lane.Closed, func(v *supervisor.LaneView) { v.ReviewOf = "lrev" }))
 	b := board(snap, true, "", "")
 	seen := map[string]int{}
 	for _, col := range b.Columns {
@@ -129,8 +131,19 @@ func TestBoardPlacesEveryLaneOnce(t *testing.T) {
 				t.Errorf("the reviewed lane's card serves %v", c.Serves)
 			}
 		}
-		if col.Key == ColMerged && len(col.Cards) != MergedShown {
-			t.Errorf("merged holds %d lanes, want %d", len(col.Cards), MergedShown)
+		if col.Key != ColMerged {
+			continue
+		}
+		var ids []string
+		for _, c := range col.Cards {
+			ids = append(ids, c.V.ID)
+		}
+		var want []string
+		for i := range MergedShown {
+			want = append(want, fmt.Sprintf("lm%02d", i))
+		}
+		if !slices.Equal(ids, want) {
+			t.Errorf("merged holds %v, want the newest %d first: %v", ids, MergedShown, want)
 		}
 	}
 	for _, c := range b.Folded {
@@ -141,7 +154,7 @@ func TestBoardPlacesEveryLaneOnce(t *testing.T) {
 			t.Errorf("lane %s shows %d times", c.v.ID, seen[c.v.ID])
 		}
 	}
-	if seen["lrv"] != 0 {
+	if seen["lrv"]+seen["lrvc"] != 0 {
 		t.Error("a review lane has a card of its own")
 	}
 	if got := b.Columns[0].Key; got != ColBlocked {
@@ -149,6 +162,64 @@ func TestBoardPlacesEveryLaneOnce(t *testing.T) {
 	}
 	if f := board(snap, true, "nope", ""); len(f.Folded) != 0 || len(f.Columns[1].Cards) != 0 {
 		t.Error("the repo filter keeps another repo's lanes")
+	}
+	if f := board(snap, true, "", "nope"); len(f.Folded) != 0 || len(f.Columns[1].Cards) != 0 {
+		t.Error("the agent filter keeps another agent's lanes")
+	}
+}
+
+// A blocking card on a review or judge lane counts toward the card of the
+// lane it serves, since the served lane has no card of its own.
+func TestBoardCountsServedLanes(t *testing.T) {
+	parent := view("lp", lane.Verifying, func(v *supervisor.LaneView) { v.VerifyStep = "review" })
+	rev := view("lpr", lane.Running, func(v *supervisor.LaneView) { v.ReviewOf, v.CurrentRunID = "lp", 4 })
+	snap := snapOf([]boardCase{{v: parent}, {v: rev, items: []supervisor.AttentionItem{{Kind: supervisor.AttnDead,
+		Lane: rev, Event: &store.Event{ID: 9, LaneID: "lpr", RunID: 4, Type: "kernel.run_exited"}}}}})
+	b := board(snap, true, "", "")
+	blocked := b.Columns[0].Cards
+	if len(blocked) != 1 || blocked[0].V.ID != "lp" || blocked[0].Badge == nil || !blocked[0].Badge.Blocking ||
+		blocked[0].Badge.N != 1 {
+		t.Fatalf("blocked on you holds %+v, want lane lp with a red badge", blocked)
+	}
+}
+
+// A card's age is its state word and how long it's been there. With no
+// supervisor, a running lane's age stops at the last tick.
+func TestCardAge(t *testing.T) {
+	paused := view("lpa", lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason, v.UpdatedAt = lane.ReasonPaused, now-120 })
+	run := view("lru", lane.Running, func(v *supervisor.LaneView) { v.UpdatedAt = now - 600 })
+	snap := snapOf([]boardCase{{v: paused}, {v: run}})
+	snap.Heartbeat = &supervisor.Heartbeat{LastTick: now - 300}
+	if c := laneCard(snap, &snap.Lanes[0], nil, true); c.Age != "paused 2m" {
+		t.Errorf("a paused lane's age reads %q", c.Age)
+	}
+	if c := laneCard(snap, &snap.Lanes[1], nil, false); c.Age != "running 5m" || !c.Frozen {
+		t.Errorf("with no supervisor a running lane's age reads %q, frozen %v", c.Age, c.Frozen)
+	}
+	if c := laneCard(snap, &snap.Lanes[1], nil, true); c.Age != "running 10m" || c.Frozen {
+		t.Errorf("a running lane's age reads %q, frozen %v", c.Age, c.Frozen)
+	}
+	for d, want := range map[int64]string{-5: "0s", 59: "59s", 3600: "1h", 3660: "1h 1m", 86400 * 2: "2d"} {
+		if got := ago(d); got != want {
+			t.Errorf("ago(%d) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+// The live refresh fetches the page with its query, so a filtered board
+// stays filtered.
+func TestLiveRefreshKeepsFilters(t *testing.T) {
+	js, err := os.ReadFile("static/dash.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), "fetch(location.pathname + location.search,") {
+		t.Error("dash.js refetches the page without its query, which drops the board's filters")
+	}
+	body := pageRig(t, snapOf(boardCases())).page("/lanes?repo=r&agent=nope")
+	if !strings.Contains(body, `href="?repo=r&amp;agent=nope" aria-current="true">r</a>`) ||
+		strings.Contains(body, "lane lque") {
+		t.Errorf("the filtered board doesn't keep its filters:\n%s", body)
 	}
 }
 
@@ -178,6 +249,9 @@ func TestBoardPageEscapes(t *testing.T) {
 	}
 	if i, j := strings.Index(body, "c-blocked"), strings.Index(body, "c-queued"); i < 0 || i > j {
 		t.Error("Blocked on you doesn't come first in reading order")
+	}
+	if !strings.Contains(body, "It jumps to the card itself once that tab shows its cards") {
+		t.Error("the board doesn't say its badge links wait for the Decisions cards")
 	}
 	if !strings.Contains(body, `href="/#dead%3alchk"`) {
 		t.Errorf("the blocked lane's badge doesn't link its card:\n%s", body)

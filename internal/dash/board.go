@@ -130,8 +130,10 @@ func ageWord(v *supervisor.LaneView) string {
 	return v.State
 }
 
-// laneCard makes one lane's card from the snapshot.
-func laneCard(snap *Snapshot, v *supervisor.LaneView, leaderUp bool) LaneCard {
+// laneCard makes one lane's card from the snapshot. served are the review
+// and judge lanes working for it, whose cards count toward its own, since
+// they have no card of their own on the board.
+func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneView, leaderUp bool) LaneCard {
 	c := LaneCard{V: v, Agent: v.Harness, PR: lanePR(snap.PRs[v.ID], snap.Now)}
 	if c.Agent == "" {
 		c.Agent = "default agent"
@@ -140,14 +142,27 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, leaderUp bool) LaneCard {
 	if c.PR != nil {
 		prState = c.PR.State
 	}
+	ids := []string{v.ID}
+	for _, r := range served {
+		ids = append(ids, r.ID)
+		if r.State != string(lane.Closed) {
+			c.Serves = append(c.Serves, r)
+		}
+	}
 	blocking := false
 	for _, it := range snap.Items {
-		if (it.Lane != nil && it.Lane.ID == v.ID || it.Event != nil && it.Event.LaneID == v.ID) && groupOf(it) == GroupBlocking {
+		of := ""
+		if it.Lane != nil {
+			of = it.Lane.ID
+		} else if it.Event != nil {
+			of = it.Event.LaneID
+		}
+		if slices.Contains(ids, of) && groupOf(it) == GroupBlocking {
 			blocking = true
 		}
 	}
 	for _, d := range snap.Decisions {
-		if d.Lane != v.ID {
+		if !slices.Contains(ids, d.Lane) {
 			continue
 		}
 		if c.Badge == nil {
@@ -181,14 +196,16 @@ func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
 	var cards []LaneCard
 	serving := map[string][]*supervisor.LaneView{}
 	for i := range snap.Lanes {
+		if of := snap.Lanes[i].ReviewOf + snap.Lanes[i].JudgeOf; of != "" {
+			serving[of] = append(serving[of], &snap.Lanes[i])
+		}
+	}
+	for i := range snap.Lanes {
 		v := &snap.Lanes[i]
-		if of := v.ReviewOf + v.JudgeOf; of != "" {
-			if v.State != string(lane.Closed) {
-				serving[of] = append(serving[of], v)
-			}
+		if v.ReviewOf+v.JudgeOf != "" {
 			continue // shown inside the card it serves
 		}
-		c := laneCard(snap, v, leaderUp)
+		c := laneCard(snap, v, serving[v.ID], leaderUp)
 		if !slices.Contains(b.Repos, v.Repo) {
 			b.Repos = append(b.Repos, v.Repo)
 		}
@@ -204,7 +221,6 @@ func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
 	sort.Strings(b.Agents)
 	sort.SliceStable(cards, func(i, j int) bool { return cards[i].V.UpdatedAt > cards[j].V.UpdatedAt })
 	for _, c := range cards {
-		c.Serves = serving[c.V.ID]
 		col := cols[c.Col]
 		if col == nil || c.Col == ColMerged && len(col.Cards) == MergedShown {
 			c.Col = ""

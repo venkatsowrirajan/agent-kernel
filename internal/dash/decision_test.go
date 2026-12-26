@@ -367,6 +367,10 @@ func TestOwes(t *testing.T) {
 		{"busy", at(lane.Running, adapter.HookBusy, false), nil, true, "", Owe{OwesWorker, "busy · hook 6s ago"}},
 		{"declared wait", at(lane.Running, adapter.HookIdle, true), nil, true, "",
 			Owe{OwesWorker, "declared wait, 18m left"}},
+		{"an expired declared wait", with(at(lane.Running, adapter.HookIdle, true), func(v *supervisor.LaneView) {
+			v.Run.WaitUntil = now - 1
+			v.Activity = supervisor.Activity(v.Run, now, stale)
+		}), nil, true, "", Owe{OwesKernel, "nudge or park as stale next · idle 6s"}},
 		{"idle", at(lane.Running, adapter.HookIdle, false), nil, true, "",
 			Owe{OwesKernel, "nudge or park as stale next · idle 6s"}},
 		{"busy without a supervisor", at(lane.Running, adapter.HookBusy, false), nil, false, "",

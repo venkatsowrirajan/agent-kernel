@@ -304,3 +304,34 @@ func TestCollectHeartbeat(t *testing.T) {
 		t.Fatalf("heartbeat %+v, want %+v", snap.Heartbeat, want)
 	}
 }
+
+// The snapshot reads a lane's PR record after the poller finished with it,
+// which is what moves a done lane nobody follows to Merged.
+func TestCollectReadsFinishedPRs(t *testing.T) {
+	f := newFixture(t)
+	f.lane(f.s.DB, "ldone", "done", func(l *store.Lane) {
+		l.PRURL, l.Follow, l.Delivery = "https://example.invalid/o/r/pull/1", "off", "pr"
+	})
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: "ldone", PRURL: "https://example.invalid/o/r/pull/1",
+		Status: `{"state":"MERGED"}`, ReadAt: now - 30, PolledAt: now - 30, Finished: true}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr := snap.PRs["ldone"]; pr == nil || !pr.Finished {
+		t.Fatalf("the snapshot lacks the finished PR record: %+v", snap.PRs)
+	}
+	b := board(snap, true, "", "")
+	for _, col := range b.Columns {
+		for _, c := range col.Cards {
+			if c.V.ID == "ldone" && col.Key != ColMerged {
+				t.Errorf("a done lane whose PR read says merged sits under %s", col.Key)
+			}
+		}
+	}
+	if len(b.Columns[len(b.Columns)-1].Cards) != 1 {
+		t.Error("the done lane whose PR merged isn't under Merged")
+	}
+}
