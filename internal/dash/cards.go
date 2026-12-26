@@ -94,6 +94,7 @@ var kindNames = map[string]string{
 	supervisor.AttnPRClosed: "PR closed", supervisor.AttnCleanupRefused: "Cleanup refused",
 	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane",
 	KindMemory: "Memory note from a worker", KindSideFinding: "Side finding",
+	supervisor.AttnMemory: "Memory over budget",
 }
 
 // KindName is what the card's kind line calls it. A merge_ready card reads
@@ -175,6 +176,10 @@ func (c Card) Title() string {
 		return "Note #" + id + ", unreviewed"
 	case c.Kind == KindSideFinding:
 		return "Side finding #" + id
+	case c.Kind == supervisor.AttnMemory && c.MemoryRepo == "":
+		return "Your notes"
+	case c.Kind == supervisor.AttnMemory:
+		return c.MemoryRepo
 	case c.L != nil && c.L.Title != "":
 		return c.L.Title
 	case c.Ev != nil && c.Lane == "":

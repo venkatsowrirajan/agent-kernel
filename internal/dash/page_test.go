@@ -13,6 +13,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -458,5 +459,46 @@ func TestLoneCardStartsOpenOnlyWhenBlocking(t *testing.T) {
 		if got := groups[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
 			t.Errorf("%s: lone card StartOpen %v", g, got)
 		}
+	}
+}
+
+// A memory scope over budget has no lane: its card names the kind and the
+// scope, never "Lane " with nothing after it.
+func TestMemoryBudgetCard(t *testing.T) {
+	f := newFixture(t)
+	for i := 0; i < 8; i++ {
+		if _, err := memory.Add(f.s.DB, now, memory.Note{Scope: memory.User,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 15; i++ {
+		if _, err := memory.Add(f.s.DB, now, memory.Note{Scope: memory.Repo, Repo: "github.com/o/r",
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newRig(t)
+	r.leader.Store(true)
+	r.srv.Poll()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	body := r.page("/")
+	title := regexp.MustCompile(`<h3 class="title" id="t-\d+">([^<]*)<`)
+	var titles []string
+	for _, m := range title.FindAllStringSubmatch(body, -1) {
+		titles = append(titles, m[1])
+	}
+	if strings.Join(titles, "|") != "Your notes|github.com/o/r" && strings.Join(titles, "|") != "github.com/o/r|Your notes" {
+		t.Fatalf("card titles %q", titles)
+	}
+	if n := strings.Count(body, `<div class="kind">Memory over budget ·`); n != 2 {
+		t.Fatalf("%d memory_budget kind lines:\n%s", n, body)
+	}
+	if strings.Contains(body, "memory_budget ·") {
+		t.Fatal("a card shows the raw kind")
 	}
 }
