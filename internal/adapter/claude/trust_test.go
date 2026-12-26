@@ -3,12 +3,16 @@ package claude
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 )
 
 // dialogScreen is a linked worktree's trust dialog as 2.1.358 draws it.
@@ -156,5 +160,50 @@ func TestPreparedAgesOut(t *testing.T) {
 	a.setPrepared("new", &prepared{at: now})
 	if _, ok := a.trusts["old"]; ok || len(a.trusts) != 1 {
 		t.Fatalf("trusts %v", a.trusts)
+	}
+}
+
+// startBackend fails Start, or with dead set, takes the environment and
+// returns a pid that has already exited.
+type startBackend struct {
+	recBackend
+	dead bool
+	t    *testing.T
+}
+
+func (b startBackend) Start(s session.Spec) (int, error) {
+	if !b.dead {
+		return 0, errors.New("no session")
+	}
+	f, err := os.OpenFile(filepath.Join(filepath.Dir(s.Argv[1]), term.EnvPipe), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return 0, err
+	}
+	b.t.Cleanup(func() { f.Close() })
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		return 0, err
+	}
+	return cmd.Process.Pid, nil
+}
+
+// A launch that fails after Prepare forgets what Prepare trusted.
+func TestLaunchFailureForgetsTrust(t *testing.T) {
+	_, wt := scratch(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	for _, dead := range []bool{false, true} {
+		var calls []string
+		a := &Adapter{Bin: "/bin/true", Backend: startBackend{recBackend{"hc", &calls}, dead, t}, EnvTimeout: time.Second}
+		spec := adapter.LaunchSpec{LaneID: "l1", Incarnation: 1, Worktree: wt, RunDir: filepath.Join(t.TempDir(), "run"),
+			SessionName: "ak-l1-1", Prompt: "Do it.", HarnessSessionID: "s"}
+		if err := a.Prepare(spec); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Launch(spec); err == nil {
+			t.Fatalf("dead=%v: launched", dead)
+		}
+		if err := a.Retrust(adapter.Handle{SessionName: spec.SessionName}, wt); err == nil {
+			t.Fatalf("dead=%v: retrusted after a failed launch", dead)
+		}
 	}
 }

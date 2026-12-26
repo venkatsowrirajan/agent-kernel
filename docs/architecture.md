@@ -69,7 +69,7 @@ flowchart TB
   devlane -- "push" --> out
 ```
 
-- Status comes from worker MCP calls and hooks, plus a pid check on each tick. The supervisor arms three kinds of timer per run: launch grace, trust dialog checks for Claude Code, and idle checks.
+- Status comes from worker MCP calls and hooks, plus a pid check on each tick. The supervisor arms four kinds of timer: launch grace, trust dialog checks for Claude Code and idle checks per run, and a deadline per judge lane.
 - A worker that dies or goes silent is relaunched or parked as stale, as the Leases note below explains.
 - When the worker completes, the supervisor runs the repo's checks, an optional review lane, then delivery. The kernel never merges. A report lane ends with its findings and delivers nothing.
 
