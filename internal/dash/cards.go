@@ -3,6 +3,7 @@ package dash
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -95,16 +96,28 @@ var kindNames = map[string]string{
 	KindMemory: "Memory note from a worker", KindSideFinding: "Side finding",
 }
 
-// KindName is what the card's kind line calls it. A merge_ready card says
-// "ready to merge" only when a clean PR review of its current head backs it.
-// Green CI alone isn't enough.
+// KindName is what the card's kind line calls it. A merge_ready card reads
+// "PR ready to merge" only when it shows the merge recommendation. Otherwise
+// it reads "PR green" and the first fact that fails, the PR review first and
+// then the PR read, so green CI alone never reads as ready.
 func (c Card) KindName() string {
 	switch c.Kind {
 	case supervisor.AttnMergeReady:
-		if c.reviewed() {
+		if c.recommends() {
 			return "PR ready to merge"
 		}
-		return "PR green, no PR review on this head"
+		switch f, failed := c.failing("PR review"); {
+		case failed && !f.Missing:
+			return "PR green, review not clean"
+		case failed || len(c.Facts) == 0:
+			return "PR green, no PR review on this head"
+		}
+		for _, name := range []string{"forge read", ""} {
+			if f, ok := c.failing(name); ok {
+				return "PR green, " + f.Short
+			}
+		}
+		return "PR green"
 	case supervisor.AttnQuestion:
 		if c.Question.Who == ByWorker {
 			return "Worker question"
@@ -117,15 +130,24 @@ func (c Card) KindName() string {
 	return c.Kind
 }
 
-// reviewed reports whether the merge rule's "PR review" fact holds: a clean
-// PR review of the card's current head.
-func (c Card) reviewed() bool {
+// failing is the first fact named name that fails, or the first failing
+// fact of any name when name is "".
+func (c Card) failing(name string) (Fact, bool) {
 	for _, f := range c.Facts {
-		if f.Name == "PR review" {
-			return f.Holds
+		if !f.Holds && (name == "" || f.Name == name) {
+			return f, true
 		}
 	}
-	return false
+	return Fact{}, false
+}
+
+// recommends reports whether a merge card shows the kernel's merge
+// recommendation: the rule recorded one (Rec) and every fact, a PR review
+// among them, still holds on this render.
+func (c Card) recommends() bool {
+	_, failed := c.failing("")
+	return c.Rec >= 0 && c.RecBy == RecKernel && !failed &&
+		slices.ContainsFunc(c.Facts, func(f Fact) bool { return f.Name == "PR review" })
 }
 
 // AgeWord is what the age on the kind line counts: blocked on you, or the
@@ -234,9 +256,12 @@ func (c Card) EventLine() string {
 	return fmt.Sprintf("event %d, %s, failed %s", c.Ev.ID, c.Ev.Type, n)
 }
 
-// ReadLine is the PR read's age in words, and whether it shows amber.
+// ReadLine is the PR read's age in words, and whether it shows amber. A
+// read with an age renders Text, the age live from At, then After.
 type ReadLine struct {
 	Text  string
+	At    int64
+	After string
 	Stale bool
 }
 
@@ -246,15 +271,15 @@ func (c Card) ReadLine() ReadLine {
 	case r == nil:
 		return ReadLine{}
 	case r.Failures > 1:
-		return ReadLine{fmt.Sprintf("last %d PR reads failed", r.Failures), true}
+		return ReadLine{Text: fmt.Sprintf("last %d PR reads failed", r.Failures), Stale: true}
 	case r.Failures == 1:
-		return ReadLine{"PR read failed", true}
+		return ReadLine{Text: "PR read failed", Stale: true}
 	case r.At == 0:
-		return ReadLine{"PR not read yet", false}
+		return ReadLine{Text: "PR not read yet"}
 	case r.Finished:
-		return ReadLine{"PR read " + ago(c.now, r.At) + " ago, final", false}
+		return ReadLine{Text: "PR read ", At: r.At, After: " ago, final"}
 	}
-	return ReadLine{"PR read " + ago(c.now, r.At) + " ago", r.Stale}
+	return ReadLine{Text: "PR read ", At: r.At, After: " ago", Stale: r.Stale}
 }
 
 // ago is a short age: 9s, 4m, 3h, 2d.

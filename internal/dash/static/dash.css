@@ -25,6 +25,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:6px 12px;background:var(--card);border-bottom:1px solid var(--line)}
 .brand{font-weight:700}
 .status{font-size:13px;color:var(--mute);display:flex;gap:4px 14px;flex-wrap:wrap}
+#busy:empty{display:none}
 .st.warn{color:var(--warn);font-weight:600}
 .st.off{color:var(--ink);font-weight:700}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lo);margin-right:5px}

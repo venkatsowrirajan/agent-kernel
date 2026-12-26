@@ -33,7 +33,7 @@
 </div>
 <div class="detail" id="x-{{.N}}">
  {{- $read := .ReadLine}}
- <div class="meta">{{with .L}}{{with .Harness}}{{.}} · {{end}}{{end}}{{.StateLine}}{{with .EventLine}} · {{.}}{{end}}{{with $read}}{{if .Text}} · <span class="read{{if .Stale}} stale{{end}}">{{.Text}}</span>{{end}}{{end}}</div>
+ <div class="meta">{{with .L}}{{with .Harness}}{{.}} · {{end}}{{end}}{{.StateLine}}{{with .EventLine}} · {{.}}{{end}}{{with $read}}{{if .Text}} · <span class="read{{if .Stale}} stale{{end}}">{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{$.Ago .At}}</span>{{.After}}{{end}}</span>{{end}}{{end}}</div>
  <div class="bars">
   {{- if eq .Risk.Level "neutral"}}<span class="bar flat"><span class="lbl">Risk</span>{{.Risk.Why}}</span>
   {{- else if not .SameBars}}{{template "bar" bar "Risk" .Risk false}}{{end}}

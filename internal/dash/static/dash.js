@@ -65,8 +65,15 @@
     var c = $(btn.getAttribute("aria-controls"));
     if (c) c.hidden = !open;
   }
+  // On a phone, opening one card folds the others. Folding the cards above
+  // moves this one, so the page scrolls back by the same amount and the
+  // opened card stays on screen. Near the end of the page it can still move.
   function openCard(card) {
-    if (phone.matches) cards().forEach(function (c) { if (c !== card) set(tog(c), false); });
+    if (phone.matches) {
+      var top = card.getBoundingClientRect().top;
+      cards().forEach(function (c) { if (c !== card) set(tog(c), false); });
+      window.scrollBy(0, card.getBoundingClientRect().top - top);
+    }
     set(tog(card), true);
     var g = card.closest(".group");
     if (g) set(g.querySelector("button.gtog"), true);
@@ -271,8 +278,8 @@
     }
   });
 
+  headerPad(); // before setupFolds, so an anchored card lands below the sticky header
   setupFolds(null);
-  headerPad();
   tickAges();
   status();
   setInterval(function () { tickAges(); status(); }, 1000);

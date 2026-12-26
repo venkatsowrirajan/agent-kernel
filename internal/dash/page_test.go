@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"regexp"
 	"strings"
@@ -206,7 +207,7 @@ func TestDecisionsPage(t *testing.T) {
 		t.Error("the verifying lane doesn't name its step")
 	}
 	// PR read ages: a failing read is amber and caps confidence at unknown.
-	for _, want := range []string{`<span class="read">PR read 1m ago</span>`,
+	for _, want := range []string{fmt.Sprintf(`<span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span>`, now-60),
 		`<span class="read stale">last 3 PR reads failed</span>`, "<b>unknown</b> the last 3 PR reads failed"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -227,30 +228,55 @@ func TestDecisionsPage(t *testing.T) {
 	}
 }
 
-// While the forge works out mergeability, the merge card's CI fact still
-// holds and only the mergeable fact fails, saying the forge hasn't said.
-// TestMergeCardKindLine checks that green CI alone never reads "ready to
-// merge": only a clean PR review of the card's head earns it.
+// TestMergeCardKindLine checks each wording of the merge card's kind line.
+// Green CI alone never reads "ready to merge": only a recorded
+// recommendation whose facts all still hold does.
 func TestMergeCardKindLine(t *testing.T) {
-	facts := func(reviewed bool) []Fact {
-		return []Fact{{"PR review", reviewed, "PR review of 3f9c1e2"}, {"CI", true, "CI is green on 3f9c1e2"}}
+	// facts are a merge card's facts, all holding apart from the ones fail changes.
+	facts := func(fail func([]Fact)) []Fact {
+		fs := []Fact{{Name: "PR review", Holds: true, Value: "PR review of 3f9c1e2 is clean"},
+			{Name: "CI", Holds: true, Short: "CI not confirmed on this head"},
+			{Name: "changes request", Holds: true, Short: "changes requested"},
+			{Name: "forge read", Holds: true, Short: "PR read stale"},
+			{Name: "mergeable", Holds: true, Short: "not known to merge cleanly"}}
+		if fail != nil {
+			fail(fs)
+		}
+		return fs
 	}
+	noReview := func(fs []Fact) { fs[0].Holds, fs[0].Missing = false, true }
+	stale := func(fs []Fact) { fs[3].Holds = false }
 	for _, tc := range []struct {
 		name  string
+		rec   int
 		facts []Fact
 		want  string
 	}{
-		{"green CI, no review", facts(false), "PR green, no PR review on this head"},
-		{"no facts at all", nil, "PR green, no PR review on this head"},
-		{"clean review of this head", facts(true), "PR ready to merge"},
+		{"recorded, every fact holds", 0, facts(nil), "PR ready to merge"},
+		{"green CI, no review on the head", 0, facts(noReview), "PR green, no PR review on this head"},
+		{"no review wins over a stale read", 0, facts(func(fs []Fact) { noReview(fs); stale(fs) }),
+			"PR green, no PR review on this head"},
+		{"no facts at all", 0, nil, "PR green, no PR review on this head"},
+		{"review ran, not clean", 0, facts(func(fs []Fact) { fs[0].Holds = false }), "PR green, review not clean"},
+		{"lapsed row, stale read", 0, facts(func(fs []Fact) { stale(fs); fs[4].Holds = false }), "PR green, PR read stale"},
+		{"lapsed row, changes requested", 0, facts(func(fs []Fact) { fs[2].Holds = false }), "PR green, changes requested"},
+		{"every fact holds, no row yet", -1, facts(nil), "PR green"},
 	} {
-		c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Facts: tc.facts}}
+		c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Rec: tc.rec, RecBy: RecKernel, Facts: tc.facts}}
 		if got := c.KindName(); got != tc.want {
 			t.Errorf("%s: kind line %q, want %q", tc.name, got, tc.want)
 		}
 	}
+	// The real facts today: nothing records a PR review, so the line never says ready.
+	fs := mergeFacts(&supervisor.LaneView{}, prRead{head: "3f9c1e2a"})
+	c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Rec: 0, RecBy: RecKernel, Facts: fs}}
+	if got := c.KindName(); got != "PR green, no PR review on this head" {
+		t.Errorf("today's merge facts read %q", got)
+	}
 }
 
+// While the forge works out mergeability, the merge card's CI fact still
+// holds and only the mergeable fact fails, saying the forge hasn't said.
 func TestMergeCardMergeabilityUnknown(t *testing.T) {
 	r, f := demoRig(t, true)
 	l, err := store.GetLane(f.s.DB, "l493cdf")
@@ -342,5 +368,95 @@ func TestOnlyBlockingCardStartsOpen(t *testing.T) {
 	r.srv.live.snap = snap
 	if body := r.page("/"); strings.Count(body, "data-start-open") != 1 {
 		t.Errorf("the only blocking card doesn't start open:\n%s", body)
+	}
+}
+
+// The status strip's busy count is live even before the first snapshot, so
+// a refetch has an element to swap it into.
+func TestBusyBeforeFirstSnapshot(t *testing.T) {
+	r := newRig(t)
+	body := r.page("/")
+	if !strings.Contains(body, `<span class="st hide-sm" id="busy" data-live></span>`) {
+		t.Errorf("no empty busy element before the first snapshot:\n%s", body)
+	}
+	r.srv.live.snap = &Snapshot{Now: now, Busy: 2}
+	if body := r.page("/"); !strings.Contains(body, `id="busy" data-live>2 lanes moving</span>`) {
+		t.Errorf("busy count:\n%s", body)
+	}
+}
+
+func TestReadLineStale(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		c := Card{Decision: Decision{Read: &Read{At: now - 60, Stale: stale}}, now: now}
+		if got := c.ReadLine(); got.Stale != stale || got.At != now-60 || got.Text != "PR read " || got.After != " ago" {
+			t.Errorf("stale %v: %+v", stale, got)
+		}
+	}
+}
+
+func TestSegs(t *testing.T) {
+	for _, tc := range []struct {
+		b    Bar
+		conf bool
+		want string
+	}{
+		{Bar{Level: High}, false, "hi"}, {Bar{Level: High}, true, "c-hi"}, {Bar{Level: Low}, true, "c-lo"},
+		{Bar{Level: Medium}, false, "md"}, {Bar{Level: Unknown}, true, "unk"},
+	} {
+		if got := segs(tc.b, tc.conf); got != tc.want {
+			t.Errorf("segs(%v, %v) = %q, want %q", tc.b.Level, tc.conf, got, tc.want)
+		}
+	}
+}
+
+// Only an https:// PR URL becomes a link.
+func TestCardPROnlyHTTPS(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://github.com/o/r/pull/7": "https://github.com/o/r/pull/7",
+		"http://github.com/o/r/pull/7":  "", "javascript:alert(1)": "", "ftp://x/7": "", "": "",
+	} {
+		c := Card{L: &supervisor.LaneView{}}
+		c.L.PRURL = url
+		if got := c.PR(); got != want {
+			t.Errorf("PR(%q) = %q, want %q", url, got, want)
+		}
+	}
+}
+
+// A dead event the lane doesn't wait on, on a working lane, says the lane keeps working.
+func TestKeepsWorking(t *testing.T) {
+	following := &supervisor.LaneView{}
+	following.State = string(lane.Following)
+	done := &supervisor.LaneView{}
+	done.State = string(lane.Done)
+	for _, tc := range []struct {
+		name  string
+		group string
+		l     *supervisor.LaneView
+		want  bool
+	}{
+		{"housekeeping on a following lane", GroupHousekeeping, following, true},
+		{"blocking", GroupBlocking, following, false},
+		{"done lane", GroupHousekeeping, done, false},
+		{"no lane", GroupHousekeeping, nil, false},
+	} {
+		c := Card{Decision: Decision{Kind: supervisor.AttnDead, Group: tc.group}, L: tc.l}
+		if got := c.KeepsWorking(); got != tc.want {
+			t.Errorf("%s: KeepsWorking %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A lone card starts open only in Blocking a lane.
+func TestLoneCardStartsOpenOnlyWhenBlocking(t *testing.T) {
+	for _, g := range []string{GroupBlocking, GroupReady, GroupHousekeeping} {
+		s := &Snapshot{Decisions: []Decision{{Key: "k:1", Group: g}}}
+		groups := s.Groups()
+		if len(groups) != 1 || len(groups[0].Cards) != 1 {
+			t.Fatalf("%s: groups %+v", g, groups)
+		}
+		if got := groups[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
+			t.Errorf("%s: lone card StartOpen %v", g, got)
+		}
 	}
 }

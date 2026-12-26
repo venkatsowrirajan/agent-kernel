@@ -7,7 +7,7 @@
 <span class="brand">agent-kernel</span>
 <span class="status"><span class="st" id="stream"><span class="dot off"></span><span id="stream-w">not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span>
 {{- with .Tick}}<span class="st{{if eq .State "late" "stuck" "none"}} warn{{end}}" id="tick" data-live data-state="{{.State}}"><span class="dot{{if eq .State "unknown"}} off{{end}}"></span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span>{{end}}
-{{- with .Snap}}<span class="st hide-sm" id="busy" data-live>{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}</span>{{end}}</span>
+{{- /* busy always renders, so a refetch has an element to swap */}}<span class="st hide-sm" id="busy" data-live>{{with .Snap}}{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}{{end}}</span></span>
 <nav aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
 {{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if .Blocking}} <span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}} <span class="count quiet">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
 <span class="sr" role="status" id="announce"></span>
