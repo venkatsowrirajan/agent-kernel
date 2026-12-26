@@ -49,7 +49,9 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 			continue
 		}
 		st := DecodePRStatus(f.Status)
-		if st == nil || st.State != "OPEN" || st.Head == "" {
+		// A read that's due (after a fix round, say) may show a new head:
+		// the cached one could raise an item for a head already gone.
+		if st == nil || st.State != "OPEN" || st.Head == "" || f.NextAt == 0 {
 			continue
 		}
 		_, _, n, err := devlane.ParsePRURL(v.PRURL)
@@ -89,51 +91,46 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 
 // prReview is what the report lanes on one PR say about its head.
 type prReview struct {
-	atHead *store.Lane // the newest finished review of the head
-	last   *store.Lane // the newest finished review of any head
+	atHead *store.Lane // the latest finished review of the head
+	last   *store.Lane // the latest finished review of any head
 	// inHand: a report lane at the head, or queued or running and yet to
 	// fetch one, hasn't finished.
 	inHand bool
-	// newer: a report lane that hasn't finished, failed or been cancelled
-	// was submitted after atHead or is at the head.
+	// newer: a report lane queued or running at the head, or yet to fetch
+	// one, so a review is under way.
 	newer bool
 }
 
-// prReviews reads reports, oldest first, for the ones on PR n of v's repo.
-// A lane's StartAt is set when it launches, not when it's submitted, so a
-// head counts as reviewed by any finished lane at it, whatever the order.
+// prReviews reads reports for the ones on PR n of v's repo. A lane's StartAt
+// is set when it launches, not when it's submitted, so a head counts as
+// reviewed by any finished lane at it, and latest means last updated.
 func prReviews(reports []store.Lane, v *store.Lane, n int, head string) prReview {
 	var r prReview
-	var mine []*store.Lane
+	later := func(a, b *store.Lane) bool { return b == nil || a.UpdatedAt >= b.UpdatedAt }
 	for i := range reports {
-		if l := &reports[i]; l.PR == n && sameRepo(l, v) {
-			mine = append(mine, l)
+		l := &reports[i]
+		if l.PR != n || !sameRepo(l, v) {
+			continue
 		}
-	}
-	after := -1 // index of atHead in mine
-	for i, l := range mine {
-		if s := lane.State(l.State); (s == lane.Done || s == lane.Closed) && l.Report != "" && l.StartAt != "" {
-			r.last = l
-			if l.StartAt == head {
-				r.atHead, after = l, i
-			}
-		}
-	}
-	for i, l := range mine {
 		switch lane.State(l.State) {
+		case lane.Done, lane.Closed:
+			if l.Report == "" || l.StartAt == "" {
+				continue
+			}
+			if later(l, r.last) {
+				r.last = l
+			}
+			if l.StartAt == head && later(l, r.atHead) {
+				r.atHead = l
+			}
 		case lane.Queued, lane.Running:
-			if l.StartAt == "" {
-				r.inHand = true
+			if l.StartAt == "" || l.StartAt == head {
+				r.inHand, r.newer = true, true
 			}
 		case lane.Parked, lane.Verifying:
-		default:
-			continue // finished, failed or cancelled
-		}
-		if l.StartAt == head {
-			r.inHand = true
-		}
-		if r.atHead != nil && (i > after || l.StartAt == head) {
-			r.newer = true
+			if l.StartAt == head {
+				r.inHand = true
+			}
 		}
 	}
 	return r

@@ -17,28 +17,50 @@ func rl(id, state, at, report string, t int64) store.Lane {
 		Report: report, Delivery: devlane.DeliverNone, CreatedAt: t, UpdatedAt: t}
 }
 
-// reviewItems stores a dev lane on PR 7 in state (parked with reason when
-// given), a read of the PR at head that has settled at stable, and reports,
-// and returns the PR review items prReviewItems raises.
-func reviewItems(t *testing.T, state, reason, round, head, stable string, reports ...store.Lane) []AttentionItem {
+// with returns l changed by f, for a report lane on another PR or repo, say.
+func with(l store.Lane, f func(*store.Lane)) store.Lane {
+	f(&l)
+	return l
+}
+
+// reviewCase is a followed PR's state, and the item it should raise.
+type reviewCase struct {
+	name          string
+	state, reason string
+	round         string // the follow round the lane is in
+	head, stable  string
+	due           bool // a read of the PR is due
+	reports       []store.Lane
+	want          string // kind: text, or "" for no item
+}
+
+// reviewItems stores c's dev lane on PR 7 of /r, a read of the PR at its
+// head that has settled at its stable head, and its reports, and returns
+// the PR review items prReviewItems raises.
+func reviewItems(t *testing.T, c reviewCase) []AttentionItem {
 	t.Helper()
 	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	dev := &store.Lane{ID: "ldev", Pack: lane.KindDev, Title: "dev", Repo: "/r", PRURL: reviewPR,
-		Delivery: devlane.DeliverPR, State: state, ParkedReason: reason, FollowRound: round, CreatedAt: 1, UpdatedAt: 1}
+	dev := &store.Lane{ID: "ldev", Pack: lane.KindDev, Title: "dev", Repo: "/r", OriginURL: "git@x:o/r",
+		PRURL: reviewPR, Delivery: devlane.DeliverPR, State: c.state, ParkedReason: c.reason, FollowRound: c.round,
+		CreatedAt: 1, UpdatedAt: 1}
 	if err := store.InsertLane(s.DB, dev); err != nil {
 		t.Fatal(err)
 	}
-	for i := range reports {
-		if err := store.InsertLane(s.DB, &reports[i]); err != nil {
+	for i := range c.reports {
+		if err := store.InsertLane(s.DB, &c.reports[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := store.SaveForgePR(s.DB, &store.ForgePR{LaneID: "ldev", PRURL: reviewPR, ReadAt: 500,
-		Status: `{"state":"OPEN","head":"` + head + `"}`, StableHead: stable, StableAt: 400}); err != nil {
+	next := int64(600)
+	if c.due {
+		next = 0
+	}
+	if err := store.SaveForgePR(s.DB, &store.ForgePR{LaneID: "ldev", PRURL: reviewPR, ReadAt: 500, NextAt: next,
+		Status: `{"state":"OPEN","head":"` + c.head + `"}`, StableHead: c.stable, StableAt: 400}); err != nil {
 		t.Fatal(err)
 	}
 	views, err := ReadStatus(s.DB, 1000, DefaultBusyStale)
@@ -55,14 +77,7 @@ func reviewItems(t *testing.T, state, reason, round, head, stable string, report
 // TestPRReviewItems checks which items a followed PR's review state raises,
 // and the gates that keep them from showing too soon or twice.
 func TestPRReviewItems(t *testing.T) {
-	for _, c := range []struct {
-		name          string
-		state, reason string
-		round         string // the follow round the lane is in
-		head, stable  string
-		reports       []store.Lane
-		want          string // kind: text, or "" for no item
-	}{
+	for _, c := range []reviewCase{
 		{name: "never reviewed", state: "following", head: "h3", stable: "h3",
 			want: "unreviewed_head: PR 7 head h3 has no review (never reviewed)"},
 		{name: "parked on its PR", state: "parked", reason: lane.ReasonFollow, head: "h3", stable: "h3",
@@ -101,12 +116,31 @@ func TestPRReviewItems(t *testing.T) {
 		{name: "newer review failed", state: "following", head: "h3", stable: "h3",
 			reports: []store.Lane{rl("l1", "done", "h3", "x", 10), rl("l2", "failed", "h3", "", 11)},
 			want:    "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review"},
+		{name: "read due", state: "following", head: "h3", stable: "h3", due: true},
+		{name: "read due after a review", state: "following", head: "h3", stable: "h3", due: true,
+			reports: []store.Lane{rl("l1", "done", "h3", "x", 10)}},
+		{name: "latest review by update", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{with(rl("lA", "closed", "h1", "x", 10), func(l *store.Lane) { l.UpdatedAt = 20 }),
+				rl("lB", "closed", "h2", "y", 11)},
+			want: "unreviewed_head: PR 7 head h3 has no review (last review at h1)"},
+		{name: "review of another PR", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{with(rl("l1", "closed", "h3", "x", 10), func(l *store.Lane) { l.PR = 8 })},
+			want:    "unreviewed_head: PR 7 head h3 has no review (never reviewed)"},
+		{name: "review in another repo", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{with(rl("l1", "closed", "h3", "x", 10), func(l *store.Lane) {
+				l.Repo, l.OriginURL = "/s", "git@x:o/s"
+			})},
+			want: "unreviewed_head: PR 7 head h3 has no review (never reviewed)"},
+		{name: "review from another checkout of the repo", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{with(rl("l1", "closed", "h3", "x", 10), func(l *store.Lane) {
+				l.Repo, l.OriginURL = "/clone", "git@x:o/r"
+			})}},
 		{name: "review with no findings", state: "following", head: "h3", stable: "h3",
 			reports: []store.Lane{rl("l1", "done", "h3", "", 10)},
 			want:    "unreviewed_head: PR 7 head h3 has no review (never reviewed)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			items := reviewItems(t, c.state, c.reason, c.round, c.head, c.stable, c.reports...)
+			items := reviewItems(t, c)
 			var got []string
 			for _, it := range items {
 				got = append(got, it.Kind+": "+it.Note().Text)
