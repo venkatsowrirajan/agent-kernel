@@ -878,6 +878,33 @@ func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcom
 	}}, nil
 }
 
+// resumeNotFound has the poller read lane l's PR again, with a fresh count,
+// when it stopped reading it as not found. ok is false when follow's usual
+// path takes the command: no such stop, a note to send back, or a done lane
+// or one parked on its PR on a forge that follows PRs, which that path starts
+// following and reads again.
+func (sv *Supervisor) resumeNotFound(ev *store.Event, l *store.Lane, note string) (outcome, bool, error) {
+	_, follows := sv.cfg.Forge.(devlane.PRFollower)
+	usual := l.State == string(lane.Done) || l.State == string(lane.Parked) && l.ParkedReason == lane.ReasonFollow
+	if note != "" || l.PRURL == "" || usual && follows {
+		return outcome{}, false, nil
+	}
+	f, err := store.GetForgePR(sv.S.DB, l.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return outcome{}, false, nil
+	}
+	if err != nil || !notFoundStop(f, l) {
+		return outcome{}, false, err
+	}
+	result := "the kernel reads " + l.PRURL + " again"
+	return outcome{result, func(tx *sql.Tx) error {
+		if err := store.ReopenForgePR(tx, l.ID); err != nil {
+			return err
+		}
+		return sv.audit(tx, l, 0, ev.ID, AuditPRResumed, result)
+	}}, true, nil
+}
+
 // steerRound queues text to followed lane l as a round of its own, outside
 // the round limit, on whatever the PR shows.
 func (sv *Supervisor) steerRound(tx *sql.Tx, l *store.Lane, ev *store.Event, text string) error {
@@ -969,6 +996,9 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 			}
 			return sv.audit(tx, l, 0, ev.ID, "unfollow", result)
 		}}, nil
+	}
+	if out, ok, err := sv.resumeNotFound(ev, l, note); ok || err != nil {
+		return out, err
 	}
 	switch {
 	case l.Pack != lane.KindDev || l.Delivery != "" && l.Delivery != devlane.DeliverPR:

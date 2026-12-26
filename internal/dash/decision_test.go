@@ -943,6 +943,18 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 			t.Errorf("%s: %+v %+v %v", c.name, b, pr.read, err)
 		}
 	}
+	// A PR the poller stopped reading as not found is finished, but its last
+	// read is no fresh evidence.
+	raw, _ := json.Marshal(green)
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+		ReadAt: now - 30*3600, PolledAt: now - 60, Failures: 20, Finished: true, NotFound: 20,
+		NotFoundSince: now - 20*3600}); err != nil {
+		t.Fatal(err)
+	}
+	if b, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l}); err != nil ||
+		pr.read == nil || !pr.read.Stale || b.Level != Unknown || b.Why != "the last 20 PR reads failed" {
+		t.Errorf("not found: %+v %+v %v", b, pr.read, err)
+	}
 	// A row nothing has read yet isn't a fresh read.
 	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL}); err != nil {
 		t.Fatal(err)

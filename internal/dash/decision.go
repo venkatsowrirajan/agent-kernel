@@ -94,7 +94,7 @@ type Fact struct {
 type Read struct {
 	At       int64 // forge_prs.read_at, 0 before the first good read
 	Failures int   // reads that failed since the last good one
-	Finished bool  // the PR merged or closed, so nothing reads it again
+	Finished bool  // the PR merged or closed, or kept going unfound, so nothing reads it again
 	Stale    bool  // older than StaleRead or failing, as of the snapshot
 }
 
@@ -701,7 +701,9 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 			return Bar{}, pr, err
 		case f.PRURL == l.PRURL:
 			pr.read = &Read{At: f.ReadAt, Failures: f.Failures, Finished: f.Finished}
-			pr.read.Stale = !f.Finished && (f.Failures > 0 || f.ReadAt > 0 && b.now-f.ReadAt > StaleRead)
+			// A read the poller stopped because the PR went missing is
+			// finished but says nothing current.
+			pr.read.Stale = f.NotFound > 0 || !f.Finished && (f.Failures > 0 || f.ReadAt > 0 && b.now-f.ReadAt > StaleRead)
 			if st := supervisor.DecodePRStatus(f.Status); st != nil && head != "" {
 				pr.forge = supervisor.PRChecks(st, l, head)
 				pr.ofHead = st.Head == head

@@ -81,14 +81,19 @@ func (j *forgeJob) ended() bool {
 	}
 }
 
-// forgeOn reports whether l's repo turns the poller on.
-func (sv *Supervisor) forgeOn(l *store.Lane) bool {
+// forgeOn reports whether l's repo turns the poller on. known is false when
+// its settings didn't load, which reads nothing but settles nothing either.
+func (sv *Supervisor) forgeOn(l *store.Lane) (on, known bool) {
 	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
 	if err != nil {
 		sv.logf("lane %s: no forge reads: %v", l.ID, err)
+		return false, false
 	}
-	return err == nil && rc.Judge != nil && rc.Judge.Forge
+	return rc.Judge != nil && rc.Judge.Forge, true
 }
+
+// forgeSetting is a repo's poller switch, as forgeOn read it.
+type forgeSetting struct{ on, known bool }
 
 // pollForge takes the results of PR reads that ended and starts the reads
 // that are due. A forge that can't read PRs polls nothing.
@@ -121,7 +126,7 @@ func (sv *Supervisor) pollForge() error {
 	if err != nil {
 		return err
 	}
-	on := map[string]bool{} // by repo
+	on := map[string]forgeSetting{} // by repo
 	for i := range lanes {
 		l := &lanes[i]
 		if sv.forgeBusy() >= forgeParallel {
@@ -146,15 +151,16 @@ func (sv *Supervisor) pollForge() error {
 		if sv.forgeSkip[l.ID] > now {
 			continue
 		}
-		yes, seen := on[l.Repo]
+		set, seen := on[l.Repo]
 		if !seen {
-			yes = sv.forgeOn(l)
-			on[l.Repo] = yes
+			set.on, set.known = sv.forgeOn(l)
+			on[l.Repo] = set
 		}
-		if !yes && l.State == string(lane.Closed) {
+		if !set.on && set.known && l.State == string(lane.Closed) {
 			// Nothing reads a closed lane's PR in a repo with the poller off,
 			// so its record ends here, the one an older ak left open too.
-			// One the poller reads ends when the PR merges or closes.
+			// One the poller reads ends when the PR merges or closes. Settings
+			// that don't load end nothing: they may say on once fixed.
 			ended, err := store.FinishForgePR(sv.S.DB, l.ID, l.PRURL)
 			if err != nil {
 				return err
@@ -164,7 +170,7 @@ func (sv *Supervisor) pollForge() error {
 				continue
 			}
 		}
-		if !yes {
+		if !set.on {
 			// Asked again later, so turning the switch on needs no restart.
 			sv.forgeSkip[l.ID] = now + sv.cfg.ForgeEvery
 			continue
@@ -359,6 +365,16 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 // because the forge kept finding no such PR.
 const AuditPRNotFound = "forge_not_found"
 
+// AuditPRResumed is the audit action for follow_lane resuming the reads of a
+// PR the poller stopped reading as not found.
+const AuditPRResumed = "forge_resumed"
+
+// notFoundStop reports whether f records the poller stopping its reads of
+// lane l's PR because the forge kept finding no such PR.
+func notFoundStop(f *store.ForgePR, l *store.Lane) bool {
+	return f.Finished && f.PRURL == l.PRURL && prGone(f, f.PolledAt)
+}
+
 // prGone reports whether f's PR has been not found long enough to stop
 // reading it: forgeNotFoundReads reads in a row, and forgeNotFoundAge since
 // the last good read, or since the first of them when there was none.
@@ -396,7 +412,7 @@ func notFoundItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !f.Finished || f.PRURL != v.PRURL || !prGone(f, f.PolledAt) {
+		if !notFoundStop(f, &v.Lane) {
 			continue
 		}
 		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%d", AttnPRNotFound, v.ID, f.PolledAt),

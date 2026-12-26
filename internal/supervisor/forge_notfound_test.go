@@ -237,3 +237,91 @@ func TestForgeClosedLaneFinished(t *testing.T) {
 		t.Fatalf("open %+v %v", open, err)
 	}
 }
+
+// stopNotFound runs lane l's PR reads into the not-found stop.
+func (e *env) stopNotFound(l *store.Lane) {
+	e.t.Helper()
+	e.clk.Add(forgeNotFoundAge)
+	for i := 0; i < forgeNotFoundReads; i++ {
+		e.failRead(l, errNotFound)
+	}
+	if f, _ := store.GetForgePR(e.sv.S.DB, l.ID); !notFoundStop(f, l) || len(notFoundItemsOf(e)) != 1 {
+		e.t.Fatalf("not stopped: %+v, items %q", f, itemText(notFoundItemsOf(e)))
+	}
+}
+
+// follow_lane, the step the item names, reads a PR stopped as not found
+// again on any lane the item shows on, with a fresh count.
+func TestFollowResumesNotFound(t *testing.T) {
+	for _, c := range []struct{ state, reason string }{
+		{"following", ""}, {"closed", ""}, {"failed", ""}, {"parked", "decision"}, {"done", ""},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			e, l := notFoundLane(t)
+			if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = ?, parked_reason = ? WHERE id = ?`, c.state, c.reason,
+				l.ID); err != nil {
+				t.Fatal(err)
+			}
+			l = e.lane(l.ID)
+			e.stopNotFound(l)
+			res := e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOn})
+			want := "the kernel reads " + l.PRURL + " again"
+			f, err := store.GetForgePR(e.sv.S.DB, l.ID)
+			if res != want || err != nil || f.NotFound > 1 || notFoundStop(f, l) || len(notFoundItemsOf(e)) != 0 {
+				t.Fatalf("follow: %q, row %+v %v, items %q", res, f, err, itemText(notFoundItemsOf(e)))
+			}
+			if !e.audited(l.ID, AuditPRResumed, l.PRURL) {
+				t.Errorf("no %s audit", AuditPRResumed)
+			}
+			if got := e.lane(l.ID); got.State != c.state {
+				t.Errorf("state %s, want %s", got.State, c.state)
+			}
+		})
+	}
+}
+
+// A closed lane's record ends only on settings that say the poller is off,
+// not on settings that don't load.
+func TestForgeClosedLaneBadSettings(t *testing.T) {
+	e, l := notFoundLane(t)
+	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'closed' WHERE id = ?`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sv.S.DB.Exec(`UPDATE repos SET config = '{'`); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Add(e.sv.cfg.ForgeEvery)
+	e.forgeTick()
+	if f, _ := store.GetForgePR(e.sv.S.DB, l.ID); f.Finished {
+		t.Fatalf("finished on bad settings: %+v", f)
+	}
+}
+
+// On a forge that follows PRs: a followed lane whose PR went missing reads
+// it again and keeps following, and a done lane starts following, which
+// reads it again too.
+func TestFollowResumesNotFoundFollowed(t *testing.T) {
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.stopNotFound(l)
+	if res := e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOn}); res != "the kernel reads "+l.PRURL+" again" {
+		t.Fatalf("following: %q", res)
+	}
+	f, _ := store.GetForgePR(e.sv.S.DB, l.ID)
+	if notFoundStop(f, l) || f.NotFound > 1 || len(notFoundItemsOf(e)) != 0 || e.lane(l.ID).State != "following" {
+		t.Fatalf("following: row %+v, lane %s", f, e.lane(l.ID).State)
+	}
+
+	if res := e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOff}); !strings.Contains(res, "won't follow") {
+		t.Fatalf("unfollow: %q", res)
+	}
+	l = e.want(l.ID, "done")
+	e.stopNotFound(l)
+	if res := e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOn}); res != "the kernel follows "+l.PRURL {
+		t.Fatalf("done: %q", res)
+	}
+	f, _ = store.GetForgePR(e.sv.S.DB, l.ID)
+	if notFoundStop(f, l) || f.NotFound > 1 || len(notFoundItemsOf(e)) != 0 {
+		t.Fatalf("done: row %+v", f)
+	}
+}

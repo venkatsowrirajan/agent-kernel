@@ -230,6 +230,9 @@ func TestPRStatusNotFound(t *testing.T) {
 		"gh: API rate limit exceeded for user ID 1. (HTTP 403)",
 		"gh: Server Error (HTTP 502)",
 		"error connecting to api.github.com",
+		// A rate limit is every read's, not this PR's, whatever status
+		// carries it.
+		"gh: API rate limit exceeded (HTTP 404)",
 	} {
 		dir := t.TempDir()
 		bin := filepath.Join(dir, "gh")
