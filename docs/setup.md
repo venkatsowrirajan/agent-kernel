@@ -15,14 +15,20 @@ From a clone, `claude --plugin-dir plugins/agent-kernel` or `copilot --plugin-di
 Claude Code doesn't load the plugin from its marketplace clone. It loads a copy it made at install time, at the `installPath` in `plugins/installed_plugins.json` under `$CLAUDE_CONFIG_DIR` (default `~/.claude`). Pulling the clone leaves that copy as it was. To get a merged change into your sessions, run:
 
 ```
-claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user && claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user
+claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user
+```
+
+If you also have factory-captain from the software-factory-skills marketplace, update it the same way:
+
+```
+claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user
 ```
 
 Then run `/reload-plugins`, or start a new session. If `ak` was rebuilt too, run `/mcp reconnect` so the session talks to the new server.
 
 The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code versions it by commit SHA and `claude plugin update` copies every new commit. With a fixed version it said "already at the latest version" and copied nothing. factory-captain keeps its release version, so it updates once per release.
 
-`ak doctor` and `check_setup` include a `plugin` check. It warns when the installed agent-kernel files differ from the clone's `plugins/agent-kernel`, naming up to 3 of the paths, or when the installed factory-captain version differs from the clone's. It only reads files and never blocks `ensure_setup`. With no `installed_plugins.json` there's no check.
+`ak doctor` and `check_setup` include a `plugin` check. It warns when the installed agent-kernel files differ from the clone's `plugins/agent-kernel`, naming up to 3 of the paths, or when the installed factory-captain version differs from the clone's. Its fix gives the update command for each plugin that's behind. `ensure_setup` shows that fix too, but never blocks on it. The check only reads files. With no `installed_plugins.json` there's no check.
 
 ## Captain mode and the SessionStart hook
 

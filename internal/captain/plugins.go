@@ -11,10 +11,11 @@ import (
 	"strings"
 )
 
-// pluginUpdate is the command line that refreshes both captain plugins from
-// their marketplaces.
-const pluginUpdate = "claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user && " +
-	"claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user"
+// pluginUpdate is the command line that refreshes a plugin from its
+// marketplace.
+func pluginUpdate(name, market string) string {
+	return "claude plugin marketplace update " + market + " && claude plugin update " + name + "@" + market + " -s user"
+}
 
 // installedPlugin is one install of a plugin in installed_plugins.json.
 type installedPlugin struct {
@@ -59,7 +60,9 @@ func pluginCheck(cfg string) *Check {
 		return c
 	}
 
-	var stale, ok []string
+	// stale says how each out-of-date plugin differs, and update holds the
+	// commands that refresh them, so the fix names only installed plugins.
+	var stale, update, ok []string
 	for _, p := range []struct{ name, market string }{{"agent-kernel", "agent-kernel"}, {"factory-captain", "software-factory-skills"}} {
 		key := p.name + "@" + p.market
 		entries := installed.Plugins[key]
@@ -73,54 +76,74 @@ func pluginCheck(cfg string) *Check {
 		}
 		clone := markets[p.market].InstallLocation
 		if clone == "" {
+			// An update would fail on the missing marketplace too.
 			stale = append(stale, fmt.Sprintf("%s: no %s marketplace in known_marketplaces.json", key, p.market))
 			continue
 		}
 		src := filepath.Join(clone, "plugins", p.name)
+		var why string
 		if p.name == "agent-kernel" {
-			diff, err := treeDiff(e.InstallPath, src)
-			switch {
-			case err != nil:
-				stale = append(stale, fmt.Sprintf("%s: %v", key, err))
-			case len(diff) > 0:
-				more := ""
-				if len(diff) > 3 {
-					more = fmt.Sprintf(" and %d more", len(diff)-3)
-					diff = diff[:3]
-				}
-				stale = append(stale, fmt.Sprintf("%s: the installed copy %s differs from %s (%s%s)",
-					key, e.InstallPath, src, strings.Join(diff, ", "), more))
-			default:
-				ok = append(ok, key+" matches "+src)
-			}
+			why = filesDiffer(e, src)
+		} else {
+			why = versionDiffers(e, src)
+		}
+		if why == "" {
+			ok = append(ok, key+" matches "+src)
 			continue
 		}
-		var m struct {
-			Version string `json:"version"`
-		}
-		b, err := os.ReadFile(filepath.Join(src, ".claude-plugin", "plugin.json"))
-		if err == nil {
-			err = json.Unmarshal(b, &m)
-		}
-		switch {
-		case err != nil:
-			stale = append(stale, fmt.Sprintf("%s: %v", key, err))
-		case m.Version != e.Version:
-			stale = append(stale, fmt.Sprintf("%s: installed version %s, marketplace clone has %s", key, e.Version, m.Version))
-		default:
-			ok = append(ok, key+" "+e.Version)
-		}
+		stale = append(stale, key+": "+why)
+		update = append(update, pluginUpdate(p.name, p.market))
 	}
 	switch {
 	case len(stale) > 0:
 		c.Detail = strings.Join(stale, "; ")
-		c.Fix = "run `" + pluginUpdate + "`, then /reload-plugins or start a new session"
+		c.Fix = "reinstall the plugin from its marketplace (`claude plugin install <plugin>@<marketplace> -s user`), then /reload-plugins or start a new session"
+		if len(update) > 0 {
+			c.Fix = "run `" + strings.Join(update, " && ") + "`, then /reload-plugins or start a new session"
+		}
 	case len(ok) > 0:
 		c.Status, c.Detail = Pass, strings.Join(ok, "; ")
 	default:
 		return nil
 	}
 	return c
+}
+
+// filesDiffer says how the files of install e differ from the clone's copy
+// at src, "" when they don't.
+func filesDiffer(e installedPlugin, src string) string {
+	diff, err := treeDiff(e.InstallPath, src)
+	switch {
+	case err != nil:
+		return err.Error()
+	case len(diff) == 0:
+		return ""
+	}
+	more := ""
+	if len(diff) > 3 {
+		more = fmt.Sprintf(" and %d more", len(diff)-3)
+		diff = diff[:3]
+	}
+	return fmt.Sprintf("the installed copy %s differs from %s (%s%s)", e.InstallPath, src, strings.Join(diff, ", "), more)
+}
+
+// versionDiffers says how install e's version differs from the one in the
+// clone's plugin.json at src, "" when it doesn't.
+func versionDiffers(e installedPlugin, src string) string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	b, err := os.ReadFile(filepath.Join(src, ".claude-plugin", "plugin.json"))
+	if err == nil {
+		err = json.Unmarshal(b, &m)
+	}
+	switch {
+	case err != nil:
+		return err.Error()
+	case m.Version != e.Version:
+		return fmt.Sprintf("installed version %s, marketplace clone has %s", e.Version, m.Version)
+	}
+	return ""
 }
 
 // treeDiff lists the paths, relative and sorted, whose contents differ
