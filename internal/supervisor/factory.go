@@ -237,6 +237,7 @@ func (f *factory) Release(_ context.Context, l *store.Lane, force bool, eventID 
 	} else if err != nil {
 		return "", err
 	}
+	f.sv.dropScratch(l.ID)
 	if lease.Branch == "" {
 		return "worktree discarded; adopted branch kept; lane closed", nil
 	}

@@ -306,7 +306,11 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 					it.Text = v.OutcomeReason
 				}
 			case "closed":
-				it.Text = "PR closed without merging; the worktree is kept: " + v.PRURL
+				it.Text = "PR closed without merging; the kernel cleans up the worktree after AK_UNMERGED_CLEANUP_DAYS " +
+					"(default 7) if its guards allow: " + v.PRURL
+				if strings.Contains(v.OutcomeReason, "cleanup refused") {
+					it.Text = v.OutcomeReason
+				}
 			}
 		case lane.Following:
 			it.Text = "PR open, and the kernel follows it until it merges: " + v.PRURL

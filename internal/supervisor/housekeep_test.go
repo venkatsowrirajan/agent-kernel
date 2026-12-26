@@ -1,0 +1,345 @@
+package supervisor
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
+)
+
+const testDay = 24 * 60 * 60
+
+// closedUnmerged runs a followed lane to a PR that closes without merging.
+func closedUnmerged(t *testing.T) (*env, *followForge, *store.Lane) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	// Far past the test clock's start, so a grace counted from 0 rather
+	// than from the close would already be over.
+	e.clk.Add(30 * testDay)
+	st := green(l, head)
+	st.State = "CLOSED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if v.FollowEnd != "closed" || !HasWorktree(v) || !strings.Contains(v.OutcomeReason, "kept for 7 days") {
+		t.Fatalf("lane %+v", v)
+	}
+	return e, ff, v
+}
+
+// A PR closed without merging keeps its worktree through the grace period,
+// then the kernel cleans up through the guards.
+func TestUnmergedCleanupAfterGrace(t *testing.T) {
+	e, _, l := closedUnmerged(t)
+	e.clk.Add(6 * testDay)
+	e.tick()
+	e.tick()
+	if v := e.want(l.ID, "done"); !HasWorktree(v) {
+		t.Fatal("cleaned up inside the grace period")
+	}
+	e.clk.Add(testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "closed")
+	if v.WorktreeState != "removed" || HasWorktree(v) || !strings.Contains(v.OutcomeReason, "closed without merging; cleaned up") {
+		t.Fatalf("lane %+v", v)
+	}
+	if _, err := os.Stat(housekeep.ScratchDir(e.cfg.Home, l.ID)); !os.IsNotExist(err) {
+		t.Fatalf("scratch dir kept: %v", err)
+	}
+}
+
+// A guard that refuses leaves the lane done with its worktree and says why,
+// and the kernel doesn't try again.
+func TestUnmergedCleanupRefused(t *testing.T) {
+	e, _, l := closedUnmerged(t)
+	if err := os.WriteFile(filepath.Join(l.Worktree, "wip.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if !HasWorktree(v) || !strings.Contains(v.OutcomeReason, "closed without merging; cleanup refused: not landed: uncommitted changes") {
+		t.Fatalf("lane %+v", v)
+	}
+	if k := attnKinds(e, l.ID); k != AttnCleanupRefused {
+		t.Fatalf("attention %q", k)
+	}
+	// Fixed by hand, it still waits for the user: one try per PR.
+	os.Remove(filepath.Join(l.Worktree, "wip.txt"))
+	e.clk.Add(testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	if v := e.want(l.ID, "done"); !HasWorktree(v) {
+		t.Fatal("cleaned up on a second try")
+	}
+}
+
+// A PR reopened after it closed stops the cleanup: the kernel no longer
+// follows it, so nothing else would notice.
+func TestUnmergedCleanupReopened(t *testing.T) {
+	e, ff, l := closedUnmerged(t)
+	head := git(t, l.Worktree, "rev-parse", "HEAD")
+	ff.set(l.PRURL, green(l, head))
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if !HasWorktree(v) || !strings.Contains(v.OutcomeReason, "cleanup refused: "+l.PRURL+" is open now") {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// A worker gets the lane's scratch dir as TMPDIR, and it goes with the
+// worktree on cleanup.
+func TestScratchFollowsWorktree(t *testing.T) {
+	e := newEnv(t, adapter.Caps{}, nil)
+	id := e.submit("Add hello.txt")
+	e.tick()
+	r := e.launches(1)
+	d := housekeep.ScratchDir(e.cfg.Home, id)
+	if r.Spec.Scratch != d {
+		t.Fatalf("scratch %q, want %q", r.Spec.Scratch, d)
+	}
+	if fi, err := os.Stat(d); err != nil || !fi.IsDir() {
+		t.Fatalf("no scratch dir: %v", err)
+	}
+	os.WriteFile(filepath.Join(d, "go-build1"), []byte("x"), 0o600)
+	e.hook(r, adapter.HookBusy)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "nothing to do"})
+	e.tick()
+	e.want(id, "done")
+	e.send(CmdCleanup, id, Command{})
+	e.want(id, "closed")
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Fatalf("scratch dir kept: %v", err)
+	}
+}
+
+// A done lane whose PR didn't close, here one the captain stopped
+// following, keeps its worktree past the grace period.
+func TestUnmergedCleanupOnlyClosedPRs(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOff})
+	e.want(l.ID, "done")
+	e.clk.Add(8 * testDay)
+	e.tick()
+	e.tick()
+	var n int
+	if err := e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE dedup_key LIKE 'unmerged-cleanup:%'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d unmerged cleanups queued: %v", n, err)
+	}
+	if v := e.want(l.ID, "done"); !HasWorktree(v) {
+		t.Fatal("worktree removed")
+	}
+}
+
+// unmergedQueued counts the closed-unmerged cleanups queued for lane id.
+func (e *env) unmergedQueued(id string) int {
+	e.t.Helper()
+	var n int
+	if err := e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE dedup_key LIKE ?`,
+		"unmerged-cleanup:"+id+":%").Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+// The grace period counts from the close, up to the second.
+func TestUnmergedCleanupGraceBoundary(t *testing.T) {
+	e, _, l := closedUnmerged(t)
+	since, err := store.EnteredState(e.sv.S.DB, l.ID, "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grace := int64(e.sv.cfg.Keep.UnmergedDays) * testDay
+	if err := e.sv.queueUnmergedCleanups(since + grace - 1); err != nil || e.unmergedQueued(l.ID) != 0 {
+		t.Fatalf("queued a second early: %v", err)
+	}
+	if err := e.sv.queueUnmergedCleanups(since + grace); err != nil || e.unmergedQueued(l.ID) != 1 {
+		t.Fatalf("not queued once the grace was over: %v", err)
+	}
+}
+
+// A PR the kernel can't read at cleanup time is a refusal, not a cleanup.
+func TestUnmergedCleanupUnreadablePR(t *testing.T) {
+	e, ff, l := closedUnmerged(t)
+	ff.mu.Lock()
+	ff.err = errors.New("gh: rate limited")
+	ff.mu.Unlock()
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if !HasWorktree(v) || !strings.Contains(v.OutcomeReason, "cleanup refused: cannot read "+l.PRURL) {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// A PR that merged after the kernel stopped following it is cleaned up as
+// a merge.
+func TestUnmergedCleanupMergedAfterAll(t *testing.T) {
+	e, ff, l := closedUnmerged(t)
+	st := green(l, git(t, l.Worktree, "rev-parse", "HEAD"))
+	st.State = "MERGED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "closed")
+	if v.FollowEnd != "merged" || !strings.Contains(v.OutcomeReason, l.PRURL+" merged; cleaned up") {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// A PR that merged after all but fails a guard is recorded as merged, so the
+// reason and FollowEnd agree.
+func TestUnmergedCleanupMergedRefused(t *testing.T) {
+	e, ff, l := closedUnmerged(t)
+	st := green(l, git(t, l.Worktree, "rev-parse", "HEAD"))
+	st.State = "MERGED"
+	ff.set(l.PRURL, st)
+	if err := os.WriteFile(filepath.Join(l.Worktree, "wip.txt"), []byte("wip\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if v.FollowEnd != "merged" || !HasWorktree(v) || !strings.Contains(v.OutcomeReason, l.PRURL+" merged; cleanup refused") {
+		t.Fatalf("lane %+v", v)
+	}
+	if k := attnKinds(e, l.ID); k != AttnCleanupRefused {
+		t.Fatalf("attention %q", k)
+	}
+}
+
+// A commit made after the close and never pushed stops the cleanup.
+func TestUnmergedCleanupUnpushedCommit(t *testing.T) {
+	e, _, l := closedUnmerged(t)
+	os.WriteFile(filepath.Join(l.Worktree, "later.txt"), []byte("later\n"), 0o644)
+	git(t, l.Worktree, "add", "later.txt")
+	git(t, l.Worktree, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "later")
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if !HasWorktree(v) || !strings.Contains(v.OutcomeReason, "cleanup refused: not landed") {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// A branch deleted from origin after the close leaves its commits only in
+// the worktree, so the cleanup is refused.
+func TestUnmergedCleanupOriginBranchDeleted(t *testing.T) {
+	e, _, l := closedUnmerged(t)
+	git(t, e.origin, "branch", "-D", l.Branch)
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	v := e.want(l.ID, "done")
+	if !HasWorktree(v) || !strings.Contains(v.OutcomeReason, "cleanup refused: not landed") {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// A cleanup event that isn't this close's is refused and changes nothing.
+func TestUnmergedCleanupWrongEvent(t *testing.T) {
+	e, _, l := closedUnmerged(t)
+	if _, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "kernel", Type: "kernel.cleanup",
+		LaneID: l.ID, DedupKey: "unmerged-cleanup:" + l.ID + ":" + l.PRURL + ":1"}); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if v := e.want(l.ID, "done"); !HasWorktree(v) || strings.Contains(v.OutcomeReason, "cleanup") && !strings.Contains(v.OutcomeReason, "kept for") {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// After a refused try, following the lane again and a second close start a
+// new grace period with a try of its own.
+func TestUnmergedCleanupSecondClose(t *testing.T) {
+	e, ff, l := closedUnmerged(t)
+	head := git(t, l.Worktree, "rev-parse", "HEAD")
+	ff.set(l.PRURL, green(l, head)) // reopened
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	if v := e.want(l.ID, "done"); !strings.Contains(v.OutcomeReason, "is open now") {
+		t.Fatalf("lane %+v", v)
+	}
+	e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOn})
+	e.want(l.ID, "following")
+	st := green(l, head)
+	st.State = "CLOSED"
+	ff.set(l.PRURL, st)
+	for i := 0; i < 5 && e.lane(l.ID).State != "done"; i++ {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.tick()
+	}
+	if v := e.want(l.ID, "done"); v.FollowEnd != "closed" || !strings.Contains(v.OutcomeReason, "kept for 7 days") {
+		t.Fatalf("lane %+v", v)
+	}
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	if v := e.want(l.ID, "closed"); !strings.Contains(v.OutcomeReason, "closed without merging; cleaned up") {
+		t.Fatalf("lane %+v", v)
+	}
+}
+
+// A judge lane's scratch dir goes when the judge lane closes.
+func TestJudgeScratchRemoved(t *testing.T) {
+	parallelForgeTest(t)
+	e, id, rv := reviewFindings(t, judgeCaps, map[string][]string{ClassReviewDone: {"rule", "cheap", "strong"}}, blockingAndNit())
+	j := id + "-j1"
+	r := e.judgeRun(j)
+	if r == nil {
+		t.Fatal("judge never launched")
+	}
+	d := housekeep.ScratchDir(e.cfg.Home, j)
+	if r.Spec.Scratch != d {
+		t.Fatalf("judge scratch %q, want %q", r.Spec.Scratch, d)
+	}
+	if _, err := os.Stat(d); err != nil {
+		t.Fatal(err)
+	}
+	e.answer(j, worker.Judgement{Action: "fix", Confidence: "high", Reason: "a real bug",
+		Subject: worker.JudgeSubject{Head: rv.StartAt, Occurrence: rv.ID},
+		Items: []store.VerdictItem{{Ref: 1, Disposition: "must_fix", Note: "check the error first"},
+			{Ref: 2, Disposition: "nit"}}})
+	e.want(j, "closed")
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Fatalf("judge lane closed but its scratch dir is still there: %v", err)
+	}
+}
+
+// A grace set away from its default is part of the fingerprint, so a
+// supervisor started with another value shows as stale.
+func TestUnmergedGraceFingerprinted(t *testing.T) {
+	for val, want := range map[string]string{"14": "14", "7": "", "": ""} {
+		f := EnvFingerprint(func(k string) string {
+			if k == housekeep.UnmergedEnv {
+				return val
+			}
+			return ""
+		}, t.TempDir(), "/ak")
+		if got := f.Env[housekeep.UnmergedEnv]; got != want {
+			t.Errorf("%q: fingerprint has %q, want %q", val, got, want)
+		}
+	}
+}

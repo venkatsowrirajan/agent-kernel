@@ -1099,7 +1099,8 @@ func (sv *Supervisor) prEnded(l *store.Lane, state, note string) (app.Step, app.
 	return app.Step{Kind: app.Withdrawn, Detail: l.PRURL + " closed without merging"}, func(tx *sql.Tx) error {
 		l.FollowRound, l.FollowBrief, l.VerifyStep = "", "", ""
 		l.FollowEnd = "closed"
-		l.OutcomeReason = l.PRURL + " was closed without merging" + note + "; the worktree is kept"
+		l.OutcomeReason = fmt.Sprintf("%s was closed without merging%s; the worktree is kept for %d days, "+
+			"then the kernel cleans it up if its guards allow", l.PRURL, note, sv.cfg.Keep.UnmergedDays)
 		return sv.retirePRReplies(tx, l)
 	}
 }
@@ -1219,14 +1220,57 @@ func (sv *Supervisor) followNoChange(l *store.Lane, summary string) (app.Step, a
 
 const cleanupRefused = "cleanup refused"
 
-// mergedCleanup removes the worktree of a lane whose followed PR merged,
-// through the captain's cleanup guards. A guard that refuses leaves the lane
-// done, its reason on the lane for the captain.
-func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, app.Change, error) {
-	if l.State != string(lane.Done) || l.FollowEnd != "merged" {
-		return app.Step{}, nil, reject("lane %s is %s, not done after its PR merged", l.ID, l.State)
+// unmergedState reads the PR of a lane whose PR closed without merging, just
+// before its cleanup: the kernel stopped following it at the close, so
+// nothing else would notice a reopen. It refuses when the PR is open again,
+// or can't be read, and returns the state it read, CLOSED or MERGED.
+func (sv *Supervisor) unmergedState(l *store.Lane) (string, error) {
+	w, ok := sv.cfg.Forge.(devlane.PRWatcher)
+	if !ok {
+		return "", reject("this supervisor's forge can't read %s; clean up or discard the lane yourself", l.PRURL)
 	}
-	result, err := sv.cleanWorktree(ev.ID, l)
+	ctx, cancel := context.WithTimeout(sv.runCtx(), sv.cfg.DeliverTimeout)
+	defer cancel()
+	st, err := sv.readPR(ctx, l, w)
+	if err != nil {
+		return "", reject("cannot read %s: %v; clean up or discard the lane yourself", l.PRURL, err)
+	}
+	if st.State != "CLOSED" && st.State != "MERGED" {
+		return "", reject("%s is %s now, not closed; follow the lane again, or clean it up yourself", l.PRURL, strings.ToLower(st.State))
+	}
+	return st.State, nil
+}
+
+// mergedCleanup removes the worktree of a lane whose followed PR merged, or
+// closed without merging Keep.UnmergedDays ago, through the captain's
+// cleanup guards. A guard that refuses leaves the lane done, its reason on
+// the lane for the captain.
+func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, app.Change, error) {
+	ended := " merged"
+	var err error
+	switch {
+	case l.State == string(lane.Done) && l.FollowEnd == "merged":
+	case l.State == string(lane.Done) && l.FollowEnd == "closed":
+		since, serr := store.EnteredState(sv.S.DB, l.ID, string(lane.Done))
+		if serr != nil {
+			return app.Step{}, nil, serr
+		}
+		if ev.DedupKey != unmergedKey(l, since) {
+			return app.Step{}, nil, reject("lane %s's PR closed again since this cleanup was queued", l.ID)
+		}
+		ended = " closed without merging"
+		var st string
+		if st, err = sv.unmergedState(l); st == "MERGED" {
+			// Merged after all, after the kernel stopped following it.
+			ended = " merged"
+		}
+	default:
+		return app.Step{}, nil, reject("lane %s is %s, not done after its PR merged or closed", l.ID, l.State)
+	}
+	var result string
+	if err == nil {
+		result, err = sv.cleanWorktree(ev.ID, l)
+	}
 	var refused *rejectErr
 	if errors.As(err, &refused) {
 		why := cleanupRefused + ": " + refused.Msg
@@ -1235,7 +1279,10 @@ func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, a
 			if err != nil {
 				return err
 			}
-			l.OutcomeReason = l.PRURL + " merged; " + why + base
+			if ended == " merged" {
+				l.FollowEnd = "merged"
+			}
+			l.OutcomeReason = l.PRURL + ended + "; " + why + base
 			if err := store.SaveLane(tx, l, sv.now()); err != nil {
 				return err
 			}
@@ -1245,12 +1292,15 @@ func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, a
 	if err != nil {
 		return app.Step{}, nil, err
 	}
-	return app.Step{Kind: app.Close, Result: result, Detail: l.PRURL + " merged; " + result}, func(tx *sql.Tx) error {
+	return app.Step{Kind: app.Close, Result: result, Detail: l.PRURL + ended + "; " + result}, func(tx *sql.Tx) error {
 		base, err := basePRNotice(tx, l)
 		if err != nil {
 			return err
 		}
-		l.WorktreeState, l.OutcomeReason = "removed", l.PRURL+" merged; cleaned up"+base
+		if ended == " merged" {
+			l.FollowEnd = "merged"
+		}
+		l.WorktreeState, l.OutcomeReason = "removed", l.PRURL+ended+"; cleaned up"+base
 		return nil
 	}, nil
 }

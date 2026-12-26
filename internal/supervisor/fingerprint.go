@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
@@ -69,6 +70,7 @@ var FingerprintSettings = []Setting{
 	{Name: "AK_REASONING_EFFORT"}, {Name: "AK_COPILOT_REASONING_EFFORT"}, {Name: "AK_CLAUDE_REASONING_EFFORT"},
 	{Name: "AK_REVIEW_HARNESS"}, {Name: "AK_REVIEW_MODEL"}, {Name: "AK_REVIEW_REASONING_EFFORT"},
 	{Name: "AK_REVIEW_MODELS"}, {Name: "AK_REVIEW_ROUNDS"},
+	{Name: housekeep.UnmergedEnv, Default: strconv.Itoa(housekeep.Defaults.UnmergedDays)},
 }
 
 func FingerprintPath(home string) string { return filepath.Join(home, "supervisor-fingerprint.json") }

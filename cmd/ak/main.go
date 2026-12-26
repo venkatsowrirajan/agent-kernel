@@ -32,6 +32,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
@@ -212,7 +213,9 @@ AK_HC_ENV (NAME=VALUE,... added to hc calls only, e.g. a lab core's XDG dirs),
 AK_PASS_ENV (extra variables workers get from the supervisor, e.g. "MAIGENT_*"),
 AK_NOTIFY_CMD (a shell command the supervisor runs at most once per new attention
 item, with the item as JSON on stdin; an item not yet sent when the supervisor
-dies is not sent, but ak attention still lists it).
+dies is not sent, but ak attention still lists it),
+AK_UNMERGED_CLEANUP_DAYS (days before the kernel cleans up a lane whose PR
+closed without merging, default 7; see docs/housekeeping.md).
 `
 
 func main() {
@@ -534,6 +537,10 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	if len(bad) > 0 {
 		return fmt.Errorf("-pass-env: not a variable name or PREFIX*: %s", strings.Join(bad, ", "))
 	}
+	keep, err := housekeep.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	agyPass, _ := agy.PassPatterns(*passEnv)
 	copilotPass, _ := copilot.PassPatterns(*passEnv)
 
@@ -602,7 +609,7 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 		NotifyCmd: *notifyCmd, NotifyTimeout: *notifyTimeout, DeliverTimeout: *deliverTimeout,
 		PrepTimeout: *prepTimeout, Board: &session.Board{Socket: os.Getenv("AK_BOARD_SOCKET"), Private: homeTag(h)},
 		Herdr:       herdrBoard(h, bs),
-		FollowEvery: max(int64(followEvery.Seconds()), 1)}
+		FollowEvery: max(int64(followEvery.Seconds()), 1), Keep: keep}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	for {
@@ -2351,6 +2358,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 	}
 	gh := envOr("AK_GH", "gh")
 	_, cfg := envMaxLive()
+	_, err := housekeep.FromEnv(os.Getenv)
+	cfg = errors.Join(cfg, err)
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {
 		s, err := store.Open(supervisor.DBPath(h))

@@ -18,6 +18,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
@@ -1100,6 +1101,7 @@ func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 		if left {
 			result = fmt.Sprintf("worktree was already gone; branch %s kept; lane closed", l.Branch)
 		}
+		sv.dropScratch(l.ID)
 		return result, nil
 	}
 	if l.WorktreeState == "present" && l.Pack == lane.KindReport {
@@ -1118,6 +1120,7 @@ func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 			return "", err
 		}
 		if kept != "" {
+			sv.dropScratch(l.ID)
 			return fmt.Sprintf("worktree removed; %s kept; lane closed", kept), nil
 		}
 	} else if l.WorktreeState == "present" {
@@ -1148,7 +1151,20 @@ func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 	if l.WorktreeState != "present" {
 		result = "lane closed; it had no worktree"
 	}
+	sv.dropScratch(l.ID)
 	return result, nil
+}
+
+// dropScratch removes lane id's scratch dir, which goes with its worktree.
+// A failure only logs, and the dir stays.
+func (sv *Supervisor) dropScratch(id string) {
+	n, err := housekeep.RemoveScratch(sv.cfg.Home, id)
+	switch {
+	case err != nil:
+		sv.logf("lane %s: removing its scratch dir: %v", id, err)
+	case n > 0:
+		sv.logf("lane %s: removed its scratch dir %s (%s)", id, housekeep.ScratchDir(sv.cfg.Home, id), housekeep.HumanBytes(n))
+	}
 }
 
 // removeChecked removes a worktree whose work the caller found landed or

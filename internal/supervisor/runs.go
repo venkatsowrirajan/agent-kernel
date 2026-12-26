@@ -18,6 +18,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
@@ -658,6 +659,10 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	spec := adapter.LaunchSpec{LaneID: l.ID, Incarnation: inc, Token: randHex(16), Worktree: l.Worktree,
 		RunDir: sv.runDir(l.ID, inc), SessionName: fmt.Sprintf("ak-%s-%d", l.ID, inc), HarnessSessionID: newUUID(),
 		AKBin: sv.cfg.AKBin, AKHome: sv.cfg.Home}
+	if spec.Scratch, err = housekeep.MakeScratch(sv.cfg.Home, l.ID); err != nil {
+		// The worker keeps the supervisor's TMPDIR, as before scratch dirs.
+		sv.logf("lane %s: no scratch dir: %v", l.ID, err)
+	}
 	pack, err := sv.laneSkills(sv.S.DB, l, a, inc)
 	if err != nil {
 		return false, err
