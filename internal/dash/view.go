@@ -13,13 +13,13 @@ import (
 // Tab is one tab in the header. Page names its template.
 type Tab struct{ Name, Path, Page string }
 
-// tabs are dashboard.md's tabs, in order. Lanes, Memory and Admin render a
+// tabs are dashboard.md's tabs, in order. Lanes and Memory render a
 // placeholder until their phases land.
 var tabs = []Tab{
 	{"Decisions", "/", "decisions"},
 	{"Lanes", "/lanes", "later"},
 	{"Memory", "/memory", "later"},
-	{"Admin", "/admin", "later"},
+	{"Admin", "/admin", "admin"},
 }
 
 func tabAt(path string) *Tab {

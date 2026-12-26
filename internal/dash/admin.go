@@ -1,0 +1,372 @@
+package dash
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+)
+
+// outboxLimit is how many effect rows the Admin outbox lists, unfinished
+// ones first.
+const outboxLimit = 50
+
+// adminRead is what the Admin tab needs from the snapshot's transaction
+// beyond the lanes and their attention.
+type adminRead struct {
+	Leader  *store.Leader // nil when no supervisor ever ran
+	Effects []store.Effect
+	// ReplyFailed is each dead event's newest pr_reply_failed detail.
+	ReplyFailed map[int64]string
+}
+
+func readAdmin(q store.Q) (adminRead, error) {
+	var a adminRead
+	l, err := store.CurrentLeader(q)
+	switch {
+	case err == nil:
+		a.Leader = l
+	case err != store.ErrNotFound:
+		return a, err
+	}
+	rows, err := q.Query(`SELECT id, lane_id, kind, idem_key, status, external_id, detail, created_at, updated_at
+		FROM effects ORDER BY status IN ('intent', 'posted', 'approval') DESC, updated_at DESC, id DESC LIMIT ?`, outboxLimit)
+	if err != nil {
+		return a, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e store.Effect
+		if err := rows.Scan(&e.ID, &e.LaneID, &e.Kind, &e.IdemKey, &e.Status, &e.ExternalID, &e.Detail,
+			&e.CreatedAt, &e.UpdatedAt); err != nil {
+			return a, err
+		}
+		a.Effects = append(a.Effects, e)
+	}
+	if err := rows.Err(); err != nil {
+		return a, err
+	}
+	// Ordered by id, so the newest row per event wins.
+	fr, err := q.Query(`SELECT a.event_id, a.detail FROM audit a JOIN events e ON e.id = a.event_id
+		WHERE a.action = ? AND e.status = 'dead' ORDER BY a.id`, supervisor.AuditReplyFailed)
+	if err != nil {
+		return a, err
+	}
+	defer fr.Close()
+	a.ReplyFailed = map[int64]string{}
+	for fr.Next() {
+		var id int64
+		var d string
+		if err := fr.Scan(&id, &d); err != nil {
+			return a, err
+		}
+		a.ReplyFailed[id] = d
+	}
+	return a, fr.Err()
+}
+
+// Fact is one line of the supervisor card. Warn draws Text amber.
+type Fact struct {
+	Name, Text string
+	Warn       bool
+	Ago        *Ago   // an age after Text, nil for none
+	After      string // after the age
+}
+
+// Ago is an age as it rendered, and the time it counts from, for a page
+// script that ticks it.
+type Ago struct {
+	At   int64
+	Text string
+}
+
+func ago(now, at int64) *Ago { return &Ago{at, span(now - at)} }
+
+// WorkerRow is one live run.
+type WorkerRow struct {
+	Lane, Title, Agent, Repo, Phase string
+	Age                             string
+	Busy                            string // "busy · activity", "idle · idle" or "no · no hook yet"
+	Idle                            bool   // drawn amber
+	Hook                            *Ago   // nil when no hook came yet
+	Activity                        string // derived from the worker's hooks and words, quoted
+	Owe                             Owe
+}
+
+// FailedRow is a failed lane. Reason is quoted when a worker wrote it.
+type FailedRow struct {
+	Lane, Title, Repo, Reason string
+	ByWorker                  bool
+	Ago                       *Ago
+}
+
+// DeadRow is a dead event. Lead is the kernel's own words from its newest
+// pr_reply_failed row, Error is quoted.
+type DeadRow struct {
+	ID              int64
+	Type, Lane      string
+	Title, Repo     string
+	Attempts        int
+	Ago             *Ago
+	Lead, Error     string
+	Card            string // its Decisions card's anchor
+	LaneKeepsMoving bool
+}
+
+// EffectRow is one effects row. State is the kernel's words, Result says
+// what it left.
+type EffectRow struct {
+	ID            int64
+	Kind, Lane    string
+	State, Result string
+	Warn          bool
+	Ago           *Ago   // an age after State, nil for none
+	After         string // after the age
+	Dead          int64  // the dead event a thread_reply shares its key with
+	External      string // an id or URL the forge gave back, quoted
+}
+
+// NoteRow is an attention item the notifier was handed.
+type NoteRow struct{ Kind, Lane, Title string }
+
+// Admin is the Admin tab's model.
+type Admin struct {
+	Running    bool
+	Supervisor []Fact
+	Degraded   bool
+	Workers    []WorkerRow
+	BusyCount  int
+	Failed     []FailedRow
+	Dead       []DeadRow
+	Outbox     []EffectRow
+	Open       int // outbox rows not finished
+	Notes      []NoteRow
+}
+
+// Admin builds the Admin tab from the snapshot and the leader poll.
+func (v View) Admin() *Admin {
+	s := v.Snap
+	if s == nil {
+		return nil
+	}
+	a := &Admin{Running: v.Leader}
+	a.Supervisor, a.Degraded = supervisorFacts(s, v.Leader, v.Err)
+	titles := map[string]*supervisor.LaneView{}
+	for i := range s.Lanes {
+		l := &s.Lanes[i]
+		titles[l.ID] = l
+		if r := l.Run; r != nil && r.EndedAt == 0 {
+			a.Workers = append(a.Workers, workerRow(s, l, v.Leader))
+			if r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity {
+				a.BusyCount++
+			}
+		}
+		if lane.State(l.State) == lane.Failed {
+			a.Failed = append(a.Failed, FailedRow{Lane: l.ID, Title: l.Title, Repo: repoName(l.Repo),
+				Reason: printable(l.OutcomeReason), ByWorker: l.ReasonByWorker, Ago: ago(s.Now, l.UpdatedAt)})
+		}
+	}
+	dead := map[string]int64{} // a dead event's key, less ":approved", to its id
+	for _, it := range s.Items {
+		if it.Kind == supervisor.AttnDead && it.Event != nil {
+			a.Dead = append(a.Dead, deadRow(s, it, titles[it.Event.LaneID]))
+			dead[strings.TrimSuffix(it.Event.DedupKey, ":approved")] = it.Event.ID
+			continue
+		}
+		if it.Pushed() {
+			n := it.Note()
+			a.Notes = append(a.Notes, NoteRow{Kind: n.Kind, Lane: n.Lane, Title: n.Title})
+		}
+	}
+	for _, e := range s.Admin.Effects {
+		r := effectRow(s, e)
+		if e.Kind == "thread_reply" {
+			if id, ok := dead[e.IdemKey]; ok {
+				r.Dead = id
+				if lead, _, ok := strings.Cut(s.Admin.ReplyFailed[id], ": "); ok {
+					r.State, r.Warn = replyState(lead), true
+				}
+			}
+		}
+		if r.Warn {
+			a.Open++
+		}
+		a.Outbox = append(a.Outbox, r)
+	}
+	return a
+}
+
+func supervisorFacts(s *Snapshot, up bool, readErr string) ([]Fact, bool) {
+	running := Fact{Name: "Running", Text: "yes"}
+	if !up {
+		running = Fact{Name: "Running", Text: "no", Warn: true}
+	}
+	tick := Fact{Name: "Last tick"}
+	hb := s.Heartbeat
+	degraded := !up
+	switch {
+	case hb == nil:
+		tick.Text = "unknown · this supervisor records no heartbeat, so it is never called stuck"
+	case !up:
+		tick.Ago, tick.After = ago(s.Now, hb.LastTick), " ago, as the last supervisor left it"
+	case hb.Stuck:
+		tick.Text, tick.Warn, tick.Ago, tick.After = "stuck · ", true, ago(s.Now, hb.LastTick), " ago"
+		if !hb.Ticked {
+			tick.After = " ago since it started, no tick yet"
+		}
+		degraded = true
+	default:
+		tick.Warn = hb.AgeSeconds > hb.Limit/2
+		tick.Ago, tick.After = ago(s.Now, hb.LastTick), " ago"
+		if !hb.Ticked {
+			tick.Text, tick.After = "started ", " ago, no tick yet"
+		}
+		degraded = degraded || tick.Warn
+	}
+	epoch := Fact{Name: "Epoch", Text: "none recorded"}
+	if l := s.Admin.Leader; l != nil && up {
+		epoch = Fact{Name: "Epoch", Text: fmt.Sprintf("%d · started ", l.Epoch), Ago: ago(s.Now, l.AcquiredAt), After: " ago"}
+	} else if l != nil {
+		epoch.Text = fmt.Sprintf("%d, last recorded", l.Epoch)
+	}
+	schema := Fact{Name: "Schema", Text: fmt.Sprintf("gen %d · this ak %d · match", store.SchemaGen, store.SchemaGen)}
+	if readErr != "" {
+		schema = Fact{Name: "Schema", Text: "not read now: " + readErr, Warn: true}
+	}
+	guards := Fact{Name: "Dash guards", Text: "not read yet, this ak predates them"}
+	return []Fact{running, tick, epoch, schema, guards}, degraded
+}
+
+func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
+	r := l.Run
+	w := WorkerRow{Lane: l.ID, Title: l.Title, Agent: r.Adapter, Repo: repoName(l.Repo), Phase: r.Phase,
+		Age: span(s.Now - r.StartedAt), Activity: printable(l.Activity), Owe: Owes(l, s.Items, up)}
+	switch {
+	case r.LastHookAt == 0:
+		w.Busy = "no · no hook yet"
+	case r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity:
+		w.Busy, w.Hook = "busy · "+r.LastHook+" ", ago(s.Now, r.LastHookAt)
+	default:
+		w.Busy, w.Hook = r.Busy+" · "+r.LastHook+" ", ago(s.Now, r.LastHookAt)
+		w.Idle = r.Busy == adapter.HookIdle
+	}
+	return w
+}
+
+func deadRow(s *Snapshot, it supervisor.AttentionItem, l *supervisor.LaneView) DeadRow {
+	ev := it.Event
+	d := DeadRow{ID: ev.ID, Type: ev.Type, Lane: ev.LaneID, Attempts: ev.Attempts, Ago: ago(s.Now, ev.DoneAt),
+		Error: printable(ev.LastError), Card: it.Key}
+	if l != nil {
+		d.Title, d.Repo = l.Title, repoName(l.Repo)
+	}
+	if lead, why, ok := strings.Cut(s.Admin.ReplyFailed[ev.ID], ": "); ok {
+		d.Lead, d.Error = lead, printable(why)
+	}
+	// Decisions' per-event stall check isn't on main yet. A thread reply
+	// never stalls its lane, so that much is certain here.
+	d.LaneKeepsMoving = ev.Type == "kernel.thread_reply"
+	return d
+}
+
+func effectRow(s *Snapshot, e store.Effect) EffectRow {
+	r := EffectRow{ID: e.ID, Kind: e.Kind, Lane: e.LaneID}
+	switch e.Status {
+	case "intent", "posted":
+		// RunEffect records the intent first and finishes it only on
+		// success, so an old intent may or may not have happened.
+		r.State, r.Warn, r.Ago = "not finished for ", true, ago(s.Now, e.CreatedAt)
+		r.Result = "intent recorded, no result yet"
+		if e.Status == "posted" {
+			r.State, r.Result = "reply posted, resolve not finished for ", "reply posted"
+		}
+	case "approval":
+		r.State, r.Warn = "waits for your approval", true
+	default:
+		r.State, r.Ago, r.After = e.Status+" · ", ago(s.Now, e.UpdatedAt), " ago"
+	}
+	if e.Kind == "thread_reply" && e.Status == "done" {
+		var p struct {
+			KeepOpen bool `json:"keep_open"`
+		}
+		_ = json.Unmarshal([]byte(e.Detail), &p)
+		r.Result = "reply posted, thread resolved"
+		if p.KeepOpen {
+			r.Result = "reply posted, the kernel left the thread open"
+		}
+	} else if e.Status != "intent" && e.Status != "posted" {
+		r.External = printable(e.ExternalID)
+	}
+	return r
+}
+
+// replyState words a pr_reply_failed lead for the outbox's State cell.
+func replyState(lead string) string {
+	switch {
+	case strings.HasSuffix(lead, " reply posted, not recorded"):
+		return "reply posted, not recorded"
+	case strings.HasSuffix(lead, " not resolved"):
+		return "reply posted, resolve not finished"
+	case strings.HasSuffix(lead, " not posted"):
+		return "reply not posted"
+	}
+	return lead
+}
+
+// sameAdmin compares what the Admin tab shows that moves with the clock and
+// commits nothing: a worker's activity and the heartbeat's state.
+func sameAdmin(a, b *Snapshot) bool {
+	if len(a.Lanes) != len(b.Lanes) || (a.Heartbeat == nil) != (b.Heartbeat == nil) {
+		return false
+	}
+	if h, g := a.Heartbeat, b.Heartbeat; h != nil &&
+		(h.LastTick != g.LastTick || h.Stuck != g.Stuck || h.AgeSeconds > h.Limit/2 != (g.AgeSeconds > g.Limit/2)) {
+		return false
+	}
+	for i := range a.Lanes {
+		if a.Lanes[i].Activity != b.Lanes[i].Activity {
+			return false
+		}
+	}
+	return true
+}
+
+func repoName(p string) string { return filepath.Base(p) }
+
+// span reads secs as "8s", "12m" or "3h 12m".
+func span(secs int64) string {
+	switch secs = max(secs, 0); {
+	case secs < 60:
+		return fmt.Sprintf("%ds", secs)
+	case secs < 3600:
+		return fmt.Sprintf("%dm", secs/60)
+	case secs < 86400:
+		return fmt.Sprintf("%dh %dm", secs/3600, secs%3600/60)
+	}
+	return fmt.Sprintf("%dd %dh", secs/86400, secs%86400/3600)
+}
+
+// printable shows control characters in quoted text as their Unicode
+// pictures, so an ANSI escape or a carriage return can't hide or rewrite
+// what's around it. Newlines and tabs stay.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20:
+			return 0x2400 + r
+		case r == 0x7f:
+			return 0x2421
+		}
+		return r
+	}, s)
+}
+
+// Failures counts failed lanes and dead events.
+func (a *Admin) Failures() int { return len(a.Failed) + len(a.Dead) }
