@@ -658,7 +658,7 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		return evidence{}.bar(), pr, nil
 	}
 	l := &v.Lane
-	head, deliveredAt, err := supervisor.Delivery(b.q, l.ID)
+	head, deliveredAt, err := delivery(b.q, l.ID)
 	if err != nil {
 		return Bar{}, pr, err
 	}
@@ -733,6 +733,40 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		bar = Bar{Unknown, staleWhy(pr.read)}
 	}
 	return bar, pr, nil
+}
+
+// delivery is the head the kernel last delivered for the lane and when.
+// A push or adopt counts first, as supervisor.Delivery reads it. A
+// no-mistakes handoff records a handoff effect instead, and a local
+// delivery records no effect at all, only the verify_pass move whose
+// detail ends " at " and the head.
+func delivery(q store.Q, laneID string) (string, int64, error) {
+	head, at, err := supervisor.Delivery(q, laneID)
+	if err != nil || head != "" {
+		return head, at, err
+	}
+	effs, err := store.LaneEffects(q, laneID)
+	if err != nil {
+		return "", 0, err
+	}
+	for i := len(effs) - 1; i >= 0; i-- {
+		if e := effs[i]; e.Kind == "handoff" && e.Status == "done" {
+			return e.ExternalID, e.UpdatedAt, nil
+		}
+	}
+	var detail string
+	err = q.QueryRow(`SELECT at, detail FROM audit WHERE lane_id = ? AND action = ? ORDER BY id DESC LIMIT 1`,
+		laneID, string(lane.VerifyPass)).Scan(&at, &detail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	if i := strings.LastIndex(detail, " at "); i >= 0 {
+		head = detail[i+len(" at "):]
+	}
+	return head, at, nil
 }
 
 // failedCheck is the head the lane's last checks result failed on and

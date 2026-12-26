@@ -697,6 +697,11 @@ func TestGroups(t *testing.T) {
 		{supervisor.AttentionItem{Kind: supervisor.AttnJudge, Judge: side, Lane: view("a", lane.Running, nil)}, GroupHousekeeping},
 		{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", lane.Following, nil)}, GroupBlocking},
 		{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", lane.Cancelled, nil)}, GroupHousekeeping},
+		// A paused lane is parked, so its unread steer blocks it.
+		{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", lane.Parked, func(v *supervisor.LaneView) {
+			v.ParkedReason = lane.ReasonPaused
+			v.Unread = []store.Message{{ID: 1}}
+		})}, GroupBlocking},
 		{supervisor.AttentionItem{Kind: supervisor.AttnDead, Lane: view("a", lane.Verifying, run),
 			Event: &store.Event{Type: "kernel.checked", RunID: 7}}, GroupBlocking},
 		{supervisor.AttentionItem{Kind: supervisor.AttnDead, Lane: view("a", lane.Verifying, run),
@@ -980,6 +985,7 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		delivered string // the delivered head, at now
+		mode      string // how it was delivered: "" for a push, handoff or local
 		checked   string // the head the last checks ran on
 		after     int64  // when they ran, from now
 		result    map[string]any
@@ -988,27 +994,33 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 		pr        bool
 		want, why string
 	}{
-		{"delivered", "h", "h", 0, fail, "", "", false, Low, "checks failed on h"},
-		{"never delivered", "", "h", 0, fail, "", "", false, Low, "checks failed on h"},
-		{"missing tool", "h", "h", 0, map[string]any{"command": "go test", "missing": "go"}, "", "", false,
+		{"delivered", "h", "", "h", 0, fail, "", "", false, Low, "checks failed on h"},
+		{"never delivered", "", "", "h", 0, fail, "", "", false, Low, "checks failed on h"},
+		{"missing tool", "h", "", "h", 0, map[string]any{"command": "go test", "missing": "go"}, "", "", false,
 			Unknown, ""},
-		{"another head before the delivery", "h", "old", -10, fail, "", "", false, Unknown, ""},
-		{"never delivered, passed", "", "h", 0, map[string]any{"passed": true}, "", "", false, Unknown, ""},
-		{"never delivered, a command passed", "", "h", 0, map[string]any{"command": "go test", "passed": true}, "", "",
+		{"another head before the delivery", "h", "", "old", -10, fail, "", "", false, Unknown, ""},
+		{"never delivered, passed", "", "", "h", 0, map[string]any{"passed": true}, "", "", false, Unknown, ""},
+		{"never delivered, a command passed", "", "", "h", 0, map[string]any{"command": "go test", "passed": true}, "", "",
 			false, Unknown, ""},
-		{"no command", "h", "h", 0, map[string]any{}, "", "", false, Unknown, ""},
-		{"later round failed", "h", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		{"no command", "h", "", "h", 0, map[string]any{}, "", "", false, Unknown, ""},
+		{"later round failed", "h", "", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
 		// Times are in seconds, so a delivery in the failure's second
 		// supersedes it.
-		{"delivered in the failure's second", "z", "y", 0, fail, "", "", false, Unknown, ""},
+		{"delivered in the failure's second", "z", "", "y", 0, fail, "", "", false, Unknown, ""},
 		// Checks failed on y, then with checks off the lane delivered z.
-		{"checks-off delivery after a failure", "z", "y", -10, fail, "", "", false, Unknown, ""},
+		{"checks-off delivery after a failure", "z", "", "y", -10, fail, "", "", false, Unknown, ""},
 		// Checks failed on y, then the worker pushed z over the diff limit:
 		// the size gate judges z, which nothing has checked.
-		{"size gate after a failed round", "", "y", 0, fail, "size", "z", false, Unknown, ""},
-		{"checks gate on the failed head", "", "z", 0, fail, "checks", "z", false, Low, "checks failed on z"},
-		{"checks gate on a newer head", "h", "y", 10, fail, "checks", "z", false, Unknown, ""},
-		{"PR lane, later round failed", "h", "h2", 10, fail, "", "", true, Unknown, ""},
+		{"size gate after a failed round", "", "", "y", 0, fail, "size", "z", false, Unknown, ""},
+		{"checks gate on the failed head", "", "", "z", 0, fail, "checks", "z", false, Low, "checks failed on z"},
+		{"checks gate on a newer head", "h", "", "y", 10, fail, "checks", "z", false, Unknown, ""},
+		// A no-mistakes handoff and a local delivery count as deliveries too.
+		{"checks-off handoff after a failure", "z", "handoff", "y", -10, fail, "", "", false, Unknown, ""},
+		{"handoff, later round failed", "h", "handoff", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		{"checks-off local delivery after a failure", "z", "local", "y", -10, fail, "", "", false, Unknown, ""},
+		{"local, later round failed", "h", "local", "h2", 10, fail, "", "", false, Low, "checks failed on h2"},
+		{"local, failed on the delivered head", "h", "local", "h", 0, fail, "", "", false, Low, "checks failed on h"},
+		{"PR lane, later round failed", "h", "", "h2", 10, fail, "", "", true, Unknown, ""},
 	} {
 		f := newFixture(t)
 		l := f.lane(f.s.DB, "local", string(lane.Failed), func(l *store.Lane) {
@@ -1024,8 +1036,21 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 				l.PRURL = "https://github.com/o/r/pull/1"
 			}
 		})
-		if c.delivered != "" {
-			eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:"+c.delivered)
+		switch {
+		case c.delivered == "":
+		case c.mode == "local":
+			// A local delivery records no effect, only its verify_pass move.
+			if err := store.Audit(f.s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: l.ID,
+				Action: string(lane.VerifyPass), Before: "verifying", After: "done",
+				Detail: "ready in the worktree at " + c.delivered}); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			kind := c.mode
+			if kind == "" {
+				kind = "push"
+			}
+			eff, err := store.EnsureEffect(f.s.DB, now, l.ID, kind, kind+":"+c.delivered)
 			if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", c.delivered, "") != nil {
 				t.Fatal(err)
 			}

@@ -326,8 +326,8 @@ func DeliveredHead(q store.Q, id string) (string, error) {
 	return head, err
 }
 
-// Delivery is the lane's delivered head and when its push or adopt
-// finished, or "" and 0 when nothing was delivered.
+// Delivery is the head the kernel last pushed or adopted for lane id and
+// when the kernel delivered it, or "" and 0 when it delivered nothing.
 func Delivery(q store.Q, id string) (string, int64, error) {
 	effs, err := store.LaneEffects(q, id)
 	if err != nil {
