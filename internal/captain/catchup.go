@@ -926,9 +926,9 @@ func (c *Service) modeLine() string {
 		s += "The user left no mandate, so the assistant takes no mandate action."
 	} else {
 		s += fmt.Sprintf("The user's away mandate, verbatim: %q. Act only where these words clearly cover the case, "+
-			"quote the covering sentence in mandate, and log every action. Everything else waits. Post nothing in chat on a watch wake: the return brief "+
-			"carries it.", p.Instructions)
+			"quote the covering sentence in mandate, and log every action. Everything else waits.", p.Instructions)
 	}
+	s += " Post nothing in chat on a watch wake: the return brief carries it."
 	if p.ExpectedReturn != "" {
 		s += fmt.Sprintf(" Expected return: %s.", p.ExpectedReturn)
 	}

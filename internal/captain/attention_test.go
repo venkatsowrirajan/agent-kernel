@@ -104,8 +104,9 @@ func TestWaitAttentionAway(t *testing.T) {
 	ask := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "ASK FIRST: add hello.txt"}))
 	away := "next: while away, act only where the mandate clearly covers an item, post nothing in chat"
 	out := c.ok("wait_attention", map[string]any{"timeout_seconds": 30}, ask+"  parked/decision", "Which greeting?",
-		"mode: away since", "Post nothing in chat on a watch wake", away)
-	if strings.Contains(out, "ask the user") {
+		"mode: away since", "Post nothing in chat on a watch wake", away,
+		"this needs the user, so it waits for the return brief unless the away mandate clearly covers it")
+	if strings.Contains(strings.ToLower(out), "ask the user") {
 		t.Fatalf("an away wake says to ask the user:\n%s", out)
 	}
 
@@ -113,7 +114,8 @@ func TestWaitAttentionAway(t *testing.T) {
 	if err != nil || len(items) == 0 {
 		t.Fatalf("WaitNew: %d items, %v", len(items), err)
 	}
-	if out, err := svc.FormatNew(items, 0); err != nil || !strings.Contains(out, away) || strings.Contains(out, "ask the user") {
+	if out, err := svc.FormatNew(items, 0); err != nil || !strings.Contains(out, away) ||
+		strings.Contains(strings.ToLower(out), "ask the user") {
 		t.Fatalf("FormatNew while away: %v\n%s", err, out)
 	}
 }
