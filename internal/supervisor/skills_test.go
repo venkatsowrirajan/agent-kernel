@@ -718,7 +718,8 @@ func TestSkillsCloneStoppedByShutdown(t *testing.T) {
 }
 
 // A lane that loads a pack plugin is told to start with its entry skill, as
-// its harness names it. With no pin, its prompt names no skill.
+// its harness names it. With no pin, a dev or report lane's prompt names no
+// skill.
 func TestEntrySkillPrompts(t *testing.T) {
 	harnesses := map[string]adapter.Adapter{"claude": &claude.Adapter{}, "copilot": &copilot.Adapter{}}
 	want := map[string]map[string]string{
@@ -732,6 +733,12 @@ func TestEntrySkillPrompts(t *testing.T) {
 	for harness, real := range harnesses {
 		for _, kind := range []string{"dev", "review", "report"} {
 			for _, pinned := range []bool{true, false} {
+				if kind == "review" && !pinned {
+					// An unpinned review lane refuses to launch, and the test
+					// env pins a pack for it. TestReviewNeedsReviewerPack
+					// covers the refusal.
+					continue
+				}
 				t.Run(fmt.Sprintf("%s/%s/pinned=%v", harness, kind, pinned), func(t *testing.T) {
 					t.Parallel()
 					caps := skilled
