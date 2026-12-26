@@ -44,7 +44,7 @@ func agoText(a *Ago) string {
 	return a.Text
 }
 
-func fact(t *testing.T, fs []Fact, name string) Fact {
+func fact(t *testing.T, fs []SupFact, name string) SupFact {
 	t.Helper()
 	for _, f := range fs {
 		if f.Name == name {
@@ -52,7 +52,7 @@ func fact(t *testing.T, fs []Fact, name string) Fact {
 		}
 	}
 	t.Fatalf("no %s fact in %+v", name, fs)
-	return Fact{}
+	return SupFact{}
 }
 
 // The supervisor card reads the heartbeat's age, amber past half of

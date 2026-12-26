@@ -82,8 +82,8 @@ func readAdmin(q store.Q, items []supervisor.AttentionItem) (adminRead, error) {
 	return a, nil
 }
 
-// Fact is one line of the supervisor card. Warn draws Text amber.
-type Fact struct {
+// SupFact is one line of the supervisor card. Warn draws Text amber.
+type SupFact struct {
 	Name, Text string
 	Warn       bool
 	Ago        *Ago   // an age after Text, nil for none
@@ -153,7 +153,7 @@ type NoteRow struct{ Kind, Lane, Title string }
 // Admin is the Admin tab's model.
 type Admin struct {
 	Running    bool
-	Supervisor []Fact
+	Supervisor []SupFact
 	Degraded   bool
 	Workers    []WorkerRow
 	BusyCount  int
@@ -226,12 +226,12 @@ func (v View) Admin() *Admin {
 	return a
 }
 
-func supervisorFacts(s *Snapshot, up bool, readErr string) ([]Fact, bool) {
-	running := Fact{Name: "Running", Text: "yes"}
+func supervisorFacts(s *Snapshot, up bool, readErr string) ([]SupFact, bool) {
+	running := SupFact{Name: "Running", Text: "yes"}
 	if !up {
-		running = Fact{Name: "Running", Text: "no", Warn: true}
+		running = SupFact{Name: "Running", Text: "no", Warn: true}
 	}
-	tick := Fact{Name: "Last tick"}
+	tick := SupFact{Name: "Last tick"}
 	hb := s.Heartbeat
 	degraded := !up
 	switch {
@@ -253,18 +253,18 @@ func supervisorFacts(s *Snapshot, up bool, readErr string) ([]Fact, bool) {
 		}
 		degraded = degraded || tick.Warn
 	}
-	epoch := Fact{Name: "Epoch", Text: "none recorded"}
+	epoch := SupFact{Name: "Epoch", Text: "none recorded"}
 	if l := s.Admin.Leader; l != nil && up {
-		epoch = Fact{Name: "Epoch", Text: fmt.Sprintf("%d · started ", l.Epoch), Ago: ago(s.Now, l.AcquiredAt), After: " ago"}
+		epoch = SupFact{Name: "Epoch", Text: fmt.Sprintf("%d · started ", l.Epoch), Ago: ago(s.Now, l.AcquiredAt), After: " ago"}
 	} else if l != nil {
 		epoch.Text = fmt.Sprintf("%d, last recorded", l.Epoch)
 	}
-	schema := Fact{Name: "Schema", Text: fmt.Sprintf("gen %d · this ak %d · match", store.SchemaGen, store.SchemaGen)}
+	schema := SupFact{Name: "Schema", Text: fmt.Sprintf("gen %d · this ak %d · match", store.SchemaGen, store.SchemaGen)}
 	if readErr != "" {
-		schema = Fact{Name: "Schema", Text: "not read now: " + readErr, Warn: true}
+		schema = SupFact{Name: "Schema", Text: "not read now: " + readErr, Warn: true}
 	}
-	guards := Fact{Name: "Dash guards", Text: "not read yet, this ak predates them"}
-	return []Fact{running, tick, epoch, schema, guards}, degraded
+	guards := SupFact{Name: "Dash guards", Text: "not read yet, this ak predates them"}
+	return []SupFact{running, tick, epoch, schema, guards}, degraded
 }
 
 func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
