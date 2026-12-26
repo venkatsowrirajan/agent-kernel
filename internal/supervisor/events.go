@@ -96,7 +96,10 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 
 	if kind == worker.Progress {
 		return outcome{"ok", func(tx *sql.Tx) error {
-			r.LastActivityAt = ev.CreatedAt
+			// A report shows the worker is still at it, so the nudge cap
+			// starts over: it bounds one idle stretch, not the whole run.
+			// Hooks and screen activity don't reset it.
+			r.LastActivityAt, r.Nudges = ev.CreatedAt, 0
 			if d.WaitMinutes > 0 {
 				r.WaitUntil, r.WaitReason = ev.CreatedAt+int64(d.WaitMinutes)*60, d.Note
 			}

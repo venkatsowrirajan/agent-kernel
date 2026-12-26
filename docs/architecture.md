@@ -133,7 +133,7 @@ flowchart LR
 
 Three things work differently from the RFC:
 
-- Leases. There are no run leases or heartbeats. A worker whose process dies (a pid check on each tick), or that sends no hook within the launch grace, is relaunched at most twice. One that goes idle without reporting is nudged twice, then parked as stale. See `internal/supervisor/runs.go` and [internals](internals.md#liveness).
+- Leases. There are no run leases or heartbeats. A worker whose process dies (a pid check on each tick), or that sends no hook within the launch grace, is relaunched at most twice. One that goes idle without reporting is nudged twice, then parked as stale. A `progress` report resets that count, up to 6 nudges per run. See `internal/supervisor/runs.go` and [internals](internals.md#liveness).
 - Scraping. Status comes from worker MCP calls and hooks. The kernel still captures the terminal pane at launch grace, at each idle check and on exit, for the run's logs and to spot a logged-out Claude Code. A nudge types a reminder into the session asking the worker to report.
 - Single writer. The supervisor is the only writer of lane state, but the captain service writes memory notes, captain todos, presence and catch-up marks itself.
 

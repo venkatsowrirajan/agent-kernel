@@ -31,15 +31,17 @@ import (
 // ReportNudgeText into a report worker, who must not commit.
 const (
 	NudgeText = "agent-kernel: you are idle without reporting. If the task is finished, commit and call the complete tool; if it needs no change, commit nothing and call complete with no_change and why. " +
-		"If you need the captain, call needs_decision. If you are stuck, call blocked. Otherwise continue."
+		"If you need the captain, call needs_decision. If you are stuck, call blocked." +
+		" If you are waiting on a command running in the background, call progress with wait_minutes. Otherwise continue."
 	ReportNudgeText = "agent-kernel: you are idle without reporting. If you have the answer, call the complete tool " +
-		"with your findings as the summary. If you need the captain, call needs_decision. If you are stuck, call blocked. " +
-		"Otherwise continue."
+		"with your findings as the summary. If you need the captain, call needs_decision. If you are stuck, call blocked." +
+		" If you are waiting on a command running in the background, call progress with wait_minutes. Otherwise continue."
 )
 
 // ReviewNudgeText is typed into an idle reviewer.
 const ReviewNudgeText = "agent-kernel: you are idle without reporting. If you have reviewed the change, call approve " +
-	"or request_changes with your findings. If you are stuck, call blocked. Otherwise continue."
+	"or request_changes with your findings. If you are stuck, call blocked." +
+	" If you are waiting on a command running in the background, call progress with wait_minutes. Otherwise continue."
 
 // JudgeNudgeText is typed into an idle judge.
 const JudgeNudgeText = "agent-kernel: you are idle without answering. Call exactly one of your answer tools, " +
@@ -1350,20 +1352,35 @@ func deref(o *outcome) outcome {
 	return *o
 }
 
+// RunNudgeFactor bounds a run's nudges across idle stretches: a progress
+// report resets the per-stretch count, so a worker that answers every nudge
+// with one and does nothing else still parks after this many times MaxNudges.
+const RunNudgeFactor = 3
+
+// nudgesLeft reports whether the idle ladder may nudge r again, both in this
+// idle stretch and in the whole run.
+func (sv *Supervisor) nudgesLeft(r *store.Run) bool {
+	return r.Nudges < sv.cfg.MaxNudges && r.TotalNudges < RunNudgeFactor*sv.cfg.MaxNudges
+}
+
 // idleLadder takes an idle worker one step up the stale ladder: a nudge
 // while it has nudges left, then park. screen is what loginCheck captured.
 func (sv *Supervisor) idleLadder(eventID int64, l *store.Lane, r *store.Run, hookEvent int64, screen, saved string) (outcome, error) {
 	a, h := sv.adapterOf(r), handleOf(r)
-	if r.Nudges < sv.cfg.MaxNudges {
+	if sv.nudgesLeft(r) {
 		if err := a.Send(h, sv.nudgeText(l)); err != nil {
 			return outcome{}, err
 		}
 		return outcome{"nudged", func(tx *sql.Tx) error {
 			r.Nudges++
+			r.TotalNudges++
 			if err := store.SaveRun(tx, r); err != nil {
 				return err
 			}
-			if err := sv.armIdle(tx, r, hookEvent, sv.now()+sv.cfg.IdleAfter, strconv.Itoa(r.Nudges)); err != nil {
+			// The nudge count restarts after a progress report, so the event
+			// keeps this check's key apart from an earlier stretch's.
+			suffix := fmt.Sprintf("%d.%d", r.Nudges, eventID)
+			if err := sv.armIdle(tx, r, hookEvent, sv.now()+sv.cfg.IdleAfter, suffix); err != nil {
 				return err
 			}
 			return sv.audit(tx, l, r.ID, eventID, "nudge", fmt.Sprintf("%d of %d", r.Nudges, sv.cfg.MaxNudges))
@@ -1374,8 +1391,14 @@ func (sv *Supervisor) idleLadder(eventID int64, l *store.Lane, r *store.Run, hoo
 		return outcome{}, err
 	}
 	cause := fmt.Sprintf("idle without reporting after %d nudges", r.Nudges)
+	n := r.Nudges
+	if r.Nudges < sv.cfg.MaxNudges {
+		// The run-wide bound parked it, not this stretch's.
+		n = r.TotalNudges
+		cause = fmt.Sprintf("idle after %d nudges in this run, with only progress reports between them", n)
+	}
 	if reason, ok := stallScreen(a, ScreenTail(screen, 8), sv.stopError(hookEvent)); ok {
-		cause = fmt.Sprintf("%s (idle after %d nudges)", reason, r.Nudges)
+		cause = fmt.Sprintf("%s (idle after %d nudges)", reason, n)
 	}
 	return outcome{"parked: " + cause, func(tx *sql.Tx) error {
 		if err := sv.endRun(tx, r, cause); err != nil {
