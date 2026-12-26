@@ -7,6 +7,9 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 )
 
 // A report lane's review-log entry is copied into a section of the PR's
@@ -35,7 +38,6 @@ var (
 	unescape    = regexp.MustCompile(`\\([!-/:-@\[-\x60{-~])`) // a markdown backslash escape
 	closing     = regexp.MustCompile(`(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:?\s+(?:[\w.-]+/[\w.-]+)?#\d|` +
 		`\s*:?\s+https?://\S+/(?:issues|pull)/\d)`)
-	fence      = regexp.MustCompile(`^ {0,3}(\x60{3,}|~{3,})(.*)$`)
 	sectionKey = regexp.MustCompile(`\A<!-- ak:review lane=([A-Za-z0-9_-]+) head=([0-9a-f]{7,40}) -->\n`)
 	localPath  = regexp.MustCompile(`(?i:file://)|(?:^|[^A-Za-z0-9.-])(?:~[\w-]*/|\$HOME/|` +
 		`/(?:home|Users|tmp|private|var|root|mnt|opt|srv|etc|workspace|workspaces)/|[A-Za-z]:\\)`)
@@ -73,7 +75,7 @@ func ParseReviewLog(findings string) (ReviewEntry, error) {
 			"`**Review at <sha>:** <clean|changes requested|incomplete>. Blocking <b>, should-fix <s>, nits <n>.`")
 	case len(text) > MaxReviewBytes:
 		return ReviewEntry{}, fmt.Errorf("the review-log entry is %d bytes, over the limit of %d", len(text), MaxReviewBytes)
-	case unclosedFence(lines):
+	case unclosedFence(text):
 		return ReviewEntry{}, errors.New("the review-log entry has an unclosed code fence")
 	}
 	if why := leaks(text); why != "" {
@@ -124,22 +126,22 @@ func SanitizeReview(s string) string {
 	return closing.ReplaceAllString(s, "$1"+zwsp+"$2")
 }
 
-// unclosedFence reports whether lines leave a code fence open.
-func unclosedFence(lines []string) bool {
-	open := ""
-	for _, line := range lines {
-		m := fence.FindStringSubmatch(line)
-		switch {
-		case m == nil:
-		case open == "":
-			if m[1][0] != '`' || !strings.Contains(m[2], "`") { // a backtick fence's info has none
-				open = m[1]
-			}
-		case m[1][0] == open[0] && len(m[1]) >= len(open) && strings.Trim(m[2], " \t") == "":
-			open = ""
-		}
+// unclosedFence reports whether text leaves a top-level code fence open,
+// one that would swallow the ReviewsEnd line after it in the description.
+// CommonMark pairs fences per container, and a fence in a list item or
+// quote ends with it, so the parser judges by where that line lands.
+func unclosedFence(text string) bool {
+	src := []byte(text + "\n" + ReviewsEnd + "\n")
+	doc, err := parseMarkdown(src, goldmark.DefaultParser())
+	if err != nil {
+		return true
 	}
-	return open != ""
+	end, ok := doc.LastChild().(*ast.HTMLBlock)
+	if !ok || end.Lines().Len() == 0 {
+		return true
+	}
+	first := end.Lines().At(0)
+	return strings.TrimSpace(string(first.Value(src))) != ReviewsEnd
 }
 
 // ShownReview is the review a description's managed section holds.

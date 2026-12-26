@@ -94,13 +94,33 @@ func TestParseReviewLogDefuses(t *testing.T) {
 			t.Errorf("%q: %q changes on a second pass", x, once)
 		}
 	}
-	for name, lines := range map[string][]string{"backticks": {"```go", "x"}, "tildes": {"~~~", "x"}, "short": {"````", "x", "```"}, "nbsp": {"```", "x", "```\u00a0"}} {
-		if _, err := ParseReviewLog(entry(firstLine, lines...)); err == nil || !strings.Contains(err.Error(), "unclosed code fence") {
-			t.Errorf("%s: %v", name, err)
+}
+
+// Only a fence left open at the top level would swallow the reviews end
+// marker. A fence in a list item or quote ends with its container.
+func TestParseReviewLogFences(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		open  bool
+		lines []string
+	}{
+		{"backticks", true, []string{"```go", "x"}},
+		{"tildes", true, []string{"~~~", "x"}},
+		{"short", true, []string{"````", "x", "```"}},
+		{"nbsp", true, []string{"```", "x", "```\u00a0"}},
+		{"closed", false, []string{"```", "x", "````", "Inline ```code``` is fine."}},
+		{"list then column 0", true, []string{"- a", "  ```", "  x", "```", "y"}},
+		{"list fence ends with item", false, []string{"- a", "  ```", "  x", "", "after"}},
+		{"fence on list marker", false, []string{"- ```go", "  x", "  ```"}},
+		{"lazy line keeps the item", false, []string{"- a", "b", "  ```", "  x"}},
+		{"fence in quote in list", false, []string{"- a", "  > ```", "  > x", "  ```"}},
+		{"nested lengths in list", false, []string{"- a", "  ````", "  ~~~", "  ```", "  x"}},
+		{"tilde in list, backticks after", false, []string{"- a", "  ~~~~", "```", "x", "```"}},
+	} {
+		_, err := ParseReviewLog(entry(firstLine, c.lines...))
+		if got := err != nil && strings.Contains(err.Error(), "unclosed code fence"); got != c.open || !got && err != nil {
+			t.Errorf("%s: open %v, want %v (%v)", c.name, got, c.open, err)
 		}
-	}
-	if _, err := ParseReviewLog(entry(firstLine, "```", "x", "````", "Inline ```code``` is fine.")); err != nil {
-		t.Errorf("closed fence: %v", err)
 	}
 }
 
