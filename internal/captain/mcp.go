@@ -202,6 +202,12 @@ type ScorecardArg struct {
 	Failures bool   `json:"failures,omitempty" jsonschema:"also list the lanes that went wrong, with their blocking findings, questions and undone rulings"`
 }
 
+type MetricsArg struct {
+	Since string `json:"since,omitempty" jsonschema:"the window's start: a duration back from now (3h, 2d), a time today (09:00), a date (2026-11-28), a date and time (2026-11-28 09:00) or RFC 3339. Default: 7d"`
+	By    string `json:"by,omitempty" jsonschema:"group by pack, harness, model or effort. Empty lanes fields group as (unset). Default: no grouping"`
+	JSON  bool   `json:"json,omitempty" jsonschema:"return JSON, as ak metrics -json prints it"`
+}
+
 type RulingArg struct {
 	ID int64 `json:"id" jsonschema:"the ruling's id, as show_lane lists it"`
 }
@@ -456,6 +462,14 @@ func NewServer(c *Service, version string) *mcp.Server {
 		Description: "Score the dev lanes by the skills version they loaded (none for no pack): lanes, the share whose checks passed the first time, blocking review findings per PR, follow rounds per merged PR, questions per PR, and rulings made and undone. The per-PR ratios count only lanes that reached a PR. failures still lists a lane without one. A ratio is - when there was nothing to divide by. Also count report and review lanes with recorded runs, grouped by kind and skills version. These lanes aren't added to dev counts, but different reviewer versions can affect blocking findings. Check them before comparing worker versions. Use since to narrow a long history. Use it when the user asks how a skills version is doing or to compare versions."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ScorecardArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ScorecardText(in.Since, in.Failures))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "metrics", Annotations: readOnly,
+		Description: "Report the kernel's numbers for a time window, read from its database alone: velocity (minutes from lane created to PR opened and to merged, p50 and p90, and follow-up rounds per merged PR), time in each live state, lanes stale in one state over 24h and followed PRs with no good forge read in 24h, failed lanes by cause, retries, lost runs and dead events, a flaky-check proxy (a check that failed and later passed on the same head), and peak and average concurrent runs. It has no cost or token numbers. It changes nothing. Use it when the user asks how the kernel is doing, how fast lanes move or what keeps failing."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in MetricsArg) (*mcp.CallToolResult, any, error) {
+			if in.JSON {
+				return text(c.MetricsJSON(in.Since, in.By))
+			}
+			return text(c.MetricsText(in.Since, in.By))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "undo_ruling", Annotations: change,
 		Description: "Mark a worker's ruling undone: a call it made on its own that the user says was wrong. show_lane lists a lane's rulings with their ids. It changes no code, so to change the work, steer or retry the lane. The scorecard counts undone rulings. Only when the user says a ruling was wrong."},

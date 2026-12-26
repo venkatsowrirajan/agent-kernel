@@ -1,0 +1,144 @@
+package captain
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// DefaultMetricsSince is the window metrics read when given none.
+const DefaultMetricsSince = "7d"
+
+// Metrics reads the kernel's metrics since a time in ParseSince's forms
+// (default DefaultMetricsSince), grouped by one of store.MetricsBy or not at
+// all. It only reads: no write transaction, no catch-up mark, no forge call.
+func (c *Service) Metrics(since, by string) (*store.Metrics, error) {
+	if strings.TrimSpace(since) == "" {
+		since = DefaultMetricsSince
+	}
+	now := c.now()
+	at, err := ParseSince(since, now)
+	if err != nil {
+		return nil, err
+	}
+	return store.LaneMetrics(c.S.DB, now, at, strings.TrimSpace(by))
+}
+
+// MetricsText is Metrics as text.
+func (c *Service) MetricsText(since, by string) (string, error) {
+	m, err := c.Metrics(since, by)
+	if err != nil {
+		return "", err
+	}
+	return FormatMetrics(m), nil
+}
+
+// MetricsJSON is Metrics as indented JSON, as ak metrics -json prints it.
+func (c *Service) MetricsJSON(since, by string) (string, error) {
+	m, err := c.Metrics(since, by)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	return string(b) + "\n", err
+}
+
+// FormatMetrics writes m as text, one block per group.
+func FormatMetrics(m *store.Metrics) string {
+	var b strings.Builder
+	stamp := func(at int64) string { return time.Unix(at, 0).Format("2006-01-02 15:04") }
+	fmt.Fprintf(&b, "metrics from %s to %s", stamp(m.Since), stamp(m.Until))
+	if m.By != "" {
+		fmt.Fprintf(&b, ", by %s", m.By)
+	}
+	b.WriteString("\n")
+	if len(m.Groups) == 0 {
+		b.WriteString("\nnone: no lane did anything in this window.\n")
+	}
+	for _, g := range m.Groups {
+		indent := ""
+		if m.By != "" {
+			fmt.Fprintf(&b, "\n%s %s\n", m.By, g.Key)
+			indent = "  "
+		}
+		writeGroup(&b, indent, g)
+	}
+	if m.RunsWithoutStart > 0 {
+		fmt.Fprintf(&b, "\ndata quality: %d run(s) with started_at=0 left out of concurrency.\n", m.RunsWithoutStart)
+	}
+	return b.String()
+}
+
+func writeGroup(b *strings.Builder, in string, g store.MetricsGroup) {
+	v := g.Velocity
+	fmt.Fprintf(b, "\n%svelocity\n", in)
+	fmt.Fprintf(b, "%s  PRs opened: %d, lane created to PR p50 %s, p90 %s\n", in, v.PRs, dur(v.ToPRP50), dur(v.ToPRP90))
+	fmt.Fprintf(b, "%s  PRs merged: %d, lane created to merge p50 %s, p90 %s\n", in, v.Merged, dur(v.ToMergeP50), dur(v.ToMergeP90))
+	rounds := "none"
+	if v.RoundsPerMerge != nil {
+		rounds = ratioText(v.RoundsPerMerge, v.Rounds, v.Merged, false)
+	}
+	fmt.Fprintf(b, "%s  follow-up rounds per merged PR: %s\n", in, rounds)
+
+	fmt.Fprintf(b, "\n%stime in state (p50 over visits that ended in the window)\n", in)
+	w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "%s  state\ttotal\tvisits\tp50\n", in)
+	for _, s := range g.States {
+		fmt.Fprintf(w, "%s  %s\t%s\t%d\t%s\n", in, s.State, dur(&s.TotalMinutes), s.Visits, dur(s.P50))
+	}
+	w.Flush()
+
+	var stale []string
+	for _, s := range g.Stale.Lanes {
+		if s.Lanes > 0 {
+			stale = append(stale, fmt.Sprintf("%s %d", s.State, s.Lanes))
+		}
+	}
+	if len(stale) == 0 {
+		stale = []string{"none"}
+	}
+	fmt.Fprintf(b, "\n%sstale now (over 24h)\n", in)
+	fmt.Fprintf(b, "%s  lanes in one state: %s\n", in, strings.Join(stale, ", "))
+	fmt.Fprintf(b, "%s  followed PRs with no good forge read: %d\n", in, g.Stale.PRsUnread)
+
+	r := g.Reliability
+	causes := "none"
+	if len(r.FailedBy) > 0 {
+		var cs []string
+		for _, c := range r.FailedBy {
+			cs = append(cs, fmt.Sprintf("%s %d", c.Cause, c.Lanes))
+		}
+		causes = strings.Join(cs, ", ")
+	}
+	fmt.Fprintf(b, "\n%sreliability\n", in)
+	fmt.Fprintf(b, "%s  failed lanes: %d (%s)\n", in, r.Failed, causes)
+	fmt.Fprintf(b, "%s  retries %d, lost runs %d, dead events %d\n", in, r.Retries, r.LostRuns, r.DeadEvents)
+
+	f := g.Flake
+	fmt.Fprintf(b, "\n%sflaky checks (a proxy: failed, then passed on the same head with no rerun)\n", in)
+	fmt.Fprintf(b, "%s  %d of %d failed check runs, on %d lane(s)\n", in, f.Flaky, f.FailedChecks, f.Lanes)
+
+	fmt.Fprintf(b, "\n%sconcurrent runs: peak %d, avg %.2f\n", in, g.Concurrency.Peak, g.Concurrency.Avg)
+}
+
+// dur writes minutes as 45m, 3h05m or 2d04h, and nil as none.
+func dur(m *float64) string {
+	if m == nil {
+		return "none"
+	}
+	n := int64(math.Round(*m))
+	switch {
+	case *m > 0 && n == 0:
+		return "<1m"
+	case n < 60:
+		return fmt.Sprintf("%dm", n)
+	case n < 24*60:
+		return fmt.Sprintf("%dh%02dm", n/60, n%60)
+	}
+	return fmt.Sprintf("%dd%02dh", n/(24*60), n%(24*60)/60)
+}
