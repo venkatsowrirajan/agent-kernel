@@ -98,8 +98,15 @@ func TestBriefSeveritiesAndJudge(t *testing.T) {
 			t.Errorf("%q: severities brief has it %v, plain %v", want, strings.Contains(sev, want), strings.Contains(plain, want))
 		}
 	}
-	if !strings.Contains(plain, "only if you would block") || strings.Contains(sev, "only if you would block") {
+	if !strings.Contains(plain, "only findings you would block") || strings.Contains(sev, "only findings you would block") {
 		t.Error("only the plain brief limits findings to blocking ones")
+	}
+	// Both send the reviewer to factory-reviewer, with no built-in rubric.
+	for _, b := range []string{plain, sev} {
+		if !strings.Contains(b, "factory:review skill") || strings.Contains(b, "What to look for") ||
+			strings.Contains(b, "Bugs and wrong behaviour") {
+			t.Errorf("review brief without factory-reviewer:\n%s", b)
+		}
 	}
 	if strings.Contains(sev, "\u2014") {
 		t.Error("em dash in the brief")

@@ -23,6 +23,8 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -53,6 +55,9 @@ type forge struct {
 	hold map[string]chan struct{}
 	// stallCreate stalls CreatePR after it opens the PR, until its ctx ends.
 	stallCreate bool
+	// urlBase, if set, replaces https://example.invalid in the PR URLs
+	// CreatePR opens, so they parse as a forge's.
+	urlBase string
 }
 
 // WritePRPack writes only pr.json, with the PR's number.
@@ -95,7 +100,11 @@ func (f *forge) CreatePR(ctx context.Context, dir, base, branch, title, body str
 	f.mu.Lock()
 	f.creates++
 	n := len(f.prs) + 1
-	f.prs[branch] = &devlane.PR{Number: n, URL: fmt.Sprintf("https://example.invalid/pull/%d", n), State: "OPEN", Title: title, Body: body}
+	site := "https://example.invalid"
+	if f.urlBase != "" {
+		site = f.urlBase
+	}
+	f.prs[branch] = &devlane.PR{Number: n, URL: fmt.Sprintf("%s/pull/%d", site, n), State: "OPEN", Title: title, Body: body}
 	stall := f.stallCreate
 	f.mu.Unlock()
 	if stall {
@@ -165,6 +174,9 @@ type env struct {
 	cfg               Config
 	sv                *Supervisor
 	nonce             int // dashSend's last nonce
+	// noReviewPack keeps reviewPack from pinning, for tests of a review with
+	// no factory-reviewer pack. reviewPinned is set once it has pinned.
+	noReviewPack, reviewPinned bool
 }
 
 func git(t testing.TB, dir string, args ...string) string {
@@ -308,8 +320,58 @@ func (e *env) tickClones() bool {
 
 func (e *env) tickOnce() {
 	e.t.Helper()
+	e.reviewPack()
 	if err := e.sv.Tick(); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+// reviewPack pins a pack with factory-reviewer, and lets the stub harnesses
+// load it, once a review lane is queued: every review lane runs
+// factory-reviewer and refuses to launch without it.
+func (e *env) reviewPack() {
+	e.t.Helper()
+	if e.noReviewPack || e.reviewPinned {
+		return
+	}
+	ls, err := store.ListLanes(e.sv.S.DB, "")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	// A review lane starts and launches in one tick, so pin as soon as any
+	// lane would be reviewed.
+	reviewed := false
+	for _, l := range ls {
+		// A repo config that can't be read reviews nothing: its delivery
+		// goes dead first.
+		rc, _ := devlane.LoadRepoConfig(e.sv.S.DB, l.Repo)
+		if l.Pack == lane.KindReview || devlane.ReviewEnabled(rc, devlane.LaneChecks{Review: l.Review}) ||
+			len(l.ReviewCycle.Models) > 0 {
+			reviewed = true
+			break
+		}
+	}
+	if !reviewed {
+		return
+	}
+	if _, ok, err := skills.Current(e.sv.S.DB); err != nil {
+		e.t.Fatal(err)
+	} else if !ok {
+		url, _ := skillstest.ReviewerRepo(e.t)
+		if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "reviewer"); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	e.reviewPinned = true
+	for _, a := range append([]adapter.Adapter{e.sv.cfg.Adapter}, e.sv.cfg.Harnesses...) {
+		switch st := a.(type) {
+		case *stub.Adapter:
+			st.Capability.LoadSkills = true
+		case *screenStub:
+			st.Capability.LoadSkills = true
+		case copilotStub:
+			st.Capability.LoadSkills = true
+		}
 	}
 }
 
@@ -2896,7 +2958,7 @@ func TestReportLanePR(t *testing.T) {
 		t.Fatalf("pack: %q %v", b, err)
 	}
 	// The report ends in a typed verdict on the head the kernel fetched.
-	block := `{"schema":1,"head_sha":"` + head + `","base_sha":"` + head + `","verdict":"request_changes",` +
+	block := `{"schema":1,"head_sha":"` + head + `","base_sha":"` + head + `","verdict":"request_changes","intent":"stated",` +
 		`"risk":{"level":"low","reason":"one file"},` +
 		`"findings":[{"severity":"should_fix","where":"f.txt:1","text":"t","confidence":90}],` +
 		`"coverage":{"reviewed":["f.txt"],"unreviewed":[]}}`

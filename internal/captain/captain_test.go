@@ -23,6 +23,8 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -113,6 +115,17 @@ func kernel(t *testing.T) (home, repo string, s *store.Store) {
 }
 
 func kernelAd(t *testing.T) (home, repo string, s *store.Store, ad *stub.Adapter) {
+	return kernelPack(t, false)
+}
+
+// kernelReviewed is kernel with a pinned pack that has factory-reviewer and
+// a stub that loads it, as every review lane needs.
+func kernelReviewed(t *testing.T) (home, repo string, s *store.Store) {
+	home, repo, s, _ = kernelPack(t, true)
+	return
+}
+
+func kernelPack(t *testing.T, reviewer bool) (home, repo string, s *store.Store, ad *stub.Adapter) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
@@ -132,7 +145,7 @@ func kernelAd(t *testing.T) (home, repo string, s *store.Store, ad *stub.Adapter
 	git(t, repo, "remote", "set-head", "origin", "main")
 
 	home = filepath.Join(tmp, "home")
-	ad = &stub.Adapter{Capability: adapter.Caps{HookLiveness: true, CanResume: true}}
+	ad = &stub.Adapter{Capability: adapter.Caps{HookLiveness: true, CanResume: true, LoadSkills: reviewer}}
 	fg := &forge{prs: map[string]*devlane.PR{}}
 	sv, err := supervisor.Open(supervisor.Config{Home: home, AKBin: "/bin/false", Adapter: ad,
 		Forge: fg, Log: log.New(io.Discard, "", 0), Backend: "stub",
@@ -143,6 +156,12 @@ func kernelAd(t *testing.T) (home, repo string, s *store.Store, ad *stub.Adapter
 	fg.mu.Lock()
 	fg.s = sv.S
 	fg.mu.Unlock()
+	if reviewer {
+		url, _ := skillstest.ReviewerRepo(t)
+		if _, err := skills.PinTag(sv.S.DB, home, url, "reviewer"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// The fixture repo has no checks, and the tests before the quality floor
 	// expect its lanes to land unchecked and unreviewed: below the floor.
 	if err := devlane.SaveRepoConfig(sv.S, 1, repo, devlane.RepoConfig{NoChecks: true, NoReview: true}); err != nil {

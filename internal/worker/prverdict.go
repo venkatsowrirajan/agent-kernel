@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,7 +27,8 @@ var (
 	prSeverities = []string{SevBlocking, SevShouldFix, SevNit, SevAskUser}
 	prVerdicts   = []string{"approve", "request_changes"}
 	prRisks      = []string{"low", "medium", "high"}
-	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	prIntents    = []string{"stated", "missing"}
+	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // ParsePRVerdict finds the typed verdict block a PR review's report ends in
@@ -63,6 +65,12 @@ func ParsePRVerdict(report, head string) (*store.PRVerdict, error) {
 	if err := uniqueReviewKeys(json.NewDecoder(bytes.NewReader(raw))); err != nil {
 		return nil, fmt.Errorf("malformed verdict block: %v", err)
 	}
+	// encoding/json matches keys case-insensitively even with
+	// DisallowUnknownFields, so "Verdict" would fill verdict. Check every key
+	// exactly first.
+	if err := exactKeys(raw); err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var v store.PRVerdict
@@ -89,6 +97,8 @@ func checkPRVerdict(v *store.PRVerdict) error {
 		return fmt.Errorf("base_sha %q isn't a full lowercase hex commit", v.BaseSHA)
 	case !slices.Contains(prVerdicts, v.Verdict):
 		return fmt.Errorf("verdict %q isn't approve or request_changes", v.Verdict)
+	case !slices.Contains(prIntents, v.Intent):
+		return fmt.Errorf("intent %q isn't stated or missing", v.Intent)
 	case v.Risk == nil || !slices.Contains(prRisks, v.Risk.Level):
 		return errors.New("risk needs a level of low, medium or high")
 	case strings.TrimSpace(v.Risk.Reason) == "":
@@ -102,6 +112,8 @@ func checkPRVerdict(v *store.PRVerdict) error {
 		switch {
 		case !slices.Contains(prSeverities, f.Severity):
 			return fmt.Errorf("finding %d: severity %q isn't blocking, should_fix, nit or ask_user", i+1, f.Severity)
+		case strings.TrimSpace(f.Where) == "":
+			return fmt.Errorf("finding %d has no where", i+1)
 		case strings.TrimSpace(f.Text) == "":
 			return fmt.Errorf("finding %d has no text", i+1)
 		case f.Confidence == nil || *f.Confidence < 80 || *f.Confidence > 100:
@@ -122,7 +134,7 @@ func verdictBlocks(s string) ([]string, error) {
 	var out, cur []string
 	open := false
 	for _, line := range strings.Split(s, "\n") {
-		line = strings.TrimRight(line, " \t\r")
+		line = strings.TrimSuffix(line, "\r")
 		switch {
 		case !open && line == "```"+PRVerdictFence:
 			open, cur = true, nil
@@ -136,4 +148,61 @@ func verdictBlocks(s string) ([]string, error) {
 		return nil, errors.New("malformed verdict block: it never closes with a line of exactly ```")
 	}
 	return out, nil
+}
+
+// Every key a schema 1 block may hold, by object.
+var (
+	verdictKeys  = []string{"schema", "head_sha", "base_sha", "verdict", "intent", "risk", "findings", "coverage"}
+	riskKeys     = []string{"level", "reason"}
+	findingKeys  = []string{"severity", "where", "text", "confidence"}
+	coverageKeys = []string{"reviewed", "unreviewed"}
+)
+
+// exactKeys refuses any key, at any level of the block, that isn't spelled
+// exactly as the schema has it.
+func exactKeys(raw []byte) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return err
+	}
+	if err := keysIn("the block", top, verdictKeys); err != nil {
+		return err
+	}
+	for name, keys := range map[string][]string{"risk": riskKeys, "coverage": coverageKeys} {
+		if err := objectKeys(name, top[name], keys); err != nil {
+			return err
+		}
+	}
+	var findings []json.RawMessage
+	if f := top["findings"]; f != nil && string(f) != "null" {
+		if err := json.Unmarshal(f, &findings); err != nil {
+			return fmt.Errorf("findings: %v", err)
+		}
+	}
+	for i, f := range findings {
+		if err := objectKeys(fmt.Sprintf("finding %d", i+1), f, findingKeys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func objectKeys(name string, raw json.RawMessage, keys []string) error {
+	if raw == nil || string(raw) == "null" {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("%s: %v", name, err)
+	}
+	return keysIn(name, m, keys)
+}
+
+func keysIn(name string, m map[string]json.RawMessage, keys []string) error {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		if !slices.Contains(keys, k) {
+			return fmt.Errorf("%s has unknown key %q", name, k)
+		}
+	}
+	return nil
 }

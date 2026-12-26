@@ -79,7 +79,7 @@ Lanes are picked by when they were created, and an older lane can go wrong later
 
 ## Copilot CLI workers
 
-A Copilot worker with a pack runs with `COPILOT_HOME=$AK_HOME/worker-home/copilot` and its lane's plugin passed with `--plugin-dir`, next to the run's hook plugin. Dev lanes load the `dev` role's built plugin. Report and review lanes load the `review` role's when the pin has it, with the same `disabledSkills` and `ignoredSkillsLocations` below. Report lanes keep their PR checkout and context. The worker home is isolated from your own Copilot home, but shared between workers, so a resume finds its session. If your `COPILOT_HOME` is the worker home by another path, such as a symlink to it or in a parent, the launch is refused and your files aren't touched.
+A Copilot worker with a pack runs with `COPILOT_HOME=$AK_HOME/worker-home/copilot` and its lane's plugin passed with `--plugin-dir`, next to the run's hook plugin. Dev lanes load the `dev` role's built plugin. Report lanes load the `review` role's when the pin has it, and review lanes always do, with the same `disabledSkills` and `ignoredSkillsLocations` below. Report lanes keep their PR checkout and context. The worker home is isolated from your own Copilot home, but shared between workers, so a resume finds its session. If your `COPILOT_HOME` is the worker home by another path, such as a symlink to it or in a parent, the launch is refused and your files aren't touched.
 
 On each launch the adapter copies three keys from your `config.json` into the worker home's: `authTokens`, `loggedInUsers` and `lastLoggedInUser`. That's the login `copilot login` stores in the file. Keys the worker's Copilot wrote there itself stay. The file is written with mode 0600. A login held in the system keychain instead wasn't tried. Variable logins (`COPILOT_GITHUB_TOKEN`) and the `gh` fallback don't depend on `COPILOT_HOME`, so they work unchanged.
 
@@ -108,7 +108,7 @@ A Claude worker with a pack runs with `CLAUDE_CONFIG_DIR=$AK_HOME/worker-home/cl
 claude --setting-sources user --plugin-dir <run>/pack --mcp-config <run>/mcp.json --strict-mcp-config ...
 ```
 
-The worker home is isolated from your own config dir, but shared between workers, the same as Copilot's. Report and review lanes get the same `--setting-sources user`, `disableBundledSkills` and login checks as dev lanes. Report lanes keep their PR checkout and context. A pin without a `review` role leaves report and review launches unchanged, with no isolated config dir or extra flags. A `CLAUDE_CONFIG_DIR` that is the worker home by another path is refused the same way.
+The worker home is isolated from your own config dir, but shared between workers, the same as Copilot's. Report and review lanes get the same `--setting-sources user`, `disableBundledSkills` and login checks as dev lanes. Report lanes keep their PR checkout and context. A pin without a `review` role leaves report launches unchanged, with no isolated config dir or extra flags. A review lane refuses to launch without that role (see [review by a fresh worker](checks-and-review.md#review-by-a-fresh-worker)). A `CLAUDE_CONFIG_DIR` that is the worker home by another path is refused the same way.
 
 `--setting-sources user` reads settings from the worker home and the run's `--settings` file only, so a worktree's `.claude/settings.json` and its project skills stay out. Your `CLAUDE.md`, plugins, hooks and skills live in your own config dir, so they stay out too.
 

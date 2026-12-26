@@ -13,6 +13,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
@@ -279,7 +280,8 @@ func TestSkillsCloneResultStale(t *testing.T) {
 	}
 }
 
-// A worker-only pin leaves review and report lanes unchanged.
+// A worker-only pin leaves report lanes unchanged, and a review lane
+// refuses, since it has no factory-reviewer to run.
 func TestSkillsWorkerOnlyPin(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, skilled, nil)
@@ -294,16 +296,13 @@ func TestSkillsWorkerOnlyPin(t *testing.T) {
 		t.Fatalf("dev lane: %q, spec %q", e.lane(id).Skills, r1.Spec.Skills)
 	}
 	e.ad.SkillsLogin = &adapter.Login{State: adapter.LoginMissing, Detail: "no login in the pack's config dir"}
-	rv, rr := e.finish(id, r1, "a.txt")
-	if e.lane(rv.ID).Skills != "" || rr.Spec.Skills != "" {
-		t.Fatalf("review lane: %q, spec %q", e.lane(rv.ID).Skills, rr.Spec.Skills)
-	}
+	e.reviewRefused(id, r1, "no skills pack with factory-reviewer is pinned")
 	rep, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "why", Repo: e.repo, Kind: lane.KindReport})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.tick()
-	if r := e.launches(3); e.lane(rep).Skills != "" || r.Spec.Skills != "" {
+	if r := e.launches(2); e.lane(rep).Skills != "" || r.Spec.Skills != "" {
 		t.Fatalf("report lane %s: %q, spec %q", e.lane(rep).State, e.lane(rep).Skills, r.Spec.Skills)
 	}
 }
@@ -334,19 +333,31 @@ func TestWorkerOnlyPinDoesNotNeedCloneForReports(t *testing.T) {
 				}
 			}
 
-			rv, review := e.finish(id, dev, "change.txt")
-			if rv.Skills != "" || review.Spec.Skills != "" {
-				t.Fatalf("review loaded %q", review.Spec.Skills)
-			}
+			e.reviewRefused(id, dev, "no skills pack with factory-reviewer is pinned")
 			report := e.submitReport("investigate")
 			e.tick()
-			if r := e.launches(3); r.Spec.Skills != "" || e.lane(report).Skills != "" {
+			if r := e.launches(2); r.Spec.Skills != "" || e.lane(report).Skills != "" {
 				t.Fatalf("report loaded %q", r.Spec.Skills)
 			}
 			if len(e.sv.skillsJobs) != 0 {
 				t.Fatal("no-pack lanes started a clone")
 			}
 		})
+	}
+}
+
+// reviewRefused finishes dev run r of lane id and checks that its review
+// refused to launch with why, failing the lane with no review run.
+func (e *env) reviewRefused(id string, r *stub.Run, why string) {
+	e.t.Helper()
+	n := len(e.ad.Launches())
+	e.commit(r, "change.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tick()
+	e.tick()
+	e.tick()
+	if l := e.want(id, "failed"); !strings.Contains(l.OutcomeReason, why) || len(e.ad.Launches()) != n {
+		e.t.Fatalf("lane %+v, %d launches, want %d", l, len(e.ad.Launches()), n)
 	}
 }
 
@@ -367,20 +378,15 @@ func TestLegacyPinIgnoresInvalidReviewer(t *testing.T) {
 	e.declare(r, worker.Declaration{Kind: worker.Fail, Note: "retry"})
 	e.tick()
 	e.send(CmdRetry, id, Command{})
-	rv, review := e.finish(id, e.launches(2), "change.txt")
-	if rv.Skills != "" || review.Spec.Skills != "" {
-		t.Fatalf("review loaded %q", review.Spec.Skills)
-	}
-	e.declare(review, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictApprove, Note: "looks right"})
-	e.tick()
-	e.tick()
-	e.want(id, "done")
+	// Its review has no factory-reviewer to run, so it refuses rather than
+	// review without one.
+	e.reviewRefused(id, e.launches(2), "the skills pack "+skills.Short(p.Version())+" has no valid factory-reviewer review role")
 	if _, err := skills.Fetch(e.cfg.Home, url, "wip"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {
 		t.Fatalf("new pin accepted an invalid reviewer: %v", err)
 	}
 	report := e.submitReport("investigate")
 	e.tick()
-	if l := e.want(report, "running"); l.Skills != "" || e.launches(4).Spec.Skills != "" {
+	if l := e.want(report, "running"); l.Skills != "" || e.launches(3).Spec.Skills != "" {
 		t.Fatalf("report loaded %q", l.Skills)
 	}
 }

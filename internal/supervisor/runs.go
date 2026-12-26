@@ -753,6 +753,10 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			}
 		}
 	}
+	if l.Pack == lane.KindReview && spec.Skills == "" {
+		// Every review runs factory-reviewer, never a review without it.
+		return refuse(reviewPackMissing(a, pack))
+	}
 	answered, err := answeredDecisions(sv.S.DB, l.ID)
 	if err != nil {
 		return false, err
@@ -942,6 +946,22 @@ func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, in
 		return lanePack{}, nil
 	}
 	return lanePack{cur.Version(), cur}, nil
+}
+
+// reviewPackMissing says why a review lane has no factory-reviewer to run,
+// and how to give it one.
+func reviewPackMissing(a adapter.Adapter, pack lanePack) string {
+	const lead = "review lanes run the factory-reviewer skills, but "
+	switch {
+	case pack.version != "":
+		return lead + "the skills pack " + skills.Short(pack.version) + " has no valid " + skills.ReviewerPlugin +
+			" review role; pin a version that has one with ak skills pin TAG, then retry the review"
+	case !a.Caps().LoadSkills:
+		return lead + "harness " + a.Name() + " can't load a skills pack; review with a harness that can " +
+			"(review_harness), then retry the review"
+	}
+	return lead + "no skills pack with " + skills.ReviewerPlugin + " is pinned; pin one with ak skills pin TAG, " +
+		"then retry the review"
 }
 
 // skillsJob clones a lost skills pack off the tick, for every queued lane

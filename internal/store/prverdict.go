@@ -15,6 +15,7 @@ type PRVerdict struct {
 	HeadSHA  string      `json:"head_sha"`
 	BaseSHA  string      `json:"base_sha"`
 	Verdict  string      `json:"verdict"`
+	Intent   string      `json:"intent"`
 	Risk     *PRRisk     `json:"risk"`
 	Findings []PRFinding `json:"findings"`
 	Coverage *PRCoverage `json:"coverage"`
