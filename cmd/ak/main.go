@@ -71,9 +71,13 @@ Captain:
   bearings [-json] [-repo R] [-since D]
                             whole current state: Your call, Recently landed,
                             Underway, Next; cached forge reads only, no writes
-  show LANE                 lane detail: runs, questions, audit trail
-  attention [-json]         what needs you now, and a cursor for -wait
-  attention -wait [-since CURSOR] [-timeout D] [-captain] [-json]
+  show [-detail] LANE       lane detail: runs, questions, audit trail; a
+                            typed PR review shows only the findings to act
+                            on unless -detail
+  attention [-detail] [-json]
+                            what needs you now, and a cursor for -wait;
+                            -detail gives each full next step
+  attention -wait [-since CURSOR] [-timeout D] [-captain] [-detail] [-json]
                             block until something new needs you; exits 124
                             when the timeout passes with nothing new;
                             -captain keeps the MCP tool names in next steps
@@ -1138,17 +1142,21 @@ func clip(s string, n int) string {
 }
 
 func show(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: ak show LANE")
+	fs := flag.NewFlagSet("show", flag.ExitOnError)
+	detail := fs.Bool("detail", false, "print a typed PR review's full report, nits and prose included")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return errors.New("usage: ak show [-detail] LANE")
 	}
+	id := fs.Arg(0)
 	s, err := openStore()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	l, err := store.GetLane(s.DB, args[0])
+	l, err := store.GetLane(s.DB, id)
 	if err != nil {
-		return fmt.Errorf("lane %s: %w", args[0], err)
+		return fmt.Errorf("lane %s: %w", id, err)
 	}
 	st := l.State
 	if l.ParkedReason != "" {
@@ -1196,8 +1204,8 @@ func show(args []string) error {
 	} else if line != "" {
 		fmt.Printf("verdict   %s\n", line)
 	}
-	if l.Report != "" {
-		fmt.Printf("\n%s:\n%s\n", supervisor.ReportHeading(l), l.Report)
+	if err := showReport(os.Stdout, s.DB, l, *detail); err != nil {
+		return err
 	}
 	runs, err := store.LaneRuns(s.DB, l.ID)
 	if err != nil {
@@ -1297,6 +1305,7 @@ func attention(args []string) error {
 	timeout := fs.Duration("timeout", 10*time.Minute, "with -wait: give up after this long")
 	asJSON := fs.Bool("json", false, "print JSON")
 	asCaptain := fs.Bool("captain", false, "name the captain's MCP tools in next steps, for a captain's background watch")
+	detail := fs.Bool("detail", false, "give the full next step for each item rather than one line")
 	fs.Parse(args)
 	// A captain's watch reads tool names (answer_question); a person reads
 	// the ak commands (ak answer).
@@ -1357,12 +1366,12 @@ func attention(args []string) error {
 	}
 	var text string
 	if *wait {
-		text, err = svc.FormatNew(items, *timeout)
+		text, err = svc.FormatNew(items, *timeout, *detail)
 		if len(items) > 0 {
 			text = fmt.Sprintf("%d new item(s) need you.\n", len(items)) + text
 		}
 	} else {
-		text, err = svc.Attention()
+		text, err = svc.Attention(*detail)
 	}
 	if err != nil {
 		return err
@@ -1374,6 +1383,33 @@ func attention(args []string) error {
 	}
 	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain))
 	return waitTimedOut(*wait, items, *timeout)
+}
+
+// showReport prints a lane's report. A PR review with a typed verdict lists
+// only the findings to act on, unless detail.
+func showReport(w io.Writer, q store.Q, l *store.Lane, detail bool) error {
+	if l.Report == "" {
+		return nil
+	}
+	if !detail && l.Pack == lane.KindReport && l.PR > 0 {
+		v, err := store.LanePRVerdict(q, l.ID)
+		if err == nil {
+			if act := v.Verdict.ToAct(); len(act) > 0 {
+				fmt.Fprintln(w, "\nfindings to act on:")
+				for _, f := range act {
+					fmt.Fprintf(w, "  %s\n", f.Line())
+				}
+			}
+			fmt.Fprintf(w, "left out: %d nit(s) and the report's prose; ak show -detail %s prints them.\n",
+				v.Verdict.Count("nit"), l.ID)
+			return nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
+	fmt.Fprintf(w, "\n%s:\n%s\n", supervisor.ReportHeading(l), l.Report)
+	return nil
 }
 
 // waitTimedOut is the error ak attention -wait exits with when its timeout

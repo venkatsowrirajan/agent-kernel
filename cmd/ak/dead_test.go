@@ -124,9 +124,9 @@ func TestDeadDelivery(t *testing.T) {
 		t.Fatalf("attention counts the dead lane as busy:\n%s", out)
 	}
 	svc := &captain.Service{S: sv.S, Home: home}
-	out, _ = svc.Lanes(false)
+	out, _ = svc.Lanes(false, false)
 	has("list_lanes", out, "next: "+lead+"; needs_attention quotes its error.", "Fix the cause, then redrive_event"+evs+".")
-	out, _ = svc.Show(id)
+	out, _ = svc.Show(id, false)
 	has("show_lane", out, "next: "+lead+"; needs_attention quotes its error.", "event_dead")
 
 	os.Setenv("FAKE_GH_DIR", filepath.Join(tmp, "gh"))

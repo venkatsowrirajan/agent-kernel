@@ -657,7 +657,7 @@ func TestWaitHoldsMemoryBudget(t *testing.T) {
 	if err := store.SetPresence(s.DB, store.Presence{Mode: store.Quiet}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := svc.FormatNew(nil, time.Second)
+	out, err := svc.FormatNew(nil, time.Second, false)
 	if err != nil || !strings.Contains(out, "1 memory scope(s) over budget held back in quiet mode") ||
 		strings.Contains(out, "silent worker") || strings.Contains(out, "earlier item(s)") {
 		t.Fatalf("wait text %v:\n%s", err, out)
@@ -665,7 +665,7 @@ func TestWaitHoldsMemoryBudget(t *testing.T) {
 	if err := store.SetPresence(s.DB, store.Presence{Mode: store.Present}); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := svc.FormatNew(nil, time.Second); !strings.Contains(out, "1 earlier item(s) still need you") {
+	if out, _ := svc.FormatNew(nil, time.Second, false); !strings.Contains(out, "1 earlier item(s) still need you") {
 		t.Fatalf("present wait text:\n%s", out)
 	}
 }

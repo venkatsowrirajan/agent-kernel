@@ -17,11 +17,11 @@ func TestNextStepClosedUnmerged(t *testing.T) {
 	v := supervisor.LaneView{Lane: store.Lane{ID: "l1", State: "done", Delivery: devlane.DeliverPR,
 		FollowEnd: "closed", PRURL: "https://example.invalid/pull/1",
 		OutcomeReason: "https://example.invalid/pull/1 closed without merging"}}
-	if got := c.nextStep(v); !strings.Contains(got, "AK_UNMERGED_CLEANUP_DAYS") || !strings.Contains(got, "guards allow") {
+	if got := c.nextStep(v, true); !strings.Contains(got, "AK_UNMERGED_CLEANUP_DAYS") || !strings.Contains(got, "guards allow") {
 		t.Fatalf("closed: %q", got)
 	}
 	v.OutcomeReason += "; cleanup refused: not landed: uncommitted changes"
-	if got := c.nextStep(v); !strings.Contains(got, "cleanup refused: not landed: uncommitted changes") ||
+	if got := c.nextStep(v, true); !strings.Contains(got, "cleanup refused: not landed: uncommitted changes") ||
 		strings.Contains(got, "AK_UNMERGED_CLEANUP_DAYS") {
 		t.Fatalf("refused: %q", got)
 	}

@@ -375,7 +375,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 				deadReplies[it.Event.ID] = true
 			}
 			e := it.Event
-			bi := BriefItem{Kind: it.Kind, Event: e.ID, Text: supervisor.DeadText(e), At: e.DoneAt, Next: c.next(it),
+			bi := BriefItem{Kind: it.Kind, Event: e.ID, Text: supervisor.DeadText(e), At: e.DoneAt, Next: c.next(it, false),
 				WorkerWords: it.Note().WorkerWords, head: supervisor.DeadLead(e), quote: e.LastError, tool: true}
 			if v := it.Lane; v != nil {
 				bi.Lane, bi.Title, bi.Repo, bi.State = v.ID, v.Title, v.Repo, stateOf(&v.Lane)
@@ -384,14 +384,14 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 			continue
 		}
 		if it.Memory != nil {
-			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, Next: c.next(it)})
+			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, Next: c.next(it, false)})
 			continue
 		}
 		v := it.Lane
 		if j := it.Judge; j != nil {
 			bi := c.briefLane(v)
 			n := it.Note()
-			bi.Kind, bi.Text, bi.At, bi.Next, bi.WorkerWords = it.Kind, n.Text, j.Verdict.CreatedAt, c.next(it), n.WorkerWords
+			bi.Kind, bi.Text, bi.At, bi.Next, bi.WorkerWords = it.Kind, n.Text, j.Verdict.CreatedAt, c.next(it, false), n.WorkerWords
 			if j.Words != "" {
 				bi.head, bi.quote, bi.forge = j.Lead, j.Words, true
 			}
@@ -576,7 +576,7 @@ func openNeedsUser(it BriefItem) bool {
 }
 
 func (c *Service) briefLane(v *supervisor.LaneView) BriefItem {
-	return BriefItem{Lane: v.ID, Title: v.Title, Repo: v.Repo, State: stateOf(&v.Lane), PRURL: v.PRURL, Next: c.guidance(*v),
+	return BriefItem{Lane: v.ID, Title: v.Title, Repo: v.Repo, State: stateOf(&v.Lane), PRURL: v.PRURL, Next: c.guidance(*v, false),
 		UnreviewedMemory: c.laneMemoryNotes(v.ID)}
 }
 

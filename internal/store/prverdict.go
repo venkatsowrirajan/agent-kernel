@@ -80,6 +80,28 @@ func (v *PRVerdict) Summary() string {
 		v.Count("nit"))
 }
 
+// actOrder ranks the severities a captain acts on, most severe first.
+var actOrder = []string{"blocking", "should_fix", "ask_user"}
+
+// ToAct lists the blocking, should_fix and ask_user findings, in that
+// order, leaving out nits.
+func (v *PRVerdict) ToAct() []PRFinding {
+	var out []PRFinding
+	for _, sev := range actOrder {
+		for _, f := range v.Findings {
+			if f.Severity == sev {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// Line is the finding on one line: severity, where, then what.
+func (f PRFinding) Line() string {
+	return fmt.Sprintf("%s %s: %s", f.Severity, f.Where, f.Text)
+}
+
 // StoredPRVerdict is a PRVerdict as stored against its lane and PR head.
 type StoredPRVerdict struct {
 	Lane    string

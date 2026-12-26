@@ -159,7 +159,17 @@ type AwayActionArg struct {
 }
 
 type ListArg struct {
-	All bool `json:"all,omitempty" jsonschema:"also list closed lanes"`
+	All    bool `json:"all,omitempty" jsonschema:"also list closed lanes"`
+	Detail bool `json:"detail,omitempty" jsonschema:"also name default harness settings and give the full next step for each lane"`
+}
+
+type ShowArg struct {
+	Lane   string `json:"lane" jsonschema:"lane id, such as l3fa2c1, from list_lanes or submit_task"`
+	Detail bool   `json:"detail,omitempty" jsonschema:"the full report with nits and prose, every run, longer history, and default settings"`
+}
+
+type AttentionArg struct {
+	Detail bool `json:"detail,omitempty" jsonschema:"the full next step for each item and the long watch instructions, rather than one line each"`
 }
 
 type EventsArg struct {
@@ -171,7 +181,8 @@ type EventsArg struct {
 type NoArgs struct{}
 
 type WaitArg struct {
-	TimeoutSeconds int `json:"timeout_seconds,omitempty" jsonschema:"how long to block when nothing is new (default 600, at most 1740)"`
+	TimeoutSeconds int  `json:"timeout_seconds,omitempty" jsonschema:"how long to block when nothing is new (default 600, at most 1740)"`
+	Detail         bool `json:"detail,omitempty" jsonschema:"the full next step for each item, rather than one line"`
 }
 
 type CatchUpArg struct {
@@ -369,23 +380,23 @@ func NewServer(c *Service, version string) *mcp.Server {
 	// workers, so they are not read-only.
 	mcp.AddTool(srv, &mcp.Tool{Name: "needs_attention", Annotations: change,
 		Description: "What needs the user now: questions from workers, blocked, stale or failed lanes, PRs ready for review, finished reports, silent workers, steer messages a worker never read, and dead events, each with what to do next. Call it for open attention items and before ending a turn after submitting work. Use bearings for the whole current state. Starts the kernel's supervisor if none is running."},
-		func(_ context.Context, _ *mcp.CallToolRequest, _ NoArgs) (*mcp.CallToolResult, any, error) {
-			return text(c.AttentionWatch())
+		func(_ context.Context, _ *mcp.CallToolRequest, in AttentionArg) (*mcp.CallToolResult, any, error) {
+			return text(c.AttentionWatch(in.Detail))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wait_attention", Annotations: change,
 		Description: "Block until something new needs the user (a worker question, a blocked, stale or failed lane, a PR ready for review, a finished report, a silent worker, a steer message the worker never read, or a dead event), or until timeout_seconds pass, and return the new items with what to do next. The first call returns every open item the supervisor has recorded (a paused lane is no news, so only needs_attention lists it); later calls return only items not shown yet. It blocks the chat: call it only when the user says they'll wait, or when you have no background shell. Otherwise run the watch command submit_task and needs_attention print as a background shell command. Starts the kernel's supervisor if none is running."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in WaitArg) (*mcp.CallToolResult, any, error) {
-			return text(c.WaitAttention(ctx, waitFor(in.TimeoutSeconds)))
+			return text(c.WaitAttention(ctx, waitFor(in.TimeoutSeconds), in.Detail))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_lanes", Annotations: change,
 		Description: "List all lanes (tasks) with state, worker activity, open questions, PR links and the next step for each. Closed lanes are hidden unless all=true. Starts the kernel's supervisor if none is running."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ListArg) (*mcp.CallToolResult, any, error) {
-			return text(c.Lanes(in.All))
+			return text(c.Lanes(in.All, in.Detail))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "show_lane", Annotations: readOnly,
-		Description: "Details of one lane: task, branch, worktree, PR or report findings in full, every run, every question and answer, recent history, and the terminal command to watch its worker live."},
-		func(_ context.Context, _ *mcp.CallToolRequest, in LaneArg) (*mcp.CallToolResult, any, error) {
-			return text(c.Show(in.Lane))
+		Description: "Details of one lane: task, branch, worktree, PR or report findings, its newest runs, every question and answer, recent history, and the terminal command to watch its worker live. A PR review with a typed verdict shows the verdict, counts and the findings to act on; detail adds nits, the report's prose, every run and longer history."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in ShowArg) (*mcp.CallToolResult, any, error) {
+			return text(c.Show(in.Lane, in.Detail))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
 		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway, or split (first delivery) or revise (PR follow-up round). When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},

@@ -441,7 +441,7 @@ func TestAwayWaitingSection(t *testing.T) {
 			}
 		}
 		for _, want := range []string{"https://example.invalid/pull/3", "https://example.invalid/pull/4",
-			"next: the PR is open and the kernel follows it",
+			"next: " + shortFollowing,
 			"discarded: the worktree and local branch were deleted",
 			"failed (checks failed), then cleaned up", "PR closed without merging, then cleaned up"} {
 			if !strings.Contains(status, want) {

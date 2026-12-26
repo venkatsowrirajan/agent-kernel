@@ -1,0 +1,67 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// ak show lists a typed PR review's findings to act on, and -detail prints
+// the whole report.
+func TestShowReportTerse(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l := &store.Lane{ID: "lrep", Pack: lane.KindReport, PR: 41, Report: "Long prose.\n```json review-verdict\n{}\n```"}
+	sha := strings.Repeat("a", 40)
+	v := store.PRVerdict{Schema: 1, HeadSHA: sha, Verdict: "request_changes", Findings: []store.PRFinding{
+		{Severity: "nit", Where: "a.go:1", Text: "rename"},
+		{Severity: "should_fix", Where: "b.go:2", Text: "clips a rune"},
+		{Severity: "blocking", Where: "c.go:3", Text: "drops an error"},
+	}}
+	if err := store.SavePRVerdict(s.DB, l.ID, "/r", 41, sha, v, 1); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if err := showReport(&b, s.DB, l, false); err != nil {
+		t.Fatal(err)
+	}
+	want := "\nfindings to act on:\n  blocking c.go:3: drops an error\n  should_fix b.go:2: clips a rune\n" +
+		"left out: 1 nit(s) and the report's prose; ak show -detail lrep prints them.\n"
+	if b.String() != want {
+		t.Fatalf("terse:\n%s\nwant:\n%s", b.String(), want)
+	}
+	b.Reset()
+	if err := showReport(&b, s.DB, l, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "Long prose.") || !strings.Contains(b.String(), "review-verdict") {
+		t.Fatalf("detail:\n%s", b.String())
+	}
+	// A verdict with only nits has no findings to act on, so no heading.
+	nits := store.PRVerdict{Schema: 1, HeadSHA: sha, Verdict: "approve", Findings: []store.PRFinding{
+		{Severity: "nit", Where: "a.go:1", Text: "rename"}}}
+	if err := store.SavePRVerdict(s.DB, "lnit", "/r", 42, sha, nits, 1); err != nil {
+		t.Fatal(err)
+	}
+	b.Reset()
+	if err := showReport(&b, s.DB, &store.Lane{ID: "lnit", Pack: lane.KindReport, PR: 42, Report: "ok"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if want := "left out: 1 nit(s) and the report's prose; ak show -detail lnit prints them.\n"; b.String() != want {
+		t.Fatalf("nits only: %q, want %q", b.String(), want)
+	}
+	// A report with no typed verdict prints in full.
+	b.Reset()
+	if err := showReport(&b, s.DB, &store.Lane{ID: "lx", Pack: lane.KindReport, Report: "Just prose."}, false); err != nil {
+		t.Fatal(err)
+	}
+	if b.String() != "\nfindings:\nJust prose.\n" {
+		t.Fatalf("untyped: %q", b.String())
+	}
+}
