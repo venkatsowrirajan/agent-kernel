@@ -1073,7 +1073,7 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	}
 	seen.Moved = ""
 	// The captain's base-red note lasts while those checks fail on this head.
-	seen.BaseRed = keepBaseRed(seen.BaseRed, st, l, head)
+	keepBaseRed(&seen, st, head)
 	rc, err := devlane.LoadRepoConfig(tx, l.Repo)
 	if err != nil {
 		return err

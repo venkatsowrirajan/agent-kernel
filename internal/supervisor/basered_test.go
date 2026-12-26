@@ -297,10 +297,68 @@ func TestFollowBaseRedStatusUntagged(t *testing.T) {
 	}
 }
 
+// A base-red check that runs again stays in the note while it runs, and
+// fails into it again. Once it passes, it leaves the note, and a later
+// failure is compared with the base again.
+func TestFollowBaseRedRerun(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ff.setBase("b1", baseOf(devlane.CIPass, devlane.CIFail))
+	l, head, _ := e.following(ff)
+	read := func(lint, step string) {
+		t.Helper()
+		st := green(l, head)
+		st.Checks = []devlane.CICheck{lintCheck(lint)}
+		ff.set(l.PRURL, st)
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.launches(1)
+		if n := baseRedNote(e, l.ID); (n != nil) != (step != "passed") {
+			t.Fatalf("%s: note %+v", step, n)
+		}
+	}
+	read(devlane.CIFail, "failed")
+	read(devlane.CIPending, "rerun")
+	read(devlane.CIFail, "failed again")
+	if n := ff.baseReadCount(); n != 1 {
+		t.Fatalf("base read %d times, want 1", n)
+	}
+	read(devlane.CIPass, "passed")
+	read(devlane.CIFail, "failed after passing")
+	if n := ff.baseReadCount(); n != 2 {
+		t.Fatalf("base read %d times, want 2", n)
+	}
+	if n := e.recorded(AttnBaseRed, l.ID); n != 1 {
+		t.Fatalf("%d base-red notes, want 1", n)
+	}
+}
+
+// A base-red failure next to a new review comment goes to the worker,
+// tagged, in the comment's round.
+func TestFollowBaseRedWithComment(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ff.setBase("b1", baseOf(devlane.CIFail, devlane.CIFail))
+	l, head, _ := e.following(ff)
+	st := failing(l, head, 1, job("test", 70, devlane.CIFail), lintCheck(devlane.CIFail))
+	st.Comments = []devlane.PRNote{{ID: 5, Author: "reviewer", Body: "Please rename this."}}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	p := e.launches(2).Spec.Prompt
+	if !strings.Contains(p, "> Please rename this.") || strings.Count(p, "Also failing on main at b1") != 2 {
+		t.Fatalf("prompt:\n%s", p)
+	}
+	if baseRedNote(e, l.ID) != nil || e.recorded(AttnBaseRed, l.ID) != 0 {
+		t.Fatal("a base-red note beside a round")
+	}
+}
+
 func TestNewBaseRead(t *testing.T) {
 	runs := []devlane.CIRun{{Name: "CI", SuiteID: 1, Result: devlane.CIFail}}
 	b, settled := newBaseRead("b1", []devlane.CICheck{
 		job("build", 1, devlane.CIFail), job("build", 1, devlane.CIPass), // mixed: not red
+		job("vet", 1, devlane.CIPass), job("vet", 1, devlane.CIFail), // mixed the other way: not red
 		job("test", 1, devlane.CIFail),
 		job("orphan", 2, devlane.CIFail), // no run names suite 2
 		lintCheck(devlane.CIFail),

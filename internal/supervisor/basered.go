@@ -191,22 +191,48 @@ func noteBaseRed(old *devlane.BaseRed, fails []devlane.FollowFail, base, sha, he
 	return n
 }
 
-// keepBaseRed is what's left of note n after a read of st at the delivered
-// head: nil once the head moved on, else the checks that still fail.
-func keepBaseRed(n *devlane.BaseRed, st *devlane.PRStatus, l *store.Lane, head string) *devlane.BaseRed {
+// keepBaseRed prunes seen's base-red note after a read of st at the
+// delivered head: it's dropped once the head moved on, and a check leaves it
+// once it no longer fails or runs again. Such a check is marked unseen too,
+// so if it fails again it's compared with the base again.
+func keepBaseRed(seen *devlane.FollowSeen, st *devlane.PRStatus, head string) {
+	n := seen.BaseRed
 	if n == nil || n.Head != head {
-		return nil
+		seen.BaseRed = nil
+		return
 	}
-	failing := map[string]bool{}
-	for _, x := range newFails(st, l, head, devlane.FollowSeen{}, nil) {
-		failing[x.Key] = true
-	}
+	var gone []string
 	k := *n
-	k.Checks = slices.DeleteFunc(slices.Clone(n.Checks), func(c devlane.BaseRedCheck) bool { return !failing[c.Key] })
+	k.Checks = slices.DeleteFunc(slices.Clone(n.Checks), func(c devlane.BaseRedCheck) bool {
+		if stillRed(st, head, c.Key) {
+			return false
+		}
+		gone = append(gone, c.Key)
+		return true
+	})
+	seen.Fails = slices.DeleteFunc(seen.Fails, func(key string) bool { return slices.Contains(gone, key) })
+	seen.BaseRed = &k
 	if len(k.Checks) == 0 {
-		return nil
+		seen.BaseRed = nil
 	}
-	return &k
+}
+
+// stillRed reports whether the failure key, as newFails names it on head,
+// still fails on st or is running again: a workflow run by its id, at any
+// attempt, or a check by its name.
+func stillRed(st *devlane.PRStatus, head, key string) bool {
+	red := func(result string) bool { return result == devlane.CIFail || result == devlane.CIPending }
+	if name, ok := strings.CutPrefix(key, head+":check:"); ok {
+		return slices.ContainsFunc(st.Checks, func(c devlane.CICheck) bool {
+			return c.Name == name && c.App != devlane.ActionsApp && red(c.Result)
+		})
+	}
+	var id int64
+	var attempt int
+	if _, err := fmt.Sscanf(strings.TrimPrefix(key, head+":run:"), "%d:%d", &id, &attempt); err != nil {
+		return false
+	}
+	return slices.ContainsFunc(st.Runs, func(r devlane.CIRun) bool { return r.ID == id && red(r.Result) })
 }
 
 func baseRedNames(n *devlane.BaseRed) []string {
