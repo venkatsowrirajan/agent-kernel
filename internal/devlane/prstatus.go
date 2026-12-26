@@ -200,27 +200,58 @@ func (g GH) apiEach(ctx context.Context, dir, host, path, jq string, add func(js
 	return nil
 }
 
-// BaseChecker reads a commit's check runs on a PR's repo, so the poller can
-// tell a failure the PR's base shares from one the PR brought. It only reads.
+// BaseChecker reads a commit's check runs and workflow runs on a PR's repo,
+// so the poller can tell a failure the PR's base shares from one the PR
+// brought. It only reads.
 type BaseChecker interface {
-	CheckRuns(ctx context.Context, dir, prURL, sha string) ([]CICheck, error)
+	CommitChecks(ctx context.Context, dir, prURL, sha string) ([]CICheck, []CIRun, error)
 }
 
-// CheckRuns reads commit sha's check runs in the repo of the PR at prURL,
-// one paginated read.
-func (g GH) CheckRuns(ctx context.Context, dir, prURL, sha string) ([]CICheck, error) {
+// CommitChecks reads commit sha's check runs and workflow runs in the repo of
+// the PR at prURL, the runs naming the workflow each Actions suite belongs to.
+func (g GH) CommitChecks(ctx context.Context, dir, prURL, sha string) ([]CICheck, []CIRun, error) {
 	host, repo, _, err := ParsePRURL(prURL)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []CICheck
+	var checks []CICheck
+	var runs []CIRun
 	each := func(path, jq string, add func(json.RawMessage) error) error {
 		return g.apiEach(ctx, dir, host, path, jq, add)
 	}
-	if err := checkRuns(each, "repos/"+repo, sha, func(c CICheck) { out = append(out, c) }); err != nil {
-		return nil, err
+	if err := checkRuns(each, "repos/"+repo, sha, func(c CICheck) { checks = append(checks, c) }); err != nil {
+		return nil, nil, err
 	}
-	return out, nil
+	if err := workflowRuns(each, "repos/"+repo, sha, func(c CIRun) { runs = append(runs, c) }); err != nil {
+		return nil, nil, err
+	}
+	return checks, runs, nil
+}
+
+// workflowRuns reads the workflow runs at commit sha in repo path r, every
+// page, and hands each to add.
+func workflowRuns(each func(path, jq string, add func(json.RawMessage) error) error, r, sha string, add func(CIRun)) error {
+	return each(r+"/actions/runs?per_page=100&head_sha="+url.PathEscape(sha),
+		`.workflow_runs[] | {id, run_attempt, name, event, head_branch, status, conclusion, check_suite_id, `+
+			`prs: [.pull_requests[]? | {number, base: .base.ref}]}`, func(v json.RawMessage) error {
+			var w struct {
+				ID         int64   `json:"id"`
+				Attempt    int     `json:"run_attempt"`
+				Name       string  `json:"name"`
+				Event      string  `json:"event"`
+				Branch     string  `json:"head_branch"`
+				Status     string  `json:"status"`
+				Conclusion string  `json:"conclusion"`
+				SuiteID    int64   `json:"check_suite_id"`
+				PRs        []RunPR `json:"prs"`
+			}
+			if err := json.Unmarshal(v, &w); err != nil {
+				return err
+			}
+			add(CIRun{ID: w.ID, Attempt: w.Attempt, Name: w.Name, Event: w.Event, Branch: w.Branch,
+				Result: runResult(w.Status, w.Conclusion), PRs: w.PRs, SuiteID: w.SuiteID})
+			return nil
+		})
 }
 
 // checkRuns reads commit sha's check runs in repo path r, every page, and
@@ -314,27 +345,7 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 	}
 	head := url.PathEscape(st.Head)
 
-	if err := each(r+"/actions/runs?per_page=100&head_sha="+head,
-		`.workflow_runs[] | {id, run_attempt, name, event, head_branch, status, conclusion, check_suite_id, `+
-			`prs: [.pull_requests[]? | {number, base: .base.ref}]}`, func(v json.RawMessage) error {
-			var w struct {
-				ID         int64   `json:"id"`
-				Attempt    int     `json:"run_attempt"`
-				Name       string  `json:"name"`
-				Event      string  `json:"event"`
-				Branch     string  `json:"head_branch"`
-				Status     string  `json:"status"`
-				Conclusion string  `json:"conclusion"`
-				SuiteID    int64   `json:"check_suite_id"`
-				PRs        []RunPR `json:"prs"`
-			}
-			if err := json.Unmarshal(v, &w); err != nil {
-				return err
-			}
-			st.Runs = append(st.Runs, CIRun{ID: w.ID, Attempt: w.Attempt, Name: w.Name, Event: w.Event, Branch: w.Branch,
-				Result: runResult(w.Status, w.Conclusion), PRs: w.PRs, SuiteID: w.SuiteID})
-			return nil
-		}); err != nil {
+	if err := workflowRuns(each, r, st.Head, func(c CIRun) { st.Runs = append(st.Runs, c) }); err != nil {
 		return nil, err
 	}
 	if err := checkRuns(each, r, st.Head, func(c CICheck) { st.Checks = append(st.Checks, c) }); err != nil {

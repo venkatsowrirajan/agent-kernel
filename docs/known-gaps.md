@@ -48,7 +48,7 @@
 - Turning following off for a repo applies to lanes delivered after that. A lane already following goes on until `ak follow LANE -off`.
 - A fix round that fails the kernel's checks three times fails the lane, as any verify does. Its PR stays open and the kernel stops following it until `retry_lane` delivers the fix.
 - A followed lane gets no judge verdicts or `merge_ready` item, since its findings go to the worker instead.
-- A failure skipped because the base failed too stays handled for that head. If the base goes green later, the kernel doesn't go back and start a round for it. Only a new head is compared again.
+- A failure skipped because the base failed too stays handled for that head. If the base goes green later, the kernel doesn't go back and start a round for it. A new head, or a new run attempt on the same head, is compared again.
 - A steer to a following lane starts a round outside the round limit.
 - The `merged` notify item is sent at the end of the tick that saw the merge. A supervisor killed just before that doesn't send it, though `needs_attention` and the catch-up still list it.
 - Only tested against a fake forge and recorded `gh` output, never a live PR.

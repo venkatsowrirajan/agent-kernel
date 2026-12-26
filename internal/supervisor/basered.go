@@ -9,52 +9,126 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // AttnBaseRed is a followed PR's new failures that all fail on its base
 // too, so the kernel started no fix round for them.
 const AttnBaseRed = "pr_base_red"
 
-// maxBaseRed bounds the base-check cache; past it the cache starts over.
-const maxBaseRed = 256
+// maxBaseGreen bounds the cache of bases with nothing red; past it the cache
+// starts over.
+const maxBaseGreen = 256
 
-// baseRead is the check runs that fail on a PR's base commit sha, by name.
-type baseRead struct {
-	sha string
-	red map[string]bool
+// baseKey names a check run the same way on the base and the head: its app,
+// its name and, for an Actions job, its workflow's name.
+type baseKey struct {
+	app      int64
+	workflow string
+	name     string
 }
 
-// check is where check name also fails, "<base> at <sha7>", or "" when it
-// doesn't or b wasn't read.
-func (b *baseRead) check(name, base string) string {
-	if b == nil || !b.red[name] {
+// baseRead is what the check runs on a PR's base commit sha say. red holds
+// the keys whose every run there failed. A key that also passed, or is still
+// running, isn't red.
+type baseRead struct {
+	sha string
+	red map[baseKey]bool
+}
+
+// newBaseRead reads checks and runs, both on the base commit sha. An Actions
+// job whose suite no run names has no workflow to match, so it's left out.
+// settled is false while a check or run there hasn't finished.
+func newBaseRead(sha string, checks []devlane.CICheck, runs []devlane.CIRun) (b *baseRead, settled bool) {
+	settled = true
+	workflow := map[int64]string{}
+	for _, r := range runs {
+		if r.SuiteID != 0 {
+			workflow[r.SuiteID] = r.Name
+		}
+		settled = settled && r.Result != devlane.CIPending
+	}
+	all := map[baseKey]bool{}
+	for _, c := range checks {
+		settled = settled && c.Result != devlane.CIPending
+		k := baseKey{app: c.AppID, name: c.Name}
+		if c.App == devlane.ActionsApp {
+			wf, ok := workflow[c.SuiteID]
+			if !ok {
+				continue
+			}
+			k.workflow = wf
+		}
+		failed := c.Result == devlane.CIFail
+		if prev, ok := all[k]; ok {
+			failed = failed && prev
+		}
+		all[k] = failed
+	}
+	b = &baseRead{sha: sha, red: map[baseKey]bool{}}
+	for k, failed := range all {
+		if failed {
+			b.red[k] = true
+		}
+	}
+	return b, settled
+}
+
+// at is where a base-red check also fails, "<base> at <sha7>".
+func (b *baseRead) at(base string) string { return base + " at " + sha7(b.sha) }
+
+// check is where check name, which isn't an Actions job, also fails on the
+// base, or "" when it doesn't or b wasn't read. A commit status of that name
+// is never compared, so it's never tagged.
+func (b *baseRead) check(st *devlane.PRStatus, name, base string) string {
+	if b == nil {
 		return ""
 	}
-	return base + " at " + sha7(b.sha)
+	n := 0
+	for _, c := range st.Checks {
+		if c.Name != name || c.Result != devlane.CIFail || c.App == devlane.ActionsApp {
+			continue
+		}
+		if c.App == "" || !b.red[baseKey{app: c.AppID, name: c.Name}] {
+			return ""
+		}
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	return b.at(base)
 }
 
 // run is check for workflow run r: it fails on the base when each of its
-// failed jobs does. A run whose jobs the read can't tie to it doesn't.
+// failed jobs does, in a workflow of the same name. A run whose jobs the
+// read can't tie to it doesn't.
 func (b *baseRead) run(st *devlane.PRStatus, r devlane.CIRun, base string) string {
 	if b == nil || r.SuiteID == 0 {
 		return ""
 	}
-	job := ""
+	n := 0
 	for _, c := range st.Checks {
 		if c.SuiteID != r.SuiteID || c.Result != devlane.CIFail {
 			continue
 		}
-		if !b.red[c.Name] {
+		if !b.red[baseKey{app: c.AppID, workflow: r.Name, name: c.Name}] {
 			return ""
 		}
-		job = c.Name
+		n++
 	}
-	return b.check(job, base)
+	if n == 0 {
+		return ""
+	}
+	return b.at(base)
 }
 
-// readBase reads which checks fail on the base commit of fj's PR, once per
-// base SHA, when the read shows new failures to compare. A failed read
-// leaves fj.base nil, so the round starts as it would without it.
+// readBase reads the checks on the base commit the PR names, when the read
+// shows new failures to compare. That's the commit the PR's CI merged
+// against. A base with checks that all finished and none red is cached by
+// SHA. A red one is read again each time, since a rerun can turn it green. A
+// failed read leaves fj.base nil, so the round starts as it would without
+// it.
 func (sv *Supervisor) readBase(ctx context.Context, w devlane.PRWatcher, dir, prURL string, st *devlane.PRStatus,
 	fj *followJob) {
 	bc, ok := w.(devlane.BaseChecker)
@@ -69,38 +143,28 @@ func (sv *Supervisor) readBase(ctx context.Context, w devlane.PRWatcher, dir, pr
 	host, repo, _, _ := devlane.ParsePRURL(prURL)
 	key := host + "/" + repo + "@" + st.BaseSHA
 	sv.baseMu.Lock()
-	red, ok := sv.baseRed[key]
+	green := sv.baseGreen[key]
 	sv.baseMu.Unlock()
-	if !ok {
-		checks, err := bc.CheckRuns(ctx, dir, prURL, st.BaseSHA)
-		if err != nil {
-			fj.notes = append(fj.notes, fmt.Sprintf("reading the checks on base %s at %s, so the round starts "+
-				"without them: %v", st.Base, short(st.BaseSHA), err))
-			return
-		}
-		settled := true
-		red = []string{}
-		for _, c := range checks {
-			switch c.Result {
-			case devlane.CIFail:
-				red = append(red, c.Name)
-			case devlane.CIPending:
-				settled = false
-			}
-		}
-		// A pending check may fail yet, so only a settled base is kept.
-		if settled {
-			sv.baseMu.Lock()
-			if sv.baseRed == nil || len(sv.baseRed) >= maxBaseRed {
-				sv.baseRed = map[string][]string{}
-			}
-			sv.baseRed[key] = red
-			sv.baseMu.Unlock()
-		}
+	if green {
+		fj.base = &baseRead{sha: st.BaseSHA, red: map[baseKey]bool{}}
+		return
 	}
-	fj.base = &baseRead{sha: st.BaseSHA, red: map[string]bool{}}
-	for _, n := range red {
-		fj.base.red[n] = true
+	checks, runs, err := bc.CommitChecks(ctx, dir, prURL, st.BaseSHA)
+	if err != nil {
+		fj.notes = append(fj.notes, fmt.Sprintf("reading the checks on base %s at %s, so the round starts "+
+			"without them: %v", st.Base, short(st.BaseSHA), err))
+		return
+	}
+	b, settled := newBaseRead(st.BaseSHA, checks, runs)
+	fj.base = b
+	// An empty read may only mean the base's checks haven't started.
+	if settled && len(checks) > 0 && len(b.red) == 0 {
+		sv.baseMu.Lock()
+		if sv.baseGreen == nil || len(sv.baseGreen) >= maxBaseGreen {
+			sv.baseGreen = map[string]bool{}
+		}
+		sv.baseGreen[key] = true
+		sv.baseMu.Unlock()
 	}
 }
 
@@ -110,34 +174,66 @@ func baseRedOnly(fails []devlane.FollowFail) bool {
 	return len(fails) > 0 && !slices.ContainsFunc(fails, func(x devlane.FollowFail) bool { return x.OnBase == "" })
 }
 
-// noteBaseRed is the note for fails, which all fail on base at sha too. The
-// same SHA and check names keep the old note, so the captain hears once.
-func noteBaseRed(old *devlane.BaseRed, fails []devlane.FollowFail, base, sha string) *devlane.BaseRed {
-	var names []string
+// noteBaseRed adds fails, which all fail on base at sha too, to old, the
+// note for head kept so far. Its ID names the base SHA and the check names,
+// so the same set on the same base is pushed to the captain once.
+func noteBaseRed(old *devlane.BaseRed, fails []devlane.FollowFail, base, sha, head string) *devlane.BaseRed {
+	n := &devlane.BaseRed{Base: base, SHA: sha, Head: head}
+	if old != nil && old.SHA == sha && old.Head == head {
+		n.Checks = slices.Clone(old.Checks)
+	}
 	for _, x := range fails {
-		names = append(names, x.Name)
+		n.Checks = append(n.Checks, devlane.BaseRedCheck{Key: x.Key, Name: x.Name})
 	}
-	slices.Sort(names)
-	names = slices.Compact(names)
-	if old != nil && old.SHA == sha && slices.Equal(old.Checks, names) {
-		return old
-	}
-	return &devlane.BaseRed{Base: base, SHA: sha, Checks: names}
+	h := fnv.New64a()
+	h.Write([]byte(sha + "\x00" + strings.Join(baseRedNames(n), "\x00")))
+	n.ID = fmt.Sprintf("%s:%x", sha7(sha), h.Sum64())
+	return n
 }
 
-// baseRedItem is the attention item for a following lane's base-red note.
-// Its key names the base SHA and the check set, so it's pushed once.
-func baseRedItem(v *LaneView) *AttentionItem {
-	if v.State != string(lane.Following) {
+// keepBaseRed is what's left of note n after a read of st at the delivered
+// head: nil once the head moved on, else the checks that still fail.
+func keepBaseRed(n *devlane.BaseRed, st *devlane.PRStatus, l *store.Lane, head string) *devlane.BaseRed {
+	if n == nil || n.Head != head {
 		return nil
+	}
+	failing := map[string]bool{}
+	for _, x := range newFails(st, l, head, devlane.FollowSeen{}, nil) {
+		failing[x.Key] = true
+	}
+	k := *n
+	k.Checks = slices.DeleteFunc(slices.Clone(n.Checks), func(c devlane.BaseRedCheck) bool { return !failing[c.Key] })
+	if len(k.Checks) == 0 {
+		return nil
+	}
+	return &k
+}
+
+func baseRedNames(n *devlane.BaseRed) []string {
+	var names []string
+	for _, c := range n.Checks {
+		names = append(names, c.Name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// baseRedItem is the attention item for a following lane's base-red note,
+// while the note is for the delivered head.
+func baseRedItem(q store.Q, v *LaneView) (*AttentionItem, error) {
+	if v.State != string(lane.Following) {
+		return nil, nil
 	}
 	n := devlane.DecodeFollowSeen(v.FollowSeen).BaseRed
 	if n == nil {
-		return nil
+		return nil, nil
 	}
-	h := fnv.New64a()
-	h.Write([]byte(strings.Join(n.Checks, "\x00")))
-	return &AttentionItem{Key: fmt.Sprintf("%s:%s:%s:%x", AttnBaseRed, v.ID, n.SHA, h.Sum64()), Kind: AttnBaseRed,
-		Lane: v, Judge: &JudgeItem{Lead: fmt.Sprintf("checks failing on %s also fail on %s at %s, so the kernel "+
-			"started no fix round for them", v.PRURL, n.Base, sha7(n.SHA)), Words: strings.Join(n.Checks, ", ")}}
+	head, err := DeliveredHead(q, v.ID)
+	if err != nil || head != n.Head {
+		return nil, err
+	}
+	return &AttentionItem{Key: fmt.Sprintf("%s:%s:%s", AttnBaseRed, v.ID, n.ID), Kind: AttnBaseRed, Lane: v,
+		Judge: &JudgeItem{Lead: fmt.Sprintf("checks failing on %s also fail on %s at %s, so the kernel "+
+			"started no fix round for them", v.PRURL, n.Base, sha7(n.SHA)),
+			Words: strings.Join(baseRedNames(n), ", ")}}, nil
 }

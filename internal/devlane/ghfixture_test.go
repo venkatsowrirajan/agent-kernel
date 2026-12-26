@@ -272,11 +272,11 @@ func TestPRStatusRecordedReviews(t *testing.T) {
 	}
 }
 
-// CheckRuns reads one commit's check runs, as a base comparison does, with
-// the PR read's own filter.
-func TestCheckRunsRecorded(t *testing.T) {
+// CommitChecks reads one commit's check runs and workflow runs, as a base
+// comparison does, with the PR read's own filters.
+func TestCommitChecksRecorded(t *testing.T) {
 	gh, log := replayGH(t, "cli")
-	cs, err := gh.CheckRuns(t.Context(), t.TempDir(), "https://github.com/cli/cli/pull/15248",
+	cs, runs, err := gh.CommitChecks(t.Context(), t.TempDir(), "https://github.com/cli/cli/pull/15248",
 		"4698bcb1b7f7cb2c0a05128b39ba297fc174e21a")
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +285,11 @@ func TestCheckRunsRecorded(t *testing.T) {
 		SuiteID: 128380768457}) {
 		t.Fatalf("checks %+v", cs)
 	}
-	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 1 {
+	i := slices.IndexFunc(runs, func(r CIRun) bool { return r.SuiteID == 128380768457 })
+	if len(runs) != 6 || i < 0 || runs[i].Name == "" {
+		t.Fatalf("runs %+v", runs)
+	}
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 2 {
 		t.Fatalf("gh calls:\n%s", b)
 	}
 }

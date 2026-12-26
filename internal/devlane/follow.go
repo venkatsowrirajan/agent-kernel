@@ -86,16 +86,27 @@ type FollowSeen struct {
 	// read. Seen twice in a row, the kernel stops for the captain.
 	Moved string `json:"moved,omitempty"`
 	// BaseRed is the last set of new failures the kernel started no round
-	// for, because each also failed on the base.
+	// for, because each also failed on the base. It lasts while they fail
+	// on that head and no round starts.
 	BaseRed *BaseRed `json:"base_red,omitempty"`
 }
 
-// BaseRed is failing checks on the delivered head that also fail on the
-// base branch's commit SHA, for one attention note per SHA and check set.
+// BaseRed is failing checks on the delivered head Head that also fail on
+// the base commit SHA the PR names. ID names the base SHA and the check set
+// it started with, so the captain hears once about it.
 type BaseRed struct {
-	Base   string   `json:"base"`
-	SHA    string   `json:"sha"`
-	Checks []string `json:"checks"`
+	ID     string         `json:"id"`
+	Base   string         `json:"base"`
+	SHA    string         `json:"sha"`
+	Head   string         `json:"head"`
+	Checks []BaseRedCheck `json:"checks"`
+}
+
+// BaseRedCheck is one base-red failure: its key, as in FollowSeen.Fails, and
+// its name.
+type BaseRedCheck struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 func DecodeFollowSeen(s string) FollowSeen {

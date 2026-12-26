@@ -1018,7 +1018,7 @@ func newFails(st *devlane.PRStatus, l *store.Lane, head string, seen devlane.Fol
 		add(x)
 	}
 	for _, name := range f.otherChecks {
-		add(devlane.FollowFail{Key: head + ":check:" + name, Name: name, OnBase: base.check(name, l.BaseBranch)})
+		add(devlane.FollowFail{Key: head + ":check:" + name, Name: name, OnBase: base.check(st, name, l.BaseBranch)})
 	}
 	return out
 }
@@ -1072,6 +1072,8 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 		return sv.step(tx, l, 0, 0, app.Step{Kind: app.Ask, Detail: "PR head moved to " + short(st.Head)})
 	}
 	seen.Moved = ""
+	// The captain's base-red note lasts while those checks fail on this head.
+	seen.BaseRed = keepBaseRed(seen.BaseRed, st, l, head)
 	rc, err := devlane.LoadRepoConfig(tx, l.Repo)
 	if err != nil {
 		return err
@@ -1097,15 +1099,17 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	for i, x := range found.Fails {
 		found.Fails[i].Log = fj.logs[x.RunID]
 	}
-	if baseRedOnly(found.Fails) {
-		// Every new failure is the base's too: no round for the worker,
-		// one note for the captain.
-		seen.BaseRed = noteBaseRed(seen.BaseRed, found.Fails, l.BaseBranch, fj.base.sha)
-		devlane.FollowFound{Fails: found.Fails}.Mark(&seen)
-		found.Fails = nil
-	}
 	if st.Mergeable != nil && !*st.Mergeable && !slices.Contains(seen.Conflicts, head) {
 		found.Conflict = head
+	}
+	if baseRedOnly(found.Fails) && (devlane.FollowFound{Threads: found.Threads, Reviews: found.Reviews,
+		Comments: found.Comments, Conflict: found.Conflict}).Empty() {
+		// Every new failure is the base's too, and nothing else is new: no
+		// round for the worker, one note for the captain. A round that
+		// starts anyway hands them over, tagged.
+		seen.BaseRed = noteBaseRed(seen.BaseRed, found.Fails, l.BaseBranch, fj.base.sha, head)
+		devlane.FollowFound{Fails: found.Fails}.Mark(&seen)
+		found.Fails = nil
 	}
 	if found.Empty() {
 		l.FollowSeen = seen.Encode()
@@ -1119,7 +1123,7 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 			limit, limit)
 		return sv.step(tx, l, 0, 0, app.Step{Kind: app.Ask, Detail: fmt.Sprintf("%d fix rounds used", limit)})
 	}
-	seen.Pending, seen.Outcomes, seen.RoundHead = &found, nil, head
+	seen.Pending, seen.Outcomes, seen.RoundHead, seen.BaseRed = &found, nil, head, nil
 	if seen.Raised == nil {
 		seen.Raised = map[string]int64{}
 	}

@@ -249,10 +249,10 @@ type Supervisor struct {
 
 	prRenameLogs sync.Map // [3]string{lane id, recorded URL, returned URL}, shared by PR readers
 
-	// baseRed caches the checks that fail on a base commit, by repo and SHA,
-	// for the PR readers. It keeps only reads with every check finished.
-	baseMu  sync.Mutex
-	baseRed map[string][]string
+	// baseGreen caches the base commits, by repo and SHA, whose checks all
+	// finished with none red, for the PR readers.
+	baseMu    sync.Mutex
+	baseGreen map[string]bool
 
 	// The forge poller's state, touched only by the tick (and Close after it).
 	forgeJobs        map[string]*forgeJob // PR reads running, by lane id
