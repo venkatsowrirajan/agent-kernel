@@ -1291,6 +1291,12 @@ func (sv *Supervisor) handleTimer(ev *store.Event) (outcome, error) {
 		if err := a.Exit(h, sv.cfg.ExitTimeout); err != nil {
 			return outcome{}, err
 		}
+		// A trust relaunch whose own Exit kept failing ends as promised.
+		if stuck, err := sv.runAudited(sv.S.DB, l, r, AuditTrustRelaunch); err != nil {
+			return outcome{}, err
+		} else if stuck {
+			return outcome{trustStuck, func(tx *sql.Tx) error { return sv.trustRelaunch(tx, l, r, ev.ID) }}, nil
+		}
 		if reason, ok := loginScreen(a, screen); ok {
 			return sv.loginFailed(l, r, ev.ID, reason, path), nil
 		}
@@ -1386,9 +1392,21 @@ func (sv *Supervisor) trustCheck(ev *store.Event, l *store.Lane, r *store.Run, a
 			return again(tx)
 		}}, nil
 	}
-	// The audit row commits before the session ends.
-	why := fmt.Sprintf("the trust dialog for %s showed although its trust was on record; recorded it again and "+
-		"relaunching without spending a relaunch", dir)
+	// The audit row commits before the session ends, and says what
+	// trustRelaunch will do.
+	n, free, err := sv.trustStuckBefore(sv.S.DB, l, r)
+	if err != nil {
+		return outcome{}, err
+	}
+	why := fmt.Sprintf("the trust dialog for %s showed although its trust was on record; recorded it again and ", dir)
+	switch {
+	case free:
+		why += fmt.Sprintf("relaunching without spending a relaunch (free %d of %d)", n+1, maxTrustStuck)
+	case l.State != string(lane.Running) || l.CurrentRunID != r.ID:
+		why += "ending the run, which the lane no longer runs"
+	default:
+		why += fmt.Sprintf("ending the run, which spends a relaunch: the last %d in a row were free", n)
+	}
 	if err := sv.S.Tx(func(tx *sql.Tx) error { return sv.audit(tx, l, r.ID, ev.ID, AuditTrustRelaunch, why) }); err != nil {
 		return outcome{}, err
 	}
@@ -1437,12 +1455,11 @@ const (
 func wasTrustStuck(r *store.Run) bool { return strings.HasPrefix(r.EndCause, trustStuck) }
 
 func (sv *Supervisor) trustRelaunch(q store.Q, l *store.Lane, r *store.Run, eventID int64) error {
-	runs, err := store.LaneRuns(q, l.ID)
+	n, free, err := sv.trustStuckBefore(q, l, r)
 	if err != nil {
 		return err
 	}
-	n := trustStuckInARow(runs, r.ID)
-	if n >= maxTrustStuck || l.State != string(lane.Running) || l.CurrentRunID != r.ID {
+	if !free {
 		return sv.runLost(q, l, r, eventID, trustStuck, "")
 	}
 	if err := sv.endRun(q, r, trustStuck); err != nil {
@@ -1450,6 +1467,17 @@ func (sv *Supervisor) trustRelaunch(q store.Q, l *store.Lane, r *store.Run, even
 	}
 	return sv.move(q, l, lane.RunLost, lane.Kernel, eventID, r.ID,
 		fmt.Sprintf("%s; not a relaunch (%d of %d free)", trustStuck, n+1, maxTrustStuck))
+}
+
+// trustStuckBefore is how many of the lane's runs before r ended at the
+// trust dialog in a row, and whether r's relaunch is free.
+func (sv *Supervisor) trustStuckBefore(q store.Q, l *store.Lane, r *store.Run) (n int, free bool, err error) {
+	runs, err := store.LaneRuns(q, l.ID)
+	if err != nil {
+		return 0, false, err
+	}
+	n = trustStuckInARow(runs, r.ID)
+	return n, n < maxTrustStuck && l.State == string(lane.Running) && l.CurrentRunID == r.ID, nil
 }
 
 // trustStuckInARow counts the lane's newest runs, other than id, that ended

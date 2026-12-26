@@ -119,6 +119,9 @@ func TestTrustDialogRelaunch(t *testing.T) {
 		if l := e.want(id, "running"); l.Relaunches != 0 || r.Spec.Resume {
 			t.Fatalf("run %d: lane %+v resume %v", n, l, r.Spec.Resume)
 		}
+		if free := fmt.Sprintf("without spending a relaunch (free %d of %d)", n, maxTrustStuck); !e.audited(id, AuditTrustRelaunch, free) {
+			t.Fatalf("run %d: no row saying %q", n, free)
+		}
 	}
 	if got := ts.retrusted(); len(got) != maxTrustStuck {
 		t.Fatalf("retrusts %v", got)
@@ -128,6 +131,10 @@ func TestTrustDialogRelaunch(t *testing.T) {
 	e.tick()
 	if l := e.lane(id); l.Relaunches != 1 {
 		t.Fatalf("lane %+v", l)
+	}
+	spends := fmt.Sprintf("ending the run, which spends a relaunch: the last %d in a row were free", maxTrustStuck)
+	if !e.audited(id, AuditTrustRelaunch, spends) || e.audited(id, AuditTrustRelaunch, fmt.Sprintf("free %d of", maxTrustStuck+1)) {
+		t.Fatalf("the 4th row doesn't say it spends a relaunch")
 	}
 }
 
@@ -249,13 +256,38 @@ func TestTrustRelaunchAfterFailedExit(t *testing.T) {
 			e.tick()
 			e.launches(2)
 			if l := e.want(id, "running"); l.Relaunches != 0 || alive(r1) ||
-				e.auditCount(id, "trust_dialog_refused") != 0 || e.auditCount(id, AuditTrustRelaunch) != 1 {
+				e.auditCount(id, "trust_dialog_refused") != 0 || e.auditCount(id, AuditTrustRelaunch) != 1 ||
+				len(ts.retrusted()) != 1 {
 				t.Fatalf("lane %+v alive %v audit %v", l, alive(r1), e.auditCount(id, "trust_dialog_refused"))
 			}
 			if runs, _ := store.LaneRuns(e.sv.S.DB, id); !wasTrustStuck(&runs[0]) {
 				t.Fatalf("run 1 ended %q", runs[0].EndCause)
 			}
 		})
+	}
+}
+
+// A trust relaunch whose Exit keeps failing until launch grace still
+// relaunches free when launch grace is what ends the run.
+func TestTrustRelaunchThenGrace(t *testing.T) {
+	parallelForgeTest(t)
+	e, ts := newTrustEnv(t, 15)
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	ts.want, ts.failExits = r1.Spec.Worktree, 4
+	e.ad.Screen = trustScreen(r1.Spec.Worktree)
+	e.clk.Add(15)
+	e.tick()
+	e.clk.Add(106) // launch grace
+	for i := 0; i < 6 && len(e.ad.Launches()) == 1; i++ {
+		e.tick()
+		e.clk.Add(20)
+	}
+	e.launches(2)
+	runs, _ := store.LaneRuns(e.sv.S.DB, id)
+	if l := e.lane(id); l.Relaunches != 0 || !wasTrustStuck(&runs[0]) {
+		t.Fatalf("lane %+v, run 1 ended %q", l, runs[0].EndCause)
 	}
 }
 
