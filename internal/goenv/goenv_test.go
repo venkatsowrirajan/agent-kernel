@@ -1,6 +1,7 @@
 package goenv
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,8 +37,8 @@ func TestFromEnv(t *testing.T) {
 		p, cpuMax string
 		want      Settings
 	}{
-		{"", "1500000 100000\n", Settings{P: 4, Procs: 15}},
-		{"6", "1450000 100000\n", Settings{P: 6, Procs: 15}}, // rounds up
+		{"", "1500000 100000\n", Settings{P: 6, Procs: 15}},
+		{"5", "1450000 100000\n", Settings{P: 5, Procs: 15}}, // rounds up
 		{"0", "max 100000\n", Settings{}},
 		{" 2 ", "", Settings{P: 2}},
 	} {
@@ -100,11 +101,11 @@ func TestEnv(t *testing.T) {
 		{"file flags kept", goEnvFile(t, "-tags=x"), []string{"GOFLAGS=-p=4 -tags=x", "GOMAXPROCS=15"}},
 		{"file -p wins", goEnvFile(t, "-p=2"), []string{"GOMAXPROCS=15"}},
 	} {
-		if got := s.Env(append(slices.Clone(base), c.env...), t.TempDir()); !slices.Equal(got, c.want) {
+		if got := s.Env(context.Background(), append(slices.Clone(base), c.env...), t.TempDir()); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if got := (Settings{}).Env(base, t.TempDir()); got != nil {
+	if got := (Settings{}).Env(context.Background(), base, t.TempDir()); got != nil {
 		t.Errorf("zero settings: %q", got)
 	}
 }
@@ -129,6 +130,7 @@ func TestScript(t *testing.T) {
 		{"nothing set", []string{"GOENV=off"}, "-p=4|15"},
 		{"env flags kept", []string{"GOENV=off", "GOFLAGS=-mod=vendor"}, "-p=4 -mod=vendor|15"},
 		{"env -p wins", []string{"GOENV=off", "GOFLAGS=-mod=vendor -p=9", "GOMAXPROCS=2"}, "-mod=vendor -p=9|2"},
+		{"env --p wins", []string{"GOENV=off", "GOFLAGS=--p=3"}, "--p=3|15"},
 		{"file flags kept", goEnvFile(t, "-tags=x"), "-p=4 -tags=x|15"},
 		{"file -p wins", goEnvFile(t, "-p=2"), "|15"},
 		{"no go", []string{"PATH=/nonexistent", "GOFLAGS=-mod=vendor"}, "-p=4 -mod=vendor|15"},

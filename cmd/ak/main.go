@@ -210,7 +210,7 @@ AK_REVIEW_REASONING_EFFORT (review effort override),
 AK_REVIEW_HARNESS, AK_REVIEW_MODEL (review defaults),
 AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
 server starts), AK_MAX_CHECKS (-max-checks' default, else 3, set the same way),
-AK_GO_P (-p for workers' and checks' go commands, else 4, 0 for none),
+AK_GO_P (-p for workers' and checks' go commands, else 6, 0 for none),
 AK_LAUNCH_MAX_LOAD, AK_LAUNCH_MIN_MEM_GB, AK_LAUNCH_MIN_DISK_GB,
 AK_LAUNCH_MAX_IOWAIT (below the cap, a queued lane waits while the 1-minute
 load average is above 0.8 per CPU, available memory is below 4 GiB, the

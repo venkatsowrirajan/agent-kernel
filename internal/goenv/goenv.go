@@ -20,9 +20,12 @@ import (
 // nothing.
 const PVar = "AK_GO_P"
 
-// DefaultP is the -p used when PVar is unset. Measured on a 15-CPU cgroup, 4
-// costs next to nothing on a full build and 2 costs 40%.
-const DefaultP = 4
+// DefaultP is the -p used when PVar is unset. On a 15-CPU cgroup, a cold
+// build of this repo took 17.8s at -p=4 against 17.5s at -p=15, and -p=2 cost
+// 40% more. A full go test ./... took 460s at -p=4 against 364s at -p=15,
+// since -p also caps how many test binaries run at once. 6 sits between, and
+// wasn't measured on its own.
+const DefaultP = 6
 
 // Settings are what workers' and checks' go commands get.
 type Settings struct {
@@ -102,8 +105,9 @@ func (s Settings) Flags(goflags string) (string, bool) {
 
 // Env is what to add to environ, a command's environment, for its go
 // commands. The GOFLAGS it builds on is what go env reports in dir, which
-// counts the go env file, or environ's own when go can't say.
-func (s Settings) Env(environ []string, dir string) []string {
+// counts the go env file, or environ's own when go can't say within ctx or
+// 30 seconds.
+func (s Settings) Env(ctx context.Context, environ []string, dir string) []string {
 	var out []string
 	get := func(k string) string {
 		v := ""
@@ -116,7 +120,7 @@ func (s Settings) Env(environ []string, dir string) []string {
 	}
 	if s.P > 0 {
 		goflags := get("GOFLAGS")
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "go", "env", "GOFLAGS")
 		cmd.Dir, cmd.Env = dir, slices.Concat(environ, []string{"GOTOOLCHAIN=local"})

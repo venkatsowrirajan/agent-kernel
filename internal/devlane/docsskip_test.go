@@ -74,8 +74,13 @@ func TestChecksBrief(t *testing.T) {
 	if checksBrief(nil) != "" || checksBrief(&Plan{}) != "" {
 		t.Fatal("unknown or undecided checks get a section")
 	}
-	if s := checksBrief(&Plan{Checks: []string{"npm test"}}); strings.Contains(s, "go test") {
-		t.Fatalf("no go checks: %q", s)
+	for _, c := range []string{"npm test", "cargo test", "cargo clippy -- -D warnings", "mongo --eval 1"} {
+		if s := checksBrief(&Plan{Checks: []string{c}}); strings.Contains(s, "Go packages") {
+			t.Fatalf("%s: %q", c, s)
+		}
+	}
+	if s := checksBrief(&Plan{Checks: []string{"go\tvet ./..."}}); !strings.Contains(s, "one `go test ./a ./b`") {
+		t.Fatalf("go<TAB>vet: %q", s)
 	}
 	if s := checksBrief(&Plan{Off: true}); !strings.Contains(s, "runs no checks") {
 		t.Fatalf("off: %q", s)

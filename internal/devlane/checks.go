@@ -615,7 +615,7 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 	// CI makes test runners exit instead of watching, and keeps colour
 	// codes out of the output the worker reads.
 	cmdEnv := env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp)
-	cmdEnv = append(cmdEnv, gs.Env(cmdEnv, dir)...)
+	cmdEnv = append(cmdEnv, gs.Env(tctx, cmdEnv, dir)...)
 	for _, c := range cmds {
 		fmt.Fprintf(f, "$ %s\n", c)
 		off, err := f.Seek(0, io.SeekCurrent)

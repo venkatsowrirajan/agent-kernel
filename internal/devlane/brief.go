@@ -211,7 +211,7 @@ func checksBrief(p *Plan) string {
 		fmt.Fprintf(&b, "- %s\n", codeSpan(c))
 	}
 	b.WriteString("\nYour own validation can skip a gate these already cover.")
-	if slices.ContainsFunc(p.Checks, func(c string) bool { return strings.Contains(c, "go ") }) {
+	if slices.ContainsFunc(p.Checks, func(c string) bool { return slices.Contains(strings.Fields(c), "go") }) {
 		b.WriteString(" To test several Go packages, name them all in one `go test ./a ./b` rather than running go commands side by side.")
 	}
 	var skip []string

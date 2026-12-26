@@ -23,8 +23,8 @@ func TestLaunchScriptScratch(t *testing.T) {
 	}
 }
 
-// The launch script caps the worker's Go builds after the env pipe, and
-// before the cd, so go env reads no worktree's go.mod.
+// The launch script caps the worker's Go builds after the env pipe and
+// before the cd.
 func TestLaunchScriptGo(t *testing.T) {
 	a := &Adapter{}
 	g := goenv.Settings{P: 4, Procs: 15}
