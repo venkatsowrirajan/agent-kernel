@@ -19,6 +19,7 @@ bin/ak steer <lane> "add tests"    # new instructions for a worker ("-" reads st
 bin/ak cleanup <lane>              # after the work has landed
 bin/ak follow <lane>               # follow a done lane's PR until it merges, or again once a closed PR is reopened (-off stops)
 bin/ak catchup                     # what happened since your last catch-up
+bin/ak metrics -since 7d -by harness  # velocity, time in state, staleness, failures, flaky checks, concurrency
 bin/ak mode away -note "retry flaky lanes once" -expected-return 2026-12-19T10:00:00Z
 bin/ak mode present                # back, with the catch-up for the time away
 bin/ak board on                    # a read-only window per live worker in tmux session ak
@@ -91,6 +92,19 @@ A todo is ready with no blocker, when its blocker lane's PR merged (even if clea
 `ak catchup -since 3h` looks back from a time you name, `-keep-mark` leaves your mark where it was, and `-json` prints the brief as JSON, with `worker_words` set on items whose text may hold a worker's or reviewer's own words, as in `ak attention -json`. Open captain todos appear regardless of that lookback; only ready ones need action now. `ak mode` with no mode prints the current one. `ak board` with no setting prints whether the [board](internals.md#the-board) is on, its target, and what the supervisor last found keeping it. `-target tmux` or `-target herdr` goes with `on`. Without one, `on` takes `AK_BOARD_TARGET`, else the target last set, else tmux.
 
 `ak mode away -note TEXT` stores your whole mandate verbatim. `-expected-return RFC3339` adds an optional return time, not a timer. New words replace the mandate and archive the old words. Your own `answer`, `retry`, `steer`, `redrive` and `cleanup` commands still work while away, even without mandate words, and aren't logged as assistant actions. To attribute an assistant action made through the CLI, optionally pass `-mandate TEXT` before the lane or event argument, quoting the sentence covering it. `ak away-action -mandate TEXT -action TEXT` records an action taken outside the kernel and its actual outcome. It changes no approval rules. Coming back, or catching up over that away window, lists actions with quotes, what waits for you and why, then all mandate versions.
+
+## metrics
+
+`ak metrics [-since T] [-by F] [-json]` reports how the kernel did over a window, from ak.db alone. It opens the database read-only, moves no mark and never calls the forge. `-since` takes the catchup forms and defaults to 7d. `-by` groups by `pack`, `harness`, `model` or `effort`, and a lane with that field empty goes in `(unset)`. For model and effort, a lane's latest run with one set wins, and a lane with none falls back to its own field. The captain tool `metrics` takes the same `since`, `by` and `json` and returns the same text.
+
+- Velocity: p50 and p90 minutes from a lane's creation to its PR opening (its first follow) and to the merge, for PRs that opened or merged in the window, and follow-up rounds per merged PR. An adopted PR is left out, since its lane was made after the PR already existed.
+- Time in state: total time in each live state inside the window, from the audit trail's `after` and `at`, and the p50 of the visits that ended in the window.
+- Stale now: lanes that have sat in one live state for over 24h, and followed PRs whose last good forge read is over 24h old. These are as of now, whatever the window.
+- Reliability: lanes that failed, by the audit action that failed them, captain retries, runs the kernel found lost, and events that went dead.
+- Flaky checks: a kernel check run that failed and later passed on the same head with the same commands. Nothing reruns a check to tell, so it's a proxy.
+- Concurrent runs: the peak and the average number of runs going at once.
+
+A run with `started_at` 0 can't be placed in time, so it's left out of concurrency. A data quality line counts them across the whole database, whatever the window or grouping. It has no cost or token numbers yet.
 
 ## cleanup
 

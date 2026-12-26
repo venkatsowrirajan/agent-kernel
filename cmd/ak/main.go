@@ -106,6 +106,11 @@ Captain:
                             rounds and questions per PR (lanes that reached
                             a PR only), rulings and undos. -failures lists
                             the lanes that went wrong, with a PR or not
+  metrics [-since T] [-by F] [-json]
+                            velocity, time in state, staleness, failures,
+                            flaky checks and concurrent runs since T
+                            (default 7d), read-only; -by groups by pack,
+                            harness, model or effort
   mine -repo R [-since T] [-lookback D] [-n]
                             turn the dev lanes that went wrong into fix lanes
                             on the skills repo R (a registered name or a
@@ -233,7 +238,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "skills", "ruling", "scorecard", "mine", "todo":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "skills", "ruling", "scorecard", "metrics", "mine", "todo":
 		flush = cleanStdout()
 	}
 	var err error
@@ -266,6 +271,8 @@ func main() {
 		err = rulingCmd(args)
 	case "scorecard":
 		err = scorecard(args)
+	case "metrics":
+		err = metrics(args)
 	case "mine":
 		err = mine(args)
 	case supervisor.CmdFollow:
@@ -1558,6 +1565,39 @@ func scorecard(args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(sc)
+}
+
+// metrics reads ak.db through a read-only handle, so it never takes a
+// write lock from the supervisor or moves any mark.
+func metrics(args []string) error {
+	fs := flag.NewFlagSet("metrics", flag.ExitOnError)
+	since := fs.String("since", captain.DefaultMetricsSince, "the window's start: 3h, 2d, 09:00, 2026-11-28, 2026-11-28 09:00 or RFC 3339")
+	by := fs.String("by", "", "group by "+strings.Join(store.MetricsBy, ", ")+"; empty fields group as "+store.Unset)
+	asJSON := fs.Bool("json", false, "print JSON")
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		return errors.New("usage: ak metrics [-since T] [-by F] [-json]")
+	}
+	s, err := store.OpenReadOnly(supervisor.DBPath(home()))
+	if errors.Is(err, store.ErrNoDatabase) {
+		fmt.Println("metrics: there is no ak.db yet, so there is nothing to measure.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	svc := &captain.Service{S: s, Home: home(), CLI: true}
+	read := svc.MetricsText
+	if *asJSON {
+		read = svc.MetricsJSON
+	}
+	out, err := read(*since, *by)
+	if err != nil {
+		return err
+	}
+	fmt.Print(out)
+	return nil
 }
 
 func mine(args []string) error {
