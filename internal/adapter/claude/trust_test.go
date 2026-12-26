@@ -1,20 +1,25 @@
 package claude
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 )
 
-// dialogScreen is the trust dialog as 2.1.351 drew it in a lost launch.
+// dialogScreen is a linked worktree's trust dialog as 2.1.358 draws it.
 func dialogScreen(dir string) string {
-	return "\n" + strings.Repeat("─", 80) + "\n Trust this repository?\n\n /home/coder/git/agent-kernel\n" +
-		" Opened from " + dir + "\n\n Files here can run code without asking. Learn more\n\n" +
-		" ❯ No, exit\n   Yes, I trust this repository\n\n enter to confirm · esc to cancel"
+	return dialog("Trust this repository?", " Opened from "+dir+"\n", "Yes, I trust this repository")
+}
+
+func dialog(title, opened, yes string) string {
+	return "\n" + strings.Repeat("─", 80) + "\n " + title + "\n\n /home/coder/git/agent-kernel\n" + opened +
+		"\n Files here can run code without asking. Learn more\n\n ❯ No, exit\n   " + yes +
+		"\n\n enter to confirm · esc to cancel"
 }
 
 // keyBackend shows screen and records the keys sent.
@@ -35,21 +40,43 @@ func TestTrustDialog(t *testing.T) {
 	if dir, ok := a.TrustDialog(dialogScreen("/w/l1")); !ok || dir != "/w/l1" {
 		t.Fatalf("dialog: %q %v", dir, ok)
 	}
-	if _, ok := a.TrustDialog("Opened from /w/l1\n❯ "); ok {
+	// Yes already picked, as the screen reads between the two keys.
+	picked := strings.Replace(strings.Replace(dialogScreen("/w/l1"), "❯ No", "  No", 1), "   Yes", " ❯ Yes", 1)
+	if dir, ok := a.TrustDialog(picked); !ok || dir != "/w/l1" {
+		t.Fatalf("Yes selected: %q %v", dir, ok)
+	}
+	if dir, ok := a.TrustDialog("Opened from /w/l1\n❯ "); ok || dir != "" {
 		t.Fatal("matched a screen without the dialog")
 	}
-	two := dialogScreen("/w/l1") + "\n Opened from /w/l2"
-	if dir, ok := a.TrustDialog(two); !ok || dir != "" {
-		t.Fatalf("two paths: %q %v", dir, ok)
+	opened := " Opened from /w/l1\n"
+	// Trust dialogs the kernel sees but doesn't answer: each names "".
+	for name, screen := range map[string]string{
+		"two paths": dialogScreen("/w/l1") + "\n Opened from /w/l2",
+		"home folder": dialog("Trust this repository and your home folder?", opened,
+			"Yes, I trust this repository and my home folder"),
+		"home folder title": dialog("Trust this repository and your home folder?", opened,
+			"Yes, I trust this repository"),
+		"home folder yes": dialog("Trust this repository?", opened, "Yes, I trust this repository and my home folder"),
+		"every worktree":  dialog("Trust every worktree listed?", opened, "Yes, I trust every worktree listed"),
+		"plain folder":    dialog("Trust this folder?", "", "Yes, I trust this folder"),
+		"title only":      dialog("Trust this repository?", opened, "Yes"),
+		"yes only":        dialog("Trust it?", opened, "Yes, I trust this repository"),
+		"opened mid-line": dialog("Trust this repository?", " Files Opened from /w/l1\n",
+			"Yes, I trust this repository"),
+		"no opened line": dialog("Trust this repository?", "", "Yes, I trust this repository"),
+	} {
+		if dir, ok := a.TrustDialog(screen); !ok || dir != "" {
+			t.Errorf("%s: %q %v", name, dir, ok)
+		}
 	}
 }
 
 // Another Claude Code saves its copy of the store over the entry Prepare
-// confirmed, so the dialog shows. AnswerTrust records trust again and picks
-// "Yes", but only for the run's own worktree.
-func TestAnswerTrust(t *testing.T) {
-	trustKeyGap = 0
-	_, wt := scratch(t)
+// confirmed, so the dialog shows. Retrust records the run's own worktree
+// again, never the primary checkout the dialog lists above it, and sends no
+// key.
+func TestRetrust(t *testing.T) {
+	repo, wt := scratch(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	store := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".claude.json")
 	var keys, calls []string
@@ -67,38 +94,67 @@ func TestAnswerTrust(t *testing.T) {
 	os.WriteFile(store, []byte(storeFixture), 0o600)
 	h := adapter.Handle{SessionName: spec.SessionName}
 
-	repo := filepath.Dir(wt)
 	for _, dir := range []string{repo, filepath.Join(wt, "sub"), wt + "x", ""} {
-		if err := a.AnswerTrust(h, dir); err == nil || len(keys) != 0 || trusted(store, wt) {
-			t.Fatalf("answered a dialog for %q: %v, keys %v", dir, err, keys)
+		if err := a.Retrust(h, dir); err == nil || trusted(store, wt) || trusted(store, dir) {
+			t.Fatalf("retrusted for a dialog naming %q: %v", dir, err)
 		}
 	}
-	if err := a.AnswerTrust(adapter.Handle{SessionName: "ak-other-1"}, wt); err == nil || len(keys) != 0 {
-		t.Fatalf("answered for a session it did not prepare: %v", err)
+	if err := a.Retrust(adapter.Handle{SessionName: "ak-other-1"}, wt); err == nil || trusted(store, wt) {
+		t.Fatalf("retrusted a session it did not prepare: %v", err)
 	}
 
-	b.screen = dialogScreen(wt)
+	b.screen = dialog("Trust this repository?", " Opened from "+wt+"\n", "Yes, I trust this repository")
+	b.screen = strings.Replace(b.screen, "/home/coder/git/agent-kernel", repo, 1)
 	a.Backend = b
 	dir, ok := a.TrustDialog(a.Capture(h))
-	if !ok {
-		t.Fatal("no dialog")
+	if !ok || dir != wt {
+		t.Fatalf("dialog names %q %v", dir, ok)
 	}
-	if err := a.AnswerTrust(h, dir); err != nil {
+	if err := a.Retrust(h, dir); err != nil {
 		t.Fatal(err)
 	}
-	if !trusted(store, wt) || !slices.Equal(keys, []string{"Down", "Enter"}) {
-		t.Fatalf("trusted %v, keys %v", trusted(store, wt), keys)
+	if !trusted(store, wt) || trusted(store, repo) {
+		t.Fatalf("worktree trusted %v, primary checkout trusted %v", trusted(store, wt), trusted(store, repo))
 	}
 	if got, _ := os.ReadFile(store); !strings.Contains(string(got), `"/elsewhere"`) {
 		t.Fatal("the writer's other entries were lost")
 	}
 
-	// Once the run ends, its session is no longer answered for.
-	if err := a.Exit(adapter.Handle{SessionName: spec.SessionName, PID: 1 << 30, PIDStart: "x"}, 0); err != nil {
+	// Once the run ends, even through a failed Exit, its session is no
+	// longer retrusted.
+	a.Backend = killBackend{recBackend: b.recBackend, killErr: errors.New("stuck"), stuck: true}
+	a.Exit(adapter.Handle{SessionName: spec.SessionName}, 0)
+	os.WriteFile(store, []byte(storeFixture), 0o600)
+	if err := a.Retrust(h, wt); err == nil || trusted(store, wt) {
+		t.Fatalf("retrusted after exit: %v", err)
+	}
+	if len(keys) != 0 {
+		t.Fatalf("sent keys %v", keys)
+	}
+}
+
+// A judge's work dir is trusted before launch but never retrusted: its
+// dialog is "Trust this folder?", which TrustDialog doesn't recognise.
+func TestRetrustJudge(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	a := &Adapter{Bin: "/bin/true"}
+	spec := judgeSpec(t)
+	spec.SessionName = "ak-j-1"
+	if err := a.Prepare(spec); err != nil {
 		t.Fatal(err)
 	}
-	keys = keys[:0]
-	if err := a.AnswerTrust(h, wt); err == nil || len(keys) != 0 {
-		t.Fatalf("answered after exit: %v", err)
+	if err := a.Retrust(adapter.Handle{SessionName: spec.SessionName}, spec.Worktree); err == nil {
+		t.Fatal("retrusted a judge's work dir")
+	}
+}
+
+// Entries Exit never cleared age out at the next Prepare.
+func TestPreparedAgesOut(t *testing.T) {
+	a := &Adapter{}
+	now := time.Now()
+	a.setPrepared("old", &prepared{at: now.Add(-2 * preparedFor)})
+	a.setPrepared("new", &prepared{at: now})
+	if _, ok := a.trusts["old"]; ok || len(a.trusts) != 1 {
+		t.Fatalf("trusts %v", a.trusts)
 	}
 }

@@ -47,7 +47,7 @@ type Adapter struct {
 
 	mu sync.Mutex
 	// trusts is what Prepare trusted for each session it prepared, for
-	// AnswerTrust.
+	// Retrust.
 	trusts map[string]prepared
 }
 
@@ -254,12 +254,10 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 		}
 		p.TrustStore = filepath.Join(WorkerHome(s.AKHome), ".claude.json")
 	}
-	key, err := "", error(nil)
 	if s.NoTools {
-		key, err = trustRun(p.TrustStore, s)
-	} else {
-		key, err = trust(p.TrustStore, s.Worktree)
+		return TrustRun(p.TrustStore, s)
 	}
+	key, err := trust(p.TrustStore, s.Worktree)
 	if err != nil {
 		return err
 	}
@@ -267,7 +265,7 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 	if err != nil {
 		return err
 	}
-	a.setPrepared(s.SessionName, &prepared{store: p.TrustStore, key: key, dir: dir})
+	a.setPrepared(s.SessionName, &prepared{store: p.TrustStore, key: key, dir: dir, at: time.Now()})
 	return nil
 }
 
@@ -277,10 +275,12 @@ func (a *Adapter) Launch(s adapter.LaunchSpec) (adapter.Handle, error) {
 	h, err := term.Start(a.Backend, s.SessionName, s.Worktree, s.RunDir, filepath.Join(s.RunDir, "launch.sh"),
 		a.loginEnv(), a.EnvTimeout)
 	if err != nil {
+		a.setPrepared(s.SessionName, nil)
 		return adapter.Handle{}, err
 	}
 	h.Token = s.Token
 	if h.PIDStart == "" {
+		a.setPrepared(s.SessionName, nil)
 		a.Backend.Kill(s.SessionName)
 		return adapter.Handle{}, fmt.Errorf("claude exited immediately (pid %d)", h.PID)
 	}
@@ -293,11 +293,10 @@ func (a *Adapter) Interrupt(h adapter.Handle) error { return a.term().Keys(h, "E
 
 // Exit ends the session; see term.Host.Exit.
 func (a *Adapter) Exit(h adapter.Handle, timeout time.Duration) error {
-	err := a.term().Exit(h, timeout, "claude")
-	if err == nil {
-		a.setPrepared(h.SessionName, nil)
-	}
-	return err
+	// Even a failed Exit ends the run's need for Retrust: the session is
+	// on its way out.
+	a.setPrepared(h.SessionName, nil)
+	return a.term().Exit(h, timeout, "claude")
 }
 
 func (a *Adapter) Capture(h adapter.Handle) string { return a.term().Capture(h, 80) }

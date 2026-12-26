@@ -330,10 +330,10 @@ func (sv *Supervisor) launchInterrupted(q store.Q, l *store.Lane, r *store.Run) 
 		fmt.Sprintf("%s; not a relaunch (%d of %d free)", cutShort, n+1, maxCutShort))
 }
 
-// resumeFrom returns the lane's newest run that was not cut short, starting
-// from prev, its current one.
+// resumeFrom returns the lane's newest run that was not cut short or stuck
+// at the trust dialog, starting from prev, its current one.
 func (sv *Supervisor) resumeFrom(laneID string, prev *store.Run) (*store.Run, error) {
-	if prev == nil || !wasCutShort(prev) {
+	if prev == nil || !wasCutShort(prev) && !wasTrustStuck(prev) {
 		return prev, nil
 	}
 	runs, err := store.LaneRuns(sv.S.DB, laneID)
@@ -341,7 +341,7 @@ func (sv *Supervisor) resumeFrom(laneID string, prev *store.Run) (*store.Run, er
 		return nil, err
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if !wasCutShort(&runs[i]) {
+		if !wasCutShort(&runs[i]) && !wasTrustStuck(&runs[i]) {
 			return &runs[i], nil
 		}
 	}
@@ -1292,7 +1292,7 @@ func (sv *Supervisor) handleTimer(ev *store.Event) (outcome, error) {
 		return outcome{cause, func(tx *sql.Tx) error { return sv.runLost(tx, l, r, ev.ID, cause, "") }}, nil
 
 	case "timer.trust_check":
-		return sv.trustCheck(ev, l, r, a, h), nil
+		return sv.trustCheck(ev, l, r, a, h)
 
 	case "timer.idle_check":
 		var p struct {
@@ -1322,11 +1322,9 @@ func (sv *Supervisor) handleTimer(ev *store.Event) (outcome, error) {
 	return outcome{}, reject("unknown timer %q", ev.Type)
 }
 
-// trustCheck is a trust_check timer's payload: which look this is, and
-// whether an earlier one answered the dialog.
+// trustCheck is a trust_check timer's payload: which look this is.
 type trustCheck struct {
-	N        int  `json:"n"`
-	Answered bool `json:"answered"`
+	N int `json:"n"`
 }
 
 // armTrustCheck arms look c at r's screen, unless launch grace comes first.
@@ -1342,43 +1340,94 @@ func (sv *Supervisor) armTrustCheck(tx *sql.Tx, r *store.Run, c trustCheck) erro
 // trustCheck looks at the screen of a launch that has sent no hook for the
 // harness's trust dialog, which can show although Prepare recorded trust: a
 // live worker sharing the store can save its own copy over the new entry.
-// The adapter answers yes only for the run's own directory, and only once. A
-// dialog it refuses, or one still there after the answer, is left for launch
-// grace to end the run, with the reason in the audit.
-func (sv *Supervisor) trustCheck(ev *store.Event, l *store.Lane, r *store.Run, a adapter.Adapter, h adapter.Handle) outcome {
+// The kernel never answers the dialog. On one for the run's own worktree it
+// records trust again, commits the audit row, then ends the session and
+// relaunches the lane at once without spending a relaunch. A dialog the
+// adapter doesn't recognise or refuses is left for launch grace, with the
+// reason in the audit.
+func (sv *Supervisor) trustCheck(ev *store.Event, l *store.Lane, r *store.Run, a adapter.Adapter, h adapter.Handle) (outcome, error) {
 	tp, ok := a.(adapter.TrustPrompt)
 	if !ok {
-		return outcome{result: "no trust dialog to read"}
+		return outcome{result: "no trust dialog to read"}, nil
 	}
 	if r.LastHookAt > 0 {
-		return outcome{result: "hooks seen"}
+		return outcome{result: "hooks seen"}, nil
 	}
 	var c trustCheck
 	json.Unmarshal(ev.Payload, &c)
-	next := c
-	next.N++
 	dir, shown := tp.TrustDialog(a.Capture(h))
+	auditOnly := func(action, why string) (outcome, error) {
+		return outcome{why, func(tx *sql.Tx) error { return sv.audit(tx, l, r.ID, ev.ID, action, why) }}, nil
+	}
 	switch {
-	case !shown && c.Answered:
-		return outcome{result: "trust dialog gone"}
 	case !shown:
-		return outcome{"no trust dialog", func(tx *sql.Tx) error { return sv.armTrustCheck(tx, r, next) }}
-	case c.Answered:
-		why := fmt.Sprintf("the trust dialog for %q is still on screen after the kernel answered it; launch grace ends the run", dir)
-		return outcome{why, func(tx *sql.Tx) error { return sv.audit(tx, l, r.ID, ev.ID, "trust_dialog_persists", why) }}
+		return outcome{"no trust dialog", func(tx *sql.Tx) error { return sv.armTrustCheck(tx, r, trustCheck{N: c.N + 1}) }}, nil
+	case dir == "":
+		return auditOnly("trust_dialog_unrecognised",
+			"a trust dialog the kernel doesn't recognise is on screen; launch grace ends the run")
 	}
-	if err := tp.AnswerTrust(h, dir); err != nil {
-		why := fmt.Sprintf("trust dialog left unanswered: %v; launch grace ends the run", err)
-		return outcome{why, func(tx *sql.Tx) error { return sv.audit(tx, l, r.ID, ev.ID, "trust_dialog_refused", why) }}
+	if err := tp.Retrust(h, dir); err != nil {
+		return auditOnly("trust_dialog_refused", fmt.Sprintf("trust dialog left alone: %v; launch grace ends the run", err))
 	}
-	next.Answered = true
-	done := fmt.Sprintf("recorded trust for %s again and answered its trust dialog yes", dir)
-	return outcome{done, func(tx *sql.Tx) error {
-		if err := sv.audit(tx, l, r.ID, ev.ID, "trust_dialog_answered", done); err != nil {
+	// The audit row commits before the session ends. A retry after a
+	// failed Exit finds it and doesn't write it again.
+	why := fmt.Sprintf("the trust dialog for %s showed although its trust was on record; recorded it again and "+
+		"relaunching without spending a relaunch", dir)
+	if err := sv.S.Tx(func(tx *sql.Tx) error {
+		var seen bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit WHERE lane_id = ? AND run_id = ? AND action = ?)`,
+			l.ID, r.ID, AuditTrustRelaunch).Scan(&seen); err != nil || seen {
 			return err
 		}
-		return sv.armTrustCheck(tx, r, next)
-	}}
+		return sv.audit(tx, l, r.ID, ev.ID, AuditTrustRelaunch, why)
+	}); err != nil {
+		return outcome{}, err
+	}
+	if err := a.Exit(h, sv.cfg.ExitTimeout); err != nil {
+		return outcome{}, err
+	}
+	return outcome{why, func(tx *sql.Tx) error { return sv.trustRelaunch(tx, l, r, ev.ID) }}, nil
+}
+
+// AuditTrustRelaunch is the audit action of a run the kernel ended at a
+// trust dialog for its own worktree.
+const AuditTrustRelaunch = "trust_dialog_relaunch"
+
+// A run ends with trustStuck when it showed the trust dialog for its own
+// worktree. Up to maxTrustStuck of them in a row requeue at once without
+// spending the relaunch budget. Past that they spend it, so a store that
+// keeps losing the entry still ends the lane.
+const (
+	trustStuck    = "stuck at the trust dialog for its own worktree"
+	maxTrustStuck = 3
+)
+
+func wasTrustStuck(r *store.Run) bool { return strings.HasPrefix(r.EndCause, trustStuck) }
+
+func (sv *Supervisor) trustRelaunch(q store.Q, l *store.Lane, r *store.Run, eventID int64) error {
+	runs, err := store.LaneRuns(q, l.ID)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for i := len(runs) - 1; i >= 0; i-- {
+		x := &runs[i]
+		if x.ID == r.ID || wasCutShort(x) {
+			continue
+		}
+		if !wasTrustStuck(x) {
+			break
+		}
+		n++
+	}
+	if n >= maxTrustStuck || l.State != string(lane.Running) || l.CurrentRunID != r.ID {
+		return sv.runLost(q, l, r, eventID, trustStuck, "")
+	}
+	if err := sv.endRun(q, r, trustStuck); err != nil {
+		return err
+	}
+	return sv.move(q, l, lane.RunLost, lane.Kernel, eventID, r.ID,
+		fmt.Sprintf("%s; not a relaunch (%d of %d free)", trustStuck, n+1, maxTrustStuck))
 }
 
 // idleGuard is the idle check's guard: why the worker no longer counts as
