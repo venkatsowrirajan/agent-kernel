@@ -496,3 +496,20 @@ CREATE TABLE IF NOT EXISTS pr_verdicts (
   at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pr_verdicts_pr ON pr_verdicts(repo, pr, head);
+
+-- A followed PR's latest merged-tree check, one per lane: its head merged
+-- onto the tip of its base branch, then the repo's vet step and its tests on
+-- the packages the PR touches. Both SHAs are the kernel's own git reads.
+-- status is running until the check ends, then passed, failed, conflict or
+-- error. A running row with no check behind it runs again.
+CREATE TABLE IF NOT EXISTS merged_checks (
+  lane_id    TEXT    PRIMARY KEY,
+  head       TEXT    NOT NULL,
+  branch     TEXT    NOT NULL,   -- the base branch
+  base       TEXT    NOT NULL,   -- its tip the head was merged onto
+  status     TEXT    NOT NULL,
+  log        TEXT    NOT NULL DEFAULT '',
+  detail     TEXT    NOT NULL DEFAULT '',  -- the kernel's one-line summary
+  started_at INTEGER NOT NULL,
+  ended_at   INTEGER NOT NULL DEFAULT 0
+);
