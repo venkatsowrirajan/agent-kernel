@@ -695,10 +695,10 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 		if v.Report != "" {
 			// The kernel checked a no-change lane's worktree; a report
 			// worker's is checked only at cleanup.
-			if v.Pack == lane.KindReport && !detail {
-				return "tell the user the findings; show_lane has them. Nothing was pushed; cleanup_lane removes the worktree."
-			}
 			if v.Pack == lane.KindReport {
+				if !detail {
+					return "tell the user the findings; show_lane has them. Nothing was pushed; cleanup_lane removes the worktree."
+				}
 				return "tell the user the findings; show_lane gives them in full. Nothing was pushed. " +
 					"cleanup_lane removes the worktree, unless the worker left changes in it."
 			}
