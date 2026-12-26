@@ -457,7 +457,7 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 		return r
 	}
 	switch {
-	case len(r.plan.Checks) > 0 && l.CheckedHead != CheckKey(r.head, r.plan.Checks):
+	case len(r.plan.Checks) > 0 && l.CheckedHead != PlanKey(r.head, r.plan):
 		r.step = StepChecks
 	case r.plan.Review && l.ReviewedHead != r.head:
 		r.step = StepReview
@@ -652,7 +652,19 @@ func (sv *Supervisor) checked(ev *store.Event, l *store.Lane) (app.Step, app.Cha
 // ChecksPassed reports whether l's checks last passed on head with the
 // commands plan runs now.
 func ChecksPassed(l *store.Lane, plan devlane.Plan, head string) bool {
-	return head != "" && len(plan.Checks) > 0 && l.CheckedHead == CheckKey(head, plan.Checks)
+	return head != "" && len(plan.Checks) > 0 && l.CheckedHead == PlanKey(head, plan)
+}
+
+// PlanKey is the CheckKey of plan p's checks on head. A plan that may skip
+// test checks on a docs-only change folds its docs paths and test checks
+// in, so changing either undoes the passes made under the old ones.
+func PlanKey(head string, p devlane.Plan) string {
+	cmds := p.Checks
+	if len(p.DocsPaths) > 0 && len(p.TestChecks) > 0 {
+		cmds = append(slices.Clone(cmds), "docs_paths: "+strings.Join(p.DocsPaths, "\x01"),
+			"test_checks: "+strings.Join(p.TestChecks, "\x01"))
+	}
+	return CheckKey(head, cmds)
 }
 
 // CheckKey names a pass of checks cmds on commit head, so a pass counts only
@@ -777,7 +789,7 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 		if slot != nil {
 			defer sv.checkSlots.leave(slot)
 		}
-		out := checkedPayload{Round: l.VerifyRound, Head: head, Key: CheckKey(head, p.Checks)}
+		out := checkedPayload{Round: l.VerifyRound, Head: head, Key: PlanKey(head, p)}
 		var err error
 		switch {
 		case perr != nil:
@@ -790,8 +802,9 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 			// Stopped while waiting, which the check below returns on.
 		default:
 			// The time limit starts here, so waiting for a slot doesn't use it.
-			cmds, note := laneCmds(ctx, l, head, p)
+			cmds, skipped, note := laneCmds(ctx, l, head, p)
 			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, cmds, note, logPath, p.Timeout)
+			out.Result.Skipped = skipped
 		}
 		if ctx.Err() != nil {
 			return // stopped: the lane moved on, or the supervisor is closing
@@ -821,6 +834,11 @@ func (sv *Supervisor) awaitCheckSlot(ctx context.Context, l *store.Lane, slot *s
 	}
 	select {
 	case <-slot.ready:
+		if l.CheckWait != 0 {
+			// A supervisor that died while these checks waited left the
+			// mark, which would read as waiting while they run.
+			sv.clearCheckWait(l)
+		}
 		return true
 	default:
 	}
@@ -828,11 +846,7 @@ func (sv *Supervisor) awaitCheckSlot(ctx context.Context, l *store.Lane, slot *s
 	if err := store.SetCheckWait(sv.S.DB, l.ID, l.VerifyRound); err != nil {
 		sv.logf("lane %s: recording the wait for a check slot: %v", l.ID, err)
 	}
-	defer func() {
-		if err := store.SetCheckWait(sv.S.DB, l.ID, 0); err != nil {
-			sv.logf("lane %s: clearing the wait for a check slot: %v", l.ID, err)
-		}
-	}()
+	defer sv.clearCheckWait(l)
 	select {
 	case <-slot.ready:
 		return true
@@ -841,28 +855,32 @@ func (sv *Supervisor) awaitCheckSlot(ctx context.Context, l *store.Lane, slot *s
 	}
 }
 
-// laneCmds is which of p's checks l runs on head, and the note checks.log
-// starts with about those it skips: its test checks, when every path the
-// lane changes is a docs path.
-func laneCmds(ctx context.Context, l *store.Lane, head string, p devlane.Plan) ([]string, string) {
+func (sv *Supervisor) clearCheckWait(l *store.Lane) {
+	if err := store.SetCheckWait(sv.S.DB, l.ID, 0); err != nil {
+		sv.logf("lane %s: clearing the wait for a check slot: %v", l.ID, err)
+	}
+}
+
+// laneCmds is which of p's checks l runs on head, which it skips (its test
+// checks, when every path the lane changes is a docs path), and the note
+// checks.log starts with about them.
+func laneCmds(ctx context.Context, l *store.Lane, head string, p devlane.Plan) (cmds, skip []string, note string) {
 	if len(p.DocsPaths) == 0 || len(p.TestChecks) == 0 {
-		return p.Checks, ""
+		return p.Checks, nil, ""
 	}
 	files, err := devlane.ChangedPaths(ctx, l, head)
 	if err != nil {
-		return p.Checks, fmt.Sprintf("[could not list the changed paths, so every check runs: %v]\n\n", err)
+		return p.Checks, nil, fmt.Sprintf("[could not list the changed paths, so every check runs: %v]\n\n", err)
 	}
-	skip := p.DocsSkip(files)
-	if len(skip) == 0 {
-		return p.Checks, ""
+	if skip = p.DocsSkip(files); len(skip) == 0 {
+		return p.Checks, nil, ""
 	}
-	var cmds []string
 	for _, c := range p.Checks {
 		if !slices.Contains(skip, c) {
 			cmds = append(cmds, c)
 		}
 	}
-	return cmds, devlane.DocsSkipNote(files, skip)
+	return cmds, skip, devlane.DocsSkipNote(files, skip)
 }
 
 // stopChecks stops lane id's checks, if any run, and waits for them to end,

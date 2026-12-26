@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
@@ -45,6 +46,120 @@ func TestCheckSlotsFirstComeFirstServed(t *testing.T) {
 	}
 }
 
+// Leaving from the middle of the line gives up only that place: it frees no
+// slot for whoever is first.
+func TestCheckSlotsLeaveFromLine(t *testing.T) {
+	s := newCheckSlots(1)
+	a, c, d := s.join(), s.join(), s.join()
+	s.leave(d)
+	if !held(a) || held(c) {
+		t.Fatal("leaving from the line handed out a slot")
+	}
+	s.leave(a)
+	if !held(c) {
+		t.Fatal("c should hold the slot a freed")
+	}
+}
+
+// gatedChecks makes the repo's one check record its worktree in started,
+// then wait until release lists it.
+func gatedChecks(t *testing.T, e *env) (started func() []string, release func(wt string)) {
+	gate := t.TempDir()
+	log, ok := filepath.Join(gate, "started"), filepath.Join(gate, "go")
+	e.repoChecks(devlane.RepoConfig{Checks: []string{
+		`echo "$PWD" >> ` + log + `; until grep -qx "$PWD" ` + ok + ` 2>/dev/null; do sleep 0.05; done`}})
+	started = func() []string {
+		b, _ := os.ReadFile(log)
+		return strings.Fields(string(b))
+	}
+	release = func(wt string) {
+		f, err := os.OpenFile(ok, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(wt + "\n")
+		f.Close()
+	}
+	return started, release
+}
+
+// verifyLanes submits n lanes, one per second, and has each complete a
+// commit, so their checks start on the next tick in that order.
+func verifyLanes(e *env, n int) (ids, wts []string) {
+	for i := range n {
+		e.clk.Add(1) // lanes asking in the same tick go in submit order
+		ids = append(ids, e.submit("task"))
+		e.tick()
+		r := e.launches(i + 1)
+		wts = append(wts, r.Spec.Worktree)
+		e.commit(r, "a.txt")
+	}
+	for _, r := range e.ad.Launches() {
+		e.declare(r, worker.Declaration{Kind: worker.Complete})
+	}
+	return ids, wts
+}
+
+// Cancelling a lane whose checks wait for a slot returns at once, and gives
+// up its place and its mark.
+func TestChecksCancelWhileWaiting(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, func(c *Config) { c.MaxChecks = 1 })
+	started, release := gatedChecks(t, e)
+	ids, wts := verifyLanes(e, 2)
+	e.tick()
+	waitWithin(t, 30*time.Second, "the first checks to start", func() bool { return len(started()) == 1 })
+	waitWithin(t, 30*time.Second, "the second to wait", func() bool { return activity(t, e, ids[1]) == "waiting for a check slot" })
+	start := time.Now()
+	if res := e.send(CmdCancel, ids[1], Command{}); !strings.HasPrefix(res, "cancelled") {
+		t.Fatalf("cancel: %q", res)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("cancel took %v", d)
+	}
+	e.sv.checkSlots.mu.Lock()
+	queued := len(e.sv.checkSlots.queue)
+	e.sv.checkSlots.mu.Unlock()
+	if l := e.want(ids[1], "cancelled"); l.CheckWait != 0 || queued != 0 {
+		t.Fatalf("check_wait %d, %d still in line", l.CheckWait, queued)
+	}
+	release(wts[0])
+	e.waitChecks()
+	e.tick()
+	e.want(ids[0], "done")
+}
+
+// A wait mark left by a supervisor that died is cleared when the checks
+// start, so the lane doesn't read as waiting while they run.
+func TestChecksStaleWaitCleared(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, func(c *Config) { c.MaxChecks = 1 })
+	started, release := gatedChecks(t, e)
+	ids, wts := verifyLanes(e, 1)
+	e.tick()
+	waitWithin(t, 30*time.Second, "the checks to start", func() bool { return len(started()) == 1 })
+	e.sv.Close()
+	s, err := store.Open(DBPath(e.cfg.Home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := store.GetLane(s.DB, ids[0])
+	if err := store.SetCheckWait(s.DB, ids[0], l.VerifyRound); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	e.open()
+	e.tick()
+	waitWithin(t, 30*time.Second, "the checks to start again", func() bool { return len(started()) == 2 })
+	if a := activity(t, e, ids[0]); a != "running checks" {
+		t.Fatalf("activity %q", a)
+	}
+	release(wts[0])
+	e.waitChecks()
+	e.tick()
+	e.want(ids[0], "done")
+}
+
 // commitPath commits file, which may be in a directory, in worktree wt.
 func (e *env) commitPath(wt, file string) {
 	e.t.Helper()
@@ -77,32 +192,13 @@ func activity(t *testing.T, e *env, id string) string {
 func TestChecksWaitForASlot(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, func(c *Config) { c.MaxChecks = 1 })
-	gate := t.TempDir()
-	started, release := filepath.Join(gate, "started"), filepath.Join(gate, "go")
-	e.repoChecks(devlane.RepoConfig{Checks: []string{
-		`echo "$PWD" >> ` + started + `; until grep -qx "$PWD" ` + release + ` 2>/dev/null; do sleep 0.05; done`}})
-	var ids []string
-	wts := map[string]string{}
-	for i := range 3 {
-		e.clk.Add(1) // lanes asking in the same tick go in submit order
-		ids = append(ids, e.submit("task"))
-		e.tick()
-		r := e.launches(i + 1)
-		wts[ids[i]] = r.Spec.Worktree
-		e.commit(r, "a.txt")
-	}
-	for i, r := range e.ad.Launches() {
-		e.declare(r, worker.Declaration{Kind: worker.Complete, Note: ids[i]})
-	}
+	started, release := gatedChecks(t, e)
+	ids, wts := verifyLanes(e, 3)
 	e.tick()
-	startedOrder := func() []string {
-		b, _ := os.ReadFile(started)
-		return strings.Fields(string(b))
-	}
 	for i, id := range ids {
-		waitWithin(t, 30*time.Second, "lane "+id+"'s checks to start", func() bool { return len(startedOrder()) == i+1 })
-		if got := startedOrder()[i]; got != wts[id] {
-			t.Fatalf("check %d ran in %s, want lane %s's worktree %s", i+1, got, id, wts[id])
+		waitWithin(t, 30*time.Second, "lane "+id+"'s checks to start", func() bool { return len(started()) == i+1 })
+		if got := started()[i]; got != wts[i] {
+			t.Fatalf("check %d ran in %s, want lane %s's worktree %s", i+1, got, id, wts[i])
 		}
 		if a := activity(t, e, id); a != "running checks" {
 			t.Fatalf("lane %s: activity %q", id, a)
@@ -111,15 +207,10 @@ func TestChecksWaitForASlot(t *testing.T) {
 			waitWithin(t, 30*time.Second, "lane "+later+" to wait for a slot", func() bool { return activity(t, e, later) == "waiting for a check slot" })
 		}
 		time.Sleep(100 * time.Millisecond)
-		if n := len(startedOrder()); n != i+1 {
+		if n := len(started()); n != i+1 {
 			t.Fatalf("%d checks running, want at most 1", n-i)
 		}
-		f, err := os.OpenFile(release, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.WriteString(wts[id] + "\n")
-		f.Close()
+		release(wts[i])
 	}
 	e.waitChecks()
 	e.tick()
@@ -131,22 +222,27 @@ func TestChecksWaitForASlot(t *testing.T) {
 }
 
 // A lane that changes only docs paths skips the repo's test checks and
-// still runs the rest. A mixed change, or a docs-like path left out with !,
-// runs them all.
+// still runs the rest, and its pass says so and counts only under the same
+// docs settings. A mixed change, a docs-like path left out with !, or code
+// renamed into docs runs them all.
 func TestChecksSkipTestsOnDocsOnly(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	checks := []string{"echo vet", "echo unit tests"}
-	e.repoChecks(devlane.RepoConfig{Checks: checks, TestChecks: []string{"echo unit tests"},
-		DocsPaths: []string{"docs/**", "*.md", "!internal/**"}})
+	plan := devlane.Plan{Checks: []string{"echo vet", "echo unit tests"}, TestChecks: []string{"echo unit tests"},
+		DocsPaths: []string{"docs/**", "*.md", "!internal/**"}}
+	e.repoChecks(devlane.RepoConfig{Checks: plan.Checks, TestChecks: plan.TestChecks, DocsPaths: plan.DocsPaths})
+	narrowed := plan
+	narrowed.DocsPaths = []string{"docs/**"}
 	cases := []struct {
-		name  string
-		files []string
-		skip  bool
+		name   string
+		files  []string
+		rename string // README, moved here
+		skip   bool
 	}{
-		{"docs only", []string{"docs/guide.md", "README.md"}, true},
-		{"mixed", []string{"docs/guide.md", "main.go"}, false},
-		{"excluded path", []string{"internal/notes.md"}, false},
+		{"docs only", []string{"docs/guide.md", "README.md"}, "", true},
+		{"mixed", []string{"docs/guide.md", "main.go"}, "", false},
+		{"excluded path", []string{"internal/notes.md"}, "", false},
+		{"code renamed into docs", nil, "docs/README.md", false},
 	}
 	for i, c := range cases {
 		id := e.submit(c.name)
@@ -159,14 +255,22 @@ func TestChecksSkipTestsOnDocsOnly(t *testing.T) {
 		for _, f := range c.files {
 			e.commitPath(r.Spec.Worktree, f)
 		}
+		if c.rename != "" {
+			os.MkdirAll(filepath.Join(r.Spec.Worktree, filepath.Dir(c.rename)), 0o755)
+			git(t, r.Spec.Worktree, "mv", "README", c.rename)
+			git(t, r.Spec.Worktree, "commit", "-qm", "move README")
+		}
 		e.declare(r, worker.Declaration{Kind: worker.Complete})
 		e.tick()
 		e.waitChecks()
 		e.tick()
 		l := e.want(id, "done")
 		head := git(t, l.Worktree, "rev-parse", "HEAD")
-		if l.CheckedHead != CheckKey(head, checks) {
+		if !ChecksPassed(l, plan, head) || ChecksPassed(l, narrowed, head) || l.CheckedHead == CheckKey(head, plan.Checks) {
 			t.Fatalf("%s: checked %q", c.name, l.CheckedHead)
+		}
+		if got := e.audited(id, "checks_passed", "test checks skipped on a docs-only change (echo unit tests)"); got != c.skip {
+			t.Fatalf("%s: the checks_passed audit says skipped: %v", c.name, got)
 		}
 		b, err := os.ReadFile(filepath.Join(RunDir(e.cfg.Home, id, 1), devlane.CheckLog))
 		if err != nil {

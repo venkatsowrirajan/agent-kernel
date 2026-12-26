@@ -226,7 +226,7 @@ func TestRepoChecksDocsSkip(t *testing.T) {
 		"docs_paths": []string{"docs/**", "*.md", "!internal/**"}, "test_checks": []string{"go test ./...", "make e2e"}},
 		"docs-only skip: a lane whose every changed path matches docs/**, *.md, !internal/** skips go test ./...; make e2e")
 	c.ok("repo_checks", map[string]any{"repo": repo}, `warning: test check "make e2e" is not one of the checks a new lane runs`)
-	for _, bad := range []map[string]any{{"docs_paths": []string{"!/abs"}}, {"test_checks": []string{""}}} {
+	for _, bad := range []map[string]any{{"docs_paths": []string{"!//abs"}}, {"test_checks": []string{""}}} {
 		bad["repo"] = repo
 		if out, isErr := c.call("repo_checks", bad); !isErr {
 			t.Fatalf("%v accepted: %s", bad, out)

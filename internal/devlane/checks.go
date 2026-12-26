@@ -438,11 +438,16 @@ type CheckResult struct {
 	Tail    string `json:"tail,omitempty"` // the end of the failed command's output
 	Log     string `json:"log,omitempty"`
 	Seconds int    `json:"seconds,omitempty"`
+	// Skipped are the test checks a docs-only change didn't run.
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // Summary says in one line how the checks went and where the log is.
 func (r CheckResult) Summary() string {
 	switch {
+	case r.Passed && len(r.Skipped) > 0:
+		return fmt.Sprintf("checks passed in %ds, test checks skipped on a docs-only change (%s); log %s",
+			r.Seconds, strings.Join(r.Skipped, "; "), r.Log)
 	case r.Passed:
 		return fmt.Sprintf("checks passed in %ds; log %s", r.Seconds, r.Log)
 	case r.TimedOut:

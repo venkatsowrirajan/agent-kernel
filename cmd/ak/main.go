@@ -938,7 +938,7 @@ func repoChecks(args []string) error {
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
 	var docsPaths, testChecks multi
-	fs.Var(&docsPaths, "docs-path", "a glob of paths that hold only docs, like docs/** or *.md, or !GLOB to leave paths out (repeatable; replaces the saved ones; '' alone turns the docs-only skip off)")
+	fs.Var(&docsPaths, "docs-path", "a glob of paths that hold only docs, like docs/**/*.md, /GLOB to match from the repo root only, like /*.md, or !GLOB to leave paths out (repeatable; replaces the saved ones; '' alone turns the docs-only skip off)")
 	fs.Var(&testChecks, "test-check", "a saved check command a lane changing only docs paths skips (repeatable; replaces the saved ones; '' alone clears them)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {

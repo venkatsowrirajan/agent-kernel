@@ -12,24 +12,37 @@ import (
 // DocsPath reports whether the repo-relative path p holds only docs, by a
 // repo's docs_paths globs: p matches one of them and none written !glob,
 // which leave paths out. Globs match as ExcludedPath's do, so *.md matches
-// a file name in any directory and docs/** everything under docs.
+// a file name in any directory and docs/** everything under docs, except
+// that a leading / anchors a glob at the repo root: /*.md matches only the
+// root's .md files.
 func DocsPath(p string, globs []string) bool {
-	var in, out []string
+	in, out := false, false
 	for _, g := range globs {
-		if neg, ok := strings.CutPrefix(g, "!"); ok {
-			out = append(out, neg)
+		neg, isOut := strings.CutPrefix(g, "!")
+		if !docsMatch(p, neg) {
+			continue
+		}
+		if isOut {
+			out = true
 		} else {
-			in = append(in, g)
+			in = true
 		}
 	}
-	return ExcludedPath(p, in) && !ExcludedPath(p, out)
+	return in && !out
+}
+
+func docsMatch(p, g string) bool {
+	if root, ok := strings.CutPrefix(g, "/"); ok {
+		return matchSegments(strings.Split(root, "/"), strings.Split(p, "/"))
+	}
+	return ExcludedPath(p, []string{g})
 }
 
 // ValidDocsPaths checks docs_paths globs, each of which may start with ! to
-// leave paths out.
+// leave paths out, then / to anchor it at the repo root.
 func ValidDocsPaths(globs []string) error {
 	for _, g := range globs {
-		if err := validGlob("docs_paths", strings.TrimPrefix(g, "!")); err != nil {
+		if err := validGlob("docs_paths", strings.TrimPrefix(strings.TrimPrefix(g, "!"), "/")); err != nil {
 			return err
 		}
 	}
