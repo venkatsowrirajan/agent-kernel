@@ -55,7 +55,7 @@ type Command struct {
 	// lane takes none.
 	Delivery string  `json:"delivery,omitempty"`
 	Answer   string  `json:"answer,omitempty"`
-	Text     string  `json:"text,omitempty"` // a steer message
+	Text     string  `json:"text,omitempty"` // a steer message, or follow's send-back note
 	Event    int64   `json:"event,omitempty"`
 	ReplyIDs []int64 `json:"reply_ids,omitempty"`
 	Mandate  string  `json:"mandate,omitempty"`
@@ -94,7 +94,23 @@ type Command struct {
 	// ReasoningEffort. The supervisor sets them, so they never travel.
 	ModelSource  string `json:"-"`
 	EffortSource string `json:"-"`
+	// Decision is the open question the user answered. The supervisor
+	// rejects an answer whose question is no longer the lane's open one.
+	Decision int64 `json:"decision,omitempty"`
+	// AtMove is store.LastMove for the lane when the page rendered. The
+	// supervisor rejects a command for a lane that moved since.
+	AtMove int64 `json:"at_move,omitempty"`
 }
+
+// SourceDash is the event source of the dashboard's guarded commands.
+const SourceDash = "dash"
+
+// DashGuardsVersion is the version of the dashboard guards a leader writes
+// to store.DashGuardsMeta.
+const DashGuardsVersion = 1
+
+// DashKinds are the commands the dashboard sends.
+var DashKinds = []string{CmdAnswer, CmdSteer, CmdPause, CmdResume, CmdCancel, CmdRetry, CmdDiscard, CmdRedrive, CmdFollow}
 
 // Review settings; see Command.Review.
 const (
@@ -455,22 +471,63 @@ func ParsePR(s, dir string) (int, error) {
 
 var newLaneID = func() string { return "l" + randHex(3) }
 
-// Send queues a captain command for an existing lane.
-func Send(s *store.Store, now int64, kind, laneID string, c Command) (int64, error) {
-	// Refused here too, so a command queued with no supervisor running is
-	// not reported as accepted.
+// CheckCommand refuses a command whose text can't be sent: empty, or one
+// that looks like it holds a secret. The CLI, chat and the dashboard share
+// it, so a command queued with no supervisor running is not reported as
+// accepted.
+func CheckCommand(kind string, c Command) error {
 	switch {
 	case kind == CmdSteer && strings.TrimSpace(c.Text) == "":
-		return 0, errors.New("empty message")
+		return errors.New("empty message")
 	case kind == CmdAnswer && strings.TrimSpace(c.Answer) == "":
-		return 0, errors.New("empty answer")
-	case kind == CmdSteer && memory.HasSecret(c.Text), kind == CmdAnswer && memory.HasSecret(c.Answer):
-		return 0, errors.New("not sent: the text looks like it holds a secret (a token or private key), " +
+		return errors.New("empty answer")
+	case kind == CmdFollow && c.Text != "" && strings.TrimSpace(c.Text) == "":
+		return errors.New("empty note")
+	case kind == CmdFollow && c.Text != "" && c.Follow == devlane.FollowOff:
+		return errors.New("a note goes only with starting to follow, which sends the lane back with it")
+	case (kind == CmdSteer || kind == CmdFollow) && memory.HasSecret(c.Text), kind == CmdAnswer && memory.HasSecret(c.Answer):
+		return errors.New("not sent: the text looks like it holds a secret (a token or private key), " +
 			"and the kernel keeps it in briefs, logs and history; name where the secret lives instead, " +
 			"such as an environment variable")
+	}
+	return nil
+}
+
+// Send queues a captain command for an existing lane.
+func Send(s *store.Store, now int64, kind, laneID string, c Command) (int64, error) {
+	id, _, err := send(s, now, "captain", fmt.Sprintf("captain:%s:%s:%s", kind, laneID, randHex(8)), kind, laneID, c)
+	return id, err
+}
+
+// SendDash queues a command from the dashboard, with source dash. nonce is
+// the page's, one per action and reused on a retry, so a double click or a
+// resent POST finds the event already there: inserted is false and id is
+// that event. Every lane command carries AtMove, and an answer its Decision.
+func SendDash(s *store.Store, now int64, kind, laneID, nonce string, c Command) (id int64, inserted bool, err error) {
+	switch {
+	case !slices.Contains(DashKinds, kind):
+		return 0, false, fmt.Errorf("the dashboard doesn't send %s", kind)
+	case len(nonce) < 16 || len(nonce) > 64:
+		return 0, false, errors.New("an action needs a nonce of 16 to 64 characters")
+	case kind == CmdRedrive && c.Event == 0:
+		return 0, false, errors.New("redrive needs an event")
+	case kind != CmdRedrive && (laneID == "" || c.AtMove == 0):
+		return 0, false, errors.New("a lane command needs its lane and the move the page saw")
+	case kind == CmdAnswer && c.Decision == 0:
+		return 0, false, errors.New("an answer needs the question it answers")
+	}
+	c.Session, c.Mandate = "", ""
+	return send(s, now, SourceDash, fmt.Sprintf("dash:%s:%s:%s", kind, laneID, nonce), kind, laneID, c)
+}
+
+func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Command) (int64, bool, error) {
+	if err := CheckCommand(kind, c); err != nil {
+		return 0, false, err
+	}
+	switch {
 	case kind == CmdSetChecks:
 		if err := VerifyOptions(&c, true); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if err := oldLeader(s, Command{Kind: lane.KindDev, Delivery: devlane.DeliverPR, NoChecks: true,
 			ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel, ReviewReasoningEffort: c.ReviewReasoningEffort,
@@ -478,14 +535,15 @@ func Send(s *store.Store, now int64, kind, laneID string, c Command) (int64, err
 			ReviewReasoningEffortSet: c.ReviewReasoningEffortSet,
 			ReviewModels:             c.ReviewModels, ReviewRounds: c.ReviewRounds,
 			ReviewModelsSet: c.ReviewModelsSet, ReviewRoundsSet: c.ReviewRoundsSet}); err != nil {
-			return 0, fmt.Errorf("not sent: %w", err)
+			return 0, false, fmt.Errorf("not sent: %w", err)
 		}
 	case kind == CmdFollow && c.Follow != devlane.FollowOff:
 		if err := oldLeader(s, Command{Kind: lane.KindDev, Delivery: devlane.DeliverPR, Follow: devlane.FollowOn}); err != nil {
-			return 0, fmt.Errorf("not sent: %w", err)
+			return 0, false, fmt.Errorf("not sent: %w", err)
 		}
 	}
 	var id int64
+	var inserted bool
 	err := s.Tx(func(tx *sql.Tx) error {
 		p, err := store.GetPresence(tx)
 		if err != nil {
@@ -498,9 +556,9 @@ func Send(s *store.Store, now int64, kind, laneID string, c Command) (int64, err
 		if c.Mandate != "" && !audited {
 			return errors.New("mandate is supported only for answer, retry, steer, redrive and cleanup")
 		}
-		id, _, err = store.InsertEvent(tx, now, store.NewEvent{Source: "captain", Type: "captain." + kind,
-			LaneID: laneID, DedupKey: fmt.Sprintf("captain:%s:%s:%s", kind, laneID, randHex(8)), Payload: c})
-		if err != nil {
+		id, inserted, err = store.InsertEvent(tx, now, store.NewEvent{Source: source, Type: "captain." + kind,
+			LaneID: laneID, DedupKey: dedup, Payload: c})
+		if err != nil || !inserted {
 			return err
 		}
 		if p.Mode == store.Away && audited && (c.Session != "" || c.Mandate != "") {
@@ -518,7 +576,7 @@ func Send(s *store.Store, now int64, kind, laneID string, c Command) (int64, err
 		}
 		return nil
 	})
-	return id, err
+	return id, inserted, err
 }
 
 // HasWorktree reports whether l has a worktree. git can make one and still
@@ -611,6 +669,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("lane %s is the kernel's judge for lane %s and closes when it is over, "+
 			"at its deadline at the latest", l.ID, l.JudgeOf)
 	}
+	if err := sv.guard(l, kind, c); err != nil {
+		return outcome{}, err
+	}
 	if l.State == string(lane.Parked) && l.ReviewCycle.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the review limit question: ship anyway, give it N more rounds, or fail")
 	}
@@ -628,10 +689,13 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	case CmdSetChecks:
 		return sv.setChecks(ev, l, c)
 	case CmdFollow:
-		return sv.follow(ev, l, c.Follow != devlane.FollowOff)
+		if c.Text != "" && c.Follow == devlane.FollowOff {
+			return outcome{}, reject("a note goes only with starting to follow")
+		}
+		return sv.follow(ev, l, c.Follow != devlane.FollowOff, c.Text)
 	case CmdResume:
 		if l.State == string(lane.Parked) && l.ParkedReason == lane.ReasonFollow {
-			return sv.follow(ev, l, true)
+			return sv.follow(ev, l, true, "")
 		}
 	}
 	if kind == CmdAnswer {
@@ -793,25 +857,7 @@ func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcom
 		// A message to a followed lane is a round of its own, outside the
 		// round limit, on whatever the PR shows.
 		return outcome{"message queued; the worker resumes on the PR with it", func(tx *sql.Tx) error {
-			if err := store.InsertMessage(tx, m); err != nil {
-				return err
-			}
-			if err := sv.audit(tx, l, l.CurrentRunID, ev.ID, "steer", fmt.Sprintf("message %d: %s", m.Seq, text)); err != nil {
-				return err
-			}
-			if l.State == string(lane.Parked) {
-				if err := sv.move(tx, l, lane.Follow, lane.Captain, ev.ID, 0, "steered"); err != nil {
-					return err
-				}
-				l.FollowRounds = 0
-			}
-			l.FollowRound, l.FollowBrief = devlane.RoundSteer, ""
-			seen := devlane.DecodeFollowSeen(l.FollowSeen)
-			seen.Pending, seen.Outcomes, seen.RoundHead = nil, nil, ""
-			l.FollowSeen = seen.Encode()
-			l.FollowTotal++
-			l.VerifyAttempts, l.Relaunches, l.NotBefore, l.Feedback, l.OutcomeReason = 0, 0, 0, "", ""
-			return sv.move(tx, l, lane.FollowUp, lane.Captain, ev.ID, 0, "steer")
+			return sv.steerRound(tx, l, ev, text)
 		}}, nil
 	}
 	result := "message queued; the worker gets it when the lane next runs"
@@ -832,13 +878,81 @@ func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcom
 	}}, nil
 }
 
+// steerRound queues text to followed lane l as a round of its own, outside
+// the round limit, on whatever the PR shows.
+func (sv *Supervisor) steerRound(tx *sql.Tx, l *store.Lane, ev *store.Event, text string) error {
+	m := &store.Message{LaneID: l.ID, Text: text, CreatedAt: sv.now()}
+	if err := store.InsertMessage(tx, m); err != nil {
+		return err
+	}
+	if err := sv.audit(tx, l, l.CurrentRunID, ev.ID, "steer", fmt.Sprintf("message %d: %s", m.Seq, text)); err != nil {
+		return err
+	}
+	if l.State == string(lane.Parked) {
+		if err := sv.move(tx, l, lane.Follow, lane.Captain, ev.ID, 0, "steered"); err != nil {
+			return err
+		}
+		l.FollowRounds = 0
+	}
+	l.FollowRound, l.FollowBrief = devlane.RoundSteer, ""
+	seen := devlane.DecodeFollowSeen(l.FollowSeen)
+	seen.Pending, seen.Outcomes, seen.RoundHead = nil, nil, ""
+	l.FollowSeen = seen.Encode()
+	l.FollowTotal++
+	l.VerifyAttempts, l.Relaunches, l.NotBefore, l.Feedback, l.OutcomeReason = 0, 0, 0, "", ""
+	return sv.move(tx, l, lane.FollowUp, lane.Captain, ev.ID, 0, "steer")
+}
+
+// guard rejects a guarded command the lane has moved past: an answer to a
+// question that is no longer the lane's open one, or any command for a lane
+// that changed state since the page that sent it rendered.
+func (sv *Supervisor) guard(l *store.Lane, kind string, c Command) error {
+	q := sv.S.DB
+	if kind == CmdAnswer && c.Decision != 0 {
+		open, err := store.Decisions(q, l.ID, true)
+		if err != nil {
+			return err
+		}
+		switch {
+		case len(open) == 0:
+			// The judge may have answered it, which says more.
+			if why, err := sv.judgeAnsweredFirst(l); err != nil || why != "" {
+				if err != nil {
+					return err
+				}
+				return reject("%s", why)
+			}
+			return reject("lane %s's question %d is no longer open, and it asks nothing now", l.ID, c.Decision)
+		case !slices.ContainsFunc(open, func(d store.Decision) bool { return d.ID == c.Decision }):
+			return reject("lane %s's question %d is no longer open, and it now asks question %d",
+				l.ID, c.Decision, open[len(open)-1].ID)
+		}
+	}
+	if c.AtMove == 0 {
+		return nil
+	}
+	at, err := store.LastMove(q, l.ID)
+	if err != nil {
+		return err
+	}
+	if at != c.AtMove {
+		return reject("lane %s moved since you looked: it is %s now", l.ID, l.State)
+	}
+	return nil
+}
+
 // follow starts or stops following lane l's PR for the captain. Starting
 // takes a done lane delivered to a PR, its PR closed (and maybe reopened
 // since) or not, or one the kernel stopped acting on, with a fresh round
 // limit; for a lane started late, what the PR already says is taken as
 // seen, and the next read decides whether a closed PR is open again.
 // Stopping leaves the lane done.
-func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool) (outcome, error) {
+//
+// A note sends the lane back with it: once following starts, the note goes
+// to the worker as a steer round, in the same transaction, so the worker
+// runs on it at once rather than on the PR's next finding.
+func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note string) (outcome, error) {
+	note = strings.TrimSpace(note)
 	if !on {
 		if l.Follow == devlane.FollowOff && !followed(l) {
 			return outcome{}, reject("lane %s isn't followed", l.ID)
@@ -867,7 +981,17 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool) (outcome, 
 		return outcome{}, reject("lane %s has no PR to follow", l.ID)
 	case l.State == string(lane.Done) && l.FollowEnd == "merged":
 		return outcome{}, reject("lane %s's PR is merged", l.ID)
+	case note != "" && l.State == string(lane.Done) && l.FollowEnd == "closed":
+		return outcome{}, reject("lane %s's PR is closed, so there's nothing to send back to; "+
+			"reopen it and follow the lane, or submit a new lane", l.ID)
 	case l.State != string(lane.Done) && l.State != string(lane.Parked):
+		switch {
+		case note != "" && l.PRURL != "":
+			return outcome{}, reject("lane %s is %s on a round for its PR, so it isn't waiting to be sent back; steer it instead",
+				l.ID, l.State)
+		case note != "":
+			return outcome{}, reject("lane %s hasn't delivered its PR yet, so there's nothing to send back; steer it instead", l.ID)
+		}
 		if l.Follow == devlane.FollowOn {
 			return outcome{}, reject("lane %s follows its PR already once it delivers", l.ID)
 		}
@@ -883,7 +1007,11 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool) (outcome, 
 		return outcome{}, reject("this supervisor's forge can't follow PRs")
 	}
 	late := l.State == string(lane.Done)
-	return outcome{"the kernel follows " + l.PRURL, func(tx *sql.Tx) error {
+	result := "the kernel follows " + l.PRURL
+	if note != "" {
+		result = "sent back with your note; the worker resumes on " + l.PRURL
+	}
+	return outcome{result, func(tx *sql.Tx) error {
 		l.Follow, l.FollowRounds, l.OutcomeReason = devlane.FollowOn, 0, ""
 		if late {
 			seen := devlane.DecodeFollowSeen(l.FollowSeen)
@@ -896,7 +1024,10 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool) (outcome, 
 		if err := sv.closeQuestions(tx, l, ""); err != nil {
 			return err
 		}
-		return sv.move(tx, l, lane.Follow, lane.Captain, ev.ID, 0, "following "+l.PRURL)
+		if err := sv.move(tx, l, lane.Follow, lane.Captain, ev.ID, 0, "following "+l.PRURL); err != nil || note == "" {
+			return err
+		}
+		return sv.steerRound(tx, l, ev, note)
 	}}, nil
 }
 
