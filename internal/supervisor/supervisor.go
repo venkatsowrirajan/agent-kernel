@@ -468,6 +468,9 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, fmt.Errorf("reconcile: %w", err)
 	}
 	sv.endStalePreps()
+	if err := sv.sweepRunTmps(); err != nil {
+		sv.logf("sweeping runs' tmp dirs: %v", err)
+	}
 	// Checks a supervisor that died left running; the lanes that still want
 	// them start them again.
 	left, _ := filepath.Glob(filepath.Join(cfg.Home, "runs", "*", "*", devlane.CheckPID))

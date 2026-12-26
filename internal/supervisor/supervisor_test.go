@@ -235,6 +235,8 @@ func newEnv(t *testing.T, caps adapter.Caps, tweak func(*Config)) *env {
 		e.sv.Close()
 		for _, r := range e.ad.Launches() {
 			r.Crash()
+			// Runs still live keep their tmp dirs, outside the test home.
+			housekeep.RemoveRunTmp(r.Spec.RunDir)
 		}
 		// The test home is too long for scratch dirs inside it.
 		os.RemoveAll(housekeep.ScratchRoot(e.cfg.Home))

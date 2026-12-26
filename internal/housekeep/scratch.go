@@ -10,9 +10,9 @@ import (
 	"syscall"
 )
 
-// MaxScratch is the longest scratch path a lane gets. Tests a worker runs
-// make sockets under TMPDIR, and sun_path holds only 108 bytes. It matches
-// the lane checks' own limit for their TMPDIR.
+// MaxScratch is the longest dir a worker's TMPDIR is made in. Tests a worker
+// runs make sockets under TMPDIR, and sun_path holds only 108 bytes. It
+// matches the lane checks' own limit for their TMPDIR.
 const MaxScratch = 40
 
 // maxID is the lane id length ScratchRoot leaves room for: a plain lane's
@@ -31,33 +31,10 @@ func ScratchRoot(home string) string {
 	return filepath.Join("/tmp", "ak-"+hex.EncodeToString(sum[:4]))
 }
 
-// ScratchDir is lane id's scratch dir. Workers get it as TMPDIR and
-// GOTMPDIR, and it goes with the lane's worktree.
+// ScratchDir is lane id's scratch dir. Kernels before run tmp dirs (see
+// MakeRunTmp) gave it to workers as TMPDIR and GOTMPDIR, and it goes with
+// the lane's worktree.
 func ScratchDir(home, id string) string { return filepath.Join(ScratchRoot(home), id) }
-
-// MakeScratch makes lane id's scratch dir, private to this user, and returns
-// it. A dir on its path that another user owns, or that isn't a dir, is
-// refused.
-func MakeScratch(home, id string) (string, error) {
-	if !plainName(id) {
-		return "", fmt.Errorf("lane id %q can't name a scratch dir", id)
-	}
-	root := ScratchRoot(home)
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return "", err
-	}
-	if err := ownDir(root); err != nil {
-		return "", err
-	}
-	d := filepath.Join(root, id)
-	if err := os.Mkdir(d, 0o700); err != nil && !os.IsExist(err) {
-		return "", err
-	}
-	if err := ownDir(d); err != nil {
-		return "", err
-	}
-	return d, os.Chmod(d, 0o700)
-}
 
 // ownDir refuses p unless it is a dir, not a symlink, that this user owns
 // and no one else can write.

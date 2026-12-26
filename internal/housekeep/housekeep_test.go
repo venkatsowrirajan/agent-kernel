@@ -30,21 +30,16 @@ func shortHome(t *testing.T) string {
 	return d
 }
 
-// A short home keeps scratch inside it; a long one moves it to /tmp, under
-// MaxScratch either way. Removal takes read-only trees too.
+// A short home keeps an older kernel's scratch dirs inside it, a long one in
+// /tmp, under MaxScratch either way. Removal takes read-only trees too.
 func TestScratch(t *testing.T) {
 	home := shortHome(t)
-	d, err := MakeScratch(home, "l1234567")
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := ScratchDir(home, "l1234567")
 	if d != filepath.Join(home, "tmp", "l1234567") || len(d) > MaxScratch {
 		t.Fatalf("scratch %s", d)
 	}
-	if fi, err := os.Stat(d); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("scratch mode %v: %v", fi, err)
-	}
 	write(t, filepath.Join(d, "mod", "x"), 7)
+	os.Chmod(filepath.Join(home, "tmp"), 0o700)
 	os.Chmod(filepath.Join(d, "mod"), 0o500)
 	if n, err := RemoveScratch(home, "l1234567"); err != nil || n != 7 || exists(d) {
 		t.Fatalf("removed %d: %v", n, err)
@@ -52,25 +47,15 @@ func TestScratch(t *testing.T) {
 	if n, err := RemoveScratch(home, "l1234567"); err != nil || n != 0 {
 		t.Fatalf("second remove %d: %v", n, err)
 	}
+	if n, err := RemoveScratch(home, ".."); err != nil || n != 0 || !exists(home) {
+		t.Fatalf("remove .. %d: %v", n, err)
+	}
 
 	long := filepath.Join(t.TempDir(), strings.Repeat("h", 40))
 	ld := ScratchDir(long, "l1234567")
 	if !strings.HasPrefix(ld, "/tmp/ak-") || len(ld) > MaxScratch || ScratchDir(long, "l1234567") != ld ||
 		ScratchDir(long+"x", "l1234567") == ld {
 		t.Fatalf("long home's scratch %s", ld)
-	}
-	t.Cleanup(func() { os.RemoveAll(ScratchRoot(long)) })
-	if _, err := MakeScratch(long, "l1234567"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := MakeScratch(home, "../x"); err == nil {
-		t.Fatal("a lane id with a slash made a scratch dir")
-	}
-	// A symlink where the scratch dir goes is refused.
-	os.MkdirAll(filepath.Join(home, "tmp"), 0o700)
-	os.Symlink(t.TempDir(), filepath.Join(home, "tmp", "lsym"))
-	if _, err := MakeScratch(home, "lsym"); err == nil {
-		t.Fatal("a symlinked scratch dir was taken")
 	}
 }
 
@@ -129,9 +114,6 @@ func TestRemoveScratchSymlinkedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Remove(root) })
-	if _, err := MakeScratch(long, "l1234567"); err == nil {
-		t.Fatal("made a scratch dir under a symlinked root")
-	}
 	if _, err := RemoveScratch(long, "l1234567"); err == nil {
 		t.Fatal("removal under a symlinked root went ahead")
 	}

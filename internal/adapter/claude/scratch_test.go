@@ -7,7 +7,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 )
 
-// The launch script points TMPDIR and GOTMPDIR at the lane's scratch dir,
+// The launch script points TMPDIR and GOTMPDIR at the run's tmp dir,
 // after the env pipe so the supervisor's own TMPDIR can't win.
 func TestLaunchScriptScratch(t *testing.T) {
 	a := &Adapter{}
@@ -18,6 +18,6 @@ func TestLaunchScriptScratch(t *testing.T) {
 		t.Fatalf("script:\n%s", s)
 	}
 	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}); strings.Contains(s, "TMPDIR") {
-		t.Fatalf("a run with no scratch dir sets TMPDIR:\n%s", s)
+		t.Fatalf("a run with no tmp dir sets TMPDIR:\n%s", s)
 	}
 }

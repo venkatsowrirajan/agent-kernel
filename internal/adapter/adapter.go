@@ -77,7 +77,7 @@ type LaunchSpec struct {
 	// Skills is the plugin dir of the lane's pinned skills pack, or "" for
 	// none.
 	Skills string
-	// Scratch is the lane's scratch dir, which the run gets as TMPDIR and
+	// Scratch is the run's own private tmp dir, which it gets as TMPDIR and
 	// GOTMPDIR; "" leaves them as the supervisor's environment has them.
 	Scratch string
 }
