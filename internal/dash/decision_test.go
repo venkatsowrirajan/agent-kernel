@@ -322,9 +322,6 @@ func TestOwes(t *testing.T) {
 		})
 	}
 	with := func(v *supervisor.LaneView, f func(*supervisor.LaneView)) *supervisor.LaneView { f(v); return v }
-	green := func(s lane.State) []supervisor.AttentionItem {
-		return []supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: at(s, "", false)}}
-	}
 	asks := with(at(lane.Parked, "", false), func(v *supervisor.LaneView) { v.Questions = []store.Decision{{ID: 2}} })
 	held := with(at(lane.Parked, "", false), func(v *supervisor.LaneView) {
 		v.ParkedReason = lane.ReasonDecision
@@ -361,9 +358,6 @@ func TestOwes(t *testing.T) {
 			"", Owe{OwesYou, "you paused it"}},
 		{"parked as stale", state(lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason = lane.ReasonStale }), nil,
 			true, "", Owe{OwesYou, "parked as stale"}},
-		{"merge_ready", at(lane.Done, "", false), green(lane.Done), true, "", Owe{OwesYou, WhyMergeNoReview}},
-		{"merge_ready on a followed lane", at(lane.Following, "", false), green(lane.Following), true, "",
-			Owe{OwesYou, WhyMergeNoReview}},
 		{"busy", at(lane.Running, adapter.HookBusy, false), nil, true, "", Owe{OwesWorker, "busy · hook 6s ago"}},
 		{"declared wait", at(lane.Running, adapter.HookIdle, true), nil, true, "",
 			Owe{OwesWorker, "declared wait, 18m left"}},
@@ -396,27 +390,41 @@ func TestOwes(t *testing.T) {
 		{"closed after the merge", state(lane.Closed, func(v *supervisor.LaneView) { v.FollowEnd = "merged" }), nil,
 			true, "", Owe{OwesNobody, "closed after the merge"}},
 		{"closed", at(lane.Closed, "", false), nil, true, "", Owe{OwesNobody, "closed"}},
-		{"another lane's item", at(lane.Closed, "", false),
-			[]supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: view("y", lane.Done, nil)}}, true, "",
-			Owe{OwesNobody, "closed"}},
+		{"another lane's dead event", stalled, dead(&store.Event{ID: 3, LaneID: "y", RunID: 7, Type: "kernel.checked"}),
+			true, "", Owe{OwesKernel, "running checks"}},
 	}
 	for _, c := range cases {
-		if o := Owes(c.v, c.items, c.up, now, c.pr); o != c.owe {
+		if o := Owes(c.v, OweFacts{Items: c.items, LeaderUp: c.up, Now: now, PRState: c.pr}); o != c.owe {
 			t.Errorf("%s: %+v, want %+v", c.name, o, c.owe)
 		}
 	}
 }
 
-// The merge wording never says ready to merge without the recommendation,
-// as (f) and (h) decided.
-func TestMergeWhy(t *testing.T) {
+// A Blocking card and a merge card make the lane yours, worded as the card's
+// kind line, a followed lane's merge card too (f). Your turns stay yours with
+// no supervisor.
+func TestOwesYourCards(t *testing.T) {
+	busy := view("x", lane.Running, func(v *supervisor.LaneView) {
+		v.Run = &store.Run{Phase: store.PhaseLive, Busy: adapter.HookBusy, LastActivityAt: now, LastHookAt: now}
+	})
+	held := view("x", lane.Parked, func(v *supervisor.LaneView) { v.Questions = []store.Decision{{ID: 2, HeldUntil: now + 60}} })
+	green := "PR green, no PR review on this head"
 	for _, c := range []struct {
-		rec, reviewed bool
-		want          string
-	}{{true, true, "PR ready to merge"}, {false, true, "PR green, see the merge facts"},
-		{false, false, "PR green, no PR review on this head"}} {
-		if got := mergeWhy(c.rec, c.reviewed); got != c.want {
-			t.Errorf("mergeWhy(%v, %v) = %q, want %q", c.rec, c.reviewed, got, c.want)
+		name string
+		v    *supervisor.LaneView
+		f    OweFacts
+		owe  Owe
+	}{
+		{"a blocking card", busy, OweFacts{Blocking: "Worker gone quiet", LeaderUp: true}, Owe{OwesYou, "worker gone quiet"}},
+		{"a blocking card with no supervisor", busy, OweFacts{Blocking: "Worker gone quiet"}, Owe{OwesYou, "worker gone quiet"}},
+		{"a blocking card beside a held question", held, OweFacts{Blocking: "Unread message", LeaderUp: true},
+			Owe{OwesYou, "unread message"}},
+		{"merge_ready", view("x", lane.Done, nil), OweFacts{Merge: green, LeaderUp: true}, Owe{OwesYou, green}},
+		{"merge_ready on a followed lane", view("x", lane.Following, nil), OweFacts{Merge: green, LeaderUp: true},
+			Owe{OwesYou, green}},
+	} {
+		if o := Owes(c.v, c.f); o != c.owe {
+			t.Errorf("%s: %+v, want %+v", c.name, o, c.owe)
 		}
 	}
 }

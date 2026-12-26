@@ -86,7 +86,8 @@ func snapOf(cs []boardCase) *Snapshot {
 		snap.Lanes = append(snap.Lanes, *c.v)
 		snap.Items = append(snap.Items, c.items...)
 		for _, it := range c.items {
-			snap.Decisions = append(snap.Decisions, Decision{Key: it.Kind + ":" + c.v.ID, Lane: c.v.ID})
+			snap.Decisions = append(snap.Decisions, Decision{Key: it.Kind + ":" + c.v.ID, Kind: it.Kind, Lane: c.v.ID,
+				Group: groupOf(it)})
 		}
 		if c.pr != "" {
 			snap.PRs[c.v.ID] = prRecord(c.v.ID, c.pr)
@@ -183,6 +184,43 @@ func TestBoardCountsServedLanes(t *testing.T) {
 	}
 }
 
+// Any card in the Blocking a lane group puts the lane under Blocked on you
+// and makes it yours, with the supervisor up or down, so the column and the
+// owes line never disagree.
+func TestBlockedLanesOweYou(t *testing.T) {
+	silent := view("lsil", lane.Running, func(v *supervisor.LaneView) {
+		v.Run = &store.Run{Phase: store.PhaseLive, Busy: "busy", LastActivityAt: now - 2400, LastHookAt: now - 2400}
+		v.Activity = supervisor.Activity(v.Run, now, stale)
+	})
+	relaunch := view("lrw", lane.Queued, func(v *supervisor.LaneView) {
+		v.CurrentRunID, v.RelaunchWait, v.Activity = 3, "waiting for the usage limit", "waiting for the usage limit"
+	})
+	judged := view("ljv", lane.Verifying, func(v *supervisor.LaneView) { v.VerifyStep = "checks" })
+	unread := view("lur", lane.Running, func(v *supervisor.LaneView) {
+		v.Run = &store.Run{Phase: store.PhaseLive, Busy: "busy", LastActivityAt: now - 5, LastHookAt: now - 5}
+		v.Unread = []store.Message{{Seq: 1, GaveUpAt: now - 60}}
+	})
+	cases := []struct {
+		v    *supervisor.LaneView
+		kind string
+		why  string
+	}{
+		{silent, supervisor.AttnSilent, "worker gone quiet"},
+		{relaunch, supervisor.AttnSilent, "worker gone quiet"},
+		{judged, supervisor.AttnJudge, "judge verdict"},
+		{unread, supervisor.AttnUnread, "unread message"},
+	}
+	for _, c := range cases {
+		snap := snapOf([]boardCase{{v: c.v, items: []supervisor.AttentionItem{{Kind: c.kind, Lane: c.v}}}})
+		for _, up := range []bool{true, false} {
+			card := laneCard(snap, &snap.Lanes[0], nil, up)
+			if card.Col != ColBlocked || card.Owe != (Owe{OwesYou, c.why}) {
+				t.Errorf("%s (%s), supervisor up %v: column %q, owes %+v", c.v.ID, c.kind, up, card.Col, card.Owe)
+			}
+		}
+	}
+}
+
 // A card's age is its state word and how long it's been there. With no
 // supervisor, a running lane's age stops at the last tick.
 func TestCardAge(t *testing.T) {
@@ -198,11 +236,6 @@ func TestCardAge(t *testing.T) {
 	}
 	if c := laneCard(snap, &snap.Lanes[1], nil, true); c.Age != "running 10m" || c.Frozen {
 		t.Errorf("a running lane's age reads %q, frozen %v", c.Age, c.Frozen)
-	}
-	for d, want := range map[int64]string{-5: "0s", 59: "59s", 3600: "1h", 3660: "1h 1m", 86400 * 2: "2d"} {
-		if got := ago(d); got != want {
-			t.Errorf("ago(%d) = %q, want %q", d, got, want)
-		}
 	}
 }
 
@@ -249,9 +282,6 @@ func TestBoardPageEscapes(t *testing.T) {
 	}
 	if i, j := strings.Index(body, "c-blocked"), strings.Index(body, "c-queued"); i < 0 || i > j {
 		t.Error("Blocked on you doesn't come first in reading order")
-	}
-	if !strings.Contains(body, "It jumps to the card itself once that tab shows its cards") {
-		t.Error("the board doesn't say its badge links wait for the Decisions cards")
 	}
 	if !strings.Contains(body, `href="/#dead%3alchk"`) {
 		t.Errorf("the blocked lane's badge doesn't link its card:\n%s", body)

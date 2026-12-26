@@ -23,28 +23,6 @@ const (
 // Owe names who owes a lane's next move, with a short reason in kernel words.
 type Owe struct{ Who, Why string }
 
-// The merge wording on a lane with a merge_ready item, as the user decided
-// (f) and (h): name the merge only when the card shows the recommendation,
-// and never call a PR ready to merge on green CI alone.
-const (
-	WhyMergeRecommended = "PR ready to merge"
-	WhyMergeFacts       = "PR green, see the merge facts"
-	WhyMergeNoReview    = "PR green, no PR review on this head"
-)
-
-// mergeWhy picks the merge wording. recommended is an open merge_recs row
-// with every fact holding on this render, and reviewed a clean PR review on
-// the head. Neither is stored before phases R1 and 7b, so both are false.
-func mergeWhy(recommended, reviewed bool) string {
-	switch {
-	case recommended:
-		return WhyMergeRecommended
-	case reviewed:
-		return WhyMergeFacts
-	}
-	return WhyMergeNoReview
-}
-
 // deadHolds says what a dead event holds up, by its type.
 var deadHolds = map[string]string{
 	"kernel.deliver":      "the delivery can't finish",
@@ -63,29 +41,41 @@ func deadWhy(typ string) string {
 	return "dead event: " + typ + " waits for a redrive"
 }
 
-// Owes names who owes v's next move, first match wins. It reads v's own
-// attention items, since merge_ready comes from verdicts and PR reads, not the
-// lane row. leaderUp is whether a supervisor runs, and prState the state in
-// the lane's latest PR read, "" for none.
-func Owes(v *supervisor.LaneView, items []supervisor.AttentionItem, leaderUp bool, now int64, prState string) Owe {
-	for _, it := range items {
-		mine := it.Lane != nil && it.Lane.ID == v.ID || it.Event != nil && it.Event.LaneID == v.ID
-		switch {
-		case !mine:
+// OweFacts is what Owes reads beside the lane row.
+type OweFacts struct {
+	Items []supervisor.AttentionItem // the snapshot's attention items
+	// Blocking is the kind line of the lane's first card in the Blocking a
+	// lane group, "" when it has none. Such a card always means you, so the
+	// board's Blocked on you column and the owes line agree.
+	Blocking string
+	// Merge is the kind line of the lane's merge_ready card, "" for none. It
+	// names the merge only when the card shows the recommendation, (h).
+	Merge    string
+	LeaderUp bool // whether a supervisor runs
+	Now      int64
+	PRState  string // the state in the lane's latest PR read, "" for none
+}
+
+// Owes names who owes v's next move, first match wins.
+func Owes(v *supervisor.LaneView, f OweFacts) Owe {
+	for _, it := range f.Items {
 		// A dead event the lane doesn't wait on leaves its usual party, (i).
-		case it.Kind == supervisor.AttnDead && supervisor.Stalls(v, it.Event):
+		if it.Kind == supervisor.AttnDead && it.Event.LaneID == v.ID && supervisor.Stalls(v, it.Event) {
 			return Owe{OwesYou, deadWhy(it.Event.Type)}
-		case it.Kind == supervisor.AttnMergeReady:
-			return Owe{OwesYou, mergeWhy(false, false)}
 		}
 	}
-	if len(v.Questions) > 0 {
-		if v.Questions[0].HeldUntil > now {
-			return gate(Owe{OwesKernel, "waiting on the judge"}, leaderUp)
-		}
+	held := len(v.Questions) > 0 && v.Questions[0].HeldUntil > f.Now
+	switch {
+	case len(v.Questions) > 0 && !held:
 		return Owe{OwesYou, "open question"}
+	case f.Blocking != "":
+		return Owe{OwesYou, strings.ToLower(f.Blocking[:1]) + f.Blocking[1:]}
+	case f.Merge != "": // a followed lane's too, (f)
+		return Owe{OwesYou, f.Merge}
+	case held:
+		return gate(Owe{OwesKernel, "waiting on the judge"}, f.LeaderUp)
 	}
-	return gate(owes(v, now, prState), leaderUp)
+	return gate(owes(v, f.Now, f.PRState), f.LeaderUp)
 }
 
 // gate reads the kernel's and worker's turns as nobody's with no supervisor.
@@ -114,10 +104,10 @@ func owes(v *supervisor.LaneView, now int64, prState string) Owe {
 	case lane.Running:
 		r := v.Run
 		if r != nil && r.WaitUntil > now {
-			return Owe{OwesWorker, fmt.Sprintf("declared wait, %s left", ago(r.WaitUntil-now))}
+			return Owe{OwesWorker, fmt.Sprintf("declared wait, %s left", ago(r.WaitUntil, now))}
 		} else if r != nil && (r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity) &&
 			!strings.HasPrefix(v.Activity, "busy-stale") {
-			return Owe{OwesWorker, fmt.Sprintf("busy · hook %s ago", ago(now-r.LastHookAt))}
+			return Owe{OwesWorker, fmt.Sprintf("busy · hook %s ago", ago(now, r.LastHookAt))}
 		}
 		why := "nudge or park as stale next"
 		if v.Activity != "" {
@@ -166,23 +156,4 @@ func owes(v *supervisor.LaneView, now int64, prState string) Owe {
 		return Owe{OwesNobody, "closed, PR closed unmerged"}
 	}
 	return Owe{OwesNobody, "closed"}
-}
-
-// ago is a duration in seconds as "6s", "12m" or "1h 10m".
-func ago(d int64) string {
-	switch {
-	case d < 0:
-		d = 0
-		fallthrough
-	case d < 60:
-		return fmt.Sprintf("%ds", d)
-	case d < 3600:
-		return fmt.Sprintf("%dm", d/60)
-	case d < 86400:
-		if m := d % 3600 / 60; m > 0 {
-			return fmt.Sprintf("%dh %dm", d/3600, m)
-		}
-		return fmt.Sprintf("%dh", d/3600)
-	}
-	return fmt.Sprintf("%dd", d/86400)
 }

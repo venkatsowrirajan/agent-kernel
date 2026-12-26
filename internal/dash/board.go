@@ -82,12 +82,12 @@ func lanePR(f *store.ForgePR, now int64) *PRRead {
 		return nil
 	}
 	var st devlane.PRStatus
-	r := &PRRead{Age: ago(now - f.ReadAt)}
+	r := &PRRead{Age: ago(now, f.ReadAt)}
 	if f.Status != "" && json.Unmarshal([]byte(f.Status), &st) == nil {
 		r.State = st.State
 	}
 	if f.LastError != "" && f.PolledAt > f.ReadAt {
-		r.Failed, r.Age = true, ago(now-f.PolledAt)
+		r.Failed, r.Age = true, ago(now, f.PolledAt)
 	}
 	return r
 }
@@ -149,18 +149,7 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneV
 			c.Serves = append(c.Serves, r)
 		}
 	}
-	blocking := false
-	for _, it := range snap.Items {
-		of := ""
-		if it.Lane != nil {
-			of = it.Lane.ID
-		} else if it.Event != nil {
-			of = it.Event.LaneID
-		}
-		if slices.Contains(ids, of) && groupOf(it) == GroupBlocking {
-			blocking = true
-		}
-	}
+	f := OweFacts{Items: snap.Items, LeaderUp: leaderUp, Now: snap.Now, PRState: prState}
 	for _, d := range snap.Decisions {
 		if !slices.Contains(ids, d.Lane) {
 			continue
@@ -169,17 +158,21 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneV
 			c.Badge = &Badge{Key: d.Key}
 		}
 		c.Badge.N++
+		kind := Card{Decision: d, now: snap.Now}.KindName()
+		if d.Group == GroupBlocking && f.Blocking == "" {
+			c.Badge.Key, c.Badge.Blocking, f.Blocking = d.Key, true, kind
+		}
+		if d.Kind == supervisor.AttnMergeReady && d.Lane == v.ID {
+			f.Merge = kind
+		}
 	}
-	if c.Badge != nil {
-		c.Badge.Blocking = blocking
-	}
-	c.Col = columnOf(v, prState, blocking, snap.Now)
-	c.Owe = Owes(v, snap.Items, leaderUp, snap.Now, prState)
+	c.Col = columnOf(v, prState, f.Blocking != "", snap.Now)
+	c.Owe = Owes(v, f)
 	end := snap.Now
 	if s := lane.State(v.State); !leaderUp && (s == lane.Running || s == lane.Verifying) && snap.Heartbeat != nil {
 		end, c.Frozen = snap.Heartbeat.LastTick, true
 	}
-	c.Age = ageWord(v) + " " + ago(end-v.UpdatedAt)
+	c.Age = ageWord(v) + " " + ago(end, v.UpdatedAt)
 	return c
 }
 

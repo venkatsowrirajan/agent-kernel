@@ -27,7 +27,6 @@
 {{range .Cards}}{{template "lanecard" .}}{{else}}<p class="small">No lane here.</p>{{end}}
 </section>
 {{end}}</div>
-<p class="small">A decision badge opens the Decisions tab. It jumps to the card itself once that tab shows its cards, in a later version of ak dash.</p>
 {{if .Folded}}<details class="folded"><summary>Other closed and done lanes ({{len .Folded}})</summary>
 <ul class="foldlist">{{range .Folded}}<li><span class="lid">{{.V.ID}}</span> {{.V.Title}} <span class="small">{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
 <p class="small">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
