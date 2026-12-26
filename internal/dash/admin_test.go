@@ -166,16 +166,6 @@ func TestAdminWorkerOwesDeadThreadReply(t *testing.T) {
 	if !a.Dead[0].LaneKeepsMoving {
 		t.Error("the dead thread reply's row doesn't say the lane keeps working")
 	}
-	if o := a.Workers[0].Owe; o.Who == OwesYou {
-		// The column hands Owes the lane's items: only the dead event can
-		// make a busy worker's lane owe you.
-		if !strings.Contains(o.Why, itoa(a.Dead[0].ID)) {
-			t.Errorf("the Workers column owes %+v, which isn't the dead event", o)
-		}
-		// Update on rebase: phase 6 changes Owes for this case. Drop this
-		// skip and its .github/expected-skips line once it lands.
-		t.Skip("Owes still says you for a dead event that doesn't stall its lane")
-	}
 	if a.Workers[0].Owe.Who != OwesWorker {
 		t.Errorf("a busy follow round with a dead thread reply owes %+v, want the worker", a.Workers[0].Owe)
 	}

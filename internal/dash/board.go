@@ -130,6 +130,44 @@ func ageWord(v *supervisor.LaneView) string {
 	return v.State
 }
 
+// oweFacts reads what Owes needs about lane v from the snapshot, and the
+// badge to its decision cards. served are the review and judge lanes working
+// for it, whose cards count toward its own.
+func (snap *Snapshot) oweFacts(v *supervisor.LaneView, served []*supervisor.LaneView, leaderUp bool) (OweFacts, *Badge) {
+	f := OweFacts{Items: snap.Items, LeaderUp: leaderUp, Now: snap.Now}
+	if pr := lanePR(snap.PRs[v.ID], snap.Now); pr != nil {
+		f.PRState = pr.State
+	}
+	ids := []string{v.ID}
+	for _, r := range served {
+		ids = append(ids, r.ID)
+	}
+	var b *Badge
+	for _, d := range snap.Decisions {
+		if !slices.Contains(ids, d.Lane) {
+			continue
+		}
+		if b == nil {
+			b = &Badge{Key: d.Key}
+		}
+		b.N++
+		kind := Card{Decision: d, now: snap.Now}.KindName()
+		if d.Group == GroupBlocking && f.Blocking == "" {
+			b.Key, b.Blocking, f.Blocking = d.Key, true, kind
+		}
+		if d.Kind == supervisor.AttnMergeReady && d.Lane == v.ID {
+			f.Merge = kind
+		}
+	}
+	return f, b
+}
+
+// owe is who owes lane v's next move, as its board card says.
+func (snap *Snapshot) owe(v *supervisor.LaneView, leaderUp bool) Owe {
+	f, _ := snap.oweFacts(v, nil, leaderUp)
+	return Owes(v, f)
+}
+
 // laneCard makes one lane's card from the snapshot. served are the review
 // and judge lanes working for it, whose cards count toward its own, since
 // they have no card of their own on the board.
@@ -138,35 +176,14 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneV
 	if c.Agent == "" {
 		c.Agent = "default agent"
 	}
-	var prState string
-	if c.PR != nil {
-		prState = c.PR.State
-	}
-	ids := []string{v.ID}
 	for _, r := range served {
-		ids = append(ids, r.ID)
 		if r.State != string(lane.Closed) {
 			c.Serves = append(c.Serves, r)
 		}
 	}
-	f := OweFacts{Items: snap.Items, LeaderUp: leaderUp, Now: snap.Now, PRState: prState}
-	for _, d := range snap.Decisions {
-		if !slices.Contains(ids, d.Lane) {
-			continue
-		}
-		if c.Badge == nil {
-			c.Badge = &Badge{Key: d.Key}
-		}
-		c.Badge.N++
-		kind := Card{Decision: d, now: snap.Now}.KindName()
-		if d.Group == GroupBlocking && f.Blocking == "" {
-			c.Badge.Key, c.Badge.Blocking, f.Blocking = d.Key, true, kind
-		}
-		if d.Kind == supervisor.AttnMergeReady && d.Lane == v.ID {
-			f.Merge = kind
-		}
-	}
-	c.Col = columnOf(v, prState, f.Blocking != "", snap.Now)
+	f, badge := snap.oweFacts(v, served, leaderUp)
+	c.Badge = badge
+	c.Col = columnOf(v, f.PRState, f.Blocking != "", snap.Now)
 	c.Owe = Owes(v, f)
 	end := snap.Now
 	if s := lane.State(v.State); !leaderUp && (s == lane.Running || s == lane.Verifying) && snap.Heartbeat != nil {
