@@ -21,6 +21,11 @@ type PRWatcher interface {
 // ErrRateLimited marks a forge read refused by the forge's rate limit.
 var ErrRateLimited = errors.New("forge rate limit")
 
+// ErrPRNotFound marks a PR read the forge answered with not found (HTTP 404).
+// GitHub answers so for a deleted PR, and also for one the account can no
+// longer see, such as after a change to repo access.
+var ErrPRNotFound = errors.New("PR not found or not visible to this account")
+
 // Check results, normalized across workflow runs, check runs and statuses.
 const (
 	CIPass    = "pass"
@@ -315,6 +320,9 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 	}
 	if err := one(fmt.Sprintf("%s/pulls/%d", r, n), `{url: .html_url, state, merged, author: .user.login, head: .head.sha, `+
 		`branch: .head.ref, base: .base.ref, base_sha: .base.sha, mergeable}`, &pr); err != nil {
+		if !errors.Is(err, ErrRateLimited) && strings.Contains(err.Error(), "(HTTP 404)") {
+			err = fmt.Errorf("%w: %v", ErrPRNotFound, err)
+		}
 		return nil, err
 	}
 	st := &PRStatus{URL: pr.URL, State: "OPEN", Author: pr.Author, Head: pr.Head, Branch: pr.Branch, Base: pr.Base,

@@ -785,6 +785,7 @@ func TestGroups(t *testing.T) {
 		{supervisor.AttentionItem{Kind: supervisor.AttnMerged}, GroupReady},
 		{supervisor.AttentionItem{Kind: supervisor.AttnPRClosed}, GroupReady},
 		{supervisor.AttentionItem{Kind: supervisor.AttnCleanupRefused}, GroupReady},
+		{supervisor.AttentionItem{Kind: supervisor.AttnPRNotFound}, GroupReady},
 		{supervisor.AttentionItem{Kind: supervisor.AttnReport}, GroupHousekeeping},
 		{supervisor.AttentionItem{Kind: supervisor.AttnFailed}, GroupHousekeeping},
 	}

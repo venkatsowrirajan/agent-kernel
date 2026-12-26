@@ -244,9 +244,11 @@ CREATE TABLE IF NOT EXISTS forge_prs (
   next_at    INTEGER NOT NULL DEFAULT 0,
   failures   INTEGER NOT NULL DEFAULT 0, -- failed reads in a row
   last_error TEXT    NOT NULL DEFAULT '',
-  finished   INTEGER NOT NULL DEFAULT 0, -- the PR merged or closed: no more polls
+  finished   INTEGER NOT NULL DEFAULT 0, -- the PR merged or closed, or stayed not found: no more polls
   stable_head TEXT   NOT NULL DEFAULT '', -- the head two reads in a row showed
-  stable_at  INTEGER NOT NULL DEFAULT 0   -- when stable_head settled
+  stable_at  INTEGER NOT NULL DEFAULT 0,  -- when stable_head settled
+  not_found  INTEGER NOT NULL DEFAULT 0, -- failed reads in a row that found no PR (HTTP 404)
+  not_found_since INTEGER NOT NULL DEFAULT 0 -- the first of them
 );
 
 -- Calls a worker made on its own when its task was unclear (the ruling

@@ -210,3 +210,36 @@ func TestPRStatusRateLimited(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestPRStatusNotFound(t *testing.T) {
+	url := "https://github.com/o/r/pull/3"
+	gh, _ := fakeGH(t, nil)
+	if _, err := gh.PRStatus(t.Context(), t.TempDir(), url); !errors.Is(err, ErrPRNotFound) {
+		t.Fatalf("missing PR: err %v", err)
+	}
+	// Only the PR's own read says the PR is gone: a 404 on a list under it
+	// says nothing about the PR.
+	gh, _ = fakeGH(t, map[string]string{"repos/o/r/pulls/3": `{"state":"open","merged":false,"head":"abc"}`})
+	_, err := gh.PRStatus(t.Context(), t.TempDir(), url)
+	if err == nil || errors.Is(err, ErrPRNotFound) {
+		t.Fatalf("missing comments: err %v", err)
+	}
+	for _, msg := range []string{
+		"gh: Bad credentials (HTTP 401)",
+		"gh: Resource not accessible by integration (HTTP 403)",
+		"gh: API rate limit exceeded for user ID 1. (HTTP 403)",
+		"gh: Server Error (HTTP 502)",
+		"error connecting to api.github.com",
+	} {
+		dir := t.TempDir()
+		bin := filepath.Join(dir, "gh")
+		write(t, bin, "#!/bin/sh\necho '"+msg+"' >&2\nexit 1\n")
+		if err := os.Chmod(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := GH{Bin: bin}.PRStatus(t.Context(), dir, url)
+		if err == nil || errors.Is(err, ErrPRNotFound) {
+			t.Errorf("%s: err %v", msg, err)
+		}
+	}
+}
