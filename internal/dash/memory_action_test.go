@@ -12,70 +12,85 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// big is a repo note of about 1 KB, so five of them take about 5,100 of
-// the repo's 6,000 bytes.
+// big is a note of about 1 KB.
 func big(i int) string { return fmt.Sprintf("fact %d: ", i) + strings.Repeat("x", 980) }
 
-// fill adds five big repo notes, oldest first, and returns them.
-func (m *memRig) fill() []store.Memory {
+// fill adds n big repo notes, oldest first, and returns them.
+func (m *memRig) fill(n int, source string) []store.Memory {
 	m.t.Helper()
 	var out []store.Memory
-	for i := range 5 {
-		out = append(out, m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(i)}))
+	for i := range n {
+		out = append(out, m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(i), Source: source}))
 		m.clock = m.clock.Add(time.Second)
 	}
 	return out
 }
 
-func overBudget(t *testing.T, verb, body string, oldest int64) {
-	t.Helper()
-	want := fmt.Sprintf("Archived note %d (over budget: least recently reinforced).", oldest)
-	if !strings.Contains(body, want) {
-		t.Errorf("%s says %q, want it to name %q", verb, body, want)
-	}
-}
-
-// Confirm, revise and restore say which notes they archived to keep the
-// repo in budget, so none leaves the briefs unseen.
+// Actions say what a budget did, so no note leaves the briefs unseen and
+// an overfull scope doesn't pass quietly. Confirmed notes over their budget
+// all stay. A repo's unreviewed notes over theirs drop the least recently
+// reinforced. The notes the action's own curate archived are named too.
 func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
+	over := func(t *testing.T, m *memRig, verb, body string, kept int64) {
+		t.Helper()
+		want := "The memory for " + memRepo + " is now "
+		if !strings.Contains(body, want) || !strings.Contains(body, "Every note is kept.") ||
+			m.note(kept).Status != memory.Active {
+			t.Errorf("%s says %q, want %q and note %d kept", verb, body, want, kept)
+		}
+	}
 	t.Run("confirm", func(t *testing.T) {
+		t.Setenv(memory.EnvRepoBudget, "5000")
 		m := newMemRig(t)
-		notes := m.fill()
+		notes := m.fill(4, memory.FromUser)
 		w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9), Source: memory.FromWorker})
 		page := m.memPage()
 		code, body := m.act(VerbConfirm, w.ID, hashOf(t, page, w.ID), "")
-		if code != http.StatusOK || m.note(notes[0].ID).Status != memory.Archived {
+		if code != http.StatusOK {
 			t.Fatalf("confirm: %d %s", code, body)
 		}
-		overBudget(t, "confirm", body, notes[0].ID)
+		over(t, m, "confirm", body, notes[0].ID)
 	})
 	t.Run("revise", func(t *testing.T) {
+		t.Setenv(memory.EnvRepoBudget, "5000")
 		m := newMemRig(t)
-		notes := m.fill()
+		notes := m.fill(4, memory.FromUser)
 		short := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "short"})
 		page := m.memPage()
 		code, body := m.act(VerbRevise, short.ID, hashOf(t, page, short.ID), big(9))
 		if code != http.StatusOK {
 			t.Fatalf("revise: %d %s", code, body)
 		}
-		overBudget(t, "revise", body, notes[0].ID)
+		over(t, m, "revise", body, notes[0].ID)
 		if !strings.Contains(body, fmt.Sprintf("Archived note %d (replaced by #", short.ID)) {
 			t.Errorf("revise doesn't name the note it replaced: %q", body)
 		}
 	})
 	t.Run("restore", func(t *testing.T) {
 		m := newMemRig(t)
-		notes := m.fill()
-		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[4].ID}, ""); err != nil {
+		notes := m.fill(3, memory.FromWorker)
+		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID}, ""); err != nil {
 			t.Fatal(err)
 		}
-		m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9)})
+		m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9), Source: memory.FromWorker})
 		page := m.memPage()
-		code, body := m.act(VerbRestore, notes[4].ID, hashOf(t, page, notes[4].ID), "")
-		if code != http.StatusOK {
-			t.Fatalf("restore: %d %s", code, body)
+		code, body := m.act(VerbRestore, notes[2].ID, hashOf(t, page, notes[2].ID), "")
+		want := fmt.Sprintf("Archived note %d (unreviewed notes over their budget: least recently reinforced).", notes[0].ID)
+		if code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("restore: %d %q, want it to name %q", code, body, want)
 		}
-		overBudget(t, "restore", body, notes[0].ID)
+	})
+	t.Run("curate", func(t *testing.T) {
+		m := newMemRig(t)
+		p := m.add(memory.Note{Scope: memory.User, Text: "the build is red today", Until: "the build is green"})
+		u := m.add(memory.Note{Scope: memory.User, Text: "a lasting fact", Tier: memory.Pinned})
+		m.clock = m.clock.Add((memory.PerishableDays + 1) * 24 * time.Hour)
+		page := m.memPage()
+		code, body := m.act(VerbForget, u.ID, hashOf(t, page, u.ID), "")
+		want := fmt.Sprintf("Archived note %d (perishable, not reinforced in %d days).", p.ID, memory.PerishableDays)
+		if code != http.StatusOK || !strings.HasPrefix(body, want) {
+			t.Errorf("forget: %d %q, want it to start with %q", code, body, want)
+		}
 	})
 }
 
@@ -177,6 +192,8 @@ func TestMemoryCorrectionOfProtectedNote(t *testing.T) {
 		Corrects: wrong.ID})
 	fix2 := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "CI uses go 1.23", Source: memory.FromWorker,
 		Corrects: gone.ID})
+	fix3 := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "tests are fine in parallel", Source: memory.FromWorker,
+		Corrects: wrong.ID})
 	if _, err := memory.Confirm(m.w.DB, m.now(), []int64{wrong.ID}, memory.Pinned); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +215,13 @@ func TestMemoryCorrectionOfProtectedNote(t *testing.T) {
 	if code, body := m.act(VerbConfirm, fix2.ID, hashOf(t, page, fix2.ID), ""); code != http.StatusOK ||
 		body != fmt.Sprintf("Confirmed note %d.", fix2.ID) {
 		t.Errorf("confirm with an archived target: %d %q", code, body)
+	}
+	// Revising a correction of a pinned note says the same.
+	page = m.memPage()
+	code, body = m.act(VerbRevise, fix3.ID, hashOf(t, page, fix3.ID), "tests are fine in parallel, mostly")
+	want = fmt.Sprintf("Note %d says note %d is wrong, and note %d still stands. Forget it if you agree.", fix3.ID, wrong.ID, wrong.ID)
+	if code != http.StatusOK || !strings.HasSuffix(body, want) || m.note(wrong.ID).Status != memory.Active {
+		t.Errorf("revise: %d %q, want it to end %q", code, body, want)
 	}
 }
 
@@ -229,6 +253,16 @@ func TestMemoryArchivedNewestFirst(t *testing.T) {
 		}
 		ids = append(ids, n.ID)
 	}
+	// A note whose time is up shows as archived now, before any curate.
+	m.clock = m.clock.Add(time.Second)
+	idle := m.now() - (memory.PerishableDays+1)*24*3600
+	gone := store.Memory{Scope: memory.User, Text: "the build is red today", Norm: "the build is red today",
+		Tier: memory.Perishable, Until: "it's green", Status: memory.Active, Source: memory.FromUser,
+		CreatedAt: idle, ReinforcedAt: idle}
+	if err := store.InsertMemory(m.w.DB, &gone); err != nil {
+		t.Fatal(err)
+	}
+	ids = append(ids, gone.ID)
 	m.memPage()
 	notes := m.srv.snapshot().Notes
 	if notes.ArchivedTotal != len(ids) || len(notes.Archived.Notes) != ArchivedShown {

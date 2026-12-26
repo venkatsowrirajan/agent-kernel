@@ -2,6 +2,7 @@
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
 {{template "shell" .}}
 <p class="notice" id="memflash" role="status" hidden></p>
+<div class="notice" id="memrescued" hidden><p>Drafts kept from notes archived or replaced while you revised them. Copy what you need, then dismiss them.</p><ul></ul><button type="button" id="memdismiss">Dismiss</button></div>
 <main id="main" data-live class="mem" data-act="{{if and .Write .Snap (not .Err) (not .Schema)}}on{{else}}off{{end}}">
 <div class="toolbar"><h1>Memory</h1>
 {{- with .Snap}}{{with .Notes}}

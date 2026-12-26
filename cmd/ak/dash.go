@@ -62,15 +62,7 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
 		DB:     supervisor.DBPath(h),
-		// Memory actions open ak.db for writing per action, as ak memory does.
-		Write: func(f func(tx *sql.Tx) error) error {
-			s, err := store.Open(supervisor.DBPath(h))
-			if err != nil {
-				return err
-			}
-			defer s.Close()
-			return s.Tx(f)
-		},
+		Write:  func(f func(tx *sql.Tx) error) error { return dashWrite(supervisor.DBPath(h), f) },
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -159,4 +151,26 @@ func launch(argv []string) error {
 	case <-time.After(launchGrace):
 	}
 	return nil
+}
+
+// dashWrite runs one memory action in a write transaction on ak.db, opened
+// per action as ak memory does. It checks the schema generation read-only
+// first, since store.Open migrates: a newer ak dash would otherwise upgrade
+// the running supervisor's database and then pass the check.
+func dashWrite(path string, f func(tx *sql.Tx) error) error {
+	p, err := store.OpenPeek(path)
+	if err != nil {
+		return err
+	}
+	err = store.CheckSchemaGen(p.DB)
+	p.Close()
+	if err != nil {
+		return err
+	}
+	s, err := store.Open(path)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return s.Tx(f)
 }

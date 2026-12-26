@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -186,4 +188,34 @@ func TestDashFollowsCommits(t *testing.T) {
 		t.Fatalf("stream repeated %q", got)
 	}
 	waitFor(`<span class="count">2<span class="sr"> blocking a lane`)
+}
+
+// A memory action refuses a database of another schema generation before
+// opening it for writing, so it never migrates the supervisor's ak.db.
+func TestDashWriteChecksSchemaFirst(t *testing.T) {
+	path := t.TempDir() + "/ak.db"
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fmt.Sprint(store.SchemaGen - 1)
+	err = store.SetMeta(s.DB, store.SchemaGenMeta, older)
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	err = dashWrite(path, func(*sql.Tx) error { ran = true; return nil })
+	var gen *store.SchemaGenError
+	if !errors.As(err, &gen) || ran {
+		t.Fatalf("dashWrite on an older database: ran=%v, %v", ran, err)
+	}
+	p, err := store.OpenPeek(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if v, _, err := store.MetaValue(p.DB, store.SchemaGenMeta); err != nil || v != older {
+		t.Fatalf("the stamp is %q, %v; want %s left alone", v, err, older)
+	}
 }

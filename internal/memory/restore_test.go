@@ -112,32 +112,80 @@ func TestRestoreRefusesWhatAddWould(t *testing.T) {
 	refused(t, func() error { _, err := Restore(s.DB, 140, leak.ID); return err }(), "secret")
 }
 
-// Restore keeps the scope in budget, as Add does.
+// Restore keeps a repo's unreviewed notes in their budget, as Add does,
+// and never drops the note it just restored for it. Confirmed notes over
+// their budget all stay, and the result says by how much.
 func TestRestoreKeepsBudget(t *testing.T) {
 	s := open(t)
+	big := func(i int) string { return strings.Repeat("x", 980) + " fact " + strconv.Itoa(i) }
 	var ids []int64
-	for i := range 6 {
-		text := strings.Repeat("x", 980) + " fact " + strconv.Itoa(i)
-		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: text}).Note.ID)
-		if i == 4 {
-			if _, err := Forget(s.DB, 105, []int64{ids[4]}, ""); err != nil {
+	for i := range 4 {
+		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: big(i), Source: FromWorker}).Note.ID)
+		if i == 2 {
+			if _, err := Forget(s.DB, 110, []int64{ids[2]}, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	res, err := Restore(s.DB, 200, ids[4])
+	// Restored at an earlier time, the copy is the least recently
+	// reinforced, so only keeping it saves it from the trim.
+	res, err := Restore(s.DB, 50, ids[2])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Archived) != 1 || res.Archived[0].ID != ids[0] {
-		t.Fatalf("restore archived %+v, want note %d", res.Archived, ids[0])
+	if len(res.Dropped) != 1 || res.Dropped[0].ID != ids[0] || get(t, s, res.Note.ID).Status != Unreviewed {
+		var got []int64
+		for _, m := range res.Dropped {
+			got = append(got, m.ID)
+		}
+		t.Fatalf("restore dropped %v, want note %d and the restored note %d kept", got, ids[0], res.Note.ID)
 	}
-	live, err := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
-	if err != nil {
+
+	for i := range 7 {
+		ids = append(ids, add(t, s, int64(200+i), Note{Scope: User, Text: big(10 + i)}).Note.ID)
+	}
+	mine := ids[len(ids)-1]
+	if _, err := Forget(s.DB, 210, []int64{mine}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if Size(live) > RepoBudget {
-		t.Fatalf("the repo takes %d bytes after restore", Size(live))
+	if res, err = Restore(s.DB, 220, mine); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Dropped) != 0 || res.Over == nil || res.Over.Scope != User || res.Over.Over() <= 0 {
+		t.Fatalf("restore over the user budget: dropped %+v, over %+v", res.Dropped, res.Over)
+	}
+	live, err := store.ListMemory(s.DB, store.MemoryFilter{Scope: User, Statuses: []string{Active}})
+	if err != nil || len(live) != 7 {
+		t.Fatalf("%d live user notes, want all 7 kept: %v", len(live), err)
+	}
+}
+
+// A note whose until holds a secret can't come back, and a worker's
+// correction names the note an aliased target was merged into.
+func TestRestoreChecksUntilAndAliases(t *testing.T) {
+	s := open(t)
+	leak := store.Memory{Scope: User, Text: "rotate keys monthly", Norm: "rotate keys monthly", Tier: Perishable,
+		Until: "token ghp_" + "abcdefghijklmnopqrstuvwxyz0123", Status: Archived, Source: FromUser,
+		ArchiveReason: "forgotten by the user"}
+	if err := store.InsertMemory(s.DB, &leak); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, func() error { _, err := Restore(s.DB, 100, leak.ID); return err }(), "until looks like it holds a secret")
+	if count(t, s) != 1 {
+		t.Fatalf("a refused restore inserted a note")
+	}
+	target := learned(t, s, 100, "a worker's fact")
+	if _, err := s.DB.Exec(`INSERT INTO memory_note_aliases (old_id, note_id) VALUES (?, ?)`, 9001, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	fix := store.Memory{Scope: Repo, Repo: repo, Text: "the fix", Norm: "the fix", Tier: Aging, Status: Archived,
+		Source: FromWorker, Corrects: 9001, ArchiveReason: "forgotten by the user"}
+	if err := store.InsertMemory(s.DB, &fix); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Restore(s.DB, 110, fix.ID)
+	if err != nil || res.Note.Corrects != target.ID {
+		t.Fatalf("restored %+v, %v; want corrects %d", res.Note, err, target.ID)
 	}
 }
 

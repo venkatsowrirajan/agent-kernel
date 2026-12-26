@@ -51,11 +51,14 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	corrects := old.Corrects
-	if corrects != 0 {
-		if c, err := store.GetMemory(q, corrects); err != nil || source != FromWorker || c.Status == Archived ||
-			c.Scope != old.Scope || c.Repo != repo || Protected(c) {
-			corrects = 0
+	var corrects int64
+	if old.Corrects != 0 && source == FromWorker {
+		c, err := store.GetMemory(q, old.Corrects) // follows a note merged since
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return res, err
+		}
+		if err == nil && c.Status != Archived && c.Scope == old.Scope && c.Repo == repo && !Protected(c) {
+			corrects = c.ID
 		}
 	}
 	norm := Normalize(text)
@@ -66,19 +69,15 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 	if same != nil {
 		return res, refuse("that text is already note #%d, so there is nothing to restore", same.ID)
 	}
-	before, err := sizes(q, old.Scope, repo)
-	if err != nil {
-		return res, err
-	}
 	m := store.Memory{Scope: old.Scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: status,
 		Source: source, LaneID: old.LaneID, Corrects: corrects, CreatedAt: now, ReinforcedAt: now}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
-	if err := checkSize(&m); err != nil {
+	if err := checkSize(q, &m); err != nil {
 		return res, err
 	}
 	res.Note = m
-	res.Archived, err = fit(q, now, m.Scope, m.Repo, []int64{m.ID}, before)
+	res.Dropped, res.Over, err = fit(q, now, m.Scope, m.Repo, []int64{m.ID})
 	return res, err
 }

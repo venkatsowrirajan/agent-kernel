@@ -626,7 +626,7 @@ func (c *Service) RestoreMemory(id int64) (string, error) {
 	m := &res.Note
 	var b strings.Builder
 	fmt.Fprintf(&b, "restored #%d as #%d in %s (%s).\n", id, m.ID, scopeTitle(m), tags(m, c.now()))
-	writeArchived(&b, res.Archived)
+	c.writeBudget(&b, res.Dropped, res.Over)
 	if m.Status == memory.Unreviewed {
 		fmt.Fprintf(&b, "It is still a worker's note, so it reaches a brief only once %s confirms it.\n", c.tool("confirm_memory"))
 		return b.String(), nil

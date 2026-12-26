@@ -134,14 +134,22 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		n.Groups = append(n.Groups, g)
 	}
 	group("Unreviewed, from workers", "unreviewed", unrev, 0)
-	group("Your notes", "you", user, memory.UserBudget)
+	env, err := memory.BudgetsFor(q, "")
+	if err != nil {
+		return nil, err
+	}
+	group("Your notes", "you", user, env.User)
 	keys := make([]string, 0, len(repos))
 	for k := range repos {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		group(k, "repo:"+k, repos[k], memory.RepoBudget)
+		b, err := memory.BudgetsFor(q, k)
+		if err != nil {
+			return nil, err
+		}
+		group(k, "repo:"+k, repos[k], b.Repo)
 	}
 	sort.SliceStable(archived, func(i, j int) bool { return archived[i].ArchivedAt > archived[j].ArchivedAt })
 	n.Archived = NoteGroup{Title: "Archived", Filter: "archived"}
@@ -240,7 +248,8 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
 		}
-		if _, err := memory.Curate(tx, now); err != nil {
+		curated, err := memory.Curate(tx, now)
+		if err != nil {
 			return err
 		}
 		m, err := store.GetMemory(tx, id)
@@ -254,7 +263,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 			stale = true
 			return refusal(fmt.Sprintf("note %d changed since you looked", id))
 		}
-		said, err = runMemory(tx, now, verb, id, text)
+		said, err = runMemory(tx, now, verb, id, text, curated)
 		return err
 	})
 	var rf refusal
@@ -276,14 +285,24 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // runMemory makes one memory call and says what it did, as the CLI's
-// replies do.
-func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string) ([]string, error) {
+// replies do, after the notes curated archived on the way in.
+func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string, curated []store.Memory) ([]string, error) {
 	var said []string
 	archived := func(ms []store.Memory) {
 		for _, m := range ms {
 			said = append(said, fmt.Sprintf("Archived note %d (%s).", m.ID, m.ArchiveReason))
 		}
 	}
+	// Only unreviewed notes are archived for a budget. Confirmed notes over
+	// theirs all stay, and the user should know.
+	budget := func(r memory.Result) {
+		archived(r.Dropped)
+		if o := r.Over; o != nil {
+			said = append(said, fmt.Sprintf("The %s is now %d bytes, %d over its %d-byte budget. Every note is kept. "+
+				"Revise notes that overlap, or forget ones that no longer hold.", o.Name(), o.Size, o.Over(), o.Budget))
+		}
+	}
+	archived(curated)
 	// A confirmed correction archives the note it names, unless that one
 	// is protected. Then both stand, and the user should know.
 	stands := func(by, wrong int64) error {
@@ -308,6 +327,7 @@ func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string) ([]str
 		for _, r := range rs {
 			said = append(said, fmt.Sprintf("Confirmed note %d.", r.Note.ID))
 			archived(r.Archived)
+			budget(r)
 			if r.Note.Corrects != 0 {
 				if err := stands(r.Note.ID, r.Note.Corrects); err != nil {
 					return nil, err
@@ -326,6 +346,7 @@ func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string) ([]str
 		}
 		said = append(said, fmt.Sprintf("Saved note %d.", res.Note.ID))
 		archived(res.Archived)
+		budget(res)
 		for _, old := range res.Archived {
 			if old.Corrects != 0 && old.ReplacedBy == res.Note.ID {
 				if err := stands(old.ID, old.Corrects); err != nil {
@@ -342,7 +363,7 @@ func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string) ([]str
 		if res.Note.Status == memory.Unreviewed {
 			said = append(said, "It's still a worker's note, so it reaches a brief only once you confirm it.")
 		}
-		archived(res.Archived)
+		budget(res)
 	}
 	return said, nil
 }

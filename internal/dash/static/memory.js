@@ -13,10 +13,11 @@
 // A background refetch replaces the notes. An open Revise box comes back
 // with its draft, selection and scroll, and with focus only if it had
 // focus. A draft whose note was archived or replaced meanwhile goes to the
-// flash, so the text isn't lost.
+// rescued drafts above the notes, which stay until you dismiss them, so its
+// text isn't lost. A box is read-only while its save is in flight.
 (function () {
   "use strict";
-  var filter = "all", said = {}, drafts = {}, busy = {}, focused = null;
+  var filter = "all", said = {}, drafts = {}, busy = {}, focused = null, rescued = [];
 
   function secret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
@@ -44,6 +45,9 @@
       var r = b.closest("tr[data-note]");
       b.disabled = !on || !!(r && busy[r.dataset.note]);
     });
+    main.querySelectorAll("tr[data-note] textarea").forEach(function (ta) {
+      ta.readOnly = !!busy[ta.closest("tr[data-note]").dataset.note];
+    });
     Object.keys(said).forEach(function (id) {
       var r = row(id);
       if (r) r.querySelector(".msg").textContent = said[id];
@@ -54,7 +58,7 @@
         if (busy[id]) return; // its own save replaced it, and the reply says so
         delete drafts[id];
         if (focused === id) focused = null;
-        flash("Note " + id + " was archived or replaced while you revised it. Your draft was:\n" + d.text);
+        rescued.push({ id: id, text: d.text });
         return;
       }
       box.hidden = false;
@@ -65,6 +69,27 @@
         ta.setSelectionRange(d.start, d.end);
       }
       ta.scrollTop = d.scroll;
+    });
+    showRescued();
+  }
+
+  // showRescued lists the rescued drafts. It rebuilds the list only when a
+  // draft joins it, so a refetch doesn't drop a selection you are copying.
+  function showRescued() {
+    var el = document.getElementById("memrescued");
+    if (!el) return;
+    var list = el.querySelector("ul");
+    el.hidden = !rescued.length;
+    if (list.children.length === rescued.length) return;
+    list.textContent = "";
+    rescued.forEach(function (d) {
+      var li = document.createElement("li"), b = document.createElement("b"), t = document.createElement("div");
+      b.textContent = "Note " + d.id + ":";
+      t.className = "draft";
+      t.textContent = d.text;
+      li.appendChild(b);
+      li.appendChild(t);
+      list.appendChild(li);
     });
   }
 
@@ -129,6 +154,11 @@
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest && ev.target.closest("button");
     var main = document.getElementById("main");
+    if (b && b.id === "memdismiss") {
+      rescued = [];
+      showRescued();
+      return;
+    }
     if (!b || b.disabled || !main || !main.contains(b)) return;
     if (b.classList.contains("chip")) {
       filter = b.dataset.filter;
