@@ -380,6 +380,13 @@ func Open(cfg Config) (*Supervisor, error) {
 		lk.Release()
 		return nil, err
 	}
+	// This leader handles the dashboard's guarded commands, version 1.
+	if err = store.SetMeta(s.DB, store.DashGuardsMeta, fmt.Sprintf("%d:%d", epoch, DashGuardsVersion)); err != nil {
+		dropFingerprint(cfg)
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
 	defaults := environmentDefaults(cfg.Adapter.Name())
 	defaults.Epoch = epoch
 	b, err := json.Marshal(defaults)
@@ -804,7 +811,7 @@ func (sv *Supervisor) auditDead(tx *sql.Tx, ev *store.Event, lead string, herr e
 
 func (sv *Supervisor) handle(ev *store.Event) (outcome, error) {
 	switch ev.Source {
-	case "captain":
+	case "captain", SourceDash:
 		return sv.handleCaptain(ev)
 	case "worker":
 		return sv.handleWorker(ev)

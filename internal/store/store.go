@@ -117,6 +117,10 @@ const LaunchDefaultsMeta = "launch_defaults"
 // ReviewOverridesMeta is the epoch of a leader that can clear reviewer overrides.
 const ReviewOverridesMeta = "review_overrides"
 
+// DashGuardsMeta is "<epoch>:<version>" of a leader that handles the
+// dashboard's guarded commands (source dash, Decision and AtMove).
+const DashGuardsMeta = "dash_guards"
+
 // BoardMeta is the user's board setting: "on" shows the board in tmux,
 // "herdr" in the user's own hc core, and "off" or absent shows none. The
 // Herdr board has a value of its own so that a supervisor from before it,

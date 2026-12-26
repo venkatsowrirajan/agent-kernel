@@ -164,6 +164,7 @@ type env struct {
 	fg                *forge
 	cfg               Config
 	sv                *Supervisor
+	nonce             int // dashSend's last nonce
 }
 
 func git(t testing.TB, dir string, args ...string) string {
