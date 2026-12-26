@@ -31,6 +31,8 @@ type Snapshot struct {
 	// Heartbeat is the recorded leader's last finished tick, nil when it
 	// recorded none. Whether that leader still runs is the leader poll's.
 	Heartbeat *supervisor.Heartbeat
+	// Admin is the leader row, the outbox and dead thread replies' leads.
+	Admin adminRead
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -71,5 +73,9 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb}, nil
+	ad, err := readAdmin(q, items)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad}, nil
 }

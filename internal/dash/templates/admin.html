@@ -1,0 +1,48 @@
+{{define "age"}}{{with .}}<span class="age" data-at="{{.At}}">{{.Text}}</span>{{end}}{{end}}
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
+<link rel="stylesheet" href="/static/admin.css">
+{{template "shell" .}}
+<main id="main" data-live>
+<div class="toolbar"><h1>Admin</h1></div>
+{{template "state" .}}
+{{with .Admin}}
+<ul class="jumps" aria-label="On this page"><li><a href="#supervisor">Supervisor</a></li><li><a href="#workers">Workers ({{len .Workers}})</a></li><li><a href="#failures">Failures ({{.Failures}})</a></li><li><a href="#outbox">Outbox ({{.Open}} not finished)</a></li></ul>
+
+<section id="supervisor"><h2>Supervisor</h2>
+<div class="card{{if .Degraded}} degraded{{end}}">
+<dl class="facts">{{range .Supervisor}}<dt>{{.Name}}</dt><dd>{{if .Warn}}<span class="warn">{{.Text}}{{template "age" .Ago}}{{.After}}</span>{{else}}{{.Text}}{{template "age" .Ago}}{{.After}}{{end}}</dd>{{end}}</dl>
+</div></section>
+
+<section id="workers"><h2>{{if .Running}}Workers{{else}}Workers, as the last supervisor recorded them{{end}} <span class="small">· {{len .Workers}} live {{if eq (len .Workers) 1}}run{{else}}runs{{end}}, {{.BusyCount}} busy</span></h2>
+{{if .Workers}}<table class="stack"><tr class="head"><th>Lane</th><th class="hide-sm">Agent</th><th class="hide-sm">Repo</th><th class="hide-sm">Age</th><th class="hide-sm">Phase</th><th>Busy · last hook</th><th>Activity</th><th>Next move</th></tr>
+{{range .Workers}}<tr class="worker"><td data-label="Lane">{{.Title}}<br><span class="lid">{{.Lane}}</span></td><td class="hide-sm">{{.Agent}}</td><td class="hide-sm">{{.Repo}}</td><td class="hide-sm">{{template "age" .Age}}</td><td class="hide-sm">{{.Phase}}</td>
+<td data-label="Busy · last hook">{{if .Idle}}<span class="warn">{{.Busy}}{{template "age" .Hook}} ago</span>{{else}}{{.Busy}}{{if .Hook}}{{template "age" .Hook}} ago{{end}}{{end}}</td>
+<td data-label="Activity">{{if .Activity}}{{.Activity}}{{else}}<span class="small">no activity yet</span>{{end}}{{if .Note}}<blockquote class="untrusted" data-who="worker's words">{{.Note}}</blockquote>{{end}}</td>
+<td data-label="Next move"><span class="who{{if eq .Owe.Who "you"}} you{{end}}">{{.Owe.Who}}</span> {{.Owe.Why}}</td></tr>
+{{end}}</table>{{else}}<p class="small">No live runs.</p>{{end}}</section>
+
+<section id="failures"><h2>Failures</h2>
+{{if .Failed}}<table class="stack"><tr class="head"><th>Failed lane</th><th class="hide-sm">Repo</th><th>Reason</th><th class="hide-sm">When</th></tr>
+{{range .Failed}}<tr class="failed"><td data-label="Failed lane">{{.Title}}<br><span class="lid">{{.Lane}}</span></td><td class="hide-sm">{{.Repo}}</td>
+<td data-label="Reason">{{with .Reason}}{{.Kernel}}{{end}}{{if .Reason.Quote}}<blockquote class="untrusted" data-who="{{.Label}}">{{.Reason.Quote}}</blockquote>{{end}}</td><td class="hide-sm">{{template "age" .Ago}} ago</td></tr>
+{{end}}</table>{{else}}<p class="small">No failed lanes.</p>{{end}}
+{{if .Dead}}<table class="stack next"><tr class="head"><th>Dead event</th><th>Lane</th><th>Error</th><th><span class="sr">Links</span></th></tr>
+{{range .Dead}}<tr class="dead" id="dead-{{.ID}}"><td data-label="Dead event">{{.ID}} · <code>{{.Type}}</code><br><span class="small">{{if .Lead}}{{.Lead}} · {{end}}{{.Attempts}} attempts · {{template "age" .Ago}} ago{{if .LaneKeepsMoving}} · the lane keeps working{{end}}</span></td>
+<td data-label="Lane">{{if .Lane}}{{.Title}}<br><span class="lid">{{.Lane}}</span>{{if .Repo}} · {{.Repo}}{{end}}{{else}}<span class="small">no lane</span>{{end}}</td>
+<td data-label="Error"><blockquote class="untrusted" data-who="error">{{.Error}}</blockquote></td><td><a class="btn" href="/#{{.Card}}">Its card</a></td></tr>
+{{end}}</table>{{else}}<p class="small">No dead events.</p>{{end}}</section>
+
+<section id="outbox"><h2>Outbox</h2>
+{{if .Outbox}}<table class="stack"><tr class="head"><th>Effect</th><th>Lane</th><th>State</th><th class="hide-sm">Result</th></tr>
+{{range .Outbox}}<tr class="effect"><td data-label="Effect">{{.Kind}}<br><span class="small">effect {{.ID}}</span></td><td data-label="Lane"><span class="lid">{{.Lane}}</span></td>
+<td data-label="State">{{if .Warn}}<span class="warn">{{.State}}{{template "age" .Ago}}{{.After}}</span>{{else}}{{.State}}{{template "age" .Ago}}{{.After}}{{end}}{{if .Dead}}<br><span class="small">its event went dead, <a href="#dead-{{.Dead}}">see {{.Dead}} under Failures</a></span>{{end}}{{if .Error}}<blockquote class="untrusted" data-who="error">{{.Error}}</blockquote>{{end}}</td>
+<td class="hide-sm">{{if .External}}<blockquote class="untrusted" data-who="from the forge">{{.External}}</blockquote>{{else}}<span class="small">{{.Result}}</span>{{end}}</td></tr>
+{{end}}</table>{{if gt .Total (len .Outbox)}}<p class="note">Showing {{len .Outbox}} of {{.Total}} effects, unfinished ones first.</p>{{end}}{{else}}<p class="small">No effects recorded.</p>{{end}}
+{{if .Notes}}<table class="stack next"><tr class="head"><th>Notification</th><th>Lane</th><th>State</th></tr>
+{{range .Notes}}<tr class="note-row"><td data-label="Notification">{{.Kind}}{{if .Title}} · {{.Title}}{{end}}</td><td data-label="Lane">{{if .Lane}}<span class="lid">{{.Lane}}</span>{{end}}</td><td data-label="State">attention recorded, delivery unknown</td></tr>
+{{end}}</table>{{end}}
+<p class="note">An effect left at intent may or may not have happened, so it never reads "failed". The supervisor doesn't record whether the notifier delivered an attention item, so each one reads "delivery unknown".</p></section>
+{{end}}
+</main>
+{{template "foot"}}
+</body></html>{{end}}

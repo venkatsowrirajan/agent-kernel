@@ -127,7 +127,7 @@ func sameView(a, b *Snapshot) bool {
 			return false
 		}
 	}
-	return reflect.DeepEqual(a.Decisions, b.Decisions)
+	return sameAdmin(a, b) && reflect.DeepEqual(a.Decisions, b.Decisions) && reflect.DeepEqual(a.Admin, b.Admin)
 }
 
 // sameBeat compares what the status strip shows of two heartbeats: the

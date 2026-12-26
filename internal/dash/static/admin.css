@@ -1,0 +1,38 @@
+/* Admin. Mobile first, like dash.css: below 861 px each table row is a
+   card, and every link is at least 44 px tall at every width. Long ids,
+   errors and quoted words wrap rather than widen the page. */
+section{margin:0 0 22px}
+h2{font-size:17px;margin:0 0 8px}
+.jumps{list-style:none;display:flex;flex-wrap:wrap;gap:0 14px;padding:0;margin:0 0 12px}
+.jumps a,a.btn,.stack .small a{display:inline-flex;align-items:center;min-height:44px}
+a.btn{padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);text-decoration:none;font-weight:600;font-size:14px;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-width:640px}
+.card.degraded{border-left:4px solid var(--md)}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
+.facts dt{color:var(--mute)}
+.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.warn{color:#7a5500}
+.note{font-size:12px;color:var(--mute)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.who{display:inline-block;background:#eceef2;color:var(--ink);border-radius:9px;padding:0 8px;font-size:12px;font-weight:600;margin-right:4px}
+.who.you{background:var(--ink);color:#fff}
+blockquote.untrusted{margin:0;padding:4px 8px;border-left:3px solid var(--unk);background:var(--quote);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;color:var(--mute)}
+code,.lid{overflow-wrap:anywhere}
+.lid{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+
+table.stack{width:100%;border-collapse:collapse;font-size:14px}
+table.next{margin-top:10px}
+.stack tr.head,.stack th{display:none}
+.stack tr{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.stack td{display:block;padding:2px 0;min-width:0;overflow-wrap:anywhere}
+.stack td[data-label]::before{content:attr(data-label);display:block;font-size:11px;color:var(--mute)}
+.stack td.hide-sm{display:none}
+
+@media (min-width:861px){
+ table.stack{table-layout:fixed;background:var(--card);border:1px solid var(--line);border-radius:10px}
+ .stack th{display:table-cell;text-align:left;font-size:12px;color:var(--mute);padding:8px;border-bottom:1px solid var(--line)}
+ .stack tr,.stack tr.head{display:table-row;border:0;padding:0;margin:0}
+ .stack td,.stack td.hide-sm{display:table-cell;padding:8px;vertical-align:top;border-bottom:1px solid var(--line)}
+ .stack td[data-label]::before{content:none}
+}
