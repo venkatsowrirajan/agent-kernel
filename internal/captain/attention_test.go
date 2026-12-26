@@ -92,6 +92,32 @@ func TestWaitAttention(t *testing.T) {
 	}
 }
 
+// While away, a wake tells the captain to act under the mandate and post
+// nothing in chat, on both wait_attention and the formatter `ak attention
+// -wait -captain` prints with, never to ask the user.
+func TestWaitAttentionAway(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home, Wait: 10 * time.Second, Poll: 20 * time.Millisecond}
+	c := connect(t, svc)
+	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "for a greeting question, pick hi"},
+		"away mode is on")
+	ask := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "ASK FIRST: add hello.txt"}))
+	away := "next: while away, act only where the mandate clearly covers an item, post nothing in chat"
+	out := c.ok("wait_attention", map[string]any{"timeout_seconds": 30}, ask+"  parked/decision", "Which greeting?",
+		"mode: away since", "Post nothing in chat on a watch wake", away)
+	if strings.Contains(out, "ask the user") {
+		t.Fatalf("an away wake says to ask the user:\n%s", out)
+	}
+
+	items, _, err := svc.WaitNew(context.Background(), 0, 10*time.Second)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("WaitNew: %d items, %v", len(items), err)
+	}
+	if out, err := svc.FormatNew(items, 0); err != nil || !strings.Contains(out, away) || strings.Contains(out, "ask the user") {
+		t.Fatalf("FormatNew while away: %v\n%s", err, out)
+	}
+}
+
 // watchCursor is the cursor in a result's watch: line, which must match
 // the one in its command.
 func watchCursor(t *testing.T, out string) int64 {

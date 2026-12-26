@@ -946,10 +946,19 @@ func (c *Service) newAttention(cursor int64) ([]supervisor.AttentionItem, int64,
 
 // FormatNew describes what a wait returned and what to do next.
 func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration) (string, error) {
+	p, err := store.GetPresence(c.S.DB)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	b.WriteString(c.modeLine())
 	for _, it := range items {
 		c.writeItem(&b, it)
+	}
+	if len(items) > 0 && p.Mode == store.Away {
+		b.WriteString("\nnext: while away, act only where the mandate clearly covers an item, post nothing in chat, " +
+			"and wait again to keep watching.\n")
+		return b.String(), nil
 	}
 	if len(items) > 0 {
 		b.WriteString("\nnext: act on each item above (ask the user where it needs them), then wait again to keep watching.\n")
@@ -962,10 +971,6 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	fmt.Fprintf(&b, "nothing new in %s.\n", waited)
 	// A lane can wait on one of these (a queued lane behind a slot whose dead
 	// event holds it), so say so rather than only "wait again".
-	p, err := store.GetPresence(c.S.DB)
-	if err != nil {
-		return "", err
-	}
 	shown, silent, budgets := 0, 0, 0
 	for _, it := range open {
 		switch {

@@ -62,7 +62,7 @@ func (c *Service) watchLine(cursor int64) string {
 	return fmt.Sprintf("watch: cursor %d. Unless a watch is already running (one watch covers all lanes), run `%s` "+
 		"as a background shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). "+
 		"It exits when something new needs the user, and that wakes your session: relay what it printed "+
-		"(while away, post nothing but your own failures), then start the command it ends with. "+
+		"(while away, post nothing but your own tool failures), then start the command it ends with. "+
 		"Exit %d means nothing new yet: start it again while lanes are busy. Exit 1 is an error "+
 		"(no supervisor, say): call needs_attention, which starts one, and run the command it gives. "+
 		"Without a background shell, call wait_attention.\n", cursor, WatchCommand(c.Home, cursor, true), ExitWaitTimeout)

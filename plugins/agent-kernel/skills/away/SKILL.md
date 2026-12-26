@@ -19,7 +19,7 @@ Then tell the user, from the tool result, what away means:
 
 - Worker questions keep their lanes parked until the user answers. The one exception is a repo whose judge config gives `worker_question` a model tier: there the kernel's judge may answer with one of the worker's own options when it's confident and the question trips none of the kernel's safety keywords. Anything else waits for the user, with the judge's draft.
 - Lanes keep running and delivering PRs while a supervisor runs. `set_mode` starts one if none is running and setup checks pass; if the result says none is running, tell the user nothing runs until one starts.
-- The supervisor's notify command (`AK_NOTIFY_CMD`), if one is set, still runs for worker questions, failures and finished work. A worker that has gone silent is held for the catch-up. Without a notify command nothing reaches the user outside this chat.
+- The supervisor's notify command (`AK_NOTIFY_CMD`), if one is set, still runs for worker questions, failures and finished work. A worker that has gone silent is held for the catch-up. Away mode posts nothing in this chat either, so without a notify command nothing reaches the user until they return. Say that plainly.
 - Coming back gives a catch-up for the whole time away.
 
 If the result says the running supervisor is an older build, tell the user that its notify command still sends silent workers until the supervisor restarts, and ask before restarting it. The agent-kernel-setup skill says how to stop a running supervisor, and the next agent-kernel call starts a new one.
