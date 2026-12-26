@@ -56,6 +56,11 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "remember that ...", "forget that", "what do you know about this repo?" | the memory tools, as the agent-kernel-memory skill says |
 | "stow", "save what we learned", "before I reset", "remember this session" | the agent-kernel-stow skill: inspect memory and todos, show a grouped proposal, save only after yes |
 | "do X after PR Y merges", "keep this for later", "what's left to do?", "that todo is done" | `add_todo` (optional `repo` and `blocker`), `list_todos`, `done_todo`; list first to avoid duplicates, never start work just because a todo is ready |
+| "run these tickets as lanes", "build the tickets" | `submit_task` for each unblocked ticket, `add_todo` for each blocked one, as Tickets below says |
+
+### Tickets
+
+The to-tickets skill writes one file per ticket under `.scratch/<slug>/issues/NN-*.md`, each with a "Blocked by" list. Each ticket is one `submit_task`, and its file's content is the task. Submit every ticket with no blockers at once. A ticket with exactly one blocker that already has a lane gets `add_todo` with `blocker` set to that lane id, and a todo text naming the ticket file (todo text is capped at 1000 bytes). It turns ready when that lane's PR merges, and then you ask the user before submitting it. A ticket with several blockers, or a blocker with no lane yet, gets a todo whose `blocker` names the blocking tickets in free text. Free text never turns ready, so check those by hand as lanes land. Don't stack a ticket on its blocker's branch through `base`. Never file tickets in an external tracker yourself. That stays with to-tickets, and only when the user chooses it.
 
 ## Workflow
 
