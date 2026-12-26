@@ -472,7 +472,9 @@ func counted(r devlane.PRReview, prAuthor string) bool {
 // raiseForge raises the decisions a read of l's open PR shows. Each has an
 // occurrence from what was seen, so the next read raises it again only if
 // something changed. CI and conflicts count only for a done or closed lane,
-// and forge reviews also for a failed one.
+// and forge reviews also for a failed one. A closed lane's green CI never
+// shows as merge advice, and its other items show only while closedReadLive
+// holds.
 func (sv *Supervisor) raiseForge(q store.Q, l *store.Lane, st *devlane.PRStatus) error {
 	s := lane.State(l.State)
 	if s != lane.Done && s != lane.Closed && s != lane.Failed {
@@ -581,7 +583,7 @@ type JudgeItem struct {
 // forgeItems works out the poller's attention items from its verdicts and
 // each PR's latest read, as dead items are worked out from events: an item
 // shows while what it's about still holds.
-func forgeItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
+func forgeItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error) {
 	vs, err := store.ForgeVerdicts(q)
 	if err != nil || len(vs) == 0 {
 		return nil, err
@@ -599,10 +601,14 @@ func forgeItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 		head string
 	}
 	reads := map[string]*read{}
+	on := map[string]bool{}
 	var items []AttentionItem
 	for _, v := range vs {
 		lv, f := byID[v.LaneID], prs[v.LaneID]
 		if lv == nil || f == nil || f.PRURL != lv.PRURL {
+			continue
+		}
+		if lv.State == string(lane.Closed) && !closedReadLive(q, &lv.Lane, f, now, on) {
 			continue
 		}
 		r := reads[v.LaneID]
@@ -622,6 +628,32 @@ func forgeItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 		}
 	}
 	return items, nil
+}
+
+// forgeStaleRead is how old, in seconds, a closed lane's PR read can be and
+// still show items. With the default read interval it's past the longest gap
+// between good reads of a PR the poller still reads, a failure backoff or a
+// rate-limit hold.
+const forgeStaleRead = 2 * forgeHoldMax
+
+// closedReadLive reports whether closed lane l's PR read f still shows its
+// items. A closed lane keeps its CI, conflict and review items while the
+// poller reads its PR. It loses them once its follow ended in a merge or a
+// close, or once nothing refreshes the read: the repo's judge.forge is off
+// (or its settings don't parse), or the last good read is older than
+// forgeStaleRead. Such a read may predate a merge by hand. on caches
+// judge.forge by repo.
+func closedReadLive(q store.Q, l *store.Lane, f *store.ForgePR, now int64, on map[string]bool) bool {
+	if l.FollowEnd == "merged" || l.FollowEnd == "closed" || now-f.ReadAt > forgeStaleRead {
+		return false
+	}
+	yes, seen := on[l.Repo]
+	if !seen {
+		rc, err := devlane.LoadRepoConfig(q, l.Repo)
+		yes = err == nil && rc.Judge != nil && rc.Judge.Forge
+		on[l.Repo] = yes
+	}
+	return yes
 }
 
 // judgeItem is verdict v's item on the latest read st, if it shows.
@@ -713,8 +745,8 @@ func judgeItem(v store.Verdict, l *store.Lane, st *devlane.PRStatus, head string
 		it.Lead = fmt.Sprintf("the PR no longer merges cleanly into %s, at the delivered head %s", l.BaseBranch,
 			short(head))
 	case v.Class == ClassCIGreen:
-		// A closed lane (cleaned up or discarded) is past merging: its read
-		// may be days old and the PR merged since, as nobody reads it now.
+		// A closed lane (cleaned up or discarded) is past merging, so it never
+		// gets merge advice.
 		if s == lane.Closed || occ != head || v.Status != store.VerdictApplied || f.failing() || conflict ||
 			f.changesAsked {
 			return nil, "", false

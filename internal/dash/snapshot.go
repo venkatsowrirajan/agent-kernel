@@ -10,8 +10,9 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// RecentClosed is how many closed lanes that can't raise attention a
-// snapshot carries, newest first. Older ones page in outside it.
+// RecentClosed is how many other closed lanes a snapshot carries, newest
+// first, beside those store.StatusLanes keeps because they may raise
+// attention. Older ones page in outside it.
 const RecentClosed = 50
 
 // deadLimit is how many recent dead events the inbox lists beside each

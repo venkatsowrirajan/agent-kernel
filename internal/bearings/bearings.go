@@ -198,9 +198,7 @@ func projectLane(q store.Q, b *Report, v *supervisor.LaneView, views []superviso
 	if it.PR, ready, err = prRead(q, l, b.Now); err != nil {
 		return false, err
 	}
-	// Cleanup and discard close a lane. Its cached read may predate a merge
-	// nobody reads now, so it never advises a merge.
-	ready = ready && lane.State(l.State) != lane.Closed
+	ready = ready && supervisor.MergeAdvisable(l)
 	r := v.Run
 	if r != nil {
 		age := max(int64(0), b.Now-r.StartedAt)

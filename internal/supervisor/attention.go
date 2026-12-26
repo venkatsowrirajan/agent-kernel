@@ -307,7 +307,7 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 			items = append(items, AttentionItem{Key: unreadKey(v), Kind: AttnUnread, Lane: v})
 		}
 	}
-	judged, err := forgeItems(q, views)
+	judged, err := forgeItems(q, views, now)
 	if err != nil {
 		return nil, 0, err
 	}

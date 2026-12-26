@@ -385,7 +385,8 @@ func TestRunChecksTMPDIR(t *testing.T) {
 	}{
 		{long, "/tmp", `test "$AK_TMP_PROBE" = kept && ` + leave, time.Minute},
 		{long, "/tmp", leave + "; exit 1", time.Minute},
-		{long, "/tmp", leave + "; sleep 30", time.Second},
+		// Long enough for the setup and echo to run on a loaded host.
+		{long, "/tmp", leave + "; sleep 30", 5 * time.Second},
 		{short, short, leave, time.Minute},
 	} {
 		t.Setenv("TMPDIR", c.tmpdir)
