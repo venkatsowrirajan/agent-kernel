@@ -383,6 +383,10 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 			b.Open = append(b.Open, bi)
 			continue
 		}
+		if it.Memory != nil {
+			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, Next: c.next(it)})
+			continue
+		}
 		v := it.Lane
 		if j := it.Judge; j != nil {
 			bi := c.briefLane(v)
@@ -700,7 +704,10 @@ func (c *Service) FormatBrief(b *Brief) string {
 		fmt.Fprintf(&w, "\n%s:\n", title)
 		for _, it := range items {
 			head := it.Lane
-			if it.Lane == "" {
+			switch {
+			case it.Kind == supervisor.AttnMemory:
+				head = "memory"
+			case it.Lane == "":
 				head = fmt.Sprintf("event %d", it.Event)
 			}
 			if it.Title != "" {

@@ -9,6 +9,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -37,6 +38,9 @@ const (
 	AttnMerged         = "merged"
 	AttnCleanupRefused = "cleanup_refused"
 	AttnPRClosed       = "pr_closed"
+	// A memory scope whose confirmed notes are over budget. The kernel keeps
+	// them and asks the captain to propose merges.
+	AttnMemory = "memory_budget"
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -53,6 +57,9 @@ type AttentionItem struct {
 	Lane  *LaneView    // for a dead event, its lane if it has one
 	Event *store.Event // the dead event
 	Judge *JudgeItem   // for a judge or merge_ready item
+	// Memory is the scope a memory_budget item is about. Such an item has no
+	// lane.
+	Memory *memory.Overage
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -62,8 +69,10 @@ func (it AttentionItem) Pushed() bool { return it.Kind != AttnPaused }
 // Held reports whether, in presence mode, the item waits for needs_attention
 // and the catch-up instead of reaching the notify command and wait_attention.
 // Away and quiet push only decisions, failures and finished work; a silent
-// worker is none of those.
-func (it AttentionItem) Held(mode string) bool { return mode != store.Present && it.Kind == AttnSilent }
+// worker and a memory scope over budget are none of those.
+func (it AttentionItem) Held(mode string) bool {
+	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory)
+}
 
 // Note is the item as the notify command and `ak attention -json` see it.
 type Note struct {
@@ -94,6 +103,10 @@ type MemoryNote struct {
 
 func (it AttentionItem) Note() Note {
 	n := Note{ID: it.ID, Kind: it.Kind}
+	if o := it.Memory; o != nil {
+		n.Text = MemoryText(o)
+		return n
+	}
 	if e := it.Event; e != nil {
 		n.Lane, n.Event, n.Text, n.WorkerWords = e.LaneID, e.ID, DeadText(e), e.LastError != ""
 		if v := it.Lane; v != nil {
@@ -161,6 +174,35 @@ func (it AttentionItem) Note() Note {
 		n.Text = v.OutcomeReason
 	}
 	return n
+}
+
+// MemoryText says which memory scope is over budget, by how much, and which
+// notes it holds. It holds ids, never note text.
+func MemoryText(o *memory.Overage) string {
+	return fmt.Sprintf("%s is %d bytes, %d over its %d-byte budget. The kernel archived nothing. Notes: %s",
+		o.Name(), o.Size, o.Over(), o.Budget, noteIDs(o.IDs))
+}
+
+// MemoryNext is what the captain does about a memory_budget item.
+const MemoryNext = "propose to the user merging overlapping or related notes into one with revise_memory, or " +
+	"dropping ones that no longer hold with forget_memory (list_memory shows their text), and make each change only " +
+	"once the user approves it. The item clears once the scope is within its budget."
+
+// memoryItems are the memory scopes whose confirmed notes are over budget.
+// The key has the scope's size, so a scope that grows again while over is
+// news again.
+func memoryItems(q store.Q, now int64) ([]AttentionItem, error) {
+	over, err := memory.Overages(q, now)
+	if err != nil {
+		return nil, err
+	}
+	var items []AttentionItem
+	for i := range over {
+		o := &over[i]
+		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s:%d", AttnMemory, o.Scope, o.Repo, o.Size),
+			Kind: AttnMemory, Memory: o})
+	}
+	return items, nil
 }
 
 // ReportHeading names what a lane's Report holds.
@@ -324,6 +366,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = prReviewItems(q, views); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = memoryItems(q, now); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)

@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"os/exec"
@@ -285,65 +284,89 @@ func TestAddDedupReinforces(t *testing.T) {
 	}
 }
 
-func TestBudgetArchivesOldestThenRefuses(t *testing.T) {
+// Over budget, the user's notes and confirmed notes are all kept and the
+// result says by how much; a repo's unreviewed notes still drop the least
+// recently reinforced to fit their own budget, and the result names them.
+func TestBudgetKeepsConfirmedDropsUnreviewed(t *testing.T) {
 	s := open(t)
 	big := func(c string) string { return strings.Repeat(c, 900) }
 	var ids []int64
-	for i, c := range []string{"a", "b", "c", "d", "e", "f"} {
-		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: big(c)}).Note.ID)
+	var res Result
+	for i := 0; i < 15; i++ {
+		res = add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: big(string(rune('a' + i)))})
+		ids = append(ids, res.Note.ID)
 	}
-	// Reinforcing the oldest keeps it; the next oldest goes instead.
-	if _, err := Reinforce(s.DB, 200, []int64{ids[0]}, repo); err != nil {
-		t.Fatal(err)
+	act, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
+	if len(act) != 15 || len(res.Archived)+len(res.Dropped) != 0 {
+		t.Fatalf("%d active, result %+v", len(act), res)
 	}
-	res := add(t, s, 300, Note{Scope: Repo, Repo: repo, Text: big("g")})
-	if len(res.Archived) != 1 || res.Archived[0].ID != ids[1] {
-		t.Fatalf("archived %+v", res.Archived)
+	if o := res.Over; o == nil || o.Budget != DefaultBudgets.Repo || o.Size != Size(act) || o.Over() <= 0 || len(o.IDs) != 15 {
+		t.Fatalf("over: %+v", res.Over)
 	}
-	if m := get(t, s, ids[1]); m.Status != Archived || !strings.Contains(m.ArchiveReason, "over budget") || m.ArchivedAt != 300 {
-		t.Fatalf("budget archive: %+v", m)
-	}
-	// Unreviewed notes have a budget of their own.
-	for _, c := range []string{"h", "i", "j"} {
-		add(t, s, 400, Note{Scope: Repo, Repo: repo, Text: big(c), Source: FromWorker})
+	// Unreviewed notes have a budget of their own, and only they are dropped.
+	var dropped []store.Memory
+	for _, c := range []string{"v", "w", "x", "y", "z"} {
+		dropped = append(dropped, add(t, s, 400, Note{Scope: Repo, Repo: repo, Text: big(c), Source: FromWorker}).Dropped...)
 	}
 	un, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Unreviewed}})
-	act, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
-	if Size(un) > UnreviewedBudget || len(un) != 2 || len(act) != 6 {
-		t.Fatalf("unreviewed %d notes %d bytes, active %d", len(un), Size(un), len(act))
+	act, _ = store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
+	if Size(un) > DefaultBudgets.Unreviewed || len(un)+len(dropped) != 5 || len(dropped) == 0 || len(act) != 15 {
+		t.Fatalf("unreviewed %d notes %d bytes, dropped %d, active %d", len(un), Size(un), len(dropped), len(act))
 	}
-
-	// Pinned notes alone filling the budget refuse, and the transaction rolls back.
-	for _, c := range []string{"p", "q", "r"} {
-		add(t, s, 500, Note{Scope: User, Text: big(c)})
+	for _, m := range dropped {
+		if m.Status != Archived || m.ArchiveReason != overBudget || m.Source != FromWorker {
+			t.Fatalf("dropped %+v", m)
+		}
 	}
-	err := s.Tx(func(tx *sql.Tx) error {
-		_, err := Add(tx, 600, Note{Scope: User, Text: big("s")})
-		return err
-	})
-	refused(t, err, "user memory is full")
-	all, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: User})
-	if len(all) != 3 {
-		t.Fatalf("refused note was kept: %d user notes", len(all))
+	// Pinned user notes over budget don't refuse the next one.
+	var r Result
+	for _, c := range []string{"p", "q", "r", "s", "t", "u", "v"} {
+		r = add(t, s, 500, Note{Scope: User, Text: big(c)})
+	}
+	all, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: User, Statuses: live})
+	if len(all) != 7 || r.Over == nil || r.Over.Scope != User || r.Over.Budget != DefaultBudgets.User {
+		t.Fatalf("%d user notes, over %+v", len(all), r.Over)
+	}
+	// Curate leaves confirmed notes over budget alone.
+	if arch, err := Curate(s.DB, 600); err != nil || len(arch) != 0 {
+		t.Fatalf("curate archived %+v %v", arch, err)
 	}
 }
 
-// Confirming several notes never archives one of them to make room for
-// another, whatever their order.
-func TestConfirmKeepsEveryID(t *testing.T) {
+// Confirming a worker's note into a full scope archives nothing confirmed,
+// whatever the order of the ids, and says the scope is over budget.
+func TestConfirmOverBudgetKeepsEveryNote(t *testing.T) {
 	s := open(t)
 	big := func(c string) string { return strings.Repeat(c, 900) }
 	var ids []int64
-	for i, c := range []string{"a", "b", "c", "d", "e", "f"} {
-		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: big(c)}).Note.ID)
+	for i := 0; i < 13; i++ {
+		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: big(string(rune('a' + i)))}).Note.ID)
 	}
 	w := add(t, s, 200, Note{Scope: Repo, Repo: repo, Text: big("w"), Source: FromWorker}).Note
 	res, err := Confirm(s.DB, 300, []int64{w.ID, ids[0]}, "")
-	if err != nil || len(res) != 2 || len(res[0].Archived) != 1 || res[0].Archived[0].ID != ids[1] {
+	if err != nil || len(res) != 2 {
 		t.Fatalf("confirm: %+v %v", res, err)
 	}
-	if get(t, s, ids[0]).Status != Active || get(t, s, w.ID).Status != Active {
-		t.Fatal("a confirmed note was archived")
+	for _, r := range res {
+		if len(r.Archived)+len(r.Dropped) != 0 || r.Over == nil || !slices.Contains(r.Over.IDs, w.ID) {
+			t.Fatalf("result %+v", r)
+		}
+	}
+	act, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
+	if len(act) != 14 {
+		t.Fatalf("%d active notes, want 14", len(act))
+	}
+	over, err := Overages(s.DB, 300)
+	if err != nil || len(over) != 1 || over[0].Repo != repo || over[0].Size != Size(act) {
+		t.Fatalf("overages %+v %v", over, err)
+	}
+	// Merging two notes into a short one brings the scope back within budget.
+	r, err := Revise(s.DB, 400, ids[:3], "Short merged note.", "", "")
+	if err != nil || r.Over != nil {
+		t.Fatalf("revise: %+v %v", r, err)
+	}
+	if over, err := Overages(s.DB, 400); err != nil || len(over) != 0 {
+		t.Fatalf("overages after merge %+v %v", over, err)
 	}
 }
 
@@ -790,10 +813,17 @@ func TestSectionCap(t *testing.T) {
 // the stale tag at day 30.
 func TestBudgetsDontGrowWithAge(t *testing.T) {
 	s := open(t)
-	for i := 0; i < 200; i++ {
-		_, err := Add(s.DB, int64(1000+i), Note{Scope: Repo, Repo: repo, Text: fmt.Sprintf("%03d %s", i, strings.Repeat("n", 100))})
+	// Fill the scope to its budget: the note that goes over is forgotten.
+	for i := 0; ; i++ {
+		r, err := Add(s.DB, int64(1000+i), Note{Scope: Repo, Repo: repo, Text: fmt.Sprintf("%03d %s", i, strings.Repeat("n", 100))})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if r.Over != nil {
+			if _, err := Forget(s.DB, int64(1000+i), []int64{r.Note.ID}, ""); err != nil {
+				t.Fatal(err)
+			}
+			break
 		}
 	}
 	live := func() int {
@@ -801,6 +831,9 @@ func TestBudgetsDontGrowWithAge(t *testing.T) {
 		return len(ms)
 	}
 	before := live()
+	if before > 100 {
+		t.Fatalf("%d notes fit the budget; the test means to fill it", before)
+	}
 	if arch, err := Curate(s.DB, 1000+31*day); err != nil || len(arch) != 0 || live() != before {
 		t.Fatalf("day 31 archived %d of %d: %v", len(arch), before, err)
 	}
@@ -810,8 +843,8 @@ func TestBudgetsDontGrowWithAge(t *testing.T) {
 	for i := range ms {
 		n += len(line(&ms[i], 1000+89*day))
 	}
-	if n > RepoBudget {
-		t.Fatalf("at day 89 the notes take %d bytes, over %d", n, RepoBudget)
+	if n > DefaultBudgets.Repo {
+		t.Fatalf("at day 89 the notes take %d bytes, over %d", n, DefaultBudgets.Repo)
 	}
 }
 
@@ -829,7 +862,7 @@ func TestTrimMeasuresBeforeArchiving(t *testing.T) {
 	// b alone is 5 bytes under budget, so the scope is over by 5 bytes less
 	// than a takes.
 	b.Text, b.ID = "", 2
-	b.Text, b.ID = strings.Repeat("b", UnreviewedBudget-5-Size([]store.Memory{b})), 0
+	b.Text, b.ID = strings.Repeat("b", DefaultBudgets.Unreviewed-5-Size([]store.Memory{b})), 0
 	if err := store.InsertMemory(s.DB, &b); err != nil {
 		t.Fatal(err)
 	}
@@ -839,13 +872,14 @@ func TestTrimMeasuresBeforeArchiving(t *testing.T) {
 	}
 }
 
-// A note that fills its budget alone is refused as too big, not blamed on
-// pinned notes.
+// A note that fills its budget alone is refused as too big. Only a small
+// budget, here set in the environment, can be filled by one note.
 func TestNoteOverBudgetAlone(t *testing.T) {
+	t.Setenv(EnvUserBudget, "1000")
 	s := open(t)
 	big := "a" + strings.Repeat("\n", 998) + "a"
 	_, err := Add(s.DB, 1, Note{Scope: User, Text: big})
-	refused(t, err, "this note takes")
+	refused(t, err, "over the 1000-byte budget")
 	// Callers roll back a refused write; a fresh store stands in for that.
 	s = open(t)
 	n := add(t, s, 1, Note{Scope: User, Text: "Short."}).Note
@@ -853,35 +887,29 @@ func TestNoteOverBudgetAlone(t *testing.T) {
 	refused(t, err, "this note takes")
 }
 
-// Budgets count notes as the brief renders them, until and tags included, so
-// every scope filled to its budget still fits in one section.
+// The brief cap has room for the largest user and repo budgets, so notes
+// within any budgets the settings allow always fit in one section, every tag
+// at its longest and a long repo key in the heading.
 func TestFullBudgetsFitSection(t *testing.T) {
-	s := open(t)
 	until := strings.Repeat("u", MaxUntil)
-	for i := 0; i < 700; i++ {
-		now := int64(1000 + i)
-		add(t, s, now, Note{Scope: User, Text: fmt.Sprintf("u%d", i), Until: until})
-		add(t, s, now, Note{Scope: Repo, Repo: repo, Text: fmt.Sprintf("r%d", i), Until: until})
-		add(t, s, now, Note{Scope: Repo, Repo: repo, Text: fmt.Sprintf("w%d", i), Until: until, Source: FromWorker,
-			LaneID: "l123456"})
-	}
-	now := int64(1000 + 6*day)
-	if _, err := Curate(s.DB, now); err != nil {
-		t.Fatal(err)
-	}
-	set, err := Load(s.DB, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		ms     []store.Memory
-		budget int
-	}{{set.User, UserBudget}, {set.Approved, RepoBudget}, {set.Unreviewed, UnreviewedBudget}} {
-		if n := Size(c.ms); n > c.budget || len(c.ms) == 0 {
-			t.Fatalf("%d notes of %d bytes, budget %d", len(c.ms), n, c.budget)
+	set := Set{Repo: strings.Repeat("r", 200)}
+	fill := func(scope string, budget int) []store.Memory {
+		var ms []store.Memory
+		for i := 0; ; i++ {
+			m := store.Memory{ID: 9_000_000_000 + int64(len(set.User)+i), Scope: scope, Status: Active, Tier: Perishable,
+				Until: until, Text: fmt.Sprintf("%s%d", scope, i)}
+			if scope == Repo {
+				m.Repo = set.Repo
+			}
+			if Size(append(ms, m)) > budget {
+				return ms
+			}
+			ms = append(ms, m)
 		}
 	}
-	got, shown, dropped := set.Section(now)
+	set.User = fill(User, MaxUserBudget)
+	set.Approved = fill(Repo, MaxRepoBudget)
+	got, shown, dropped := set.Section(0)
 	if n := len(set.User) + len(set.Approved); len(got) > MaxSection || len(dropped) != 0 || len(shown) != n {
 		t.Fatalf("section %d bytes, %d shown, %d dropped of %d", len(got), len(shown), len(dropped), n)
 	}
@@ -891,7 +919,7 @@ func TestFullBudgetsFitSection(t *testing.T) {
 // tag Add keeps and a 10-digit id.
 func TestCheckSizeBeforeAdd(t *testing.T) {
 	largest := 0
-	for nl := 360; nl < 400; nl++ {
+	for nl := 760; nl < 800; nl++ {
 		s := open(t)
 		old := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "CI is slow.", Source: FromWorker, LaneID: "l0"}).Note
 		const big = 9_999_999_000
@@ -900,7 +928,7 @@ func TestCheckSizeBeforeAdd(t *testing.T) {
 		}
 		n := Note{Scope: Repo, Repo: repo, Text: "a" + strings.Repeat("\n", nl) + "b", Until: "PR 9 lands",
 			Source: FromWorker, LaneID: "l1", Corrects: big}
-		if err := CheckSize(n); err != nil {
+		if err := CheckSize(n, DefaultBudgets.Unreviewed); err != nil {
 			continue
 		}
 		r, err := Add(s.DB, 0, n)
@@ -912,16 +940,16 @@ func TestCheckSizeBeforeAdd(t *testing.T) {
 		}
 		largest = nl
 	}
-	if largest == 0 || largest == 399 {
+	if largest == 0 || largest == 799 {
 		t.Fatalf("CheckSize's limit is outside the range tried: largest passed %d", largest)
 	}
 }
 
-// Pinned repo notes over the active budget refuse the user's next note, but
-// not a worker's, which counts against the unreviewed budget.
-func TestPinnedOverBudgetLeavesWorkerNotes(t *testing.T) {
+// Pinned repo notes over the budget refuse neither the user's next note nor
+// a worker's, which counts against the unreviewed budget.
+func TestPinnedOverBudgetTakesNewNotes(t *testing.T) {
 	s := open(t)
-	for _, c := range "pqrstuvw" {
+	for _, c := range "abcdefghijklmnop" {
 		text := strings.Repeat(string(c), 900)
 		if err := store.InsertMemory(s.DB, &store.Memory{Scope: Repo, Repo: repo, Text: text, Norm: Normalize(text),
 			Tier: Pinned, Status: Active, Source: FromUser}); err != nil {
@@ -932,19 +960,20 @@ func TestPinnedOverBudgetLeavesWorkerNotes(t *testing.T) {
 	if err != nil || w.Note.Status != Unreviewed {
 		t.Fatalf("worker note: %+v %v", w, err)
 	}
-	_, err = Add(s.DB, 1, Note{Scope: Repo, Repo: repo, Text: "Use make lint."})
-	refused(t, err, "memory for "+repo+" is full")
+	u, err := Add(s.DB, 1, Note{Scope: Repo, Repo: repo, Text: "Use make lint."})
+	if err != nil || u.Over == nil || len(u.Archived)+len(u.Dropped) != 0 {
+		t.Fatalf("user note: %+v %v", u, err)
+	}
 }
 
-// While pinned notes keep a scope over budget, a change that doesn't grow
-// them goes through, so the user can merge or shorten their way back in. A
-// note that isn't pinned can't stay there, so it is refused, not archived at
-// the next Curate.
-func TestPinnedOverBudgetAllowsShrinking(t *testing.T) {
+// While pinned notes keep a scope over budget, every change goes through and
+// archives only the notes it replaces; the result says the scope is still
+// over.
+func TestPinnedOverBudgetChanges(t *testing.T) {
 	pinned := func(t *testing.T, scope string, n int) (*store.Store, []int64) {
 		s := open(t)
 		var ids []int64
-		for _, c := range "pqrstuvw"[:n] {
+		for _, c := range "abcdefghijklmnop"[:n] {
 			text := strings.Repeat(string(c), 900)
 			m := store.Memory{Scope: scope, Text: text, Norm: Normalize(text), Tier: Pinned, Status: Active, Source: FromUser}
 			if scope == Repo {
@@ -957,79 +986,61 @@ func TestPinnedOverBudgetAllowsShrinking(t *testing.T) {
 		}
 		return s, ids
 	}
-	// Eight repo notes come to 7248 bytes against 6000, four user notes to
-	// 3624 against 3000.
+	// Sixteen repo notes come to 14496 bytes against 12000, eight user notes
+	// to 7248 against 6000.
 	for _, c := range []struct {
 		name, scope string
 		do          func(*store.Store, []int64) (Result, error)
-		live        int // live notes after, all of them pinned
+		live        int
 	}{
 		{"merge", Repo, func(s *store.Store, ids []int64) (Result, error) {
-			return Revise(s.DB, 1, ids[:2], strings.Repeat("m", 900), "", "")
-		}, 7},
-		{"shorten", Repo, func(s *store.Store, ids []int64) (Result, error) {
-			return Revise(s.DB, 1, ids[:1], "short", "", "")
-		}, 8},
-		{"confirm", Repo, func(s *store.Store, ids []int64) (Result, error) {
-			rs, err := Confirm(s.DB, 1, ids[:1], "")
+			return Revise(s.DB, 1, ids[:2], strings.Repeat("Z", 900), "", "")
+		}, 15},
+		{"grow", Repo, func(s *store.Store, ids []int64) (Result, error) {
+			return Revise(s.DB, 1, ids[:1], strings.Repeat("g", 990), "", "")
+		}, 16},
+		{"revise to aging", Repo, func(s *store.Store, ids []int64) (Result, error) {
+			return Revise(s.DB, 1, ids[:2], strings.Repeat("Z", 900), Aging, "")
+		}, 15},
+		{"confirm as aging", Repo, func(s *store.Store, ids []int64) (Result, error) {
+			rs, err := Confirm(s.DB, 1, ids[:1], Aging)
 			if err != nil {
 				return Result{}, err
 			}
 			return rs[0], nil
-		}, 8},
+		}, 16},
 		{"restate", Repo, func(s *store.Store, _ []int64) (Result, error) {
-			return Add(s.DB, 1, Note{Scope: Repo, Repo: repo, Text: strings.Repeat("p", 900)})
-		}, 8},
+			return Add(s.DB, 1, Note{Scope: Repo, Repo: repo, Text: strings.Repeat("a", 900)})
+		}, 16},
+		{"new note", Repo, func(s *store.Store, _ []int64) (Result, error) {
+			return Add(s.DB, 1, Note{Scope: Repo, Repo: repo, Text: "Use make lint."})
+		}, 17},
 		{"user merge", User, func(s *store.Store, ids []int64) (Result, error) {
-			return Revise(s.DB, 1, ids[:2], strings.Repeat("m", 900), "", "")
-		}, 3},
+			return Revise(s.DB, 1, ids[:2], strings.Repeat("Z", 900), "", "")
+		}, 7},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, ids := pinned(t, c.scope, map[string]int{Repo: 8, User: 4}[c.scope])
+			s, ids := pinned(t, c.scope, map[string]int{Repo: 16, User: 8}[c.scope])
 			r, err := c.do(s, ids)
 			if err != nil {
 				t.Fatal(err)
 			}
 			ms, _ := store.ListMemory(s.DB, store.MemoryFilter{Statuses: live})
-			if len(ms) != c.live || !slices.ContainsFunc(ms, func(m store.Memory) bool { return m.ID == r.Note.ID }) ||
-				slices.ContainsFunc(ms, func(m store.Memory) bool { return m.Tier != Pinned }) {
-				t.Fatalf("live notes after: %+v", ms)
+			if len(ms) != c.live || !slices.ContainsFunc(ms, func(m store.Memory) bool { return m.ID == r.Note.ID }) {
+				t.Fatalf("live notes after: %d", len(ms))
 			}
 			for _, a := range r.Archived {
 				if !strings.HasPrefix(a.ArchiveReason, "replaced by") {
 					t.Fatalf("archived %+v", a)
 				}
 			}
-		})
-	}
-	for _, c := range []struct {
-		name, scope, want string
-		do                func(*store.Store, []int64) error
-	}{
-		{"grow", Repo, "would make them 7338. Shorten it by 90 bytes", func(s *store.Store, ids []int64) error {
-			_, err := Revise(s.DB, 1, ids[:1], strings.Repeat("g", 990), "", "")
-			return err
-		}},
-		{"revise to aging", Repo, "isn't pinned", func(s *store.Store, ids []int64) error {
-			_, err := Revise(s.DB, 1, ids[:2], strings.Repeat("m", 900), Aging, "")
-			return err
-		}},
-		{"confirm as aging", Repo, "isn't pinned", func(s *store.Store, ids []int64) error {
-			_, err := Confirm(s.DB, 1, ids[:1], Aging)
-			return err
-		}},
-		{"user confirm as aging", User, "isn't pinned", func(s *store.Store, ids []int64) error {
-			_, err := Confirm(s.DB, 1, ids[:1], Aging)
-			return err
-		}},
-		{"new note", Repo, "isn't pinned", func(s *store.Store, _ []int64) error {
-			_, err := Add(s.DB, 1, Note{Scope: Repo, Repo: repo, Text: "Use make lint."})
-			return err
-		}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s, ids := pinned(t, c.scope, map[string]int{Repo: 8, User: 4}[c.scope])
-			refused(t, c.do(s, ids), c.want)
+			if r.Over == nil || len(r.Dropped) != 0 {
+				t.Fatalf("result %+v", r)
+			}
+			// Curate leaves them too.
+			if arch, err := Curate(s.DB, 2); err != nil || len(arch) != 0 {
+				t.Fatalf("curate archived %+v %v", arch, err)
+			}
 		})
 	}
 }

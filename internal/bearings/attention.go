@@ -3,18 +3,27 @@ package bearings
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool) error {
+// projectCalls puts the attention items into Your call. repo, when set,
+// keeps a memory_budget item only for the user's notes or that repo's.
+func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool, repo string) error {
 	items, _, err := supervisor.AttentionFrom(q, views, b.Now, -1)
 	if err != nil {
 		return err
 	}
 	for _, a := range items {
+		if o := a.Memory; o != nil {
+			if repo == "" || o.Repo == "" || o.Repo == repo {
+				b.YourCall = append(b.YourCall, budgetItem(a))
+			}
+			continue
+		}
 		v := a.Lane
 		if v == nil || a.Kind == supervisor.AttnDead && v.State == string(lane.Closed) {
 			continue
@@ -91,4 +100,13 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 		}
 	}
 	return nil
+}
+
+// budgetItem is a memory_budget item, which has no lane: a memory scope over
+// its budget. Repo is the repo key for a repo's notes, "" for the user's.
+func budgetItem(a supervisor.AttentionItem) Item {
+	o := a.Memory
+	return Item{Repo: o.Repo, RepoURL: repoURL(o.Repo), Title: "Memory over budget", Kind: a.Kind, Text: a.Note().Text,
+		Options:        []string{"revise_memory", "forget_memory", "leave open"},
+		Recommendation: strings.ToUpper(supervisor.MemoryNext[:1]) + supervisor.MemoryNext[1:]}
 }

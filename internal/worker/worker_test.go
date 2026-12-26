@@ -531,7 +531,7 @@ func TestPropose(t *testing.T) {
 	// A note too big for the budget of unreviewed notes is refused here, not
 	// only when the supervisor saves it.
 	if _, err := Propose(s, 3, r.Token, Learning{Note: "a" + strings.Repeat("\n", 900) + "b"}); err == nil ||
-		!strings.Contains(err.Error(), "over the 2000-byte budget of memory for this repo. Shorten it.") {
+		!strings.Contains(err.Error(), "over the 4000-byte budget of memory for this repo. Shorten it.") {
 		t.Fatalf("oversized note: %v", err)
 	}
 	// A note the user rejected is refused here, keyed by the lane's origin.

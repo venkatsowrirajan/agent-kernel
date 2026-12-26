@@ -141,14 +141,14 @@ func TestMemoryCuratedAtLaunch(t *testing.T) {
 	}
 }
 
-// A worker's note that pushes the repo over budget says what it archived,
-// and a refused one leaves nothing behind.
+// A worker's note that pushes the repo's unreviewed notes over their budget
+// says which it dropped, and a refused one leaves nothing behind.
 func TestRememberBudget(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	key, _ := memory.RepoKey(e.repo)
 	big := func(c string) string { return strings.Repeat(c, 900) }
-	for _, c := range []string{"a", "b"} {
+	for _, c := range []string{"a", "b", "c", "d"} {
 		if _, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Repo, Repo: key, Text: big(c),
 			Source: memory.FromWorker}); err != nil {
 			t.Fatal(err)
@@ -166,13 +166,13 @@ func TestRememberBudget(t *testing.T) {
 		audit, _ := store.AuditLog(e.sv.S.DB, id, 100)
 		return audit[0].Action + " " + audit[0].Detail
 	}
-	if got := remember(big("c")); !strings.HasPrefix(got, "memory_noted archived #1 over budget, #3") {
+	if got := remember(big("e")); got != "memory_noted #5, dropped unreviewed #1 to keep the repo's unreviewed notes within their budget" {
 		t.Fatalf("audit %q", got)
 	}
 
 	// Pinned unreviewed notes alone over their budget (only reachable by hand)
 	// refuse the worker's note, and its insert and archives roll back.
-	for _, c := range []string{"p", "q", "r"} {
+	for _, c := range []string{"p", "q", "r", "s", "t"} {
 		m := store.Memory{Scope: memory.Repo, Repo: key, Text: big(c), Norm: big(c), Tier: memory.Pinned,
 			Status: memory.Unreviewed, Source: memory.FromWorker, LaneID: "l0", CreatedAt: 1, ReinforcedAt: 1}
 		if err := store.InsertMemory(e.sv.S.DB, &m); err != nil {
@@ -180,7 +180,7 @@ func TestRememberBudget(t *testing.T) {
 		}
 	}
 	before, _ := store.ListMemory(e.sv.S.DB, store.MemoryFilter{})
-	if got := remember(big("d")); !strings.HasPrefix(got, "memory_refused memory for "+key+" is full") {
+	if got := remember(big("f")); !strings.HasPrefix(got, "memory_refused the unreviewed notes for "+key) {
 		t.Fatalf("audit %q", got)
 	}
 	after, _ := store.ListMemory(e.sv.S.DB, store.MemoryFilter{})
@@ -270,8 +270,8 @@ func TestLaunchAuditNamesDroppedNotes(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	// Pinned notes kept over the budget, as the user may.
-	for i := 0; i < 20; i++ {
-		text := strings.Repeat(string(rune('a'+i)), 900)
+	for i := 0; i < 40; i++ {
+		text := strings.Repeat(string(rune('A'+i)), 900)
 		if err := store.InsertMemory(e.sv.S.DB, &store.Memory{Scope: memory.User, Text: text, Norm: memory.Normalize(text),
 			Tier: memory.Pinned, Status: memory.Active, Source: memory.FromUser}); err != nil {
 			t.Fatal(err)
@@ -283,21 +283,21 @@ func TestLaunchAuditNamesDroppedNotes(t *testing.T) {
 	audit, _ := store.AuditLog(e.sv.S.DB, id, 100)
 	d := auditDetail(audit, "launch")
 	shown, dropped, ok := strings.Cut(d, " notes did not fit in the brief: ")
-	if !ok || !strings.Contains(shown, ", memory #1 #2 ") || strings.Contains(shown, "#20") || !strings.HasSuffix(dropped, " #20") {
+	if !ok || !strings.Contains(shown, ", memory #1 #2 ") || strings.Contains(shown, "#40") || !strings.HasSuffix(dropped, " #40") {
 		t.Fatalf("launch detail %q", d)
 	}
 	// A note the brief dropped doesn't count as used.
 	r := e.launches(1)
 	e.clk.Add(86400)
 	e.commit(r, "hello.txt")
-	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added", MemoryUsed: []int64{1, 20}})
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added", MemoryUsed: []int64{1, 40}})
 	e.tick()
 	e.want(id, "done")
-	if m, _ := store.GetMemory(e.sv.S.DB, 20); m.Reinforced != 0 {
+	if m, _ := store.GetMemory(e.sv.S.DB, 40); m.Reinforced != 0 {
 		t.Fatalf("dropped note reinforced: %+v", m)
 	}
 	audit, _ = store.AuditLog(e.sv.S.DB, id, 100)
-	if d := auditDetail(audit, "memory_used"); d != "#1; ignored #20: not in its brief" {
+	if d := auditDetail(audit, "memory_used"); d != "#1; ignored #40: not in its brief" {
 		t.Fatalf("memory_used %q", d)
 	}
 }

@@ -56,6 +56,9 @@ type Decision struct {
 	DecisionID int64  // the open question's id
 	AtMove     int64  // store.LastMove when the snapshot was taken
 	NoteHash   string // a memory card's note text, status and tier, hashed
+	// MemoryRepo is the repo key a memory_budget card is about, "" for the
+	// user's notes.
+	MemoryRepo string
 }
 
 // Option is one choice on a card.
@@ -269,6 +272,10 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Question = Text{Kernel: supervisor.DeadLead(e), Quote: e.LastError, Who: ByError}
 		d.Options = []Option{redrive(e)}
 		head = Bar{Unknown, "nothing says whether a redrive will succeed"}
+	case it.Memory != nil:
+		// Merging notes takes the user's approval in chat, so the card only reports.
+		d.Question = kernel(it.Note().Text)
+		d.MemoryRepo, d.ReadOnly = it.Memory.Repo, true
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err

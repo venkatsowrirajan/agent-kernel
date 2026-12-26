@@ -331,14 +331,21 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 	case lane.KindJudge:
 		return 0, errors.New("you are judging, and a judge saves no notes")
 	}
+	// Without a key the supervisor refuses the note anyway.
+	key, keyErr := memory.LaneKey(s.DB, l)
+	budgets := memory.EnvBudgets()
+	if keyErr == nil {
+		if budgets, err = memory.BudgetsFor(s.DB, key); err != nil {
+			return 0, err
+		}
+	}
 	// The supervisor checks again when it saves the note; this tells the
 	// worker now. The repo key only names the budget in the refusal.
 	if err := memory.CheckSize(memory.Note{Scope: memory.Repo, Repo: "this repo", Text: text, Until: n.Until, Source: memory.FromWorker,
-		LaneID: l.ID, Corrects: n.Corrects}); err != nil {
+		LaneID: l.ID, Corrects: n.Corrects}, budgets.Unreviewed); err != nil {
 		return 0, err
 	}
-	// Without a key the supervisor refuses the note anyway.
-	if key, err := memory.LaneKey(s.DB, l); err == nil {
+	if keyErr == nil {
 		if err := memory.Dropped(s.DB, key, text); err != nil {
 			return 0, err
 		}

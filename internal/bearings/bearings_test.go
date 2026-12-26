@@ -397,3 +397,54 @@ func TestSnapshotHeartbeat(t *testing.T) {
 		t.Fatal(Format(b))
 	}
 }
+
+// A memory scope over budget has no lane, and Your call still lists it: the
+// user's scope on any repo filter, a repo's scope only on its own.
+func TestSnapshotMemoryBudget(t *testing.T) {
+	s := fixture(t)
+	for i := 0; i < 8; i++ {
+		if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.User,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 15; i++ {
+		if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Repo, Repo: "github.com/org/notes",
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes"}); err != nil {
+		t.Fatal(err)
+	}
+	budgets := func(o Options) []Item {
+		t.Helper()
+		b, err := Snapshot(s, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []Item
+		for _, it := range b.YourCall {
+			if it.Kind == "memory_budget" {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	all := budgets(Options{Now: clock})
+	if len(all) != 2 || all[0].Repo != "" || all[1].Repo != "github.com/org/notes" ||
+		all[1].RepoURL != "https://github.com/org/notes" ||
+		!strings.Contains(all[0].Text, "user memory is ") || !strings.Contains(all[0].Text, "over its 6000-byte budget") ||
+		len(all[0].Options) != 3 || all[0].Options[0] != "revise_memory" || !strings.HasPrefix(all[0].Recommendation, "Propose") {
+		t.Fatalf("memory_budget items: %+v", all)
+	}
+	if got := budgets(Options{Now: clock, Repo: "/repo/notes"}); len(got) != 2 {
+		t.Fatalf("with the repo's filter: %+v", got)
+	}
+	if got := budgets(Options{Now: clock, Repo: "github.com/org/other"}); len(got) != 1 || got[0].Repo != "" {
+		t.Fatalf("with another repo's filter: %+v", got)
+	}
+	if out := Format(&Report{YourCall: all}); !strings.Contains(out, "Memory over budget [memory_budget]") {
+		t.Fatalf("format:\n%s", out)
+	}
+}
