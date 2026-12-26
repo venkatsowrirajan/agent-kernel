@@ -30,6 +30,7 @@ type reviewCase struct {
 	round         string // the follow round the lane is in
 	head, stable  string
 	due           bool // a read of the PR is due
+	failed        bool // the last read of the PR failed
 	reports       []store.Lane
 	want          string // kind: text, or "" for no item
 }
@@ -59,8 +60,13 @@ func reviewItems(t *testing.T, c reviewCase) []AttentionItem {
 	if c.due {
 		next = 0
 	}
+	lastError := ""
+	if c.failed {
+		lastError = "gh: HTTP 502"
+	}
 	if err := store.SaveForgePR(s.DB, &store.ForgePR{LaneID: "ldev", PRURL: reviewPR, ReadAt: 500, NextAt: next,
-		Status: `{"state":"OPEN","head":"` + c.head + `"}`, StableHead: c.stable, StableAt: 400}); err != nil {
+		Status: `{"state":"OPEN","head":"` + c.head + `"}`, StableHead: c.stable, StableAt: 400,
+		LastError: lastError}); err != nil {
 		t.Fatal(err)
 	}
 	views, err := ReadStatus(s.DB, 1000, DefaultBusyStale)
@@ -119,10 +125,28 @@ func TestPRReviewItems(t *testing.T) {
 		{name: "read due", state: "following", head: "h3", stable: "h3", due: true},
 		{name: "read due after a review", state: "following", head: "h3", stable: "h3", due: true,
 			reports: []store.Lane{rl("l1", "done", "h3", "x", 10)}},
-		{name: "latest review by update", state: "following", head: "h3", stable: "h3",
+		{name: "failed read after a review", state: "following", head: "h3", stable: "h3", failed: true,
+			reports: []store.Lane{rl("l1", "done", "h3", "x", 10)}},
+		{name: "latest review by submit, not update", state: "following", head: "h3", stable: "h3",
 			reports: []store.Lane{with(rl("lA", "closed", "h1", "x", 10), func(l *store.Lane) { l.UpdatedAt = 20 }),
 				rl("lB", "closed", "h2", "y", 11)},
-			want: "unreviewed_head: PR 7 head h3 has no review (last review at h1)"},
+			want: "unreviewed_head: PR 7 head h3 has no review (last review at h2)"},
+		{name: "latest review stored first", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{rl("lB", "closed", "h2", "y", 11), rl("lA", "closed", "h1", "x", 10)},
+			want:    "unreviewed_head: PR 7 head h3 has no review (last review at h2)"},
+		{name: "older review of the head cleaned up", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{with(rl("lA", "closed", "h3", "x", 10), func(l *store.Lane) { l.UpdatedAt = 20 }),
+				rl("lB", "done", "h3", "y", 11)},
+			want: "review_unacted: review of PR 7 at h3 finished (lane lB); act or re-review"},
+		{name: "two done reviews of the head, stored newest first", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{rl("lB", "done", "h3", "y", 11), rl("lA", "done", "h3", "x", 10)},
+			want:    "review_unacted: review of PR 7 at h3 finished (lane lB); act or re-review"},
+		{name: "queued review at an older head", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{rl("l1", "done", "h3", "x", 10), rl("l2", "queued", "h2", "", 11)},
+			want:    "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review"},
+		{name: "parked review at the head", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{rl("l1", "done", "h3", "x", 10), rl("l2", "parked", "h3", "", 11)},
+			want:    "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review"},
 		{name: "review of another PR", state: "following", head: "h3", stable: "h3",
 			reports: []store.Lane{with(rl("l1", "closed", "h3", "x", 10), func(l *store.Lane) { l.PR = 8 })},
 			want:    "unreviewed_head: PR 7 head h3 has no review (never reviewed)"},

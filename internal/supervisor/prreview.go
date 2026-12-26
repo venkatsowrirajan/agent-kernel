@@ -49,9 +49,10 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 			continue
 		}
 		st := DecodePRStatus(f.Status)
-		// A read that's due (after a fix round, say) may show a new head:
-		// the cached one could raise an item for a head already gone.
-		if st == nil || st.State != "OPEN" || st.Head == "" || f.NextAt == 0 {
+		// A read that's due (after a fix round, say) or that failed may show
+		// a new head: the cached one could raise an item for a head already
+		// gone.
+		if st == nil || st.State != "OPEN" || st.Head == "" || f.NextAt == 0 || f.LastError != "" {
 			continue
 		}
 		_, _, n, err := devlane.ParsePRURL(v.PRURL)
@@ -60,18 +61,18 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 		}
 		r := prReviews(reports, &v.Lane, n, st.Head)
 		switch {
-		case r.atHead != nil:
-			// The head has a review. It needs the captain only while it sits
-			// done with no other review of the PR under way: cleanup says it
-			// was handled.
-			if lane.State(r.atHead.State) != lane.Done || r.newer {
+		case r.reviewed:
+			// The head has a review. It needs the captain only while one
+			// sits done with no other review of the PR under way: cleanup
+			// says it was handled.
+			if r.done == nil || r.newer {
 				continue
 			}
-			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s", AttnReviewUnacted, v.ID, r.atHead.ID),
+			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s", AttnReviewUnacted, v.ID, r.done.ID),
 				Kind: AttnReviewUnacted, Lane: v, Judge: &JudgeItem{
-					Verdict: store.Verdict{LaneID: v.ID, CreatedAt: r.atHead.UpdatedAt},
+					Verdict: store.Verdict{LaneID: v.ID, CreatedAt: r.done.UpdatedAt},
 					Lead: fmt.Sprintf("review of PR %d at %s finished (lane %s); act or re-review", n, sha7(st.Head),
-						r.atHead.ID)}})
+						r.done.ID)}})
 		case r.inHand || f.StableHead != st.Head:
 			// A review at this head is on its way, or the head only just
 			// moved: a fix round or rebase may push again.
@@ -91,8 +92,9 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 
 // prReview is what the report lanes on one PR say about its head.
 type prReview struct {
-	atHead *store.Lane // the latest finished review of the head
-	last   *store.Lane // the latest finished review of any head
+	reviewed bool        // a finished review is at the head
+	done     *store.Lane // the latest review of the head still done
+	last     *store.Lane // the latest finished review of any head
 	// inHand: a report lane at the head, or queued or running and yet to
 	// fetch one, hasn't finished.
 	inHand bool
@@ -101,12 +103,12 @@ type prReview struct {
 	newer bool
 }
 
-// prReviews reads reports for the ones on PR n of v's repo. A lane's StartAt
-// is set when it launches, not when it's submitted, so a head counts as
-// reviewed by any finished lane at it, and latest means last updated.
+// prReviews reads reports, oldest submitted first, for the ones on PR n of
+// v's repo. A lane's StartAt is set when it launches, not when it's
+// submitted, so a head counts as reviewed by any finished lane at it, and
+// latest means last submitted.
 func prReviews(reports []store.Lane, v *store.Lane, n int, head string) prReview {
 	var r prReview
-	later := func(a, b *store.Lane) bool { return b == nil || a.UpdatedAt >= b.UpdatedAt }
 	for i := range reports {
 		l := &reports[i]
 		if l.PR != n || !sameRepo(l, v) {
@@ -117,11 +119,12 @@ func prReviews(reports []store.Lane, v *store.Lane, n int, head string) prReview
 			if l.Report == "" || l.StartAt == "" {
 				continue
 			}
-			if later(l, r.last) {
-				r.last = l
-			}
-			if l.StartAt == head && later(l, r.atHead) {
-				r.atHead = l
+			r.last = l
+			if l.StartAt == head {
+				r.reviewed = true
+				if lane.State(l.State) == lane.Done {
+					r.done = l
+				}
 			}
 		case lane.Queued, lane.Running:
 			if l.StartAt == "" || l.StartAt == head {
