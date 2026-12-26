@@ -75,6 +75,7 @@ var FingerprintSettings = []Setting{
 	{Name: "AK_REVIEW_HARNESS"}, {Name: "AK_REVIEW_MODEL"}, {Name: "AK_REVIEW_REASONING_EFFORT"},
 	{Name: "AK_REVIEW_MODELS"}, {Name: "AK_REVIEW_ROUNDS"},
 	{Name: housekeep.UnmergedEnv, Default: strconv.Itoa(housekeep.Defaults.UnmergedDays)},
+	{Name: housekeep.EventRetentionEnv, Default: strconv.Itoa(housekeep.Defaults.EventRetentionDays)},
 }
 
 func FingerprintPath(home string) string { return filepath.Join(home, "supervisor-fingerprint.json") }

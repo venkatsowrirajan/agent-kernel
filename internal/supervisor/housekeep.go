@@ -12,17 +12,44 @@ import (
 // supervisor's first tick.
 const UnmergedEvery = 60 * 60
 
+// PruneEvery is seconds between prunes of old events and timers. The first
+// prune is on the supervisor's first tick.
+const PruneEvery = 24 * 60 * 60
+
+// PruneRetry is seconds before a prune that failed is tried again.
+const PruneRetry = 60 * 60
+
 // housekeep queues the cleanup of lanes whose PR closed without merging
-// long enough ago, when a look is due.
+// long enough ago, and prunes old events and timers, each when it's due.
 func (sv *Supervisor) housekeep() error {
 	now := sv.now()
-	if now < sv.unmergedNext {
-		return nil
+	if now >= sv.unmergedNext {
+		if err := sv.queueUnmergedCleanups(now); err != nil {
+			return err
+		}
+		sv.unmergedNext = now + UnmergedEvery
 	}
-	if err := sv.queueUnmergedCleanups(now); err != nil {
+	if now >= sv.pruneNext && !sv.cfg.Keep.KeepEvents {
+		// A prune that fails is tried again in an hour. It doesn't fail the
+		// tick, since nothing else waits on it.
+		sv.pruneNext = now + PruneEvery
+		if err := sv.pruneRows(now); err != nil {
+			sv.logf("pruning old events and timers, trying again in an hour: %v", err)
+			sv.pruneNext = now + PruneRetry
+		}
+	}
+	return nil
+}
+
+// pruneRows deletes the done hook events and finished timers older than
+// Keep.EventRetentionDays that nothing reads any more (store.PruneRows).
+func (sv *Supervisor) pruneRows(now int64) error {
+	days := sv.cfg.Keep.EventRetentionDays
+	p, err := sv.S.PruneRows(now-int64(days)*24*60*60, store.PruneBatch)
+	if err != nil {
 		return err
 	}
-	sv.unmergedNext = now + UnmergedEvery
+	sv.logf("pruned %d hook events and %d timers older than %d days", p.Events, p.Timers, days)
 	return nil
 }
 

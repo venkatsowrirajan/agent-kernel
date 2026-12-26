@@ -15,3 +15,14 @@ Kernels before this gave each lane a scratch dir, `$AK_HOME/tmp/<lane>` (or `/tm
 When a followed PR merges, the kernel cleans up the lane at once. When one closes without merging, the lane stays `done` with its worktree for `AK_UNMERGED_CLEANUP_DAYS` (7, at most 3650) days. Then the kernel reads the PR again. If it's still closed, or merged after all, it runs the usual cleanup with all its guards. The landed check passes only when the worktree is clean and its HEAD is reachable from an origin ref, is in a merged PR, or its content is already on the base branch, so every commit is safe elsewhere. Files git ignores, such as build output or a local `.env`, are not checked and go with the worktree. If the PR reads open or can't be read, or a guard refuses (uncommitted changes, an unpushed commit, a branch deleted from origin), the lane stays `done` and a `cleanup_refused` item says why. Each close gets one try: following the lane again and closing the PR again starts a new grace period.
 
 On upgrade, the first supervisor tick also finds lanes whose PR closed before this change. Each one whose PR closed more than the grace period ago gets the same cleanup and guards at once, so expect a batch of cleanups or `cleanup_refused` items right after the upgrade. Set `AK_UNMERGED_CLEANUP_DAYS` higher first if you want more time.
+
+## Old events and timers
+
+Each worker hook writes an event to `ak.db`, and nothing reads it again once its run exits. Left alone, those rows grow the file by a few MB a day. So once a day, starting on its first tick, the leading supervisor deletes:
+
+- `done` events of type `hook.*` whose run has exited and that are older than `AK_EVENT_RETENTION_DAYS` (default 3, at most 3650) days.
+- Fired or cancelled timers older than that window whose run has exited or whose lane has closed, unless the event the timer fired isn't `done` yet.
+
+Pending, claimed and dead events stay, and so do the events of live runs and every event that isn't a hook's. Each table's newest row also stays whatever its age. Neither table uses AUTOINCREMENT, so deleting the newest row would let the next insert take its id, and a new timer with an old timer's id would be stamped fired without ever running. The supervisor deletes at most 2,000 rows per transaction, so other writers never wait long, and logs one line with the counts. A prune that fails is logged and tried again an hour later, and the rest of the tick goes on. Until a row is pruned, `ak events` still lists it. Set `AK_EVENT_RETENTION_DAYS=0` to keep every row.
+
+Audit, attention, runs, effects, messages and lanes are never pruned. The kernel doesn't VACUUM either, so `ak.db` doesn't shrink after a prune. SQLite reuses the freed pages, so the file stops growing at that pace instead.

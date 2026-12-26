@@ -3,11 +3,14 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -21,12 +24,30 @@ type notificationForge struct {
 	cursors       []notificationState
 	err           error
 	gh            *devlane.GH
+	dirs          []string // the repo dir of each read
+	// login, when set, answers Login in place of the follow forge.
+	login  func(ctx context.Context) (string, error)
+	logins int
+}
+
+func (f *notificationForge) Login(ctx context.Context, dir, host string) (string, error) {
+	f.nmu.Lock()
+	login := f.login
+	if login != nil {
+		f.logins++
+	}
+	f.nmu.Unlock()
+	if login == nil {
+		return f.threadForge.Login(ctx, dir, host)
+	}
+	return login(ctx)
 }
 
 func (f *notificationForge) Notifications(ctx context.Context, dir, host, etag, since string) (devlane.PRNotifications, error) {
 	f.nmu.Lock()
 	defer f.nmu.Unlock()
 	f.cursors = append(f.cursors, notificationState{ETag: etag, Since: since})
+	f.dirs = append(f.dirs, dir)
 	if f.gh != nil {
 		return f.gh.Notifications(ctx, dir, host, etag, since)
 	}
@@ -36,6 +57,9 @@ func (f *notificationForge) Notifications(ctx context.Context, dir, host, etag, 
 func (e *env) notificationTick() {
 	e.t.Helper()
 	e.tick()
+	for _, j := range e.sv.loginJobs {
+		<-j.done
+	}
 	for _, j := range e.sv.notificationJobs {
 		<-j.done
 	}
@@ -47,7 +71,7 @@ func TestNotificationsRespectForgeHold(t *testing.T) {
 	e, tf, l, _ := newThreadEnv(t)
 	f := &notificationForge{threadForge: tf, notifications: devlane.PRNotifications{ETag: "completed"}}
 	e.sv.cfg.Forge, e.cfg.Forge = f, f
-	key, _, err := notificationKey(e.sv.S.DB, l)
+	key, _, _, err := e.sv.notificationKey(l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +113,7 @@ func TestNotificationErrorsSetSharedForgeHold(t *testing.T) {
 				f.err = devlane.ErrRateLimited
 			}
 			e.sv.cfg.Forge, e.cfg.Forge = f, f
-			key, _, err := notificationKey(e.sv.S.DB, l)
+			key, _, _, err := e.sv.notificationKey(l)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +152,7 @@ func TestNotificationSuccessKeepsForgeBackoff(t *testing.T) {
 	e, tf, l, _ := newThreadEnv(t)
 	f := &notificationForge{threadForge: tf, notifications: devlane.PRNotifications{ETag: "unchanged"}}
 	e.sv.cfg.Forge, e.cfg.Forge = f, f
-	key, _, err := notificationKey(e.sv.S.DB, l)
+	key, _, _, err := e.sv.notificationKey(l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +292,7 @@ func TestNotificationsFullOldPageDoesNotDirtyOwnedPR(t *testing.T) {
 	}
 	f := &notificationForge{threadForge: tf, gh: &devlane.GH{Bin: bin}}
 	e.sv.cfg.Forge = f
-	key, _, err := notificationKey(e.sv.S.DB, l)
+	key, _, _, err := e.sv.notificationKey(l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +318,7 @@ func TestNotificationsSkipUnchangedAndSweep(t *testing.T) {
 	}}
 	e.sv.cfg.Forge = f
 	e.cfg.Forge = f
-	key, _, err := notificationKey(e.sv.S.DB, l)
+	key, _, _, err := e.sv.notificationKey(l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,5 +382,203 @@ func TestNotificationsSkipUnchangedAndSweep(t *testing.T) {
 	state, err := readNotificationState(e.sv.S.DB, key)
 	if err != nil || state.ETag != "cursor-3" || state.Since != "2026-01-03T00:00:00Z" {
 		t.Fatalf("failed read advanced cursors: %+v: %v", state, err)
+	}
+}
+
+// A repo with no account reads gh's active login's feed, so it shares one
+// key and one read with a repo that names that login. A key no group uses
+// any more is deleted at the end of the sweep.
+func TestNotificationsEmptyAccountSharesActiveLogin(t *testing.T) {
+	parallelForgeTest(t)
+	e, tf, l, _ := newThreadEnv(t)
+	f := &notificationForge{threadForge: tf, notifications: devlane.PRNotifications{ETag: "shared"}}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	if got := e.sv.forgeLogins["github.com\x00"]; got != "kernel-bot" {
+		t.Fatalf("the follow read cached active login %q, want kernel-bot", got)
+	}
+	// l's repo names the active login. A second lane is in a repo with no
+	// account.
+	if err := store.SetRepoAccount(e.sv.S.DB, l.Repo, "kernel-bot"); err != nil {
+		t.Fatal(err)
+	}
+	other := *l
+	// The empty-account lane is listed first, so a read from the first
+	// lane's dir would run without the named account's token.
+	other.ID, other.Repo, other.PRURL, other.CreatedAt = "lother1", t.TempDir(), "https://github.com/o/r2/pull/2", l.CreatedAt-1
+	if err := store.InsertLane(e.sv.S.DB, &other); err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := devlane.LoadRepoConfig(e.sv.S.DB, other.Repo); err != nil || rc.Account != "" {
+		t.Fatalf("second repo has account %q: %v", rc.Account, err)
+	}
+	const want = "pr_notifications:github.com:kernel-bot"
+	stale := []string{"pr_notifications:github.com:", "pr_notifications:github.com:old-account"}
+	for _, k := range stale {
+		if err := store.SetMeta(e.sv.S.DB, k, `{"ETag":"old"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, x := range []*store.Lane{l, &other} {
+		if key, _, _, err := e.sv.notificationKey(x); err != nil || key != want {
+			t.Fatalf("lane %s: key %q, want %q: %v", x.ID, key, want, err)
+		}
+	}
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.sv.notificationJobs) != 1 || e.sv.notificationJobs[want] == nil {
+		t.Fatalf("notification reads started under %v, want one under %s", slices.Collect(maps.Keys(e.sv.notificationJobs)), want)
+	}
+	<-e.sv.notificationJobs[want].done
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	f.nmu.Lock()
+	reads := len(f.cursors)
+	f.nmu.Unlock()
+	if reads != 1 {
+		t.Fatalf("the feed was read %d times, want once", reads)
+	}
+	if f.dirs[0] != l.Repo {
+		t.Fatalf("the feed was read in %s, want %s, whose repo names the account", f.dirs[0], l.Repo)
+	}
+	keys, err := store.MetaKeys(e.sv.S.DB, "pr_notifications:")
+	if err != nil || !slices.Equal(keys, []string{want}) {
+		t.Fatalf("notification keys %v, want only %s: %v", keys, want, err)
+	}
+	// After a restart the active login isn't known until it's read again.
+	// With both repos on gh's active login, no lane has the shared key
+	// meanwhile. It stays anyway, and the read puts both lanes back on it.
+	if err := store.SetRepoAccount(e.sv.S.DB, l.Repo, ""); err != nil {
+		t.Fatal(err)
+	}
+	delete(e.sv.forgeLogins, "github.com\x00")
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := store.MetaKeys(e.sv.S.DB, "pr_notifications:"); err != nil || !slices.Equal(keys, []string{want}) {
+		t.Fatalf("waiting on the login dropped keys: %v: %v", keys, err)
+	}
+	j := e.sv.loginJobs["github.com"]
+	if j == nil {
+		t.Fatal("no login read started")
+	}
+	<-j.done
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []*store.Lane{l, &other} {
+		if key, _, _, err := e.sv.notificationKey(x); err != nil || key != want {
+			t.Fatalf("lane %s after the login read: key %q, want %q: %v", x.ID, key, want, err)
+		}
+	}
+}
+
+// loginEnv is a followed lane in a repo with no account, with gh's active
+// login not yet known, and a forge whose Login is login.
+func loginEnv(t *testing.T, login func(ctx context.Context) (string, error)) (*env, *notificationForge) {
+	t.Helper()
+	parallelForgeTest(t)
+	e, tf, _, _ := newThreadEnv(t)
+	f := &notificationForge{threadForge: tf, notifications: devlane.PRNotifications{ETag: "e"}, login: login}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	delete(e.sv.forgeLogins, "github.com\x00")
+	return e, f
+}
+
+// pollLogin polls, waits for the login read it started, and polls again to
+// take its result.
+func (e *env) pollLogin() {
+	e.t.Helper()
+	if err := e.sv.pollNotifications(); err != nil {
+		e.t.Fatal(err)
+	}
+	j := e.sv.loginJobs["github.com"]
+	if j == nil {
+		e.t.Fatal("no login read started")
+	}
+	<-j.done
+	if err := e.sv.pollNotifications(); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// A login read that fails is tried again only after a sweep, and its
+// lanes read no feed meanwhile. An ordinary failure leaves the forge alone.
+func TestNotificationLoginFailure(t *testing.T) {
+	e, f := loginEnv(t, func(context.Context) (string, error) { return "", errors.New("gh down") })
+	e.pollLogin()
+	if e.sv.forgeHold != 0 {
+		t.Fatal("an ordinary login failure paused the forge")
+	}
+	if len(e.sv.loginJobs) != 0 || len(e.sv.notificationJobs) != 0 {
+		t.Fatalf("read again at once: %d login, %d feed reads", len(e.sv.loginJobs), len(e.sv.notificationJobs))
+	}
+	e.clk.Add(followSweepSeconds - 1)
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.sv.loginJobs) != 0 {
+		t.Fatal("login read again within a sweep")
+	}
+	f.nmu.Lock()
+	f.login = func(context.Context) (string, error) { return "kernel-bot", nil }
+	f.nmu.Unlock()
+	e.clk.Add(1)
+	e.pollLogin()
+	if got := e.sv.forgeLogins["github.com\x00"]; got != "kernel-bot" {
+		t.Fatalf("login after the retry %q", got)
+	}
+	if e.sv.notificationJobs["pr_notifications:github.com:kernel-bot"] == nil {
+		t.Fatal("no feed read once the login was known")
+	}
+}
+
+// A rate-limited login read holds every forge read, as a PR read would.
+func TestNotificationLoginRateLimited(t *testing.T) {
+	e, _ := loginEnv(t, func(context.Context) (string, error) { return "", devlane.ErrRateLimited })
+	e.pollLogin()
+	if e.sv.forgeHold != e.clk.Now()+forgeHoldMin {
+		t.Fatalf("forge hold %d, want %d", e.sv.forgeHold, e.clk.Now()+forgeHoldMin)
+	}
+}
+
+// A login read in flight isn't started again, and stopForge cancels it and
+// waits for it to end.
+func TestNotificationLoginInFlight(t *testing.T) {
+	e, f := loginEnv(t, func(ctx context.Context) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	for range 3 {
+		if err := e.sv.pollNotifications(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := e.sv.loginJobs["github.com"]
+	if j == nil {
+		t.Fatal("no login read started")
+	}
+	// Login runs in the job's goroutine, so wait for it to have started.
+	for start := time.Now(); ; time.Sleep(time.Millisecond) {
+		f.nmu.Lock()
+		n := f.logins
+		f.nmu.Unlock()
+		if n > 0 || time.Since(start) > 5*time.Second {
+			break
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // time for a second read to start, were one started
+	f.nmu.Lock()
+	n := f.logins
+	f.nmu.Unlock()
+	if n != 1 {
+		t.Fatalf("login read %d times, want once", n)
+	}
+	e.sv.stopForge()
+	select {
+	case <-j.done:
+	default:
+		t.Fatal("stopForge returned with a login read still running")
 	}
 }

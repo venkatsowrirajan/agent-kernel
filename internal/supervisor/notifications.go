@@ -31,13 +31,38 @@ type notificationJob struct {
 	err    error
 }
 
-func notificationKey(q store.Q, l *store.Lane) (string, string, error) {
-	host, _, _, err := devlane.ParsePRURL(l.PRURL)
+// notificationPrefix starts the meta key of each account's feed cursor.
+const notificationPrefix = "pr_notifications:"
+
+// loginJob reads gh's active login on a host.
+type loginJob struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	login  string
+	err    error
+}
+
+// notificationKey is the meta key of the feed lane l's PR notifications
+// come from, its host, and whether l's repo names the account. A repo with
+// no account reads the feed of gh's active login, so it shares the key of a
+// repo that names that login. The key is "" while that login isn't known
+// yet.
+func (sv *Supervisor) notificationKey(l *store.Lane) (key, host string, named bool, err error) {
+	host, _, _, err = devlane.ParsePRURL(l.PRURL)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	rc, err := devlane.LoadRepoConfig(q, l.Repo)
-	return "pr_notifications:" + host + ":" + rc.Account, host, err
+	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
+	if err != nil {
+		return "", "", false, err
+	}
+	account := rc.Account
+	if _, ok := sv.cfg.Forge.(devlane.PRFollower); ok && account == "" {
+		if account = sv.forgeLogins[host+"\x00"]; account == "" {
+			return "", host, false, nil
+		}
+	}
+	return notificationPrefix + host + ":" + account, host, rc.Account != "", nil
 }
 
 func readNotificationState(q store.Q, key string) (notificationState, error) {
@@ -56,12 +81,18 @@ func (sv *Supervisor) pollNotifications() error {
 	if !ok {
 		return nil
 	}
+	sv.takeLogins()
 	ls, err := store.ListLanes(sv.S.DB, "")
 	if err != nil {
 		return err
 	}
 	groups := map[string][]store.Lane{}
 	hosts := map[string]string{}
+	// The repo dir each group's feed is read in. One whose repo names the
+	// account wins, so the read runs with that account's token even after
+	// gh's active login changes.
+	dirs, named := map[string]string{}, map[string]bool{}
+	unknown := map[string]string{} // a repo dir to read each unknown login with, by host
 	for _, l := range ls {
 		if !watchingFollow(&l) && l.FollowRound == "" {
 			continue
@@ -74,12 +105,19 @@ func (sv *Supervisor) pollNotifications() error {
 			}
 			continue
 		}
-		key, host, err := notificationKey(sv.S.DB, &l)
+		key, host, isNamed, err := sv.notificationKey(&l)
 		if err != nil {
 			return err
 		}
+		if key == "" {
+			unknown[host] = l.Repo
+			continue
+		}
 		groups[key] = append(groups[key], l)
 		hosts[key] = host
+		if _, ok := dirs[key]; !ok || isNamed && !named[key] {
+			dirs[key], named[key] = l.Repo, isNamed
+		}
 	}
 	if sv.notificationJobs == nil {
 		sv.notificationJobs = map[string]*notificationJob{}
@@ -127,10 +165,18 @@ func (sv *Supervisor) pollNotifications() error {
 			return err
 		}
 	}
+	// A lane waiting on its login may belong to a group with no lanes yet,
+	// so no key is dropped until every login is known.
+	if len(unknown) == 0 {
+		if err := sv.dropNotificationKeys(groups); err != nil {
+			return err
+		}
+	}
 	if sv.now() < sv.forgeHold || sv.runCtx().Err() != nil {
 		return nil
 	}
-	for key, lanes := range groups {
+	sv.startLogins(unknown)
+	for key := range groups {
 		if len(sv.notificationJobs) >= forgeParallel {
 			break
 		}
@@ -147,12 +193,81 @@ func (sv *Supervisor) pollNotifications() error {
 		ctx, cancel := context.WithTimeout(sv.runCtx(), 10*time.Second)
 		j := &notificationJob{cancel: cancel, done: make(chan struct{}), state: state}
 		sv.notificationJobs[key] = j
-		dir, host := lanes[0].Repo, hosts[key]
+		dir, host := dirs[key], hosts[key]
 		go func() {
 			defer close(j.done)
 			defer cancel()
 			j.result, j.err = reader.Notifications(ctx, dir, host, state.ETag, state.Since)
 		}()
+	}
+	return nil
+}
+
+// startLogins reads gh's active login on each host in unknown, with the
+// repo dir it maps to, unless a read is already running there or failed
+// within the last sweep.
+func (sv *Supervisor) startLogins(unknown map[string]string) {
+	f, ok := sv.cfg.Forge.(devlane.PRFollower)
+	if !ok {
+		return
+	}
+	if sv.loginJobs == nil {
+		sv.loginJobs = map[string]*loginJob{}
+	}
+	for host, dir := range unknown {
+		if sv.loginJobs[host] != nil || sv.now() < sv.forgeSkip["login:"+host] {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(sv.runCtx(), 10*time.Second)
+		j := &loginJob{cancel: cancel, done: make(chan struct{})}
+		sv.loginJobs[host] = j
+		go func() {
+			defer close(j.done)
+			defer cancel()
+			j.login, j.err = f.Login(ctx, dir, host)
+		}()
+	}
+}
+
+// takeLogins caches the logins that startLogins' reads found. One that
+// fails is read again after a sweep. Until a read succeeds, its repos'
+// lanes get no dirty marks, only the sweep's full PR reads.
+func (sv *Supervisor) takeLogins() {
+	for host, j := range sv.loginJobs {
+		select {
+		case <-j.done:
+		default:
+			continue
+		}
+		delete(sv.loginJobs, host)
+		if j.err != nil {
+			if errors.Is(j.err, devlane.ErrRateLimited) {
+				sv.forgeResult(j.err)
+			}
+			sv.logf("reading gh's login on %s for PR notifications: %v", host, j.err)
+			sv.forgeSkip["login:"+host] = sv.now() + followSweepSeconds
+			continue
+		}
+		sv.forgeLogins[host+"\x00"] = j.login
+	}
+}
+
+// dropNotificationKeys deletes each feed cursor that no group in groups
+// uses, such as the key a repo had before its account changed. A read
+// still in flight for such a key writes it back when it ends, and the
+// sweep that takes that read's result drops it again.
+func (sv *Supervisor) dropNotificationKeys(groups map[string][]store.Lane) error {
+	keys, err := store.MetaKeys(sv.S.DB, notificationPrefix)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if groups[key] != nil {
+			continue
+		}
+		if err := store.ClearMeta(sv.S.DB, key); err != nil {
+			return err
+		}
 	}
 	return nil
 }
