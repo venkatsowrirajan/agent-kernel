@@ -1,24 +1,35 @@
 // v2 mocks. A separate file, since the real page's CSP allows no inline script.
 // Cards open and close as <details>, so this file isn't needed for that.
 (function () {
-  // Mock only: ?theme=dark or ?theme=light forces a theme for screenshots.
-  // The real page follows prefers-color-scheme and has no switch.
+  // Mock only, for screenshots and the font choice:
+  //   ?theme=dark or ?theme=light forces a theme. The real page follows
+  //   prefers-color-scheme and has no switch.
+  //   ?font=b swaps in the second font pairing from fonts.html.
   var q = new URLSearchParams(location.search);
+  var root = document.documentElement;
   var t = q.get('theme');
-  if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+  if (t === 'dark' || t === 'light') root.setAttribute('data-theme', t);
+  if (q.get('font') === 'b') root.setAttribute('data-font', 'b');
+
+  // A malformed hash such as "#%E0" makes decodeURIComponent throw, so fall
+  // back to the raw text, which simply matches no card.
+  function idFrom(hash) {
+    var raw = hash.replace(/^#/, '');
+    try { return decodeURIComponent(raw); } catch (e) { return raw; }
+  }
+  function openCard(id) {
+    var el = id && document.getElementById(id);
+    var d = el && el.querySelector('details');
+    if (d) d.open = true;
+  }
 
   document.addEventListener('DOMContentLoaded', function () {
     // The card an address's anchor names opens.
-    function fromHash() {
-      var el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
-      var d = el && el.querySelector('details');
-      if (d) d.open = true;
-    }
+    function fromHash() { openCard(idFrom(location.hash)); }
     fromHash();
-    // Mock only: ?open=<card id> opens a card without scrolling, for screenshots.
-    var o = q.get('open') && document.getElementById(q.get('open'));
-    if (o && o.querySelector('details')) o.querySelector('details').open = true;
     window.addEventListener('hashchange', fromHash);
+    // Mock only: ?open=<card id> opens a card without scrolling to it.
+    openCard(q.get('open'));
 
     // Expand all and Collapse all ship hidden, so with scripts off no button does nothing.
     document.querySelectorAll('button[data-all]').forEach(function (b) {
