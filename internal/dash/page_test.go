@@ -502,3 +502,45 @@ func TestMemoryBudgetCard(t *testing.T) {
 		t.Fatal("a card shows the raw kind")
 	}
 }
+
+// A refetch swaps out every live element, so a stylesheet, style or script
+// inside one is removed and loaded again, and the page flashes unstyled
+// meanwhile. Every page body carries data-now, which a refetch reads for the
+// header's age and the clock skew.
+func TestLiveRegionsHoldNoAssets(t *testing.T) {
+	r := pageRig(t, snapOf(boardCases()))
+	open := regexp.MustCompile(`<([a-z]+)\b[^>]*\bdata-live\b[^>]*>`)
+	for _, tab := range tabs {
+		body := r.page(tab.Path)
+		if !regexp.MustCompile(`<body [^>]*data-now="\d+"`).MatchString(body) {
+			t.Errorf("%s: the body has no data-now", tab.Path)
+		}
+		for _, m := range open.FindAllStringSubmatchIndex(body, -1) {
+			name, rest := body[m[2]:m[3]], body[m[1]:]
+			inner := rest[:closeAt(rest, name)]
+			for _, tag := range []string{"<link", "<style", "<script"} {
+				if strings.Contains(inner, tag) {
+					t.Errorf("%s: a live %s holds %s, which every refetch reloads", tab.Path, body[m[0]:m[1]], tag)
+				}
+			}
+		}
+	}
+}
+
+// closeAt returns where the element named name, whose content starts s,
+// closes, counting nested elements of the same name.
+func closeAt(s, name string) int {
+	tag := regexp.MustCompile(`<(/?)` + name + `\b`)
+	depth := 1
+	for _, m := range tag.FindAllStringSubmatchIndex(s, -1) {
+		if m[3] > m[2] {
+			depth--
+		} else {
+			depth++
+		}
+		if depth == 0 {
+			return m[0]
+		}
+	}
+	return len(s)
+}

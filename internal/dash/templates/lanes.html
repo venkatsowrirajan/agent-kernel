@@ -9,10 +9,10 @@
 {{range .Serves}}<div class="serves">{{if .ReviewOf}}Review{{else}}Judge{{end}} lane <span class="lid">{{.ID}}</span> · {{.State}}</div>{{end}}
 {{with .Badge}}<a class="badge{{if not .Blocking}} quiet{{end}}" href="/#{{.Key}}">{{if eq .N 1}}1 decision{{else}}{{.N}} decisions{{end}}</a>{{end}}</div>{{end}}
 
-{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}">
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
+<link rel="stylesheet" href="/static/lanes.css">
 {{template "shell" .}}
 <main id="main" data-live class="wide">
-<link rel="stylesheet" href="/static/lanes.css">
 <div class="toolbar"><h1>Lanes</h1>
 {{with .Board}}<div class="fgroup" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span>
 <a class="chip" href="?agent={{.Agent}}"{{if not .Repo}} aria-current="true"{{end}}>All</a>
