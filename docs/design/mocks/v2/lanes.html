@@ -1,177 +1,267 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>agent-kernel · Lanes</title><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
-<body>
+<title>agent-kernel · Lanes</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;family=Nunito:wght@400;600;700&amp;family=Fira+Code:wght@400;600&amp;display=swap"><link rel="stylesheet" href="v2.css"><script src="mock.js"></script></head>
+<body class="has-rail">
+<svg class="sprite" aria-hidden="true" focusable="false"><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8"/><path d="M12 17h.01"/></symbol><symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol><symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7"/><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3-3 3 3 3"/></symbol><symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7"/><path d="M6 8.5c0 3 3 3.5 9.5 3.5"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></symbol><symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/></symbol><symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol></svg>
 <header class="top">
-  <span class="brand">agent-kernel</span>
-  <details class="live"><summary><span class="dot"></span><span class="sr">Status: live. Open for details</span></summary>
+  <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
+  <details class="live"><summary><span class="dot pulse"></span><span class="sr">Status. Open for details</span></summary>
     <ul class="panel">
-      <li><span class="dot"></span>Live · updated 3s ago</li>
-      <li><span class="dot"></span>Supervisor · last tick 2s ago</li>
-      <li class="plain">3 lanes moving</li>
+      <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count quiet">4<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">4<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
   <span class="sr" role="status"></span>
 </header>
 
 <main id="main" class="wide">
 <div class="head"><h1>Lanes</h1>
-  <details class="filters aside"><summary class="btn quiet">All repos · All agents</summary>
+  <details class="filters aside"><summary class="btn calm">All repos · All agents</summary>
     <div class="fl" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span><a class="chip" href="#" aria-current="true">All</a><a class="chip" href="#">agent-kernel</a><a class="chip" href="#">mai-data-pipelines</a><a class="chip" href="#">yolo</a></div>
     <div class="fl" role="group" aria-labelledby="f-agent"><span class="small" id="f-agent">Agent</span><a class="chip" href="#" aria-current="true">All</a><a class="chip" href="#">claude</a><a class="chip" href="#">codex</a><a class="chip" href="#">copilot</a></div>
-  </details></div>
+  </details>
+  <p class="hello">17 lanes, 6 of them moving. Two need you.</p></div>
+
+<div class="toast" role="status"><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span><p><b>Landed!</b> PR #281, Give lane checks a short private TMPDIR, merged an hour ago. Nice work.</p><span class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
 
 <div class="board">
-
-<section aria-labelledby="h-blocked"><h2 id="h-blocked">Blocked on you <span class="count">2<span class="sr"> lanes</span></span></h2>
+<section class="red" aria-labelledby="h-blocked"><h2 id="h-blocked"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>Blocked on you <span class="count ">2<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card" id="l532ed4"><details><summary>
+<article class="card red prog p2" id="l532ed4">
+  <details><summary><span class="tile red"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>
     <span class="t">Corpus Lens: rebase onto upstream ownership</span>
-    <span class="s you"><span class="who">you</span>open question</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l532ed4</dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>parked 2h</dd><dt>Next move</dt><dd>you: open question</dd><dt>PR</dt><dd><a href="#">#12119</a> open · read 2m ago</dd></dl></div></details>
-    <div class="act"><a class="btn you" href="decisions.html#question:4410">1 decision</a></div></article>
-  <article class="card" id="l1b7c35"><details><summary>
+    <span class="s"><span class="chip-s">you</span>open question</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l532ed4</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>parked 2h</dd><dt>Next move</dt><dd>you: open question</dd><dt>PR</dt><dd><a href="#">#12119</a> open · read 2m ago</dd>
+    </dl>
+  </div></details>
+  <div class="act"><a class="btn you" href="decisions.html#question:4410">1 decision</a></div>
+</article>
+<article class="card red prog p3" id="l1b7c35">
+  <details><summary><span class="tile red"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></span>
     <span class="t">Move CheckCommand out of Send</span>
-    <span class="s you"><span class="who">you</span>dead event, check result</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l1b7c35</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
-      <dt>State</dt><dd>verifying 23m</dd><dt>Next move</dt><dd>you: dead event, the check result can't be applied</dd><dt>PR</dt><dd>none yet</dd></dl></div></details>
-    <div class="act"><a class="btn you" href="decisions.html#dead:16612:1766562600">1 decision</a></div></article>
+    <span class="s"><span class="chip-s">you</span>dead event, check result</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l1b7c35</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>verifying 23m</dd><dt>Next move</dt><dd>you: dead event, the check result can't be applied</dd><dt>PR</dt><dd>none yet</dd>
+    </dl>
+  </div></details>
+  <div class="act"><a class="btn you" href="decisions.html#dead:16612:1766562600">1 decision</a></div>
+</article>
 </div></section>
 
-<section aria-labelledby="h-running"><h2 id="h-running">Running <span class="count quiet">4</span></h2>
+<section class="blue" aria-labelledby="h-running"><h2 id="h-running"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Running <span class="count calm">4<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card"><details><summary>
+<article class="card blue prog p2">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></span>
     <span class="t">Page the lane timeline by 100 rows</span>
-    <span class="s"><span class="who">kernel</span>launching</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l6ad0e1</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>running 8s</dd><dt>Next move</dt><dd>kernel: nudge or park as stale next · launching</dd></dl></div></details></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">kernel</span>launching</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l6ad0e1</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>running 8s</dd><dt>Next move</dt><dd>kernel: nudge or park as stale next · launching</dd>
+    </dl>
+  </div></details>
+</article>
+<article class="card blue prog p2">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></span>
     <span class="t">Show cost from Claude transcripts</span>
-    <span class="s"><span class="dot"></span><span class="who">worker</span>busy · hook 6s ago</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l8be401</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
-      <dt>State</dt><dd>running 24m</dd></dl></div></details></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">worker</span>busy · hook 6s ago</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l8be401</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>running 24m</dd>
+    </dl>
+  </div></details>
+</article>
+<article class="card blue prog p2">
+  <details><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span>
     <span class="t">Backfill partition stats for March</span>
-    <span class="s"><span class="who">worker</span>declared wait, 18m left</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l61c3aa</dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
-      <dt>State</dt><dd>running 1h 10m</dd></dl></div></details></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">worker</span>declared wait, 18m left</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l61c3aa</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
+      <dt>State</dt><dd>running 1h 10m</dd>
+    </dl>
+  </div></details>
+</article>
+<article class="card amber prog p2">
+  <details><summary><span class="tile amber"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></span>
     <span class="t">Trim the brief's memory section</span>
-    <span class="s warn"><span class="dot warn"></span><span class="who">kernel</span>idle 12m</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l9e0b2d</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>running 52m</dd><dt>Next move</dt><dd>kernel: nudge or park as stale next · <span class="warn">idle 12m</span></dd></dl></div></details></article>
+    <span class="s"><span class="chip-s">kernel</span>idle 12m, nudge or park next</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l9e0b2d</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>running 52m</dd><dt>Next move</dt><dd>kernel: nudge or park as stale next · <span class="warn">idle 12m</span></dd>
+    </dl>
+  </div></details>
+</article>
 </div></section>
 
-<section aria-labelledby="h-checks"><h2 id="h-checks">Checks <span class="count quiet">0</span></h2>
-<div class="list"><p class="empty">No lane here.</p></div></section>
-
-<section aria-labelledby="h-review"><h2 id="h-review">Review <span class="count quiet">1</span></h2>
+<section class="teal" aria-labelledby="h-checks"><h2 id="h-checks"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Checks <span class="count calm">0<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card"><details><summary>
+<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Nothing in checks right now.</p>
+</div></section>
+
+<section class="purple" aria-labelledby="h-review"><h2 id="h-review"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>Review <span class="count calm">1<span class="sr"> lanes</span></span></h2>
+<div class="list">
+<article class="card purple prog p4">
+  <details><summary><span class="tile purple"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></span>
     <span class="t">Split the ingest job by region</span>
-    <span class="s"><span class="who">kernel</span>waiting on the judge</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l85e2a7</dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
-      <dt>State</dt><dd>in review 6m</dd><dt>Served by</dt><dd>Judge lane lb04e61 · running 2m</dd></dl></div></details></article>
+    <span class="s"><span class="chip-s">kernel</span>waiting on the judge</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l85e2a7</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
+      <dt>State</dt><dd>in review 6m</dd><dt>Served by</dt><dd>Judge lane <span class="id">lb04e61</span> · running 2m</dd>
+    </dl>
+  </div></details>
+</article>
 </div></section>
 
-<section aria-labelledby="h-queued"><h2 id="h-queued">Queued <span class="count quiet">2</span></h2>
+<section class="grey" aria-labelledby="h-queued"><h2 id="h-queued"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Queued <span class="count calm">2<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card"><details><summary>
+<article class="card grey prog p1">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span>
     <span class="t">Accept a named tunnel host in ak dash</span>
-    <span class="s"><span class="who">kernel</span>waiting for a worker slot</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l5e09b1</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd><dt>State</dt><dd>queued 3m</dd></dl></div></details></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">kernel</span>waiting for a worker slot</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l5e09b1</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>queued 3m</dd>
+    </dl>
+  </div></details>
+</article>
+<article class="card grey prog p1">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span>
     <span class="t">Retry gh GraphQL 502s with backoff</span>
-    <span class="s"><span class="who">kernel</span>requeued after your answer</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l7d4a20</dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd><dt>State</dt><dd>queued 1m</dd></dl></div></details></article>
+    <span class="s"><span class="chip-s">kernel</span>requeued after your answer</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l7d4a20</span></dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>queued 1m</dd>
+    </dl>
+  </div></details>
+</article>
 </div></section>
 
-<section aria-labelledby="h-pr"><h2 id="h-pr">PR open <span class="count quiet">3</span></h2>
+<section class="violet" aria-labelledby="h-pr"><h2 id="h-pr"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg>PR open <span class="count calm">3<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card" id="l2bfefd"><details><summary>
+<article class="card amber prog p5" id="l2bfefd">
+  <details><summary><span class="tile amber"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg></span>
     <span class="t">Fix the flaky upload test</span>
-    <span class="s warn"><span class="dot warn"></span><span class="who">forge</span>PR read failed 25m ago</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l2bfefd</dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>following 1d</dd><dt>PR</dt><dd><a href="#">#418</a> · <span class="warn">read failed 25m ago</span></dd>
-      <dt>Next move</dt><dd>forge: waiting on the PR's CI, reviews or merge</dd></dl></div></details>
-    <div class="act"><a class="btn quiet" href="decisions.html#review:l2bfefd:9120">1 decision</a></div></article>
-  <article class="card" id="l493cdf"><details><summary>
+    <span class="s"><span class="chip-s">forge</span>PR read failed 25m ago</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l2bfefd</span></dd><dt>Repo</dt><dd>yolo</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>following 1d</dd><dt>PR</dt><dd><a href="#">#418</a> · <span class="warn">read failed 25m ago</span></dd><dt>Next move</dt><dd>forge: waiting on the PR's CI, reviews or merge</dd>
+    </dl>
+  </div></details>
+  <div class="act"><a class="btn calm" href="decisions.html#review:l2bfefd:9120">1 decision</a></div>
+</article>
+<article class="card green prog p5" id="l493cdf">
+  <details><summary><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-merge"/></svg></span>
     <span class="t">Record which captain session drives the kernel</span>
-    <span class="s"><span class="who">you</span>PR ready to merge</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l493cdf</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
-      <dt>State</dt><dd>done 12m · follow off</dd><dt>PR</dt><dd><a href="#">#279</a> open · read 1m ago</dd></dl></div></details>
-    <div class="act"><a class="btn quiet" href="decisions.html#merge_ready:731">1 decision</a></div></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">you</span>PR ready to merge</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l493cdf</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>done 12m · follow off</dd><dt>PR</dt><dd><a href="#">#279</a> open · read 1m ago</dd>
+    </dl>
+  </div></details>
+  <div class="act"><a class="btn calm" href="decisions.html#merge_ready:731">1 decision</a></div>
+</article>
+<article class="card violet prog p5">
+  <details><summary><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg></span>
     <span class="t">Name tmux sockets per home</span>
-    <span class="s"><span class="who">kernel</span>PR review running</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l8a31f0</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>following 2h</dd><dt>PR</dt><dd><a href="#">#283</a> open · read 3m ago</dd>
-      <dt>Served by</dt><dd>Review lane l7f22e8 · running 4m</dd></dl></div></details></article>
+    <span class="s"><span class="chip-s">kernel</span>PR review running</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l8a31f0</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>following 2h</dd><dt>PR</dt><dd><a href="#">#283</a> open · read 3m ago</dd><dt>Served by</dt><dd>Review lane <span class="id">l7f22e8</span> · running 4m</dd>
+    </dl>
+  </div></details>
+</article>
 </div></section>
 
-<section aria-labelledby="h-stopped"><h2 id="h-stopped">Stopped by you / cleanup <span class="count quiet">3</span></h2>
+<section class="grey" aria-labelledby="h-stopped"><h2 id="h-stopped"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg>Stopped by you / cleanup <span class="count calm">3<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card" id="l2d6e7f"><details><summary>
+<article class="card grey prog p3" id="l2d6e7f">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></span>
     <span class="t">Migrate the loader to Arrow</span>
-    <span class="s"><span class="who">you</span>retry or discard</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l2d6e7f</dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
-      <dt>State</dt><dd>failed 40m</dd><dt>Next move</dt><dd>you: the kernel stopped it, checks failed 3 times, retry or discard</dd></dl></div></details>
-    <div class="act"><a class="btn quiet" href="decisions.html#failed:l2d6e7f:8812">1 decision</a></div></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">you</span>retry or discard</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l2d6e7f</span></dd><dt>Repo</dt><dd>mai-data-pipelines</dd><dt>Agent</dt><dd>codex</dd>
+      <dt>State</dt><dd>failed 40m</dd><dt>Next move</dt><dd>you: the kernel stopped it, checks failed 3 times, retry or discard</dd>
+    </dl>
+  </div></details>
+  <div class="act"><a class="btn calm" href="decisions.html#failed:l2d6e7f:8812">1 decision</a></div>
+</article>
+<article class="card grey prog p2">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></span>
     <span class="t">Drop the legacy notifier</span>
-    <span class="s"><span class="who">you</span>you paused it</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l4f1a9c</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd><dt>State</dt><dd>paused 1d</dd></dl></div></details></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">you</span>you paused it</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l4f1a9c</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>paused 1d</dd>
+    </dl>
+  </div></details>
+</article>
+<article class="card grey prog p4">
+  <details><summary><span class="tile grey"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span>
     <span class="t">Document the board pane</span>
-    <span class="s"><span class="who">you</span>done, worktree still present</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l6b2d18</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd><dt>State</dt><dd>done 3h</dd><dt>PR</dt><dd>none</dd></dl></div></details></article>
+    <span class="s"><span class="chip-s">you</span>done, worktree still present</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l6b2d18</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>done 3h</dd><dt>PR</dt><dd>none</dd>
+    </dl>
+  </div></details>
+</article>
 </div></section>
 
-<section aria-labelledby="h-merged"><h2 id="h-merged">Merged <span class="count quiet">2</span></h2>
+<section class="green" aria-labelledby="h-merged"><h2 id="h-merged"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Merged <span class="count calm">2<span class="sr"> lanes</span></span></h2>
 <div class="list">
-  <article class="card"><details><summary>
+<article class="card green prog p6" id="l3e7c02">
+  <details><summary><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>
     <span class="t">Give lane checks a short private TMPDIR</span>
-    <span class="s"><span class="who">nobody</span>closed after the merge</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l3e7c02</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
-      <dt>State</dt><dd>closed 1h</dd><dt>PR</dt><dd><a href="#">#281</a> merged</dd></dl></div></details></article>
-  <article class="card"><details><summary>
+    <span class="s"><span class="chip-s">nobody</span>closed after the merge</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l3e7c02</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>claude</dd>
+      <dt>State</dt><dd>closed 1h</dd><dt>PR</dt><dd><a href="#">#281</a> merged</dd>
+    </dl>
+  </div></details>
+</article>
+<article class="card green prog p6">
+  <details><summary><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>
     <span class="t">Name the Herdr board's space</span>
-    <span class="s"><span class="who">you</span>done, PR read as merged</span></summary>
-    <div class="body"><dl class="kv">
-      <dt>Lane</dt><dd>l9d55b3</dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
-      <dt>State</dt><dd>done 3h · follow off</dd><dt>PR</dt><dd><a href="#">#284</a> merged · read 3h ago</dd></dl></div></details></article>
+    <span class="s"><span class="chip-s">you</span>done, PR read as merged</span></summary>
+  <div class="body">
+    <dl class="kv">
+      <dt>Lane</dt><dd><span class="id">l9d55b3</span></dd><dt>Repo</dt><dd>agent-kernel</dd><dt>Agent</dt><dd>copilot</dd>
+      <dt>State</dt><dd>done 3h · follow off</dd><dt>PR</dt><dd><a href="#">#284</a> merged · read 3h ago</dd>
+    </dl>
+  </div></details>
+</article>
 </div></section>
-
 </div>
 
 <details class="folded"><summary>Other closed and done lanes (37)</summary>
 <ul class="list rows">
-  <li><span class="muted">l0aa4c2</span><span>Retry the soak run on a busy host</span><span class="small">agent-kernel · 5h · closed, discarded</span></li>
-  <li><span class="muted">l9c3e11</span><span>Check git-lfs before checkout</span><span class="small">yolo · 1d · closed, PR closed unmerged</span></li>
-  <li><span class="muted">l47b8d0</span><span>Answer: why did the nightly race job time out?</span><span class="small">agent-kernel · 2d · done, no worktree</span></li>
-  <li><span class="muted">l12fe9a</span><span>Spike a DuckDB reader</span><span class="small">mai-data-pipelines · 4d · you cancelled it</span></li>
+  <li><span class="id muted">l0aa4c2</span><span>Retry the soak run on a busy host</span><span class="small">agent-kernel · 5h · closed, discarded</span></li>
+  <li><span class="id muted">l9c3e11</span><span>Check git-lfs before checkout</span><span class="small">yolo · 1d · closed, PR closed unmerged</span></li>
+  <li><span class="id muted">l47b8d0</span><span>Answer: why did the nightly race job time out?</span><span class="small">agent-kernel · 2d · done, no worktree</span></li>
+  <li><span class="id muted">l12fe9a</span><span>Spike a DuckDB reader</span><span class="small">mai-data-pipelines · 4d · you cancelled it</span></li>
 </ul>
 <p class="sum-note">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
 </details>
 </main>
 
+<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>
 <footer>
   <p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>
   <p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>
