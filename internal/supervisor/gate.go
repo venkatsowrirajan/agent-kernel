@@ -165,7 +165,11 @@ func (p *procResources) Read() Resources {
 	if r.Load1 >= 0 {
 		r.CPUs = float64(p.cpus())
 	}
-	if r.Quota = p.cgroupCPUs(); r.Quota > 0 {
+	// A quota above the machine's CPUs can't be used.
+	if r.Quota = p.cgroupCPUs(); r.CPUs > 0 && r.Quota > r.CPUs {
+		r.Quota = r.CPUs
+	}
+	if r.Quota > 0 {
 		r.CPUUsed = p.cpuUsed()
 	}
 	if s, ok := p.read("proc/meminfo"); ok {
@@ -247,8 +251,10 @@ func (p *procResources) cgroupCPUs() float64 {
 }
 
 // cgroupMem is the memory the cgroup can still take before memory.max:
-// the limit less what it uses, not counting the page cache it can drop
-// (inactive_file). It is -1 with no limit, or when the files can't be read.
+// the limit less what it uses, not counting file page cache the kernel can
+// drop under pressure (active_file and inactive_file, less shmem, which
+// lives in the file lists but can't be dropped). It is -1 with no limit, or
+// when the files can't be read.
 func (p *procResources) cgroupMem() int64 {
 	dir := p.cgroup()
 	if dir == "" {
@@ -270,18 +276,22 @@ func (p *procResources) cgroupMem() int64 {
 	if !ok {
 		return -1
 	}
-	inactive := int64(-1)
+	vals := map[string]int64{}
 	for line := range strings.SplitSeq(stat, "\n") {
-		if f := strings.Fields(line); len(f) == 2 && f[0] == "inactive_file" {
+		if f := strings.Fields(line); len(f) == 2 {
 			if v, err := strconv.ParseInt(f[1], 10, 64); err == nil && v >= 0 {
-				inactive = v
+				vals[f[0]] = v
 			}
 		}
 	}
-	if inactive < 0 {
+	active, ok1 := vals["active_file"]
+	inactive, ok2 := vals["inactive_file"]
+	shmem, ok3 := vals["shmem"]
+	if !ok1 || !ok2 || !ok3 {
 		return -1
 	}
-	return max(limit-max(used-inactive, 0), 0)
+	cache := max(active+inactive-shmem, 0)
+	return max(limit-max(used-cache, 0), 0)
 }
 
 // Sample reads /proc/stat's counters and the cgroup's CPU use into their

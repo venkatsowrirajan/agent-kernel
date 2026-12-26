@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -110,6 +112,9 @@ func TestGateFromEnv(t *testing.T) {
 		t.Fatalf("settings %+v", GateSettings)
 	}
 }
+
+// gb is gib as an int64, so sizes past 2 GiB fit on 32-bit platforms.
+const gb int64 = gib
 
 // putter writes fake /proc, /sys and cgroup files under a test root.
 func putter(t *testing.T, root string) func(name, body string) {
@@ -222,9 +227,9 @@ func TestCgroupResources(t *testing.T) {
 	put("proc/self/cgroup", "0::/kernel\n")
 	cg := "sys/fs/cgroup/kernel/"
 	put(cg+"cpu.max", "1500000 100000\n")
-	put(cg+"memory.max", fmt.Sprint(56*gib))
-	put(cg+"memory.current", fmt.Sprint(50*gib))
-	put(cg+"memory.stat", fmt.Sprintf("anon 1\ninactive_file %d\nactive_file 7\n", 4*gib))
+	put(cg+"memory.max", fmt.Sprint(56*gb))
+	put(cg+"memory.current", fmt.Sprint(50*gb))
+	put(cg+"memory.stat", fmt.Sprintf("anon 1\ninactive_file %d\nactive_file 0\nshmem 0\n", 4*gb))
 	at := time.Unix(1000, 0)
 	p := &procResources{root: root, dir: root, now: func() time.Time { return at }}
 	read := func() Resources { t.Helper(); return p.Read() }
@@ -285,6 +290,13 @@ func TestCgroupResources(t *testing.T) {
 	if r = use(1044, "usage_usec 4000000\n"); r.Quota != 1.5 || DefaultGate.Hold(r) != "cpu 2.0 > 1.2 of 1.5" {
 		t.Fatalf("a fractional quota: %+v %q", r, DefaultGate.Hold(r))
 	}
+	// A quota above the machine's CPUs is held to them. Only this cgroup's
+	// own cpu.max counts, not a parent's.
+	put(cg+"cpu.max", "20000000 100000\n")
+	use(1046, "usage_usec 0\n")
+	if r = use(1048, "usage_usec 160000000\n"); r.Quota != 96 || DefaultGate.Hold(r) != "cpu 80.0 > 76.8 of 96" {
+		t.Fatalf("a quota over the CPUs: %+v %q", r, DefaultGate.Hold(r))
+	}
 	// With no quota the machine's load counts, against its online CPUs.
 	put("proc/loadavg", "80.0 1 1 1/1 1\n")
 	for _, max := range []string{"max 100000", "x 100000", "0 100000", "100000 0", "100000"} {
@@ -294,20 +306,37 @@ func TestCgroupResources(t *testing.T) {
 		}
 	}
 	put("proc/loadavg", "20.0 20.0 20.0 1/1 1\n")
+	// Active page cache can be dropped too: 50 GiB in use with 41 GiB of
+	// active and 4 GiB of inactive file pages is 5 GiB used, 51 GiB of room.
+	put(cg+"memory.stat", fmt.Sprintf("active_file %d\ninactive_file %d\nshmem 0\n", 41*gb, 4*gb))
+	if r := read(); r.MemAvail != 51*gb {
+		t.Fatalf("large active_file: %+v", r)
+	}
+	// shmem sits in the file lists but can't be dropped: with 40 GiB of
+	// it, 45 GiB is in use and 11 GiB is room.
+	put(cg+"memory.stat", fmt.Sprintf("active_file %d\ninactive_file %d\nshmem %d\n", 41*gb, 4*gb, 40*gb))
+	if r := read(); r.MemAvail != 11*gb {
+		t.Fatalf("large shmem: %+v", r)
+	}
+	// shmem over the file pages leaves no cache to count.
+	put(cg+"memory.stat", fmt.Sprintf("active_file 0\ninactive_file %d\nshmem %d\n", 1*gb, 2*gb))
+	if r := read(); r.MemAvail != 6*gb {
+		t.Fatalf("shmem over cache: %+v", r)
+	}
 	// Page cache over what's in use leaves the whole limit.
-	put(cg+"memory.stat", fmt.Sprintf("inactive_file %d\n", 60*gib))
+	put(cg+"memory.stat", fmt.Sprintf("active_file 0\ninactive_file %d\nshmem 0\n", 60*gb))
 	if r := read(); r.MemAvail != 56*gib {
 		t.Fatalf("cache over use: %+v", r)
 	}
 	// Use over the limit leaves nothing.
-	put(cg+"memory.stat", "inactive_file 0\n")
-	put(cg+"memory.current", fmt.Sprint(57*gib))
+	put(cg+"memory.stat", "active_file 0\ninactive_file 0\nshmem 0\n")
+	put(cg+"memory.current", fmt.Sprint(57*gb))
 	if r := read(); r.MemAvail != 0 {
 		t.Fatalf("use over the limit: %+v", r)
 	}
 	// More room under the limit than the machine has leaves MemAvailable.
-	put(cg+"memory.max", fmt.Sprint(1024*gib))
-	put(cg+"memory.current", fmt.Sprint(1*gib))
+	put(cg+"memory.max", fmt.Sprint(1024*gb))
+	put(cg+"memory.current", fmt.Sprint(1*gb))
 	if r := read(); r.MemAvail != 268*gib {
 		t.Fatalf("a roomy limit: %+v", r)
 	}
@@ -322,6 +351,35 @@ func TestCgroupResources(t *testing.T) {
 		put(cg+name, body)
 		if r := read(); r.MemAvail != 268*gib {
 			t.Errorf("%s %q: %+v", name, body, r)
+		}
+		put(cg+name, old)
+	}
+	// Each of the three counts is needed: a missing one leaves MemAvailable.
+	put(cg+"memory.max", fmt.Sprint(56*gb))
+	put(cg+"memory.current", fmt.Sprint(50*gb))
+	full := fmt.Sprintf("active_file %d\ninactive_file %d\nshmem 0\n", 41*gb, 4*gb)
+	for _, drop := range []string{"active_file", "inactive_file", "shmem"} {
+		var lines []string
+		for _, l := range strings.Split(full, "\n") {
+			if !strings.HasPrefix(l, drop+" ") {
+				lines = append(lines, l)
+			}
+		}
+		put(cg+"memory.stat", strings.Join(lines, "\n"))
+		if r := read(); r.MemAvail != 268*gib {
+			t.Errorf("memory.stat without %s: %+v", drop, r)
+		}
+	}
+	// Missing memory.max or memory.current leaves MemAvailable too.
+	put(cg+"memory.stat", full)
+	if r := read(); r.MemAvail != 51*gb {
+		t.Fatalf("full stat: %+v", r)
+	}
+	for _, name := range []string{"memory.max", "memory.current"} {
+		old, _ := p.read(cg + name)
+		os.Remove(filepath.Join(root, cg+name))
+		if r := read(); r.MemAvail != 268*gib {
+			t.Errorf("no %s: %+v", name, r)
 		}
 		put(cg+name, old)
 	}
@@ -627,16 +685,28 @@ func TestLaunchGateSparesJudge(t *testing.T) {
 	parallelForgeTest(t)
 	e, res := gateEnvCaps(t, judgeCaps, 5, nil)
 	e.judgeTiers(map[string][]string{ClassWorkerQuestion: {"rule", "strong"}})
-	id := e.submit("task")
+	id, busy := e.submit("task"), e.submit("busy")
 	e.tick()
-	r1 := e.launches(1)
+	e.settle()
+	e.tick()
+	e.launches(2)
+	var r1 *stub.Run
+	for _, r := range e.ad.Launches() {
+		e.hook(r, adapter.HookBusy)
+		if r.Spec.LaneID == id {
+			r1 = r
+		}
+	}
 	res.set(40)
 	other := e.submit("other")
-	e.hook(r1, adapter.HookBusy)
 	e.declare(r1, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API?", Options: []string{"v1", "v2"}})
 	e.tick()
 	e.tick()
 	e.want(id, "parked/decision")
+	// busy still runs, so the judge isn't the ungated first start.
+	if l := e.want(busy, "running"); e.run(l.CurrentRunID).Phase == store.PhaseExited {
+		t.Fatal("lane busy's run ended")
+	}
 	if e.judgeRun(id+"-j1") == nil {
 		t.Fatal("the judge didn't launch on a busy host")
 	}
@@ -662,7 +732,7 @@ func TestLaunchHoldLaneWaits(t *testing.T) {
 // launch records why it left a lane queued when its last run hasn't ended.
 func TestLaunchRecordsRunWait(t *testing.T) {
 	parallelForgeTest(t)
-	e := newEnv(t, hooked, nil)
+	e, res := gateEnv(t, 3, nil)
 	id := e.submitQueued("a")
 	l := e.lane(id)
 	err := e.sv.S.Tx(func(tx *sql.Tx) error {
@@ -678,9 +748,47 @@ func TestLaunchRecordsRunWait(t *testing.T) {
 	}
 	e.tick()
 	e.launches(0)
-	if v := e.view(id); v.Activity != "waiting for its run #1 to end" {
+	const wait = "waiting for its run #1 to end"
+	if v := e.view(id); v.Activity != wait {
 		t.Fatalf("view %+v, hold %+v", v, e.hold())
 	}
+	// The gate holding the lane doesn't hide its own wait.
+	res.set(40)
+	e.tick()
+	if h := e.hold(); h.Held != "load 40.0 > 2.0" {
+		t.Fatalf("hold %+v", h)
+	}
+	if v := e.view(id); v.Activity != wait {
+		t.Fatalf("held by the gate: %+v, hold %+v", v, e.hold())
+	}
+	// Nor does the cap.
+	e.sv.cfg.MaxLive = 1
+	e.tick()
+	if h := e.hold(); h.Text() != "cap reached (1/1 live)" {
+		t.Fatalf("hold %+v", h)
+	}
+	if v := e.view(id); v.Activity != wait {
+		t.Fatalf("held by the cap: %+v, hold %+v", v, e.hold())
+	}
+}
+
+// A pass that a shutdown cut short records nothing, since it didn't get
+// to see what holds the lanes.
+func TestLaunchHoldNotNotedOnShutdown(t *testing.T) {
+	parallelForgeTest(t)
+	e, _ := gateEnv(t, 3, nil)
+	e.submitQueued("a")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.sv.ctx = ctx
+	if err := e.sv.launchQueued(); err != nil {
+		t.Fatal(err)
+	}
+	e.sv.ctx = nil
+	if h, known, err := ReadLaunchHold(e.sv.S.DB); known || err != nil {
+		t.Fatalf("a cut-short pass recorded %+v (%v)", h, err)
+	}
+	e.launches(0)
 }
 
 // A queued lane in backoff and a verifying lane past its checks don't take

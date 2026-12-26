@@ -386,13 +386,18 @@ func (sv *Supervisor) launchQueued() error {
 			sv.notePrep(&lanes[i], job)
 			continue
 		}
-		if lanes[i].NotBefore > sv.now() || !held && live >= sv.cfg.MaxLive {
+		if lanes[i].NotBefore > sv.now() {
+			continue
+		}
+		if !held && live >= sv.cfg.MaxLive {
+			pf.keepWait(lanes[i].ID, sv.lastHold)
 			continue
 		}
 		// A judge has a deadline to meet, so the gate lets it through.
 		judge := lanes[i].Pack == lane.KindJudge
 		if short := sv.gated(live + checks); !held && !judge && short != "" {
 			hold.Held = short
+			pf.keepWait(lanes[i].ID, sv.lastHold)
 			continue
 		}
 		ok, err := sv.launch(&lanes[i], pf)
@@ -430,6 +435,15 @@ func (p *preflight) wait(id, why string) {
 		p.waits = map[string]string{}
 	}
 	p.waits[id] = why
+}
+
+// keepWait carries lane id's own wait over from the last pass, prev, when
+// this pass doesn't try the lane: the cap or the gate holding it says
+// nothing about that wait having ended.
+func (p *preflight) keepWait(id string, prev *LaunchHold) {
+	if prev != nil && prev.Waits[id] != "" {
+		p.wait(id, prev.Waits[id])
+	}
 }
 
 type harnessCheck struct {
