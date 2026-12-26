@@ -137,9 +137,9 @@ type evidence struct {
 	checksFailed bool // the lane's last checks failed on head
 	approved     bool // the kernel's reviewer approved head and no blocking finding is open
 	blocking     bool // an open blocking finding on head
-	// prReviewClean is the latest review-pr PR review of head coming back
-	// with no blocking or should-fix finding. Nothing records those reviews
-	// per head yet, so it stays false and no head reads high.
+	// prReviewClean is the stored factory-reviewer verdict on head coming
+	// back clean (store.PRVerdict.Clean). A verdict on an older head doesn't
+	// count.
 	prReviewClean bool
 	pr            bool
 	unread        bool // nothing has read the lane's PR yet
@@ -175,7 +175,7 @@ func evidenceOf(l *store.Lane, head string, checked bool) evidence {
 }
 
 // bar is the confidence the evidence gives the head: low for any evidence
-// against it, high only when checks passed, the latest review-pr review of
+// against it, high only when checks passed, the factory-reviewer review of
 // the head came back clean and its PR is green. The kernel's own reviewer
 // counts as evidence for, never as enough for high.
 func (e evidence) bar() Bar {
@@ -194,7 +194,7 @@ func (e evidence) bar() Bar {
 	case e.forge.Conflict:
 		return Bar{Low, "the PR has merge conflicts"}
 	case e.checked && e.prReviewClean && e.pr && e.forge.Green:
-		return Bar{High, "checks passed, the review-pr review of " + h + " came back clean, and its PR is green"}
+		return Bar{High, "checks passed, the factory-reviewer review of " + h + " came back clean, and its PR is green"}
 	case !e.checked && !e.approved && !e.forge.CIGreen:
 		return Bar{Unknown, "no checks, review or CI on record for " + h}
 	}
@@ -209,18 +209,18 @@ func (e evidence) bar() Bar {
 	}
 	switch {
 	case !e.pr:
-		miss = append(miss, "with no PR there's no review-pr review")
+		miss = append(miss, "with no PR there's no factory-reviewer review")
 	case e.forge.Green:
 		for_ = append(for_, "the PR is green")
-		miss = append(miss, "no clean review-pr review of it yet")
+		miss = append(miss, "no clean factory-reviewer review of it yet")
 	case e.forge.CIGreen:
 		// A conflict reads low above, so the forge hasn't said yet.
 		for_ = append(for_, "CI is green on the PR")
-		miss = append(miss, "no clean review-pr review of it yet", "the forge hasn't said whether it merges")
+		miss = append(miss, "no clean factory-reviewer review of it yet", "the forge hasn't said whether it merges")
 	case e.unread:
-		miss = append(miss, "no clean review-pr review of it yet", "nothing has read the PR yet")
+		miss = append(miss, "no clean factory-reviewer review of it yet", "nothing has read the PR yet")
 	default:
-		miss = append(miss, "no clean review-pr review of it yet", "the PR isn't green")
+		miss = append(miss, "no clean factory-reviewer review of it yet", "the PR isn't green")
 	}
 	return Bar{Medium, strings.Join(for_, ", ") + ", but " + strings.Join(miss, ", ")}
 }

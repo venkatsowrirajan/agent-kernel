@@ -203,6 +203,12 @@ func TestDecisionsPage(t *testing.T) {
 	if strings.Contains(body, `badge rec">recommended`) || strings.Contains(body, "ready to merge") {
 		t.Error("a merge recommendation showed without its review facts")
 	}
+	// A PR lane's card shows the change's risk, labelled as such, and the
+	// worker question's shared option bars don't hide it.
+	if q := section(GroupBlocking); !strings.Contains(q, `<span class="bar risk"><span class="lbl">Change risk</span>`) ||
+		!strings.Contains(q, `<span class="lbl">Change risk</span><span class="seg unk"><i></i><i></i><i></i></span><b>unknown</b> not reviewed`) {
+		t.Errorf("the PR question card lacks its change risk:\n%s", q)
+	}
 	// A verifying lane names its step.
 	if !strings.Contains(body, "verifying · checks running") {
 		t.Error("the verifying lane doesn't name its step")

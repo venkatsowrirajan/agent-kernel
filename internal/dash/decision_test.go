@@ -640,8 +640,8 @@ func TestEvidenceAgainstIsLow(t *testing.T) {
 		}
 		return b
 	}
-	// High needs a clean review-pr review of the head, which nothing records yet.
-	if b := bar(green, l); b.Level != Medium || !strings.Contains(b.Why, "no clean review-pr review") {
+	// High needs a clean factory-reviewer review of the head.
+	if b := bar(green, l); b.Level != Medium || !strings.Contains(b.Why, "no clean factory-reviewer review") {
 		t.Fatalf("green, checked and approved: %+v", b)
 	}
 	changes := green
@@ -709,6 +709,141 @@ func TestWorkerRecommendationIsNoOption(t *testing.T) {
 	// A question with no options takes a typed answer, and the card's risk is the answer's.
 	if d := cards["open"]; len(d.Options) != 0 || d.Input != InputAnswer || d.Risk != RiskOf(ActAnswer) {
 		t.Errorf("open question %+v", d)
+	}
+}
+
+// prLane is a following lane whose PR is green on head h, with checks
+// passed on h and nothing else on record.
+func prLane(t *testing.T) (*fixture, *store.Lane) {
+	t.Helper()
+	f := newFixture(t)
+	l := f.lane(f.s.DB, "pr", string(lane.Following), func(l *store.Lane) {
+		l.PRURL = "https://github.com/o/r/pull/1"
+		checkedAt("h")(l)
+	})
+	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
+	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	raw, _ := json.Marshal(devlane.PRStatus{State: "OPEN", Head: "h", Branch: l.Branch, Base: "main", Mergeable: &yes,
+		RequiredKnown: true, Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}})
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+		ReadAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	return f, l
+}
+
+// review stores only v as the factory-reviewer verdict on l's PR at head.
+func (f *fixture) review(l *store.Lane, head string, v store.PRVerdict) {
+	f.t.Helper()
+	f.exec(`DELETE FROM pr_verdicts`)
+	if err := store.SavePRVerdict(f.s.DB, "rev", l.Repo, 1, head, v, now); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestCleanPRReviewReadsHigh(t *testing.T) {
+	f, l := prLane(t)
+	clean := store.PRVerdict{Verdict: "approve", Risk: &store.PRRisk{Level: Low, Reason: "r"}}
+	fix := clean
+	fix.Findings = []store.PRFinding{{Severity: "should_fix"}}
+	changes := clean
+	changes.Verdict = "request_changes"
+	for _, c := range []struct {
+		name, head string
+		v          *store.PRVerdict
+		want       string
+	}{
+		{"no verdict", "", nil, Medium},
+		{"clean on the head", "h", &clean, High},
+		{"clean on an older head", "old", &clean, Medium},
+		{"a should_fix finding", "h", &fix, Medium},
+		{"request_changes", "h", &changes, Medium},
+	} {
+		f.exec(`DELETE FROM pr_verdicts`)
+		if c.v != nil {
+			f.review(l, c.head, *c.v)
+		}
+		b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+		if err != nil || b.Level != c.want {
+			t.Errorf("%s: %+v, %v", c.name, b, err)
+		}
+	}
+	// A lane with no PR never reads high, whatever is stored on its head.
+	nopr := *l
+	nopr.PRURL = ""
+	f.review(l, "h", clean)
+	if b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: nopr}); err != nil ||
+		b.Level == High {
+		t.Errorf("no PR: %+v, %v", b, err)
+	}
+}
+
+func TestPRCardShowsTheChangesRisk(t *testing.T) {
+	f, l := prLane(t)
+	v := &supervisor.LaneView{Lane: *l}
+	// A lane with both merge_ready and review gets one card, so the merge
+	// card is another PR lane's.
+	m := view("m", lane.Following, func(v *supervisor.LaneView) { v.PRURL = "https://github.com/o/r/pull/2" })
+	ask := view("ask", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason = lane.ReasonDecision
+		v.Questions = []store.Decision{{ID: 1, Question: "which?", Options: []string{"a"}}}
+	})
+	items := []supervisor.AttentionItem{
+		{Key: "review", Kind: supervisor.AttnReview, Lane: v},
+		{Key: "merge", Kind: supervisor.AttnMergeReady, Lane: m, Judge: &supervisor.JudgeItem{Lead: "lead"}},
+		{Key: "dead", Kind: supervisor.AttnDead, Lane: v, Event: &store.Event{ID: 9, LaneID: l.ID, Type: "kernel.deliver"}},
+		{Key: "ask", Kind: supervisor.AttnQuestion, Lane: ask},
+	}
+	cards := func() map[string]Decision {
+		t.Helper()
+		ds, err := decisions(f.s.DB, items, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]Decision{}
+		for _, d := range ds {
+			out[d.Key] = d
+		}
+		return out
+	}
+	check := func(when string, want Bar) {
+		t.Helper()
+		cs := cards()
+		d := cs["review"]
+		if d.Risk != want || !d.ChangeRisk {
+			t.Errorf("%s: PR card risk %+v", when, d.Risk)
+		}
+		// Each option keeps its own action risk.
+		for _, o := range d.Options {
+			if o.Risk != RiskOf(o.Action.Kind) && o.Action.Kind != ActDiscard {
+				t.Errorf("%s: option %s risk %+v", when, o.Action.Kind, o.Risk)
+			}
+		}
+		// The merge card's neutral bar, an event's risk and a card with no
+		// PR keep today's rule.
+		if d := cs["merge"]; d.Risk.Level != Neutral || d.ChangeRisk {
+			t.Errorf("%s: merge card risk %+v", when, d.Risk)
+		}
+		if d := cs["dead"]; d.Risk != highest(d.Options) || d.ChangeRisk {
+			t.Errorf("%s: dead event card risk %+v", when, d.Risk)
+		}
+		if d := cs["ask"]; d.Risk != highest(append(d.Options, option(kernel(""), Action{Kind: ActAnswer}))) ||
+			d.ChangeRisk {
+			t.Errorf("%s: no-PR card risk %+v", when, d.Risk)
+		}
+	}
+	check("no verdict", Bar{Unknown, "not reviewed: no factory-reviewer review of the current head"})
+	f.review(l, "h", store.PRVerdict{Verdict: "approve"})
+	check("verdict with no risk", Bar{Unknown, "not reviewed: no factory-reviewer review of the current head"})
+	f.review(l, "old", store.PRVerdict{Verdict: "approve", Risk: &store.PRRisk{Level: Medium, Reason: "r"}})
+	check("verdict on an older head", Bar{Unknown, "not reviewed: no factory-reviewer review of the current head"})
+	f.review(l, "h", store.PRVerdict{Verdict: "request_changes", Risk: &store.PRRisk{Level: Medium, Reason: "touches the store"}})
+	check("verdict on the head", Bar{Medium, `the factory-reviewer review of h rates the change medium: "touches the store"`})
+	if d := cards()["review"]; highest(d.Options).Level != High {
+		t.Errorf("the review card's options lost their high action risk: %+v", d.Options)
 	}
 }
 
@@ -919,7 +1054,7 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 		// Green CI is evidence for the head while the forge works out
 		// whether it merges.
 		{"CI green, mergeability unknown", &unchecked, now - 60, 0, false, Medium,
-			"CI is green on the PR, but no checks passed, no clean review-pr review of it yet, the forge hasn't said whether it merges",
+			"CI is green on the PR, but no checks passed, no clean factory-reviewer review of it yet, the forge hasn't said whether it merges",
 			&unsure},
 		// A changes request on h holds the size gate's head z low, until
 		// the read goes stale.
