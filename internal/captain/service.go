@@ -966,11 +966,13 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	if err != nil {
 		return "", err
 	}
-	shown, held := 0, 0
+	shown, silent, budgets := 0, 0, 0
 	for _, it := range open {
 		switch {
+		case it.Pushed() && it.Held(p.Mode) && it.Memory != nil:
+			budgets++
 		case it.Pushed() && it.Held(p.Mode):
-			held++
+			silent++
 		case it.Pushed():
 			shown++
 		}
@@ -978,8 +980,12 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	if shown > 0 {
 		fmt.Fprintf(&b, "%d earlier item(s) still need you; needs_attention lists them.\n", shown)
 	}
-	if held > 0 {
-		fmt.Fprintf(&b, "%d silent worker(s) held back in %s mode; needs_attention and catch_up list them.\n", held, p.Mode)
+	if silent > 0 {
+		fmt.Fprintf(&b, "%d silent worker(s) held back in %s mode; needs_attention and catch_up list them.\n", silent, p.Mode)
+	}
+	if budgets > 0 {
+		fmt.Fprintf(&b, "%d memory scope(s) over budget held back in %s mode; needs_attention and catch_up list them.\n",
+			budgets, p.Mode)
 	}
 	if busy > 0 {
 		fmt.Fprintf(&b, "next: %d lane(s) still queued, running or delivering; wait again to keep watching.\n", busy)

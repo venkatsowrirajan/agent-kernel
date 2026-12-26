@@ -636,3 +636,36 @@ func TestMemoryBudgetFromEnv(t *testing.T) {
 		"user memory is now ", "over its 1000-byte budget", "#1 #2")
 	c.ok("list_memory", nil, "of 1000 bytes, ")
 }
+
+// Away or quiet, a memory scope over budget is held back like a silent
+// worker, and the wait says what it held rather than count it as a worker.
+func TestWaitHoldsMemoryBudget(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(1_000_000)
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return now }}
+	for i := 0; i < 8; i++ {
+		if _, err := memory.Add(s.DB, now, memory.Note{Scope: memory.User,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SetPresence(s.DB, store.Presence{Mode: store.Quiet}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := svc.FormatNew(nil, time.Second)
+	if err != nil || !strings.Contains(out, "1 memory scope(s) over budget held back in quiet mode") ||
+		strings.Contains(out, "silent worker") || strings.Contains(out, "earlier item(s)") {
+		t.Fatalf("wait text %v:\n%s", err, out)
+	}
+	if err := store.SetPresence(s.DB, store.Presence{Mode: store.Present}); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := svc.FormatNew(nil, time.Second); !strings.Contains(out, "1 earlier item(s) still need you") {
+		t.Fatalf("present wait text:\n%s", out)
+	}
+}
