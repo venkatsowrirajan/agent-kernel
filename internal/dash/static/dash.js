@@ -184,6 +184,7 @@
       applied = now();
       $("stream").querySelector(".age").dataset.at = doc.body.dataset.now;
       setupFolds(was);
+      document.dispatchEvent(new Event("ak:swapped")); // a tab's own script redraws its state
       $("stale").hidden = true;
       delay = 1000;
       status();
@@ -262,6 +263,9 @@
       streamDelay = backoff(streamDelay);
     });
   }
+
+  // A tab's own script asks for a refetch after an action is refused.
+  document.addEventListener("ak:refetch", refetch);
 
   // One stream per visible page: browsers allow about six connections per
   // host, so a hidden tab lets go of its stream and listens again when it

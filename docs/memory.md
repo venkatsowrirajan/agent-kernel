@@ -56,6 +56,9 @@ Aging and budgets are applied whenever a worker launches and whenever you change
 | `confirm_memory` | `ak memory confirm [-tier T] ID...` | keep a worker's note, or say a note still holds. `pinned` stops it aging |
 | `forget_memory` | `ak memory forget [-reason TEXT] ID...` | archive notes |
 | `revise_memory` | `ak memory revise [-tier T] [-until TEXT] ID[,ID...] TEXT` | replace notes with one, to correct one or merge several |
+| | `ak memory restore ID` | save an archived note again under a new id. Your note comes back active. A worker's comes back unreviewed and still the worker's, so it reaches a brief only once you confirm it |
+
+The Memory tab of `ak dash` lists the same notes and offers confirm, revise, forget and restore. Each edit names the note as the page showed it, and if the note's text, status or tier changed since, the edit is refused with "note N changed since you looked". The page says what each action did, including any notes it archived to keep a scope in budget.
 
 A change reaches workers launched after it, not ones already running. `submit_task` says how many notes the new worker will get.
 

@@ -1,7 +1,7 @@
 {{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>agent-kernel · {{.Title}}</title><link rel="stylesheet" href="/static/dash.css">
-<script src="/static/dash.js" defer></script></head>{{end}}
+<script src="/static/dash.js" defer></script>{{block "more" .}}{{end}}</head>{{end}}
 
 {{define "shell"}}<header>
 <span class="brand">agent-kernel</span>

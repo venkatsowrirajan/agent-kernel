@@ -534,11 +534,11 @@ func (c *Service) ForgetMemory(ids []int64, reason string) (string, error) {
 	}
 	var b strings.Builder
 	writeArchived(&b, gone)
-	shows := "list_memory with archived"
+	shows, restore := "list_memory with archived", "ak memory restore ID"
 	if c.CLI {
 		shows = "ak memory list -archived"
 	}
-	fmt.Fprintf(&b, "Later workers no longer see them. %s shows them; adding a note's text again saves it as a new note. Workers can't.\n", shows)
+	fmt.Fprintf(&b, "Later workers no longer see them. %s shows them; %s saves one again as a new note. Workers can't.\n", shows, restore)
 	return b.String(), nil
 }
 
@@ -609,6 +609,29 @@ func (c *Service) ReviseMemory(ids []int64, text, tier, until string) (string, e
 	}
 	c.writeBudget(&b, res.Dropped, res.Over)
 	b.WriteString(reach(&res.Note))
+	return b.String(), nil
+}
+
+// RestoreMemory saves an archived note again under a new id, keeping its
+// source: a worker's note comes back unreviewed.
+func (c *Service) RestoreMemory(id int64) (string, error) {
+	var res memory.Result
+	err := c.memoryTx(func(tx *sql.Tx) (err error) {
+		res, err = memory.Restore(tx, c.now(), id)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	m := &res.Note
+	var b strings.Builder
+	fmt.Fprintf(&b, "restored #%d as #%d in %s (%s).\n", id, m.ID, scopeTitle(m), tags(m, c.now()))
+	c.writeBudget(&b, res.Dropped, res.Over)
+	if m.Status == memory.Unreviewed {
+		fmt.Fprintf(&b, "It is still a worker's note, so it reaches a brief only once %s confirms it.\n", c.tool("confirm_memory"))
+		return b.String(), nil
+	}
+	b.WriteString(reach(m))
 	return b.String(), nil
 }
 

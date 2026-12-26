@@ -1,0 +1,38 @@
+{{define "more"}}<link rel="stylesheet" href="/static/memory.css"><script src="/static/memory.js" defer></script>{{end}}
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{template "shell" .}}
+<p class="notice" id="memflash" role="status" hidden></p>
+<div class="notice" id="memrescued" hidden><p>Drafts kept from notes archived or replaced while you revised them. Copy what you need, then dismiss them.</p><ul></ul><button type="button" id="memdismiss">Dismiss</button></div>
+<main id="main" data-live class="mem" data-act="{{if and .Write .Snap (not .Err) (not .Schema)}}on{{else}}off{{end}}">
+<div class="toolbar"><h1>Memory</h1>
+{{- with .Snap}}{{with .Notes}}
+<span class="filter" role="group" aria-label="Show" hidden><button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
+{{- range .Groups}}<button type="button" class="chip" data-filter="{{.Filter}}" aria-pressed="false">{{.Title}} ({{len .Notes}})</button>{{end -}}
+<button type="button" class="chip" data-filter="archived" aria-pressed="false">Archived ({{.ArchivedTotal}})</button></span>{{end}}{{end}}</div>
+{{template "state" .}}
+{{- if not .Write}}<p class="notice">This ak dash can't change notes, so the page is read-only. ak memory changes them.</p>
+{{- else}}<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>{{end}}
+{{with .Snap}}{{with .Notes}}
+{{- if and (not .Groups) (not .Archived.Notes)}}<p>No notes yet. Workers propose them, and you add yours with ak memory add or in chat.</p>{{end}}
+{{- range .Groups}}{{template "notes" .}}{{end}}
+{{- with .Archived}}{{if .Notes}}{{template "notes" .}}{{end}}{{end}}
+{{- if gt .ArchivedTotal (len .Archived.Notes)}}<p class="note">The newest {{len .Archived.Notes}} of {{.ArchivedTotal}} archived notes show here. ak memory list -archived lists them too.</p>{{end}}
+{{- end}}{{end}}
+<p class="note">Forget archives a note and deletes nothing. Archived notes can be restored from the Archived filter. On a phone each note is a card.</p>
+</main>
+{{template "foot"}}
+</body></html>{{end}}
+
+{{define "notes"}}<section data-filter="{{.Filter}}"><h2>{{.Title}}{{with .Budget}} <span class="small">· {{.}}</span>{{end}}</h2>
+<table class="stack"><tr><th>Note</th><th>State</th><th>Source</th><th><span class="sr">Actions</span></th></tr>
+{{range .Notes}}<tr id="note-{{.ID}}" data-note="{{.ID}}" data-hash="{{.Hash}}">
+<td class="note-text" data-label="Note #{{.ID}}">{{if .Text.Quote}}<blockquote class="untrusted" data-who="a worker's words">{{.Text.Quote}}</blockquote>{{else}}{{.Text.Kernel}}{{end}}</td>
+<td data-label="State"><span class="tier{{if eq .Tier "pinned"}} pin{{end}}">{{.Tier}}</span>{{with .Until}} <span class="small">until {{.}}</span>{{end}}{{if .Stale}} <span class="flag stale">check it still holds</span>{{end}}<br>
+<span class="small">{{with .Archived}}archived: {{.}}{{else}}confirmed {{.Confirmed}}{{end}}</span></td>
+<td data-label="Source"><span class="small">{{if .Worker}}a worker's words{{with .Lane}}, lane <span class="lid">{{.}}</span>{{end}}{{else}}your words{{end}}{{if .Corrects}}, says note {{.Corrects}} is wrong{{if .ArchivesCorrected}}, and confirming archives note {{.Corrects}}{{end}}{{end}}, saved {{.Saved}}</span></td>
+<td><div class="actions">{{range .Actions}}<button type="button" data-verb="{{.Verb}}" disabled>{{.Label}}</button>{{end}}</div>
+{{- range .Actions}}{{if or (ne .Risk.Level "low") (eq .Verb "restore")}}<p class="small">{{.Label}}: risk {{.Risk.Level}}, {{.Risk.Why}}.</p>{{end}}{{end}}
+{{- if .Revise}}<div class="revise" hidden><label>New text, saved as your note<textarea name="text" maxlength="1000">{{if .Text.Quote}}{{.Text.Quote}}{{else}}{{.Text.Kernel}}{{end}}</textarea></label>
+<div class="actions"><button type="button" data-verb="save" class="primary" disabled>Save</button><button type="button" data-verb="cancel" disabled>Cancel</button></div></div>{{end}}
+<p class="small msg" role="status"></p></td></tr>
+{{end}}</table></section>{{end}}

@@ -35,7 +35,8 @@ type Snapshot struct {
 	Admin adminRead
 	// PRs are the lanes' PR records, finished or not, by lane. The board
 	// places a lane by its latest PR read.
-	PRs map[string]*store.ForgePR
+	PRs   map[string]*store.ForgePR
+	Notes *Notes // the Memory tab
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -88,6 +89,10 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	notes, err := notesOf(q, now)
+	if err != nil {
+		return nil, err
+	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs}, nil
+		PRs: prs, Notes: notes}, nil
 }

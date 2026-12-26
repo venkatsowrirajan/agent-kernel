@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,11 +19,13 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/dash"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // dashCmd serves the dashboard on a loopback address until interrupted. It
-// never writes ak.db, takes the leader lock or ticks.
+// never takes the leader lock or ticks. It writes ak.db only for a Memory
+// tab action, in one transaction per action.
 func dashCmd(args []string) error {
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +
@@ -60,6 +63,7 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
 		DB:     supervisor.DBPath(h),
+		Write:  func(f func(tx *sql.Tx) error) error { return dashWrite(supervisor.DBPath(h), f) },
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -148,4 +152,26 @@ func launch(argv []string) error {
 	case <-time.After(launchGrace):
 	}
 	return nil
+}
+
+// dashWrite runs one memory action in a write transaction on ak.db, opened
+// per action as ak memory does. It checks the schema generation read-only
+// first, since store.Open migrates: a newer ak dash would otherwise upgrade
+// the running supervisor's database and then pass the check.
+func dashWrite(path string, f func(tx *sql.Tx) error) error {
+	p, err := store.OpenPeek(path)
+	if err != nil {
+		return err
+	}
+	err = store.CheckSchemaGen(p.DB)
+	p.Close()
+	if err != nil {
+		return err
+	}
+	s, err := store.Open(path)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return s.Tx(f)
 }

@@ -1,9 +1,7 @@
 package dash
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -641,13 +639,14 @@ func noteCard(m store.Memory) Decision {
 	if m.Corrects != 0 {
 		what += fmt.Sprintf(", and confirming it archives note %d, which it says is wrong", m.Corrects)
 	}
-	sum := sha256.Sum256([]byte(m.Text + "\x00" + m.Status + "\x00" + m.Tier))
+	clean := m
+	memory.Clean(&clean) // as the Memory tab and the next curate see it
 	d := Decision{Key: fmt.Sprintf("memory:%d", m.ID), Kind: KindMemory, Group: GroupHousekeeping, Lane: m.LaneID,
 		Since:    m.CreatedAt,
 		Question: Text{Kernel: what, Quote: m.Text, Who: ByWorker}, Rec: -1,
-		Confidence: Bar{Unknown, "nothing checks a note's text"}, NoteHash: hex.EncodeToString(sum[:8])}
+		Confidence: Bar{Unknown, "nothing checks a note's text"}, NoteHash: noteHash(&clean)}
 	for _, o := range []struct{ kind, label string }{
-		{ActConfirmWorkerNote, "confirm"}, {ActRevise, "revise"}, {ActForget, "forget"},
+		{ActConfirmWorkerNote, "confirm"}, {ActReviseWorkerNote, "revise"}, {ActForget, "forget"},
 	} {
 		opt := option(kernel(o.label), Action{Kind: o.kind, Note: m.ID})
 		opt.Confidence = d.Confidence

@@ -737,7 +737,7 @@ func getLive(q store.Q, id int64) (*store.Memory, error) {
 		return nil, err
 	}
 	if m.Status == Archived {
-		return nil, refuse("note #%d is archived (%s); add its text again to save it as a new note", id, m.ArchiveReason)
+		return nil, refuse("note #%d is archived (%s); ak memory restore %d saves it again as a new note", id, m.ArchiveReason, id)
 	}
 	return m, nil
 }
