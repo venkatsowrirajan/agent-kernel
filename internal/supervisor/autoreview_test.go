@@ -500,3 +500,42 @@ func TestPRReviewLoadsPRRole(t *testing.T) {
 		t.Fatalf("review run loads no review-pr skill: %v", err)
 	}
 }
+
+// The PR ending closes only the kernel's unfinished reviews: a finished one
+// and a captain's report on the PR stay.
+func TestPRReviewEndKeepsFinished(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.prReviewOn(true)
+	l, head, _ := e.following(ff)
+	p1 := l.ID + "-p1"
+	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'done', report = 'Looks fine.' WHERE id = ?`, p1); err != nil {
+		t.Fatal(err)
+	}
+	capt := &store.Lane{ID: "capt", Pack: lane.KindReport, Task: "review it", Repo: l.Repo, BaseBranch: l.BaseBranch,
+		Branch: "ak/capt", State: string(lane.Parked), Delivery: devlane.DeliverNone, PR: prNumber(l.PRURL),
+		StartAt: strings.Repeat("0", 40)}
+	if err := store.InsertLane(e.sv.S.DB, capt); err != nil {
+		t.Fatal(err)
+	}
+	head2 := e.fixPush(ff, l, head, "fix.txt")
+	p2 := l.ID + "-p2"
+	if got := e.lane(p2).State; lane.Terminal(lane.State(got)) {
+		t.Fatalf("%s is %s before the merge", p2, got)
+	}
+	st := green(l, head2)
+	st.State = "MERGED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.tick()
+	if got := e.lane(p2); got.State != string(lane.Closed) || got.Verdict != "" {
+		t.Fatalf("review %s is %s (verdict %q), want closed", p2, got.State, got.Verdict)
+	}
+	if got := e.lane(p1).State; got != string(lane.Done) {
+		t.Fatalf("finished review %s is %s, want done", p1, got)
+	}
+	if got := e.lane("capt").State; got != string(lane.Parked) {
+		t.Fatalf("captain's report is %s, want parked", got)
+	}
+}
