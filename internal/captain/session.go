@@ -45,11 +45,11 @@ func SessionContext(s *store.Store, now int64, snapshot func(budget int) string)
 	return out + notes
 }
 
-// CompactInstructions is what the plugin's PreCompact hook prints, which
-// Claude Code adds to the summarizer's instructions. The kernel state comes
+// CompactInstructions is what the plugin's PreCompact hook prints in a
+// captain session, which Claude Code adds to the summarizer's instructions. The kernel state comes
 // back from the store after the compaction, so the summary keeps only what
 // lives in chat alone.
-const CompactInstructions = `agent-kernel: after this compaction the session gets a fresh snapshot of the kernel's state from its store: open decisions and lanes in flight, and in a captain session the attention cursor and the watch command. So the summary need not carry them.
+const CompactInstructions = `agent-kernel: after this compaction the session gets a fresh snapshot of the kernel's state from its store: open decisions, lanes in flight, the attention cursor and the watch command. So the summary need not carry them.
 
 Keep in the summary what lives only in this chat:
 - Decisions and answers the user gave in chat that aren't saved yet (not passed to a lane, answer_question, a todo or a memory note), in their own words where the wording matters.
