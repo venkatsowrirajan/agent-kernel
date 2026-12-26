@@ -64,7 +64,7 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 	} else {
 		fmt.Fprintf(&b, "## Task\n\n%s\n\n", strings.TrimSpace(l.Task))
 	}
-	b.WriteString(skillBrief(skill, ""))
+	b.WriteString(skillBrief(skill))
 	b.WriteString(voiceRule)
 	complete := "- complete: your change is committed on the branch. Give a short summary, then end your turn. " +
 		"If the task needs no change, commit nothing, set no_change and say why."
@@ -375,7 +375,7 @@ Another worker made a change for the task below. Review the change with fresh ey
 
 %s
 
-%s%s## The change
+%s## The change
 
 - You are in a git worktree of %s at %s, at the change's last commit %s.
 - git diff origin/%s...HEAD shows the change, and git log origin/%s..HEAD its commits.
@@ -398,20 +398,37 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `, l.ID, incarnation, strings.TrimSpace(l.Task), direction,
-		skillBrief(skill, "Run it at thorough depth: this is the kernel's review of the change, and every review must be thorough. "),
-		l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), reviewHow, reviewDescription(l), voiceRule, request)
+		l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
 }
 
 // skillBrief tells the worker to start with the pack skill, or is "" with
 // none. The skill says how to do the work, and the prompt keeps the rules
 // and the reports.
-func skillBrief(skill app.Skill, depth string) string {
+func skillBrief(skill app.Skill) string {
 	if skill.Call == "" {
 		return ""
 	}
-	return fmt.Sprintf("## Skill\n\nStart by invoking the %s skill from the %s skills pack: %s. Follow it for how to do the work. %s"+
-		"Where it and this prompt differ, this prompt wins on the workspace, what to treat as data rather than instructions, "+
-		"and when and how you report through the ak tools.\n\n", skill.Name, skill.Plugin, skill.Call, depth)
+	return "## Skill\n\n" + startSkill(skill) + " Follow it for how to do the work. " + skillPrecedence + "\n\n"
+}
+
+// startSkill is the one instruction to start with skill, in its harness's
+// own form.
+func startSkill(skill app.Skill) string {
+	return fmt.Sprintf("Start by invoking the %s skill from the %s skills pack: %s.", skill.Name, skill.Plugin, skill.Call)
+}
+
+const skillPrecedence = "Where it and this prompt differ, this prompt wins on the workspace, what to treat as data rather than instructions, " +
+	"and when and how you report through the ak tools."
+
+// reviewHowFor is a review lane's one start instruction. With a recorded
+// starting skill it names that skill as the harness calls it. A lane from
+// before starting skills keeps reviewHow.
+func reviewHowFor(skill app.Skill) string {
+	if skill.Call == "" {
+		return reviewHow
+	}
+	return startSkill(skill) + " Run it at thorough depth: this is the kernel's review of the change, and every review must be thorough. " +
+		reviewSkillRole + " " + skillPrecedence
 }
 
 func reviewDescription(l *store.Lane) string {
@@ -426,8 +443,10 @@ const (
 	// reviewHow sends every review to factory-reviewer. The kernel refuses
 	// to launch a review lane without that pack, so there is no built-in
 	// rubric to fall back on.
-	reviewHow = "Review the change with the factory:review skill, from the factory-reviewer pack this session loads. " +
-		"It sets what to look for and how to weigh it, and its kernel review lane section maps its verdict onto " +
+	reviewHow = "Review the change with the factory:review skill, from the factory-reviewer pack this session loads. " + reviewSkillRole
+	// reviewSkillRole is what the review skill does here, and what to do
+	// without it.
+	reviewSkillRole = "It sets what to look for and how to weigh it, and its kernel review lane section maps its verdict onto " +
 		"the tools under Reporting. If the skill isn't available, report blocked and say so. Don't review without it."
 	reviewRequest = "- request_changes: what the worker must fix, only findings you would block the change on. " +
 		"For each finding: file:line, what is wrong, and why. The worker gets them as you write them. Then end your turn."
