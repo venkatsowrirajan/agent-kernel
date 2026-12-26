@@ -41,6 +41,8 @@ const (
 	// A memory scope whose confirmed notes are over budget. The kernel keeps
 	// them and asks the captain to propose merges.
 	AttnMemory = "memory_budget"
+	// The forge poller stopped reading a PR it kept finding no trace of.
+	AttnPRNotFound = "pr_not_found"
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -370,6 +372,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = memoryItems(q, now); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = notFoundItems(q, views); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)

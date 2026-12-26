@@ -22,14 +22,19 @@ type ForgePR struct {
 	// since the read before.
 	StableHead string
 	StableAt   int64
+	// NotFound counts the failed reads in a row that found no PR (HTTP 404),
+	// the first at NotFoundSince.
+	NotFound      int
+	NotFoundSince int64
 }
 
-const forgeCols = `lane_id, pr_url, status, read_at, polled_at, next_at, failures, last_error, finished, stable_head, stable_at`
+const forgeCols = `lane_id, pr_url, status, read_at, polled_at, next_at, failures, last_error, finished, stable_head, stable_at,
+	not_found, not_found_since`
 
 func scanForgePR(sc interface{ Scan(...any) error }) (*ForgePR, error) {
 	var f ForgePR
 	err := sc.Scan(&f.LaneID, &f.PRURL, &f.Status, &f.ReadAt, &f.PolledAt, &f.NextAt, &f.Failures, &f.LastError,
-		&f.Finished, &f.StableHead, &f.StableAt)
+		&f.Finished, &f.StableHead, &f.StableAt, &f.NotFound, &f.NotFoundSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -42,13 +47,14 @@ func GetForgePR(q Q, laneID string) (*ForgePR, error) {
 
 func SaveForgePR(q Q, f *ForgePR) error {
 	_, err := q.Exec(`INSERT INTO forge_prs (`+forgeCols+`)
-		VALUES (?,`+stalePRURLSQL("?")+`,?,?,?,?,?,?,?,?,?)
+		VALUES (?,`+stalePRURLSQL("?")+`,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (lane_id) DO UPDATE SET pr_url = excluded.pr_url, status = excluded.status,
 		read_at = excluded.read_at, polled_at = excluded.polled_at, next_at = excluded.next_at,
 		failures = excluded.failures, last_error = excluded.last_error, finished = excluded.finished,
-		stable_head = excluded.stable_head, stable_at = excluded.stable_at`,
+		stable_head = excluded.stable_head, stable_at = excluded.stable_at,
+		not_found = excluded.not_found, not_found_since = excluded.not_found_since`,
 		f.LaneID, f.LaneID, f.PRURL, f.PRURL, f.Status, f.ReadAt, f.PolledAt, f.NextAt, f.Failures, f.LastError, f.Finished,
-		f.StableHead, f.StableAt)
+		f.StableHead, f.StableAt, f.NotFound, f.NotFoundSince)
 	if err != nil {
 		return err
 	}
@@ -134,8 +140,21 @@ func prefixed(p, cols string) string {
 }
 
 // ReopenForgePR makes lane laneID's PR due a read at once, even one the
-// poller saw merged or closed, for a lane the captain starts following.
+// poller saw merged or closed or stopped reading as not found, for a lane the
+// captain starts following. Its failure counts start again.
 func ReopenForgePR(q Q, laneID string) error {
-	_, err := q.Exec(`UPDATE forge_prs SET finished = 0, next_at = 0 WHERE lane_id = ?`, laneID)
+	_, err := q.Exec(`UPDATE forge_prs SET finished = 0, next_at = 0, failures = 0, not_found = 0, not_found_since = 0
+		WHERE lane_id = ?`, laneID)
 	return err
+}
+
+// FinishForgePR stops the poller reading lane laneID's PR prURL. It reports
+// whether a record was still open.
+func FinishForgePR(q Q, laneID, prURL string) (bool, error) {
+	r, err := q.Exec(`UPDATE forge_prs SET finished = 1 WHERE lane_id = ? AND pr_url = ? AND finished = 0`, laneID, prURL)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
 }

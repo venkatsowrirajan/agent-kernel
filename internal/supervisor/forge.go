@@ -37,6 +37,13 @@ const (
 	forgeMaxBackoff = 30 * 60 // seconds between reads of a PR that keeps failing
 	forgeHoldMin    = 5 * 60  // first pause on a rate limit, doubling
 	forgeHoldMax    = 60 * 60
+
+	// A PR whose reads find nothing (HTTP 404) this many times in a row, and
+	// for at least forgeNotFoundAge since its last good read, is no longer
+	// read. Both, so a brief forge outage or a PR GitHub has yet to show
+	// never trips it.
+	forgeNotFoundReads = 20
+	forgeNotFoundAge   = 24 * 60 * 60
 )
 
 type forgeJob struct {
@@ -74,14 +81,19 @@ func (j *forgeJob) ended() bool {
 	}
 }
 
-// forgeOn reports whether l's repo turns the poller on.
-func (sv *Supervisor) forgeOn(l *store.Lane) bool {
+// forgeOn reports whether l's repo turns the poller on. known is false when
+// its settings didn't load, which reads nothing but settles nothing either.
+func (sv *Supervisor) forgeOn(l *store.Lane) (on, known bool) {
 	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
 	if err != nil {
 		sv.logf("lane %s: no forge reads: %v", l.ID, err)
+		return false, false
 	}
-	return err == nil && rc.Judge != nil && rc.Judge.Forge
+	return rc.Judge != nil && rc.Judge.Forge, true
 }
+
+// forgeSetting is a repo's poller switch, as forgeOn read it.
+type forgeSetting struct{ on, known bool }
 
 // pollForge takes the results of PR reads that ended and starts the reads
 // that are due. A forge that can't read PRs polls nothing.
@@ -114,7 +126,7 @@ func (sv *Supervisor) pollForge() error {
 	if err != nil {
 		return err
 	}
-	on := map[string]bool{} // by repo
+	on := map[string]forgeSetting{} // by repo
 	for i := range lanes {
 		l := &lanes[i]
 		if sv.forgeBusy() >= forgeParallel {
@@ -139,12 +151,26 @@ func (sv *Supervisor) pollForge() error {
 		if sv.forgeSkip[l.ID] > now {
 			continue
 		}
-		yes, seen := on[l.Repo]
+		set, seen := on[l.Repo]
 		if !seen {
-			yes = sv.forgeOn(l)
-			on[l.Repo] = yes
+			set.on, set.known = sv.forgeOn(l)
+			on[l.Repo] = set
 		}
-		if !yes {
+		if !set.on && set.known && l.State == string(lane.Closed) {
+			// Nothing reads a closed lane's PR in a repo with the poller off,
+			// so its record ends here, the one an older ak left open too.
+			// One the poller reads ends when the PR merges or closes. Settings
+			// that don't load end nothing: they may say on once fixed.
+			ended, err := store.FinishForgePR(sv.S.DB, l.ID, l.PRURL)
+			if err != nil {
+				return err
+			}
+			if ended {
+				sv.logf("lane %s: closed, and its repo's poller is off, so the kernel stops reading %s", l.ID, l.PRURL)
+				continue
+			}
+		}
+		if !set.on {
 			// Asked again later, so turning the switch on needs no restart.
 			sv.forgeSkip[l.ID] = now + sv.cfg.ForgeEvery
 			continue
@@ -271,7 +297,24 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 			f.Failures++
 			f.NextAt = now + min(every<<min(f.Failures, 10), max(forgeMaxBackoff, every))
 			sv.logf("lane %s: reading %s failed (%d in a row): %v", l.ID, l.PRURL, f.Failures, job.err)
-			return store.SaveForgePR(tx, f)
+			if !errors.Is(job.err, devlane.ErrPRNotFound) {
+				f.NotFound, f.NotFoundSince = 0, 0
+				return store.SaveForgePR(tx, f)
+			}
+			if f.NotFound == 0 {
+				f.NotFoundSince = now
+			}
+			f.NotFound++
+			if !prGone(f, now) {
+				return store.SaveForgePR(tx, f)
+			}
+			f.Finished = true
+			if err := store.SaveForgePR(tx, f); err != nil {
+				return err
+			}
+			why := notFoundText(f, now)
+			sv.logf("lane %s: %s", l.ID, why)
+			return sv.audit(tx, l, 0, 0, AuditPRNotFound, why)
 		}
 		st := job.st
 		if _, err := tx.Exec(`DELETE FROM meta WHERE key = ? AND value = ?`, "pr_dirty:"+l.ID, job.dirty); err != nil {
@@ -292,7 +335,7 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 		if err != nil {
 			return err
 		}
-		f.Status, f.ReadAt, f.Failures, f.LastError = string(b), now, 0, ""
+		f.Status, f.ReadAt, f.Failures, f.LastError, f.NotFound, f.NotFoundSince = string(b), now, 0, "", 0, 0
 		f.NextAt, f.Finished = now+every, st.State != "OPEN"
 		if err := store.SaveForgePR(tx, f); err != nil {
 			return err
@@ -316,6 +359,66 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 		}
 		return sv.raiseForge(tx, l, st)
 	})
+}
+
+// AuditPRNotFound is the audit action for a PR the poller stopped reading
+// because the forge kept finding no such PR.
+const AuditPRNotFound = "forge_not_found"
+
+// AuditPRResumed is the audit action for follow_lane resuming the reads of a
+// PR the poller stopped reading as not found.
+const AuditPRResumed = "forge_resumed"
+
+// notFoundStop reports whether f records the poller stopping its reads of
+// lane l's PR because the forge kept finding no such PR.
+func notFoundStop(f *store.ForgePR, l *store.Lane) bool {
+	return f.Finished && f.PRURL == l.PRURL && prGone(f, f.PolledAt)
+}
+
+// prGone reports whether f's PR has been not found long enough to stop
+// reading it: forgeNotFoundReads reads in a row, and forgeNotFoundAge since
+// the last good read, or since the first of them when there was none.
+func prGone(f *store.ForgePR, now int64) bool {
+	since := f.ReadAt
+	if since == 0 {
+		since = f.NotFoundSince
+	}
+	return f.NotFound >= forgeNotFoundReads && now-since >= forgeNotFoundAge
+}
+
+// notFoundText says why the poller stopped reading f's PR, and how to resume.
+func notFoundText(f *store.ForgePR, now int64) string {
+	last := "never read"
+	if f.ReadAt > 0 {
+		last = fmt.Sprintf("last read %.1fh ago", float64(now-f.ReadAt)/3600)
+	}
+	return fmt.Sprintf("%s is not found or not visible to this account (%d reads in a row, %s); "+
+		"the kernel stops reading it. follow_lane resumes reading it", f.PRURL, f.NotFound, last)
+}
+
+// notFoundItems lists the PRs the poller stopped reading as not found. Each
+// shows until the captain resumes reading it.
+func notFoundItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
+	var items []AttentionItem
+	for i := range views {
+		v := &views[i]
+		if v.PRURL == "" || v.ReviewOf != "" || v.JudgeOf != "" {
+			continue
+		}
+		f, err := store.GetForgePR(q, v.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !notFoundStop(f, &v.Lane) {
+			continue
+		}
+		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%d", AttnPRNotFound, v.ID, f.PolledAt),
+			Kind: AttnPRNotFound, Lane: v, Judge: &JudgeItem{Lead: notFoundText(f, f.PolledAt), Words: f.LastError}})
+	}
+	return items, nil
 }
 
 // DecodePRStatus reads a stored PR read, or nil for none.

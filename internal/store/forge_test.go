@@ -346,3 +346,77 @@ func TestDevOnlySkillsLeaderRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestReopenAndFinishForgePR(t *testing.T) {
+	s := open(t)
+	f := &ForgePR{LaneID: "a", PRURL: "https://x/o/r/pull/1", NextAt: 50, Failures: 25, LastError: "e", Finished: true,
+		NotFound: 25, NotFoundSince: 7}
+	if err := SaveForgePR(s.DB, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReopenForgePR(s.DB, "a"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := GetForgePR(s.DB, "a")
+	if err != nil || got.Finished || got.NextAt != 0 || got.Failures != 0 || got.NotFound != 0 || got.NotFoundSince != 0 {
+		t.Fatalf("reopened %+v %v", got, err)
+	}
+	if ok, err := FinishForgePR(s.DB, "a", "https://x/o/r/pull/2"); ok || err != nil {
+		t.Fatalf("another PR: %v %v", ok, err)
+	}
+	if ok, err := FinishForgePR(s.DB, "a", f.PRURL); !ok || err != nil {
+		t.Fatalf("finish: %v %v", ok, err)
+	}
+	if ok, err := FinishForgePR(s.DB, "a", f.PRURL); ok || err != nil {
+		t.Fatalf("finish again: %v %v", ok, err)
+	}
+	if got, err := GetForgePR(s.DB, "a"); err != nil || !got.Finished {
+		t.Fatalf("finished %+v %v", got, err)
+	}
+}
+
+// An older database's open PRs that keep failing with a 404 count those
+// failures as not-found reads once the columns arrive, and only then.
+func TestNotFoundColumnsBackfill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ak.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []*ForgePR{
+		{LaneID: "gone", PRURL: "https://x/o/r/pull/1", PolledAt: 90, Failures: 114, LastError: "gh: Not Found (HTTP 404)"},
+		{LaneID: "down", PRURL: "https://x/o/r/pull/2", PolledAt: 90, Failures: 3, LastError: "gh: Server Error (HTTP 502)"},
+		{LaneID: "done", PRURL: "https://x/o/r/pull/3", PolledAt: 90, Failures: 2, LastError: "gh: Not Found (HTTP 404)",
+			Finished: true},
+	} {
+		if err := SaveForgePR(s.DB, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []string{"not_found", "not_found_since"} {
+		if _, err := s.DB.Exec(`ALTER TABLE forge_prs DROP COLUMN ` + c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	want := map[string][2]int64{"gone": {114, 90}, "down": {0, 0}, "done": {0, 0}}
+	for i := range 2 {
+		if s, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			// The second open must not count this one's failures.
+			if _, err := s.DB.Exec(`UPDATE forge_prs SET failures = 1, last_error = 'gh: Not Found (HTTP 404)',
+				not_found = 0, not_found_since = 0 WHERE lane_id = 'down'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for id, w := range want {
+			f, err := GetForgePR(s.DB, id)
+			if err != nil || int64(f.NotFound) != w[0] || f.NotFoundSince != w[1] {
+				t.Errorf("open %d, %s: %+v %v", i, id, f, err)
+			}
+		}
+		s.Close()
+	}
+}

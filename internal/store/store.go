@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 9
+const SchemaGen = 11
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -315,10 +315,13 @@ var added = []struct{ table, column, def string }{
 	{"forge_prs", "stable_head", "TEXT NOT NULL DEFAULT ''"},
 	{"forge_prs", "stable_at", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "check_wait", "INTEGER NOT NULL DEFAULT 0"},
+	{"forge_prs", "not_found", "INTEGER NOT NULL DEFAULT 0"},
+	{"forge_prs", "not_found_since", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
 	return s.Tx(func(tx *sql.Tx) error { // IMMEDIATE, so two opens cannot both add one
+		backfillNotFound := false
 		for _, c := range added {
 			var n int
 			if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).
@@ -336,6 +339,16 @@ func (s *Store) addColumns() error {
 						return err
 					}
 				}
+				backfillNotFound = backfillNotFound || c.table == "forge_prs" && c.column == "not_found"
+			}
+		}
+		if backfillNotFound {
+			// A PR an older ak kept failing to find counts its failures as
+			// not-found reads, so the poller stops reading it without another
+			// full run of them.
+			if _, err := tx.Exec(`UPDATE forge_prs SET not_found = failures, not_found_since = polled_at
+				WHERE finished = 0 AND failures > 0 AND last_error LIKE '%(HTTP 404)%'`); err != nil {
+				return err
 			}
 		}
 		p, err := GetPresence(tx)
