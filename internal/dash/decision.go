@@ -80,6 +80,11 @@ type Fact struct {
 	Name  string // "PR review", "CI", "changes request", "lane", "forge read", "mergeable"
 	Holds bool
 	Value string
+	Short string // what the kind line says when the fact fails, after "PR green, "
+	// Missing marks a PR review fact with no review of the head at all, as
+	// opposed to one that ran and isn't clean. The kind line words those two
+	// itself.
+	Missing bool
 }
 
 // Read is how old the forge's facts about a lane's PR are.
@@ -312,7 +317,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 
 // mergeFacts are the merge rule's facts as this render reads them. The rule
 // needs a clean review-pr review of the head, which nothing records yet, so
-// that fact never holds and the card shows no merge recommendation.
+// that fact is always missing and the card shows no merge recommendation.
 func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 	h := short(pr.head)
 	fresh := pr.read != nil && pr.read.At > 0 && !pr.read.Stale
@@ -321,16 +326,18 @@ func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 	open := len(v.Questions) > 0 || len(v.Unread) > 0 || v.SizeGate.Pending || v.ChecksGate.Pending ||
 		v.ReviewCycle.Pending
 	fs := []Fact{
-		{"PR review", false, "PR review pending on " + h},
-		{"CI", known && pr.forge.CIGreen, "CI is green on " + h},
-		{"changes request", known && !pr.forge.ChangesAsked, "no outstanding changes request on the PR"},
+		{Name: "PR review", Value: "PR review pending on " + h, Missing: true},
+		{Name: "CI", Holds: known && pr.forge.CIGreen, Value: "CI is green on " + h, Short: "CI not confirmed on this head"},
+		{Name: "changes request", Holds: known && !pr.forge.ChangesAsked, Value: "no outstanding changes request on the PR",
+			Short: "changes requested"},
 		// Narrower than the spec's open steer and failed gate: it doesn't
 		// see a queued or running follow round, a follow round stopped at its
 		// budget, or a check that failed on the head. Phase 7b builds the
 		// full rule.
-		{"lane", !open, "no open question, no open steer and no failed gate"},
-		{"forge read", fresh, "the PR read is fresh"},
-		{"mergeable", known && pr.mergeable == "yes", "mergeable, no conflict"},
+		{Name: "lane", Holds: !open, Value: "no open question, no open steer and no failed gate", Short: "lane has open work"},
+		{Name: "forge read", Holds: fresh, Value: "the PR read is fresh", Short: "PR read stale"},
+		{Name: "mergeable", Holds: known && pr.mergeable == "yes", Value: "mergeable, no conflict",
+			Short: "not known to merge cleanly"},
 	}
 	switch {
 	case !known:
@@ -356,6 +363,9 @@ func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 	}
 	if !fresh {
 		fs[4].Value = staleWhy(pr.read)
+		if pr.read != nil && pr.read.Failures > 0 {
+			fs[4].Short = "PR read failing"
+		}
 	}
 	return fs
 }

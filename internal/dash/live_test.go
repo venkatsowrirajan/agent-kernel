@@ -77,7 +77,7 @@ func TestReadPathFollowsDataVersion(t *testing.T) {
 		t.Fatalf("snapshot = %+v, err %v", first, r.srv.live.err)
 	}
 	body := r.page("/")
-	if !strings.Contains(body, "1 decision waits on you") || strings.Contains(body, "no ak.db") {
+	if !strings.Contains(body, `<span class="count">1<span class="sr"> blocking a lane`) || strings.Contains(body, "no ak.db") {
 		t.Fatalf("page after ak.db appeared:\n%s", body)
 	}
 
@@ -91,7 +91,7 @@ func TestReadPathFollowsDataVersion(t *testing.T) {
 	if s := r.srv.snapshot(); s == first || len(s.Decisions) != 2 || r.srv.live.gen == gen {
 		t.Fatalf("a commit didn't bring a new snapshot: %+v", s)
 	}
-	if body := r.page("/"); !strings.Contains(body, "2 decisions wait on you") {
+	if body := r.page("/"); !strings.Contains(body, `<span class="count">2<span class="sr"> blocking a lane`) {
 		t.Fatalf("page after a commit:\n%s", body)
 	}
 }
@@ -118,7 +118,7 @@ func TestReadFailureKeepsLastSnapshot(t *testing.T) {
 	if r.srv.live.ro != nil {
 		t.Fatal("kept the handle after a failed read")
 	}
-	if body := r.page("/"); !strings.Contains(body, "disk on fire") || !strings.Contains(body, "1 decision waits") {
+	if body := r.page("/"); !strings.Contains(body, "disk on fire") || !strings.Contains(body, `<span class="count">1<span class="sr"> blocking a lane`) {
 		t.Fatalf("page after a failed read:\n%s", body)
 	}
 	gen := r.srv.live.gen
@@ -146,14 +146,14 @@ func TestTabs(t *testing.T) {
 	r := newRig(t)
 	for _, tab := range tabs {
 		body := r.page(tab.Path)
-		if !strings.Contains(body, `<a href="`+tab.Path+`" class="on" aria-current="page">`+tab.Name+`</a>`) {
+		if !strings.Contains(body, `<a href="`+tab.Path+`" aria-current="page">`+tab.Name) {
 			t.Errorf("%s doesn't mark its own tab:\n%s", tab.Path, body)
 		}
-		if strings.Count(body, `class="on"`) != 1 {
+		if strings.Count(body, `aria-current="page"`) != 1 {
 			t.Errorf("%s marks more than one tab", tab.Path)
 		}
 		for _, want := range []string{`name="viewport"`, `href="/static/dash.css"`, "No button here does",
-			`id="main" data-live`, "no supervisor running"} {
+			`id="main" data-live`, "No supervisor runs"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", tab.Path, want)
 			}
@@ -275,7 +275,7 @@ func TestSlowTickFollowsTheClock(t *testing.T) {
 
 	ctx := t.Context()
 	r.srv.refresh(ctx, true)
-	if body := r.page("/"); !strings.Contains(body, "0 decisions wait on you") {
+	if body := r.page("/"); !strings.Contains(body, "Nothing waits on you") {
 		t.Fatalf("page with a busy worker:\n%s", body)
 	}
 	r.clock = r.clock.Add(2 * time.Hour)
@@ -285,7 +285,7 @@ func TestSlowTickFollowsTheClock(t *testing.T) {
 		t.Fatal("the data tick re-collected although nothing committed")
 	}
 	r.srv.refresh(ctx, true)
-	if body := r.page("/"); !strings.Contains(body, "1 decision waits on you") || r.srv.live.gen == gen {
+	if body := r.page("/"); !strings.Contains(body, `<span class="count">1<span class="sr"> blocking a lane`) || r.srv.live.gen == gen {
 		t.Fatalf("the slow tick didn't see the worker go silent:\n%s", body)
 	}
 	gen = r.srv.live.gen
@@ -353,7 +353,7 @@ func TestRunOpensLateDatabase(t *testing.T) {
 	}
 	defer w.Close()
 	asker(t, w, "one")
-	waitPage("1 decision waits on you")
+	waitPage(`<span class="count">1<span class="sr"> blocking a lane`)
 	cancel()
 	<-done
 	if r.srv.live.ro != nil || r.srv.live.ver != nil {
@@ -370,7 +370,7 @@ func TestSchemaGenChangeReachesPage(t *testing.T) {
 	r.srv.cfg.DB = h.DBPath()
 	defer r.srv.close()
 	r.srv.refresh(t.Context(), true)
-	if body := r.page("/"); !strings.Contains(body, "1 decision waits") {
+	if body := r.page("/"); !strings.Contains(body, `<span class="count">1<span class="sr"> blocking a lane`) {
 		t.Fatalf("page before the upgrade:\n%s", body)
 	}
 	if _, err := w.DB.Exec(`UPDATE meta SET value = ? WHERE key = ?`, store.SchemaGen+1, store.SchemaGenMeta); err != nil {
@@ -444,7 +444,7 @@ func TestRunReadsAtStart(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		body := r.page("/")
-		if strings.Contains(body, "1 decision waits") && !strings.Contains(body, "no supervisor running") {
+		if strings.Contains(body, `<span class="count">1<span class="sr"> blocking a lane`) && !strings.Contains(body, "No supervisor runs") {
 			return
 		}
 	}

@@ -1,10 +1,12 @@
 package dash
 
 import (
+	"errors"
 	"html/template"
 	"io/fs"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
@@ -38,6 +40,10 @@ type View struct {
 	Gen    uint64    // the generation /stream compares against
 	Snap   *Snapshot // nil until the first read
 	Err    string    // why the page can't show fresh state, "" when it can
+	// Schema is why ak.db's schema generation doesn't match this ak's, ""
+	// when it does. Its banner turns lane and memory buttons off.
+	Schema string
+	Now    int64 // when the page rendered, the clock its ages count from
 }
 
 // Tick is what the status strip says of the supervisor.
@@ -91,8 +97,13 @@ func tickState(hb *supervisor.Heartbeat) string {
 func (s *Server) view(t *Tab) View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap}
-	if s.live.err != nil {
+	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap,
+		Now: s.cfg.Now().Unix()}
+	var se *store.SchemaGenError
+	switch {
+	case errors.As(s.live.err, &se):
+		v.Schema = se.Error()
+	case s.live.err != nil:
 		v.Err = s.live.err.Error()
 	}
 	return v
@@ -101,7 +112,7 @@ func (s *Server) view(t *Tab) View {
 // parsePages parses each page with the shared layout. Every page defines
 // "page".
 func parsePages() (map[string]*template.Template, error) {
-	base, err := template.ParseFS(assets, "templates/layout.html")
+	base, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/layout.html")
 	if err != nil {
 		return nil, err
 	}
@@ -122,4 +133,36 @@ func parsePages() (map[string]*template.Template, error) {
 		pages[name] = t
 	}
 	return pages, nil
+}
+
+var funcs = template.FuncMap{
+	"segs": segs,
+	"who":  whoLabel,
+	"inc":  func(i int) int { return i + 1 },
+	"ago":  ago,
+	"vis":  visible,
+	"bar": func(name string, b Bar, conf bool) any {
+		return struct {
+			Name string
+			Bar  Bar
+			Conf bool
+		}{name, b, conf}
+	},
+}
+
+// visible shows control characters in quoted text as their Unicode
+// pictures, so an ANSI escape or a carriage return can't hide or rewrite
+// what's around it. Newlines and tabs stay.
+func visible(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20:
+			return 0x2400 + r
+		case r == 0x7f:
+			return 0x2421
+		}
+		return r
+	}, s)
 }

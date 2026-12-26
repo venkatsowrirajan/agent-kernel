@@ -1,0 +1,462 @@
+package dash
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+)
+
+const hostile = "<script>alert(1)</script> [x](javascript:alert(1)) \x1b[31mred"
+
+// delivered records head as l's delivered head and a PR read of it.
+func (f *fixture) delivered(l *store.Lane, head string, st devlane.PRStatus, readAt int64, failures int) {
+	f.t.Helper()
+	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:"+head)
+	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", head, "") != nil {
+		f.t.Fatal(err)
+	}
+	raw, _ := json.Marshal(st)
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+		ReadAt: readAt, Failures: failures}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// demo fills the store with one card of most kinds: a worker question and
+// a dead check result that block a lane, a PR that's green, a done lane
+// ready for review, and a failed lane, a dead thread reply on a following
+// lane and a worker's note under housekeeping.
+func (f *fixture) demo() {
+	f.t.Helper()
+	db := f.s.DB
+	pr := func(n string) func(*store.Lane) {
+		return func(l *store.Lane) { l.PRURL = "https://github.com/o/r/pull/" + n; l.Harness = "claude" }
+	}
+	asks := f.lane(db, "l532ed4", string(lane.Parked), func(l *store.Lane) {
+		l.Title, l.Repo, l.ParkedReason = "Corpus Lens: rebase onto upstream ownership", "/src/mai-data-pipelines",
+			lane.ReasonDecision
+		pr("12119")(l)
+	})
+	f.moved(asks.ID, "running", "parked", now-7200)
+	if err := store.InsertDecision(db, &store.Decision{LaneID: asks.ID, Question: "Upstream changed the policy. " + hostile,
+		Options:        []string{"Keep your ruling: exact submitter equality", "Take upstream's timestamp policy " + hostile},
+		Recommendation: "Keep your ruling: exact submitter equality", CreatedAt: now - 7200}); err != nil {
+		f.t.Fatal(err)
+	}
+
+	verifying := f.lane(db, "l1b7c35", string(lane.Verifying), func(l *store.Lane) {
+		l.Title, l.Repo, l.VerifyStep = "Move CheckCommand out of Send", "/src/agent-kernel", "checks"
+	})
+	f.dead(verifying.ID, f.run(verifying, adapter.HookIdle, now-900), "kernel.checked")
+
+	head := "3f9c1e2a"
+	merge := f.lane(db, "l493cdf", string(lane.Done), func(l *store.Lane) {
+		l.Title, l.Repo, l.WorktreeState = "Record which captain session drives the kernel", "/src/agent-kernel",
+			"present"
+		pr("279")(l)
+	})
+	f.moved(merge.ID, "following", "done", now-720)
+	yes := true
+	green := devlane.PRStatus{State: "OPEN", Head: head, Branch: merge.Branch, Base: "main", Mergeable: &yes,
+		RequiredKnown: true, Runs: []devlane.CIRun{{Event: "push", Branch: merge.Branch, Result: devlane.CIPass}}}
+	f.delivered(merge, head, green, now-60, 0)
+	if err := store.InsertVerdict(db, &store.Verdict{LaneID: merge.ID, Class: supervisor.ClassCIGreen,
+		SubjectHead: head, SubjectOccurrence: head, Action: "recommend_merge", Status: store.VerdictApplied,
+		CreatedAt: now - 700, DecidedAt: now - 700}); err != nil {
+		f.t.Fatal(err)
+	}
+
+	review := f.lane(db, "l6b2d18", string(lane.Done), func(l *store.Lane) {
+		l.Title, l.Repo, l.WorktreeState, l.Harness = "Document the board pane", "/src/agent-kernel", "present", "codex"
+	})
+	f.moved(review.ID, "verifying", "done", now-10800)
+
+	following := f.lane(db, "l2bfefd", string(lane.Following), func(l *store.Lane) {
+		l.Title, l.Repo = "Fix the flaky upload test", "/src/yolo"
+		pr("418")(l)
+	})
+	f.moved(following.ID, "verifying", "following", now-86400)
+	stale := green
+	stale.Head, stale.Branch = "7d01a9e", following.Branch
+	f.delivered(following, "7d01a9e", stale, now-1500, 3)
+	f.dead(following.ID, 0, "kernel.thread_reply")
+
+	failed := f.lane(db, "l2d6e7f", string(lane.Failed), func(l *store.Lane) {
+		l.Title, l.Repo, l.OutcomeReason = "Migrate the loader to Arrow", "/src/mai-data-pipelines",
+			"checks failed 3 times"
+	})
+	f.moved(failed.ID, "verifying", "failed", now-2400)
+
+	m := &store.Memory{Scope: "repo", Repo: "/src/agent-kernel", Text: "store.Open runs schema.sql in an IMMEDIATE " +
+		"transaction. " + hostile, Norm: "n", Tier: "aging", Status: "unreviewed", Source: "worker",
+		LaneID: "lec22aa", CreatedAt: now - 300}
+	if err := store.InsertMemory(db, m); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// demoRig serves the demo store's snapshot.
+func demoRig(t *testing.T, leader bool) (*rig, *fixture) {
+	t.Helper()
+	f := newFixture(t)
+	f.demo()
+	r := newRig(t)
+	r.leader.Store(leader)
+	r.srv.Poll()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	return r, f
+}
+
+func TestDecisionsPage(t *testing.T) {
+	r, _ := demoRig(t, true)
+	body := r.page("/")
+
+	// The three groups, in order, each with its cards.
+	groups := regexp.MustCompile(`<h2 id="g-(\w+)">`).FindAllStringSubmatch(body, -1)
+	var order []string
+	for _, g := range groups {
+		order = append(order, g[1])
+	}
+	if strings.Join(order, " ") != "blocking ready housekeeping" {
+		t.Fatalf("groups %v", order)
+	}
+	section := func(id string) string {
+		i := strings.Index(body, `<h2 id="g-`+id+`">`)
+		j := strings.Index(body[i+1:], "<section")
+		if j < 0 {
+			return body[i:]
+		}
+		return body[i : i+1+j]
+	}
+	for id, keys := range map[string][]string{
+		GroupBlocking:     {`id="question:`, `id="dead:`},
+		GroupReady:        {`id="merge_ready:`, `id="review:l6b2d18`},
+		GroupHousekeeping: {`id="failed:l2d6e7f`, `id="dead:`, `id="memory:`},
+	} {
+		for _, k := range keys {
+			if !strings.Contains(section(id), k) {
+				t.Errorf("%s lacks %s", id, k)
+			}
+		}
+	}
+	// Longest blocked first: the question waited 2h, the dead check 40s.
+	if b := section(GroupBlocking); strings.Index(b, `id="question:`) > strings.Index(b, `id="dead:`) {
+		t.Error("the longest-blocked card isn't first")
+	}
+	// The merge card says the same as the lane's review card and more.
+	if strings.Contains(body, `id="review:l493cdf`) {
+		t.Error("a lane with merge_ready still has its review card")
+	}
+	// Red only for blocking: the tab's red count is the first group's size.
+	if !strings.Contains(body, `<span class="count">2<span class="sr"> blocking a lane`) ||
+		!strings.Contains(body, `<span class="count quiet">6<span class="sr"> more waiting`) {
+		t.Errorf("tab counts:\n%s", body[:strings.Index(body, "</nav>")])
+	}
+	if n := strings.Count(body, `class="card dc blocking"`); n != 2 {
+		t.Errorf("%d red cards, want 2", n)
+	}
+
+	// Worker text is escaped and only ever inside a labelled quote.
+	for _, raw := range []string{"<script>alert", `href="javascript`, "\x1b"} {
+		if strings.Contains(body, raw) {
+			t.Errorf("hostile text rendered raw: %q", raw)
+		}
+	}
+	esc := "&lt;script&gt;alert(1)&lt;/script&gt;"
+	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted" data-who="[^"]+">.*?</blockquote>`)
+	outside := quotes.ReplaceAllString(body, "")
+	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
+		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
+	}
+	if !strings.Contains(body, `data-who="worker's question and options"`) {
+		t.Error("the worker question isn't labelled")
+	}
+	// The worker's pick shows, never pre-selected.
+	if !strings.Contains(body, "worker's pick: 1, not pre-selected") || strings.Contains(body, " checked") {
+		t.Error("worker's pick")
+	}
+
+	// The merge rule's facts: no recommendation until review-pr reviews are recorded.
+	for _, want := range []string{"PR review pending on 3f9c1e2", "CI is green on 3f9c1e2",
+		`<span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>`,
+		"PR green, no PR review on this head ·"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("merge card lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `badge rec">recommended`) || strings.Contains(body, "ready to merge") {
+		t.Error("a merge recommendation showed without its review facts")
+	}
+	// A verifying lane names its step.
+	if !strings.Contains(body, "verifying · checks running") {
+		t.Error("the verifying lane doesn't name its step")
+	}
+	// PR read ages: a failing read is amber and caps confidence at unknown.
+	for _, want := range []string{fmt.Sprintf(`<span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span>`, now-60),
+		`<span class="read stale">last 3 PR reads failed</span>`, "<b>unknown</b> the last 3 PR reads failed"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	// The only blocking card starts open only when it's alone; here there are two.
+	if strings.Contains(body, "data-start-open") {
+		t.Error("a card starts open with two blocking cards")
+	}
+	for _, want := range []string{"Workers run unsandboxed, as your OS user with your credentials.",
+		`id="offline" hidden`, "supervisor · last tick unknown"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "No supervisor runs") {
+		t.Error("the no-supervisor banner shows with a supervisor")
+	}
+}
+
+// TestMergeCardKindLine checks each wording of the merge card's kind line.
+// Green CI alone never reads "ready to merge": only a recorded
+// recommendation whose facts all still hold does.
+func TestMergeCardKindLine(t *testing.T) {
+	// facts are a merge card's facts, all holding apart from the ones fail changes.
+	facts := func(fail func([]Fact)) []Fact {
+		fs := []Fact{{Name: "PR review", Holds: true, Value: "PR review of 3f9c1e2 is clean"},
+			{Name: "CI", Holds: true, Short: "CI not confirmed on this head"},
+			{Name: "changes request", Holds: true, Short: "changes requested"},
+			{Name: "forge read", Holds: true, Short: "PR read stale"},
+			{Name: "mergeable", Holds: true, Short: "not known to merge cleanly"}}
+		if fail != nil {
+			fail(fs)
+		}
+		return fs
+	}
+	noReview := func(fs []Fact) { fs[0].Holds, fs[0].Missing = false, true }
+	stale := func(fs []Fact) { fs[3].Holds = false }
+	for _, tc := range []struct {
+		name  string
+		rec   int
+		facts []Fact
+		want  string
+	}{
+		{"recorded, every fact holds", 0, facts(nil), "PR ready to merge"},
+		{"green CI, no review on the head", 0, facts(noReview), "PR green, no PR review on this head"},
+		{"no review wins over a stale read", 0, facts(func(fs []Fact) { noReview(fs); stale(fs) }),
+			"PR green, no PR review on this head"},
+		{"no facts at all", 0, nil, "PR green, no PR review on this head"},
+		{"review ran, not clean", 0, facts(func(fs []Fact) { fs[0].Holds = false }), "PR green, review not clean"},
+		{"lapsed row, stale read", 0, facts(func(fs []Fact) { stale(fs); fs[4].Holds = false }), "PR green, PR read stale"},
+		{"lapsed row, changes requested", 0, facts(func(fs []Fact) { fs[2].Holds = false }), "PR green, changes requested"},
+		{"every fact holds, no row yet", -1, facts(nil), "PR green"},
+	} {
+		c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Rec: tc.rec, RecBy: RecKernel, Facts: tc.facts}}
+		if got := c.KindName(); got != tc.want {
+			t.Errorf("%s: kind line %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// The real facts today: nothing records a PR review, so the line never says ready.
+	fs := mergeFacts(&supervisor.LaneView{}, prRead{head: "3f9c1e2a"})
+	c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Rec: 0, RecBy: RecKernel, Facts: fs}}
+	if got := c.KindName(); got != "PR green, no PR review on this head" {
+		t.Errorf("today's merge facts read %q", got)
+	}
+}
+
+// While the forge works out mergeability, the merge card's CI fact still
+// holds and only the mergeable fact fails, saying the forge hasn't said.
+func TestMergeCardMergeabilityUnknown(t *testing.T) {
+	r, f := demoRig(t, true)
+	l, err := store.GetLane(f.s.DB, "l493cdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := devlane.PRStatus{State: "OPEN", Head: "3f9c1e2a", Branch: l.Branch, Base: "main", RequiredKnown: true,
+		Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
+	raw, _ := json.Marshal(st)
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+		ReadAt: now - 60}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	body := r.page("/")
+	for _, want := range []string{`<span class="ok">✓</span> CI is green on 3f9c1e2`,
+		`<span class="no">✗</span> the forge hasn't said whether 3f9c1e2 merges`} {
+		if !strings.Contains(html.UnescapeString(body), want) {
+			t.Errorf("merge card lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "CI isn") {
+		t.Error("the CI fact fails on a head whose CI is green")
+	}
+}
+
+func TestDecisionsBanners(t *testing.T) {
+	r, f := demoRig(t, false)
+	epoch, err := store.BumpEpoch(f.s.DB, store.Leader{PID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHeartbeat(f.s.DB, epoch, store.Heartbeat{At: now - 540, Ticked: true}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	body := r.page("/")
+	for _, want := range []string{`<div class="banner warn"><b>No supervisor runs.</b> You see the state it left`,
+		`id="tick" data-live data-state="none"`, "no supervisor · last tick <span"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no supervisor: lacks %q", want)
+		}
+	}
+	// Every page carries the banners.
+	if body := r.page("/lanes"); !strings.Contains(body, "No supervisor runs") {
+		t.Error("Lanes lacks the no-supervisor banner")
+	}
+
+	r.srv.setErr(&store.SchemaGenError{Have: 1, Want: store.SchemaGen})
+	body = r.page("/")
+	if !strings.Contains(body, `<div class="banner off"><b>Lane and memory buttons are off.</b> ak.db is from an older ak`) ||
+		strings.Contains(body, `<p class="notice">`) {
+		t.Errorf("schema banner:\n%s", body)
+	}
+	r.srv.setErr(errors.New("disk on fire"))
+	if body := r.page("/"); strings.Contains(body, "Lane and memory buttons are off") ||
+		!strings.Contains(body, `<p class="notice">disk on fire`) {
+		t.Errorf("a read error isn't a schema banner:\n%s", body)
+	}
+}
+
+func TestDecisionsEmpty(t *testing.T) {
+	r := newRig(t)
+	r.srv.live.snap = &Snapshot{Now: now}
+	body := r.page("/")
+	if !strings.Contains(body, "Nothing waits on you.") || strings.Contains(body, `class="group"`) ||
+		strings.Contains(body, `class="count`) {
+		t.Errorf("empty page:\n%s", body)
+	}
+}
+
+// One blocking card starts open, since it's the only thing holding a lane up.
+func TestOnlyBlockingCardStartsOpen(t *testing.T) {
+	f := newFixture(t)
+	asker(t, f.s, "one")
+	r := newRig(t)
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	if body := r.page("/"); strings.Count(body, "data-start-open") != 1 {
+		t.Errorf("the only blocking card doesn't start open:\n%s", body)
+	}
+}
+
+// The status strip's busy count is live even before the first snapshot, so
+// a refetch has an element to swap it into.
+func TestBusyBeforeFirstSnapshot(t *testing.T) {
+	r := newRig(t)
+	body := r.page("/")
+	if !strings.Contains(body, `<span class="st hide-sm" id="busy" data-live></span>`) {
+		t.Errorf("no empty busy element before the first snapshot:\n%s", body)
+	}
+	r.srv.live.snap = &Snapshot{Now: now, Busy: 2}
+	if body := r.page("/"); !strings.Contains(body, `id="busy" data-live>2 lanes moving</span>`) {
+		t.Errorf("busy count:\n%s", body)
+	}
+}
+
+func TestReadLineStale(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		c := Card{Decision: Decision{Read: &Read{At: now - 60, Stale: stale}}, now: now}
+		if got := c.ReadLine(); got.Stale != stale || got.At != now-60 || got.Text != "PR read " || got.After != " ago" {
+			t.Errorf("stale %v: %+v", stale, got)
+		}
+	}
+}
+
+func TestSegs(t *testing.T) {
+	for _, tc := range []struct {
+		b    Bar
+		conf bool
+		want string
+	}{
+		{Bar{Level: High}, false, "hi"}, {Bar{Level: High}, true, "c-hi"}, {Bar{Level: Low}, true, "c-lo"},
+		{Bar{Level: Medium}, false, "md"}, {Bar{Level: Unknown}, true, "unk"},
+	} {
+		if got := segs(tc.b, tc.conf); got != tc.want {
+			t.Errorf("segs(%v, %v) = %q, want %q", tc.b.Level, tc.conf, got, tc.want)
+		}
+	}
+}
+
+// Only an https:// PR URL becomes a link.
+func TestCardPROnlyHTTPS(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://github.com/o/r/pull/7": "https://github.com/o/r/pull/7",
+		"http://github.com/o/r/pull/7":  "", "javascript:alert(1)": "", "ftp://x/7": "", "": "",
+	} {
+		c := Card{L: &supervisor.LaneView{}}
+		c.L.PRURL = url
+		if got := c.PR(); got != want {
+			t.Errorf("PR(%q) = %q, want %q", url, got, want)
+		}
+	}
+}
+
+// A dead event the lane doesn't wait on, on a working lane, says the lane keeps working.
+func TestKeepsWorking(t *testing.T) {
+	following := &supervisor.LaneView{}
+	following.State = string(lane.Following)
+	done := &supervisor.LaneView{}
+	done.State = string(lane.Done)
+	for _, tc := range []struct {
+		name  string
+		group string
+		l     *supervisor.LaneView
+		want  bool
+	}{
+		{"housekeeping on a following lane", GroupHousekeeping, following, true},
+		{"blocking", GroupBlocking, following, false},
+		{"done lane", GroupHousekeeping, done, false},
+		{"no lane", GroupHousekeeping, nil, false},
+	} {
+		c := Card{Decision: Decision{Kind: supervisor.AttnDead, Group: tc.group}, L: tc.l}
+		if got := c.KeepsWorking(); got != tc.want {
+			t.Errorf("%s: KeepsWorking %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A lone card starts open only in Blocking a lane.
+func TestLoneCardStartsOpenOnlyWhenBlocking(t *testing.T) {
+	for _, g := range []string{GroupBlocking, GroupReady, GroupHousekeeping} {
+		s := &Snapshot{Decisions: []Decision{{Key: "k:1", Group: g}}}
+		groups := s.Groups()
+		if len(groups) != 1 || len(groups[0].Cards) != 1 {
+			t.Fatalf("%s: groups %+v", g, groups)
+		}
+		if got := groups[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
+			t.Errorf("%s: lone card StartOpen %v", g, got)
+		}
+	}
+}
