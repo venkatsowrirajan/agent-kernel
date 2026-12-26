@@ -63,7 +63,7 @@ The dashboard never writes `ak.db`, takes the leader lock or ticks, and works wi
 
 ## checks and lane-checks
 
-`ak checks` shows a repo's settings, with what detection finds right now, and changes them with `-set CMD` (repeatable), `-off`, `-auto` (back to detection), `-timeout MIN`, `-review on|off`, `-follow on|off` (whether the repo's new PR lanes are followed) `-follow-rounds N` (fix rounds per PR, default 5), `-diff-limit N` (changed lines before a delivery waits for you, default 1000), `-diff-exclude GLOB` (repeatable, `''` clears them), and `-memory-budget N` and `-memory-unreviewed-budget N` (the bytes of the repo's confirmed and unreviewed [memory](memory.md) notes, 0 for the default). `ak lane-checks <lane>` takes `-set`, `-off`, `-auto` and `-review on|off|repo`.
+`ak checks` shows a repo's settings, with what detection finds right now, and changes them with `-set CMD` (repeatable), `-off`, `-auto` (back to detection), `-timeout MIN`, `-review on|off`, `-follow on|off` (whether the repo's new PR lanes are followed) `-follow-rounds N` (fix rounds per PR, default 5), `-pr-review on|off` (whether the kernel starts a factory-reviewer review lane on each new head of a followed PR, default on), `-diff-limit N` (changed lines before a delivery waits for you, default 1000), `-diff-exclude GLOB` (repeatable, `''` clears them), and `-memory-budget N` and `-memory-unreviewed-budget N` (the bytes of the repo's confirmed and unreviewed [memory](memory.md) notes, 0 for the default). `ak lane-checks <lane>` takes `-set`, `-off`, `-auto` and `-review on|off|repo`.
 
 ## worker complete
 

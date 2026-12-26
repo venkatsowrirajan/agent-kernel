@@ -185,7 +185,7 @@ This section is about lanes whose PR the kernel doesn't follow. A followed PR is
 
 ## The review on the PR
 
-A report lane that reviews a PR (`submit_task` with `pr`) may end its findings with a review-log entry, as the factory-reviewer `review-pr` skill writes:
+On a PR the kernel follows, the kernel starts this review itself on each new head ([reviewing each new head](internals.md#reviewing-each-new-head)), so the captain needn't submit one. A report lane that reviews a PR (`submit_task` with `pr`, or the kernel's own) may end its findings with a review-log entry, as the factory-reviewer `review-pr` skill writes:
 
 ```
 <!-- review-log:entry v1 -->

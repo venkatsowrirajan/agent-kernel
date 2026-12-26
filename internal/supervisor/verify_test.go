@@ -52,6 +52,9 @@ func (e *env) repoChecks(c devlane.RepoConfig) {
 	if c.Checks == nil {
 		c.NoChecks = true
 	}
+	// The kernel's PR reviews start lanes of their own; prReviewOn turns
+	// them on for the tests about them.
+	c.NoPRReview = true
 	e.saveRepoConfig(c)
 }
 

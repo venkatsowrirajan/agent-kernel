@@ -16,6 +16,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -63,6 +64,12 @@ func TestDeadDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	ad.Behave = func(r *stub.Run) {
+		// Only the dev lane works. Once its PR opens, the kernel's review of
+		// it launches too, and would otherwise declare into a closed store
+		// as the test ends.
+		if l, err := store.GetLane(sv.S.DB, r.Spec.LaneID); err != nil || l.Pack != lane.KindDev {
+			return
+		}
 		os.WriteFile(filepath.Join(r.Spec.Worktree, "hello.txt"), []byte("hi\n"), 0o644)
 		exec.Command("git", "-C", r.Spec.Worktree, "add", ".").Run()
 		exec.Command("git", "-C", r.Spec.Worktree, "commit", "-qm", "add hello.txt").Run()

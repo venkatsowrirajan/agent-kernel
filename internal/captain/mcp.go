@@ -72,6 +72,7 @@ type RepoChecksArg struct {
 	TimeoutMinutes         int                 `json:"timeout_minutes,omitempty" jsonschema:"time limit for all the checks of one verification, in minutes (default 15)"`
 	Review                 string              `json:"review,omitempty" jsonschema:"on to review every dev lane of this repo with a fresh worker before delivery; off (the default) to review only lanes that ask"`
 	Follow                 string              `json:"follow,omitempty" jsonschema:"on (the default) to follow each PR the kernel opens for this repo until it merges or closes; off to stop at the open PR, except for lanes that ask"`
+	PRReview               string              `json:"pr_review,omitempty" jsonschema:"on (the default) to start a factory-reviewer review lane on each new head of a PR the kernel follows; off to review only when asked"`
 	FollowRounds           int                 `json:"follow_rounds,omitempty" jsonschema:"how many times the kernel sends the worker back to fix a followed PR before it stops and asks the user (default 5)"`
 	PRReplies              string              `json:"pr_replies,omitempty" jsonschema:"auto (default): post fix and no_change replies after a verified push, resolving fix threads and leaving no_change threads open. ask: queue replies for approve_pr_replies. off: never post"`
 	ReplyAgeSeconds        *int64              `json:"reply_age_seconds,omitempty" jsonschema:"re-raise unresolved unanswered threads after this many seconds. 0 disables reminders (default)"`
@@ -327,10 +328,10 @@ func NewServer(c *Service, version string) *mcp.Server {
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "repo_checks", Annotations: change,
-		Description: "Show or change a repo's checks, docs-only skip, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
+		Description: "Show or change a repo's checks, docs-only skip, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. pr_review on (the default) starts a factory-reviewer review lane on each new head of a followed PR. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in RepoChecksArg) (*mcp.CallToolResult, any, error) {
 			ch := RepoChange{Checks: in.Checks, Auto: in.Auto, Off: in.Off,
-				TimeoutMinutes: in.TimeoutMinutes, Review: in.Review, Follow: in.Follow, FollowRounds: in.FollowRounds,
+				TimeoutMinutes: in.TimeoutMinutes, Review: in.Review, Follow: in.Follow, FollowRounds: in.FollowRounds, PRReview: in.PRReview,
 				ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels,
 				PRReplies: in.PRReplies, ReplyAgeSeconds: in.ReplyAgeSeconds, DiffLimit: in.DiffLimit, DiffExclude: in.DiffExclude,

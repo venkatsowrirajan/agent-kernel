@@ -64,6 +64,9 @@ type Lane struct {
 	ReviewOf string
 	StartAt  string
 	Verdict  string
+	// PRReviewOf is set on a report lane the kernel started to review a
+	// followed lane's PR at StartAt: the followed lane's ID.
+	PRReviewOf string
 
 	// Origin's fetch and push URLs at submit. A worker can rewrite origin in
 	// the config its worktree shares, so memory and delivery use these. Empty
@@ -153,7 +156,7 @@ const laneCols = `id, pack, title, task, repo, base_branch, branch, worktree, wo
 	current_run_id, relaunches, verify_attempts, not_before, feedback, pr_url, outcome_reason, created_at, updated_at, delivery,
 	report, checks, no_checks, review, summary, verify_step, verify_round, checked_head, reviewed_head, review_lane, review_of,
 	start_at, verdict, verify_head, origin_url, push_url, handoff_url, harness, severities, findings, judge_of, judge,
-	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait`
+	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait, pr_review_of`
 
 func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	var l Lane
@@ -165,7 +168,7 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 		&l.Verdict, &l.VerifyHead, &l.OriginURL, &l.PushURL, &l.HandoffURL, &l.Harness,
 		&l.Severities, &findings, &l.JudgeOf, &l.Judge, &l.ProceedVerdict, &l.PR,
 		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.SkillsStart, &l.FirstCheck,
-		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait)
+		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait, &l.PRReviewOf)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -212,7 +215,7 @@ func InsertLane(q Q, l *Lane) error {
 		l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.ReviewOf, l.StartAt, l.Verdict,
 		l.VerifyHead, l.OriginURL, l.PushURL, l.HandoffURL, l.Harness, l.Severities, findingsJSON(l.Findings), l.JudgeOf,
 		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.SkillsStart, l.FirstCheck,
-		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait)
+		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait, l.PRReviewOf)
 	return err
 }
 

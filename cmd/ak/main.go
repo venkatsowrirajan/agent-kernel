@@ -149,11 +149,13 @@ Captain:
                             log an action taken outside the kernel while away
   checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL] [-follow on|off] [-follow-rounds N]
+         [-pr-review on|off]
                             show or change the checks a repo's lanes run before
-                            delivery, whether a fresh worker reviews them, and
-                            whether the kernel follows their PRs (saved in
-                            AK_HOME; default: detected checks, no review,
-                            follow on with 5 fix rounds)
+                            delivery, whether a fresh worker reviews them,
+                            whether the kernel follows their PRs and reviews
+                            each new head (saved in AK_HOME; default: detected
+                            checks, no review, follow on with 5 fix rounds,
+                            PR review on)
   lane-checks LANE [-set CMD]... [-auto] [-off] [-review on|off|repo]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
                             change one lane's checks or review
@@ -945,6 +947,7 @@ func repoChecks(args []string) error {
 	reviewEffort := fs.String("review-effort", "", "default reviewer reasoning effort (empty clears the default)")
 	follow := fs.String("follow", "", "on: follow each PR the kernel opens until it merges or closes; off: stop at the open PR unless a lane asks")
 	rounds := fs.Int("follow-rounds", 0, "how many fix rounds the kernel sends the worker on for one followed PR (default 5)")
+	prReview := fs.String("pr-review", "", "on: start a factory-reviewer review lane on each new head of a followed PR (the default); off: review only when asked")
 	replies := fs.String("pr-replies", "", "auto, ask or off: post review-thread replies and resolve fix threads (default auto)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
 	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
@@ -958,7 +961,7 @@ func repoChecks(args []string) error {
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
-			"[-follow on|off] [-follow-rounds N] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
+			"[-follow on|off] [-follow-rounds N] [-pr-review on|off] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
 			"[-memory-budget N] [-memory-unreviewed-budget N]")
 	}
 	s, err := openStore()
@@ -967,7 +970,7 @@ func repoChecks(args []string) error {
 	}
 	defer s.Close()
 	ch := captain.RepoChange{Checks: set, Auto: *auto, Off: *off, TimeoutMinutes: *timeout,
-		Review: *review, Follow: *follow, FollowRounds: *rounds, PRReplies: *replies}
+		Review: *review, Follow: *follow, FollowRounds: *rounds, PRReview: *prReview, PRReplies: *replies}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "reply-age":

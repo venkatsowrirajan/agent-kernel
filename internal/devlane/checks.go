@@ -53,8 +53,11 @@ type RepoConfig struct {
 	// NoFollow stops the kernel following PR lanes' PRs by default (see
 	// Following); FollowRounds caps a PR's automatic fix rounds, 0 meaning
 	// DefaultFollowRounds.
-	NoFollow        bool   `json:"no_follow,omitempty"`
-	FollowRounds    int    `json:"follow_rounds,omitempty"`
+	NoFollow     bool `json:"no_follow,omitempty"`
+	FollowRounds int  `json:"follow_rounds,omitempty"`
+	// NoPRReview stops the kernel starting a factory-reviewer review lane on
+	// each new head of a PR it follows (see PRReviewOn).
+	NoPRReview      bool   `json:"no_pr_review,omitempty"`
 	PRReplies       string `json:"pr_replies,omitempty"`
 	ReplyAgeSeconds int64  `json:"reply_age_seconds,omitempty"`
 	// DiffLines is the most changed lines a lane delivers without asking the
@@ -85,12 +88,16 @@ func (c RepoConfig) IsZero() bool {
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
 		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0 &&
-		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0
+		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say
 // otherwise: only when the repo asks for it.
 func (c RepoConfig) ReviewOn() bool { return c.Review && !c.NoReview }
+
+// PRReviewOn reports whether the kernel reviews each new head of a PR it
+// follows. It is on unless the repo turns it off.
+func (c RepoConfig) PRReviewOn() bool { return !c.NoPRReview }
 
 // SetReview records the repo's review setting, on or off.
 func (c *RepoConfig) SetReview(on bool) { c.Review, c.NoReview = on, !on }

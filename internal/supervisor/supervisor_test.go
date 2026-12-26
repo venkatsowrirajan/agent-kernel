@@ -353,9 +353,15 @@ func (e *env) reviewPack() {
 			break
 		}
 	}
-	if !reviewed {
-		return
+	if reviewed {
+		e.pinReviewPack()
 	}
+}
+
+// pinReviewPack pins a pack with factory-reviewer and lets the stub
+// harnesses load it.
+func (e *env) pinReviewPack() {
+	e.t.Helper()
 	if _, ok, err := skills.Current(e.sv.S.DB); err != nil {
 		e.t.Fatal(err)
 	} else if !ok {

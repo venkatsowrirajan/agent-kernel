@@ -423,6 +423,9 @@ func repoChecksLine(r *store.Repo) string {
 	} else if rc.FollowRounds > 0 {
 		s += fmt.Sprintf("; follow %d rounds", rc.FollowRounds)
 	}
+	if !rc.PRReviewOn() {
+		s += "; pr review off"
+	}
 	return s
 }
 

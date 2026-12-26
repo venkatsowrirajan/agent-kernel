@@ -122,3 +122,19 @@ func TestNoMistakesTool(t *testing.T) {
 	}
 	git(t, gate, "rev-parse", "refs/heads/ak/"+id)
 }
+
+// The kernel's PR review is on by default and repo_checks turns it off and
+// on again.
+func TestPRReviewSetting(t *testing.T) {
+	home, repo, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
+
+	c.ok("repo_checks", map[string]any{"repo": repo}, "pr_review: on;")
+	if out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "pr_review": "maybe"}); !isErr ||
+		!strings.Contains(out, "pr_review is on or off") {
+		t.Fatalf("bad value: %s", out)
+	}
+	c.ok("repo_checks", map[string]any{"repo": repo, "pr_review": "off"}, "pr_review: off;", "saved.")
+	c.ok("repo_checks", map[string]any{"repo": repo}, "pr_review: off;")
+	c.ok("repo_checks", map[string]any{"repo": repo, "pr_review": "on"}, "pr_review: on;", "saved.")
+}

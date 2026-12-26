@@ -771,7 +771,11 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			pf.wait(l.ID, skillsWait+pack.version+" to clone")
 			return false, nil
 		}
-		spec.Skills, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", spec.RunDir)
+		if l.PRReviewOf != "" {
+			spec.Skills, err = skills.PRReviewDir(sv.cfg.Home, pack.pin, l.Skills != "", spec.RunDir)
+		} else {
+			spec.Skills, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", spec.RunDir)
+		}
 		if err != nil {
 			return refuse(err.Error())
 		}
@@ -802,6 +806,10 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			plugin := skills.PluginName(spec.Skills)
 			entry = app.Skill{Plugin: plugin, Name: name, Call: a.Caps().SkillCall(plugin, name)}
 		}
+	}
+	if l.PRReviewOf != "" && spec.Skills == "" {
+		return refuse("the kernel's PR reviews run the factory-reviewer skills, but this run has no skills pack; " +
+			"pin one with ak skills pin TAG, then retry the review")
 	}
 	if l.Pack == lane.KindReview {
 		// Every review runs factory-reviewer's review skill, never a review
@@ -1434,6 +1442,8 @@ func (sv *Supervisor) handleKernel(ev *store.Event) (outcome, error) {
 		}
 		st, ch, err := sv.appOf(l).Observe(sv.runCtx(), l, app.Event{Type: ev.Type, Stored: ev})
 		return sv.taken(ev, l, st, ch, err)
+	case "kernel.pr_review":
+		return sv.prReview(ev)
 	case "kernel.decide":
 		return sv.decide(ev)
 	case "kernel.judged":

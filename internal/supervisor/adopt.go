@@ -192,6 +192,10 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		if err := store.FinishEffect(tx, sv.now(), e.ID, "done", pr.HeadRefOid, pr.URL); err != nil {
 			return err
 		}
+		// Inserted following, so no move queues its first review.
+		if err := sv.queuePRReview(tx, l); err != nil {
+			return err
+		}
 		if err := sv.audit(tx, l, 0, ev.ID, "pr_adopted", l.PRURL); err != nil {
 			return err
 		}

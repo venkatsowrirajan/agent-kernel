@@ -22,7 +22,7 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 |---|---|
 | "start a task on ~/src/app to ...", "have a worker fix X" | `submit_task` (a dev lane) |
 | "find out why X", "explain", "review", any question with no change wanted | `submit_task` with `kind: report` |
-| "review PR #N" | `submit_task` with `kind: report` and `pr: N` |
+| "review PR #N" | `submit_task` with `kind: report` and `pr: N`. A PR the kernel follows gets one on each new head without this, unless the repo set `pr_review: off`, so look for its `<lane>-p<n>` report first |
 | "babysit PR N", "keep an eye on PR N" | `adopt_pr` with its repo and PR number. This enrolls that existing PR on its own branch, not a new task branch |
 | "no PR, just push it" / "keep it local, nothing leaves the machine" | `submit_task` with `delivery: push` / `local` |
 | "make sure tests pass before you open the PR" | `submit_task` as usual, then tell the user which checks it reports. If none, ask for the command and pass it in `checks` |
