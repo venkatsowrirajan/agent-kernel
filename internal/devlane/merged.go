@@ -62,7 +62,8 @@ func MergedTree(ctx context.Context, repo, path, base, head string) (conflicts [
 	out, err := runGit(ctx, repo, repo, nil, pinned, "merge-tree", "--write-tree", "--name-only", "--no-messages",
 		base, head)
 	lines := strings.Split(out, "\n")
-	if ee := (*exec.ExitError)(nil); errors.As(err, &ee) && ee.ExitCode() == 1 && ctx.Err() == nil {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 1 && ctx.Err() == nil {
 		// Exit 1 is a merge with conflicts: the tree, then the files.
 		return slices.DeleteFunc(lines[1:], func(s string) bool { return s == "" }), nil
 	}
