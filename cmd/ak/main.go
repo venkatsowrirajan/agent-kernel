@@ -2304,7 +2304,9 @@ func hook(args []string) {
 // After a compaction (SessionStart's source compact) the context also holds a
 // short kernel snapshot, and "session-context pre-compact", Claude Code's
 // PreCompact hook, prints what the summary should keep and drop. Claude Code
-// adds that plain text to the summarizer's instructions. Copilot CLI runs
+// adds that plain text to the summarizer's instructions. It prints it only
+// in a captain session: a full session does its own work inline and needs
+// the tool output and PR status the text says to drop. Copilot CLI runs
 // PreCompact too, but only as a notification, so there it prints nothing.
 func sessionContext(args []string, in io.Reader, out io.Writer) {
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
@@ -2312,7 +2314,7 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 		return
 	}
 	if len(args) > 0 && args[0] == "pre-compact" {
-		if os.Getenv("COPILOT_CLI") != "1" {
+		if os.Getenv("COPILOT_CLI") != "1" && captainAgent(b) {
 			io.WriteString(out, captain.CompactInstructions)
 		}
 		return

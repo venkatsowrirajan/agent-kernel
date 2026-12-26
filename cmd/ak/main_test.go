@@ -1334,20 +1334,25 @@ func TestSessionContext(t *testing.T) {
 	}
 	os.WriteFile(db, saved, 0o600)
 
-	// The PreCompact hook prints the summary instructions as plain text, but
-	// not under Copilot CLI, which only notifies the hook, nor in a worker.
+	// The PreCompact hook prints the summary instructions as plain text in a
+	// captain session, but not in a full session, which needs the tool
+	// output they drop, not under Copilot CLI, which only notifies the hook,
+	// and not in a worker.
 	payload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}`
+	captainPayload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":"","agent_type":"agent-kernel:captain"}`
 	for _, c := range []struct {
-		env  []string
-		want string
+		env     []string
+		payload string
+		want    string
 	}{
-		{nil, captain.CompactInstructions},
-		{[]string{"COPILOT_CLI=1"}, ""},
-		{[]string{"AK_TOKEN=" + testenv.Token(t)}, ""},
+		{nil, captainPayload, captain.CompactInstructions},
+		{nil, payload, ""},
+		{[]string{"COPILOT_CLI=1"}, captainPayload, ""},
+		{[]string{"AK_TOKEN=" + testenv.Token(t)}, captainPayload, ""},
 	} {
-		out, stderr, code := ak(t, append(append([]string{}, env...), c.env...), payload, "session-context", "pre-compact")
+		out, stderr, code := ak(t, append(append([]string{}, env...), c.env...), c.payload, "session-context", "pre-compact")
 		if code != 0 || stderr != "" || out != c.want || len(out) >= 10_000 {
-			t.Fatalf("pre-compact %v: code %d, stderr %q, out %q", c.env, code, stderr, out)
+			t.Fatalf("pre-compact %v %s: code %d, stderr %q, out %q", c.env, c.payload, code, stderr, out)
 		}
 	}
 	if !strings.Contains(captain.CompactInstructions, "Keep in the summary") ||
