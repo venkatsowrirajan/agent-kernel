@@ -73,7 +73,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	ad, err := readAdmin(q)
+	ad, err := readAdmin(q, items)
 	if err != nil {
 		return nil, err
 	}
