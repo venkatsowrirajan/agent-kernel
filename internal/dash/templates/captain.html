@@ -46,7 +46,7 @@
 </body></html>{{end}}
 
 {{/* capcard is one card of a queue: what it's about and what happened,
-     then the choices, one primary button, Later and quiet secondary
+     then the choices, one primary button, Later and muted secondary
      actions. The lane id, harness and risk sit behind Details. */}}
 {{define "capcard"}}<article class="key {{.ChipTone}}" id="{{.Key}}" data-key="{{.Key}}" data-version="{{.Version}}" data-title="{{.Title}}" aria-labelledby="ct-{{.Key}}">
 <p class="kind"><span class="chip-s">{{.ChipName}}</span><span class="ago">{{.Waited}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{with .Last}} · last note <span class="age" data-at="{{.At}}">{{$.Ago .At}}</span> ago{{end}}</span></p>

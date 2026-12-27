@@ -1,6 +1,6 @@
 /* ak dash: the Captain tab, as the approved mock draws it. Key things are
    loud: the open question, the recommended choice and each card's one
-   primary button, on a plain surface card. Supporting things are quiet:
+   primary button, on a plain surface card. Supporting things are muted:
    12 to 13 px in the muted ink, or folded behind Details. It builds on
    decisions.css, which this page loads first. */
 main.cap { max-width: 760px; }

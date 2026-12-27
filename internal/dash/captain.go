@@ -104,7 +104,7 @@ type CapCard struct {
 	// Primary is the card's one primary button: an action, or PrimaryURL
 	// for a PR to open.
 	Primary, Label, PrimaryURL string
-	Buttons                    []Button // quiet secondary actions
+	Buttons                    []Button // the secondary actions, as plain text buttons
 	Last                       *Progress
 }
 

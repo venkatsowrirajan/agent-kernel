@@ -93,7 +93,7 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 	}
 }
 
-// The suggested note follows its one rule: a running worker quiet for
+// The suggested note follows its one rule: a running worker with no note for
 // QuietNote, from its last note or its run's start. With no rule matching,
 // no note is marked and "Write your own" starts checked.
 func TestTellSuggestedNote(t *testing.T) {
