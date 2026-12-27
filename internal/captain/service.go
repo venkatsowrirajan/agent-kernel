@@ -480,7 +480,7 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away, det
 	if v.Pack == lane.KindReport {
 		repo += ", report"
 	}
-	fmt.Fprintf(b, "\n%s  %s  %q  (%s)\n", v.ID, stateOf(&v.Lane), v.Title, repo)
+	fmt.Fprintf(b, "\n%s  %s  %q  (%s)%s\n", v.ID, stateOf(&v.Lane), v.Title, repo, c.atMove(v.ID))
 	if h := harnessLine(&v.Lane, detail); h != "" {
 		fmt.Fprintf(b, "  %s\n", h)
 	}
@@ -542,8 +542,18 @@ func (c *Service) verdictSummary(l *store.Lane, detail bool) string {
 	return fmt.Sprintf("typed verdict on PR #%d: %s", v.PR, v.Verdict.Summary())
 }
 
+// atMove names the lane's latest move for a lane tool's at_move, or is ""
+// when the lane never moved or the read failed: the command then goes
+// unguarded, as it would without the argument.
+func (c *Service) atMove(laneID string) string {
+	if at, err := store.LastMove(c.S.DB, laneID); err == nil && at > 0 {
+		return fmt.Sprintf("  at_move %d", at)
+	}
+	return ""
+}
+
 func writeQuestion(b *strings.Builder, q store.Decision) {
-	fmt.Fprintf(b, "  question, %s%s\n", askNoted(q.KernelNote, q.Question, q.Options, q.Recommendation, "    "),
+	fmt.Fprintf(b, "  question %d, %s%s\n", q.ID, askNoted(q.KernelNote, q.Question, q.Options, q.Recommendation, "    "),
 		judgeText(q.Draft, q.Refusal, "    "))
 }
 
@@ -1137,8 +1147,8 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 	case lane.KindJudge:
 		delivery = "the kernel's judge for lane " + l.JudgeOf + ": nothing is delivered"
 	}
-	fmt.Fprintf(&b, "lane %s (%s): %q\nrepo %s onto %s, branch %s, %s\nworktree %s (%s)\n", l.ID, stateOf(l),
-		l.Title, l.Repo, l.BaseBranch, l.Branch, delivery, l.Worktree, l.WorktreeState)
+	fmt.Fprintf(&b, "lane %s (%s)%s: %q\nrepo %s onto %s, branch %s, %s\nworktree %s (%s)\n", l.ID, stateOf(l),
+		c.atMove(l.ID), l.Title, l.Repo, l.BaseBranch, l.Branch, delivery, l.Worktree, l.WorktreeState)
 	if h := harnessLine(l, detail); h != "" {
 		fmt.Fprintf(&b, "%s\n", h)
 	}
@@ -1261,7 +1271,7 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 		return "", err
 	}
 	for _, q := range qs {
-		fmt.Fprintf(&b, "\nquestion (%s), %s\n", q.Status, askText(q.Question, q.Options, q.Recommendation, "  "))
+		fmt.Fprintf(&b, "\nquestion %d (%s), %s\n", q.ID, q.Status, askText(q.Question, q.Options, q.Recommendation, "  "))
 		if q.Answer != "" {
 			fmt.Fprintf(&b, "  answer: %s\n", q.Answer)
 		}

@@ -831,6 +831,19 @@ func ListEvents(q Q, status, laneID string, limit int) ([]Event, error) {
 	rows, err := q.Query(`SELECT `+eventCols+` FROM events
 		WHERE (? = '' OR status = ?) AND (? = '' OR lane_id = ?) ORDER BY id DESC LIMIT ?`,
 		status, status, laneID, laneID, limit)
+	return scanEvents(rows, err)
+}
+
+// SourceEvents returns the events from source created from from to to,
+// oldest first.
+func SourceEvents(q Q, source string, from, to int64) ([]Event, error) {
+	rows, err := q.Query(`SELECT `+eventCols+` FROM events
+		WHERE source = ? AND created_at >= ? AND created_at <= ? ORDER BY id`, source, from, to)
+	return scanEvents(rows, err)
+}
+
+// scanEvents reads the events a query returned, or passes on its error.
+func scanEvents(rows *sql.Rows, err error) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}

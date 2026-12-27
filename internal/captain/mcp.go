@@ -85,8 +85,9 @@ type RepoChecksArg struct {
 }
 
 type FollowArg struct {
-	Lane string `json:"lane" jsonschema:"lane id, from list_lanes"`
-	Off  bool   `json:"off,omitempty" jsonschema:"stop following the lane's PR instead"`
+	Lane   string `json:"lane" jsonschema:"lane id, from list_lanes"`
+	Off    bool   `json:"off,omitempty" jsonschema:"stop following the lane's PR instead"`
+	AtMove int64  `json:"at_move,omitempty" jsonschema:"the lane's move from show_lane or needs_attention; the kernel refuses the command if the lane moved since"`
 }
 
 type AdoptArg struct {
@@ -143,7 +144,8 @@ type LaneChecksArg struct {
 }
 
 type LaneArg struct {
-	Lane string `json:"lane" jsonschema:"lane id, such as l3fa2c1, from list_lanes or submit_task"`
+	Lane   string `json:"lane" jsonschema:"lane id, such as l3fa2c1, from list_lanes or submit_task"`
+	AtMove int64  `json:"at_move,omitempty" jsonschema:"the lane's move from show_lane or needs_attention; the kernel refuses the command if the lane moved since"`
 }
 
 type ReplyApprovalArg struct {
@@ -154,18 +156,22 @@ type ReplyApprovalArg struct {
 type AwayLaneArg struct {
 	Lane    string `json:"lane" jsonschema:"lane id, from list_lanes"`
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence covering this action. Refused outside away mode"`
+	AtMove  int64  `json:"at_move,omitempty" jsonschema:"the lane's move from show_lane or needs_attention; the kernel refuses the command if the lane moved since"`
 }
 
 type AnswerArg struct {
-	Lane    string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
-	Answer  string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway, or split on a first delivery and revise on a PR follow-up round. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
-	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
+	Lane     string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
+	Answer   string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway, or split on a first delivery and revise on a PR follow-up round. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
+	Mandate  string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
+	Question int64  `json:"question,omitempty" jsonschema:"the id of the question answered, from show_lane or needs_attention; the kernel refuses the answer if that question is no longer open"`
+	AtMove   int64  `json:"at_move,omitempty" jsonschema:"the lane's move from show_lane or needs_attention; the kernel refuses the command if the lane moved since"`
 }
 
 type SteerArg struct {
 	Lane    string `json:"lane" jsonschema:"lane id whose worker gets the message"`
 	Text    string `json:"text" jsonschema:"the instructions for the worker, as the user gave them; may span lines"`
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence covering this action. Refused outside away mode"`
+	AtMove  int64  `json:"at_move,omitempty" jsonschema:"the lane's move from show_lane or needs_attention; the kernel refuses the command if the lane moved since"`
 }
 
 type EventArg struct {
@@ -440,25 +446,26 @@ func NewServer(c *Service, version string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
 		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway, or split (first delivery) or revise (PR follow-up round). When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
-			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req)}))
+			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req),
+				Decision: in.Question, AtMove: in.AtMove}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "steer_lane", Annotations: change,
 		Description: "Send new instructions to a lane's worker without stopping it. A running worker is told at once to read them; a queued, parked, paused, failed or cancelled lane gets them in its next run's prompt, and a verifying lane only if verification sends it back. A lane following its PR sends the worker back to the PR with them. Done and closed lanes refuse them. They take precedence over the original task. show_lane says whether the worker has read them."},
 		func(_ context.Context, req *mcp.CallToolRequest, in SteerArg) (*mcp.CallToolResult, any, error) {
-			return text(c.Command(supervisor.CmdSteer, in.Lane, supervisor.Command{Text: in.Text, Mandate: in.Mandate, Session: sessionID(req)}))
+			return text(c.Command(supervisor.CmdSteer, in.Lane, supervisor.Command{Text: in.Text, Mandate: in.Mandate, Session: sessionID(req), AtMove: in.AtMove}))
 		})
 
 	laneCmd := func(kind, desc string, ann *mcp.ToolAnnotations) {
 		if kind == supervisor.CmdRetry || kind == supervisor.CmdCleanup {
 			mcp.AddTool(srv, &mcp.Tool{Name: kind + "_lane", Description: desc, Annotations: ann},
 				func(_ context.Context, req *mcp.CallToolRequest, in AwayLaneArg) (*mcp.CallToolResult, any, error) {
-					return text(c.Command(kind, in.Lane, supervisor.Command{Mandate: in.Mandate, Session: sessionID(req)}))
+					return text(c.Command(kind, in.Lane, supervisor.Command{Mandate: in.Mandate, Session: sessionID(req), AtMove: in.AtMove}))
 				})
 			return
 		}
 		mcp.AddTool(srv, &mcp.Tool{Name: kind + "_lane", Description: desc, Annotations: ann},
 			func(_ context.Context, _ *mcp.CallToolRequest, in LaneArg) (*mcp.CallToolResult, any, error) {
-				return text(c.Command(kind, in.Lane, supervisor.Command{}))
+				return text(c.Command(kind, in.Lane, supervisor.Command{AtMove: in.AtMove}))
 			})
 	}
 	laneCmd(supervisor.CmdPause, "Pause a queued or running lane: stops its worker and keeps the worktree. resume_lane continues it.", change)
@@ -475,7 +482,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			if in.Off {
 				f = devlane.FollowOff
 			}
-			return text(c.Command(supervisor.CmdFollow, in.Lane, supervisor.Command{Follow: f}))
+			return text(c.Command(supervisor.CmdFollow, in.Lane, supervisor.Command{Follow: f, AtMove: in.AtMove}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "bearings", Annotations: readOnly,
 		Description: "The whole current state of the user's agent-kernel work, in four lane sections: Your call (questions, stopped lanes, dead events on open lanes, PRs ready to merge, unreviewed memory grouped by repo with duplicates, memory scopes over their budget, reports awaiting cleanup), Recently landed, Underway, Next (queued work, blockers and kernel warnings). Also includes open captain todos with stored blocker readiness regardless of lookback. Includes full PR URLs, cached CI and kernel review state and each forge read's age. Never calls the forge, starts a supervisor or moves a mark. Use for bearings, status, latest status, what's pending, pending decisions or where are we. Use catch_up for what changed since the last look."},
@@ -484,7 +491,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return nil, b, err
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "catch_up", Annotations: change,
-		Description: "Catch the user up: what landed (PRs, pushed or local branches, reports), what failed, was cancelled or stopped since the user last caught up, what is running now and for how long, every open worker question with its options and the worker's recommendation, other items that need the user (dead events, silent workers, unread steers), questions answered meanwhile (by the user or the kernel's judge), the judge's decisions and problems workers noticed outside their tasks, each with what to do next. Over an away window, first lists actions with their mandate quotes, what waits for the user and why, then all mandate versions. Moves the user's last-seen mark to now unless keep_mark. Use it when the user asks where they left off, what happened while they were away, or for a recap. Starts the kernel's supervisor if none is running."},
+		Description: "Catch the user up: what landed (PRs, pushed or local branches, reports), what failed, was cancelled or stopped since the user last caught up, what is running now and for how long, every open worker question with its options and the worker's recommendation, other items that need the user (dead events, silent workers, unread steers), questions answered meanwhile (by the user or the kernel's judge), what the user did from the dashboard, the judge's decisions and problems workers noticed outside their tasks, each with what to do next. Over an away window, first lists actions with their mandate quotes, what waits for the user and why, then all mandate versions. Moves the user's last-seen mark to now unless keep_mark. Use it when the user asks where they left off, what happened while they were away, or for a recap. Starts the kernel's supervisor if none is running."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in CatchUpArg) (*mcp.CallToolResult, any, error) {
 			return text(c.CatchUpText(in.Since, in.KeepMark))
 		})

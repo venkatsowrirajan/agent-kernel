@@ -3,6 +3,7 @@ package captain
 import (
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -133,6 +134,8 @@ type Brief struct {
 	Answered     []BriefItem         `json:"answered"`  // questions answered since
 	Judged       []BriefItem         `json:"judged"`    // the kernel's judge's decisions since
 	SideFindings []BriefItem         `json:"side_findings"`
+	// Dashboard is what the user did from ak dash since, oldest first.
+	Dashboard []BriefItem `json:"dashboard"`
 	// Replies are thread replies or resolves the kernel gave up on.
 	Replies []BriefItem `json:"pr_replies"`
 
@@ -143,7 +146,7 @@ type Brief struct {
 // sections is every item list in the brief, for rewording each Next.
 func (b *Brief) sections() [][]BriefItem {
 	return [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
-		b.SideFindings, b.Replies, b.Waiting}
+		b.SideFindings, b.Replies, b.Waiting, b.Dashboard}
 }
 
 // ForJSON rewords each item's Next, which in text output follows the quoted
@@ -169,13 +172,13 @@ func (b *Brief) ForCLI() {
 func newBrief(user string, now int64, mode string) *Brief {
 	return &Brief{User: user, Now: now, Mode: mode, Landed: []BriefItem{}, Stopped: []BriefItem{},
 		Questions: []BriefItem{}, Open: []BriefItem{}, Running: []BriefItem{}, Answered: []BriefItem{},
-		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Todos: []store.Todo{}, Replies: []BriefItem{}}
+		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Dashboard: []BriefItem{}, Todos: []store.Todo{}, Replies: []BriefItem{}}
 }
 
 // Empty reports whether nothing happened, needs the user or runs.
 func (b *Brief) Empty() bool {
 	return len(b.Landed)+len(b.Stopped)+len(b.Questions)+len(b.Open)+len(b.Running)+len(b.Answered)+
-		len(b.Judged)+len(b.SideFindings)+len(b.Replies)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
+		len(b.Judged)+len(b.SideFindings)+len(b.Dashboard)+len(b.Replies)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
 }
 
 // CatchUp builds the catch-up. since is empty for the default start (see
@@ -486,6 +489,9 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 			bi.Title, bi.Repo, bi.State = v.Title, v.Repo, stateOf(&v.Lane)
 		}
 		b.Answered = append(b.Answered, bi)
+	}
+	if b.Dashboard, err = c.dashActions(b.Since, b.Now, byID); err != nil {
+		return err
 	}
 	// The judge's details can hold findings, a worker's question or the
 	// judge's own reason, so they're quoted as worker words.
@@ -821,6 +827,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 		}
 		section("other current status", status, func(it BriefItem) []string { return say(it, "") })
 	}
+	section("you, from the dashboard (oldest first)", b.Dashboard, at)
 	section("running now", b.Running, func(it BriefItem) []string { return say(it, "") })
 	section("answered since then", b.Answered, at)
 	section("the kernel's judge since then", b.Judged, at)
@@ -872,6 +879,75 @@ func (c *Service) FormatBrief(b *Brief) string {
 		w.WriteString("\nnext: give the user a short brief; nothing needs them and no lane is running.\n")
 	}
 	return w.String()
+}
+
+// dashActions lists the commands the user sent from ak dash between since
+// and now, each with what the kernel did with it. What the user typed is
+// quoted, and a refusal's reason is quoted as tool output, since a judge's
+// reason in it can hold a worker's words.
+func (c *Service) dashActions(since, now int64, byID map[string]*supervisor.LaneView) ([]BriefItem, error) {
+	evs, err := store.SourceEvents(c.S.DB, supervisor.SourceDash, since, now)
+	if err != nil {
+		return nil, err
+	}
+	out := []BriefItem{}
+	for _, e := range evs {
+		var cmd supervisor.Command
+		if err := json.Unmarshal(e.Payload, &cmd); err != nil {
+			return nil, fmt.Errorf("event %d: %w", e.ID, err)
+		}
+		bi := BriefItem{Lane: e.LaneID, Event: e.ID, At: e.CreatedAt, Kind: strings.TrimPrefix(e.Type, "captain.")}
+		if v := byID[e.LaneID]; v != nil {
+			bi.Title, bi.Repo, bi.State = v.Title, v.Repo, stateOf(&v.Lane)
+		}
+		did := dashDid(bi.Kind, cmd)
+		why, refused := strings.CutPrefix(e.Result, "rejected: ")
+		switch {
+		case e.Status == "done" && refused:
+			bi.head, bi.quote, bi.tool = did+", refused by the kernel", why, true
+		case e.Status == "done":
+			bi.head = did + ", done"
+		case e.Status == "dead":
+			bi.head, bi.quote, bi.tool = fmt.Sprintf("%s, failed (event %d)", did, e.ID), e.LastError, true
+			bi.Next = fmt.Sprintf("fix the cause, then redrive_event %d.", e.ID)
+		default:
+			bi.head = did + ", not handled yet: it runs when a supervisor picks it up"
+		}
+		bi.Text = bi.head
+		if bi.quote != "" {
+			bi.Text += ": " + bi.quote
+		}
+		out = append(out, bi)
+	}
+	return out, nil
+}
+
+// dashDid says in kernel words what a command from ak dash asked for.
+func dashDid(kind string, cmd supervisor.Command) string {
+	switch kind {
+	case supervisor.CmdAnswer:
+		return fmt.Sprintf("answered question %d with your words %q", cmd.Decision, cmd.Answer)
+	case supervisor.CmdSteer:
+		return fmt.Sprintf("sent the worker your words %q", cmd.Text)
+	case supervisor.CmdRedrive:
+		return fmt.Sprintf("redrove event %d", cmd.Event)
+	case supervisor.CmdFollow:
+		if cmd.Follow == devlane.FollowOff {
+			return "stopped following the PR"
+		}
+		return "started following the PR"
+	case supervisor.CmdPause:
+		return "paused the lane"
+	case supervisor.CmdResume:
+		return "resumed the lane"
+	case supervisor.CmdCancel:
+		return "cancelled the lane"
+	case supervisor.CmdRetry:
+		return "retried the lane"
+	case supervisor.CmdDiscard:
+		return "discarded the lane"
+	}
+	return "sent " + kind
 }
 
 // CatchUpText is catch_up: the brief, with the supervisor and mode lines.
