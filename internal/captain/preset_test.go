@@ -160,3 +160,23 @@ func TestAwayPresetQuoteScope(t *testing.T) {
 		t.Fatalf("actions: %+v, %v", actions, err)
 	}
 }
+
+// decide may answer the kernel's gate questions, but no answer authorizes a
+// merge: the mode line says so, and only the merge sentence covers a merge.
+func TestAwayPresetDecideNoMergeWithoutVerdict(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := connect(t, &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return 100 }})
+	c.ok("set_mode", map[string]any{"mode": "away", "preset": "decide"})
+	c.ok("set_mode", nil, "gate questions (diff size", "No answer, including ship anyway at a review limit",
+		"merge a PR only when its review verdict on the exact head is merge")
+	if _, bad := c.call("record_away_action", map[string]any{"action": "Merged #9 after ship anyway.",
+		"mandate": "This includes the kernel's own gate questions (diff size, no checks, review limit)"}); !bad {
+		t.Fatal("a merge quoting the gate-question sentence was recorded")
+	}
+	c.ok("record_away_action", map[string]any{"action": "Merged #9 at abc123 on a merge verdict.",
+		"mandate": "is a clean merge (0 blocking, 0 should_fix)"}, "recorded")
+}

@@ -183,7 +183,8 @@ const presetDecide = "Answer worker questions and ask_user findings with your be
 // Presets maps each preset to its mandate words.
 var Presets = map[string]string{
 	PresetMergeApproved: presetMerge + " Hold every worker question, ask_user finding and ambiguous case for the user.",
-	PresetDecide:        presetMerge + " " + presetDecide,
+	PresetDecide: presetMerge + " " + presetDecide + " This includes the kernel's own gate questions (diff size, " +
+		"no checks, review limit), but no answer authorizes a merge: a PR merges only on a merge verdict.",
 }
 
 // MandateWords is everything a logged action may quote: the preset's words,

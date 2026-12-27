@@ -1213,7 +1213,10 @@ func presetText(preset string) string {
 	s := fmt.Sprintf("The user chose preset %s, whose words are: %q", preset, store.Presets[preset])
 	if preset == store.PresetDecide {
 		s += " The user delegated these calls explicitly: answer_question takes a reason, and record_away_action " +
-			"takes the question and reason for an ask_user finding. The return brief lists them as judgement calls."
+			"takes the question and reason for an ask_user finding. The return brief lists them as judgement calls. " +
+			"Answer a diff-size gate under the user's rule of thumb: deliver a cohesive change, split only at a " +
+			"natural seam. No answer, including ship anyway at a review limit or deliver without checks, " +
+			"authorizes a merge: merge a PR only when its review verdict on the exact head is merge."
 	}
 	s += " Quote the merge sentence only for a merge logged with record_away_action"
 	if preset == store.PresetDecide {
