@@ -575,8 +575,13 @@ func KillLeftoverChecks(pidPath string) {
 	if err != nil {
 		return
 	}
+	defer os.Remove(pidPath)
+	// A crash between creating the file and writing it leaves it empty.
 	f := strings.Fields(string(b))
-	if pg, err := strconv.Atoi(f[0]); err == nil && pg > 1 && len(f) >= 2 {
+	if len(f) < 2 {
+		return
+	}
+	if pg, err := strconv.Atoi(f[0]); err == nil && pg > 1 {
 		// A live leader with another start time means the pid was reused. A
 		// dead leader's id stays reserved while its group has members.
 		if st := proc.StartTime(pg); st == "" || st == f[1] {
@@ -586,7 +591,6 @@ func KillLeftoverChecks(pidPath string) {
 	if len(f) == 3 {
 		proc.Kill(func() []proc.P { return proc.WithEnvNS(CheckTagEnv, f[2]) }, time.Second)
 	}
-	os.Remove(pidPath)
 }
 
 // RunChecks runs cmds one by one with /bin/sh in dir, stopping at the first

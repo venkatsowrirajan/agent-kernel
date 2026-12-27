@@ -204,3 +204,59 @@ func TestMainTopKilled(t *testing.T) {
 		t.Fatalf("%d shim processes survived", n)
 	}
 }
+
+// ak contain must not hand the session's command SIGINT or SIGQUIT
+// ignored: ignored signals survive exec, so Ctrl-C would stop working in
+// the whole worker session.
+func TestMainKeepsChildSignals(t *testing.T) {
+	containtest.Need(t)
+	cmd := mainCmd(t, t.TempDir(), "tok-sigs", "-cap", "64", "--", "cat", "/proc/self/status")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if v, ok := strings.CutPrefix(line, "SigIgn:"); ok {
+			mask, err := strconv.ParseUint(strings.TrimSpace(v), 16, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bad := mask & (1<<(syscall.SIGINT-1) | 1<<(syscall.SIGQUIT-1)); bad != 0 {
+				t.Fatalf("the command starts with SigIgn %s", strings.TrimSpace(v))
+			}
+			return
+		}
+	}
+	t.Fatalf("no SigIgn in:\n%s", out)
+}
+
+// A box holds its namespace open from Release until its last sweep, so a
+// namespace made meanwhile never gets the same inode and a sweep can't kill
+// another run's processes. Inode numbers are reused as soon as a namespace
+// dies.
+func TestBoxPinsNamespace(t *testing.T) {
+	containtest.Need(t)
+	run := func() (*exec.Cmd, *Box) {
+		cmd := exec.Command("/bin/true")
+		b, err := Wrap(cmd, 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Release(); err != nil {
+			t.Fatal(err)
+		}
+		cmd.Process.Wait() // gone, but its box hasn't finished with it
+		return cmd, b
+	}
+	_, first := run()
+	time.Sleep(200 * time.Millisecond) // the kernel frees a dead namespace from a work queue
+	for i := 0; i < 20; i++ {
+		_, b := run()
+		if b.NS == first.NS {
+			t.Fatalf("run %d got the namespace inode %d of a box still sweeping it", i, b.NS)
+		}
+	}
+}

@@ -70,6 +70,10 @@ type Box struct {
 	NS  uint64
 	cmd *exec.Cmd
 	w   *os.File
+	// pin holds the namespace open from Release until Wait's last sweep.
+	// The kernel reuses a dead namespace's inode, so without it a sweep
+	// still running could kill another run's processes.
+	pin *os.File
 }
 
 // Wrap makes cmd start in a user namespace of its own, mapped to the same
@@ -106,17 +110,40 @@ func (b *Box) Release() error {
 	err := error(nil)
 	if errno != 0 {
 		err = fmt.Errorf("setting the process cap: %w", errno)
-	} else if b.NS = proc.UserNS(pid); b.NS == 0 || b.NS == proc.UserNS(0) {
+	} else if b.NS, err = b.pinNS(pid); err == nil && b.NS == proc.UserNS(0) {
 		err = errors.New("the command did not get a user namespace of its own")
 	}
 	if err != nil {
 		b.cmd.Process.Kill()
 		b.Close()
+		b.unpin()
 		return err
 	}
 	_, err = b.w.Write([]byte("go\n"))
 	b.Close()
 	return err
+}
+
+// pinNS opens pid's user namespace into b.pin and returns its inode.
+func (b *Box) pinNS(pid int) (uint64, error) {
+	f, err := os.Open(fmt.Sprintf("/proc/%d/ns/user", pid))
+	if err != nil {
+		return 0, fmt.Errorf("opening the command's user namespace: %w", err)
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(int(f.Fd()), &st); err != nil {
+		f.Close()
+		return 0, err
+	}
+	b.pin = f
+	return st.Ino, nil
+}
+
+func (b *Box) unpin() {
+	if b.pin != nil {
+		b.pin.Close()
+		b.pin = nil
+	}
 }
 
 // Close drops both ends of the barrier. A command still held exits 125.
@@ -143,6 +170,7 @@ func (b *Box) Wait(onCap func()) (capHit bool, err error) {
 	close(done)
 	capHit = <-hit
 	b.Sweep(sweepTimeout)
+	b.unpin()
 	return capHit, err
 }
 
@@ -200,11 +228,17 @@ func lastPID() int {
 // Sweep kills every process in the run's namespace, again and again until
 // none is left or the timeout passes, and returns how many were still
 // there. Killed processes can't fork, and the cap bounds how many there
-// are, so it converges.
-func (b *Box) Sweep(timeout time.Duration) int { return Sweep(b.NS, timeout) }
+// are, so it converges. Once Wait has let go of the namespace, its inode
+// may name another run's, so Sweep does nothing.
+func (b *Box) Sweep(timeout time.Duration) int {
+	if b.pin == nil {
+		return 0
+	}
+	return sweep(b.NS, timeout)
+}
 
-// Sweep kills every process in user namespace ns. See Box.Sweep.
-func Sweep(ns uint64, timeout time.Duration) int {
+// sweep kills every process in user namespace ns. See Box.Sweep.
+func sweep(ns uint64, timeout time.Duration) int {
 	deadline := time.Now().Add(timeout)
 	for {
 		ps := proc.InUserNS(ns)

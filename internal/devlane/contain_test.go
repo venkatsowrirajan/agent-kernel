@@ -112,3 +112,16 @@ func TestKillLeftoverContainedChecks(t *testing.T) {
 		t.Fatalf("%d processes of the leftover check survived", n)
 	}
 }
+
+// An empty or blank checks.pid, left by a crash between creating and
+// writing it, is removed without a panic: every supervisor start reads it.
+func TestKillLeftoverChecksEmptyFile(t *testing.T) {
+	for _, body := range []string{"", " \n"} {
+		pidPath := filepath.Join(t.TempDir(), CheckPID)
+		os.WriteFile(pidPath, []byte(body), 0o600)
+		KillLeftoverChecks(pidPath)
+		if exists(pidPath) {
+			t.Fatalf("%q: pid file kept", body)
+		}
+	}
+}

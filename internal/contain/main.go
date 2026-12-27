@@ -58,11 +58,14 @@ func Main(args []string, stderr io.Writer) int {
 	cmd := exec.Command(path, argv[1:]...)
 	cmd.Args[0] = argv[0]
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	// The terminal sends its own SIGINT and SIGQUIT to the command, which
+	// shares this process group, so they are caught and dropped here.
+	// Ignoring them instead would pass the ignore on through exec to the
+	// whole session. Hangups and terms are passed on.
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGHUP, syscall.SIGTERM)
 	box, err := Wrap(cmd, *limit)
 	if err == nil {
-		// The terminal sends its own SIGINT and SIGQUIT to the command,
-		// which shares this process group. Hangups and terms are passed on.
-		signal.Ignore(syscall.SIGINT, syscall.SIGQUIT)
 		if err = cmd.Start(); err != nil {
 			box.Close()
 		} else {
@@ -73,11 +76,11 @@ func Main(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ak contain: %v\n", err)
 		return 126
 	}
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM)
 	go func() {
 		for s := range sigs {
-			cmd.Process.Signal(s)
+			if s == syscall.SIGHUP || s == syscall.SIGTERM {
+				cmd.Process.Signal(s)
+			}
 		}
 	}()
 	capHit, werr := box.Wait(func() {
