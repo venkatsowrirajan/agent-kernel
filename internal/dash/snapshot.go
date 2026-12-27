@@ -6,6 +6,7 @@ package dash
 import (
 	"context"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -35,8 +36,11 @@ type Snapshot struct {
 	Admin adminRead
 	// PRs are the lanes' PR records, finished or not, by lane. The board
 	// places a lane by its latest PR read.
-	PRs   map[string]*store.ForgePR
-	Notes *Notes // the Memory tab
+	PRs map[string]*store.ForgePR
+	// Closed is when each lane that closed within LandedWindow did, by
+	// lane, for the board's Landed note.
+	Closed map[string]int64
+	Notes  *Notes // the Memory tab
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -89,10 +93,19 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	closed := map[string]int64{}
+	for i := range views {
+		// Closing updates the lane, so one updated before the window closed before it.
+		if v := &views[i]; v.State == string(lane.Closed) && v.UpdatedAt >= now-LandedWindow {
+			if closed[v.ID], err = store.EnteredState(q, v.ID, v.State); err != nil {
+				return nil, err
+			}
+		}
+	}
 	notes, err := notesOf(q, now)
 	if err != nil {
 		return nil, err
 	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Notes: notes}, nil
+		PRs: prs, Closed: closed, Notes: notes}, nil
 }

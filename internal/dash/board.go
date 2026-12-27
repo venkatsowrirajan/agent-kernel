@@ -2,10 +2,14 @@ package dash
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"sort"
+	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -25,15 +29,26 @@ const (
 )
 
 // boardCols are the columns in reading order, which is the phone's: what
-// needs you comes first. Wide screens place each by its class.
-var boardCols = []struct{ Key, Name string }{
-	{ColBlocked, "Blocked on you"}, {ColRunning, "Running"}, {ColChecks, "Checks"}, {ColReview, "Review"},
-	{ColQueued, "Queued"}, {ColPR, "PR open"}, {ColStopped, "Stopped by you / cleanup"}, {ColMerged, "Merged"},
+// needs you comes first. Wider screens wrap them into a grid in the same
+// order. Each has a tone, an icon and a line for when it's empty.
+var boardCols = []struct{ Key, Name, Tone, Icon, Empty string }{
+	{ColBlocked, "Blocked on you", "red", "alert", "Nothing waits on you. Nice."},
+	{ColRunning, "Running", "blue", "play", "No lane is running right now."},
+	{ColChecks, "Checks", "teal", "shield", "Nothing in checks right now."},
+	{ColReview, "Review", "purple", "eye", "Nothing in review right now."},
+	{ColQueued, "Queued", "grey", "clock", "The queue is empty."},
+	{ColPR, "PR open", "violet", "pr", "No PR open right now."},
+	{ColStopped, "Stopped by you / cleanup", "grey", "pause", "Nothing stopped, nothing to clean up."},
+	{ColMerged, "Merged", "green", "spark", "Nothing merged lately."},
 }
 
 // MergedShown is how many merged lanes the Merged column keeps, newest
 // first. Older ones go to the folded list.
 const MergedShown = 20
+
+// LandedWindow is how long after a merged lane closes the board's Landed
+// note names it.
+const LandedWindow = 24 * 3600
 
 // Board is the Lanes tab.
 type Board struct {
@@ -41,12 +56,64 @@ type Board struct {
 	Folded        []LaneCard // closed and done lanes no column takes, newest first
 	Repos, Agents []string   // the filter chips
 	Repo, Agent   string     // the filters on, "" for all
+	// Landed is the merged lane that closed last, within LandedWindow, or nil.
+	Landed *Landed
+}
+
+// Landed is the board's note for the newest merge. The kernel stores no
+// merge time, so At is when it saw the lane close.
+type Landed struct {
+	Card LaneCard
+	At   int64
 }
 
 // Column is one stage of the board.
 type Column struct {
-	Key, Name string
-	Cards     []LaneCard
+	Key, Name, Tone, Icon, Empty string
+	Cards                        []LaneCard
+}
+
+// Hello is the line under the title: how many lanes the board shows, how
+// many move without you, and how many wait on you.
+func (b *Board) Hello() string {
+	var n, moving, you int
+	for _, col := range b.Columns {
+		n += len(col.Cards)
+		for _, c := range col.Cards {
+			if c.Owe.Who == OwesKernel || c.Owe.Who == OwesWorker {
+				moving++
+			}
+		}
+		if col.Key == ColBlocked {
+			you = len(col.Cards)
+		}
+	}
+	if n == 0 {
+		return "No lanes on the board."
+	}
+	s := fmt.Sprintf("%d lanes, %d of them moving.", n, moving)
+	if n == 1 {
+		s = fmt.Sprintf("1 lane, %d of them moving.", moving)
+	}
+	switch you {
+	case 0:
+		return s + " Nothing needs you."
+	case 1:
+		return s + " 1 needs you."
+	}
+	return fmt.Sprintf("%s %d need you.", s, you)
+}
+
+// FilterName names the filters on, for the button that opens them.
+func (b *Board) FilterName() string {
+	repo, agent := "All repos", "All agents"
+	if b.Repo != "" {
+		repo = b.Repo
+	}
+	if b.Agent != "" {
+		agent = b.Agent
+	}
+	return repo + " · " + agent
 }
 
 // LaneCard is one lane on the board and the head of its page.
@@ -60,6 +127,145 @@ type LaneCard struct {
 	PR     *PRRead
 	Badge  *Badge
 	Serves []*supervisor.LaneView // the review and judge lanes working for it
+	Ready  bool                   // a merge recommendation waits on you
+}
+
+// Idle is whether the lane's worker sits idle at its prompt.
+func (c LaneCard) Idle() bool {
+	return c.V.State == string(lane.Running) && c.V.Run != nil && c.V.Run.Busy == adapter.HookIdle
+}
+
+// Warn is whether the card's face carries the amber dot: an idle worker or
+// a failed PR read.
+func (c LaneCard) Warn() bool { return c.Idle() || c.PR != nil && c.PR.Failed }
+
+// colOf is the card's column, nil in the folded list.
+func (c LaneCard) colOf() int {
+	return slices.IndexFunc(boardCols, func(col struct{ Key, Name, Tone, Icon, Empty string }) bool { return col.Key == c.Col })
+}
+
+// Tone is the card's colour: its column's, amber when it warns, and green
+// for an open PR that waits on your merge. Red, which only Blocked on you
+// has, wins.
+func (c LaneCard) Tone() string {
+	i := c.colOf()
+	switch {
+	case i < 0:
+		return "grey"
+	case c.Col == ColBlocked:
+		return "red"
+	case c.Warn():
+		return "amber"
+	case c.Col == ColPR && c.Ready:
+		return "green"
+	}
+	return boardCols[i].Tone
+}
+
+// Icon is the card's tile icon, by its column and what holds it there.
+func (c LaneCard) Icon() string {
+	s := lane.State(c.V.State)
+	switch c.Col {
+	case ColBlocked:
+		switch {
+		case c.Owe.Why == "open question":
+			return "help"
+		case strings.HasPrefix(c.Owe.Why, "dead event"):
+			return "bolt"
+		}
+	case ColRunning:
+		switch {
+		case c.Idle():
+			return "pause"
+		case c.V.Run != nil && strings.HasPrefix(c.Owe.Why, "declared wait"):
+			return "clock"
+		}
+	case ColPR:
+		if c.Ready {
+			return "merge"
+		}
+	case ColStopped:
+		switch s {
+		case lane.Failed, lane.Cancelled:
+			return "x"
+		case lane.Done:
+			return "check"
+		}
+	}
+	if i := c.colOf(); i >= 0 {
+		return boardCols[i].Icon
+	}
+	return "check"
+}
+
+// Stage is how far along queued (1), running, checks, review, PR open and
+// merged (6) the lane got, for its progress bar. A blocked or stopped lane
+// shows the stage its state is at.
+func (c LaneCard) Stage() int {
+	v := c.V
+	pr := ""
+	if c.PR != nil {
+		pr = c.PR.State
+	}
+	switch lane.State(v.State) {
+	case lane.Queued:
+		return 1
+	case lane.Running:
+		return 2
+	case lane.Parked:
+		if c.Col == ColReview { // the judge holds its question
+			return 4
+		}
+		return 2
+	case lane.Verifying:
+		if v.VerifyStep == "review" || v.VerifyStep == "judge" {
+			return 4
+		}
+		return 3
+	case lane.Following:
+		return 5
+	case lane.Failed, lane.Cancelled:
+		if v.VerifyAttempts > 0 {
+			return 3
+		}
+		return 2
+	}
+	switch { // done or closed
+	case v.FollowEnd == "merged" || pr == "MERGED":
+		return 6
+	case pr == "OPEN":
+		return 5
+	}
+	return 4
+}
+
+// Chip is who owes the lane's next move, for the face's status chip.
+func (c LaneCard) Chip() string { return c.Owe.Who }
+
+// Status is the face's status line: why the lane waits on whoever the
+// chip names, or that its PR read failed.
+func (c LaneCard) Status() string {
+	if c.PR != nil && c.PR.Failed {
+		return "PR read failed " + c.PR.Age + " ago"
+	}
+	return c.Owe.Why
+}
+
+// PRLink is the lane's PR address, only when the kernel stored an https:// URL.
+func (c LaneCard) PRLink() string {
+	if !strings.HasPrefix(c.V.PRURL, "https://") {
+		return ""
+	}
+	return c.V.PRURL
+}
+
+// PRName is "PR #12", or "PR" when the URL doesn't end in a number.
+func (c LaneCard) PRName() string {
+	n := path.Base(c.V.PRURL)
+	if c.V.PRURL == "" || n == "" || strings.Trim(n, "0123456789") != "" {
+		return "PR"
+	}
+	return "PR #" + n
 }
 
 // PRRead is a lane's latest PR read.
@@ -182,7 +388,7 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneV
 		}
 	}
 	f, badge := snap.oweFacts(v, served, leaderUp)
-	c.Badge = badge
+	c.Badge, c.Ready = badge, f.Merge != ""
 	c.Col = columnOf(v, f.PRState, f.Blocking != "", snap.Now)
 	c.Owe = Owes(v, f)
 	end := snap.Now
@@ -198,7 +404,7 @@ func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
 	b := Board{Repo: repo, Agent: agent}
 	cols := map[string]*Column{}
 	for _, c := range boardCols {
-		b.Columns = append(b.Columns, Column{Key: c.Key, Name: c.Name})
+		b.Columns = append(b.Columns, Column{Key: c.Key, Name: c.Name, Tone: c.Tone, Icon: c.Icon, Empty: c.Empty})
 	}
 	for i := range b.Columns {
 		cols[b.Columns[i].Key] = &b.Columns[i]
@@ -238,6 +444,9 @@ func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
 			continue
 		}
 		col.Cards = append(col.Cards, c)
+		if at := snap.Closed[c.V.ID]; c.Col == ColMerged && at >= snap.Now-LandedWindow && (b.Landed == nil || at > b.Landed.At) {
+			b.Landed = &Landed{Card: c, At: at}
+		}
 	}
 	return b
 }

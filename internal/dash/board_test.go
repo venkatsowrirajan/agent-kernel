@@ -1,8 +1,10 @@
 package dash
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -276,7 +278,7 @@ func TestBoardPageEscapes(t *testing.T) {
 		t.Errorf("worker text isn't escaped:\n%s", body)
 	}
 	for _, c := range boardCols {
-		if !strings.Contains(body, `class="col c-`+c.Key+`"`) {
+		if !strings.Contains(body, `class="col c-`+c.Key+` `+c.Tone+`"`) {
 			t.Errorf("the board lacks column %s", c.Key)
 		}
 	}
@@ -288,27 +290,341 @@ func TestBoardPageEscapes(t *testing.T) {
 	}
 }
 
-// The board scrolls sideways within itself on wide screens and stacks on a
-// phone, so the page itself never scrolls sideways.
+// The board wraps into a grid in reading order, two across from 641 px and
+// four from 1000 px, and nothing in it scrolls sideways or places a column
+// out of that order.
 func TestLanesCSSKeepsThePageNarrow(t *testing.T) {
 	css, err := os.ReadFile("static/lanes.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(css)
-	phone, wide, _ := strings.Cut(s, "@media (min-width:641px)")
-	for _, want := range []string{".board{display:flex;flex-direction:column}", ".col{min-width:0}",
-		"overflow-wrap:anywhere", "min-height:44px"} {
-		if !strings.Contains(phone, want) {
-			t.Errorf("phone rules lack %q", want)
+	for _, want := range []string{
+		".board { display: grid; grid-template-columns: minmax(0, 1fr);",
+		"@media (min-width: 641px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }",
+		"@media (min-width: 1000px) { .board { grid-template-columns: repeat(4, minmax(0, 1fr)); } }",
+		"overflow-wrap: anywhere", "min-height: 44px",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("lanes.css lacks %q", want)
 		}
 	}
-	if !strings.Contains(wide, "overflow-x:auto") || !strings.Contains(wide, "repeat(8,minmax(150px,1fr))") {
-		t.Error("the wide board doesn't scroll within itself")
-	}
-	for _, c := range boardCols {
-		if !strings.Contains(wide, ".col.c-"+c.Key+"{grid-column:") {
-			t.Errorf("column %s has no place on a wide screen", c.Key)
+	for _, bad := range []string{`overflow-x`, `\.(col|c-[a-z]+)\b[^{]*\{[^}]*grid-(column|row)`, `[{;\s]order\s*:`} {
+		if m := regexp.MustCompile(bad).FindString(s); m != "" {
+			t.Errorf("lanes.css has %q, which scrolls the board or moves a column out of reading order", m)
 		}
+	}
+}
+
+// Every card has the stage, tone and icon its column and state give it.
+func TestCardStageToneIcon(t *testing.T) {
+	want := map[string]struct {
+		stage      int
+		tone, icon string
+	}{
+		"lmrg":  {6, "green", "spark"},
+		"lchk":  {3, "red", "bolt"},
+		"lrep":  {5, "violet", "pr"},
+		"lpau":  {2, "grey", "pause"},
+		"lfail": {2, "grey", "x"},
+		"lcan":  {2, "grey", "x"},
+		"lheld": {4, "purple", "eye"},
+		"lrev":  {4, "purple", "eye"},
+		"lck2":  {3, "teal", "shield"},
+		"lrun":  {2, "blue", "play"},
+		"lque":  {1, "grey", "clock"},
+		"lopen": {5, "violet", "pr"},
+		"ldm":   {6, "green", "spark"},
+		"ldw":   {4, "grey", "check"},
+		"ldn":   {4, "grey", "check"},
+		"lcls":  {4, "grey", "check"},
+		// More states than boardCases holds.
+		"lask":  {2, "red", "help"},
+		"lidle": {2, "amber", "pause"},
+		"lwait": {2, "blue", "clock"},
+		"lbad":  {5, "amber", "pr"},
+		"lmr":   {5, "green", "merge"},
+		"lfv":   {3, "grey", "x"},
+	}
+	cs := boardCases()
+	ask := view("lask", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason, v.Questions = lane.ReasonDecision, []store.Decision{{ID: 4}}
+	})
+	merge := view("lmr", lane.Following, nil)
+	cs = append(cs,
+		boardCase{v: ask, items: []supervisor.AttentionItem{{Kind: supervisor.AttnQuestion, Lane: ask}}},
+		boardCase{v: view("lidle", lane.Running, func(v *supervisor.LaneView) {
+			v.Run = &store.Run{Phase: store.PhaseLive, Busy: "idle", LastHookAt: now - 720}
+		})},
+		boardCase{v: view("lwait", lane.Running, func(v *supervisor.LaneView) {
+			v.Run = &store.Run{Phase: store.PhaseLive, Busy: "busy", WaitUntil: now + 600}
+		})},
+		boardCase{v: view("lbad", lane.Following, nil), pr: "OPEN"},
+		boardCase{v: merge, items: []supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: merge}}},
+		boardCase{v: view("lfv", lane.Failed, func(v *supervisor.LaneView) { v.VerifyAttempts = 3 })},
+	)
+	snap := snapOf(cs)
+	snap.PRs["lbad"].LastError, snap.PRs["lbad"].PolledAt = "gh: 502", now-30
+	for i := range snap.Lanes {
+		c := laneCard(snap, &snap.Lanes[i], nil, true)
+		w, ok := want[c.V.ID]
+		if !ok {
+			t.Errorf("no expectation for %s", c.V.ID)
+			continue
+		}
+		if c.Stage() != w.stage || c.Tone() != w.tone || c.Icon() != w.icon {
+			t.Errorf("%s in %q: stage %d, tone %s, icon %s; want %d, %s, %s", c.V.ID, c.Col, c.Stage(), c.Tone(), c.Icon(),
+				w.stage, w.tone, w.icon)
+		}
+		if c.Chip() != c.Owe.Who {
+			t.Errorf("%s: chip %q, owes %q", c.V.ID, c.Chip(), c.Owe.Who)
+		}
+		switch c.V.ID {
+		case "lbad":
+			if c.Status() != "PR read failed 30s ago" || !c.Warn() {
+				t.Errorf("a failed PR read: status %q, warn %v", c.Status(), c.Warn())
+			}
+		case "lidle":
+			if !c.Warn() || c.Status() != c.Owe.Why {
+				t.Errorf("an idle lane: status %q, warn %v", c.Status(), c.Warn())
+			}
+		default:
+			if c.Warn() || c.Status() != c.Owe.Why {
+				t.Errorf("%s: status %q, warn %v", c.V.ID, c.Status(), c.Warn())
+			}
+		}
+	}
+	for _, col := range board(snap, true, "", "").Columns {
+		for _, c := range boardCols {
+			if c.Key == col.Key && (col.Tone != c.Tone || col.Icon != c.Icon || col.Empty == "") {
+				t.Errorf("column %s: tone %s, icon %s, empty %q", col.Key, col.Tone, col.Icon, col.Empty)
+			}
+		}
+	}
+}
+
+// The hello line counts the board's lanes, those that move without you
+// and those blocked on you, and the filter button names the filters on.
+func TestBoardHello(t *testing.T) {
+	b := board(snapOf(boardCases()), true, "", "")
+	// 14 on the board: lchk is blocked, and lck2, lrun, lque, lrev and lheld move.
+	if got := b.Hello(); got != "14 lanes, 5 of them moving. 1 needs you." {
+		t.Errorf("hello %q", got)
+	}
+	if got := (&Board{}).Hello(); got != "No lanes on the board." {
+		t.Errorf("empty hello %q", got)
+	}
+	one := board(snapOf([]boardCase{{v: view("lq", lane.Queued, nil)}}), true, "", "")
+	if got := one.Hello(); got != "1 lane, 1 of them moving. Nothing needs you." {
+		t.Errorf("one lane's hello %q", got)
+	}
+	for _, c := range []struct{ repo, agent, want string }{
+		{"", "", "All repos · All agents"}, {"r", "", "r · All agents"}, {"", "codex", "All repos · codex"},
+	} {
+		if got := (&Board{Repo: c.repo, Agent: c.agent}).FilterName(); got != c.want {
+			t.Errorf("filters %q %q read %q, want %q", c.repo, c.agent, got, c.want)
+		}
+	}
+}
+
+// The Landed note names the merged lane that closed last within the
+// window, only if it's on the board.
+func TestBoardLanded(t *testing.T) {
+	merged := func(id string) *supervisor.LaneView {
+		return view(id, lane.Closed, func(v *supervisor.LaneView) { v.FollowEnd, v.Title = "merged", "lane "+id })
+	}
+	snap := snapOf([]boardCase{{v: merged("lold")}, {v: merged("lnew")}, {v: merged("lgone")},
+		{v: view("lshut", lane.Closed, nil)}})
+	snap.Closed = map[string]int64{"lold": now - 7200, "lnew": now - 600, "lgone": now - LandedWindow - 1, "lshut": now}
+	b := board(snap, true, "", "")
+	if b.Landed == nil || b.Landed.Card.V.ID != "lnew" || b.Landed.At != now-600 {
+		t.Fatalf("landed %+v, want lnew", b.Landed)
+	}
+	if b := board(snap, true, "", "nope"); b.Landed != nil {
+		t.Errorf("a filtered-out lane landed: %+v", b.Landed)
+	}
+	delete(snap.Closed, "lnew")
+	delete(snap.Closed, "lold")
+	if b := board(snap, true, "", ""); b.Landed != nil {
+		t.Errorf("a lane that closed a day ago landed: %+v", b.Landed)
+	}
+}
+
+// board adds to the demo the lanes its board lacks: two running, one of
+// them idle, a queued one, one in review with its judge, a paused one, a
+// merged one that closed an hour ago and one that closed unmerged.
+func (f *fixture) board() {
+	f.t.Helper()
+	db := f.s.DB
+	at := func(title, repo, harness string, ago int64) func(*store.Lane) {
+		return func(l *store.Lane) { l.Title, l.Repo, l.Harness, l.UpdatedAt = title, repo, harness, now-ago }
+	}
+	busy := f.lane(db, "l8be401", string(lane.Running), at("Show cost from Claude transcripts", "/src/agent-kernel", "claude", 1440))
+	f.run(busy, "busy", now-6)
+	idle := f.lane(db, "l9e0b2d", string(lane.Running), at("Trim the brief's memory section", "/src/agent-kernel", "copilot", 3120))
+	f.run(idle, "idle", now-720)
+	f.lane(db, "l5e09b1", string(lane.Queued), at("Accept a named tunnel host in ak dash", "/src/agent-kernel", "claude", 180))
+	judged := f.lane(db, "l85e2a7", string(lane.Verifying), func(l *store.Lane) {
+		at("Split the ingest job by region", "/src/mai-data-pipelines", "codex", 360)(l)
+		l.VerifyStep = "judge"
+	})
+	f.lane(db, "lb04e61", string(lane.Running), func(l *store.Lane) {
+		at("Judge l85e2a7", "/src/mai-data-pipelines", "claude", 120)(l)
+		l.JudgeOf = judged.ID
+	})
+	f.lane(db, "l4f1a9c", string(lane.Parked), func(l *store.Lane) {
+		at("Drop the legacy notifier", "/src/agent-kernel", "claude", 86400)(l)
+		l.ParkedReason = lane.ReasonPaused
+	})
+	merged := f.lane(db, "l3e7c02", string(lane.Closed), func(l *store.Lane) {
+		at("Give lane checks a short private TMPDIR", "/src/agent-kernel", "claude", 3600)(l)
+		l.FollowEnd, l.PRURL = "merged", "https://github.com/o/r/pull/281"
+	})
+	f.moved(merged.ID, "done", "closed", now-3600)
+	failing := f.lane(db, "l8a31f0", string(lane.Following), func(l *store.Lane) {
+		at("Name tmux sockets per home", "/src/agent-kernel", "copilot", 7200)(l)
+		l.PRURL = "https://github.com/o/r/pull/283"
+	})
+	if err := store.SaveForgePR(db, &store.ForgePR{LaneID: failing.ID, PRURL: failing.PRURL, Status: `{"state":"OPEN"}`,
+		ReadAt: now - 3600, PolledAt: now - 1500, Failures: 2, LastError: "gh: HTTP 502"}); err != nil {
+		f.t.Fatal(err)
+	}
+	f.lane(db, "l9c3e11", string(lane.Closed), func(l *store.Lane) {
+		at("Check git-lfs before checkout", "/src/yolo", "copilot", 90000)(l)
+		l.FollowEnd = "closed"
+	})
+}
+
+// boardRig serves the demo store with the board's extra lanes.
+func boardRig(t *testing.T, leader bool) *rig {
+	t.Helper()
+	f := newFixture(t)
+	f.demo()
+	f.board()
+	r := newRig(t)
+	r.leader.Store(leader)
+	r.srv.Poll()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	return r
+}
+
+// The snapshot reads when each lane closed from its last move, only for
+// lanes updated within the Landed window.
+func TestSnapshotClosed(t *testing.T) {
+	f := newFixture(t)
+	f.board()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(snap.Closed); got != fmt.Sprintf("map[l3e7c02:%d]", now-3600) {
+		t.Errorf("closed times %s", got)
+	}
+}
+
+// laneCards cuts a Lanes page into its cards by id.
+func laneCards(t *testing.T, body string) map[string]string {
+	t.Helper()
+	cards := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?s)<article class="card [^"]*" id="([^"]+)">.*?</article>`).FindAllStringSubmatch(body, -1) {
+		cards[m[1]] = m[0]
+	}
+	return cards
+}
+
+// The Lanes page shows each fact the v2 facts table puts on it, and every
+// fact the v1 page showed: the hello line, the filters behind a button
+// named for them, column names and counts with warm empty lines, each
+// card's face (tile, chip, status line, progress, amber dot) and its open
+// rows (Lane, Repo, Agent, State, Next move, PR, Served by), the decision
+// badge, the Landed note and the folded list with its ak show hint.
+func TestLanesPage(t *testing.T) {
+	r := boardRig(t, true)
+	body := r.page("/lanes")
+	for _, want := range []string{
+		`<p class="hello">13 lanes, 4 of them moving. 2 need you.</p>`,
+		`<details class="filters aside" id="filters"><summary class="btn calm">All repos · All agents</summary>`,
+		`<a class="chip" href="?agent=" aria-current="true">All</a>`,
+		`<a class="chip" href="?repo=%2fsrc%2fyolo&amp;agent=">/src/yolo</a>`,
+		`<a class="chip" href="?repo=&amp;agent=codex">codex</a>`,
+		`<section class="col c-blocked red" aria-labelledby="h-blocked"><h2 id="h-blocked"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>Blocked on you <span class="count">2<span class="sr"> lanes</span></span></h2>`,
+		`Checks <span class="count calm">0<span class="sr"> lanes</span></span>`,
+		`<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Nothing in checks right now.</p>`,
+		`<div class="toast" id="landed" data-lane="l3e7c02">`,
+		`<b>Landed!</b> PR #281, Give lane checks a short private TMPDIR, merged <span class="age" data-at="` + fmt.Sprint(now-3600) + `">1h</span> ago.`,
+		`<details class="folded" id="folded"><summary>Other closed and done lanes (1)</summary>`,
+		`<span class="id">l9c3e11</span><span>Check git-lfs before checkout</span><span class="small">/src/yolo · closed 25h · closed, PR closed unmerged</span>`,
+		"Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if n := strings.Count(body, `id="landed"`); n != 1 {
+		t.Errorf("%d Landed notes", n)
+	}
+	cards := laneCards(t, body)
+	for id, wants := range map[string][]string{
+		"l532ed4": {`class="card red prog p2"`, `<use href="#i-help"/>`, `<span class="chip-s">you</span>open question</span>`,
+			`<dt>Lane</dt><dd><span class="id">l532ed4</span></dd><dt>Repo</dt><dd>/src/mai-data-pipelines</dd><dt>Agent</dt><dd>claude</dd>`,
+			`<dt>State</dt><dd>parked `, `<dt>Next move</dt><dd>you: open question</dd>`,
+			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119">PR #12119</a> OPEN · read 1m ago</dd>`,
+			`<div class="act"><a class="btn you" href="/#question%3a`},
+		"l1b7c35": {`class="card red prog p3"`, `<use href="#i-bolt"/>`,
+			`<dt>Next move</dt><dd>you: dead event: the check result can&#39;t be applied</dd>`, `<dt>PR</dt><dd>none</dd>`},
+		"l2bfefd": {`class="card violet prog p5"`, `<a class="btn calm" href="/#review%3al2bfefd%3a`, `>2 decisions</a>`},
+		"l8a31f0": {`class="card amber prog p5"`, `<span class="dot warn"></span><span class="chip-s">forge</span>PR read failed 25m ago</span>`,
+			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/283">PR #283</a> · <span class="warn"><span class="dot warn"></span>read failed 25m ago</span></dd>`},
+		"l493cdf": {`class="card green prog p5"`, `<use href="#i-merge"/>`, `<span class="chip-s">you</span>`},
+		"l9e0b2d": {`class="card amber prog p2"`, `<use href="#i-pause"/>`, `<span class="dot warn"></span><span class="chip-s">kernel</span>`,
+			`<dt>State</dt><dd>running 52m · <span class="warn">idle 720s, nudged 1</span></dd>`},
+		"l8be401": {`class="card blue prog p2"`, `<span class="chip-s">worker</span>busy · hook 6s ago</span>`},
+		"l85e2a7": {`class="card purple prog p4"`, `<span class="chip-s">kernel</span>waiting on the judge</span>`,
+			`<dt>Served by</dt><dd>Judge lane <span class="id">lb04e61</span> · running</dd>`},
+		"l5e09b1": {`class="card grey prog p1"`, `<use href="#i-clock"/>`},
+		"l4f1a9c": {`class="card grey prog p2"`, `<use href="#i-pause"/>`, `you: you paused it`},
+		"l2d6e7f": {`class="card grey prog p2"`, `<use href="#i-x"/>`},
+		"l6b2d18": {`class="card grey prog p4"`, `<use href="#i-check"/>`, `you: done, worktree still present`},
+		"l3e7c02": {`class="card green prog p6"`, `<use href="#i-spark"/>`, `<span class="chip-s">nobody</span>closed after the merge`,
+			`<a href="https://github.com/o/r/pull/281">PR #281</a>, no read yet`},
+	} {
+		c := cards[id]
+		if c == "" {
+			t.Errorf("no card for %s", id)
+			continue
+		}
+		for _, want := range wants {
+			if !strings.Contains(c, want) {
+				t.Errorf("%s lacks %s:\n%s", id, want, c)
+			}
+		}
+	}
+	if len(cards) != 13 {
+		t.Errorf("%d cards, want 13", len(cards))
+	}
+	for id, c := range cards {
+		for _, row := range []string{"Lane", "Repo", "Agent", "State", "Next move", "PR"} {
+			if !strings.Contains(c, "<dt>"+row+"</dt>") {
+				t.Errorf("%s has no %s row", id, row)
+			}
+		}
+		if strings.Contains(c, "<button") {
+			t.Errorf("%s has a button, which no lane action backs yet", id)
+		}
+	}
+
+	// With no supervisor, a running lane's age stops at the last tick and says so.
+	r = boardRig(t, false)
+	r.srv.live.snap.Heartbeat = &supervisor.Heartbeat{LastTick: now - 300}
+	if c := laneCards(t, r.page("/lanes"))["l8be401"]; !strings.Contains(c, " when the supervisor stopped</dd>") {
+		t.Errorf("a running lane with no supervisor:\n%s", c)
+	}
+	if body := r.page("/lanes?repo=/src/yolo&agent=copilot"); !strings.Contains(body,
+		`<summary class="btn calm">/src/yolo · copilot</summary>`) || strings.Contains(body, `id="landed"`) {
+		t.Errorf("the filtered page's button or Landed note:\n%s", body)
 	}
 }

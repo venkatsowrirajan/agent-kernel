@@ -338,12 +338,15 @@ func consoleLines(log string) []string {
 	return out
 }
 
-// demoServer serves the demo fixture's snapshot, with a supervisor, from a
-// Server listening on a free port.
-func demoServer(t *testing.T) (*Server, net.Listener) {
+// demoServer serves the demo fixture's snapshot, with more added to it,
+// with a supervisor, from a Server listening on a free port.
+func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 	t.Helper()
 	f := newFixture(t)
 	f.demo()
+	for _, m := range more {
+		m(f)
+	}
 	snap, err := Collect(context.Background(), f.reader(), now, stale)
 	if err != nil {
 		t.Fatal(err)
@@ -352,6 +355,15 @@ func demoServer(t *testing.T) (*Server, net.Listener) {
 	srv.Poll()
 	srv.live.snap = snap
 	return srv, ln
+}
+
+// extra is what a tab's browser runs add to the demo fixture: the Lanes
+// board gets a lane in each column.
+func extra(page string) []func(*fixture) {
+	if page == "lanes" {
+		return []func(*fixture){(*fixture).board}
+	}
+	return nil
 }
 
 // themes are Chrome's preferredColorScheme values and the page background
@@ -415,7 +427,7 @@ func TestPagesInBrowser(t *testing.T) {
 					t.Parallel()
 					sem <- struct{}{}
 					defer func() { <-sem }()
-					srv, ln := demoServer(t)
+					srv, ln := demoServer(t, extra(tab.Page)...)
 					res, console := browse(t, srv, ln, visit{path: tab.Path, drive: layoutDriver, width: w, height: heights[w],
 						flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme}})
 					if res["width"] != float64(w) {
@@ -555,7 +567,7 @@ func TestScreenshots(t *testing.T) {
 	for _, tab := range tabs {
 		for _, w := range []int{1280, 390} {
 			for _, th := range themes {
-				srv, ln := demoServer(t)
+				srv, ln := demoServer(t, extra(tab.Page)...)
 				browse(t, srv, ln, visit{path: tab.Path, width: w, height: heights[w],
 					flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
 					shot:  filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", tab.Page, w, th.name)),
@@ -571,5 +583,103 @@ func TestConsoleLines(t *testing.T) {
 		"[1:2:1226/000000.000000:WARNING:gpu_init.cc(1)] nothing to see"
 	if got := consoleLines(log); len(got) != 1 || !strings.Contains(got[0], "Refused to load the font") {
 		t.Errorf("console lines: %q", got)
+	}
+}
+
+// faceDriver reports, with every card folded, the most text lines any
+// lane card's face takes, then sideways scroll folded and with every
+// <details> open.
+const faceDriver = `
+await document.fonts.ready;
+function lines(el) {
+  var cs = getComputedStyle(el);
+  return Math.round(el.getBoundingClientRect().height / parseFloat(cs.lineHeight));
+}
+var most = 0, worst = "";
+document.querySelectorAll("article.card > details > summary").forEach(function (s) {
+  var n = lines(s.querySelector(".t")) + lines(s.querySelector(".s"));
+  if (n > most) { most = n; worst = s.textContent.trim(); }
+});
+function over() { return document.documentElement.scrollWidth - innerWidth; }
+var out = { faces: most, worst: worst, over: [over()] };
+document.querySelectorAll("details").forEach(function (d) { d.open = true; });
+out.over.push(over());
+done(out);
+`
+
+// The board never scrolls sideways, folded or with every card open, at
+// each width its grid steps through, and at 1280 px no card face is more
+// than three lines.
+func TestLanesInBrowser(t *testing.T) {
+	chrome(t)
+	for _, w := range []int{1280, 1000, 641, 320} {
+		t.Run(fmt.Sprint(w), func(t *testing.T) {
+			srv, ln := demoServer(t, (*fixture).board)
+			res, console := browse(t, srv, ln, visit{path: "/lanes", drive: faceDriver, width: w, height: 900})
+			if got := fmt.Sprint(res["over"]); got != "[0 0]" {
+				t.Errorf("the page scrolls sideways by %s px (folded, open)", got)
+			}
+			if f := res["faces"].(float64); f < 2 || w == 1280 && f > 3 {
+				t.Errorf("a face takes %v lines: %v", f, res["worst"])
+			}
+			if len(console) > 0 {
+				t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+			}
+		})
+	}
+}
+
+// landedDriver opens a card, then has the test move the generation and
+// waits for the refetch. It reports the Landed notes and their animation
+// before and after, and whether the card stayed open.
+const landedDriver = `
+function note() {
+  var n = document.querySelectorAll("#landed");
+  return { n: n.length, anim: n.length ? getComputedStyle(n[0]).animationName : "", running: n.length ? n[0].getAnimations({ subtree: true }).length : 0,
+    seen: n.length ? n[0].classList.contains("seen") : false };
+}
+var before = note();
+await until(function () { return document.getElementById("stream-w").textContent === "Live"; }, 5000);
+document.querySelector("#l3e7c02 > details").open = true;
+var sw = swapped(); await step("bump"); await sw;
+done({ before: before, after: note(), open: document.querySelector("#l3e7c02 > details").open
+});
+`
+
+// The Landed note pops once on load. A refetch that still names the same
+// lane brings it back marked seen, with nothing to replay, and keeps the
+// card the user opened open. With reduced motion it never animates.
+func TestLandedInBrowser(t *testing.T) {
+	chrome(t)
+	for _, reduced := range []bool{false, true} {
+		t.Run(fmt.Sprint("reduced motion ", reduced), func(t *testing.T) {
+			srv, ln := demoServer(t, (*fixture).board)
+			v := visit{path: "/lanes", drive: landedDriver, steps: map[string]func(){"bump": func() {
+				srv.mu.Lock()
+				srv.bump()
+				srv.mu.Unlock()
+			}}}
+			if reduced {
+				v.flags = []string{"--force-prefers-reduced-motion"}
+			}
+			res, console := browse(t, srv, ln, v)
+			before, after := res["before"].(map[string]any), res["after"].(map[string]any)
+			wantAnim := "pop"
+			if reduced {
+				wantAnim = "none"
+			}
+			if before["n"] != 1.0 || before["anim"] != wantAnim || before["seen"] != false {
+				t.Errorf("on load the note is %v, want one with animation %s", before, wantAnim)
+			}
+			if after["n"] != 1.0 || after["anim"] != "none" || after["running"] != 0.0 || after["seen"] != true {
+				t.Errorf("after a refetch the note is %v, want one, seen, with no animation", after)
+			}
+			if res["open"] != true {
+				t.Error("a refetch closed the card the user opened")
+			}
+			if len(console) > 0 {
+				t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+			}
+		})
 	}
 }
