@@ -354,6 +354,7 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 	f := newFixture(t)
 	f.demo()
 	f.demoNotes()
+	f.guards()
 	for _, m := range more {
 		m(f)
 	}
@@ -362,7 +363,10 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 		t.Fatal(err)
 	}
 	srv, ln := listen(t, Config{Leader: func() bool { return true }, Now: func() time.Time { return time.Unix(now, 0) },
-		Write: func(func(*sql.Tx) error) error { return errors.New("the demo changes no notes") }})
+		Write: func(func(*sql.Tx) error) error { return errors.New("the demo changes no notes") },
+		Send: func(int64, string, string, string, supervisor.Command) (int64, bool, error) {
+			return 0, false, errors.New("the demo sends nothing")
+		}})
 	srv.Poll()
 	srv.live.snap = snap
 	return srv, ln
@@ -841,7 +845,30 @@ func TestScreenshots(t *testing.T) {
 			}
 		}
 	}
+	// The Decisions cards' lane actions: a worker question's answer form,
+	// and a failed lane's discard confirm step, with the buttons on.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			srv, ln := demoServer(t)
+			browse(t, srv, ln, visit{path: "/", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("decisions-acts-%d-%s.png", w, th.name)),
+				drive: actShotDriver})
+		}
+	}
 }
+
+// actShotDriver opens the worker question's card and the failed lane's,
+// and the failed lane's discard step, once the buttons are on.
+const actShotDriver = `
+await document.fonts.ready;
+function form(lane) { return document.querySelector('form.acts[data-lane="' + lane + '"]'); }
+await until(function () { return !form("l2d6e7f").querySelector("button").disabled; }, 5000);
+["l532ed4", "l2d6e7f"].forEach(function (l) { form(l).closest("details").open = true; });
+form("l2d6e7f").querySelector('button[data-ask="discard"]').click();
+await wait(500);
+done({ h: document.documentElement.scrollHeight });
+`
 
 // consoleLines finds a CSP refusal in a Chrome log.
 func TestConsoleLines(t *testing.T) {

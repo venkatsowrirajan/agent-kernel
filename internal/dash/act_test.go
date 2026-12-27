@@ -121,17 +121,25 @@ func newActRig(t *testing.T, guards bool) *actRig {
 		return supervisor.SendDash(f.s, now, kind, laneID, nonce, c)
 	}
 	t.Cleanup(r.srv.close)
-	epoch, err := store.BumpEpoch(f.s.DB, store.Leader{PID: 1, PIDStart: "a", Host: "h"})
-	if err != nil {
+	if guards {
+		f.guards()
+	} else if _, err := store.BumpEpoch(f.s.DB, store.Leader{PID: 1, PIDStart: "a", Host: "h"}); err != nil {
 		t.Fatal(err)
 	}
-	if guards {
-		if err := store.SetMeta(f.s.DB, store.DashGuardsMeta, fmt.Sprintf("%d:%d", epoch,
-			supervisor.DashGuardsVersion)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	return r
+}
+
+// guards records a leader that checks the dashboard's guards.
+func (f *fixture) guards() {
+	f.t.Helper()
+	epoch, err := store.BumpEpoch(f.s.DB, store.Leader{PID: 1, PIDStart: "a", Host: "h"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := store.SetMeta(f.s.DB, store.DashGuardsMeta, fmt.Sprintf("%d:%d", epoch,
+		supervisor.DashGuardsVersion)); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // asking adds a lane parked on a worker question with two options.

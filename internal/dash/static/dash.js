@@ -288,6 +288,7 @@
   document.addEventListener("submit", function (e) {
     if (e.target.matches("form.acts")) e.preventDefault(); // Enter in the confirm box
   });
+  document.addEventListener("ak:swapped", setupActs);
 
   // ---- Refetch ----
 
@@ -339,7 +340,6 @@
       applied = now();
       $("stream").querySelector(".age").dataset.at = doc.body.dataset.now;
       setupCards(was);
-      setupActs();
       document.dispatchEvent(new Event("ak:swapped")); // a tab's own script redraws its state
       $("stale").hidden = true;
       delay = 1000;
