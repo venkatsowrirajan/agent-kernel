@@ -33,8 +33,9 @@ import (
 //
 // The serving dash never takes the leader lock or ticks. It writes ak.db
 // only for a Memory tab action, in one transaction per action, to queue
-// a lane action through supervisor.SendDash, and to queue a new task
-// through captain.Service.SubmitDash.
+// a lane action through supervisor.SendDash, to queue a new task through
+// captain.Service.SubmitDash, and to set the mode through
+// captain.Service.SetModeBrief.
 func dashCmd(args []string) error {
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +
@@ -196,6 +197,7 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		Submit: func(nonce string, c supervisor.Command) (string, int64, error) {
 			return dashSubmit(h, nonce, c)
 		},
+		SetMode: func(mode, words, back string) (*captain.Brief, error) { return dashSetMode(h, mode, words, back) },
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -345,6 +347,21 @@ func dashSubmit(h, nonce string, c supervisor.Command) (string, int64, error) {
 	defer s.Close()
 	svc := &captain.Service{S: s, Home: h, Setup: &captain.Setup{Home: h, GH: envOr("AK_GH", "gh")}}
 	return svc.SubmitDash(nonce, c)
+}
+
+// dashSetMode sets the presence mode from the Captain tab through
+// captain.Service.SetModeBrief, as ak mode does, on a write handle opened as
+// dashWrite opens one. The Service has no Ensure, so the page never starts
+// a supervisor, and the session it records is "dash".
+func dashSetMode(h, mode, words, back string) (*captain.Brief, error) {
+	s, err := openDashWrite(supervisor.DBPath(h))
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	_, b, err := (&captain.Service{S: s, Home: h}).SetModeBrief(mode, words,
+		captain.AwayOptions{ExpectedReturn: back, Session: "dash"})
+	return b, err
 }
 
 func openDashWrite(path string) (*store.Store, error) {

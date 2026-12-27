@@ -55,6 +55,8 @@ type View struct {
 	// Workspace is the workspace filter on, from ?workspace=, "" for every
 	// workspace. Snap is then that workspace's view of the snapshot.
 	Workspace string
+	// SetMode is whether the Captain tab can set the mode.
+	SetMode bool
 }
 
 // Captain is the Captain tab's queues, nil before the first read.
@@ -134,7 +136,7 @@ func (s *Server) view(t *Tab, r *http.Request) View {
 	defer s.mu.Unlock()
 	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap,
 		Now: s.cfg.Now().Unix(), Write: s.cfg.Write != nil, Send: s.cfg.Send != nil,
-		Submit: s.cfg.Submit != nil}
+		Submit: s.cfg.Submit != nil, SetMode: s.cfg.SetMode != nil}
 	if name := r.URL.Query().Get("workspace"); name != "" && v.Snap != nil && t.ByWorkspace() {
 		var ok bool
 		if v.Snap, ok = v.Snap.In(name); ok {
@@ -185,6 +187,8 @@ var funcs = template.FuncMap{
 	"sentence": sentence,
 	"prose":    prose,
 	"spans":    func(s string) []Span { return spans(visible(s)) },
+	"trimdot":  func(s string) string { return strings.TrimSuffix(s, ".") },
+	"modes":    func() []string { return []string{store.Present, store.Away, store.Quiet} },
 }
 
 // visible shows control characters in quoted text as their Unicode
