@@ -1,6 +1,7 @@
 package captain
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -260,5 +261,21 @@ func TestEnsurePluginWarn(t *testing.T) {
 	steps := e.Run(false)
 	if p := stepOf(steps, "plugin"); !Ready(steps) || p.Status != StepOK || !strings.Contains(p.Fix, "claude plugin install") {
 		t.Fatalf("plugin warning:\n%s", FormatSteps(steps))
+	}
+}
+
+// A host that can't contain lane processes still runs lanes, so ensure
+// reports it ready and keeps the containment fix in its step.
+func TestEnsureContainmentWarn(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	e := &Ensurer{
+		Setup: &Setup{Home: home, Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn},
+			ProcCap: 4096, Contain: func() error { return errors.New("user namespaces are off") }},
+		Build: func() Step { return Step{Name: "build", Status: StepOK, Detail: "up to date"} },
+		Start: func() (int, error) { return 4242, nil }, LogPath: filepath.Join(home, "supervise.log"),
+	}
+	steps := e.Run(false)
+	if c := stepOf(steps, "containment"); !Ready(steps) || c.Status != StepOK || !strings.Contains(c.Fix, "user namespaces") {
+		t.Fatalf("containment warning:\n%s", FormatSteps(steps))
 	}
 }

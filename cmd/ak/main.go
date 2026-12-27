@@ -602,6 +602,14 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	if goSet.ProcCap, err = contain.CapFromEnv(os.Getenv); err != nil {
 		return err
 	}
+	if goSet.ProcCap > 0 {
+		// Asked once here, so no session or check pays for a wrapper that
+		// can only say it can't contain anything. doctor warns about it too.
+		if err := contain.Available(); err != nil {
+			fmt.Fprintf(os.Stderr, "ak: process containment is unavailable, so lanes run with no process cap: %v\n", err)
+			goSet.ProcCap = 0
+		}
+	}
 	agyPass, _ := agy.PassPatterns(*passEnv)
 	copilotPass, _ := copilot.PassPatterns(*passEnv)
 

@@ -90,7 +90,8 @@ const containLimits = "It doesn't catch work a run hands to a daemon outside it 
 // containCheck says whether each run gets a user namespace of its own with a
 // process cap. A host that can't give one warns on every submit: a runaway
 // there can fork without end, and what a run leaves behind is found only by
-// its token.
+// its token. Lanes still run there, so ensure keeps the fix but isn't held
+// up by it.
 func (s *Setup) containCheck() Check {
 	c := Check{Name: "containment", Status: Pass, Scope: ScopeInfo}
 	if s.ProcCap == 0 {
@@ -99,7 +100,7 @@ func (s *Setup) containCheck() Check {
 		return c
 	}
 	if err := s.Contain(); err != nil {
-		c.Status, c.Scope = Warn, ScopeAll
+		c.Status, c.Scope, c.Optional = Warn, ScopeAll, true
 		c.Detail = "unavailable, so lanes run with no process cap: " + err.Error() +
 			". A runaway fork in a lane can load the whole host, and a run's leftovers that cleared their environment outlive it"
 		c.Fix = "allow unprivileged user namespaces for this user (on Ubuntu, sysctl kernel.apparmor_restrict_unprivileged_userns=0), then restart the supervisor"

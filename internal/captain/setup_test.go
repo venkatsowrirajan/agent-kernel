@@ -216,7 +216,7 @@ func TestSetupContainment(t *testing.T) {
 	cs := s.Run(false)
 	c = status(cs, "containment")
 	if c.Status != Warn || c.Scope != ScopeAll || !strings.Contains(c.Detail, "user namespaces are off") ||
-		!strings.Contains(c.Detail, "no process cap") || c.Fix == "" || !Healthy(cs) {
+		!strings.Contains(c.Detail, "no process cap") || c.Fix == "" || !c.Optional || !Healthy(cs) {
 		t.Fatalf("unavailable: %+v", c)
 	}
 	s.ProcCap = 0
