@@ -53,6 +53,12 @@ func (s Stack) Title() string {
 	return s.Lane.Title()
 }
 
+// Merging reports whether the stack holds its lane's merge card, whose
+// Open PR button is the primary one.
+func (s Stack) Merging() bool {
+	return slices.ContainsFunc(s.Cards, func(c Card) bool { return c.Kind == supervisor.AttnMergeReady })
+}
+
 var groupNames = []struct{ id, name, tone, icon, pill string }{
 	{GroupBlocking, "Needs you now", "red", "alert", "need you now"},
 	{GroupReady, "Ready for you", "green", "pr", "ready for you"},
