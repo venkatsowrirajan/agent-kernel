@@ -101,6 +101,9 @@ type LaunchSpec struct {
 	// Scratch is the run's own private tmp dir, which it gets as TMPDIR and
 	// GOTMPDIR; "" leaves them as the supervisor's environment has them.
 	Scratch string
+	// GHShim is the dir of the run's gh shim (term.GHShim), which the
+	// launch script puts first on the worker's PATH, or "" for none.
+	GHShim string
 	// Go caps the run's Go builds.
 	Go goenv.Settings
 }

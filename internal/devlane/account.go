@@ -81,10 +81,16 @@ func (a *accountAuth) ghEnv() []string {
 	if a == nil {
 		return nil
 	}
-	if ghEnterprise(a.host) {
-		return []string{"GH_ENTERPRISE_TOKEN=" + a.token}
+	return []string{GHTokenVar(a.host) + "=" + a.token}
+}
+
+// GHTokenVar is the variable gh reads host's token from: GH_TOKEN, or
+// GH_ENTERPRISE_TOKEN for an Enterprise Server host.
+func GHTokenVar(host string) string {
+	if ghEnterprise(host) {
+		return "GH_ENTERPRISE_TOKEN"
 	}
-	return []string{"GH_TOKEN=" + a.token}
+	return "GH_TOKEN"
 }
 
 // ghEnterprise reports whether gh reads host's token from
@@ -204,6 +210,9 @@ func repoAccount(dir string) (account Account, origin string, err error) {
 	}
 	return a, r.Origin, nil
 }
+
+// GHHost is the host gh knows a git URL's GitHub repo by, as ghHost.
+func GHHost(u string) string { return ghHost(u) }
 
 // ghHost is the host gh knows a git URL's GitHub repo by, github.com when it
 // names none. An ssh URL's host may be an alias in ssh's config, which gh

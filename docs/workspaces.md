@@ -35,7 +35,7 @@ The kernel's own GitHub work for a repo homed in a workspace runs as the workspa
 2. else its workspace's account for the origin's host;
 3. else gh's active account.
 
-It works the same way as a repo's own account (see [GitHub account](repos.md#github-account)). The token is read per call and passed only to that call's process, so `gh auth switch` is never run and `gh auth status` stays as it was. Workers' own gh calls still use gh's active account. `list_repos`, `ak repo list`, `show_lane` and `ak show` name the account and say `from workspace mai` when it came from one. A submit checks the login as it does a repo's, and a missing login is refused with the workspace named and the `ak workspace set` that changes it. While a supervisor from before workspace accounts runs, such a submit is refused, and that ak can't start supervising while a repo that takes its account from a workspace has an open lane or a queued submit.
+It works the same way as a repo's own account (see [GitHub account](repos.md#github-account)). The token is read per call and passed only to that call's process, so `gh auth switch` is never run and `gh auth status` stays as it was. A worker's own gh calls run as that account too, through the [gh shim](repos.md#workers-gh-calls). `list_repos`, `ak repo list`, `show_lane` and `ak show` name the account and say `from workspace mai` when it came from one. A submit checks the login as it does a repo's, and a missing login is refused with the workspace named and the `ak workspace set` that changes it. While a supervisor from before workspace accounts runs, such a submit is refused, and that ak can't start supervising while a repo that takes its account from a workspace has an open lane or a queued submit.
 
 ## Where repos go
 
