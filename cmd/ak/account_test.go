@@ -104,9 +104,23 @@ func accountLane(t *testing.T, inWorkspace bool) {
 
 	var seen []string // what a worker could see, gathered while it runs
 	var seenMu sync.Mutex
+	var workerLogin string // what the worker's own gh api user says
 	ad.Behave = func(r *stub.Run) {
 		seenMu.Lock()
 		defer seenMu.Unlock()
+		// The worker finds gh on its PATH, which only its command's
+		// environment changes.
+		if r.Spec.GHShim == "" {
+			t.Error("the lane's run has no gh shim")
+		} else {
+			gh := exec.Command("sh", "-c", "gh api user --jq .login")
+			gh.Env = append(os.Environ(), "PATH="+r.Spec.GHShim+":"+os.Getenv("PATH"))
+			out, err := gh.CombinedOutput()
+			if err != nil {
+				t.Errorf("the worker's gh: %v\n%s", err, out)
+			}
+			workerLogin = strings.TrimSpace(string(out))
+		}
 		seen = append(seen, strings.Join(os.Environ(), "\n"), fmt.Sprintf("%+v", r.Spec))
 		filepath.WalkDir(r.Spec.RunDir, func(p string, d fs.DirEntry, err error) error {
 			if err == nil && d.Type().IsRegular() {
@@ -186,6 +200,9 @@ func accountLane(t *testing.T, inWorkspace bool) {
 	defer seenMu.Unlock()
 	if len(seen) == 0 {
 		t.Fatal("the worker never ran")
+	}
+	if workerLogin != "alice" {
+		t.Errorf("the worker's gh api user says %q, want alice", workerLogin)
 	}
 	logMu.Lock()
 	seen = append(seen, out, logBuf.String())

@@ -883,6 +883,11 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	} else if a.Caps().CanResume && !plan.Fresh && from != nil && from.HarnessSessionID != "" && from.LastActivityAt > 0 {
 		spec.HarnessSessionID, spec.Resume = from.HarnessSessionID, true
 	}
+	if spec.GHShim, err = sv.ghShim(l, spec.RunDir); errors.As(err, &refused) {
+		return refuse(refused.Msg)
+	} else if err != nil {
+		return false, err
+	}
 	if err := a.Prepare(spec); err != nil {
 		return refuse("prepare: " + err.Error())
 	}

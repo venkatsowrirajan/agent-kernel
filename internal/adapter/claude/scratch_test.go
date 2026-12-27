@@ -37,3 +37,19 @@ func TestLaunchScriptGo(t *testing.T) {
 		t.Fatalf("zero settings set GOFLAGS:\n%s", s)
 	}
 }
+
+// A run with a gh shim gets its dir first on PATH, after the env pipe and
+// before the cd, and no token: the shim reads one for each gh call. A run
+// without one keeps its PATH.
+func TestLaunchScriptGHShim(t *testing.T) {
+	a := &Adapter{}
+	s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", GHShim: "/r/gh-shim"})
+	line := "export PATH='/r/gh-shim'${PATH:+:$PATH}\n"
+	i, pipe, cd := strings.Index(s, line), strings.Index(s, ". '/r/"), strings.Index(s, "cd '/w'")
+	if i < 0 || pipe < 0 || i < pipe || cd < i || strings.Contains(s, "GH_TOKEN") {
+		t.Fatalf("script:\n%s", s)
+	}
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}); strings.Contains(s, "PATH=") {
+		t.Fatalf("a run with no gh shim sets PATH:\n%s", s)
+	}
+}
