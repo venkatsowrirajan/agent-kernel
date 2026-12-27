@@ -173,7 +173,7 @@
      Quiet, the current one pressed. It ships with its buttons off, and
      mode.js turns them on while the page holds the action secret. */}}
 {{define "modectl"}}{{with .Mode}}<span class="mode" data-mode="{{.Mode}}" data-on="{{if .On}}on{{else}}off{{end}}"><span class="seg" role="group" aria-label="Your mode">
-{{- range $m := modes}}<button type="button" class="m-{{$m}}" data-set="{{$m}}" aria-pressed="{{if eq $m $.Mode.Mode}}true{{else}}false{{end}}" disabled>{{sentence $m | trimdot}}</button>{{end}}</span></span>{{end}}{{end}}
+{{- range .Buttons}}<button type="button" class="m-{{.Mode}}" data-set="{{.Mode}}" aria-pressed="{{if .Pressed}}true{{else}}false{{end}}" disabled>{{.Label}}</button>{{end}}</span></span>{{end}}{{end}}
 
 {{/* away is the away box while away, the form that sets away or changes
      its words, and the slot the brief fills on coming back. The words show

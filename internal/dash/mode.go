@@ -64,6 +64,21 @@ func (v View) Mode() *ModeView {
 	return m
 }
 
+// ModeButton is one button of the mode control.
+type ModeButton struct {
+	Mode, Label string
+	Pressed     bool
+}
+
+// Buttons are the mode control's buttons, the current mode pressed.
+func (m ModeView) Buttons() []ModeButton {
+	out := []ModeButton{{store.Present, "Present", false}, {store.Away, "Away", false}, {store.Quiet, "Quiet", false}}
+	for i := range out {
+		out[i].Pressed = out[i].Mode == m.Mode
+	}
+	return out
+}
+
 // Away reports whether the user is away.
 func (m ModeView) Away() bool { return m.Mode == store.Away }
 

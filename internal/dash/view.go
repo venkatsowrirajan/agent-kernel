@@ -187,8 +187,6 @@ var funcs = template.FuncMap{
 	"sentence": sentence,
 	"prose":    prose,
 	"spans":    func(s string) []Span { return spans(visible(s)) },
-	"trimdot":  func(s string) string { return strings.TrimSuffix(s, ".") },
-	"modes":    func() []string { return []string{store.Present, store.Away, store.Quiet} },
 }
 
 // visible shows control characters in quoted text as their Unicode
