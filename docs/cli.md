@@ -37,12 +37,15 @@ bin/ak repo list
 bin/ak repo remove web
 bin/ak workspace add mai -dirs ~/src -account github.com=octo   # repos under ~/src are homed in mai
 bin/ak workspace list
+bin/ak workspace set mai -max-live 4  # cap mai's live lanes under AK_MAX_LIVE
 bin/ak workspace adopt mai          # home repos under mai's dirs there, with their open lanes
 ```
 
 `ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output, plus a `systemMessage` line that tells you whether the session is a captain or a full session. `ak session-context prompt` and `ak session-context compact` are its Copilot CLI hooks on `userPromptSubmitted` and `preCompact`. The first prints the same text as Copilot hook output once per session, and the second makes the next prompt print it again, with a kernel snapshot. After a compaction (SessionStart's source `compact`) the context also holds that snapshot: the Your call items and the lanes underway, plus the attention cursor and the watch command in a captain session. `ak session-context pre-compact` is the plugin's PreCompact hook. In a captain session it prints plain text that tells Claude Code's summary what to keep and what to drop. In a full session it prints nothing.
 
 `ak statusline` is a status line command. It reads the status line JSON on stdin and prints the mode and how many items need you, like `ak: captain, 2 need you`. A session bound to a workspace names it and counts only its items, like `ak: captain@mai, 1 need you`. `ak statusline copilot` is the Copilot CLI form, which leaves the mode out. See [the status line](setup.md#the-status-line).
+
+`ak mcp-captain` is the plugin's captain MCP server. `-workspace NAME` binds its session to a workspace, over `AK_WORKSPACE` ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 
 The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` and `events`. Each command is written to the database as an event, and the CLI waits for the supervisor's verdict. With no supervisor running it stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo` and `repo` write to the database directly and need no supervisor.
 
@@ -63,6 +66,8 @@ The dashboard never takes the leader lock or ticks, and works with no supervisor
 `-check CMD` (repeatable) sets the lane's own checks, `-no-checks` runs none, and `-review` or `-no-review` overrides the repo's review setting.
 
 `-harness agy` runs the lane's worker in Google Antigravity's `agy` instead of Claude Code, and `-harness copilot` runs it in GitHub Copilot CLI. The supervisor must have found that binary when it started (`AK_AGY`, `AK_COPILOT`), or the submit is refused. A review lane always uses Claude Code.
+
+`-workspace NAME` puts the lane in a [workspace](workspaces.md#which-workspace-a-lane-is-in) other than its repo's, and `-workspace default` in `default`.
 
 ## checks and lane-checks
 

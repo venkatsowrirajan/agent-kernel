@@ -2,13 +2,41 @@
 
 A workspace groups the repos of one body of work, such as one employer's repos and your open source ones. Every kernel has the `default` workspace, which holds every repo not homed in a named one. With no named workspace, the kernel behaves as it did before workspaces.
 
-This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves, which workspace a lane belongs to and which gh account the kernel uses for it. Lanes use a workspace's defaults and max live too. The rest of the plan is in [the design](design/workspaces.md).
+A named workspace gives its repos and lanes:
+
+- a GitHub account, so the kernel and its workers run `gh` as the right login without `gh auth switch` ([GitHub account](#github-account));
+- worker and reviewer defaults and a cap on its live lanes ([adding one](#adding-one));
+- a captain session of its own, which sees and acts on that workspace's lanes, todos and notes ([which workspace a captain session serves](#which-workspace-a-captain-session-serves));
+- notes every worker in it gets ([memory](memory.md));
+- its own away or quiet mode and mandate ([away and quiet](attention.md#away-and-quiet)).
+
+This page is the overview. The pages it links to cover each part in full. Saved artifacts, run dirs under the workspace's root, and archiving, moving and removing a workspace come later ([the design](design/workspaces.md#phases)).
+
+## Getting started
+
+Add a workspace per body of work, then move what the kernel already has into them:
+
+```sh
+ak workspace add mai -dirs ~/src -account github.com=vsowrirajan_microsoft -scope "MAI work"
+ak workspace add oss -dirs ~/git -account github.com=venkatsowrirajan -scope "open source"
+ak workspace adopt mai
+ak workspace adopt oss
+```
+
+Then start one captain session per workspace, each in its own terminal:
+
+```sh
+AK_WORKSPACE=mai claude --agent agent-kernel:captain
+AK_WORKSPACE=oss claude --agent agent-kernel:captain
+```
+
+Each session serves its workspace: it hears only about that workspace's lanes, its submits on an unhomed repo land there, and its status line reads `ak: captain@mai, 2 need you`. Starting a session in a directory under a workspace's dirs binds it too, with no variable. A Copilot CLI session started as `AK_WORKSPACE=mai copilot` binds the same way. A plain session with no workspace sees everything, as before.
 
 ## Adding one
 
+`ak workspace add` adds one, as in [getting started](#getting-started). The rest of the commands read and change them:
+
 ```sh
-ak workspace add mai -dirs ~/src -account github.com=vsowrirajan_microsoft
-ak workspace add oss -dirs ~/git -account github.com=venkatsowrirajan
 ak workspace list
 ak workspace show mai
 ak workspace set oss -max-live 4 -model claude-opus-5-6
@@ -94,7 +122,37 @@ A submit (`ak submit`, `submit_task`) or an adoption (`ak adopt`, `adopt_pr`) pu
 3. else in the workspace the submitting captain session serves;
 4. else in `default`.
 
-The workspace is resolved once, when the submit is queued, so a queued submit keeps it if its repo is homed elsewhere before the supervisor takes it, and across a supervisor restart. A submit queued by an `ak` from before workspaces carries no workspace, so the supervisor puts it in the workspace its repo is homed in when it takes it. The result names a named workspace, as in `queued lane l1a2b3c in workspace mai`. A review, judge or PR review lane is in its parent lane's workspace. A lane's workspace changes nothing about where its worktree is or how it runs yet.
+The workspace is resolved once, when the submit is queued, so a queued submit keeps it if its repo is homed elsewhere before the supervisor takes it, and across a supervisor restart. A submit queued by an `ak` from before workspaces carries no workspace, so the supervisor puts it in the workspace its repo is homed in when it takes it. The result names a named workspace, as in `queued lane l1a2b3c in workspace mai`. A review, judge or PR review lane is in its parent lane's workspace. A lane's workspace doesn't change where its worktree or run dir is yet.
+
+## Notes
+
+A workspace has notes of its own, between your notes and a repo's: an account, a team rule or a review habit that holds for every repo in it. Only its lanes' workers get them. Save one with `add_memory` and `workspace`, or `ak memory add -workspace mai TEXT`, and list them with `list_memory` and `workspace` or `ak memory list -workspace mai`. A worker suggests one with `remember` and `scope` `workspace`, and it waits unreviewed like a repo note until you confirm it. `default` has no workspace notes, since a note for all your work is a user note. [Memory](memory.md) has the order, budgets and aging.
+
+## Away and quiet
+
+Each workspace has its own mode and mandate, so you can be away from `mai` and present in `oss`. `set_mode` in a bound session sets its workspace's mode only. In an unbound session, and with `ak mode`, it sets every workspace, and `ak mode -workspace mai` sets or reports one. An action on a lane quotes the mandate of the lane's workspace. See [away and quiet](attention.md#away-and-quiet).
+
+## Status line and dashboard
+
+`ak statusline` names the workspace a session serves, as in `ak: captain@mai, 2 need you`, and counts only its items ([the status line](setup.md#the-status-line)). Once a named workspace exists, `ak dash` names each card's workspace and adds workspace chips to the Lanes and Decisions tabs ([dash](cli.md#dash)).
+
+## Tools and flags
+
+| MCP tool | CLI | What it does |
+|---|---|---|
+| `add_workspace` | `ak workspace add NAME` | add a workspace with its dirs, accounts, scope, defaults and max live |
+| | `ak workspace set NAME` | change one |
+| `list_workspaces`, `show_workspace` | `ak workspace list`, `ak workspace show NAME` | read them |
+| | `ak workspace adopt NAME` | home the repos under its dirs in it, with their open lanes |
+| `whoami` | | which session this is and which workspace it serves |
+| `bind_workspace` | `ak mcp-captain -workspace NAME`, `AK_WORKSPACE` | bind a captain session, or unbind it with `default` |
+| `add_repo` `workspace` | `ak repo add -workspace NAME` | home a repo, and clone an origin into the workspace's first dir |
+| `submit_task` `workspace` | `ak submit -workspace NAME` | put a lane in a workspace other than its repo's |
+| `list_lanes`, `needs_attention`, `wait_attention`, `catch_up`, `bearings`, `list_todos` `workspace` | `ak attention`, `ak catchup`, `ak bearings` `-workspace W` | read one workspace, or `all` from a bound session |
+| `set_mode` | `ak mode -workspace W` | set or report one workspace's mode |
+| `record_away_action` | `ak away-action -workspace W`, `ak redrive -workspace W` | quote a workspace's mandate for an action with no lane. The tool quotes the bound session's own |
+| `list_memory`, `add_memory` `workspace` | `ak memory list`, `ak memory add` `-workspace NAME` | a workspace's notes |
+| worker `remember` `scope` | `ak worker remember -scope workspace` | a worker's note for its lane's workspace |
 
 ## Upgrading
 
