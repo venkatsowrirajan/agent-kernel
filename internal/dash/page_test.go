@@ -846,3 +846,33 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 		t.Errorf("hostile text outside a quote:\n%s", outside)
 	}
 }
+
+// When every option of a worker question has the same read, the card says
+// it once, under the options, and drops its own Risk row. A PR lane's
+// Change risk row stays, since it comes from the reviewer, not the options.
+func TestSameReadShowsRiskOnce(t *testing.T) {
+	q := func(changeRisk bool) Decision {
+		d := Decision{Key: "question:9", Kind: supervisor.AttnQuestion, Group: GroupBlocking, Rec: -1,
+			Question: Text{Quote: "which?", Who: ByWorker}, Risk: RiskOf(ActAnswer), ChangeRisk: changeRisk,
+			Options: []Option{{Label: Text{Quote: "a", Who: ByWorker}, Risk: RiskOf(ActAnswer)},
+				{Label: Text{Quote: "b", Who: ByWorker}, Risk: RiskOf(ActAnswer)}}}
+		if changeRisk {
+			d.Risk = Bar{Medium, "the factory-reviewer review of a1b2c3d rates the change medium"}
+		}
+		return d
+	}
+	for _, tc := range []struct {
+		changeRisk bool
+		rows       string
+	}{{false, "[Risk]"}, {true, "[Change risk Risk]"}} {
+		r := newRig(t)
+		r.srv.live.snap = &Snapshot{Now: now, Decisions: []Decision{q(tc.changeRisk)}}
+		var rows []string
+		for _, m := range regexp.MustCompile(`<dt>((?:Change )?[Rr]isk)</dt>`).FindAllStringSubmatch(r.page("/"), -1) {
+			rows = append(rows, m[1])
+		}
+		if fmt.Sprint(rows) != tc.rows {
+			t.Errorf("change risk %v: risk rows %v, want %s", tc.changeRisk, rows, tc.rows)
+		}
+	}
+}

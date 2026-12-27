@@ -38,7 +38,7 @@
 {{- with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}</dd>{{end}}
 {{- with .EventLine}}<dt>Event</dt><dd>{{.}}</dd>{{end}}
 {{- if $read.Text}}<dt>PR read</dt><dd{{if $read.Stale}} class="warn"{{end}}>{{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" $}}</dd>{{end}}
-<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>
+{{if or .ChangeRisk (not .SameBars)}}<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>{{end}}
 <dt>Confidence</dt><dd>{{.Confidence.Words}}</dd>
 </dl>
 {{- with .RiskReason}}<blockquote class="untrusted" data-who="AI review verdict">{{vis .}}</blockquote>{{end}}
