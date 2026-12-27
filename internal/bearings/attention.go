@@ -12,7 +12,8 @@ import (
 
 // projectCalls puts the attention items into Your call. repo, when set,
 // keeps a memory_budget item only for the user's notes, that repo's, or a
-// workspace's that scope keeps.
+// workspace's that scope keeps. A read scoped to a workspace leaves out
+// another workspace's.
 func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool, repo string,
 	scope memoryScope) error {
 	items, _, err := supervisor.AttentionFrom(q, views, b.Now, -1)
@@ -21,7 +22,7 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 	}
 	for _, a := range items {
 		if o := a.Memory; o != nil {
-			if repo == "" || scope.keeps(o.Scope, o.Repo, repo, o.WorkspaceID) {
+			if scope.shows(o.Scope, o.WorkspaceID) && (repo == "" || scope.keeps(o.Scope, o.Repo, repo, o.WorkspaceID)) {
 				b.YourCall = append(b.YourCall, budgetItem(a))
 			}
 			continue

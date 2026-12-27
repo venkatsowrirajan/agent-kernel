@@ -567,9 +567,9 @@ func TestWorkspaceMemory(t *testing.T) {
 	}
 }
 
-// A read scoped to a workspace sees only its lanes' items, a dead event
-// follows its lane, and a laneless dead event shows in every scope. A wait
-// scoped to mai skips the oss question for good.
+// A read scoped to a workspace sees only its lanes' items and its own memory
+// budget, a dead event follows its lane, and a laneless dead event shows in
+// every scope. A wait scoped to mai skips the oss question for good.
 func TestAttentionWorkspace(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
@@ -589,6 +589,13 @@ func TestAttentionWorkspace(t *testing.T) {
 	}
 	e.killEvent(ids[oss], 0, "oss-dead")
 	e.killEvent("", 0, "laneless-dead")
+	// oss's notes go over its budget, an item only oss's reads show.
+	for i := 0; i < 5; i++ {
+		if _, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: oss,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	e.tick()
 	e.tick()
 
@@ -613,13 +620,13 @@ func TestAttentionWorkspace(t *testing.T) {
 		return strings.Join(keys, ",")
 	}
 	all, _ := got(AnyWorkspace)
-	if strings.Join(all, ",") != sorted("question:"+ids[mai], "question:"+ids[oss], "dead:-", "dead:"+ids[oss]) {
+	if strings.Join(all, ",") != sorted("question:"+ids[mai], "question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
 		t.Fatalf("every workspace: %v", all)
 	}
 	if k, _ := got(mai); strings.Join(k, ",") != sorted("question:"+ids[mai], "dead:-") {
 		t.Fatalf("mai: %v", k)
 	}
-	if k, _ := got(oss); strings.Join(k, ",") != sorted("question:"+ids[oss], "dead:-", "dead:"+ids[oss]) {
+	if k, _ := got(oss); strings.Join(k, ",") != sorted("question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
 		t.Fatalf("oss: %v", k)
 	}
 	if k, _ := got(0); strings.Join(k, ",") != "dead:-" {

@@ -136,7 +136,7 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		repoPaths := map[string]bool{}
 		// scope is the workspace notes a repo filter keeps: those of the
 		// workspaces the repo is homed in or its lanes run in.
-		scope := memoryScope{names: map[int64]string{}, keep: map[int64]bool{}}
+		scope := memoryScope{names: map[int64]string{}, keep: map[int64]bool{}, ws: o.Workspace}
 		wss, err := store.ListWorkspaces(q)
 		if err != nil {
 			return err
