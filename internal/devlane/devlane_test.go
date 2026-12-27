@@ -2027,3 +2027,21 @@ func TestQuoteBareCR(t *testing.T) {
 		t.Fatalf("quote = %q, want %q", got, want)
 	}
 }
+
+// Every kind of worker brief keeps workers off rm of a variable-built path,
+// which Claude Code's guard blocks in an unattended run until it times out.
+func TestBriefTmpRule(t *testing.T) {
+	for _, l := range []*store.Lane{
+		{ID: "l1", Pack: "dev", Task: "t", Repo: "/r", Worktree: "/w", Branch: "ak/l1", BaseBranch: "main"},
+		{ID: "l1", Pack: "report", Delivery: "none", Task: "t", Repo: "/r", Worktree: "/w", BaseBranch: "main"},
+		{ID: "l1-r1", Pack: "review", Task: "t", Repo: "/r", Worktree: "/w", BaseBranch: "main", StartAt: "abc123"},
+	} {
+		b := Brief(l, 1, nil, nil, "")
+		for _, want := range []string{"private tmp dir of this run's own", "Don't rm a path built from a shell variable",
+			"for the kernel to clean up when the run ends", "use its literal path"} {
+			if strings.Count(b, want) != 1 {
+				t.Errorf("%s brief has %q %d times, want once:\n%s", l.Pack, want, strings.Count(b, want), b)
+			}
+		}
+	}
+}
