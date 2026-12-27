@@ -2784,41 +2784,48 @@ func kernelSnapshot(self *store.CaptainSession) func(int) string {
 	if !isFile(db) {
 		return nil
 	}
-	b, cursor, workspace, err := readSnapshot(db, self)
+	b, cursor, workspace, row, err := readSnapshot(db, self)
 	if err != nil {
 		return func(int) string { return captain.SnapshotUnavailable }
 	}
 	watch := ""
 	if self != nil {
-		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace)
+		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace, row)
 	}
 	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
 }
 
 // readSnapshot reads the attention cursor and the bearings snapshot, scoped
-// to the workspace self is bound to, and that workspace's name ("" for
-// none).
-func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, error) {
+// to the workspace self is bound to, that workspace's name ("" for none),
+// and self's captain session row (0 for none) for its watch to record
+// itself against.
+func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, int64, error) {
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", 0, err
 	}
 	defer s.Close()
 	cursor, err := store.MaxAttention(s.DB)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", 0, err
 	}
 	o := bearings.Options{Now: now()}
 	w, err := captain.SessionWorkspace(s.DB, self)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", 0, err
 	}
 	name := ""
 	if w != nil {
 		o.Workspace, name = &w.ID, w.Name
 	}
+	var row int64
+	if self != nil {
+		if row, err = store.CaptainSessionRow(s.DB, *self); err != nil {
+			return nil, 0, "", 0, err
+		}
+	}
 	b, err := bearings.Snapshot(s, o)
-	return b, cursor, name, err
+	return b, cursor, name, row, err
 }
 
 // sessionMarkerAge is how long a Copilot session's marker is kept. A session

@@ -15,7 +15,7 @@ import (
 // watch line, and gives way to a bearings line when items don't fit.
 func TestSnapshot(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "ak")
-	watch := SnapshotWatch(home, 42, true, "")
+	watch := SnapshotWatch(home, 42, true, "", 0)
 	b := &bearings.Report{
 		YourCall: []bearings.Item{
 			{Lane: "l1", Kind: "question", Title: "Fix the flaky test", Text: "Which fix?\nA or B", WorkerWords: true},
@@ -48,7 +48,7 @@ func TestSnapshot(t *testing.T) {
 	if got := Snapshot(b, "", snapshotBudget); strings.Contains(got, "watch") || strings.Contains(got, "attention") {
 		t.Fatalf("plain session's snapshot has a watch line:\n%s", got)
 	}
-	if got := Snapshot(&bearings.Report{}, SnapshotWatch(home, 0, false, ""), snapshotBudget); !strings.Contains(got, "Your call:\n  None.\nUnderway:\n  None.\n"+noWatch) {
+	if got := Snapshot(&bearings.Report{}, SnapshotWatch(home, 0, false, "", 0), snapshotBudget); !strings.Contains(got, "Your call:\n  None.\nUnderway:\n  None.\n"+noWatch) {
 		t.Fatalf("empty, no supervisor:\n%s", got)
 	}
 

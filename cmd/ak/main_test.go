@@ -1917,7 +1917,8 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 }
 
 // After a compaction, a captain session bound to mai gets a snapshot of mai's
-// lanes only and a watch line for mai. An unbound one gets every lane.
+// lanes only and a watch line for mai that records itself against the
+// session. An unbound one gets every lane.
 func TestSessionSnapshotWorkspace(t *testing.T) {
 	home := t.TempDir()
 	env := []string{"AK_HOME=" + home, "AK_TOKEN="}
@@ -1960,12 +1961,20 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 		}
 		return out
 	}
+	row, err := store.CaptainSessionRow(s.DB, cs)
+	if err != nil || row == 0 {
+		t.Fatalf("no captain session row: %d %v", row, err)
+	}
+	// The watch command names the session's row, so the watch it starts
+	// after the compaction records itself and the dashboard still shows a
+	// captain connected.
 	if got := snapshot(cs.SessionID); !strings.Contains(got, "lmai0001") || strings.Contains(got, "loss0001") ||
-		!strings.Contains(got, " attention -wait -captain -workspace mai -since ") {
+		!strings.Contains(got, fmt.Sprintf(" attention -wait -captain -session %d -workspace mai -since ", row)) {
 		t.Fatalf("a mai session's snapshot: %s", got)
 	}
+	// A session with no row yet has nothing to record against.
 	if got := snapshot("another"); !strings.Contains(got, "lmai0001") || !strings.Contains(got, "loss0001") ||
-		strings.Contains(got, "-workspace") {
+		strings.Contains(got, "-workspace") || strings.Contains(got, "-session") {
 		t.Fatalf("an unbound session's snapshot: %s", got)
 	}
 }
