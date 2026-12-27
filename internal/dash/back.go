@@ -111,14 +111,25 @@ func backView(b *captain.Brief) BackView {
 		}
 	}
 	count(len(v.Waiting), "waiting on you", "waiting on you")
-	if n := len(b.AwayActions); n > 0 {
-		s := BackSection{ID: "bk-did", Title: "What the captain did under your words", Count: n}
-		for _, a := range b.AwayActions {
-			s.Did = append(s.Did, BackDid{AwayAction: a, When: clock(b.Now, a.At)})
+	// A judgement call is an action with a reason, which the decide preset
+	// allows. It gets its own section, for the user to review or reverse.
+	did := BackSection{ID: "bk-did", Title: "What the captain did under your words"}
+	calls := BackSection{ID: "bk-calls", Title: "Judgement calls you delegated"}
+	for _, a := range b.AwayActions {
+		s := &did
+		if a.Reason != "" {
+			s = &calls
 		}
-		v.Sections = append(v.Sections, s)
-		count(n, "done under your words", "done under your words")
+		s.Did = append(s.Did, BackDid{AwayAction: a, When: clock(b.Now, a.At)})
+		s.Count++
 	}
+	for _, s := range []BackSection{did, calls} {
+		if s.Count > 0 {
+			v.Sections = append(v.Sections, s)
+		}
+	}
+	count(did.Count, "done under your words", "done under your words")
+	count(calls.Count, "judgement call", "judgement calls")
 	add := func(id, title, one, many string, items []captain.BriefItem) {
 		s := BackSection{ID: id, Title: title}
 		for _, it := range items {

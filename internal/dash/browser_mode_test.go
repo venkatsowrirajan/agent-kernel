@@ -335,6 +335,7 @@ var folds = [].map.call(b.querySelectorAll("details.bksec"), function (d) {
   return d.id + " " + d.querySelector(".n").textContent + (d.open ? " open" : "");
 });
 var marks = ["text question", "keep the cap", "draft keep", "memory note nine", "text reply", "retried lflaky",
+  "call question", "call reason",
   "outcome retried", "Retry a flaky lane once.", "First words, replaced.", "landed A long", "The tail of the landed text.",
   "text stopped", "text open", "text running", "text answered", "text judged", "text page", "text side", "todo four"];
 var before = marks.filter(shows);
@@ -347,13 +348,13 @@ done({ sum: b.querySelector(".bksum").textContent, folds: folds.join(","), befor
   hidden: after.join(","), kept: kept.join(",") });
 `})
 	want := map[string]any{
-		"sum": "2 waiting on you, 1 done under your words, 1 landed, 1 stopped, 1 other open item, 1 running, " +
+		"sum": "2 waiting on you, 1 done under your words, 1 judgement call, 1 landed, 1 stopped, 1 other open item, 1 running, " +
 			"1 answered, 1 judge decision, 1 from the dashboard, 1 side finding, 1 open todo",
-		"folds": "bk-did 1,bk-landed 1,bk-stopped 1,bk-open 1,bk-running 1,bk-answered 1,bk-judged 1,bk-page 1," +
+		"folds": "bk-did 1,bk-calls 1,bk-landed 1,bk-stopped 1,bk-open 1,bk-running 1,bk-answered 1,bk-judged 1,bk-page 1," +
 			"bk-side 1,bk-todos 1,bk-words 2",
 		"before": "text question,keep the cap,draft keep,memory note nine,text reply",
 		"hidden": "",
-		"kept": "bk-did open,bk-landed open,bk-stopped open,bk-open open,bk-running open,bk-answered open," +
+		"kept": "bk-did open,bk-calls open,bk-landed open,bk-stopped open,bk-open open,bk-running open,bk-answered open," +
 			"bk-judged open,bk-page open,bk-side open,bk-todos,bk-words open",
 	}
 	for k, v := range want {

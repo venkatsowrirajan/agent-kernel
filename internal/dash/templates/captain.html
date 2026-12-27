@@ -161,7 +161,7 @@
 {{- if .Waiting}}<ul>{{range .Waiting}}{{template "bitem" .}}{{end}}</ul>{{else}}<p class="small">Nothing.</p>{{end}}</div>
 {{- range .Sections}}<details class="bksec" id="{{.ID}}"><summary><span>{{.Title}}</span><span class="n">{{.Count}}</span></summary><ul>
 {{- if .Did}}{{range .Did}}{{template "bdid" .}}{{end}}
-{{- else if .Words}}{{range .Words}}<li><blockquote class="mandate" data-who="your words">{{.Words}}</blockquote>
+{{- else if .Words}}{{range .Words}}<li>{{with .Preset}}<blockquote class="mandate" data-who="the {{.}} preset you chose">{{presetwords .}}</blockquote>{{end}}{{with .Words}}<blockquote class="mandate" data-who="your words">{{.}}</blockquote>{{end}}
 <small>{{.When}}{{with .ExpectedReturn}} · back by {{.}}{{end}}{{range .Workspaces}} · {{.}}{{end}}</small></li>{{end}}
 {{- else if .Todos}}{{range .Todos}}<li><blockquote class="untrusted" data-who="a captain todo">{{vis .Text}}</blockquote>
 <small>{{with .Workspace}}{{.}} · {{end}}{{with .Repo}}{{.}} · {{end}}{{if .Ready}}ready{{else}}not ready{{end}}{{with .Blocker}} · waits on {{vis .}}{{end}}</small></li>{{end}}
@@ -185,14 +185,16 @@
 {{/* bdid is one thing the captain did under the away words in the brief:
      what it says it did, quoted as its own words, the mandate line it
      cited, the kernel's status and the outcome. */}}
-{{define "bdid"}}<li><blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+{{define "bdid"}}<li>{{with .Question}}<blockquote class="untrusted" data-who="the question it decided">{{vis .}}</blockquote>{{end}}<blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+{{- with .Reason}}<blockquote class="untrusted" data-who="the captain's reason">{{vis .}}</blockquote>{{end}}
 <small>{{.When}} · <q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small>
 {{- with .Result}}<blockquote class="untrusted" data-who="the outcome">{{vis .}}</blockquote>{{end}}</li>{{end}}
 
 {{/* handled is one thing the captain did under the away words: what it
      says it did, quoted as its own words, then the mandate line it cited
      and the kernel's status. */}}
-{{define "handled"}}<li><blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+{{define "handled"}}<li>{{with .Question}}<blockquote class="untrusted" data-who="the question it decided">{{vis .}}</blockquote>{{end}}<blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+{{- with .Reason}}<blockquote class="untrusted" data-who="the captain's reason">{{vis .}}</blockquote>{{end}}
 <small><q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small></li>{{end}}
 
 {{/* modectl is the mode control in the status line: Present, Away and
@@ -207,7 +209,8 @@
 {{define "away"}}{{with .Mode}}
 {{- if .Away}}<section class="awaybox" id="awaybox" aria-labelledby="aw-h">
 <h2 id="aw-h">Away since {{.SinceClock}}{{with .Back}} · back by {{.}}{{end}}</h2>
-{{- if .Words}}<blockquote class="mandate" data-who="your words">{{.Words}}</blockquote>{{else}}<p class="small">You left no words, so the captain acts on nothing for you.</p>{{end}}
+{{- with .Preset}}<blockquote class="mandate" data-who="the {{.}} preset you chose">{{presetwords .}}</blockquote>{{end}}
+{{- if .Words}}<blockquote class="mandate" data-who="your words">{{.Words}}</blockquote>{{else if not .Preset}}<p class="small">You left no words, so the captain acts on nothing for you.</p>{{end}}
 {{- if .On}}<div class="row-actions"><button type="button" class="btn primary big" data-set="present" disabled>I'm back</button><button type="button" class="quiet" data-change disabled>Change words</button></div>{{end}}
 </section>{{end}}
 {{- if .On}}<form class="awaybox awayform" id="awayform" aria-labelledby="af-h" hidden>

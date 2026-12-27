@@ -125,7 +125,7 @@ func TestModeRefusals(t *testing.T) {
 		{"secret", []string{"mode", "away", "words", "Use ghp_" + strings.Repeat("a", 36)}, http.StatusConflict,
 			"Not set: the words look like they hold a secret"},
 		{"words outside away", []string{"mode", "quiet", "words", "Hold."}, http.StatusConflict,
-			"Not set: instructions are for away mode only"},
+			"Not set: instructions and presets are for away mode only"},
 		{"unknown mode", []string{"mode", "gone"}, http.StatusBadRequest, "Not set: the mode is present, away or quiet."},
 		{"no mode", nil, http.StatusBadRequest, "Not set: the mode is"},
 	} {
@@ -259,9 +259,12 @@ func fullBrief() *captain.Brief {
 	landed.WorkerWords, landed.PRURL = true, "https://example.invalid/pr/1"
 	return &captain.Brief{Now: now + 3600, Mode: store.Present,
 		Mandates: []store.AwayMandate{{At: now, Words: "First words, replaced."},
-			{At: now + 60, Words: "Retry a flaky lane once.", ExpectedReturn: "18:00", Workspaces: []string{"default", "oss"}}},
+			{At: now + 60, Words: "Retry a flaky lane once.", ExpectedReturn: "18:00", Workspaces: []string{"default", "oss"},
+				Preset: store.PresetDecide}},
 		AwayActions: []store.AwayAction{{At: now + 120, Action: "retried lflaky", Mandate: "Retry a flaky lane once.",
-			Status: "done", LaneID: "lflaky", WorkspaceName: "oss", Result: "outcome retried"}},
+			Status: "done", LaneID: "lflaky", WorkspaceName: "oss", Result: "outcome retried"},
+			{At: now + 180, Action: "answered lcall: keep", Mandate: "Retry a flaky lane once.", Status: "done",
+				Question: "call question", Reason: "call reason"}},
 		Waiting:      []captain.BriefItem{question, reply},
 		Questions:    []captain.BriefItem{question},
 		Replies:      []captain.BriefItem{reply},
@@ -289,13 +292,17 @@ func TestModeBackEverySection(t *testing.T) {
 		t.Fatalf("back: %d %q", w.Code, b)
 	}
 	for _, want := range []string{
-		`<p class="bksum">2 waiting on you, 1 done under your words, 1 landed, 1 stopped, 1 other open item, ` +
+		`<p class="bksum">2 waiting on you, 1 done under your words, 1 judgement call, 1 landed, 1 stopped, 1 other open item, ` +
 			`1 running, 1 answered, 1 judge decision, 1 from the dashboard, 1 side finding, 1 open todo</p>`,
 		`<div class="bksec" id="bk-waiting"><h3>What waits on you · 2</h3>`,
 		"text question &lt;script&gt;", "keep the cap <span class=\"rec\">[rec]</span>", "drop the cap",
 		"keep it, says the worker", "draft keep", "refusal rule 3", "kernel note paused", "next answer it",
 		"memory note nine", "text reply",
 		`<details class="bksec" id="bk-did"><summary><span>What the captain did under your words</span><span class="n">1</span>`,
+		`<details class="bksec" id="bk-calls"><summary><span>Judgement calls you delegated</span><span class="n">1</span>`,
+		`data-who="the question it decided">call question</blockquote>`, `data-who="the captain">answered lcall: keep</blockquote>`,
+		`data-who="the captain's reason">call reason</blockquote>`,
+		`data-who="the decide preset you chose">` + html.EscapeString(store.Presets[store.PresetDecide]) + "</blockquote>",
 		"retried lflaky", "<q>Retry a flaky lane once.</q> · done · oss · <span class=\"id\">lflaky</span>", "outcome retried",
 		`id="bk-landed"`, "The tail of the landed text.", `data-who="may quote a worker"`, `href="https://example.invalid/pr/1"`,
 		`id="bk-stopped"`, "text stopped", `id="bk-open"`, "text open", `id="bk-running"`, "text running",
@@ -344,5 +351,42 @@ func TestModeHandledEveryWorkspace(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("tray lacks %q:\n%s", want, page)
 		}
+	}
+}
+
+// Away with a preset set from ak mode, the away box shows the preset's
+// words as the kernel keeps them, not "you left no words", and the tray
+// shows a judgement call's question and reason. Changing the words from the
+// page keeps the preset.
+func TestModeAwayPreset(t *testing.T) {
+	r := newModeRig(t)
+	c := &captain.Service{S: r.f.s, Home: t.TempDir(), Clock: func() int64 { return r.clock }}
+	if _, err := c.SetMode("away", "", captain.AwayOptions{Session: "cli", Preset: store.PresetDecide}); err != nil {
+		t.Fatal(err)
+	}
+	r.f.lane(r.f.s.DB, "l1a2b3c", string(lane.Running), nil)
+	if err := r.f.s.Tx(func(tx *sql.Tx) error {
+		return store.RecordAwayAction(tx, r.clock, store.AwayAction{Action: "answered l1a2b3c: keep",
+			Mandate: "worker questions", LaneID: "l1a2b3c", Question: "Keep the cap?", Reason: "the tests need it"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := r.captainPage()
+	for _, want := range []string{
+		`data-who="the decide preset you chose">` + html.EscapeString(store.Presets[store.PresetDecide]) + "</blockquote>",
+		`data-who="the question it decided">Keep the cap?</blockquote>`, `data-who="the captain's reason">the tests need it</blockquote>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "You left no words") {
+		t.Error("a preset reads as no words")
+	}
+	if w := r.set("mode", "away", "words", "Hold the rest."); w.Code != http.StatusOK {
+		t.Fatalf("change words: %d %q", w.Code, w.Body.String())
+	}
+	if p := r.presence(); p.Preset != store.PresetDecide || p.Instructions != "Hold the rest." {
+		t.Errorf("presence: %+v", p)
 	}
 }

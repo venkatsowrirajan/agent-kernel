@@ -60,6 +60,7 @@ type ModeView struct {
 	Mode    string // store.Present, store.Away or store.Quiet
 	Since   int64  // when the mode was set; for away, when it started
 	Words   string // the away mandate, verbatim
+	Preset  string // the away preset's name, "" for none
 	Back    string // the expected return on the server's clock, "" for none
 	Handled []store.AwayAction
 	On      bool // whether this page can set the mode
@@ -72,7 +73,7 @@ func (v View) Mode() *ModeView {
 		return nil
 	}
 	p := v.Snap.Mode.P
-	m := &ModeView{Mode: p.Mode, Since: p.Since, Words: p.Instructions, Handled: v.Snap.Mode.Handled,
+	m := &ModeView{Mode: p.Mode, Since: p.Since, Words: p.Instructions, Preset: p.Preset, Handled: v.Snap.Mode.Handled,
 		On: v.SetMode && v.Schema == "", now: v.Now}
 	if t, err := time.Parse(time.RFC3339, p.ExpectedReturn); err == nil {
 		m.Back = clock(v.Now, t.Unix())
