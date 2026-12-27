@@ -68,10 +68,13 @@ func TestDashOldProcess(t *testing.T) {
 	if err := sh.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sh.Process.Kill(); sh.Wait() })
+	// One waiter reaps it, so a kill shows as gone. Cleanup waits on it
+	// rather than calling Wait a second time.
+	reaped := make(chan struct{})
+	go func() { sh.Wait(); close(reaped) }()
+	t.Cleanup(func() { sh.Process.Kill(); <-reaped })
 	pid := sh.Process.Pid
 	start := proc.StartTime(pid)
-	go sh.Wait() // reap it, so a kill shows as gone
 	if err := os.WriteFile(d.pidPath(), []byte(fmt.Sprintf("%d %s\n", pid, start)), 0o600); err != nil {
 		t.Fatal(err)
 	}
