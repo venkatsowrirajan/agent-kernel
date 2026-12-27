@@ -1,0 +1,202 @@
+// Package contain runs a lane's processes in a user namespace of their own,
+// with RLIMIT_NPROC as the run's process cap.
+//
+// The kernel host is a cgroup v2 container whose cgroup fs is read-only and
+// can't be delegated, so a cgroup with pids.max and cgroup.kill isn't
+// available. Since Linux 5.14, RLIMIT_NPROC is counted per user namespace:
+// everything started in the run's namespace counts against the run's own
+// limit, orphaned and setsid'd processes included, and nothing can leave
+// the namespace or raise its hard limit. The kernel finds the run's
+// processes by namespace to count them and to kill them all when the run
+// ends.
+//
+// What this can't catch: work a run hands to a daemon outside its namespace
+// (an hc core, a tmux server, docker, systemd --user) starts outside it, so
+// it isn't counted or killed. Only the number of tasks is capped, not CPU or
+// memory. And setuid programs such as sudo don't work inside a run.
+package contain
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+)
+
+// CapVar sets how many tasks (processes and threads) one run may have at
+// once. 0 turns containment off.
+const CapVar = "AK_PROC_CAP"
+
+// DefaultCap is the cap when CapVar is unset. A runaway stops within
+// seconds at well under 1% of the host container's pids.max (464276), so
+// ssh, the captain and other lanes stay usable, and even 30 live lanes all
+// running away stay far below the 216,000 processes of the fork chain that
+// prompted this. The kernel's own go test ./... check peaks well below it.
+const DefaultCap = 4096
+
+// CapFromEnv reads CapVar with getenv: DefaultCap when unset, and an error
+// unless it is a whole number, 0 or more.
+func CapFromEnv(getenv func(string) string) (int, error) {
+	v := strings.TrimSpace(getenv(CapVar))
+	if v == "" {
+		return DefaultCap, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return DefaultCap, fmt.Errorf("%s: want a whole number, 0 or more, got %q", CapVar, v)
+	}
+	return n, nil
+}
+
+// rlimitNproc is RLIMIT_NPROC on Linux, which package syscall doesn't name.
+const rlimitNproc = 6
+
+// barrier holds the wrapped command until Box.Release has set its limit, so
+// nothing it starts runs uncapped. fd is the read end of the release pipe.
+const barrier = `read -r _ <&%[1]d || exit 125; exec %[1]d<&-; exec "$@"`
+
+// Box is a command contained in a user namespace of its own.
+type Box struct {
+	Cap int
+	// NS is the inode of the run's user namespace, set by Release.
+	NS  uint64
+	cmd *exec.Cmd
+	w   *os.File
+}
+
+// Wrap makes cmd start in a user namespace of its own, mapped to the same
+// uid and gid, held at a barrier until Release. Call it before cmd.Start,
+// after setting cmd's other fields.
+func Wrap(cmd *exec.Cmd, limit int) (*Box, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	fd := 3 + len(cmd.ExtraFiles)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, r)
+	cmd.Args = append([]string{"/bin/sh", "-c", fmt.Sprintf(barrier, fd), "ak-contain", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = "/bin/sh"
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	a := cmd.SysProcAttr
+	a.Cloneflags |= syscall.CLONE_NEWUSER
+	a.UidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}}
+	a.GidMappings = []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}}
+	a.GidMappingsEnableSetgroups = false
+	return &Box{Cap: limit, cmd: cmd, w: w}, nil
+}
+
+// Release sets the cap on the started command and lets it run. On an error
+// the command is killed and Close should still be called.
+func (b *Box) Release() error {
+	b.cmd.ExtraFiles[len(b.cmd.ExtraFiles)-1].Close()
+	pid := b.cmd.Process.Pid
+	hard := uint64(Hard(b.Cap))
+	lim := syscall.Rlimit{Cur: hard, Max: hard}
+	_, _, errno := syscall.RawSyscall6(syscall.SYS_PRLIMIT64, uintptr(pid), rlimitNproc,
+		uintptr(unsafe.Pointer(&lim)), 0, 0, 0)
+	err := error(nil)
+	if errno != 0 {
+		err = fmt.Errorf("setting the process cap: %w", errno)
+	} else if b.NS = proc.UserNS(pid); b.NS == 0 || b.NS == proc.UserNS(0) {
+		err = errors.New("the command did not get a user namespace of its own")
+	}
+	if err != nil {
+		b.cmd.Process.Kill()
+		b.Close()
+		return err
+	}
+	_, err = b.w.Write([]byte("go\n"))
+	b.Close()
+	return err
+}
+
+// Close drops the barrier's write end. A command still held exits 125.
+func (b *Box) Close() { b.w.Close() }
+
+// Tasks counts the run's tasks now.
+func (b *Box) Tasks() int { return proc.Tasks(b.NS) }
+
+// Hard is the RLIMIT_NPROC a run with cap limit gets: twice the cap. The
+// watch kills the run at its cap, and the limit only backs it up. A chain of
+// shells that exit when a fork fails unwinds within milliseconds of reaching
+// the limit, too fast for a poll to see, and a measured shim chain grew 2.5
+// tasks a millisecond, so the cap needs this much room below the limit.
+func Hard(limit int) int { return 2 * limit }
+
+// Watch polls the run's task count until done closes, and reports true as
+// soon as the count reaches the cap. It polls every 250ms, and every 25ms
+// once the run has a quarter of its cap, so a runaway is seen well before
+// it reaches Hard.
+func (b *Box) Watch(done <-chan struct{}) bool {
+	for {
+		wait := 250 * time.Millisecond
+		switch n := b.Tasks(); {
+		case n >= b.Cap:
+			return true
+		case n >= b.Cap/4:
+			wait = 25 * time.Millisecond
+		}
+		select {
+		case <-done:
+			return false
+		case <-time.After(wait):
+		}
+	}
+}
+
+// Sweep kills every process in the run's namespace, again and again until
+// none is left or the timeout passes, and returns how many were still
+// there. Killed processes can't fork, and the cap bounds how many there
+// are, so it converges.
+func (b *Box) Sweep(timeout time.Duration) int { return Sweep(b.NS, timeout) }
+
+// Sweep kills every process in user namespace ns. See Box.Sweep.
+func Sweep(ns uint64, timeout time.Duration) int {
+	deadline := time.Now().Add(timeout)
+	for {
+		ps := proc.InUserNS(ns)
+		if len(ps) == 0 {
+			return 0
+		}
+		if time.Now().After(deadline) {
+			return len(ps)
+		}
+		for _, p := range ps {
+			proc.Signal(p.PID, p.Start, syscall.SIGKILL)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Probe runs true contained, and says why containment isn't available
+// here if it fails.
+func Probe() error {
+	cmd := exec.Command("/bin/true")
+	b, err := Wrap(cmd, 16)
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		b.Close()
+		return fmt.Errorf("can't start a process in a user namespace of its own: %w", err)
+	}
+	err = b.Release()
+	if werr := cmd.Wait(); err == nil && werr != nil {
+		err = fmt.Errorf("a contained /bin/true failed: %w", werr)
+	}
+	return err
+}
+
+// CapMessage is what a run that hit its cap is told and records.
+func CapMessage(limit int) string {
+	return fmt.Sprintf("the run hit its process cap of %d (%s), so the kernel killed all of its processes", limit, CapVar)
+}

@@ -116,6 +116,16 @@ func scan(match func(dir string) bool) []P {
 // left their starter's process group or directory. Only what a process had
 // at exec counts, and other users' processes can't be read.
 func WithEnv(key string, vals ...string) []P {
+	hasEnv := envMatcher(key, vals)
+	if hasEnv == nil {
+		return nil
+	}
+	return scan(hasEnv)
+}
+
+// envMatcher reports whether the process at a /proc dir was started with key
+// set to one of vals, or is nil when vals are all empty.
+func envMatcher(key string, vals []string) func(dir string) bool {
 	want := map[string]bool{}
 	for _, v := range vals {
 		if v != "" {
@@ -125,7 +135,7 @@ func WithEnv(key string, vals ...string) []P {
 	if len(want) == 0 {
 		return nil
 	}
-	return scan(func(dir string) bool {
+	return func(dir string) bool {
 		b, err := os.ReadFile(dir + "/environ")
 		if err != nil {
 			return false
@@ -136,7 +146,7 @@ func WithEnv(key string, vals ...string) []P {
 			}
 		}
 		return false
-	})
+	}
 }
 
 // InDir finds processes whose working directory is dir or below it.
