@@ -55,10 +55,11 @@
 {{- if .ReadOnly}}<p class="small">Its actions stay in chat.</p>{{end}}
 </div>{{end}}
 
-{{/* stack is one lane's several cards as one card: the face names the lane
-     and its most urgent item, and each item opens as its own row. */}}
+{{/* stack is one lane's several cards as one card: the face takes its
+     most urgent item's tone and chip and names every item, and each item
+     opens as its own row. */}}
 {{define "stack"}}{{$top := index .Cards 0}}<article class="card stack {{$top.Tone}}" id="{{.Key}}" aria-labelledby="t-{{$top.N}}">
-<details{{if $top.StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{$top.Icon}}"/></svg></span>
+<details><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{$top.Icon}}"/></svg></span>
 <span class="t" id="t-{{$top.N}}">{{.Title}}</span>
 <span class="s"><span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
 <div class="body">
