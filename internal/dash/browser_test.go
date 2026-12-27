@@ -475,6 +475,7 @@ done({ before: before, open: live.open, after: panel.checkVisibility(), text: pa
 // hollow offline whatever the tick says. The driver moves the page's clock
 // to step through the stream's states.
 func TestDotRuleInBrowser(t *testing.T) {
+	chrome(t) // skips here, as one allowlisted test, rather than in each case
 	late := &supervisor.Heartbeat{LastTick: now - 31, Ticked: true, AgeSeconds: 31, Limit: 60}
 	stuck := &supervisor.Heartbeat{LastTick: now - 90, Ticked: true, AgeSeconds: 90, Limit: 60, Stuck: true}
 	const live = `
