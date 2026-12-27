@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -134,7 +135,7 @@ func TestWorkspaceRoots(t *testing.T) {
 		w.Dir(home) != filepath.Join(home, "workspaces", "billing") {
 		t.Fatalf("%+v %v", w, err)
 	}
-	if got, err := WorkspaceByName(s.DB, "billing"); err != nil || *got != *w {
+	if got, err := WorkspaceByName(s.DB, "billing"); err != nil || !reflect.DeepEqual(got, w) {
 		t.Fatalf("%+v %v, want %+v", got, err, w)
 	}
 	out := t.TempDir()
@@ -354,8 +355,10 @@ func TestPreWorkspaceLeaderRefused(t *testing.T) {
 		exec(`UPDATE lanes SET state = ?`, st)
 		check(st+" named lane", st == "closed")
 	}
+	// A homed repo alone doesn't count: add_repo homes repos before any
+	// supervisor claims workspace_epoch, and their lanes run as default's.
 	exec(`INSERT INTO repos (name, path, created_at, workspace_id) VALUES ('r', '/r', 1, 1)`)
-	check("a homed repo", false)
+	check("a homed repo", true)
 	exec(`UPDATE repos SET workspace_id = 0`)
 	check("a repo without a home", true)
 	for i, p := range []string{`{"task":"x"}`, `{"task":"x","workspace_id":0}`, `{"task":"x","workspace_id":2}`} {
@@ -366,6 +369,75 @@ func TestPreWorkspaceLeaderRefused(t *testing.T) {
 		for _, st := range []string{"pending", "claimed", "dead", "done"} {
 			exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, st, fmt.Sprint(i))
 			check(st+" submit "+p, i < 2 || st == "done")
+		}
+	}
+}
+
+// A workspace's dirs are stored resolved, and a dir that is relative or
+// overlaps another workspace's, or another of its own, is refused at add and
+// at set, leaving the rows as they were.
+func TestWorkspaceDirs(t *testing.T) {
+	s := open(t)
+	home := t.TempDir()
+	tmp, _ := filepath.EvalSymlinks(t.TempDir())
+	src, git := filepath.Join(tmp, "src"), filepath.Join(tmp, "git")
+	os.MkdirAll(src, 0o700)
+	link := filepath.Join(tmp, "s")
+	if err := os.Symlink(src, link); err != nil {
+		t.Fatal(err)
+	}
+	mai := &Workspace{Name: "mai", CreatedAt: 1, Dirs: []string{link},
+		Accounts: map[string]string{"github.com": "vsowrirajan_microsoft"},
+		Defaults: WorkspaceDefaults{Model: "m"}, MaxLive: 3}
+	if err := AddWorkspace(s.DB, home, mai); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := GetWorkspace(s.DB, mai.ID); err != nil || !reflect.DeepEqual(got.Dirs, []string{src}) ||
+		got.Accounts["github.com"] != "vsowrirajan_microsoft" || got.Defaults.Model != "m" || got.MaxLive != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, c := range []struct {
+		dirs []string
+		want string
+	}{
+		{[]string{"src"}, "not an absolute path"},
+		{[]string{filepath.Join(src, "x")}, "overlaps " + src + ", a dir of workspace mai"},
+		{[]string{tmp}, "overlaps " + src},
+		{[]string{git, filepath.Join(git, "y")}, "overlap: give only the outer one"},
+	} {
+		w := &Workspace{Name: "oss", CreatedAt: 2, Dirs: c.dirs}
+		if err := AddWorkspace(s.DB, home, w); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("add %v: %v, want %q", c.dirs, err, c.want)
+		}
+	}
+	if _, err := WorkspaceByName(s.DB, "oss"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("refused workspace added: %v", err)
+	}
+	oss := &Workspace{Name: "oss", CreatedAt: 2, Dirs: []string{git}}
+	if err := AddWorkspace(s.DB, home, oss); err != nil {
+		t.Fatal(err)
+	}
+	oss.Dirs = []string{filepath.Join(src, "deep")}
+	if err := SetWorkspaceConfig(s.DB, oss); err == nil || !strings.Contains(err.Error(), "a dir of workspace mai") {
+		t.Fatalf("set overlapping: %v", err)
+	}
+	if got, _ := GetWorkspace(s.DB, oss.ID); !reflect.DeepEqual(got.Dirs, []string{git}) {
+		t.Fatalf("refused set changed dirs: %v", got.Dirs)
+	}
+	// Its own dirs don't count against it.
+	mai.Dirs, mai.MaxLive = []string{src, filepath.Join(tmp, "work")}, 0
+	if err := SetWorkspaceConfig(s.DB, mai); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, want := range map[string]string{filepath.Join(link, "app"): "mai", filepath.Join(git, "a", "b"): "oss",
+		git: "oss", tmp: "", filepath.Join(tmp, "gitx"): ""} {
+		w, err := WorkspaceForDir(s.DB, path)
+		switch {
+		case want == "" && !errors.Is(err, ErrNotFound):
+			t.Errorf("%s: %+v %v, want none", path, w, err)
+		case want != "" && (err != nil || w.Name != want):
+			t.Errorf("%s: %+v %v, want %s", path, w, err, want)
 		}
 	}
 }

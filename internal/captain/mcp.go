@@ -104,6 +104,25 @@ type RepoAddArg struct {
 	Delivery        string  `json:"delivery,omitempty" jsonschema:"pr, push, local or no-mistakes: the only delivery this repo's dev lanes may use, and their default; any to stop enforcing one"`
 	Base            string  `json:"base,omitempty" jsonschema:"default base branch for this repo's lanes; default: origin's default branch"`
 	Account         string  `json:"account,omitempty" jsonschema:"a gh login (gh auth login) the kernel pushes, opens and follows PRs as for this repo, for a repo gh's active account can't reach; none to go back to the active account"`
+	Workspace       string  `json:"workspace,omitempty" jsonschema:"the workspace to home the repo in (list_workspaces), or default. Default: the one it's in, else the one whose dirs hold its path. An origin clone into a named workspace goes under the workspace's first dir"`
+}
+
+type WorkspaceArg struct {
+	Name string `json:"name" jsonschema:"the workspace's name, from list_workspaces"`
+}
+
+type WorkspaceAddArg struct {
+	Name                  string   `json:"name" jsonschema:"the new workspace's name: letters, digits, '.', '_' and '-', not default"`
+	Scope                 string   `json:"scope,omitempty" jsonschema:"the user's sentence for what work belongs in it"`
+	Dirs                  []string `json:"dirs,omitempty" jsonschema:"absolute checkout dirs, such as /home/me/src: a repo registered under one is homed in the workspace. No two workspaces' dirs may overlap"`
+	Accounts              []string `json:"accounts,omitempty" jsonschema:"entries of the form host=login, such as github.com=octocat: the gh login for the workspace's GitHub work on that host. Saved, not used by lanes yet"`
+	MaxLive               int      `json:"max_live,omitempty" jsonschema:"cap on the workspace's live lanes under AK_MAX_LIVE; 0 for none. Saved, not used by lanes yet"`
+	Harness               string   `json:"harness,omitempty" jsonschema:"default worker harness for the workspace's lanes. Saved, not used by lanes yet"`
+	Model                 string   `json:"model,omitempty" jsonschema:"default worker model ID. Saved, not used by lanes yet"`
+	ReasoningEffort       string   `json:"reasoning_effort,omitempty" jsonschema:"default worker reasoning effort. Saved, not used by lanes yet"`
+	ReviewHarness         string   `json:"review_harness,omitempty" jsonschema:"default reviewer harness. Saved, not used by lanes yet"`
+	ReviewModel           string   `json:"review_model,omitempty" jsonschema:"default reviewer model ID. Saved, not used by lanes yet"`
+	ReviewReasoningEffort string   `json:"review_reasoning_effort,omitempty" jsonschema:"default reviewer reasoning effort. Saved, not used by lanes yet"`
 }
 
 type RepoNameArg struct {
@@ -346,7 +365,26 @@ func NewServer(c *Service, version string) *mcp.Server {
 		Description: "Register a repo so submit_task can name it: the user's own checkout by path, or a git URL by origin, which the kernel clones into its home and manages. delivery enforces one delivery for every dev lane of the repo (a submit asking for another is refused). base sets its lanes' default base branch. account names a gh login the kernel's pushes and PR calls for the repo run as. harness, model and reasoning_effort set worker defaults over the global environment, and lane overrides win. With the path of a repo already registered, it updates settings and keeps the repo's checks. Use when the user asks to add, register or clone a repo for agent-kernel."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RepoAddArg) (*mcp.CallToolResult, any, error) {
 			return text(c.AddRepo(ctx, RepoAdd{Name: in.Name, Path: in.Path, Origin: in.Origin, Delivery: in.Delivery,
-				Base: in.Base, Account: in.Account, Harness: in.Harness, Model: in.Model, ReasoningEffort: in.ReasoningEffort}))
+				Base: in.Base, Account: in.Account, Workspace: in.Workspace, Harness: in.Harness, Model: in.Model,
+				ReasoningEffort: in.ReasoningEffort}))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_workspaces", Annotations: readOnly,
+		Description: "List the workspaces: default, which holds every repo not homed elsewhere, and each named one with its checkout dirs, GitHub accounts, defaults and repos."},
+		func(_ context.Context, _ *mcp.CallToolRequest, _ NoArgs) (*mcp.CallToolResult, any, error) {
+			return text(c.ListWorkspaces())
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "show_workspace", Annotations: readOnly,
+		Description: "Show one workspace: its root, scope, checkout dirs, GitHub accounts, defaults, max_live and repos."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in WorkspaceArg) (*mcp.CallToolResult, any, error) {
+			return text(c.ShowWorkspace(in.Name))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "add_workspace", Annotations: change,
+		Description: "Add a named workspace, such as one per employer. dirs are the checkout dirs its repos live in: add_repo homes a repo under one there, and an add_repo origin clone into it goes under the first. Lanes don't use its accounts, defaults or max_live yet. Use when the user asks to add a workspace; ak workspace set changes one."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in WorkspaceAddArg) (*mcp.CallToolResult, any, error) {
+			ch := WorkspaceChange{Name: in.Name, Scope: &in.Scope, Dirs: in.Dirs, Accounts: in.Accounts, MaxLive: &in.MaxLive,
+				Harness: &in.Harness, Model: &in.Model, ReasoningEffort: &in.ReasoningEffort, ReviewHarness: &in.ReviewHarness,
+				ReviewModel: &in.ReviewModel, ReviewReasoningEffort: &in.ReviewReasoningEffort}
+			return text(c.AddWorkspace(ch))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_repos", Annotations: readOnly,
 		Description: "List the repos the kernel knows: each one's name, path (the user's checkout or the kernel's clone), origin, enforced delivery, base branch, GitHub account, checks, and lanes not yet closed. submit_task takes a name from here as its repo."},

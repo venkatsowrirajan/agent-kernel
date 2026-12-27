@@ -253,7 +253,7 @@ func TestReadOnlyToolsStartNothing(t *testing.T) {
 		raw, _ := json.Marshal(tl.InputSchema)
 		json.Unmarshal(raw, &schema)
 		args := map[string]any{}
-		for k, v := range map[string]any{"lane": "l1", "timeout_seconds": 1} {
+		for k, v := range map[string]any{"lane": "l1", "timeout_seconds": 1, "name": store.DefaultWorkspace} {
 			if _, ok := schema.Properties[k]; ok {
 				args[k] = v
 			}

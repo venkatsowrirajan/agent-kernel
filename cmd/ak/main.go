@@ -161,6 +161,9 @@ Captain:
                             change one lane's checks or review
   repo list|add|remove [flags] [NAME]
                             the repos submit -repo can name; ak repo -h says more
+  workspace list|show|add|set [flags] [NAME]
+                            workspaces and the checkout dirs their repos live
+                            in; ak workspace -h says more
   memory list|add|confirm|forget|revise [flags] [args]
                             notes kept between tasks, which every worker's
                             brief carries; ak memory -h says more
@@ -251,7 +254,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "skills", "ruling", "scorecard", "metrics", "mine", "todo":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo":
 		flush = cleanStdout()
 	}
 	var err error
@@ -307,6 +310,8 @@ func main() {
 		err = todoCmd(args)
 	case "repo":
 		err = repoCmd(args)
+	case "workspace":
+		err = workspaceCmd(args)
 	case "worker":
 		err = workerCmd(args)
 	case "mcp":
@@ -1937,7 +1942,8 @@ const repoUsage = `usage: ak repo COMMAND [flags] [args]
                             register your own checkout; with a registered path,
                             change its name, delivery, base or account
   add -origin URL [-name N] [-delivery D] [-base B] [-account A] [-harness H] [-model ID] [-effort LEVEL]
-                            clone URL into AK_HOME/repos/NAME and register it
+                            clone URL into AK_HOME/repos/NAME and register it;
+                            with -workspace W, into W's first dir instead
   remove NAME               unregister a repo and its checks; deletes the clone
                             if the kernel made it, never your checkout; refused
                             while a lane of it isn't closed
@@ -1946,6 +1952,9 @@ const repoUsage = `usage: ak repo COMMAND [flags] [args]
 repo; any stops enforcing one. -account names a gh login (gh auth login) the
 kernel pushes, opens and follows PRs as for the repo; none goes back to gh's
 active account. submit -repo takes a name as well as a path.
+-workspace homes the repo in a workspace (ak workspace list), or default. With
+none, a repo keeps the named workspace it's in, else goes to the one whose dirs
+hold its path.
 -harness, -model and -effort set defaults for this repo, over the global environment.
 An empty value clears that default. Omitted flags leave defaults unchanged.
 `
@@ -1971,6 +1980,7 @@ func repoCmd(args []string) error {
 		fs.StringVar(&in.Delivery, "delivery", "", "pr, push, local or no-mistakes, enforced; any to stop enforcing")
 		fs.StringVar(&in.Base, "base", "", "default base branch (default: origin's default branch)")
 		fs.StringVar(&in.Account, "account", "", "gh login the kernel pushes and opens PRs as; none for gh's active account")
+		fs.StringVar(&in.Workspace, "workspace", "", "the workspace to home the repo in, or default (default: by its path)")
 		harness = fs.String("harness", "", "default worker harness for this repo (empty clears the default)")
 		model = fs.String("model", "", "default worker model ID for this repo (empty clears the default)")
 		effort = fs.String("effort", "", "default worker reasoning effort for this repo (empty clears the default)")
@@ -2003,6 +2013,110 @@ func repoCmd(args []string) error {
 	default:
 		fmt.Fprint(os.Stderr, repoUsage)
 		return fmt.Errorf("bad ak repo command: %s", strings.Join(append([]string{sub}, args...), " "))
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Print(captain.ForCLI(strings.TrimSuffix(out, "\n") + "\n"))
+	return nil
+}
+
+const workspaceUsage = `usage: ak workspace COMMAND [flags] [NAME]
+
+  list                      default and every named workspace, with its dirs,
+                            accounts, defaults and repos
+  show NAME                 one workspace
+  add NAME [-dirs D,D] [-account HOST=LOGIN]... [-scope TEXT] [-max-live N]
+           [-harness H] [-model ID] [-effort LEVEL]
+           [-review-harness H] [-review-model ID] [-review-effort LEVEL]
+                            add a workspace, rooted at AK_HOME/workspaces/NAME
+  set NAME [the add flags]  change a workspace's settings; -dirs replaces its
+                            dirs, -account HOST=none drops a host
+
+-dirs are absolute checkout dirs, such as ~/src. ak repo add homes a repo under
+one in the workspace, and ak repo add -origin -workspace NAME clones under the
+first. Dirs of two workspaces never overlap. -account names the gh login for the
+workspace's GitHub work on HOST. Lanes don't use accounts, defaults or -max-live
+yet.
+`
+
+func workspaceCmd(args []string) error {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stderr, workspaceUsage)
+		return errors.New("ak workspace needs a command")
+	}
+	sub, args := args[0], args[1:]
+	if sub == "-h" || sub == "-help" || sub == "--help" || sub == "help" {
+		fmt.Print(workspaceUsage)
+		return nil
+	}
+	var name string
+	if (sub == "add" || sub == "set" || sub == "show") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("workspace "+sub, flag.ExitOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, workspaceUsage) }
+	var accounts multi
+	str := map[string]*string{}
+	maxLive := new(int)
+	if sub == "add" || sub == "set" {
+		for _, f := range [][2]string{{"dirs", "comma-separated absolute checkout dirs; empty clears them"},
+			{"scope", "the user's sentence for what work belongs here"},
+			{"harness", "default worker harness"}, {"model", "default worker model ID"},
+			{"effort", "default worker reasoning effort"}, {"review-harness", "default reviewer harness"},
+			{"review-model", "default reviewer model ID"}, {"review-effort", "default reviewer reasoning effort"}} {
+			str[f[0]] = fs.String(f[0], "", f[1])
+		}
+		fs.Var(&accounts, "account", "HOST=LOGIN, the gh login for the workspace on HOST (repeatable); HOST=none drops it")
+		fs.IntVar(maxLive, "max-live", 0, "cap on the workspace's live lanes under AK_MAX_LIVE; 0 for none")
+	}
+	fs.Parse(args)
+	ch := captain.WorkspaceChange{Name: name, Accounts: accounts}
+	fs.Visit(func(f *flag.Flag) {
+		v := str[f.Name]
+		switch f.Name {
+		case "dirs":
+			ch.Dirs = []string{}
+			if *v != "" {
+				ch.Dirs = strings.Split(*v, ",")
+			}
+		case "scope":
+			ch.Scope = v
+		case "harness":
+			ch.Harness = v
+		case "model":
+			ch.Model = v
+		case "effort":
+			ch.ReasoningEffort = v
+		case "review-harness":
+			ch.ReviewHarness = v
+		case "review-model":
+			ch.ReviewModel = v
+		case "review-effort":
+			ch.ReviewReasoningEffort = v
+		case "max-live":
+			ch.MaxLive = maxLive
+		}
+	})
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	svc := &captain.Service{S: s, Home: home(), CLI: true}
+	var out string
+	switch {
+	case sub == "list" && fs.NArg() == 0 && name == "":
+		out, err = svc.ListWorkspaces()
+	case sub == "show" && fs.NArg() == 0 && name != "":
+		out, err = svc.ShowWorkspace(name)
+	case sub == "add" && fs.NArg() == 0 && name != "":
+		out, err = svc.AddWorkspace(ch)
+	case sub == "set" && fs.NArg() == 0 && name != "":
+		out, err = svc.SetWorkspace(ch)
+	default:
+		fmt.Fprint(os.Stderr, workspaceUsage)
+		return fmt.Errorf("bad ak workspace command: %s", strings.Join(append([]string{sub, name}, args...), " "))
 	}
 	if err != nil {
 		return err

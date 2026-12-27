@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 14
+const SchemaGen = 15
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -338,6 +338,11 @@ var added = []struct{ table, column, def string }{
 	{"forge_prs", "not_found", "INTEGER NOT NULL DEFAULT 0"},
 	{"forge_prs", "not_found_since", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "pr_review_of", "TEXT NOT NULL DEFAULT ''"},
+	// A workspace's config; see Workspace. The defaults mean none.
+	{"workspaces", "dirs", "TEXT NOT NULL DEFAULT '[]'"},
+	{"workspaces", "accounts", "TEXT NOT NULL DEFAULT '{}'"},
+	{"workspaces", "defaults", "TEXT NOT NULL DEFAULT '{}'"},
+	{"workspaces", "max_live", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
@@ -566,14 +571,14 @@ const reviewerSkillsGuard = `CREATE TRIGGER IF NOT EXISTS leader_reviewer BEFORE
 		|| '. Supervise with a newer ak'); END`
 
 // workspaceGuard is kindsGuard for workspaces: an ak older than
-// workspace_epoch would put a named workspace's lanes and clones under
-// $AK_HOME, as if they were default's. An open lane in a named workspace
-// counts, as does a pending, claimed or dead submit naming one and any repo
-// with a home. Closed lanes don't.
+// workspace_epoch would run a named workspace's lanes as if they were
+// default's. An open lane in a named workspace counts, as does a pending,
+// claimed or dead submit naming one. Closed lanes don't, and neither does a
+// repo with a home: worktrees and clones don't move with the workspace, so
+// a repo's home changes nothing for a supervisor that ignores it.
 const workspaceGuard = `CREATE TRIGGER IF NOT EXISTS leader_workspace BEFORE INSERT ON leader
 	WHEN NEW.workspace_epoch != NEW.epoch AND (
 		EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND workspace_id != 0)
-		OR EXISTS (SELECT 1 FROM repos WHERE workspace_id != 0)
 		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed', 'dead') AND type = 'captain.submit'
 			AND COALESCE(json_extract(payload, '$.workspace_id'), 0) != 0))
 	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some are in a named workspace, '

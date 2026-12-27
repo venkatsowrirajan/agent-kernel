@@ -35,6 +35,8 @@ bin/ak repo add -path ~/src/app -delivery local   # register a repo; its dev lan
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
 bin/ak repo remove web
+bin/ak workspace add mai -dirs ~/src -account github.com=octo   # repos under ~/src are homed in mai
+bin/ak workspace list
 ```
 
 `ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output, plus a `systemMessage` line that tells you whether the session is a captain or a full session. `ak session-context prompt` and `ak session-context compact` are its Copilot CLI hooks on `userPromptSubmitted` and `preCompact`. The first prints the same text as Copilot hook output once per session, and the second makes the next prompt print it again, with a kernel snapshot. After a compaction (SessionStart's source `compact`) the context also holds that snapshot: the Your call items and the lanes underway, plus the attention cursor and the watch command in a captain session. `ak session-context pre-compact` is the plugin's PreCompact hook. In a captain session it prints plain text that tells Claude Code's summary what to keep and what to drop. In a full session it prints nothing.
@@ -75,7 +77,7 @@ When the repo has a supported PR template, the worker receives its text and keep
 
 ## repo
 
-`ak repo add` takes `-path DIR` (your checkout) or `-origin URL` (a clone the kernel makes), plus `-name`, `-delivery`, `-base` and `-account` (a gh login the kernel pushes and opens PRs as, for a repo gh's active account can't reach; `none` clears it). `ak repo remove NAME` deletes a kernel clone but never your checkout, and is refused while a lane of the repo isn't closed. See [repos](repos.md).
+`ak repo add` takes `-path DIR` (your checkout) or `-origin URL` (a clone the kernel makes), plus `-name`, `-delivery`, `-base` and `-account` (a gh login the kernel pushes and opens PRs as, for a repo gh's active account can't reach; `none` clears it). `ak repo remove NAME` deletes a kernel clone but never your checkout, and is refused while a lane of the repo isn't closed. `-workspace NAME` homes the repo in a workspace, and with `-origin` clones it into that workspace's first dir. See [repos](repos.md) and [workspaces](workspaces.md).
 
 ## todo
 
