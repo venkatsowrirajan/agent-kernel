@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -199,7 +200,14 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	if act == ActRedrive {
 		laneID = ""
 	}
-	if id, ok := s.queued(supervisor.DashDedupKey(kind, laneID, f.Get("nonce"))); ok {
+	switch id, err := s.queued(supervisor.DashDedupKey(kind, laneID, f.Get("nonce"))); {
+	case err != nil:
+		// Not a refusal: the action may have queued, so the page keeps its
+		// nonce and a retry still finds the one event.
+		http.Error(w, "Not sure it was sent: ak dash couldn't check ak.db for it. Try again.",
+			http.StatusInternalServerError)
+		return
+	case id != 0:
 		http.Redirect(w, r, "/events/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
@@ -254,19 +262,27 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/events/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
-// queued is the event an action's dedup key already made, read through the
-// read handle. ok is false when there's none or the read failed, and
-// Config.Send then dedups the action itself.
-func (s *Server) queued(key string) (int64, bool) {
-	ro, _ := s.reader()
-	if ro == nil {
-		return 0, false
-	}
+// queued is the event an action's dedup key already made, or 0 when
+// there's none. It reads through the read handle, and through Config.Write
+// when the read handle is gone or its read fails, as after readFailed. An
+// error means neither could say, and the action may have queued.
+func (s *Server) queued(key string) (int64, error) {
+	const q = `SELECT id FROM events WHERE dedup_key = ?`
 	var id int64
-	if err := ro.DB.QueryRow(`SELECT id FROM events WHERE dedup_key = ?`, key).Scan(&id); err != nil {
-		return 0, false
+	if ro, _ := s.reader(); ro != nil {
+		err := ro.DB.QueryRow(q, key).Scan(&id)
+		if err == nil || errors.Is(err, sql.ErrNoRows) {
+			return id, nil
+		}
 	}
-	return id, true
+	if s.cfg.Write == nil {
+		return 0, errors.New("no write handle")
+	}
+	err := s.cfg.Write(func(tx *sql.Tx) error { return tx.QueryRow(q, key).Scan(&id) })
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
 }
 
 // option is the text of option pick (from 1) of the lane's question

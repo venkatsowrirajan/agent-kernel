@@ -1,6 +1,8 @@
 package dash
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -538,6 +540,43 @@ func TestLaneActionRetryFindsEvent(t *testing.T) {
 	// A new action is still refused while the buttons are off.
 	if resp := r.act(g, ActRetry, nonce+"x"); resp.StatusCode != http.StatusConflict {
 		t.Fatalf("new action: %d", resp.StatusCode)
+	}
+	if es := r.events(); len(es) != 1 || r.sends != 1 {
+		t.Fatalf("%d sends, events %+v", r.sends, es)
+	}
+}
+
+// TestLaneActionRetryAfterReadFails: once a failed read drops the read
+// handle, a retry still finds its event through the write handle, and when
+// neither handle can say, the reply isn't a refusal, so the page keeps the
+// nonce.
+func TestLaneActionRetryAfterReadFails(t *testing.T) {
+	r := newActRig(t, true)
+	r.srv.cfg.Write = r.f.s.Tx
+	r.f.lane(r.f.s.DB, "l1", string(lane.Failed), nil)
+	r.f.moved("l1", "running", "failed", now-60)
+	r.decisions()
+	g := url.Values{"lane": {"l1"}, "at_move": {strconv.FormatInt(lastMove(t, r.f, "l1"), 10)}}
+	first := r.act(g, ActRetry, nonce)
+	if first.StatusCode != http.StatusSeeOther {
+		t.Fatalf("first try: %d", first.StatusCode)
+	}
+	r.srv.readFailed(t.Context(), errors.New("disk on fire"))
+	if ro, _ := r.srv.reader(); ro != nil {
+		t.Fatal("read handle kept")
+	}
+	again := r.act(g, ActRetry, nonce)
+	if again.StatusCode != http.StatusSeeOther || again.Header.Get("Location") != first.Header.Get("Location") {
+		t.Fatalf("retry: %d to %q, want 303 to %q", again.StatusCode, again.Header.Get("Location"),
+			first.Header.Get("Location"))
+	}
+	if resp := r.act(g, ActRetry, nonce+"x"); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("new action: %d", resp.StatusCode)
+	}
+	r.srv.cfg.Write = func(func(*sql.Tx) error) error { return errors.New("locked") }
+	resp := r.act(g, ActRetry, nonce)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("unchecked retry: %d, want 500", resp.StatusCode)
 	}
 	if es := r.events(); len(es) != 1 || r.sends != 1 {
 		t.Fatalf("%d sends, events %+v", r.sends, es)
