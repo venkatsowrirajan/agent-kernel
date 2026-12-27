@@ -53,6 +53,15 @@ func (s Stack) Title() string {
 	return s.Lane.Title()
 }
 
+// Kinds names the stack's items in order, for its face.
+func (s Stack) Kinds() string {
+	names := make([]string, len(s.Cards))
+	for i, c := range s.Cards {
+		names[i] = c.ItemName()
+	}
+	return strings.Join(names, ", ")
+}
+
 // Merging reports whether the stack holds its lane's merge card, whose
 // Open PR button is the primary one.
 func (s Stack) Merging() bool {
@@ -128,9 +137,7 @@ func (s *Snapshot) Groups() []Group {
 			for i := range st.Cards {
 				n++
 				st.Cards[i].N = n
-			}
-			if len(st.Cards) > 1 {
-				for i := range st.Cards {
+				if len(st.Cards) > 1 {
 					st.Cards[i].In = st.Lane.Lane
 				}
 			}

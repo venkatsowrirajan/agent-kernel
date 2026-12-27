@@ -184,9 +184,9 @@ func TestDecisionsPage(t *testing.T) {
 	for _, want := range []string{`<section class="red" aria-labelledby="g-blocking">`,
 		`<section class="green" aria-labelledby="g-ready">`, `<section class="grey" aria-labelledby="g-housekeeping">`,
 		`<a class="pill red" href="#g-blocking"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a>`,
-		`<b>3</b> ready for you</a>`, `<b>3</b> to tidy up</a>`,
+		`<b>3</b> ready for you</a>`, `<b>2</b> to tidy up</a>`,
 		`Needs you now <span class="count">2<span class="sr"> cards</span>`, `Ready for you <span class="count calm">3`,
-		`Tidy-up <span class="count calm">3`,
+		`Tidy-up <span class="count calm">2`,
 		`<p class="hello">Two cards hold a lane up. Clear those and the rest can wait.</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -244,7 +244,7 @@ func TestDecisionsPage(t *testing.T) {
 	// the PR read row, and caps confidence at unknown.
 	for _, want := range []string{
 		fmt.Sprintf(`<dt>PR read</dt><dd><span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
-		`<span class="chip-s">PR read failing</span><span class="dot warn"></span><span class="read">last 3 PR reads failed</span> · Ready for review · following <span class="age"`,
+		`<span class="chip-s">PR read failing</span><b>Ready for review</b> <span class="small">following <span class="age"`,
 		`<dt>PR read</dt><dd class="warn"><span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
 		"<dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>"} {
 		if !strings.Contains(body, want) {
@@ -268,10 +268,16 @@ func TestDecisionsPage(t *testing.T) {
 		`<dt>Lane</dt><dd><span class="id">l532ed4</span> · mai-data-pipelines · <a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a></dd><dt>Worker</dt><dd>claude · parked</dd>`,
 		`<dt>Lane</dt><dd><span class="id">l1b7c35</span> · agent-kernel · no PR</dd><dt>Worker</dt><dd>verifying · checks running</dd><dt>Event</dt><dd>event 1, kernel.checked, failed 5 times</dd>`,
 		`<span class="chip-s">Stuck on you</span>Dead event · blocked`,
-		// The dead reply on a following lane: grey, and the lane keeps working.
-		`<article class="card grey" id="dead:2:`,
-		`<span class="chip-s">Lane keeps working</span><span class="dot warn"></span>`,
-		`<dt>Worker</dt><dd>claude · following · the lane keeps working</dd><dt>Event</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd>`,
+		// The following lane's review card and dead reply stack into one card
+		// that shows the lane once, the dead reply a grey row of it.
+		`<article class="card stack amber" id="lane:l2bfefd" aria-labelledby="t-3">`,
+		`<span class="t" id="t-3">Fix the flaky upload test</span>
+<span class="s"><span class="chip-s">PR read failing</span>2 items: Ready for review, Dead event</span></summary>`,
+		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
+		`<details class="item grey" id="dead:2:`,
+		`<span class="chip-s">Lane keeps working</span><b>Dead event</b> <span class="small">following <span class="age"`,
+		`<dl class="kv"><dt>Event</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd>`,
+		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" rel="noreferrer">Open PR #418</a></div>`,
 		`<dt>Lane</dt><dd>from <span class="id">lec22aa</span></dd>`,
 		`<article class="card purple" id="memory:`, `<span class="chip-s">New note</span>Memory note from a worker · <span`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
@@ -916,6 +922,14 @@ func TestStacksByLane(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("stacks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// Rows leave the lane to the stack, and a lone card keeps its own.
+	g := s.Groups()
+	if a, b := g[0].Stacks[0], g[0].Stacks[1]; a.Cards[4].In != "a" || b.Cards[0].In != "" || a.Merging() {
+		t.Errorf("rows' lane %q, lone card's %q, merging %v", a.Cards[4].In, b.Cards[0].In, a.Merging())
+	}
+	if !(Stack{Cards: []Card{{}, {Decision: Decision{Kind: supervisor.AttnMergeReady}}}}).Merging() {
+		t.Error("a stack with a merge card isn't merging")
 	}
 }
 
