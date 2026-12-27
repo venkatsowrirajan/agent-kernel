@@ -187,6 +187,7 @@ func TestWorkspaceRoots(t *testing.T) {
 	unborn := t.TempDir()
 	for _, c := range []struct{ name, home, root, want string }{
 		{"default", home, "", "bad workspace name"},
+		{"all", home, "", "bad workspace name"},
 		{"a/b", home, "", "bad workspace name"},
 		{"billing", home, "", "already exists"},
 		{"rel", home, "rel/x", "not an absolute path"},

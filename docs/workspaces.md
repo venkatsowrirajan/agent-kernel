@@ -69,7 +69,7 @@ The binding also decides where a submit's lane goes (below).
 
 A bound session reads only its own workspace's lanes. `list_lanes`, `needs_attention`, `wait_attention`, `catch_up` and `bearings` leave out lanes in other workspaces, and `list_lanes` counts the ones it hid. A worker's question, a failure or a PR ready to merge in another workspace never wakes the session's `wait_attention` or its background watch: the watch command it's given carries `-workspace`, as in `ak attention -wait -captain -workspace mai`. The snapshot a session gets after a compaction is scoped the same way. Items with no lane, such as a dead event without one or a memory scope over its budget, show in every session.
 
-Each of those tools takes `workspace`: `all` reads every workspace, and a workspace's name reads that one. `show_lane` shows any lane, whatever its workspace. An unbound session sees every lane, as it did before workspaces.
+Each of those tools takes `workspace`: `all` reads every workspace, and a workspace's name reads that one. So no workspace can be named `all`. `show_lane` shows any lane, whatever its workspace. An unbound session sees every lane, as it did before workspaces.
 
 `catch_up` keeps a last-seen mark per user and workspace. A session's first catch-up of its workspace starts from the user's own mark. A catch-up with `workspace: "all"`, or from an unbound session, moves the user's mark. `ak attention`, `ak bearings` and `ak catchup` take `-workspace` the same way, and read every workspace without it.
 

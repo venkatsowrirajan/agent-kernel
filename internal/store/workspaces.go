@@ -14,6 +14,10 @@ import (
 // paths are the ones the kernel used before workspaces.
 const DefaultWorkspace = "default"
 
+// AllWorkspaces is the word a read takes for every workspace, so no
+// workspace can have it as its name.
+const AllWorkspaces = "all"
+
 // Workspace is one row of workspaces. See docs/design/workspaces.md.
 type Workspace struct {
 	ID int64
@@ -76,9 +80,9 @@ func (w *Workspace) Dir(akHome string) string {
 var ErrWorkspaceExists = errors.New("workspace already exists")
 
 // ValidWorkspaceName reports whether name can name a new workspace: the repo
-// name rule, and not default.
+// name rule, and neither default nor all.
 func ValidWorkspaceName(name string) bool {
-	return ValidRepoName(name) && name != DefaultWorkspace
+	return ValidRepoName(name) && name != DefaultWorkspace && name != AllWorkspaces
 }
 
 // AddWorkspace checks w's name and root and inserts it, setting its ID. w.Root
@@ -88,7 +92,7 @@ func ValidWorkspaceName(name string) bool {
 func AddWorkspace(q Q, akHome string, w *Workspace) error {
 	if !ValidWorkspaceName(w.Name) {
 		return fmt.Errorf("bad workspace name %q: use letters, digits, '.', '_' and '-', starting with a letter or digit, "+
-			"and not %q", w.Name, DefaultWorkspace)
+			"and not %q or %q", w.Name, DefaultWorkspace, AllWorkspaces)
 	}
 	if _, err := WorkspaceByName(q, w.Name); err == nil {
 		return fmt.Errorf("%s: %w", w.Name, ErrWorkspaceExists)

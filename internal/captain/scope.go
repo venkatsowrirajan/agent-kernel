@@ -9,8 +9,8 @@ import (
 )
 
 // AllWorkspaces is the workspace argument that widens a read to every
-// workspace.
-const AllWorkspaces = "all"
+// workspace. No workspace can be named it.
+const AllWorkspaces = store.AllWorkspaces
 
 // scope is the workspace a read covers. id is what supervisor.InWorkspace
 // takes, and name is "" for every workspace.
