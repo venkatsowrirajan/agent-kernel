@@ -1548,6 +1548,13 @@ func TestStatusLineWorkspace(t *testing.T) {
 	if _, err := store.BindCaptainSession(s.DB, bound, ids["mai"], now, func(int, string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
+	// A session whose captain MCP server stored no binding, as after
+	// bind_workspace default or a refused bind.
+	unbound := bound
+	unbound.SessionID = "0b1c2d3e-0000-4000-8000-000000000002"
+	if err := store.TouchCaptainSession(s.DB, unbound, now); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 
 	input := func(session, dir string) string {
@@ -1565,6 +1572,8 @@ func TestStatusLineWorkspace(t *testing.T) {
 		// The row the captain MCP server wrote wins over the directory.
 		{"stored binding", "", input(bound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain@mai, 1 need you\n"},
 		{"unbound", "", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
+		// Its server left it unbound, so neither AK_WORKSPACE nor its directory binds it.
+		{"stored unbound", "mai", input(unbound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
 		{"AK_WORKSPACE default", "default", input("s1", filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
 		{"unknown workspace", "nope", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
 		{"copilot", "oss", `{"session_id":"s1"}`, []string{"copilot"}, "ak: oss, 2 need you\n"},

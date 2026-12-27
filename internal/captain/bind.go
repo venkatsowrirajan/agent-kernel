@@ -332,7 +332,9 @@ func SessionWorkspace(q store.Q, cs *store.CaptainSession) (*store.Workspace, er
 }
 
 // ServedWorkspace is the workspace session cs serves, read from q without
-// writing: the one its stored row binds it to, else the one its captain MCP
+// writing. Once its captain MCP server has stored a row for it, that row
+// decides, and a row with no workspace (unbound, or refused because another
+// session holds the workspace) serves none. Before that, it is the one the
 // server would bind it to as it starts. It is nil for an unbound session.
 // Unlike BindingBanner, it doesn't ask whether another session holds the
 // workspace.
@@ -340,14 +342,23 @@ func ServedWorkspace(q store.Q, cs store.CaptainSession, want Want) (*store.Work
 	if !sessionIDPattern.MatchString(cs.SessionID) {
 		cs.SessionID = ""
 	}
-	w, err := SessionWorkspace(q, &cs)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
+	if cs.SessionID != "" {
+		row, err := store.GetCaptainSession(q, cs)
+		if err != nil {
+			return nil, err
+		}
+		if row != nil {
+			if row.WorkspaceID == 0 {
+				return nil, nil
+			}
+			w, err := store.GetWorkspace(q, row.WorkspaceID)
+			if errors.Is(err, store.ErrNotFound) || err == nil && w.Status != "active" {
+				return nil, nil
+			}
+			return w, err
+		}
 	}
-	if w != nil && w.Status == "active" {
-		return w, nil
-	}
-	w, _, _, err = resolveBinding(q, cs, want)
+	w, _, _, err := resolveBinding(q, cs, want)
 	return w, err
 }
 
