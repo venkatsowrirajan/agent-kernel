@@ -70,6 +70,32 @@ func TestCapStopsForkChain(t *testing.T) {
 	}
 }
 
+// A runaway that passes the cap is still there when the watch looks late,
+// as it can on a loaded host. A chain of shells unwinds the moment a fork
+// fails at the hard limit, so a limit too close to the cap lets the run
+// carry on with nothing to show it hit its cap.
+func TestRunawayOutlastsLateWatch(t *testing.T) {
+	containtest.Need(t)
+	shim := containtest.Shim(t)
+	const limit = 100
+	_, b := start(t, limit, shim, `(setsid git status </dev/null >/dev/null 2>&1 &); exec sleep 120`)
+	// No watch runs while the chain grows to the shim's depth bound or to
+	// the hard limit, and settles.
+	deadline := time.Now().Add(20 * time.Second)
+	for prev, n := -1, containtest.Survivors(shim); n != prev && time.Now().Before(deadline); n = containtest.Survivors(shim) {
+		prev = n
+		time.Sleep(300 * time.Millisecond)
+	}
+	if n := b.Tasks(); n < limit {
+		t.Fatalf("the chain unwound to %d tasks before the watch looked, under a cap of %d", n, limit)
+	}
+	done := make(chan struct{})
+	defer close(done)
+	if !b.Watch(done) {
+		t.Fatal("watch ended without hitting the cap")
+	}
+}
+
 // Killing the top process of a run doesn't free what it started: a sweep
 // of its namespace still reaps the orphaned chain and a setsid'd sleeper.
 func TestSweepAfterTopKilled(t *testing.T) {

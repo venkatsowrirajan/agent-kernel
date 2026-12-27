@@ -180,12 +180,19 @@ const sweepTimeout = 10 * time.Second
 // Tasks counts the run's tasks now.
 func (b *Box) Tasks() int { return proc.Tasks(b.NS) }
 
-// Hard is the RLIMIT_NPROC a run with cap limit gets: twice the cap. The
-// watch kills the run at its cap, and the limit only backs it up. A chain of
-// shells that exit when a fork fails unwinds within milliseconds of reaching
-// the limit, too fast for a poll to see, and a measured shim chain grew 2.5
-// tasks a millisecond, so the cap needs this much room below the limit.
-func Hard(limit int) int { return 2 * limit }
+// Hard is the RLIMIT_NPROC a run with cap limit gets: twice the cap, and at
+// least hardRoom above it. The watch kills the run at its cap, and the limit
+// only backs it up. A chain of shells that exit when a fork fails unwinds
+// within milliseconds of reaching the limit, too fast for a poll to see, so
+// the watch has to see the run between the cap and the limit. A measured
+// shim chain grew 2.5 tasks a millisecond, and on a loaded host the watch
+// can run tens of milliseconds late, so a small cap needs more room than
+// itself.
+func Hard(limit int) int { return limit + max(limit, hardRoom) }
+
+// hardRoom is the least room between a run's cap and its hard limit: about
+// 400ms of a shim chain's growth.
+const hardRoom = 1024
 
 // Watch watches the run's task count until done closes, and reports true as
 // soon as the count reaches the cap. Scanning /proc for the run's tasks is
