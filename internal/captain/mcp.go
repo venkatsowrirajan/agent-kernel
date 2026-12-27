@@ -164,6 +164,7 @@ type AnswerArg struct {
 	Lane     string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
 	Answer   string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway, or split on a first delivery and revise on a PR follow-up round. For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
 	Mandate  string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
+	Reason   string `json:"reason,omitempty" jsonschema:"decide preset only: one line on why you chose this answer when the user's own words don't give it. The return brief lists it as a judgement call"`
 	Question int64  `json:"question,omitempty" jsonschema:"the id of the question answered, from show_lane or needs_attention; the kernel refuses the answer if that question is no longer open"`
 	AtMove   int64  `json:"at_move,omitempty" jsonschema:"the lane's move from show_lane or needs_attention; the kernel refuses the command if the lane moved since"`
 }
@@ -181,8 +182,10 @@ type EventArg struct {
 }
 
 type AwayActionArg struct {
-	Action  string `json:"action" jsonschema:"what the assistant did outside the kernel and its actual outcome, including relevant PR, head or other evidence. This records an action, it does not authorize or perform it"`
-	Mandate string `json:"mandate" jsonschema:"quote the current mandate sentence that covered this action. Away mode only"`
+	Action   string `json:"action" jsonschema:"what the assistant did outside the kernel and its actual outcome, including relevant PR, head or other evidence. This records an action, it does not authorize or perform it"`
+	Mandate  string `json:"mandate" jsonschema:"quote the current mandate sentence that covered this action. Away mode only"`
+	Question string `json:"question,omitempty" jsonschema:"decide preset only, with reason: the ask_user finding or question you decided yourself"`
+	Reason   string `json:"reason,omitempty" jsonschema:"decide preset only, with question: one line on why. The return brief lists it as a judgement call"`
 }
 
 type ListArg struct {
@@ -231,6 +234,7 @@ type ModeArg struct {
 	Mode           string `json:"mode,omitempty" jsonschema:"present (also back), away (also afk) or quiet; empty reports the current mode"`
 	Instructions   string `json:"instructions,omitempty" jsonschema:"away mode only: the user's whole mandate, recorded verbatim without parsing. New words replace the mandate and archive the old words for the return brief"`
 	ExpectedReturn string `json:"expected_return,omitempty" jsonschema:"optional expected return in RFC 3339, recorded as context, not a timer or approval"`
+	Preset         string `json:"preset,omitempty" jsonschema:"away mode only: merge-approved (merge clean-reviewed PRs, hold every question) or decide (also answer questions and ask_user findings on your own judgement, each logged with a reason). none drops it; empty keeps the current one"`
 }
 
 type BoardArg struct {
@@ -465,7 +469,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "answer_question", Annotations: change,
 		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway, or split (first delivery) or revise (PR follow-up round). When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
-			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Session: sessionID(req),
+			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Reason: in.Reason, Session: sessionID(req),
 				Decision: in.Question, AtMove: in.AtMove}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "steer_lane", Annotations: change,
@@ -515,14 +519,16 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.CatchUpText(in.Since, in.KeepMark, in.Workspace))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_mode", Annotations: change,
-		Description: "Set or report the user's durable presence mode. away: stores the user's whole mandate verbatim in instructions, with entry time, optional expected_return and setting session. New words replace the mandate and archive the old words. Read it back without waiting for confirmation, naming anything that must wait for approval. Act only where its words clearly cover the case and log every action with its quoted sentence. Everything else waits. A configured worker_question judge keeps its existing rules. Away changes no approval rules or tools. quiet: the user is here but wants only worker questions, failures and finished work, not routine progress. In both, a silent worker stays out of notify and wait_attention, but remains in needs_attention and catch_up. present: returns to normal. Leaving away returns actions with quotes, what waits and why, then the mandate words and remaining status. Without mode it reports the current one. A session bound to a workspace sets and reports that workspace's mode only. An unbound one sets every workspace."},
+		Description: "Set or report the user's durable presence mode. away: stores the user's whole mandate verbatim in instructions, with entry time, optional expected_return and setting session. preset merge-approved or decide adds a named mandate, shown in the mode line; no preset lifts merge gates or lets you discard, close or delete. New words replace the mandate and archive the old words. Read it back without waiting for confirmation, naming anything that must wait for approval. Act only where its words clearly cover the case and log every action with its quoted sentence. Everything else waits. A configured worker_question judge keeps its existing rules. Away changes no approval rules or tools. quiet: the user is here but wants only worker questions, failures and finished work, not routine progress. In both, a silent worker stays out of notify and wait_attention, but remains in needs_attention and catch_up. present: returns to normal. Leaving away returns actions with quotes, what waits and why, then the mandate words and remaining status. Without mode it reports the current one. A session bound to a workspace sets and reports that workspace's mode only. An unbound one sets every workspace."},
 		func(_ context.Context, req *mcp.CallToolRequest, in ModeArg) (*mcp.CallToolResult, any, error) {
-			return text(c.SetMode(in.Mode, in.Instructions, AwayOptions{ExpectedReturn: in.ExpectedReturn, Session: sessionID(req)}))
+			return text(c.SetMode(in.Mode, in.Instructions, AwayOptions{ExpectedReturn: in.ExpectedReturn, Session: sessionID(req),
+				Preset: in.Preset}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "record_away_action", Annotations: change,
 		Description: "Record an action the assistant already took under the user's away mandate without built-in mandate logging, including outside the kernel, such as a gh merge. Include the quoted mandate sentence and actual outcome. This log grants no approval and bypasses no merge or safety gate. Away mode only."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AwayActionArg) (*mcp.CallToolResult, any, error) {
-			return text(c.RecordAwayAction(in.Action, in.Mandate, sessionID(req), ""))
+			return text(c.RecordAwayAction(store.AwayAction{Action: in.Action, Mandate: in.Mandate, Question: in.Question,
+				Reason: in.Reason, Session: sessionID(req)}, ""))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_board", Annotations: change,
 		Description: "Turn the board on or off, or report it. The board shows one view per live worker so the user can glance at every worker at once. Target tmux is a read-only tmux session named ak on the user's own tmux server (tmux backend only). Target herdr is a viewer terminal per worker in the Herdr space agent-kernel on the user's own hc core, which the Herdr app shows (tmux and hc backends). Herdr viewers of workers on tmux are read-only, but viewers of workers on hc are writable, so keys typed there reach the worker. It survives supervisor restarts. Off by default. Without board it reports the setting, the target and what the supervisor last found."},

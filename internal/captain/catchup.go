@@ -801,11 +801,15 @@ func (c *Service) FormatBrief(b *Brief) string {
 		section("also needs the user", b.Open, func(it BriefItem) []string { return say(it, "") })
 	}
 	if len(b.Mandates) > 0 {
-		w.WriteString("\nactions under the mandate (oldest first):\n")
-		if len(b.AwayActions) == 0 {
-			w.WriteString("  none recorded.\n")
-		}
+		var actions, calls []store.AwayAction
 		for _, a := range b.AwayActions {
+			if a.Reason != "" {
+				calls = append(calls, a)
+			} else {
+				actions = append(actions, a)
+			}
+		}
+		action := func(a store.AwayAction) {
 			fmt.Fprintf(&w, "  %s: status %s", clock(a.At, b.Now), a.Status)
 			if a.WorkspaceName != "" {
 				fmt.Fprintf(&w, ", workspace %s", a.WorkspaceName)
@@ -816,9 +820,29 @@ func (c *Service) FormatBrief(b *Brief) string {
 			if a.EventID != 0 {
 				fmt.Fprintf(&w, ", event %d", a.EventID)
 			}
+			if a.Question != "" {
+				fmt.Fprintf(&w, "\n    question: %s", toolOutput(a.Question, "    "))
+			}
 			fmt.Fprintf(&w, "\n    mandate: %q\n    action: %s\n", a.Mandate, toolOutput(a.Action, "    "))
+			if a.Reason != "" {
+				fmt.Fprintf(&w, "    reason: %s\n", toolOutput(a.Reason, "    "))
+			}
 			if a.Result != "" {
 				fmt.Fprintf(&w, "    outcome: %s\n", toolOutput(a.Result, "    "))
+			}
+		}
+		w.WriteString("\nactions under the mandate (oldest first):\n")
+		if len(actions) == 0 {
+			w.WriteString("  none recorded.\n")
+		}
+		for _, a := range actions {
+			action(a)
+		}
+		if len(calls) > 0 {
+			w.WriteString("\njudgement calls the user delegated with the decide preset, for the user to review or " +
+				"reverse (oldest first):\n")
+			for _, a := range calls {
+				action(a)
 			}
 		}
 		if len(b.Waiting) == 0 {
@@ -836,6 +860,9 @@ func (c *Service) FormatBrief(b *Brief) string {
 			fmt.Fprintf(&w, "  %s, session %q, expected return %q", clock(m.At, b.Now), m.Session, m.ExpectedReturn)
 			if len(m.Workspaces) > 0 {
 				fmt.Fprintf(&w, ", workspace %s", strings.Join(m.Workspaces, ", "))
+			}
+			if m.Preset != "" {
+				fmt.Fprintf(&w, ", preset %s: %q", m.Preset, store.Presets[m.Preset])
 			}
 			fmt.Fprintf(&w, ":\n    %q\n", m.Words)
 		}
@@ -1153,10 +1180,22 @@ func (c *Service) presenceLine(ws int64) string {
 		return fmt.Sprintf("mode: quiet since %s (%s ago). Tell the user only about worker questions, failures and "+
 			"finished work; skip routine progress. set_mode present ends it.\n", clock(p.Since, now), ago(now-p.Since))
 	}
-	s := fmt.Sprintf("mode: away since %s (%s ago). ", clock(p.Since, now), ago(now-p.Since))
-	if p.Instructions == "" {
+	s := "mode: away"
+	if p.Preset != "" {
+		s += " (preset " + p.Preset + ")"
+	}
+	s += fmt.Sprintf(" since %s (%s ago). ", clock(p.Since, now), ago(now-p.Since))
+	switch {
+	case p.Preset != "":
+		s += presetText(p.Preset)
+		if p.Instructions != "" {
+			s += fmt.Sprintf(" The user's words on top, verbatim: %q.", p.Instructions)
+		}
+		s += " Act only where these words clearly cover the case, quote the covering sentence in mandate, and log " +
+			"every action. Everything else waits."
+	case p.Instructions == "":
 		s += "The user left no mandate, so the assistant takes no mandate action."
-	} else {
+	default:
 		s += fmt.Sprintf("The user's away mandate, verbatim: %q. Act only where these words clearly cover the case, "+
 			"quote the covering sentence in mandate, and log every action. Everything else waits.", p.Instructions)
 	}
@@ -1166,6 +1205,20 @@ func (c *Service) presenceLine(ws int64) string {
 	}
 	return s + " If a new message from the user arrives after the one that set away mode, they are back: run " +
 		"set_mode present first unless they are replacing the away mandate; it returns the catch-up.\n"
+}
+
+// presetText says what an away preset allows, in the kernel's words, with
+// the limits no preset lifts.
+func presetText(preset string) string {
+	s := fmt.Sprintf("The user chose preset %s, whose words are: %q", preset, store.Presets[preset])
+	if preset == store.PresetDecide {
+		s += " The user delegated these calls explicitly: answer_question takes a reason, and record_away_action " +
+			"takes the question and reason for an ask_user finding. The return brief lists them as judgement calls."
+	}
+	return s + " Merge gates are CI green on the head, standing approval or a light-mode repo, and the user's own " +
+		"notes. No preset lifts these limits: never merge past a failed or missing gate or in a dark-mode repo; never " +
+		"discard lanes, close PRs or delete branches; act outward only on the lane's own branch, PR and review " +
+		"threads unless the user's own words cover more; diff-size gates follow the user's note."
 }
 
 // Mode reports the presence mode of workspace ws, as modeLine does.
@@ -1186,6 +1239,8 @@ type AwayOptions struct {
 	// Workspace is the workspace to set, as scope reads it: "" is the
 	// session's bound workspace, or every workspace for an unbound one.
 	Workspace string
+	// Preset names a store.Presets mandate; "none" drops the current one.
+	Preset string
 }
 
 // SetMode switches the presence mode of opt.Workspace, or of every active
@@ -1210,8 +1265,11 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 	if opt.Session == "" {
 		opt.Session = "local:" + rand.Text()
 	}
-	if (instructions != "" || opt.ExpectedReturn != "") && m != store.Away {
-		return "", errors.New("instructions are for away mode only; nothing was changed")
+	if (instructions != "" || opt.ExpectedReturn != "" || opt.Preset != "") && m != store.Away {
+		return "", errors.New("instructions and presets are for away mode only; nothing was changed")
+	}
+	if _, ok := store.Presets[opt.Preset]; !ok && opt.Preset != "" && opt.Preset != "none" {
+		return "", fmt.Errorf("unknown preset %q; use merge-approved, decide or none; nothing was changed", opt.Preset)
 	}
 	if opt.ExpectedReturn != "" {
 		if _, err := time.Parse(time.RFC3339, opt.ExpectedReturn); err != nil {
@@ -1284,7 +1342,7 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 		out.WriteString(c.ensureNote() + "\n")
 		if prev.Mode == store.Away {
 			fmt.Fprintf(&out, "still away since %s; ", clock(prev.Since, now))
-			if instructions != "" {
+			if instructions != "" || opt.Preset != "" {
 				out.WriteString("the new instructions replace the old.\n")
 			} else {
 				out.WriteString("the instructions are unchanged.\n")
@@ -1371,7 +1429,10 @@ func setMode(tx *sql.Tx, ws int64, m, instructions string, opt AwayOptions, now 
 		}
 	}
 	next := store.Presence{Workspace: ws, Mode: m, Since: now, Instructions: instructions,
-		ExpectedReturn: opt.ExpectedReturn, Session: opt.Session}
+		ExpectedReturn: opt.ExpectedReturn, Session: opt.Session, Preset: opt.Preset}
+	if next.Preset == "none" {
+		next.Preset = ""
+	}
 	if m == store.Away && prev.Mode == store.Away {
 		// Again while away: keep when it started; new words replace the old.
 		next.Since, next.AuditMark, next.AwayID = prev.Since, prev.AuditMark, prev.AwayID
@@ -1382,7 +1443,10 @@ func setMode(tx *sql.Tx, ws int64, m, instructions string, opt AwayOptions, now 
 			next.Instructions = prev.Instructions
 			next.Session = prev.Session
 		}
-		if instructions != "" || opt.ExpectedReturn != "" {
+		if opt.Preset == "" {
+			next.Preset = prev.Preset
+		}
+		if instructions != "" || opt.ExpectedReturn != "" || opt.Preset != "" {
 			if err := store.SaveMandate(tx, next, now); err != nil {
 				return prev, err
 			}
@@ -1464,9 +1528,12 @@ func (c *Service) awayText(ws int64) string {
 		"judge config gives worker_question a model tier: there the kernel's judge may answer with one of the " +
 		"worker's own options when it's confident and the question trips none of the kernel's safety keywords. " +
 		"Anything else waits for the user, with the judge's draft.\n")
-	if p.Instructions == "" {
+	if p.Preset != "" {
+		fmt.Fprintf(&b, "- %s\n", presetText(p.Preset))
+	}
+	if p.Instructions == "" && p.Preset == "" {
 		b.WriteString("- No away instructions were recorded, so the assistant answers no question; only a repo's judge may, as above.\n")
-	} else {
+	} else if p.Instructions != "" {
 		fmt.Fprintf(&b, "- The user's mandate, recorded verbatim: %q. The assistant acts only where these words clearly "+
 			"cover the case, and logs each action with its quoted sentence. Everything else waits. A repo's judge reads them too, and may only "+
 			"follow them or leave the question to the user.\n", p.Instructions)
@@ -1475,9 +1542,14 @@ func (c *Service) awayText(ws int64) string {
 		fmt.Fprintf(&b, "- Expected return: %s (context only, not a timer).\n", p.ExpectedReturn)
 	}
 	b.WriteString("- Read the mandate back in plain sentences now, without waiting for a reply. Name anything that " +
-		"cannot be done while away: discarding work or anything the user's notes require approval for. " +
-		"Away mode changes no approval rules and grants no merge authority. Use record_away_action for actions " +
-		"outside the kernel, with their actual outcome and the quoted mandate sentence.\n")
+		"cannot be done while away: discarding work or anything the user's notes require approval for. ")
+	if p.Preset == "" {
+		b.WriteString("Away mode changes no approval rules and grants no merge authority. ")
+	} else {
+		b.WriteString("Away mode changes no approval rules, and the preset merges only behind every gate. ")
+	}
+	b.WriteString("Use record_away_action for actions outside the kernel, with their actual outcome and the quoted " +
+		"mandate sentence.\n")
 	st, err := c.leaderNotify()
 	switch {
 	case err != nil:

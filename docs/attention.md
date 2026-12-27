@@ -37,6 +37,15 @@ Each [workspace](workspaces.md) has its own mode and mandate. `set_mode` from a 
 
 The kernel's own part is small. In either mode it holds back `silent` items (a busy worker with no hooks for a while) and `memory_budget` items from the notify command and `wait_attention`, going by the mode of the item's own workspace: its lane's, or for a workspace's memory over budget that workspace's. Only an item with no workspace, such as a repo's or the user's memory over budget, goes by default's. `needs_attention` and the catch-up still list them, and ending the mode doesn't send them late. A supervisor from an older build doesn't know these modes and still sends `silent` items. `set_mode` says so, and restarting it fixes that.
 
+### Away presets
+
+Instead of retyping the same mandate, you can pick a preset: say "afk, merge approved" or "afk, use your judgement". `set_mode away` stores it in `preset`, next to any words you add, and the mode line shows it as `mode: away (preset merge-approved)`. The preset survives a supervisor restart. Words you add go on top of it, and new words replace only the words. `preset: none` drops it.
+
+- `merge-approved`: the assistant merges a PR only when the factory-reviewer verdict on its exact head is a clean merge (0 blocking, 0 should_fix) and every merge gate holds: green CI, standing approval or a light-mode repo, and your notes. Every question, ask_user finding and ambiguous case waits for you.
+- `decide`: the same merge rule, and the assistant also answers worker questions and ask_user findings on its own judgement. This is your explicit delegation of the calls that would otherwise wait. Each one is logged with the question, the answer and a one-line `reason`, and the return brief lists them in their own judgement calls section so you can review or reverse them. The kernel accepts a reason only under `decide`, and an answer under `decide` that your own words don't cover needs one.
+
+A logged action quotes the preset's words as its mandate when you gave no words of your own. No preset lifts the hard limits: no merge past a failed or missing gate or in a dark-mode repo, no discarding lanes, closing PRs or deleting branches, and nothing outward-facing beyond the lane's own branch, PR and review threads unless your own words cover it. Diff-size gates follow your note on them. The kernel refuses `discard_lane` from the assistant while you're away.
+
 ## Notifications
 
 To hear about items without asking, set `AK_NOTIFY_CMD` (or `ak supervise -notify-cmd`). It runs through `/bin/sh` once per new item, with the item as one line of JSON on stdin:

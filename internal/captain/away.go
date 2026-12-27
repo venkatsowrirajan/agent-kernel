@@ -20,16 +20,16 @@ func (c *Service) ActingWorkspace(workspace string) (int64, error) {
 	return c.ScopeID(workspace)
 }
 
-// RecordAwayAction records an action under the away mandate of workspace, as
+// RecordAwayAction records a under the away mandate of workspace, as
 // ActingWorkspace reads it.
-func (c *Service) RecordAwayAction(action, mandate, session, workspace string) (string, error) {
+func (c *Service) RecordAwayAction(a store.AwayAction, workspace string) (string, error) {
 	ws, err := c.ActingWorkspace(workspace)
 	if err != nil {
 		return "", err
 	}
+	a.Workspace = ws
 	err = c.S.Tx(func(tx *sql.Tx) error {
-		return store.RecordAwayAction(tx, c.now(), store.AwayAction{Workspace: ws, Action: action, Mandate: mandate,
-			Session: session})
+		return store.RecordAwayAction(tx, c.now(), a)
 	})
 	if err != nil {
 		return "", err
