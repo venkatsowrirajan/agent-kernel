@@ -51,7 +51,8 @@
     });
     main.querySelectorAll("article[data-note] > details").forEach(function (d) {
       var id = d.parentNode.dataset.note;
-      if (id in opened || drafts[id]) d.open = !!drafts[id] || opened[id];
+      if (drafts[id]) d.open = true;
+      else if (id in opened) d.open = opened[id];
     });
     main.querySelectorAll("button[data-open]").forEach(function (b) { b.hidden = !on; });
     main.querySelectorAll("button[data-verb]").forEach(function (b) {
