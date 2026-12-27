@@ -375,7 +375,9 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 		return "", err
 	}
 	// A redrive of an event with no lane acts under this session's mandate.
-	cmd.SessionWorkspace = c.sessionWorkspace()
+	if cmd.SessionWorkspace == 0 {
+		cmd.SessionWorkspace = c.sessionWorkspace()
+	}
 	ev, err := supervisor.Send(c.S, c.now(), kind, laneID, cmd)
 	if err != nil {
 		return "", err

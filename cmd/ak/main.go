@@ -879,6 +879,7 @@ func command(kind string, args []string) error {
 	fs := flag.NewFlagSet(kind, flag.ExitOnError)
 	wait := fs.Duration("wait", 60*time.Second, "how long to wait for the result")
 	mandate := fs.String("mandate", "", "optional while away: attribute an assistant action to this mandate quote")
+	workspace := fs.String("workspace", "", "with -mandate on an event with no lane: the workspace whose mandate covers it (default: default)")
 	fs.Parse(args)
 	if fs.NArg() < 1 {
 		return fmt.Errorf("usage: ak %s %s", kind, map[bool]string{true: "EVENT", false: "LANE"}[kind == supervisor.CmdRedrive])
@@ -923,6 +924,9 @@ func command(kind string, args []string) error {
 		return err
 	}
 	defer s.Close()
+	if c.SessionWorkspace, err = (&captain.Service{S: s, Home: home()}).ActingWorkspace(*workspace); err != nil {
+		return err
+	}
 	ev, err := supervisor.Send(s, now(), kind, laneID, c)
 	if err != nil {
 		return err
@@ -1533,16 +1537,17 @@ func awayAction(args []string) error {
 	fs := flag.NewFlagSet("away-action", flag.ExitOnError)
 	mandate := fs.String("mandate", "", "quote the current mandate sentence covering the action")
 	action := fs.String("action", "", "what happened outside the kernel and its actual outcome")
+	workspace := fs.String("workspace", "", "the workspace whose mandate covers the action (default: default)")
 	fs.Parse(args)
 	if fs.NArg() != 0 {
-		return errors.New("usage: ak away-action -mandate TEXT -action TEXT")
+		return errors.New("usage: ak away-action -mandate TEXT -action TEXT [-workspace W]")
 	}
 	s, err := openStore()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	text, err := (&captain.Service{S: s, Home: home()}).RecordAwayAction(*action, *mandate, "")
+	text, err := (&captain.Service{S: s, Home: home()}).RecordAwayAction(*action, *mandate, "", *workspace)
 	if err != nil {
 		return err
 	}

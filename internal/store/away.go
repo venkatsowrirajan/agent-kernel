@@ -9,18 +9,20 @@ import (
 // AwayAction is an action taken under the away mandate of the workspace
 // whose window AwayID is.
 type AwayAction struct {
-	ID        int64  `json:"id"`
-	Workspace int64  `json:"workspace,omitempty"`
-	AwayID    int64  `json:"away_id"`
-	MandateID int64  `json:"mandate_id"`
-	At        int64  `json:"at"`
-	Action    string `json:"action"`
-	Mandate   string `json:"mandate"`
-	LaneID    string `json:"lane,omitempty"`
-	EventID   int64  `json:"event,omitempty"`
-	Session   string `json:"session,omitempty"`
-	Status    string `json:"status"`
-	Result    string `json:"result,omitempty"`
+	ID        int64 `json:"id"`
+	Workspace int64 `json:"workspace,omitempty"`
+	// WorkspaceName is set when a brief across workspaces labels it.
+	WorkspaceName string `json:"workspace_name,omitempty"`
+	AwayID        int64  `json:"away_id"`
+	MandateID     int64  `json:"mandate_id"`
+	At            int64  `json:"at"`
+	Action        string `json:"action"`
+	Mandate       string `json:"mandate"`
+	LaneID        string `json:"lane,omitempty"`
+	EventID       int64  `json:"event,omitempty"`
+	Session       string `json:"session,omitempty"`
+	Status        string `json:"status"`
+	Result        string `json:"result,omitempty"`
 }
 
 // RecordAwayAction records a under workspace a.Workspace's mandate. It must
@@ -123,6 +125,9 @@ type AwayMandate struct {
 	Words          string `json:"words"`
 	ExpectedReturn string `json:"expected_return,omitempty"`
 	Session        string `json:"session"`
+	// Workspaces names the workspaces that had these words, when a brief
+	// across workspaces merges their copies of one mandate.
+	Workspaces []string `json:"workspaces,omitempty"`
 }
 
 // StartAway also upgrades an away record written by an older kernel.

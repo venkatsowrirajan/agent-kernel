@@ -976,6 +976,22 @@ func TestCatchUpAndModeCLI(t *testing.T) {
 			t.Fatalf("workspace %d after an unscoped ak mode away: %+v", ws, p)
 		}
 	}
+
+	// With only mai away, an action outside the kernel and a redrive of an
+	// event with no lane name mai to quote its mandate.
+	run(0, "mode", "present")
+	run(0, "mode", "away", "-workspace", "mai", "-note", "redrive mai deliveries")
+	_, stderr = run(1, "away-action", "-mandate", "redrive mai deliveries", "-action", "redrove by hand")
+	has(stderr, "away mode only")
+	out, _ = run(0, "away-action", "-workspace", "mai", "-mandate", "redrive mai deliveries", "-action", "redrove by hand")
+	has(out, "away action recorded")
+	_, stderr = run(1, "redrive", "-mandate", "redrive mai deliveries", fmt.Sprint(id))
+	has(stderr, "away mode only")
+	ak(t, env, "", "redrive", "-wait", "1ms", "-workspace", "mai", "-mandate", "redrive mai deliveries", fmt.Sprint(id))
+	actions, err := store.AwayActions(s.DB, mai.ID, 0, now()+60)
+	if err != nil || len(actions) != 2 || actions[1].Action != fmt.Sprintf("redrive event %d", id) {
+		t.Fatalf("mai's actions: %+v %v", actions, err)
+	}
 }
 
 // The memory calls a worker makes without MCP.

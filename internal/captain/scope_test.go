@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -437,6 +438,98 @@ func TestModePerWorkspace(t *testing.T) {
 	modes(store.Away)
 	oss.ok("record_away_action", map[string]any{"action": "retried loss", "mandate": maiWords}, "recorded")
 	now += 10
-	plain.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off", "retried loss")
+	out = plain.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off",
+		"status recorded, workspace oss\n    mandate: \"Retry failed mai lanes once.\"\n",
+		"workspace default, mai, oss:\n    \"Retry failed mai lanes once.\"")
+	if n := strings.Count(out, `    "`+maiWords+`"`); n != 1 {
+		t.Errorf("the unbound return brief gives the shared mandate %d times:\n%s", n, out)
+	}
 	modes(store.Present)
+
+	// An unbound catch-up names the workspace of a mandate while default is
+	// present.
+	mai.ok("set_mode", map[string]any{"mode": "away", "instructions": maiWords}, "away mode is on")
+	plain.ok("catch_up", map[string]any{"keep_mark": true}, "workspace mai:\n    \""+maiWords+"\"")
+}
+
+// wait_attention holds a silent worker by its own workspace's mode, and
+// marks a question as waiting for the return brief only in an away
+// workspace.
+func TestWaitModePerWorkspace(t *testing.T) {
+	s, home, _, _, _ := bindKit(t)
+	ids := map[string]int64{}
+	for _, name := range []string{"mai", "oss"} {
+		w, err := store.WorkspaceByName(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = w.ID
+		// A worker busy with no hook since long ago is silent.
+		silent := "lsilent" + name
+		if err := store.InsertLane(s.DB, &store.Lane{ID: silent, Pack: lane.KindDev, State: string(lane.Running),
+			Repo: "/r/" + name, WorkspaceID: w.ID}); err != nil {
+			t.Fatal(err)
+		}
+		r := &store.Run{LaneID: silent, Incarnation: 1, Token: "t" + name, Phase: store.PhaseLive, StartedAt: 1}
+		if err := store.InsertRun(s.DB, r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`UPDATE runs SET busy = 'busy', last_activity_at = 1 WHERE id = ?`, r.ID); err == nil {
+			_, err = s.DB.Exec(`UPDATE lanes SET current_run_id = ? WHERE id = ?`, r.ID, silent)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		asks := "lasks" + name
+		if err := store.InsertLane(s.DB, &store.Lane{ID: asks, Pack: lane.KindDev, State: string(lane.Parked),
+			ParkedReason: lane.ReasonDecision, Repo: "/r/" + name, WorkspaceID: w.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.InsertDecision(s.DB, &store.Decision{LaneID: asks, Question: name + " asks which?",
+			Options: []string{"a", "b"}, CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SetPresence(s.DB, store.Presence{Workspace: ids["mai"], Mode: store.Away, Since: 1}); err != nil {
+		t.Fatal(err)
+	}
+	all, _, err := supervisor.Attention(s, fixtureNow, supervisor.DefaultBusyStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range all {
+		laneID := ""
+		if it.Lane != nil {
+			laneID = it.Lane.ID
+		}
+		if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return fixtureNow }, User: "ann"}
+	items, _, err := svc.WaitNew(context.Background(), 0, 0, supervisor.AnyWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Kind+" "+it.Lane.ID)
+	}
+	slices.Sort(got)
+	if want := []string{"question lasksmai", "question lasksoss", "silent lsilentoss"}; !slices.Equal(got, want) {
+		t.Fatalf("WaitNew returned %q, want %q", got, want)
+	}
+	out, err := svc.FormatNew(items, time.Second, false, supervisor.AnyWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each question's next step comes after its text.
+	mai, oss := out[strings.Index(out, "mai asks"):], out[strings.Index(out, "oss asks"):]
+	away := "waits for the return brief"
+	if i := strings.Index(mai, away); i < 0 || strings.Contains(mai[:i], "oss asks") {
+		t.Errorf("mai's question isn't marked to wait while away:\n%s", out)
+	}
+	if i := strings.Index(oss, "\n  next:"); i < 0 || strings.HasPrefix(oss[i+len("\n  next: "):], "this needs the user") {
+		t.Errorf("oss's question is marked to wait though oss is present:\n%s", out)
+	}
 }

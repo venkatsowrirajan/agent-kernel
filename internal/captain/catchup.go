@@ -304,6 +304,11 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 	if b.AwayActions, err = store.AwayActions(c.S.DB, ws, b.Since, b.Now, includeWindow...); err != nil {
 		return err
 	}
+	if ws == supervisor.AnyWorkspace {
+		if err := c.labelAway(b); err != nil {
+			return err
+		}
+	}
 	views, err := supervisor.Status(c.S, b.Now, supervisor.DefaultBusyStale)
 	if err != nil {
 		return err
@@ -802,6 +807,9 @@ func (c *Service) FormatBrief(b *Brief) string {
 		}
 		for _, a := range b.AwayActions {
 			fmt.Fprintf(&w, "  %s: status %s", clock(a.At, b.Now), a.Status)
+			if a.WorkspaceName != "" {
+				fmt.Fprintf(&w, ", workspace %s", a.WorkspaceName)
+			}
 			if a.LaneID != "" {
 				fmt.Fprintf(&w, ", lane %q", a.LaneID)
 			}
@@ -825,8 +833,11 @@ func (c *Service) FormatBrief(b *Brief) string {
 		}
 		w.WriteString("\nmandate words (oldest first, replaced words retained):\n")
 		for _, m := range b.Mandates {
-			fmt.Fprintf(&w, "  %s, session %q, expected return %q:\n    %q\n",
-				clock(m.At, b.Now), m.Session, m.ExpectedReturn, m.Words)
+			fmt.Fprintf(&w, "  %s, session %q, expected return %q", clock(m.At, b.Now), m.Session, m.ExpectedReturn)
+			if len(m.Workspaces) > 0 {
+				fmt.Fprintf(&w, ", workspace %s", strings.Join(m.Workspaces, ", "))
+			}
+			fmt.Fprintf(&w, ":\n    %q\n", m.Words)
 		}
 	}
 	if len(b.Mandates) == 0 {
@@ -1027,6 +1038,52 @@ func ParseMode(s string) (string, error) {
 		return store.Quiet, nil
 	}
 	return "", fmt.Errorf("unknown mode %q; use present, away or quiet", s)
+}
+
+// labelAway names the workspace of each mandate and away action in b, once
+// any is outside default, and merges the copies of one mandate that an
+// unbound set_mode gave each workspace. With only default's, b is left as
+// before workspaces.
+func (c *Service) labelAway(b *Brief) error {
+	named := false
+	for _, m := range b.Mandates {
+		named = named || m.Workspace != 0
+	}
+	for _, a := range b.AwayActions {
+		named = named || a.Workspace != 0
+	}
+	if !named {
+		return nil
+	}
+	wss, err := store.ListWorkspaces(c.S.DB)
+	if err != nil {
+		return err
+	}
+	names := map[int64]string{0: store.DefaultWorkspace}
+	for _, w := range wss {
+		names[w.ID] = w.Name
+	}
+	type words struct {
+		at                      int64
+		words, session, expects string
+	}
+	merged := b.Mandates[:0]
+	at := map[words]int{}
+	for _, m := range b.Mandates {
+		k := words{m.At, m.Words, m.Session, m.ExpectedReturn}
+		if i, ok := at[k]; ok {
+			merged[i].Workspaces = append(merged[i].Workspaces, names[m.Workspace])
+			continue
+		}
+		at[k] = len(merged)
+		m.Workspaces = []string{names[m.Workspace]}
+		merged = append(merged, m)
+	}
+	b.Mandates = merged
+	for i := range b.AwayActions {
+		b.AwayActions[i].WorkspaceName = names[b.AwayActions[i].Workspace]
+	}
+	return nil
 }
 
 // modeWorkspace is the workspace whose mode a read of workspace ws reports:

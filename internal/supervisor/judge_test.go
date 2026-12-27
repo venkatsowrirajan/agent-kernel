@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -382,6 +384,38 @@ func TestReviewRule(t *testing.T) {
 	for _, class := range []string{ClassWorkerStuck, ClassWorkerQuestion} {
 		if _, ok, err := sv.ruleTier(decision{p: decidePayload{Class: class}}); ok || err != nil {
 			t.Fatalf("rule tier decided %s: %v", class, err)
+		}
+	}
+}
+
+// A worker_question judge reads the away words of the lane's workspace, not
+// default's.
+func TestJudgeQuestionReadsLaneWorkspaceMandate(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	words := "Pick the smaller option for mai lanes."
+	if err := store.SetPresence(s.DB, store.Presence{Workspace: 1, Mode: store.Away, Since: 100, Instructions: words}); err != nil {
+		t.Fatal(err)
+	}
+	sv := &Supervisor{S: s}
+	for id, ws := range map[string]int64{"lmai": 1, "lplain": 0} {
+		l := &store.Lane{ID: id, Pack: lane.KindDev, State: string(lane.Parked), Task: "do it", Repo: "/r", WorkspaceID: ws}
+		if err := store.InsertLane(s.DB, l); err != nil {
+			t.Fatal(err)
+		}
+		q := &store.Decision{LaneID: id, Question: "Which?", Options: []string{"small", "big"}, CreatedAt: 100}
+		if err := store.InsertDecision(s.DB, q); err != nil {
+			t.Fatal(err)
+		}
+		in, err := sv.judgeInput(decision{l: l, p: decidePayload{Class: ClassWorkerQuestion, Occurrence: strconv.FormatInt(q.ID, 10)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(in.body, words); got != (ws == 1) {
+			t.Errorf("%s: away words shown %v, want %v:\n%s", id, got, ws == 1, in.body)
 		}
 	}
 }
