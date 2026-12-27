@@ -1,9 +1,14 @@
 package captain
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
@@ -141,5 +146,199 @@ func TestScopedReads(t *testing.T) {
 	}
 	if seen, _ := store.GetSeen(s.DB, seenUser("ann", scope{id: ids["mai"]})); seen.At != fixtureNow {
 		t.Fatalf("mai mark at %d", seen.At)
+	}
+}
+
+// A catch-up of one workspace leaves out every section's items for lanes in
+// another: moves, queued work, answered questions, the judge's decisions,
+// side findings and dashboard commands. One of every workspace lists them.
+func TestCatchUpScoped(t *testing.T) {
+	s, home, src, _, _ := bindKit(t)
+	ago := func(secs int64) int64 { return fixtureNow - secs }
+	for _, name := range []string{"mai", "oss"} {
+		w, err := store.WorkspaceByName(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done, queued := "l"+name+"done", "l"+name+"queued"
+		for _, l := range []store.Lane{
+			{ID: done, State: string(lane.Done), Delivery: "local", Branch: "ak/" + done},
+			{ID: queued, State: string(lane.Queued)},
+		} {
+			l.Pack, l.Title, l.Repo, l.WorkspaceID = lane.KindDev, name+" work", "/r/"+name, w.ID
+			if err := store.InsertLane(s.DB, &l); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := store.Audit(s.DB, store.AuditRow{At: ago(60), Actor: "kernel", LaneID: done, Action: "complete",
+			Before: string(lane.Verifying), After: string(lane.Done)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Audit(s.DB, store.AuditRow{At: ago(50), Actor: "judge", LaneID: done, Action: "judge_verdict",
+			Detail: name + " verdict"}); err != nil {
+			t.Fatal(err)
+		}
+		run := &store.Run{LaneID: done, Incarnation: 1, Token: name + "-run", Adapter: "claude", Phase: store.PhaseExited,
+			StartedAt: ago(100)}
+		if err := store.InsertRun(s.DB, run); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.InsertSideFinding(s.DB, &store.SideFinding{LaneID: done, RunID: run.ID, Text: name + " finding",
+			CreatedAt: ago(40)}); err != nil {
+			t.Fatal(err)
+		}
+		d := &store.Decision{LaneID: done, RunID: run.ID, Question: name + " question?", CreatedAt: ago(90)}
+		if err := store.InsertDecision(s.DB, d); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`UPDATE decisions SET status = 'answered', answer = 'yes', answered_at = ? WHERE id = ?`,
+			ago(30), d.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.InsertEvent(s.DB, ago(20), store.NewEvent{Source: supervisor.SourceDash,
+			Type: "captain." + supervisor.CmdSteer, LaneID: done, DedupKey: "dash:" + name,
+			Payload: supervisor.Command{Text: "go on"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := func() int64 { return fixtureNow }
+	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "mai-session", Cwd: src, PID: 1, PIDStart: "x"}
+	mai := &Service{S: s, Home: home, Captain: cs, Alive: func(int, string) bool { return true }, Clock: clock, User: "ann"}
+	if err := mai.BindAtStart(Want{}); err != nil {
+		t.Fatal(err)
+	}
+	sections := func(b *Brief) map[string][]BriefItem {
+		return map[string][]BriefItem{"landed": b.Landed, "running": b.Running, "answered": b.Answered,
+			"judged": b.Judged, "side findings": b.SideFindings, "dashboard": b.Dashboard}
+	}
+	lanesIn := func(items []BriefItem) (ws map[string]bool) {
+		ws = map[string]bool{}
+		for _, it := range items {
+			ws[strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(it.Lane, "l"), "done"), "queued")] = true
+		}
+		return ws
+	}
+	for _, workspace := range []string{"", AllWorkspaces} {
+		b, err := mai.CatchUp("1h", true, workspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, items := range sections(b) {
+			got := lanesIn(items)
+			if !got["mai"] || got["oss"] == (workspace == "") {
+				t.Errorf("workspace %q, %s: %+v", workspace, name, items)
+			}
+		}
+	}
+}
+
+// The watch line a bound session gets from submit_task, adopt_pr and
+// retry_lane carries -workspace, and its log pushes skip other workspaces'
+// items. An unbound session's watch line has no -workspace.
+func TestBoundWatchLines(t *testing.T) {
+	s, home, src, _, elsewhere := bindKit(t)
+	l, err := lock.Acquire(supervisor.LockPath(home), fixtureNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Release() })
+	ids := map[string]int64{}
+	for _, name := range []string{"mai", "oss"} {
+		w, err := store.WorkspaceByName(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = w.ID
+	}
+	pending := func(svc *Service) {
+		hook := func() (string, int64, error) {
+			ev, _, err := store.InsertEvent(s.DB, fixtureNow, store.NewEvent{Source: "captain", Type: "captain.test",
+				DedupKey: fmt.Sprintf("test:%d", time.Now().UnixNano())})
+			return "lnew", ev, err
+		}
+		svc.submit = func(*store.Store, int64, string, supervisor.Command) (string, int64, error) { return hook() }
+		svc.adopt = func(*store.Store, int64, supervisor.Command) (string, int64, error) { return hook() }
+	}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lfail", Pack: lane.KindDev, Title: "t", State: string(lane.Failed),
+		Repo: src, WorkspaceID: ids["mai"]}); err != nil {
+		t.Fatal(err)
+	}
+	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "mai-session", Cwd: src, PID: 1, PIDStart: "x"}
+	bound := &Service{S: s, Home: home, Captain: cs, Alive: func(int, string) bool { return true }, Wait: 50 * time.Millisecond}
+	if err := bound.BindAtStart(Want{}); err != nil {
+		t.Fatal(err)
+	}
+	plain := &Service{S: s, Home: home, Wait: 50 * time.Millisecond}
+	for _, svc := range []*Service{bound, plain} {
+		pending(svc)
+		want := svc == bound
+		for tool, out := range map[string]string{
+			"submit_task": must(svc.Submit(supervisor.Command{Repo: elsewhere, Task: "t"})),
+			"adopt_pr":    must(svc.Adopt(elsewhere, 1)),
+			"retry_lane":  must(svc.Command(supervisor.CmdRetry, "lfail", supervisor.Command{})),
+		} {
+			if strings.Contains(out, "-workspace mai -since") != want || !strings.Contains(out, "attention -wait -captain") {
+				t.Errorf("%s, bound %v:\n%s", tool, want, out)
+			}
+		}
+	}
+
+	srv := NewServer(bound, "test")
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go pushLogs(ctx, srv, bound, 20*time.Millisecond)
+	got := make(chan *mcp.LoggingMessageParams, 4)
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	client, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, &mcp.ClientOptions{
+		LoggingMessageHandler: func(_ context.Context, r *mcp.LoggingMessageRequest) { got <- r.Params },
+	}).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.SetLoggingLevel(ctx, &mcp.SetLoggingLevelParams{Level: "info"}); err != nil {
+		t.Fatal(err)
+	}
+	// Let pushLogs read its starting cursor before anything is recorded.
+	time.Sleep(200 * time.Millisecond)
+	fail := func(id, workspace string) {
+		t.Helper()
+		if err := store.InsertLane(s.DB, &store.Lane{ID: id, Pack: lane.KindDev, Title: "t", State: string(lane.Failed),
+			OutcomeReason: "broke", Repo: src, WorkspaceID: ids[workspace]}); err != nil {
+			t.Fatal(err)
+		}
+		items, _, err := supervisor.Attention(s, fixtureNow, supervisor.DefaultBusyStale)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.Lane != nil && it.Lane.ID == id {
+				if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, id, it.Kind); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	fail("lossnew", "oss")
+	fail("lmainew", "mai")
+	select {
+	case m := <-got:
+		b, _ := json.Marshal(m.Data)
+		if !strings.Contains(string(b), `"lane":"lmainew"`) {
+			t.Fatalf("first log message %s, want lane lmainew's", b)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no log message for the mai lane")
+	}
+	select {
+	case m := <-got:
+		b, _ := json.Marshal(m.Data)
+		t.Fatalf("another log message: %s", b)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
