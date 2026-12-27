@@ -122,9 +122,12 @@ function said() { return f().querySelector(".actmsg").textContent.trim(); }
 var out = { closed: !tile().open };
 tile().querySelector("summary").click();
 await until(function () { return !start().disabled; }, 5000);
-var kind = f().querySelector('select[name="kind"]');
-kind.value = "report";
-kind.dispatchEvent(new Event("change", { bubbles: true }));
+["kind", "report", "repo", "web"].forEach(function (v, i, a) {
+  if (i % 2) return;
+  var s = f().querySelector('select[name="' + v + '"]');
+  s.value = a[i + 1];
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+});
 typeIn(ta(), "Find why the upload test flakes");
 // The first reply is lost after the server took it.
 var lose = true, sent = 0, fetch0 = window.fetch;
@@ -140,7 +143,8 @@ await until(function () { return /Queued as event/.test(said()); }, 5000);
 out.queued = said();
 out.busy = start().disabled;
 var sw = swapped(); await step("bump"); await sw;
-out.kept = { open: tile().open, text: ta().value, kind: f().querySelector('select[name="kind"]').value, said: said() };
+out.kept = { open: tile().open, text: ta().value, kind: f().querySelector('select[name="kind"]').value,
+  repo: f().querySelector('select[name="repo"]').value, said: said() };
 await step("apply");
 await until(function () { return /queued lane/.test(said()); }, 8000);
 out.applied = said();
@@ -156,7 +160,7 @@ done(out);
 		t.Errorf("the tile: %v", res)
 	}
 	if k := res["kept"].(map[string]any); k["open"] != true || k["text"] != "Find why the upload test flakes" ||
-		k["kind"] != "report" || k["said"] != res["queued"] {
+		k["kind"] != "report" || k["repo"] != "web" || k["said"] != res["queued"] {
 		t.Errorf("a refetch lost the form: %v", k)
 	}
 	if !strings.HasPrefix(res["applied"].(string), "Done. Event") || res["cleared"] != "" ||
@@ -165,7 +169,7 @@ done(out);
 	}
 	es := r.events()
 	if len(es) != 1 || es[0].Type != "captain.submit" || es[0].Source != "dash" ||
-		!strings.Contains(string(es[0].Payload), `"kind":"report"`) {
+		!strings.Contains(string(es[0].Payload), `"kind":"report"`) || !strings.Contains(string(es[0].Payload), `/web"`) {
 		t.Errorf("events: %+v", es)
 	}
 }

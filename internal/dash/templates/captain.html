@@ -56,7 +56,7 @@
 {{define "newtask"}}<details class="newtask" id="newtask"><summary><span class="plus"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span><b>New task</b></summary>
 <div class="form">
 {{- if .Repos}}<form class="acts" data-key="newtask" data-post="/tasks/new" hidden>
-<div class="two"><label>Repo<select name="repo" disabled>{{range .Repos}}<option>{{.}}</option>{{end}}</select></label>
+<div class="two"><label>Repo<select name="repo" disabled>{{range .Repos}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
 <label>Kind<select name="kind" disabled><option value="dev">Dev</option><option value="report">Report</option></select></label></div>
 <label>Task<textarea name="task" rows="4" placeholder="What should the worker do?" disabled></textarea></label>
 <div class="row-actions"><button type="button" class="btn primary big" data-kind="task" disabled>Start</button></div>

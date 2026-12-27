@@ -13,12 +13,14 @@ import (
 )
 
 // newTaskRig is an actRig whose New task form submits through
-// supervisor.SubmitDash, with one registered repo, app.
+// supervisor.SubmitDash, with two registered repos, app and web.
 func newTaskRig(t *testing.T, guards bool) *actRig {
 	t.Helper()
 	r := newActRig(t, guards)
-	if err := store.InsertRepo(r.f.s.DB, &store.Repo{Name: "app", Path: t.TempDir(), CreatedAt: now}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"app", "web"} {
+		if err := store.InsertRepo(r.f.s.DB, &store.Repo{Name: name, Path: t.TempDir() + "/" + name, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r.srv.cfg.Submit = func(nonce string, c supervisor.Command) (string, int64, error) {
 		r.sends++
@@ -60,7 +62,7 @@ func TestNewTaskSubmitsOnce(t *testing.T) {
 	r := newTaskRig(t, true)
 	page := r.captain()
 	for _, want := range []string{`<details class="newtask" id="newtask">`, `data-post="/tasks/new"`,
-		`<select name="repo" disabled><option>app</option></select>`, `data-kind="task"`} {
+		`<select name="repo" disabled><option value="app">app</option><option value="web">web</option></select>`, `data-kind="task"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("no %s in:\n%s", want, page)
 		}
@@ -144,8 +146,10 @@ func TestNewTaskOff(t *testing.T) {
 // With no repo registered, the tile says how to add one.
 func TestNewTaskNoRepo(t *testing.T) {
 	r := newTaskRig(t, true)
-	if err := store.DeleteRepo(r.f.s.DB, "app"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"app", "web"} {
+		if err := store.DeleteRepo(r.f.s.DB, name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if page := r.captain(); !strings.Contains(page, "No repo is registered yet") || strings.Contains(page, "/tasks/new") {
 		t.Fatalf("page:\n%s", page)
