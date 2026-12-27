@@ -68,6 +68,9 @@ type Setup struct {
 	// NoAutostart is the captain server's -no-autostart: nothing starts a
 	// supervisor for the user, so a restart fix says to start one.
 	NoAutostart bool
+	// ClaudeConfig is Claude Code's config dir, whose installed plugins the
+	// plugin check compares with their marketplace clones. "" skips it.
+	ClaudeConfig string
 	// Pinned reports whether a skills pack is pinned, so new workers load it
 	// in a config dir of their own. nil means none is.
 	Pinned func() bool
@@ -175,6 +178,12 @@ func (s *Setup) run(live, pr, pack bool) []Check {
 		info("ak", Warn, fmt.Sprintf("%s, but PATH's ak is %s", s.Bin, onPath), "make PATH's ak the same build, or register the absolute path")
 	default:
 		info("ak", Pass, s.Bin, "")
+	}
+
+	if s.ClaudeConfig != "" {
+		if c := pluginCheck(s.ClaudeConfig); c != nil {
+			cs = append(cs, *c)
+		}
 	}
 
 	switch fi, err := os.Stat(s.Home); {

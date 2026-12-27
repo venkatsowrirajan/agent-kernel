@@ -76,7 +76,7 @@ func SnapshotWatch(home string, cursor int64, leader bool) string {
 	if !leader {
 		return noWatch
 	}
-	return fmt.Sprintf("watch: cursor %d. Unless a watch is still running, start it again in the background: `%s`\n",
+	return fmt.Sprintf("watch: cursor %d. Unless a watch is still running, start it again in the background: `%s`. Without a background shell, call wait_attention.\n",
 		cursor, WatchCommand(home, cursor, true))
 }
 

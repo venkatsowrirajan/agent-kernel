@@ -2627,6 +2627,7 @@ func newSetup(h, backend, self string) *captain.Setup {
 		GHAuth:           func() error { return ghAuth(gh) },
 		GH:               gh,
 		Pinned:           func() bool { return pinned(h) },
+		ClaudeConfig:     claudeConfigDir(),
 		Tools: []captain.Tool{{Name: "git", Bin: "git", Fix: "install git"},
 			{Name: "gh", Bin: gh, Scope: captain.ScopePR,
 				Fix: "install the GitHub CLI (https://cli.github.com) and run `gh auth login`; pr lanes open their PR with it, and reports on a PR read it with it. push and local lanes and other reports don't need it"},
@@ -2815,7 +2816,7 @@ func launcherScript() string {
 		cands = append(cands, filepath.Join(src, rel))
 	}
 	u, _ := os.UserHomeDir()
-	cfg := envOr("CLAUDE_CONFIG_DIR", filepath.Join(u, ".claude"))
+	cfg := claudeConfigDir()
 	cache := envOr("COPILOT_CACHE_HOME", filepath.Join(envOr("XDG_CACHE_HOME", filepath.Join(u, ".cache")), "copilot"))
 	for _, dir := range []string{filepath.Join(cfg, "plugins", "marketplaces"), filepath.Join(cache, "marketplaces")} {
 		m, _ := filepath.Glob(filepath.Join(dir, "*", rel))
@@ -2836,6 +2837,13 @@ func launcherScript() string {
 		}
 	}
 	return ""
+}
+
+// claudeConfigDir is Claude Code's config dir: CLAUDE_CONFIG_DIR, or
+// ~/.claude.
+func claudeConfigDir() string {
+	u, _ := os.UserHomeDir()
+	return envOr("CLAUDE_CONFIG_DIR", filepath.Join(u, ".claude"))
 }
 
 func resolveBin(p string) string {

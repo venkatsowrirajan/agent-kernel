@@ -236,3 +236,29 @@ func TestLauncherBuild(t *testing.T) {
 		t.Fatalf("slow build: %+v after %s", s, time.Since(start))
 	}
 }
+
+// The plugin check's warning doesn't block ensure, and its fix still shows.
+func TestEnsurePluginWarn(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	cfg := filepath.Join(t.TempDir(), "claude")
+	if err := os.MkdirAll(filepath.Join(cfg, "plugins"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"installed_plugins.json":  `{"plugins":{"agent-kernel@agent-kernel":[{"scope":"user","installPath":"/nowhere"}]}}`,
+		"known_marketplaces.json": `{}`,
+	} {
+		if err := os.WriteFile(filepath.Join(cfg, "plugins", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := &Ensurer{
+		Setup: &Setup{Home: home, Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn}, ClaudeConfig: cfg},
+		Build: func() Step { return Step{Name: "build", Status: StepOK, Detail: "up to date"} },
+		Start: func() (int, error) { return 4242, nil }, LogPath: filepath.Join(home, "supervise.log"),
+	}
+	steps := e.Run(false)
+	if p := stepOf(steps, "plugin"); !Ready(steps) || p.Status != StepOK || !strings.Contains(p.Fix, "claude plugin install") {
+		t.Fatalf("plugin warning:\n%s", FormatSteps(steps))
+	}
+}

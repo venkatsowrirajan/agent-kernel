@@ -35,6 +35,7 @@ func TestSnapshot(t *testing.T) {
 		"Underway:\n  l2 following Add hooks https://github.com/o/r/pull/9\n",
 		"watch: cursor 42.",
 		WatchCommand(home, 42, true),
+		"Without a background shell, call wait_attention.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("snapshot lacks %q:\n%s", want, got)

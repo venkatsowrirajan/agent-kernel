@@ -10,6 +10,26 @@ When the source changes, the launcher builds a new `ak` in the background and th
 
 From a clone, `claude --plugin-dir plugins/agent-kernel` or `copilot --plugin-dir plugins/agent-kernel` loads the plugin without installing it.
 
+## Updating the plugin
+
+Claude Code doesn't load the plugin from its marketplace clone. It loads a copy it made at install time, at the `installPath` in `plugins/installed_plugins.json` under `$CLAUDE_CONFIG_DIR` (default `~/.claude`). Pulling the clone leaves that copy as it was. To get a merged change into your sessions, run:
+
+```
+claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user
+```
+
+If you also have factory-captain from the software-factory-skills marketplace, update it the same way:
+
+```
+claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user
+```
+
+Then run `/reload-plugins`, or start a new session. If `ak` was rebuilt too, run `/mcp reconnect` so the session talks to the new server.
+
+The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code versions it by commit SHA and `claude plugin update` copies every new commit. With a fixed version it said "already at the latest version" and copied nothing. factory-captain keeps its release version, so it updates once per release.
+
+`ak doctor` and `check_setup` include a `plugin` check. It warns when the installed agent-kernel files differ from the clone's `plugins/agent-kernel`, naming up to 3 of the paths, or when the installed factory-captain version differs from the clone's. Its fix gives the update command for each plugin that's behind. `ensure_setup` shows that fix too, but never blocks on it. The check only reads files. With no `installed_plugins.json` there's no check.
+
 ## Captain mode and the SessionStart hook
 
 `claude --agent agent-kernel:captain` starts a session as a captain: it delegates repo work to lanes and has no Edit, Write or Bash ([captain mode](design/captain-mode.md)). Its integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, give it another name and change the server part of each tool name.

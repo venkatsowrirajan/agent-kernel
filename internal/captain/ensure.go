@@ -73,6 +73,8 @@ func (e *Ensurer) Run(noDash bool) []Step {
 		case c.Status == Fail || c.Status == Warn && c.Scope != ScopeInfo:
 			s.Status = StepYou
 			block = block || c.Status == Fail && c.Scope != ScopePR
+		case c.Status == Warn && c.Optional:
+			// Needs nothing now, but keep what would fix it when convenient.
 		default:
 			s.Fix = ""
 		}
