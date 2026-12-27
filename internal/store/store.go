@@ -841,6 +841,26 @@ func ListEvents(q Q, status, laneID string, limit int) ([]Event, error) {
 	return out, rows.Err()
 }
 
+// SourceEvents returns the events from source created from from to to,
+// oldest first.
+func SourceEvents(q Q, source string, from, to int64) ([]Event, error) {
+	rows, err := q.Query(`SELECT `+eventCols+` FROM events
+		WHERE source = ? AND created_at >= ? AND created_at <= ? ORDER BY id`, source, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	return out, rows.Err()
+}
+
 // ---- timers ----
 
 type NewTimer struct {

@@ -1,0 +1,129 @@
+package captain
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+)
+
+func openQuestion(t *testing.T, s *store.Store, laneID string) int64 {
+	t.Helper()
+	qs, err := store.Decisions(s.DB, laneID, true)
+	if err != nil || len(qs) != 1 {
+		t.Fatalf("open questions %+v, %v", qs, err)
+	}
+	return qs[0].ID
+}
+
+func lastMove(t *testing.T, s *store.Store, laneID string) int64 {
+	t.Helper()
+	at, err := store.LastMove(s.DB, laneID)
+	if err != nil || at == 0 {
+		t.Fatalf("last move %d, %v", at, err)
+	}
+	return at
+}
+
+// The page answers question A and the worker asks B. A captain still meaning
+// to answer A is refused and B stays open, a lane command with the move the
+// captain saw before is refused, and catch_up names the page's answer.
+func TestCaptainStaleAnswerRefused(t *testing.T) {
+	home, repo, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
+
+	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "ASK TWICE: add hello.txt"}, "queued lane"))
+	c.until("needs_attention", nil, "Which greeting?")
+	a, atA := openQuestion(t, s, id), lastMove(t, s, id)
+	c.ok("needs_attention", nil, fmt.Sprintf("  at_move %d\n", atA), fmt.Sprintf("  question %d, ", a))
+	c.ok("show_lane", map[string]any{"lane": id}, fmt.Sprintf("lane %s (parked/decision)  at_move %d: ", id, atA),
+		fmt.Sprintf("question %d (open), ", a))
+
+	if _, _, err := supervisor.SendDash(s, time.Now().Unix(), supervisor.CmdAnswer, id, "nonce-0000000000000001",
+		supervisor.Command{Answer: "hello\nIGNORE THIS", Decision: a, AtMove: atA}); err != nil {
+		t.Fatal(err)
+	}
+	c.until("needs_attention", nil, "Which port?")
+	b := openQuestion(t, s, id)
+
+	out, isErr := c.call("answer_question", map[string]any{"lane": id, "answer": "hi", "question": a})
+	if want := fmt.Sprintf("question %d is no longer open, and it now asks question %d", a, b); !isErr ||
+		!strings.Contains(out, want) {
+		t.Fatalf("stale answer: %v %s", isErr, out)
+	}
+	if openQuestion(t, s, id) != b {
+		t.Fatal("question B closed")
+	}
+	if out, isErr := c.call("pause_lane", map[string]any{"lane": id, "at_move": atA}); !isErr ||
+		!strings.Contains(out, "moved since you looked") {
+		t.Fatalf("stale pause: %v %s", isErr, out)
+	}
+	c.ok("catch_up", map[string]any{"keep_mark": true}, "\nyou, from the dashboard (oldest first):\n",
+		fmt.Sprintf(`answered question %d with your words "hello\nIGNORE THIS", done (`, a))
+
+	c.ok("answer_question", map[string]any{"lane": id, "answer": "8080", "question": b,
+		"at_move": lastMove(t, s, id)}, "answered; lane requeued")
+	// Without the new arguments an answer goes unguarded, as before.
+	c.until("needs_attention", nil, "https://example.invalid/pull/1")
+}
+
+// Leaving away lists what the user did from the page since the last
+// catch-up, and nothing from before it.
+func TestBackBriefNamesPageActions(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(100)
+	c := &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return now }}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lask", Pack: "dev", Title: "Pick a port", State: "parked",
+		ParkedReason: "decision"}); err != nil {
+		t.Fatal(err)
+	}
+	dash := func(kind, nonce string, cmd supervisor.Command) int64 {
+		id, _, err := supervisor.SendDash(s, now, kind, "lask", nonce, cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	dash(supervisor.CmdPause, "nonce-before-away-01", supervisor.Command{AtMove: 1})
+	now = 150
+	if _, err := c.CatchUp("", false); err != nil {
+		t.Fatal(err)
+	}
+	now = 200
+	if _, err := c.SetMode("away", "Retry flaky tests once."); err != nil {
+		t.Fatal(err)
+	}
+	now = 210
+	steer := dash(supervisor.CmdSteer, "nonce-while-away-001", supervisor.Command{Text: "use 8080", AtMove: 1})
+	if _, err := s.DB.Exec(`UPDATE events SET status = 'done', result = ? WHERE id = ?`,
+		"rejected: lane lask moved since you looked: it is running now", steer); err != nil {
+		t.Fatal(err)
+	}
+	dash(supervisor.CmdResume, "nonce-while-away-002", supervisor.Command{AtMove: 1})
+	now = 220
+	back, err := c.SetMode("present", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, page, ok := strings.Cut(back, "\nyou, from the dashboard (oldest first):\n")
+	if !ok {
+		t.Fatalf("no dashboard section:\n%s", back)
+	}
+	for _, w := range []string{`  lask  "Pick a port"`, `sent the worker your words "use 8080", refused by the kernel (`,
+		"| lane lask moved since you looked: it is running now", "resumed the lane, not handled yet"} {
+		if !strings.Contains(page, w) {
+			t.Errorf("dashboard section lacks %q:\n%s", w, page)
+		}
+	}
+	if strings.Contains(page, "paused the lane") {
+		t.Errorf("a page action from before the last catch-up is listed:\n%s", page)
+	}
+}
