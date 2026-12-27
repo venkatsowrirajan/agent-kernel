@@ -281,10 +281,23 @@ func (e *env) open() {
 	e.sv = sv
 }
 
+// reopen closes the supervisor and opens a new one, as a restart does. A
+// parallel test's fork shares every descriptor, the leader lock's included,
+// until its child execs, so the lock can look held for a moment after Close.
 func (e *env) reopen() {
 	e.t.Helper()
 	e.sv.Close()
-	e.open()
+	var held *lock.HeldError
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		sv, err := Open(e.cfg)
+		if err == nil {
+			e.sv = sv
+			return
+		}
+		if !errors.As(err, &held) || time.Now().After(deadline) {
+			e.t.Fatal(err)
+		}
+	}
 }
 
 // tick ticks, and while a delivery it started runs, waits for it and ticks
