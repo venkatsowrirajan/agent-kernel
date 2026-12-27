@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -151,8 +152,9 @@ func (s *Snapshot) workspaceOf(v *supervisor.LaneView) string {
 }
 
 // In is the snapshot as a view of workspace name: its lanes, and the
-// attention items and decision cards of its lanes, plus those with no lane
-// in the snapshot, which every workspace shows. It shares what it keeps
+// attention items and decision cards of its lanes and its memory scope,
+// plus those with no lane in the snapshot and no other workspace's scope,
+// which every workspace shows. It shares what it keeps
 // with s and changes nothing in s. ok is false when no workspace that
 // isn't removed has the name, and s comes back as it is.
 func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
@@ -171,9 +173,13 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 			other[v.ID] = true
 		}
 	}
+	// A workspace's memory_budget item has no lane but is that workspace's.
 	cp.Items = slices.DeleteFunc(slices.Clone(s.Items), func(it supervisor.AttentionItem) bool {
-		return it.Lane != nil && !supervisor.InWorkspace(&it.Lane.Lane, id)
+		return it.Lane != nil && !supervisor.InWorkspace(&it.Lane.Lane, id) ||
+			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id
 	})
-	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool { return other[d.Lane] })
+	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
+		return other[d.Lane] || d.MemoryWorkspace != "" && d.MemoryWorkspace != name
+	})
 	return &cp, true
 }

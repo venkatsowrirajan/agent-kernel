@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -31,12 +32,15 @@ func (f *fixture) workspaces() {
 
 // workspaceRig serves the demo store's snapshot, with the board's lanes and
 // the demo's lanes split between mai and oss.
-func workspaceRig(t *testing.T) *rig {
+func workspaceRig(t *testing.T, more ...func(*fixture)) *rig {
 	t.Helper()
 	f := newFixture(t)
 	f.demo()
 	f.board()
 	f.workspaces()
+	for _, m := range more {
+		m(f)
+	}
 	r := newRig(t)
 	r.leader.Store(true)
 	r.srv.Poll()
@@ -277,5 +281,47 @@ func TestWorkspaceFilterOffMemoryAndAdmin(t *testing.T) {
 		if got, want := r.page(path+"?workspace=mai"), r.page(path); got != want {
 			t.Errorf("%s changes with ?workspace=mai", path)
 		}
+	}
+}
+
+// ossOverBudget puts oss's workspace notes over their memory budget.
+func (f *fixture) ossOverBudget() {
+	f.t.Helper()
+	w, err := store.WorkspaceByName(f.s.DB, "oss")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for i := 0; i < 15; i++ {
+		if _, err := memory.Add(f.s.DB, now, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+// A workspace's memory_budget item has no lane but belongs to that
+// workspace, so another workspace's view leaves out its item and its card,
+// as ak attention -workspace does.
+func TestWorkspaceMemoryBudget(t *testing.T) {
+	r := workspaceRig(t, (*fixture).ossOverBudget)
+	const kind = `Memory over budget · <span class="age"`
+	for path, want := range map[string]int{"/": 1, "/?workspace=oss": 1, "/?workspace=mai": 0} {
+		if n := strings.Count(r.page(path), kind); n != want {
+			t.Errorf("%s shows %d memory_budget cards, want %d", path, n, want)
+		}
+	}
+	snap := r.srv.live.snap
+	count := func(s *Snapshot) (n int) {
+		for _, it := range s.Items {
+			if it.Memory != nil {
+				n++
+			}
+		}
+		return n
+	}
+	mai, _ := snap.In("mai")
+	oss, _ := snap.In("oss")
+	if count(snap) != 1 || count(oss) != 1 || count(mai) != 0 {
+		t.Errorf("memory_budget items: all %d, oss %d, mai %d, want 1, 1, 0", count(snap), count(oss), count(mai))
 	}
 }
