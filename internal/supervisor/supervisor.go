@@ -229,6 +229,9 @@ type Supervisor struct {
 	// beforeDeliver, if set, runs first in a delivery job; tests stall it
 	// there.
 	beforeDeliver func(ctx context.Context, laneID string)
+	// landedChecked, if set, runs in a cleanup's landed check job once the
+	// check is done; tests stall it there.
+	landedChecked func(ctx context.Context, laneID string)
 	// beforeClone, if set, runs in a skills clone job before it clones; tests
 	// stall it there.
 	beforeClone func(ctx context.Context)
