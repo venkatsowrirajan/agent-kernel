@@ -299,17 +299,14 @@ func eventView(e *store.Event, leader bool) EventView {
 	switch e.Status {
 	case "done":
 		// A reason can quote a question or answer, so it renders quoted.
-		switch why, ok := strings.CutPrefix(e.Result, "rejected:"); {
-		case ok:
+		if why, ok := strings.CutPrefix(e.Result, "rejected:"); ok {
 			v.State, v.Text = EvRefused, Text{Kernel: "Not done. The supervisor refused event " + n + ".",
 				Quote: strings.TrimSpace(why), Who: ByUnknown}
-		default:
-			if why, ok := strings.CutPrefix(e.Result, "ignored:"); ok {
-				v.State, v.Text = EvIgnored, Text{Kernel: "Event " + n + " changed nothing.",
-					Quote: strings.TrimSpace(why), Who: ByUnknown}
-			} else {
-				v.State, v.Text = EvApplied, kernel("Done. The supervisor applied event "+n+".")
-			}
+		} else if why, ok := strings.CutPrefix(e.Result, "ignored:"); ok {
+			v.State, v.Text = EvIgnored, Text{Kernel: "Event " + n + " changed nothing.",
+				Quote: strings.TrimSpace(why), Who: ByUnknown}
+		} else {
+			v.State, v.Text = EvApplied, kernel("Done. The supervisor applied event "+n+".")
 		}
 	case "dead":
 		v.State, v.Text = EvFailed, Text{Kernel: "Event " + n + " failed after its retries.", Quote: e.LastError,
