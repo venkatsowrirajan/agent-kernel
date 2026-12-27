@@ -13,7 +13,7 @@ import (
 )
 
 // hangSamePR is a forge whose PR rename check hangs until release closes,
-// its caller gives up, or 5s pass, so a tick that waits on it fails
+// its caller gives up, or 20s pass, so a tick that waits on it fails
 // quickTick rather than hanging the test.
 type hangSamePR struct {
 	renamedFollowForge
@@ -30,7 +30,7 @@ func (f hangSamePR) SamePR(ctx context.Context, dir, old, current string) (strin
 		return f.renamedFollowForge.SamePR(ctx, dir, old, current)
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case <-time.After(5 * time.Second):
+	case <-time.After(20 * time.Second):
 		return "", errors.New("gave up")
 	}
 }
@@ -72,13 +72,21 @@ func hungCleanup(t *testing.T) (*env, *store.Lane, hangSamePR, int64) {
 // worktree.
 func TestCleanupLandedCheckOffTick(t *testing.T) {
 	e, l, f, ev := hungCleanup(t)
+	// Another lane launches while the check hangs. Launching does real
+	// work, so rather than time these ticks, the check must still be
+	// running once they're done.
 	other := e.submit("another task")
-	quickTick(t, e, "a cleanup's landed check")
-	quickTick(t, e, "a cleanup's landed check")
+	for i := 0; i < 50 && len(e.ad.Launches()) < 2; i++ {
+		e.tickOnce()
+		time.Sleep(20 * time.Millisecond)
+	}
 	e.launches(2)
 	e.want(other, "running")
 	if n, calls := len(e.sv.deliveries), f.calls.Load(); n != 1 || calls != 1 {
 		t.Fatalf("%d jobs and %d rename checks, want one of each", n, calls)
+	}
+	if e.sv.deliveries[ev].ended() {
+		t.Fatal("the check ended before the forge answered")
 	}
 	if got, err := store.GetEvent(e.sv.S.DB, ev); err != nil || got.Status != "claimed" {
 		t.Fatalf("cleanup event %+v, %v: want it claimed while the check runs", got, err)
