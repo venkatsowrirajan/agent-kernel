@@ -2,6 +2,7 @@ package dash
 
 import (
 	"database/sql"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -128,31 +129,46 @@ func TestMemoryTabRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := m.memPage()
+	quote := `&lt;img src=x onerror=alert(3)&gt; [x](javascript:y)`
 	for _, want := range []string{`name="viewport"`, `href="/static/memory.css"`, `src="/static/memory.js"`,
-		`<h2>Unreviewed, from workers</h2>`, `<h2>Your notes <span class="small">·`, `<h2>github.com/o/r <span`,
-		`<h2>Archived</h2>`, `data-filter="archived" aria-pressed="false">Archived (1)`,
-		`<blockquote class="untrusted" data-who="a worker's words">&lt;img src=x onerror=alert(3)&gt; [x](javascript:y)</blockquote>`,
-		`&lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(2)`, `lane <span class="lid">lw1</span>`,
-		"Actions need JavaScript", `data-act="on"`,
-		"Restore: risk low, reversible: brings your own note back, and forget archives it again.",
-		"Confirm: risk medium, puts a worker&#39;s words in every later brief in that repo."} {
+		`<section class="purple" data-filter="unreviewed">`, `use href="#i-bell"/></svg>Fresh from workers <span class="count calm">1</span></h2>`,
+		`Your notes <span class="count calm">1</span><span class="budget"><span class="meter" aria-hidden="true"><i class="w`,
+		`github.com/o/r <span class="count calm">1</span><span class="budget">`,
+		`<details class="folded" data-filter="archived"><summary>Archived (1)</summary>`,
+		`data-filter="archived" aria-pressed="false">Archived (1)`,
+		`<span class="t note quoted untrusted" data-who="a worker's words">` + quote + `</span>`,
+		`<blockquote class="q untrusted" data-who="a worker's words">` + quote + `</blockquote>`,
+		`<span class="t note">&lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(2)</span>`, `lane <span class="id">lw1</span>`,
+		`<span class="chip-s">New</span>#` + strconv.FormatInt(worker.ID, 10) + ` · from lw1 · saved today · a worker&#39;s words</span>`,
+		`<span class="chip-s">Archived</span>#` + strconv.FormatInt(gone.ID, 10) + ` · archived: forgotten by the user, today · your words`,
+		"<dt>Scope</dt><dd>yours, in every repo</dd>", "<dt>Scope</dt><dd>github.com/o/r</dd>", "<dt>Tier</dt><dd>aging</dd>",
+		"Actions need JavaScript", `data-act="on"`, "Briefs draw on 2 notes. 1 fresh from a worker waits for you.",
+		"<dt>Restore</dt><dd>Risk low, reversible: brings your own note back, and forget archives it again.</dd>",
+		"<dt>Confirm</dt><dd>Risk medium, puts a worker&#39;s words in every later brief in that repo.</dd>",
+		"<dt>Forget</dt><dd>Risk ", "<dt>Revise</dt><dd>Risk ",
+		`<div class="act"><button type="button" class="btn" data-open hidden>Confirm…</button></div>`,
+		"Forget archives a note and deletes nothing.", `<p class="notice" id="memflash" role="status" hidden></p>`,
+		"Drafts kept from notes archived or replaced while you revised them."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	for _, bad := range []string{"<script>alert", "<img", `href="javascript`, "\x1b", "<strong>"} {
+	for _, bad := range []string{"<script>alert", "<img", `href="javascript`, "\x1b", "<strong>", "<table", "<tr"} {
 		if strings.Contains(body, bad) {
-			t.Errorf("the page renders %q unescaped", bad)
+			t.Errorf("the page renders %q", bad)
 		}
 	}
 	if strings.Contains(body, `data-verb="confirm" >`) || regexp.MustCompile(`data-verb="\w+">`).MatchString(body) {
 		t.Error("a button renders enabled before the page script runs")
 	}
-	// Each row offers what its state allows.
+	// Each card offers what its state allows, and only a note waiting on
+	// you has Confirm on its face.
+	card := func(id int64) string {
+		return regexp.MustCompile(`(?s)data-note="` + strconv.FormatInt(id, 10) + `".*?</article>`).FindString(body)
+	}
 	verbs := func(id int64) string {
-		row := regexp.MustCompile(`(?s)data-note="` + strconv.FormatInt(id, 10) + `".*?</tr>`).FindString(body)
 		var out []string
-		for _, v := range regexp.MustCompile(`data-verb="(\w+)"`).FindAllStringSubmatch(row, -1) {
+		for _, v := range regexp.MustCompile(`data-verb="(\w+)"`).FindAllStringSubmatch(card(id), -1) {
 			out = append(out, v[1])
 		}
 		return strings.Join(out, " ")
@@ -162,6 +178,12 @@ func TestMemoryTabRenders(t *testing.T) {
 		if got := verbs(id); got != want {
 			t.Errorf("note %d offers %q, want %q", id, got, want)
 		}
+		if face := strings.Contains(card(id), "data-open"); face != (id == worker.ID) {
+			t.Errorf("note %d has Confirm on its face: %v", id, face)
+		}
+	}
+	if tone := regexp.MustCompile(`<article class="card (\w+)" id="note-` + strconv.FormatInt(repoNote.ID, 10)).FindStringSubmatch(body); tone == nil || tone[1] != "grey" {
+		t.Errorf("a fresh repo note's tone: %v", tone)
 	}
 	// The Decisions card for a worker's note carries the same guard.
 	if d := noteCard(*m.note(worker.ID)); d.NoteHash != hashOf(t, body, worker.ID) {
@@ -171,8 +193,17 @@ func TestMemoryTabRenders(t *testing.T) {
 	// An aging note due a check offers Confirm.
 	m.clock = m.clock.Add(memory.StaleDays * 86400e9)
 	body = m.memPage()
-	if !strings.Contains(body, "check it still holds") || verbs(repoNote.ID) != "confirm revise forget save cancel" {
+	if !strings.Contains(body, "check it still holds") || verbs(repoNote.ID) != "confirm revise forget save cancel" ||
+		!strings.Contains(card(repoNote.ID), "data-open") {
 		t.Errorf("a stale note: %q", verbs(repoNote.ID))
+	}
+	// A stale note turns its card and its repo's section amber.
+	for _, want := range []string{`<section class="amber" data-filter="repo:github.com/o/r">`,
+		`<article class="card amber" id="note-` + strconv.FormatInt(repoNote.ID, 10) + `"`,
+		`<span class="chip-s">Check it still holds</span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the stale note's page lacks %q", want)
+		}
 	}
 
 	// Without a write path the page says it is read-only.
@@ -301,7 +332,7 @@ func TestRestoreWorkerNote(t *testing.T) {
 	if row.ID != n.ID || len(row.Actions) != 1 || row.Actions[0].Risk.Level != Medium {
 		t.Fatalf("archived row = %+v", row)
 	}
-	if !strings.Contains(page, "Restore: risk medium, puts a worker&#39;s words back on the path to every later brief") {
+	if !strings.Contains(page, "<dt>Restore</dt><dd>Risk medium, puts a worker&#39;s words back on the path to every later brief") {
 		t.Error("the page doesn't rate restoring a worker's note medium")
 	}
 	if code, body := m.act(VerbRestore, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusOK ||
@@ -318,7 +349,7 @@ func TestRestoreWorkerNote(t *testing.T) {
 		t.Fatal("the next brief carries the restored note before it is confirmed")
 	}
 	page = m.memPage()
-	quoted := `<blockquote class="untrusted" data-who="a worker's words">` + n.Text + `</blockquote>`
+	quoted := `<blockquote class="q untrusted" data-who="a worker's words">` + n.Text + `</blockquote>`
 	if !strings.Contains(page, `id="note-`+strconv.FormatInt(back.ID, 10)+`"`) || strings.Count(page, quoted) != 2 {
 		t.Error("the restored note doesn't render quoted beside its archived copy")
 	}
@@ -365,30 +396,33 @@ func TestMemoryActionSecurity(t *testing.T) {
 	}
 }
 
-// The small-screen rules on this page: each note is a card below the
-// desktop width, every control is at least 44 px tall at phone width, long
-// words wrap rather than scroll sideways, and no :hover shows or hides one.
+// The small-screen rules on this page: every button and chip is at least
+// 44 px tall at phone width, a card's face is 44 px everywhere, long words
+// wrap rather than scroll sideways, the meter has a class for every 5
+// percent step, and no :hover shows or hides anything.
 func TestMemoryCSSSmallScreens(t *testing.T) {
 	b, err := fs.ReadFile(assets, "static/memory.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 	css := string(b)
-	base, _, ok := strings.Cut(css, "@media")
+	_, phone, ok := strings.Cut(css, "@media (max-width: 640px)")
 	if !ok {
-		t.Fatal("memory.css has no desktop query")
+		t.Fatal("memory.css has no phone query")
 	}
-	for _, want := range []string{
-		".mem button{", "min-height:44px", ".mem textarea{", "min-height:88px",
-		".mem table.stack,.mem table.stack tbody,.mem table.stack tr,.mem table.stack td{display:block;width:100%}",
-		".mem table.stack tr:first-child{display:none}", "overflow-wrap:anywhere",
-	} {
-		if !strings.Contains(base, want) {
-			t.Errorf("memory.css's phone rules lack %q", want)
+	if !strings.Contains(phone, ".mem .btn, .flashes .btn, .mem .chip { min-height: 44px; }") {
+		t.Error("memory.css's phone rules don't make buttons and chips 44 px tall")
+	}
+	for _, want := range []string{"min-height: 44px; padding: 0 20px 0 46px;", "min-height: 88px", "overflow-wrap: anywhere",
+		".mem .folded > summary { cursor: pointer; min-height: 44px;"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("memory.css lacks %q", want)
 		}
 	}
-	if regexp.MustCompile(`min-height:([0-3]?[0-9]|4[0-3])px`).MatchString(css) {
-		t.Error("memory.css sets a control under 44 px tall")
+	for i := 1; i <= 20; i++ {
+		if want := fmt.Sprintf(".mem .meter .w%d { width: %d%%; }", i, i*5); !strings.Contains(css, want) {
+			t.Errorf("memory.css lacks %q", want)
+		}
 	}
 	if bad := hoverToggles(css); bad != "" {
 		t.Errorf("memory.css: %s changes display or visibility on hover", bad)
@@ -411,9 +445,76 @@ func TestMemoryGroupBudgets(t *testing.T) {
 		n      store.Memory
 		budget string
 	}{{mine, "7000"}, {theirs, "15000"}} {
-		want := "· " + strconv.Itoa(memory.Size([]store.Memory{c.n})) + " of " + c.budget + " bytes"
+		want := "</i></span>" + strconv.Itoa(memory.Size([]store.Memory{c.n})) + " of " + c.budget + " bytes</span>"
 		if !strings.Contains(page, want) {
 			t.Errorf("no header says %q", want)
+		}
+	}
+}
+
+// Each note's face: its tone, chip and status line by state, and each
+// group's tone and meter bucket.
+func TestMemoryFaces(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		r                MemoryRow
+		tone, chip, line string
+	}{
+		{"unreviewed", MemoryRow{ID: 65, New: true, Worker: true, Lane: "lec22aa", Tier: memory.Aging, Saved: "today"},
+			"purple", "New", "#65 · from lec22aa · saved today · a worker's words"},
+		{"stale", MemoryRow{ID: 51, Stale: true, Tier: memory.Aging, Confirmed: "32 days ago"},
+			"amber", "Check it still holds", "#51 · confirmed 32 days ago · your words"},
+		{"pinned", MemoryRow{ID: 12, Tier: memory.Pinned, Confirmed: "today"}, "violet", "Pinned", "#12 · confirmed today · your words"},
+		{"aging", MemoryRow{ID: 7, Tier: memory.Aging, Confirmed: "yesterday", Worker: true}, "grey", "Aging",
+			"#7 · confirmed yesterday · a worker's words"},
+		{"perishable", MemoryRow{ID: 8, Tier: memory.Perishable, Confirmed: "today"}, "grey", "Perishable", "#8 · confirmed today · your words"},
+		{"archived", MemoryRow{ID: 38, Tier: memory.Pinned, Archived: "rejected by the user, 3 days ago", Worker: true},
+			"grey", "Archived", "#38 · archived: rejected by the user, 3 days ago · a worker's words"},
+	} {
+		if tone, chip, line := c.r.Tone(), c.r.Chip(), c.r.Status(); tone != c.tone || chip != c.chip || line != c.line {
+			t.Errorf("%s: %q %q %q, want %q %q %q", c.name, tone, chip, line, c.tone, c.chip, c.line)
+		}
+	}
+	for _, c := range []struct {
+		g    NoteGroup
+		tone string
+	}{
+		{NoteGroup{Filter: "unreviewed"}, "purple"},
+		{NoteGroup{Filter: "you"}, "violet"},
+		{NoteGroup{Filter: "repo:r", Notes: []MemoryRow{{}}}, "grey"},
+		{NoteGroup{Filter: "repo:r", Notes: []MemoryRow{{}, {Stale: true}}}, "amber"},
+		{NoteGroup{Filter: "archived"}, "grey"},
+	} {
+		if got := c.g.Tone(); got != c.tone {
+			t.Errorf("group %s with %d notes: tone %s, want %s", c.g.Filter, len(c.g.Notes), got, c.tone)
+		}
+	}
+	for _, c := range []struct{ size, budget, want int }{
+		{0, 6000, 0}, {1, 6000, 0}, {149, 6000, 0}, {150, 6000, 1}, {3681, 6000, 12}, {5999, 6000, 20},
+		{6000, 6000, 20}, {9000, 6000, 20}, {10, 0, 0},
+	} {
+		if got := meter(c.size, c.budget); got != c.want {
+			t.Errorf("meter(%d, %d) = %d, want %d", c.size, c.budget, got, c.want)
+		}
+	}
+}
+
+// The hello line counts the notes briefs draw on and the workers' notes
+// waiting for you.
+func TestMemoryHello(t *testing.T) {
+	live, fresh := MemoryRow{}, MemoryRow{New: true}
+	for _, c := range []struct {
+		groups []NoteGroup
+		want   string
+	}{
+		{nil, ""},
+		{[]NoteGroup{{Notes: []MemoryRow{live}}}, "Briefs draw on 1 note."},
+		{[]NoteGroup{{Notes: []MemoryRow{fresh}}}, "Briefs draw on 0 notes. 1 fresh from a worker waits for you."},
+		{[]NoteGroup{{Notes: []MemoryRow{fresh, fresh}}, {Notes: []MemoryRow{live, live}}},
+			"Briefs draw on 2 notes. 2 fresh from workers wait for you."},
+	} {
+		if got := (&Notes{Groups: c.groups}).Hello(); got != c.want {
+			t.Errorf("Hello() = %q, want %q", got, c.want)
 		}
 	}
 }

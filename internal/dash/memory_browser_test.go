@@ -218,3 +218,147 @@ done({ both: both, after: after, dismissed: { kept: kept(), shown: !box.hidden, 
 		t.Errorf("after Dismiss: %v", d)
 	}
 }
+
+// demoNotes adds a note of each kind the Memory tab draws, beside the
+// demo's worker note: your pinned note, a repo's fresh, stale and
+// perishable notes, a worker's confirmed note, and two archived ones.
+func (f *fixture) demoNotes() {
+	f.t.Helper()
+	const repo = "/src/agent-kernel"
+	add := func(at int64, n memory.Note) int64 {
+		res, err := memory.Add(f.s.DB, at, n)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		return res.Note.ID
+	}
+	add(now-60*86400, memory.Note{Scope: memory.User, Text: "Merge only when review has no blockers, CI is green on head " +
+		"and threads are resolved."})
+	add(now-12*86400, memory.Note{Scope: memory.Repo, Repo: repo, Text: "Inside an ak worker, run Go tests with the " +
+		"worker env cleared: env -u AK_LANE -u AK_RUN_DIR -u AK_TOKEN go test ./..."})
+	add(now-(memory.StaleDays+2)*86400, memory.Note{Scope: memory.Repo, Repo: repo,
+		Text: "Busy and activity hooks are best-effort and may be lost. Accepted terminal hooks always land."})
+	add(now-86400, memory.Note{Scope: memory.Repo, Repo: repo, Text: "main is frozen for the release.", Until: "PR 12 lands"})
+	w := add(now-3*86400, memory.Note{Scope: memory.Repo, Repo: repo, Source: memory.FromWorker, LaneID: "l1b7c35",
+		Text: "In a Copilot CLI worker, TMPDIR is long, so tmux tests fail with \"File name too long\"."})
+	if _, err := memory.Confirm(f.s.DB, now-3*86400, []int64{w}, ""); err != nil {
+		f.t.Fatal(err)
+	}
+	gone := []int64{
+		add(now-9*86400, memory.Note{Scope: memory.Repo, Repo: repo, Source: memory.FromWorker, LaneID: "l2bfefd",
+			Text: "The flaky upload test passes when GOMAXPROCS=1, so run it that way in CI."}),
+		add(now-20*86400, memory.Note{Scope: memory.User, Text: "Run the race tests on their own with -timeout 45m."}),
+	}
+	if _, err := memory.Forget(f.s.DB, now-2*86400, gone, ""); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// Each filter chip shows only its own group, and the Archived chip opens
+// the archived fold. All shows every group with the archived ones folded.
+func TestMemoryScriptFilters(t *testing.T) {
+	srv, ln := demoServer(t)
+	res, console := browse(t, srv, ln, visit{path: "/memory", drive: `
+function shown() {
+  return Array.from(document.querySelectorAll("#main [data-filter]:not(button)")).filter(function (s) {
+    return s.checkVisibility();
+  }).map(function (s) { return s.dataset.filter; }).join(" ");
+}
+var out = { chips: !document.querySelector(".filters-row").hidden, views: {} };
+document.querySelectorAll("button.chip").forEach(function (b) {
+  b.click();
+  var fold = document.querySelector("details.folded");
+  out.views[b.dataset.filter] = shown() + (fold.open ? " open" : "") + " " +
+    document.querySelectorAll('button.chip[aria-pressed="true"]').length;
+});
+document.querySelector('button.chip[data-filter="all"]').click();
+out.all = shown() + (document.querySelector("details.folded").open ? " open" : "");
+done(out);
+`})
+	if res["chips"] != true {
+		t.Error("the filter chips stay hidden with the script on")
+	}
+	const repo = "repo:/src/agent-kernel"
+	want := map[string]any{
+		"all":        "unreviewed you " + repo + " archived 1",
+		"unreviewed": "unreviewed 1",
+		"you":        "you 1",
+		repo:         repo + " 1",
+		"archived":   "archived open 1",
+	}
+	if got := fmt.Sprint(res["views"]); got != fmt.Sprint(want) {
+		t.Errorf("what each chip shows:\n got %s\nwant %v", got, want)
+	}
+	// Once opened from its chip, the fold stays open under All.
+	if res["all"] != "unreviewed you "+repo+" archived open" {
+		t.Errorf("back on All: %v", res["all"])
+	}
+	if len(console) > 0 {
+		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+	}
+}
+
+// Confirm on a card's face opens the card and focuses its own Confirm,
+// and a card the user opened stays open across a refetch while a closed
+// one stays closed. At 1280 px no folded face runs past three lines.
+func TestMemoryScriptCards(t *testing.T) {
+	m := newMemRig(t)
+	w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Source: memory.FromWorker, LaneID: "lw1",
+		Text: strings.Repeat("A worker's long note that wraps across many lines on the card's face. ", 12)})
+	mine := m.add(memory.Note{Scope: memory.User, Text: "my note"})
+	other := m.add(memory.Note{Scope: memory.User, Text: "another note"})
+	m.memPage()
+	write := func() { m.add(memory.Note{Scope: memory.User, Text: "a note added in the background"}) }
+	v := inBrowser(t, m, `
+function lines(el) { return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)); }
+var face = row(`+itoa(w.ID)+`).querySelector("summary");
+var folded = { t: lines(face.querySelector(".t")), s: lines(face.querySelector(".s")) };
+var btn = row(`+itoa(w.ID)+`).querySelector("button[data-open]");
+var shown = btn.checkVisibility();
+btn.click();
+var opened = { open: row(`+itoa(w.ID)+`).querySelector("details").open, focus: document.activeElement.dataset.verb || "" };
+row(`+itoa(mine.ID)+`).querySelector("summary").click();
+await wait(50);
+var sw = swapped(); await step("write"); await sw; await wait(100);
+done({ folded: folded, shown: shown, opened: opened, after: [`+itoa(w.ID)+`, `+itoa(mine.ID)+`, `+itoa(other.ID)+`].map(function (id) {
+  return row(id).querySelector("details").open;
+}) });
+`, map[string]func(){"write": write})
+	if f := v["folded"].(map[string]any); f["t"] != float64(2) || f["s"] != float64(1) {
+		t.Errorf("a long note's folded face runs %v lines (text, status), want 2 and 1", f)
+	}
+	if o := v["opened"].(map[string]any); v["shown"] != true || o["open"] != true || o["focus"] != "confirm" {
+		t.Errorf("Confirm on the face: shown %v, then %v", v["shown"], o)
+	}
+	if got := fmt.Sprint(v["after"]); got != "[true true false]" {
+		t.Errorf("cards open after a refetch: %s, want [true true false]", got)
+	}
+}
+
+// With scripts off the page says its actions need JavaScript, shows no
+// button that needs the script, and its cards and archived fold still
+// open as plain <details>.
+func TestMemoryScriptsOff(t *testing.T) {
+	srv, ln := demoServer(t)
+	res, console := browse(t, srv, ln, visit{path: "/memory", noScript: true, drive: `
+var mj = document.querySelector('script[src="/static/memory.js"]');
+var card = document.querySelector("article[data-note] > details"), fold = document.querySelector("details.folded");
+card.querySelector("summary").click();
+fold.querySelector("summary").click();
+done({ memjs: !!mj, open: card.open && fold.open, nojs: document.querySelector(".nojs").checkVisibility(),
+  visible: Array.from(document.querySelectorAll("#main button")).filter(function (b) { return b.checkVisibility() && !b.disabled; }).length,
+  chips: document.querySelector(".filters-row").checkVisibility() });
+`})
+	if res["memjs"] != false {
+		t.Fatal("the page still loads memory.js")
+	}
+	if res["open"] != true {
+		t.Error("a card or the archived fold doesn't open without the script")
+	}
+	if res["nojs"] != true || res["visible"] != float64(0) || res["chips"] != false {
+		t.Errorf("scripts off: %v", res)
+	}
+	if len(console) > 0 {
+		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+	}
+}

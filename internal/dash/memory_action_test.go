@@ -315,8 +315,14 @@ func TestMemoryArchivedNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids = append(ids, gone.ID)
-	m.memPage()
+	page := m.memPage()
 	notes := m.srv.snapshot().Notes
+	for _, want := range []string{fmt.Sprintf(`<summary>Archived (%d)</summary>`, len(ids)),
+		fmt.Sprintf("The newest %d of %d archived notes show here. <code>ak memory list -archived</code> lists them too.", ArchivedShown, len(ids))} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
 	if notes.ArchivedTotal != len(ids) || len(notes.Archived.Notes) != ArchivedShown {
 		t.Fatalf("%d archived listed of %d", len(notes.Archived.Notes), notes.ArchivedTotal)
 	}

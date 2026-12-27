@@ -31,7 +31,63 @@ type Notes struct {
 type NoteGroup struct {
 	Title, Filter string
 	Budget        string // how much of the scope's budget its notes take, "" for none
+	Meter         int    // that share in 5 percent steps, 0 to 20, for the meter's class
 	Notes         []MemoryRow
+}
+
+// Tone is the section's colour: purple for workers' notes waiting on you,
+// violet for yours, and grey for a repo's, or amber when one of its notes
+// is due a check.
+func (g NoteGroup) Tone() string {
+	switch g.Filter {
+	case "unreviewed":
+		return "purple"
+	case "you":
+		return "violet"
+	}
+	for _, r := range g.Notes {
+		if r.Stale {
+			return "amber"
+		}
+	}
+	return "grey"
+}
+
+// Hello is the line under the title: how many notes briefs draw on, and
+// how many workers' notes wait for you.
+func (n *Notes) Hello() string {
+	live, fresh := 0, 0
+	for _, g := range n.Groups {
+		for _, r := range g.Notes {
+			if r.New {
+				fresh++
+			} else {
+				live++
+			}
+		}
+	}
+	if live+fresh == 0 {
+		return ""
+	}
+	s := "Briefs draw on " + strconv.Itoa(live) + " notes."
+	if live == 1 {
+		s = "Briefs draw on 1 note."
+	}
+	switch {
+	case fresh == 1:
+		s += " 1 fresh from a worker waits for you."
+	case fresh > 1:
+		s += " " + strconv.Itoa(fresh) + " fresh from workers wait for you."
+	}
+	return s
+}
+
+// meter is size's share of budget in 5 percent steps, rounded, at most 20.
+func meter(size, budget int) int {
+	if budget <= 0 {
+		return 0
+	}
+	return min(20, (size*40+budget)/(2*budget))
 }
 
 // MemoryRow is one note. A worker's words render only quoted.
@@ -40,6 +96,8 @@ type MemoryRow struct {
 	Text             Text
 	Tier, Until      string
 	Stale            bool // aging, and due a check that it still holds
+	New              bool // unreviewed: a worker's note waiting for you
+	Scope            string
 	Worker           bool
 	Lane             string
 	Corrects         int64
@@ -51,6 +109,63 @@ type MemoryRow struct {
 	// ArchivesCorrected says confirming it archives the note it corrects,
 	// which holds only while that note is live and not the user's or pinned.
 	ArchivesCorrected bool
+}
+
+// Tone is the card's colour: purple for a worker's note waiting on you,
+// amber when due a check, violet when pinned, and grey otherwise.
+func (r MemoryRow) Tone() string {
+	switch {
+	case r.Archived != "":
+		return "grey"
+	case r.New:
+		return "purple"
+	case r.Stale:
+		return "amber"
+	case r.Tier == memory.Pinned:
+		return "violet"
+	}
+	return "grey"
+}
+
+// Chip is the one word on the card's face for its state.
+func (r MemoryRow) Chip() string {
+	switch {
+	case r.Archived != "":
+		return "Archived"
+	case r.New:
+		return "New"
+	case r.Stale:
+		return "Check it still holds"
+	case r.Tier == memory.Pinned:
+		return "Pinned"
+	case r.Tier == memory.Perishable:
+		return "Perishable"
+	}
+	return "Aging"
+}
+
+// Status is the face's one status line: the id, when it was last
+// confirmed (or where a new note came from, or why it was archived), and
+// whose words it is.
+func (r MemoryRow) Status() string {
+	parts := []string{"#" + strconv.FormatInt(r.ID, 10)}
+	switch {
+	case r.Archived != "":
+		parts = append(parts, "archived: "+r.Archived)
+	case r.New:
+		if r.Lane != "" {
+			parts = append(parts, "from "+r.Lane)
+		}
+		parts = append(parts, "saved "+r.Saved)
+	default:
+		parts = append(parts, "confirmed "+r.Confirmed)
+	}
+	if r.Worker {
+		parts = append(parts, "a worker's words")
+	} else {
+		parts = append(parts, "your words")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // NoteAction is one button. Verb is what the page posts.
@@ -122,7 +237,9 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		memory.Order(ms)
 		g := NoteGroup{Title: title, Filter: filter}
 		if budget > 0 {
-			g.Budget = fmt.Sprintf("%d of %d bytes", memory.Size(ms), budget)
+			size := memory.Size(ms)
+			g.Budget = fmt.Sprintf("%d of %d bytes", size, budget)
+			g.Meter = meter(size, budget)
 		}
 		for i := range ms {
 			r := noteRow(&ms[i], now)
@@ -133,7 +250,7 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		}
 		n.Groups = append(n.Groups, g)
 	}
-	group("Unreviewed, from workers", "unreviewed", unrev, 0)
+	group("Fresh from workers", "unreviewed", unrev, 0)
 	env, err := memory.BudgetsFor(q, "")
 	if err != nil {
 		return nil, err
@@ -162,7 +279,10 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 func noteRow(m *store.Memory, now int64) MemoryRow {
 	r := MemoryRow{ID: m.ID, Text: Text{Kernel: m.Text}, Tier: m.Tier, Until: m.Until, Stale: memory.Stale(m, now),
 		Worker: m.Source == memory.FromWorker, Lane: m.LaneID, Corrects: m.Corrects, Saved: daysAgo(now, m.CreatedAt),
-		Confirmed: daysAgo(now, m.ReinforcedAt), Hash: noteHash(m)}
+		Confirmed: daysAgo(now, m.ReinforcedAt), Hash: noteHash(m), New: m.Status == memory.Unreviewed, Scope: m.Repo}
+	if m.Scope == memory.User {
+		r.Scope = "yours, in every repo"
+	}
 	if r.Worker {
 		r.Text = Text{Quote: m.Text, Who: ByWorker}
 	}

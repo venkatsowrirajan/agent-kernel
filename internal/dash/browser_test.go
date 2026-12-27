@@ -3,6 +3,7 @@ package dash
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +52,7 @@ const driverLib = `
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function step(n) { return fetch("/zz/step?n=" + n).then(function (r) { return r.text(); }); }
 function swapped() { return new Promise(function (r) { document.addEventListener("ak:swapped", r, { once: true }); }); }
-function row(id) { return document.querySelector('#main tr[data-note="' + id + '"]'); }
+function row(id) { return document.querySelector('#main article[data-note="' + id + '"]'); }
 function done(v) { fetch("/zz/result", { method: "PUT", body: JSON.stringify(v) }); }
 async function until(f, ms) {
   for (var end = Date.now() + ms; Date.now() < end; await wait(50)) { if (f()) return true; }
@@ -66,7 +68,7 @@ type visit struct {
 	drive    string            // the driver's body, run after the page's own scripts
 	steps    map[string]func() // what the driver can ask the test to do
 	flags    []string          // more Chrome flags: colour scheme, motion
-	noScript bool              // serve the page without dash.js
+	noScript bool              // serve the page without its scripts
 	noStream bool              // refuse /stream, so the page never hears a ping
 	// width and height are the viewport in CSS px, 1280 by 900 when 0.
 	// Full Chrome won't make a headless window under 500 px wide, so the
@@ -94,7 +96,7 @@ func listen(t *testing.T, cfg Config) (*Server, net.Listener) {
 
 // serve serves srv on ln with the read cookie added, as a logged-in
 // browser would send it, and the driver's routes under /zz. A navigation
-// to v.path gets the driver's script tag, and without dash.js when
+// to v.path gets the driver's script tag, and loses its own scripts when
 // v.noScript.
 func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- map[string]any) {
 	t.Helper()
@@ -132,7 +134,7 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 			w.WriteHeader(rec.Code)
 			page := rec.Body.String()
 			if v.noScript {
-				page = strings.Replace(page, `<script src="/static/dash.js" defer></script>`, "", 1)
+				page = pageScripts.ReplaceAllString(page, "")
 			}
 			if v.drive != "" {
 				page = strings.Replace(page, "</head>", `<script src="/zz/drive.js" defer></script></head>`, 1)
@@ -146,6 +148,9 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 	go hs.Serve(ln)
 	t.Cleanup(func() { hs.Close() })
 }
+
+// pageScripts are a page's own script tags.
+var pageScripts = regexp.MustCompile(`<script src="/static/[a-z]+\.js" defer></script>`)
 
 // browse runs v in headless Chrome against srv, which must have been made
 // for ln, does each step the driver asks for, and returns what it reported
@@ -340,12 +345,15 @@ func consoleLines(log string) []string {
 	return out
 }
 
-// demoServer serves the demo fixture's snapshot, with more added to it,
-// with a supervisor, from a Server listening on a free port.
+// demoServer serves the demo fixture's snapshot, with its memory notes and
+// anything more added to it, with a supervisor, from a Server listening on
+// a free port. Its write path refuses every change, but the Memory tab's
+// buttons show as they would.
 func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 	t.Helper()
 	f := newFixture(t)
 	f.demo()
+	f.demoNotes()
 	for _, m := range more {
 		m(f)
 	}
@@ -353,7 +361,8 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, ln := listen(t, Config{Leader: func() bool { return true }, Now: func() time.Time { return time.Unix(now, 0) }})
+	srv, ln := listen(t, Config{Leader: func() bool { return true }, Now: func() time.Time { return time.Unix(now, 0) },
+		Write: func(func(*sql.Tx) error) error { return errors.New("the demo changes no notes") }})
 	srv.Poll()
 	srv.live.snap = snap
 	return srv, ln

@@ -1,43 +1,154 @@
-/* The Memory tab. Mobile first: each note is a card on a phone, and a
-   table row from 861 px. Every control is at least 44 px tall. */
-.mem h2{font-size:16px;margin:18px 0 8px}
-.mem .filter{display:flex;flex-wrap:wrap;gap:6px}
-.mem button{font:inherit;font-weight:600;border-radius:8px;padding:0 14px;border:1px solid var(--mark);background:var(--card);color:var(--ink);min-height:44px;cursor:pointer}
-.mem button.chip{font-weight:400;font-size:13px;border-radius:22px;padding:0 12px}
-.mem button.chip[aria-pressed=true]{border-color:var(--accent);background:var(--violet-bg);color:var(--accent);font-weight:600}
-.mem button.primary{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
-.mem button:disabled{color:var(--mute);background:var(--grey-bg);cursor:not-allowed}
-.mem .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.mem .actions>button{flex:1 1 auto}
-.mem textarea{display:block;width:100%;min-height:88px;margin:6px 0;border:1px solid var(--mark);border-radius:8px;padding:8px;font:inherit}
-.mem blockquote.untrusted{margin:0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--mark);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
-.mem blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;margin-bottom:2px;white-space:normal}
-.mem td.note-text{white-space:pre-wrap;overflow-wrap:anywhere}
-.mem .tier{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--grey-bg)}
-.mem .tier.pin{background:var(--violet-bg);color:var(--accent)}
-.mem .flag.stale{font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--amber-bg);color:var(--amber-ink)}
-.mem .lid{font-family:ui-monospace,Menlo,monospace}
-.mem .msg:empty{display:none}
-.mem .note{font-size:13px;color:var(--mute)}
-#memflash{white-space:pre-line;max-width:1080px;margin:8px auto 0}
-#memrescued{max-width:1080px;margin:8px auto 0}
-#memrescued ul{padding-left:18px}
-#memrescued .draft{white-space:pre-wrap;overflow-wrap:anywhere}
-#memdismiss{min-height:44px}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.mem table.stack,.mem table.stack tbody,.mem table.stack tr,.mem table.stack td{display:block;width:100%}
-.mem table.stack tr:first-child{display:none}
-.mem table.stack tr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 4px;margin-bottom:8px}
-.mem table.stack td{padding:4px 8px;min-width:0}
-.mem table.stack td[data-label]::before{content:attr(data-label);display:block;font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase}
+/* The Memory tab, as v2's note cards (docs/design/mocks/v2/memory.html).
+   Each note is a card whose face is its text, a chip and a status line,
+   and whose <details> opens to the full quote, its facts, each action's
+   risk and the buttons. The card rules follow v2.css and stay under .mem
+   until the shell carries them for every tab. Every control is at least
+   44 px tall on a phone. */
+.mem .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 18px; }
+.mem .head h1 { margin: 0; }
+.mem .hello { width: 100%; margin: -4px 0 0; color: var(--muted); }
+.mem section + section { margin-top: 30px; }
+.mem h2 {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  margin: 0 0 10px; padding: 0 2px;
+  font-size: 15px; font-weight: 700;
+}
+.mem h2 .i { color: var(--ti, var(--muted)); }
+.mem p { margin: 0 0 10px; }
+.mem .empty { padding: 14px 16px; color: var(--muted); }
 
-@media (min-width:861px){
- .mem table.stack{display:table;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
- .mem table.stack tbody{display:table-row-group}
- .mem table.stack tr,.mem table.stack tr:first-child{display:table-row;border:0}
- .mem table.stack td,.mem table.stack th{display:table-cell;width:auto;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
- .mem table.stack th{font-size:12px;color:var(--mute);text-transform:uppercase}
- .mem table.stack td[data-label]::before{display:none}
- .mem td.note-text{max-width:520px}
- .mem .actions>button{flex:0 0 auto}
+/* Memory's filter chips: buttons with aria-pressed, as the script filters
+   in place. */
+.mem .filters-row { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 24px; }
+.mem .chip {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px;
+  font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+}
+.mem .chip:hover { background: var(--hover); }
+.mem .chip[aria-pressed="true"] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }
+
+/* The budget: a meter in 5 percent steps, w0 to w20, and the bytes. */
+.mem .budget { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); }
+.mem .meter { width: 96px; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.mem .meter i { display: block; width: 0; height: 100%; background: var(--accent-fill); }
+.mem .meter .w1 { width: 5%; } .mem .meter .w2 { width: 10%; } .mem .meter .w3 { width: 15%; }
+.mem .meter .w4 { width: 20%; } .mem .meter .w5 { width: 25%; } .mem .meter .w6 { width: 30%; }
+.mem .meter .w7 { width: 35%; } .mem .meter .w8 { width: 40%; } .mem .meter .w9 { width: 45%; }
+.mem .meter .w10 { width: 50%; } .mem .meter .w11 { width: 55%; } .mem .meter .w12 { width: 60%; }
+.mem .meter .w13 { width: 65%; } .mem .meter .w14 { width: 70%; } .mem .meter .w15 { width: 75%; }
+.mem .meter .w16 { width: 80%; } .mem .meter .w17 { width: 85%; } .mem .meter .w18 { width: 90%; }
+.mem .meter .w19 { width: 95%; } .mem .meter .w20 { width: 100%; }
+
+/* A list: one rounded surface, cards split by hairlines. */
+.mem .list {
+  background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(20 10 60 / 0.04);
+}
+.mem .list > * + * { border-top: 1px solid var(--line); }
+
+/* A card: the face is a <summary> with the note icon, the text and one
+   status line, beside its one action. */
+.mem .card {
+  position: relative;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px; align-items: start;
+  padding: 12px 14px;
+  scroll-margin-top: 112px; /* clears the sticky header, two rows on a phone */
+}
+.mem .card > details { grid-column: 1; grid-row: 1; min-width: 0; }
+.mem .card > .act { grid-column: 2; grid-row: 1; display: flex; gap: 8px; padding-top: 4px; }
+.mem .card summary {
+  position: relative; display: block;
+  min-height: 44px; padding: 0 20px 0 46px;
+  list-style: none; cursor: pointer;
+}
+.mem .card summary::-webkit-details-marker { display: none; }
+.mem .card summary::after {
+  content: "›"; position: absolute; right: 0; top: 0;
+  font-size: 18px; line-height: 24px; color: var(--muted);
+}
+.mem .card details[open] > summary::after { transform: rotate(90deg); }
+.mem .card summary .tile { position: absolute; left: 0; top: 2px; }
+/* Folded, the text keeps at most two lines and the status one, so a face
+   is never more than three lines. Open, both show in full. */
+.mem .t {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.mem .t.quoted { padding-left: 10px; border-left: 3px solid var(--mark); }
+.mem .s {
+  display: block; margin-top: 3px;
+  font-size: 13px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mem details[open] > summary .t { display: block; }
+.mem details[open] > summary .s { white-space: normal; }
+.mem .chip-s {
+  display: inline-block; margin-right: 8px; padding: 0 8px;
+  border-radius: 999px; line-height: 20px;
+  font-size: 12px; font-weight: 700;
+  color: var(--ti); background: var(--tb);
+}
+
+/* What opens: the quote, the facts, each action's risk and the buttons. */
+.mem .body { padding: 12px 20px 6px 46px; display: grid; gap: 14px; }
+.mem .body > p { margin: 0; }
+.mem .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 13px; }
+.mem .kv dt { color: var(--muted); font-weight: 400; }
+.mem .kv dd { margin: 0; overflow-wrap: anywhere; }
+.mem .id { font: 12.5px var(--mono); }
+.mem .q {
+  display: block; margin: 0;
+  padding: 8px 12px;
+  background: var(--bg); border-radius: 10px;
+  border-left: 3px solid var(--mark);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.mem .q::before {
+  content: attr(data-who);
+  display: block; margin-bottom: 2px;
+  font-size: 12px; font-weight: 600; color: var(--muted); white-space: normal;
+}
+.mem .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mem .msg:empty { display: none; }
+.mem .revise { display: grid; gap: 8px; }
+.mem .revise label { display: block; font-size: 13px; color: var(--muted); }
+.mem textarea {
+  display: block; width: 100%; min-height: 88px; margin-top: 4px; padding: 8px 10px;
+  font: inherit; font-size: 14px; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--mark); border-radius: 10px; resize: vertical;
+}
+
+/* Buttons. */
+.mem .btn, .flashes .btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 14px;
+  font: inherit; font-weight: 600; white-space: nowrap;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--mark); border-radius: 10px; cursor: pointer;
+}
+.mem .btn:hover, .flashes .btn:hover { background: var(--hover); }
+.mem .btn.primary { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); }
+.mem .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
+
+/* Archived notes fold away under the groups. */
+.mem .folded { margin-top: 32px; }
+.mem .folded > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 600; }
+.mem .sum-note { margin-top: 10px; padding: 0 2px; font-size: 13px; color: var(--muted); }
+
+/* What an action did and the rescued drafts, above the notes. */
+.flashes { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+.flashes .notice { margin: 12px 0 0; }
+#memflash { white-space: pre-line; }
+#memrescued ul { padding-left: 18px; }
+#memrescued .draft { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .mem .card { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
+  .mem .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
+  .mem .body { padding-left: 0; padding-right: 0; }
+  .mem .btn, .flashes .btn, .mem .chip { min-height: 44px; }
+  .mem .budget { margin-left: 0; width: 100%; }
 }
