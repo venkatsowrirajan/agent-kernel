@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -42,7 +43,8 @@ func chrome(t *testing.T) string {
 
 // driverLib is what every driver script starts with. step asks the test
 // to do something to ak.db and waits until it has. swapped resolves at the
-// next refetch's swap. done reports the result and ends the run.
+// next refetch's swap. done reports the result and ends the run. A page
+// without focus fails the run, since its focus() and blur() fire no events.
 const driverLib = `
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function step(n) { return fetch("/zz/step?n=" + n).then(function (r) { return r.text(); }); }
@@ -97,7 +99,7 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 	t.Helper()
 	secret, _ := json.Marshal(srv.action)
 	script := "(async function () {\nvar SECRET = " + string(secret) + ";\n" + driverLib +
-		"try {\n" + v.drive + "\n} catch (e) { done({ error: String(e) }); }\n})();"
+		"try {\nif (!document.hasFocus()) throw new Error(\"the page has no focus\");\n" + v.drive + "\n} catch (e) { done({ error: String(e) }); }\n})();"
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: srv.CookieName(), Value: srv.cookie})
 		switch {
@@ -146,13 +148,15 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 // browse runs v in headless Chrome against srv, which must have been made
 // for ln, does each step the driver asks for, and returns what it reported
 // and every console line Chrome logged. It drives Chrome over the DevTools
-// pipe: it sets the viewport, then opens the page.
+// pipe: it sets the viewport and focus, then opens the page. Everything,
+// from the first DevTools call to the driver's report, has 60 s.
 func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any, []string) {
 	t.Helper()
 	bin := chrome(t)
 	if v.width == 0 {
 		v.width, v.height = 1280, 900
 	}
+	deadline := time.Now().Add(60 * time.Second)
 	results := make(chan map[string]any, 1)
 	serve(t, srv, ln, v, results)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -183,11 +187,17 @@ func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any
 		cmd.Wait()
 		t.Fatalf("DevTools: %v; chrome said:\n%s", err, stderr.String())
 	}
+	if err := errors.Join(chromeIn.SetWriteDeadline(deadline), chromeOut.SetReadDeadline(deadline)); err != nil {
+		fail(err)
+	}
 	session, err := dt.page()
 	if err != nil {
 		fail(err)
 	}
 	if err := dt.size(session, v.width, v.height); err != nil {
+		fail(err)
+	}
+	if err := dt.focus(session); err != nil {
 		fail(err)
 	}
 	if _, err := dt.call(session, "Page.navigate", map[string]any{"url": "http://" + ln.Addr().String() + v.path}); err != nil {
@@ -196,7 +206,7 @@ func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any
 	var res map[string]any
 	select {
 	case res = <-results:
-	case <-time.After(60 * time.Second):
+	case <-time.After(time.Until(deadline)):
 	}
 	if res == nil {
 		cmd.Process.Kill()
@@ -288,6 +298,14 @@ func (d *devtools) page() (string, error) {
 func (d *devtools) size(session string, w, h int) error {
 	_, err := d.call(session, "Emulation.setDeviceMetricsOverride",
 		map[string]any{"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false})
+	return err
+}
+
+// focus makes the page act as the focused one. Full Chrome never focuses
+// a tab a DevTools client opened, and there focus() and blur() move
+// activeElement without firing focus, blur, focusin or focusout.
+func (d *devtools) focus(session string) error {
+	_, err := d.call(session, "Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true})
 	return err
 }
 
