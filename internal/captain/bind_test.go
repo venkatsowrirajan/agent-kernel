@@ -136,6 +136,11 @@ func TestBindWorkspaceHeld(t *testing.T) {
 	if err := two.BindAtStart(Want{"mai", "AK_WORKSPACE"}); err != nil {
 		t.Fatal(err)
 	}
+	// Its row says it's unbound before its first tool call, so its status
+	// line doesn't show mai.
+	if w, err := ServedWorkspace(s.DB, *second, Want{"mai", "AK_WORKSPACE"}); err != nil || w != nil {
+		t.Fatalf("the refused session serves %v, %v", w, err)
+	}
 	c2 := connect(t, two)
 	c2.ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace mai, but workspace mai is bound to another "+
 		"live captain session: claude-code session first, pid 1, in "+src+", last seen 1m ago",
