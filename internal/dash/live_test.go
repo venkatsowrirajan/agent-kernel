@@ -275,7 +275,7 @@ func TestSlowTickFollowsTheClock(t *testing.T) {
 
 	ctx := t.Context()
 	r.srv.refresh(ctx, true)
-	if body := r.page("/"); !strings.Contains(body, "Nothing waits on you") {
+	if body := r.page("/"); !strings.Contains(body, "All clear!") {
 		t.Fatalf("page with a busy worker:\n%s", body)
 	}
 	r.clock = r.clock.Add(2 * time.Hour)

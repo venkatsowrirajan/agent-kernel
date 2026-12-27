@@ -176,8 +176,20 @@ func TestDecisionsPage(t *testing.T) {
 		!strings.Contains(body, `<span class="count calm">6<span class="sr"> more waiting`) {
 		t.Errorf("tab counts:\n%s", body[:strings.Index(body, "</nav>")])
 	}
-	if n := strings.Count(body, `class="card dc blocking"`); n != 2 {
+	if n := strings.Count(body, `<article class="card red"`); n != 2 {
 		t.Errorf("%d red cards, want 2", n)
+	}
+	// Each group's section and pill take its tone, and red only for blocking.
+	for _, want := range []string{`<section class="red" aria-labelledby="g-blocking">`,
+		`<section class="green" aria-labelledby="g-ready">`, `<section class="grey" aria-labelledby="g-housekeeping">`,
+		`<a class="pill red" href="#g-blocking"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a>`,
+		`<b>3</b> ready for you</a>`, `<b>3</b> to tidy up</a>`,
+		`Needs you now <span class="count">2<span class="sr"> cards</span>`, `Ready for you <span class="count calm">3`,
+		`Tidy-up <span class="count calm">3`,
+		`<p class="hello">Two cards hold a lane up. Clear those and the rest can wait.</p>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
 	}
 
 	// Worker text is escaped and only ever inside a labelled quote.
@@ -202,21 +214,24 @@ func TestDecisionsPage(t *testing.T) {
 
 	// The merge rule's facts: no recommendation until review-pr reviews are recorded.
 	for _, want := range []string{"PR review pending on 3f9c1e2", "CI is green on 3f9c1e2",
-		`<span class="bar risk flat"><span class="lbl">Risk</span>you merge on GitHub</span>`,
-		"PR green, no PR review on this head ·"} {
+		"no outstanding changes request on the PR", "no open question, no open steer and no failed gate",
+		"the PR read is fresh", "mergeable, no conflict",
+		"<b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.",
+		"<dt>Risk</dt><dd>You merge on GitHub · outward-facing.</dd>",
+		`<span class="chip-s">PR green</span>PR green, no PR review on this head · done <span class="age"`,
+		`<a class="btn primary" href="https://github.com/o/r/pull/279" rel="noreferrer">Open PR #279</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("merge card lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `badge rec">recommended`) || strings.Contains(body, "ready to merge") {
+	if strings.Contains(body, `class="rec">· recommended`) || strings.Contains(body, "ready to merge") {
 		t.Error("a merge recommendation showed without its review facts")
 	}
 	// A PR lane's card shows the change's risk, labelled as such, and the
 	// worker question's shared option bars don't hide it. The reviewer's
 	// reason is its own labelled quote, never part of the kernel's reason.
 	q := section(GroupBlocking)
-	if !strings.Contains(q, `<span class="bar risk"><span class="lbl">Change risk</span>`) ||
-		!strings.Contains(q, `<span class="lbl">Change risk</span><span class="seg md"><i></i><i></i><i></i></span><b>medium</b> the factory-reviewer review of a1b2c3d rates the change medium</span>`) ||
+	if !strings.Contains(q, `<dt>Change risk</dt><dd>Medium. The factory-reviewer review of a1b2c3d rates the change medium.</dd>`) ||
 		!strings.Contains(q, `<blockquote class="untrusted" data-who="AI review verdict">touches the store &lt;script&gt;`) {
 		t.Errorf("the PR question card lacks its change risk or the reviewer's reason:\n%s", q)
 	}
@@ -224,16 +239,57 @@ func TestDecisionsPage(t *testing.T) {
 	if !strings.Contains(body, "verifying · checks running") {
 		t.Error("the verifying lane doesn't name its step")
 	}
-	// PR read ages: a failing read is amber and caps confidence at unknown.
-	for _, want := range []string{fmt.Sprintf(`<span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span>`, now-60),
-		`<span class="read stale">last 3 PR reads failed</span>`, "<b>unknown</b> the last 3 PR reads failed"} {
+	// PR read ages: a failing read is amber, with a dot on the face and in
+	// the PR read row, and caps confidence at unknown.
+	for _, want := range []string{
+		fmt.Sprintf(`<dt>PR read</dt><dd><span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
+		`<span class="chip-s">PR read failing</span><span class="dot warn"></span><span class="read">last 3 PR reads failed</span> · Ready for review · following <span class="age"`,
+		`<dt>PR read</dt><dd class="warn"><span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
+		"<dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	// The only blocking card starts open only when it's alone; here there are two.
-	if strings.Contains(body, "data-start-open") {
+	if strings.Contains(body, "<details open>") {
 		t.Error("a card starts open with two blocking cards")
+	}
+	// The v2 facts table's Decisions rows and every fact the v1 page showed:
+	// the read-only line, Expand and Collapse all (hidden until the script
+	// shows them), each face's icon, chip, kind and age, and the open card's
+	// Lane, Worker and Event rows.
+	for _, want := range []string{
+		`<p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>`,
+		`<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>`,
+		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,
+		`<span class="t" id="t-1">Corpus Lens: rebase onto upstream ownership</span>`,
+		fmt.Sprintf(`<span class="chip-s">Needs your answer</span>Worker question · blocked <span class="age" data-at="%d">2h</span>`, now-7200),
+		`<dt>Lane</dt><dd><span class="id">l532ed4</span> · mai-data-pipelines · <a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a></dd><dt>Worker</dt><dd>claude · parked</dd>`,
+		`<dt>Lane</dt><dd><span class="id">l1b7c35</span> · agent-kernel · no PR</dd><dt>Worker</dt><dd>verifying · checks running</dd><dt>Event</dt><dd>event 1, kernel.checked, failed 5 times</dd>`,
+		`<span class="chip-s">Stuck on you</span>Dead event · blocked`,
+		// The dead reply on a following lane: grey, and the lane keeps working.
+		`<article class="card grey" id="dead:2:`,
+		`<span class="chip-s">Lane keeps working</span><span class="dot warn"></span>`,
+		`<dt>Worker</dt><dd>claude · following · the lane keeps working</dd><dt>Event</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd>`,
+		`<dt>Lane</dt><dd>from <span class="id">lec22aa</span></dd>`,
+		`<article class="card purple" id="memory:`, `<span class="chip-s">New note</span>Memory note from a worker · <span`,
+		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
+		// Each option's risk, and its confidence when known, in words.
+		`<b>Retry.</b>
+   <span class="why">Risk: Medium. Starts another full run.</span>`,
+		`<span class="why">Risk: High. Merging on the forge lands the change.</span><span class="why">Confidence: Medium. The PR is green,`,
+		// A worker question's options share one read, said once.
+		`<p class="small">The kernel's read, the same for every option · <span class="rec">worker's pick: 1, not pre-selected</span></p>`,
+		`<dl class="kv"><dt>Risk</dt><dd>Medium. The answer steers the worker&#39;s next run.</dd><dt>Confidence</dt><dd>Unknown. No evidence about this choice.</dd></dl>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	// No lane action renders as a button: the only buttons on the page are
+	// Expand all and Collapse all.
+	if n := strings.Count(body, "<button"); n != 2 {
+		t.Errorf("%d buttons, want only Expand all and Collapse all", n)
 	}
 	for _, want := range []string{"Workers run unsandboxed, as your OS user with your credentials.",
 		`id="offline" hidden`, "Supervisor · last tick unknown"} {
@@ -314,8 +370,8 @@ func TestMergeCardMergeabilityUnknown(t *testing.T) {
 	}
 	r.srv.live.snap = snap
 	body := r.page("/")
-	for _, want := range []string{`<span class="ok">✓</span> CI is green on 3f9c1e2`,
-		`<span class="no">✗</span> the forge hasn't said whether 3f9c1e2 merges`} {
+	for _, want := range []string{`<span class="ok">✓</span><span>CI is green on 3f9c1e2</span>`,
+		`<span class="no">✗</span><span>the forge hasn't said whether 3f9c1e2 merges</span>`} {
 		if !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("merge card lacks %q", want)
 		}
@@ -370,8 +426,8 @@ func TestDecisionsEmpty(t *testing.T) {
 	r := newRig(t)
 	r.srv.live.snap = &Snapshot{Now: now}
 	body := r.page("/")
-	if !strings.Contains(body, "Nothing waits on you.") || strings.Contains(body, `class="group"`) ||
-		strings.Contains(body, `class="count`) {
+	if !strings.Contains(body, "<p><b>All clear!</b> Nothing needs you right now.</p>") || strings.Contains(body, "<section") ||
+		strings.Contains(body, `class="count`) || strings.Contains(body, `class="pills"`) || strings.Contains(body, "Read-only for now") {
 		t.Errorf("empty page:\n%s", body)
 	}
 }
@@ -386,7 +442,7 @@ func TestOnlyBlockingCardStartsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.srv.live.snap = snap
-	if body := r.page("/"); strings.Count(body, "data-start-open") != 1 {
+	if body := r.page("/"); strings.Count(body, "<details open>") != 1 {
 		t.Errorf("the only blocking card doesn't start open:\n%s", body)
 	}
 }
@@ -414,17 +470,98 @@ func TestReadLineStale(t *testing.T) {
 	}
 }
 
-func TestSegs(t *testing.T) {
+// Risk and confidence read as words in the open card, not bars.
+func TestBarWords(t *testing.T) {
 	for _, tc := range []struct {
 		b    Bar
-		conf bool
 		want string
 	}{
-		{Bar{Level: High}, false, "hi"}, {Bar{Level: High}, true, "c-hi"}, {Bar{Level: Low}, true, "c-lo"},
-		{Bar{Level: Medium}, false, "md"}, {Bar{Level: Unknown}, true, "unk"},
+		{Bar{Medium, "the answer steers the worker's next run"}, "Medium. The answer steers the worker's next run."},
+		{Bar{Unknown, "nothing says whether a redrive will succeed"}, "Unknown. Nothing says whether a redrive will succeed."},
+		{Bar{Neutral, "you merge on GitHub · outward-facing"}, "You merge on GitHub · outward-facing."},
+		{Bar{High, "ends."}, "High. Ends."},
 	} {
-		if got := segs(tc.b, tc.conf); got != tc.want {
-			t.Errorf("segs(%v, %v) = %q, want %q", tc.b.Level, tc.conf, got, tc.want)
+		if got := tc.b.Words(); got != tc.want {
+			t.Errorf("%+v.Words() = %q, want %q", tc.b, got, tc.want)
+		}
+	}
+}
+
+// Each card takes its group's tone, amber for a stale or failing PR read
+// on a card that blocks nothing, and purple for a worker's note. Each kind
+// has its chip and icon.
+func TestCardToneChipIcon(t *testing.T) {
+	following := &supervisor.LaneView{}
+	following.State = string(lane.Following)
+	recorded := []Fact{{Name: "PR review", Holds: true}}
+	for _, tc := range []struct {
+		name             string
+		d                Decision
+		l                *supervisor.LaneView
+		tone, chip, icon string
+	}{
+		{"worker question", Decision{Kind: supervisor.AttnQuestion, Group: GroupBlocking}, nil, "red", "Needs your answer", "help"},
+		{"blocking dead event", Decision{Kind: supervisor.AttnDead, Group: GroupBlocking}, nil, "red", "Stuck on you", "bolt"},
+		{"dead reply, lane works", Decision{Kind: supervisor.AttnDead, Group: GroupHousekeeping}, following, "grey",
+			"Lane keeps working", "bolt"},
+		{"dead event, no lane", Decision{Kind: supervisor.AttnDead, Group: GroupHousekeeping}, nil, "grey", "Dead event", "bolt"},
+		{"blocked lane", Decision{Kind: supervisor.AttnBlocked, Group: GroupBlocking}, nil, "red", "Stuck on you", "pause"},
+		{"merge, no review", Decision{Kind: supervisor.AttnMergeReady, Group: GroupReady, Rec: -1}, nil, "green", "PR green", "merge"},
+		{"merge, recommended", Decision{Kind: supervisor.AttnMergeReady, Group: GroupReady, RecBy: RecKernel, Facts: recorded},
+			nil, "green", "Ready to merge", "merge"},
+		{"review, failing read", Decision{Kind: supervisor.AttnReview, Group: GroupReady, Read: &Read{At: now - 1500, Failures: 3}},
+			nil, "amber", "PR read failing", "eye"},
+		{"review, stale read", Decision{Kind: supervisor.AttnReview, Group: GroupReady, Read: &Read{At: now - 1500, Stale: true}},
+			nil, "amber", "PR read stale", "eye"},
+		{"review, fresh read", Decision{Kind: supervisor.AttnReview, Group: GroupReady, Read: &Read{At: now - 60}},
+			nil, "green", "Ready for review", "eye"},
+		{"dead reply, failing read", Decision{Kind: supervisor.AttnDead, Group: GroupHousekeeping, Read: &Read{Failures: 3}},
+			following, "grey", "Lane keeps working", "bolt"},
+		{"question, failing read", Decision{Kind: supervisor.AttnQuestion, Group: GroupBlocking, Read: &Read{Failures: 2}},
+			nil, "red", "Needs your answer", "help"},
+		{"failed lane", Decision{Kind: supervisor.AttnFailed, Group: GroupHousekeeping}, nil, "grey", "Failed", "x"},
+		{"worker note", Decision{Kind: KindMemory, Group: GroupHousekeeping}, nil, "purple", "New note", "note"},
+		{"side finding", Decision{Kind: KindSideFinding, Group: GroupHousekeeping}, nil, "purple", "Side finding", "note"},
+		{"something new", Decision{Kind: "brand_new", Group: GroupHousekeeping}, nil, "grey", "brand_new", "alert"},
+	} {
+		c := Card{Decision: tc.d, L: tc.l, now: now}
+		if got := [3]string{c.Tone(), c.Chip(), c.Icon()}; got != [3]string{tc.tone, tc.chip, tc.icon} {
+			t.Errorf("%s: tone, chip, icon %q, want %q", tc.name, got, [3]string{tc.tone, tc.chip, tc.icon})
+		}
+	}
+}
+
+// The groups' headings, tones and pills, and the hello line over them.
+func TestGroupsAndHello(t *testing.T) {
+	s := &Snapshot{Decisions: []Decision{{Key: "a:1", Group: GroupBlocking}, {Key: "a:2", Group: GroupBlocking},
+		{Key: "b:1", Group: GroupReady}, {Key: "c:1", Group: GroupHousekeeping}}}
+	var got []string
+	for _, g := range s.Groups() {
+		got = append(got, fmt.Sprintf("%s %s %s %d %s", g.Name, g.Tone, g.Icon, len(g.Cards), g.Pill))
+	}
+	if want := "[Needs you now red alert 2 need you now Ready for you green pr 1 ready for you Tidy-up grey inbox 1 to tidy up]"; fmt.Sprint(got) != want {
+		t.Errorf("groups %v, want %s", got, want)
+	}
+	for _, tc := range []struct {
+		blocking, rest int
+		want           string
+	}{
+		{2, 5, "Two cards hold a lane up. Clear those and the rest can wait."},
+		{2, 0, "Two cards hold a lane up. Clear those and you're done."},
+		{1, 3, "One card holds a lane up. Clear it and the rest can wait."},
+		{1, 0, "One card holds a lane up. Clear it and you're done."},
+		{0, 1, "Nothing holds a lane up. One card waits for when you have a moment."},
+		{0, 12, "Nothing holds a lane up. 12 cards wait for when you have a moment."},
+	} {
+		s := &Snapshot{}
+		for range tc.blocking {
+			s.Decisions = append(s.Decisions, Decision{Group: GroupBlocking})
+		}
+		for range tc.rest {
+			s.Decisions = append(s.Decisions, Decision{Group: GroupReady})
+		}
+		if got := s.Hello(); got != tc.want {
+			t.Errorf("%d blocking, %d more: %q, want %q", tc.blocking, tc.rest, got, tc.want)
 		}
 	}
 }
@@ -506,7 +643,7 @@ func TestMemoryBudgetCard(t *testing.T) {
 	}
 	r.srv.live.snap = snap
 	body := r.page("/")
-	title := regexp.MustCompile(`<h3 class="title" id="t-\d+">([^<]*)<`)
+	title := regexp.MustCompile(`<span class="t" id="t-\d+">([^<]*)<`)
 	var titles []string
 	for _, m := range title.FindAllStringSubmatch(body, -1) {
 		titles = append(titles, m[1])
@@ -514,11 +651,14 @@ func TestMemoryBudgetCard(t *testing.T) {
 	if strings.Join(titles, "|") != "Your notes|github.com/o/r" && strings.Join(titles, "|") != "github.com/o/r|Your notes" {
 		t.Fatalf("card titles %q", titles)
 	}
-	if n := strings.Count(body, `<div class="kind">Memory over budget ·`); n != 2 {
+	if n := strings.Count(body, `Memory over budget · <span class="age"`); n != 2 {
 		t.Fatalf("%d memory_budget kind lines:\n%s", n, body)
 	}
 	if strings.Contains(body, "memory_budget ·") {
 		t.Fatal("a card shows the raw kind")
+	}
+	if n := strings.Count(body, `<p class="small">Its actions stay in chat.</p>`); n != 2 {
+		t.Errorf("%d cards say their actions stay in chat, want 2", n)
 	}
 }
 
@@ -663,5 +803,46 @@ func TestTabCountsOnlyWhenNonZero(t *testing.T) {
 		if body := r.page("/"); !strings.Contains(body, c.tab) {
 			t.Errorf("%s: tab reads\n%s", c.name, body[strings.Index(body, `<nav class="tabs"`):strings.Index(body, "</nav>")])
 		}
+	}
+}
+
+// A card's judge draft, a worker's recommendation that isn't an option and
+// the recommended option render quoted and labelled where worker or judge
+// words, hostile ones included, are involved, and the recommendation names
+// who made it.
+func TestCardQuotesAndRecommendation(t *testing.T) {
+	r := newRig(t)
+	r.srv.live.snap = &Snapshot{Now: now, Decisions: []Decision{
+		{Key: "question:7", Kind: supervisor.AttnQuestion, Group: GroupBlocking, Since: now - 60, Rec: 1, RecBy: RecJudge,
+			Question:  Text{Quote: "Which way? " + hostile, Who: ByWorker},
+			WorkerRec: Text{Quote: "neither " + hostile, Who: ByWorker},
+			Draft:     Text{Kernel: "the judge drafted an answer", Quote: "take two " + hostile, Who: ByJudge},
+			Options: []Option{{Label: Text{Quote: "one", Who: ByWorker}, Risk: RiskOf(ActAnswer)},
+				{Label: Text{Quote: "two " + hostile, Who: ByWorker}, Risk: RiskOf(ActAnswer), Confidence: Bar{High, "x"}}}},
+		{Key: "report:l1:1", Kind: supervisor.AttnReport, Group: GroupHousekeeping, Rec: 0, RecBy: RecKernel,
+			Question: Text{Kernel: "the lane ended with a report"},
+			Options:  []Option{{Label: kernel("retry"), Risk: RiskOf(ActRetry), Confidence: Bar{Low, "checks failed"}}}},
+	}}
+	body := r.page("/")
+	for _, want := range []string{
+		`<li><b>2</b> <span>two &lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) ␛[31mred</span> <span class="rec">· recommended by the judge&#39;s draft</span></li>`,
+		`<blockquote class="untrusted" data-who="worker's recommendation, not an option">neither &lt;script&gt;`,
+		`<p class="lead">the judge drafted an answer</p><blockquote class="untrusted" data-who="judge's draft">take two &lt;script&gt;`,
+		// The lone blocking card starts open, and options whose read differs
+		// show it under each one.
+		`<details open>`,
+		`<b>Retry.</b> <span class="rec">· recommended by the kernel rule</span>`,
+		`<span class="why">Risk: Medium. Starts another full run.</span><span class="why">Confidence: Low. Checks failed.</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "worker's pick") {
+		t.Error("a judge's pick reads as the worker's")
+	}
+	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted" data-who="[^"]+">.*?</blockquote>`)
+	if outside := quotes.ReplaceAllString(body, ""); strings.Contains(outside, "&lt;script") {
+		t.Errorf("hostile text outside a quote:\n%s", outside)
 	}
 }

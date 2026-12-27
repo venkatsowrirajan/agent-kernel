@@ -1,85 +1,169 @@
-/* ak dash: the Decisions tab's rules, as they were in dash.css before the
-   v2 shell. They stay until Decisions moves to v2 cards. Colours name the
-   alias tokens dash.css maps onto v2's, so the page reads in both themes. */
-.toolbar .fold{display:inline-flex;gap:8px;flex-wrap:wrap}
-.empty{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.empty p{margin:0 0 4px}
-/* Decision groups and the card grid: one column on a phone, two above, three from 1300 px */
-.group{margin-bottom:22px}
-.group>h2{font-size:16px;margin:4px 0 2px;display:flex;align-items:center;gap:4px}
-.group>div>.small{margin:0 0 10px}
-.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+/* ak dash: the Decisions tab, as the v2 mock draws it
+   (docs/design/mocks/v2/decisions.html). One centred column: the hello
+   line and a pill per group, then one section per group, each a rounded
+   list of cards. A card is an <article> whose <details> folds it, so cards
+   open and close with scripts off. */
+main.deck :is(h1, h2, p, dl, dd, ol, ul, blockquote) { margin: 0; }
+main.deck :is(ol, ul) { padding: 0; list-style: none; }
+main.deck dt { font-weight: 600; }
+.id { font: 12.5px var(--mono); }
 
-/* Cards fold to a summary: the kind and one risk mark, the title as the toggle, then lane, repo and PR with one button */
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
-.card.blocking{border-left:4px solid var(--bad)}
-.card:target{outline:3px solid var(--accent);outline-offset:2px}
-.kind{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
-.card.blocking .kind{color:var(--bad)}
-.title{font-weight:650;font-size:16px;margin:2px 0;line-height:1.3;overflow-wrap:anywhere}
-.meta{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
-.meta a{display:inline-block;line-height:44px;white-space:nowrap}
-.lid{font-family:ui-monospace,Menlo,monospace;font-size:13px}
-.read{white-space:nowrap}
-.read.stale{color:var(--warn);font-weight:600}
-.dc .sum{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;cursor:pointer}
-.dc .sum .title{grid-column:1/-1;margin:0}
-.dc .sum .go{justify-self:end}
-.dc .detail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
-.bar.risk{font-size:13px;justify-self:end;white-space:nowrap}
-button.tog,button.gtog{width:100%;justify-content:flex-start;gap:6px;padding:0;border:0;background:none;text-align:left;color:var(--ink);font:inherit;font-weight:650;line-height:1.3}
-button.tog::before,button.gtog::before{content:"▸";content:"▸" / "";color:var(--mute)}
-button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾";content:"▾" / ""}
-button.tog:focus-visible,button.gtog:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.group>h2 button.gtog{font-size:16px;width:auto}
-
-/* Bars: three segments, the word and a reason in ink */
-.bars{display:flex;gap:6px 18px;margin:10px 0 6px;flex-wrap:wrap}
-.bar{display:flex;align-items:baseline;gap:6px;font-size:14px;color:var(--ink);flex-wrap:wrap;min-width:0}
-.bar>.lbl{color:var(--mute);font-size:13px}
-.bar b{font-weight:650}
-.bar.flat{color:var(--mute)}
-.seg{display:inline-flex;gap:2px;align-self:center}
-.seg i{width:16px;height:8px;border-radius:2px;border:1px solid var(--ctl);background:var(--card)}
-.seg.lo i:nth-child(1){background:var(--ink);border-color:var(--ink)}
-.seg.md i:nth-child(-n+2){background:var(--caution);border-color:var(--caution)}
-.seg.hi i{background:var(--caution);border-color:var(--caution)}
-.seg.c-lo i:nth-child(1){background:var(--caution);border-color:var(--caution)}
-.seg.c-md i:nth-child(-n+2){background:var(--ink);border-color:var(--ink)}
-.seg.c-hi i{background:var(--lo);border-color:var(--lo)}
-.seg.unk i{background:repeating-linear-gradient(45deg,var(--ctl) 0 2px,var(--card) 2px 4px)}
-.bars.every{margin:6px 0 10px;padding:6px 10px;background:var(--quote);border-radius:8px}
-.bars.every>.lbl{font-size:13px;color:var(--mute);width:100%}
-
-/* Worker, reviewer and forge text: always quoted and labelled */
-.lead{margin:8px 0 0;font-size:14px}
-blockquote.untrusted{margin:8px 0;padding:8px 10px;background:var(--quote);border-left:3px solid var(--ctl);border-radius:4px;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere}
-blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px;white-space:normal}
-.opt blockquote.untrusted{margin:0}
-
-/* A worker's options, numbered, never pre-selected */
-ol.wopts{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;white-space:normal}
-.wopt{display:flex;gap:10px;align-items:center;min-height:44px;border:1px solid var(--ctl);border-radius:8px;padding:8px 10px;background:var(--card)}
-.num{font-weight:700;color:var(--mute);font-size:13px}
-
-/* Kernel options: label and bars, with a link on the right */
-.opts{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:8px}
-.opt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
-.opt>.body{flex:1 1 260px;min-width:0}
-.opt .bars{margin:4px 0 0}
-.opt.rec{border-color:var(--accent);background:var(--hover)}
-.badge{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
-.badge.rec{background:var(--accent-fill);color:var(--on-accent)}
-.badge.src{background:var(--grey-bg);color:var(--ink);font-weight:600}
-
-/* The merge rule's facts */
-ul.facts{list-style:none;margin:6px 0;padding:0;font-size:14px}
-ul.facts li{padding:1px 0}
-span.ok{color:var(--ok);font-weight:600}
-span.no{color:var(--ink);font-weight:700}
-
-@media (min-width:861px){
- .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
- .meta a{display:inline;line-height:inherit}
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 18px; }
+.head .aside { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.head .aside[hidden] { display: none; }
+.hello { width: 100%; margin-top: -4px; color: var(--muted); }
+.head .small { width: 100%; }
+button.ghost {
+  min-height: 36px; padding: 0 10px;
+  font: inherit; font-weight: 600; color: var(--muted);
+  background: none; border: 0; border-radius: 8px; cursor: pointer;
 }
-@media (min-width:1300px){main.deck,main.deck+footer{max-width:1440px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+button.ghost:hover { background: var(--hover); color: var(--ink); }
+
+/* A pill per group under the title, each a jump link to its section. */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 14px 0 10px;
+  border-radius: 999px; font-weight: 600;
+  color: var(--ti); background: var(--tb);
+}
+.pill:hover { text-decoration: none; filter: brightness(0.97); }
+.pill b { font-weight: 700; }
+
+main.deck section + section { margin-top: 30px; }
+main.deck h2 {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 10px; padding: 0 2px;
+  font-size: 15px; font-weight: 700;
+  scroll-margin-top: 112px;
+}
+main.deck h2 .i { color: var(--ti, var(--muted)); }
+
+/* A section's cards: one rounded surface, rows split by hairlines. */
+.list {
+  background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(20 10 60 / 0.04);
+}
+.list > * + * { border-top: 1px solid var(--line); }
+
+.empty-page { padding: 40px 16px; text-align: center; }
+.empty-page .tile { width: 52px; height: 52px; border-radius: 16px; margin: 0 auto 12px; }
+.empty-page .tile .i { width: 26px; height: 26px; }
+.empty-page p + p { margin-top: 4px; }
+
+/* A card: the face is a <summary> with the kind's icon, the title and one
+   status line, beside one action. Everything else opens below the face. */
+.card {
+  position: relative;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px; align-items: start;
+  padding: 12px 14px;
+  scroll-margin-top: 112px; /* clears the sticky header, two rows on a phone */
+}
+.card:target { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 14px; }
+.card > details { grid-column: 1; grid-row: 1; min-width: 0; }
+.card > .act { grid-column: 2; grid-row: 1; display: flex; gap: 8px; padding-top: 4px; }
+.card summary {
+  position: relative; display: block;
+  min-height: 44px; padding: 0 20px 0 46px;
+  list-style: none; cursor: pointer;
+}
+.card summary::-webkit-details-marker { display: none; }
+.card summary::after {
+  content: "›"; content: "›" / ""; position: absolute; right: 0; top: 0;
+  font-size: 18px; line-height: 24px; color: var(--muted);
+}
+.card details[open] > summary::after { transform: rotate(90deg); }
+.card summary .tile { position: absolute; left: 0; top: 2px; }
+/* Folded, the title keeps at most two lines and the status one, so a face
+   is never more than three lines. Open, both show in full. */
+.t {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere;
+}
+.s {
+  display: block; margin-top: 3px;
+  font-size: 13px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+details[open] > summary .t { display: block; }
+details[open] > summary .s { white-space: normal; }
+.s .dot { margin-right: 6px; vertical-align: 0; }
+/* The status chip: what the card waits on, in its tone. */
+.chip-s {
+  display: inline-block; margin-right: 8px; padding: 0 8px;
+  border-radius: 999px; line-height: 20px;
+  font-size: 12px; font-weight: 700;
+  color: var(--ti); background: var(--tb);
+}
+
+/* What opens: facts, quotes, options. */
+.body { padding: 12px 20px 6px 46px; display: grid; gap: 14px; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: 13px; }
+.kv dt { color: var(--muted); font-weight: 400; }
+.kv dd { overflow-wrap: anywhere; }
+.kv dd.warn { color: var(--amber-ink); }
+.kv .dot { margin-right: 6px; }
+.lead { color: var(--muted); overflow-wrap: anywhere; }
+
+/* Words a worker, reviewer, judge or forge wrote: quoted and labelled. */
+main.deck blockquote.untrusted {
+  display: block; padding: 8px 12px;
+  background: var(--bg); border-radius: 10px;
+  border-left: 3px solid var(--mark);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+main.deck blockquote.untrusted::before {
+  content: attr(data-who);
+  display: block; margin-bottom: 2px; white-space: normal;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+/* A worker's options, numbered inside its quote, never pre-selected. */
+.wopts { display: grid; gap: 4px; margin-top: 6px; white-space: normal; }
+.wopts b { color: var(--muted); margin-right: 4px; }
+.every { display: grid; gap: 6px; }
+
+/* The card's options, each with its risk and confidence in words. */
+.opts { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.opts > li + li { border-top: 1px solid var(--line); }
+.opts .row {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  min-height: 44px; padding: 10px 12px;
+}
+.opts .opt { flex: 1 1 260px; min-width: 0; display: grid; gap: 4px; }
+.rec { font-size: 13px; font-weight: 600; color: var(--violet-ink); }
+.why { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* The merge rule's facts, one line each. */
+.facts li { display: flex; gap: 8px; }
+.facts .ok, .facts .no { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.facts .ok { color: var(--green-ink); }
+.facts .no { color: var(--ink); }
+
+/* Buttons and button-like links. */
+a.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 14px;
+  font: inherit; font-weight: 600; white-space: nowrap;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--mark); border-radius: 10px;
+}
+a.btn:hover { background: var(--hover); text-decoration: none; }
+a.btn.primary {
+  color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill);
+  box-shadow: 0 2px 8px rgb(91 61 245 / 0.28);
+}
+a.btn.primary:hover { filter: brightness(1.08); }
+
+/* Phone and small tablet. Every tap target is at least 44 px tall, and the
+   card's action drops to its own row on the right, near the thumb. */
+@media (max-width: 640px) {
+  .card { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
+  .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
+  .body { padding-left: 0; padding-right: 0; }
+  .kv a, .lead a, .facts a { display: inline-flex; align-items: center; min-height: 44px; }
+  a.btn, button.ghost, .pill { min-height: 44px; }
+  .head .aside { margin-left: 0; }
+}

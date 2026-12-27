@@ -90,13 +90,8 @@
   --card: var(--surface);
   --mute: var(--muted);
   --ctl: var(--mark);
-  --lo: var(--dot-live);
   --md: var(--dot-stale);
-  --caution: var(--violet-ink);
   --quote: var(--bg);
-  --ok: var(--green-ink);
-  --warn: var(--amber-ink);
-  --warnbg: var(--amber-bg);
   --bad: var(--red-ink);
 }
 

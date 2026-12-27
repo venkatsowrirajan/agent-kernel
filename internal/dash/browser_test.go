@@ -121,7 +121,8 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 				t.Errorf("result: %v", err)
 			}
 			results <- res
-		case r.URL.Path == strings.SplitN(v.path, "?", 2)[0] && r.Header.Get("Sec-Fetch-Mode") == "navigate":
+		case r.URL.Path == strings.FieldsFunc(v.path, func(r rune) bool { return r == '?' || r == '#' })[0] &&
+			r.Header.Get("Sec-Fetch-Mode") == "navigate":
 			rec := httptest.NewRecorder()
 			srv.ServeHTTP(rec, r)
 			for k, vs := range rec.Header() {
@@ -553,6 +554,153 @@ done({ states: states });
 				}
 			}
 		})
+	}
+}
+
+// cardsDriver are helpers for the Decisions drivers: a card's <details>
+// by the card's id, and how many lines of text an element takes.
+const cardsDriver = `
+function fold(id) { return document.getElementById(id).querySelector(":scope > details"); }
+function ids() { return Array.from(document.querySelectorAll("main article.card")).map(function (c) { return c.id; }); }
+function lines(el) { return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)); }
+function onScreen(el) { var r = el.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }
+`
+
+// decisionsVisit runs drive on Decisions from the demo snapshot at width
+// px (1280 when 0), and fails on anything in Chrome's console. Its "bump"
+// step moves the generation, so the page refetches and swaps.
+func decisionsVisit(t *testing.T, path string, width int, noScript bool, drive string) map[string]any {
+	t.Helper()
+	srv, ln := demoServer(t)
+	bump := func() { srv.mu.Lock(); srv.bump(); srv.mu.Unlock() }
+	res, console := browse(t, srv, ln, visit{path: path, width: width, height: heights[width], noScript: noScript,
+		drive: cardsDriver + drive, steps: map[string]func(){"bump": bump}})
+	if len(console) > 0 {
+		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+	}
+	return res
+}
+
+// Decisions in Chrome: folded faces are at most three lines at 1280 (title
+// two, status one), Expand all and Collapse all show and work, and opening
+// a card leaves the others open above the phone breakpoint.
+func TestDecisionsFacesInBrowser(t *testing.T) {
+	res := decisionsVisit(t, "/", 0, false, `
+var faces = Array.from(document.querySelectorAll("main article.card summary")).map(function (s) {
+  return lines(s.querySelector(".t")) + "+" + lines(s.querySelector(".s"));
+});
+var aside = document.querySelector(".head .aside").checkVisibility();
+document.querySelector('button[data-all="open"]').click();
+var opened = ids().filter(function (id) { return fold(id).open; }).length;
+document.querySelector('button[data-all="close"]').click();
+var closed = ids().filter(function (id) { return fold(id).open; }).length;
+var a = ids()[0], b = ids()[1];
+fold(a).querySelector("summary").click();
+fold(b).querySelector("summary").click();
+await wait(100);
+done({ faces: faces, aside: aside, cards: ids().length, opened: opened, closed: closed, both: fold(a).open && fold(b).open });
+`)
+	for _, f := range res["faces"].([]any) {
+		var title, status int
+		fmt.Sscanf(f.(string), "%d+%d", &title, &status)
+		if title < 1 || title > 2 || status != 1 {
+			t.Errorf("a folded face takes %s lines (title+status)", f)
+		}
+	}
+	if res["aside"] != true || res["cards"] != float64(8) || res["opened"] != float64(8) || res["closed"] != float64(0) {
+		t.Errorf("Expand all and Collapse all: %v", res)
+	}
+	if res["both"] != true {
+		t.Error("at 1280 px opening a card closed another")
+	}
+}
+
+// The card the address's anchor names opens on load and on hashchange, and
+// a malformed anchor opens nothing and throws nothing.
+func TestDecisionsAnchorInBrowser(t *testing.T) {
+	res := decisionsVisit(t, "/#merge_ready:1", 390, false, `
+await wait(100);
+var load = { open: fold("merge_ready:1").open, onScreen: onScreen(document.getElementById("merge_ready:1")),
+  others: ids().filter(function (id) { return fold(id).open; }).length };
+var last = ids()[ids().length - 1];
+location.hash = "#" + encodeURIComponent(last);
+await wait(200);
+var change = { open: fold(last).open, onScreen: onScreen(document.getElementById(last)) };
+location.hash = "#%E0";
+await wait(200);
+done({ load: load, change: change, after: ids().filter(function (id) { return fold(id).open; }).length });
+`)
+	if fmt.Sprint(res["load"]) != "map[onScreen:true open:true others:1]" {
+		t.Errorf("on load: %v", res["load"])
+	}
+	if fmt.Sprint(res["change"]) != "map[onScreen:true open:true]" {
+		t.Errorf("on hashchange: %v", res["change"])
+	}
+	// On a phone the anchored card folded the one before it, and #%E0 changed nothing.
+	if res["after"] != float64(1) {
+		t.Errorf("%v cards open after #%%E0, want 1", res["after"])
+	}
+}
+
+// At 860 px and below, opening a card folds the others, and the opened card
+// stays where it was on screen though the cards above it fold.
+func TestDecisionsPhoneFoldsOthersInBrowser(t *testing.T) {
+	for _, w := range []int{390, 860} {
+		t.Run(fmt.Sprint(w), func(t *testing.T) {
+			if heights[w] == 0 {
+				heights[w] = 900
+			}
+			res := decisionsVisit(t, "/", w, false, `
+var a = ids()[0], b = ids()[3];
+fold(a).querySelector("summary").click();
+await wait(100);
+var card = document.getElementById(b);
+card.scrollIntoView({ block: "center" });
+var before = card.getBoundingClientRect().top;
+fold(b).querySelector("summary").click();
+await wait(200);
+done({ a: fold(a).open, b: fold(b).open, open: ids().filter(function (id) { return fold(id).open; }).length,
+  moved: Math.round(card.getBoundingClientRect().top - before), onScreen: onScreen(card) });
+`)
+			if res["a"] != false || res["b"] != true || res["open"] != float64(1) {
+				t.Errorf("opening a card at %d px: %v", w, res)
+			}
+			if m := res["moved"].(float64); m < -2 || m > 2 || res["onScreen"] != true {
+				t.Errorf("the opened card moved %v px", m)
+			}
+		})
+	}
+}
+
+// A refetch keeps every card the user opened open and every other folded.
+func TestDecisionsRefetchKeepsOpenInBrowser(t *testing.T) {
+	res := decisionsVisit(t, "/", 0, false, `
+var a = ids()[1], b = ids()[4];
+fold(a).querySelector("summary").click();
+fold(b).querySelector("summary").click();
+var old = fold(a);
+var sw = swapped(); await step("bump"); await sw; await wait(100);
+done({ swapped: fold(a) !== old, open: ids().filter(function (id) { return fold(id).open; }).join(" "), want: a + " " + b,
+  aside: document.querySelector(".head .aside").checkVisibility() });
+`)
+	if res["swapped"] != true || res["open"] != res["want"] || res["aside"] != true {
+		t.Errorf("after a refetch: %v", res)
+	}
+}
+
+// With scripts off every card opens and closes as a native <details>, and
+// Expand all and Collapse all stay hidden.
+func TestDecisionsScriptsOffInBrowser(t *testing.T) {
+	res := decisionsVisit(t, "/", 0, true, `
+var buttons = Array.from(document.querySelectorAll("button")).filter(function (b) { return b.checkVisibility(); }).length;
+var a = ids()[2];
+fold(a).querySelector("summary").click();
+var opened = fold(a).open && fold(a).querySelector(".body").checkVisibility();
+fold(a).querySelector("summary").click();
+done({ buttons: buttons, opened: opened, closed: !fold(a).open, dashjs: !!document.querySelector('script[src="/static/dash.js"]') });
+`)
+	if fmt.Sprint(res) != "map[buttons:0 closed:true dashjs:false opened:true]" {
+		t.Errorf("scripts off: %v", res)
 	}
 }
 
