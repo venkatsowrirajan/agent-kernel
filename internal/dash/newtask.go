@@ -36,16 +36,29 @@ func (s *Server) newTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this ak dash can't start tasks", http.StatusServiceUnavailable)
 		return
 	}
-	if why := s.view(&tabs[0], r).TaskOff(); why != "" {
-		refuse(w, "Not submitted: the New task form is off. "+why)
-		return
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxTaskBody)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
 	f := r.PostForm
+	// A retry of a submit whose reply was lost finds its event here, before
+	// any refusal below could say it wasn't sent.
+	switch id, err := s.queued(supervisor.DashDedupKey(supervisor.CmdSubmit, "", f.Get("nonce"))); {
+	case err != nil:
+		// Not a refusal: the submit may have queued, so the page keeps its
+		// nonce and a retry still finds the one event.
+		http.Error(w, "Not sure it was submitted: ak dash couldn't check ak.db for it. Try again.",
+			http.StatusInternalServerError)
+		return
+	case id != 0:
+		http.Redirect(w, r, "/events/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		return
+	}
+	if why := s.view(&tabs[0], r).TaskOff(); why != "" {
+		refuse(w, "Not submitted: the New task form is off. "+why)
+		return
+	}
 	_, ev, err := s.cfg.Submit(f.Get("nonce"), supervisor.Command{Repo: f.Get("repo"), Kind: f.Get("kind"),
 		Task: f.Get("task")})
 	if err != nil {

@@ -1,6 +1,8 @@
 package dash
 
 import (
+	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -153,5 +155,47 @@ func TestNewTaskNoRepo(t *testing.T) {
 	}
 	if page := r.captain(); !strings.Contains(page, "No repo is registered yet") || strings.Contains(page, "/tasks/new") {
 		t.Fatalf("page:\n%s", page)
+	}
+}
+
+// A retried submit whose first try queued finds its event before any
+// refusal: the form going off, or a check that now fails, such as the repo
+// gone from the registry. When ak dash can't check, the reply isn't a
+// refusal, so the page keeps the nonce.
+func TestNewTaskRetryFindsEvent(t *testing.T) {
+	r := newTaskRig(t, true)
+	r.captain()
+	first := r.submit(nonce)
+	if first.StatusCode != http.StatusSeeOther {
+		t.Fatalf("first try: %d", first.StatusCode)
+	}
+	r.f.exec(`DELETE FROM meta WHERE key = ?`, store.DashGuardsMeta)
+	if err := store.DeleteRepo(r.f.s.DB, "app"); err != nil {
+		t.Fatal(err)
+	}
+	if page := r.captain(); !strings.Contains(page, `data-act="off"`) {
+		t.Fatal("form still on")
+	}
+	again := r.submit(nonce)
+	if again.StatusCode != http.StatusSeeOther || again.Header.Get("Location") != first.Header.Get("Location") {
+		t.Fatalf("retry: %d to %q, want 303 to %q", again.StatusCode, again.Header.Get("Location"),
+			first.Header.Get("Location"))
+	}
+	if resp := r.submit(nonce + "x"); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("new submit: %d", resp.StatusCode)
+	}
+	r.f.guards()
+	r.captain()
+	if resp := r.submit(nonce, "repo", "web"); resp.StatusCode != http.StatusSeeOther ||
+		resp.Header.Get("Location") != first.Header.Get("Location") {
+		t.Fatalf("retry with the checks passing: %d", resp.StatusCode)
+	}
+	r.srv.readFailed(t.Context(), errors.New("disk on fire"))
+	r.srv.cfg.Write = func(func(*sql.Tx) error) error { return errors.New("locked") }
+	if resp := r.submit(nonce); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("unchecked retry: %d, want 500", resp.StatusCode)
+	}
+	if es := r.events(); len(es) != 1 || r.sends != 1 {
+		t.Fatalf("%d sends, events %+v", r.sends, es)
 	}
 }

@@ -448,7 +448,7 @@ func submit(s *store.Store, now int64, gh string, c Command, nonce string, recor
 		id := newLaneID()
 		ne := store.NewEvent{Source: "captain", Type: "captain." + CmdSubmit, LaneID: id, DedupKey: "submit:" + id, Payload: c}
 		if nonce != "" {
-			ne.Source, ne.DedupKey = SourceDash, "dash:"+CmdSubmit+"::"+nonce
+			ne.Source, ne.DedupKey = SourceDash, DashDedupKey(CmdSubmit, "", nonce)
 		}
 		var ev int64
 		var inserted, taken bool
