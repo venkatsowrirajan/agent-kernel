@@ -1,8 +1,10 @@
 package supervisor
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -266,17 +268,23 @@ func TestWorkspaceJudgeLane(t *testing.T) {
 	}
 }
 
-// The kernel's review of a followed PR is in the followed lane's workspace.
+// The kernel's review of a followed PR is in the followed lane's workspace,
+// and takes that workspace's defaults.
 func TestWorkspacePRReviewLane(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
+	e.ad.Capability.PickModel = true
 	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.Model = "mai-model" })
 	e.homeRepo(mai)
 	e.prReviewOn(true)
 	l, _, _ := e.following(ff)
 	reports := e.prReports(l)
 	if len(reports) != 1 || l.WorkspaceID != mai || reports[0].WorkspaceID != mai {
 		t.Fatalf("followed lane in %d, reviews %+v, want workspace %d", l.WorkspaceID, reports, mai)
+	}
+	if r := reports[0]; r.Model != "mai-model" || r.ModelSource != store.SourceWorkspace {
+		t.Fatalf("PR review lane model %q [%s], want mai-model [workspace]", r.Model, r.ModelSource)
 	}
 }
 
@@ -402,4 +410,44 @@ func TestWorkspaceMaxLive(t *testing.T) {
 	e.tick()
 	e.launches(4)
 	e.want(waiting[0], "running")
+}
+
+// A worktree still being made holds a slot in its lane's workspace on later
+// passes too, so a second lane of a workspace capped at 1 waits behind it.
+func TestWorkspaceMaxLivePrep(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.MaxLive, c.PrepWait = 3, 10*time.Millisecond })
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 1 })
+	e.homeRepo(mai)
+	release := e.release()
+	e.sv.beforePrep = func(ctx context.Context, _ string) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	ids := []string{e.submitQueued("a"), e.submitQueued("b")}
+	// The first pass counts the prep it starts. The second counts it only
+	// from the preps still running.
+	for range 2 {
+		if err := e.sv.Tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var waiting []string
+	for _, id := range ids {
+		if e.sv.preps[id] == nil {
+			waiting = append(waiting, id)
+		}
+	}
+	if len(waiting) != 1 {
+		t.Fatalf("preps %v, want one of %v", e.sv.preps, ids)
+	}
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace mai's cap reached (1/1 live)" {
+		t.Fatalf("second mai lane waits on %q", h.LaneText(waiting[0]))
+	}
+	e.unblock(release)
+	for _, j := range e.sv.preps {
+		<-j.done
+	}
 }
