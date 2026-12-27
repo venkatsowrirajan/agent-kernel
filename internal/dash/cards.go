@@ -30,7 +30,10 @@ type Card struct {
 	L         *supervisor.LaneView
 	Ev        *store.Event
 	StartOpen bool
-	now       int64
+	// In is the lane whose stack the card is a row of, "" when it stands
+	// alone.
+	In  string
+	now int64
 }
 
 // Stack is one lane's cards, with those of the review and judge lanes
@@ -120,6 +123,11 @@ func (s *Snapshot) Groups() []Group {
 				n++
 				st.Cards[i].N = n
 			}
+			if len(st.Cards) > 1 {
+				for i := range st.Cards {
+					st.Cards[i].In = st.Lane.Lane
+				}
+			}
 			grp.Stacks = append(grp.Stacks, *st)
 		}
 		if len(grp.Stacks) == 0 {
@@ -192,6 +200,19 @@ func (c Card) KindName() string {
 		return n
 	}
 	return c.Kind
+}
+
+// ItemName labels the card as a row in its lane's stack: which PR reply
+// or note, or else its kind.
+func (c Card) ItemName() string {
+	_, id, _ := strings.Cut(c.Key, ":")
+	switch c.Kind {
+	case "pr_replies":
+		return "PR reply " + id
+	case KindMemory:
+		return "Memory note #" + id
+	}
+	return c.KindName()
 }
 
 // failing is the first fact named name that fails, or the first failing

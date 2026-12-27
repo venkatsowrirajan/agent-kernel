@@ -918,3 +918,20 @@ func TestStacksByLane(t *testing.T) {
 		t.Errorf("stacks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A row in a lane's stack names its item: which PR reply or note, or the
+// card's kind.
+func TestItemName(t *testing.T) {
+	for _, tc := range []struct {
+		d    Decision
+		want string
+	}{
+		{Decision{Key: "pr_replies:993", Kind: "pr_replies"}, "PR reply 993"},
+		{Decision{Key: "memory:7", Kind: KindMemory}, "Memory note #7"},
+		{Decision{Key: "follow:a:3", Kind: supervisor.AttnFollow}, "Follow round stopped"},
+	} {
+		if got := (Card{Decision: tc.d}).ItemName(); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.d.Key, got, tc.want)
+		}
+	}
+}
