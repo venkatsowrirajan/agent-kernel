@@ -575,7 +575,10 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 		b.SideFindings = append(b.SideFindings, bi)
 	}
 	if ws != supervisor.AnyWorkspace {
-		other := func(it BriefItem) bool { v := byID[it.Lane]; return v != nil && !supervisor.InWorkspace(&v.Lane, ws) }
+		other := func(it BriefItem) bool {
+			v := byID[it.Lane]
+			return v != nil && !supervisor.InWorkspace(&v.Lane, ws)
+		}
 		for _, l := range []*[]BriefItem{&b.Landed, &b.Stopped, &b.Questions, &b.Open, &b.Running, &b.Answered,
 			&b.Judged, &b.SideFindings, &b.Replies} {
 			*l = slices.DeleteFunc(*l, other)
