@@ -81,9 +81,6 @@ func TestMetricsCLI(t *testing.T) {
 	}
 
 	// The same query through the captain's tool.
-	local := time.Local
-	time.Local = time.UTC
-	defer func() { time.Local = local }()
 	ctx := context.Background()
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := captain.NewServer(&captain.Service{S: us, Home: h.Dir}, "test").Connect(ctx, st, nil)

@@ -76,9 +76,6 @@ func seedMetrics(t *testing.T, s *store.Store, since int64) {
 }
 
 func TestMetricsTool(t *testing.T) {
-	local := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = local })
 	home, _, s := kernel(t)
 	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix()
 	now := since + 7*86400
