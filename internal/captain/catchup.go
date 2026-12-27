@@ -580,7 +580,7 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			return v != nil && !supervisor.InWorkspace(&v.Lane, ws)
 		}
 		for _, l := range []*[]BriefItem{&b.Landed, &b.Stopped, &b.Questions, &b.Open, &b.Running, &b.Answered,
-			&b.Judged, &b.SideFindings, &b.Replies} {
+			&b.Judged, &b.SideFindings, &b.Replies, &b.Dashboard} {
 			*l = slices.DeleteFunc(*l, other)
 		}
 	}
