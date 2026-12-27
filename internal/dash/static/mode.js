@@ -64,7 +64,9 @@
     var m = $("modemsg");
     if (m) m.textContent = msg;
     var slot = $("backslot");
-    if (slot && brief && !slot.firstChild) slot.appendChild(brief.cloneNode(true));
+    // The brief itself moves into the new slot, so its folds stay as the
+    // user left them.
+    if (slot && brief && !slot.firstChild) slot.appendChild(brief);
   }
 
   function open() {
@@ -95,10 +97,11 @@
         form = null;
         if (t.trim()) {
           var doc = new DOMParser().parseFromString(t, "text/html");
-          brief = doc.querySelector("section.brief");
+          var got = doc.querySelector("section.brief");
+          brief = got && document.importNode(got, true);
           var slot = $("backslot");
           if (slot && brief) {
-            slot.replaceChildren(document.importNode(brief, true));
+            slot.replaceChildren(brief);
             var h = slot.querySelector("h2");
             if (h) h.focus();
           }

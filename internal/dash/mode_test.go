@@ -215,9 +215,12 @@ func TestModeBackBrief(t *testing.T) {
 	b := w.Body.String()
 	for _, want := range []string{
 		`<section class="brief" id="brief"`, "Welcome back · away 1h",
-		"The captain did, under your words · 1", `data-who="the captain">retried l1a2b3c &lt;script&gt;`,
-		"<q>Retry a lane once</q>", "You, from the dashboard · 1", "<b>Fix the upload test</b>",
-		"paused the lane", "Still waiting for you · ", "data-gotit",
+		`<p class="bksum">1 done under your words, 1 running, 1 from the dashboard</p>`,
+		"What waits on you · 0", `<summary><span>What the captain did under your words</span><span class="n">1</span>`,
+		`data-who="the captain">retried l1a2b3c &lt;script&gt;`, "<q>Retry a lane once</q>",
+		`<summary><span>You, from the dashboard</span><span class="n">1</span>`, "<b>Fix the upload test</b>",
+		"paused the lane", `<summary><span>Your words</span><span class="n">1</span>`,
+		`data-who="your words">Retry a lane once if it failed on a flaky test.</blockquote>`, "data-gotit",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("brief lacks %q:\n%s", want, b)
@@ -233,5 +236,84 @@ func TestModeBackBrief(t *testing.T) {
 	if strings.Contains(page, `id="awaybox"`) || !strings.Contains(page, ">Needs you</h2>") ||
 		!strings.Contains(page, `data-set="present" aria-pressed="true"`) {
 		t.Errorf("page after coming back:\n%s", page)
+	}
+}
+
+// fullBrief is a brief with one item, or more, in every section, each
+// marked so a test can find it. The question and the PR reply wait on the
+// user, so the brief also lists them under Questions and Replies, as
+// captain does while away.
+func fullBrief() *captain.Brief {
+	item := func(mark string) captain.BriefItem {
+		return captain.BriefItem{Lane: "l" + mark, Title: "Lane " + mark, Repo: "/src/repo", State: "done",
+			Text: "text " + mark + " <script>alert(1)</script>", At: now + 600}
+	}
+	question := item("question")
+	question.Kind, question.Options = supervisor.AttnQuestion, []string{"keep the cap [rec]", "drop the cap"}
+	question.Recommendation, question.Draft, question.Refusal = "keep it, says the worker", "draft keep", "refusal rule 3"
+	question.KernelNote, question.Next = "kernel note paused", "next answer it"
+	question.UnreviewedMemory = []supervisor.MemoryNote{{ID: 9, Text: "memory note nine"}}
+	reply := item("reply")
+	landed := item("landed")
+	landed.Text = "landed " + strings.Repeat("A long report from the worker. ", 20) + "\n\nThe tail of the landed text."
+	landed.WorkerWords, landed.PRURL = true, "https://example.invalid/pr/1"
+	return &captain.Brief{Now: now + 3600, Mode: store.Present,
+		Mandates: []store.AwayMandate{{At: now, Words: "First words, replaced."},
+			{At: now + 60, Words: "Retry a flaky lane once.", ExpectedReturn: "18:00", Workspaces: []string{"default", "oss"}}},
+		AwayActions: []store.AwayAction{{At: now + 120, Action: "retried lflaky", Mandate: "Retry a flaky lane once.",
+			Status: "done", LaneID: "lflaky", WorkspaceName: "oss", Result: "outcome retried"}},
+		Waiting:      []captain.BriefItem{question, reply},
+		Questions:    []captain.BriefItem{question},
+		Replies:      []captain.BriefItem{reply},
+		Landed:       []captain.BriefItem{landed},
+		Stopped:      []captain.BriefItem{item("stopped")},
+		Open:         []captain.BriefItem{item("open")},
+		Running:      []captain.BriefItem{item("running")},
+		Answered:     []captain.BriefItem{item("answered")},
+		Judged:       []captain.BriefItem{item("judged")},
+		SideFindings: []captain.BriefItem{item("side")},
+		Dashboard:    []captain.BriefItem{item("page")},
+		Todos:        []store.Todo{{ID: 4, Text: "todo four", Repo: "repo", Ready: true}},
+	}
+}
+
+// Every section of a brief renders, folded with its count apart from what
+// waits on the user, and every item's text is in it. What waits isn't
+// shown twice.
+func TestModeBackEverySection(t *testing.T) {
+	r := newModeRig(t)
+	r.srv.cfg.SetMode = func(mode, words, back string) (*captain.Brief, error) { return fullBrief(), nil }
+	w := r.set("mode", "present")
+	b := w.Body.String()
+	if w.Code != http.StatusOK {
+		t.Fatalf("back: %d %q", w.Code, b)
+	}
+	for _, want := range []string{
+		`<p class="bksum">2 waiting on you, 1 done under your words, 1 landed, 1 stopped, 1 other open item, ` +
+			`1 running, 1 answered, 1 judge decision, 1 from the dashboard, 1 side finding, 1 open todo</p>`,
+		`<div class="bksec" id="bk-waiting"><h3>What waits on you · 2</h3>`,
+		"text question &lt;script&gt;", "keep the cap <span class=\"rec\">[rec]</span>", "drop the cap",
+		"keep it, says the worker", "draft keep", "refusal rule 3", "kernel note paused", "next answer it",
+		"memory note nine", "text reply",
+		`<details class="bksec" id="bk-did"><summary><span>What the captain did under your words</span><span class="n">1</span>`,
+		"retried lflaky", "<q>Retry a flaky lane once.</q> · done · oss · <span class=\"id\">lflaky</span>", "outcome retried",
+		`id="bk-landed"`, "The tail of the landed text.", `data-who="may quote a worker"`, `href="https://example.invalid/pr/1"`,
+		`id="bk-stopped"`, "text stopped", `id="bk-open"`, "text open", `id="bk-running"`, "text running",
+		`id="bk-answered"`, "text answered", `id="bk-judged"`, "text judged", `id="bk-page"`, "text page",
+		`id="bk-side"`, "text side", `id="bk-todos"`, "todo four",
+		`<details class="bksec" id="bk-words"><summary><span>Your words</span><span class="n">2</span>`,
+		">First words, replaced.</blockquote>", ">Retry a flaky lane once.</blockquote>", "back by 18:00 · default · oss",
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("brief lacks %q", want)
+		}
+	}
+	for _, gone := range []string{`id="bk-questions"`, `id="bk-replies"`, "<script>alert"} {
+		if strings.Contains(b, gone) {
+			t.Errorf("brief has %q:\n%s", gone, b)
+		}
+	}
+	if n := strings.Count(b, "text question"); n != 1 {
+		t.Errorf("the waiting question shows %d times", n)
 	}
 }

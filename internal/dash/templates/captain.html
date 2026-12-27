@@ -150,18 +150,44 @@
 </section>{{end}}
 
 {{/* back is the brief "I'm back" shows, the fragment POST /mode answers
-     when the user leaves away mode. The captain's own words and the
-     kernel's lines render quoted, since either can repeat a worker's. */}}
+     when the user leaves away mode. It holds the whole brief: a line of
+     counts, what waits on the user open, and every other section folded
+     with its count. The kernel's lines and the captain's own words render
+     quoted, since either can repeat a worker's. */}}
 {{define "back"}}<section class="brief" id="brief" aria-labelledby="bk-h">
 <h2 id="bk-h" tabindex="-1">Welcome back{{with .Away}} · away {{.}}{{end}}</h2>
-<div><h3>The captain did, under your words · {{len .Did}}</h3>
-{{- if .Did}}<ul>{{range .Did}}{{template "handled" .}}{{end}}</ul>{{else}}<p class="small">Nothing.</p>{{end}}</div>
-<div><h3>You, from the dashboard · {{len .Page}}</h3>
-{{- if .Page}}<ul>{{range .Page}}<li><b>{{or .Title .Lane}}</b><blockquote class="untrusted" data-who="the kernel's record">{{vis .Text}}</blockquote></li>{{end}}</ul>{{else}}<p class="small">Nothing.</p>{{end}}</div>
-<div><h3>Still waiting for you · {{len .Waiting}}</h3>
-{{- if .Waiting}}<ul>{{range .Waiting}}<li><b>{{or .Title .Lane}}</b><blockquote class="untrusted" data-who="the kernel's brief">{{vis .Text}}</blockquote></li>{{end}}</ul>{{else}}<p class="small">Nothing.</p>{{end}}</div>
+<p class="bksum">{{or .Summary "Nothing happened while you were away."}}</p>
+<div class="bksec" id="bk-waiting"><h3>What waits on you · {{len .Waiting}}</h3>
+{{- if .Waiting}}<ul>{{range .Waiting}}{{template "bitem" .}}{{end}}</ul>{{else}}<p class="small">Nothing.</p>{{end}}</div>
+{{- range .Sections}}<details class="bksec" id="{{.ID}}"><summary><span>{{.Title}}</span><span class="n">{{.Count}}</span></summary><ul>
+{{- if .Did}}{{range .Did}}{{template "bdid" .}}{{end}}
+{{- else if .Words}}{{range .Words}}<li><blockquote class="mandate" data-who="your words">{{.Words}}</blockquote>
+<small>{{.When}}{{with .ExpectedReturn}} · back by {{.}}{{end}}{{range .Workspaces}} · {{.}}{{end}}</small></li>{{end}}
+{{- else if .Todos}}{{range .Todos}}<li><blockquote class="untrusted" data-who="a captain todo">{{vis .Text}}</blockquote>
+<small>{{with .Workspace}}{{.}} · {{end}}{{with .Repo}}{{.}} · {{end}}{{if .Ready}}ready{{else}}not ready{{end}}{{with .Blocker}} · waits on {{vis .}}{{end}}</small></li>{{end}}
+{{- else}}{{range .Items}}{{template "bitem" .}}{{end}}{{end}}</ul></details>{{end}}
 <div class="row-actions"><button type="button" class="btn primary big" data-gotit>Got it</button></div>
 </section>{{end}}
+
+{{/* bitem is one item of the brief: the lane, then the kernel's full text
+     and whatever else the brief keeps on it, all quoted, laid out by the
+     prose template without changing a word. */}}
+{{define "bitem"}}<li><b>{{.Head}}</b>{{if or .Sub .When .PRURL}}<small>{{.Sub}}{{if and .Sub .When}} · {{end}}{{.When}}{{with .PRURL}} · <a href="{{.}}" rel="noreferrer">PR</a>{{end}}</small>{{end}}
+<blockquote class="untrusted prose" data-who="{{if .WorkerWords}}may quote a worker{{else}}the kernel's brief{{end}}">
+{{- with .KernelNote}}<p class="small">{{vis .}}</p>{{end}}{{template "prose" prose .Text}}
+{{- with .Options}}<ol class="wopts">{{range .}}<li>{{template "spans" spans .}}</li>{{end}}</ol>{{end}}
+{{- with .Recommendation}}<p><b class="hd">Recommended</b> {{template "spans" spans .}}</p>{{end}}
+{{- with .Draft}}<p><b class="hd">The judge's draft</b> {{template "spans" spans .}}</p>{{end}}
+{{- with .Refusal}}<p><b class="hd">Refused</b> {{template "spans" spans .}}</p>{{end}}
+{{- range .UnreviewedMemory}}<p><b class="hd">Memory note</b> {{template "spans" spans .Text}}</p>{{end}}
+{{- with .Next}}<p class="small">Next: {{vis .}}</p>{{end}}</blockquote></li>{{end}}
+
+{{/* bdid is one thing the captain did under the away words in the brief:
+     what it says it did, quoted as its own words, the mandate line it
+     cited, the kernel's status and the outcome. */}}
+{{define "bdid"}}<li><blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+<small>{{.When}} · <q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small>
+{{- with .Result}}<blockquote class="untrusted" data-who="the outcome">{{vis .}}</blockquote>{{end}}</li>{{end}}
 
 {{/* handled is one thing the captain did under the away words: what it
      says it did, quoted as its own words, then the mandate line it cited

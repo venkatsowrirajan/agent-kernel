@@ -95,24 +95,6 @@ func clock(now, at int64) string {
 	return t.Format("Jan 2 15:04")
 }
 
-// BackView is the brief "I'm back" shows, from captain.Brief's fields: what
-// the captain did under the user's words, what the user did from this page,
-// and what still waits for them.
-type BackView struct {
-	Away    string // how long the user was away, "" when the brief can't say
-	Did     []store.AwayAction
-	Page    []captain.BriefItem
-	Waiting []captain.BriefItem
-}
-
-func backView(b *captain.Brief) BackView {
-	v := BackView{Did: b.AwayActions, Page: b.Dashboard, Waiting: b.Waiting}
-	if len(b.Mandates) > 0 {
-		v.Away = ago(b.Now, b.Mandates[0].At)
-	}
-	return v
-}
-
 // modeAction sets the mode through Config.SetMode. The POST checks (Host,
 // Origin, cookie and action secret) ran in ServeHTTP. It answers 200 with
 // the brief's fragment when the user came back from away, empty otherwise,

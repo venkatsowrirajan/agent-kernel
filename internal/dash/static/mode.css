@@ -48,3 +48,15 @@
 .brief li:first-child { border-top: 0; }
 .awaybox .btn.primary, .brief .btn.primary { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); }
 .awaybox .btn.primary:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
+
+/* The brief: a line of counts, what waits open, every other section folded
+   with its count, so the whole of it is there without reading it at once. */
+.bksum { margin: 0; font-size: 15px; font-weight: 600; }
+.bksec > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; cursor: pointer;
+  font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-top: 1px solid var(--line);
+}
+.bksec > summary .n { font-variant-numeric: tabular-nums; color: var(--ink); }
+.brief .prose .more > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.brief .prose .more > summary b { font-weight: 600; color: var(--ink); }
+.brief blockquote.prose .small { margin: 0; }

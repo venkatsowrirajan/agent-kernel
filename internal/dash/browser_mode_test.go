@@ -76,6 +76,7 @@ func TestModeInBrowser(t *testing.T) {
 	t.Run("a refusal keeps the form", modeRefusal)
 	t.Run("empty words while away are refused", modeEmptyWords)
 	t.Run("back shows the brief", modeBack)
+	t.Run("back shows every section of the brief", modeBackSections)
 }
 
 // Away opens the form. Its words go exactly as typed, the back-by time as
@@ -303,6 +304,65 @@ done({ tray: tray, focused: focused, hostile: hostile, kept: kept, box: box, gon
 	}
 }
 
+// backFull is awayBefore, and coming back answers with fullBrief.
+func backFull(r *modeRig) {
+	awayBefore(r)
+	set := r.srv.cfg.SetMode
+	r.srv.cfg.SetMode = func(mode, words, back string) (*captain.Brief, error) {
+		if b, err := set(mode, words, back); b == nil || err != nil {
+			return b, err
+		}
+		return fullBrief(), nil
+	}
+}
+
+// Coming back shows the whole brief: the counts, what waits open, and every
+// other section folded with its count. Opening each shows all its items,
+// down to the end of a long worker report, and a refetch keeps each fold as
+// the user left it.
+func modeBackSections(t *testing.T) {
+	_, res := modeVisit(t, backFull, visit{drive: `
+await until(function () { return !document.querySelector('#awaybox [data-set="present"]').disabled; }, 5000);
+document.querySelector('#awaybox [data-set="present"]').click();
+await until(function () { return briefText() !== ""; }, 5000);
+var b = document.querySelector("#backslot .brief");
+function shows(text) {
+  var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), n;
+  while ((n = w.nextNode())) if (n.data.indexOf(text) >= 0 && n.parentElement.checkVisibility()) return true;
+  return false;
+}
+var folds = [].map.call(b.querySelectorAll("details.bksec"), function (d) {
+  return d.id + " " + d.querySelector(".n").textContent + (d.open ? " open" : "");
+});
+var marks = ["text question", "keep the cap", "draft keep", "memory note nine", "text reply", "retried lflaky",
+  "outcome retried", "Retry a flaky lane once.", "First words, replaced.", "landed A long", "The tail of the landed text.",
+  "text stopped", "text open", "text running", "text answered", "text judged", "text page", "text side", "todo four"];
+var before = marks.filter(shows);
+b.querySelectorAll("details").forEach(function (d) { d.open = true; });
+var after = marks.filter(function (m) { return !shows(m); });
+document.getElementById("bk-todos").open = false;
+var sw = swapped(); await step("bump"); await sw;
+var kept = [].map.call(document.querySelectorAll("#backslot details.bksec"), function (d) { return d.id + (d.open ? " open" : ""); });
+done({ sum: b.querySelector(".bksum").textContent, folds: folds.join(","), before: before.join(","),
+  hidden: after.join(","), kept: kept.join(",") });
+`})
+	want := map[string]any{
+		"sum": "2 waiting on you, 1 done under your words, 1 landed, 1 stopped, 1 other open item, 1 running, " +
+			"1 answered, 1 judge decision, 1 from the dashboard, 1 side finding, 1 open todo",
+		"folds": "bk-did 1,bk-landed 1,bk-stopped 1,bk-open 1,bk-running 1,bk-answered 1,bk-judged 1,bk-page 1," +
+			"bk-side 1,bk-todos 1,bk-words 2",
+		"before": "text question,keep the cap,draft keep,memory note nine,text reply",
+		"hidden": "",
+		"kept": "bk-did open,bk-landed open,bk-stopped open,bk-open open,bk-running open,bk-answered open," +
+			"bk-judged open,bk-page open,bk-side open,bk-todos,bk-words open",
+	}
+	for k, v := range want {
+		if res[k] != v {
+			t.Errorf("%s = %q, want %q", k, res[k], v)
+		}
+	}
+}
+
 // TestModeScreenshots writes the mode control's screenshots for a PR: the
 // away form, away, and the brief on coming back, at 1280 and 390 px, light
 // and dark. It skips unless AK_DASH_SHOTS is set.
@@ -322,7 +382,7 @@ awayForm().elements.words.value = "Answer lint and test-fix questions with the w
 awayForm().elements.back.value = "18:00";`},
 		{"away", awayBefore, `await until(function () { return !seg("away").disabled; }, 5000);
 document.getElementById("handled").open = true;`},
-		{"back", awayBefore, `await until(function () { return !seg("away").disabled; }, 5000);
+		{"back", backFull, `await until(function () { return !seg("away").disabled; }, 5000);
 document.querySelector('#awaybox [data-set="present"]').click();
 await until(function () { return briefText() !== ""; }, 5000);
 var sw = swapped(); await step("bump"); await sw;`},
