@@ -78,7 +78,7 @@ who follows them:
 
 | scope | who loads it | holds | budget (bytes) | default tier |
 |---|---|---|---|---|
-| user | every worker and the captain | rules for everyone, like "PR descriptions follow ~/write-like-me.md" or "at most about 1000 changed lines per PR" | 3000 (unchanged) | pinned |
+| user | every worker and the captain | rules for everyone, like "PR descriptions follow ~/write-like-me.md" or "at most about 1000 changed lines per PR" | 6000 (the default since #335, unchanged here) | pinned |
 | captain (new) | the captain only | rules for the captain, like "ask before any invasive action", "never send Slack without approval", "show URLs as plain text", "review order: correctness, robustness, scale, speed" | 2500 | pinned |
 
 A rule longer than a note stays in the user's own file, and the note points at it, the way the
@@ -96,16 +96,19 @@ note that isn't pinned, with `confirm_memory` and `tier: pinned`, after the same
 writes.
 
 **Why 2500.** Session context is capped at 9000 characters. The header and routing rule take about
-2900, user notes up to 3000 and the resume pointer about 250, which leaves about 2850. 2500 keeps a
-margin, and `fitNotes` already cuts cleanly with a "call list_memory" line
-(`internal/captain/memory.go:699-729`). MCP instructions stay as they are: routing text and user
+2900. When this was written, user notes took up to 3000 and the resume pointer about 250, which left
+about 2850, so 2500 kept a margin. Since #335 the user budget is 6000, so a full user budget and the
+resume pointer leave almost no room, and captain notes would have to share it with user notes. How
+to split that room is an open question for this design. `fitNotes` already cuts cleanly with a "call
+list_memory" line (`internal/captain/memory.go:699-729`), so an over-full context drops notes, not
+the routing rule. MCP instructions stay as they are: routing text and user
 notes, never captain notes, since only about 1300 bytes are free there. They gain one line telling a
 new captain to call `resume_captain`. A harness with no session hook, like agy, gets captain rules
 only through `resume_captain`.
 
 **Trade-off.** During the move a rule can sit in two places, and Copilot Memory may drift from the
 kernel. The kernel can't see the drift. The digest says "these are agent-kernel's rules. If your
-harness remembers a different one, ask the user." The split also means 5500 bytes of rules in all,
+harness remembers a different one, ask the user." The split also means 8500 bytes of rules in all,
 without adding a byte to any worker's brief. Raising the user budget instead would cost every brief.
 
 ### 2. Save, seal, then purge
