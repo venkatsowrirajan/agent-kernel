@@ -718,9 +718,16 @@ func prLane(t *testing.T) (*fixture, *store.Lane) {
 	t.Helper()
 	f := newFixture(t)
 	l := f.lane(f.s.DB, "pr", string(lane.Following), func(l *store.Lane) {
-		l.PRURL = "https://github.com/o/r/pull/1"
+		l.PRURL, l.OriginURL = "https://github.com/o/r/pull/1", "git@github.com:o/r.git"
 		checkedAt("h")(l)
 	})
+	// Reviews run from another checkout of the same origin, or from another
+	// repo whose PR has the same number.
+	for id, origin := range map[string]string{"rev": "https://github.com/o/r", "fork": "https://github.com/p/r"} {
+		f.lane(f.s.DB, id, string(lane.Done), func(r *store.Lane) {
+			r.Pack, r.Repo, r.OriginURL, r.PR = lane.KindReport, "/wt/"+id, origin, 1
+		})
+	}
 	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
 	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
 		t.Fatal(err)
@@ -735,11 +742,22 @@ func prLane(t *testing.T) (*fixture, *store.Lane) {
 	return f, l
 }
 
-// review stores only v as the factory-reviewer verdict on l's PR at head.
+// review stores only v as the factory-reviewer verdict on l's PR at head,
+// from a review lane at another checkout of l's repo.
 func (f *fixture) review(l *store.Lane, head string, v store.PRVerdict) {
 	f.t.Helper()
+	f.reviewBy("rev", head, v)
+}
+
+// reviewBy stores only v as review lane id's verdict on PR 1 at head.
+func (f *fixture) reviewBy(id, head string, v store.PRVerdict) {
+	f.t.Helper()
 	f.exec(`DELETE FROM pr_verdicts`)
-	if err := store.SavePRVerdict(f.s.DB, "rev", l.Repo, 1, head, v, now); err != nil {
+	r, err := store.GetLane(f.s.DB, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := store.SavePRVerdict(f.s.DB, id, store.PRRepoKey(r), 1, head, v, now); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -773,6 +791,11 @@ func TestCleanPRReviewReadsHigh(t *testing.T) {
 		if err != nil || b.Level != c.want {
 			t.Errorf("%s: %+v, %v", c.name, b, err)
 		}
+	}
+	// Another repo's clean verdict on its PR 1 at the same head is not this PR's.
+	f.reviewBy("fork", "h", clean)
+	if b, _, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l}); err != nil || b.Level != Medium {
+		t.Errorf("another repo's verdict: %+v, %v", b, err)
 	}
 	// A lane with no PR never reads high, whatever is stored on its head.
 	nopr := *l
@@ -1010,9 +1033,16 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 	}
 	f := newFixture(t)
 	l := f.lane(f.s.DB, "pr", string(lane.Following), func(l *store.Lane) {
-		l.PRURL = "https://github.com/o/r/pull/1"
+		l.PRURL, l.OriginURL = "https://github.com/o/r/pull/1", "git@github.com:o/r.git"
 		checkedAt("h")(l)
 	})
+	// Reviews run from another checkout of the same origin, or from another
+	// repo whose PR has the same number.
+	for id, origin := range map[string]string{"rev": "https://github.com/o/r", "fork": "https://github.com/p/r"} {
+		f.lane(f.s.DB, id, string(lane.Done), func(r *store.Lane) {
+			r.Pack, r.Repo, r.OriginURL, r.PR = lane.KindReport, "/wt/"+id, origin, 1
+		})
+	}
 	yes := true
 	green := devlane.PRStatus{State: "OPEN", Head: "h", Branch: l.Branch, Base: "main", Mergeable: &yes,
 		RequiredKnown: true, Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
@@ -1122,9 +1152,16 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
 	f := newFixture(t)
 	l := f.lane(f.s.DB, "pr", string(lane.Done), func(l *store.Lane) {
-		l.PRURL = "https://github.com/o/r/pull/1"
+		l.PRURL, l.OriginURL = "https://github.com/o/r/pull/1", "git@github.com:o/r.git"
 		checkedAt("h")(l)
 	})
+	// Reviews run from another checkout of the same origin, or from another
+	// repo whose PR has the same number.
+	for id, origin := range map[string]string{"rev": "https://github.com/o/r", "fork": "https://github.com/p/r"} {
+		f.lane(f.s.DB, id, string(lane.Done), func(r *store.Lane) {
+			r.Pack, r.Repo, r.OriginURL, r.PR = lane.KindReport, "/wt/"+id, origin, 1
+		})
+	}
 	eff, err := store.EnsureEffect(f.s.DB, now, l.ID, "push", "push:h")
 	if err != nil || store.FinishEffect(f.s.DB, now, eff.ID, "done", "h", "") != nil {
 		t.Fatal(err)

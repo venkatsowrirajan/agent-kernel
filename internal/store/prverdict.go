@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // PRVerdict is the typed verdict a PR review ends in (schema 1 of
@@ -137,11 +138,49 @@ func LanePRVerdict(q Q, lane string) (*StoredPRVerdict, error) {
 	return scanPRVerdict(q.QueryRow(`SELECT lane_id, repo, pr, head, verdict, at FROM pr_verdicts WHERE lane_id = ?`, lane))
 }
 
-// HeadPRVerdict is the newest verdict any lane stored on PR pr of repo at
-// head, or ErrNotFound.
-func HeadPRVerdict(q Q, repo string, pr int, head string) (*StoredPRVerdict, error) {
-	return scanPRVerdict(q.QueryRow(`SELECT lane_id, repo, pr, head, verdict, at FROM pr_verdicts
-		WHERE repo = ? AND pr = ? AND head = ? ORDER BY at DESC, lane_id DESC LIMIT 1`, repo, pr, head))
+// PRRepoKey is the key pr_verdicts stores a lane's repo under: its origin
+// as MemoryOriginKey names it, so every checkout and worktree of one repo
+// shares its verdicts, or the checkout path when the lane has no origin.
+func PRRepoKey(l *Lane) string {
+	if l.OriginURL == "" {
+		return l.Repo
+	}
+	return MemoryOriginKey(l.OriginURL, l.Repo)
+}
+
+// HeadPRVerdict is the newest verdict any lane stored on PR pr of l's repo at
+// head, or ErrNotFound. A verdict matches when it was stored under l's repo
+// key, when the lane that stored it has that key, or, for a row stored
+// before verdicts were keyed by origin, when it was stored under l's path.
+func HeadPRVerdict(q Q, l *Lane, pr int, head string) (*StoredPRVerdict, error) {
+	rows, err := q.Query(`SELECT v.lane_id, v.repo, v.pr, v.head, v.verdict, v.at,
+		COALESCE(r.origin_url, ''), COALESCE(r.repo, '')
+		FROM pr_verdicts v LEFT JOIN lanes r ON r.id = v.lane_id
+		WHERE v.pr = ? AND v.head = ? ORDER BY v.at DESC, v.lane_id DESC`, pr, head)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	key := PRRepoKey(l)
+	for rows.Next() {
+		var s StoredPRVerdict
+		var v, origin, path string
+		if err := rows.Scan(&s.Lane, &s.Repo, &s.PR, &s.Head, &v, &s.At, &origin, &path); err != nil {
+			return nil, err
+		}
+		names := []string{s.Repo}
+		if path != "" {
+			names = append(names, path, PRRepoKey(&Lane{Repo: path, OriginURL: origin}))
+		}
+		if !slices.ContainsFunc(names, func(n string) bool { return n == key || n == l.Repo }) {
+			continue
+		}
+		return decodePRVerdict(&s, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return nil, ErrNotFound
 }
 
 func scanPRVerdict(row *sql.Row) (*StoredPRVerdict, error) {
@@ -154,8 +193,12 @@ func scanPRVerdict(row *sql.Row) (*StoredPRVerdict, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodePRVerdict(&s, v)
+}
+
+func decodePRVerdict(s *StoredPRVerdict, v string) (*StoredPRVerdict, error) {
 	if err := json.Unmarshal([]byte(v), &s.Verdict); err != nil {
 		return nil, fmt.Errorf("lane %s: stored PR verdict: %w", s.Lane, err)
 	}
-	return &s, nil
+	return s, nil
 }
