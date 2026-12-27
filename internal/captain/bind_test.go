@@ -1,0 +1,249 @@
+package captain
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+)
+
+// bindKit is a store with workspaces mai and oss, each with a checkout dir,
+// and a dir under neither.
+func bindKit(t *testing.T) (s *store.Store, home, src, git, elsewhere string) {
+	t.Helper()
+	tmp := t.TempDir()
+	home, src, git, elsewhere = filepath.Join(tmp, "home"), filepath.Join(tmp, "src"), filepath.Join(tmp, "git"),
+		filepath.Join(tmp, "elsewhere")
+	for _, d := range []string{home, src, git, elsewhere} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	svc := &Service{S: s, Home: home}
+	for name, dir := range map[string]string{"mai": src, "oss": git} {
+		if _, err := svc.AddWorkspace(WorkspaceChange{Name: name, Dirs: []string{dir}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, home, src, git, elsewhere
+}
+
+func boundTo(t *testing.T, s *store.Store, cs store.CaptainSession) string {
+	t.Helper()
+	row, err := store.GetCaptainSession(s.DB, cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row == nil || row.WorkspaceID == 0 {
+		return ""
+	}
+	w, err := store.GetWorkspace(s.DB, row.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w.Name
+}
+
+// A session binds by AK_WORKSPACE, then by its directory, and outside every
+// workspace's dirs it is unbound and writes nothing.
+func TestBindAtStart(t *testing.T) {
+	s, home, src, git, elsewhere := bindKit(t)
+	unbound := connect(t, &Service{S: s, Home: home}).cs.InitializeResult().Instructions
+	for i, tc := range []struct {
+		name, cwd, env, want, from string
+	}{
+		{"env", elsewhere, "mai", "mai", "from AK_WORKSPACE"},
+		{"env over dir", git, "mai", "mai", "from AK_WORKSPACE"},
+		{"dir", filepath.Join(git, "app"), "", "oss", "from its directory " + filepath.Join(git, "app")},
+		{"outside", elsewhere, "", "", ""},
+		{"explicit default", src, "default", "", ""},
+	} {
+		cs := &store.CaptainSession{Harness: "claude-code", SessionID: "s" + tc.name[:3] + string(rune('a'+i)),
+			Cwd: tc.cwd, PID: 100 + i, PIDStart: "x"}
+		// Each case's session is the only live one.
+		svc := &Service{S: s, Home: home, Captain: cs, Alive: func(pid int, _ string) bool { return pid == cs.PID }}
+		env := map[string]string{"AK_WORKSPACE": tc.env}
+		if err := svc.BindAtStart(WantFrom("", func(k string) string { return env[k] })); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		c := connect(t, svc)
+		out := c.ok("whoami", nil, "captain session: claude-code "+cs.SessionID+" in "+tc.cwd)
+		ins := c.cs.InitializeResult().Instructions
+		if got := boundTo(t, s, *cs); got != tc.want {
+			t.Errorf("%s: captain_sessions says %q, want %q", tc.name, got, tc.want)
+		}
+		if tc.want == "" {
+			if !strings.Contains(out, "isn't bound to a workspace") || ins != unbound {
+				t.Errorf("%s: unbound session reads differently:\n%s\n%s", tc.name, out, ins)
+			}
+			continue
+		}
+		if !strings.Contains(out, "serves workspace "+tc.want+" ("+tc.from+")") ||
+			!strings.Contains(ins, "this session serves workspace "+tc.want) {
+			t.Errorf("%s: whoami or instructions don't name %s:\n%s\n%s", tc.name, tc.want, out, ins)
+		}
+	}
+	// An unbound session records itself only on its first tool call, as before.
+	cs := &store.CaptainSession{Harness: "copilot", SessionID: "quiet", Cwd: elsewhere, PID: 9, PIDStart: "x"}
+	if err := (&Service{S: s, Home: home, Captain: cs}).BindAtStart(Want{}); err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := store.GetCaptainSession(s.DB, *cs); row != nil {
+		t.Fatalf("unbound start wrote a row: %+v", row)
+	}
+	// A name that isn't a workspace leaves the session unbound, saying why.
+	cs = &store.CaptainSession{Harness: "copilot", SessionID: "typo", Cwd: src, PID: 10, PIDStart: "x"}
+	svc := &Service{S: s, Home: home, Captain: cs}
+	if err := svc.BindAtStart(Want{"mia", "AK_WORKSPACE"}); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, svc)
+	c.ok("whoami", nil, "isn't bound", "AK_WORKSPACE names workspace mia, which doesn't exist")
+	if ins := c.cs.InitializeResult().Instructions; !strings.Contains(ins, "Workspace: this session isn't bound. AK_WORKSPACE names") {
+		t.Fatalf("instructions:\n%s", ins)
+	}
+}
+
+// One live session serves a workspace. A second is refused, naming the
+// holder, until the holder's process is gone. The same harness session
+// coming back rebinds, and bind_workspace switches.
+func TestBindWorkspaceHeld(t *testing.T) {
+	s, home, src, _, elsewhere := bindKit(t)
+	live := map[int]bool{1: true, 2: true, 3: true}
+	alive := func(pid int, _ string) bool { return live[pid] }
+	now := int64(1000)
+	clock := func() int64 { return now }
+	first := &store.CaptainSession{Harness: "claude-code", SessionID: "first", Cwd: src, PID: 1, PIDStart: "a"}
+	one := &Service{S: s, Home: home, Captain: first, Alive: alive, Clock: clock}
+	if err := one.BindAtStart(Want{}); err != nil || boundTo(t, s, *first) != "mai" {
+		t.Fatalf("first: %v %q", err, boundTo(t, s, *first))
+	}
+	now = 1060
+	second := &store.CaptainSession{Harness: "copilot", SessionID: "second", Cwd: elsewhere, PID: 2, PIDStart: "b"}
+	two := &Service{S: s, Home: home, Captain: second, Alive: alive, Clock: clock}
+	if err := two.BindAtStart(Want{"mai", "AK_WORKSPACE"}); err != nil {
+		t.Fatal(err)
+	}
+	c2 := connect(t, two)
+	c2.ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace mai, but workspace mai is bound to another "+
+		"live captain session: claude-code session first, pid 1, in "+src+", last seen 1m ago",
+		"end that session or restart it bound elsewhere", "bind_workspace")
+	if out, isErr := c2.call("bind_workspace", map[string]any{"name": "mai"}); !isErr ||
+		!strings.Contains(out, "not bound: workspace mai is bound to another live captain session: claude-code session first") {
+		t.Fatalf("bind_workspace not refused: %s", out)
+	}
+	if boundTo(t, s, *first) != "mai" || boundTo(t, s, *second) != "" {
+		t.Fatal("a refused bind changed a binding")
+	}
+	// bind_workspace switches the second session to oss, and to default unbinds.
+	c2.ok("bind_workspace", map[string]any{"name": "oss"}, "serves workspace oss (from bind_workspace)")
+	if boundTo(t, s, *second) != "oss" {
+		t.Fatal("bind_workspace not recorded")
+	}
+	c2.ok("bind_workspace", map[string]any{"name": "default"}, "isn't bound to a workspace")
+	if out, isErr := c2.call("bind_workspace", map[string]any{"name": "nope"}); !isErr ||
+		!strings.Contains(out, "workspace nope doesn't exist") {
+		t.Fatalf("unknown workspace: %s", out)
+	}
+	// The first session's process dies: a third binds with no manual step.
+	live[1] = false
+	third := &store.CaptainSession{Harness: "copilot", SessionID: "third", Cwd: src, PID: 3, PIDStart: "c"}
+	if err := (&Service{S: s, Home: home, Captain: third, Alive: alive, Clock: clock}).BindAtStart(Want{}); err != nil ||
+		boundTo(t, s, *third) != "mai" || boundTo(t, s, *first) != "" {
+		t.Fatalf("third: %v, third %q, first %q", err, boundTo(t, s, *third), boundTo(t, s, *first))
+	}
+	// The third session resumes in a new process outside every dir, and
+	// rebinds to mai rather than being refused by its own row.
+	live[3], live[4] = false, true
+	resumed := &store.CaptainSession{Harness: "copilot", SessionID: "third", Cwd: elsewhere, PID: 4, PIDStart: "d"}
+	r := &Service{S: s, Home: home, Captain: resumed, Alive: alive, Clock: clock}
+	if err := r.BindAtStart(Want{}); err != nil || boundTo(t, s, *resumed) != "mai" {
+		t.Fatalf("resume: %v %q", err, boundTo(t, s, *resumed))
+	}
+	connect(t, r).ok("whoami", nil, "serves workspace mai (from this session's earlier binding)")
+}
+
+// A submit or adoption from a bound session falls back to its workspace.
+func TestBoundSessionSubmits(t *testing.T) {
+	s, home, src, _, _ := bindKit(t)
+	cs := &store.CaptainSession{Harness: "copilot", SessionID: "sub", Cwd: src, PID: 1, PIDStart: "a"}
+	svc := &Service{S: s, Home: home, Captain: cs, Alive: func(int, string) bool { return true }}
+	var got []int64
+	stop := errors.New("captured")
+	svc.submit = func(_ *store.Store, _ int64, _ string, cmd supervisor.Command) (string, int64, error) {
+		got = append(got, cmd.SessionWorkspace)
+		return "", 0, stop
+	}
+	svc.adopt = func(_ *store.Store, _ int64, cmd supervisor.Command) (string, int64, error) {
+		got = append(got, cmd.SessionWorkspace)
+		return "", 0, stop
+	}
+	submit := func() {
+		t.Helper()
+		if _, err := svc.Submit(supervisor.Command{Repo: src, Task: "t"}); !errors.Is(err, stop) {
+			t.Fatalf("submit: %v", err)
+		}
+		if _, err := svc.Adopt(src, 1); !errors.Is(err, stop) {
+			t.Fatalf("adopt: %v", err)
+		}
+	}
+	submit()
+	if err := svc.BindAtStart(Want{}); err != nil {
+		t.Fatal(err)
+	}
+	mai, err := store.WorkspaceByName(s.DB, "mai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit()
+	if len(got) != 4 || got[0] != 0 || got[1] != 0 || got[2] != mai.ID || got[3] != mai.ID {
+		t.Fatalf("session workspaces %v, want unbound then %d", got, mai.ID)
+	}
+}
+
+// A bound server keeps its row fresh with no tool calls, so its binding holds;
+// an unbound one leaves its row alone.
+func TestBindHeartbeat(t *testing.T) {
+	s, home, src, _, elsewhere := bindKit(t)
+	var now atomic.Int64
+	now.Store(1000)
+	for _, tc := range []struct {
+		cwd  string
+		want int64
+	}{{src, 2000}, {elsewhere, 0}} {
+		cs := &store.CaptainSession{Harness: "copilot", SessionID: "hb" + filepath.Base(tc.cwd), Cwd: tc.cwd, PID: 1, PIDStart: "a"}
+		svc := &Service{S: s, Home: home, Captain: cs, Clock: func() int64 { return now.Load() }}
+		if err := svc.BindAtStart(Want{}); err != nil {
+			t.Fatal(err)
+		}
+		now.Store(2000)
+		ctx, cancel := context.WithCancel(context.Background())
+		go heartbeat(ctx, svc, time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+		row, err := store.GetCaptainSession(s.DB, *cs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var seen int64
+		if row != nil {
+			seen = row.SeenAt
+		}
+		if seen != tc.want {
+			t.Errorf("%s: seen_at %d, want %d", tc.cwd, seen, tc.want)
+		}
+		now.Store(1000)
+	}
+}

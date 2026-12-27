@@ -2,7 +2,7 @@
 
 A workspace groups the repos of one body of work, such as one employer's repos and your open source ones. Every kernel has the `default` workspace, which holds every repo not homed in a named one. With no named workspace, the kernel behaves as it did before workspaces.
 
-This page covers what ships today: workspace settings, where repos go and which workspace a lane belongs to. Lanes don't use a workspace's settings yet. The rest of the plan is in [the design](design/workspaces.md).
+This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves and which workspace a lane belongs to. Lanes don't use a workspace's settings yet. The rest of the plan is in [the design](design/workspaces.md).
 
 ## Adding one
 
@@ -40,13 +40,29 @@ Lanes don't use accounts, defaults or max live yet. They're saved so later relea
 
 `ak repo add -origin URL -workspace mai` clones into mai's first dir, so `~/src/<name>`, and registers the clone as a kernel clone homed in mai. Without `-workspace`, or for a workspace with no dirs, the clone goes to `$AK_HOME/repos/<name>` as before. Since that target can be your own directory, a target that already exists is refused with its path, and nothing in it is touched. A clone that fails removes only what it created.
 
+## Which workspace a captain session serves
+
+A captain session serves at most one workspace. Its captain MCP server binds it as it starts, to:
+
+1. the workspace `ak mcp-captain -workspace` names, else the one `AK_WORKSPACE` names (`default` leaves the session unbound);
+2. else the workspace the same harness session was bound to before, so a resumed session keeps its binding;
+3. else the workspace whose dirs hold the session's directory (`CLAUDE_PROJECT_DIR` under Claude Code, the session's cwd under Copilot CLI);
+4. else none: the session is unbound and works as it did before workspaces.
+
+`bind_workspace` switches a running session to another workspace, or unbinds it with `default`. `whoami` says which session this is and which workspace it serves, and the SessionStart banner and the MCP server's instructions name the workspace too. The binding is kept in `captain_sessions.workspace_id`.
+
+Only one live session serves a workspace. A second session asking for a workspace that another live session holds is refused, and the refusal names the holder (harness, session id, pid, directory, last seen) and how to free it. A session refused at start runs unbound and says why in `whoami` and its instructions. A binding is released once its holder is gone: its server process isn't running any more (the pid and its start time are checked, so a reused pid doesn't count), or its row hasn't been seen for 10 minutes. A bound server touches its row every minute while it runs. Then the next session to ask binds with no manual step. The same harness session coming back, as on a resume, rebinds rather than being refused.
+
+Today the binding only decides where a submit's lane goes (below). Sessions still see every workspace's lanes.
+
 ## Which workspace a lane is in
 
 A submit (`ak submit`, `submit_task`) or an adoption (`ak adopt`, `adopt_pr`) puts the new lane:
 
 1. in the workspace `ak submit -workspace` (`submit_task`'s `workspace`) names, or in `default` with `-workspace default`;
 2. else in the workspace its repo is homed in;
-3. else in `default`.
+3. else in the workspace the submitting captain session serves;
+4. else in `default`.
 
 The workspace is resolved once, when the submit is queued, so a queued submit keeps it if its repo is homed elsewhere before the supervisor takes it, and across a supervisor restart. A submit queued by an `ak` from before workspaces carries no workspace, so the supervisor puts it in the workspace its repo is homed in when it takes it. The result names a named workspace, as in `queued lane l1a2b3c in workspace mai`. A review, judge or PR review lane is in its parent lane's workspace. A lane's workspace changes nothing about where its worktree is or how it runs yet.
 

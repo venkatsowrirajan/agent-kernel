@@ -170,7 +170,7 @@ Captain:
   todo add|ls|done [flags] [args]
                             captain work kept between sessions; ak todo -h
   events [-status S] [-lane L] [-n N]
-  mcp-captain [-no-autostart] [-session-backend B]
+  mcp-captain [-no-autostart] [-session-backend B] [-workspace W]
                             captain MCP server on stdio, for Claude Code or
                             Copilot CLI; starts a supervisor if none is running
   dash [-addr 127.0.0.1:0] [-open]
@@ -2344,6 +2344,8 @@ func mcpCaptain(args []string) error {
 	wait := fs.Duration("wait", 60*time.Second, "how long a tool waits for the supervisor's verdict")
 	backend := fs.String("session-backend", "", "session backend for a supervisor it starts: tmux or hc "+
 		"(default $AK_SESSION_BACKEND, else tmux)")
+	workspace := fs.String("workspace", "", "the workspace this session serves (default $AK_WORKSPACE, else the one "+
+		"whose dirs hold the session's directory, else none); default unbinds")
 	fs.Parse(args)
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak mcp-captain serves the user's own assistant, and this is a worker run (AK_TOKEN is set). " +
@@ -2379,7 +2381,8 @@ func mcpCaptain(args []string) error {
 	svc := &captain.Service{S: s, Home: h, LogPath: st.LogPath(), Wait: *wait,
 		Attach:  func(r *store.Run) (string, string) { return attach(h, r) },
 		Setup:   setup,
-		Ensurer: newEnsurer(setup, self, svArgs, *noStart, 4*time.Minute)}
+		Ensurer: newEnsurer(setup, self, svArgs, *noStart, 4*time.Minute),
+		Want:    captain.WantFrom(*workspace, os.Getenv)}
 	if !*noStart {
 		svc.Ensure = st.Ensure
 	}
@@ -2466,7 +2469,8 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 	}
 	json.Unmarshal(b, &start)
 	captainMode := captainAgent(b)
-	b, err := json.Marshal(map[string]any{"systemMessage": sessionBanner(captainMode),
+	banner := sessionBanner(captainMode) + bannerWorkspace(b)
+	b, err := json.Marshal(map[string]any{"systemMessage": banner,
 		"hookSpecificOutput": map[string]string{
 			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", captainMode)}})
 	if err == nil {
@@ -2485,6 +2489,29 @@ func sessionBanner(captainMode bool) string {
 		return captainBanner
 	}
 	return fullBanner
+}
+
+// bannerWorkspace is the banner's sentence on the workspace a Claude Code
+// session's captain MCP server binds to, from the SessionStart payload and
+// ak.db opened read-only, or "" when it binds to none or ak.db can't be read.
+func bannerWorkspace(payload []byte) string {
+	db := supervisor.DBPath(home())
+	if !isFile(db) {
+		return ""
+	}
+	s, err := store.OpenReadOnly(db)
+	if err != nil {
+		return ""
+	}
+	defer s.Close()
+	var in struct {
+		SessionID string `json:"session_id"`
+		Cwd       string `json:"cwd"`
+	}
+	json.Unmarshal(payload, &in)
+	cs := store.CaptainSession{Harness: "claude-code", SessionID: in.SessionID,
+		Cwd: cmp.Or(os.Getenv("CLAUDE_PROJECT_DIR"), in.Cwd)}
+	return captain.BindingBanner(s.DB, cs, captain.WantFrom("", os.Getenv), now())
 }
 
 // captainAgent reports whether a Claude Code hook or status line input is

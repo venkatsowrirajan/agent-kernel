@@ -44,7 +44,7 @@ type RepoTask struct {
 	Title        string              `json:"title,omitempty" jsonschema:"lane title; default is the task's first line. The worker writes the PR title"`
 	Kind         string              `json:"kind,omitempty" jsonschema:"dev (default) to change the code; report to answer a question or investigate, with findings and no commit, push or PR"`
 	Base         string              `json:"base,omitempty" jsonschema:"base branch; default is the registered repo's base, else origin's default branch"`
-	Workspace    string              `json:"workspace,omitempty" jsonschema:"the workspace the lane goes in (list_workspaces), or default. Default: the one the repo is homed in, else default"`
+	Workspace    string              `json:"workspace,omitempty" jsonschema:"the workspace the lane goes in (list_workspaces), or default. Default: the one the repo is homed in, else the one this session serves (whoami), else default"`
 	// Delivery is checked by Service.Submit, which refuses anything else.
 	Delivery              string   `json:"delivery,omitempty" jsonschema:"dev lanes only; how the finished branch is delivered: pr (default) pushes it and opens a PR; push pushes it with no PR; local pushes nothing and leaves the branch in the repo for the user to merge; no-mistakes pushes it to the repo's no-mistakes gate, whose pipeline reviews, tests, pushes and opens the PR (the repo must be set up with no-mistakes init); a registered repo may allow only one, and then it's the default"`
 	Checks                []string `json:"checks,omitempty" jsonschema:"dev lanes only; shell commands that must pass in the lane's worktree before delivery, in order (such as \"make test\"); default: the repo's saved checks, else detected ones"`
@@ -316,7 +316,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 		return fallbackSession
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "agent-kernel", Version: version},
-		&mcp.ServerOptions{Instructions: instructions + userNotes(c.S, c.now(), maxInstructions-len(instructions), "this server started")})
+		&mcp.ServerOptions{Instructions: serverInstructions(c)})
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method == "tools/call" {
@@ -392,6 +392,16 @@ func NewServer(c *Service, version string) *mcp.Server {
 				Harness: &in.Harness, Model: &in.Model, ReasoningEffort: &in.ReasoningEffort, ReviewHarness: &in.ReviewHarness,
 				ReviewModel: &in.ReviewModel, ReviewReasoningEffort: &in.ReviewReasoningEffort}
 			return text(c.AddWorkspace(ch))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "whoami", Annotations: readOnly,
+		Description: "Say which captain session this is (harness, session id, directory, pid) and which workspace it serves, with where that binding came from. A new lane of a repo not homed in a workspace goes in the bound one."},
+		func(_ context.Context, _ *mcp.CallToolRequest, _ NoArgs) (*mcp.CallToolResult, any, error) {
+			return text(c.Whoami())
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "bind_workspace", Annotations: change,
+		Description: "Bind this captain session to a workspace (list_workspaces), or unbind it with default. It replaces the binding from AK_WORKSPACE, ak mcp-captain -workspace or the session's directory. Only one live session serves a workspace: while another holds it, the bind is refused, naming that session, and this one keeps its binding. Use when the user asks this session to serve another workspace."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in WorkspaceArg) (*mcp.CallToolResult, any, error) {
+			return text(c.BindWorkspace(in.Name))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_repos", Annotations: readOnly,
 		Description: "List the repos the kernel knows: each one's name, path (the user's checkout or the kernel's clone), origin, enforced delivery, base branch, GitHub account, checks, and lanes not yet closed. submit_task takes a name from here as its repo."},
@@ -605,7 +615,9 @@ func NewServer(c *Service, version string) *mcp.Server {
 }
 
 // Serve runs the captain MCP server on stdin and stdout. Unless c.Captain is
-// set, it reads the captain session from the process environment.
+// set, it reads the captain session from the process environment. It binds
+// the session to a workspace as it starts (BindAtStart), and while the
+// session is bound keeps its captain_sessions row fresh, so the binding holds.
 func Serve(ctx context.Context, c *Service, version string) error {
 	if c.Captain == nil {
 		wd, _ := os.Getwd()
@@ -614,9 +626,40 @@ func Serve(ctx context.Context, c *Service, version string) error {
 		cs.PIDStart = proc.StartTime(cs.PID)
 		c.Captain = &cs
 	}
+	if err := c.BindAtStart(c.Want); err != nil {
+		c.touchMu.Lock()
+		c.binding.Refused = "the binding couldn't be read or written: " + err.Error()
+		c.touchMu.Unlock()
+	}
 	srv := NewServer(c, version)
 	go pushLogs(ctx, srv, c, 5*time.Second)
+	go heartbeat(ctx, c, time.Minute)
 	return srv.Run(ctx, &mcp.StdioTransport{})
+}
+
+// serverInstructions are the MCP instructions: the fixed text, the line on
+// the session's workspace binding and the user's notes in what room is left.
+func serverInstructions(c *Service) string {
+	out := instructions + c.bindInstructions()
+	return out + userNotes(c.S, c.now(), maxInstructions-len(out), "this server started")
+}
+
+// heartbeat touches a bound captain session's row every so often, well
+// within store.CaptainStale, so a live session keeps its workspace while no
+// tool call comes. An unbound session's row moves only on tool calls.
+func heartbeat(ctx context.Context, c *Service, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if c.sessionWorkspace() != 0 {
+			c.touchCaptain()
+		}
+	}
 }
 
 // notice is an item as a log message carries it. A client may show log

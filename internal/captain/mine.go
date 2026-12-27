@@ -148,7 +148,8 @@ func (c *Service) Mine(o MineOptions) (string, error) {
 // them again if the kernel rejects the lane, and keeps them when the submit
 // event goes dead, since a redrive of that event still creates the lane.
 func (c *Service) mineSubmit(o MineOptions, title, task, skill string, items []string, at int64) (string, error) {
-	cmd := supervisor.Command{Title: title, Task: task, Repo: o.Repo, Kind: lane.KindDev, Delivery: devlane.DeliverPR}
+	cmd := supervisor.Command{Title: title, Task: task, Repo: o.Repo, Kind: lane.KindDev, Delivery: devlane.DeliverPR,
+		SessionWorkspace: c.sessionWorkspace()}
 	if err := supervisor.CheckAccount(c.S.DB, o.GH, cmd); err != nil {
 		return "", err
 	}

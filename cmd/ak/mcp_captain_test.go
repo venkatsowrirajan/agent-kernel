@@ -27,8 +27,14 @@ type rpc struct {
 
 func startCaptain(t *testing.T, d *demo, args ...string) *rpc {
 	t.Helper()
+	return startCaptainEnv(t, d, d.env, args...)
+}
+
+// startCaptainEnv is startCaptain with the server's environment env.
+func startCaptainEnv(t *testing.T, d *demo, env []string, args ...string) *rpc {
+	t.Helper()
 	cmd := exec.Command(d.bin, append([]string{"mcp-captain"}, args...)...)
-	cmd.Env, cmd.Dir = d.env, d.repo
+	cmd.Env, cmd.Dir = env, d.repo
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	var stderr syncBuf
@@ -122,7 +128,7 @@ func TestCaptainMCPStdio(t *testing.T) {
 
 	var list struct{ Tools []struct{ Name string } }
 	json.Unmarshal(r.request("tools/list", map[string]any{}), &list)
-	if len(list.Tools) != 45 {
+	if len(list.Tools) != 47 {
 		t.Fatalf("%d tools: %+v", len(list.Tools), list.Tools)
 	}
 	if out, isErr := r.tool("check_setup", nil); isErr || !strings.Contains(out, "ok    worker login") ||
