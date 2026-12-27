@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 852" width="720" height="852" role="img"><title>What's built today</title><desc>Built: the dashboard, workspaces, process containment, memory notes, review and judge lanes, PR following and the notifier. Partly built: the scheduler and event sources. Not built: a sandbox and credential proxy, Codex and OpenCode workers, a message outbox, a vector memory index, source packs and triaged feeds.</desc><style>text{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}
+.t{font-size:17px;font-weight:700;fill:#17151f}
+.s{font-size:14px;fill:#5a5770}
+.l{font-size:13px;font-weight:600;fill:#5a5770;paint-order:stroke;stroke:#f6f5fb;stroke-width:5px;stroke-linejoin:round}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.c{font-size:12px;font-weight:700}
+.h{font-size:13px;font-weight:700;letter-spacing:.06em;fill:#5a5770}
+.card{fill:#ffffff;stroke:#e4e1ef;stroke-width:1.5}
+.dash{stroke:#85829a;stroke-dasharray:6 5;fill:#f6f5fb}
+.panel{fill:#efedf7;stroke:#e4e1ef;stroke-width:1.5}
+.ar{fill:none;stroke:#85829a;stroke-width:1.75;stroke-linejoin:round}#h path{fill:#85829a}
+.d-amber{fill:#7a5500}
+.d-green{fill:#146c3a}
+.d-grey{fill:#4f4c63}</style><defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs><rect width="720" height="852" rx="16" fill="#f6f5fb"/><circle class="d-green" cx="26" cy="33" r="5"/>
+<text class="h" x="40" y="38">BUILT</text>
+<rect class="card" x="20" y="54" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="43" cy="76" r="5"/>
+<text class="t" x="56" y="82">Dashboard</text>
+<text class="s" x="38" y="105">ak dash: decisions, lanes, notes, admin</text>
+<rect class="card" x="370" y="54" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="393" cy="76" r="5"/>
+<text class="t" x="406" y="82">Workspaces</text>
+<text class="s" x="388" y="105">an account and captain each</text>
+<rect class="card" x="20" y="142" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="43" cy="164" r="5"/>
+<text class="t" x="56" y="170">Process containment</text>
+<text class="s" x="38" y="193">ak contain caps every run</text>
+<rect class="card" x="370" y="142" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="393" cy="164" r="5"/>
+<text class="t" x="406" y="170">Memory notes</text>
+<text class="s" x="388" y="193">user, workspace and repo notes</text>
+<rect class="card" x="20" y="230" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="43" cy="252" r="5"/>
+<text class="t" x="56" y="258">Review lane</text>
+<text class="s" x="38" y="281">an optional fresh reviewer</text>
+<rect class="card" x="370" y="230" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="393" cy="252" r="5"/>
+<text class="t" x="406" y="258">Judge lane</text>
+<text class="s" x="388" y="281">a model behind the kernel's rules</text>
+<rect class="card" x="20" y="318" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="43" cy="340" r="5"/>
+<text class="t" x="56" y="346">PR following</text>
+<text class="s" x="38" y="369">CI and reviews back to the worker</text>
+<rect class="card" x="370" y="318" width="330" height="76" rx="14"/>
+<circle class="d-green" cx="393" cy="340" r="5"/>
+<text class="t" x="406" y="346">Notifier</text>
+<text class="s" x="388" y="369">AK_NOTIFY_CMD per attention item</text>
+<circle class="d-amber" cx="26" cy="427" r="5"/>
+<text class="h" x="40" y="432">PARTLY BUILT</text>
+<rect class="card" x="20" y="448" width="330" height="76" rx="14"/>
+<circle class="d-amber" cx="43" cy="470" r="5"/>
+<text class="t" x="56" y="476">Scheduler</text>
+<text class="s" x="38" y="499">timers for runs and judges only</text>
+<rect class="card" x="370" y="448" width="330" height="76" rx="14"/>
+<circle class="d-amber" cx="393" cy="470" r="5"/>
+<text class="t" x="406" y="476">Event sources</text>
+<text class="s" x="388" y="499">only the forge poller, reading PRs</text>
+<circle class="d-grey" cx="26" cy="557" r="5"/>
+<text class="h" x="40" y="562">NOT BUILT YET</text>
+<rect class="card dash" x="20" y="578" width="330" height="76" rx="14"/>
+<text class="t" x="38" y="606">Sandbox, credential proxy</text>
+<text class="s" x="38" y="629">workers run as you (#10)</text>
+<rect class="card dash" x="370" y="578" width="330" height="76" rx="14"/>
+<text class="t" x="388" y="606">Codex, OpenCode workers</text>
+<text class="s" x="388" y="629">today: Claude Code, Copilot CLI, agy</text>
+<rect class="card dash" x="20" y="666" width="330" height="76" rx="14"/>
+<text class="t" x="38" y="694">Message outbox, pacing</text>
+<text class="s" x="38" y="717">no attention budget or phone</text>
+<rect class="card dash" x="370" y="666" width="330" height="76" rx="14"/>
+<text class="t" x="388" y="694">Vector memory index</text>
+<text class="s" x="388" y="717">notes are SQLite rows</text>
+<rect class="card dash" x="20" y="754" width="330" height="76" rx="14"/>
+<text class="t" x="38" y="782">Source packs, digests</text>
+<text class="s" x="38" y="805">Slack and other pollers</text>
+<rect class="card dash" x="370" y="754" width="330" height="76" rx="14"/>
+<text class="t" x="388" y="782">Triaged feeds</text>
+<text class="s" x="388" y="805">the feed apps</text></svg>

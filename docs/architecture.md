@@ -1,112 +1,44 @@
 # Architecture
 
-Diagrams of agent-kernel as it is built today, using the parts of the FirstMate v2 design (RFC-001). Solid boxes and arrows exist in this repo. Dashed boxes and dashed arrows are RFC parts that don't exist yet. The first diagram is the whole system in a few boxes, the next two zoom in, and the table at the end says where each part lives in the code.
+Diagrams of agent-kernel as it is built today, using the parts of the FirstMate v2 design (RFC-001). The first diagram is the whole system in a few boxes. The second zooms in on a lane's run, and the third sorts the RFC's parts into built, partly built and not built yet, with a dashed card for each missing one. The table at the end says where each part lives in the code.
 
 ## Overview
 
 Your chat and the workers run an LLM. The kernel is plain Go, and all state is in one SQLite file, `ak.db`. The [judge lane](design/judge-lane.md) makes it a hybrid: the kernel calls a model for corner cases its rules don't cover, always behind hard rules, tier floors, tripwires and fallbacks. Today it does so only for a repo that turns on the judge's model tiers. Their verdicts can send findings back, deliver past a review, ask for one more review, nudge or wait on a stuck worker, answer a worker question with one of its own options, and record side findings. After delivery they only recommend, and the kernel never merges.
 
-```mermaid
----
-config:
-  look: classic
----
-flowchart TB
-  you(["You"])
-  subgraph eph["Ephemeral: the only LLMs"]
-    chat["Your chat<br/>+ ak skills"]
-    workers["Worker lanes"]
-  end
-  subgraph kernel["Kernel: always on, no LLM"]
-    mcp["ak mcp-captain<br/>or ak commands"]
-    sup["ak supervise<br/>2s tick"]
-    db[("ak.db")]
-  end
-  out["PR or branch"]
-
-  you <-- "asks, answers" --> chat
-  chat -- "MCP calls" --> mcp
-  you -- "ak CLI" --> mcp
-  mcp <-- "commands, state" --> db
-  sup <-- "events, state" --> db
-  workers -- "MCP calls, hooks" --> db
-  sup -- "launch, nudge, stop" --> workers
-  sup -- "deliver" --> out
-  sup -- "AK_NOTIFY_CMD" --> you
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture/overview-dark.svg">
+  <img alt="Overview. You reach the kernel three ways: your chat with the ak skills, which calls ak mcp-captain over MCP, the ak CLI, and ak dash in a browser. All three write commands into ak.db and read state from it. ak supervise reads and writes ak.db, launches, nudges and stops worker lanes, takes their reports, delivers a PR or branch for you to merge, and runs AK_NOTIFY_CMD to tell you something needs you. Only your chat and the workers run a model." src="images/architecture/overview-light.svg">
+</picture>
 
 - You talk to your own Claude Code or Copilot CLI chat. The plugin's skills tell it how to drive the kernel, so there's no separate manager session.
 - `ak mcp-captain` (one per chat) writes your commands into `ak.db` as events and reads lanes and attention back. It also writes memory notes, presence and catch-up marks directly. Every tool is also an `ak` command, which does the same without a chat.
+- `ak dash` serves the dashboard on localhost. Its lane buttons send the same commands as events, and the Memory tab edits notes directly ([cli](cli.md#dash)).
 - `ak supervise` (one per `AK_HOME`) claims those events every 2 seconds and is the only writer of lane state.
-- Workers report through their own MCP server and through Claude Code hooks. Both insert events that the supervisor acts on.
+- Workers report through their own MCP server and through Claude Code hooks, relayed to the supervisor over `ak.sock`. It inserts them as events and acts on them.
+- When something needs you, the supervisor runs `AK_NOTIFY_CMD` ([notifications](attention.md#notifications)).
 
 ## A lane's run
 
-```mermaid
----
-config:
-  look: classic
----
-flowchart TB
-  sup["ak supervise"]
-  worker["Worker<br/>Claude Code in tmux or hc<br/>worktree, branch ak/LANE"]
-  reviewer["Review lane LANE-rN<br/>optional"]
-  wmcp["ak mcp<br/>per-run token"]
-  hook["ak hook"]
-  db[("ak.db<br/>events, timers,<br/>lanes, runs, effects")]
-  devlane["devlane: worktrees,<br/>checks, push, PR"]
-  out["PR, branch or<br/>no-mistakes gate"]
-
-  sup -- "launch,<br/>nudge, stop" --> worker
-  sup -- "launch" --> reviewer
-  worker -- "progress,<br/>complete" --> wmcp
-  reviewer -- "verdict" --> wmcp
-  worker -- "busy, idle" --> hook
-  wmcp -- "calls over<br/>ak.sock" --> sup
-  hook -- "reports over<br/>ak.sock" --> sup
-  sup <-- "events" --> db
-  sup -- "deliver" --> devlane
-  devlane -- "push" --> out
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture/lane-run-dark.svg">
+  <img alt="A lane's run. ak supervise launches, nudges and stops the worker: Claude Code, Copilot CLI or agy, in tmux or hc, under ak contain, on branch ak/&lt;lane&gt; in its own worktree. The worker sends tool calls through ak mcp and busy and idle reports through ak hook, both over ak.sock to the supervisor, which keeps events and timers in ak.db. On complete, the kernel runs the repo's checks, then an optional review lane, then delivers a PR or branch and follows the PR. A failed check or review, red CI, conflicts and reviews go back to the worker. The kernel never merges." src="images/architecture/lane-run-light.svg">
+</picture>
 
 - Status comes from worker MCP calls and hooks, plus a pid check on each tick. The supervisor arms four kinds of timer: launch grace, trust dialog checks for Claude Code and idle checks per run, and a deadline per judge lane.
 - A worker that dies or goes silent is relaunched or parked as stale, as the Leases note below explains.
+- Where the host allows it, every run and every check runs under [process containment](containment.md), which caps its processes and kills what's left when it ends.
 - When the worker completes, the supervisor runs the repo's checks, an optional review lane, then delivery. The kernel never merges. A report lane ends with its findings and delivers nothing.
 
-## What isn't built yet
+## What's built and what isn't
 
-Every dashed box below is in the RFC and missing here. The solid boxes are the ones from the diagrams above that they would connect to.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture/status-dark.svg">
+  <img alt="Status of the RFC's parts. Built: the dashboard (ak dash), workspaces, process containment, memory notes, the review lane, the judge lane, PR following and the notifier. Partly built: the scheduler, with timers for runs and judges only, and event sources, with only the forge poller. Not built yet: a sandbox and credential proxy, Codex and OpenCode workers, a message outbox with pacing, a vector memory index, source packs and digests, and triaged feeds." src="images/architecture/status-light.svg">
+</picture>
 
-```mermaid
----
-config:
-  look: classic
----
-flowchart LR
-  sources["Source packs:<br/>GitHub, Slack..."]:::planned
-  sched["Scheduler: pollers,<br/>digests, refiner"]:::planned
-  dash["Outbox, dashboard"]:::planned
-  db[("ak.db")]
-  lance[("LanceDB<br/>memory")]:::planned
-  you(["You"])
-  proxy["Credential proxy"]:::planned
-  manager["Manager session"]:::planned
-  more["Codex, OpenCode<br/>workers"]:::planned
-  workers["Worker lanes"]
-  feed["Triaged feed"]:::planned
-
-  sources -. "events" .-> db
-  sched -. "events" .-> db
-  dash -. "taps" .-> db
-  db -. "index" .-> lance
-  dash -. "paced<br/>messages" .-> you
-  proxy -. "scoped<br/>credentials" .-> workers
-  manager -. "split, verify" .-> workers
-  more -. "same<br/>lane kind" .-> workers
-  db -. "triage" .-> feed
-
-  classDef planned stroke-dasharray: 6 4, stroke:#8c959f, color:#8c959f
-```
+- The RFC's manager session isn't on the list: your own chat does that job, so there won't be one.
+- Workspaces are built in phases, and [their design](design/workspaces.md#phases) says which are in.
 
 ## Where each part lives
 
