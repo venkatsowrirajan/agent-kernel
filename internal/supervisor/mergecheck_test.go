@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,29 +109,49 @@ func TestMergeCandidates(t *testing.T) {
 
 // mergeEnv is a supervisor with a followed lane whose clean, CI-green head
 // adds lane.txt, reviewed on origin's main as it was; the repo's one check
-// counts its runs in count and holds until gate exists.
+// counts its runs in count and holds until gate exists. Its log goes to
+// log.
 type mergeEnv struct {
 	*env
 	l           *store.Lane
 	head        string
+	reviewed    string
 	count, gate string
+	log         *syncBuf
 }
 
-func newMergeEnv(t *testing.T, checks string) *mergeEnv {
+func newMergeEnv(t *testing.T, checks string, tweak func(*Config)) *mergeEnv {
 	t.Helper()
-	e := &mergeEnv{env: newEnv(t, adapter.Caps{}, nil)}
+	buf := &syncBuf{}
+	e := &mergeEnv{env: newEnv(t, adapter.Caps{}, func(c *Config) {
+		c.Log = log.New(buf, "", 0)
+		if tweak != nil {
+			tweak(c)
+		}
+	}), log: buf}
 	e.count, e.gate = filepath.Join(e.tmp, "count"), filepath.Join(e.tmp, "gate")
 	e.repoChecks(devlane.RepoConfig{Checks: []string{"echo run >> " + e.count + "; " + checks +
 		" && while [ ! -e " + e.gate + " ]; do sleep 0.02; done"}})
-	reviewed := git(t, e.repo, "rev-parse", "origin/main")
-	git(t, e.repo, "checkout", "-qb", "ak/ldev")
-	writeFile(t, e.repo, "lane.txt", "lane\n")
-	git(t, e.repo, "add", "lane.txt")
-	git(t, e.repo, "commit", "-qm", "lane")
-	e.head = git(t, e.repo, "rev-parse", "HEAD")
-	git(t, e.repo, "checkout", "-q", "main")
-	e.l = mergeLane(t, e.sv.S.DB, e.repo, e.head, reviewed, true)
+	e.reviewed = git(t, e.repo, "rev-parse", "origin/main")
+	e.head = e.laneCommit("lane.txt")
+	e.l = mergeLane(t, e.sv.S.DB, e.repo, e.head, e.reviewed, true)
 	return e
+}
+
+// laneCommit commits file on the lane's branch and returns the new head.
+func (e *mergeEnv) laneCommit(file string) string {
+	e.t.Helper()
+	if git(e.t, e.repo, "branch", "--list", "ak/ldev") == "" {
+		git(e.t, e.repo, "checkout", "-qb", "ak/ldev")
+	} else {
+		git(e.t, e.repo, "checkout", "-q", "ak/ldev")
+	}
+	writeFile(e.t, e.repo, file, file+"\n")
+	git(e.t, e.repo, "add", file)
+	git(e.t, e.repo, "commit", "-qm", file)
+	head := git(e.t, e.repo, "rev-parse", "HEAD")
+	git(e.t, e.repo, "checkout", "-q", "main")
+	return head
 }
 
 // moveMain pushes a commit that writes file to origin's main, as another PR
@@ -138,33 +159,59 @@ func newMergeEnv(t *testing.T, checks string) *mergeEnv {
 func (e *mergeEnv) moveMain(file string) string {
 	e.t.Helper()
 	git(e.t, e.repo, "checkout", "-q", "main")
-	writeFile(e.t, e.repo, file, file+"\n")
+	writeFile(e.t, e.repo, file, file+" on main\n")
 	git(e.t, e.repo, "add", file)
 	git(e.t, e.repo, "commit", "-qm", file)
 	git(e.t, e.repo, "push", "-q", "origin", "main")
 	return git(e.t, e.repo, "rev-parse", "HEAD")
 }
 
-// poll runs the merged-tree poll once, a look's worth of time later.
-func (e *mergeEnv) poll() {
+func (e *mergeEnv) pollOnce() {
 	e.t.Helper()
-	e.clk.Add(e.sv.cfg.FollowEvery)
 	if err := e.sv.pollMergeChecks(); err != nil {
 		e.t.Fatal(err)
 	}
 }
 
-// settle waits for the merged-tree check jobs to end.
-func (e *mergeEnv) settle() {
+// step polls, waits for the looks at the base that started, and polls
+// again, which starts the checks they found due.
+func (e *mergeEnv) step() {
 	e.t.Helper()
+	e.pollOnce()
 	for _, j := range e.sv.mergeJobs {
-		select {
-		case <-j.done:
-		case <-time.After(30 * time.Second):
-			e.t.Fatal("merged-tree check never ended")
+		if !j.run {
+			e.waitJob(j)
 		}
 	}
+	e.pollOnce()
 }
+
+// poll steps a look's worth of time later.
+func (e *mergeEnv) poll() {
+	e.t.Helper()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.step()
+}
+
+// waitJobs waits for the merged-tree jobs to end, then polls to take them.
+func (e *mergeEnv) waitJobs() {
+	e.t.Helper()
+	for _, j := range e.sv.mergeJobs {
+		e.waitJob(j)
+	}
+	e.pollOnce()
+}
+
+func (e *mergeEnv) waitJob(j *mergeJob) {
+	e.t.Helper()
+	select {
+	case <-j.done:
+	case <-time.After(30 * time.Second):
+		e.t.Fatal("merged-tree job never ended")
+	}
+}
+
+func (e *mergeEnv) release() { writeFile(e.t, filepath.Dir(e.gate), filepath.Base(e.gate), "") }
 
 func (e *mergeEnv) runs() int {
 	b, _ := os.ReadFile(e.count)
@@ -190,13 +237,20 @@ func (e *mergeEnv) waitRuns(n int) {
 	}
 }
 
+func (e *mergeEnv) exec(query string, args ...any) {
+	e.t.Helper()
+	if _, err := e.sv.S.DB.Exec(query, args...); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // TestMergedCheckOnBaseMove: a base move past a clean verdict's base runs
 // one merged-tree check of the head on the new tip, none more while it runs
 // or after it records, and a second move runs one more.
 func TestMergedCheckOnBaseMove(t *testing.T) {
-	e := newMergeEnv(t, "test -f lane.txt && test -f main1.txt && test ! -f main2.txt")
+	e := newMergeEnv(t, "test -f lane.txt && test -f main1.txt && test ! -f main2.txt", nil)
 	e.poll()
-	e.settle()
+	e.waitJobs()
 	if n := e.runs(); n != 0 {
 		t.Fatalf("checks ran %d times with the base where the review saw it", n)
 	}
@@ -209,10 +263,10 @@ func TestMergedCheckOnBaseMove(t *testing.T) {
 	for range 3 {
 		e.poll()
 	}
-	writeFile(t, filepath.Dir(e.gate), filepath.Base(e.gate), "")
-	e.settle()
+	e.release()
+	e.waitJobs()
 	e.poll()
-	e.settle()
+	e.waitJobs()
 	if n := e.runs(); n != 1 {
 		t.Fatalf("checks ran %d times for one base move, want 1", n)
 	}
@@ -222,7 +276,7 @@ func TestMergedCheckOnBaseMove(t *testing.T) {
 	}
 	line, err := MergedCheckLine(e.sv.S.DB, e.l)
 	if err != nil || !strings.HasPrefix(line, "merged-tree check passed: head "+sha7(e.head)+" merged onto main at "+
-		sha7(base)) || !strings.Contains(line, r.Log) {
+		sha7(base)+"; the repo's checks: checks passed") || !strings.Contains(line, r.Log) {
 		t.Fatalf("line %q, %v", line, err)
 	}
 	if b, err := os.ReadFile(r.Log); err != nil || !strings.Contains(string(b), "merged onto main at "+base) {
@@ -231,22 +285,44 @@ func TestMergedCheckOnBaseMove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.repo, "lane.txt")); !os.IsNotExist(err) {
 		t.Fatalf("the check touched the repo checkout: %v", err)
 	}
+	tree := filepath.Join(e.cfg.Home, "runs", e.l.ID, "merged", "tree")
+	if _, err := os.Stat(tree); !os.IsNotExist(err) {
+		t.Fatalf("the merged tree %s is left behind: %v", tree, err)
+	}
 	next := e.moveMain("main2.txt")
 	e.poll()
-	e.settle()
+	e.waitJobs()
 	if n, r := e.runs(), e.last(); n != 2 || r.Base != next || r.Status != store.MergedFailed {
 		t.Fatalf("after a second move: %d runs, %+v; want a second check, failed on main2.txt", n, r)
+	}
+}
+
+// TestMergedCheckTreeUnderHome: the merged tree, which runs the PR's code,
+// is built under the kernel's home, never in a shared /tmp dir.
+func TestMergedCheckTreeUnderHome(t *testing.T) {
+	e := newMergeEnv(t, "pwd > ../where", nil)
+	e.release()
+	e.moveMain("main1.txt")
+	e.poll()
+	e.waitJobs()
+	if r := e.last(); r.Status != store.MergedPassed {
+		t.Fatalf("%+v", r)
+	}
+	where := filepath.Join(e.cfg.Home, "runs", e.l.ID, "merged", "where")
+	b, err := os.ReadFile(where)
+	if err != nil || strings.TrimSpace(string(b)) != filepath.Join(filepath.Dir(where), "tree") {
+		t.Fatalf("the check ran in %q (%v), want %s/tree", b, err, filepath.Dir(where))
 	}
 }
 
 // TestMergedCheckConflict reports a head that doesn't merge onto the new
 // base as a conflict, with no check run.
 func TestMergedCheckConflict(t *testing.T) {
-	e := newMergeEnv(t, "true")
-	writeFile(t, filepath.Dir(e.gate), filepath.Base(e.gate), "")
+	e := newMergeEnv(t, "true", nil)
+	e.release()
 	base := e.moveMain("lane.txt")
 	e.poll()
-	e.settle()
+	e.waitJobs()
 	r := e.last()
 	if r.Status != store.MergedConflict || r.Base != base || e.runs() != 0 {
 		t.Fatalf("%+v after %d runs, want a conflict and no check", r, e.runs())
@@ -257,9 +333,9 @@ func TestMergedCheckConflict(t *testing.T) {
 }
 
 // TestMergedCheckResumes: a check a stopped supervisor left running runs
-// again under the next one, at once.
+// again under the next one, on its first poll.
 func TestMergedCheckResumes(t *testing.T) {
-	e := newMergeEnv(t, "true")
+	e := newMergeEnv(t, "true", nil)
 	e.moveMain("main1.txt")
 	e.poll()
 	e.waitRuns(1)
@@ -267,12 +343,133 @@ func TestMergedCheckResumes(t *testing.T) {
 	if r := e.last(); r.Status != store.MergedRunning {
 		t.Fatalf("a stopped check left %+v, want it running", r)
 	}
-	writeFile(t, filepath.Dir(e.gate), filepath.Base(e.gate), "")
-	if err := e.sv.pollMergeChecks(); err != nil {
-		t.Fatal(err)
-	}
-	e.settle()
+	e.release()
+	e.step()
+	e.waitJobs()
 	if r := e.last(); r.Status != store.MergedPassed || e.runs() != 2 {
 		t.Fatalf("%+v after %d runs, want it run again and passed", r, e.runs())
+	}
+}
+
+// TestMergedCheckNewHead: a new head stops the check of the old one, which
+// is stored as stopped, and the new head gets a check of its own.
+func TestMergedCheckNewHead(t *testing.T) {
+	e := newMergeEnv(t, "true", nil)
+	base := e.moveMain("main1.txt")
+	e.poll()
+	e.waitRuns(1)
+	h2 := e.laneCommit("lane2.txt")
+	mergeRead(t, e.sv.S.DB, h2, "OPEN")
+	v := store.PRVerdict{Schema: 1, HeadSHA: h2, BaseSHA: e.reviewed, Verdict: "approve", Intent: "stated",
+		Risk: &store.PRRisk{Level: "low", Reason: "r"}, Findings: []store.PRFinding{},
+		Coverage: &store.PRCoverage{Reviewed: []string{"x"}, Unreviewed: []string{}}}
+	if err := store.SavePRVerdict(e.sv.S.DB, "ldev-p2", e.repo, 7, h2, v, 20); err != nil {
+		t.Fatal(err)
+	}
+	e.pollOnce()
+	e.waitJobs()
+	r := e.last()
+	if r.Head != e.head || r.Status != store.MergedError || r.Detail != "stopped: the PR moved to head "+sha7(h2) ||
+		r.EndedAt == 0 {
+		t.Fatalf("the old head's check: %+v", r)
+	}
+	if line, _ := MergedCheckLine(e.sv.S.DB, e.l); strings.Contains(line, "running") {
+		t.Fatalf("a stopped check still reads as running: %q", line)
+	}
+	e.release()
+	e.poll()
+	e.waitJobs()
+	if r := e.last(); r.Head != h2 || r.Base != base || r.Status != store.MergedPassed || e.runs() != 2 {
+		t.Fatalf("the new head's check: %+v after %d runs", r, e.runs())
+	}
+}
+
+// TestMergedCheckLapse: a failed PR read stops no check, and a lane that
+// drops out of the candidates and comes back is looked at again at once.
+func TestMergedCheckLapse(t *testing.T) {
+	e := newMergeEnv(t, "true", nil)
+	e.moveMain("main1.txt")
+	e.poll()
+	e.waitRuns(1)
+	e.exec(`UPDATE forge_prs SET last_error = 'gh: HTTP 502'`)
+	e.step()
+	e.release()
+	e.waitJobs()
+	if r := e.last(); r.Status != store.MergedPassed {
+		t.Fatalf("a failed read stopped the check: %+v", r)
+	}
+	next := e.moveMain("main2.txt")
+	e.step() // still out: the clock hasn't moved since the last look
+	e.exec(`UPDATE forge_prs SET last_error = ''`)
+	e.step()
+	e.waitJobs()
+	if r := e.last(); r.Base != next || r.Status != store.MergedPassed || e.runs() != 2 {
+		t.Fatalf("back from a lapse: %+v after %d runs, want a check on %s at once", r, e.runs(), sha7(next))
+	}
+}
+
+// TestMergedCheckGate: a check waits for the resource gate like a lane's
+// checks, and once it runs it counts as a running check.
+func TestMergedCheckGate(t *testing.T) {
+	res := &fakeRes{}
+	res.set(100)
+	e := newMergeEnv(t, "true", func(c *Config) { c.Gate, c.Resources = Gate{MaxLoad: 0.5}, res })
+	// Something already runs, so the gate's first free start is taken.
+	other := &checkJob{cancel: func() {}, done: make(chan struct{})}
+	e.sv.checks["lother"] = other
+	t.Cleanup(func() { close(other.done) })
+	e.moveMain("main1.txt")
+	e.poll()
+	e.step()
+	if j := e.sv.mergeJobs[e.l.ID]; j == nil || j.run || !j.due {
+		t.Fatalf("want a look that found a check due, held by the gate: %+v", j)
+	}
+	res.set(1)
+	e.sv.gate = tickGate{} // as each tick starts
+	e.step()
+	e.waitRuns(1)
+	if n := e.sv.runningChecks(); n != 2 {
+		t.Fatalf("runningChecks = %d with a lane check and a merged-tree check running, want 2", n)
+	}
+	e.release()
+	e.waitJobs()
+	e.sv.checksMu.Lock()
+	delete(e.sv.checks, "lother")
+	e.sv.checksMu.Unlock()
+}
+
+// TestMergedCheckErrors: a head the repo can't get is stored as an error,
+// and a base that can't be read is tried once a look, not every tick.
+func TestMergedCheckErrors(t *testing.T) {
+	e := newMergeEnv(t, "true", nil)
+	gone := strings.Repeat("d", 40)
+	e.exec(`DELETE FROM pr_verdicts`)
+	mergeRead(t, e.sv.S.DB, gone, "OPEN")
+	v := store.PRVerdict{Schema: 1, HeadSHA: gone, BaseSHA: e.reviewed, Verdict: "approve", Intent: "stated",
+		Risk: &store.PRRisk{Level: "low", Reason: "r"}, Findings: []store.PRFinding{},
+		Coverage: &store.PRCoverage{Reviewed: []string{"x"}, Unreviewed: []string{}}}
+	if err := store.SavePRVerdict(e.sv.S.DB, "ldev-p1", e.repo, 7, gone, v, 10); err != nil {
+		t.Fatal(err)
+	}
+	e.moveMain("main1.txt")
+	e.poll()
+	e.waitJobs()
+	if r := e.last(); r.Status != store.MergedError || !strings.Contains(r.Detail, "fetching the PR head") {
+		t.Fatalf("%+v, want an error fetching the head", r)
+	}
+	// A check left running, and a base that can't be fetched.
+	r := e.last()
+	r.Status = store.MergedRunning
+	if err := store.SaveMergedCheck(e.sv.S.DB, r); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE lanes SET origin_url = ?`, filepath.Join(e.tmp, "nowhere.git"))
+	e.reopen()
+	for range 5 {
+		e.step()
+	}
+	e.waitJobs()
+	if n := strings.Count(e.log.String(), "reading the tip of main"); n != 1 {
+		t.Fatalf("the base was read %d times in 5 polls with no time passing, want 1:\n%s", n, e.log.String())
 	}
 }

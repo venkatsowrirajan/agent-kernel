@@ -735,7 +735,7 @@ func (sv *Supervisor) startChecks() error {
 			if err != nil {
 				return err
 			}
-			busy = len(runs) + len(sv.preps)
+			busy = len(runs) + len(sv.preps) + sv.runningMerged()
 			for _, j := range sv.checks {
 				if !j.ended() {
 					busy++

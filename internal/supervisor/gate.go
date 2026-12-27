@@ -438,11 +438,12 @@ func (sv *Supervisor) started() {
 	}
 }
 
-// runningChecks counts the checks still running.
+// runningChecks counts the checks still running, lane checks and
+// merged-tree checks. Only the tick calls it.
 func (sv *Supervisor) runningChecks() int {
 	sv.checksMu.Lock()
 	defer sv.checksMu.Unlock()
-	n := 0
+	n := sv.runningMerged()
 	for _, j := range sv.checks {
 		if !j.ended() {
 			n++
