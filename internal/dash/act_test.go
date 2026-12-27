@@ -177,13 +177,8 @@ func form(t *testing.T, page, key string) url.Values {
 
 func (r *actRig) act(form url.Values, kind, nonce string, more ...string) *http.Response {
 	r.t.Helper()
-	v := url.Values{"kind": {kind}, "nonce": {nonce}}
-	for k, vs := range form {
-		v[k] = vs
-	}
-	for i := 0; i+1 < len(more); i += 2 {
-		v.Set(more[i], more[i+1])
-	}
+	v := withKind(form, kind, more...)
+	v.Set("nonce", nonce)
 	return r.do(req{method: "POST", path: "/lanes/act", form: v}).Result()
 }
 
@@ -420,4 +415,99 @@ func TestEventPageOnlyDash(t *testing.T) {
 			t.Errorf("%s: %d", p, w.Code)
 		}
 	}
+}
+
+// Follow, unfollow and redrive each post the command, payload and dedup key
+// the kernel expects: unfollow is follow with follow off, and a redrive
+// names only its event, as redrive_lane sends it.
+func TestLaneActionKinds(t *testing.T) {
+	r := newActRig(t, true)
+	pr := func(l *store.Lane) { l.PRURL = "https://github.com/o/r/pull/1" }
+	r.f.lane(r.f.s.DB, "l1", string(lane.Done), pr)
+	r.f.moved("l1", "verifying", "done", now-60)
+	r.f.lane(r.f.s.DB, "l2", string(lane.Following), pr)
+	r.f.moved("l2", "verifying", "following", now-60)
+	r.f.lane(r.f.s.DB, "l3", string(lane.Verifying), nil)
+	r.f.moved("l3", "running", "verifying", now-60)
+	r.f.dead("l3", 0, "kernel.checked")
+	dead := r.events()[0].ID
+	r.decisions()
+	at := func(id string) string { return strconv.FormatInt(lastMove(t, r.f, id), 10) }
+	for _, c := range []struct {
+		kind, lane, event  string
+		typ, dedup, laneID string
+		payload            string
+	}{
+		{kind: ActFollow, lane: "l1", typ: "captain.follow", dedup: "dash:follow:l1:" + nonce, laneID: "l1",
+			payload: fmt.Sprintf(`{"follow":"on","at_move":%s}`, at("l1"))},
+		{kind: ActUnfollow, lane: "l2", typ: "captain.follow", dedup: "dash:follow:l2:" + nonce, laneID: "l2",
+			payload: fmt.Sprintf(`{"follow":"off","at_move":%s}`, at("l2"))},
+		{kind: ActRedrive, lane: "l3", event: strconv.FormatInt(dead, 10), typ: "captain.redrive",
+			dedup: "dash:redrive::" + nonce, payload: fmt.Sprintf(`{"event":%d}`, dead)},
+	} {
+		g := url.Values{"lane": {c.lane}, "at_move": {at(c.lane)}}
+		if c.event != "" {
+			g.Set("event", c.event)
+		}
+		if resp := r.act(g, c.kind, nonce); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("%s: %d", c.kind, resp.StatusCode)
+		}
+		e := r.events()[0]
+		if e.Type != c.typ || e.DedupKey != c.dedup || e.LaneID != c.laneID || e.Source != supervisor.SourceDash ||
+			string(e.Payload) != c.payload {
+			t.Errorf("%s: event %s %s lane %q payload %s, want %s %s lane %q payload %s", c.kind, e.Type, e.DedupKey,
+				e.LaneID, e.Payload, c.typ, c.dedup, c.laneID, c.payload)
+		}
+	}
+}
+
+// A pick names an option of the lane's own question. A question of
+// another lane is refused and inserts nothing.
+func TestLaneActionPickOtherLane(t *testing.T) {
+	r := newActRig(t, true)
+	r.asking("l1")
+	r.asking("l2")
+	r.decisions()
+	q, err := store.Decisions(r.f.s.DB, "l1", true)
+	if err != nil || len(q) != 1 {
+		t.Fatal(q, err)
+	}
+	g := url.Values{"lane": {"l2"}, "at_move": {strconv.FormatInt(lastMove(t, r.f, "l2"), 10)},
+		"decision": {strconv.FormatInt(q[0].ID, 10)}}
+	w := r.do(req{method: "POST", path: "/lanes/act", form: withKind(g, ActAnswer, "pick", "1")})
+	if w.Code != http.StatusConflict || w.Body.String() != fmt.Sprintf("Not sent: lane l2 has no question %d", q[0].ID) {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+	if r.sends != 0 || len(r.events()) != 0 {
+		t.Fatalf("%d sends, events %+v", r.sends, r.events())
+	}
+}
+
+// A form over MaxActionBody is refused with the limit named, and inserts
+// nothing.
+func TestLaneActionTooLong(t *testing.T) {
+	r := newActRig(t, true)
+	r.f.lane(r.f.s.DB, "l1", string(lane.Running), nil)
+	r.f.moved("l1", "queued", "running", now-60)
+	r.decisions()
+	g := url.Values{"lane": {"l1"}, "at_move": {strconv.FormatInt(lastMove(t, r.f, "l1"), 10)}}
+	w := r.do(req{method: "POST", path: "/lanes/act",
+		form: withKind(g, ActSteer, "text", strings.Repeat("x", MaxActionBody))})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "at most 16 KiB") {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+	if r.sends != 0 || len(r.events()) != 0 {
+		t.Fatalf("%d sends, events %+v", r.sends, r.events())
+	}
+}
+
+func withKind(form url.Values, kind string, more ...string) url.Values {
+	v := url.Values{"kind": {kind}, "nonce": {nonce}}
+	for k, vs := range form {
+		v[k] = vs
+	}
+	for i := 0; i+1 < len(more); i += 2 {
+		v.Set(more[i], more[i+1])
+	}
+	return v
 }

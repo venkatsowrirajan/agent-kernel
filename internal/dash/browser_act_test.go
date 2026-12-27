@@ -66,6 +66,32 @@ func TestLaneActionsInBrowser(t *testing.T) {
 	t.Run("offline", laneActsOffline)
 	t.Run("old leader", laneActsOldLeader)
 	t.Run("refetch keeps text", laneActsKeepText)
+	t.Run("refusals are final", laneActsRefusals)
+}
+
+// A form over the size limit and a wrong action secret queue nothing, and
+// the page says so plainly and lets you try again, rather than saying it
+// isn't sure the action was sent.
+func laneActsRefusals(t *testing.T) {
+	r, res := actVisit(t, true, visit{drive: `
+await until(function () { return !btn("l2", "steer").disabled; }, 5000);
+typeIn(form("l2").querySelector("textarea"), "x".repeat(17000));
+btn("l2", "steer").click();
+await until(function () { return msg("l2") !== "" && msg("l2") !== "Sending."; }, 3000);
+var long = msg("l2"), onAfterLong = !btn("l2", "steer").disabled;
+localStorage.setItem("ak_dash_secret", "nope");
+btn("l2", "retry").click();
+await until(function () { return msg("l2") !== "" && msg("l2") !== "Sending."; }, 3000);
+done({ long: long, onAfterLong: onAfterLong, denied: msg("l2"), onAfterDenied: !btn("l2", "retry").disabled });
+`})
+	if res["long"] != "Not sent: an action's form is at most 16 KiB, and this one is longer. Shorten the text." ||
+		res["denied"] != "Not sent: ak dash refused the request. Reload from the address ak dash printed." ||
+		res["onAfterLong"] != true || res["onAfterDenied"] != true {
+		t.Errorf("refusals: %v", res)
+	}
+	if es := r.events(); len(es) != 0 {
+		t.Errorf("events: %+v", es)
+	}
 }
 
 // An answer whose reply is lost, then two quick clicks, make one event:

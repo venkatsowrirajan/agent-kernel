@@ -172,7 +172,7 @@ func (v View) ActOff() string {
 // before anything is queued answers 409 with the reason.
 func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Send == nil {
-		http.Error(w, "this ak dash can't act on lanes", http.StatusServiceUnavailable)
+		http.Error(w, "Not sent: this ak dash can't act on lanes.", http.StatusServiceUnavailable)
 		return
 	}
 	if why := s.view(&tabs[0], r).ActOff(); why != "" {
@@ -181,7 +181,12 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxActionBody)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+		why := "Not sent: the page sent a form ak dash can't read."
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			why = fmt.Sprintf("Not sent: an action's form is at most %d KiB, and this one is longer. Shorten the text.",
+				MaxActionBody>>10)
+		}
+		http.Error(w, why, http.StatusBadRequest)
 		return
 	}
 	f := r.PostForm
@@ -189,7 +194,7 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	kind, ok := pageKinds[act]
 	if !ok {
-		http.Error(w, "unknown lane action", http.StatusBadRequest)
+		http.Error(w, "Not sent: unknown lane action.", http.StatusBadRequest)
 		return
 	}
 	var c supervisor.Command
@@ -204,7 +209,7 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	}
 	c.AtMove, c.Decision, c.Event = num("at_move"), num("decision"), num("event")
 	if bad {
-		http.Error(w, "at_move, decision and event are numbers", http.StatusBadRequest)
+		http.Error(w, "Not sent: at_move, decision and event are numbers.", http.StatusBadRequest)
 		return
 	}
 	laneID, text := f.Get("lane"), f.Get("text")

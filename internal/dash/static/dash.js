@@ -254,7 +254,16 @@
     fetch("/lanes/act", { method: "POST", credentials: "same-origin", body: body,
       headers: { "X-Ak-Dash": actSecret() || "" } }).then(function (r) {
       return r.text().then(function (t) {
-        if (r.status === 409) { delete nonces[nk]; return say(f, t); } // nothing was queued
+        // /lanes/act's own refusals queued nothing, so the next try gets a
+        // fresh nonce. A redirected reply is the event's status: it queued.
+        if (!r.redirected && r.status === 403) {
+          delete nonces[nk];
+          return say(f, "Not sent: ak dash refused the request. Reload from the address ak dash printed.");
+        }
+        if (!r.redirected && (r.status === 400 || r.status === 409 || r.status === 503)) {
+          delete nonces[nk];
+          return say(f, t);
+        }
         if (!r.ok) throw new Error(t || "status " + r.status);
         showEvent(key, t);
       });
