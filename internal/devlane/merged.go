@@ -79,7 +79,7 @@ func MergedTree(ctx context.Context, repo, path, base, head string) (conflicts [
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	return nil, addWorktree(ctx, repo, commit, nil, "--force", "--detach", path, commit)
+	return nil, addWorktree(ctx, repo, path, commit, nil, "--force", "--detach", path, commit)
 }
 
 // RemoveMergedTree removes the worktree MergedTree made at path, if any.
