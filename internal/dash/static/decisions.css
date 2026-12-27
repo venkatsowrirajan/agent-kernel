@@ -10,7 +10,6 @@ main.deck dt { font-weight: 600; }
 
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 18px; }
 .head .aside { margin-left: auto; display: flex; gap: 4px; align-items: center; }
-.head .aside[hidden] { display: none; }
 .hello { width: 100%; margin-top: -4px; color: var(--muted); }
 .head .small { width: 100%; }
 button.ghost {
