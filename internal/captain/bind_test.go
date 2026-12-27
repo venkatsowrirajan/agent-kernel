@@ -335,3 +335,37 @@ func TestBindResumeThenDefault(t *testing.T) {
 	}
 	connect(t, svc).ok("whoami", nil, "isn't bound to a workspace")
 }
+
+// A resumed session refused the workspace it asks for runs unbound, and its
+// row no longer holds the workspace it had before, even after a tool call.
+func TestBindRefusedResumeReleasesOld(t *testing.T) {
+	s, home, src, git, _ := bindKit(t)
+	alive := func(int, string) bool { return true }
+	start := func(cs *store.CaptainSession, want Want) *Service {
+		t.Helper()
+		svc := &Service{S: s, Home: home, Captain: cs, Alive: alive}
+		if err := svc.BindAtStart(want); err != nil {
+			t.Fatal(err)
+		}
+		return svc
+	}
+	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: git, PID: 1, PIDStart: "a"}
+	start(cs, Want{})
+	holder := &store.CaptainSession{Harness: "copilot", SessionID: "holder", Cwd: src, PID: 2, PIDStart: "b"}
+	start(holder, Want{})
+	if boundTo(t, s, *cs) != "oss" || boundTo(t, s, *holder) != "mai" {
+		t.Fatal("setup didn't bind oss and mai")
+	}
+	resumed := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: git, PID: 3, PIDStart: "c"}
+	svc := start(resumed, Want{"mai", "AK_WORKSPACE"})
+	connect(t, svc).ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace mai, but workspace mai is bound")
+	if got := boundTo(t, s, *resumed); got != "" {
+		t.Fatalf("refused resume still holds %q", got)
+	}
+	// Another session can now take oss.
+	other := &store.CaptainSession{Harness: "copilot", SessionID: "other", Cwd: git, PID: 4, PIDStart: "d"}
+	start(other, Want{})
+	if boundTo(t, s, *other) != "oss" {
+		t.Fatal("the refused session's old workspace stayed held")
+	}
+}

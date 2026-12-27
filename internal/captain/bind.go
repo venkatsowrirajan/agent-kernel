@@ -148,17 +148,29 @@ func (c *Service) BindAtStart(want Want) error {
 	}
 	if w == nil {
 		// An explicit default unbinds a resumed session that was bound.
-		row, err := store.GetCaptainSession(c.S.DB, *c.Captain)
-		if err == nil && row != nil && row.WorkspaceID != 0 {
-			_, err = c.bind(nil, "")
-		}
+		err := c.unbindRow()
 		c.setRefused(refused)
 		return err
 	}
 	held, err := c.bind(w, from)
-	if held != "" {
-		c.setRefused(from + " asked for workspace " + w.Name + ", but " + held)
+	if err != nil || held == "" {
+		return err
 	}
+	// A resumed session refused the workspace it asked for runs unbound, so
+	// its row mustn't hold the workspace it had before.
+	err = c.unbindRow()
+	c.setRefused(from + " asked for workspace " + w.Name + ", but " + held)
+	return err
+}
+
+// unbindRow clears the binding a resumed session's row still has from its
+// earlier run, if any.
+func (c *Service) unbindRow() error {
+	row, err := store.GetCaptainSession(c.S.DB, *c.Captain)
+	if err != nil || row == nil || row.WorkspaceID == 0 {
+		return err
+	}
+	_, err = c.bind(nil, "")
 	return err
 }
 
