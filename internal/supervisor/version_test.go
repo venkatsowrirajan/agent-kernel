@@ -36,7 +36,9 @@ func TestVersionRecord(t *testing.T) {
 		}
 		opened <- sv
 	}()
-	deadline := time.Now().Add(10 * time.Second)
+	// Open reaches the record in a few seconds, but under a loaded lane
+	// check it has taken over 10, so the wait is generous.
+	deadline := time.Now().Add(60 * time.Second)
 	for {
 		r, err := ReadVersion(cfg.Home)
 		if err == nil {
