@@ -82,7 +82,10 @@ func TestOldDatabaseOpensUnchanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
+	// The leader an ak from before workspaces records.
+	if _, err := s.DB.Exec(`INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch,
+		verify_epoch, judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch)
+		VALUES (1, 1, 1, '', '', '', 0, 1, 1, 1, 1, 1, 1, 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
 	tables := []string{"lanes", "repos", "memory", "runs", "leader"}
@@ -317,24 +320,28 @@ func TestRootWork(t *testing.T) {
 	}
 }
 
-// BumpEpoch doesn't claim workspace_epoch yet, so it stands in for an ak from
-// before workspaces. It may not lead while a named workspace has an open
-// lane, a queued or dead submit, or a repo homed there.
+// olderLeader is BumpEpoch from before workspaces: it claims every epoch
+// but workspace_epoch. It may not lead while a named workspace has an open
+// lane, a homed repo, or a queued or dead submit or adoption, and BumpEpoch,
+// which claims workspace_epoch, always may.
 func TestPreWorkspaceLeaderRefused(t *testing.T) {
-	const newer = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
-		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch)
-		VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1,
+	const olderLeader = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch)
+		VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1) ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1,
 		verify_epoch = epoch + 1, judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1,
-		account_epoch = epoch + 1, skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1`
+		account_epoch = epoch + 1, skills_epoch = epoch + 1, reviewer_epoch = epoch + 1`
 	s := open(t)
 	check := func(what string, ok bool) {
 		t.Helper()
-		_, err := BumpEpoch(s.DB, Leader{PID: 1})
+		_, err := s.DB.Exec(olderLeader)
 		if ok != (err == nil) || !ok && !strings.Contains(err.Error(), "named workspace") {
 			t.Errorf("%s: %v", what, err)
 		}
-		if _, err := s.DB.Exec(newer); err != nil {
-			t.Errorf("%s, newer ak: %v", what, err)
+		if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
+			t.Errorf("%s, this ak: %v", what, err)
+		}
+		if l, err := CurrentLeader(s.DB); err != nil || !l.Workspaces {
+			t.Errorf("%s: leader %+v %v, want workspaces claimed", what, l, err)
 		}
 	}
 	exec := func(q string, args ...any) {
@@ -355,21 +362,75 @@ func TestPreWorkspaceLeaderRefused(t *testing.T) {
 		exec(`UPDATE lanes SET state = ?`, st)
 		check(st+" named lane", st == "closed")
 	}
-	// A homed repo alone doesn't count: add_repo homes repos before any
-	// supervisor claims workspace_epoch, and their lanes run as default's.
+	// An older ak would stamp a homed repo's new lanes with default.
 	exec(`INSERT INTO repos (name, path, created_at, workspace_id) VALUES ('r', '/r', 1, 1)`)
-	check("a homed repo", true)
+	check("a homed repo", false)
 	exec(`UPDATE repos SET workspace_id = 0`)
 	check("a repo without a home", true)
 	for i, p := range []string{`{"task":"x"}`, `{"task":"x","workspace_id":0}`, `{"task":"x","workspace_id":2}`} {
-		if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: "captain.submit", DedupKey: fmt.Sprint(i),
-			Payload: json.RawMessage(p)}); err != nil {
+		for _, typ := range []string{"captain.submit", "captain.adopt"} {
+			key := fmt.Sprint(typ, i)
+			if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: typ, DedupKey: key,
+				Payload: json.RawMessage(p)}); err != nil {
+				t.Fatal(err)
+			}
+			for _, st := range []string{"pending", "claimed", "dead", "done"} {
+				exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, st, key)
+				check(st+" "+typ+" "+p, i < 2 || st == "done")
+			}
+		}
+	}
+}
+
+// MoveRepoWork moves a repo's open lanes and its queued and dead submits and
+// adoptions into a workspace, by path prefix, and leaves closed lanes, other
+// repos and handled events alone.
+func TestMoveRepoWork(t *testing.T) {
+	s := open(t)
+	for _, l := range []struct{ id, repo, state string }{{"open", "/r", "running"}, {"follow", "/r", "following"},
+		{"shut", "/r", "closed"}, {"other", "/rr", "running"}, {"moved", "/r", "queued"}} {
+		if err := InsertLane(s.DB, &Lane{ID: l.id, Pack: "dev", Title: "t", Task: "do", Repo: l.repo, BaseBranch: "main",
+			Branch: "ak/" + l.id, WorktreeState: "none", State: l.state, WorkspaceID: map[bool]int64{true: 3}[l.id == "moved"]}); err != nil {
 			t.Fatal(err)
 		}
-		for _, st := range []string{"pending", "claimed", "dead", "done"} {
-			exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, st, fmt.Sprint(i))
-			check(st+" submit "+p, i < 2 || st == "done")
+	}
+	for i, e := range []struct{ typ, repo, status string }{{"captain.submit", "/r/sub", "pending"},
+		{"captain.adopt", "/r", "dead"}, {"captain.submit", "/r", "done"}, {"captain.submit", "/rr", "pending"},
+		{"captain.answer", "/r", "pending"}} {
+		if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: e.typ, DedupKey: fmt.Sprint(i),
+			Payload: map[string]string{"repo": e.repo}}); err != nil {
+			t.Fatal(err)
 		}
+		if _, err := s.DB.Exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, e.status, fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lanes, submits, err := MoveRepoWork(s.DB, 3, "/r/")
+	if err != nil || lanes != 2 || submits != 2 {
+		t.Fatalf("moved %d lanes, %d submits, %v; want 2, 2", lanes, submits, err)
+	}
+	got := map[string]int64{}
+	all, _ := ListLanes(s.DB, "")
+	for _, l := range all {
+		got[l.ID] = l.WorkspaceID
+	}
+	if want := map[string]int64{"open": 3, "follow": 3, "shut": 0, "other": 0, "moved": 3}; !reflect.DeepEqual(got, want) {
+		t.Errorf("lane workspaces %v, want %v", got, want)
+	}
+	rows, err := s.DB.Query(`SELECT dedup_key, COALESCE(json_extract(payload, '$.workspace_id'), 0) FROM events ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var evs []string
+	for rows.Next() {
+		var k string
+		var ws int64
+		rows.Scan(&k, &ws)
+		evs = append(evs, fmt.Sprint(k, ":", ws))
+	}
+	if fmt.Sprint(evs) != "[0:3 1:3 2:0 3:0 4:0]" {
+		t.Errorf("event workspaces %v", evs)
 	}
 }
 

@@ -37,6 +37,7 @@ bin/ak repo list
 bin/ak repo remove web
 bin/ak workspace add mai -dirs ~/src -account github.com=octo   # repos under ~/src are homed in mai
 bin/ak workspace list
+bin/ak workspace adopt mai          # home repos under mai's dirs there, with their open lanes
 ```
 
 `ak session-context` is the plugin's SessionStart hook: it prints the routing rule and your notes as Claude Code hook output, plus a `systemMessage` line that tells you whether the session is a captain or a full session. `ak session-context prompt` and `ak session-context compact` are its Copilot CLI hooks on `userPromptSubmitted` and `preCompact`. The first prints the same text as Copilot hook output once per session, and the second makes the next prompt print it again, with a kernel snapshot. After a compaction (SessionStart's source `compact`) the context also holds that snapshot: the Your call items and the lanes underway, plus the attention cursor and the watch command in a captain session. `ak session-context pre-compact` is the plugin's PreCompact hook. In a captain session it prints plain text that tells Claude Code's summary what to keep and what to drop. In a full session it prints nothing.

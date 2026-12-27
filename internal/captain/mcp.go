@@ -44,6 +44,7 @@ type RepoTask struct {
 	Title        string              `json:"title,omitempty" jsonschema:"lane title; default is the task's first line. The worker writes the PR title"`
 	Kind         string              `json:"kind,omitempty" jsonschema:"dev (default) to change the code; report to answer a question or investigate, with findings and no commit, push or PR"`
 	Base         string              `json:"base,omitempty" jsonschema:"base branch; default is the registered repo's base, else origin's default branch"`
+	Workspace    string              `json:"workspace,omitempty" jsonschema:"the workspace the lane goes in (list_workspaces), or default. Default: the one the repo is homed in, else default"`
 	// Delivery is checked by Service.Submit, which refuses anything else.
 	Delivery              string   `json:"delivery,omitempty" jsonschema:"dev lanes only; how the finished branch is delivered: pr (default) pushes it and opens a PR; push pushes it with no PR; local pushes nothing and leaves the branch in the repo for the user to merge; no-mistakes pushes it to the repo's no-mistakes gate, whose pipeline reviews, tests, pushes and opens the PR (the repo must be set up with no-mistakes init); a registered repo may allow only one, and then it's the default"`
 	Checks                []string `json:"checks,omitempty" jsonschema:"dev lanes only; shell commands that must pass in the lane's worktree before delivery, in order (such as \"make test\"); default: the repo's saved checks, else detected ones"`
@@ -344,7 +345,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 				Delivery: in.Delivery, Checks: in.Checks, NoChecks: in.SkipChecks, Review: in.Review, Harness: in.Harness, PR: pr,
 				Follow: in.Follow, Model: in.Model, ReviewHarness: in.ReviewHarness, ReviewModel: in.ReviewModel,
 				ReasoningEffort: in.ReasoningEffort, ReviewReasoningEffort: in.ReviewReasoningEffort,
-				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds}))
+				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds, Workspace: in.Workspace}))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "repo_checks", Annotations: change,
 		Description: "Show or change a repo's checks, docs-only skip, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. pr_review on (the default) starts a factory-reviewer review lane on each new head of a followed PR. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},

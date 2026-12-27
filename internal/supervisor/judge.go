@@ -272,7 +272,7 @@ func (sv *Supervisor) prepareJudge(d decision, after string) (*judgeStart, error
 	j := &store.Lane{ID: id, Pack: lane.KindJudge, Title: clipLine(fmt.Sprintf("judge %s: %s", d.p.Class, d.l.Title), 72),
 		Task: judgePrompt(spec, in), Repo: d.l.Repo, WorktreeState: "none", Delivery: devlane.DeliverNone,
 		CreatedAt: sv.now(), JudgeOf: d.l.ID, Harness: harness, Model: spec.Model,
-		ModelSource: store.SourceDefault, EffortSource: store.SourceDefault}
+		ModelSource: store.SourceDefault, EffortSource: store.SourceDefault, WorkspaceID: d.l.WorkspaceID}
 	if cfg.ModelFromRepo(d.p.Class, tier) {
 		j.ModelSource = store.SourceRepo
 	}

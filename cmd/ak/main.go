@@ -58,7 +58,7 @@ Captain:
   submit -repo DIR [-base B] [-deliver pr|push|local|no-mistakes] [-check CMD]...
          [-harness H] [-model ID] [-effort LEVEL]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
-         [-no-checks] [-review|-no-review] [-follow on|off] TASK...
+         [-no-checks] [-review|-no-review] [-follow on|off] [-workspace W] TASK...
                             queue a coding task (TASK "-" reads stdin); -check
                             sets the commands that must pass before delivery,
                             -review adds a review by a fresh worker, -follow
@@ -161,7 +161,7 @@ Captain:
                             change one lane's checks or review
   repo list|add|remove [flags] [NAME]
                             the repos submit -repo can name; ak repo -h says more
-  workspace list|show|add|set [flags] [NAME]
+  workspace list|show|add|set|adopt [flags] [NAME]
                             workspaces and the checkout dirs their repos live
                             in; ak workspace -h says more
   memory list|add|confirm|forget|revise [flags] [args]
@@ -773,6 +773,7 @@ func submit(args []string) error {
 	reviewEffort := fs.String("review-effort", "", "reviewer reasoning effort (default: repo, then AK_REVIEW_REASONING_EFFORT, then harness effort environment)")
 	pr := fs.String("pr", "", "report lanes: a PR on the repo's origin to review, by number or URL; the kernel fetches its head and context for the worker")
 	follow := fs.String("follow", "", "pr delivery: on or off, whether the kernel follows the PR until it merges (default: the repo's setting, else on)")
+	workspace := fs.String("workspace", "", "the workspace the lane goes in (ak workspace list), or default (default: the one the repo is homed in, else default)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for the supervisor to accept it")
 	fs.Parse(args)
 	task := strings.Join(fs.Args(), " ")
@@ -816,7 +817,7 @@ func submit(args []string) error {
 	cmd := supervisor.Command{Title: *title, Task: task, Repo: *repo, Base: *base, Kind: *kind, Delivery: *deliver,
 		Checks: checks, NoChecks: *noChecks, Review: rv, Harness: *harness, PR: n, Follow: *follow,
 		Model: *model, ReviewHarness: *reviewHarness, ReviewModel: *reviewModel,
-		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort}
+		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort, Workspace: *workspace}
 	gh := envOr("AK_GH", "gh")
 	if err := supervisor.CheckAccount(s.DB, gh, cmd); err != nil {
 		return err
@@ -2032,12 +2033,16 @@ const workspaceUsage = `usage: ak workspace COMMAND [flags] [NAME]
                             add a workspace, rooted at AK_HOME/workspaces/NAME
   set NAME [the add flags]  change a workspace's settings; -dirs replaces its
                             dirs, -account HOST=none drops a host
+  adopt NAME                home every registered repo under the workspace's
+                            dirs in it, with its open lanes and queued
+                            submits; no files move
 
 -dirs are absolute checkout dirs, such as ~/src. ak repo add homes a repo under
 one in the workspace, and ak repo add -origin -workspace NAME clones under the
 first. Dirs of two workspaces never overlap. -account names the gh login for the
-workspace's GitHub work on HOST. Lanes don't use accounts, defaults or -max-live
-yet.
+workspace's GitHub work on HOST. ak submit puts a lane in the workspace its repo
+is homed in, or the one -workspace names. Lanes don't use accounts, defaults or
+-max-live yet.
 `
 
 func workspaceCmd(args []string) error {
@@ -2051,7 +2056,7 @@ func workspaceCmd(args []string) error {
 		return nil
 	}
 	var name string
-	if (sub == "add" || sub == "set" || sub == "show") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if (sub == "add" || sub == "set" || sub == "show" || sub == "adopt") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		name, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet("workspace "+sub, flag.ExitOnError)
@@ -2114,6 +2119,8 @@ func workspaceCmd(args []string) error {
 		out, err = svc.AddWorkspace(ch)
 	case sub == "set" && fs.NArg() == 0 && name != "":
 		out, err = svc.SetWorkspace(ch)
+	case sub == "adopt" && fs.NArg() == 0 && name != "":
+		out, err = svc.AdoptWorkspace(name)
 	default:
 		fmt.Fprint(os.Stderr, workspaceUsage)
 		return fmt.Errorf("bad ak workspace command: %s", strings.Join(append([]string{sub, name}, args...), " "))

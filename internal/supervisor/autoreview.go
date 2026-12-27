@@ -156,7 +156,8 @@ func (sv *Supervisor) prReview(ev *store.Event) (outcome, error) {
 		Task: prReviewTask(l.PRURL, n, head, first), Repo: l.Repo, BaseBranch: l.BaseBranch, Branch: "ak/" + id,
 		Worktree: filepath.Join(sv.cfg.Home, "worktrees", id), WorktreeState: "none", Delivery: devlane.DeliverNone,
 		CreatedAt: sv.now(), OriginURL: l.OriginURL, PushURL: l.PushURL, Harness: c.Harness, Model: c.Model,
-		ReasoningEffort: c.ReasoningEffort, PR: n, StartAt: head, PRReviewOf: l.ID}
+		ReasoningEffort: c.ReasoningEffort, PR: n, StartAt: head, PRReviewOf: l.ID,
+		WorkspaceID: l.WorkspaceID}
 	result := fmt.Sprintf("PR review of %s started in lane %s", short(head), id)
 	if len(older) > 0 {
 		result += fmt.Sprintf("; %d review(s) of older heads closed", len(older))

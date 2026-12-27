@@ -24,6 +24,9 @@ func Adopt(s *store.Store, now int64, c Command) (string, int64, error) {
 	if err := ApplyRegistry(s.DB, &c); err != nil {
 		return "", 0, err
 	}
+	if err := ResolveWorkspace(s.DB, &c); err != nil {
+		return "", 0, err
+	}
 	if err := oldLeader(s, c); err != nil {
 		return "", 0, err
 	}
@@ -55,6 +58,9 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	}
 	if err := sv.cfg.CheckAccount(sv.S.DB, c); err != nil {
 		return outcome{}, err
+	}
+	if err := laneWorkspace(sv.S.DB, c.WorkspaceID); err != nil {
+		return outcome{}, reject("%v", err)
 	}
 	root, err := devlane.RepoRoot(c.Repo)
 	if err != nil {
@@ -143,7 +149,7 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		Worktree: worktree, StartAt: pr.HeadRefOid,
 		OriginURL: fetch, PushURL: push, CreatedAt: sv.now(), Harness: c.Harness,
 		Model: c.Model, ReasoningEffort: c.ReasoningEffort, ModelSource: c.ModelSource, EffortSource: c.EffortSource,
-		FollowSeen: (devlane.FollowSeen{Adopted: true}).Encode()}
+		FollowSeen: (devlane.FollowSeen{Adopted: true}).Encode(), WorkspaceID: c.WorkspaceID}
 	created, err := devlane.AdoptWorktree(ctx, root, l.Worktree, l.Branch, l.BaseBranch, pr.HeadRefOid)
 	if err != nil {
 		return outcome{}, err
@@ -174,8 +180,12 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	if size.Lines > size.Limit {
 		l.SizeGate.Allowed, sizeResult = size.Lines, "allowed as adopted"
 	}
-	return outcome{fmt.Sprintf("lane %s follows %s on its own branch %s. Its description is the accepted intent",
-		l.ID, l.PRURL, l.Branch), func(tx *sql.Tx) error {
+	where, err := workspaceNote(sv.S.DB, l.WorkspaceID)
+	if err != nil {
+		return outcome{}, err
+	}
+	return outcome{fmt.Sprintf("lane %s%s follows %s on its own branch %s. Its description is the accepted intent",
+		l.ID, where, l.PRURL, l.Branch), func(tx *sql.Tx) error {
 		if err := store.InsertLane(tx, l); err != nil {
 			return err
 		}

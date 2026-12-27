@@ -100,6 +100,16 @@ type Command struct {
 	// AtMove is store.LastMove for the lane when the page rendered. The
 	// supervisor rejects a command for a lane that moved since.
 	AtMove int64 `json:"at_move,omitempty"`
+	// Workspace names the workspace a new lane goes in (ak workspace list),
+	// or default, over the repo's home. SessionWorkspace is the workspace of
+	// the captain session that submits, 0 for none, and comes after the
+	// repo's home. Submit and Adopt resolve them into WorkspaceID, so neither
+	// travels.
+	Workspace        string `json:"-"`
+	SessionWorkspace int64  `json:"-"`
+	// WorkspaceID is the new lane's workspace, 0 for default, resolved once
+	// at submit, so a queued submit keeps it when its repo moves.
+	WorkspaceID int64 `json:"workspace_id,omitempty"`
 }
 
 // SourceDash is the event source of the dashboard's guarded commands.
@@ -262,6 +272,10 @@ func oldLeader(s *store.Store, c Command) error {
 	case !l.Follow && c.Follow == devlane.FollowOn:
 		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which can't follow a PR; "+
 			"ask the user before restarting it with this ak, then try again", l.PID)
+	case !l.Workspaces && c.WorkspaceID != 0:
+		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which ignores workspaces "+
+			"and would put this lane in workspace %s; ask the user before restarting it with this ak, then try again",
+			l.PID, store.DefaultWorkspace)
 	}
 	return nil
 }
@@ -335,6 +349,9 @@ func SubmitRecord(s *store.Store, now int64, gh string, c Command, record func(q
 			"such as an environment variable")
 	}
 	if err := ApplyRegistry(s.DB, &c); err != nil {
+		return "", 0, err
+	}
+	if err := ResolveWorkspace(s.DB, &c); err != nil {
 		return "", 0, err
 	}
 	defaults, err := submissionDefaults(s.DB)
@@ -1085,6 +1102,9 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if err := submitChecks(&c, kind); err != nil {
 		return outcome{}, reject("%v", err)
 	}
+	if err := laneWorkspace(sv.S.DB, c.WorkspaceID); err != nil {
+		return outcome{}, reject("%v", err)
+	}
 	// Again here too, for a client from before the account check. One that
 	// got no answer about the account is tried again, not refused.
 	if err := sv.cfg.CheckAccount(sv.S.DB, c); errors.Is(err, devlane.ErrAccountUnchecked) {
@@ -1144,7 +1164,7 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, HandoffURL: handoff, Harness: c.Harness, PR: c.PR,
 		Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
-		ModelSource: c.ModelSource, EffortSource: c.EffortSource,
+		ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID,
 		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
 	if kind == lane.KindDev && delivery == devlane.DeliverPR {
 		return sv.commandIO(ev, func(ctx context.Context) (outcome, error) {
@@ -1185,7 +1205,11 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 	if url := devlane.DecodeFollowSeen(l.FollowSeen).BasePRURL; notice == "" && url != "" {
 		notice = ". Base PR " + url + " is already followed"
 	}
-	return outcome{"queued lane " + l.ID + notice + warning, func(tx *sql.Tx) error {
+	where, err := workspaceNote(sv.S.DB, l.WorkspaceID)
+	if err != nil {
+		return outcome{}, err
+	}
+	return outcome{"queued lane " + l.ID + where + notice + warning, func(tx *sql.Tx) error {
 		if err := store.InsertLane(tx, l); err != nil {
 			return err
 		}
