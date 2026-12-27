@@ -225,7 +225,7 @@ var was = first.value;
 first.focus();
 await press("ArrowDown");
 var now = form("l3").querySelector("input[type=radio]:checked");
-var more = Array.from(document.querySelectorAll("article.key details.more"));
+var more = Array.from(document.querySelectorAll("article.key .after > details.more"));
 done({ was: was, now: now.value, focused: document.activeElement === now,
   rec: first.closest("label").textContent,
   folded: more.length > 0 && more.every(function (d) { return !d.open && !d.querySelector("p").checkVisibility(); }) });

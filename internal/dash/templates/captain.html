@@ -54,8 +54,8 @@
 <p class="ctx">{{with .Repo}}{{.}} · {{end}}{{if .PR}}<a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else}}no PR yet{{end}}{{with .Reach}} · {{.}}{{end}}</p>
 {{- if eq .Deck "tell"}}{{with .Last}}<blockquote class="untrusted note" data-who="the worker's last note">{{vis .Note}}</blockquote>{{end}}
 {{- else if and (eq .Kind "question") (eq .Question.Who "worker")}}
-<blockquote class="untrusted ask" data-who="Worker on {{.Title}}">{{vis .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{vis $o.Label.Quote}}</span></li>{{end}}</ol>{{end}}</blockquote>
-{{- with .WorkerRec.Quote}}<blockquote class="untrusted" data-who="worker's recommendation, not an option">{{vis .}}</blockquote>{{end}}
+<blockquote class="untrusted prose ask" data-who="Worker on {{.Title}}">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span></li>{{end}}</ol>{{end}}</blockquote>
+{{- with .WorkerRec.Quote}}<blockquote class="untrusted prose" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
 {{- else}}{{template "quote" .Question}}
 {{- range $i, $o := .Options}}{{if $o.Label.Quote}}<blockquote class="untrusted" data-who="option {{inc $i}}, {{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{end}}{{end}}
 {{- if .Facts}}<ul class="facts">{{range .Facts}}<li>{{if .Holds}}<span class="ok">✓</span>{{else}}<span class="no">✗</span>{{end}}<span>{{.Value}}</span></li>{{end}}</ul>{{end}}

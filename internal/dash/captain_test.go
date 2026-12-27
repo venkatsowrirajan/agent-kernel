@@ -128,6 +128,10 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 		i := strings.Index(rest, esc)
 		t.Errorf("hostile text outside a quote: %s", rest[max(0, i-300):i+len(esc)])
 	}
+	// A worker's question is laid out as prose, as on Decisions.
+	if !strings.Contains(main, `<blockquote class="untrusted prose ask" data-who="Worker on `) {
+		t.Error("the worker's question isn't rendered through the prose template")
+	}
 	// The question's options are quoted above, and its choices only number them.
 	if !strings.Contains(main, `<span>Option 2</span>`) {
 		t.Error("the question's choices don't number its quoted options")
@@ -328,5 +332,21 @@ func TestCaptainBeforeFirstRead(t *testing.T) {
 	page := r.page("/captain")
 	if !strings.Contains(page, "Reading ak.db.") || strings.Contains(page, `class="queue"`) {
 		t.Errorf("before the first read:\n%s", page)
+	}
+}
+
+// A recommended choice is labelled by who recommended it: the judge's pick
+// or the kernel rule's pick.
+func TestNeedsCardPickNames(t *testing.T) {
+	for _, c := range []struct{ by, want string }{{RecJudge, "judge's pick"}, {RecKernel, "kernel rule's pick"}} {
+		card := Card{Decision: Decision{Key: "question:1", Kind: supervisor.AttnQuestion, Lane: "l1", Rec: 1, RecBy: c.by,
+			Options: []Option{{Action: Action{Kind: ActAnswer, Answer: "a"}}, {Action: Action{Kind: ActAnswer, Answer: "b"}}}}}
+		cc, ok := needsCard(card)
+		if !ok || len(cc.Choices) != 2 {
+			t.Fatalf("%s: card %v, choices %+v", c.by, ok, cc.Choices)
+		}
+		if got := cc.Choices[1]; got.By != c.want || !got.Checked || cc.Choices[0].By != "" {
+			t.Errorf("%s: choices %+v, want option 2 checked as %q", c.by, cc.Choices, c.want)
+		}
 	}
 }

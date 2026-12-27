@@ -249,10 +249,12 @@ func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any
 			fail(err)
 		}
 	}
+	// kb.mu covers the navigate call too: a press shares dt's reader.
 	kb.mu.Lock()
 	kb.dt, kb.session = dt, session
+	_, err = dt.call(session, "Page.navigate", map[string]any{"url": "http://" + ln.Addr().String() + v.path})
 	kb.mu.Unlock()
-	if _, err := dt.call(session, "Page.navigate", map[string]any{"url": "http://" + ln.Addr().String() + v.path}); err != nil {
+	if err != nil {
 		fail(err)
 	}
 	var res map[string]any

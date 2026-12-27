@@ -200,8 +200,10 @@ func needsCard(c Card) (CapCard, bool) {
 	for _, p := range f.Picks {
 		ch := Choice{N: p.N, Label: p.Label}
 		switch {
+		case c.Recommended(p.N-1) && c.RecBy == RecJudge:
+			ch.By = "judge's pick"
 		case c.Recommended(p.N - 1):
-			ch.By = c.RecSource() + "'s pick"
+			ch.By = "kernel rule's pick"
 		case c.WorkerPick() == p.N:
 			ch.By = "worker's pick"
 		}
