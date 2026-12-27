@@ -46,3 +46,5 @@
 .brief h2:focus { outline: none; }
 .brief h3 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .brief li:first-child { border-top: 0; }
+.awaybox .btn.primary, .brief .btn.primary { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); }
+.awaybox .btn.primary:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }

@@ -51,8 +51,9 @@
         f.elements.back.value = form.back;
         var el = form.focus && f.elements[form.focus];
         if (el && document.activeElement !== el) {
+          var start = form.start, end = form.end; // focusing records the caret anew
           el.focus();
-          if (form.focus === "words") el.setSelectionRange(form.start, form.end);
+          if (form.focus === "words") el.setSelectionRange(start, end);
         }
       }
     }
