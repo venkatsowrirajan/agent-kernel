@@ -476,16 +476,13 @@ func (sv *Supervisor) workspaceSlots(queued []store.Lane) (workspaceSlots, error
 	if err != nil {
 		return nil, err
 	}
-	var slots workspaceSlots
+	slots := workspaceSlots{}
 	for i := range ws {
 		if ws[i].MaxLive > 0 && ws[i].Status == "active" {
-			if slots == nil {
-				slots = workspaceSlots{}
-			}
 			slots[ws[i].ID] = &workspaceSlot{name: ws[i].Name, max: ws[i].MaxLive}
 		}
 	}
-	if slots == nil {
+	if len(slots) == 0 {
 		return nil, nil
 	}
 	live, err := store.UnendedRunsByWorkspace(sv.S.DB)

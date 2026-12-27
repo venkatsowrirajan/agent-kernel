@@ -321,8 +321,8 @@ type Run struct {
 	// Model and Effort are what the kernel passed to the harness at launch,
 	// "" when it passed none and the harness picks. ModelSource and
 	// EffortSource name the layer each came from: SourceLane, SourceRepo,
-	// SourceWorkspace, SourceEnv or SourceDefault. All four are '' on runs from before they
-	// were recorded. Set at insert.
+	// SourceWorkspace, SourceEnv or SourceDefault. All four are '' on runs
+	// from before they were recorded. Set at insert.
 	Model        string
 	Effort       string
 	ModelSource  string
