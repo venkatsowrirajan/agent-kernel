@@ -71,6 +71,7 @@ func TestModeInBrowser(t *testing.T) {
 	t.Run("away keeps the words", modeAwayWords)
 	t.Run("a refetch keeps the form", modeFormSurvives)
 	t.Run("leaving the form stops its focus", modeFormLeft)
+	t.Run("a refetch doesn't scroll to the form", modeNoScroll)
 	t.Run("a refusal keeps the form", modeRefusal)
 	t.Run("empty words while away are refused", modeEmptyWords)
 	t.Run("back shows the brief", modeBack)
@@ -180,6 +181,30 @@ done({ msg: modeMsg(), open: !awayForm().hidden, posts: modePosts });
 	}
 	if p := r.presence(); p.Mode != store.Away || !strings.HasPrefix(p.Instructions, "Retry a lane once") {
 		t.Errorf("presence: %+v", p)
+	}
+}
+
+// While the words box keeps focus, a refetch puts focus back without
+// scrolling the page back up to the form.
+func modeNoScroll(t *testing.T) {
+	_, res := modeVisit(t, nil, visit{width: 390, height: 400, drive: `
+await until(function () { return !seg("away").disabled; }, 5000);
+seg("away").click();
+var ta = awayForm().elements.words;
+ta.value = "Hold everything.";
+ta.dispatchEvent(new Event("input", { bubbles: true }));
+window.scrollTo(0, document.documentElement.scrollHeight);
+await wait(50);
+var y = window.scrollY, had = document.activeElement === ta;
+var sw = swapped();
+await step("bump");
+await sw;
+await wait(50);
+var now = awayForm().elements.words;
+done({ y: y, after: window.scrollY, had: had, focused: document.activeElement === now });
+`})
+	if res["had"] != true || res["focused"] != true || res["y"].(float64) < 200 || res["after"] != res["y"] {
+		t.Errorf("a refetch moved the page: %v", res)
 	}
 }
 
