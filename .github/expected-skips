@@ -19,6 +19,8 @@ internal/dash TestMemoryScriptRescuesEveryDraft
 internal/dash TestPagesInBrowser
 internal/dash TestDotInBrowser
 internal/dash TestDotRuleInBrowser
+internal/dash TestLanesInBrowser
+internal/dash TestLandedInBrowser
 
 # Writes the dashboard's screenshots for a PR; skips unless AK_DASH_SHOTS is set.
 internal/dash TestScreenshots
