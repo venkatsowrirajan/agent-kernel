@@ -448,3 +448,61 @@ func TestSnapshotMemoryBudget(t *testing.T) {
 		t.Fatalf("format:\n%s", out)
 	}
 }
+
+// Workspace notes and a workspace over budget name their workspace. The same
+// text in two workspaces isn't a duplicate, and a repo filter keeps only the
+// notes of the workspace the repo is homed in.
+func TestSnapshotWorkspaceMemory(t *testing.T) {
+	s := fixture(t)
+	var ids []int64
+	for _, name := range []string{"mai", "oss"} {
+		w := &store.Workspace{Name: name, CreatedAt: 1}
+		if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, w.ID)
+		if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "Same note.",
+			Source: memory.FromWorker, LaneID: "l-" + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Workspace, WorkspaceID: ids[0],
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes",
+		WorkspaceID: ids[0]}); err != nil {
+		t.Fatal(err)
+	}
+	find := func(o Options) (notes []Item, budget []Item) {
+		t.Helper()
+		b, err := Snapshot(s, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range b.YourCall {
+			switch {
+			case it.Kind == "memory" && it.Workspace != "":
+				notes = append(notes, it)
+			case it.Kind == "memory_budget" && it.Workspace != "":
+				budget = append(budget, it)
+			}
+		}
+		return notes, budget
+	}
+	notes, budget := find(Options{Now: clock})
+	if len(notes) != 2 || len(notes[0].DuplicateOf)+len(notes[1].DuplicateOf) != 0 || len(budget) != 1 ||
+		budget[0].Workspace != "mai" || budget[0].Repo != "" {
+		t.Fatalf("notes %+v, budget %+v", notes, budget)
+	}
+	notes, budget = find(Options{Now: clock, Repo: "/repo/notes"})
+	if len(notes) != 1 || notes[0].Workspace != "mai" || len(budget) != 1 {
+		t.Fatalf("filtered: notes %+v, budget %+v", notes, budget)
+	}
+	b, _ := Snapshot(s, Options{Now: clock})
+	if out := Format(b); !strings.Contains(out, " workspace mai Memory over budget [memory_budget]") {
+		t.Fatalf("format:\n%s", out)
+	}
+}

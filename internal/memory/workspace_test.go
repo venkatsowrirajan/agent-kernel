@@ -170,3 +170,59 @@ func TestWorkspaceBudgetsAndCurate(t *testing.T) {
 		t.Fatal("an archived workspace's note aged, or an active one's didn't")
 	}
 }
+
+// A forgotten workspace note restores into its own workspace, and not into
+// one that's no longer active.
+func TestWorkspaceRestore(t *testing.T) {
+	s := open(t)
+	mai := workspace(t, s, "mai")
+	m := add(t, s, 100, Note{Scope: Workspace, WorkspaceID: mai, Text: "Use the work account."}).Note
+	if _, err := Forget(s.DB, 110, []int64{m.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Restore(s.DB, 120, m.ID)
+	if err != nil || r.Note.Scope != Workspace || r.Note.WorkspaceID != mai {
+		t.Fatalf("restored %+v %v", r.Note, err)
+	}
+	if set := load(t, s, "", mai); len(set.Shared) != 1 || set.Shared[0].ID != r.Note.ID {
+		t.Fatalf("mai notes %+v", set.Shared)
+	}
+	if _, err := Forget(s.DB, 130, []int64{r.Note.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE workspaces SET status = 'archived' WHERE id = ?`, mai); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Restore(s.DB, 140, r.Note.ID)
+	refused(t, err, "mai is archived")
+}
+
+// A worker's correction names only a note in its own workspace: one naming
+// another workspace's note, or a repo note, is kept without corrects.
+func TestWorkspaceCorrects(t *testing.T) {
+	s := open(t)
+	mai := workspace(t, s, "mai")
+	oss := workspace(t, s, "oss")
+	worker := func(ws int64, text string) store.Memory {
+		t.Helper()
+		m := add(t, s, 100, Note{Scope: Workspace, WorkspaceID: ws, Text: text, Source: FromWorker, LaneID: "l1"}).Note
+		if _, err := Confirm(s.DB, 100, []int64{m.ID}, ""); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	ossNote := worker(oss, "Builds use make.")
+	maiNote := worker(mai, "Builds use bazel.")
+	repoNote := learned(t, s, 100, "Builds use go.")
+	for _, wrong := range []int64{ossNote.ID, repoNote.ID} {
+		r := add(t, s, 110, Note{Scope: Workspace, WorkspaceID: mai, Text: fmt.Sprintf("Not that, #%d.", wrong),
+			Source: FromWorker, LaneID: "l2", Corrects: wrong})
+		if r.Note.Corrects != 0 {
+			t.Fatalf("a mai note corrects #%d", wrong)
+		}
+	}
+	if r := add(t, s, 110, Note{Scope: Workspace, WorkspaceID: mai, Text: "Builds use bazel 7.", Source: FromWorker,
+		LaneID: "l2", Corrects: maiNote.ID}); r.Note.Corrects != maiNote.ID {
+		t.Fatalf("mai correction %+v", r.Note)
+	}
+}

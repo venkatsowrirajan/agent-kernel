@@ -18,7 +18,11 @@ func Format(b *Report) string {
 			out.WriteString("  None.\n")
 		}
 		for _, it := range section.items {
-			fmt.Fprintf(&out, "  %s %s %s [%s]", it.Lane, it.Repo, oneLine(it.Title), it.Kind)
+			where := it.Repo
+			if it.Workspace != "" {
+				where = "workspace " + it.Workspace
+			}
+			fmt.Fprintf(&out, "  %s %s %s [%s]", it.Lane, where, oneLine(it.Title), it.Kind)
 			if it.State != "" {
 				fmt.Fprintf(&out, " %s", it.State)
 			}

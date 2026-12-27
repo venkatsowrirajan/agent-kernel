@@ -14,6 +14,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
@@ -186,7 +187,7 @@ func TestMemoryTabRenders(t *testing.T) {
 		t.Errorf("a fresh repo note's tone: %v", tone)
 	}
 	// The Decisions card for a worker's note carries the same guard.
-	if d := noteCard(*m.note(worker.ID)); d.NoteHash != hashOf(t, body, worker.ID) {
+	if d := noteCard(*m.note(worker.ID), ""); d.NoteHash != hashOf(t, body, worker.ID) {
 		t.Errorf("the Decisions card's hash %s differs from the Memory tab's", d.NoteHash)
 	}
 
@@ -540,5 +541,18 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace mai" || n.Groups[0].Budget != "76 of 4000 bytes" ||
 		n.Groups[0].Notes[0].Scope != "workspace mai" {
 		t.Fatalf("groups %+v", n.Groups)
+	}
+}
+
+// A workspace's memory_budget card and a worker's workspace note name the
+// workspace, not the user's notes or an empty repo.
+func TestWorkspaceMemoryCards(t *testing.T) {
+	c := Card{Decision: Decision{Kind: supervisor.AttnMemory, MemoryWorkspace: "mai"}}
+	if got := c.Title(); got != "Workspace mai" {
+		t.Fatalf("title %q", got)
+	}
+	d := noteCard(store.Memory{ID: 3, Scope: memory.Workspace, WorkspaceID: 1, Text: "x", Status: memory.Unreviewed}, "mai")
+	if !strings.Contains(d.Question.Kernel, "saved this note for workspace mai.") {
+		t.Fatalf("note card %q", d.Question.Kernel)
 	}
 }

@@ -36,8 +36,11 @@ type Report struct {
 }
 
 type Item struct {
-	Lane           string   `json:"lane"`
-	Repo           string   `json:"repo"`
+	Lane string `json:"lane"`
+	Repo string `json:"repo"`
+	// Workspace names the workspace a workspace note or memory_budget item
+	// is about. Its Repo is "".
+	Workspace      string   `json:"workspace,omitempty"`
 	Title          string   `json:"title"`
 	PRURL          string   `json:"pr_url,omitempty"`
 	RepoURL        string   `json:"repo_url,omitempty"`
@@ -128,6 +131,16 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		Underway: []Item{}, Next: []Item{}}
 	err := s.Read(func(q store.Q) error {
 		repoPaths := map[string]bool{}
+		// scope is the workspace notes a repo filter keeps: those of the
+		// workspaces the repo is homed in or its lanes run in.
+		scope := memoryScope{names: map[int64]string{}, keep: map[int64]bool{}}
+		wss, err := store.ListWorkspaces(q)
+		if err != nil {
+			return err
+		}
+		for _, w := range wss {
+			scope.names[w.ID] = w.Name
+		}
 		if o.Repo != "" {
 			repos, err := store.ListRepos(q)
 			if err != nil {
@@ -142,6 +155,7 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 			for _, r := range repos {
 				if repoKey(&store.Lane{Repo: r.Path, OriginURL: r.Origin}) == o.Repo {
 					repoPaths[r.Path] = true
+					scope.keep[r.WorkspaceID] = true
 				}
 			}
 		}
@@ -163,15 +177,16 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 				todoRepo = repoKey(l)
 			}
 			byID[l.ID] = l
+			scope.keep[l.WorkspaceID] = true
 			selected = append(selected, *v)
 			if ready[l.ID], err = projectLane(q, b, v, views); err != nil {
 				return err
 			}
 		}
-		if err := projectCalls(q, b, selected, ready, o.Repo); err != nil {
+		if err := projectCalls(q, b, selected, ready, o.Repo, scope); err != nil {
 			return err
 		}
-		if err := projectMemory(q, b, byID, o.Repo); err != nil {
+		if err := projectMemory(q, b, byID, o.Repo, scope); err != nil {
 			return err
 		}
 		if err := projectLanded(q, b, byID); err != nil {

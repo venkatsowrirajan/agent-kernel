@@ -9,25 +9,51 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo string) error {
+// memoryScope is what a repo filter keeps of workspace notes, and the
+// workspaces' names.
+type memoryScope struct {
+	names map[int64]string
+	keep  map[int64]bool // workspaces the filtered repo is homed in or its lanes run in
+}
+
+// keeps says whether a repo filter on repo keeps a note or memory_budget item
+// of this scope: the user's, that repo's, or a kept workspace's.
+func (s memoryScope) keeps(scope, noteRepo, repo string, ws int64) bool {
+	switch scope {
+	case memory.User:
+		return true
+	case memory.Workspace:
+		return ws != 0 && s.keep[ws]
+	}
+	return noteRepo == repo
+}
+
+func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo string, scope memoryScope) error {
 	notes, err := store.ListMemory(q, store.MemoryFilter{Statuses: []string{memory.Active, memory.Unreviewed}})
 	if err != nil {
 		return err
 	}
 	// Use the memory subsystem's exact normalization, not model guesses about
 	// similar meanings. Active notes participate in duplicate detection too.
-	type key struct{ scope, repo, norm string }
+	type key struct {
+		scope, repo, norm string
+		ws                int64
+	}
 	duplicates := map[key][]int64{}
 	noteRepos := map[string]bool{repo: true}
 	for _, l := range lanes {
 		noteRepos[repoKey(l)] = true
 	}
 	for _, m := range notes {
-		k := key{m.Scope, m.Repo, memory.Normalize(m.Text)}
+		k := key{m.Scope, m.Repo, memory.Normalize(m.Text), m.WorkspaceID}
 		duplicates[k] = append(duplicates[k], m.ID)
 	}
 	for _, m := range notes {
-		if m.Status != memory.Unreviewed || repo != "" && !noteRepos[m.Repo] {
+		if m.Status != memory.Unreviewed {
+			continue
+		}
+		if repo != "" && (m.Scope == memory.Workspace && !scope.keeps(m.Scope, m.Repo, repo, m.WorkspaceID) ||
+			m.Scope != memory.Workspace && !noteRepos[m.Repo]) {
 			continue
 		}
 		it := Item{Lane: m.LaneID, Repo: m.Repo, Title: "Unreviewed memory note",
@@ -37,7 +63,10 @@ func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo stri
 			it.Repo = m.Repo
 			it.Kind, it.Text, it.Note, it.At, it.WorkerWords = "memory", m.Text, m.ID, m.CreatedAt, true
 		}
-		for _, id := range duplicates[key{m.Scope, m.Repo, memory.Normalize(m.Text)}] {
+		if m.Scope == memory.Workspace {
+			it.Workspace = scope.names[m.WorkspaceID]
+		}
+		for _, id := range duplicates[key{m.Scope, m.Repo, memory.Normalize(m.Text), m.WorkspaceID}] {
 			if id != m.ID {
 				it.DuplicateOf = append(it.DuplicateOf, id)
 			}
