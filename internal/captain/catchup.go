@@ -906,15 +906,16 @@ func (c *Service) dashActions(since, now int64, byID map[string]*supervisor.Lane
 		case e.Status == "done" && refused:
 			bi.head, bi.quote, bi.tool = did+", refused by the kernel", why, true
 		case e.Status == "done":
-			bi.Text = did + ", done"
+			bi.head = did + ", done"
 		case e.Status == "dead":
 			bi.head, bi.quote, bi.tool = fmt.Sprintf("%s, failed (event %d)", did, e.ID), e.LastError, true
 			bi.Next = fmt.Sprintf("fix the cause, then redrive_event %d.", e.ID)
 		default:
-			bi.Text = did + ", not handled yet: it runs when a supervisor picks it up"
+			bi.head = did + ", not handled yet: it runs when a supervisor picks it up"
 		}
+		bi.Text = bi.head
 		if bi.quote != "" {
-			bi.Text = bi.head + ": " + bi.quote
+			bi.Text += ": " + bi.quote
 		}
 		out = append(out, bi)
 	}

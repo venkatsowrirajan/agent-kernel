@@ -108,6 +108,10 @@ func TestBackBriefNamesPageActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	dash(supervisor.CmdResume, "nonce-while-away-002", supervisor.Command{AtMove: 1})
+	dead := dash(supervisor.CmdCancel, "nonce-while-away-003", supervisor.Command{AtMove: 1})
+	if _, err := s.DB.Exec(`UPDATE events SET status = 'dead' WHERE id = ?`, dead); err != nil {
+		t.Fatal(err)
+	}
 	now = 220
 	back, err := c.SetMode("present", "")
 	if err != nil {
@@ -118,7 +122,8 @@ func TestBackBriefNamesPageActions(t *testing.T) {
 		t.Fatalf("no dashboard section:\n%s", back)
 	}
 	for _, w := range []string{`  lask  "Pick a port"`, `sent the worker your words "use 8080", refused by the kernel (`,
-		"| lane lask moved since you looked: it is running now", "resumed the lane, not handled yet"} {
+		"| lane lask moved since you looked: it is running now", "resumed the lane, not handled yet",
+		fmt.Sprintf("cancelled the lane, failed (event %d) (", dead), fmt.Sprintf("next: fix the cause, then redrive_event %d.", dead)} {
 		if !strings.Contains(page, w) {
 			t.Errorf("dashboard section lacks %q:\n%s", w, page)
 		}
