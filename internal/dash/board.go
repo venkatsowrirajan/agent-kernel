@@ -77,18 +77,19 @@ type Column struct {
 }
 
 // Hello is the line under the title: how many lanes the board shows, how
-// many move without you, and how many wait on you.
+// many the kernel or a worker moves, and how many owe you their next move.
+// A lane waiting on the forge counts as neither.
 func (b *Board) Hello() string {
 	var n, moving, you int
 	for _, col := range b.Columns {
 		n += len(col.Cards)
 		for _, c := range col.Cards {
-			if c.Owe.Who == OwesKernel || c.Owe.Who == OwesWorker {
+			switch c.Owe.Who {
+			case OwesKernel, OwesWorker:
 				moving++
+			case OwesYou:
+				you++
 			}
-		}
-		if col.Key == ColBlocked {
-			you = len(col.Cards)
 		}
 	}
 	if n == 0 {
@@ -216,8 +217,13 @@ func (c LaneCard) Stage() int {
 	case lane.Running:
 		return 2
 	case lane.Parked:
-		if c.Col == ColReview { // the judge holds its question
+		switch {
+		case c.Col == ColReview: // the judge holds its question
 			return 4
+		case v.ParkedReason == lane.ReasonFollow: // the kernel stopped acting on its PR
+			return 5
+		case v.VerifyAttempts > 0:
+			return 3
 		}
 		return 2
 	case lane.Verifying:
@@ -246,9 +252,10 @@ func (c LaneCard) Stage() int {
 func (c LaneCard) Chip() string { return c.Owe.Who }
 
 // Status is the face's status line: why the lane waits on whoever the
-// chip names, or that its PR read failed.
+// chip names, or that its PR read failed. A blocked card keeps its reason,
+// since its red tone wins over the failed read's amber.
 func (c LaneCard) Status() string {
-	if c.PR != nil && c.PR.Failed {
+	if c.PR != nil && c.PR.Failed && c.Col != ColBlocked {
 		return "PR read failed " + c.PR.Age + " ago"
 	}
 	return c.Owe.Why

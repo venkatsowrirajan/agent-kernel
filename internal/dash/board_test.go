@@ -407,8 +407,9 @@ func TestCardStageToneIcon(t *testing.T) {
 // and those blocked on you, and the filter button names the filters on.
 func TestBoardHello(t *testing.T) {
 	b := board(snapOf(boardCases()), true, "", "")
-	// 14 on the board: lchk is blocked, and lck2, lrun, lque, lrev and lheld move.
-	if got := b.Hello(); got != "14 lanes, 5 of them moving. 1 needs you." {
+	// 14 on the board: lck2, lrun, lque, lrev and lheld move, and lchk,
+	// lpau, lfail, lcan, ldm, ldw and lopen owe you.
+	if got := b.Hello(); got != "14 lanes, 5 of them moving. 7 need you." {
 		t.Errorf("hello %q", got)
 	}
 	if got := (&Board{}).Hello(); got != "No lanes on the board." {
@@ -546,7 +547,7 @@ func TestLanesPage(t *testing.T) {
 	r := boardRig(t, true)
 	body := r.page("/lanes")
 	for _, want := range []string{
-		`<p class="hello">13 lanes, 4 of them moving. 2 need you.</p>`,
+		`<p class="hello">13 lanes, 4 of them moving. 6 need you.</p>`,
 		`<details class="filters aside" id="filters"><summary class="btn calm">All repos · All agents</summary>`,
 		`<a class="chip" href="?agent=" aria-current="true">All</a>`,
 		`<a class="chip" href="?repo=%2fsrc%2fyolo&amp;agent=">/src/yolo</a>`,
@@ -626,5 +627,51 @@ func TestLanesPage(t *testing.T) {
 	if body := r.page("/lanes?repo=/src/yolo&agent=copilot"); !strings.Contains(body,
 		`<summary class="btn calm">/src/yolo · copilot</summary>`) || strings.Contains(body, `id="landed"`) {
 		t.Errorf("the filtered page's button or Landed note:\n%s", body)
+	}
+}
+
+// Review follow-ups: the hello line counts every lane that owes you, a
+// blocked card keeps its reason when its PR read fails too, a lane the
+// kernel parked on its PR shows the PR stage, and a PR the kernel can't
+// link still has its name in the PR row.
+func TestCardFaceEdges(t *testing.T) {
+	ask := view("lask", lane.Parked, func(v *supervisor.LaneView) {
+		v.ParkedReason, v.Questions = lane.ReasonDecision, []store.Decision{{ID: 4}}
+	})
+	merge := view("lmr", lane.Following, nil)
+	cs := []boardCase{
+		{v: ask, items: []supervisor.AttentionItem{{Kind: supervisor.AttnQuestion, Lane: ask}}, pr: "OPEN"},
+		{v: merge, items: []supervisor.AttentionItem{{Kind: supervisor.AttnMergeReady, Lane: merge}}},
+		{v: view("lfail", lane.Failed, nil)},
+		{v: view("lfol", lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason = lane.ReasonFollow })},
+		{v: view("lstl", lane.Parked, func(v *supervisor.LaneView) { v.ParkedReason, v.VerifyAttempts = lane.ReasonStale, 2 })},
+		{v: view("lgit", lane.Done, func(v *supervisor.LaneView) {
+			v.Follow, v.WorktreeState, v.PRURL = "off", "present", "git@example.invalid:o/r/pull/7"
+		})},
+	}
+	snap := snapOf(cs)
+	snap.PRs["lask"].LastError, snap.PRs["lask"].PolledAt = "gh: 502", now-30
+	cards := map[string]LaneCard{}
+	for i := range snap.Lanes {
+		c := laneCard(snap, &snap.Lanes[i], nil, true)
+		cards[c.V.ID] = c
+	}
+	if c := cards["lask"]; c.Col != ColBlocked || c.Tone() != "red" || c.Status() != "open question" || !c.Warn() {
+		t.Errorf("a blocked lane with a failed PR read: column %s, tone %s, status %q, warn %v", c.Col, c.Tone(), c.Status(), c.Warn())
+	}
+	for id, want := range map[string]int{"lfol": 5, "lstl": 3, "lask": 2} {
+		if got := cards[id].Stage(); got != want {
+			t.Errorf("%s (parked %s): stage %d, want %d", id, cards[id].V.ParkedReason, got, want)
+		}
+	}
+	b := board(snap, true, "", "")
+	// The two parked lanes have no card here, so they fold. The other four
+	// owe you, in three columns, and none moves without you.
+	if got := b.Hello(); got != "4 lanes, 0 of them moving. 4 need you." {
+		t.Errorf("hello %q", got)
+	}
+	body := pageRig(t, snap).page("/lanes")
+	if c := laneCards(t, body)["lgit"]; !strings.Contains(c, "<dt>PR</dt><dd>PR #7, no read yet</dd>") {
+		t.Errorf("a PR the page can't link:\n%s", c)
 	}
 }
