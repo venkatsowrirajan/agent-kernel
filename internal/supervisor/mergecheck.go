@@ -94,7 +94,7 @@ func mergeCandidates(q store.Q) ([]mergeCand, error) {
 		if err != nil {
 			continue
 		}
-		v, err := HeadVerdict(q, l.Repo, n, st.Head)
+		v, err := HeadVerdict(q, &l, n, st.Head)
 		if err != nil {
 			return nil, err
 		}
