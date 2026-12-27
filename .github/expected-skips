@@ -60,6 +60,8 @@ internal/contain TestSweepAfterTopKilled
 internal/contain TestCapCannotBeRaised
 internal/contain TestMainCap
 internal/contain TestMainTopKilled
+internal/contain TestMainKeepsChildSignals
+internal/contain TestBoxPinsNamespace
 internal/devlane TestChecksProcessCap
 internal/devlane TestChecksReapBackgroundChild
 internal/devlane TestKillLeftoverContainedChecks
