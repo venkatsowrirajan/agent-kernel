@@ -29,6 +29,14 @@ const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, new
 	"what: keep every fact, citation and decision. Leave code, identifiers, SHAs, commands, file:line references, quoted text, " +
 	"command output and error output exactly as they are.\n\n"
 
+// tmpRule holds the Workspace lines on the run's private tmp dir. Claude Code's
+// dangerous-rm guard fires even when permissions are skipped and denies an rm
+// of a variable-built path after a countdown, which stalls an unattended run.
+const tmpRule = "- If TMPDIR and GOTMPDIR are set, they name a private tmp dir of this run's own, removed when the run ends. " +
+	"Make temporary dirs there (mktemp -d), not in your home, and don't remove the dir itself.\n" +
+	"- Don't rm a path built from a shell variable, like \"$TMPDIR/x\": Claude Code's guard blocks it in unattended sessions. " +
+	"Leave what's in $TMPDIR for the kernel to clean up when the run ends, and if something must be deleted, use its literal path.\n"
+
 // Brief is the prompt a worker starts with, written for the lane's kind.
 // answered carries the captain's answers to earlier questions, messages the
 // captain's messages no worker has acknowledged, mem the memory section (or
@@ -89,9 +97,8 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 - Work only inside this worktree. Investigate or answer; do not change the code for the task.
 - Your findings are the whole deliverable: the kernel stores the summary you pass to complete and shows it to the captain. Write it for a reader who will not see your session: the answer, the evidence (file:line, commands and their output), and anything you could not settle.
 - Do not commit, push or open a PR. Remove any scratch files you create, so the worktree is as you found it.
-- If TMPDIR and GOTMPDIR are set, they name a private tmp dir of this run's own, removed when the run ends. Make temporary dirs there (mktemp -d), not in your home, and don't remove the dir itself.
-
-`, l.Repo, l.Worktree, start)
+%s
+`, l.Repo, l.Worktree, start, tmpRule)
 		if l.PR > 0 && prDir != "" {
 			fmt.Fprintf(&b, `## Pull request
 
@@ -114,9 +121,8 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 - Commit your finished change on %s and leave the worktree clean (no uncommitted or untracked files).
 - Do not push, open a PR, or merge. %s
 - If the task turns out to need no change (already done, or not a real problem), commit nothing and report complete with no_change, saying why.
-- If TMPDIR and GOTMPDIR are set, they name a private tmp dir of this run's own, removed when the run ends. Make temporary dirs there (mktemp -d), not in your home, and don't remove the dir itself.
-
-`, l.Repo, l.Worktree, l.Branch, l.BaseBranch, l.Branch, afterComplete[modeOf(l)])
+%s
+`, l.Repo, l.Worktree, l.Branch, l.BaseBranch, l.Branch, afterComplete[modeOf(l)], tmpRule)
 		b.WriteString(checksBrief(checks))
 		b.WriteString(pausedNote(l))
 		if modeOf(l) == DeliverPR {
@@ -384,7 +390,7 @@ Another worker made a change for the task below. Review the change with fresh ey
 - git diff origin/%s...HEAD shows the change, and git log origin/%s..HEAD its commits.
 %s- Read the code around it, and run the tests or anything else that helps you judge it.
 - Do not commit, push or open a PR. The kernel removes this worktree when you finish.
-
+%s
 %s## How to review
 
 %s
@@ -401,7 +407,7 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `, l.ID, incarnation, strings.TrimSpace(l.Task), direction,
-		l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
+		l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, tmpRule, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
 }
 
 // skillBrief tells the worker to start with the pack skill, or is "" with

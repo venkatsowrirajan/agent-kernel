@@ -25,6 +25,8 @@ env $(env | grep -oE '^(AK_|ANTHROPIC_|CLAUDE_CONFIG_DIR)[A-Z_]*' | sed 's/^/-u 
   TMPDIR=$D GOTMPDIR=$D CGO_ENABLED=0 go test ./...
 ```
 
+Leave `$D` for the kernel to remove at run end. Claude Code's dangerous-rm guard blocks an `rm` of a path built from a shell variable even with permissions skipped, so an unattended worker that runs `rm -rf "$D/x"` stalls until the prompt times out and is denied. The worker brief says the same. If something must be deleted, use its literal path.
+
 CI pipes `go test -json` through `scripts/testskips`, which lists every skipped test and fails on one missing from `.github/expected-skips`. The `Race repeat` workflow runs the supervisor, captain, Claude adapter and `cmd/ak` tests under `-race -count=5` every day to catch timing flakes.
 
 The hc backend is tested against a fake `hc`. `TestHcLive` and `TestEndToEndHc` need a real core and skip unless `AK_HC_LIVE_SESSION` and `AK_HC_LIVE_SOCKET` name one. Use a throwaway core with its own XDG dirs, never one you work in.
