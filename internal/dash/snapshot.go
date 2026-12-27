@@ -136,18 +136,18 @@ func (s *Snapshot) WorkspaceNames() []string {
 	return names
 }
 
-// workspaceName names workspace id for a lane's pill, or "" while default
-// is the only workspace.
-func (s *Snapshot) workspaceName(id int64) string {
-	if s.Workspaces == nil {
+// workspaceOf names lane v's workspace for its pill, or "" for no lane or
+// while default is the only workspace.
+func (s *Snapshot) workspaceOf(v *supervisor.LaneView) string {
+	if v == nil || s.Workspaces == nil {
 		return ""
 	}
 	for _, w := range s.Workspaces {
-		if w.ID == id {
+		if w.ID == v.WorkspaceID {
 			return w.Name
 		}
 	}
-	return fmt.Sprint("workspace ", id)
+	return fmt.Sprint("workspace ", v.WorkspaceID)
 }
 
 // In is the snapshot as a view of workspace name: its lanes, and the

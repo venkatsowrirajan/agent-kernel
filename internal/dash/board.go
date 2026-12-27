@@ -399,7 +399,7 @@ func (snap *Snapshot) owe(v *supervisor.LaneView, leaderUp bool) Owe {
 // and judge lanes working for it, whose cards count toward its own, since
 // they have no card of their own on the board.
 func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneView, leaderUp bool) LaneCard {
-	c := LaneCard{V: v, Agent: v.Harness, PR: lanePR(snap.PRs[v.ID], snap.Now), Workspace: snap.workspaceName(v.WorkspaceID)}
+	c := LaneCard{V: v, Agent: v.Harness, PR: lanePR(snap.PRs[v.ID], snap.Now), Workspace: snap.workspaceOf(v)}
 	if c.Agent == "" {
 		c.Agent = "default agent"
 	}

@@ -115,10 +115,7 @@ func (s *Snapshot) Groups() []Group {
 	var stacks []*Stack
 	byLane := map[string]*Stack{}
 	for _, d := range s.Decisions {
-		c := Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], now: s.Now}
-		if c.L != nil {
-			c.Workspace = s.workspaceName(c.L.WorkspaceID)
-		}
+		c := Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], Workspace: s.workspaceOf(lanes[d.Lane]), now: s.Now}
 		if d.Lane == "" {
 			stacks = append(stacks, &Stack{Key: d.Key, Cards: []Card{c}})
 			continue
@@ -126,10 +123,8 @@ func (s *Snapshot) Groups() []Group {
 		id := laneOf(d.Lane, lanes)
 		st := byLane[id]
 		if st == nil {
-			st = &Stack{Key: "lane:" + id, Lane: Card{Decision: Decision{Lane: id}, L: lanes[id], now: s.Now}}
-			if st.Lane.L != nil {
-				st.Lane.Workspace = s.workspaceName(st.Lane.L.WorkspaceID)
-			}
+			st = &Stack{Key: "lane:" + id, Lane: Card{Decision: Decision{Lane: id}, L: lanes[id],
+				Workspace: s.workspaceOf(lanes[id]), now: s.Now}}
 			byLane[id] = st
 			stacks = append(stacks, st)
 		}
