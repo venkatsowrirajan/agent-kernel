@@ -18,6 +18,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -898,6 +899,44 @@ func TestNotifyHoldsSilentPerWorkspace(t *testing.T) {
 	e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = 'silent'`).Scan(&silences)
 	if raw, _ := os.ReadFile(out); silences != 2 || strings.Contains(string(raw), mai.Spec.LaneID) {
 		t.Fatalf("recorded %d silences, want 2, and sent only oss's:\n%s", silences, raw)
+	}
+}
+
+// A workspace's memory over budget follows that workspace's mode, not
+// default's: mai away holds mai's item, and default away doesn't.
+func TestNotifyHoldsMemoryPerWorkspace(t *testing.T) {
+	for _, away := range []string{"mai", "default"} {
+		t.Run(away+" away", func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "notes")
+			e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+			ids := map[string]int64{"default": 0, "mai": e.addWorkspace("mai"), "oss": e.addWorkspace("oss")}
+			if err := store.SetPresence(e.sv.S.DB, store.Presence{Workspace: ids[away], Mode: store.Away,
+				Since: e.clk.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			// oss is present, so its item is sent either way: once it arrives,
+			// mai's has been decided too.
+			for _, ws := range []string{"mai", "oss"} {
+				for i := 0; i < 5; i++ {
+					if _, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace,
+						WorkspaceID: ids[ws], Text: ws + strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			e.tick()
+			sent := func() int {
+				b, _ := os.ReadFile(out)
+				return strings.Count(string(b), `"kind":"`+AttnMemory+`"`)
+			}
+			want := map[string]int{"mai": 1, "default": 2}[away]
+			waitFor(t, "the memory items", func() bool { return sent() >= want })
+			var recorded int
+			e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, AttnMemory).Scan(&recorded)
+			if raw, _ := os.ReadFile(out); recorded != 2 || sent() != want {
+				t.Fatalf("recorded %d memory items, want 2, and sent %d, want %d:\n%s", recorded, sent(), want, raw)
+			}
+		})
 	}
 }
 

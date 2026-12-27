@@ -77,11 +77,14 @@ func (it AttentionItem) Held(mode string) bool {
 	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory)
 }
 
-// Workspace is the workspace whose mode holds the item: its lane's, or
-// default's for an item with no lane.
+// Workspace is the workspace whose mode holds the item: its lane's, a
+// workspace memory scope's own, or default's for an item with neither.
 func (it AttentionItem) Workspace() int64 {
-	if it.Lane != nil {
+	switch {
+	case it.Lane != nil:
 		return it.Lane.WorkspaceID
+	case it.Memory != nil && it.Memory.Scope == memory.Workspace:
+		return it.Memory.WorkspaceID
 	}
 	return 0
 }
