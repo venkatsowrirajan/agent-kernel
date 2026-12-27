@@ -460,17 +460,16 @@ func submit(s *store.Store, now int64, gh string, c Command, nonce string, recor
 				}
 			}
 			ev, inserted, err = store.InsertEvent(tx, now, ne)
-			if err != nil || !inserted {
-				if err == nil && nonce != "" {
-					var e *store.Event
-					if e, err = store.GetEvent(tx, ev); err == nil {
-						id = e.LaneID
-					}
+			switch {
+			case err == nil && !inserted && nonce != "":
+				// The page sent this submit already: it's that one's lane.
+				e, err := store.GetEvent(tx, ev)
+				if err == nil {
+					id = e.LaneID
 				}
 				return err
-			}
-			if record == nil {
-				return nil
+			case err != nil || !inserted || record == nil:
+				return err
 			}
 			return record(tx, id)
 		})
