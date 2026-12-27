@@ -2,7 +2,7 @@
 
 A workspace groups the repos of one body of work, such as one employer's repos and your open source ones. Every kernel has the `default` workspace, which holds every repo not homed in a named one. With no named workspace, the kernel behaves as it did before workspaces.
 
-This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves, which workspace a lane belongs to and which gh account the kernel uses for it. Lanes don't use a workspace's other settings yet. The rest of the plan is in [the design](design/workspaces.md).
+This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves, which workspace a lane belongs to and which gh account the kernel uses for it. Lanes use a workspace's defaults and max live too. The rest of the plan is in [the design](design/workspaces.md).
 
 ## Adding one
 
