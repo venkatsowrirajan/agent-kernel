@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 // ak show lists a typed PR review's findings to act on, and -detail prints
@@ -69,8 +71,13 @@ func TestShowReportTerse(t *testing.T) {
 
 // ak show prints a lane's latest merged-tree check.
 func TestShowMergedCheckCLI(t *testing.T) {
-	home := t.TempDir()
-	s, err := store.Open(supervisor.DBPath(home))
+	h := testenv.NewHome(t)
+	path := supervisor.DBPath(h.Dir)
+	h.CheckDB(t, path)
+	if err := os.MkdirAll(h.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +90,7 @@ func TestShowMergedCheckCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	out, stderr, code := ak(t, []string{"AK_HOME=" + home}, "", "show", "l1")
+	out, stderr, code := ak(t, []string{h.Env()}, "", "show", "l1")
 	want := "merged    merged-tree check passed: head ccccccc merged onto main at bbbbbbb; checks passed in 9s; log /m.log\n"
 	if code != 0 || !strings.Contains(out, want) {
 		t.Fatalf("show: code %d %s\n%s", code, stderr, out)
