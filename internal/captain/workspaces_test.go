@@ -133,3 +133,33 @@ func TestCloneIntoWorkspace(t *testing.T) {
 		t.Fatal("failed clone registered")
 	}
 }
+
+// A clone whose registration fails is removed with the parent dirs it made,
+// and what was in the workspace's dir before is left alone.
+func TestCloneRegistrationFails(t *testing.T) {
+	c, s, home, origin, _ := repoKit(t)
+	tmp := filepath.Dir(home)
+	src, made := filepath.Join(tmp, "src"), filepath.Join(tmp, "made")
+	os.MkdirAll(src, 0o700)
+	os.WriteFile(filepath.Join(src, "keep"), []byte("x"), 0o600)
+	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src}})
+	c.ok("add_workspace", map[string]any{"name": "oss", "dirs": []string{filepath.Join(made, "deep")}})
+	if _, err := s.DB.Exec(`CREATE TRIGGER no_repos BEFORE INSERT ON repos BEGIN SELECT RAISE(ABORT, 'no repos'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for _, ws := range []string{"mai", "oss"} {
+		if out, isErr := c.call("add_repo", map[string]any{"origin": origin, "workspace": ws}); !isErr ||
+			!strings.Contains(out, "no repos") {
+			t.Fatalf("%s: %v %s", ws, isErr, out)
+		}
+	}
+	if _, err := os.Lstat(made); !os.IsNotExist(err) {
+		t.Fatalf("failed registration left the dirs it made: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(src, "web")); !os.IsNotExist(err) {
+		t.Fatalf("failed registration left its clone: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(src, "keep")); err != nil || string(b) != "x" {
+		t.Fatalf("existing contents touched: %q %v", b, err)
+	}
+}
