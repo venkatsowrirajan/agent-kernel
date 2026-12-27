@@ -1183,7 +1183,7 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 	if len(back) > 0 {
 		// The user is back: the brief covers the time away. If it can't be
 		// built, stay away so a retry still has the start of the time away.
-		b, err := c.backBrief(back, m, now, sc)
+		b, start, err := c.backBrief(back, m, now, sc)
 		if err != nil {
 			if rerr := c.S.Tx(func(tx *sql.Tx) error {
 				for _, p := range back {
@@ -1200,11 +1200,11 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 			}
 			return "", err
 		}
-		fmt.Fprintf(&out, "away mode is off; the user is back after %s.\n", ago(now-b.awayStart))
+		fmt.Fprintf(&out, "away mode is off; the user is back after %s.\n", ago(now-start))
 		if m == store.Quiet {
 			out.WriteString("quiet mode is on. " + c.quietText())
 		}
-		out.WriteString("\n" + c.FormatBrief(b.Brief))
+		out.WriteString("\n" + c.FormatBrief(b))
 		return out.String(), nil
 	}
 	switch m {
@@ -1240,16 +1240,17 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 }
 
 // backBrief is the catch-up of sc for the time away that ended in each of
-// back, and moves the user's mark for sc.
-func (c *Service) backBrief(back []store.Presence, m string, now int64, sc scope) (*backBrief, error) {
+// back, and when the earliest of those started. It moves the user's mark for
+// sc.
+func (c *Service) backBrief(back []store.Presence, m string, now int64, sc scope) (*Brief, int64, error) {
 	b := newBrief(c.user(), now, m)
 	mark, err := store.MaxAudit(c.S.DB)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	seen, err := c.seen(b.User, sc)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	first := back[0]
 	var windows []int64
@@ -1261,20 +1262,14 @@ func (c *Service) backBrief(back []store.Presence, m string, now int64, sc scope
 	}
 	since, after, reason, err := c.awayFrom(first, seen, now)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	b.Since, b.SinceReason = since, reason
 	// Entry and return can share a second, so also select these windows by ID.
 	if err := c.fill(b, after, sc.id, windows...); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return &backBrief{b, first.Since}, store.MarkSeen(c.S.DB, seenUser(b.User, sc), now, mark)
-}
-
-// backBrief is a brief for the time away, which started at awayStart.
-type backBrief struct {
-	*Brief
-	awayStart int64
+	return b, first.Since, store.MarkSeen(c.S.DB, seenUser(b.User, sc), now, mark)
 }
 
 // modeWorkspaces is what an unbound set_mode sets: default and every active
