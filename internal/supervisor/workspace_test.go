@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -603,16 +604,22 @@ func TestAttentionWorkspace(t *testing.T) {
 			}
 			keys = append(keys, it.Kind+":"+lane)
 		}
+		// Lanes list in id order, and ids are random.
+		sort.Strings(keys)
 		return keys, busy
 	}
+	sorted := func(keys ...string) string {
+		sort.Strings(keys)
+		return strings.Join(keys, ",")
+	}
 	all, _ := got(AnyWorkspace)
-	if strings.Join(all, ",") != "question:"+ids[mai]+",question:"+ids[oss]+",dead:-,dead:"+ids[oss] {
+	if strings.Join(all, ",") != sorted("question:"+ids[mai], "question:"+ids[oss], "dead:-", "dead:"+ids[oss]) {
 		t.Fatalf("every workspace: %v", all)
 	}
-	if k, _ := got(mai); strings.Join(k, ",") != "question:"+ids[mai]+",dead:-" {
+	if k, _ := got(mai); strings.Join(k, ",") != sorted("question:"+ids[mai], "dead:-") {
 		t.Fatalf("mai: %v", k)
 	}
-	if k, _ := got(oss); strings.Join(k, ",") != "question:"+ids[oss]+",dead:-,dead:"+ids[oss] {
+	if k, _ := got(oss); strings.Join(k, ",") != sorted("question:"+ids[oss], "dead:-", "dead:"+ids[oss]) {
 		t.Fatalf("oss: %v", k)
 	}
 	if k, _ := got(0); strings.Join(k, ",") != "dead:-" {
