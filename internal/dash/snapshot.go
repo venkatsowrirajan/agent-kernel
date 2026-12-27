@@ -48,6 +48,9 @@ type Snapshot struct {
 	// while default is the only one, so a kernel with no named workspace
 	// shows no workspace at all.
 	Workspaces []store.Workspace
+	// Guards is why lane buttons are off because of the supervisor, "" when
+	// the leader checks the dashboard's guards.
+	Guards string
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -113,6 +116,10 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	guards, err := guardsOff(q)
+	if err != nil {
+		return nil, err
+	}
 	ws, err := store.ListWorkspaces(q)
 	if err != nil {
 		return nil, err
@@ -121,7 +128,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 		ws = nil
 	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws}, nil
+		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards}, nil
 }
 
 // WorkspaceNames are the names the workspace filter offers: every workspace

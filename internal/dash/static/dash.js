@@ -21,6 +21,17 @@
 // you open one on a phone, and keeps the cards you opened open across a
 // refetch. A lane with several items is one card with a <details> row
 // per item, and an anchor to an item opens its card and its row.
+//
+// A card's lane actions ship as a hidden form with its buttons off. The
+// script shows it and turns the buttons on while the page may act: the
+// server says so in main's data-act (off when the supervisor doesn't check
+// the guards, or the schema doesn't match), the page holds the action
+// secret, and the stream is live. Each action gets one nonce, kept until
+// its event's status is final, so a double click or a retry after a lost
+// reply makes one event. The POST lands on the event's status, which shows
+// under the card and is asked again until the supervisor applies or
+// refuses it. A refetch keeps your typed text, your pick while the card
+// still asks the same question, and the status row.
 (function () {
   "use strict";
   var body = document.body;
@@ -141,6 +152,143 @@
   }
   window.addEventListener("resize", headerPad);
 
+  // ---- Lane actions (Decisions) ----
+  var nonces = {}; // card key and kind -> the nonce a retry reuses
+  var acts = {};   // card key -> {node, final, id}: the status row and its event
+  var drafts = {}, picks = {}; // card key -> typed text, and {decision, n}
+  var offline = false;
+  function actSecret() {
+    try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
+  }
+  function actForms() { return Array.prototype.slice.call(document.querySelectorAll("main.deck form.acts")); }
+  function nonce() {
+    var b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return Array.prototype.map.call(b, function (x) { return (x < 16 ? "0" : "") + x.toString(16); }).join("");
+  }
+  // setupActs shows each card's form and puts back what a refetch reset.
+  function setupActs() {
+    var main = document.querySelector("main.deck");
+    if (!main) return;
+    var on = main.dataset.act === "on" && !!actSecret() && !offline;
+    main.querySelectorAll(".nojs").forEach(function (e) { e.hidden = true; });
+    actForms().forEach(function (f) {
+      var key = f.dataset.key, a = acts[key], busy = !!(a && !a.final);
+      f.hidden = false;
+      var ta = f.querySelector("textarea");
+      if (ta && key in drafts && ta.value !== drafts[key]) ta.value = drafts[key];
+      var p = picks[key];
+      if (p && p.decision === f.dataset.decision) {
+        var r = f.querySelector('input[type=radio][value="' + p.n + '"]');
+        if (r) r.checked = true;
+      }
+      var msg = f.querySelector(".actmsg");
+      if (a && msg.firstChild !== a.node) msg.replaceChildren(a.node);
+      f.querySelectorAll("button, input, textarea").forEach(function (c) { c.disabled = !on || busy; });
+    });
+  }
+  function say(f, text) {
+    var p = document.createElement("p");
+    p.className = "evt refused";
+    p.textContent = text;
+    acts[f.dataset.key] = { node: p, final: true };
+    announce(text);
+    setupActs();
+  }
+  // showEvent puts an event's status fragment under its card, and asks
+  // again until it's final.
+  function showEvent(key, html) {
+    var doc = new DOMParser().parseFromString(html, "text/html");
+    var ev = doc.querySelector(".evt[data-event]");
+    if (!ev) throw new Error("no event");
+    var final = ev.hasAttribute("data-final"), id = ev.dataset.event;
+    acts[key] = { node: document.importNode(ev, true), final: final, id: id };
+    announce(ev.textContent.trim());
+    if (final) {
+      Object.keys(nonces).forEach(function (k) { if (k.indexOf(key + " ") === 0) delete nonces[k]; });
+      delete picks[key]; // a refused answer's card shows the new question, and its pick goes
+      if (ev.dataset.state === "applied") delete drafts[key];
+    } else {
+      setTimeout(function () { poll(key, id); }, 1000);
+    }
+    setupActs();
+  }
+  function poll(key, id) {
+    var a = acts[key];
+    if (!a || a.id !== id || a.final) return;
+    fetch("/events/" + id, { credentials: "same-origin" }).then(function (r) {
+      if (!r.ok) throw new Error("status " + r.status);
+      return r.text();
+    }).then(function (html) { showEvent(key, html); }).catch(function () {
+      setTimeout(function () { poll(key, id); }, 3000);
+    });
+  }
+  function act(f, kind) {
+    var key = f.dataset.key, body = new URLSearchParams(), ta = f.querySelector("textarea");
+    var text = ta ? ta.value : "";
+    body.set("kind", kind);
+    body.set("lane", f.dataset.lane);
+    body.set("at_move", f.dataset.atMove);
+    if (kind === "answer") {
+      body.set("decision", f.dataset.decision);
+      var pick = f.querySelector("input[type=radio]:checked");
+      if (text.trim()) body.set("text", text);
+      else if (pick) body.set("pick", pick.value);
+      else return say(f, "Pick an answer or type one.");
+    } else if (kind === "steer") {
+      if (!text.trim()) return say(f, "Type a note for the worker first.");
+      body.set("text", text);
+    } else if (kind === "redrive") {
+      body.set("event", f.dataset.event || "");
+    } else if (kind === "discard") {
+      body.set("confirm", f.querySelector("input[name=confirm]").value);
+    }
+    var nk = key + " " + kind;
+    nonces[nk] = nonces[nk] || nonce();
+    body.set("nonce", nonces[nk]);
+    var p = document.createElement("p");
+    p.className = "evt pending";
+    p.textContent = "Sending.";
+    acts[key] = { node: p, final: false };
+    setupActs();
+    fetch("/lanes/act", { method: "POST", credentials: "same-origin", body: body,
+      headers: { "X-Ak-Dash": actSecret() || "" } }).then(function (r) {
+      return r.text().then(function (t) {
+        if (r.status === 409) { delete nonces[nk]; return say(f, t); } // nothing was queued
+        if (!r.ok) throw new Error(t || "status " + r.status);
+        showEvent(key, t);
+      });
+    }).catch(function (e) {
+      // The nonce stays, so trying again can't make a second event.
+      say(f, "Not sure it was sent (" + e.message + "). Try again: a retry can't send it twice.");
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("main.deck form.acts button");
+    if (!b || b.disabled) return;
+    var f = b.closest("form.acts"), ask = b.dataset.ask;
+    if (ask) {
+      var c = f.querySelector(".confirm");
+      c.hidden = ask !== "discard";
+      if (!c.hidden) c.querySelector("input").focus();
+      return;
+    }
+    if (b.dataset.event) f.dataset.event = b.dataset.event;
+    act(f, b.dataset.kind);
+  });
+  document.addEventListener("input", function (e) {
+    var f = e.target.closest && e.target.closest("main.deck form.acts");
+    if (!f) return;
+    if (e.target.matches("textarea")) drafts[f.dataset.key] = e.target.value;
+  });
+  document.addEventListener("change", function (e) {
+    var f = e.target.closest && e.target.closest("main.deck form.acts");
+    if (f && e.target.matches("input[type=radio]")) picks[f.dataset.key] = { decision: f.dataset.decision, n: e.target.value };
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.matches("form.acts")) e.preventDefault(); // Enter in the confirm box
+  });
+
   // ---- Refetch ----
 
   // keep carries into a swapped-in element what the swap mustn't reset:
@@ -191,6 +339,7 @@
       applied = now();
       $("stream").querySelector(".age").dataset.at = doc.body.dataset.now;
       setupCards(was);
+      setupActs();
       document.dispatchEvent(new Event("ak:swapped")); // a tab's own script redraws its state
       $("stale").hidden = true;
       delay = 1000;
@@ -223,6 +372,7 @@
     word.textContent = state.charAt(0).toUpperCase() + state.slice(1);
     var off = state === "offline";
     $("offline").hidden = !off;
+    if (off !== offline) { offline = off; setupActs(); }
     if (off) {
       $("offline-age").textContent = ago((lastPing || applied) - skew);
       // While offline the tick age isn't judged, since the page can't read it.
@@ -295,6 +445,7 @@
 
   headerPad(); // before setupCards, so an anchored card lands below the sticky header
   setupCards(null);
+  setupActs();
   tickAges();
   status();
   setInterval(function () { tickAges(); status(); }, 1000);

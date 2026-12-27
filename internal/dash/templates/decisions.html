@@ -1,13 +1,14 @@
 {{define "more"}}<link rel="stylesheet" href="/static/decisions.css">{{end}}
 {{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
-<main id="main" data-live class="deck">
+<main id="main" data-live class="deck" data-act="{{if .ActOff}}off{{else}}on{{end}}">
 {{- $groups := ""}}{{with .Snap}}{{$groups = .Groups}}{{end}}
 <div class="head"><h1>Decisions</h1>
 <span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>
 {{- if $groups}}
 <p class="hello">{{.Snap.Hello}}</p>
-<p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>{{end}}</div>
+<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>
+{{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>
 {{- template "workspaces" .}}
 {{template "state" .}}
 {{- if $groups}}
@@ -54,6 +55,7 @@
 {{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
 {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
 {{- if .ReadOnly}}<p class="small">Its actions stay in chat.</p>{{end}}
+{{- template "acts" .}}
 </div>{{end}}
 
 {{/* stack is one lane's several cards as one card: the face takes its
@@ -101,3 +103,17 @@
  <li><span class="no">✗</span><span><b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.</span></li>
  {{- range .Facts}}<li>{{if .Holds}}<span class="ok">✓</span>{{else}}<span class="no">✗</span>{{end}}<span>{{.Value}}</span></li>{{end}}</ul>
  <p class="small">The kernel won't merge it. Your merge on GitHub is the merge.</p>{{end}}
+
+{{/* acts is a card's action form. It ships hidden, and the page's script
+     shows it and turns its buttons on when lane actions can send. */}}
+{{define "acts"}}{{with .Form}}<form class="acts" data-key="{{$.Key}}" data-lane="{{$.Lane}}" data-at-move="{{$.AtMove}}" data-decision="{{$.DecisionID}}" hidden>
+{{- if .Picks}}<fieldset class="picks"><legend>Your answer</legend>{{range .Picks}}<label class="pick"><input type="radio" name="pick-{{$.N}}" value="{{.N}}"{{if .Checked}} checked{{end}} disabled><span>{{.Label}}</span></label>{{end}}</fieldset>{{end}}
+{{- if .Input}}<label class="say"><span>{{if eq .Input "answer"}}{{if .Picks}}Or type{{else}}Type{{end}} your answer{{else}}A note for the worker{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}
+<div class="row-actions">{{if .Primary}}<button type="button" class="btn primary" data-kind="{{.Primary}}" disabled>{{.Label}}</button>{{end}}
+{{- range .Buttons}}<button type="button" class="btn" data-kind="{{.Kind}}"{{with .Event}} data-event="{{.}}"{{end}} disabled>{{.Label}}</button>{{end}}
+{{- if .Discard}}<button type="button" class="btn" data-ask="discard" disabled>Discard…</button>{{end}}</div>
+{{- with .Discard}}<div class="confirm" hidden><p>This deletes the local branch <code>{{.Branch}}</code>{{with .Worktree}} and the worktree <code>{{.}}</code>{{end}}. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on the forge.</p>
+<label class="say"><span>Type <code>{{.Lane}}</code> to discard it</span><input name="confirm" autocomplete="off" spellcheck="false" disabled></label>
+<div class="row-actions"><button type="button" class="btn danger" data-kind="discard" disabled>Discard {{.Lane}}</button><button type="button" class="btn" data-ask="keep" disabled>Keep it</button></div></div>{{end}}
+<div class="actmsg" role="status"></div>
+</form>{{end}}{{end}}

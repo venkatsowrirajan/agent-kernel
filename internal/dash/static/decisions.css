@@ -174,6 +174,42 @@ a.btn.primary {
 }
 a.btn.primary:hover { filter: brightness(1.08); }
 
+/* A card's action form: the answers to pick from, a text box, the primary
+   button and quieter secondary ones, the discard confirm step, and the
+   status row of the last action. The script shows it. */
+.acts { display: grid; gap: 10px; margin-top: 4px; }
+.acts .picks { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.acts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+.acts .pick { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
+.acts .pick:has(input:checked) { background: var(--violet-bg); color: var(--violet-ink); font-weight: 600; }
+.acts .pick input { margin: 0; accent-color: var(--accent-fill); }
+.acts .say { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.acts textarea, .acts input[name=confirm] {
+  width: 100%; padding: 8px 10px;
+  font: inherit; font-size: 14px; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--mark); border-radius: 10px;
+}
+.acts textarea { min-height: 64px; resize: vertical; }
+.acts input[name=confirm] { min-height: 36px; font-family: var(--mono); }
+.acts .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.acts .btn {
+  min-height: 36px; padding: 0 14px; border-radius: 10px;
+  font-weight: 600; white-space: nowrap;
+}
+.acts .btn:hover { background: var(--hover); }
+.acts .btn.primary { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); }
+.acts .btn.danger { color: var(--red-ink); border-color: var(--red-ink); }
+.acts .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
+.acts .confirm { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: var(--red-bg); }
+.acts .confirm p { color: var(--ink); }
+.actmsg:empty { display: none; }
+.evt { padding: 8px 12px; border-radius: 10px; font-size: 13px; background: var(--grey-bg); color: var(--grey-ink); }
+.evt.queued, .evt.refused, .evt.ignored { background: var(--amber-bg); color: var(--amber-ink); }
+.evt.applied { background: var(--green-bg); color: var(--green-ink); }
+.evt.failed { background: var(--red-bg); color: var(--red-ink); }
+.evt blockquote { margin-top: 6px; }
+.acts-off { color: var(--ink); }
+
 /* Phone and small tablet. Every tap target is at least 44 px tall, and the
    card's action drops to its own row on the right, near the thumb. */
 @media (max-width: 640px) {
@@ -181,7 +217,7 @@ a.btn.primary:hover { filter: brightness(1.08); }
   .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
   .body { padding-left: 0; padding-right: 0; }
   .kv a, .lead a, .facts a { display: inline-flex; align-items: center; min-height: 44px; }
-  a.btn, button.ghost, .pill { min-height: 44px; }
+  a.btn, button.ghost, .pill, .acts .btn, .acts .pick, .acts input[name=confirm] { min-height: 44px; }
   .head .aside { margin-left: 0; }
 }
 
