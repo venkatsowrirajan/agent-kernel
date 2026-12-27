@@ -10,12 +10,12 @@
 <p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>{{end}}</div>
 {{template "state" .}}
 {{- if $groups}}
-<nav class="pills" aria-label="Groups">{{range $groups}}<a class="pill {{.Tone}}" href="#g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg><b>{{len .Cards}}</b> {{.Pill}}</a>{{end}}</nav>
+<nav class="pills" aria-label="Groups">{{range $groups}}<a class="pill {{.Tone}}" href="#g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg><b>{{len .Stacks}}</b> {{.Pill}}</a>{{end}}</nav>
 {{- range $groups}}
 <section class="{{.Tone}}" aria-labelledby="g-{{.ID}}">
-<h2 id="g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg>{{.Name}} <span class="count{{if not .Blocking}} calm{{end}}">{{len .Cards}}<span class="sr"> cards</span></span></h2>
+<h2 id="g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg>{{.Name}} <span class="count{{if not .Blocking}} calm{{end}}">{{len .Stacks}}<span class="sr"> cards</span></span></h2>
 <div class="list">
-{{range .Cards}}{{template "card" .}}{{end}}
+{{range .Stacks}}{{range .Cards}}{{template "card" .}}{{end}}{{end}}
 </div></section>
 {{- end}}
 {{- else if .Snap}}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,8 +155,8 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	for id, keys := range map[string][]string{
 		GroupBlocking:     {`id="question:`, `id="dead:`},
-		GroupReady:        {`id="merge_ready:`, `id="review:l6b2d18`},
-		GroupHousekeeping: {`id="failed:l2d6e7f`, `id="dead:`, `id="memory:`},
+		GroupReady:        {`id="merge_ready:`, `id="review:l6b2d18`, `id="dead:`}, // l2bfefd's dead event stacks with its PR
+		GroupHousekeeping: {`id="failed:l2d6e7f`, `id="memory:`},
 	} {
 		for _, k := range keys {
 			if !strings.Contains(section(id), k) {
@@ -537,7 +538,7 @@ func TestGroupsAndHello(t *testing.T) {
 		{Key: "b:1", Group: GroupReady}, {Key: "c:1", Group: GroupHousekeeping}}}
 	var got []string
 	for _, g := range s.Groups() {
-		got = append(got, fmt.Sprintf("%s %s %s %d %s", g.Name, g.Tone, g.Icon, len(g.Cards), g.Pill))
+		got = append(got, fmt.Sprintf("%s %s %s %d %s", g.Name, g.Tone, g.Icon, len(g.Stacks), g.Pill))
 	}
 	if want := "[Needs you now red alert 2 need you now Ready for you green pr 1 ready for you Tidy-up grey inbox 1 to tidy up]"; fmt.Sprint(got) != want {
 		t.Errorf("groups %v, want %s", got, want)
@@ -609,10 +610,10 @@ func TestLoneCardStartsOpenOnlyWhenBlocking(t *testing.T) {
 	for _, g := range []string{GroupBlocking, GroupReady, GroupHousekeeping} {
 		s := &Snapshot{Decisions: []Decision{{Key: "k:1", Group: g}}}
 		groups := s.Groups()
-		if len(groups) != 1 || len(groups[0].Cards) != 1 {
+		if len(groups) != 1 || len(groups[0].Stacks) != 1 {
 			t.Fatalf("%s: groups %+v", g, groups)
 		}
-		if got := groups[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
+		if got := groups[0].Stacks[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
 			t.Errorf("%s: lone card StartOpen %v", g, got)
 		}
 	}
@@ -874,5 +875,46 @@ func TestSameReadShowsRiskOnce(t *testing.T) {
 		if fmt.Sprint(rows) != tc.rows {
 			t.Errorf("change risk %v: risk rows %v, want %s", tc.changeRisk, rows, tc.rows)
 		}
+	}
+}
+
+// A lane's items stack into one card in the group of its most urgent item,
+// with the items of the review and judge lanes serving it, even one whose
+// view is gone. A card with no lane stacks alone.
+func TestStacksByLane(t *testing.T) {
+	s := &Snapshot{
+		Lanes: []supervisor.LaneView{
+			*view("a", lane.Following, func(v *supervisor.LaneView) { v.Title = "Lane A" }),
+			*view("a-p3", lane.Running, func(v *supervisor.LaneView) { v.PRReviewOf = "a" }),
+			*view("a-r1", lane.Running, func(v *supervisor.LaneView) { v.ReviewOf = "a" }),
+			*view("b", lane.Running, nil),
+		},
+		Decisions: []Decision{
+			{Key: "question:1", Lane: "a-r1", Group: GroupBlocking, Since: 5},
+			{Key: "question:2", Lane: "b", Group: GroupBlocking, Since: 6},
+			{Key: "pr_replies:993", Lane: "a", Group: GroupReady, Since: 1},
+			{Key: "pr_replies:1029", Lane: "a", Group: GroupReady, Since: 2},
+			{Key: "memory:7", Lane: "a-p3", Group: GroupHousekeeping, Since: 3},
+			{Key: "memory:8", Lane: "a-p9", Group: GroupHousekeeping, Since: 4}, // a closed review lane, no view
+			{Key: "memory_budget:x", Kind: supervisor.AttnMemory, Group: GroupHousekeeping, Since: 4},
+		},
+	}
+	var got []string
+	for _, g := range s.Groups() {
+		for _, st := range g.Stacks {
+			keys := []string{}
+			for _, c := range st.Cards {
+				keys = append(keys, c.Key)
+			}
+			got = append(got, fmt.Sprintf("%s %s %s: %s", g.ID, st.Key, st.Title(), strings.Join(keys, " ")))
+		}
+	}
+	want := []string{
+		"blocking lane:a Lane A: question:1 pr_replies:993 pr_replies:1029 memory:7 memory:8",
+		"blocking lane:b Lane b: question:2",
+		"housekeeping memory_budget:x Your notes: memory_budget:x",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("stacks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

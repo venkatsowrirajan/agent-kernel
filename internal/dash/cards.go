@@ -3,6 +3,7 @@ package dash
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -19,7 +20,7 @@ import (
 type Group struct {
 	ID, Name, Tone, Icon, Pill string
 	Blocking                   bool
-	Cards                      []Card
+	Stacks                     []Stack
 }
 
 // Card is a Decision with what its card shows of the lane and event.
@@ -32,14 +33,51 @@ type Card struct {
 	now       int64
 }
 
+// Stack is one lane's cards, with those of the review and judge lanes
+// serving it, shown as one card with a row per item. A card with no lane
+// stacks alone.
+type Stack struct {
+	Key   string // "lane:" and the lane's id, or the lone card's key
+	Lane  Card   // the lane itself, with no decision of its own
+	Cards []Card // most urgent first
+}
+
+// Title is the stack's heading: its lane's title, or a lone card's own.
+func (s Stack) Title() string {
+	if s.Lane.Lane == "" {
+		return s.Cards[0].Title()
+	}
+	return s.Lane.Title()
+}
+
 var groupNames = []struct{ id, name, tone, icon, pill string }{
 	{GroupBlocking, "Needs you now", "red", "alert", "need you now"},
 	{GroupReady, "Ready for you", "green", "pr", "ready for you"},
 	{GroupHousekeeping, "Tidy-up", "grey", "inbox", "to tidy up"},
 }
 
-// Groups are the snapshot's cards by group, in the page's order. A group
-// with no cards is left out.
+// servingID is a review, PR review or judge lane's id: its lane's id and a
+// suffix.
+var servingID = regexp.MustCompile(`^(.+)-[rpj][0-9]+$`)
+
+// laneOf is the lane a card's lane serves, or the lane itself. A lane with
+// no view, closed too long ago, goes by its id.
+func laneOf(id string, lanes map[string]*supervisor.LaneView) string {
+	if v := lanes[id]; v != nil {
+		if of := v.ReviewOf + v.JudgeOf + v.PRReviewOf; of != "" {
+			return of
+		}
+		return id
+	}
+	if m := servingID.FindStringSubmatch(id); m != nil {
+		return m[1]
+	}
+	return id
+}
+
+// Groups are the snapshot's cards stacked by lane and placed by group, in
+// the page's order. A lane's stack sits in the group of its most urgent
+// card. A group with no cards is left out.
 func (s *Snapshot) Groups() []Group {
 	lanes := map[string]*supervisor.LaneView{}
 	for i := range s.Lanes {
@@ -51,23 +89,45 @@ func (s *Snapshot) Groups() []Group {
 			events[it.Key] = it.Event
 		}
 	}
+	// Decisions come by group, then longest blocked, so each stack's first
+	// card is its most urgent.
+	var stacks []*Stack
+	byLane := map[string]*Stack{}
+	for _, d := range s.Decisions {
+		c := Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], now: s.Now}
+		if d.Lane == "" {
+			stacks = append(stacks, &Stack{Key: d.Key, Cards: []Card{c}})
+			continue
+		}
+		id := laneOf(d.Lane, lanes)
+		st := byLane[id]
+		if st == nil {
+			st = &Stack{Key: "lane:" + id, Lane: Card{Decision: Decision{Lane: id}, L: lanes[id], now: s.Now}}
+			byLane[id] = st
+			stacks = append(stacks, st)
+		}
+		st.Cards = append(st.Cards, c)
+	}
 	var out []Group
 	n := 0
 	for _, g := range groupNames {
 		grp := Group{ID: g.id, Name: g.name, Tone: g.tone, Icon: g.icon, Pill: g.pill, Blocking: g.id == GroupBlocking}
-		for _, d := range s.Decisions {
-			if d.Group != g.id {
+		for _, st := range stacks {
+			if st.Cards[0].Group != g.id {
 				continue
 			}
-			n++
-			grp.Cards = append(grp.Cards, Card{Decision: d, N: n, L: lanes[d.Lane], Ev: events[d.Key], now: s.Now})
+			for i := range st.Cards {
+				n++
+				st.Cards[i].N = n
+			}
+			grp.Stacks = append(grp.Stacks, *st)
 		}
-		if len(grp.Cards) == 0 {
+		if len(grp.Stacks) == 0 {
 			continue
 		}
 		// The only card holding a lane up starts open.
-		if grp.Blocking && len(grp.Cards) == 1 {
-			grp.Cards[0].StartOpen = true
+		if grp.Blocking && len(grp.Stacks) == 1 && len(grp.Stacks[0].Cards) == 1 {
+			grp.Stacks[0].Cards[0].StartOpen = true
 		}
 		out = append(out, grp)
 	}
