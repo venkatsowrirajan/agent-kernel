@@ -18,6 +18,9 @@ type Options struct {
 	Now   int64
 	Since *int64 // nil selects the last 24 hours
 	Repo  string
+	// Workspace keeps only lanes in that workspace, as
+	// supervisor.InWorkspace reads it. nil keeps every workspace's.
+	Workspace *int64
 }
 
 type Report struct {
@@ -133,7 +136,7 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		repoPaths := map[string]bool{}
 		// scope is the workspace notes a repo filter keeps: those of the
 		// workspaces the repo is homed in or its lanes run in.
-		scope := memoryScope{names: map[int64]string{}, keep: map[int64]bool{}}
+		scope := memoryScope{names: map[int64]string{}, keep: map[int64]bool{}, ws: o.Workspace}
 		wss, err := store.ListWorkspaces(q)
 		if err != nil {
 			return err
@@ -171,6 +174,9 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 			v := &views[i]
 			l := &v.Lane
 			if o.Repo != "" && o.Repo != l.Repo && o.Repo != repoKey(l) && !repoPaths[l.Repo] {
+				continue
+			}
+			if o.Workspace != nil && !supervisor.InWorkspace(l, *o.Workspace) {
 				continue
 			}
 			if o.Repo != "" && o.Repo == l.Repo {

@@ -522,4 +522,48 @@ func TestSnapshotWorkspaceMemory(t *testing.T) {
 	if out := Format(b); !strings.Contains(out, " workspace mai Memory over budget [memory_budget]") {
 		t.Fatalf("format:\n%s", out)
 	}
+	for _, name := range []string{"mai", "far"} {
+		ws := ids[name]
+		notes, budget = find(Options{Now: clock, Workspace: &ws})
+		if strings.Join(notes, " ") != name || strings.Join(budget, " ") != name {
+			t.Fatalf("scoped to %s: notes %v, budget %v", name, notes, budget)
+		}
+	}
+}
+
+// A workspace-scoped snapshot lists unreviewed notes from its own lanes and
+// notes with no lane, but not notes from lanes in another workspace.
+func TestSnapshotMemoryWorkspace(t *testing.T) {
+	s := fixture(t)
+	w := &store.Workspace{Name: "oss", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE lanes SET workspace_id = ? WHERE id = 'other'`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertMemory(s.DB, &store.Memory{Scope: memory.Repo, Repo: "github.com/org/app",
+		Status: memory.Unreviewed, Text: "Laneless note."}); err != nil {
+		t.Fatal(err)
+	}
+	notes := func(ws int64) map[string]bool {
+		t.Helper()
+		b, err := Snapshot(s, Options{Now: clock, Workspace: &ws})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, it := range b.YourCall {
+			if it.Kind == "memory" {
+				got[it.Text] = true
+			}
+		}
+		return got
+	}
+	if got := notes(w.ID); !got["Other repo note."] || !got["Laneless note."] || got["Run tests first."] {
+		t.Errorf("workspace oss notes: %v", got)
+	}
+	if got := notes(0); got["Other repo note."] || !got["Laneless note."] || !got["Run tests first."] {
+		t.Errorf("default workspace notes: %v", got)
+	}
 }

@@ -167,7 +167,7 @@ func TestTodoFollowingOffMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ok("list_todos", nil, "#1 (ready")
-	b, err := svc.CatchUp("", true)
+	b, err := svc.CatchUp("", true, "")
 	if err != nil || len(b.Todos) != 1 || !b.Todos[0].Ready || b.Todos[0].EndedWithoutLanding {
 		t.Fatalf("merged following-off todo: %+v %v", b, err)
 	}
@@ -192,7 +192,7 @@ func TestTodoTools(t *testing.T) {
 		"saved todo #1")
 	c.ok("list_todos", nil, "#1 (waiting", "github.com/o/r", "after release", "Add the follow-up")
 	c.ok("list_todos", map[string]any{"repo": "github.com/o/r"}, "#1")
-	b, err := svc.CatchUp("", true)
+	b, err := svc.CatchUp("", true, "")
 	if err != nil || len(b.Todos) != 1 || b.Empty() {
 		t.Fatalf("catch-up: %+v %v", b, err)
 	}
@@ -203,7 +203,7 @@ func TestTodoTools(t *testing.T) {
 	c.ok("done_todo", map[string]any{"id": 1}, "done todo #1")
 	c.ok("list_todos", nil, "no open captain todos")
 	c.ok("list_todos", map[string]any{"all": true}, "#1 (done")
-	b, err = svc.CatchUp("", true)
+	b, err = svc.CatchUp("", true, "")
 	if err != nil || len(b.Todos) != 0 {
 		t.Fatalf("completed todo in catch-up: %+v %v", b, err)
 	}

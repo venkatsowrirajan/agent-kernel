@@ -37,7 +37,7 @@ func TestBearingsIncludesOpenTodos(t *testing.T) {
 	c := connect(t, svc)
 	out := c.ok("bearings", map[string]any{"repo": "github.com/o/r"},
 		"Ready work", "Waiting work", `"ready":true`, `"ready":false`)
-	b, err := svc.Bearings("github.com/o/r", "")
+	b, err := svc.Bearings("github.com/o/r", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestBearingsTool(t *testing.T) {
 		!strings.Contains(out, "can't read since") {
 		t.Fatalf("bad since: %v %s", isErr, out)
 	}
-	if b, err := svc.Bearings("", "1970-01-01T00:00:00Z"); err != nil || b.Since != 0 {
+	if b, err := svc.Bearings("", "1970-01-01T00:00:00Z", ""); err != nil || b.Since != 0 {
 		t.Fatalf("explicit epoch replaced by default window: %+v %v", b, err)
 	}
 }

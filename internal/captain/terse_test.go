@@ -164,31 +164,31 @@ func TestCaptainOutputSizes(t *testing.T) {
 		return items, err
 	}
 	outputs := []output{
-		{"attention -captain", c.Attention},
+		{"attention -captain", func(d bool) (string, error) { return c.Attention(d, "") }},
 		{"attention -captain, one following item", func(d bool) (string, error) {
-			out, err := c.Attention(d)
+			out, err := c.Attention(d, "")
 			return item(t, out, "lfol0"), err
 		}},
-		{"needs_attention", c.AttentionWatch},
+		{"needs_attention", func(d bool) (string, error) { return c.AttentionWatch(d, "") }},
 		{"wait_attention", func(d bool) (string, error) {
 			items, err := all(d)
 			if err != nil {
 				return "", err
 			}
-			return c.FormatNew(items, time.Minute, d)
+			return c.FormatNew(items, time.Minute, d, supervisor.AnyWorkspace)
 		}},
-		{"list_lanes", func(d bool) (string, error) { return c.Lanes(false, d) }},
+		{"list_lanes", func(d bool) (string, error) { return c.Lanes(false, d, "") }},
 		{"show_lane, report lane", func(d bool) (string, error) { return c.Show("lrep", d) }},
 		{"show_lane, following lane", func(d bool) (string, error) { return c.Show("lfol0", d) }},
-		{"submit_task's watch line", func(d bool) (string, error) { return c.watchLine(7, d), nil }},
+		{"submit_task's watch line", func(d bool) (string, error) { return c.watchLine(7, d, ""), nil }},
 		{"bearings (no detail option)", func(bool) (string, error) {
-			b, err := c.Bearings("", "")
+			b, err := c.Bearings("", "", "")
 			if err != nil {
 				return "", err
 			}
 			return bearings.Format(b), nil
 		}},
-		{"catch_up (no detail option)", func(bool) (string, error) { return c.CatchUpText("", true) }},
+		{"catch_up (no detail option)", func(bool) (string, error) { return c.CatchUpText("", true, "") }},
 	}
 	sizes := map[string][2]int{}
 	table := "| output | detail (before) | terse | smaller |\n|---|---:|---:|---:|\n"
@@ -218,7 +218,7 @@ func TestCaptainOutputSizes(t *testing.T) {
 // Detail gives back the long forms.
 func TestTerseKeepsWhatTheCaptainNeeds(t *testing.T) {
 	c := inventory(t, true)
-	out, err := c.AttentionWatch(false)
+	out, err := c.AttentionWatch(false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestTerseKeepsWhatTheCaptainNeeds(t *testing.T) {
 			t.Errorf("terse needs_attention still says %q:\n%s", gone, out)
 		}
 	}
-	full, err := c.AttentionWatch(true)
+	full, err := c.AttentionWatch(true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

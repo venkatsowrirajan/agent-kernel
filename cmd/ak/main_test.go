@@ -1674,6 +1674,121 @@ func TestSkillsCommand(t *testing.T) {
 	}
 }
 
+// ak attention -wait -workspace mai wakes for a mai lane's item, never for an
+// oss lane's, and the command it ends with keeps -workspace.
+func TestAttentionWatchWorkspace(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l, err := lock.Acquire(supervisor.LockPath(home), time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	now := time.Now().Unix()
+	ws := map[string]int64{}
+	for _, name := range []string{"mai", "oss"} {
+		w := &store.Workspace{Name: name, CreatedAt: now}
+		if err := store.AddWorkspace(s.DB, home, w); err != nil {
+			t.Fatal(err)
+		}
+		ws[name] = w.ID
+	}
+	fail := func(id, workspace string) {
+		t.Helper()
+		if err := store.InsertLane(s.DB, &store.Lane{ID: id, Title: workspace + " work", Task: "x", Repo: home,
+			State: "failed", OutcomeReason: "gave up", WorkspaceID: ws[workspace], CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		items, _, err := supervisor.Attention(s, now, supervisor.DefaultBusyStale)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if _, _, err := store.RecordAttention(s.DB, now, it.Key, it.Lane.ID, it.Kind); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fail("loss0001", "oss")
+	out, _, code := ak(t, env, "", "attention", "-wait", "-captain", "-workspace", "mai", "-since", "0", "-timeout", "1s")
+	if code != captain.ExitWaitTimeout || strings.Contains(out, "loss0001") {
+		t.Fatalf("an oss item woke a mai watch: code %d\n%s", code, out)
+	}
+	fail("lmai0001", "mai")
+	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-workspace", "mai", "-since", "1", "-timeout", "5s")
+	if code != 0 || !strings.Contains(out, "lmai0001") || strings.Contains(out, "loss0001") ||
+		!strings.Contains(out, " attention -wait -captain -workspace mai -since 2 -timeout 2h` waits") {
+		t.Fatalf("a mai watch: code %d\n%s", code, out)
+	}
+	out, _, code = ak(t, env, "", "attention", "-wait", "-workspace", "all", "-since", "0", "-timeout", "1s")
+	if code != 0 || !strings.Contains(out, "loss0001") || !strings.Contains(out, "lmai0001") {
+		t.Fatalf("an all watch: code %d\n%s", code, out)
+	}
+	if _, stderr, code := ak(t, env, "", "attention", "-workspace", "nope"); code != 1 ||
+		!strings.Contains(stderr, "workspace nope doesn't exist") {
+		t.Fatalf("unknown workspace: code %d, %s", code, stderr)
+	}
+}
+
+// After a compaction, a captain session bound to mai gets a snapshot of mai's
+// lanes only and a watch line for mai. An unbound one gets every lane.
+func TestSessionSnapshotWorkspace(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home, "AK_TOKEN="}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l, err := lock.Acquire(supervisor.LockPath(home), time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	now := time.Now().Unix()
+	var mai int64
+	for _, name := range []string{"mai", "oss"} {
+		w := &store.Workspace{Name: name, CreatedAt: now}
+		if err := store.AddWorkspace(s.DB, home, w); err != nil {
+			t.Fatal(err)
+		}
+		if name == "mai" {
+			mai = w.ID
+		}
+		if err := store.InsertLane(s.DB, &store.Lane{ID: "l" + name + "0001", Title: name + " work", Task: "x", Repo: home,
+			State: "failed", OutcomeReason: "gave up", WorkspaceID: w.ID, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs := store.CaptainSession{Harness: "claude-code", SessionID: "0b1c2d3e-0000-4000-8000-000000000001", Cwd: home,
+		PID: os.Getpid(), PIDStart: "x"}
+	if _, err := store.BindCaptainSession(s.DB, cs, mai, now, func(int, string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func(session string) string {
+		t.Helper()
+		out, stderr, code := ak(t, env, `{"source":"compact","agent_type":"captain","session_id":"`+session+`"}`,
+			"session-context")
+		if code != 0 {
+			t.Fatalf("session-context: code %d, %s", code, stderr)
+		}
+		return out
+	}
+	if got := snapshot(cs.SessionID); !strings.Contains(got, "lmai0001") || strings.Contains(got, "loss0001") ||
+		!strings.Contains(got, " attention -wait -captain -workspace mai -since ") {
+		t.Fatalf("a mai session's snapshot: %s", got)
+	}
+	if got := snapshot("another"); !strings.Contains(got, "lmai0001") || !strings.Contains(got, "loss0001") ||
+		strings.Contains(got, "-workspace") {
+		t.Fatalf("an unbound session's snapshot: %s", got)
+	}
+}
+
 // ak attention -wait exits with a status of its own when its timeout passes
 // with nothing new, after a summary and the command to start again, so a
 // captain's background watch can tell that from news and from a failure.

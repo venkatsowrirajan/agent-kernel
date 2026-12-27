@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -563,5 +564,85 @@ func TestWorkspaceMemory(t *testing.T) {
 	}
 	if got, _ := store.GetMemory(e.sv.S.DB, o.Note.ID); got.Reinforced != 0 {
 		t.Fatalf("oss note reinforced from mai: %+v", got)
+	}
+}
+
+// A read scoped to a workspace sees only its lanes' items and its own memory
+// budget, a dead event follows its lane, and a laneless dead event shows in
+// every scope. A wait scoped to mai skips the oss question for good.
+func TestAttentionWorkspace(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	mai, oss := e.addWorkspace("mai"), e.addWorkspace("oss")
+	ids := map[int64]string{}
+	for _, ws := range []string{"mai", "oss"} {
+		id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: ws + " task", Repo: e.repo, Workspace: ws})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[map[string]int64{"mai": mai, "oss": oss}[ws]] = id
+	}
+	e.tick()
+	e.launches(2)
+	for _, r := range e.ad.Launches() {
+		e.declare(r, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API for " + r.Spec.LaneID + "?"})
+	}
+	e.killEvent(ids[oss], 0, "oss-dead")
+	e.killEvent("", 0, "laneless-dead")
+	// oss's notes go over its budget, an item only oss's reads show.
+	for i := 0; i < 5; i++ {
+		if _, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: oss,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.tick()
+	e.tick()
+
+	got := func(ws int64) (keys []string, busy int) {
+		items, busy, err := AttentionIn(e.sv.S, e.clk.Now(), DefaultBusyStale, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			lane := "-"
+			if it.Lane != nil {
+				lane = it.Lane.ID
+			}
+			keys = append(keys, it.Kind+":"+lane)
+		}
+		// Lanes list in id order, and ids are random.
+		sort.Strings(keys)
+		return keys, busy
+	}
+	sorted := func(keys ...string) string {
+		sort.Strings(keys)
+		return strings.Join(keys, ",")
+	}
+	all, _ := got(AnyWorkspace)
+	if strings.Join(all, ",") != sorted("question:"+ids[mai], "question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
+		t.Fatalf("every workspace: %v", all)
+	}
+	if k, _ := got(mai); strings.Join(k, ",") != sorted("question:"+ids[mai], "dead:-") {
+		t.Fatalf("mai: %v", k)
+	}
+	if k, _ := got(oss); strings.Join(k, ",") != sorted("question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
+		t.Fatalf("oss: %v", k)
+	}
+	if k, _ := got(0); strings.Join(k, ",") != "dead:-" {
+		t.Fatalf("default: %v", k)
+	}
+
+	items, next, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0, mai)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Lane != nil && it.Lane.ID != ids[mai] {
+			t.Fatalf("a mai wait got %s of lane %s", it.Kind, it.Lane.ID)
+		}
+	}
+	if more, _, _ := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, next, mai); len(more) != 0 {
+		t.Fatalf("a mai wait came back with %s", kinds(more))
 	}
 }

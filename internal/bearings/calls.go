@@ -9,11 +9,12 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// memoryScope is what a repo filter keeps of workspace notes, and the
-// workspaces' names.
+// memoryScope is what a repo filter keeps of workspace notes, the workspace
+// a scoped read is limited to, and the workspaces' names.
 type memoryScope struct {
 	names map[int64]string
 	keep  map[int64]bool // workspaces the filtered repo is homed in or its lanes run in
+	ws    *int64         // the workspace a scoped read is limited to, nil for every one
 }
 
 // keeps says whether a repo filter on repo keeps a note or memory_budget item
@@ -28,6 +29,21 @@ func (s memoryScope) keeps(scope, noteRepo, repo string, ws int64) bool {
 	return noteRepo == repo
 }
 
+// shows says whether a read scoped to one workspace shows a note or
+// memory_budget item of this scope: any but another workspace's.
+func (s memoryScope) shows(scope string, ws int64) bool {
+	return !s.scoped() || scope != memory.Workspace || ws == *s.ws
+}
+
+// scoped says the read is limited to the workspace s.ws.
+func (s memoryScope) scoped() bool {
+	return s.ws != nil && *s.ws != supervisor.AnyWorkspace
+}
+
+// projectMemory lists unreviewed notes. A read scoped to a workspace, whose
+// lanes holds only that workspace's lanes, leaves out another workspace's
+// notes and any other note from a lane outside it. A note with no lane and
+// no workspace shows in every workspace.
 func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo string, scope memoryScope) error {
 	notes, err := store.ListMemory(q, store.MemoryFilter{Statuses: []string{memory.Active, memory.Unreviewed}})
 	if err != nil {
@@ -54,6 +70,12 @@ func projectMemory(q store.Q, b *Report, lanes map[string]*store.Lane, repo stri
 		}
 		if repo != "" && (m.Scope == memory.Workspace && !scope.keeps(m.Scope, m.Repo, repo, m.WorkspaceID) ||
 			m.Scope != memory.Workspace && !noteRepos[m.Repo]) {
+			continue
+		}
+		// A workspace note says its workspace. Any other note from a lane
+		// follows that lane.
+		if !scope.shows(m.Scope, m.WorkspaceID) ||
+			scope.scoped() && m.Scope != memory.Workspace && m.LaneID != "" && lanes[m.LaneID] == nil {
 			continue
 		}
 		it := Item{Lane: m.LaneID, Repo: m.Repo, Title: "Unreviewed memory note",

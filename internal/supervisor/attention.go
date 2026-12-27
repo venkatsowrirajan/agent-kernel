@@ -3,6 +3,7 @@ package supervisor
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -249,11 +250,47 @@ func firstNonEmpty(a, b string) string {
 // Attention lists what needs the captain now, lanes in submit order then dead
 // events newest first, and counts lanes that will move without the captain.
 func Attention(s *store.Store, now, busyStale int64) (items []AttentionItem, busy int, err error) {
+	return AttentionIn(s, now, busyStale, AnyWorkspace)
+}
+
+// AnyWorkspace scopes a read to every workspace's lanes.
+const AnyWorkspace int64 = -1
+
+// InWorkspace reports whether a read scoped to workspace ws covers lane l.
+func InWorkspace(l *store.Lane, ws int64) bool {
+	return ws == AnyWorkspace || l.WorkspaceID == ws
+}
+
+// AttentionIn is Attention scoped to workspace ws: items of lanes in ws, ws's
+// memory budget, and every other item with no lane (a dead event without
+// one, the user's or a repo's memory budget).
+func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionItem, busy int, err error) {
 	views, err := Status(s, now, busyStale)
 	if err != nil {
 		return nil, 0, err
 	}
-	return AttentionFrom(s.DB, views, now, 20)
+	// Every view goes in, so a dead event still finds its lane in another
+	// workspace and isn't taken for a laneless one.
+	items, busy, err = AttentionFrom(s.DB, views, now, 20)
+	if err != nil || ws == AnyWorkspace {
+		return items, busy, err
+	}
+	busy = 0
+	for i := range views {
+		if InWorkspace(&views[i].Lane, ws) && working(&views[i]) {
+			busy++
+		}
+	}
+	return slices.DeleteFunc(items, func(it AttentionItem) bool {
+		return it.Lane != nil && !InWorkspace(&it.Lane.Lane, ws) ||
+			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws
+	}), busy, nil
+}
+
+// working reports whether a lane will move without the captain.
+func working(v *LaneView) bool {
+	s := lane.State(v.State)
+	return (s == lane.Queued || s == lane.Running || s == lane.Verifying) && !stalled(v)
 }
 
 // AttentionFrom classifies captured lane views using the same rules as
@@ -327,7 +364,7 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 				kind = AttnSilent
 			}
 		}
-		if s := lane.State(v.State); (s == lane.Queued || s == lane.Running || s == lane.Verifying) && !stalled(v) {
+		if working(v) {
 			busy++
 		}
 		// A done lane's unread message gets its own item beside the review.
@@ -466,10 +503,11 @@ func unreadKey(v *LaneView) string {
 	return fmt.Sprintf("unread:%d:%d", m.ID, m.GaveUpAt)
 }
 
-// NewAttention returns the open items recorded after cursor, oldest first,
-// and the cursor to pass next time. Items recorded after cursor that are no
-// longer open are skipped for good.
-func NewAttention(s *store.Store, now, busyStale, cursor int64) ([]AttentionItem, int64, error) {
+// NewAttention returns the open items in workspace ws (see AttentionIn)
+// recorded after cursor, oldest first, and the cursor to pass next time.
+// Items recorded after cursor that are no longer open, or are in another
+// workspace, are skipped for good.
+func NewAttention(s *store.Store, now, busyStale, cursor, ws int64) ([]AttentionItem, int64, error) {
 	max, err := store.MaxAttention(s.DB)
 	if err != nil || max <= cursor {
 		return nil, cursor, err
@@ -478,7 +516,7 @@ func NewAttention(s *store.Store, now, busyStale, cursor int64) ([]AttentionItem
 	if err != nil {
 		return nil, cursor, err
 	}
-	items, _, err := Attention(s, now, busyStale)
+	items, _, err := AttentionIn(s, now, busyStale, ws)
 	if err != nil {
 		return nil, cursor, err
 	}

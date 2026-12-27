@@ -232,6 +232,14 @@ func (c *Service) sessionWorkspace() int64 {
 	return 0
 }
 
+// boundName is the bound workspace's name, "" for an unbound session.
+func (c *Service) boundName() string {
+	if w := c.Bound().Workspace; w != nil {
+		return w.Name
+	}
+	return ""
+}
+
 // BindWorkspace binds the captain session to workspace name, or unbinds it
 // for default. Another live session bound to name refuses it, and the
 // session keeps the binding it had.
@@ -299,6 +307,20 @@ func (c *Service) bindInstructions() string {
 		return "\n\nWorkspace: this session isn't bound. " + b.Refused + "."
 	}
 	return ""
+}
+
+// SessionWorkspace is the workspace session cs's captain MCP server bound it
+// to, as its stored row says, or nil when cs is nil, has no session id or
+// isn't bound.
+func SessionWorkspace(q store.Q, cs *store.CaptainSession) (*store.Workspace, error) {
+	if cs == nil || cs.SessionID == "" {
+		return nil, nil
+	}
+	row, err := store.GetCaptainSession(q, *cs)
+	if err != nil || row == nil || row.WorkspaceID == 0 {
+		return nil, err
+	}
+	return store.GetWorkspace(q, row.WorkspaceID)
 }
 
 // BindingBanner is the SessionStart banner's sentence on the workspace the

@@ -114,7 +114,7 @@ func TestBackBriefNamesPageActions(t *testing.T) {
 	}
 	dash(supervisor.CmdPause, "nonce-before-away-01", supervisor.Command{AtMove: 1})
 	now = 150
-	if _, err := c.CatchUp("", false); err != nil {
+	if _, err := c.CatchUp("", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	now = 200
