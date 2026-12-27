@@ -312,22 +312,64 @@ func createWorktree(ctx context.Context, repo, path, branch, base string, step S
 	if ok, err := hasBranch(ctx, repo, branch); err != nil {
 		return err
 	} else if ok {
-		return addWorktree(ctx, repo, branch, step, path, branch)
+		return addWorktree(ctx, repo, path, branch, step, path, branch)
 	}
-	return addWorktree(ctx, repo, "origin/"+base, step, "-b", branch, path, "origin/"+base)
+	return addWorktree(ctx, repo, path, "origin/"+base, step, "-b", branch, path, "origin/"+base)
 }
 
 // addWorktree runs git worktree add with args in repo, which checks out
-// commit. When ctx ends, git gets SIGTERM and removes the half-made worktree.
-func addWorktree(ctx context.Context, repo, commit string, step Step, args ...string) error {
+// commit at path. When ctx ends, git gets SIGTERM and starts removing the
+// half-made worktree, its .git among the first, but runCmd kills it a second
+// later. A big checkout outlives that, so path keeps a marker while git runs,
+// and a failed add removes what it left (see clearPartial).
+func addWorktree(ctx context.Context, repo, path, commit string, step Step, args ...string) error {
 	// Timed apart from the checkout, since a download can take longer.
 	if err := fetchLFSStep(ctx, repo, commit, step); err != nil {
 		return err
 	}
-	return step.Run("worktree add", func() error {
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return cmp.Or(err, fmt.Errorf("%s exists and is not a worktree", path))
+	}
+	// git worktree add makes path's missing parents, with these modes.
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+		return err
+	}
+	if err := os.WriteFile(prepMarker(path), nil, 0o600); err != nil {
+		return err
+	}
+	err := step.Run("worktree add", func() error {
 		_, err := runGit(ctx, repo, repo, [][2]string{noLFSDownloads}, nil, append([]string{"worktree", "add"}, args...)...)
 		return err
 	})
+	if err != nil {
+		if cerr := clearPartial(repo, path); cerr != nil {
+			return fmt.Errorf("%w (and removing what it left at %s failed: %v)", err, path, cerr)
+		}
+		return err
+	}
+	return os.Remove(prepMarker(path))
+}
+
+// prepMarker is the file next to path that says the kernel's git worktree
+// add made path and may not have finished.
+func prepMarker(path string) string { return filepath.Clean(path) + ".ak-prep" }
+
+// clearPartial removes path when its marker says the kernel's own git
+// worktree add made it and it has no live .git: what an add cut short
+// leaves. A path without the marker isn't the kernel's, and one with a live
+// .git is a worktree, so both are kept. The marker goes either way.
+func clearPartial(repo, path string) error {
+	marker := prepMarker(path)
+	if _, err := os.Lstat(marker); err != nil {
+		return nil
+	}
+	if _, err := os.Lstat(path); err == nil && gitdirGone(path) {
+		if err := removeAll(path); err != nil {
+			return err
+		}
+		git(repo, "worktree", "prune")
+	}
+	return os.Remove(marker)
 }
 
 // RepoRoot returns the top level of the checkout at path. Delivery pushes to
@@ -445,13 +487,17 @@ func EnsureWorktree(ctx context.Context, repo, path, branch, base, start string)
 }
 
 func ensureWorktree(ctx context.Context, repo, path, branch, base, start string, step Step) error {
+	// A prep cut short before addWorktree could clean up, by a crash say.
+	if err := clearPartial(repo, path); err != nil {
+		return err
+	}
 	if _, err := os.Stat(path); err != nil && start != "" {
 		if ok, err := hasBranch(ctx, repo, branch); err != nil {
 			return err
 		} else if ok {
-			return addWorktree(ctx, repo, branch, step, path, branch)
+			return addWorktree(ctx, repo, path, branch, step, path, branch)
 		}
-		return addWorktree(ctx, repo, start, step, "-b", branch, path, start)
+		return addWorktree(ctx, repo, path, start, step, "-b", branch, path, start)
 	} else if err != nil {
 		return createWorktree(ctx, repo, path, branch, base, step)
 	}
