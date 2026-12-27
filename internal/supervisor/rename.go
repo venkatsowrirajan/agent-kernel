@@ -137,7 +137,7 @@ func (sv *Supervisor) originRead(evID int64, l *store.Lane) (string, error) {
 	}
 	if job == nil {
 		ctx, cancel := context.WithCancel(sv.runCtx())
-		job = &deliverJob{lane: l.ID, originRead: true, cancel: cancel, done: make(chan struct{})}
+		job = &deliverJob{lane: l.ID, check: "origin", cancel: cancel, done: make(chan struct{})}
 		sv.deliveries[evID] = job
 		read := *l
 		go func() {

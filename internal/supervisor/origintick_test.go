@@ -383,7 +383,8 @@ func TestOriginCheckIsNotADelivery(t *testing.T) {
 		want bool
 	}{
 		{&deliverJob{lane: "a"}, true},
-		{&deliverJob{lane: "a", originRead: true}, false},
+		{&deliverJob{lane: "a", check: "origin"}, false},
+		{&deliverJob{lane: "a", check: "landed"}, false},
 		{&deliverJob{lane: "a", forgeWrite: true}, false},
 	} {
 		if got := c.job.delivers(); got != c.want {
