@@ -581,10 +581,21 @@ func decisionsVisit(t *testing.T, path string, width int, noScript bool, drive s
 	return res
 }
 
+// TestDecisionsInBrowser runs the Decisions tab's cards in headless Chrome,
+// one subtest per behaviour below.
+func TestDecisionsInBrowser(t *testing.T) {
+	chrome(t) // skips here, as one allowlisted test, rather than in each case
+	t.Run("faces", decisionsFaces)
+	t.Run("anchor", decisionsAnchor)
+	t.Run("phone folds others", decisionsPhoneFoldsOthers)
+	t.Run("refetch keeps open", decisionsRefetchKeepsOpen)
+	t.Run("scripts off", decisionsScriptsOff)
+}
+
 // Decisions in Chrome: folded faces are at most three lines at 1280 (title
 // two, status one), Expand all and Collapse all show and work, and opening
 // a card leaves the others open above the phone breakpoint.
-func TestDecisionsFacesInBrowser(t *testing.T) {
+func decisionsFaces(t *testing.T) {
 	res := decisionsVisit(t, "/", 0, false, `
 var faces = Array.from(document.querySelectorAll("main article.card summary")).map(function (s) {
   return lines(s.querySelector(".t")) + "+" + lines(s.querySelector(".s"));
@@ -617,7 +628,7 @@ done({ faces: faces, aside: aside, cards: ids().length, opened: opened, closed: 
 
 // The card the address's anchor names opens on load and on hashchange, and
 // a malformed anchor opens nothing and throws nothing.
-func TestDecisionsAnchorInBrowser(t *testing.T) {
+func decisionsAnchor(t *testing.T) {
 	res := decisionsVisit(t, "/#merge_ready:1", 390, false, `
 await wait(100);
 var load = { open: fold("merge_ready:1").open, onScreen: onScreen(document.getElementById("merge_ready:1")),
@@ -644,7 +655,7 @@ done({ load: load, change: change, after: ids().filter(function (id) { return fo
 
 // At 860 px and below, opening a card folds the others, and the opened card
 // stays where it was on screen though the cards above it fold.
-func TestDecisionsPhoneFoldsOthersInBrowser(t *testing.T) {
+func decisionsPhoneFoldsOthers(t *testing.T) {
 	for _, w := range []int{390, 860} {
 		t.Run(fmt.Sprint(w), func(t *testing.T) {
 			if heights[w] == 0 {
@@ -673,7 +684,7 @@ done({ a: fold(a).open, b: fold(b).open, open: ids().filter(function (id) { retu
 }
 
 // A refetch keeps every card the user opened open and every other folded.
-func TestDecisionsRefetchKeepsOpenInBrowser(t *testing.T) {
+func decisionsRefetchKeepsOpen(t *testing.T) {
 	res := decisionsVisit(t, "/", 0, false, `
 var a = ids()[1], b = ids()[4];
 fold(a).querySelector("summary").click();
@@ -690,7 +701,7 @@ done({ swapped: fold(a) !== old, open: ids().filter(function (id) { return fold(
 
 // With scripts off every card opens and closes as a native <details>, and
 // Expand all and Collapse all stay hidden.
-func TestDecisionsScriptsOffInBrowser(t *testing.T) {
+func decisionsScriptsOff(t *testing.T) {
 	res := decisionsVisit(t, "/", 0, true, `
 var buttons = Array.from(document.querySelectorAll("button")).filter(function (b) { return b.checkVisibility(); }).length;
 var a = ids()[2];

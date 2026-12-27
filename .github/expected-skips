@@ -21,6 +21,7 @@ internal/dash TestDotInBrowser
 internal/dash TestDotRuleInBrowser
 internal/dash TestLanesInBrowser
 internal/dash TestLandedInBrowser
+internal/dash TestDecisionsInBrowser
 
 # Writes the dashboard's screenshots for a PR; skips unless AK_DASH_SHOTS is set.
 internal/dash TestScreenshots
