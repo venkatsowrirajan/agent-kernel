@@ -109,3 +109,47 @@ func TestAwayPresetMergeApproved(t *testing.T) {
 		t.Fatalf("preset not dropped:\n%s", out)
 	}
 }
+
+// A preset's words cover only what the preset grants: merges, and under
+// decide, answers. Every other command needs the user's own words.
+func TestAwayPresetQuoteScope(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lask", Pack: "dev", State: "parked", ParkedReason: "decision"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertDecision(s.DB, &store.Decision{LaneID: "lask", Question: "Which license?", CreatedAt: 100}); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return 100 }})
+	merge := "every merge gate holds."
+	c.ok("set_mode", map[string]any{"mode": "away", "preset": "merge-approved"})
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"answer_question", map[string]any{"lane": "lask", "answer": "MIT", "mandate": merge}},
+		{"steer_lane", map[string]any{"lane": "lask", "text": "Use MIT.", "mandate": merge}},
+		{"retry_lane", map[string]any{"lane": "lask", "mandate": merge}},
+	} {
+		if out, bad := c.call(tc.tool, tc.args); !bad || !strings.Contains(out, "preset's words cover only") {
+			t.Fatalf("%s quoting merge-approved accepted: %s", tc.tool, out)
+		}
+	}
+	judge := "Answer worker questions and ask_user findings with your best judgement"
+	c.ok("set_mode", map[string]any{"mode": "away", "preset": "decide"})
+	if out, bad := c.call("steer_lane", map[string]any{"lane": "lask", "text": "Use MIT.", "mandate": judge}); !bad {
+		t.Fatalf("steer quoting decide accepted: %s", out)
+	}
+	c.ok("answer_question", map[string]any{"lane": "lask", "answer": "MIT", "mandate": judge, "reason": "Matches the repo."}, "queued")
+	// The user's own words still cover what they say.
+	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Steer lask to MIT if it asks."})
+	c.ok("steer_lane", map[string]any{"lane": "lask", "text": "Use MIT.", "mandate": "Steer lask to MIT if it asks."}, "queued")
+	actions, err := store.AwayActions(s.DB, -1, 0, 200)
+	if err != nil || len(actions) != 2 {
+		t.Fatalf("actions: %+v, %v", actions, err)
+	}
+}

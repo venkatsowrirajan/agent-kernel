@@ -25,8 +25,11 @@ type AwayAction struct {
 	// preset: what was asked and the one-line reason for the answer.
 	Question string `json:"question,omitempty"`
 	Reason   string `json:"reason,omitempty"`
-	Status   string `json:"status"`
-	Result   string `json:"result,omitempty"`
+	// Kind is the kernel command the action attributes, such as answer or
+	// steer, or "" for an action recorded after the fact. It isn't stored.
+	Kind   string `json:"-"`
+	Status string `json:"status"`
+	Result string `json:"result,omitempty"`
 }
 
 // RecordAwayAction records a under workspace a.Workspace's mandate. It must
@@ -42,6 +45,10 @@ func RecordAwayAction(q Q, now int64, a AwayAction) error {
 	if !validMandateQuote(MandateWords(p.Preset, p.Instructions), a.Mandate) {
 		return errors.New("mandate must quote a whole line or at least 8 characters from the current away mandate; " +
 			"if the user is back, call set_mode present first; nothing was recorded")
+	}
+	if !validMandateQuote(p.Instructions, a.Mandate) && !presetCovers(p.Preset, a.Kind) {
+		return errors.New("the preset's words cover only merges recorded with record_away_action, and under decide " +
+			"answers to questions; quote the user's own words for anything else, or it waits; nothing was recorded")
 	}
 	if strings.TrimSpace(a.Action) == "" {
 		return errors.New("action is required; describe what happened and its outcome")
@@ -59,6 +66,13 @@ func RecordAwayAction(q Q, now int64, a AwayAction) error {
 		question, reason) VALUES (?,(SELECT MAX(id) FROM away_mandates WHERE away_id = ?),?,?,?,?,?,?,?,?)`,
 		p.AwayID, p.AwayID, now, a.Action, a.Mandate, a.LaneID, a.EventID, a.Session, a.Question, a.Reason)
 	return err
+}
+
+// presetCovers says whether a quote from preset's words can cover a command
+// of kind: what the preset grants and nothing more. Merges happen outside the
+// kernel, so they arrive as recorded actions with no kind.
+func presetCovers(preset, kind string) bool {
+	return kind == "" || preset == PresetDecide && kind == "answer"
 }
 
 // checkJudgement allows a judgement call only under the decide preset, and

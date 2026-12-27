@@ -619,7 +619,7 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 			case CmdRedrive:
 				action += fmt.Sprintf(" event %d", c.Event)
 			}
-			return store.RecordAwayAction(tx, now, store.AwayAction{Workspace: ws, Action: action, Mandate: c.Mandate,
+			return store.RecordAwayAction(tx, now, store.AwayAction{Workspace: ws, Kind: kind, Action: action, Mandate: c.Mandate,
 				LaneID: laneID, EventID: id, Session: c.Session, Question: question, Reason: c.Reason})
 		}
 		return nil
