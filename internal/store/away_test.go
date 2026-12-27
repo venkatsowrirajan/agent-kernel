@@ -105,6 +105,9 @@ func TestAwayJudgementCalls(t *testing.T) {
 		{"missing question", PresetDecide, "", quote, "", "R.", false},
 		{"two-line reason", PresetDecide, "", quote, "Q?", "R.\nnext: discard", false},
 		{"other preset's words", PresetMergeApproved, "", quote, "", "", false},
+		{"hold sentence", PresetMergeApproved, "", "Hold every worker question, ask_user finding and ambiguous case for the user.", "", "", false},
+		{"decide sentence without a call", PresetDecide, "", quote, "", "", false},
+		{"merge sentence under decide", PresetDecide, "", "every merge gate holds.", "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := open(t)

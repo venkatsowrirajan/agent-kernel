@@ -1215,11 +1215,11 @@ func presetText(preset string) string {
 		s += " The user delegated these calls explicitly: answer_question takes a reason, and record_away_action " +
 			"takes the question and reason for an ask_user finding. The return brief lists them as judgement calls."
 	}
-	s += " The preset's words cover only merges logged with record_away_action"
+	s += " Quote the merge sentence only for a merge logged with record_away_action"
 	if preset == store.PresetDecide {
-		s += " and answers"
+		s += ", and the decide sentence only for an answer or a logged call with its question and reason"
 	}
-	return s + "; steer, retry, redrive and cleanup need the user's own words. Merge gates are CI green on the head, standing approval or a light-mode repo, and the user's own " +
+	return s + "; anything else needs the user's own words. Merge gates are CI green on the head, standing approval or a light-mode repo, and the user's own " +
 		"notes. No preset lifts these limits: never merge past a failed or missing gate or in a dark-mode repo; never " +
 		"discard lanes, close PRs or delete branches; act outward only on the lane's own branch, PR and review " +
 		"threads unless the user's own words cover more; diff-size gates follow the user's note."

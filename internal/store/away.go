@@ -46,9 +46,10 @@ func RecordAwayAction(q Q, now int64, a AwayAction) error {
 		return errors.New("mandate must quote a whole line or at least 8 characters from the current away mandate; " +
 			"if the user is back, call set_mode present first; nothing was recorded")
 	}
-	if !validMandateQuote(p.Instructions, a.Mandate) && !presetCovers(p.Preset, a.Kind) {
-		return errors.New("the preset's words cover only merges recorded with record_away_action, and under decide " +
-			"answers to questions; quote the user's own words for anything else, or it waits; nothing was recorded")
+	if !validMandateQuote(p.Instructions, a.Mandate) && !presetCovers(p.Preset, a) {
+		return errors.New("a preset's merge sentence covers only a merge recorded with record_away_action, and decide's " +
+			"sentence only an answer or a recorded call with its question and reason; quote the user's own words " +
+			"for anything else, or it waits; nothing was recorded")
 	}
 	if strings.TrimSpace(a.Action) == "" {
 		return errors.New("action is required; describe what happened and its outcome")
@@ -68,11 +69,20 @@ func RecordAwayAction(q Q, now int64, a AwayAction) error {
 	return err
 }
 
-// presetCovers says whether a quote from preset's words can cover a command
-// of kind: what the preset grants and nothing more. Merges happen outside the
-// kernel, so they arrive as recorded actions with no kind.
-func presetCovers(preset, kind string) bool {
-	return kind == "" || preset == PresetDecide && kind == "answer"
+// presetCovers says whether a's quote, taken from preset's words, covers
+// it: only the sentence that grants what a does. The merge sentence covers a
+// merge, which happens outside the kernel and so arrives as a recorded action
+// with no kind. Under decide, the decide sentence covers an answer, or a
+// recorded ask_user call with its question and reason. The hold sentence
+// covers nothing.
+func presetCovers(preset string, a AwayAction) bool {
+	if a.Kind == "" && validMandateQuote(presetMerge, a.Mandate) {
+		return true
+	}
+	if preset != PresetDecide || !validMandateQuote(presetDecide, a.Mandate) {
+		return false
+	}
+	return a.Kind == "answer" || a.Kind == "" && strings.TrimSpace(a.Question) != "" && strings.TrimSpace(a.Reason) != ""
 }
 
 // checkJudgement allows a judgement call only under the decide preset, and
@@ -167,11 +177,13 @@ const (
 const presetMerge = "Merge a PR only when the factory-reviewer verdict on its exact head is a clean merge " +
 	"(0 blocking, 0 should_fix) and every merge gate holds."
 
+const presetDecide = "Answer worker questions and ask_user findings with your best judgement, " +
+	"logging each with the question, the answer and a one-line reason for the user to review or reverse."
+
 // Presets maps each preset to its mandate words.
 var Presets = map[string]string{
 	PresetMergeApproved: presetMerge + " Hold every worker question, ask_user finding and ambiguous case for the user.",
-	PresetDecide: presetMerge + " Answer worker questions and ask_user findings with your best judgement, " +
-		"logging each with the question, the answer and a one-line reason for the user to review or reverse.",
+	PresetDecide:        presetMerge + " " + presetDecide,
 }
 
 // MandateWords is everything a logged action may quote: the preset's words,

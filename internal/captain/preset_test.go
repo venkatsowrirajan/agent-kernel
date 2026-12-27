@@ -135,12 +135,19 @@ func TestAwayPresetQuoteScope(t *testing.T) {
 		{"steer_lane", map[string]any{"lane": "lask", "text": "Use MIT.", "mandate": merge}},
 		{"retry_lane", map[string]any{"lane": "lask", "mandate": merge}},
 	} {
-		if out, bad := c.call(tc.tool, tc.args); !bad || !strings.Contains(out, "preset's words cover only") {
+		if out, bad := c.call(tc.tool, tc.args); !bad || !strings.Contains(out, "merge sentence covers only") {
 			t.Fatalf("%s quoting merge-approved accepted: %s", tc.tool, out)
 		}
 	}
+	if _, bad := c.call("record_away_action", map[string]any{"action": "Kept the flag name.",
+		"mandate": "Hold every worker question, ask_user finding and ambiguous case for the user."}); !bad {
+		t.Fatal("recorded action quoting the hold sentence accepted")
+	}
 	judge := "Answer worker questions and ask_user findings with your best judgement"
 	c.ok("set_mode", map[string]any{"mode": "away", "preset": "decide"})
+	if _, bad := c.call("record_away_action", map[string]any{"action": "Kept the flag name.", "mandate": judge}); !bad {
+		t.Fatal("recorded call quoting the decide sentence without a question and reason accepted")
+	}
 	if out, bad := c.call("steer_lane", map[string]any{"lane": "lask", "text": "Use MIT.", "mandate": judge}); !bad {
 		t.Fatalf("steer quoting decide accepted: %s", out)
 	}
