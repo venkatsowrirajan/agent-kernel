@@ -186,8 +186,9 @@ type AwayActionArg struct {
 }
 
 type ListArg struct {
-	All    bool `json:"all,omitempty" jsonschema:"also list closed lanes"`
-	Detail bool `json:"detail,omitempty" jsonschema:"also name default harness settings and give the full next step for each lane"`
+	All       bool   `json:"all,omitempty" jsonschema:"also list closed lanes"`
+	Detail    bool   `json:"detail,omitempty" jsonschema:"also name default harness settings and give the full next step for each lane"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"all for every workspace, or a workspace name. Default: the workspace this session serves (whoami), or every one when it serves none"`
 }
 
 type ShowArg struct {
@@ -196,7 +197,8 @@ type ShowArg struct {
 }
 
 type AttentionArg struct {
-	Detail bool `json:"detail,omitempty" jsonschema:"the full next step for each item and the long watch instructions, rather than one line each"`
+	Detail    bool   `json:"detail,omitempty" jsonschema:"the full next step for each item and the long watch instructions, rather than one line each"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"all for every workspace, or a workspace name. Default: the workspace this session serves (whoami), or every one when it serves none"`
 }
 
 type EventsArg struct {
@@ -208,18 +210,21 @@ type EventsArg struct {
 type NoArgs struct{}
 
 type WaitArg struct {
-	TimeoutSeconds int  `json:"timeout_seconds,omitempty" jsonschema:"how long to block when nothing is new (default 600, at most 1740)"`
-	Detail         bool `json:"detail,omitempty" jsonschema:"the full next step for each item, rather than one line"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty" jsonschema:"how long to block when nothing is new (default 600, at most 1740)"`
+	Detail         bool   `json:"detail,omitempty" jsonschema:"the full next step for each item, rather than one line"`
+	Workspace      string `json:"workspace,omitempty" jsonschema:"all for every workspace, or a workspace name. Default: the workspace this session serves (whoami), or every one when it serves none"`
 }
 
 type CatchUpArg struct {
-	Since    string `json:"since,omitempty" jsonschema:"start of the catch-up: a duration back from now (3h, 2d), a time today (09:00), a date (2026-11-28), a date and time (2026-11-28 09:00) or RFC 3339. Default: the user's last catch-up, or with no earlier catch-up the last 24 hours, or while away the earlier of that and when away mode started. A since later than that default leaves the mark where it is"`
-	KeepMark bool   `json:"keep_mark,omitempty" jsonschema:"don't move the user's last-seen mark to now, so the next catch-up covers this time again"`
+	Since     string `json:"since,omitempty" jsonschema:"start of the catch-up: a duration back from now (3h, 2d), a time today (09:00), a date (2026-11-28), a date and time (2026-11-28 09:00) or RFC 3339. Default: the user's last catch-up, or with no earlier catch-up the last 24 hours, or while away the earlier of that and when away mode started. A since later than that default leaves the mark where it is"`
+	KeepMark  bool   `json:"keep_mark,omitempty" jsonschema:"don't move the user's last-seen mark to now, so the next catch-up covers this time again"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"all for every workspace, or a workspace name. Default: the workspace this session serves (whoami), which keeps a last-seen mark of its own, or every one when it serves none"`
 }
 
 type BearingsArg struct {
-	Repo  string `json:"repo,omitempty" jsonschema:"filter by registered repo name, stored checkout path or repo key; omit for all repos"`
-	Since string `json:"since,omitempty" jsonschema:"recently landed window: duration such as 3h or 2d, date, local time or RFC 3339; default last 24 hours. Current work is never filtered by time. This read-only tool moves no mark"`
+	Repo      string `json:"repo,omitempty" jsonschema:"filter by registered repo name, stored checkout path or repo key; omit for all repos"`
+	Since     string `json:"since,omitempty" jsonschema:"recently landed window: duration such as 3h or 2d, date, local time or RFC 3339; default last 24 hours. Current work is never filtered by time. This read-only tool moves no mark"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"all for every workspace, or a workspace name. Default: the workspace this session serves (whoami), or every one when it serves none"`
 }
 
 type ModeArg struct {
@@ -440,17 +445,17 @@ func NewServer(c *Service, version string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "needs_attention", Annotations: change,
 		Description: "What needs the user now: questions from workers, blocked, stale or failed lanes, PRs ready for review, finished reports, silent workers, steer messages a worker never read, and dead events, each with what to do next. Call it for open attention items and before ending a turn after submitting work. Use bearings for the whole current state. Starts the kernel's supervisor if none is running."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in AttentionArg) (*mcp.CallToolResult, any, error) {
-			return text(c.AttentionWatch(in.Detail))
+			return text(c.AttentionWatch(in.Detail, in.Workspace))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "wait_attention", Annotations: change,
 		Description: "Block until something new needs the user (a worker question, a blocked, stale or failed lane, a PR ready for review, a finished report, a silent worker, a steer message the worker never read, or a dead event), or until timeout_seconds pass, and return the new items with what to do next. The first call returns every open item the supervisor has recorded (a paused lane is no news, so only needs_attention lists it); later calls return only items not shown yet. It blocks the chat: call it only when the user says they'll wait, or when you have no background shell. Otherwise run the watch command submit_task and needs_attention print as a background shell command. Starts the kernel's supervisor if none is running."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in WaitArg) (*mcp.CallToolResult, any, error) {
-			return text(c.WaitAttention(ctx, waitFor(in.TimeoutSeconds), in.Detail))
+			return text(c.WaitAttention(ctx, waitFor(in.TimeoutSeconds), in.Detail, in.Workspace))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_lanes", Annotations: change,
 		Description: "List all lanes (tasks) with state, worker activity, open questions, PR links and the next step for each. Closed lanes are hidden unless all=true. Starts the kernel's supervisor if none is running."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ListArg) (*mcp.CallToolResult, any, error) {
-			return text(c.Lanes(in.All, in.Detail))
+			return text(c.Lanes(in.All, in.Detail, in.Workspace))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "show_lane", Annotations: readOnly,
 		Description: "Details of one lane: task, branch, worktree, PR or report findings, its newest runs, every question and answer, recent history, and the terminal command to watch its worker live. A PR review with a typed verdict shows the verdict, counts and the findings to act on; detail adds nits, the report's prose, every run and longer history."},
@@ -501,13 +506,13 @@ func NewServer(c *Service, version string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "bearings", Annotations: readOnly,
 		Description: "The whole current state of the user's agent-kernel work, in four lane sections: Your call (questions, stopped lanes, dead events on open lanes, PRs ready to merge, unreviewed memory grouped by repo with duplicates, memory scopes over their budget, reports awaiting cleanup), Recently landed, Underway, Next (queued work, blockers and kernel warnings). Also includes open captain todos with stored blocker readiness regardless of lookback. Includes full PR URLs, cached CI and kernel review state and each forge read's age. Never calls the forge, starts a supervisor or moves a mark. Use for bearings, status, latest status, what's pending, pending decisions or where are we. Use catch_up for what changed since the last look."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in BearingsArg) (*mcp.CallToolResult, *bearings.Report, error) {
-			b, err := c.Bearings(in.Repo, in.Since)
+			b, err := c.Bearings(in.Repo, in.Since, in.Workspace)
 			return nil, b, err
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "catch_up", Annotations: change,
 		Description: "Catch the user up: what landed (PRs, pushed or local branches, reports), what failed, was cancelled or stopped since the user last caught up, what is running now and for how long, every open worker question with its options and the worker's recommendation, other items that need the user (dead events, silent workers, unread steers), questions answered meanwhile (by the user or the kernel's judge), what the user did from the dashboard, the judge's decisions and problems workers noticed outside their tasks, each with what to do next. Over an away window, first lists actions with their mandate quotes, what waits for the user and why, then all mandate versions. Moves the user's last-seen mark to now unless keep_mark. Use it when the user asks where they left off, what happened while they were away, or for a recap. Starts the kernel's supervisor if none is running."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in CatchUpArg) (*mcp.CallToolResult, any, error) {
-			return text(c.CatchUpText(in.Since, in.KeepMark))
+			return text(c.CatchUpText(in.Since, in.KeepMark, in.Workspace))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_mode", Annotations: change,
 		Description: "Set or report the user's durable presence mode. away: stores the user's whole mandate verbatim in instructions, with entry time, optional expected_return and setting session. New words replace the mandate and archive the old words. Read it back without waiting for confirmation, naming anything that must wait for approval. Act only where its words clearly cover the case and log every action with its quoted sentence. Everything else waits. A configured worker_question judge keeps its existing rules. Away changes no approval rules or tools. quiet: the user is here but wants only worker questions, failures and finished work, not routine progress. In both, a silent worker stays out of notify and wait_attention, but remains in needs_attention and catch_up. present: returns to normal. Leaving away returns actions with quotes, what waits and why, then the mandate words and remaining status. Without mode it reports the current one."},
@@ -684,7 +689,8 @@ func notice(it supervisor.AttentionItem) supervisor.Note {
 
 // pushLogs sends each attention item recorded from now on to connected
 // clients as a log message. Clients that never set a log level get nothing,
-// so wait_attention stays the dependable path.
+// so wait_attention stays the dependable path. A bound session gets only its
+// workspace's items.
 func pushLogs(ctx context.Context, srv *mcp.Server, c *Service, every time.Duration) {
 	cursor, _ := store.MaxAttention(c.S.DB)
 	t := time.NewTicker(every)
@@ -695,7 +701,11 @@ func pushLogs(ctx context.Context, srv *mcp.Server, c *Service, every time.Durat
 			return
 		case <-t.C:
 		}
-		items, next, err := c.newAttention(cursor)
+		sc, err := c.scope("")
+		if err != nil {
+			continue
+		}
+		items, next, err := c.newAttention(cursor, sc.id)
 		if err != nil {
 			continue
 		}

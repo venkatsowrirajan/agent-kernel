@@ -59,14 +59,14 @@ func TestCaptainSessionRecordedAndShown(t *testing.T) {
 		t.Fatalf("captain session not touched per call: %+v %v", cs, err)
 	}
 	resume := `Resume it with: cd '/home/u/it'\''s' && copilot --resume abc-123`
-	b, err := svc.Bearings("", "")
+	b, err := svc.Bearings("", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out := bearings.Format(b); !strings.Contains(out, "Captain session: copilot abc-123 in /home/u/it's, last seen 0s ago. "+resume) {
 		t.Fatalf("bearings:\n%s", out)
 	}
-	if out, err := svc.CatchUpText("", true); err != nil || !strings.Contains(out, resume) {
+	if out, err := svc.CatchUpText("", true, ""); err != nil || !strings.Contains(out, resume) {
 		t.Fatalf("catch-up: %v\n%s", err, out)
 	}
 	now = 1300 + touchEvery - 1
@@ -89,7 +89,7 @@ func TestCaptainSessionWithoutID(t *testing.T) {
 	if p, _ := store.GetPresence(s.DB); !strings.HasPrefix(p.Session, "mcp:") {
 		t.Fatalf("away session %q, want the mcp fallback", p.Session)
 	}
-	b, err := svc.Bearings("", "")
+	b, err := svc.Bearings("", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

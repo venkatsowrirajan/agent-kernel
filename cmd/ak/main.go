@@ -1344,6 +1344,7 @@ func attention(args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	asCaptain := fs.Bool("captain", false, "name the captain's MCP tools in next steps, for a captain's background watch")
 	detail := fs.Bool("detail", false, "give the full next step for each item rather than one line")
+	workspace := fs.String("workspace", "", "only lanes in this workspace (default: every workspace)")
 	fs.Parse(args)
 	// A captain's watch reads tool names (answer_question); a person reads
 	// the ak commands (ak answer).
@@ -1366,6 +1367,10 @@ func attention(args []string) error {
 	}
 	defer s.Close()
 	svc := &captain.Service{S: s, Home: home()}
+	ws, err := svc.ScopeID(*workspace)
+	if err != nil {
+		return err
+	}
 	var items []supervisor.AttentionItem
 	var cursor int64
 	if *wait {
@@ -1374,14 +1379,14 @@ func attention(args []string) error {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		if items, cursor, err = svc.WaitNew(ctx, *since, *timeout); err != nil {
+		if items, cursor, err = svc.WaitNew(ctx, *since, *timeout, ws); err != nil {
 			return err
 		}
 	} else {
 		if cursor, err = store.MaxAttention(s.DB); err != nil {
 			return err
 		}
-		if items, _, err = supervisor.Attention(s, now(), supervisor.DefaultBusyStale); err != nil {
+		if items, _, err = supervisor.AttentionIn(s, now(), supervisor.DefaultBusyStale, ws); err != nil {
 			return err
 		}
 	}
@@ -1404,12 +1409,12 @@ func attention(args []string) error {
 	}
 	var text string
 	if *wait {
-		text, err = svc.FormatNew(items, *timeout, *detail)
+		text, err = svc.FormatNew(items, *timeout, *detail, ws)
 		if len(items) > 0 {
 			text = fmt.Sprintf("%d new item(s) need you.\n", len(items)) + text
 		}
 	} else {
-		text, err = svc.Attention(*detail)
+		text, err = svc.Attention(*detail, *workspace)
 	}
 	if err != nil {
 		return err
@@ -1419,7 +1424,7 @@ func attention(args []string) error {
 		fmt.Println("\nno supervisor is running, so nothing new will be recorded; `ak supervise` starts one.")
 		return nil
 	}
-	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain))
+	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain, *workspace))
 	return waitTimedOut(*wait, items, *timeout)
 }
 
@@ -1465,9 +1470,10 @@ func bearingsCmd(args []string) error {
 	since := fs.String("since", "", "recently landed since: duration, date, time or RFC 3339 (default 24h)")
 	repo := fs.String("repo", "", "registered repo name, stored checkout path or repo key (default all)")
 	asJSON := fs.Bool("json", false, "print JSON")
+	workspace := fs.String("workspace", "", "only lanes in this workspace (default: every workspace)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
-		return errors.New("usage: ak bearings [-json] [-repo R] [-since D]")
+		return errors.New("usage: ak bearings [-json] [-repo R] [-since D] [-workspace W]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -1475,7 +1481,7 @@ func bearingsCmd(args []string) error {
 	}
 	defer s.Close()
 	svc := &captain.Service{S: s}
-	b, err := svc.Bearings(*repo, *since)
+	b, err := svc.Bearings(*repo, *since, *workspace)
 	if err != nil {
 		return err
 	}
@@ -1493,9 +1499,10 @@ func catchup(args []string) error {
 	since := fs.String("since", "", "start here instead of your last catch-up: 3h, 2d, 09:00, 2026-11-28, 2026-11-28 09:00 or RFC 3339")
 	keep := fs.Bool("keep-mark", false, "don't move your last-seen mark to now")
 	asJSON := fs.Bool("json", false, "print JSON")
+	workspace := fs.String("workspace", "", "only lanes in this workspace, with a last-seen mark of its own (default: every workspace)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
-		return errors.New("usage: ak catchup [-since T] [-keep-mark] [-json]")
+		return errors.New("usage: ak catchup [-since T] [-keep-mark] [-json] [-workspace W]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -1504,14 +1511,14 @@ func catchup(args []string) error {
 	defer s.Close()
 	svc := &captain.Service{S: s, Home: home()}
 	if !*asJSON {
-		text, err := svc.CatchUpText(*since, *keep)
+		text, err := svc.CatchUpText(*since, *keep, *workspace)
 		if err != nil {
 			return err
 		}
 		fmt.Print(captain.ForCLI(text))
 		return nil
 	}
-	b, err := svc.CatchUp(*since, *keep)
+	b, err := svc.CatchUp(*since, *keep, *workspace)
 	if err != nil {
 		return err
 	}
@@ -2502,10 +2509,15 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 	}
 	json.Unmarshal(b, &start)
 	captainMode := captainAgent(b)
-	banner := sessionBanner(captainMode) + bannerWorkspace(b)
+	cs := hookSession(b)
+	banner := sessionBanner(captainMode) + bannerWorkspace(cs)
+	var self *store.CaptainSession
+	if captainMode {
+		self = &cs
+	}
 	b, err := json.Marshal(map[string]any{"systemMessage": banner,
 		"hookSpecificOutput": map[string]string{
-			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", captainMode)}})
+			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", self)}})
 	if err == nil {
 		out.Write(append(b, '\n'))
 	}
@@ -2524,10 +2536,21 @@ func sessionBanner(captainMode bool) string {
 	return fullBanner
 }
 
-// bannerWorkspace is the banner's sentence on the workspace a Claude Code
-// session's captain MCP server binds to, from the SessionStart payload and
-// ak.db opened read-only, or "" when it binds to none or ak.db can't be read.
-func bannerWorkspace(payload []byte) string {
+// hookSession is the Claude Code session a SessionStart payload is from.
+func hookSession(payload []byte) store.CaptainSession {
+	var in struct {
+		SessionID string `json:"session_id"`
+		Cwd       string `json:"cwd"`
+	}
+	json.Unmarshal(payload, &in)
+	return store.CaptainSession{Harness: "claude-code", SessionID: in.SessionID,
+		Cwd: cmp.Or(os.Getenv("CLAUDE_PROJECT_DIR"), in.Cwd)}
+}
+
+// bannerWorkspace is the banner's sentence on the workspace session cs's
+// captain MCP server binds to, from ak.db opened read-only, or "" when it
+// binds to none or ak.db can't be read.
+func bannerWorkspace(cs store.CaptainSession) string {
 	db := supervisor.DBPath(home())
 	if !isFile(db) {
 		return ""
@@ -2537,13 +2560,6 @@ func bannerWorkspace(payload []byte) string {
 		return ""
 	}
 	defer s.Close()
-	var in struct {
-		SessionID string `json:"session_id"`
-		Cwd       string `json:"cwd"`
-	}
-	json.Unmarshal(payload, &in)
-	cs := store.CaptainSession{Harness: "claude-code", SessionID: in.SessionID,
-		Cwd: cmp.Or(os.Getenv("CLAUDE_PROJECT_DIR"), in.Cwd)}
 	return captain.BindingBanner(s.DB, cs, captain.WantFrom("", os.Getenv), now())
 }
 
@@ -2631,11 +2647,12 @@ func needYouCount() int {
 
 // sessionContextText is the session's context, with the kernel snapshot
 // when the session was just compacted. Only a captain session's snapshot
-// has the watch line.
-func sessionContextText(compacted, captainSession bool) string {
+// has the watch line, and a captain session's is scoped to the workspace
+// its MCP server bound it to. self is that session, nil for any other.
+func sessionContextText(compacted bool, self *store.CaptainSession) string {
 	var snapshot func(int) string
 	if compacted {
-		snapshot = kernelSnapshot(captainSession)
+		snapshot = kernelSnapshot(self)
 	}
 	var s *store.Store
 	if db := supervisor.DBPath(home()); isFile(db) {
@@ -2653,34 +2670,46 @@ func sessionContextText(compacted, captainSession bool) string {
 // compacted session in a given budget. It never creates the kernel home,
 // upgrades the database or calls the forge. With no ak.db it is nil, and a
 // failed read gives captain.SnapshotUnavailable.
-func kernelSnapshot(captainSession bool) func(int) string {
+func kernelSnapshot(self *store.CaptainSession) func(int) string {
 	db := supervisor.DBPath(home())
 	if !isFile(db) {
 		return nil
 	}
-	b, cursor, err := readSnapshot(db)
+	b, cursor, workspace, err := readSnapshot(db, self)
 	if err != nil {
 		return func(int) string { return captain.SnapshotUnavailable }
 	}
 	watch := ""
-	if captainSession {
-		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil)
+	if self != nil {
+		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace)
 	}
 	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
 }
 
-func readSnapshot(db string) (*bearings.Report, int64, error) {
+// readSnapshot reads the attention cursor and the bearings snapshot, scoped
+// to the workspace self is bound to, and that workspace's name ("" for
+// none).
+func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, error) {
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	defer s.Close()
 	cursor, err := store.MaxAttention(s.DB)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
-	b, err := bearings.Snapshot(s, bearings.Options{Now: now()})
-	return b, cursor, err
+	o := bearings.Options{Now: now()}
+	w, err := captain.SessionWorkspace(s.DB, self)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	name := ""
+	if w != nil {
+		o.Workspace, name = &w.ID, w.Name
+	}
+	b, err := bearings.Snapshot(s, o)
+	return b, cursor, name, err
 }
 
 // sessionMarkerAge is how long a Copilot session's marker is kept. A session
@@ -2731,7 +2760,7 @@ func copilotSessionContext(event string, payload []byte, out io.Writer) {
 	// Build the text before claiming the marker, and drop the claim if the
 	// write fails, so a slow store or a closed stdout doesn't use up the
 	// session's one delivery. SIGPIPE would end the process before that.
-	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText(flagErr == nil, false)})
+	b, err := json.Marshal(map[string]string{"additionalContext": sessionContextText(flagErr == nil, nil)})
 	if err != nil {
 		return
 	}

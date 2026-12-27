@@ -185,7 +185,13 @@ func (b *Brief) Empty() bool {
 // awayFrom while away), else as ParseSince reads it. Unless keep, it moves
 // the user's mark to now, but not past events it didn't show: a since later
 // than the mark, or than the 24 hours a first catch-up covers, leaves it.
-func (c *Service) CatchUp(since string, keep bool) (*Brief, error) {
+// It covers workspace, as scope reads it, and a catch-up of one workspace
+// keeps its own mark, which starts from the user's.
+func (c *Service) CatchUp(since string, keep bool, workspace string) (*Brief, error) {
+	sc, err := c.scope(workspace)
+	if err != nil {
+		return nil, err
+	}
 	now := c.now()
 	// Read the mark first: a move recorded while the brief is built shows
 	// again next time rather than never.
@@ -202,7 +208,7 @@ func (c *Service) CatchUp(since string, keep bool) (*Brief, error) {
 	if p.Mode == store.Away {
 		b.Instructions = p.Instructions
 	}
-	seen, err := store.GetSeen(c.S.DB, b.User)
+	seen, err := c.seen(b.User, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +235,7 @@ func (c *Service) CatchUp(since string, keep bool) (*Brief, error) {
 			return nil, err
 		}
 	}
-	if err := c.fill(b, after); err != nil {
+	if err := c.fill(b, after, sc.id); err != nil {
 		return nil, err
 	}
 	if b.Todos, err = store.ListTodos(c.S.DB, "", false); err != nil {
@@ -243,12 +249,31 @@ func (c *Service) CatchUp(since string, keep bool) (*Brief, error) {
 		floor = now - DefaultLookback
 	}
 	if !keep && b.Since <= floor {
-		if err := store.MarkSeen(c.S.DB, b.User, now, mark); err != nil {
+		if err := store.MarkSeen(c.S.DB, seenUser(b.User, sc), now, mark); err != nil {
 			return nil, err
 		}
 		b.MarkMoved = true
 	}
 	return b, nil
+}
+
+// seenUser is the user a catch-up of sc keeps its mark under: user for every
+// workspace, else one of its own per workspace.
+func seenUser(user string, sc scope) string {
+	if sc.all() {
+		return user
+	}
+	return fmt.Sprintf("%s workspace %d", user, sc.id)
+}
+
+// seen is the user's mark for sc, or their mark for every workspace before a
+// first catch-up of sc.
+func (c *Service) seen(user string, sc scope) (store.Seen, error) {
+	seen, err := store.GetSeen(c.S.DB, seenUser(user, sc))
+	if err != nil || seen.At > 0 || sc.all() {
+		return seen, err
+	}
+	return store.GetSeen(c.S.DB, user)
 }
 
 // awayFrom is where a brief for the time away starts: when the user went
@@ -267,7 +292,9 @@ func (c *Service) awayFrom(p store.Presence, seen store.Seen, now int64) (since,
 	return p.Since, p.AuditMark, "when you went away", nil
 }
 
-func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
+// fill fills b with what happened after audit row after, for lanes in
+// workspace ws (supervisor.InWorkspace) and items with no lane.
+func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error {
 	var err error
 	if b.Mandates, err = store.AwayMandates(c.S.DB, b.Since, b.Now, includeWindow...); err != nil {
 		return err
@@ -366,7 +393,7 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 		listed[v.ID] = true
 	}
 
-	items, _, err := supervisor.Attention(c.S, b.Now, supervisor.DefaultBusyStale)
+	items, _, err := supervisor.AttentionIn(c.S, b.Now, supervisor.DefaultBusyStale, ws)
 	if err != nil {
 		return err
 	}
@@ -546,6 +573,13 @@ func (c *Service) fill(b *Brief, after int64, includeWindow ...int64) error {
 			bi.Title, bi.Repo, bi.State = v.Title, v.Repo, stateOf(&v.Lane)
 		}
 		b.SideFindings = append(b.SideFindings, bi)
+	}
+	if ws != supervisor.AnyWorkspace {
+		other := func(it BriefItem) bool { v := byID[it.Lane]; return v != nil && !supervisor.InWorkspace(&v.Lane, ws) }
+		for _, l := range []*[]BriefItem{&b.Landed, &b.Stopped, &b.Questions, &b.Open, &b.Running, &b.Answered,
+			&b.Judged, &b.SideFindings, &b.Replies} {
+			*l = slices.DeleteFunc(*l, other)
+		}
 	}
 	// A reason can be a worker's, or embed names a worker chose.
 	for _, items := range [][]BriefItem{b.Landed, b.Stopped, b.Open} {
@@ -951,9 +985,9 @@ func dashDid(kind string, cmd supervisor.Command) string {
 }
 
 // CatchUpText is catch_up: the brief, with the supervisor and mode lines.
-func (c *Service) CatchUpText(since string, keep bool) (string, error) {
+func (c *Service) CatchUpText(since string, keep bool, workspace string) (string, error) {
 	note := c.ensureNote()
-	b, err := c.CatchUp(since, keep)
+	b, err := c.CatchUp(since, keep, workspace)
 	if err != nil {
 		return "", err
 	}
@@ -1169,7 +1203,7 @@ func (c *Service) backBrief(prev store.Presence, m string, now int64) (*Brief, e
 	}
 	b.Since, b.SinceReason = since, reason
 	// Entry and return can share a second, so also select this window by ID.
-	if err := c.fill(b, after, prev.AwayID); err != nil {
+	if err := c.fill(b, after, supervisor.AnyWorkspace, prev.AwayID); err != nil {
 		return nil, err
 	}
 	return b, store.MarkSeen(c.S.DB, b.User, now, mark)

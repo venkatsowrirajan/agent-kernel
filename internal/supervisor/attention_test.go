@@ -23,7 +23,7 @@ import (
 
 func (e *env) fresh(cursor int64) ([]AttentionItem, int64) {
 	e.t.Helper()
-	items, next, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, cursor)
+	items, next, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, cursor, AnyWorkspace)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -807,7 +807,7 @@ func TestNewAttentionOldestFirst(t *testing.T) {
 	e.tick()
 	second := e.killEvent("", 0, "second")
 	e.tick()
-	items, _, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0)
+	items, _, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0, AnyWorkspace)
 	if err != nil || len(items) != 2 || items[0].Event.ID != first || items[1].Event.ID != second {
 		t.Fatalf("%v %s", err, kinds(items))
 	}

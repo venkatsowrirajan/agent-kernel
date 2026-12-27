@@ -76,7 +76,7 @@ func TestWaitAttention(t *testing.T) {
 		"attention -wait -captain -since ", "-timeout 2h", "run_in_background", "mode async", "Exit 124", "call wait_attention")
 	bye := laneID(t, out)
 	cursor := watchCursor(t, out)
-	items, next, err := svc.WaitNew(context.Background(), cursor, 30*time.Second)
+	items, next, err := svc.WaitNew(context.Background(), cursor, 30*time.Second, supervisor.AnyWorkspace)
 	if err != nil || len(items) != 1 || items[0].Lane == nil || items[0].Lane.ID != bye || next <= cursor {
 		t.Fatalf("a watch from submit_task's cursor %d: %+v, next %d, %v", cursor, items, next, err)
 	}
@@ -87,7 +87,7 @@ func TestWaitAttention(t *testing.T) {
 	// A cancelled call returns at once.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := svc.WaitNew(ctx, 1<<40, time.Minute); err == nil {
+	if _, _, err := svc.WaitNew(ctx, 1<<40, time.Minute, supervisor.AnyWorkspace); err == nil {
 		t.Fatal("a cancelled wait did not fail")
 	}
 }
@@ -110,11 +110,11 @@ func TestWaitAttentionAway(t *testing.T) {
 		t.Fatalf("an away wake says to ask the user:\n%s", out)
 	}
 
-	items, _, err := svc.WaitNew(context.Background(), 0, 10*time.Second)
+	items, _, err := svc.WaitNew(context.Background(), 0, 10*time.Second, supervisor.AnyWorkspace)
 	if err != nil || len(items) == 0 {
 		t.Fatalf("WaitNew: %d items, %v", len(items), err)
 	}
-	if out, err := svc.FormatNew(items, 0, false); err != nil || !strings.Contains(out, away) ||
+	if out, err := svc.FormatNew(items, 0, false, supervisor.AnyWorkspace); err != nil || !strings.Contains(out, away) ||
 		strings.Contains(strings.ToLower(out), "ask the user") {
 		t.Fatalf("FormatNew while away: %v\n%s", err, out)
 	}
@@ -409,7 +409,7 @@ func TestShowLaneMatchesStatusForQueued(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		list, err := c.Lanes(false, false)
+		list, err := c.Lanes(false, false, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -491,22 +491,22 @@ func TestWatchCommandNamesAk(t *testing.T) {
 		t.Fatal(err)
 	}
 	def := filepath.Join(u, ".agent-kernel")
-	if got := WatchCommand(def, 7, true); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
+	if got := WatchCommand(def, 7, true, ""); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
 		!strings.HasPrefix(got, "'"+self+"' attention") {
 		t.Fatalf("with no ak on PATH, the watch command is %q, want it to name %s", got, self)
 	}
 	if err := os.Symlink(self, filepath.Join(dir, "ak")); err != nil {
 		t.Fatal(err)
 	}
-	if got := WatchCommand(def, 7, false); got != "ak attention -wait -since 7 -timeout 2h" {
+	if got := WatchCommand(def, 7, false, ""); got != "ak attention -wait -since 7 -timeout 2h" {
 		t.Fatalf("with this ak on PATH, the watch command is %q", got)
 	}
 	// Another home goes in quoted, since the captain's shell may not have
 	// the MCP server's AK_HOME.
-	if got := WatchCommand("/srv/ak homes/it's", 7, false); got != `AK_HOME='/srv/ak homes/it'\''s' ak attention -wait -since 7 -timeout 2h` {
+	if got := WatchCommand("/srv/ak homes/it's", 7, false, ""); got != `AK_HOME='/srv/ak homes/it'\''s' ak attention -wait -since 7 -timeout 2h` {
 		t.Fatalf("with another home, the watch command is %q", got)
 	}
-	if got := WatchCommand("/srv/ak", 7, true); got != "AK_HOME=/srv/ak ak attention -wait -captain -since 7 -timeout 2h" {
+	if got := WatchCommand("/srv/ak", 7, true, ""); got != "AK_HOME=/srv/ak ak attention -wait -captain -since 7 -timeout 2h" {
 		t.Fatalf("with another home, the watch command is %q", got)
 	}
 }
@@ -527,7 +527,7 @@ func TestNoWatchWithoutSupervisor(t *testing.T) {
 		t.Fatalf("needs_attention gave a watch command with no supervisor:\n%s", out)
 	}
 	start := time.Now()
-	if _, _, err := svc.WaitNew(context.Background(), 0, time.Minute); !errors.Is(err, ErrSupervisorGone) {
+	if _, _, err := svc.WaitNew(context.Background(), 0, time.Minute, supervisor.AnyWorkspace); !errors.Is(err, ErrSupervisorGone) {
 		t.Fatalf("a wait with no supervisor: %v", err)
 	}
 	if d := time.Since(start); d > 10*time.Second {

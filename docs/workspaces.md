@@ -63,7 +63,15 @@ A captain session serves at most one workspace. Its captain MCP server binds it 
 
 Only one live session serves a workspace. A second session asking for a workspace that another live session holds is refused, and the refusal names the holder (harness, session id, pid, directory, last seen) and how to free it. A session refused at start runs unbound and says why in `whoami` and its instructions. A binding is released once its holder is gone: its server process isn't running any more (the pid and its start time are checked, so a reused pid doesn't count), or its row hasn't been seen for 10 minutes. A bound server touches its row every minute while it runs. Then the next session to ask binds with no manual step. The same harness session coming back, as on a resume, rebinds rather than being refused.
 
-Today the binding only decides where a submit's lane goes (below). Sessions still see every workspace's lanes.
+The binding also decides where a submit's lane goes (below).
+
+## What a bound session sees
+
+A bound session reads only its own workspace's lanes. `list_lanes`, `needs_attention`, `wait_attention`, `catch_up` and `bearings` leave out lanes in other workspaces, and `list_lanes` counts the ones it hid. A worker's question, a failure or a PR ready to merge in another workspace never wakes the session's `wait_attention` or its background watch: the watch command it's given carries `-workspace`, as in `ak attention -wait -captain -workspace mai`. The snapshot a session gets after a compaction is scoped the same way. Items with no lane, such as a dead event without one or a memory scope over its budget, show in every session.
+
+Each of those tools takes `workspace`: `all` reads every workspace, and a workspace's name reads that one. `show_lane` shows any lane, whatever its workspace. An unbound session sees every lane, as it did before workspaces.
+
+`catch_up` keeps a last-seen mark per user and workspace. A session's first catch-up of its workspace starts from the user's own mark. A catch-up with `workspace: "all"`, or from an unbound session, moves the user's mark. `ak attention`, `ak bearings` and `ak catchup` take `-workspace` the same way, and read every workspace without it.
 
 ## Which workspace a lane is in
 

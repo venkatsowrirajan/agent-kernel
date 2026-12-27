@@ -15,7 +15,7 @@ import (
 // watch line, and gives way to a bearings line when items don't fit.
 func TestSnapshot(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "ak")
-	watch := SnapshotWatch(home, 42, true)
+	watch := SnapshotWatch(home, 42, true, "")
 	b := &bearings.Report{
 		YourCall: []bearings.Item{
 			{Lane: "l1", Kind: "question", Title: "Fix the flaky test", Text: "Which fix?\nA or B", WorkerWords: true},
@@ -34,7 +34,7 @@ func TestSnapshot(t *testing.T) {
 			"  user notes [memory_budget] Memory over budget: 7000 of 6000 bytes.\n",
 		"Underway:\n  l2 following Add hooks https://github.com/o/r/pull/9\n",
 		"watch: cursor 42.",
-		WatchCommand(home, 42, true),
+		WatchCommand(home, 42, true, ""),
 		"Without a background shell, call wait_attention.",
 	} {
 		if !strings.Contains(got, want) {
@@ -48,7 +48,7 @@ func TestSnapshot(t *testing.T) {
 	if got := Snapshot(b, "", snapshotBudget); strings.Contains(got, "watch") || strings.Contains(got, "attention") {
 		t.Fatalf("plain session's snapshot has a watch line:\n%s", got)
 	}
-	if got := Snapshot(&bearings.Report{}, SnapshotWatch(home, 0, false), snapshotBudget); !strings.Contains(got, "Your call:\n  None.\nUnderway:\n  None.\n"+noWatch) {
+	if got := Snapshot(&bearings.Report{}, SnapshotWatch(home, 0, false, ""), snapshotBudget); !strings.Contains(got, "Your call:\n  None.\nUnderway:\n  None.\n"+noWatch) {
 		t.Fatalf("empty, no supervisor:\n%s", got)
 	}
 

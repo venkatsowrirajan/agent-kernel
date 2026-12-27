@@ -565,3 +565,70 @@ func TestWorkspaceMemory(t *testing.T) {
 		t.Fatalf("oss note reinforced from mai: %+v", got)
 	}
 }
+
+// A read scoped to a workspace sees only its lanes' items, a dead event
+// follows its lane, and a laneless dead event shows in every scope. A wait
+// scoped to mai skips the oss question for good.
+func TestAttentionWorkspace(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	mai, oss := e.addWorkspace("mai"), e.addWorkspace("oss")
+	ids := map[int64]string{}
+	for _, ws := range []string{"mai", "oss"} {
+		id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: ws + " task", Repo: e.repo, Workspace: ws})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[map[string]int64{"mai": mai, "oss": oss}[ws]] = id
+	}
+	e.tick()
+	e.launches(2)
+	for _, r := range e.ad.Launches() {
+		e.declare(r, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API for " + r.Spec.LaneID + "?"})
+	}
+	e.killEvent(ids[oss], 0, "oss-dead")
+	e.killEvent("", 0, "laneless-dead")
+	e.tick()
+	e.tick()
+
+	got := func(ws int64) (keys []string, busy int) {
+		items, busy, err := AttentionIn(e.sv.S, e.clk.Now(), DefaultBusyStale, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			lane := "-"
+			if it.Lane != nil {
+				lane = it.Lane.ID
+			}
+			keys = append(keys, it.Kind+":"+lane)
+		}
+		return keys, busy
+	}
+	all, _ := got(AnyWorkspace)
+	if strings.Join(all, ",") != "question:"+ids[mai]+",question:"+ids[oss]+",dead:-,dead:"+ids[oss] {
+		t.Fatalf("every workspace: %v", all)
+	}
+	if k, _ := got(mai); strings.Join(k, ",") != "question:"+ids[mai]+",dead:-" {
+		t.Fatalf("mai: %v", k)
+	}
+	if k, _ := got(oss); strings.Join(k, ",") != "question:"+ids[oss]+",dead:-,dead:"+ids[oss] {
+		t.Fatalf("oss: %v", k)
+	}
+	if k, _ := got(0); strings.Join(k, ",") != "dead:-" {
+		t.Fatalf("default: %v", k)
+	}
+
+	items, next, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0, mai)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Lane != nil && it.Lane.ID != ids[mai] {
+			t.Fatalf("a mai wait got %s of lane %s", it.Kind, it.Lane.ID)
+		}
+	}
+	if more, _, _ := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, next, mai); len(more) != 0 {
+		t.Fatalf("a mai wait came back with %s", kinds(more))
+	}
+}

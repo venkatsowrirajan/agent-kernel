@@ -423,12 +423,12 @@ func TestWaitHoldsSilentWorker(t *testing.T) {
 		"1 silent worker(s) held back in quiet mode")
 	c.ok("catch_up", nil, "also needs the user:\n  "+hang, "busy-stale")
 
-	items, _, err := svc.WaitNew(context.Background(), 0, 0)
+	items, _, err := svc.WaitNew(context.Background(), 0, 0, supervisor.AnyWorkspace)
 	if err != nil || len(items) != 0 {
 		t.Fatalf("held item returned: %v %v", len(items), err)
 	}
 	store.SetPresence(s.DB, store.Presence{Mode: store.Present})
-	if items, _, err = svc.WaitNew(context.Background(), 0, 0); err != nil || len(items) != 1 ||
+	if items, _, err = svc.WaitNew(context.Background(), 0, 0, supervisor.AnyWorkspace); err != nil || len(items) != 1 ||
 		items[0].Kind != supervisor.AttnSilent {
 		t.Fatalf("present: %d items %v", len(items), err)
 	}
@@ -561,7 +561,7 @@ func TestWorkerReasonQuoted(t *testing.T) {
 		}
 	}
 	// The JSON catch-up flags the same text.
-	b, err := svc.CatchUp("1h", true)
+	b, err := svc.CatchUp("1h", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,7 +698,7 @@ func TestDeadErrorQuoted(t *testing.T) {
 			t.Errorf("attention JSON %+v", n)
 		}
 	}
-	b, err := svc.CatchUp("1h", true)
+	b, err := svc.CatchUp("1h", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -820,7 +820,7 @@ func TestCatchUpReplyFailed(t *testing.T) {
 	audit(ids[0], supervisor.ReplyFailedLead("thread-0", false, false)+": HTTP 502 FIRST")
 	audit(ids[1], supervisor.ReplyFailedLead("thread-1", true, false)+": HTTP 422 IGNORE-P")
 	audit(ids[0], supervisor.ReplyFailedLead("thread-0", true, false)+": HTTP 422 SECOND IGNORE-P")
-	b, err := svc.CatchUp("1h", true)
+	b, err := svc.CatchUp("1h", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -839,7 +839,7 @@ func TestCatchUpReplyFailed(t *testing.T) {
 	}
 
 	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Say hi."})
-	if b, err = svc.CatchUp("1h", true); err != nil {
+	if b, err = svc.CatchUp("1h", true, ""); err != nil {
 		t.Fatal(err)
 	}
 	var waiting []int64
@@ -860,7 +860,7 @@ func TestCatchUpReplyFailed(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE events SET status = 'done' WHERE id = ?`, ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	if b, err = svc.CatchUp("1h", true); err != nil || len(b.Replies) != 1 || b.Replies[0].Event != ids[1] {
+	if b, err = svc.CatchUp("1h", true, ""); err != nil || len(b.Replies) != 1 || b.Replies[0].Event != ids[1] {
 		t.Fatalf("redriven reply still listed: %+v: %v", b.Replies, err)
 	}
 }

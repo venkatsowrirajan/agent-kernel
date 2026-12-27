@@ -232,7 +232,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	out := note + "\n" + res
 	if !done {
 		return out + fmt.Sprintf("\nlane %s: created when the supervisor handles event %d; until then show_lane and "+
-			"the lane commands do not know it.\n", id, ev) + c.watchLine(cursor, false), nil
+			"the lane commands do not know it.\n", id, ev) + c.watchLine(cursor, false, c.boundName()), nil
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil && l.Pack == lane.KindReport {
 		at := l.BaseBranch
@@ -249,7 +249,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 			l.ID, l.Repo, l.BaseBranch, l.Branch, l.Delivery, supervisor.ChecksText(c.S.DB, l), onFinish[l.Delivery])
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil {
-		out += "\n" + c.watchLine(cursor, false)
+		out += "\n" + c.watchLine(cursor, false, c.boundName())
 		out += c.briefNotes(l.Repo, l.WorkspaceID)
 	}
 	return out, nil
@@ -388,7 +388,7 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 		}
 	}
 	if watch {
-		res += "\n" + c.watchLine(cursor, false)
+		res += "\n" + c.watchLine(cursor, false, c.boundName())
 	}
 	return res, nil
 }
@@ -456,8 +456,13 @@ func stateOf(l *store.Lane) string {
 	return l.State
 }
 
-// Lanes lists lanes, active ones first, with what each needs.
-func (c *Service) Lanes(all, detail bool) (string, error) {
+// Lanes lists the lanes in workspace (see scope), active ones first, with
+// what each needs.
+func (c *Service) Lanes(all, detail bool, workspace string) (string, error) {
+	sc, err := c.scope(workspace)
+	if err != nil {
+		return "", err
+	}
 	note := c.ensureNote()
 	views, err := supervisor.Status(c.S, c.now(), supervisor.DefaultBusyStale)
 	if err != nil {
@@ -465,19 +470,25 @@ func (c *Service) Lanes(all, detail bool) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(note + "\n" + c.modeLine())
-	closed := 0
+	closed, elsewhere := 0, 0
 	for _, v := range views {
-		if v.State == string(lane.Closed) && !all {
+		switch {
+		case !supervisor.InWorkspace(&v.Lane, sc.id):
+			elsewhere++
+		case v.State == string(lane.Closed) && !all:
 			closed++
-			continue
+		default:
+			c.writeLane(&b, v, false, detail)
 		}
-		c.writeLane(&b, v, false, detail)
 	}
-	if len(views) == closed {
+	if len(views) == closed+elsewhere {
 		b.WriteString("no open lanes. submit_task starts one.\n")
 	}
 	if closed > 0 && !all {
 		fmt.Fprintf(&b, "(%d closed lanes hidden; all=true lists them)\n", closed)
+	}
+	if elsewhere > 0 {
+		fmt.Fprintf(&b, "(%d lanes in other workspaces hidden; workspace=%q lists them)\n", elsewhere, AllWorkspaces)
 	}
 	return b.String(), nil
 }
@@ -815,10 +826,17 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 // Attention lists what needs the captain: open questions, parked and failed
 // lanes, work ready for review, silent workers, unread messages and dead
 // events.
-func (c *Service) Attention(detail bool) (string, error) { return c.attention(c.ensureNote(), detail) }
+// It covers workspace, as scope reads it.
+func (c *Service) Attention(detail bool, workspace string) (string, error) {
+	sc, err := c.scope(workspace)
+	if err != nil {
+		return "", err
+	}
+	return c.attention(c.ensureNote(), detail, sc)
+}
 
-func (c *Service) attention(note string, detail bool) (string, error) {
-	items, busy, err := supervisor.Attention(c.S, c.now(), supervisor.DefaultBusyStale)
+func (c *Service) attention(note string, detail bool, sc scope) (string, error) {
+	items, busy, err := supervisor.AttentionIn(c.S, c.now(), supervisor.DefaultBusyStale, sc.id)
 	if err != nil {
 		return "", err
 	}
@@ -970,15 +988,16 @@ const leaderEvery = 5
 
 // WaitNew waits until an attention item recorded after cursor is open, ctx
 // ends or timeout passes. It returns the items, oldest first, and the cursor
-// to pass next time. Cursor 0 returns whatever is open now.
-func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Duration) ([]supervisor.AttentionItem, int64, error) {
+// to pass next time. Cursor 0 returns whatever is open now. It waits only
+// on items in workspace ws (supervisor.AttentionIn).
+func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Duration, ws int64) ([]supervisor.AttentionItem, int64, error) {
 	poll := c.Poll
 	if poll == 0 {
 		poll = time.Second
 	}
 	deadline := time.Now().Add(timeout)
 	for n := 1; ; n++ {
-		items, next, err := c.newAttention(cursor)
+		items, next, err := c.newAttention(cursor, ws)
 		if err != nil || len(items) > 0 {
 			return items, next, err
 		}
@@ -1002,8 +1021,8 @@ func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Durati
 
 // newAttention is supervisor.NewAttention without the items away and quiet
 // modes hold back.
-func (c *Service) newAttention(cursor int64) ([]supervisor.AttentionItem, int64, error) {
-	items, next, err := supervisor.NewAttention(c.S, c.now(), supervisor.DefaultBusyStale, cursor)
+func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, int64, error) {
+	items, next, err := supervisor.NewAttention(c.S, c.now(), supervisor.DefaultBusyStale, cursor, ws)
 	if err != nil || len(items) == 0 {
 		return items, next, err
 	}
@@ -1020,8 +1039,9 @@ func (c *Service) newAttention(cursor int64) ([]supervisor.AttentionItem, int64,
 	return out, next, nil
 }
 
-// FormatNew describes what a wait returned and what to do next.
-func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration, detail bool) (string, error) {
+// FormatNew describes what a wait on workspace ws returned and what to do
+// next.
+func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration, detail bool, ws int64) (string, error) {
 	p, err := store.GetPresence(c.S.DB)
 	if err != nil {
 		return "", err
@@ -1040,7 +1060,7 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 		b.WriteString("\nnext: act on each item above (ask the user where it needs them), then wait again to keep watching.\n")
 		return b.String(), nil
 	}
-	open, busy, err := supervisor.Attention(c.S, c.now(), supervisor.DefaultBusyStale)
+	open, busy, err := supervisor.AttentionIn(c.S, c.now(), supervisor.DefaultBusyStale, ws)
 	if err != nil {
 		return "", err
 	}
@@ -1076,17 +1096,22 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	return b.String(), nil
 }
 
-// WaitAttention is wait_attention: it returns items this server has not
-// shown its client yet, blocking up to timeout for one.
-func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration, detail bool) (string, error) {
+// WaitAttention is wait_attention: it returns items in workspace (see
+// scope) this server has not shown its client yet, blocking up to timeout
+// for one.
+func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration, detail bool, workspace string) (string, error) {
+	sc, err := c.scope(workspace)
+	if err != nil {
+		return "", err
+	}
 	note := c.ensureNote()
 	if Leader(c.Home) == nil {
-		out, err := c.attention(note, detail)
+		out, err := c.attention(note, detail, sc)
 		return out + "\nnext: no supervisor is running, so nothing new will be recorded; don't wait on it.\n", err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	items, next, err := c.WaitNew(ctx, c.cursor, timeout)
+	items, next, err := c.WaitNew(ctx, c.cursor, timeout, sc.id)
 	if errors.Is(err, ErrSupervisorGone) {
 		c.cursor = next
 		return "the supervisor stopped while you waited, so nothing new will be recorded.\n" +
@@ -1096,7 +1121,7 @@ func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration, deta
 		return "", err
 	}
 	c.cursor = next
-	out, err := c.FormatNew(items, timeout, detail)
+	out, err := c.FormatNew(items, timeout, detail, sc.id)
 	if strings.HasPrefix(note, "supervisor: started") {
 		out = note + "\n" + out
 	}

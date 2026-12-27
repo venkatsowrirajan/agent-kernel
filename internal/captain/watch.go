@@ -29,11 +29,15 @@ const ExitWaitTimeout = 124
 // output rather than the ak commands a person at a terminal types. A home
 // other than ~/.agent-kernel goes in as an AK_HOME= prefix: the MCP server
 // may be the only process that has it set, and the captain's shell would
-// watch the default kernel instead.
-func WatchCommand(home string, cursor int64, captain bool) string {
+// watch the default kernel instead. A workspace other than "" goes in as
+// -workspace, so the watch wakes only for that workspace's items.
+func WatchCommand(home string, cursor int64, captain bool, workspace string) string {
 	flag := ""
 	if captain {
 		flag = " -captain"
+	}
+	if workspace != "" {
+		flag += " -workspace " + shellWord(workspace)
 	}
 	prefix := ""
 	if home != "" && !isDefaultHome(home) {
@@ -54,8 +58,8 @@ const noWatch = "watch: none. No supervisor is running, so nothing new will be r
 
 // watchLine says where a captain's background watch starts, from cursor,
 // and how to run it; detail adds why each exit means what it does. A captain without a background shell uses
-// wait_attention instead.
-func (c *Service) watchLine(cursor int64, detail bool) string {
+// wait_attention instead. The watch covers workspace, "" for every one.
+func (c *Service) watchLine(cursor int64, detail bool, workspace string) string {
 	if Leader(c.Home) == nil {
 		return noWatch
 	}
@@ -64,7 +68,7 @@ func (c *Service) watchLine(cursor int64, detail bool) string {
 			"shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). When it exits, "+
 			"relay what it printed and start the command it ends with. Exit %d: nothing new, start it again while lanes "+
 			"are busy. Exit 1: call needs_attention. Without a background shell, call wait_attention.\n",
-			cursor, WatchCommand(c.Home, cursor, true), ExitWaitTimeout)
+			cursor, WatchCommand(c.Home, cursor, true, workspace), ExitWaitTimeout)
 	}
 	return fmt.Sprintf("watch: cursor %d. Unless a watch is already running (one watch covers all lanes), run `%s` "+
 		"as a background shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). "+
@@ -72,7 +76,7 @@ func (c *Service) watchLine(cursor int64, detail bool) string {
 		"(while away, post nothing but your own tool failures), then start the command it ends with. "+
 		"Exit %d means nothing new yet: start it again while lanes are busy. Exit 1 is an error "+
 		"(no supervisor, say): call needs_attention, which starts one, and run the command it gives. "+
-		"Without a background shell, call wait_attention.\n", cursor, WatchCommand(c.Home, cursor, true), ExitWaitTimeout)
+		"Without a background shell, call wait_attention.\n", cursor, WatchCommand(c.Home, cursor, true, workspace), ExitWaitTimeout)
 }
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./+:@%=-]+$`)
@@ -121,15 +125,20 @@ func shortDuration(d time.Duration) string {
 }
 
 // AttentionWatch is needs_attention: what is open now, then where a
-// background watch for anything newer starts.
-func (c *Service) AttentionWatch(detail bool) (string, error) {
+// background watch for anything newer starts. Both cover workspace, as
+// scope reads it.
+func (c *Service) AttentionWatch(detail bool, workspace string) (string, error) {
+	sc, err := c.scope(workspace)
+	if err != nil {
+		return "", err
+	}
 	cursor, err := store.MaxAttention(c.S.DB)
 	if err != nil {
 		return "", err
 	}
-	out, err := c.Attention(detail)
+	out, err := c.attention(c.ensureNote(), detail, sc)
 	if err != nil {
 		return "", err
 	}
-	return out + "\n" + c.watchLine(cursor, detail), nil
+	return out + "\n" + c.watchLine(cursor, detail, sc.name), nil
 }

@@ -48,7 +48,7 @@ func TestAwayActionsAndReturnBrief(t *testing.T) {
 	}
 	defer reopened.Close()
 	svc.S = reopened
-	b, err := svc.CatchUp("", true)
+	b, err := svc.CatchUp("", true, "")
 	if err != nil || len(b.AwayActions) != 2 || b.AwayActions[0].Mandate != "Redrive after gh recovers." ||
 		b.AwayActions[0].Status != "pending" || b.AwayActions[1].Session == "" {
 		t.Fatalf("actions: %+v, %v", b, err)
@@ -96,7 +96,7 @@ func TestAwayCatchUpUsesWholeWindows(t *testing.T) {
 	action := "Retried the lane after a flaky test."
 	c.ok("record_away_action", map[string]any{"action": action, "mandate": quote})
 	now = 120
-	b, err := svc.CatchUp("5s", true)
+	b, err := svc.CatchUp("5s", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,14 +106,14 @@ func TestAwayCatchUpUsesWholeWindows(t *testing.T) {
 	now = 130
 	c.ok("set_mode", map[string]any{"mode": "present"}, action, quote)
 	now = 140
-	b, err = svc.CatchUp("", false)
+	b, err = svc.CatchUp("", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b.Since != 130 || len(b.Mandates) != 0 || len(b.AwayActions) != 0 {
 		t.Errorf("normal catch-up repeated the returned window: %+v", b)
 	}
-	b, err = svc.CatchUp("20s", true)
+	b, err = svc.CatchUp("20s", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestAwayReturnWithinSameSecond(t *testing.T) {
 		if i > 0 && strings.Contains(out, actions[i-1]) {
 			t.Errorf("return repeated an earlier window from the same second:\n%s", out)
 		}
-		b, err := svc.CatchUp("", false)
+		b, err := svc.CatchUp("", false, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +204,7 @@ func TestAwayMandateRecord(t *testing.T) {
 	if _, err := c.SetMode("away", "Use hi.", AwayOptions{Session: "session-two"}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := c.CatchUp("", true)
+	b, err := c.CatchUp("", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestAwayMandateRecord(t *testing.T) {
 		!strings.Contains(out, "Use hi.") {
 		t.Fatalf("return: %s, %v", out, err)
 	}
-	b, err = c.CatchUp("1m", true)
+	b, err = c.CatchUp("1m", true, "")
 	if err != nil || len(b.Mandates) != 2 {
 		t.Fatalf("archived catch-up: %+v, %v", b, err)
 	}
@@ -269,7 +269,7 @@ func TestAwayCommandAttribution(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE events SET status = 'done', result = 'rejected: no open question' WHERE id = ?`, actions[0].EventID); err != nil {
 		t.Fatal(err)
 	}
-	b, err := svc.CatchUp("", true)
+	b, err := svc.CatchUp("", true, "")
 	if err != nil || !strings.Contains(svc.FormatBrief(b), "rejected: no open question") {
 		t.Fatalf("refusal lost: %+v, %v", b, err)
 	}
@@ -318,7 +318,7 @@ func TestAwayWaitingItemsListedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want := 1; want <= 2; want++ {
-		b, err := c.CatchUp("", true)
+		b, err := c.CatchUp("", true, "")
 		if err != nil || len(b.Waiting) != want {
 			t.Fatalf("waiting: %+v, %v, want %d", b, err, want)
 		}
@@ -383,7 +383,7 @@ func TestAwayWaitingSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = 120
-	b, err := c.CatchUp("", true)
+	b, err := c.CatchUp("", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestAwayFinishedWorkWaitsForUser(t *testing.T) {
 				t.Fatal(err)
 			}
 			now = 120
-			b, err := c.CatchUp("", true)
+			b, err := c.CatchUp("", true, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -538,7 +538,7 @@ func TestAwayFollowingDeliveryWithUnreadSteer(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = 120
-	b, err := c.CatchUp("", true)
+	b, err := c.CatchUp("", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

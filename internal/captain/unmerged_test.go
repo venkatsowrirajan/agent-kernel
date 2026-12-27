@@ -48,7 +48,7 @@ func TestCatchUpClosedUnmerged(t *testing.T) {
 		}
 	}
 	c := &Service{S: s, User: "test", Clock: func() int64 { return 200000 }}
-	b, err := c.CatchUp("", true)
+	b, err := c.CatchUp("", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

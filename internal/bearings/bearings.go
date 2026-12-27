@@ -18,6 +18,9 @@ type Options struct {
 	Now   int64
 	Since *int64 // nil selects the last 24 hours
 	Repo  string
+	// Workspace keeps only lanes in that workspace, as
+	// supervisor.InWorkspace reads it. nil keeps every workspace's.
+	Workspace *int64
 }
 
 type Report struct {
@@ -171,6 +174,9 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 			v := &views[i]
 			l := &v.Lane
 			if o.Repo != "" && o.Repo != l.Repo && o.Repo != repoKey(l) && !repoPaths[l.Repo] {
+				continue
+			}
+			if o.Workspace != nil && !supervisor.InWorkspace(l, *o.Workspace) {
 				continue
 			}
 			if o.Repo != "" && o.Repo == l.Repo {
