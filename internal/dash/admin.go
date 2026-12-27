@@ -107,6 +107,15 @@ type Line struct {
 	After string
 }
 
+// add puts more at the end of the line.
+func (l *Line) add(more string) {
+	if l.Ago == nil {
+		l.Text += more
+	} else {
+		l.After += more
+	}
+}
+
 // Face is what a folded Admin card shows: the tone of its icon tile and
 // chip, the icon, its head, the chip's words and one status line.
 type Face struct {
@@ -328,11 +337,7 @@ func supervisorFace(s *Snapshot, up bool, readErr string) Face {
 	} else {
 		rest += " · schema match"
 	}
-	if f.Status.Ago == nil {
-		f.Status.Text += rest
-	} else {
-		f.Status.After += rest
-	}
+	f.Status.add(rest)
 	if !up {
 		f.Head = "Not running"
 	}
@@ -369,12 +374,8 @@ func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 	case w.Idle:
 		w.Tone, w.Icon = "amber", "pause"
 	}
-	switch {
-	case busy && w.Owe.Who == OwesWorker:
-	case w.Status.Ago == nil:
-		w.Status.Text += " · " + w.Owe.Why
-	default:
-		w.Status.After += " · " + w.Owe.Why
+	if !busy || w.Owe.Who != OwesWorker {
+		w.Status.add(" · " + w.Owe.Why)
 	}
 	return w
 }
