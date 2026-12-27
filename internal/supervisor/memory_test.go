@@ -269,8 +269,9 @@ func TestReviewGetsNoMemory(t *testing.T) {
 func TestLaunchAuditNamesDroppedNotes(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	// Pinned notes kept over the budget, as the user may.
-	for i := 0; i < 40; i++ {
+	// Pinned notes kept over the budget, as the user may: enough to run
+	// several notes past MaxSection.
+	for i := 0; i < 45; i++ {
 		text := strings.Repeat(string(rune('A'+i)), 900)
 		if err := store.InsertMemory(e.sv.S.DB, &store.Memory{Scope: memory.User, Text: text, Norm: memory.Normalize(text),
 			Tier: memory.Pinned, Status: memory.Active, Source: memory.FromUser}); err != nil {
@@ -283,7 +284,8 @@ func TestLaunchAuditNamesDroppedNotes(t *testing.T) {
 	audit, _ := store.AuditLog(e.sv.S.DB, id, 100)
 	d := auditDetail(audit, "launch")
 	shown, dropped, ok := strings.Cut(d, " notes did not fit in the brief: ")
-	if !ok || !strings.Contains(shown, ", memory #1 #2 ") || strings.Contains(shown, "#40") || !strings.HasSuffix(dropped, " #40") {
+	if !ok || !strings.Contains(shown, ", memory #1 #2 ") || strings.Contains(shown, "#40") || !strings.Contains(dropped, "#40 ") ||
+		!strings.HasSuffix(dropped, " #45") {
 		t.Fatalf("launch detail %q", d)
 	}
 	// A note the brief dropped doesn't count as used.
