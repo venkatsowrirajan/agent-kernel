@@ -434,6 +434,27 @@ func UnendedRuns(q Q) ([]Run, error) {
 	return queryRuns(q, `phase != 'exited' ORDER BY id`)
 }
 
+// UnendedRunsByWorkspace counts the runs UnendedRuns returns by their lane's
+// workspace.
+func UnendedRunsByWorkspace(q Q) (map[int64]int, error) {
+	rows, err := q.Query(`SELECT l.workspace_id, COUNT(*) FROM runs r JOIN lanes l ON l.id = r.lane_id
+		WHERE r.phase != 'exited' GROUP BY l.workspace_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 func LaneRuns(q Q, laneID string) ([]Run, error) {
 	return queryRuns(q, `lane_id = ? ORDER BY incarnation`, laneID)
 }

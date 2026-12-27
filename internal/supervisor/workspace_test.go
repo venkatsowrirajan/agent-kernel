@@ -357,3 +357,49 @@ func TestWorkspaceReviewDefaults(t *testing.T) {
 		t.Fatalf("env reviewer %s %s [%s]", h, m, src)
 	}
 }
+
+// A workspace's max_live caps its live lanes under the global cap: with mai
+// capped at 2, a third mai lane waits while an oss lane launches, and says
+// why. It launches once the cap is lifted.
+func TestWorkspaceMaxLive(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, func(c *Config) { c.MaxLive = 4 })
+	mai := e.addWorkspace("mai")
+	e.addWorkspace("oss")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 2 })
+	e.homeRepo(mai)
+	ids := []string{e.submit("mai 1"), e.submit("mai 2"), e.submit("mai 3")}
+	oss, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "oss", Repo: e.repo, Workspace: "oss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.launches(3)
+	e.want(oss, "running")
+	// Lanes queued in the same second go in id order, so any one may wait.
+	var waiting []string
+	for _, id := range ids {
+		if e.lane(id).State == "queued" {
+			waiting = append(waiting, id)
+		}
+	}
+	if len(waiting) != 1 {
+		t.Fatalf("mai lanes waiting %v, want one", waiting)
+	}
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace mai's cap reached (2/2 live)" {
+		t.Fatalf("third mai lane waits on %q", h.LaneText(waiting[0]))
+	}
+	// Under the global cap the pass doesn't reach the workspace's, so the
+	// lane shows the global one.
+	e.sv.cfg.MaxLive = 3
+	e.tick()
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "cap reached (3/3 live)" {
+		t.Fatalf("at the global cap the lane waits on %q", h.LaneText(waiting[0]))
+	}
+	e.sv.cfg.MaxLive = 4
+
+	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 0 })
+	e.tick()
+	e.launches(4)
+	e.want(waiting[0], "running")
+}
