@@ -151,8 +151,8 @@ func (c *Service) workspaceDone(verb, name string) (string, error) {
 	}
 	return verb + " " + out + "\nRepos under its dirs are homed in it when add_repo registers them, and add_repo " +
 		"-origin with this workspace clones under its first dir. The kernel's GitHub calls for a repo homed in it " +
-		"run as its account for the origin's host, unless the repo has its own. Its defaults and max_live are " +
-		"saved, but lanes don't use them yet.", nil
+		"run as its account for the origin's host, unless the repo has its own. Its defaults and max_live apply " +
+		"to its lanes.", nil
 }
 
 // ListWorkspaces lists the workspaces that aren't removed.

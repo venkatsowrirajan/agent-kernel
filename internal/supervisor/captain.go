@@ -236,12 +236,16 @@ func oldLeader(s *store.Store, c Command) error {
 		if err != nil {
 			return err
 		}
+		if d, err = d.inWorkspace(s.DB, c.WorkspaceID); err != nil {
+			return err
+		}
 		rc, err := devlane.LoadRepoConfig(s.DB, c.Repo)
 		if err != nil {
 			return err
 		}
 		d.resolveLaunch(&c, rc)
-		c.ReviewHarness = firstOf(c.ReviewHarness, firstOf(rc.ReviewHarness, d.Env["AK_REVIEW_HARNESS"]))
+		c.ReviewHarness = firstOf(c.ReviewHarness, firstOf(rc.ReviewHarness,
+			firstOf(d.WS.ReviewHarness, d.Env["AK_REVIEW_HARNESS"])))
 		rh, rm, _ := d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
 		c.ReviewModel = rm
 		c.ReviewReasoningEffort, _ = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, rh)

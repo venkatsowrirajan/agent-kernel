@@ -28,7 +28,11 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 	if err != nil {
 		return app.Step{}, nil, err
 	}
-	models, sources, limit, rotating, err := sv.defaults.reviewSources(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+	d, err := sv.defaults.inWorkspace(sv.S.DB, l.WorkspaceID)
+	if err != nil {
+		return app.Step{}, nil, err
+	}
+	models, sources, limit, rotating, err := d.reviewSources(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
 	if err != nil {
 		return app.Step{}, nil, err
 	}

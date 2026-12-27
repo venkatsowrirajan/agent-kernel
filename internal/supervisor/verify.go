@@ -149,7 +149,11 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 		return outcome{}, err
 	}
 	if reviewerChanged || c.Review == ReviewOn || c.Review == ReviewRepo && rc.ReviewOn() {
-		models, _, _, err := sv.defaults.reviewRotation(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+		d, err := sv.defaults.inWorkspace(sv.S.DB, l.WorkspaceID)
+		if err != nil {
+			return outcome{}, err
+		}
+		models, _, _, err := d.reviewRotation(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
 		if err != nil {
 			return outcome{}, reject("%v", err)
 		}

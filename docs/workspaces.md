@@ -2,7 +2,7 @@
 
 A workspace groups the repos of one body of work, such as one employer's repos and your open source ones. Every kernel has the `default` workspace, which holds every repo not homed in a named one. With no named workspace, the kernel behaves as it did before workspaces.
 
-This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves, which workspace a lane belongs to and which gh account the kernel uses for it. Lanes don't use a workspace's other settings yet. The rest of the plan is in [the design](design/workspaces.md).
+This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves, which workspace a lane belongs to and which gh account the kernel uses for it. Lanes use a workspace's defaults and max live too. The rest of the plan is in [the design](design/workspaces.md).
 
 ## Adding one
 
@@ -20,12 +20,12 @@ A workspace has:
 
 - **dirs**: the checkout dirs its repos live in, such as `~/src`. Each is absolute and stored with symlinks resolved. Dirs of two workspaces can't overlap, and neither can two dirs of one workspace, so a path is under at most one workspace. `-dirs` takes a comma-separated list, and on `set` it replaces the list (`-dirs ''` clears it).
 - **accounts**: the gh login for the workspace's GitHub work on each host, as `HOST=LOGIN`. On `set`, `HOST=none` drops a host.
-- **defaults**: worker and reviewer harness, model and reasoning effort.
-- **max live**: a cap on the workspace's live lanes, under `AK_MAX_LIVE`. 0 means no cap of its own.
+- **defaults**: worker and reviewer harness, model and reasoning effort. A lane takes them after its own settings and its repo's, and before the supervisor's `AK_*` variables. `show_lane` marks a value taken from them `[workspace]`. They apply when the lane is submitted, as a repo's do, so a change doesn't reach lanes already queued.
+- **max live**: a cap on the workspace's live lanes, under `AK_MAX_LIVE`. 0 means no cap of its own. A queued lane over its workspace's cap waits, and `status` says `workspace NAME's cap reached (2/2 live)`, while lanes of other workspaces launch into the free slots. `AK_MAX_LIVE` stays the ceiling for all of them.
 - **scope**: your sentence for what belongs in it.
 - **root**: `$AK_HOME/workspaces/<name>`, the kernel's own storage for it. It isn't one of your checkout dirs.
 
-Lanes don't use defaults or max live yet. They're saved so later releases can apply them. Accounts apply now, as the next section says.
+Lanes use a workspace's defaults and max live as the list above says, and its accounts as the next section says.
 
 ## GitHub account
 

@@ -321,8 +321,8 @@ type Run struct {
 	// Model and Effort are what the kernel passed to the harness at launch,
 	// "" when it passed none and the harness picks. ModelSource and
 	// EffortSource name the layer each came from: SourceLane, SourceRepo,
-	// SourceEnv or SourceDefault. All four are '' on runs from before they
-	// were recorded. Set at insert.
+	// SourceWorkspace, SourceEnv or SourceDefault. All four are '' on runs
+	// from before they were recorded. Set at insert.
 	Model        string
 	Effort       string
 	ModelSource  string
@@ -331,10 +331,11 @@ type Run struct {
 
 // The layers a launch setting can come from, most specific first.
 const (
-	SourceLane    = "lane"    // set on the lane, or on the lane's own reviewer settings
-	SourceRepo    = "repo"    // the repo's settings
-	SourceEnv     = "env"     // an AK_* variable of the supervisor
-	SourceDefault = "default" // nothing set; the value is the kernel's own default, or "" when the harness picks
+	SourceLane      = "lane"      // set on the lane, or on the lane's own reviewer settings
+	SourceRepo      = "repo"      // the repo's settings
+	SourceWorkspace = "workspace" // the lane's workspace's defaults
+	SourceEnv       = "env"       // an AK_* variable of the supervisor
+	SourceDefault   = "default"   // nothing set; the value is the kernel's own default, or "" when the harness picks
 )
 
 const (
@@ -431,6 +432,27 @@ func queryRuns(q Q, where string, args ...any) ([]Run, error) {
 // UnendedRuns returns runs whose exit has not been recorded.
 func UnendedRuns(q Q) ([]Run, error) {
 	return queryRuns(q, `phase != 'exited' ORDER BY id`)
+}
+
+// UnendedRunsByWorkspace counts the runs UnendedRuns returns by their lane's
+// workspace.
+func UnendedRunsByWorkspace(q Q) (map[int64]int, error) {
+	rows, err := q.Query(`SELECT l.workspace_id, COUNT(*) FROM runs r JOIN lanes l ON l.id = r.lane_id
+		WHERE r.phase != 'exited' GROUP BY l.workspace_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 func LaneRuns(q Q, laneID string) ([]Run, error) {

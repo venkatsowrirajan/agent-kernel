@@ -2045,8 +2045,9 @@ first. Dirs of two workspaces never overlap. -account names the gh login for the
 workspace's GitHub work on HOST. ak submit puts a lane in the workspace its repo
 is homed in, or the one -workspace names. The kernel's gh calls and git pushes
 for a repo homed in the workspace run as its -account for the origin's host,
-unless the repo has an account of its own. Lanes don't use defaults or
--max-live yet.
+unless the repo has an account of its own. A lane takes the workspace's defaults
+after its repo's, and -max-live caps the workspace's live lanes under
+AK_MAX_LIVE.
 `
 
 func workspaceCmd(args []string) error {

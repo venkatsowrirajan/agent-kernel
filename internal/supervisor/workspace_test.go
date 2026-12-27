@@ -1,8 +1,10 @@
 package supervisor
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -266,16 +268,237 @@ func TestWorkspaceJudgeLane(t *testing.T) {
 	}
 }
 
-// The kernel's review of a followed PR is in the followed lane's workspace.
+// The kernel's review of a followed PR is in the followed lane's workspace,
+// and takes that workspace's defaults.
 func TestWorkspacePRReviewLane(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
+	e.ad.Capability.PickModel = true
 	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.Model = "mai-model" })
 	e.homeRepo(mai)
 	e.prReviewOn(true)
 	l, _, _ := e.following(ff)
 	reports := e.prReports(l)
 	if len(reports) != 1 || l.WorkspaceID != mai || reports[0].WorkspaceID != mai {
 		t.Fatalf("followed lane in %d, reviews %+v, want workspace %d", l.WorkspaceID, reports, mai)
+	}
+	if r := reports[0]; r.Model != "mai-model" || r.ModelSource != store.SourceWorkspace {
+		t.Fatalf("PR review lane model %q [%s], want mai-model [workspace]", r.Model, r.ModelSource)
+	}
+}
+
+// setWorkspace changes workspace id's config with set and saves it.
+func (e *env) setWorkspace(id int64, set func(w *store.Workspace)) {
+	e.t.Helper()
+	w, err := store.GetWorkspace(e.sv.S.DB, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	set(w)
+	if err := store.SetWorkspaceConfig(e.sv.S.DB, w); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// A lane takes its workspace's model and effort over the environment's, and
+// the repo's and its own over the workspace's. The run and its launch audit
+// name the workspace as the source.
+func TestWorkspaceDefaults(t *testing.T) {
+	// TestMain clears AK_*.
+	t.Setenv("AK_MODEL", "env-model")
+	t.Setenv("AK_REASONING_EFFORT", "low")
+	caps := hooked
+	caps.PickModel, caps.PickReasoningEffort = true, true
+	e := newEnv(t, caps, nil)
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) {
+		w.Defaults = store.WorkspaceDefaults{Model: "mai-model", ReasoningEffort: "high"}
+	})
+	e.homeRepo(mai)
+	launch := func(c Command, n int) string {
+		t.Helper()
+		c.Task, c.Repo = "task", e.repo
+		id, _, err := Submit(e.sv.S, e.clk.Now(), "", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.tick()
+		e.launches(n)
+		return id
+	}
+	ws := launch(Command{}, 1)
+	e.wantLaunch(ws, "mai-model", store.SourceWorkspace, "high", store.SourceWorkspace)
+	if !e.audited(ws, "launch", "model mai-model [workspace], effort high [workspace]") {
+		t.Fatal("launch audit lacks the workspace source")
+	}
+	dflt := launch(Command{Workspace: store.DefaultWorkspace}, 2)
+	e.wantLaunch(dflt, "env-model", store.SourceEnv, "low", store.SourceEnv)
+	e.repoChecks(devlane.RepoConfig{Model: "repo-model"})
+	repo := launch(Command{}, 3)
+	e.wantLaunch(repo, "repo-model", store.SourceRepo, "high", store.SourceWorkspace)
+	own := launch(Command{Model: "lane-model"}, 4)
+	e.wantLaunch(own, "lane-model", store.SourceLane, "high", store.SourceWorkspace)
+}
+
+// A reviewer takes the workspace's harness, model and effort between the
+// repo's and the environment's.
+func TestWorkspaceReviewDefaults(t *testing.T) {
+	t.Parallel()
+	d := launchDefaults{Harness: "copilot", Env: map[string]string{"AK_REVIEW_HARNESS": "claude-code",
+		"AK_REVIEW_MODEL": "env-model", "AK_REVIEW_REASONING_EFFORT": "low"}}
+	d.WS = store.WorkspaceDefaults{ReviewHarness: "copilot", ReviewModel: "ws-model", ReviewReasoningEffort: "high"}
+	h, m, src := d.resolveReview("", "", devlane.RepoConfig{}, "claude-code")
+	effort, esrc := d.resolveReviewEffort("", devlane.RepoConfig{}, h)
+	if h != "copilot" || m != "ws-model" || src != store.SourceWorkspace || effort != "high" || esrc != store.SourceWorkspace {
+		t.Fatalf("workspace reviewer %s %s [%s] %s [%s]", h, m, src, effort, esrc)
+	}
+	rc := devlane.RepoConfig{ReviewHarness: "claude-code", ReviewModel: "repo-model", ReviewReasoningEffort: "max"}
+	h, m, src = d.resolveReview("", "", rc, "copilot")
+	effort, esrc = d.resolveReviewEffort("", rc, h)
+	if h != "claude-code" || m != "repo-model" || src != store.SourceRepo || effort != "max" || esrc != store.SourceRepo {
+		t.Fatalf("repo reviewer %s %s [%s] %s [%s]", h, m, src, effort, esrc)
+	}
+	d.WS = store.WorkspaceDefaults{}
+	h, m, src = d.resolveReview("", "", devlane.RepoConfig{}, "copilot")
+	if h != "claude-code" || m != "env-model" || src != store.SourceEnv {
+		t.Fatalf("env reviewer %s %s [%s]", h, m, src)
+	}
+}
+
+// A workspace's max_live caps its live lanes under the global cap: with mai
+// capped at 2, a third mai lane waits while an oss lane launches, and says
+// why. It launches once the cap is lifted.
+func TestWorkspaceMaxLive(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, func(c *Config) { c.MaxLive = 4 })
+	mai := e.addWorkspace("mai")
+	e.addWorkspace("oss")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 2 })
+	e.homeRepo(mai)
+	ids := []string{e.submit("mai 1"), e.submit("mai 2"), e.submit("mai 3")}
+	oss, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "oss", Repo: e.repo, Workspace: "oss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.launches(3)
+	e.want(oss, "running")
+	// Lanes queued in the same second go in id order, so any one may wait.
+	var waiting []string
+	for _, id := range ids {
+		if e.lane(id).State == "queued" {
+			waiting = append(waiting, id)
+		}
+	}
+	if len(waiting) != 1 {
+		t.Fatalf("mai lanes waiting %v, want one", waiting)
+	}
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace mai's cap reached (2/2 live)" {
+		t.Fatalf("third mai lane waits on %q", h.LaneText(waiting[0]))
+	}
+	// Under the global cap the pass doesn't reach the workspace's, so the
+	// lane shows the global one.
+	e.sv.cfg.MaxLive = 3
+	e.tick()
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "cap reached (3/3 live)" {
+		t.Fatalf("at the global cap the lane waits on %q", h.LaneText(waiting[0]))
+	}
+	e.sv.cfg.MaxLive = 4
+
+	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 0 })
+	e.tick()
+	e.launches(4)
+	e.want(waiting[0], "running")
+}
+
+// A worktree still being made holds a slot in its lane's workspace on later
+// passes too, so a second lane of a workspace capped at 1 waits behind it.
+func TestWorkspaceMaxLivePrep(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.MaxLive, c.PrepWait = 3, 10*time.Millisecond })
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 1 })
+	e.homeRepo(mai)
+	release := e.release()
+	e.sv.beforePrep = func(ctx context.Context, _ string) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	ids := []string{e.submitQueued("a"), e.submitQueued("b")}
+	// The first pass counts the prep it starts. The second counts it only
+	// from the preps still running.
+	for range 2 {
+		if err := e.sv.Tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var waiting []string
+	for _, id := range ids {
+		if e.sv.preps[id] == nil {
+			waiting = append(waiting, id)
+		}
+	}
+	if len(waiting) != 1 {
+		t.Fatalf("preps %v, want one of %v", e.sv.preps, ids)
+	}
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace mai's cap reached (1/1 live)" {
+		t.Fatalf("second mai lane waits on %q", h.LaneText(waiting[0]))
+	}
+	e.unblock(release)
+	for _, j := range e.sv.preps {
+		<-j.done
+	}
+}
+
+// A kernel review of a lane in a workspace takes the workspace's review
+// model, and records it as the workspace's.
+func TestWorkspaceReviewLaneDefaults(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.ad.Capability.PickModel = true
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.ReviewModel = "mai-review" })
+	e.homeRepo(mai)
+	id := e.submitReviewed("add a greeting")
+	e.tick()
+	rv, _ := e.finish(id, e.launches(1), "a.txt")
+	if rv.Model != "mai-review" || rv.ModelSource != store.SourceWorkspace {
+		t.Fatalf("review lane model %q [%s], want mai-review [workspace]", rv.Model, rv.ModelSource)
+	}
+}
+
+// Turning review on for a lane checks the reviewer its workspace names: a
+// review harness the supervisor doesn't have is refused.
+func TestWorkspaceReviewHarnessChecked(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.ReviewHarness = "unconfigured" })
+	e.homeRepo(mai)
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Review: ReviewOff, NoChecks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.launches(1)
+	if res := e.send(CmdSetChecks, id, Command{Review: ReviewOn}); !strings.Contains(res,
+		"review harness unconfigured is not configured") {
+		t.Fatalf("review on with the workspace's missing harness: %s", res)
+	}
+}
+
+// A lane in a workspace runs on the workspace's harness.
+func TestWorkspaceHarness(t *testing.T) {
+	e, sc := newScreenEnv(t, nil)
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.Harness = "screeny" })
+	e.homeRepo(mai)
+	id := e.submit("task")
+	e.tick()
+	if l := e.lane(id); l.Harness != "screeny" || len(sc.Launches()) != 1 || len(e.ad.Launches()) != 0 {
+		t.Fatalf("lane harness %q, screeny launches %d, stub launches %d", l.Harness, len(sc.Launches()),
+			len(e.ad.Launches()))
 	}
 }

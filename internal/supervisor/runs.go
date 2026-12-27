@@ -392,6 +392,10 @@ func (sv *Supervisor) launchQueued() error {
 	sv.sweepPreps(lanes)
 	// A lane whose worktree is being made holds a slot.
 	live := len(runs) + len(sv.preps)
+	slots, err := sv.workspaceSlots(lanes)
+	if err != nil {
+		return err
+	}
 	sv.prepUntil = time.Now().Add(sv.cfg.PrepWait)
 	// A judge has a deadline, and a review holds up a lane that is otherwise
 	// finished, so they go first.
@@ -426,6 +430,10 @@ func (sv *Supervisor) launchQueued() error {
 			pf.keepWait(&lanes[i], sv.lastHold)
 			continue
 		}
+		if why := slots.full(lanes[i].WorkspaceID); !held && why != "" {
+			pf.wait(lanes[i].ID, why)
+			continue
+		}
 		// A judge has a deadline to meet, so the gate lets it through.
 		judge := lanes[i].Pack == lane.KindJudge
 		if short := sv.gated(live + checks); !held && !judge && short != "" {
@@ -439,6 +447,7 @@ func (sv *Supervisor) launchQueued() error {
 		}
 		if ok && !held {
 			live++
+			slots.take(lanes[i].WorkspaceID)
 			sv.started()
 		}
 	}
@@ -448,6 +457,75 @@ func (sv *Supervisor) launchQueued() error {
 		sv.noteLaunchHold(hold)
 	}
 	return nil
+}
+
+// workspaceSlots are the live lanes of each workspace with a max_live of its
+// own, and that cap. A nil one caps nothing.
+type workspaceSlots map[int64]*workspaceSlot
+
+type workspaceSlot struct {
+	name      string
+	live, max int
+}
+
+// workspaceSlots counts the slots held in each capped workspace: by unended
+// runs, as launchQueued counts them, and by worktrees being made. With no
+// workspace capped it reads nothing more, so launch order is as before.
+func (sv *Supervisor) workspaceSlots(queued []store.Lane) (workspaceSlots, error) {
+	ws, err := store.ListWorkspaces(sv.S.DB)
+	if err != nil {
+		return nil, err
+	}
+	slots := workspaceSlots{}
+	for i := range ws {
+		if ws[i].MaxLive > 0 && ws[i].Status == "active" {
+			slots[ws[i].ID] = &workspaceSlot{name: ws[i].Name, max: ws[i].MaxLive}
+		}
+	}
+	if len(slots) == 0 {
+		return nil, nil
+	}
+	live, err := store.UnendedRunsByWorkspace(sv.S.DB)
+	if err != nil {
+		return nil, err
+	}
+	for id, n := range live {
+		if s := slots[id]; s != nil {
+			s.live += n
+		}
+	}
+	of := map[string]int64{}
+	for i := range queued {
+		of[queued[i].ID] = queued[i].WorkspaceID
+	}
+	for id := range sv.preps {
+		w, ok := of[id]
+		if !ok {
+			// It left the queue and holds its slot until its git ends.
+			l, err := store.GetLane(sv.S.DB, id)
+			if err != nil {
+				return nil, err
+			}
+			w = l.WorkspaceID
+		}
+		slots.take(w)
+	}
+	return slots, nil
+}
+
+// full is why a lane in workspace id can't take a slot, or "" when it can.
+func (s workspaceSlots) full(id int64) string {
+	if w := s[id]; w != nil && w.live >= w.max {
+		return fmt.Sprintf(workspaceWait+"%s's cap reached (%d/%d live)", w.name, w.live, w.max)
+	}
+	return ""
+}
+
+// take counts a slot taken in workspace id.
+func (s workspaceSlots) take(id int64) {
+	if w := s[id]; w != nil {
+		w.live++
+	}
 }
 
 // preflight reads each harness's version and login at most once per launch
@@ -490,14 +568,18 @@ func (p *preflight) keepWait(l *store.Lane, prev *LaunchHold) {
 		if !p.sv.cloning(l.ID) {
 			return
 		}
+	case strings.HasPrefix(why, workspaceWait):
+		// This pass didn't count the workspace's slots for it.
+		return
 	}
 	p.wait(l.ID, why)
 }
 
 // The starts of a lane's own waits, which keepWait tells apart.
 const (
-	runWait    = "waiting for its run #"
-	skillsWait = "waiting for its skills pack "
+	runWait       = "waiting for its run #"
+	skillsWait    = "waiting for its skills pack "
+	workspaceWait = "workspace "
 )
 
 type harnessCheck struct {
