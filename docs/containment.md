@@ -23,4 +23,4 @@ A cgroup v2 child per run with `pids.max` and `cgroup.kill` would be the natural
 
 ## When it isn't available
 
-`ak doctor`, `check_setup` and `ensure_setup` report a `containment` check. Where the host doesn't allow unprivileged user namespaces, it warns and says lanes run with no process cap, and every submit repeats the warning. Lanes still run, uncontained, as before. Checks then note it at the top of `checks.log`, and `ak contain` says so on the session's screen.
+`ak doctor`, `check_setup` and `ensure_setup` report a `containment` check. Where the host doesn't allow unprivileged user namespaces, it warns and says lanes run with no process cap, and every submit repeats the warning. Lanes still run, uncontained, as before, and `ensure_setup` doesn't count the warning as something that needs you. The supervisor asks once when it starts, says so in its log and drops the cap, so sessions start without `ak contain`.
