@@ -31,6 +31,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
@@ -196,6 +197,10 @@ Worker side (run by the kernel inside a session):
   worker progress|needs_decision|blocked|complete|fail|remember|ruling [flags]
   worker read               print and acknowledge the captain's messages
   mcp                       worker MCP server on stdio
+  contain [-cap N] [-reason FILE] -- CMD [ARG]...
+                            run CMD in a user namespace of its own, killed
+                            whole at N tasks (writing FILE) and swept when it
+                            exits; the kernel wraps worker sessions in it
   hook claude|copilot EVENT Claude Code or Copilot CLI hook entry point
   session-context [pre-compact|prompt|compact]
                             the plugin's SessionStart hook: prints the routing
@@ -223,6 +228,8 @@ AK_REVIEW_HARNESS, AK_REVIEW_MODEL (review defaults),
 AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
 server starts), AK_MAX_CHECKS (-max-checks' default, else 3, set the same way),
 AK_GO_P (-p for workers' and checks' go commands, else 6, 0 for none),
+AK_PROC_CAP (tasks, threads included, one worker run or check may have at once,
+else 4096, 0 for no cap; the kernel kills a run whole at its cap),
 AK_LAUNCH_MAX_LOAD, AK_LAUNCH_MIN_MEM_GB, AK_LAUNCH_MIN_DISK_GB,
 AK_LAUNCH_MAX_IOWAIT (below the cap, a queued lane waits while the 1-minute
 load average is above 0.8 per CPU, available memory is below 4 GiB, the
@@ -316,6 +323,8 @@ func main() {
 		err = workerCmd(args)
 	case "mcp":
 		err = mcpCmd()
+	case "contain":
+		os.Exit(contain.Main(args, os.Stderr))
 	case "mcp-captain":
 		err = mcpCaptain(args)
 	case "hook":
@@ -594,6 +603,17 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	goSet, err := goenv.FromEnv(os.Getenv, "/")
 	if err != nil {
 		return err
+	}
+	if goSet.ProcCap, err = contain.CapFromEnv(os.Getenv); err != nil {
+		return err
+	}
+	if goSet.ProcCap > 0 {
+		// Asked once here, so no session or check pays for a wrapper that
+		// can only say it can't contain anything. doctor warns about it too.
+		if err := contain.Available(); err != nil {
+			fmt.Fprintf(os.Stderr, "ak: process containment is unavailable, so lanes run with no process cap: %v\n", err)
+			goSet.ProcCap = 0
+		}
 	}
 	agyPass, _ := agy.PassPatterns(*passEnv)
 	copilotPass, _ := copilot.PassPatterns(*passEnv)
@@ -2751,7 +2771,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 	_, checksErr := envMaxChecks()
 	_, err := housekeep.FromEnv(os.Getenv)
 	_, goErr := goenv.FromEnv(os.Getenv, "/")
-	cfg = errors.Join(cfg, checksErr, err, goErr)
+	procCap, capErr := contain.CapFromEnv(os.Getenv)
+	cfg = errors.Join(cfg, checksErr, err, goErr, capErr)
 	if _, err := supervisor.GateFromEnv(os.Getenv); err != nil {
 		cfg = errors.Join(cfg, checksErr, err)
 	}
@@ -2786,6 +2807,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 		GH:               gh,
 		Pinned:           func() bool { return pinned(h) },
 		ClaudeConfig:     claudeConfigDir(),
+		ProcCap:          procCap,
+		Contain:          contain.Available,
 		Tools: []captain.Tool{{Name: "git", Bin: "git", Fix: "install git"},
 			{Name: "gh", Bin: gh, Scope: captain.ScopePR,
 				Fix: "install the GitHub CLI (https://cli.github.com) and run `gh auth login`; pr lanes open their PR with it, and reports on a PR read it with it. push and local lanes and other reports don't need it"},

@@ -192,7 +192,7 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 // neither in TrustWait is still returned: the kernel's launch grace ends it
 // with its screen saved.
 func (a *Adapter) Launch(s adapter.LaunchSpec) (adapter.Handle, error) {
-	h, err := term.Start(a.Backend, s.SessionName, s.Worktree, s.RunDir, filepath.Join(s.RunDir, "launch.sh"),
+	h, err := term.Start(a.Backend, s.SessionName, s.Worktree, s.RunDir, term.Contain(s), filepath.Join(s.RunDir, "launch.sh"),
 		a.loginEnv(), a.EnvTimeout)
 	if err != nil {
 		return adapter.Handle{}, err

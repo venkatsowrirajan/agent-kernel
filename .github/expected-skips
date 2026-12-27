@@ -52,3 +52,16 @@ internal/supervisor TestKnownStuckItemRetires
 internal/supervisor TestKnownStuckNoSlotHoldsAtMostRule8
 internal/supervisor TestKnownTripwireNormalizes
 internal/worker TestKnownIdleConnDoesNotStallEnd
+
+# Need unprivileged user namespaces (process containment); they skip where
+# the host doesn't allow them.
+internal/contain TestCapStopsForkChain
+internal/contain TestSweepAfterTopKilled
+internal/contain TestCapCannotBeRaised
+internal/contain TestMainCap
+internal/contain TestMainTopKilled
+internal/contain TestMainKeepsChildSignals
+internal/contain TestBoxPinsNamespace
+internal/devlane TestChecksProcessCap
+internal/devlane TestChecksReapBackgroundChild
+internal/devlane TestKillLeftoverContainedChecks

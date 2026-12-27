@@ -11,11 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
@@ -77,14 +80,15 @@ func (o Host) Capture(h adapter.Handle, lines int) string {
 // SIGKILL on the process group while the leader is verifiably the same
 // process. A session on an unknown backend gets the signals only. With no
 // recorded pid, a session on a known backend must be gone afterwards. Then it
-// ends every process still carrying the run's token: Claude Code starts each
-// Bash tool shell in a session of its own, so the pane's SIGHUP and the
-// group signals miss anything a worker ran, as do setsid and nohup. what
-// names the harness in errors.
+// ends every process still carrying the run's token, and every process in
+// the user namespace of a contained run: Claude Code starts each Bash tool
+// shell in a session of its own, so the pane's SIGHUP and the group signals
+// miss anything a worker ran, as do setsid and nohup. what names the harness
+// in errors.
 func (o Host) Exit(h adapter.Handle, timeout time.Duration, what string) error {
 	err := o.exitLeader(h, timeout, what)
 	if h.Token != "" {
-		left := proc.Kill(func() []proc.P { return proc.WithEnv(adapter.TokenEnv, h.Token) }, timeout/3)
+		left := proc.Kill(func() []proc.P { return proc.WithEnvNS(adapter.TokenEnv, h.Token) }, timeout/3)
 		if len(left) > 0 {
 			s := make([]string, len(left))
 			for i, p := range left {
@@ -130,22 +134,36 @@ func (o Host) exitLeader(h adapter.Handle, timeout time.Duration, what string) e
 	return fmt.Errorf("%s pid %d still alive after SIGKILL", what, h.PID)
 }
 
+// Contain is the argv prefix that runs a session under ak contain at the
+// spec's process cap, writing the run dir's contain.ReasonFile if the run
+// hits it, or nil when the spec has no cap.
+func Contain(s adapter.LaunchSpec) []string {
+	if s.Go.ProcCap <= 0 || s.AKBin == "" {
+		return nil
+	}
+	return []string{s.AKBin, "contain", "-cap", strconv.Itoa(s.Go.ProcCap),
+		"-reason", filepath.Join(s.RunDir, contain.ReasonFile), "--"}
+}
+
 // EnvPipe is the FIFO in a run dir that a launch script sources its login
 // variables from.
 const EnvPipe = "env.pipe"
 
-// Start runs launchScript on b as session name in dir, and writes env (as
-// "K=V") into the run dir's EnvPipe once the script opens it, so the values
-// pass through the kernel's pipe buffer and never reach disk. On a failed
-// handover the session is killed.
-func Start(b session.Backend, name, dir, runDir, launchScript string, env []string, timeout time.Duration) (adapter.Handle, error) {
+// Start runs launchScript on b as session name in dir, behind the argv
+// prefix wrap (see Contain), and writes env (as "K=V") into the run dir's
+// EnvPipe once the script opens it, so the values pass through the kernel's
+// pipe buffer and never reach disk. On a failed handover the session is
+// killed.
+func Start(b session.Backend, name, dir, runDir string, wrap []string, launchScript string, env []string,
+	timeout time.Duration) (adapter.Handle, error) {
 	pipe := filepath.Join(runDir, EnvPipe)
 	os.Remove(pipe)
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		return adapter.Handle{}, fmt.Errorf("env pipe: %w", err)
 	}
 	defer os.Remove(pipe)
-	pid, err := b.Start(session.Spec{Name: name, Dir: dir, Argv: []string{"bash", launchScript}})
+	argv := append(slices.Clip(wrap), "bash", launchScript)
+	pid, err := b.Start(session.Spec{Name: name, Dir: dir, Argv: argv})
 	if err != nil {
 		return adapter.Handle{}, err
 	}

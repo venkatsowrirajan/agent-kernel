@@ -70,7 +70,7 @@ func (e *Ensurer) Run(noDash bool) []Step {
 		}
 		s := Step{Name: c.Name, Status: StepOK, Detail: c.Detail, Fix: c.Fix}
 		switch {
-		case c.Status == Fail || c.Status == Warn && c.Scope != ScopeInfo:
+		case c.Status == Fail || c.Status == Warn && c.Scope != ScopeInfo && !c.Optional:
 			s.Status = StepYou
 			block = block || c.Status == Fail && c.Scope != ScopePR
 		case c.Status == Warn && c.Optional:

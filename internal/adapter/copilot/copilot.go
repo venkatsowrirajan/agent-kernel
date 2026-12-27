@@ -268,7 +268,7 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 // Launch starts the session and hands it the login environment through a
 // FIFO in the run dir, the same way on every backend.
 func (a *Adapter) Launch(s adapter.LaunchSpec) (adapter.Handle, error) {
-	h, err := term.Start(a.Backend, s.SessionName, s.Worktree, s.RunDir, filepath.Join(s.RunDir, "launch.sh"),
+	h, err := term.Start(a.Backend, s.SessionName, s.Worktree, s.RunDir, term.Contain(s), filepath.Join(s.RunDir, "launch.sh"),
 		a.loginEnv(), a.EnvTimeout)
 	if err != nil {
 		return adapter.Handle{}, err

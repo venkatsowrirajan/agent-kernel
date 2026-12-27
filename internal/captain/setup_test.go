@@ -200,6 +200,31 @@ func TestSetupConfig(t *testing.T) {
 	}
 }
 
+// Containment is reported on, and a host that can't contain runs warns on
+// every submit, not only in doctor, and says what it costs.
+func TestSetupContainment(t *testing.T) {
+	s := &Setup{Home: t.TempDir(), Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn}}
+	if c := status(s.Run(false), "containment"); c.Name != "" {
+		t.Fatalf("no containment check asked for: %+v", c)
+	}
+	s.ProcCap, s.Contain = 4096, func() error { return nil }
+	c := status(s.Run(false), "containment")
+	if c.Status != Pass || c.Scope != ScopeInfo || !strings.Contains(c.Detail, "4096") || !strings.Contains(c.Detail, "daemon outside it") {
+		t.Fatalf("available: %+v", c)
+	}
+	s.Contain = func() error { return errors.New("user namespaces are off") }
+	cs := s.Run(false)
+	c = status(cs, "containment")
+	if c.Status != Warn || c.Scope != ScopeAll || !strings.Contains(c.Detail, "user namespaces are off") ||
+		!strings.Contains(c.Detail, "no process cap") || c.Fix == "" || !c.Optional || !Healthy(cs) {
+		t.Fatalf("unavailable: %+v", c)
+	}
+	s.ProcCap = 0
+	if c := status(s.Run(false), "containment"); c.Status != Warn || c.Scope != ScopeInfo || !strings.Contains(c.Detail, "AK_PROC_CAP=0") {
+		t.Fatalf("off: %+v", c)
+	}
+}
+
 // A launcher on PATH is suggested until AK_CLAUDE picks a harness.
 func TestSetupLauncher(t *testing.T) {
 	dir := t.TempDir()

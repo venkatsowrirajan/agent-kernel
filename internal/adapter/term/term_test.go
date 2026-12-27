@@ -1,15 +1,19 @@
 package term
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 )
 
@@ -94,5 +98,41 @@ func TestExitKillsLateSession(t *testing.T) {
 	err := Host{Backend: b}.Exit(adapter.Handle{SessionName: "ak-l1-1"}, time.Second, "worker")
 	if err != nil || b.exists {
 		t.Fatalf("Exit: %v; session left: %v", err, b.exists)
+	}
+}
+
+// recorder is a backend that records the spec it was asked to start and
+// refuses it.
+type recorder struct {
+	session.Backend
+	spec session.Spec
+}
+
+func (r *recorder) Start(s session.Spec) (int, error) {
+	r.spec = s
+	return 0, errors.New("recorded")
+}
+
+// A session with a process cap runs its launch script under ak contain, so
+// everything the worker starts is in the run's namespace; with no cap it
+// runs bare.
+func TestStartContained(t *testing.T) {
+	s := adapter.LaunchSpec{AKBin: "/x/ak", RunDir: "/run/dir", Go: goenv.Settings{ProcCap: 4096}}
+	want := []string{"/x/ak", "contain", "-cap", "4096", "-reason", "/run/dir/" + contain.ReasonFile, "--"}
+	if got := Contain(s); !slices.Equal(got, want) {
+		t.Fatalf("Contain: %q", got)
+	}
+	b := &recorder{}
+	Start(b, "s1", "/wt", t.TempDir(), Contain(s), "/run/dir/launch.sh", nil, time.Second)
+	if got := b.spec.Argv; !slices.Equal(got, append(want, "bash", "/run/dir/launch.sh")) {
+		t.Fatalf("argv %q", got)
+	}
+	s.Go.ProcCap = 0
+	if got := Contain(s); got != nil {
+		t.Fatalf("no cap: %q", got)
+	}
+	Start(b, "s1", "/wt", t.TempDir(), Contain(s), "/run/dir/launch.sh", nil, time.Second)
+	if got := b.spec.Argv; !slices.Equal(got, []string{"bash", "/run/dir/launch.sh"}) {
+		t.Fatalf("argv %q", got)
 	}
 }
