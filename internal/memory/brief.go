@@ -53,10 +53,11 @@ func Load(q store.Q, repo string, ws int64) (Set, error) {
 	if repo == "" {
 		return s, nil
 	}
-	if s.Approved, err = status(q, key{scope: Repo, repo: repo}, Active); err != nil {
+	k := key{scope: Repo, repo: repo}
+	if s.Approved, err = status(q, k, Active); err != nil {
 		return s, err
 	}
-	s.Unreviewed, err = status(q, key{scope: Repo, repo: repo}, Unreviewed)
+	s.Unreviewed, err = status(q, k, Unreviewed)
 	return s, err
 }
 
