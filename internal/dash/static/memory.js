@@ -15,16 +15,22 @@
 // focus. A draft whose note was archived or replaced meanwhile goes to the
 // rescued drafts above the notes, which stay until you dismiss them, so its
 // text isn't lost. A box is read-only while its save is in flight.
+//
+// Each note is a card whose <details> opens on a click, with scripts off
+// too. A refetch keeps every card the user opened open, and a card with a
+// draft open. Confirm on a card's face opens the card and focuses its
+// Confirm button, so the risk shows before the click that acts. The
+// archived notes fold, and the Archived chip opens them.
 (function () {
   "use strict";
-  var filter = "all", said = {}, drafts = {}, busy = {}, focused = null, rescued = [];
+  var filter = "all", said = {}, drafts = {}, busy = {}, focused = null, rescued = [], opened = {};
 
   function secret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
   }
 
   function row(id) {
-    return document.querySelector('#main tr[data-note="' + id + '"]');
+    return document.querySelector('#main article[data-note="' + id + '"]');
   }
 
   function apply() {
@@ -32,21 +38,29 @@
     if (!main || !main.classList.contains("mem")) return;
     var on = main.dataset.act === "on" && !!secret();
     main.querySelectorAll(".nojs").forEach(function (e) { e.hidden = true; });
-    var chips = main.querySelector(".filter");
+    var chips = main.querySelector(".filters-row");
     if (chips) chips.hidden = false;
     main.querySelectorAll("button.chip").forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
     });
-    main.querySelectorAll("section[data-filter]").forEach(function (s) {
-      var f = s.dataset.filter;
-      s.hidden = filter === "all" ? f === "archived" : f !== filter;
+    main.querySelectorAll("section[data-filter], details[data-filter]").forEach(function (s) {
+      s.hidden = filter !== "all" && s.dataset.filter !== filter;
     });
+    main.querySelectorAll("details[data-filter]").forEach(function (d) {
+      if ("archived" in opened) d.open = opened.archived;
+    });
+    main.querySelectorAll("article[data-note] > details").forEach(function (d) {
+      var id = d.parentNode.dataset.note;
+      if (drafts[id]) d.open = true;
+      else if (id in opened) d.open = opened[id];
+    });
+    main.querySelectorAll("button[data-open]").forEach(function (b) { b.hidden = !on; });
     main.querySelectorAll("button[data-verb]").forEach(function (b) {
-      var r = b.closest("tr[data-note]");
+      var r = b.closest("article[data-note]");
       b.disabled = !on || !!(r && busy[r.dataset.note]);
     });
-    main.querySelectorAll("tr[data-note] textarea").forEach(function (ta) {
-      ta.readOnly = !!busy[ta.closest("tr[data-note]").dataset.note];
+    main.querySelectorAll("article[data-note] textarea").forEach(function (ta) {
+      ta.readOnly = !!busy[ta.closest("article[data-note]").dataset.note];
     });
     Object.keys(said).forEach(function (id) {
       var r = row(id);
@@ -162,10 +176,17 @@
     if (!b || b.disabled || !main || !main.contains(b)) return;
     if (b.classList.contains("chip")) {
       filter = b.dataset.filter;
+      if (filter === "archived") opened.archived = true;
       apply();
       return;
     }
-    var r = b.closest("tr[data-note]"), verb = b.dataset.verb;
+    var r = b.closest("article[data-note]"), verb = b.dataset.verb;
+    if (r && b.hasAttribute("data-open")) {
+      var d = r.querySelector("details"), c = r.querySelector('button[data-verb="confirm"]');
+      opened[r.dataset.note] = d.open = true;
+      (c && !c.disabled ? c : d.querySelector("summary")).focus();
+      return;
+    }
     if (!r || !verb) return;
     var id = r.dataset.note, box = r.querySelector(".revise");
     if (verb === "revise") {
@@ -193,24 +214,32 @@
   });
   ["input", "select", "keyup", "click", "scroll"].forEach(function (type) {
     document.addEventListener(type, function (ev) {
-      var t = ev.target, r = t.closest && t.closest("tr[data-note]");
+      var t = ev.target, r = t.closest && t.closest("article[data-note]");
       if (r && t.tagName === "TEXTAREA" && drafts[r.dataset.note]) keep(t, r.dataset.note);
     }, true);
   });
   document.addEventListener("focusin", function (ev) {
-    var r = ev.target.closest && ev.target.closest("tr[data-note]");
+    var r = ev.target.closest && ev.target.closest("article[data-note]");
     focused = r && ev.target.tagName === "TEXTAREA" ? r.dataset.note : null;
   });
   // Leaving a box for plain text moves focus to the body, which fires no
   // focusin. A box a refetch removed keeps its focus for its replacement.
   document.addEventListener("focusout", function (ev) {
-    var t = ev.target, r = t.closest && t.closest("tr[data-note]");
+    var t = ev.target, r = t.closest && t.closest("article[data-note]");
     if (!r || t.tagName !== "TEXTAREA") return;
     var id = r.dataset.note;
     setTimeout(function () {
       if (t.isConnected && focused === id && document.activeElement !== t) focused = null;
     }, 0);
   });
+  // toggle doesn't bubble, so it's caught on the way down. A card's own
+  // toggle records whether the user left it open, by its note's id.
+  document.addEventListener("toggle", function (ev) {
+    var d = ev.target;
+    if (d.tagName !== "DETAILS" || !d.closest("#main")) return;
+    if (d.dataset.filter === "archived") opened.archived = d.open;
+    else if (d.parentNode.dataset && d.parentNode.dataset.note) opened[d.parentNode.dataset.note] = d.open;
+  }, true);
   document.addEventListener("ak:swapped", apply);
   apply();
 })();
