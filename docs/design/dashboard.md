@@ -27,7 +27,7 @@ We picked server-rendered Go templates with a small script that swaps in HTML fr
 
 ## Foundation
 
-`ak dash [-addr 127.0.0.1:0] [-open]` is its own process. It never takes the leader lock, never probes the flock and never ticks. It holds a read-only handle for pages and opens a write handle (`store.Open`, as the CLI does) only on the first action.
+`ak dash [-addr 127.0.0.1:0] [-open]` is its own process: a headless service, one per home, detached into its own session so a captain restart never takes it down. `ak dash login`, `status`, `stop` and `restart` manage the running one, and `-foreground` serves in the caller's process for debugging ([dash](../cli.md#dash)). It never takes the leader lock, never probes the flock and never ticks. It holds a read-only handle for pages and opens a write handle (`store.Open`, as the CLI does) only on the first action.
 
 **Opening.** `store.OpenReadOnly(path)` opens `file:<path>?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(2000)` and applies no schema. `mode=ro` covers only the main database, since an `ATTACH`ed copy opens read-write, so an authorizer on every connection refuses `ATTACH`. A missing `ak.db` says there are no lanes yet and retries every 2 seconds. A directory it can't write, or an `ak.db` it can't read, says to run `ak dash` as the home's owner. `user_version` is fixed at 1 and new tables arrive through `CREATE ... IF NOT EXISTS`, so `store.Open` stamps a `store.SchemaGen` constant into `meta`. A test hashes `schema.sql` and the `added` list (`internal/store/store.go:215-297`) and fails if the hash changes without a bump. An older stamp says to run `ak status` once, and a newer one says to use the newer `ak`.
 
@@ -351,7 +351,7 @@ Kernel health and observability, after the rest. The tab follows v2's mock (`doc
 
 A cookie can't be scoped to a port (RFC 6265 section 8.5), so any local server your browser talks to gets the dashboard's cookie. That's why there are three separate secrets.
 
-- **Start token.** 32 random bytes, good for one exchange within 2 minutes. `ak dash` prints `http://127.0.0.1:<port>/login?t=<token>`. `-open` opens a 0600 redirect page under `$AK_HOME/dash/` instead, so the token never shows in argv, and deletes it after use or 2 minutes.
+- **Start token.** 32 random bytes, good for one exchange within 2 minutes. `ak dash` prints `http://127.0.0.1:<port>/login?t=<token>`, and `ak dash login` mints another from the running dash on SIGUSR1, each good once within 2 minutes. `-open` opens a 0600 redirect page under `$AK_HOME/dash/` instead, so the token never shows in argv, and deletes it after use or 2 minutes.
 - **Read cookie.** `/login` sets `ak_dash_<port>` (`HttpOnly`, `SameSite=Strict`). It allows GETs only.
 - **Action secret.** The login page hands it to `dash.js`, which keeps it in `localStorage` (scoped by origin, port included) and sends it in an `X-Ak-Dash` header on every POST. A server that got the cookie can read pages but can't act.
 - **Host and Origin.** Every request needs a loopback `Host` with the right port, which stops DNS rebinding. Every POST needs a matching `Origin`.

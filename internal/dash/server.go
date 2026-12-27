@@ -22,7 +22,7 @@ import (
 //go:embed templates static
 var assets embed.FS
 
-// TokenTTL is how long the start token is good for.
+// TokenTTL is how long a login token is good for.
 const TokenTTL = 2 * time.Minute
 
 // ActionHeader carries the action secret on every POST.
@@ -33,7 +33,7 @@ const ActionHeader = "X-Ak-Dash"
 type Config struct {
 	Leader  func() bool      // whether a supervisor holds the leader lock
 	Now     func() time.Time // default: time.Now
-	OnLogin func()           // runs once, after the start token is used
+	OnLogin func()           // runs after each login, once its token is used
 	// DB is the ak.db to read. Empty reads nothing, for tests of the shell.
 	DB        string
 	BusyStale int64 // default: supervisor.DefaultBusyStale
@@ -60,11 +60,11 @@ type Server struct {
 	pages          map[string]*template.Template
 	static         http.Handler
 
-	mu       sync.Mutex
-	token    string // the start token, "" once used
-	tokenEnd time.Time
-	leader   bool
-	live     live
+	mu     sync.Mutex
+	first  string               // the start token, which LoginURL names
+	tokens map[string]time.Time // unused login tokens and when each expires
+	leader bool
+	live   live
 }
 
 // New makes a server for the address it listens on, with fresh secrets.
@@ -94,12 +94,12 @@ func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
 	}
 	s := &Server{cfg: cfg, addr: addr, port: addr.Port, pages: pages,
 		static: http.StripPrefix("/static/", http.FileServerFS(sub))}
-	for _, p := range []*string{&s.token, &s.cookie, &s.action} {
+	for _, p := range []*string{&s.first, &s.cookie, &s.action} {
 		if *p, err = secret(); err != nil {
 			return nil, err
 		}
 	}
-	s.tokenEnd = cfg.Now().Add(TokenTTL)
+	s.tokens = map[string]time.Time{s.first: cfg.Now().Add(TokenTTL)}
 	return s, nil
 }
 
@@ -111,11 +111,30 @@ func secret() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// LoginURL is the one-use address ak dash prints or opens.
-func (s *Server) LoginURL() string {
+// LoginURL is the one-use address ak dash prints or opens when it starts.
+func (s *Server) LoginURL() string { return s.loginURL(s.first) }
+
+// NewLogin mints another one-use login address, good for TokenTTL, for
+// ak dash login. Earlier addresses stay good until used or expired.
+func (s *Server) NewLogin() (string, error) {
+	t, err := secret()
+	if err != nil {
+		return "", err
+	}
+	now := s.cfg.Now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return "http://" + net.JoinHostPort(s.addr.IP.String(), strconv.Itoa(s.port)) + "/login?t=" + s.token
+	for k, end := range s.tokens {
+		if !now.Before(end) {
+			delete(s.tokens, k)
+		}
+	}
+	s.tokens[t] = now.Add(TokenTTL)
+	s.mu.Unlock()
+	return s.loginURL(t), nil
+}
+
+func (s *Server) loginURL(token string) string {
+	return "http://" + net.JoinHostPort(s.addr.IP.String(), strconv.Itoa(s.port)) + "/login?t=" + token
 }
 
 // CookieName is the read cookie's name. Cookies aren't scoped to a port, so
@@ -202,7 +221,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.cookieOK(r) {
-		s.deny(w, "Open the address ak dash printed when it started. A restarted ak dash prints a new one.")
+		s.deny(w, "Open the address ak dash printed. Run ak dash login for a new one.")
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -265,13 +284,16 @@ func equal(a, b string) bool {
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	t := r.URL.Query().Get("t")
 	s.mu.Lock()
-	ok := equal(t, s.token) && s.cfg.Now().Before(s.tokenEnd)
-	if ok {
-		s.token = ""
+	ok := false
+	for k, end := range s.tokens {
+		if equal(t, k) {
+			ok = s.cfg.Now().Before(end)
+			delete(s.tokens, k)
+		}
 	}
 	s.mu.Unlock()
 	if !ok {
-		s.deny(w, "This login link was used already or is more than two minutes old. Restart ak dash for a new one.")
+		s.deny(w, "This login link was used already or is more than two minutes old. Run ak dash login for a new one.")
 		return
 	}
 	if s.cfg.OnLogin != nil {

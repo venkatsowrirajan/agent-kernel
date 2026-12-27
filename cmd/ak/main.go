@@ -175,9 +175,19 @@ Captain:
                             captain MCP server on stdio, for Claude Code or
                             Copilot CLI; starts a supervisor if none is running
   dash [-addr 127.0.0.1:0] [-open]
-                            serve a read-only dashboard on localhost; prints a
-                            one-use login address (-open opens it in your
-                            browser without putting it in argv)
+                            the dashboard on localhost, a headless service in
+                            its own process: starts it if none serves this
+                            home, then prints a fresh one-use login address
+                            (-open opens it in your browser without putting
+                            it in argv)
+  dash login [-open]        a fresh login address from the running dashboard
+  dash status|stop          show or stop the running dashboard
+  dash restart [-addr A] [-open]
+                            stop it and start a new one, on the same address
+                            unless -addr says otherwise
+  dash -foreground [-addr A] [-open]
+                            serve in this process until interrupted, for
+                            debugging; never from a captain's session
   doctor [-live] [-json]    check this machine can run lanes, including whether
                             a worker would be logged in (-live sends a test prompt),
                             and list registered repos below the quality floor

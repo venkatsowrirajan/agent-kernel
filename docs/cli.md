@@ -6,7 +6,7 @@ Everything the tools do is also a command. The plugin doesn't need any of them, 
 CGO_ENABLED=0 go build -o bin/ak ./cmd/ak
 bin/ak version                     # ak and Claude Code versions, and whether that one is verified
 bin/ak doctor                      # the same checks as check_setup, plus repos below the quality floor
-bin/ak dash                        # a read-only dashboard on localhost; prints a one-use login address
+bin/ak dash                        # start the dashboard service if none serves, and print a one-use login address
 bin/ak ensure                      # one-step setup: check_setup's checks, then build and start the supervisor and ak dash if missing (-no-dash skips the dash)
 bin/ak supervise &                 # the one supervisor per AK_HOME
 bin/ak submit -repo ~/src/app "Fix the flaky retry test in pkg/client"
@@ -51,7 +51,19 @@ The rest are `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` 
 
 ## dash
 
-`ak dash [-addr 127.0.0.1:0] [-open]` serves the dashboard on a loopback address and runs until you stop it. It prints a login address with a token that works once, within 2 minutes. Opening it sets a cookie for this port, and every later page needs that cookie. `-open` writes a 0600 redirect page under `$AK_HOME/dash/` and opens that in your browser, so the token never shows in a process's argv. It prints the address only if the browser couldn't open. The page is deleted once you log in, when `ak dash` stops, or after 2 minutes. `-addr` must be a loopback address, and port 0 picks a free one. Port 80 is refused, since browsers leave it out of the `Host` and `Origin` the checks need. Once a named workspace exists, every lane card and decision card names its workspace, and the Lanes and Decisions tabs get workspace chips. A chip adds `?workspace=NAME` to the address, which shows that workspace's lanes and their cards, and cards with no lane, which every workspace shows. The Lanes and Decisions tab links keep it. Memory and Admin always show the whole kernel.
+`ak dash [-addr 127.0.0.1:0] [-open]` runs the dashboard as a headless service, one per `AK_HOME`, in its own detached process with its own session, so it outlives the shell or captain session that started it. If none serves, it starts one the way `ak ensure` does (its log is `$AK_HOME/dash.log`). Then it prints a login address with a token that works once, within 2 minutes. Run it again for another address: it asks the dash already serving for a fresh one and never starts a second. Opening the address sets a cookie for this port, and every later page needs that cookie. `-open` writes a 0600 redirect page under `$AK_HOME/dash/` and opens that in your browser, so the token never shows in a process's argv. It prints the address only if the browser couldn't open. The page is deleted once you log in, or after 2 minutes, or by a later `-open`. `-addr` must be a loopback address, and port 0 picks a free one. Port 80 is refused, since browsers leave it out of the `Host` and `Origin` the checks need.
+
+The running dash is found through `$AK_HOME/dash.pid`, which holds its pid and start time, so a stale record or a pid another process took since never counts:
+
+- `ak dash login [-open]` gets a fresh one-time login address from the running dash without restarting it. It fails if none serves.
+- `ak dash status` says whether one serves, on which address, with its pid.
+- `ak dash stop` stops it with SIGTERM, then SIGKILL after 5 seconds, and removes the record.
+- `ak dash restart [-addr A] [-open]` stops it and starts a new one on the same address, or on `-addr` when given, then prints a login address. Logins to the old one end, since a new dash makes new secrets.
+- `ak dash -foreground [-addr A] [-open]` serves in this process until you interrupt it, for debugging. It isn't recorded, so the commands above don't see it. A captain never runs this, or any dash, as a child of its own session.
+
+`ak dash login` works by dropping a request file under `$AK_HOME/dash/` and sending the dash SIGUSR1, and the dash answers in a 0600 file beside it. A dash from before `ak dash login` existed would die of that signal, so `login` refuses one that never recorded its address and says to `ak dash restart`.
+
+Once a named workspace exists, every lane card and decision card names its workspace, and the Lanes and Decisions tabs get workspace chips. A chip adds `?workspace=NAME` to the address, which shows that workspace's lanes and their cards, and cards with no lane, which every workspace shows. The Lanes and Decisions tab links keep it. Memory and Admin always show the whole kernel.
 
 The dashboard never takes the leader lock or ticks, and works with no supervisor, saying so on the page. It writes `ak.db` only when you act on a note in the Memory tab, one transaction per action. It refuses any request whose `Host` isn't a loopback name with its port, so a forward that rewrites `Host` doesn't work, but an SSH forward does. A restart makes new secrets, so reopen the new address it prints. Anyone with an account on the machine can reach the port, so don't run it on a shared host. For now the page shows only whether a supervisor runs. [The design](design/dashboard.md) says what comes next.
 

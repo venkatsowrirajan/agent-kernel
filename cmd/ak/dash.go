@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -23,26 +25,148 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// dashCmd serves the dashboard on a loopback address until interrupted. It
-// never takes the leader lock or ticks. It writes ak.db only for a Memory
-// tab action, in one transaction per action, and to queue a lane action
-// through supervisor.SendDash.
+// dashCmd runs the dashboard as a headless service, one per home, in its
+// own detached process: never a child of the caller's session, so it
+// outlives a captain restart. Plain ak dash starts it if none serves and
+// prints a fresh login address. stop, restart, status and login manage the
+// running one, and -foreground serves in this process, for debugging.
+//
+// The serving dash never takes the leader lock or ticks. It writes ak.db
+// only for a Memory tab action, in one transaction per action, and to queue
+// a lane action through supervisor.SendDash.
 func dashCmd(args []string) error {
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +
 			"Report through the worker tools instead")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return runDash(ctx, args, launch, os.Stdout)
+	sub := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub, args = args[0], args[1:]
+	}
+	if sub == "" && (slices.Contains(args, "-foreground") || slices.Contains(args, "--foreground")) {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runDash(ctx, args, launch, os.Stdout)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	bin, _ := newSupervisorBin(home(), resolveBin(self))
+	return dashControl(sub, args, captain.DashStarter{Home: home(), Bin: bin}, launch, os.Stdout)
 }
 
-// runDash is dashCmd until ctx ends, with the browser launcher and output
-// passed in for tests.
+// dashStopGrace is how long ak dash stop waits after SIGTERM before SIGKILL.
+var dashStopGrace = 5 * time.Second
+
+// dashControl is ak dash without -foreground: sub is "", stop, restart,
+// status or login, run against the dash d starts.
+func dashControl(sub string, args []string, d captain.DashStarter, launch func([]string) error, out io.Writer) error {
+	fs := flag.NewFlagSet("dash "+sub, flag.ContinueOnError)
+	var addr *string
+	if sub == "" || sub == "restart" {
+		addr = fs.String("addr", "", "loopback address to serve on, for a dash this starts "+
+			"(default: the address the running one has, else 127.0.0.1:0, a free port)")
+	}
+	var open *bool
+	if sub != "stop" && sub != "status" {
+		open = fs.Bool("open", false, "open the dashboard in your browser instead of printing its address")
+	}
+	if sub == "" {
+		fs.Bool("foreground", false, "serve in this process until interrupted, for debugging")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("ak dash %s takes no arguments, got %q", sub, fs.Args())
+	}
+	r, err := d.Running()
+	if err != nil {
+		return err
+	}
+	switch sub {
+	case "status":
+		if r.PID == 0 {
+			fmt.Fprintln(out, "ak dash: not serving; `ak dash` starts it")
+			return nil
+		}
+		fmt.Fprintf(out, "ak dash: serving on %s (pid %d); its log is %s\n", orUnknown(r.Addr), r.PID, d.LogPath())
+		return nil
+	case "stop":
+		pid, err := d.Stop(dashStopGrace)
+		if err != nil {
+			return err
+		}
+		if pid == 0 {
+			fmt.Fprintln(out, "ak dash: not serving")
+		} else {
+			fmt.Fprintf(out, "ak dash: stopped pid %d\n", pid)
+		}
+		return nil
+	case "restart":
+		if *addr == "" {
+			*addr = r.Addr
+		}
+		if pid, err := d.Stop(dashStopGrace); err != nil {
+			return err
+		} else if pid != 0 {
+			fmt.Fprintf(out, "ak dash: stopped pid %d\n", pid)
+		}
+		r = captain.Dash{}
+	case "", "login":
+	default:
+		return fmt.Errorf("ak dash: unknown command %q (want stop, restart, status or login)", sub)
+	}
+	if r.PID == 0 {
+		if sub == "login" {
+			return errors.New("ak dash: not serving; `ak dash` starts it and prints a login address")
+		}
+		if *addr != "" {
+			d.Args = []string{"-addr", *addr}
+		}
+		if s := d.Ensure(); s.Status == captain.StepYou {
+			return fmt.Errorf("ak dash: %s; %s", s.Detail, s.Fix)
+		}
+		if r, err = d.Running(); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "ak dash: started on %s (pid %d), in its own process; `ak dash stop` stops it\n", orUnknown(r.Addr), r.PID)
+	} else if sub == "" && *addr != "" && *addr != r.Addr {
+		fmt.Fprintf(out, "ak dash: already serving on %s (pid %d); `ak dash restart -addr %s` moves it\n", orUnknown(r.Addr), r.PID, *addr)
+	}
+	url, err := d.Login(10 * time.Second)
+	if err != nil {
+		return fmt.Errorf("ak dash: %w", err)
+	}
+	if *open {
+		// The redirect page outlives this process; a later -open sweeps it.
+		_, err := openBrowser(d.Home, url, launch)
+		if err == nil {
+			fmt.Fprintf(out, "ak dash: opened the dashboard in your browser; it serves on %s\n", orUnknown(r.Addr))
+			return nil
+		}
+		fmt.Fprintf(out, "ak dash: %v\n", err)
+	}
+	fmt.Fprintf(out, "ak dash: open %s (good once, for %s)\n", url, dash.TokenTTL)
+	return nil
+}
+
+func orUnknown(addr string) string {
+	if addr == "" {
+		return "an unknown address"
+	}
+	return addr
+}
+
+// runDash serves the dashboard in this process until ctx ends: ak dash
+// -foreground, and the detached dash DashStarter starts. The browser
+// launcher and output are passed in for tests.
 func runDash(ctx context.Context, args []string, launch func([]string) error, out io.Writer) error {
 	fs := flag.NewFlagSet("dash", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:0", "loopback address to serve on (port 0 picks a free one)")
 	open := fs.Bool("open", false, "open the dashboard in your browser")
+	fs.Bool("foreground", true, "serve in this process (always, here)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -88,6 +212,29 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		MaxHeaderBytes: 64 << 10, BaseContext: func(_ net.Listener) context.Context { return ctx }}
 	served := make(chan error, 1)
 	go func() { served <- hs.Serve(ln) }()
+
+	// Answer ak dash login: catch SIGUSR1 before saying this process
+	// answers it, since an uncaught one kills it.
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	defer signal.Stop(usr1)
+	unrecord, err := captain.RecordServing(h, ln.Addr().String())
+	if err != nil {
+		return err
+	}
+	defer unrecord()
+	go func() {
+		for {
+			select {
+			case <-usr1:
+				if err := captain.AnswerLogins(h, srv.NewLogin); err != nil {
+					fmt.Fprintf(out, "ak dash: answering a login request: %v\n", err)
+				}
+			case <-rctx.Done():
+				return
+			}
+		}
+	}()
 
 	// Serve first, so the browser finds the page, then open or print it.
 	url := srv.LoginURL()

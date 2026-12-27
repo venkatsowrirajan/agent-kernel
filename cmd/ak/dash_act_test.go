@@ -60,7 +60,7 @@ func TestDashAnswerRunsLaneTmux(t *testing.T) {
 			env = append(env, kv)
 		}
 	}
-	srv := exec.Command(d.bin, "dash")
+	srv := exec.Command(d.bin, "dash", "-foreground")
 	srv.Env = env
 	out, err := srv.StdoutPipe()
 	if err != nil {

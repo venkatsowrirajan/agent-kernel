@@ -180,6 +180,47 @@ func TestLoginIsOneUseAndExpires(t *testing.T) {
 	}
 }
 
+// NewLogin mints fresh one-use addresses without spending the others, and
+// each still expires after TokenTTL.
+func TestNewLogin(t *testing.T) {
+	r := newRig(t)
+	tok := func(u string) string {
+		p, err := url.Parse(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Query().Get("t")
+	}
+	login := func(tk string) int {
+		return r.do(req{method: "GET", path: "/login?t=" + tk, cookie: "-", origin: "-", secret: "-"}).Code
+	}
+	u1, err := r.srv.NewLogin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u2, _ := r.srv.NewLogin()
+	if a, b := tok(u1), tok(u2); a == "" || a == b || a == r.token() || !strings.HasPrefix(u1, "http://127.0.0.1:") {
+		t.Fatalf("minted %q and %q, start %q", u1, u2, r.srv.LoginURL())
+	}
+	if c := login(tok(u2)); c != http.StatusOK {
+		t.Fatalf("second minted address: %d", c)
+	}
+	if c := login(tok(u2)); c != http.StatusForbidden {
+		t.Fatalf("minted address used twice: %d", c)
+	}
+	if c := login(r.token()); c != http.StatusOK {
+		t.Fatalf("start address after a mint: %d", c)
+	}
+	r.clock = r.clock.Add(TokenTTL + time.Second)
+	if c := login(tok(u1)); c != http.StatusForbidden {
+		t.Fatalf("minted address after it expired: %d", c)
+	}
+	u3, _ := r.srv.NewLogin()
+	if c := login(tok(u3)); c != http.StatusOK || r.logins != 3 {
+		t.Fatalf("fresh address after the clock moved: %d, %d logins", c, r.logins)
+	}
+}
+
 func TestSecurityHeaders(t *testing.T) {
 	r := newRig(t)
 	for _, q := range []req{
