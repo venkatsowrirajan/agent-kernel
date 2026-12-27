@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -446,6 +447,8 @@ type CheckResult struct {
 	Command  string `json:"command,omitempty"` // the command that failed
 	Exit     int    `json:"exit,omitempty"`
 	TimedOut bool   `json:"timed_out,omitempty"`
+	// ProcCap is the process cap the failed command hit, 0 if none.
+	ProcCap int `json:"proc_cap,omitempty"`
 	// Missing is the program the command starts with when it exited 127 and
 	// that program is not on PATH: not the worker's to fix.
 	Missing string `json:"missing,omitempty"`
@@ -464,6 +467,8 @@ func (r CheckResult) Summary() string {
 			r.Seconds, strings.Join(r.Skipped, "; "), r.Log)
 	case r.Passed:
 		return fmt.Sprintf("checks passed in %ds; log %s", r.Seconds, r.Log)
+	case r.ProcCap > 0:
+		return fmt.Sprintf("check `%s` hit the process cap of %d and was killed; log %s", r.Command, r.ProcCap, r.Log)
 	case r.TimedOut:
 		return fmt.Sprintf("checks timed out after %ds in `%s`; log %s", r.Seconds, r.Command, r.Log)
 	case r.Missing != "":
@@ -476,6 +481,9 @@ func (r CheckResult) Summary() string {
 func (r CheckResult) Feedback() string {
 	what := fmt.Sprintf("`%s` failed with exit %d", r.Command, r.Exit)
 	switch {
+	case r.ProcCap > 0:
+		what = fmt.Sprintf("`%s` had %d processes and threads at once, its process cap (%s), so the kernel killed all of them. "+
+			"Look for something that forks without end, such as a shim that calls itself", r.Command, r.ProcCap, contain.CapVar)
 	case r.TimedOut:
 		what = fmt.Sprintf("`%s` was still running when the checks' time limit ran out", r.Command)
 	case r.Missing != "":
@@ -492,8 +500,13 @@ const (
 )
 
 // CheckPID is the file in a run dir that names the process group of the
-// check running there, so a supervisor that starts after a crash can stop it.
+// check running there, its start time and its CheckTagEnv, so a supervisor
+// that starts after a crash can stop it.
 const CheckPID = "checks.pid"
+
+// CheckTagEnv carries a check's tag, which finds its processes and the user
+// namespace they run in.
+const CheckTagEnv = "AK_CHECK_TAG"
 
 // CheckTmp is the file in a run dir that names the TMPDIR of the checks
 // running there, so a supervisor that starts after a crash can remove it.
@@ -562,13 +575,16 @@ func KillLeftoverChecks(pidPath string) {
 	if err != nil {
 		return
 	}
-	f := strings.SplitN(strings.TrimSpace(string(b)), " ", 2)
-	if pg, err := strconv.Atoi(f[0]); err == nil && pg > 1 && len(f) == 2 {
+	f := strings.Fields(string(b))
+	if pg, err := strconv.Atoi(f[0]); err == nil && pg > 1 && len(f) >= 2 {
 		// A live leader with another start time means the pid was reused. A
 		// dead leader's id stays reserved while its group has members.
 		if st := proc.StartTime(pg); st == "" || st == f[1] {
 			syscall.Kill(-pg, syscall.SIGKILL)
 		}
+	}
+	if len(f) == 3 {
+		proc.Kill(func() []proc.P { return proc.WithEnvNS(CheckTagEnv, f[2]) }, time.Second)
 	}
 	os.Remove(pidPath)
 }
@@ -577,7 +593,9 @@ func KillLeftoverChecks(pidPath string) {
 // failure, with all their output in logPath. Each command runs in a process
 // group of its own, killed when the command ends, so nothing it started in
 // the background outlives it, and killed with the command when it outlives
-// timeout or ctx. The commands share a fresh, short TMPDIR, removed when
+// timeout or ctx. With a process cap in the go settings, each command also
+// runs in a user namespace of its own, which is swept when it ends and
+// killed whole when it reaches the cap. The commands share a fresh, short TMPDIR, removed when
 // they end. It returns an error only when the checks could not be run
 // at all, or ctx ended them.
 func RunChecks(ctx context.Context, dir string, cmds []string, logPath string, timeout time.Duration) (CheckResult, error) {
@@ -621,8 +639,16 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 	defer func() { res.Seconds = int(time.Since(start).Seconds()) }()
 	// CI makes test runners exit instead of watching, and keeps colour
 	// codes out of the output the worker reads.
-	cmdEnv := env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp)
+	tag := strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(os.Getpid())
+	cmdEnv := env("CI=true", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0", "TMPDIR="+tmp, CheckTagEnv+"="+tag)
 	cmdEnv = append(cmdEnv, gs.Env(tctx, cmdEnv, dir)...)
+	limit := gs.ProcCap
+	if limit > 0 {
+		if err := contain.Available(); err != nil {
+			fmt.Fprintf(f, "[process containment is unavailable, so these checks run with no process cap: %v]\n", err)
+			limit = 0
+		}
+	}
 	for _, c := range cmds {
 		fmt.Fprintf(f, "$ %s\n", c)
 		off, err := f.Seek(0, io.SeekCurrent)
@@ -637,25 +663,27 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 		cmd.Stdout, cmd.Stderr = f, f
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-		if err := cmd.Start(); err != nil {
+		capHit, err := runContained(cmd, limit, func(pg int) {
+			os.WriteFile(pidPath, []byte(fmt.Sprintf("%d %s %s\n", pg, proc.StartTime(pg), tag)), 0o600)
+		})
+		os.Remove(pidPath)
+		if errors.Is(err, errNotStarted) {
 			return res, err
 		}
-		pg := cmd.Process.Pid
-		os.WriteFile(pidPath, []byte(fmt.Sprintf("%d %s\n", pg, proc.StartTime(pg))), 0o600)
-		err = cmd.Wait()
-		syscall.Kill(-pg, syscall.SIGKILL)
-		os.Remove(pidPath)
 		if ctx.Err() != nil {
 			fmt.Fprintf(f, "\n[stopped: the lane stopped verifying]\n")
 			return res, ctx.Err()
 		}
-		if err == nil {
+		if err == nil && !capHit {
 			fmt.Fprintf(f, "\n[exit 0]\n\n")
 			continue
 		}
 		res.Command, res.Tail = c, fileTail(f, off)
 		var ee *exec.ExitError
 		switch {
+		case capHit:
+			res.ProcCap, res.Exit = limit, -1
+			fmt.Fprintf(f, "\n[killed: %s]\n", contain.CapMessage(limit))
 		case tctx.Err() != nil:
 			res.TimedOut, res.Exit = true, -1
 			fmt.Fprintf(f, "\n[killed: the checks' time limit of %s ran out]\n", timeout)
@@ -675,6 +703,58 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 	res.Passed = true
 	return res, nil
 }
+
+// errNotStarted wraps an error that kept a check from starting.
+var errNotStarted = errors.New("the check did not start")
+
+// runContained starts cmd, in a user namespace capped at limit unless limit
+// is 0, calls started with its process group, and waits for it. Then it
+// kills the group and sweeps the namespace, so nothing the command started
+// outlives it. It reports whether the command reached its cap, which ends
+// it at once.
+func runContained(cmd *exec.Cmd, limit int, started func(pg int)) (capHit bool, err error) {
+	var box *contain.Box
+	if limit > 0 {
+		if box, err = contain.Wrap(cmd, limit); err != nil {
+			return false, fmt.Errorf("%w: %w", errNotStarted, err)
+		}
+	}
+	if err := cmd.Start(); err != nil {
+		if box != nil {
+			box.Close()
+		}
+		return false, fmt.Errorf("%w: %w", errNotStarted, err)
+	}
+	pg := cmd.Process.Pid
+	started(pg)
+	if box == nil {
+		err = cmd.Wait()
+		syscall.Kill(-pg, syscall.SIGKILL)
+		return false, err
+	}
+	if err := box.Release(); err != nil {
+		cmd.Wait()
+		return false, fmt.Errorf("%w: %w", errNotStarted, err)
+	}
+	done, hit := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		h := box.Watch(done)
+		if h {
+			syscall.Kill(-pg, syscall.SIGKILL)
+			box.Sweep(sweepTimeout)
+		}
+		hit <- h
+	}()
+	err = cmd.Wait()
+	syscall.Kill(-pg, syscall.SIGKILL)
+	close(done)
+	capHit = <-hit
+	box.Sweep(sweepTimeout)
+	return capHit, err
+}
+
+// sweepTimeout bounds how long a sweep of a check's namespace keeps killing.
+const sweepTimeout = 10 * time.Second
 
 // missingProgram is the program c starts with if it is a bare name the shell
 // cannot find, else "". A path is the repo's, so a missing one may be the worker's

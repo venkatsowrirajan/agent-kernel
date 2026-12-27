@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -132,25 +133,42 @@ func (b *Box) Tasks() int { return proc.Tasks(b.NS) }
 // tasks a millisecond, so the cap needs this much room below the limit.
 func Hard(limit int) int { return 2 * limit }
 
-// Watch polls the run's task count until done closes, and reports true as
-// soon as the count reaches the cap. It polls every 250ms, and every 25ms
-// once the run has a quarter of its cap, so a runaway is seen well before
-// it reaches Hard.
+// Watch watches the run's task count until done closes, and reports true as
+// soon as the count reaches the cap. Scanning /proc for the run's tasks is
+// too dear to do often, so it reads the pid namespace's last pid every
+// 10ms instead: every fork and every thread takes a pid, so the count at
+// the last scan plus the pids taken since bounds the count now, and it
+// scans only when that bound reaches the cap. A runaway is then seen within
+// about 10ms of reaching its cap, well before it reaches Hard.
 func (b *Box) Watch(done <-chan struct{}) bool {
-	for {
-		wait := 250 * time.Millisecond
-		switch n := b.Tasks(); {
-		case n >= b.Cap:
-			return true
-		case n >= b.Cap/4:
-			wait = 25 * time.Millisecond
-		}
+	last, n := lastPID(), b.Tasks()
+	tick := 10 * time.Millisecond
+	if last == 0 {
+		tick = 250 * time.Millisecond // no pid counter: scan every tick
+	}
+	for n < b.Cap {
 		select {
 		case <-done:
 			return false
-		case <-time.After(wait):
+		case <-time.After(tick):
+		}
+		cur := lastPID()
+		if grown := cur - last; cur == 0 || grown < 0 || n+grown >= b.Cap {
+			last, n = cur, b.Tasks()
 		}
 	}
+	return true
+}
+
+// lastPID is the pid namespace's last allocated pid, or 0 if unreadable.
+// It wraps at pid_max, and Watch scans when it goes down.
+func lastPID() int {
+	b, err := os.ReadFile("/proc/sys/kernel/ns_last_pid")
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return n
 }
 
 // Sweep kills every process in the run's namespace, again and again until
@@ -194,6 +212,17 @@ func Probe() error {
 		err = fmt.Errorf("a contained /bin/true failed: %w", werr)
 	}
 	return err
+}
+
+var (
+	availOnce sync.Once
+	availErr  error
+)
+
+// Available is Probe's answer, asked once per process.
+func Available() error {
+	availOnce.Do(func() { availErr = Probe() })
+	return availErr
 }
 
 // CapMessage is what a run that hit its cap is told and records.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
@@ -74,6 +75,39 @@ type Setup struct {
 	// Pinned reports whether a skills pack is pinned, so new workers load it
 	// in a config dir of their own. nil means none is.
 	Pinned func() bool
+	// ProcCap is the process cap a supervisor started from here would give
+	// each run (AK_PROC_CAP), and Contain checks that this host can contain
+	// a run. nil skips the check.
+	ProcCap int
+	Contain func() error
+}
+
+// containLimits is what process containment can't catch, said wherever it
+// is reported on.
+const containLimits = "It doesn't catch work a run hands to a daemon outside it (hc, tmux, docker), " +
+	"it caps processes but not CPU or memory, and sudo doesn't work inside a run"
+
+// containCheck says whether each run gets a user namespace of its own with a
+// process cap. A host that can't give one warns on every submit: a runaway
+// there can fork without end, and what a run leaves behind is found only by
+// its token.
+func (s *Setup) containCheck() Check {
+	c := Check{Name: "containment", Status: Pass, Scope: ScopeInfo}
+	if s.ProcCap == 0 {
+		c.Status, c.Detail = Warn, "off (AK_PROC_CAP=0): lane processes have no process cap, and a run's leftovers that cleared their environment outlive it"
+		c.Fix = fmt.Sprintf("unset AK_PROC_CAP for the default cap of %d, then restart the supervisor", contain.DefaultCap)
+		return c
+	}
+	if err := s.Contain(); err != nil {
+		c.Status, c.Scope = Warn, ScopeAll
+		c.Detail = "unavailable, so lanes run with no process cap: " + err.Error() +
+			". A runaway fork in a lane can load the whole host, and a run's leftovers that cleared their environment outlive it"
+		c.Fix = "allow unprivileged user namespaces for this user (on Ubuntu, sysctl kernel.apparmor_restrict_unprivileged_userns=0), then restart the supervisor"
+		return c
+	}
+	c.Detail = fmt.Sprintf("each lane run and check runs in a user namespace of its own, killed whole at %d processes and threads (AK_PROC_CAP) "+
+		"and swept when it ends. %s", s.ProcCap, containLimits)
+	return c
 }
 
 // Tool is a binary lanes need. Scope is a Check scope.
@@ -198,6 +232,9 @@ func (s *Setup) run(live, pr, pack bool) []Check {
 	}
 	if s.Config != nil {
 		add("config", Fail, s.Config.Error(), "fix it where you start the assistant, then restart the assistant")
+	}
+	if s.Contain != nil {
+		cs = append(cs, s.containCheck())
 	}
 
 	for _, t := range s.Tools {

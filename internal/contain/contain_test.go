@@ -1,8 +1,10 @@
 package contain_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -11,6 +13,7 @@ import (
 
 	. "github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/contain/containtest"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 )
 
 // start runs script contained under limit, with the shim dir first on PATH.
@@ -42,7 +45,7 @@ func start(t *testing.T, limit int, shim, script string) (*exec.Cmd, *Box) {
 func TestCapStopsForkChain(t *testing.T) {
 	containtest.Need(t)
 	shim := containtest.Shim(t)
-	const limit = 200
+	const limit = 100
 	_, b := start(t, limit, shim, `(setsid git status </dev/null >/dev/null 2>&1 &); exec sleep 120`)
 	done := make(chan struct{})
 	hit := make(chan bool, 1)
@@ -123,5 +126,81 @@ func TestCapFromEnv(t *testing.T) {
 	}
 	if _, err := CapFromEnv(env("-1")); err == nil {
 		t.Fatal("-1 accepted")
+	}
+}
+
+// TestMain lets the test binary play ak contain, as the child the Main tests
+// start.
+func TestMain(m *testing.M) {
+	if os.Getenv("AK_TEST_CONTAIN_MAIN") == "1" {
+		os.Exit(Main(os.Args[1:], os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// mainCmd is the test binary run as ak contain with args, a worker session's
+// top process, carrying the shim's PATH and a run token.
+func mainCmd(t *testing.T, shim, token string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = append(os.Environ(), "AK_TEST_CONTAIN_MAIN=1", "PATH="+shim+":"+os.Getenv("PATH"),
+		"AK_SHIM="+shim, "AK_TOKEN="+token)
+	return cmd
+}
+
+// A worker stand-in that starts the shim chain under ak contain is killed
+// whole at its cap: ak contain exits CapExit, writes the cap where the
+// supervisor reads it, and leaves no process behind.
+func TestMainCap(t *testing.T) {
+	containtest.Need(t)
+	shim := containtest.Shim(t)
+	reason := filepath.Join(t.TempDir(), "proc-cap")
+	cmd := mainCmd(t, shim, "tok-cap", "-cap", "100", "-reason", reason, "--",
+		"/bin/sh", "-c", "(setsid git status </dev/null >/dev/null 2>&1 &); exec sleep 60")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	start := time.Now()
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != CapExit || time.Since(start) > 30*time.Second {
+		t.Fatalf("after %v: %v\n%s", time.Since(start), err, stderr.String())
+	}
+	if ReadReason(reason) != 100 || !strings.Contains(stderr.String(), CapMessage(100)) {
+		t.Fatalf("reason %d, stderr %q", ReadReason(reason), stderr.String())
+	}
+	if n := containtest.Survivors(shim); n != 0 {
+		t.Fatalf("%d shim processes survived", n)
+	}
+}
+
+// When the top process of a run is killed outright, as a user does from
+// outside on an overloaded host, nothing reaps for it. The supervisor's
+// run-end sweep by token, which also takes the token's namespace, still
+// leaves nothing alive, setsid'd and orphaned processes included.
+func TestMainTopKilled(t *testing.T) {
+	containtest.Need(t)
+	shim := containtest.Shim(t)
+	cmd := mainCmd(t, shim, "tok-killed", "-cap", "100000", "--",
+		"/bin/sh", "-c", "(setsid git status </dev/null >/dev/null 2>&1 &); setsid sleep 300 & exec sleep 60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; containtest.Survivors(shim) < 50; i++ {
+		if i == 500 {
+			t.Fatalf("the chain never grew: %d", containtest.Survivors(shim))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	if containtest.Survivors(shim) == 0 {
+		t.Fatal("nothing outlived the top, so this test proves nothing")
+	}
+	left := proc.Kill(func() []proc.P { return proc.WithEnvNS("AK_TOKEN", "tok-killed") }, time.Second)
+	if len(left) != 0 {
+		t.Fatalf("still alive: %v", left)
+	}
+	if n := containtest.Survivors(shim); n != 0 {
+		t.Fatalf("%d shim processes survived", n)
 	}
 }

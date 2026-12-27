@@ -33,6 +33,11 @@ type Settings struct {
 	P int
 	// Procs is the GOMAXPROCS given when it is unset, 0 for none.
 	Procs int
+	// ProcCap is how many tasks each run and check may have at once, in a
+	// user namespace of its own (see package contain), 0 for no cap. It
+	// rides here because these settings already reach every worker launch
+	// and every check.
+	ProcCap int
 }
 
 // FromEnv reads PVar with getenv and the CPU quota of the cgroup under

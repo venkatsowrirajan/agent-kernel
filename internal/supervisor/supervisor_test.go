@@ -17,6 +17,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
@@ -3014,4 +3015,30 @@ func TestParsePR(t *testing.T) {
 			t.Fatalf("ParsePR(%q) accepted", in)
 		}
 	}
+}
+
+// A run that ak contain killed at its process cap fails its lane with the
+// cap as the reason, in its history and outcome, and doesn't relaunch.
+func TestRunHitProcessCap(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	if err := os.WriteFile(filepath.Join(r1.Spec.RunDir, contain.ReasonFile), []byte("4096\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	crash(t, r1)
+	e.tick()
+	e.tick()
+	e.want(id, "failed")
+	want := contain.CapMessage(4096)
+	if !e.audited(id, "run_lost_final", want) {
+		rows, _ := store.AuditLog(e.sv.S.DB, id, 100)
+		t.Fatalf("no run_lost_final row with %q: %+v", want, rows)
+	}
+	l, _ := store.GetLane(e.sv.S.DB, id)
+	if l.OutcomeReason != want || !strings.Contains(want, "process cap of 4096") {
+		t.Fatalf("outcome %q", l.OutcomeReason)
+	}
+	e.launches(1)
 }

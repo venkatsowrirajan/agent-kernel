@@ -17,6 +17,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -311,6 +312,19 @@ func (sv *Supervisor) runLost(q store.Q, l *store.Lane, r *store.Run, eventID in
 	}
 	l.OutcomeReason = cause + "; relaunch budget spent"
 	return sv.move(q, l, lane.RunLostFinal, lane.Kernel, eventID, r.ID, withTail(l.OutcomeReason, tail))
+}
+
+// runCapped ends a run that hit its process cap and fails its lane, without
+// spending the relaunch budget on a run that would likely do it again.
+func (sv *Supervisor) runCapped(q store.Q, l *store.Lane, r *store.Run, eventID int64, cause, tail string) error {
+	if err := sv.endRun(q, r, cause); err != nil {
+		return err
+	}
+	if l.State != string(lane.Running) || l.CurrentRunID != r.ID {
+		return sv.audit(q, l, r.ID, eventID, "run_ended", withTail(cause, tail))
+	}
+	l.OutcomeReason = cause
+	return sv.move(q, l, lane.RunLostFinal, lane.Kernel, eventID, r.ID, withTail(cause, tail))
 }
 
 func withTail(detail, tail string) string {
@@ -1389,6 +1403,12 @@ func (sv *Supervisor) handleKernel(ev *store.Event) (outcome, error) {
 		l, err := store.GetLane(sv.S.DB, r.LaneID)
 		if err != nil {
 			return outcome{}, err
+		}
+		// A run killed at its process cap would likely run away again, so it
+		// fails rather than relaunching.
+		if n := contain.ReadReason(filepath.Join(sv.runDir(r.LaneID, r.Incarnation), contain.ReasonFile)); n > 0 {
+			cause := contain.CapMessage(n)
+			return outcome{cause, func(tx *sql.Tx) error { return sv.runCapped(tx, l, r, ev.ID, cause, exitTail(screen)) }}, nil
 		}
 		// A run the trust check already ended on paper still relaunches free.
 		if stuck, err := sv.runAudited(sv.S.DB, l, r, AuditTrustRelaunch); err != nil {
