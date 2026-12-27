@@ -398,9 +398,6 @@ func within(p, dir string) bool {
 // It matches paths by prefix, as RepoWork does for submits.
 func RootWork(q Q, root string) (lanes []Lane, submits []int64, err error) {
 	root = filepath.Clean(root)
-	under := func(col string) string {
-		return fmt.Sprintf(`(%[1]s = ?1 OR substr(%[1]s, 1, length(?1) + 1) = ?1 || '/')`, col)
-	}
 	rows, err := q.Query(`SELECT `+laneCols+` FROM lanes WHERE state != 'closed' AND (`+under("repo")+` OR `+
 		under("worktree")+`) ORDER BY created_at, id`, root)
 	if err != nil {
@@ -432,4 +429,32 @@ func RootWork(q Q, root string) (lanes []Lane, submits []int64, err error) {
 		submits = append(submits, id)
 	}
 	return lanes, submits, rows.Err()
+}
+
+// under is SQL for col being the path ?1 or under it.
+func under(col string) string {
+	return fmt.Sprintf(`(%[1]s = ?1 OR substr(%[1]s, 1, length(?1) + 1) = ?1 || '/')`, col)
+}
+
+// MoveRepoWork puts the open lanes of the repo at path, and its pending,
+// claimed and dead submits and adoptions, in workspace id, and returns how
+// many of each it moved. It matches paths by prefix, as RootWork does, and
+// moves no files.
+func MoveRepoWork(q Q, id int64, path string) (lanes, submits int64, err error) {
+	path = filepath.Clean(path)
+	res, err := q.Exec(`UPDATE lanes SET workspace_id = ?2 WHERE state != 'closed' AND workspace_id != ?2 AND `+
+		under("repo"), path, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	lanes, _ = res.RowsAffected()
+	res, err = q.Exec(`UPDATE events SET payload = json_set(payload, '$.workspace_id', ?2)
+		WHERE type IN ('captain.submit', 'captain.adopt') AND status IN ('pending', 'claimed', 'dead')
+		AND COALESCE(json_extract(payload, '$.workspace_id'), 0) != ?2 AND `+under("json_extract(payload, '$.repo')"),
+		path, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	submits, _ = res.RowsAffected()
+	return lanes, submits, nil
 }

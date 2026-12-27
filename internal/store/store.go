@@ -572,17 +572,17 @@ const reviewerSkillsGuard = `CREATE TRIGGER IF NOT EXISTS leader_reviewer BEFORE
 
 // workspaceGuard is kindsGuard for workspaces: an ak older than
 // workspace_epoch would run a named workspace's lanes as if they were
-// default's. An open lane in a named workspace counts, as does a pending,
-// claimed or dead submit naming one. Closed lanes don't, and neither does a
-// repo with a home: worktrees and clones don't move with the workspace, so
-// a repo's home changes nothing for a supervisor that ignores it.
+// default's, and stamp new lanes of a homed repo with default. An open lane
+// in a named workspace counts, as do a repo homed in one and a pending,
+// claimed or dead submit or adoption naming one. Closed lanes don't.
 const workspaceGuard = `CREATE TRIGGER IF NOT EXISTS leader_workspace BEFORE INSERT ON leader
 	WHEN NEW.workspace_epoch != NEW.epoch AND (
 		EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND workspace_id != 0)
-		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed', 'dead') AND type = 'captain.submit'
-			AND COALESCE(json_extract(payload, '$.workspace_id'), 0) != 0))
+		OR EXISTS (SELECT 1 FROM repos WHERE workspace_id != 0)
+		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed', 'dead')
+			AND type IN ('captain.submit', 'captain.adopt') AND COALESCE(json_extract(payload, '$.workspace_id'), 0) != 0))
 	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some are in a named workspace, '
-		|| 'and it would put their worktrees in the wrong place; supervise with a newer ak'); END`
+		|| 'and it would run them and new lanes of their repos as workspace default''s; supervise with a newer ak'); END`
 
 func (s *Store) Close() error { return s.DB.Close() }
 

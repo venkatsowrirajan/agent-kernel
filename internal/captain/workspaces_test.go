@@ -5,8 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Two workspaces add and list with their dirs and accounts, and dirs that
@@ -161,5 +164,117 @@ func TestCloneRegistrationFails(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(src, "keep")); err != nil || string(b) != "x" {
 		t.Fatalf("existing contents touched: %q %v", b, err)
+	}
+}
+
+// ak workspace adopt homes the repos under the workspace's dirs in it, with
+// their open lanes and queued submits, and leaves closed lanes, worktrees and
+// repos outside the dirs alone. A second run moves nothing new.
+func TestAdoptWorkspace(t *testing.T) {
+	c, s, home, _, repo := repoKit(t)
+	svc := &Service{S: s, Home: home}
+	c.ok("add_repo", map[string]any{"path": repo}, "registered repo app.")
+	if _, err := svc.AdoptWorkspace("mai"); err == nil || !strings.Contains(err.Error(), "workspace mai doesn't exist") {
+		t.Fatalf("unknown: %v", err)
+	}
+	c.ok("add_workspace", map[string]any{"name": "mai"})
+	if _, err := svc.AdoptWorkspace("mai"); err == nil || !strings.Contains(err.Error(), "has no dirs") {
+		t.Fatalf("no dirs: %v", err)
+	}
+	for _, l := range []struct{ id, state string }{{"run", "running"}, {"shut", "closed"}} {
+		if err := store.InsertLane(s.DB, &store.Lane{ID: l.id, Pack: "dev", Title: "t", Task: "do", Repo: repo,
+			BaseBranch: "main", Branch: "ak/" + l.id, Worktree: filepath.Join(home, "worktrees", l.id),
+			WorktreeState: "present", State: l.state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := store.InsertEvent(s.DB, 1, store.NewEvent{Source: "captain", Type: "captain.submit",
+		LaneID: "q", DedupKey: "submit:q", Payload: map[string]string{"repo": repo, "task": "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(filepath.Dir(home), "other")
+	os.MkdirAll(other, 0o700)
+	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "mai", Dirs: []string{other}}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "no registered repo is under") {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "mai", Dirs: []string{filepath.Dir(repo)}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := svc.AdoptWorkspace("mai")
+	if err != nil || !strings.Contains(out, "workspace mai adopted repos app, with 1 open lanes and 1 queued submits") {
+		t.Fatalf("%v %s", err, out)
+	}
+	w, _ := store.WorkspaceByName(s.DB, "mai")
+	if r, _ := store.GetRepo(s.DB, "app"); r.WorkspaceID != w.ID {
+		t.Fatalf("repo in %d", r.WorkspaceID)
+	}
+	for id, want := range map[string]int64{"run": w.ID, "shut": 0} {
+		if l, _ := store.GetLane(s.DB, id); l.WorkspaceID != want || l.Worktree != filepath.Join(home, "worktrees", id) {
+			t.Errorf("lane %+v, want workspace %d", l, want)
+		}
+	}
+	var ws int64
+	if err := s.DB.QueryRow(`SELECT json_extract(payload, '$.workspace_id') FROM events WHERE dedup_key = 'submit:q'`).
+		Scan(&ws); err != nil || ws != w.ID {
+		t.Fatalf("submit in %d: %v", ws, err)
+	}
+	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "with 0 open lanes and 0 queued") {
+		t.Fatalf("again: %v %s", err, out)
+	}
+}
+
+// submit_task's workspace reaches the submit, and the lane lands there.
+func TestSubmitTaskWorkspace(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home, Wait: 10 * time.Second, Poll: 20 * time.Millisecond}
+	var got supervisor.Command
+	svc.submit = func(s *store.Store, now int64, gh string, cmd supervisor.Command) (string, int64, error) {
+		got = cmd
+		return supervisor.Submit(s, now, gh, cmd)
+	}
+	w := &store.Workspace{Name: "oss", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, home, w); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, svc)
+	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "HANG please", "workspace": "oss"},
+		"in workspace oss"))
+	if got.Workspace != "oss" {
+		t.Fatalf("submit got workspace %q", got.Workspace)
+	}
+	if l, err := store.GetLane(s.DB, id); err != nil || l.WorkspaceID != w.ID {
+		t.Fatalf("lane %+v: %v, want workspace %d", l, err, w.ID)
+	}
+}
+
+// ak workspace adopt is refused while a supervisor from before workspaces
+// leads, and changes nothing.
+func TestAdoptWorkspaceOldLeader(t *testing.T) {
+	c, s, home, _, repo := repoKit(t)
+	svc := &Service{S: s, Home: home}
+	c.ok("add_repo", map[string]any{"path": repo}, "registered repo app.")
+	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{filepath.Dir(repo)}})
+	if _, err := store.BumpEpoch(s.DB, store.Leader{PID: os.Getpid(), PIDStart: proc.StartTime(os.Getpid())}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE leader SET workspace_epoch = 0`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.AdoptWorkspace("mai")
+	if err == nil || !strings.Contains(err.Error(), "older ak, which ignores workspaces") ||
+		!strings.Contains(err.Error(), "ask the user before restarting it with this ak") {
+		t.Fatalf("adopt under an old leader: %v", err)
+	}
+	if r, _ := store.GetRepo(s.DB, "app"); r.WorkspaceID != 0 {
+		t.Fatalf("repo homed in %d", r.WorkspaceID)
+	}
+	if _, err := s.DB.Exec(`UPDATE leader SET workspace_epoch = epoch`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "adopted repos app") {
+		t.Fatalf("%v %s", err, out)
 	}
 }

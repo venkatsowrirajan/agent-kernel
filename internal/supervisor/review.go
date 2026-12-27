@@ -57,7 +57,8 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 		Repo: l.Repo, BaseBranch: l.BaseBranch, Branch: "ak/" + id, Worktree: filepath.Join(sv.cfg.Home, "worktrees", id),
 		WorktreeState: "none", Delivery: devlane.DeliverNone, CreatedAt: sv.now(), ReviewOf: l.ID, StartAt: head,
 		Severities: rotating || sv.judgeConfig(l).Severities(), Harness: reviewer.Harness, Model: reviewer.Model,
-		ReasoningEffort: reviewer.Effort, ModelSource: source.model, EffortSource: source.effort, ReviewDelta: delta}
+		ReasoningEffort: reviewer.Effort, ModelSource: source.model, EffortSource: source.effort, ReviewDelta: delta,
+		WorkspaceID: l.WorkspaceID}
 	if rotating {
 		c.ReviewCycle.Models, c.ReviewCycle.Rounds = models, limit
 	}

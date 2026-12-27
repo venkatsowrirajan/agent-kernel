@@ -67,6 +67,9 @@ type Lane struct {
 	// PRReviewOf is set on a report lane the kernel started to review a
 	// followed lane's PR at StartAt: the followed lane's ID.
 	PRReviewOf string
+	// WorkspaceID is the workspace the lane belongs to, 0 for default. A
+	// submit resolves it, and review and judge lanes take their parent's.
+	WorkspaceID int64
 
 	// Origin's fetch and push URLs at submit. A worker can rewrite origin in
 	// the config its worktree shares, so memory and delivery use these. Empty
@@ -156,7 +159,7 @@ const laneCols = `id, pack, title, task, repo, base_branch, branch, worktree, wo
 	current_run_id, relaunches, verify_attempts, not_before, feedback, pr_url, outcome_reason, created_at, updated_at, delivery,
 	report, checks, no_checks, review, summary, verify_step, verify_round, checked_head, reviewed_head, review_lane, review_of,
 	start_at, verdict, verify_head, origin_url, push_url, handoff_url, harness, severities, findings, judge_of, judge,
-	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait, pr_review_of`
+	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait, pr_review_of, workspace_id`
 
 func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	var l Lane
@@ -168,7 +171,7 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 		&l.Verdict, &l.VerifyHead, &l.OriginURL, &l.PushURL, &l.HandoffURL, &l.Harness,
 		&l.Severities, &findings, &l.JudgeOf, &l.Judge, &l.ProceedVerdict, &l.PR,
 		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.SkillsStart, &l.FirstCheck,
-		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait, &l.PRReviewOf)
+		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait, &l.PRReviewOf, &l.WorkspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -215,7 +218,7 @@ func InsertLane(q Q, l *Lane) error {
 		l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.ReviewOf, l.StartAt, l.Verdict,
 		l.VerifyHead, l.OriginURL, l.PushURL, l.HandoffURL, l.Harness, l.Severities, findingsJSON(l.Findings), l.JudgeOf,
 		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.SkillsStart, l.FirstCheck,
-		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait, l.PRReviewOf)
+		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait, l.PRReviewOf, l.WorkspaceID)
 	return err
 }
 
@@ -663,6 +666,8 @@ type Leader struct {
 	Skills bool
 	// ReviewerSkills: the leader also selects the reviewer plugin by lane kind.
 	ReviewerSkills bool
+	// Workspaces: the leader stamps each new lane with its workspace.
+	Workspaces bool
 }
 
 // BumpEpoch records a new leader and returns its epoch. Only call it while
@@ -670,10 +675,11 @@ type Leader struct {
 func BumpEpoch(q Q, l Leader) (int64, error) {
 	var epoch int64
 	err := q.QueryRow(`INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
-		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch) VALUES (1, 1, ?,?,?,?,?, 1, 1, 1, 1, 1, 1, 1, 1)
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch)
+		VALUES (1, 1, ?,?,?,?,?, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1, verify_epoch = epoch + 1,
 		judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1, account_epoch = epoch + 1,
-		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, pid = excluded.pid, pid_start = excluded.pid_start,
+		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1, pid = excluded.pid, pid_start = excluded.pid_start,
 		boot_id = excluded.boot_id, host = excluded.host, acquired_at = excluded.acquired_at
 		RETURNING epoch`, l.PID, l.PIDStart, l.BootID, l.Host, l.AcquiredAt).Scan(&epoch)
 	return epoch, err
@@ -683,8 +689,9 @@ func CurrentLeader(q Q) (*Leader, error) {
 	var l Leader
 	err := q.QueryRow(`SELECT epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch = epoch,
 		verify_epoch = epoch, judge_epoch = epoch, follow_epoch = epoch, account_epoch = epoch, skills_epoch = epoch,
-		reviewer_epoch = epoch FROM leader WHERE id = 1`).Scan(&l.Epoch,
-		&l.PID, &l.PIDStart, &l.BootID, &l.Host, &l.AcquiredAt, &l.Kinds, &l.Verify, &l.Judge, &l.Follow, &l.Accounts, &l.Skills, &l.ReviewerSkills)
+		reviewer_epoch = epoch, workspace_epoch = epoch FROM leader WHERE id = 1`).Scan(&l.Epoch,
+		&l.PID, &l.PIDStart, &l.BootID, &l.Host, &l.AcquiredAt, &l.Kinds, &l.Verify, &l.Judge, &l.Follow, &l.Accounts, &l.Skills, &l.ReviewerSkills,
+		&l.Workspaces)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

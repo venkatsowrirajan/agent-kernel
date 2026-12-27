@@ -240,3 +240,55 @@ func (c *Service) writeWorkspace(b *strings.Builder, w *store.Workspace, repos [
 		b.WriteString("  repos: none\n")
 	}
 }
+
+// AdoptWorkspace homes every registered repo under the dirs of the named
+// workspace in it, and moves those repos' open lanes and queued submits
+// there. It moves no files: lanes keep their worktrees and deliver from
+// them. It's refused while a supervisor from before workspaces leads.
+func (c *Service) AdoptWorkspace(name string) (string, error) {
+	if err := supervisor.WorkspaceLeader(c.S.DB); err != nil {
+		return "", fmt.Errorf("nothing adopted: %w", err)
+	}
+	var b strings.Builder
+	err := c.S.Tx(func(tx *sql.Tx) error {
+		w, err := namedWorkspace(tx, name)
+		if err != nil {
+			return err
+		}
+		if len(w.Dirs) == 0 {
+			return fmt.Errorf("workspace %s has no dirs, so no repo is under them: ak workspace set %s -dirs D,D "+
+				"names them", name, name)
+		}
+		repos, err := store.ListRepos(tx)
+		if err != nil {
+			return err
+		}
+		var names []string
+		var lanes, submits int64
+		for _, r := range repos {
+			at, err := store.WorkspaceForDir(tx, r.Path)
+			if errors.Is(err, store.ErrNotFound) || err == nil && at.ID != w.ID {
+				continue
+			} else if err != nil {
+				return err
+			}
+			if err := store.SetRepoWorkspace(tx, r.Name, w.ID); err != nil {
+				return err
+			}
+			l, s, err := store.MoveRepoWork(tx, w.ID, r.Path)
+			if err != nil {
+				return err
+			}
+			names, lanes, submits = append(names, r.Name), lanes+l, submits+s
+		}
+		if len(names) == 0 {
+			fmt.Fprintf(&b, "no registered repo is under the dirs of workspace %s (%s); nothing changed.", name,
+				strings.Join(w.Dirs, ", "))
+			return nil
+		}
+		fmt.Fprintf(&b, "workspace %s adopted repos %s, with %d open lanes and %d queued submits. No files moved: "+
+			"lanes keep their worktrees and deliver from them.", name, strings.Join(names, ", "), lanes, submits)
+		return nil
+	})
+	return b.String(), err
+}

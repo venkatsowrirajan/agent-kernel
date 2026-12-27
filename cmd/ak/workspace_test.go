@@ -63,4 +63,10 @@ func TestWorkspaceCommands(t *testing.T) {
 		strings.Contains(out, "add_repo") {
 		t.Fatalf("show mai:\n%s", out)
 	}
+	if out := run(0, "workspace", "adopt", "mai"); !strings.Contains(out, "workspace mai adopted repos X, with 0 open lanes") {
+		t.Fatalf("adopt:\n%s", out)
+	}
+	if out := run(1, "workspace", "adopt", "nope"); !strings.Contains(out, "workspace nope doesn't exist") {
+		t.Fatalf("adopt nope:\n%s", out)
+	}
 }

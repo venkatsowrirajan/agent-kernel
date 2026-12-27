@@ -2,7 +2,7 @@
 
 A workspace groups the repos of one body of work, such as one employer's repos and your open source ones. Every kernel has the `default` workspace, which holds every repo not homed in a named one. With no named workspace, the kernel behaves as it did before workspaces.
 
-This page covers what ships today: workspace settings and where repos go. Lanes don't read a workspace yet. The rest of the plan is in [the design](design/workspaces.md).
+This page covers what ships today: workspace settings, where repos go and which workspace a lane belongs to. Lanes don't use a workspace's settings yet. The rest of the plan is in [the design](design/workspaces.md).
 
 ## Adding one
 
@@ -40,6 +40,24 @@ Lanes don't use accounts, defaults or max live yet. They're saved so later relea
 
 `ak repo add -origin URL -workspace mai` clones into mai's first dir, so `~/src/<name>`, and registers the clone as a kernel clone homed in mai. Without `-workspace`, or for a workspace with no dirs, the clone goes to `$AK_HOME/repos/<name>` as before. Since that target can be your own directory, a target that already exists is refused with its path, and nothing in it is touched. A clone that fails removes only what it created.
 
+## Which workspace a lane is in
+
+A submit (`ak submit`, `submit_task`) or an adoption (`ak adopt`, `adopt_pr`) puts the new lane:
+
+1. in the workspace `ak submit -workspace` (`submit_task`'s `workspace`) names, or in `default` with `-workspace default`;
+2. else in the workspace its repo is homed in;
+3. else in `default`.
+
+The workspace is resolved once, when the submit is queued, so a queued submit keeps it if its repo is homed elsewhere before the supervisor takes it, and across a supervisor restart. A submit queued by an `ak` from before workspaces carries no workspace, so the supervisor puts it in the workspace its repo is homed in when it takes it. The result names a named workspace, as in `queued lane l1a2b3c in workspace mai`. A review, judge or PR review lane is in its parent lane's workspace. A lane's workspace changes nothing about where its worktree is or how it runs yet.
+
 ## Upgrading
 
-Every repo, lane and note starts in `default`. Homing a repo changes nothing for this release's supervisor, which still runs every lane as default's. An `ak` from before this release refuses to lead `ak.db` once a repo is homed in a named workspace, and asks for a newer one.
+Every repo, lane and note starts in `default`. To move what you have into a workspace, restart the supervisor with this `ak`, add the workspace with its dirs, then run:
+
+```sh
+ak workspace adopt mai
+```
+
+It homes every registered repo under mai's dirs in mai, and moves those repos' open lanes and queued submits there. No files move: a running lane keeps its worktree and delivers from it.
+
+A supervisor started by an `ak` from before lanes had a workspace would put every new lane in `default`. While one runs, a submit that would land in a named workspace and `ak workspace adopt` are refused, with a note to restart the supervisor with the newer `ak`. Such an `ak` also refuses to take over `ak.db` while a repo is homed in a named workspace, or an open lane or a queued submit is in one.
