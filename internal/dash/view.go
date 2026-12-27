@@ -20,6 +20,7 @@ var tabs = []Tab{
 	{"Lanes", "/lanes", "lanes"},
 	{"Memory", "/memory", "memory"},
 	{"Admin", "/admin", "admin"},
+	{"Captain", "/captain", "captain"},
 }
 
 // ByWorkspace reports whether the tab takes the workspace filter. Memory
@@ -53,6 +54,15 @@ type View struct {
 	// Workspace is the workspace filter on, from ?workspace=, "" for every
 	// workspace. Snap is then that workspace's view of the snapshot.
 	Workspace string
+}
+
+// Captain is the Captain tab's queues, nil before the first read.
+func (v View) Captain() *CaptainView {
+	if v.Snap == nil {
+		return nil
+	}
+	c := v.Snap.Captain(v.Leader)
+	return &c
 }
 
 // Tick is what the status panel says of the supervisor.

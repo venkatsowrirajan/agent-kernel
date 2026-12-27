@@ -1,0 +1,91 @@
+{{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/captain.css">
+<script src="/static/captain.js" defer></script>{{end}}
+{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{template "shell" .}}
+<main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}">
+<div class="head caphead"><h1>Captain</h1>
+{{- with .Captain}}<p class="meta">{{with .Seen}}<span class="dot off"></span>Captain last seen <span class="age" data-at="{{.SeenAt}}">{{ago $.Now .SeenAt}}</span> ago{{else}}No captain session seen yet{{end}}</p>{{end}}
+{{- if .Snap}}
+<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>
+{{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>
+{{template "state" .}}
+{{- with .Captain}}
+<section class="queue" data-deck="needs" aria-labelledby="c-needs">
+<div class="deckhead"><h2 id="c-needs" class="eyebrow red">Needs you</h2><span class="pos" aria-live="polite">{{len .Needs}} waiting</span></div>
+{{- if .Needs}}
+<div class="stack">{{range .Needs}}{{template "capcard" .}}{{end}}</div>
+{{- else}}<p class="empty-deck">Nothing here needs you right now.</p>{{end}}
+<p class="upnext"></p>
+<details class="tray" id="tray-needs" hidden><summary>Skipped · <span class="tn">0</span></summary><ul></ul></details>
+{{- with .Elsewhere}}<p class="small elsewhere"><a href="/">{{.}} more on Decisions</a>, such as notes to review and items that stay in chat.</p>{{end}}
+</section>
+
+<section class="queue" data-deck="tell" aria-labelledby="c-tell">
+<div class="deckhead"><h2 id="c-tell" class="eyebrow">Tell a worker</h2><span class="pos" aria-live="polite">{{len .Tell}} live</span></div>
+{{- if .Tell}}
+<div class="stack">{{range .Tell}}{{template "capcard" .}}{{end}}</div>
+{{- else}}<p class="empty-deck">No running worker to tell.</p>{{end}}
+<p class="upnext"></p>
+<details class="tray" id="tray-tell" hidden><summary>Skipped · <span class="tn">0</span></summary><ul></ul></details>
+</section>
+
+{{- if .Flight}}
+<section class="blue inflight" aria-labelledby="c-fly">
+<h2 id="c-fly"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>In flight <span class="count calm">{{len .Flight}}</span></h2>
+<div class="list">{{range .Flight}}{{template "flight" .}}{{end}}</div></section>
+{{- end}}
+
+<details class="recent" id="recent"><summary class="eyebrow">Recent from here · {{len .Recent}}</summary>
+{{- if .Recent}}
+<ul class="rows">{{range .Recent}}<li class="{{.Ev.State}}"><div class="line"><span class="t">{{.What}}</span><span class="m">{{.Ev.State}} · <span class="age" data-at="{{.At}}">{{.Ago}}</span> ago</span></div>
+{{- if .Ev.Text.Quote}}{{template "quote" .Ev.Text}}{{end}}</li>{{end}}</ul>
+{{- else}}<p class="small">Nothing sent from the dashboard yet.</p>{{end}}</details>
+{{- end}}
+</main>
+{{template "foot"}}
+</body></html>{{end}}
+
+{{/* capcard is one card of a queue: what it's about and what happened,
+     then the choices, one primary button, Later and quiet secondary
+     actions. The lane id, harness and risk sit behind Details. */}}
+{{define "capcard"}}<article class="key {{.ChipTone}}" id="{{.Key}}" data-key="{{.Key}}" data-version="{{.Version}}" data-title="{{.Title}}" aria-labelledby="ct-{{.Key}}">
+<p class="kind"><span class="chip-s">{{.ChipName}}</span><span class="ago">{{.Waited}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{with .Last}} · last note <span class="age" data-at="{{.At}}">{{$.Ago .At}}</span> ago{{end}}</span></p>
+<h3 class="ct" id="ct-{{.Key}}">{{.Title}}</h3>
+<p class="ctx">{{with .Repo}}{{.}} · {{end}}{{if .PR}}<a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else}}no PR yet{{end}}{{with .Reach}} · {{.}}{{end}}</p>
+{{- if eq .Deck "tell"}}{{with .Last}}<blockquote class="untrusted note" data-who="the worker's last note">{{vis .Note}}</blockquote>{{end}}
+{{- else if and (eq .Kind "question") (eq .Question.Who "worker")}}
+<blockquote class="untrusted ask" data-who="Worker on {{.Title}}">{{vis .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{vis $o.Label.Quote}}</span></li>{{end}}</ol>{{end}}</blockquote>
+{{- with .WorkerRec.Quote}}<blockquote class="untrusted" data-who="worker's recommendation, not an option">{{vis .}}</blockquote>{{end}}
+{{- else}}{{template "quote" .Question}}
+{{- range $i, $o := .Options}}{{if $o.Label.Quote}}<blockquote class="untrusted" data-who="option {{inc $i}}, {{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{end}}{{end}}
+{{- if .Facts}}<ul class="facts">{{range .Facts}}<li>{{if .Holds}}<span class="ok">✓</span>{{else}}<span class="no">✗</span>{{end}}<span>{{.Value}}</span></li>{{end}}</ul>{{end}}
+{{- end}}
+{{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
+{{- template "capacts" .}}
+<div class="after"><button type="button" class="quiet" data-later>Later</button>
+<details class="more"><summary>Details</summary><p><span class="id">{{.Lane}}</span>{{with .L}}{{with .Harness}} · {{.}}{{end}}{{end}}{{if ne .Deck "tell"}} · risk {{.Risk.Words}}{{end}}</p></details></div>
+</article>{{end}}
+
+{{/* capacts is a card's action form, with the same contract as the
+     Decisions tab's "acts": dash.js shows it, turns it on and sends it.
+     A choice of the kernel's fixed notes carries its text in data-note.
+     The "Write your own" choice has an empty value. */}}
+{{define "capacts"}}{{if .Primary}}<form class="acts" data-key="{{.Key}}" data-lane="{{.Lane}}" data-at-move="{{.AtMove}}" data-decision="{{.DecisionID}}" hidden>
+{{- if or .Choices .Own}}<fieldset class="choices"><legend class="sr">{{if eq .Input "steer"}}Your note{{else}}Your answer{{end}}</legend>
+{{- range .Choices}}<label class="pick{{if .By}} rec{{end}}"><input type="radio" name="pick-{{$.Key}}" value="{{.N}}"{{with .Note}} data-note="{{.}}"{{end}}{{if .Checked}} checked{{end}} disabled><span>{{.Label}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}
+{{- if .Own}}<label class="pick own"><input type="radio" name="pick-{{.Key}}" value=""{{if .OwnChecked}} checked{{end}} disabled><span>Write your own</span></label>
+<label class="say"><span class="sr">{{if eq .Input "steer"}}Your note for the worker{{else}}Your answer{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}</fieldset>{{end}}
+<div class="row-actions"><button type="button" class="btn primary big" data-kind="{{.Primary}}" disabled>{{.Label}}</button>
+{{- range .Buttons}}<button type="button" class="quiet" data-kind="{{.Kind}}" disabled>{{.Label}}</button>{{end}}</div>
+<div class="actmsg" role="status"></div>
+</form>{{else if .PrimaryURL}}<div class="row-actions"><a class="btn primary big" href="{{.PrimaryURL}}" rel="noreferrer" data-done>{{.Label}}</a></div>{{end}}{{end}}
+
+{{/* flight is a live lane as a folded card: its state, and its last note
+     when opened. */}}
+{{define "flight"}}<article class="card {{.ChipTone}}" id="fly:{{.Lane}}" aria-labelledby="ft-{{.Lane}}"><details><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{.FlightIcon}}"/></svg></span>
+<span class="t" id="ft-{{.Lane}}">{{.Title}}</span>
+<span class="s"><span class="chip-s">{{.ChipName}}</span>{{.StateLine}} · <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
+<div class="body"><dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{end}}</dd>
+{{- with .L.Harness}}<dt>Worker</dt><dd>{{.}}</dd>{{end}}</dl>
+{{- with .Last}}<blockquote class="untrusted" data-who="the worker's last note">{{vis .Note}}</blockquote>{{else}}<p class="small">No progress note yet.</p>{{end}}
+</div></details></article>{{end}}

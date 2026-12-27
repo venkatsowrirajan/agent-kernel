@@ -1,0 +1,97 @@
+/* ak dash: the Captain tab, as the approved mock draws it. Key things are
+   loud: the open question, the recommended choice and each card's one
+   primary button, on a plain surface card. Supporting things are quiet:
+   12 to 13 px in the muted ink, or folded behind Details. It builds on
+   decisions.css, which this page loads first. */
+main.cap { max-width: 760px; }
+.caphead { align-items: baseline; }
+.caphead h1 { margin: 0; }
+.caphead .meta { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+
+main.cap h2.eyebrow {
+  margin: 0; padding: 0;
+  font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+}
+main.cap h2.eyebrow.red { color: var(--red-ink); }
+.queue + .queue { margin-top: 32px; }
+.deckhead { display: flex; align-items: baseline; gap: 12px; margin: 0 0 10px; }
+.pos { font-size: 13px; color: var(--muted); }
+.pos b { color: var(--ink); }
+.empty-deck { background: var(--surface); border-radius: 18px; padding: 24px; text-align: center; color: var(--muted); }
+.elsewhere { margin-top: 8px; }
+
+/* The card in focus: no border, more padding, a red edge when it blocks. */
+.stack { position: relative; }
+.stack::after { content: ""; display: block; height: 10px; margin: -4px 14px 0; border-radius: 0 0 16px 16px; background: var(--surface); opacity: .55; }
+.key { display: grid; gap: 0; background: var(--surface); border-radius: 18px; padding: 20px; min-width: 0; }
+.key.red { box-shadow: inset 4px 0 0 var(--red-ink); }
+.key.green { box-shadow: inset 4px 0 0 var(--green-ink); }
+.key .kind { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 6px; }
+.key .kind .chip-s { margin: 0; }
+.key .kind .ago { font-size: 13px; color: var(--muted); margin-left: auto; }
+.key .ct { font-size: 18px; font-weight: 700; margin: 0 0 2px; overflow-wrap: anywhere; }
+.key .ctx { font-size: 14px; color: var(--muted); margin: 0 0 14px; overflow-wrap: anywhere; }
+.key > .lead { margin-bottom: 6px; }
+.key > blockquote.untrusted { margin-bottom: 14px; }
+.key .facts { display: grid; gap: 4px; margin: 0 0 14px; font-size: 15px; }
+
+/* The worker's question, set large and in quote marks, still quoted. */
+main.cap blockquote.ask {
+  padding: 10px 14px; border-left-color: var(--violet-ink);
+  font-size: 19px; line-height: 1.45; font-weight: 600; color: var(--ink);
+}
+main.cap blockquote.ask::before { font-size: 12px; line-height: 1.5; }
+.ask .wopts { font-size: 16px; font-weight: 400; }
+
+/* Choices: big rows, the recommended one on a violet tint with who picked it. */
+.cap .acts { margin-top: 0; gap: 12px; }
+.cap .choices { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.cap .choices .pick { min-height: 48px; padding: 8px 14px; border-radius: 12px; font-size: 16px; gap: 12px; }
+.cap .choices .pick input { width: 20px; height: 20px; flex: none; }
+.cap .choices .pick:has(input:checked) { background: var(--hover); color: var(--ink); }
+.cap .choices .pick.rec:has(input:checked) { background: var(--violet-bg); }
+.cap .choices .pick em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--muted); }
+.cap .choices .pick.rec em { color: var(--violet-ink); font-weight: 600; }
+.cap .choices .say { margin-top: 4px; }
+.cap .choices:not(:has(.own input:checked)) .say { display: none; }
+.cap .acts .row-actions { align-items: center; gap: 6px 14px; }
+.cap .btn.big { min-height: 48px; padding: 0 28px; font-size: 16px; border-radius: 12px; }
+button.quiet {
+  min-height: 44px; padding: 0 6px;
+  font: inherit; font-size: 14px; font-weight: 400; color: var(--muted);
+  background: none; border: 0; cursor: pointer;
+}
+button.quiet:hover { color: var(--ink); background: none; }
+button.quiet:disabled { color: var(--line); cursor: not-allowed; }
+.key .after { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; margin-top: 4px; }
+.key .more { margin-left: auto; font-size: 13px; color: var(--muted); }
+.key .more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.key .more[open] { flex-basis: 100%; margin-left: 0; }
+.key .more p { overflow-wrap: anywhere; }
+
+.upnext { font-size: 13px; color: var(--muted); margin: 10px 2px 0; }
+.upnext:empty { display: none; }
+.tray { margin-top: 8px; font-size: 14px; }
+.tray > summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
+.tray li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); }
+.tray li .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+main.cap section.inflight { margin-top: 32px; }
+
+/* Recent from here: plain rows, folded. */
+.recent { margin-top: 24px; }
+.recent > summary { cursor: pointer; list-style: none; min-height: 44px; display: flex; align-items: center; }
+.recent > summary::-webkit-details-marker { display: none; }
+.recent > summary::after { content: "▸"; margin-left: 8px; }
+.recent[open] > summary::after { content: "▾"; }
+.recent .rows > li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.recent .rows > li:first-child { border-top: 0; }
+.recent .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.recent .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.recent .m { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.recent .refused .m, .recent .ignored .m, .recent .failed .m { color: var(--amber-ink); }
+
+@media (max-width: 640px) {
+  .key { padding: 16px; }
+  .key .kind .ago { margin-left: 0; width: 100%; }
+}

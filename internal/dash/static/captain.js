@@ -1,0 +1,157 @@
+// The Captain tab's queues.
+//
+// Needs you and Tell a worker each show one card at a time. The server
+// renders every card in its order, and this script hides all but the one in
+// focus, says "1 of N" and names the next two under "Up next". Sending an
+// action brings up the next card once the kernel took it. A refused action
+// keeps the card in focus with the kernel's reason.
+//
+// Later moves the focused card to the Skipped tray, and "Back to queue"
+// puts it at the end. A skip is the page's own: it lives in localStorage,
+// sends nothing and writes nothing to ak.db. Each skip is keyed by the
+// card's key and the version it showed (the question's id, or the lane's
+// last move), so a card whose item changed comes back on its own. The page
+// works the same when storage throws, keeping skips for this page only.
+//
+// dash.js sends the actions, as it does for Decisions cards, and tells this
+// script each event's state with "ak:event".
+(function () {
+  "use strict";
+  var KEY = "ak_dash_skips";
+  // st is {skip: {id: 1}, back: {id: n}, seq: n}. An id is the deck, the
+  // card's key and its version.
+  var st = { skip: {}, back: {}, seq: 0 };
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (saved && typeof saved === "object") {
+      st.skip = saved.skip || {};
+      st.back = saved.back || {};
+      st.seq = Number(saved.seq) || 0;
+    }
+  } catch (e) {}
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
+  }
+  var sent = {}; // ids this page acted on, gone from the queue until their item changes
+
+  function idOf(card) {
+    var deck = card.closest(".queue");
+    return (deck ? deck.dataset.deck : "") + "|" + card.dataset.key + "|" + card.dataset.version;
+  }
+  function decks() { return Array.prototype.slice.call(document.querySelectorAll("main.cap .queue")); }
+  function cardsOf(deck) { return Array.prototype.slice.call(deck.querySelectorAll(".stack > article.key")); }
+
+  // prune forgets skips of cards the page no longer shows, so storage
+  // doesn't grow and a changed card isn't held by its old version.
+  function prune() {
+    var here = {};
+    decks().forEach(function (d) { cardsOf(d).forEach(function (c) { here[idOf(c)] = true; }); });
+    var changed = false;
+    ["skip", "back"].forEach(function (k) {
+      Object.keys(st[k]).forEach(function (id) {
+        if (!here[id]) { delete st[k][id]; changed = true; }
+      });
+    });
+    if (changed) save();
+  }
+
+  function render(deck) {
+    var all = cardsOf(deck), queue = [], back = [], skipped = [];
+    all.forEach(function (c) {
+      var id = idOf(c);
+      if (sent[id]) return;
+      if (st.skip[id]) skipped.push(c);
+      else if (st.back[id]) back.push(c);
+      else queue.push(c);
+    });
+    back.sort(function (a, b) { return st.back[idOf(a)] - st.back[idOf(b)]; });
+    queue = queue.concat(back);
+    all.forEach(function (c) { c.hidden = c !== queue[0]; });
+
+    var pos = deck.querySelector(".pos");
+    if (queue.length) {
+      var b = document.createElement("b");
+      b.textContent = "1";
+      pos.replaceChildren(b, " of " + queue.length);
+    } else {
+      pos.textContent = all.length ? "all done" : pos.textContent;
+    }
+    var next = queue.slice(1, 3).map(function (c) { return c.dataset.title; });
+    deck.querySelector(".upnext").textContent = next.length ? "Up next: " + next.join(" · ") : "";
+
+    var tray = deck.querySelector(".tray");
+    var items = skipped.map(function (c) {
+      var li = document.createElement("li"), t = document.createElement("span"), btn = document.createElement("button");
+      t.className = "t";
+      t.textContent = c.dataset.title;
+      btn.type = "button";
+      btn.className = "quiet";
+      btn.dataset.back = idOf(c);
+      btn.textContent = "Back to queue";
+      li.append(t, btn);
+      return li;
+    });
+    tray.querySelector("ul").replaceChildren.apply(tray.querySelector("ul"), items);
+    tray.querySelector(".tn").textContent = String(items.length);
+    tray.hidden = items.length === 0;
+  }
+  function renderAll() {
+    if (!decks().length) return; // nothing read yet: keep every skip
+    prune();
+    decks().forEach(render);
+  }
+  function focusQueue(deck) {
+    var c = cardsOf(deck).filter(function (c) { return !c.hidden; })[0];
+    var h = c ? c.querySelector(".ct") : deck.querySelector("h2");
+    if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  }
+
+  document.addEventListener("click", function (e) {
+    var later = e.target.closest("main.cap article.key [data-later]");
+    if (later) {
+      var card = later.closest("article.key"), id = idOf(card);
+      st.skip[id] = 1;
+      delete st.back[id];
+      save();
+      render(card.closest(".queue"));
+      focusQueue(card.closest(".queue"));
+      return;
+    }
+    var back = e.target.closest("main.cap .tray [data-back]");
+    if (back) {
+      var bid = back.dataset.back, deck = back.closest(".queue");
+      delete st.skip[bid];
+      st.back[bid] = ++st.seq;
+      save();
+      render(deck);
+      return;
+    }
+    var done = e.target.closest("main.cap article.key a[data-done]");
+    if (done) {
+      // Opening the PR is the card's action: the next card is up when you come back.
+      var dc = done.closest("article.key");
+      sent[idOf(dc)] = true;
+      setTimeout(function () { render(dc.closest(".queue")); }, 0);
+    }
+  });
+
+  // An event the kernel took (pending, queued or applied) brings up the
+  // next card after a beat, so the sent line shows first. A refusal or a
+  // change that did nothing keeps the card, with its reason.
+  document.addEventListener("ak:event", function (e) {
+    var d = e.detail || {};
+    if (["pending", "queued", "applied"].indexOf(d.state) < 0) return;
+    var card = Array.prototype.slice.call(document.querySelectorAll("main.cap article.key"))
+      .filter(function (c) { return c.dataset.key === d.key; })[0];
+    if (!card || sent[idOf(card)]) return;
+    var id = idOf(card);
+    setTimeout(function () {
+      sent[id] = true;
+      var deck = document.querySelector('main.cap .queue[data-deck="' + id.split("|")[0] + '"]');
+      if (deck) { render(deck); focusQueue(deck); }
+    }, 1200);
+  });
+
+  document.addEventListener("ak:swapped", renderAll);
+  renderAll();
+})();
