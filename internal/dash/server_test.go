@@ -193,15 +193,9 @@ func TestSecurityHeaders(t *testing.T) {
 		if h.Get("Cache-Control") != "no-store" || w.Code == http.StatusForbidden && !strings.HasPrefix(h.Get("Content-Type"), "text/html") {
 			t.Errorf("%s %s: Cache-Control %q, Content-Type %q", q.method, q.path, h.Get("Cache-Control"), h.Get("Content-Type"))
 		}
-		csp := h.Get("Content-Security-Policy")
-		for _, want := range []string{"default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
-			"frame-ancestors 'none'", "form-action 'self'"} {
-			if !strings.Contains(csp, want) {
-				t.Errorf("%s %s: CSP %q lacks %q", q.method, q.path, csp, want)
-			}
-		}
-		if strings.Contains(csp, "unsafe-inline") {
-			t.Errorf("CSP allows inline code: %q", csp)
+		// Fonts come from 'self' too, and from nowhere else.
+		if csp := h.Get("Content-Security-Policy"); csp != wantCSP {
+			t.Errorf("%s %s: CSP %q, want %q", q.method, q.path, csp, wantCSP)
 		}
 		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: missing nosniff or no-referrer: %v", q.path, h)
@@ -209,6 +203,36 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if ct := r.do(req{method: "GET", path: "/static/dash.js", cookie: "-"}).Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
 		t.Errorf("dash.js Content-Type = %q", ct)
+	}
+}
+
+const wantCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+	"font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+// The fonts are served from the binary, without the cookie, as font/woff2,
+// each with its licence beside it.
+func TestFontsServed(t *testing.T) {
+	// Go's built-in type table has no .woff2, so the server sets the type
+	// itself. mime also reads /etc/mime.types, and on a host that maps
+	// .woff2 there this check passes without the server's header too. It
+	// still guards hosts without that entry.
+	r := newRig(t)
+	for _, f := range []string{"PlusJakartaSans", "JetBrainsMono"} {
+		w := r.do(req{method: "GET", path: "/static/fonts/" + f + ".woff2", cookie: "-"})
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "font/woff2" || !strings.HasPrefix(w.Body.String(), "wOF2") {
+			t.Errorf("%s.woff2: %d %q", f, w.Code, w.Header().Get("Content-Type"))
+		}
+		w = r.do(req{method: "GET", path: "/static/fonts/OFL-" + f + ".txt", cookie: "-"})
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "SIL Open Font License, Version 1.1") {
+			t.Errorf("OFL-%s.txt: %d", f, w.Code)
+		}
+	}
+	css := r.do(req{method: "GET", path: "/static/dash.css", cookie: "-"}).Body.String()
+	for _, want := range []string{`url("/static/fonts/PlusJakartaSans.woff2") format("woff2")`,
+		`url("/static/fonts/JetBrainsMono.woff2") format("woff2")`} {
+		if !strings.Contains(css, want) {
+			t.Errorf("dash.css lacks %s", want)
+		}
 	}
 }
 
@@ -291,7 +315,7 @@ func TestPageFollowsLeader(t *testing.T) {
 	}
 	r.leader.Store(true)
 	r.srv.Poll()
-	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "supervisor · last tick unknown") ||
+	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "Supervisor · last tick unknown") ||
 		strings.Contains(body, "no supervisor") || strings.Contains(body, "No supervisor") {
 		t.Fatalf("page with a leader:\n%s", body)
 	}

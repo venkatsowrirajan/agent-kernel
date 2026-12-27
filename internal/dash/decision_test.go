@@ -1353,30 +1353,37 @@ func (f *fixture) moved(id, before, after string, at int64) {
 	}
 }
 
-// The heartbeat's state reads in the strip: late past half its limit,
-// stuck past it.
+// The heartbeat's state reads in the status panel: late past half its
+// limit, stuck past it. The server renders the header dot amber for late,
+// stuck and no supervisor, and hollow otherwise, a missing heartbeat
+// included, until the page's script hears the stream.
 func TestTickStates(t *testing.T) {
 	for _, c := range []struct {
 		hb     *supervisor.Heartbeat
 		leader bool
 		state  string
 		text   string
+		dot    string
 	}{
-		{nil, true, "unknown", "supervisor · last tick unknown"},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "supervisor · last tick "},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "supervisor · last tick "},
+		{nil, true, "unknown", "Supervisor · last tick unknown", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Supervisor · last tick ", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "Supervisor · last tick ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
-			"supervisor stuck · last tick "},
-		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "supervisor · started "},
+			"Supervisor stuck · last tick ", "warn"},
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Supervisor · started ", "off"},
 		// A first tick that overruns reads stuck, not just started.
 		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
-			"supervisor stuck · started "},
+			"Supervisor stuck · started ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 600, Limit: 60, Stuck: true}, false, "none",
-			"no supervisor · last tick "},
+			"No supervisor · last tick ", "warn"},
+		{nil, false, "none", "No supervisor", "warn"},
 	} {
-		got := View{Leader: c.leader, Snap: &Snapshot{Heartbeat: c.hb}}.Tick()
-		if got.State != c.state || got.Text != c.text {
+		v := View{Leader: c.leader, Snap: &Snapshot{Heartbeat: c.hb}}
+		if got := v.Tick(); got.State != c.state || got.Text != c.text {
 			t.Errorf("%+v leader %v: %+v", c.hb, c.leader, got)
+		}
+		if got := v.DotState(); got != c.dot {
+			t.Errorf("%+v leader %v: dot %q, want %q", c.hb, c.leader, got, c.dot)
 		}
 	}
 	a := &Snapshot{Heartbeat: &supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}}

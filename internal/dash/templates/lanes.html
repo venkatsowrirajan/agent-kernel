@@ -9,8 +9,8 @@
 {{range .Serves}}<div class="serves">{{if .ReviewOf}}Review{{else}}Judge{{end}} lane <span class="lid">{{.ID}}</span> · {{.State}}</div>{{end}}
 {{with .Badge}}<a class="badge{{if not .Blocking}} quiet{{end}}" href="/#{{.Key}}">{{if eq .N 1}}1 decision{{else}}{{.N}} decisions{{end}}</a>{{end}}</div>{{end}}
 
-{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
-<link rel="stylesheet" href="/static/lanes.css">
+{{define "more"}}<link rel="stylesheet" href="/static/lanes.css">{{end}}
+{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="wide">
 <div class="toolbar"><h1>Lanes</h1>

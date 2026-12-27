@@ -1,4 +1,5 @@
-{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{define "more"}}<link rel="stylesheet" href="/static/decisions.css">{{end}}
+{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="deck">
 <div class="toolbar"><h1>Decisions</h1>
@@ -8,7 +9,7 @@
 {{- $groups := .Groups}}
 {{- if $groups}}<p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>{{end}}
 {{- range $groups}}
-<section class="group" aria-labelledby="g-{{.ID}}"><h2 id="g-{{.ID}}">{{.Name}} <span class="count{{if not .Blocking}} quiet{{end}}">{{len .Cards}}<span class="sr"> cards</span></span><button type="button" class="gtog" hidden aria-expanded="true" aria-controls="gb-{{.ID}}"></button></h2>
+<section class="group" aria-labelledby="g-{{.ID}}"><h2 id="g-{{.ID}}">{{.Name}} <span class="count{{if not .Blocking}} calm{{end}}">{{len .Cards}}<span class="sr"> cards</span></span><button type="button" class="gtog" hidden aria-expanded="true" aria-controls="gb-{{.ID}}"></button></h2>
 <div id="gb-{{.ID}}">
 <p class="small">{{.Blurb}}</p>
 <div class="grid">

@@ -11,11 +11,11 @@ a.btn{padding:0 12px;border:1px solid var(--line);border-radius:8px;background:v
 .facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
 .facts dt{color:var(--mute)}
 .facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.warn{color:#7a5500}
+.warn{color:var(--amber-ink)}
 .note{font-size:12px;color:var(--mute)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.who{display:inline-block;background:#eceef2;color:var(--ink);border-radius:9px;padding:0 8px;font-size:12px;font-weight:600;margin-right:4px}
-.who.you{background:var(--ink);color:#fff}
+.who{display:inline-block;background:var(--grey-bg);color:var(--ink);border-radius:9px;padding:0 8px;font-size:12px;font-weight:600;margin-right:4px}
+.who.you{background:var(--solid);color:var(--on-solid)}
 blockquote.untrusted{margin:0;padding:4px 8px;border-left:3px solid var(--unk);background:var(--quote);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 blockquote.untrusted::before{content:attr(data-who);display:block;font-size:11px;color:var(--mute)}
 code,.lid{overflow-wrap:anywhere}
