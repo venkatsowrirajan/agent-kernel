@@ -175,9 +175,10 @@ func TestBindWorkspaceHeld(t *testing.T) {
 	connect(t, r).ok("whoami", nil, "serves workspace mai (from this session's earlier binding)")
 }
 
-// A submit or adoption from a bound session falls back to its workspace.
+// A submit, adoption or mine fix lane from a bound session falls back to
+// its workspace.
 func TestBoundSessionSubmits(t *testing.T) {
-	s, home, src, _, _ := bindKit(t)
+	s, home, src, _, elsewhere := bindKit(t)
 	cs := &store.CaptainSession{Harness: "copilot", SessionID: "sub", Cwd: src, PID: 1, PIDStart: "a"}
 	svc := &Service{S: s, Home: home, Captain: cs, Alive: func(int, string) bool { return true }}
 	var got []int64
@@ -210,6 +211,25 @@ func TestBoundSessionSubmits(t *testing.T) {
 	submit()
 	if len(got) != 4 || got[0] != 0 || got[1] != 0 || got[2] != mai.ID || got[3] != mai.ID {
 		t.Fatalf("session workspaces %v, want unbound then %d", got, mai.ID)
+	}
+	// Mine queues its fix lane on a skills repo homed in no workspace, so the
+	// lane goes in the session's.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	skills := filepath.Join(elsewhere, "skills")
+	if err := os.MkdirAll(filepath.Join(skills, workerSkills, "implement"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(skills, workerSkills, "implement", "SKILL.md"), []byte("implement\n"), 0o644)
+	git(t, skills, "init", "-q", "-b", "main")
+	git(t, skills, "add", ".")
+	git(t, skills, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init")
+	addLane(t, s, store.Lane{ID: "a1", FirstCheck: "fail", CreatedAt: time.Now().Unix() - 3600})
+	if _, err := svc.Mine(MineOptions{Repo: skills}); err != nil {
+		t.Fatal(err)
+	}
+	if subs := submits(t, s); len(subs) != 1 || subs[0].WorkspaceID != mai.ID {
+		t.Fatalf("mine submits %+v, want one in workspace %d", subs, mai.ID)
 	}
 }
 
