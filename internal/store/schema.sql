@@ -350,9 +350,8 @@ CREATE INDEX IF NOT EXISTS away_mandates_window ON away_mandates(away_id, id);
 -- the captain MCP server process. harness_session_id is the harness's own
 -- resumable id, or '' when the harness gives none: such a session gets a row
 -- per server process. bound_at is when the session was first seen and seen_at
--- its latest tool call, or the bound server's heartbeat. workspace_id is the
--- workspace the session is bound to, NULL for none (docs/workspaces.md).
--- Only the newest few rows are kept.
+-- its latest tool call. workspace_id stays NULL until workspaces land
+-- (docs/design/workspaces.md). Only the newest few rows are kept.
 CREATE TABLE IF NOT EXISTS captain_sessions (
   id                 INTEGER PRIMARY KEY,
   workspace_id       INTEGER,
