@@ -175,10 +175,6 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not sent: this ak dash can't act on lanes.", http.StatusServiceUnavailable)
 		return
 	}
-	if why := s.view(&tabs[0], r).ActOff(); why != "" {
-		refuse(w, "Not sent: lane buttons are off. "+why)
-		return
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxActionBody)
 	if err := r.ParseForm(); err != nil {
 		why := "Not sent: the page sent a form ak dash can't read."
@@ -197,6 +193,20 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not sent: unknown lane action.", http.StatusBadRequest)
 		return
 	}
+	// A retry of an action whose reply was lost finds its event here, before
+	// any refusal below could say it wasn't sent.
+	laneID := f.Get("lane")
+	if act == ActRedrive {
+		laneID = ""
+	}
+	if id, ok := s.queued(supervisor.DashDedupKey(kind, laneID, f.Get("nonce"))); ok {
+		http.Redirect(w, r, "/events/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		return
+	}
+	if why := s.view(&tabs[0], r).ActOff(); why != "" {
+		refuse(w, "Not sent: lane buttons are off. "+why)
+		return
+	}
 	var c supervisor.Command
 	var bad bool
 	num := func(name string) int64 {
@@ -212,7 +222,7 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not sent: at_move, decision and event are numbers.", http.StatusBadRequest)
 		return
 	}
-	laneID, text := f.Get("lane"), f.Get("text")
+	text := f.Get("text")
 	switch act {
 	case ActAnswer:
 		c.Answer = text
@@ -229,7 +239,7 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	case ActUnfollow:
 		c.Follow = devlane.FollowOff
 	case ActRedrive:
-		laneID, c.AtMove = "", 0 // as redrive_lane sends it: the event names its lane
+		c.AtMove = 0 // as redrive_lane sends it: the event names its lane
 	case ActDiscard:
 		if laneID == "" || f.Get("confirm") != laneID {
 			refuse(w, "Not sent: type the lane id to discard it.")
@@ -242,6 +252,21 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/events/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+}
+
+// queued is the event an action's dedup key already made, read through the
+// read handle. ok is false when there's none or the read failed, and
+// Config.Send then dedups the action itself.
+func (s *Server) queued(key string) (int64, bool) {
+	ro, _ := s.reader()
+	if ro == nil {
+		return 0, false
+	}
+	var id int64
+	if err := ro.DB.QueryRow(`SELECT id FROM events WHERE dedup_key = ?`, key).Scan(&id); err != nil {
+		return 0, false
+	}
+	return id, true
 }
 
 // option is the text of option pick (from 1) of the lane's question

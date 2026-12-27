@@ -67,6 +67,36 @@ func TestLaneActionsInBrowser(t *testing.T) {
 	t.Run("old leader", laneActsOldLeader)
 	t.Run("refetch keeps text", laneActsKeepText)
 	t.Run("refusals are final", laneActsRefusals)
+	t.Run("an edit is a new action", laneActsEditIsNew)
+}
+
+// A note edited after a lost reply goes as a new action with a new nonce,
+// so the page never reports the first note's event as the edit's.
+func laneActsEditIsNew(t *testing.T) {
+	r, res := actVisit(t, true, visit{drive: `
+await until(function () { return !btn("l2", "steer").disabled; }, 5000);
+var real = window.fetch, posts = 0;
+window.fetch = function (u, o) {
+  var p = real(u, o);
+  if (u === "/lanes/act" && posts++ === 0) return p.then(function () { throw new Error("reply lost"); });
+  return p;
+};
+typeIn(form("l2").querySelector("textarea"), "first note");
+btn("l2", "steer").click();
+await until(function () { return /Not sure it was sent/.test(msg("l2")); }, 3000);
+typeIn(form("l2").querySelector("textarea"), "edited note");
+btn("l2", "steer").click();
+await until(function () { return /Queued as event/.test(msg("l2")); }, 3000);
+done({ said: msg("l2") });
+`})
+	es := r.events()
+	if len(es) != 2 || !strings.Contains(string(es[0].Payload), `"text":"edited note"`) ||
+		!strings.Contains(string(es[1].Payload), `"text":"first note"`) || es[0].DedupKey == es[1].DedupKey {
+		t.Fatalf("events: %+v", es)
+	}
+	if want := fmt.Sprintf("Queued as event %d.", es[0].ID); !strings.HasPrefix(res["said"].(string), want) {
+		t.Errorf("the page says %q, want %q", res["said"], want)
+	}
 }
 
 // A form over the size limit and a wrong action secret queue nothing, and

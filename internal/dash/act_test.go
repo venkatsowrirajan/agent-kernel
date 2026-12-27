@@ -264,7 +264,9 @@ func TestLaneActionOneEvent(t *testing.T) {
 		}
 		at = append(at, resp.Header.Get("Location"))
 	}
-	if es := r.events(); len(es) != 1 || r.sends != 3 || at[0] != at[1] || at[1] != at[2] {
+	// The retries find the event before Send, and SendDash's own dedup is
+	// the backstop for two tries that race.
+	if es := r.events(); len(es) != 1 || r.sends != 1 || at[0] != at[1] || at[1] != at[2] {
 		t.Fatalf("%d sends made events %+v, locations %v", r.sends, es, at)
 	}
 }
@@ -510,4 +512,34 @@ func withKind(form url.Values, kind string, more ...string) url.Values {
 		v.Set(more[i], more[i+1])
 	}
 	return v
+}
+
+// A retry after a lost reply finds the event its first try made, even when
+// a refusal would now stop a new action, such as the buttons going off.
+func TestLaneActionRetryFindsEvent(t *testing.T) {
+	r := newActRig(t, true)
+	r.f.lane(r.f.s.DB, "l1", string(lane.Failed), nil)
+	r.f.moved("l1", "running", "failed", now-60)
+	r.decisions()
+	g := url.Values{"lane": {"l1"}, "at_move": {strconv.FormatInt(lastMove(t, r.f, "l1"), 10)}}
+	first := r.act(g, ActRetry, nonce)
+	if first.StatusCode != http.StatusSeeOther {
+		t.Fatalf("first try: %d", first.StatusCode)
+	}
+	r.f.exec(`DELETE FROM meta WHERE key = ?`, store.DashGuardsMeta)
+	if page := r.decisions(); !strings.Contains(page, `data-act="off"`) {
+		t.Fatal("buttons still on")
+	}
+	again := r.act(g, ActRetry, nonce)
+	if again.StatusCode != http.StatusSeeOther || again.Header.Get("Location") != first.Header.Get("Location") {
+		t.Fatalf("retry: %d to %q, want 303 to %q", again.StatusCode, again.Header.Get("Location"),
+			first.Header.Get("Location"))
+	}
+	// A new action is still refused while the buttons are off.
+	if resp := r.act(g, ActRetry, nonce+"x"); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("new action: %d", resp.StatusCode)
+	}
+	if es := r.events(); len(es) != 1 || r.sends != 1 {
+		t.Fatalf("%d sends, events %+v", r.sends, es)
+	}
 }

@@ -28,7 +28,7 @@
 // the guards, or the schema doesn't match), the page holds the action
 // secret, and the stream is live. Each action gets one nonce, kept until
 // its event's status is final, so a double click or a retry after a lost
-// reply makes one event. The POST lands on the event's status, which shows
+// reply makes one event. An edit makes a new action with a new nonce. The POST lands on the event's status, which shows
 // under the card and is asked again until the supervisor applies or
 // refuses it. A refetch keeps your typed text, your pick while the card
 // still asks the same question, and the status row.
@@ -153,7 +153,7 @@
   window.addEventListener("resize", headerPad);
 
   // ---- Lane actions (Decisions) ----
-  var nonces = {}; // card key and kind -> the nonce a retry reuses
+  var nonces = {}; // card key and kind -> {body, nonce}: what a retry of the same action reuses
   var acts = {};   // card key -> {node, final, id}: the status row and its event
   var drafts = {}, picks = {}; // card key -> typed text, and {decision, n}
   var offline = false;
@@ -243,9 +243,12 @@
     } else if (kind === "discard") {
       body.set("confirm", f.querySelector("input[name=confirm]").value);
     }
-    var nk = key + " " + kind;
-    nonces[nk] = nonces[nk] || nonce();
-    body.set("nonce", nonces[nk]);
+    // A retry reuses the nonce only for the same action. An edited note or
+    // another pick is a new action with a nonce of its own, so the server
+    // never hands back the first one's event as the edit's.
+    var nk = key + " " + kind, sent = body.toString();
+    if (!nonces[nk] || nonces[nk].body !== sent) nonces[nk] = { body: sent, nonce: nonce() };
+    body.set("nonce", nonces[nk].nonce);
     var p = document.createElement("p");
     p.className = "evt pending";
     p.textContent = "Sending.";
@@ -269,7 +272,7 @@
       });
     }).catch(function (e) {
       // The nonce stays, so trying again can't make a second event.
-      say(f, "Not sure it was sent (" + e.message + "). Try again: a retry can't send it twice.");
+      say(f, "Not sure it was sent (" + e.message + "). Try again: the same action can't be sent twice.");
     });
   }
   document.addEventListener("click", function (e) {
