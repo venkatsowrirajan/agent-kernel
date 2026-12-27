@@ -61,21 +61,19 @@
   // ---- Cards (Decisions) ----
   var phone = window.matchMedia("(max-width:860px)");
   function folds() { return Array.prototype.slice.call(document.querySelectorAll("main.deck article.card > details")); }
-  // setOpen opens or folds a card for the script itself, which skips the
-  // phone's fold-others: that's only for a card you open.
-  function setOpen(d, open) {
-    if (d.open === open) return;
-    if (open) d.dataset.quiet = "1";
-    d.open = open;
-  }
+  // userOpens marks a folded card that you're opening, by its summary or
+  // an anchor. Only those fold the others on a phone. An open the server
+  // rendered, Expand all or a refetch putting a card back folds nothing.
+  function userOpens(d) { if (!d.open) d.dataset.user = "1"; }
   // On a phone, opening one card folds the others. Folding the cards above
   // moves this one, so the page scrolls back by the same amount and the
   // opened card stays on screen. Near the end of the page it can still move.
   document.addEventListener("toggle", function (e) {
     var d = e.target;
     if (!d.matches || !d.matches("main.deck article.card > details")) return;
-    if (d.dataset.quiet) { delete d.dataset.quiet; return; }
-    if (!d.open || !phone.matches) return;
+    var mine = d.dataset.user;
+    delete d.dataset.user;
+    if (!mine || !d.open || !phone.matches) return;
     var top = d.getBoundingClientRect().top;
     folds().forEach(function (o) { if (o !== d) o.open = false; });
     window.scrollBy(0, d.getBoundingClientRect().top - top);
@@ -88,7 +86,7 @@
   }
   function show(card) {
     var d = card.querySelector(":scope > details");
-    if (d) d.open = true;
+    if (d) { userOpens(d); d.open = true; }
     card.scrollIntoView();
   }
 
@@ -99,7 +97,7 @@
     var ds = folds();
     document.querySelectorAll("main.deck .head .aside").forEach(function (a) { a.hidden = !ds.length; });
     if (was) {
-      ds.forEach(function (d) { if (d.parentNode.id in was) setOpen(d, was[d.parentNode.id]); });
+      ds.forEach(function (d) { if (d.parentNode.id in was) d.open = was[d.parentNode.id]; });
       return;
     }
     var c = cardFor(location.hash);
@@ -115,9 +113,11 @@
     var all = e.target.closest("button[data-all]");
     if (all) {
       var open = all.getAttribute("data-all") === "open";
-      folds().forEach(function (d) { setOpen(d, open); });
+      folds().forEach(function (d) { d.open = open; });
       return;
     }
+    var sum = e.target.closest("main.deck article.card > details > summary");
+    if (sum) { userOpens(sum.parentNode); return; }
     // An in-page link to a card opens it, even when the address already names it.
     var a = e.target.closest('a[href^="#"]');
     var target = a && cardFor(a.getAttribute("href"));

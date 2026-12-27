@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -566,12 +567,16 @@ function lines(el) { return Math.round(el.getBoundingClientRect().height / parse
 function onScreen(el) { var r = el.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }
 `
 
-// decisionsVisit runs drive on Decisions from the demo snapshot at width
-// px (1280 when 0), and fails on anything in Chrome's console. Its "bump"
-// step moves the generation, so the page refetches and swaps.
-func decisionsVisit(t *testing.T, path string, width int, noScript bool, drive string) map[string]any {
+// decisionsVisit runs drive on Decisions from the demo snapshot, changed
+// by each of edit, at width px (1280 when 0), and fails on anything in
+// Chrome's console. Its "bump" step moves the generation, so the page
+// refetches and swaps.
+func decisionsVisit(t *testing.T, path string, width int, noScript bool, drive string, edit ...func(*Snapshot)) map[string]any {
 	t.Helper()
 	srv, ln := demoServer(t)
+	for _, e := range edit {
+		e(srv.live.snap)
+	}
 	bump := func() { srv.mu.Lock(); srv.bump(); srv.mu.Unlock() }
 	res, console := browse(t, srv, ln, visit{path: path, width: width, height: heights[width], noScript: noScript,
 		drive: cardsDriver + drive, steps: map[string]func(){"bump": bump}})
@@ -589,6 +594,7 @@ func TestDecisionsInBrowser(t *testing.T) {
 	t.Run("anchor", decisionsAnchor)
 	t.Run("phone folds others", decisionsPhoneFoldsOthers)
 	t.Run("refetch keeps open", decisionsRefetchKeepsOpen)
+	t.Run("phone refetch with a lone blocking card", decisionsPhoneRefetchLoneBlocking)
 	t.Run("scripts off", decisionsScriptsOff)
 }
 
@@ -696,6 +702,27 @@ done({ swapped: fold(a) !== old, open: ids().filter(function (id) { return fold(
 `)
 	if res["swapped"] != true || res["open"] != res["want"] || res["aside"] != true {
 		t.Errorf("after a refetch: %v", res)
+	}
+}
+
+// On a phone, with one blocking card, which the server renders open, a
+// refetch keeps every card the user opened. The lone card's open arrives
+// with the swap and isn't the user opening it, so it folds nothing.
+func decisionsPhoneRefetchLoneBlocking(t *testing.T) {
+	res := decisionsVisit(t, "/", 390, false, `
+var lone = document.querySelectorAll("main article.card > details[open]").length;
+document.querySelector('button[data-all="open"]').click();
+await wait(100);
+var before = ids().filter(function (id) { return fold(id).open; }).length;
+var sw = swapped(); await step("bump"); await sw; await wait(300);
+done({ lone: lone, before: before, after: ids().filter(function (id) { return fold(id).open; }).length });
+`, func(s *Snapshot) {
+		s.Decisions = slices.DeleteFunc(s.Decisions, func(d Decision) bool {
+			return d.Group == GroupBlocking && d.Kind == supervisor.AttnDead
+		})
+	})
+	if fmt.Sprint(res) != "map[after:7 before:7 lone:1]" {
+		t.Errorf("open cards on a phone, at load, after Expand all and after a refetch: %v", res)
 	}
 }
 
