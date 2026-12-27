@@ -221,6 +221,11 @@ type Supervisor struct {
 	checks   map[string]*checkJob // by lane id
 	// checkSlots caps the checks running at once at cfg.MaxChecks.
 	checkSlots *checkSlots
+	// mergeJobs are the merged-tree checks running, by lane id, and
+	// mergeNext when each lane's base is next looked at. Both are touched
+	// only by the tick (and Close after it).
+	mergeJobs map[string]*mergeJob
+	mergeNext map[string]int64
 	// deliveries is touched only by the tick (and Close after it).
 	deliveries map[int64]*deliverJob // by kernel.deliver event id
 	// beforePush, if set, runs in a delivery job just before it pushes; tests
@@ -442,7 +447,8 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, err
 	}
 	sv := &Supervisor{cfg: cfg, defaults: defaults, S: s, lock: lk, epoch: epoch, owner: claimOwner(o.PID, epoch, o.PIDStart),
-		checks: map[string]*checkJob{}, checkSlots: newCheckSlots(cfg.MaxChecks), deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
+		checks: map[string]*checkJob{}, checkSlots: newCheckSlots(cfg.MaxChecks),
+		mergeJobs: map[string]*mergeJob{}, mergeNext: map[string]int64{}, deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
 		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{}}
 	if sv.cfg.Resources == nil {
 		sv.cfg.Resources = NewProcResources(filepath.Join(cfg.Home, "worktrees"))

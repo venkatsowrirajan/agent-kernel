@@ -72,6 +72,22 @@ type PRRead struct {
 	// Verdict is the newest typed review verdict on the PR's head as read.
 	// It is advice for the user: the kernel never merges.
 	Verdict *Verdict `json:"verdict,omitempty"`
+	// MergedCheck is the latest merged-tree check of the PR's head as read,
+	// run after its base branch moved past the one its review saw.
+	MergedCheck *MergedCheck `json:"merged_check,omitempty"`
+}
+
+// MergedCheck is a stored merged-tree check: Head merged onto Base, the tip
+// of Branch, and how the repo's checks went there. Status is running,
+// passed, failed, conflict or error.
+type MergedCheck struct {
+	Status string `json:"status"`
+	Head   string `json:"head"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+	Log    string `json:"log"`
+	Text   string `json:"text"`
+	At     int64  `json:"at,omitempty"`
 }
 
 // Verdict is a stored typed review verdict. Clean is an approve with no

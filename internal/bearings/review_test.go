@@ -1,6 +1,7 @@
 package bearings
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -159,5 +160,48 @@ func TestReportItemVerdict(t *testing.T) {
 	if got == nil || got.Lane != "l08" || got.Head != "h" || got.Verdict != "request_changes" || got.Risk != "high" ||
 		got.Clean || got.Blocking != 1 || got.AskUser != 1 || got.ShouldFix+got.Nit != 0 {
 		t.Fatalf("verdict %+v", got)
+	}
+}
+
+// The PR's cached read carries the latest merged-tree check of its head, and
+// none of an older head.
+func TestPRReadMergedCheck(t *testing.T) {
+	s := fixture(t)
+	read := func() *PRRead {
+		b, err := Snapshot(s, Options{Now: clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range b.Underway {
+			if it.Lane == "l07" {
+				if !strings.Contains(Format(b), "merged-tree check") == (it.PR.MergedCheck != nil) {
+					t.Fatalf("Format and the read disagree on the merged-tree check:\n%s", Format(b))
+				}
+				return it.PR
+			}
+		}
+		t.Fatal("l07 isn't underway")
+		return nil
+	}
+	pr := read()
+	if pr == nil || pr.Head == "" || pr.MergedCheck != nil {
+		t.Fatalf("before a check: %+v", pr)
+	}
+	m := &store.MergedCheck{LaneID: "l07", Head: pr.Head, Branch: "main", Base: "0123456789abcdef", Status: store.MergedPassed,
+		Log: "/l.log", Detail: "checks passed in 3s; log /l.log", StartedAt: clock - 5, EndedAt: clock}
+	if err := store.SaveMergedCheck(s.DB, m); err != nil {
+		t.Fatal(err)
+	}
+	got := read().MergedCheck
+	if got == nil || got.Status != "passed" || got.Base != m.Base || got.Log != "/l.log" ||
+		!strings.Contains(got.Text, "merged onto main at 0123456") {
+		t.Fatalf("merged check %+v", got)
+	}
+	m.Head = "older"
+	if err := store.SaveMergedCheck(s.DB, m); err != nil {
+		t.Fatal(err)
+	}
+	if got := read().MergedCheck; got != nil {
+		t.Fatalf("a check of an older head shows: %+v", got)
 	}
 }

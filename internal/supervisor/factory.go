@@ -263,13 +263,14 @@ func (f *factory) Release(_ context.Context, l *store.Lane, force bool, eventID 
 }
 
 // Sources are the factory's background work, polled each tick: deliveries
-// that ended, checks to start, and PR reads.
+// that ended, checks to start, PR reads and merged-tree checks.
 func (f *factory) Sources() []app.Source {
 	sv := f.sv
 	return []app.Source{
 		{Name: "deliveries", Phase: app.BeforeEvents, Poll: sv.finishDeliveries},
 		{Name: "checks", Phase: app.AfterEvents, Poll: sv.startChecks},
 		{Name: "forge", Phase: app.AfterRuns, Poll: sv.pollForge},
+		{Name: "merged checks", Phase: app.AfterRuns, Poll: sv.pollMergeChecks},
 	}
 }
 
@@ -277,6 +278,7 @@ func (f *factory) Close() {
 	f.sv.stopDeliveries("")
 	f.sv.stopAllChecks()
 	f.sv.stopForge()
+	f.sv.stopMergeChecks()
 }
 
 // Policies settle forge decisions and a review's findings by rule, and a

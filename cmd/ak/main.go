@@ -1209,6 +1209,11 @@ func show(args []string) error {
 	} else if line != "" {
 		fmt.Printf("verdict   %s\n", line)
 	}
+	if line, err := supervisor.MergedCheckLine(s.DB, l); err != nil {
+		return err
+	} else if line != "" {
+		fmt.Printf("merged    %s\n", line)
+	}
 	if err := showReport(os.Stdout, s.DB, l, *detail); err != nil {
 		return err
 	}
