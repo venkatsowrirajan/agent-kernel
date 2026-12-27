@@ -4,8 +4,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -114,5 +118,68 @@ func TestRecordServing(t *testing.T) {
 	done()
 	if got := servingAddr(home, me, start); got != "" {
 		t.Fatalf("after done: %q", got)
+	}
+}
+
+// Signals coalesce, so one SIGUSR1 can stand for several ak dash login
+// requests: one AnswerLogins call answers every pending one, each with its
+// own address, and leaves no request or reply files behind. This test
+// process plays the dash and answers exactly once, after all requests are
+// in.
+func TestDashLoginsShareOneSignal(t *testing.T) {
+	const n = 4
+	d := DashStarter{Home: t.TempDir()}
+	me := os.Getpid()
+	if err := os.WriteFile(d.pidPath(), []byte(fmt.Sprintf("%d %s\n", me, proc.StartTime(me))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	defer signal.Stop(usr1)
+	done, err := RecordServing(d.Home, "127.0.0.1:4242")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+
+	dir := filepath.Join(d.Home, "dash")
+	pending := func() []string {
+		m, _ := filepath.Glob(filepath.Join(dir, "login-*"))
+		return m
+	}
+	answered := make(chan error, 1)
+	go func() {
+		<-usr1
+		for deadline := time.Now().Add(5 * time.Second); len(pending()) < n; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				answered <- fmt.Errorf("only %d requests arrived", len(pending()))
+				return
+			}
+		}
+		var minted atomic.Int32
+		answered <- AnswerLogins(d.Home, func() (string, error) {
+			return fmt.Sprintf("http://127.0.0.1:4242/login?t=%d", minted.Add(1)), nil
+		})
+	}()
+
+	urls := make([]string, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { urls[i], errs[i] = d.Login(10 * time.Second) })
+	}
+	wg.Wait()
+	if err := <-answered; err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for i := range n {
+		if errs[i] != nil || seen[urls[i]] || !strings.HasPrefix(urls[i], "http://127.0.0.1:4242/login?t=") {
+			t.Fatalf("login %d: %q, %v (all: %q)", i, urls[i], errs[i], urls)
+		}
+		seen[urls[i]] = true
+	}
+	if left := pending(); len(left) != 0 {
+		t.Fatalf("left behind: %q", left)
 	}
 }
