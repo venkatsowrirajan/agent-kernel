@@ -545,14 +545,50 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 }
 
 // A workspace's memory_budget card and a worker's workspace note name the
-// workspace, not the user's notes or an empty repo.
+// workspace, not the user's notes or an empty repo, as decisions builds them
+// from the store.
 func TestWorkspaceMemoryCards(t *testing.T) {
-	c := Card{Decision: Decision{Kind: supervisor.AttnMemory, MemoryWorkspace: "mai"}}
-	if got := c.Title(); got != "Workspace mai" {
-		t.Fatalf("title %q", got)
+	s, err := store.Open(t.TempDir() + "/ak.db")
+	if err != nil {
+		t.Fatal(err)
 	}
-	d := noteCard(store.Memory{ID: 3, Scope: memory.Workspace, WorkspaceID: 1, Text: "x", Status: memory.Unreviewed}, "mai")
-	if !strings.Contains(d.Question.Kernel, "saved this note for workspace mai.") {
-		t.Fatalf("note card %q", d.Question.Kernel)
+	defer s.Close()
+	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "A worker's idea.",
+		Source: memory.FromWorker, LaneID: "l1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := supervisor.AttentionFrom(s.DB, nil, 100, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := decisions(s.DB, items, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var budget, worker *Decision
+	for i := range ds {
+		switch {
+		case ds[i].Kind == supervisor.AttnMemory:
+			budget = &ds[i]
+		case ds[i].Key == fmt.Sprintf("memory:%d", note.Note.ID):
+			worker = &ds[i]
+		}
+	}
+	if budget == nil || (Card{Decision: *budget}).Title() != "Workspace mai" {
+		t.Fatalf("budget card %+v", budget)
+	}
+	if worker == nil || !strings.Contains(worker.Question.Kernel, "saved this note for workspace mai.") {
+		t.Fatalf("note card %+v", worker)
 	}
 }

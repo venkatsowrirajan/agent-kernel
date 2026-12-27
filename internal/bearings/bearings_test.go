@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -450,33 +451,42 @@ func TestSnapshotMemoryBudget(t *testing.T) {
 }
 
 // Workspace notes and a workspace over budget name their workspace. The same
-// text in two workspaces isn't a duplicate, and a repo filter keeps only the
-// notes of the workspace the repo is homed in.
+// text in two workspaces isn't a duplicate. A repo filter keeps the notes and
+// budget items of the workspace the repo is homed in (mai) and of one a lane
+// on it runs in (oss), and drops another workspace's (far).
 func TestSnapshotWorkspaceMemory(t *testing.T) {
 	s := fixture(t)
-	var ids []int64
-	for _, name := range []string{"mai", "oss"} {
+	ids := map[string]int64{}
+	for _, name := range []string{"mai", "oss", "far"} {
 		w := &store.Workspace{Name: name, CreatedAt: 1}
 		if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
 			t.Fatal(err)
 		}
-		ids = append(ids, w.ID)
+		ids[name] = w.ID
 		if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "Same note.",
 			Source: memory.FromWorker, LaneID: "l-" + name}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for i := 0; i < 5; i++ {
-		if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Workspace, WorkspaceID: ids[0],
-			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
-			t.Fatal(err)
+	for _, name := range []string{"mai", "far"} {
+		for i := 0; i < 5; i++ {
+			if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Workspace, WorkspaceID: ids[name],
+				Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes",
-		WorkspaceID: ids[0]}); err != nil {
+		WorkspaceID: ids["mai"]}); err != nil {
 		t.Fatal(err)
 	}
-	find := func(o Options) (notes []Item, budget []Item) {
+	// A lane on the repo that runs outside its home workspace.
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l-away", Pack: "dev", Title: "Away", Repo: "/repo/notes",
+		OriginURL: "https://github.com/org/notes", Branch: "ak/l-away", BaseBranch: "main", State: "running",
+		CreatedAt: clock - 100, UpdatedAt: clock - 50, WorktreeState: "present", WorkspaceID: ids["oss"]}); err != nil {
+		t.Fatal(err)
+	}
+	find := func(o Options) (notes, budget []string) {
 		t.Helper()
 		b, err := Snapshot(s, o)
 		if err != nil {
@@ -485,21 +495,28 @@ func TestSnapshotWorkspaceMemory(t *testing.T) {
 		for _, it := range b.YourCall {
 			switch {
 			case it.Kind == "memory" && it.Workspace != "":
-				notes = append(notes, it)
+				if len(it.DuplicateOf) > 0 {
+					t.Fatalf("workspace note flagged as a duplicate: %+v", it)
+				}
+				notes = append(notes, it.Workspace)
 			case it.Kind == "memory_budget" && it.Workspace != "":
-				budget = append(budget, it)
+				if it.Repo != "" {
+					t.Fatalf("workspace budget item with a repo: %+v", it)
+				}
+				budget = append(budget, it.Workspace)
 			}
 		}
+		sort.Strings(notes)
+		sort.Strings(budget)
 		return notes, budget
 	}
 	notes, budget := find(Options{Now: clock})
-	if len(notes) != 2 || len(notes[0].DuplicateOf)+len(notes[1].DuplicateOf) != 0 || len(budget) != 1 ||
-		budget[0].Workspace != "mai" || budget[0].Repo != "" {
-		t.Fatalf("notes %+v, budget %+v", notes, budget)
+	if strings.Join(notes, " ") != "far mai oss" || strings.Join(budget, " ") != "far mai" {
+		t.Fatalf("notes %v, budget %v", notes, budget)
 	}
 	notes, budget = find(Options{Now: clock, Repo: "/repo/notes"})
-	if len(notes) != 1 || notes[0].Workspace != "mai" || len(budget) != 1 {
-		t.Fatalf("filtered: notes %+v, budget %+v", notes, budget)
+	if strings.Join(notes, " ") != "mai oss" || strings.Join(budget, " ") != "mai" {
+		t.Fatalf("filtered: notes %v, budget %v", notes, budget)
 	}
 	b, _ := Snapshot(s, Options{Now: clock})
 	if out := Format(b); !strings.Contains(out, " workspace mai Memory over budget [memory_budget]") {
