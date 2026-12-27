@@ -1,6 +1,9 @@
 # Workspaces
 
-**Status:** Proposed
+**Status:** Partly built. Phase 1 and the P0 (one captain per workspace, tracker #383) have
+shipped: workspace config, binding and scoping, accounts, defaults and the memory scope. Artifacts,
+run dirs, archive, move, remove and handoffs come next. [Workspaces](../workspaces.md) documents
+what ships.
 **Author:** vsowrirajan
 
 A workspace is the durable home for one body of work. Its repos, worktrees, lanes, memory notes,
@@ -253,8 +256,8 @@ This borrows from firstmate, another agent supervisor, where each "second mate" 
 supervisor for one domain with a scope sentence. Here each workspace has a `scope` sentence, like
 "MAI data pipelines work" or "OSS Apache Spark and Celeborn", shown next to its repos. A captain
 session can bind to one with `bind_workspace` or `ak mcp-captain -workspace`. A bound session sees
-only its own lanes and inbox, but `catch_up` still covers every workspace. An unbound session
-works as today.
+only its own lanes and inbox, `catch_up` included, unless a read passes `workspace: "all"`. An
+unbound session works as today.
 
 When a submit names no workspace, the order is the repo's home, then the bound session's
 workspace, then `default`. An explicit `workspace` always wins. So a bound session's submit on a
@@ -300,18 +303,24 @@ renamed. The dashboard (`docs/design/dashboard.md`) just reads the same store ca
 
 ## Phases
 
-Phase 1 touches only `internal/store`, so it doesn't wait on the kernel/app split.
+The P0 changed the order. Running a captain per workspace, each seeing and acting on only its own
+lanes, mattered more than a root per workspace, so binding and scoping moved from phase 8 to right
+after the store. Worktrees stay under `$AK_HOME` for now. The P0 also added config this design
+lacked: a workspace's checkout `dirs`, its gh `accounts` per host, worker and reviewer defaults and
+`max_live`. Phases 4 to 6 come after the P0, then handoffs. Phase 1 touches only `internal/store`,
+so it doesn't wait on the kernel/app split.
 
-| | Work | Main tests |
-|---|---|---|
-| 1 | Store: tables, columns, `default` row, root checks, `RootWork`, guard trigger | an old `ak.db` opens unchanged, bad roots refused, reused names get fresh history, guard cases |
-| 2 | Submit, live leader check, worktree paths, workspace tools | resolution order, queued work keeps its workspace, both startup orders, e2e lane under a root |
-| 3 | Memory scope, brief, `Reinforce`, `remember` scope, promotion | default memory section byte-identical, no cross-workspace reinforce, provenance kept |
-| 4 | Artifacts and the sandbox bind | saved on `needs_decision` and `fail`, a crash on either side of the `<inc>/` rename saves each file once, name clashes, report survives cleanup |
-| 5 | Archive, move, remove, recovery, factory hooks | `RootWork` refusals, a pending `artifacts` effect refuses, no prunable worktrees after a move, cleaned-up lanes skipped by repair, a crash at each step of both move kinds (including between the `-copy` rename and the old marker's change), an existing `<target>.partial` refuses and stays, remove keeps unknown files |
-| 6 | Run dirs under the root, per-run `layout`, `RunWorkDir`, `LastScreen`, `LastCheckLog` | a lane with runs in both layouts, a judge lane in a named workspace |
-| 7 | Docs and the captain skill | skill text matches the tools |
-| 8 | Routing and handoffs, after 1 to 5 | handoff survives reopen, only the target's session sees it, reply carries the id, forced archive withdraws, explicit beats home beats bound session |
+| Order | Phase | Work | Main tests | Status |
+|---|---|---|---|---|
+| 1 | 1 | Store: tables, columns, `default` row, root checks, `RootWork`, guard trigger | an old `ak.db` opens unchanged, bad roots refused, reused names get fresh history, guard cases | shipped (PR #280) |
+| 2 | 8, part | Binding and scoping: `bind_workspace`, `whoami`, `ak mcp-captain -workspace` and `AK_WORKSPACE`, reads scoped to the bound workspace, writes on another workspace's lanes refused, todos and away and quiet per workspace, workspace in the dashboard and status line | one live session per workspace, a bound session hears only its own lanes, a write on another workspace's lane is refused and changes nothing, away in one workspace leaves another present | shipped in the P0 |
+| 3 | 2, part | `ak workspace` and the workspace tools with dirs, accounts, defaults and `max_live`, submit stamping, live leader check, gh account from the workspace for the kernel and the worker | resolution order, queued work keeps its workspace, both startup orders, a lane's gh calls run as its workspace's login | shipped in the P0 |
+| 4 | 3 | Memory scope, brief, `Reinforce`, `remember` scope | default memory section byte-identical, no cross-workspace reinforce | shipped in the P0, except promotion (`promote_memory`, provenance) |
+| 5 | 7 | Docs and the captain skill | skill text matches the tools | shipped in the P0 |
+| 6 | 4 | Artifacts and the sandbox bind | saved on `needs_decision` and `fail`, a crash on either side of the `<inc>/` rename saves each file once, name clashes, report survives cleanup | after the P0 |
+| 7 | 5 | Archive, move, remove, recovery, factory hooks | `RootWork` refusals, a pending `artifacts` effect refuses, no prunable worktrees after a move, cleaned-up lanes skipped by repair, a crash at each step of both move kinds (including between the `-copy` rename and the old marker's change), an existing `<target>.partial` refuses and stays, remove keeps unknown files | after the P0 |
+| 8 | 6 | Run dirs and worktrees under the root, per-run `layout`, `RunWorkDir`, `LastScreen`, `LastCheckLog` | a lane with runs in both layouts, a judge lane in a named workspace, an e2e lane under a root | after the P0 |
+| 9 | 8, rest | Handoffs between workspaces | handoff survives reopen, only the target's session sees it, reply carries the id, forced archive withdraws | after the P0 |
 
 ## Risks
 

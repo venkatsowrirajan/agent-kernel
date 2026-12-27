@@ -3,7 +3,7 @@
 Workers start every task knowing nothing, so the kernel keeps notes for them. Notes live in `ak.db` under `AK_HOME` and never go into your repo.
 
 - User notes apply to every repo: your preferences and standing rules.
-- Workspace notes apply to every repo in one named [workspace](design/workspaces.md), such as the account or review rules of one employer. Only lanes in that workspace get them. The `default` workspace has none, since a note for all your work is a user note.
+- Workspace notes apply to every repo in one named [workspace](workspaces.md), such as the account or review rules of one employer. Only lanes in that workspace get them. The `default` workspace has none, since a note for all your work is a user note.
 - Repo notes apply to one repo: how to build and test it, gotchas, conventions, and how you want work on it submitted. A repo is known by its origin URL minus the scheme, credentials, port and `.git`, so `git@github.com:o/r.git` and `https://github.com/o/r` are both `github.com/o/r`, and every clone and worktree of it shares the notes.
 
 Every worker's brief has a Memory section with your notes, its workspace's and its repo's, each with an id. Where notes disagree, the earlier list wins. A lane in `default` gets the same section it got before workspaces existed. A worker that relied on a note passes the id as `memory_used` when it completes, which counts as confirming it. Only ids its brief showed count, never an unreviewed note's, and never another workspace's. A review lane's worker gets no notes and can't save any.
