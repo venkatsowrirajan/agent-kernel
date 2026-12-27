@@ -752,7 +752,7 @@ func TestShellOnEveryTab(t *testing.T) {
 			`<details class="live"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
 			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
 			`<li id="tick" data-live`, `<li class="plain" id="busy" data-live>`,
-			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>`+"\n</ul></details>",
+			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul></details>",
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
 			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n</footer>",
 			`<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>`,
