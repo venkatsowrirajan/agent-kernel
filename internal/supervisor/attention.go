@@ -77,6 +77,15 @@ func (it AttentionItem) Held(mode string) bool {
 	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory)
 }
 
+// Workspace is the workspace whose mode holds the item: its lane's, or
+// default's for an item with no lane.
+func (it AttentionItem) Workspace() int64 {
+	if it.Lane != nil {
+		return it.Lane.WorkspaceID
+	}
+	return 0
+}
+
 // Note is the item as the notify command and `ak attention -json` see it.
 type Note struct {
 	ID    int64  `json:"id,omitempty"`
@@ -540,7 +549,7 @@ func (sv *Supervisor) noteAttention() error {
 	}
 	// Read before anything is recorded: an item recorded but not sent on an
 	// error here would never be sent.
-	p, err := store.GetPresence(sv.S.DB)
+	modes, err := store.Presences(sv.S.DB)
 	if err != nil {
 		return err
 	}
@@ -561,7 +570,7 @@ func (sv *Supervisor) noteAttention() error {
 		}
 		// A held item is recorded all the same, so it is never sent later:
 		// the catch-up lists it instead.
-		if !it.Held(p.Mode) {
+		if !it.Held(store.ModeIn(modes, it.Workspace())) {
 			it.ID = id
 			sv.notify.send(it.Note())
 		}

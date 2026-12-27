@@ -363,3 +363,80 @@ func TestBoundWatchLines(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+// Away and quiet are per workspace: set_mode from a bound session sets its
+// own workspace, an action there needs a quote from its own mandate, and its
+// return brief covers it alone. An unbound set_mode sets every workspace.
+func TestModePerWorkspace(t *testing.T) {
+	s, home, src, git, _ := bindKit(t)
+	l, err := lock.Acquire(supervisor.LockPath(home), fixtureNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Release() })
+	ids := map[string]int64{"default": 0}
+	for _, name := range []string{"mai", "oss"} {
+		w, err := store.WorkspaceByName(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = w.ID
+	}
+	modes := func(want string) {
+		t.Helper()
+		for name, id := range ids {
+			if p, err := store.GetPresence(s.DB, id); err != nil || p.Mode != want {
+				t.Errorf("%s: %+v %v, want %s", name, p, err, want)
+			}
+		}
+	}
+	now := int64(fixtureNow)
+	alive := func(int, string) bool { return true }
+	clock := func() int64 { return now }
+	session := func(name, dir string, pid int) *client {
+		cs := &store.CaptainSession{Harness: "claude-code", SessionID: name, Cwd: dir, PID: pid, PIDStart: "x"}
+		svc := &Service{S: s, Home: home, Captain: cs, Alive: alive, Clock: clock, User: "ann"}
+		if err := svc.BindAtStart(Want{}); err != nil {
+			t.Fatal(err)
+		}
+		return connect(t, svc)
+	}
+	mai, oss := session("mai-session", src, 1), session("oss-session", git, 2)
+	plain := connect(t, &Service{S: s, Home: home, Clock: clock, User: "ann"})
+	maiWords, ossWords := "Retry failed mai lanes once.", "Merge green oss PRs."
+
+	mai.ok("set_mode", map[string]any{"mode": "away", "instructions": maiWords}, "away mode is on", maiWords)
+	oss.ok("set_mode", map[string]any{}, "mode: present")
+	plain.ok("set_mode", map[string]any{}, "mode: present", "other workspaces: mai is away")
+	oss.ok("set_mode", map[string]any{"mode": "away", "instructions": ossWords}, "away mode is on", ossWords)
+
+	// An action in mai needs a quote from mai's mandate, and one in oss from
+	// oss's.
+	mai.fails("record_away_action", map[string]any{"action": "merged", "mandate": ossWords}, "must quote")
+	now += 10
+	mai.ok("record_away_action", map[string]any{"action": "retried lmai", "mandate": maiWords}, "recorded")
+	oss.ok("record_away_action", map[string]any{"action": "merged #9", "mandate": ossWords}, "recorded")
+	plain.fails("record_away_action", map[string]any{"action": "merged", "mandate": maiWords}, "away mode only")
+
+	// mai's return brief has mai's mandate and action alone, and oss stays away.
+	now += 10
+	out := mai.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off", maiWords, "retried lmai")
+	if strings.Contains(out, ossWords) || strings.Contains(out, "merged #9") {
+		t.Errorf("mai's return brief shows oss's time away:\n%s", out)
+	}
+	if p, _ := store.GetPresence(s.DB, ids["oss"]); p.Mode != store.Away || p.Instructions != ossWords {
+		t.Errorf("oss after mai came back: %+v", p)
+	}
+
+	// An unbound set_mode sets every workspace, and leaving away from it
+	// briefs on each one that was away.
+	now += 10
+	plain.ok("set_mode", map[string]any{"mode": "quiet"}, "quiet mode is on", "away mode is off", ossWords)
+	modes(store.Quiet)
+	plain.ok("set_mode", map[string]any{"mode": "away", "instructions": maiWords}, "away mode is on")
+	modes(store.Away)
+	oss.ok("record_away_action", map[string]any{"action": "retried loss", "mandate": maiWords}, "recorded")
+	now += 10
+	plain.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off", "retried loss")
+	modes(store.Present)
+}

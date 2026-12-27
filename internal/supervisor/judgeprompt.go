@@ -122,7 +122,7 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 		if q.Recommendation != "" {
 			section(&b, "The worker recommends", q.Recommendation, capText)
 		}
-		p, err := store.GetPresence(sv.S.DB)
+		p, err := store.GetPresence(sv.S.DB, d.l.WorkspaceID)
 		if err != nil {
 			return in, err
 		}

@@ -5,7 +5,7 @@ description: 'Switch agent-kernel between present, away and quiet modes from cha
 
 # Away and quiet modes
 
-The mode lives in the kernel's store, so it survives supervisor restarts and every assistant session sees it. `set_mode` sets it, and with no mode it reports the current one. Neither mode changes approval rules or the tools you and workers have.
+The mode lives in the kernel's store, so it survives supervisor restarts. Each workspace has its own: a session bound to one sets and sees that workspace's mode and mandate, and an unbound session sets every workspace's. `set_mode` sets it, and with no mode it reports the current one. Neither mode changes approval rules or the tools you and workers have.
 
 ## "I'm going afk"
 

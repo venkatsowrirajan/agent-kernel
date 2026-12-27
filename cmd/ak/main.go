@@ -1554,6 +1554,7 @@ func mode(args []string) error {
 	fs := flag.NewFlagSet("mode", flag.ExitOnError)
 	note := fs.String("note", "", "with away: your whole mandate, stored verbatim")
 	expected := fs.String("expected-return", "", "with away: expected return in RFC 3339 (context only)")
+	workspace := fs.String("workspace", "", "set or report only this workspace's mode (default: every workspace)")
 	// The mode may come before or after -note.
 	var m string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -1567,14 +1568,15 @@ func mode(args []string) error {
 		args = fs.Args()
 	}
 	if len(args) > 0 || (m == "" && (*note != "" || *expected != "")) {
-		return errors.New("usage: ak mode [present|away|quiet] [-note TEXT] [-expected-return RFC3339]")
+		return errors.New("usage: ak mode [present|away|quiet] [-note TEXT] [-expected-return RFC3339] [-workspace W]")
 	}
 	s, err := openStore()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	text, err := (&captain.Service{S: s, Home: home()}).SetMode(m, *note, captain.AwayOptions{ExpectedReturn: *expected})
+	text, err := (&captain.Service{S: s, Home: home()}).SetMode(m, *note,
+		captain.AwayOptions{ExpectedReturn: *expected, Workspace: *workspace})
 	if err != nil {
 		return err
 	}

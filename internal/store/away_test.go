@@ -48,7 +48,7 @@ func TestAwayActionRequiresContextualQuote(t *testing.T) {
 					t.Errorf("missing return guidance: %v", err)
 				}
 			}
-			actions, err := AwayActions(s.DB, 0, 120)
+			actions, err := AwayActions(s.DB, 0, 0, 120)
 			if err != nil {
 				t.Fatal(err)
 			}

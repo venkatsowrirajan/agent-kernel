@@ -302,15 +302,29 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 );
 
--- The captain's presence: present (the default, no row), away or quiet. The
--- captain writes it directly; the supervisor only reads it, to hold routine
--- notifications. One row, so it survives supervisor restarts.
+-- The captain's presence in the default workspace: present (the default, no
+-- row), away or quiet. The captain writes it directly; the supervisor only
+-- reads it, to hold routine notifications. One row, so it survives supervisor
+-- restarts. workspace_presence holds the other workspaces'.
 CREATE TABLE IF NOT EXISTS presence (
   id           INTEGER PRIMARY KEY CHECK (id = 1),
   mode         TEXT    NOT NULL,
   since        INTEGER NOT NULL,
   audit_mark   INTEGER NOT NULL DEFAULT 0,  -- the newest audit id when the mode was set
   instructions TEXT    NOT NULL DEFAULT '', -- away mode: the user's own words, verbatim
+  away_id      INTEGER NOT NULL DEFAULT 0,
+  expected_return TEXT NOT NULL DEFAULT '',
+  session      TEXT NOT NULL DEFAULT ''
+);
+
+-- A named workspace's presence, with presence's columns. presence (id = 1)
+-- is default's, so a home with no workspaces reads as before.
+CREATE TABLE IF NOT EXISTS workspace_presence (
+  workspace_id INTEGER PRIMARY KEY,
+  mode         TEXT    NOT NULL,
+  since        INTEGER NOT NULL,
+  audit_mark   INTEGER NOT NULL DEFAULT 0,
+  instructions TEXT    NOT NULL DEFAULT '',
   away_id      INTEGER NOT NULL DEFAULT 0,
   expected_return TEXT NOT NULL DEFAULT '',
   session      TEXT NOT NULL DEFAULT ''

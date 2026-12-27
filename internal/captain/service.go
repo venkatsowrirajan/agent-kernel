@@ -374,6 +374,8 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 	if err != nil {
 		return "", err
 	}
+	// A redrive of an event with no lane acts under this session's mandate.
+	cmd.SessionWorkspace = c.sessionWorkspace()
 	ev, err := supervisor.Send(c.S, c.now(), kind, laneID, cmd)
 	if err != nil {
 		return "", err
@@ -481,7 +483,7 @@ func (c *Service) Lanes(all, detail bool, workspace string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString(note + "\n" + c.modeLine())
+	b.WriteString(note + "\n" + c.modeLine(sc.id))
 	closed, elsewhere := 0, 0
 	for _, v := range views {
 		switch {
@@ -853,7 +855,7 @@ func (c *Service) attention(note string, detail bool, sc scope) (string, error) 
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString(note + "\n" + c.modeLine())
+	b.WriteString(note + "\n" + c.modeLine(sc.id))
 	for _, it := range items {
 		c.writeItem(&b, it, false, detail)
 	}
@@ -1038,13 +1040,13 @@ func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, in
 	if err != nil || len(items) == 0 {
 		return items, next, err
 	}
-	p, err := store.GetPresence(c.S.DB)
+	modes, err := store.Presences(c.S.DB)
 	if err != nil {
 		return nil, cursor, err
 	}
 	out := items[:0]
 	for _, it := range items {
-		if !it.Held(p.Mode) {
+		if !it.Held(store.ModeIn(modes, it.Workspace())) {
 			out = append(out, it)
 		}
 	}
@@ -1054,16 +1056,19 @@ func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, in
 // FormatNew describes what a wait on workspace ws returned and what to do
 // next.
 func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Duration, detail bool, ws int64) (string, error) {
-	p, err := store.GetPresence(c.S.DB)
+	modes, err := store.Presences(c.S.DB)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString(c.modeLine())
+	b.WriteString(c.modeLine(ws))
+	away := false
 	for _, it := range items {
-		c.writeItem(&b, it, p.Mode == store.Away, detail)
+		itemAway := store.ModeIn(modes, it.Workspace()) == store.Away
+		away = away || itemAway
+		c.writeItem(&b, it, itemAway, detail)
 	}
-	if len(items) > 0 && p.Mode == store.Away {
+	if len(items) > 0 && away {
 		b.WriteString("\nnext: while away, act only where the mandate clearly covers an item, post nothing in chat, " +
 			"and wait again to keep watching.\n")
 		return b.String(), nil
@@ -1080,11 +1085,16 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	// A lane can wait on one of these (a queued lane behind a slot whose dead
 	// event holds it), so say so rather than only "wait again".
 	shown, silent, budgets := 0, 0, 0
+	held := ""
 	for _, it := range open {
+		mode := store.ModeIn(modes, it.Workspace())
+		if it.Pushed() && it.Held(mode) {
+			held = mode
+		}
 		switch {
-		case it.Pushed() && it.Held(p.Mode) && it.Memory != nil:
+		case it.Pushed() && it.Held(mode) && it.Memory != nil:
 			budgets++
-		case it.Pushed() && it.Held(p.Mode):
+		case it.Pushed() && it.Held(mode):
 			silent++
 		case it.Pushed():
 			shown++
@@ -1094,11 +1104,11 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 		fmt.Fprintf(&b, "%d earlier item(s) still need you; needs_attention lists them.\n", shown)
 	}
 	if silent > 0 {
-		fmt.Fprintf(&b, "%d silent worker(s) held back in %s mode; needs_attention and catch_up list them.\n", silent, p.Mode)
+		fmt.Fprintf(&b, "%d silent worker(s) held back in %s mode; needs_attention and catch_up list them.\n", silent, held)
 	}
 	if budgets > 0 {
 		fmt.Fprintf(&b, "%d memory scope(s) over budget held back in %s mode; needs_attention and catch_up list them.\n",
-			budgets, p.Mode)
+			budgets, held)
 	}
 	if busy > 0 {
 		fmt.Fprintf(&b, "next: %d lane(s) still queued, running or delivering; wait again to keep watching.\n", busy)

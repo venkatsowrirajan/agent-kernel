@@ -568,7 +568,11 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 	var id int64
 	var inserted bool
 	err := s.Tx(func(tx *sql.Tx) error {
-		p, err := store.GetPresence(tx)
+		ws, err := commandWorkspace(tx, laneID, c)
+		if err != nil {
+			return err
+		}
+		p, err := store.GetPresence(tx, ws)
 		if err != nil {
 			return err
 		}
@@ -594,12 +598,37 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 			case CmdRedrive:
 				action += fmt.Sprintf(" event %d", c.Event)
 			}
-			return store.RecordAwayAction(tx, now, store.AwayAction{Action: action, Mandate: c.Mandate,
+			return store.RecordAwayAction(tx, now, store.AwayAction{Workspace: ws, Action: action, Mandate: c.Mandate,
 				LaneID: laneID, EventID: id, Session: c.Session})
 		}
 		return nil
 	})
 	return id, inserted, err
+}
+
+// commandWorkspace is the workspace whose away mandate covers a command on
+// laneID: the lane's, a redriven event's lane's, else the sending session's.
+func commandWorkspace(q store.Q, laneID string, c Command) (int64, error) {
+	if laneID == "" && c.Event != 0 {
+		e, err := store.GetEvent(q, c.Event)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return 0, err
+		}
+		if e != nil {
+			laneID = e.LaneID
+		}
+	}
+	if laneID == "" {
+		return c.SessionWorkspace, nil
+	}
+	l, err := store.GetLane(q, laneID)
+	if errors.Is(err, store.ErrNotFound) {
+		return c.SessionWorkspace, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return l.WorkspaceID, nil
 }
 
 // HasWorktree reports whether l has a worktree. git can make one and still
