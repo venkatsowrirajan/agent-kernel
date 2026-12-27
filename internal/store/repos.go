@@ -26,9 +26,11 @@ type Repo struct {
 	// as, "" for gh's active one. Its own column, not in Config, so an ak
 	// from before accounts that rewrites Config can't drop it.
 	Account string
+	// WorkspaceID is the workspace the repo is homed in, 0 for default.
+	WorkspaceID int64
 }
 
-const repoCols = `name, path, origin, managed, delivery, base, config, created_at, account`
+const repoCols = `name, path, origin, managed, delivery, base, config, created_at, account, workspace_id`
 
 var repoNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -45,8 +47,8 @@ func InsertRepo(q Q, r *Repo) error {
 	if r.Config == "" {
 		r.Config = "{}"
 	}
-	res, err := q.Exec(`INSERT INTO repos (`+repoCols+`) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
-		r.Name, r.Path, r.Origin, r.Managed, r.Delivery, r.Base, r.Config, r.CreatedAt, r.Account)
+	res, err := q.Exec(`INSERT INTO repos (`+repoCols+`) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+		r.Name, r.Path, r.Origin, r.Managed, r.Delivery, r.Base, r.Config, r.CreatedAt, r.Account, r.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -58,7 +60,8 @@ func InsertRepo(q Q, r *Repo) error {
 
 func scanRepo(row interface{ Scan(...any) error }) (*Repo, error) {
 	var r Repo
-	err := row.Scan(&r.Name, &r.Path, &r.Origin, &r.Managed, &r.Delivery, &r.Base, &r.Config, &r.CreatedAt, &r.Account)
+	err := row.Scan(&r.Name, &r.Path, &r.Origin, &r.Managed, &r.Delivery, &r.Base, &r.Config, &r.CreatedAt, &r.Account,
+		&r.WorkspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -206,6 +209,12 @@ func ListRepos(q Q) ([]Repo, error) {
 		out = append(out, *r)
 	}
 	return out, rows.Err()
+}
+
+// SetRepoWorkspace homes the repo named name in workspace id.
+func SetRepoWorkspace(q Q, name string, id int64) error {
+	_, err := q.Exec(`UPDATE repos SET workspace_id = ? WHERE name = ?`, id, name)
+	return err
 }
 
 // UpdateRepo renames the repo named name and sets its delivery and base.

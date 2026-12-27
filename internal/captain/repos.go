@@ -23,10 +23,12 @@ const cloneTimeout = 10 * time.Minute
 
 // RepoAdd registers a repo: the user's checkout at Path, or a clone of
 // Origin the kernel makes. Delivery "any" clears an enforced delivery;
-// Account "none" clears the repo's GitHub account.
+// Account "none" clears the repo's GitHub account. Workspace homes the repo
+// in a named workspace, or default; with none, a checkout under a
+// workspace's dirs is homed there.
 type RepoAdd struct {
-	Name, Path, Origin, Delivery, Base, Account string
-	Harness, Model, ReasoningEffort             *string // nil keeps the default, empty clears it
+	Name, Path, Origin, Delivery, Base, Account, Workspace string
+	Harness, Model, ReasoningEffort                        *string // nil keeps the default, empty clears it
 }
 
 // ManagedDir is where the kernel clones a repo added by its origin.
@@ -105,6 +107,10 @@ func (c *Service) addCheckout(ctx context.Context, in RepoAdd) (string, error) {
 	}
 	var name, verb string
 	err = c.S.Tx(func(tx *sql.Tx) error {
+		ws, err := repoWorkspace(tx, in.Workspace, root, previous)
+		if err != nil {
+			return err
+		}
 		if aliasID != "" {
 			if err := store.ExpireRepoAliases(tx, memory.OriginKey(origin, root), aliasID); err != nil {
 				return err
@@ -127,6 +133,9 @@ func (c *Service) addCheckout(ctx context.Context, in RepoAdd) (string, error) {
 			if err := store.SetRepoOrigin(tx, name, origin); err != nil {
 				return err
 			}
+			if err := store.SetRepoWorkspace(tx, name, ws); err != nil {
+				return err
+			}
 			if renameID != "" {
 				if err := memory.Rekey(tx, memory.OriginKey(r.Origin, root), memory.OriginKey(origin, root), renameID); err != nil {
 					return err
@@ -143,7 +152,8 @@ func (c *Service) addCheckout(ctx context.Context, in RepoAdd) (string, error) {
 			}
 			verb = "registered"
 			if err := store.InsertRepo(tx, &store.Repo{Name: name, Path: root, Origin: origin,
-				Delivery: strings.TrimPrefix(in.Delivery, "any"), Base: in.Base, CreatedAt: c.now()}); err != nil {
+				Delivery: strings.TrimPrefix(in.Delivery, "any"), Base: in.Base, CreatedAt: c.now(),
+				WorkspaceID: ws}); err != nil {
 				return err
 			}
 		}
@@ -157,6 +167,31 @@ func (c *Service) addCheckout(ctx context.Context, in RepoAdd) (string, error) {
 		out += "\norigin changed; repo notes were not moved because GitHub did not verify both URLs as the same repository."
 	}
 	return out, err
+}
+
+// repoWorkspace is the workspace a repo at root is homed in: the one add_repo
+// names, else the named one it's in already, else the one whose dirs hold
+// root, else default.
+func repoWorkspace(q store.Q, name, root string, previous *store.Repo) (int64, error) {
+	switch {
+	case name == store.DefaultWorkspace:
+		return 0, nil
+	case name != "":
+		w, err := namedWorkspace(q, name)
+		if err != nil {
+			return 0, err
+		}
+		return w.ID, nil
+	case previous != nil && previous.WorkspaceID != 0:
+		return previous.WorkspaceID, nil
+	}
+	w, err := store.WorkspaceForDir(q, root)
+	if errors.Is(err, store.ErrNotFound) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	return w.ID, nil
 }
 
 func setRepoDefaults(q store.Q, root string, in RepoAdd) error {
@@ -271,7 +306,29 @@ func (c *Service) addClone(ctx context.Context, in RepoAdd) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	ws, err := repoWorkspace(c.S.DB, firstOf(in.Workspace, store.DefaultWorkspace), "", nil)
+	if err != nil {
+		return "", err
+	}
 	dir := ManagedDir(c.Home, name)
+	if ws != 0 {
+		w, err := store.GetWorkspace(c.S.DB, ws)
+		if err != nil {
+			return "", err
+		}
+		if len(w.Dirs) > 0 {
+			dir = filepath.Join(w.Dirs[0], name)
+		}
+	}
+	// The target may be the user's own dir, so an existing one is refused
+	// and nothing that was there before the clone is ever removed.
+	if _, err := os.Lstat(dir); err == nil {
+		return "", fmt.Errorf("not cloned: %s already exists. Register it with add_repo by its path if it's a "+
+			"checkout of %s, or give another name", dir, in.Origin)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	made := missingParents(dir)
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	gh := ""
@@ -279,6 +336,7 @@ func (c *Service) addClone(ctx context.Context, in RepoAdd) (string, error) {
 		gh = c.Setup.GH
 	}
 	if err := devlane.Clone(ctx, in.Origin, dir, gh, accountSetting(in.Account)); err != nil {
+		removeMade(made)
 		return "", fmt.Errorf("clone %s: %w", in.Origin, err)
 	}
 	// Registered by the path git reports, as lanes look their repo up by it,
@@ -305,17 +363,43 @@ func (c *Service) addClone(ctx context.Context, in RepoAdd) (string, error) {
 				}
 			}
 			if err := store.InsertRepo(tx, &store.Repo{Name: name, Path: root, Origin: origin, Managed: true,
-				Delivery: strings.TrimPrefix(in.Delivery, "any"), Base: in.Base, CreatedAt: c.now()}); err != nil {
+				Delivery: strings.TrimPrefix(in.Delivery, "any"), Base: in.Base, CreatedAt: c.now(),
+				WorkspaceID: ws}); err != nil {
 				return err
 			}
 			return setRepoDefaults(tx, root, in)
 		})
 	}
 	if err != nil {
+		// Clone made dir, so it holds only the clone.
 		os.RemoveAll(dir)
+		removeMade(made)
 		return "", err
 	}
 	return c.repoAdded(name, "cloned and registered")
+}
+
+// missingParents lists the ancestors of dir that don't exist yet, deepest
+// first: what a clone into dir creates besides dir.
+func missingParents(dir string) []string {
+	var out []string
+	for p := filepath.Dir(dir); p != filepath.Dir(p); p = filepath.Dir(p) {
+		if _, err := os.Lstat(p); err == nil {
+			break
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// removeMade removes the dirs missingParents listed, deepest first, while
+// they're empty, so a failed clone leaves none of them behind.
+func removeMade(dirs []string) {
+	for _, d := range dirs {
+		if os.Remove(d) != nil {
+			return
+		}
+	}
 }
 
 // repoNameFromURL is the last part of a git URL, without .git.
@@ -374,6 +458,13 @@ func (c *Service) writeRepo(b *strings.Builder, r *store.Repo) {
 		where += "; missing"
 	}
 	fmt.Fprintf(b, "%s  %s (%s)\n", r.Name, r.Path, where)
+	if r.WorkspaceID != 0 {
+		name := fmt.Sprint(r.WorkspaceID)
+		if w, err := store.GetWorkspace(c.S.DB, r.WorkspaceID); err == nil {
+			name = w.Name
+		}
+		fmt.Fprintf(b, "  workspace: %s\n", name)
+	}
 	if r.Origin != "" {
 		fmt.Fprintf(b, "  origin: %s\n", r.Origin)
 	}

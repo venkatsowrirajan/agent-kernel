@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -34,10 +35,32 @@ type Workspace struct {
 	// ArchivedAt and RemovedAt are 0 until it is archived or removed.
 	ArchivedAt int64
 	RemovedAt  int64
+	// Dirs are the user's checkout dirs for the workspace, absolute with
+	// symlinks resolved. A repo under one is homed here, and add_repo
+	// -origin clones go under the first. No two workspaces' dirs overlap.
+	Dirs []string
+	// Accounts maps a gh host, such as github.com, to the login the
+	// workspace's GitHub work runs as there.
+	Accounts map[string]string
+	Defaults WorkspaceDefaults
+	// MaxLive caps the workspace's live lanes under AK_MAX_LIVE; 0 is no
+	// cap of its own.
+	MaxLive int
+}
+
+// WorkspaceDefaults are a workspace's worker and reviewer defaults, between
+// a repo's and the environment's. Empty means not set.
+type WorkspaceDefaults struct {
+	Harness               string `json:"harness,omitempty"`
+	Model                 string `json:"model,omitempty"`
+	ReasoningEffort       string `json:"reasoning_effort,omitempty"`
+	ReviewHarness         string `json:"review_harness,omitempty"`
+	ReviewModel           string `json:"review_model,omitempty"`
+	ReviewReasoningEffort string `json:"review_reasoning_effort,omitempty"`
 }
 
 const workspaceCols = `id, name, root, adopted, scope, status, moving_to, move_token, repair, moved_from,
-	disk_bytes, disk_at, created_at, archived_at, removed_at`
+	disk_bytes, disk_at, created_at, archived_at, removed_at, dirs, accounts, defaults, max_live`
 
 // Dir is the workspace's root as an absolute path, for $AK_HOME at akHome.
 func (w *Workspace) Dir(akHome string) string {
@@ -76,9 +99,17 @@ func AddWorkspace(q Q, akHome string, w *Workspace) error {
 	if err != nil {
 		return err
 	}
+	if w.Dirs, err = CheckDirs(q, 0, w.Dirs); err != nil {
+		return err
+	}
+	dirs, accounts, defaults, err := workspaceConfig(w)
+	if err != nil {
+		return err
+	}
 	w.Root, w.Adopted, w.Status = root, adopted, "active"
-	res, err := q.Exec(`INSERT INTO workspaces (name, root, adopted, scope, status, created_at) VALUES (?,?,?,?,?,?)
-		ON CONFLICT DO NOTHING`, w.Name, w.Root, w.Adopted, w.Scope, w.Status, w.CreatedAt)
+	res, err := q.Exec(`INSERT INTO workspaces (name, root, adopted, scope, status, created_at, dirs, accounts, defaults,
+		max_live) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, w.Name, w.Root, w.Adopted, w.Scope, w.Status,
+		w.CreatedAt, dirs, accounts, defaults, w.MaxLive)
 	if err != nil {
 		return err
 	}
@@ -89,14 +120,139 @@ func AddWorkspace(q Q, akHome string, w *Workspace) error {
 	return err
 }
 
+// SetWorkspaceConfig saves w's scope, dirs, accounts, defaults and max_live,
+// checking its dirs against the other workspaces' first. Call it in a
+// transaction, so the checks hold when the row changes.
+func SetWorkspaceConfig(q Q, w *Workspace) error {
+	var err error
+	if w.Dirs, err = CheckDirs(q, w.ID, w.Dirs); err != nil {
+		return err
+	}
+	dirs, accounts, defaults, err := workspaceConfig(w)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(`UPDATE workspaces SET scope = ?, dirs = ?, accounts = ?, defaults = ?, max_live = ? WHERE id = ?`,
+		w.Scope, dirs, accounts, defaults, w.MaxLive, w.ID)
+	return err
+}
+
+// workspaceConfig is w's dirs, accounts and defaults as stored.
+func workspaceConfig(w *Workspace) (dirs, accounts, defaults string, err error) {
+	if w.MaxLive < 0 {
+		return "", "", "", fmt.Errorf("max_live %d: give 0 for no cap of the workspace's own, or a positive number", w.MaxLive)
+	}
+	d, err := json.Marshal(append([]string{}, w.Dirs...))
+	if err != nil {
+		return "", "", "", err
+	}
+	byHost := w.Accounts
+	if byHost == nil {
+		byHost = map[string]string{}
+	}
+	a, err := json.Marshal(byHost)
+	if err != nil {
+		return "", "", "", err
+	}
+	f, err := json.Marshal(w.Defaults)
+	return string(d), string(a), string(f), err
+}
+
 func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	var w Workspace
+	var dirs, accounts, defaults string
 	err := row.Scan(&w.ID, &w.Name, &w.Root, &w.Adopted, &w.Scope, &w.Status, &w.MovingTo, &w.MoveToken, &w.Repair,
-		&w.MovedFrom, &w.DiskBytes, &w.DiskAt, &w.CreatedAt, &w.ArchivedAt, &w.RemovedAt)
+		&w.MovedFrom, &w.DiskBytes, &w.DiskAt, &w.CreatedAt, &w.ArchivedAt, &w.RemovedAt, &dirs, &accounts, &defaults,
+		&w.MaxLive)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &w, err
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(dirs), &w.Dirs); err != nil {
+		return nil, fmt.Errorf("workspace %s dirs: %w", w.Name, err)
+	}
+	if err := json.Unmarshal([]byte(accounts), &w.Accounts); err != nil {
+		return nil, fmt.Errorf("workspace %s accounts: %w", w.Name, err)
+	}
+	if err := json.Unmarshal([]byte(defaults), &w.Defaults); err != nil {
+		return nil, fmt.Errorf("workspace %s defaults: %w", w.Name, err)
+	}
+	if len(w.Dirs) == 0 {
+		w.Dirs = nil
+	}
+	if len(w.Accounts) == 0 {
+		w.Accounts = nil
+	}
+	return &w, nil
+}
+
+// CheckDirs checks dirs as the checkout dirs of workspace id (0 for one not
+// added yet) and returns them as stored: absolute with symlinks resolved.
+// They must be absolute, and none may be inside another, or overlap a dir
+// of another workspace that isn't removed.
+func CheckDirs(q Q, id int64, dirs []string) ([]string, error) {
+	var out []string
+	for _, d := range dirs {
+		if !filepath.IsAbs(d) {
+			return nil, fmt.Errorf("workspace dir %s is not an absolute path", d)
+		}
+		real, err := resolvePath(d)
+		if err != nil {
+			return nil, fmt.Errorf("workspace dir %s is a broken symlink or can't be resolved (%v): pick a real directory",
+				d, err)
+		}
+		for _, o := range out {
+			if within(real, o) || within(o, real) {
+				return nil, fmt.Errorf("workspace dirs %s and %s overlap: give only the outer one", o, real)
+			}
+		}
+		out = append(out, real)
+	}
+	ws, err := ListWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range ws {
+		if w.ID == id || w.Status == "removed" {
+			continue
+		}
+		for _, o := range w.Dirs {
+			for _, d := range out {
+				if within(d, o) || within(o, d) {
+					return nil, fmt.Errorf("workspace dir %s overlaps %s, a dir of workspace %s: a checkout dir "+
+						"belongs to one workspace", d, o, w.Name)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// WorkspaceForDir returns the active workspace whose dirs hold
+// path, resolved through symlinks, or ErrNotFound. CheckDirs keeps that to
+// one.
+func WorkspaceForDir(q Q, path string) (*Workspace, error) {
+	real, err := resolvePath(path)
+	if err != nil {
+		real = filepath.Clean(path)
+	}
+	ws, err := ListWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ws {
+		if ws[i].Status != "active" {
+			continue
+		}
+		for _, d := range ws[i].Dirs {
+			if within(real, d) {
+				return &ws[i], nil
+			}
+		}
+	}
+	return nil, ErrNotFound
 }
 
 // GetWorkspace returns workspace id, removed or not, or ErrNotFound.

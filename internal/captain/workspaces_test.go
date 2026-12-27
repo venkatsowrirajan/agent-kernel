@@ -1,0 +1,135 @@
+package captain
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// Two workspaces add and list with their dirs and accounts, and dirs that
+// are relative or overlap are refused at add and set.
+func TestAddListWorkspaces(t *testing.T) {
+	c, s, home, _, _ := repoKit(t)
+	svc := &Service{S: s, Home: home}
+	tmp := filepath.Dir(home)
+	src, git := filepath.Join(tmp, "src"), filepath.Join(tmp, "git")
+	c.ok("list_workspaces", nil, "workspace default\n  every repo not homed", "no named workspaces")
+	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src},
+		"accounts": []string{"github.com=vsowrirajan_microsoft"}},
+		"added workspace mai", "root: "+filepath.Join(home, "workspaces", "mai"), "dirs: "+src,
+		"github accounts: github.com=vsowrirajan_microsoft", "lanes don't use them yet")
+	c.ok("add_workspace", map[string]any{"name": "oss", "dirs": []string{git},
+		"accounts": []string{"github.com=venkatsowrirajan"}}, "added workspace oss")
+	out := c.ok("list_workspaces", nil, "workspace mai", "dirs: "+src, "workspace oss", "dirs: "+git,
+		"github.com=venkatsowrirajan")
+	if strings.Contains(out, "no named") {
+		t.Fatalf("list says none:\n%s", out)
+	}
+	for _, in := range []map[string]any{
+		{"name": "x", "dirs": []string{filepath.Join(src, "deep")}},
+		{"name": "x", "dirs": []string{tmp}},
+		{"name": "x", "dirs": []string{"rel"}},
+		{"name": "x", "accounts": []string{"vsowrirajan"}},
+		{"name": "x", "accounts": []string{"github.com=bad login"}},
+		{"name": "default"},
+		{"name": "mai"},
+	} {
+		if out, isErr := c.call("add_workspace", in); !isErr {
+			t.Errorf("%v added: %s", in, out)
+		}
+	}
+	c.ok("list_workspaces", nil)
+	if out, isErr := c.call("show_workspace", map[string]any{"name": "x"}); !isErr ||
+		!strings.Contains(out, "workspace x doesn't exist") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "oss", Dirs: []string{src}}); err == nil ||
+		!strings.Contains(err.Error(), "a dir of workspace mai") {
+		t.Fatalf("set overlapping: %v", err)
+	}
+	maxLive, model := 2, "m"
+	out, err := svc.SetWorkspace(WorkspaceChange{Name: "oss", Accounts: []string{"github.com=none", "ghe.io=octo"},
+		MaxLive: &maxLive, Model: &model})
+	if err != nil || !strings.Contains(out, "github accounts: ghe.io=octo\n") || !strings.Contains(out, "model: m") ||
+		!strings.Contains(out, "max live lanes: 2") || !strings.Contains(out, "dirs: "+git) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// A checkout under a workspace's dirs is homed there, list_repos names the
+// workspace, and an explicit workspace wins.
+func TestRepoHomedByDirs(t *testing.T) {
+	c, s, _, _, repo := repoKit(t)
+	c.ok("add_repo", map[string]any{"path": repo}, "registered repo app.")
+	if out := c.ok("list_repos", nil); strings.Contains(out, "workspace") {
+		t.Fatalf("no workspace, yet:\n%s", out)
+	}
+	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{filepath.Dir(repo)}})
+	c.ok("add_workspace", map[string]any{"name": "oss"})
+	// Registering it again homes it by its path.
+	c.ok("add_repo", map[string]any{"path": repo}, "updated repo app.", "  workspace: mai\n")
+	c.ok("list_repos", nil, "app  "+repo+" (your checkout)\n  workspace: mai\n")
+	c.ok("show_workspace", map[string]any{"name": "mai"}, "repos: app")
+	c.ok("add_repo", map[string]any{"path": repo, "workspace": "oss"}, "workspace: oss")
+	// It stays in the workspace it was put in.
+	c.ok("add_repo", map[string]any{"path": repo}, "workspace: oss")
+	if out, isErr := c.call("add_repo", map[string]any{"path": repo, "workspace": "nope"}); !isErr ||
+		!strings.Contains(out, "workspace nope doesn't exist") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	c.ok("add_repo", map[string]any{"path": repo, "workspace": "default"})
+	if r, err := store.GetRepo(s.DB, "app"); err != nil || r.WorkspaceID != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+// An origin clone into a workspace goes under its first dir, one with no
+// workspace under AK_HOME/repos, and an existing target is refused and left
+// as it was.
+func TestCloneIntoWorkspace(t *testing.T) {
+	c, s, home, origin, _ := repoKit(t)
+	src := filepath.Join(filepath.Dir(home), "src")
+	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src, filepath.Join(filepath.Dir(home), "w")}})
+
+	c.ok("add_repo", map[string]any{"origin": origin, "workspace": "mai"}, "cloned and registered repo web.",
+		"web  "+filepath.Join(src, "web")+" (a clone the kernel made)\n  workspace: mai\n")
+	if _, err := os.Stat(filepath.Join(src, "web", ".git")); err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.GetRepo(s.DB, "web")
+	if err != nil || !r.Managed || r.WorkspaceID == 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	c.ok("list_repos", nil, "web  "+filepath.Join(src, "web"))
+
+	c.ok("add_repo", map[string]any{"origin": origin + "/", "name": "plain"}, "plain  "+ManagedDir(home, "plain"))
+
+	// The user's own dir at the target survives a refused clone.
+	mine := filepath.Join(src, "mine")
+	os.MkdirAll(mine, 0o700)
+	os.WriteFile(filepath.Join(mine, "keep"), []byte("x"), 0o600)
+	if out, isErr := c.call("add_repo", map[string]any{"origin": origin + ".git", "name": "mine", "workspace": "mai"}); !isErr ||
+		!strings.Contains(out, "not cloned: "+mine+" already exists") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(mine, "keep")); err != nil || string(b) != "x" {
+		t.Fatalf("existing dir touched: %q %v", b, err)
+	}
+
+	// A clone that fails leaves no dir it made behind.
+	deep := filepath.Join(filepath.Dir(home), "deep", "er")
+	c.ok("add_workspace", map[string]any{"name": "oss", "dirs": []string{deep}})
+	if out, isErr := c.call("add_repo", map[string]any{"origin": filepath.Join(filepath.Dir(home), "missing.git"),
+		"workspace": "oss"}); !isErr || !strings.Contains(out, "clone") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(home), "deep")); !os.IsNotExist(err) {
+		t.Fatalf("failed clone left its dirs: %v", err)
+	}
+	if _, err := store.GetRepo(s.DB, "missing"); err == nil {
+		t.Fatal("failed clone registered")
+	}
+}

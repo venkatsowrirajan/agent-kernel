@@ -3,11 +3,12 @@
 The kernel keeps a registry of the repos its lanes run on, in the `repos` table of `$AK_HOME/ak.db`. Each entry has:
 
 - **name**: a short name, such as `app`. Letters, digits, `.`, `_` and `-`, starting with a letter or digit, and never a slash, so it can't be confused with a path.
-- **path**: the top level of the checkout lanes branch from: your own checkout, or a clone the kernel made in `$AK_HOME/repos/<name>`.
+- **path**: the top level of the checkout lanes branch from: your own checkout, or a clone the kernel made in `$AK_HOME/repos/<name>` (or, for a repo in a [workspace](workspaces.md), its first dir).
 - **origin**: the checkout's `origin` remote.
 - **delivery**: if set, the only delivery the repo's dev lanes may use, and their default.
 - **base**: the default base branch for its lanes; empty means origin's default branch.
 - **account**: a `gh` login the kernel's own GitHub work for the repo runs as; empty means gh's active account. See [GitHub account](#github-account).
+- **workspace**: the [workspace](workspaces.md) the repo is homed in. A repo under a workspace's dirs is homed there when it's registered.
 - **checks**: the check, review and judge settings `repo_checks` and `ak checks` save ([checks and review](checks-and-review.md)).
 
 ## Adding, listing and removing
@@ -15,7 +16,7 @@ The kernel keeps a registry of the repos its lanes run on, in the `repos` table 
 `add_repo` (`ak repo add`) registers a repo one of two ways:
 
 - `path`: your own checkout. The kernel only branches lane worktrees from it, as it does for any submit.
-- `origin`: a git URL. The kernel clones it into `$AK_HOME/repos/<name>` and owns that clone. Lanes still fetch origin before they branch, so the clone doesn't go stale.
+- `origin`: a git URL. The kernel clones it into `$AK_HOME/repos/<name>`, or with `workspace` into that workspace's first dir, and owns that clone. A target dir that already exists is refused. Lanes still fetch origin before they branch, so the clone doesn't go stale.
 
 `name` defaults to the checkout's directory or the URL's last part (`app`, then `app-2` if that's taken). `delivery` takes `pr`, `push`, `local` or `no-mistakes`; `any` stops enforcing one. `account` takes a gh login, an Enterprise Managed User's (`mona_octo`) included; `none` goes back to gh's active account. Calling `add_repo` again with a registered path changes its name, delivery, base or account and keeps its checks.
 
