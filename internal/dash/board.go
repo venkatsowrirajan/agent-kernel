@@ -31,7 +31,7 @@ const (
 // boardCols are the columns in reading order, which is the phone's: what
 // needs you comes first. Wider screens wrap them into a grid in the same
 // order. Each has a tone, an icon and a line for when it's empty.
-var boardCols = []struct{ Key, Name, Tone, Icon, Empty string }{
+var boardCols = []boardCol{
 	{ColBlocked, "Blocked on you", "red", "alert", "Nothing waits on you. Nice."},
 	{ColRunning, "Running", "blue", "play", "No lane is running right now."},
 	{ColChecks, "Checks", "teal", "shield", "Nothing in checks right now."},
@@ -45,6 +45,9 @@ var boardCols = []struct{ Key, Name, Tone, Icon, Empty string }{
 // MergedShown is how many merged lanes the Merged column keeps, newest
 // first. Older ones go to the folded list.
 const MergedShown = 20
+
+// boardCol is one board column's fixed facts.
+type boardCol struct{ Key, Name, Tone, Icon, Empty string }
 
 // LandedWindow is how long after a merged lane closes the board's Landed
 // note names it.
@@ -69,8 +72,8 @@ type Landed struct {
 
 // Column is one stage of the board.
 type Column struct {
-	Key, Name, Tone, Icon, Empty string
-	Cards                        []LaneCard
+	boardCol
+	Cards []LaneCard
 }
 
 // Hello is the line under the title: how many lanes the board shows, how
@@ -139,9 +142,9 @@ func (c LaneCard) Idle() bool {
 // a failed PR read.
 func (c LaneCard) Warn() bool { return c.Idle() || c.PR != nil && c.PR.Failed }
 
-// colOf is the card's column, nil in the folded list.
+// colOf is the card's column, -1 in the folded list.
 func (c LaneCard) colOf() int {
-	return slices.IndexFunc(boardCols, func(col struct{ Key, Name, Tone, Icon, Empty string }) bool { return col.Key == c.Col })
+	return slices.IndexFunc(boardCols, func(col boardCol) bool { return col.Key == c.Col })
 }
 
 // Tone is the card's colour: its column's, amber when it warns, and green
@@ -404,7 +407,7 @@ func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
 	b := Board{Repo: repo, Agent: agent}
 	cols := map[string]*Column{}
 	for _, c := range boardCols {
-		b.Columns = append(b.Columns, Column{Key: c.Key, Name: c.Name, Tone: c.Tone, Icon: c.Icon, Empty: c.Empty})
+		b.Columns = append(b.Columns, Column{boardCol: c})
 	}
 	for i := range b.Columns {
 		cols[b.Columns[i].Key] = &b.Columns[i]
