@@ -148,18 +148,11 @@ func parsePages() (map[string]*template.Template, error) {
 }
 
 var funcs = template.FuncMap{
-	"segs": segs,
-	"who":  whoLabel,
-	"inc":  func(i int) int { return i + 1 },
-	"ago":  ago,
-	"vis":  visible,
-	"bar": func(name string, b Bar, conf bool) any {
-		return struct {
-			Name string
-			Bar  Bar
-			Conf bool
-		}{name, b, conf}
-	},
+	"who":      whoLabel,
+	"inc":      func(i int) int { return i + 1 },
+	"ago":      ago,
+	"vis":      visible,
+	"sentence": sentence,
 }
 
 // visible shows control characters in quoted text as their Unicode

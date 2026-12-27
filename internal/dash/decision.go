@@ -856,3 +856,29 @@ func (b *builder) judged(laneID, class, occurrence string) (judged, error) {
 	vs, err := store.Verdicts(b.q, laneID)
 	return judgedOf(vs, class, occurrence), err
 }
+
+// Hello is the line under the Decisions title: what needs you first.
+func (s *Snapshot) Hello() string {
+	c := s.Counts()
+	switch {
+	case c.Blocking == 1 && c.Rest == 0:
+		return "One card holds a lane up. Clear it and you're done."
+	case c.Blocking == 1:
+		return "One card holds a lane up. Clear it and the rest can wait."
+	case c.Blocking > 1 && c.Rest == 0:
+		return fmt.Sprintf("%s cards hold a lane up. Clear those and you're done.", count(c.Blocking))
+	case c.Blocking > 1:
+		return fmt.Sprintf("%s cards hold a lane up. Clear those and the rest can wait.", count(c.Blocking))
+	case c.Rest == 1:
+		return "Nothing holds a lane up. One card waits for when you have a moment."
+	}
+	return fmt.Sprintf("Nothing holds a lane up. %s cards wait for when you have a moment.", count(c.Rest))
+}
+
+// count spells out a number up to nine, as a sentence opens with it.
+func count(n int) string {
+	if n >= 2 && n <= 9 {
+		return []string{"Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"}[n-2]
+	}
+	return fmt.Sprint(n)
+}

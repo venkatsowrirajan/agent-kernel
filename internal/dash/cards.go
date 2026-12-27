@@ -5,17 +5,21 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// Group is one of the Decisions page's three groups of cards.
+// Group is one of the Decisions page's three groups of cards. Tone and
+// Icon colour and mark its heading and its pill, and Pill is what the pill
+// says after the count.
 type Group struct {
-	ID, Name, Blurb string
-	Blocking        bool
-	Cards           []Card
+	ID, Name, Tone, Icon, Pill string
+	Blocking                   bool
+	Cards                      []Card
 }
 
 // Card is a Decision with what its card shows of the lane and event.
@@ -28,11 +32,10 @@ type Card struct {
 	now       int64
 }
 
-var groupNames = []struct{ id, name, blurb string }{
-	{GroupBlocking, "Blocking a lane", "A lane waits on each of these. Longest blocked first."},
-	{GroupReady, "Ready for you (PRs)", "No lane waits on these, but each is yours to do. Longest waiting first."},
-	{GroupHousekeeping, "Housekeeping",
-		"Failed lanes, dead events no lane waits on, notes and findings. No live lane waits on them, so none of them is red."},
+var groupNames = []struct{ id, name, tone, icon, pill string }{
+	{GroupBlocking, "Needs you now", "red", "alert", "need you now"},
+	{GroupReady, "Ready for you", "green", "pr", "ready for you"},
+	{GroupHousekeeping, "Tidy-up", "grey", "inbox", "to tidy up"},
 }
 
 // Groups are the snapshot's cards by group, in the page's order. A group
@@ -51,7 +54,7 @@ func (s *Snapshot) Groups() []Group {
 	var out []Group
 	n := 0
 	for _, g := range groupNames {
-		grp := Group{ID: g.id, Name: g.name, Blurb: g.blurb, Blocking: g.id == GroupBlocking}
+		grp := Group{ID: g.id, Name: g.name, Tone: g.tone, Icon: g.icon, Pill: g.pill, Blocking: g.id == GroupBlocking}
 		for _, d := range s.Decisions {
 			if d.Group != g.id {
 				continue
@@ -166,6 +169,119 @@ func (c Card) AgeWord() string {
 // KeepsWorking is a grey dead event on a lane that doesn't wait on it.
 func (c Card) KeepsWorking() bool {
 	return c.Kind == supervisor.AttnDead && c.Group != GroupBlocking && c.L != nil && working(c.L.State)
+}
+
+// Tone colours the card's icon tile and chip. Red means only that the card
+// blocks a lane, and amber a PR read that's stale or failing on a card about
+// the PR. A worker's note or finding is purple, anything else ready for you
+// green, and the rest of Tidy-up grey.
+func (c Card) Tone() string {
+	switch {
+	case c.Group == GroupBlocking:
+		return "red"
+	case c.staleRead():
+		return "amber"
+	case c.Kind == KindMemory || c.Kind == KindSideFinding:
+		return "purple"
+	case c.Group == GroupReady:
+		return "green"
+	}
+	return "grey"
+}
+
+// icons are the sprite icon for each kind of card. A kind not here gets
+// "alert".
+var icons = map[string]string{
+	supervisor.AttnQuestion: "help", supervisor.AttnDead: "bolt", supervisor.AttnMergeReady: "merge",
+	supervisor.AttnReview: "eye", supervisor.AttnFailed: "x", KindMemory: "note", KindSideFinding: "note",
+	supervisor.AttnMemory: "note", supervisor.AttnReport: "note", supervisor.AttnJudge: "shield",
+	supervisor.AttnUnread: "chat", supervisor.AttnBlocked: "pause", supervisor.AttnStale: "clock",
+	supervisor.AttnSilent: "clock", supervisor.AttnFollow: "pr", "pr_reminder": "pr", "pr_replies": "pr",
+	supervisor.AttnBaseRed: "pr", supervisor.AttnMerged: "merge", supervisor.AttnPRClosed: "pr",
+	supervisor.AttnPRNotFound: "pr", supervisor.AttnCleanupRefused: "alert",
+}
+
+// Icon is the sprite icon on the card's tile, by kind.
+func (c Card) Icon() string {
+	if i, ok := icons[c.Kind]; ok {
+		return i
+	}
+	return "alert"
+}
+
+// staleRead is a stale or failing PR read on a card about the PR, one that
+// blocks nothing and isn't about a dead event. Every fact on such a card
+// rests on the read, so its tone and chip say so.
+func (c Card) staleRead() bool {
+	return c.Group != GroupBlocking && c.Kind != supervisor.AttnDead && c.ReadLine().Stale
+}
+
+// Chip is the face's status chip: what the card waits on, in a few words.
+func (c Card) Chip() string {
+	if c.staleRead() {
+		if c.Read.Failures > 0 {
+			return "PR read failing"
+		}
+		return "PR read stale"
+	}
+	switch c.Kind {
+	case supervisor.AttnQuestion:
+		return "Needs your answer"
+	case supervisor.AttnDead:
+		switch {
+		case c.Group == GroupBlocking:
+			return "Stuck on you"
+		case c.KeepsWorking():
+			return "Lane keeps working"
+		}
+		return "Dead event"
+	case supervisor.AttnMergeReady:
+		if c.recommends() {
+			return "Ready to merge"
+		}
+		return "PR green"
+	case KindMemory:
+		return "New note"
+	case supervisor.AttnFailed:
+		return "Failed"
+	}
+	if c.Group == GroupBlocking {
+		return "Stuck on you"
+	}
+	return c.KindName()
+}
+
+// Status is the face's status line before the age: the kind and what the
+// age counts.
+func (c Card) Status() string {
+	if w := c.AgeWord(); w != "" {
+		return c.KindName() + " · " + w
+	}
+	return c.KindName() + " ·"
+}
+
+// Words is a bar as a sentence for the open card: "Medium. The answer
+// steers the worker's next run." A merge card's neutral risk is its reason
+// alone.
+func (b Bar) Words() string {
+	why := sentence(b.Why)
+	if b.Level == Neutral {
+		return why
+	}
+	return sentence(b.Level) + " " + why
+}
+
+// sentence capitalises s and ends it with a full stop.
+func sentence(s string) string {
+	if s == "" {
+		return s
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	s = string(unicode.ToUpper(r)) + s[n:]
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
 }
 
 // Title is the card's heading: the lane's title, or what the card is about.
@@ -308,18 +424,6 @@ func ago(now, at int64) string {
 		return fmt.Sprintf("%dh", s/3600)
 	}
 	return fmt.Sprintf("%dd", s/86400)
-}
-
-// segs is a bar's segment class.
-func segs(b Bar, confidence bool) string {
-	cls := map[string]string{Low: "lo", Medium: "md", High: "hi"}[b.Level]
-	switch {
-	case cls == "":
-		return "unk"
-	case confidence:
-		return "c-" + cls
-	}
-	return cls
 }
 
 // whoLabel labels a quote by who wrote it.

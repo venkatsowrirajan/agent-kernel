@@ -61,6 +61,4 @@
 {{define "foot"}}{{template "footer"}}
 <aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>{{end}}
 
-{{define "bar"}}<span class="bar"><span class="lbl">{{.Name}}</span><span class="seg {{segs .Bar .Conf}}"><i></i><i></i><i></i></span><b>{{.Bar.Level}}</b> {{.Bar.Why}}</span>{{end}}
-
 {{define "quote"}}{{if .Kernel}}<p class="lead">{{.Kernel}}</p>{{end}}{{if .Quote}}<blockquote class="untrusted" data-who="{{who .Who}}">{{vis .Quote}}</blockquote>{{end}}{{end}}

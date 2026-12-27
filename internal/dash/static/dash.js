@@ -14,9 +14,12 @@
 // reconnecting after 5 seconds with no ping, offline after 30, with the
 // dark banner. Ages tick from the timestamps the server rendered.
 //
-// On Decisions it folds the cards. The page arrives with every card open
-// and every toggle hidden, so with scripts off nothing is folded and no
-// button shows that does nothing.
+// On Decisions each card is an <article class="card"> whose <details>
+// folds it, so cards open and close with scripts off. The script adds what
+// <details> can't do alone: it opens the card an anchor names, shows
+// Expand all and Collapse all, which ship hidden, folds the other cards when
+// you open one on a phone, and keeps the cards you opened open across a
+// refetch.
 (function () {
   "use strict";
   var body = document.body;
@@ -55,95 +58,73 @@
     $("announce").textContent = text;
   }
 
-  // ---- Folding (Decisions) ----
+  // ---- Cards (Decisions) ----
   var phone = window.matchMedia("(max-width:860px)");
-  function cards() { return Array.prototype.slice.call(document.querySelectorAll("article.dc")); }
-  function tog(card) { return card.querySelector("button.tog"); }
-  function set(btn, open) {
-    if (!btn) return;
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
-    var c = $(btn.getAttribute("aria-controls"));
-    if (c) c.hidden = !open;
-  }
+  function folds() { return Array.prototype.slice.call(document.querySelectorAll("main.deck article.card > details")); }
+  // userOpens marks a folded card that you're opening, by its summary or
+  // an anchor. Only those fold the others on a phone. An open the server
+  // rendered, Expand all or a refetch putting a card back folds nothing.
+  function userOpens(d) { if (!d.open) d.dataset.user = "1"; }
   // On a phone, opening one card folds the others. Folding the cards above
   // moves this one, so the page scrolls back by the same amount and the
   // opened card stays on screen. Near the end of the page it can still move.
-  function openCard(card) {
-    if (phone.matches) {
-      var top = card.getBoundingClientRect().top;
-      cards().forEach(function (c) { if (c !== card) set(tog(c), false); });
-      window.scrollBy(0, card.getBoundingClientRect().top - top);
-    }
-    set(tog(card), true);
-    var g = card.closest(".group");
-    if (g) set(g.querySelector("button.gtog"), true);
-  }
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d.matches || !d.matches("main.deck article.card > details")) return;
+    var mine = d.dataset.user;
+    delete d.dataset.user;
+    if (!mine || !d.open || !phone.matches) return;
+    var top = d.getBoundingClientRect().top;
+    folds().forEach(function (o) { if (o !== d) o.open = false; });
+    window.scrollBy(0, d.getBoundingClientRect().top - top);
+  }, true);
   function cardFor(href) {
     var id;
     try { id = decodeURIComponent(href.replace(/^#/, "")); } catch (e) { return null; }
     var c = id && $(id);
-    return c && c.matches("article.dc") ? c : null;
+    return c && c.matches("article.card") ? c : null;
   }
-  function show(card) { openCard(card); card.scrollIntoView(); }
+  function show(card) {
+    var d = card.querySelector(":scope > details");
+    if (d) { userOpens(d); d.open = true; }
+    card.scrollIntoView();
+  }
 
-  // setupFolds moves each heading's text into its toggle and folds the
-  // cards. was holds the fold state from before a refetch, so a swap keeps
-  // what the user opened. A card that's new follows data-start-open.
-  function setupFolds(was) {
-    document.querySelectorAll("button.tog,button.gtog").forEach(function (b) {
-      var h = b.parentNode;
-      while (h.firstChild !== b) b.appendChild(h.firstChild);
-      b.hidden = false;
-    });
-    document.querySelectorAll(".toolbar .fold").forEach(function (f) { f.hidden = !cards().length; });
-    cards().forEach(function (c) {
-      var open = was && c.id in was.cards ? was.cards[c.id] : c.hasAttribute("data-start-open");
-      set(tog(c), open);
-    });
+  // setupCards shows Expand all and Collapse all when there are cards, and
+  // puts back what was open before a refetch. A card that's new keeps the
+  // server's open, which only a lone blocking card has.
+  function setupCards(was) {
+    var ds = folds();
+    document.querySelectorAll("main.deck .head .aside").forEach(function (a) { a.hidden = !ds.length; });
     if (was) {
-      document.querySelectorAll("button.gtog").forEach(function (b) {
-        if (b.getAttribute("aria-controls") in was.groups) set(b, was.groups[b.getAttribute("aria-controls")]);
-      });
-    } else {
-      var c = cardFor(location.hash);
-      if (c) show(c);
+      ds.forEach(function (d) { if (d.parentNode.id in was) d.open = was[d.parentNode.id]; });
+      return;
     }
+    var c = cardFor(location.hash);
+    if (c) show(c);
   }
-  function foldState() {
-    var s = { cards: {}, groups: {} };
-    cards().forEach(function (c) { s.cards[c.id] = tog(c).getAttribute("aria-expanded") === "true"; });
-    document.querySelectorAll("button.gtog").forEach(function (b) {
-      s.groups[b.getAttribute("aria-controls")] = b.getAttribute("aria-expanded") === "true";
-    });
+  function openCards() {
+    var s = {};
+    folds().forEach(function (d) { s[d.parentNode.id] = d.open; });
     return s;
   }
 
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("button.tog");
-    if (t) {
-      if (t.getAttribute("aria-expanded") === "true") set(t, false); else openCard(t.closest("article.dc"));
-      return;
-    }
-    var g = e.target.closest("button.gtog");
-    if (g) { set(g, g.getAttribute("aria-expanded") !== "true"); return; }
     var all = e.target.closest("button[data-all]");
     if (all) {
       var open = all.getAttribute("data-all") === "open";
-      cards().forEach(function (c) { set(tog(c), open); });
-      if (open) document.querySelectorAll("button.gtog").forEach(function (b) { set(b, true); });
+      folds().forEach(function (d) { d.open = open; });
       return;
     }
+    var sum = e.target.closest("main.deck article.card > details > summary");
+    if (sum) { userOpens(sum.parentNode); return; }
     // An in-page link to a card opens it, even when the address already names it.
     var a = e.target.closest('a[href^="#"]');
     var target = a && cardFor(a.getAttribute("href"));
     if (target) {
       if (location.hash === a.getAttribute("href")) e.preventDefault();
       show(target);
-      return;
     }
-    // A click on the summary's background, away from its links and buttons, toggles the card.
-    var sum = e.target.closest(".dc .sum");
-    if (sum && !e.target.closest("a,button,input,label,textarea")) tog(sum.closest("article.dc")).click();
   });
   window.addEventListener("hashchange", function () {
     var c = cardFor(location.hash);
@@ -190,7 +171,7 @@
       return r.text();
     }).then(function (html) {
       var doc = new DOMParser().parseFromString(html, "text/html");
-      var was = foldState();
+      var was = openCards();
       doc.querySelectorAll("[data-live][id]").forEach(function (fresh) {
         var old = $(fresh.id);
         if (!old) return;
@@ -202,7 +183,7 @@
       skew = now() - Number(doc.body.dataset.now || now());
       applied = now();
       $("stream").querySelector(".age").dataset.at = doc.body.dataset.now;
-      setupFolds(was);
+      setupCards(was);
       document.dispatchEvent(new Event("ak:swapped")); // a tab's own script redraws its state
       $("stale").hidden = true;
       delay = 1000;
@@ -305,8 +286,8 @@
     }
   });
 
-  headerPad(); // before setupFolds, so an anchored card lands below the sticky header
-  setupFolds(null);
+  headerPad(); // before setupCards, so an anchored card lands below the sticky header
+  setupCards(null);
   tickAges();
   status();
   setInterval(function () { tickAges(); status(); }, 1000);
