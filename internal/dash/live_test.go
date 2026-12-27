@@ -152,7 +152,7 @@ func TestTabs(t *testing.T) {
 		if strings.Count(body, `aria-current="page"`) != 1 {
 			t.Errorf("%s marks more than one tab", tab.Path)
 		}
-		for _, want := range []string{`name="viewport"`, `href="/static/dash.css"`, "No button here does",
+		for _, want := range []string{`name="viewport"`, `href="/static/dash.css"`, "Workers run unsandboxed",
 			`id="main" data-live`, "No supervisor runs"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", tab.Path, want)
