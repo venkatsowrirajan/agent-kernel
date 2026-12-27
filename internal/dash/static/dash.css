@@ -265,7 +265,7 @@ body.has-rail { padding-right: 64px; }
   .captain span:last-child { writing-mode: horizontal-tb; letter-spacing: 0; }
 }
 @media (max-width: 360px) {
-  /* Five tabs and the Decisions counts fit 320 px. */
-  .tabs a { padding: 0 2px; gap: 3px; font-size: 13px; }
+  /* Five tabs and the Decisions counts fit 320 px, in the fallback font too. */
+  .tabs a { padding: 0 2px; gap: 3px; font-size: 12px; }
   .count { min-width: 16px; padding: 0 4px; }
 }
