@@ -87,8 +87,11 @@ func Format(b *Report) string {
 				state = "ended without landing"
 			}
 			repo := ""
+			if todo.Workspace != "" {
+				repo = " workspace " + todo.Workspace
+			}
 			if todo.Repo != "" {
-				repo = " " + todo.Repo
+				repo += " " + todo.Repo
 			}
 			fmt.Fprintf(&out, "  #%d [%s]%s: %s (created %s)\n", todo.ID, state,
 				repo, oneLine(todo.Text), time.Unix(todo.CreatedAt, 0).UTC().Format(time.RFC3339))

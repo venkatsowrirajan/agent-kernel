@@ -314,11 +314,11 @@ func TestSnapshotUnregisteredCheckoutTodos(t *testing.T) {
 		Repo: "/src/app", OriginURL: "git@github.com:o/app.git", Title: "App work"}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := store.AddTodo(s.DB, "App follow-up", "github.com/o/app", "", 1)
+	id, err := store.AddTodo(s.DB, "App follow-up", "github.com/o/app", "", 0, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AddTodo(s.DB, "Other work", "github.com/o/other", "", 1); err != nil {
+	if _, err := store.AddTodo(s.DB, "Other work", "github.com/o/other", "", 0, 1); err != nil {
 		t.Fatal(err)
 	}
 	for _, repo := range []string{"/src/app", "github.com/o/app"} {
@@ -335,13 +335,45 @@ func TestSnapshotUnregisteredCheckoutTodos(t *testing.T) {
 	}
 }
 
+// Workspace keeps only that workspace's todos.
+func TestSnapshotTodoWorkspace(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	oss := &store.Workspace{Name: "oss"}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), oss); err != nil {
+		t.Fatal(err)
+	}
+	for _, ws := range []int64{0, oss.ID} {
+		if _, err := store.AddTodo(s.DB, "work", "", "", ws, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		ws   *int64
+		want int
+	}{{nil, 2}, {&oss.ID, 1}} {
+		b, err := Snapshot(s, Options{Now: clock, Workspace: tt.ws})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Todos) != tt.want || tt.ws != nil && b.Todos[0].Workspace != "oss" {
+			t.Errorf("workspace %v: todos %+v", tt.ws, b.Todos)
+		}
+	}
+}
+
 func TestFormatTodoRepoLabel(t *testing.T) {
 	out := Format(&Report{Todos: []store.Todo{
 		{ID: 1, Text: "Cross-repo work", Ready: true},
 		{ID: 2, Text: "App work", Repo: "github.com/o/app"},
+		{ID: 3, Text: "Oss work", Repo: "github.com/o/oss", Workspace: "oss"},
 	}})
 	if !strings.Contains(out, "#1 [ready]: Cross-repo work") ||
-		!strings.Contains(out, "#2 [waiting] github.com/o/app: App work") {
+		!strings.Contains(out, "#2 [waiting] github.com/o/app: App work") ||
+		!strings.Contains(out, "#3 [waiting] workspace oss github.com/o/oss: Oss work") {
 		t.Fatalf("todo repo label:\n%s", out)
 	}
 }

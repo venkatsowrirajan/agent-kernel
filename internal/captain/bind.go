@@ -233,6 +233,14 @@ func (c *Service) sessionWorkspace() int64 {
 }
 
 // boundName is the bound workspace's name, "" for an unbound session.
+// boundID is the bound workspace's id, 0 (default) when unbound.
+func (c *Service) boundID() int64 {
+	if w := c.Bound().Workspace; w != nil {
+		return w.ID
+	}
+	return 0
+}
+
 func (c *Service) boundName() string {
 	if w := c.Bound().Workspace; w != nil {
 		return w.Name

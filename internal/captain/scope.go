@@ -54,3 +54,35 @@ func (c *Service) ScopeID(workspace string) (int64, error) {
 	sc, err := c.scope(workspace)
 	return sc.id, err
 }
+
+// actsIn refuses a change to what, which is in workspace ws, from a session
+// bound to another workspace. A bound captain reads across workspaces but
+// acts only in its own. cmd is the ak command line that makes the change
+// from a terminal, which is never refused.
+func (c *Service) actsIn(ws int64, what, cmd string) error {
+	bound := c.Bound().Workspace
+	if bound == nil || bound.ID == ws {
+		return nil
+	}
+	name := store.DefaultWorkspace
+	if ws != 0 {
+		w, err := store.GetWorkspace(c.S.DB, ws)
+		if err != nil {
+			return err
+		}
+		name = w.Name
+	}
+	return fmt.Errorf("%s is in workspace %s and this session is bound to %s: ask in the %s captain session, or run `ak %s` from a terminal",
+		what, name, bound.Name, name, cmd)
+}
+
+// cliCommand is the ak command that sends a lane command of kind.
+func cliCommand(kind string) string {
+	switch kind {
+	case supervisor.CmdSetChecks:
+		return "lane-checks"
+	case supervisor.CmdApproveReplies:
+		return "approve-replies"
+	}
+	return kind
+}

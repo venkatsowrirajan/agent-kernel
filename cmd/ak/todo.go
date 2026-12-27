@@ -97,7 +97,7 @@ func todoCmd(args []string) error {
 	case "add":
 		out, err = svc.AddTodo(repo, strings.Join(rest, " "), blocker)
 	case "ls":
-		out, err = svc.ListTodos(repo, all)
+		out, err = svc.ListTodos(repo, all, captain.AllWorkspaces)
 	case "done":
 		out, err = svc.DoneTodo(id)
 	}

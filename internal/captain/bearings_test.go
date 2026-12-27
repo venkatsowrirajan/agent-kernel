@@ -25,7 +25,7 @@ func TestBearingsIncludesOpenTodos(t *testing.T) {
 		{Text: "Completed work", Repo: "github.com/o/r"},
 		{Text: "Other repo", Repo: "github.com/o/other"},
 	} {
-		if _, err := store.AddTodo(s.DB, todo.Text, todo.Repo, todo.Blocker, 1); err != nil {
+		if _, err := store.AddTodo(s.DB, todo.Text, todo.Repo, todo.Blocker, 0, 1); err != nil {
 			t.Fatal(err)
 		}
 	}

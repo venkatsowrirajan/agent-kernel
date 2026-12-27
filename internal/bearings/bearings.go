@@ -198,7 +198,11 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		if err := projectLanded(q, b, byID); err != nil {
 			return err
 		}
-		b.Todos, err = store.ListTodos(q, todoRepo, false)
+		todoWorkspace := supervisor.AnyWorkspace
+		if o.Workspace != nil {
+			todoWorkspace = *o.Workspace
+		}
+		b.Todos, err = store.ListTodos(q, todoRepo, todoWorkspace, false)
 		if err != nil {
 			return err
 		}

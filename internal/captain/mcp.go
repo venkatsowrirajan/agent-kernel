@@ -612,7 +612,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_todos", Annotations: readOnly,
 		Description: "List open captain todos, oldest first; all includes completed ones. Ready means no blocker, a blocker lane whose PR merged (even if cleanup was refused), a non-PR lane cleaned up after successful delivery, or a blocker PR URL the stored forge read says merged. A discarded or unsuccessfully closed lane is ended without landing, not ready. Free text and unknown blockers remain waiting. Verified repo and PR renames preserve todos. Reads never poll the forge or start work."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in TodoListArg) (*mcp.CallToolResult, any, error) {
-			return text(c.ListTodos(in.Repo, in.All))
+			return text(c.ListTodos(in.Repo, in.All, in.Workspace))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "done_todo", Annotations: change,
 		Description: "Mark a captain todo done at the user's word. Keeps the todo and its original completion time on retries."},
