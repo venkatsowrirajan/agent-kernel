@@ -159,6 +159,22 @@
   window.addEventListener("resize", headerPad);
 
   // ---- Refetch ----
+
+  // keep carries into a swapped-in element what the swap mustn't reset:
+  // each <details> the user opened or closed, matched by its own id or its
+  // card's, and the Landed note's pop. A note that names the same lane is
+  // marked seen, so it doesn't play again.
+  function detailsKey(d) {
+    var card = d.parentElement;
+    return d.id || (card && card.matches("article[id]") ? card.id : "");
+  }
+  function keep(old, fresh) {
+    var open = {};
+    old.querySelectorAll("details").forEach(function (d) { var k = detailsKey(d); if (k) open[k] = d.open; });
+    fresh.querySelectorAll("details").forEach(function (d) { var k = detailsKey(d); if (k in open) d.open = open[k]; });
+    var was = old.querySelector("#landed"), is = fresh.querySelector("#landed");
+    if (was && is && was.dataset.lane === is.dataset.lane) is.classList.add("seen");
+  }
   var fetching = false, again = false, retry = null, delay = 1000;
   var applied = now(); // when the page last applied a snapshot
 
@@ -177,7 +193,10 @@
       var was = foldState();
       doc.querySelectorAll("[data-live][id]").forEach(function (fresh) {
         var old = $(fresh.id);
-        if (old) old.replaceWith(document.importNode(fresh, true));
+        if (!old) return;
+        fresh = document.importNode(fresh, true);
+        keep(old, fresh);
+        old.replaceWith(fresh);
       });
       body.dataset.gen = doc.body.dataset.gen;
       skew = now() - Number(doc.body.dataset.now || now());

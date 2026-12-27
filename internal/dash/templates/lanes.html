@@ -1,35 +1,53 @@
-{{define "owes"}}<span class="who{{if eq .Who "you"}} you{{else if eq .Who "nobody"}} nobody{{end}}">{{.Who}}</span>{{.Why}}{{end}}
+{{define "icon"}}<svg class="i" aria-hidden="true"><use href="#i-{{.}}"/></svg>{{end}}
 
-{{define "pr"}}{{with .PR}} · {{if .Failed}}<span class="read stale">PR read failed {{.Age}} ago</span>{{else}}PR {{if .State}}{{.State}}{{else}}not read{{end}} · <span class="read">read {{.Age}} ago</span>{{end}}{{end}}{{end}}
+{{define "pr"}}{{with .PR}}{{if $.PRLink}}<a href="{{$.PRLink}}">{{$.PRName}}</a>{{else}}{{$.PRName}}{{end}}{{if .Failed}} · <span class="warn"><span class="dot warn"></span>read failed {{.Age}} ago</span>{{else}} {{if .State}}{{.State}}{{else}}not read{{end}} · read {{.Age}} ago{{end}}
+{{- else}}{{if .PRLink}}<a href="{{.PRLink}}">{{.PRName}}</a>, no read yet{{else if .V.PRURL}}{{.PRName}}, no read yet{{else}}none{{end}}{{end}}{{end}}
 
-{{define "lanecard"}}<div class="card{{if eq .Col "blocked"}} blocking{{end}}">
-<div class="title">{{.V.Title}}</div>
-<div class="meta"><span class="lid">{{.V.ID}}</span> · {{.V.Repo}} · {{.Agent}} · {{.Age}}{{if .Frozen}} when the supervisor stopped{{end}}{{template "pr" .}}</div>
-<div class="owes">{{template "owes" .Owe}}</div>
-{{range .Serves}}<div class="serves">{{if .ReviewOf}}Review{{else}}Judge{{end}} lane <span class="lid">{{.ID}}</span> · {{.State}}</div>{{end}}
-{{with .Badge}}<a class="badge{{if not .Blocking}} quiet{{end}}" href="/#{{.Key}}">{{if eq .N 1}}1 decision{{else}}{{.N}} decisions{{end}}</a>{{end}}</div>{{end}}
+{{/* lanecard is one lane: the face says who owes its next move and why, and
+the open part holds the rest. The lane id stays in the Lane row, where the
+lane page will link it. */}}
+{{define "lanecard"}}<article class="card {{.Tone}} prog p{{.Stage}}" id="{{.V.ID}}">
+<details><summary><span class="tile {{.Tone}}">{{template "icon" .Icon}}</span>
+<span class="t">{{.V.Title}}</span>
+<span class="s">{{if .Warn}}<span class="dot warn"></span>{{end}}<span class="chip-s">{{.Chip}}</span>{{.Status}}</span></summary>
+<div class="body"><dl class="kv">
+<dt>Lane</dt><dd><span class="id">{{.V.ID}}</span></dd><dt>Repo</dt><dd>{{.V.Repo}}</dd><dt>Agent</dt><dd>{{.Agent}}</dd>
+<dt>State</dt><dd>{{.Age}}{{if .Frozen}} when the supervisor stopped{{end}}{{if .Idle}} · <span class="warn">{{.V.Activity}}</span>{{end}}</dd>
+<dt>Next move</dt><dd>{{.Owe.Who}}: {{.Owe.Why}}</dd>
+<dt>PR</dt><dd>{{template "pr" .}}</dd>
+{{- if .Serves}}<dt>Served by</dt><dd>{{range $i, $s := .Serves}}{{if $i}}<br>{{end}}{{if .ReviewOf}}Review{{else}}Judge{{end}} lane <span class="id">{{.ID}}</span> · {{.State}}{{end}}</dd>{{end}}
+</dl></div></details>
+{{- with .Badge}}
+<div class="act"><a class="btn {{if .Blocking}}you{{else}}calm{{end}}" href="/#{{.Key}}">{{if eq .N 1}}1 decision{{else}}{{.N}} decisions{{end}}</a></div>{{end}}
+</article>{{end}}
 
 {{define "more"}}<link rel="stylesheet" href="/static/lanes.css">{{end}}
 {{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="wide">
-<div class="toolbar"><h1>Lanes</h1>
-{{with .Board}}<div class="fgroup" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span>
+<div class="head"><h1>Lanes</h1>
+{{with .Board}}<details class="filters aside" id="filters"><summary class="btn calm">{{.FilterName}}</summary>
+<div class="fl" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span>
 <a class="chip" href="?agent={{.Agent}}"{{if not .Repo}} aria-current="true"{{end}}>All</a>
 {{- range .Repos}}<a class="chip" href="?repo={{.}}&amp;agent={{$.Board.Agent}}"{{if eq . $.Board.Repo}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
-<div class="fgroup" role="group" aria-labelledby="f-agent"><span class="small" id="f-agent">Agent</span>
+<div class="fl" role="group" aria-labelledby="f-agent"><span class="small" id="f-agent">Agent</span>
 <a class="chip" href="?repo={{.Repo}}"{{if not .Agent}} aria-current="true"{{end}}>All</a>
-{{- range .Agents}}<a class="chip" href="?repo={{$.Board.Repo}}&amp;agent={{.}}"{{if eq . $.Board.Agent}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>{{end}}
-</div>
+{{- range .Agents}}<a class="chip" href="?repo={{$.Board.Repo}}&amp;agent={{.}}"{{if eq . $.Board.Agent}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
+</details>
+<p class="hello">{{.Hello}}</p>{{end}}</div>
 {{template "state" .}}
-{{with .Board}}<div class="board">
-{{range .Columns}}<section class="col c-{{.Key}}" aria-labelledby="h-{{.Key}}"><h2 id="h-{{.Key}}">{{.Name}} <span{{if and (eq .Key "blocked") .Cards}} class="count"{{end}}>{{len .Cards}}</span></h2>
-{{range .Cards}}{{template "lanecard" .}}{{else}}<p class="small">No lane here.</p>{{end}}
-</section>
+{{with .Board}}
+{{- with .Landed}}<div class="toast" id="landed" data-lane="{{.Card.V.ID}}"><span class="tile green">{{template "icon" "spark"}}</span><p><b>Landed!</b> {{if .Card.V.PRURL}}{{.Card.PRName}}, {{end}}{{.Card.V.Title}}, merged <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago. Nice work.</p><span class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>{{end}}
+<div class="board">
+{{range .Columns}}<section class="col c-{{.Key}} {{.Tone}}" aria-labelledby="h-{{.Key}}"><h2 id="h-{{.Key}}">{{template "icon" .Icon}}{{.Name}} <span class="count{{if not (and (eq .Key "blocked") .Cards)}} calm{{end}}">{{len .Cards}}<span class="sr"> lanes</span></span></h2>
+<div class="list">
+{{range .Cards}}{{template "lanecard" .}}
+{{else}}<p class="empty">{{template "icon" "check"}}{{.Empty}}</p>
+{{end}}</div></section>
 {{end}}</div>
-{{if .Folded}}<details class="folded"><summary>Other closed and done lanes ({{len .Folded}})</summary>
-<ul class="foldlist">{{range .Folded}}<li><span class="lid">{{.V.ID}}</span> {{.V.Title}} <span class="small">{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
-<p class="small">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
+{{if .Folded}}<details class="folded" id="folded"><summary>Other closed and done lanes ({{len .Folded}})</summary>
+<ul class="list rows">{{range .Folded}}<li><span class="id">{{.V.ID}}</span><span>{{.V.Title}}</span><span class="small">{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
+<p class="sum-note">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
 </details>{{end}}{{end}}
 </main>
 {{template "foot"}}
