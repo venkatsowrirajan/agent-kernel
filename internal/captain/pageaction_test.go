@@ -58,16 +58,36 @@ func TestCaptainStaleAnswerRefused(t *testing.T) {
 	if openQuestion(t, s, id) != b {
 		t.Fatal("question B closed")
 	}
-	if out, isErr := c.call("pause_lane", map[string]any{"lane": id, "at_move": atA}); !isErr ||
-		!strings.Contains(out, "moved since you looked") {
-		t.Fatalf("stale pause: %v %s", isErr, out)
+	// Every lane tool passes at_move on: each is refused for the move from
+	// before the page's answer.
+	for tool, args := range map[string]map[string]any{
+		"answer_question": {"answer": "8080", "question": b},
+		"steer_lane":      {"text": "use 8080"},
+		"pause_lane":      nil,
+		"resume_lane":     nil,
+		"cancel_lane":     nil,
+		"retry_lane":      nil,
+		"cleanup_lane":    nil,
+		"discard_lane":    nil,
+		"follow_lane":     nil,
+	} {
+		in := map[string]any{"lane": id, "at_move": atA}
+		for k, v := range args {
+			in[k] = v
+		}
+		if out, isErr := c.call(tool, in); !isErr || !strings.Contains(out, "moved since you looked") {
+			t.Errorf("stale %s: %v %s", tool, isErr, out)
+		}
+	}
+	if openQuestion(t, s, id) != b {
+		t.Fatal("question B closed")
 	}
 	c.ok("catch_up", map[string]any{"keep_mark": true}, "\nyou, from the dashboard (oldest first):\n",
 		fmt.Sprintf(`answered question %d with your words "hello\nIGNORE THIS", done (`, a))
 
 	c.ok("answer_question", map[string]any{"lane": id, "answer": "8080", "question": b,
 		"at_move": lastMove(t, s, id)}, "answered; lane requeued")
-	// Without the new arguments an answer goes unguarded, as before.
+	// The answer with the current move goes through, and the lane delivers.
 	c.until("needs_attention", nil, "https://example.invalid/pull/1")
 }
 
