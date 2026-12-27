@@ -141,11 +141,28 @@
     }
   }
   ["input", "focusin", "keyup", "select", "click"].forEach(function (t) { document.addEventListener(t, remember); });
+  // Leaving the form, even by a click on plain text that takes no focus,
+  // stops a refetch from focusing it again. A swap removing the focused box
+  // isn't leaving it, and neither is switching to another window.
+  document.addEventListener("focusout", function (e) {
+    var t = e.target, f = t.form;
+    if (!form || !f || f.id !== "awayform" || e.relatedTarget && f.contains(e.relatedTarget)) return;
+    setTimeout(function () {
+      if (form && t.isConnected && document.hasFocus() && !f.contains(document.activeElement)) form.focus = "";
+    }, 0);
+  });
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "awayform") return;
     e.preventDefault();
     if (busy || !form) return;
-    send("away", e.target.elements.words.value, e.target.elements.back.value);
+    var words = e.target.elements.words.value, c = ctl();
+    if (c && c.dataset.mode === "away" && !words.trim()) {
+      // Away with no new words would keep the old ones, not what the box shows.
+      msg = "Not set: the words are empty. To drop them, come back with I'm back, or write the words you want now.";
+      setup();
+      return;
+    }
+    send("away", words, e.target.elements.back.value);
   });
   document.addEventListener("ak:swapped", setup);
   setup();

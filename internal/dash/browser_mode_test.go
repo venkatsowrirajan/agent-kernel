@@ -70,7 +70,9 @@ func TestModeInBrowser(t *testing.T) {
 	chrome(t)
 	t.Run("away keeps the words", modeAwayWords)
 	t.Run("a refetch keeps the form", modeFormSurvives)
+	t.Run("leaving the form stops its focus", modeFormLeft)
 	t.Run("a refusal keeps the form", modeRefusal)
+	t.Run("empty words while away are refused", modeEmptyWords)
 	t.Run("back shows the brief", modeBack)
 }
 
@@ -130,6 +132,54 @@ done({ open: !awayForm().hidden, text: now.value, focused: document.activeElemen
 	if res["open"] != true || res["text"] != "Hold everything." || res["focused"] != true || res["caret"] != float64(4) ||
 		res["fresh"] != true || res["posts"] != float64(0) {
 		t.Errorf("after a refetch: %v", res)
+	}
+}
+
+// Once the user leaves the form, here by focus going to the page and not
+// to another field, a refetch keeps the form and its text but doesn't take
+// focus back.
+func modeFormLeft(t *testing.T) {
+	_, res := modeVisit(t, nil, visit{drive: `
+await until(function () { return !seg("away").disabled; }, 5000);
+seg("away").click();
+var ta = awayForm().elements.words;
+ta.value = "Hold everything.";
+ta.dispatchEvent(new Event("input", { bubbles: true }));
+var had = document.activeElement === ta;
+ta.blur();
+await wait(50);
+var sw = swapped();
+await step("bump");
+await sw;
+var now = awayForm().elements.words;
+done({ had: had, open: !awayForm().hidden, text: now.value, focused: document.activeElement === now });
+`})
+	if res["had"] != true || res["open"] != true || res["text"] != "Hold everything." || res["focused"] != false {
+		t.Errorf("after leaving the form: %v", res)
+	}
+}
+
+// Clearing the words while away and saving is refused on the page, with
+// how to drop them, and sends nothing, so the old words aren't kept
+// silently behind an empty box.
+func modeEmptyWords(t *testing.T) {
+	r, res := modeVisit(t, awayBefore, visit{drive: `
+await until(function () { return !document.querySelector("#awaybox [data-change]").disabled; }, 5000);
+document.querySelector("#awaybox [data-change]").click();
+var f = awayForm();
+f.elements.words.value = "  \n";
+f.elements.words.dispatchEvent(new Event("input", { bubbles: true }));
+f.querySelector("button[type=submit]").click();
+await until(function () { return /Not set/.test(modeMsg()); }, 3000);
+await wait(200);
+done({ msg: modeMsg(), open: !awayForm().hidden, posts: modePosts });
+`})
+	if !strings.HasPrefix(res["msg"].(string), "Not set: the words are empty. To drop them, come back with I'm back") ||
+		res["open"] != true || res["posts"] != float64(0) {
+		t.Errorf("empty words: %v", res)
+	}
+	if p := r.presence(); p.Mode != store.Away || !strings.HasPrefix(p.Instructions, "Retry a lane once") {
+		t.Errorf("presence: %+v", p)
 	}
 }
 
