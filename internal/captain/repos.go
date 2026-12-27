@@ -335,7 +335,13 @@ func (c *Service) addClone(ctx context.Context, in RepoAdd) (string, error) {
 	if c.Setup != nil {
 		gh = c.Setup.GH
 	}
-	if err := devlane.Clone(ctx, in.Origin, dir, gh, accountSetting(in.Account)); err != nil {
+	// The clone isn't registered yet, so its account is the one it will have.
+	account, err := devlane.RepoAccount(c.S.DB, &store.Repo{Name: name, Origin: in.Origin,
+		Account: accountSetting(in.Account), WorkspaceID: ws})
+	if err != nil {
+		return "", err
+	}
+	if err := devlane.Clone(ctx, in.Origin, dir, gh, account); err != nil {
 		removeMade(made)
 		return "", fmt.Errorf("clone %s: %w", in.Origin, err)
 	}
@@ -349,7 +355,7 @@ func (c *Service) addClone(ctx context.Context, in RepoAdd) (string, error) {
 	var aliasID string
 	if err == nil {
 		check, cancel := context.WithTimeout(ctx, 30*time.Second)
-		aliasID, err = (devlane.GH{Bin: gh}).AliasRepositoryID(check, c.S.DB, root, accountSetting(in.Account), origin)
+		aliasID, err = (devlane.GH{Bin: gh}).AliasRepositoryID(check, c.S.DB, root, account.Login, origin)
 		cancel()
 		if errors.Is(err, devlane.ErrRepositoryGone) {
 			err = nil
@@ -478,8 +484,10 @@ func (c *Service) writeRepo(b *strings.Builder, r *store.Repo) {
 		fmt.Fprintf(b, "  harness: %s, model: %s, reasoning effort: %s\n", firstOf(rc.Harness, "global default"),
 			firstOf(rc.Model, "harness default"), firstOf(rc.ReasoningEffort, "harness default"))
 	}
-	if r.Account != "" {
-		fmt.Fprintf(b, "  github account: %s, for the kernel's gh calls and git pushes and fetches\n", r.Account)
+	if a, err := devlane.RepoAccount(c.S.DB, r); err != nil {
+		fmt.Fprintf(b, "  github account: unknown: %v\n", err)
+	} else if a.Login != "" {
+		fmt.Fprintf(b, "  github account: %s, for the kernel's gh calls and git pushes and fetches\n", a)
 	}
 	fmt.Fprintf(b, "  checks: %s\n", repoChecksLine(r))
 	lanes, submits, err := store.RepoWork(c.S.DB, r.Path)

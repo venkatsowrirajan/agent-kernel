@@ -195,6 +195,37 @@ func TestRepoAccount(t *testing.T) {
 	c.ok("add_repo", map[string]any{"path": repo, "account": "nonealice"}, "github account: nonealice")
 }
 
+// A repo added under a workspace's dirs, with no account of its own, runs as
+// the workspace's account for its origin's host. list_repos and show_lane say
+// where it came from, and a submit for it is checked as that login.
+func TestRepoAccountFromWorkspace(t *testing.T) {
+	_, s, home, _, repo := repoKit(t)
+	ghDir := t.TempDir()
+	t.Setenv("FAKE_GH_DIR", ghDir)
+	fakeGH, _ := filepath.Abs("../../demo/fake-gh")
+	c := connect(t, &Service{S: s, Home: home, Setup: &Setup{Home: home, GH: fakeGH}})
+	git(t, repo, "remote", "set-url", "--push", "origin", "https://github.com/o/r.git")
+	if err := store.AddWorkspace(s.DB, home, &store.Workspace{Name: "mai", Dirs: []string{filepath.Dir(repo)},
+		Accounts: map[string]string{"github.com": "mona_corp"}}); err != nil {
+		t.Fatal(err)
+	}
+	const line = "github account: mona_corp (from workspace mai)"
+	c.ok("add_repo", map[string]any{"path": repo}, line)
+	c.ok("list_repos", nil, line)
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l1", Title: "t", State: "running", Repo: repo}); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("show_lane", map[string]any{"lane": "l1"}, line)
+	out, isErr := c.call("submit_task", map[string]any{"repo": repo, "task": "x"})
+	if !isErr || !strings.Contains(out, "no gh login for account mona_corp (from workspace mai)") ||
+		!strings.Contains(out, "ak workspace set mai -account github.com=LOGIN") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	// The repo's own account wins.
+	c.ok("add_repo", map[string]any{"path": repo, "account": "bob"}, "github account: bob, for")
+	c.ok("show_lane", map[string]any{"lane": "l1"}, "github account: bob\n")
+}
+
 // A repo's account is saved with its registration, or neither is.
 func TestRepoAccountWithRegistration(t *testing.T) {
 	c, s, _, origin, repo := repoKit(t)

@@ -1182,8 +1182,8 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 			fmt.Fprintf(&b, "review failure, %s\n", quoted(r.Reason, "  "))
 		}
 	}
-	if rc, err := devlane.LoadRepoConfig(c.S.DB, l.Repo); err == nil && rc.Account != "" {
-		fmt.Fprintf(&b, "github account: %s\n", rc.Account)
+	if a, _, err := devlane.AccountAt(c.S.DB, l.Repo); err == nil && a.Login != "" {
+		fmt.Fprintf(&b, "github account: %s\n", a)
 	}
 	fmt.Fprintf(&b, "skills: %s\n", skills.Short(l.Skills))
 	byWorker, err := supervisor.ReasonByWorker(c.S.DB, l)

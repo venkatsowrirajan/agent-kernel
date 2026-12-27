@@ -44,15 +44,11 @@ func (sv *Supervisor) originMoved(ctx context.Context, l *store.Lane) string {
 	if l.HandoffURL != "" && (err != nil || handoff != l.HandoffURL) {
 		return why
 	}
-	of, err := store.ResolveRepo(sv.S.DB, l.Repo)
+	account, _, err := devlane.AccountAt(sv.S.DB, l.Repo)
 	if err != nil {
 		return why
 	}
-	account := ""
-	if r := of.Owner(); r != nil {
-		account = r.Account
-	}
-	key := originCheckKey{l.ID, l.OriginURL, l.PushURL, fetch, push, handoff, account}
+	key := originCheckKey{l.ID, l.OriginURL, l.PushURL, fetch, push, handoff, account.Login}
 	sv.originMu.Lock()
 	check, cached := sv.originChecks[key]
 	sv.originMu.Unlock()

@@ -50,7 +50,7 @@ func ApplyRegistry(q store.Q, c *Command) error {
 	if err != nil {
 		return err
 	}
-	if err := laneWorktreeAccount(of, at); err != nil {
+	if err := laneWorktreeAccount(q, of, at); err != nil {
 		return err
 	}
 	r := of.Repo
@@ -84,20 +84,21 @@ func ApplyRegistry(q store.Q, c *Command) error {
 }
 
 // laneWorktreeAccount refuses a submit in dir, a lane's worktree, when its
-// lane's repo, or a registration of the worktree itself, has an account: the
-// new lane would run its git and gh calls split between the account and gh's
-// own.
-func laneWorktreeAccount(of store.RepoOf, dir string) error {
+// lane's repo, or a registration of the worktree itself, has an account, its
+// own or its workspace's: the new lane would run its git and gh calls split
+// between the account and gh's own.
+func laneWorktreeAccount(q store.Q, of store.RepoOf, dir string) error {
 	if of.LaneRepo == "" {
 		return nil
 	}
 	for _, r := range []*store.Repo{of.Lane, of.Repo} {
-		if r == nil {
-			continue
+		a, err := devlane.RepoAccount(q, r)
+		if err != nil {
+			return err
 		}
-		if r.Account != "" {
+		if a.Login != "" {
 			return fmt.Errorf("%s is a lane's worktree of %s, and repo %s has github account %s; submit to the "+
-				"lane's repo instead", dir, of.LaneRepo, r.Name, r.Account)
+				"lane's repo instead", dir, of.LaneRepo, r.Name, a)
 		}
 	}
 	return nil
@@ -115,10 +116,10 @@ func RepoDir(q store.Q, repo string) string {
 }
 
 // CheckAccount refuses a submit that pushes to its repo's origin, a dev lane
-// delivered by pr or push, or a report on a PR, when the repo's account has
-// no gh login or can't push to it: the kernel pushes, and opens and follows
-// the PR, as that account. gh is the gh binary, "gh" if "". A repo with no
-// account is not checked.
+// delivered by pr or push, or a report on a PR, when the repo's account, its
+// own or its workspace's, has no gh login or can't push to it: the kernel
+// pushes, and opens and follows the PR, as that account. gh is the gh
+// binary, "gh" if "". A repo with no account is not checked.
 func CheckAccount(q store.Q, gh string, c Command) error {
 	if err := ApplyRegistry(q, &c); err != nil {
 		return err
@@ -140,20 +141,19 @@ func CheckAccount(q store.Q, gh string, c Command) error {
 		return err
 	}
 	r := of.Owner()
-	if r == nil {
-		return nil
-	}
-	if r.Account == "" {
-		return nil
+	a, err := devlane.RepoAccount(q, r)
+	if err != nil || a.Login == "" {
+		return err
 	}
 	if rootErr != nil {
 		return fmt.Errorf("not submitted, nothing was queued: repo %s has github account %s, and its checkout "+
-			"can't be read to check it: %w", r.Name, r.Account, rootErr)
+			"can't be read to check it: %w", r.Name, a, rootErr)
 	}
-	if l, err := store.CurrentLeader(q); err == nil && proc.Alive(l.PID, l.PIDStart) && !l.Accounts {
+	if l, err := store.CurrentLeader(q); err == nil && proc.Alive(l.PID, l.PIDStart) &&
+		(!l.Accounts || a.Workspace != "" && !l.WorkspaceAccounts) {
 		return fmt.Errorf("not submitted, nothing was queued: the running supervisor (pid %d) was started by an "+
 			"older ak, which ignores repo %s's github account %s and would push and open the PR as gh's active "+
-			"account; ask the user before restarting it with this ak, then try again", l.PID, r.Name, r.Account)
+			"account; ask the user before restarting it with this ak, then try again", l.PID, r.Name, a)
 	}
 	gh = devlane.GHBinary(gh)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -163,7 +163,7 @@ func CheckAccount(q store.Q, gh string, c Command) error {
 		origin = push
 	}
 
-	if err := devlane.CheckAccount(ctx, gh, r.Account, origin); err != nil {
+	if err := devlane.CheckAccount(ctx, gh, a, origin); err != nil {
 		return fmt.Errorf("not submitted, nothing was queued: %w", err)
 	}
 	return nil
@@ -174,17 +174,13 @@ func refreshRepoAliases(s *store.Store, gh, repo string) error {
 	if err != nil {
 		return nil // the submit handler reports an unreadable checkout
 	}
-	of, err := store.ResolveRepo(s.DB, repo)
+	account, _, err := devlane.AccountAt(s.DB, repo)
 	if err != nil {
 		return err
 	}
-	account := ""
-	if r := of.Owner(); r != nil {
-		account = r.Account
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	id, err := (devlane.GH{Bin: gh}).AliasRepositoryID(ctx, s.DB, repo, account, origin)
+	id, err := (devlane.GH{Bin: gh}).AliasRepositoryID(ctx, s.DB, repo, account.Login, origin)
 	if errors.Is(err, devlane.ErrRepositoryGone) {
 		return nil
 	}

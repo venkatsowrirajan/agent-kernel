@@ -2,7 +2,7 @@
 
 A workspace groups the repos of one body of work, such as one employer's repos and your open source ones. Every kernel has the `default` workspace, which holds every repo not homed in a named one. With no named workspace, the kernel behaves as it did before workspaces.
 
-This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves and which workspace a lane belongs to. Lanes don't use a workspace's settings yet. The rest of the plan is in [the design](design/workspaces.md).
+This page covers what ships today: workspace settings, where repos go, which workspace a captain session serves, which workspace a lane belongs to and which gh account the kernel uses for it. Lanes don't use a workspace's other settings yet. The rest of the plan is in [the design](design/workspaces.md).
 
 ## Adding one
 
@@ -25,7 +25,17 @@ A workspace has:
 - **scope**: your sentence for what belongs in it.
 - **root**: `$AK_HOME/workspaces/<name>`, the kernel's own storage for it. It isn't one of your checkout dirs.
 
-Lanes don't use accounts, defaults or max live yet. They're saved so later releases can apply them.
+Lanes don't use defaults or max live yet. They're saved so later releases can apply them. Accounts apply now, as the next section says.
+
+## GitHub account
+
+The kernel's own GitHub work for a repo homed in a workspace runs as the workspace's account for the host of the repo's origin, unless the repo has an account of its own. So with `-dirs ~/src -account github.com=vsowrirajan_microsoft`, a fresh `ak repo add -path ~/src/app` needs no `-account`: the kernel pushes, opens, follows and reads the lane's PR as that login, and so does an `ak repo add -origin` clone into the workspace. The order is:
+
+1. the repo's own `account`;
+2. else its workspace's account for the origin's host;
+3. else gh's active account.
+
+It works the same way as a repo's own account (see [GitHub account](repos.md#github-account)). The token is read per call and passed only to that call's process, so `gh auth switch` is never run and `gh auth status` stays as it was. Workers' own gh calls still use gh's active account. `list_repos`, `ak repo list`, `show_lane` and `ak show` name the account and say `from workspace mai` when it came from one. A submit checks the login as it does a repo's, and a missing login is refused with the workspace named and the `ak workspace set` that changes it. While a supervisor from before workspace accounts runs, such a submit is refused, and that ak can't start supervising while a repo that takes its account from a workspace has an open lane or a queued submit.
 
 ## Where repos go
 

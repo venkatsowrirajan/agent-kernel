@@ -117,7 +117,7 @@ type WorkspaceAddArg struct {
 	Name                  string   `json:"name" jsonschema:"the new workspace's name: letters, digits, '.', '_' and '-', not default"`
 	Scope                 string   `json:"scope,omitempty" jsonschema:"the user's sentence for what work belongs in it"`
 	Dirs                  []string `json:"dirs,omitempty" jsonschema:"absolute checkout dirs, such as /home/me/src: a repo registered under one is homed in the workspace. No two workspaces' dirs may overlap"`
-	Accounts              []string `json:"accounts,omitempty" jsonschema:"entries of the form host=login, such as github.com=octocat: the gh login for the workspace's GitHub work on that host. Saved, not used by lanes yet"`
+	Accounts              []string `json:"accounts,omitempty" jsonschema:"entries of the form host=login, such as github.com=octocat: the gh login the kernel's GitHub calls for the workspace's repos run as on that host, unless a repo sets its own account"`
 	MaxLive               int      `json:"max_live,omitempty" jsonschema:"cap on the workspace's live lanes under AK_MAX_LIVE; 0 for none. Saved, not used by lanes yet"`
 	Harness               string   `json:"harness,omitempty" jsonschema:"default worker harness for the workspace's lanes. Saved, not used by lanes yet"`
 	Model                 string   `json:"model,omitempty" jsonschema:"default worker model ID. Saved, not used by lanes yet"`
@@ -386,7 +386,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.ShowWorkspace(in.Name))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "add_workspace", Annotations: change,
-		Description: "Add a named workspace, such as one per employer. dirs are the checkout dirs its repos live in: add_repo homes a repo under one there, and an add_repo origin clone into it goes under the first. Lanes don't use its accounts, defaults or max_live yet. Use when the user asks to add a workspace; ak workspace set changes one."},
+		Description: "Add a named workspace, such as one per employer. dirs are the checkout dirs its repos live in: add_repo homes a repo under one there, and an add_repo origin clone into it goes under the first. The kernel's GitHub calls for its repos run as its account for the origin's host, unless a repo sets its own. Lanes don't use its defaults or max_live yet. Use when the user asks to add a workspace; ak workspace set changes one."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in WorkspaceAddArg) (*mcp.CallToolResult, any, error) {
 			ch := WorkspaceChange{Name: in.Name, Scope: &in.Scope, Dirs: in.Dirs, Accounts: in.Accounts, MaxLive: &in.MaxLive,
 				Harness: &in.Harness, Model: &in.Model, ReasoningEffort: &in.ReasoningEffort, ReviewHarness: &in.ReviewHarness,

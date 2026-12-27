@@ -28,7 +28,18 @@ import (
 // account. The kernel opens the PR with the account's token, and the token
 // never reaches the worker's environment, brief or run files, nor ak.db or
 // the supervisor's log.
-func TestAccountTokenStaysOutOfWorkers(t *testing.T) {
+func TestAccountTokenStaysOutOfWorkers(t *testing.T) { accountLane(t, false) }
+
+// TestWorkspaceAccountLane runs a pr lane on a repo with no account of its
+// own, homed in a workspace that sets one for github.com. The kernel opens,
+// follows and reads the PR with the workspace login's token, never switches
+// gh's active account, and keeps the token from the worker.
+func TestWorkspaceAccountLane(t *testing.T) { accountLane(t, true) }
+
+// accountLane runs a pr lane as account alice, set on the repo or, with
+// inWorkspace, on the workspace the repo is homed in, which also follows the
+// PR.
+func accountLane(t *testing.T, inWorkspace bool) {
 	tmp, _ := filepath.EvalSymlinks(t.TempDir())
 	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
 		"GIT_AUTHOR_NAME": "ak test", "GIT_COMMITTER_NAME": "ak test",
@@ -55,6 +66,9 @@ func TestAccountTokenStaysOutOfWorkers(t *testing.T) {
 	os.MkdirAll(filepath.Join(ghDir, "accounts"), 0o700)
 	os.WriteFile(filepath.Join(ghDir, "accounts", "alice"), []byte(token+"\n"), 0o600)
 	t.Setenv("FAKE_GH_DIR", ghDir)
+	if inWorkspace {
+		t.Setenv("FAKE_GH_REPO", "ak-test/ws")
+	}
 	fakeGH, _ := filepath.Abs("../../demo/fake-gh")
 
 	var logBuf bytes.Buffer
@@ -66,13 +80,24 @@ func TestAccountTokenStaysOutOfWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.InsertRepo(sv.S.DB, &store.Repo{Name: "repo", Path: repo, Origin: origin}); err != nil {
+	var ws int64
+	if inWorkspace {
+		w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "alice"}}
+		if err := store.AddWorkspace(sv.S.DB, home, w); err != nil {
+			t.Fatal(err)
+		}
+		ws = w.ID
+	}
+	if err := store.InsertRepo(sv.S.DB, &store.Repo{Name: "repo", Path: repo, Origin: origin,
+		WorkspaceID: ws}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := devlane.UpdateRepoConfig(sv.S, 1, repo, func(rc *devlane.RepoConfig) {
-		rc.Account, rc.NoFollow = "alice", true
-	}); err != nil {
-		t.Fatal(err)
+	if !inWorkspace {
+		if _, err := devlane.UpdateRepoConfig(sv.S, 1, repo, func(rc *devlane.RepoConfig) {
+			rc.Account, rc.NoFollow = "alice", true
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	devlane.UseAccounts(sv.S.DB, fakeGH)
 	t.Cleanup(func() { devlane.UseAccounts(nil, "") })
@@ -129,8 +154,32 @@ func TestAccountTokenStaysOutOfWorkers(t *testing.T) {
 	if !strings.Contains(string(tokens), token+" pr create --base main --head ak/"+id) {
 		t.Fatalf("the PR was not opened as the account:\n%s", tokens)
 	}
+	want := "account   alice (github)"
+	if inWorkspace {
+		want = "account   alice (github, from workspace mai)"
+		// Following reads the PR's state through gh api, as alice too.
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			tokens, _ = os.ReadFile(filepath.Join(ghDir, "tokens.log"))
+			if strings.Contains(string(tokens), token+" api") && strings.Contains(string(tokens), "ak-test/ws") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the PR was not followed as the account:\n%s", tokens)
+			}
+		}
+		calls, _ := os.ReadFile(filepath.Join(ghDir, "calls.log"))
+		for _, line := range strings.Split(string(calls), "\n") {
+			if strings.HasPrefix(line, "api") && strings.Contains(line, "ak-test/ws") &&
+				!strings.Contains(string(tokens), token+" "+line) {
+				t.Errorf("a PR read ran as gh's active account: %s", line)
+			}
+			if strings.HasPrefix(line, "auth switch") {
+				t.Errorf("gh's active account was switched: %s", line)
+			}
+		}
+	}
 	out, _, _ := ak(t, env, "", "show", id)
-	if !strings.Contains(out, "account   alice (github)") {
+	if !strings.Contains(out, want) {
 		t.Fatalf("show does not name the account:\n%s", out)
 	}
 	seenMu.Lock()

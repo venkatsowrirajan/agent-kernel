@@ -116,26 +116,93 @@ func (a *accountAuth) gitAuth() (set [][2]string, env []string) {
 		[]string{gitTokenVar + "=" + a.token, gitHostVar + "=" + a.host}
 }
 
-// repoAccount returns the account the registry sets for the repo whose
-// checkout, or a lane worktree of it, is dir, and the repo's origin. ""
-// means none, or UseAccounts was never called. A lane worktree is found by
-// the lane that made it, so its repo is the one the lane was registered
-// with, whatever git says, even if the worktree was registered as a repo of
-// its own as well.
-func repoAccount(dir string) (account, origin string, err error) {
-	src := accounts.Load()
-	if src == nil || dir == "" {
-		return "", "", nil
+// Account is the gh login the kernel's GitHub calls for a repo run as, and
+// where it came from. A zero Account means gh's active one.
+type Account struct {
+	Login string
+	// Workspace names the workspace whose account for the origin's host
+	// Login is, "" when the repo sets it.
+	Workspace string
+}
+
+// String is the login, and the workspace it came from when it did.
+func (a Account) String() string {
+	if a.Workspace == "" {
+		return a.Login
 	}
-	of, err := store.ResolveRepo(src.q, dir)
+	return a.Login + " (from workspace " + a.Workspace + ")"
+}
+
+// change is how to point the kernel at another login: the repo's own
+// account, or the workspace's for host.
+func (a Account) change(host string) string {
+	if a.Workspace == "" {
+		return "change the repo's account with add_repo"
+	}
+	return fmt.Sprintf("change workspace %s's account with ak workspace set %s -account %s=LOGIN, or set the "+
+		"repo's own with add_repo", a.Workspace, a.Workspace, host)
+}
+
+// RepoAccount is the account for repo r: its own, else the one the
+// workspace it is homed in sets for its origin's host, else none. A removed
+// workspace sets none.
+func RepoAccount(q store.Q, r *store.Repo) (Account, error) {
+	if r == nil {
+		return Account{}, nil
+	}
+	if r.Account != "" {
+		return Account{Login: r.Account}, nil
+	}
+	if r.WorkspaceID == 0 {
+		return Account{}, nil
+	}
+	w, err := store.GetWorkspace(q, r.WorkspaceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return Account{}, nil
+	}
 	if err != nil {
-		return "", "", fmt.Errorf("reading the repo's account: %w", err)
+		return Account{}, fmt.Errorf("reading repo %s's workspace account: %w", r.Name, err)
+	}
+	if w.Status == "removed" {
+		return Account{}, nil
+	}
+	host := ghHost(r.Origin)
+	for h, login := range w.Accounts {
+		if strings.EqualFold(h, host) {
+			return Account{Login: login, Workspace: w.Name}, nil
+		}
+	}
+	return Account{}, nil
+}
+
+// AccountAt is the account for the repo whose checkout, or a lane worktree
+// of it, is dir, and that repo's registration, nil when dir is in no
+// registered repo. A lane worktree is found by the lane that made it, so its
+// repo is the one the lane was registered with, whatever git says, even if
+// the worktree was registered as a repo of its own as well.
+func AccountAt(q store.Q, dir string) (Account, *store.Repo, error) {
+	of, err := store.ResolveRepo(q, dir)
+	if err != nil {
+		return Account{}, nil, fmt.Errorf("reading the repo's account: %w", err)
 	}
 	r := of.Owner()
-	if r == nil {
-		return "", "", nil
+	a, err := RepoAccount(q, r)
+	return a, r, err
+}
+
+// repoAccount returns AccountAt for dir in the registry UseAccounts set, and
+// the repo's origin. A zero Account means none, or UseAccounts was never
+// called.
+func repoAccount(dir string) (account Account, origin string, err error) {
+	src := accounts.Load()
+	if src == nil || dir == "" {
+		return Account{}, "", nil
 	}
-	return r.Account, r.Origin, nil
+	a, r, err := AccountAt(src.q, dir)
+	if err != nil || r == nil {
+		return Account{}, "", err
+	}
+	return a, r.Origin, nil
 }
 
 // ghHost is the host gh knows a git URL's GitHub repo by, github.com when it
@@ -171,11 +238,11 @@ func splitOrigin(u string) (host, slug string) {
 // repo has no account.
 func ghAuthFor(ctx context.Context, dir string) (*accountAuth, error) {
 	account, origin, err := repoAccount(dir)
-	if err != nil || account == "" {
+	if err != nil || account.Login == "" {
 		return nil, err
 	}
 	host := ghHost(origin)
-	token, err := AccountToken(ctx, accounts.Load().gh, account, host)
+	token, err := accountToken(ctx, accounts.Load().gh, account, host)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +256,7 @@ func ghAuthFor(ctx context.Context, dir string) (*accountAuth, error) {
 // it then fails rather than run as your own login.
 func gitAuthFor(ctx context.Context, dir string, args []string) (set [][2]string, env []string, err error) {
 	account, origin, err := repoAccount(dir)
-	if err != nil || account == "" {
+	if err != nil || account.Login == "" {
 		return nil, nil, err
 	}
 	u := remoteArg(args)
@@ -201,7 +268,7 @@ func gitAuthFor(ctx context.Context, dir string, args []string) (set [][2]string
 
 // urlAuth is the config and environment that make a git call to remote URL
 // u run as account, reading its token from the gh binary gh.
-func urlAuth(ctx context.Context, gh, account, u string) (set [][2]string, env []string, err error) {
+func urlAuth(ctx context.Context, gh string, account Account, u string) (set [][2]string, env []string, err error) {
 	if !strings.HasPrefix(strings.ToLower(u), "https://") {
 		return [][2]string{{"credential.helper", ""}}, nil, nil
 	}
@@ -209,7 +276,7 @@ func urlAuth(ctx context.Context, gh, account, u string) (set [][2]string, env [
 	if err != nil || p.Hostname() == "" {
 		return nil, nil, fmt.Errorf("remote %q has no host", u)
 	}
-	token, err := AccountToken(ctx, gh, account, strings.ToLower(p.Hostname()))
+	token, err := accountToken(ctx, gh, account, strings.ToLower(p.Hostname()))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -245,6 +312,13 @@ func gitURL(u string) bool {
 
 // AccountToken returns gh's token for its login account on host.
 func AccountToken(ctx context.Context, gh, account, host string) (string, error) {
+	return accountToken(ctx, gh, Account{Login: account}, host)
+}
+
+// accountToken is AccountToken for a, whose refusal says where the login
+// came from.
+func accountToken(ctx context.Context, gh string, a Account, host string) (string, error) {
+	account := a.Login
 	cmd := command(ctx, GHBinary(gh), "auth", "token", "--hostname", host, "--user", account)
 	cmd.Env = append(gitenv.Without(env(), tokenVars), "GH_PROMPT_DISABLED=1", "NO_COLOR=1")
 	var out, errb bytes.Buffer
@@ -253,9 +327,12 @@ func AccountToken(ctx context.Context, gh, account, host string) (string, error)
 		if unanswered(ctx, err) {
 			return "", fmt.Errorf("%w: gh auth token --user %s on %s: %v", ErrAccountUnchecked, account, host, err)
 		}
+		fix := "set the repo's account with add_repo"
+		if a.Workspace != "" {
+			fix = a.change(host)
+		}
 		return "", fmt.Errorf("no gh login for account %s on %s (%v: %s); fix: gh auth login --hostname %s, "+
-			"as %s, or set the repo's account with add_repo", account, host, err, strings.TrimSpace(errb.String()),
-			host, account)
+			"as %s, or %s", a, host, err, strings.TrimSpace(errb.String()), host, account, fix)
 	}
 	token := strings.TrimSpace(out.String())
 	if token == "" || strings.ContainsAny(token, " \n") {
@@ -282,13 +359,13 @@ func unanswered(ctx context.Context, err error) bool {
 
 // CheckAccount refuses an account that can't push to the GitHub repo at
 // origin: no gh login for it, or a login without push access.
-func CheckAccount(ctx context.Context, gh, account, origin string) error {
+func CheckAccount(ctx context.Context, gh string, account Account, origin string) error {
 	host, slug := splitOrigin(origin)
 	if host == "" || strings.Count(slug, "/") != 1 {
 		return fmt.Errorf("account %s: origin %s is not a GitHub repo URL", account, origin)
 	}
 	host = ghHost(origin)
-	token, err := AccountToken(ctx, gh, account, host)
+	token, err := accountToken(ctx, gh, account, host)
 	if err != nil {
 		return err
 	}
@@ -299,15 +376,15 @@ func CheckAccount(ctx context.Context, gh, account, origin string) error {
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := runCmd(ctx, cmd); err != nil {
 		if unanswered(ctx, err) || !deniedRe.MatchString(errb.String()) {
-			return fmt.Errorf("%w: gh api repos/%s as %s: %v: %s", ErrAccountUnchecked, slug, account, err,
+			return fmt.Errorf("%w: gh api repos/%s as %s: %v: %s", ErrAccountUnchecked, slug, account.Login, err,
 				strings.TrimSpace(errb.String()))
 		}
-		return fmt.Errorf("account %s cannot read %s (%v: %s); fix: give %s access to %s, or change the repo's "+
-			"account with add_repo", account, slug, err, strings.TrimSpace(errb.String()), account, slug)
+		return fmt.Errorf("account %s cannot read %s (%v: %s); fix: give %s access to %s, or %s", account, slug, err,
+			strings.TrimSpace(errb.String()), account.Login, slug, account.change(host))
 	}
 	if strings.TrimSpace(out.String()) != "true" {
-		return fmt.Errorf("account %s cannot push to %s; fix: give %s write access to %s, or change the repo's "+
-			"account with add_repo", account, slug, account, slug)
+		return fmt.Errorf("account %s cannot push to %s; fix: give %s write access to %s, or %s", account, slug,
+			account.Login, slug, account.change(host))
 	}
 	return nil
 }

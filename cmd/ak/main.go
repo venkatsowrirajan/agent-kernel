@@ -1179,8 +1179,10 @@ func show(args []string) error {
 	}
 	fmt.Printf("lane      %s (%s)\ntitle     %s\nrepo      %s onto %s\nbranch    %s\nworktree  %s (%s)\ndelivery  %s\n",
 		l.ID, st, l.Title, l.Repo, l.BaseBranch, l.Branch, l.Worktree, l.WorktreeState, delivery)
-	if rc, err := devlane.LoadRepoConfig(s.DB, l.Repo); err == nil && rc.Account != "" {
-		fmt.Printf("account   %s (github)\n", rc.Account)
+	if a, _, err := devlane.AccountAt(s.DB, l.Repo); err == nil && a.Workspace != "" {
+		fmt.Printf("account   %s (github, from workspace %s)\n", a.Login, a.Workspace)
+	} else if err == nil && a.Login != "" {
+		fmt.Printf("account   %s (github)\n", a.Login)
 	}
 	fmt.Printf("skills    %s\n", skills.Short(l.Skills))
 	if l.State == string(lane.Done) && l.WorktreeState == "present" && l.Report == "" && l.Delivery != devlane.DeliverPR {
@@ -2041,7 +2043,9 @@ const workspaceUsage = `usage: ak workspace COMMAND [flags] [NAME]
 one in the workspace, and ak repo add -origin -workspace NAME clones under the
 first. Dirs of two workspaces never overlap. -account names the gh login for the
 workspace's GitHub work on HOST. ak submit puts a lane in the workspace its repo
-is homed in, or the one -workspace names. Lanes don't use accounts, defaults or
+is homed in, or the one -workspace names. The kernel's gh calls and git pushes
+for a repo homed in the workspace run as its -account for the origin's host,
+unless the repo has an account of its own. Lanes don't use defaults or
 -max-live yet.
 `
 
