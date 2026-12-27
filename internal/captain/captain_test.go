@@ -373,7 +373,10 @@ func TestToolList(t *testing.T) {
 	var names []string
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
-		if cli := ForCLI("x " + tl.Name + " y"); !strings.HasPrefix(cli, "x ak ") {
+		// whoami and bind_workspace act on the server's own captain session,
+		// and a terminal has none.
+		session := tl.Name == "whoami" || tl.Name == "bind_workspace"
+		if cli := ForCLI("x " + tl.Name + " y"); !session && !strings.HasPrefix(cli, "x ak ") {
 			t.Errorf("%s has no ak command: %q", tl.Name, cli)
 		}
 		destructive := tl.Annotations != nil && !tl.Annotations.ReadOnlyHint &&
@@ -387,10 +390,10 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	want := "add_memory,add_repo,add_todo,add_workspace,adopt_pr,answer_question,approve_pr_replies,bearings,cancel_lane,catch_up,check_setup,cleanup_lane,confirm_memory,discard_lane,done_todo,ensure_setup," +
+	want := "add_memory,add_repo,add_todo,add_workspace,adopt_pr,answer_question,approve_pr_replies,bearings,bind_workspace,cancel_lane,catch_up,check_setup,cleanup_lane,confirm_memory,discard_lane,done_todo,ensure_setup," +
 		"follow_lane,forget_memory,list_lanes,list_memory,list_repos,list_todos,list_workspaces,metrics,needs_attention,pause_lane,pin_skills,recent_events,record_away_action,redrive_event," +
 		"remove_repo,repo_checks,resume_lane,retry_lane,revise_memory,scorecard,set_board,set_lane_checks,set_mode,show_lane,show_workspace,steer_lane," +
-		"submit_task,undo_ruling,wait_attention"
+		"submit_task,undo_ruling,wait_attention,whoami"
 	if got := strings.Join(names, ","); got != want {
 		t.Fatalf("tools %s", got)
 	}

@@ -79,6 +79,11 @@ type Service struct {
 	// Captain is the assistant session running the captain MCP server, as
 	// DetectCaptain reads it; nil for the CLI.
 	Captain *store.CaptainSession
+	// Alive reports whether a captain session's process still runs, for
+	// workspace bindings; nil is proc.Alive.
+	Alive func(pid int, start string) bool
+	// Want is the workspace binding Serve asks for as it starts.
+	Want Want
 
 	// submit records a submit event; nil is supervisor.Submit. Tests use it
 	// to record attention while the submit is under way.
@@ -90,7 +95,8 @@ type Service struct {
 	cursor int64 // the newest attention item wait_attention has returned
 
 	touchMu sync.Mutex
-	touched int64 // when touchCaptain last recorded the captain session
+	touched int64   // when touchCaptain last recorded the captain session
+	binding Binding // the workspace the captain session serves, under touchMu
 }
 
 func (c *Service) now() int64 {
@@ -180,6 +186,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	if err := supervisor.ApplyRegistry(c.S.DB, &cmd); err != nil {
 		return "", err
 	}
+	cmd.SessionWorkspace = c.sessionWorkspace()
 	k, d, err := supervisor.KindDelivery(cmd.Kind, cmd.Delivery)
 	if err != nil {
 		return "", err

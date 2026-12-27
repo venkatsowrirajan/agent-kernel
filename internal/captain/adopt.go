@@ -8,7 +8,7 @@ import (
 )
 
 func (c *Service) Adopt(repo string, pr int) (string, error) {
-	cmd := supervisor.Command{Repo: repo, PR: pr}
+	cmd := supervisor.Command{Repo: repo, PR: pr, SessionWorkspace: c.sessionWorkspace()}
 	gh := ""
 	if c.Setup != nil {
 		gh = c.Setup.GH
