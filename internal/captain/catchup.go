@@ -1079,6 +1079,20 @@ func (c *Service) labelAway(b *Brief) error {
 		m.Workspaces = []string{names[m.Workspace]}
 		merged = append(merged, m)
 	}
+	for _, m := range merged {
+		// default first, then by name, whatever order the windows were made in.
+		slices.SortFunc(m.Workspaces, func(x, y string) int {
+			switch {
+			case x == y:
+				return 0
+			case x == store.DefaultWorkspace:
+				return -1
+			case y == store.DefaultWorkspace:
+				return 1
+			}
+			return strings.Compare(x, y)
+		})
+	}
 	b.Mandates = merged
 	for i := range b.AwayActions {
 		b.AwayActions[i].WorkspaceName = names[b.AwayActions[i].Workspace]
