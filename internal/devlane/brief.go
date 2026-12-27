@@ -189,7 +189,7 @@ Pass both fields with complete for an initial PR delivery. On a follow-up that c
 Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h lists the same reports as commands.
 
 - progress: a short note on what you are doing now. Pass wait_minutes when you expect a long stretch with no tool calls, such as a slow build.
-- needs_decision: a question only the captain can answer, with options and your recommendation. Then end your turn. This session stops, and a new one picks up with the answer.
+- needs_decision: a question only the captain can answer. Lead with a one-line ask. Give the choices as options, one per decision, mark the one you recommend with [rec] and say why in recommendation. Keep long context in a file and give its path instead of pasting it. Then end your turn. This session stops, and a new one picks up with the answer.
 - blocked: you cannot go on (missing access, broken environment). Say what you need, then end your turn.
 ` + complete + `
 - fail: the task cannot be done. Say why, then end your turn.

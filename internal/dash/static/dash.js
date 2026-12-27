@@ -147,9 +147,14 @@
   // each <details> the user opened or closed, matched by its own id or its
   // card's, and the Landed note's pop. A note that names the same lane is
   // marked seen, so it doesn't play again.
+  // A quote's "Read the rest" fold has no id: it is keyed by its holder's
+  // and its place among the holder's folds.
   function detailsKey(d) {
-    var card = d.parentElement;
-    return d.id || (card && card.matches("article[id]") ? card.id : "");
+    var card = d.parentElement, at;
+    if (d.id) return d.id;
+    if (card && card.matches("article[id]")) return card.id;
+    at = d.matches("details.more") && card && card.closest("[id]");
+    return at ? at.id + "/more" + Array.prototype.indexOf.call(at.querySelectorAll("details.more"), d) : "";
   }
   function keep(old, fresh) {
     var open = {};

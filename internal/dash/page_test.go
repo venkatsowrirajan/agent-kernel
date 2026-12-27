@@ -200,7 +200,7 @@ func TestDecisionsPage(t *testing.T) {
 		}
 	}
 	esc := "&lt;script&gt;alert(1)&lt;/script&gt;"
-	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted" data-who="[^"]+">.*?</blockquote>`)
+	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted( prose)?" data-who="[^"]+">.*?</blockquote>`)
 	outside := quotes.ReplaceAllString(body, "")
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
@@ -867,7 +867,7 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 	body := r.page("/")
 	for _, want := range []string{
 		`<li><b>2</b> <span>two &lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) ␛[31mred</span> <span class="rec">· recommended by the judge&#39;s draft</span></li>`,
-		`<blockquote class="untrusted" data-who="worker's recommendation, not an option">neither &lt;script&gt;`,
+		`<blockquote class="untrusted prose" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
 		`<p class="lead">the judge drafted an answer</p><blockquote class="untrusted" data-who="judge's draft">take two &lt;script&gt;`,
 		// The lone blocking card starts open, and options whose read differs
 		// show it under each one.
@@ -882,7 +882,7 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 	if strings.Contains(body, "worker's pick") {
 		t.Error("a judge's pick reads as the worker's")
 	}
-	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted" data-who="[^"]+">.*?</blockquote>`)
+	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted( prose)?" data-who="[^"]+">.*?</blockquote>`)
 	if outside := quotes.ReplaceAllString(body, ""); strings.Contains(outside, "&lt;script") {
 		t.Errorf("hostile text outside a quote:\n%s", outside)
 	}
