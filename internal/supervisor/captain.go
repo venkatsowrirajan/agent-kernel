@@ -540,7 +540,13 @@ func SendDash(s *store.Store, now int64, kind, laneID, nonce string, c Command) 
 		return 0, false, errors.New("an answer needs the question it answers")
 	}
 	c.Session, c.Mandate = "", ""
-	return send(s, now, SourceDash, fmt.Sprintf("dash:%s:%s:%s", kind, laneID, nonce), kind, laneID, c)
+	return send(s, now, SourceDash, DashDedupKey(kind, laneID, nonce), kind, laneID, c)
+}
+
+// DashDedupKey is the dedup key of a dashboard command: one per kind, lane
+// and nonce. A redrive's lane is "".
+func DashDedupKey(kind, laneID, nonce string) string {
+	return fmt.Sprintf("dash:%s:%s:%s", kind, laneID, nonce)
 }
 
 func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Command) (int64, bool, error) {

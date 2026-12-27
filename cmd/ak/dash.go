@@ -25,7 +25,8 @@ import (
 
 // dashCmd serves the dashboard on a loopback address until interrupted. It
 // never takes the leader lock or ticks. It writes ak.db only for a Memory
-// tab action, in one transaction per action.
+// tab action, in one transaction per action, and to queue a lane action
+// through supervisor.SendDash.
 func dashCmd(args []string) error {
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +
@@ -64,6 +65,9 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		Leader: func() bool { return captain.Leader(h) != nil },
 		DB:     supervisor.DBPath(h),
 		Write:  func(f func(tx *sql.Tx) error) error { return dashWrite(supervisor.DBPath(h), f) },
+		Send: func(now int64, kind, laneID, nonce string, c supervisor.Command) (int64, bool, error) {
+			return dashSend(supervisor.DBPath(h), now, kind, laneID, nonce, c)
+		},
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -159,19 +163,35 @@ func launch(argv []string) error {
 // first, since store.Open migrates: a newer ak dash would otherwise upgrade
 // the running supervisor's database and then pass the check.
 func dashWrite(path string, f func(tx *sql.Tx) error) error {
-	p, err := store.OpenPeek(path)
-	if err != nil {
-		return err
-	}
-	err = store.CheckSchemaGen(p.DB)
-	p.Close()
-	if err != nil {
-		return err
-	}
-	s, err := store.Open(path)
+	s, err := openDashWrite(path)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
 	return s.Tx(f)
+}
+
+// dashSend queues one lane action from the page through
+// supervisor.SendDash, the send core the captain's tools share, on a write
+// handle opened as dashWrite opens one.
+func dashSend(path string, now int64, kind, laneID, nonce string, c supervisor.Command) (int64, bool, error) {
+	s, err := openDashWrite(path)
+	if err != nil {
+		return 0, false, err
+	}
+	defer s.Close()
+	return supervisor.SendDash(s, now, kind, laneID, nonce, c)
+}
+
+func openDashWrite(path string) (*store.Store, error) {
+	p, err := store.OpenPeek(path)
+	if err != nil {
+		return nil, err
+	}
+	err = store.CheckSchemaGen(p.DB)
+	p.Close()
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(path)
 }

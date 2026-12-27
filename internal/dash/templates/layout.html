@@ -46,7 +46,8 @@
 <div class="banner off" id="offline" hidden><div class="wrap"><b>Offline.</b> The page lost the dashboard <span class="age" id="offline-age"></span> ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div></div>
 <div class="banner warn" id="stale" hidden><div class="wrap">This page couldn't refresh. It keeps trying.</div></div>
 <div id="banners" data-live>
-{{- if .Schema}}<div class="banner off"><div class="wrap"><b>Lane and memory buttons are off.</b> {{.Schema}}</div></div>{{end}}
+{{- if .Schema}}<div class="banner off"><div class="wrap"><b>Lane and memory buttons are off.</b> {{.Schema}}</div></div>
+{{- else}}{{with .Snap}}{{with .Guards}}<div class="banner off" id="guards"><div class="wrap"><b>Lane buttons are off.</b> {{.}}</div></div>{{end}}{{end}}{{end}}
 {{- if not .Leader}}<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> {{with .Tick}}{{if .At}}You see the state it left <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago.{{else}}You see the last state it committed.{{end}}{{end}} Lane actions queue until one starts. <a href="/admin#supervisor">Supervisor</a></div></div>{{end}}
 </div>{{end}}
 

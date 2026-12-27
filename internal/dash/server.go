@@ -43,11 +43,14 @@ type Config struct {
 	// Write runs f in one write transaction on ak.db, for the Memory tab's
 	// actions. Nil leaves the page read-only.
 	Write func(f func(tx *sql.Tx) error) error
+	// Send queues a lane action, as supervisor.SendDash does. Nil turns the
+	// lane buttons off.
+	Send SendFunc
 }
 
 // Server is the dashboard's HTTP side and its live state. It never takes
 // the leader lock or ticks, and its own handle only reads. A memory action
-// writes through Config.Write.
+// writes through Config.Write, and a lane action through Config.Send.
 type Server struct {
 	cfg  Config
 	addr *net.TCPAddr // where it listens
@@ -207,16 +210,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.deny(w, "Actions need the page's script and the secret it got at login. Reload from the address ak dash printed.")
 			return
 		}
-		if r.URL.Path == "/memory/act" {
+		switch r.URL.Path {
+		case "/memory/act":
 			s.memoryAction(w, r)
-			return
+		case "/lanes/act":
+			s.laneAction(w, r)
+		default:
+			http.NotFound(w, r)
 		}
-		// Lane actions arrive with the Decisions tab's buttons.
-		http.NotFound(w, r)
 		return
 	}
 	if r.URL.Path == "/stream" {
 		s.stream(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/events/") {
+		s.event(w, r)
 		return
 	}
 	t := tabAt(r.URL.Path)

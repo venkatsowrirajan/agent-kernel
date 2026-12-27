@@ -119,7 +119,7 @@ func (s *Server) refresh(ctx context.Context, slow bool) {
 // pages. It skips what moves every second, like an idle worker's age. A
 // page that starts showing more of the snapshot must compare it here.
 func sameView(a, b *Snapshot) bool {
-	if a.Busy != b.Busy || len(a.Items) != len(b.Items) || !sameBeat(a.Heartbeat, b.Heartbeat) {
+	if a.Busy != b.Busy || a.Guards != b.Guards || len(a.Items) != len(b.Items) || !sameBeat(a.Heartbeat, b.Heartbeat) {
 		return false
 	}
 	for i := range a.Items {

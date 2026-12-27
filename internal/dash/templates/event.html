@@ -1,0 +1,3 @@
+{{/* event is a lane action's status: the fragment /events/<id> serves,
+     which the page's pending row shows. */}}
+{{define "page"}}<div class="evt {{.State}}" id="event-{{.ID}}" data-event="{{.ID}}" data-state="{{.State}}"{{if .Final}} data-final{{end}}>{{template "quote" .Text}}</div>{{end}}

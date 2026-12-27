@@ -328,8 +328,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Options[i].Confidence = optionBar(d.Options[i].Action.Kind, head, j, d.RecBy == RecJudge && i == d.Rec,
 			i == refused)
 	}
-	if v != nil && d.DecisionID == 0 && !d.ReadOnly && v.State != string(lane.Done) &&
-		v.State != string(lane.Closed) && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !v.ChecksGate.Pending && !reviewOrJudge(v) {
+	if d.DecisionID == 0 && !d.ReadOnly && slices.Contains(buttons(v), ActSteer) {
 		d.Input = InputSteer
 	}
 	d.Risk = cardRisk(d)
@@ -571,13 +570,14 @@ var redriveWhy = map[string]string{
 
 func reviewOrJudge(v *supervisor.LaneView) bool { return v.ReviewOf != "" || v.JudgeOf != "" }
 
-// laneCmds are the captain commands a card offers, in order, by the
-// lane.Table event each one fires.
-var laneCmds = []struct {
-	ev    lane.Event
-	kind  string
-	label string
-}{
+// laneCmd is a captain command a card offers, by the lane.Table event it fires.
+type laneCmd struct {
+	ev          lane.Event
+	kind, label string
+}
+
+// laneCmds are the lane commands, in the order a card offers them.
+var laneCmds = []laneCmd{
 	{lane.Resume, ActResume, "resume"},
 	{lane.Pause, ActPause, "pause"},
 	{lane.Retry, ActRetry, "retry"},
@@ -587,30 +587,17 @@ var laneCmds = []struct {
 	{lane.Discard, ActDiscard, "discard"},
 }
 
-// laneOptions are the commands lane.Table lets the captain run in v's state.
+// laneOptions are the lane commands buttons offers in v's state, steer and
+// answer aside, which the card takes as text.
 func laneOptions(v *supervisor.LaneView) []Option {
-	if reviewOrJudge(v) {
-		return nil // the captain can't command the kernel's own lanes
-	}
-	s := lane.State(v.State)
-	forPR := s != lane.Parked || v.ParkedReason == lane.ReasonFollow
 	var out []Option
-	for _, c := range laneCmds {
-		if !slices.ContainsFunc(lane.Table, func(r lane.Rule) bool {
-			return r.From == s && r.Event == c.ev && r.Actor == lane.Captain
-		}) {
+	for _, k := range buttons(v) {
+		i := slices.IndexFunc(laneCmds, func(c laneCmd) bool { return c.kind == k })
+		if i < 0 {
 			continue
 		}
-		// Following needs a PR that hasn't merged, and answering resumes a
-		// question. Resuming a lane parked on its PR follows it again, which
-		// the follow option already offers.
-		if c.ev == lane.Follow && (v.PRURL == "" || v.FollowEnd == "merged" || !forPR) ||
-			c.ev == lane.Unfollow && !forPR ||
-			c.ev == lane.Resume && (v.ParkedReason == lane.ReasonDecision || v.ParkedReason == lane.ReasonFollow) {
-			continue
-		}
-		o := option(kernel(c.label), Action{Kind: c.kind})
-		if c.kind == ActDiscard {
+		o := option(kernel(laneCmds[i].label), Action{Kind: k})
+		if k == ActDiscard {
 			o.Risk.Why = fmt.Sprintf("deletes branch %s and its worktree", v.Branch)
 		}
 		out = append(out, o)

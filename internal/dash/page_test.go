@@ -260,7 +260,10 @@ func TestDecisionsPage(t *testing.T) {
 	// shows them), each face's icon, chip, kind and age, and the open card's
 	// Lane, Worker and Event rows.
 	for _, want := range []string{
-		`<p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>`,
+		`<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>`,
+		// This server has no Send, so the lane buttons are off and say why.
+		`<main id="main" data-live class="deck" data-act="off">`,
+		`<p class="small acts-off">Lane buttons are off. This ak dash can&#39;t act on lanes.</p>`,
 		`<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>`,
 		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,
 		`<span class="t" id="t-1">Corpus Lens: rebase onto upstream ownership</span>`,
@@ -293,10 +296,20 @@ func TestDecisionsPage(t *testing.T) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	// No lane action renders as a button: the only buttons on the page are
-	// Expand all and Collapse all.
-	if n := strings.Count(body, "<button"); n != 2 {
-		t.Errorf("%d buttons, want only Expand all and Collapse all", n)
+	// Every lane button ships off, and each action form hidden, until the
+	// page's script turns them on: only Expand all and Collapse all aren't.
+	off := regexp.MustCompile(`<button[^>]* disabled>`).FindAllString(body, -1)
+	if n := strings.Count(body, "<button"); n-len(off) != 2 {
+		t.Errorf("%d buttons and %d of them off, want only Expand all and Collapse all on", n, len(off))
+	}
+	forms := regexp.MustCompile(`<form class="acts"[^>]*>`).FindAllString(body, -1)
+	if len(forms) == 0 {
+		t.Error("no card has an action form")
+	}
+	for _, f := range forms {
+		if !strings.HasSuffix(f, " hidden>") {
+			t.Errorf("action form shown before the script runs: %s", f)
+		}
 	}
 	for _, want := range []string{`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>`,
 		`id="offline" hidden`, "Supervisor · last tick unknown"} {
@@ -434,7 +447,7 @@ func TestDecisionsEmpty(t *testing.T) {
 	r.srv.live.snap = &Snapshot{Now: now}
 	body := r.page("/")
 	if !strings.Contains(body, "<p><b>All clear!</b> Nothing needs you right now.</p>") || strings.Contains(body, "<section") ||
-		strings.Contains(body, `class="count`) || strings.Contains(body, `class="pills"`) || strings.Contains(body, "Read-only for now") {
+		strings.Contains(body, `class="count`) || strings.Contains(body, `class="pills"`) || strings.Contains(body, `class="acts"`) {
 		t.Errorf("empty page:\n%s", body)
 	}
 }

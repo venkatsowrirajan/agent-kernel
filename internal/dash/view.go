@@ -49,6 +49,7 @@ type View struct {
 	Schema string
 	Now    int64 // when the page rendered, the clock its ages count from
 	Write  bool  // whether memory actions can write
+	Send   bool  // whether lane actions can send
 	// Workspace is the workspace filter on, from ?workspace=, "" for every
 	// workspace. Snap is then that workspace's view of the snapshot.
 	Workspace string
@@ -121,7 +122,7 @@ func (s *Server) view(t *Tab, r *http.Request) View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap,
-		Now: s.cfg.Now().Unix(), Write: s.cfg.Write != nil}
+		Now: s.cfg.Now().Unix(), Write: s.cfg.Write != nil, Send: s.cfg.Send != nil}
 	if name := r.URL.Query().Get("workspace"); name != "" && v.Snap != nil && t.ByWorkspace() {
 		var ok bool
 		if v.Snap, ok = v.Snap.In(name); ok {
