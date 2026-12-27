@@ -100,18 +100,16 @@ func Wrap(cmd *exec.Cmd, limit int) (*Box, error) {
 }
 
 // Release sets the cap on the started command and lets it run. On an error
-// the command is killed and Close should still be called. Only a privileged
-// process can raise a hard limit, so when the hard limit this process has
-// is below Hard(Cap), the command keeps that limit, and Cap drops to fit
-// under it.
+// the command is killed and Close should still be called. Cap can drop, as
+// limits says.
 func (b *Box) Release() error {
 	pid := b.cmd.Process.Pid
-	hard := uint64(Hard(b.Cap))
 	var own syscall.Rlimit
-	if syscall.Getrlimit(rlimitNproc, &own) == nil && own.Max < hard {
-		hard = own.Max
-		b.Cap = fitCap(int(own.Max))
+	if syscall.Getrlimit(rlimitNproc, &own) != nil {
+		own.Max = ^uint64(0)
 	}
+	var hard uint64
+	b.Cap, hard = limits(b.Cap, own.Max)
 	lim := syscall.Rlimit{Cur: hard, Max: hard}
 	_, _, errno := syscall.RawSyscall6(syscall.SYS_PRLIMIT64, uintptr(pid), rlimitNproc,
 		uintptr(unsafe.Pointer(&lim)), 0, 0, 0)
@@ -201,6 +199,18 @@ func Hard(limit int) int { return limit + max(limit, hardRoom) }
 // hardRoom is the least room between a run's cap and its hard limit: about
 // 400ms of a shim chain's growth.
 const hardRoom = 1024
+
+// limits is the cap and hard limit a run with cap limit gets when this
+// process's own hard limit is own. Only a privileged process can raise a
+// hard limit, so when own is below Hard(limit), the run keeps own, and its
+// cap drops to fit under it, never rising above limit.
+func limits(limit int, own uint64) (int, uint64) {
+	hard := uint64(Hard(limit))
+	if own >= hard {
+		return limit, hard
+	}
+	return min(limit, fitCap(int(own))), own
+}
 
 // fitCap is the largest cap whose Hard fits under limit, leaving less room
 // only when limit is too low to leave hardRoom.
