@@ -52,7 +52,11 @@
         var el = form.focus && f.elements[form.focus];
         if (el && document.activeElement !== el) {
           var start = form.start, end = form.end; // focusing records the caret anew
-          el.focus({ preventScroll: true }); // a refetch mustn't scroll the page back to the form
+          // A refetch mustn't scroll the page back to the form. Chrome
+          // ignores preventScroll on a time input, so put the scroll back too.
+          var x = window.scrollX, y = window.scrollY;
+          el.focus({ preventScroll: true });
+          if (window.scrollX !== x || window.scrollY !== y) window.scrollTo(x, y);
           if (form.focus === "words") el.setSelectionRange(start, end);
         }
       }

@@ -184,27 +184,29 @@ done({ msg: modeMsg(), open: !awayForm().hidden, posts: modePosts });
 	}
 }
 
-// While the words box keeps focus, a refetch puts focus back without
-// scrolling the page back up to the form.
+// While the words box or the back-by time keeps focus, a refetch puts
+// focus back without scrolling the page back up to the form.
 func modeNoScroll(t *testing.T) {
-	_, res := modeVisit(t, nil, visit{width: 390, height: 400, drive: `
+	for _, field := range []string{"words", "back"} {
+		_, res := modeVisit(t, nil, visit{width: 390, height: 400, drive: `
 await until(function () { return !seg("away").disabled; }, 5000);
 seg("away").click();
-var ta = awayForm().elements.words;
-ta.value = "Hold everything.";
-ta.dispatchEvent(new Event("input", { bubbles: true }));
+var el = awayForm().elements["` + field + `"];
+el.focus();
+if (el.name === "words") { el.value = "Hold everything."; el.dispatchEvent(new Event("input", { bubbles: true })); }
 window.scrollTo(0, document.documentElement.scrollHeight);
 await wait(50);
-var y = window.scrollY, had = document.activeElement === ta;
+var y = window.scrollY, had = document.activeElement === el;
 var sw = swapped();
 await step("bump");
 await sw;
 await wait(50);
-var now = awayForm().elements.words;
+var now = awayForm().elements["` + field + `"];
 done({ y: y, after: window.scrollY, had: had, focused: document.activeElement === now });
 `})
-	if res["had"] != true || res["focused"] != true || res["y"].(float64) < 200 || res["after"] != res["y"] {
-		t.Errorf("a refetch moved the page: %v", res)
+		if res["had"] != true || res["focused"] != true || res["y"].(float64) < 200 || res["after"] != res["y"] {
+			t.Errorf("%s: a refetch moved the page: %v", field, res)
+		}
 	}
 }
 
