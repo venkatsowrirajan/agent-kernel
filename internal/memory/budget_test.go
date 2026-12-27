@@ -8,11 +8,11 @@ import (
 )
 
 func TestDefaultBudgets(t *testing.T) {
-	if got := EnvBudgets(); got != (Budgets{User: 6000, Repo: 12000, Unreviewed: 4000}) {
+	if got := EnvBudgets(); got != (Budgets{User: 6000, Repo: 12000, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("defaults %+v", got)
 	}
-	// The brief has room for the largest user and repo budgets.
-	if MaxSection < MaxUserBudget+MaxRepoBudget+1024 {
+	// The brief has room for the largest user, workspace and repo budgets.
+	if MaxSection < MaxUserBudget+MaxWorkspaceBudget+MaxRepoBudget+1024 || DefaultBudgets.Workspace > MaxWorkspaceBudget {
 		t.Fatalf("MaxSection %d leaves no room for headings", MaxSection)
 	}
 }
@@ -23,7 +23,7 @@ func TestEnvBudgets(t *testing.T) {
 	t.Setenv(EnvUserBudget, "8000")
 	t.Setenv(EnvRepoBudget, "99999")
 	t.Setenv(EnvUnreviewedBudget, "lots")
-	if got := EnvBudgets(); got != (Budgets{User: 8000, Repo: MaxRepoBudget, Unreviewed: 4000}) {
+	if got := EnvBudgets(); got != (Budgets{User: 8000, Repo: MaxRepoBudget, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("env %+v", got)
 	}
 	t.Setenv(EnvRepoBudget, "10")
@@ -49,10 +49,10 @@ func TestBudgetsForRepoSettings(t *testing.T) {
 		}
 	}
 	b, err := BudgetsFor(s.DB, repo)
-	if err != nil || b != (Budgets{User: 7000, Repo: 15000, Unreviewed: 3000}) {
+	if err != nil || b != (Budgets{User: 7000, Repo: 15000, Unreviewed: 3000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("budgets for %s: %+v %v", repo, b, err)
 	}
-	if b, err := BudgetsFor(s.DB, "github.com/o/none"); err != nil || b != (Budgets{User: 7000, Repo: 9000, Unreviewed: 4000}) {
+	if b, err := BudgetsFor(s.DB, "github.com/o/none"); err != nil || b != (Budgets{User: 7000, Repo: 9000, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("budgets for an unregistered repo: %+v %v", b, err)
 	}
 	// The repo's budget is what Add measures against.

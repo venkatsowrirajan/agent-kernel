@@ -2,12 +2,14 @@ package supervisor
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -500,5 +502,66 @@ func TestWorkspaceHarness(t *testing.T) {
 	if l := e.lane(id); l.Harness != "screeny" || len(sc.Launches()) != 1 || len(e.ad.Launches()) != 0 {
 		t.Fatalf("lane harness %q, screeny launches %d, stub launches %d", l.Harness, len(sc.Launches()),
 			len(e.ad.Launches()))
+	}
+}
+
+// A lane in a named workspace gets that workspace's notes in its brief, and
+// none of another's. Its worker may save a workspace note, unreviewed, and
+// relying on a note counts only for notes its brief showed. A lane in
+// default can't save a workspace note.
+func TestWorkspaceMemory(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	mai, oss := e.addWorkspace("mai"), e.addWorkspace("oss")
+	m, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: mai, Text: "Use the work account."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: oss, Text: "Sign off commits."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dflt := e.submit("in default")
+	e.tick()
+	r := e.launches(1)
+	if strings.Contains(r.Spec.Prompt, "## Memory") {
+		t.Fatalf("default brief has memory:\n%s", r.Spec.Prompt)
+	}
+	if _, err := worker.Propose(e.sv.S, e.clk.Now(), r.Spec.Token,
+		worker.Learning{Note: "x", Scope: memory.Workspace}); err == nil || !strings.Contains(err.Error(), "default workspace") {
+		t.Fatalf("workspace note from default: %v", err)
+	}
+	e.commit(r, "d.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "did d.txt"})
+	e.tick()
+	e.want(dflt, "done")
+
+	e.homeRepo(mai)
+	id := e.submit("in mai")
+	e.tick()
+	r = e.launches(2)
+	if p := r.Spec.Prompt; !strings.Contains(p, fmt.Sprintf("### About this workspace (mai)\n\n- #%d Use the work account.", m.Note.ID)) ||
+		strings.Contains(p, "Sign off") {
+		t.Fatalf("mai brief:\n%s", p)
+	}
+	if _, err := worker.Propose(e.sv.S, e.clk.Now(), r.Spec.Token,
+		worker.Learning{Note: "Reviews need two approvals.", Scope: memory.Workspace}); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	ms, _ := store.ListMemory(e.sv.S.DB, store.MemoryFilter{LaneID: id})
+	if len(ms) != 1 || ms[0].Scope != memory.Workspace || ms[0].WorkspaceID != mai || ms[0].Status != memory.Unreviewed {
+		t.Fatalf("notes %+v", ms)
+	}
+	e.clk.Add(86400)
+	e.commit(r, "hello.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added", MemoryUsed: []int64{m.Note.ID, o.Note.ID}})
+	e.tick()
+	e.want(id, "done")
+	if got, _ := store.GetMemory(e.sv.S.DB, m.Note.ID); got.Reinforced != 1 {
+		t.Fatalf("mai note %+v", got)
+	}
+	if got, _ := store.GetMemory(e.sv.S.DB, o.Note.ID); got.Reinforced != 0 {
+		t.Fatalf("oss note reinforced from mai: %+v", got)
 	}
 }

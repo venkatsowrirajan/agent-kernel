@@ -20,7 +20,7 @@ func TestAdvRekeyKeepsConfirmedNote(t *testing.T) {
 	a := add(t, s, 10, Note{Scope: Repo, Repo: old, Text: "Run make gen first."}).Note
 	add(t, s, 20, Note{Scope: Repo, Repo: current, Text: "run make gen first", Source: FromWorker})
 	rekey(t, s, old, current)
-	set, err := Load(s.DB, current)
+	set, err := Load(s.DB, current, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestAdvRekeyNameReuseMergesRepos(t *testing.T) {
 	if err := s.Tx(func(tx *sql.Tx) error { return Rekey(tx, c, a, "99") }); err != nil {
 		t.Fatal(err)
 	}
-	setX, err := Load(s.DB, b)
+	setX, err := Load(s.DB, b, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestAdvAliasOutlivesName(t *testing.T) {
 	if err != nil || key != b {
 		t.Fatalf("old lane followed the reused name: %q, %v", key, err)
 	}
-	set, err := Load(s.DB, key)
+	set, err := Load(s.DB, key, 0)
 	if err != nil || len(set.Approved) != 1 || set.Approved[0].Text != "old repo fact" {
 		t.Fatalf("old lane read the new repo's notes: %+v, %v", set, err)
 	}
@@ -119,7 +119,7 @@ func TestAdvRekeyABA(t *testing.T) {
 	rekey(t, s, a, b)
 	rekey(t, s, a, b)
 	for _, k := range []string{a, b} {
-		set, err := Load(s.DB, k)
+		set, err := Load(s.DB, k, 0)
 		if err != nil || len(set.Approved) != 1 {
 			t.Fatalf("key %s: %+v %v", k, set, err)
 		}

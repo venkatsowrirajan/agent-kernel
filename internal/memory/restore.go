@@ -33,6 +33,11 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	if old.Scope == Workspace {
+		if err := checkWorkspace(q, old.WorkspaceID); err != nil {
+			return res, err
+		}
+	}
 	repo := old.Repo
 	if old.Scope == Repo {
 		if repo, err = store.MemoryRepo(q, repo); err != nil {
@@ -57,12 +62,13 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return res, err
 		}
-		if err == nil && c.Status != Archived && c.Scope == old.Scope && c.Repo == repo && !Protected(c) {
+		if err == nil && c.Status != Archived && keyOf(c) == (key{old.Scope, repo, old.WorkspaceID}) && !Protected(c) {
 			corrects = c.ID
 		}
 	}
 	norm := Normalize(text)
-	same, err := find(q, old.Scope, repo, norm, nil)
+	k := key{old.Scope, repo, old.WorkspaceID}
+	same, err := find(q, k, norm, nil)
 	if err != nil {
 		return res, err
 	}
@@ -70,7 +76,7 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 		return res, refuse("that text is already note #%d, so there is nothing to restore", same.ID)
 	}
 	m := store.Memory{Scope: old.Scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: status,
-		Source: source, LaneID: old.LaneID, Corrects: corrects, CreatedAt: now, ReinforcedAt: now}
+		Source: source, LaneID: old.LaneID, Corrects: corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: old.WorkspaceID}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
@@ -78,6 +84,6 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 		return res, err
 	}
 	res.Note = m
-	res.Dropped, res.Over, err = fit(q, now, m.Scope, m.Repo, []int64{m.ID})
+	res.Dropped, res.Over, err = fit(q, now, k, []int64{m.ID})
 	return res, err
 }

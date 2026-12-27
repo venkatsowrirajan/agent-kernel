@@ -1812,14 +1812,16 @@ func events(args []string) error {
 const memoryUsage = `usage: ak memory COMMAND [flags] [args]
 
 Notes agent-kernel keeps between tasks, outside any repo. Every worker's brief
-carries the user's notes and its repo's notes; workers save repo notes as
-unreviewed until the user confirms them.
-  list [-repo DIR|KEY] [-archived]
-                            the user's notes and a line per repo, or one repo's
-                            notes in full, unreviewed ones included
-  add [-repo DIR|KEY] [-tier T] [-until TEXT] TEXT...
+carries the user's notes, its workspace's notes and its repo's notes; workers
+save repo and workspace notes as unreviewed until the user confirms them.
+  list [-repo DIR|KEY] [-workspace NAME] [-archived]
+                            the user's notes and a line per workspace and repo,
+                            or one workspace's or repo's notes in full,
+                            unreviewed ones included
+  add [-repo DIR|KEY | -workspace NAME] [-tier T] [-until TEXT] TEXT...
                             save a note about the user (every repo) or, with
-                            -repo, about one repo
+                            -workspace, about every repo in one workspace, or,
+                            with -repo, about one repo
   confirm [-tier T] ID...   keep a worker's note, or confirm a note still holds
   forget [-reason TEXT] ID...
                             archive notes; nothing is deleted
@@ -1835,14 +1837,14 @@ it was saved, confirmed or used. The kernel doesn't check -until: it's a label.
 
 Budgets: 6000 bytes of user notes, 12000 of each repo's and 4000 of each repo's
 unreviewed notes, unless AK_MEMORY_*_BUDGET or ak checks -memory-budget says
-otherwise. Over budget, a note the user wrote or confirmed is kept, the command
+otherwise, and 4000 of each workspace's and 2000 of its unreviewed notes. Over budget, a note the user wrote or confirmed is kept, the command
 says so, and an attention item stays open until revise merges notes back
 within it. Only unreviewed notes are dropped over their own budget.
 `
 
 // memoryFlags are the flags each memory command takes.
 var memoryFlags = map[string][]string{
-	"list": {"repo", "archived"}, "add": {"repo", "tier", "until"}, "confirm": {"tier"}, "forget": {"reason"},
+	"list": {"repo", "workspace", "archived"}, "add": {"repo", "workspace", "tier", "until"}, "confirm": {"tier"}, "forget": {"reason"},
 	"revise": {"tier", "until"}, "restore": {},
 }
 
@@ -1862,6 +1864,7 @@ func memoryCmd(args []string) error {
 	}
 	fs := flag.NewFlagSet("memory "+sub, flag.ExitOnError)
 	repo := fs.String("repo", "", "a local checkout's path, or a repo key ak memory list shows")
+	workspace := fs.String("workspace", "", "a workspace ak workspace list shows, not default")
 	tier := fs.String("tier", "", "pinned, aging or perishable")
 	until := fs.String("until", "", "for a perishable note: when it stops holding, such as \"PR 42 merges\"; a label the kernel doesn't check")
 	reason := fs.String("reason", "", "why, kept with the archived notes")
@@ -1896,11 +1899,11 @@ func memoryCmd(args []string) error {
 	switch sub {
 	case "list":
 		if len(rest) > 0 {
-			return errors.New("usage: ak memory list [-repo DIR|KEY] [-archived]")
+			return errors.New("usage: ak memory list [-repo DIR|KEY] [-workspace NAME] [-archived]")
 		}
 	case "add":
 		if text == "" {
-			return errors.New("usage: ak memory add [-repo DIR|KEY] [-tier T] [-until TEXT] TEXT...")
+			return errors.New("usage: ak memory add [-repo DIR|KEY | -workspace NAME] [-tier T] [-until TEXT] TEXT...")
 		}
 	case "revise":
 		if len(rest) < 2 {
@@ -1935,9 +1938,9 @@ func memoryCmd(args []string) error {
 	var out string
 	switch sub {
 	case "list":
-		out, err = svc.ListMemory(*repo, *archived)
+		out, err = svc.ListMemory(*repo, *workspace, *archived)
 	case "add":
-		out, err = svc.AddMemory(*repo, text, *tier, *until)
+		out, err = svc.AddMemory(*repo, *workspace, text, *tier, *until)
 	case "confirm":
 		out, err = svc.ConfirmMemory(ids, *tier)
 	case "forget":
@@ -2218,13 +2221,14 @@ func workerCmd(args []string) error {
 	used := fs.String("used", "", "complete: ids of memory notes you relied on and found true, comma-separated")
 	until := fs.String("until", "", "remember: when the fact stops holding (a label; the note is archived after 7 days unconfirmed)")
 	corrects := fs.Int64("corrects", 0, "remember: the id of a note about this repo, written by a worker and not pinned, that this one shows is wrong")
+	scope := fs.String("scope", "", "remember: repo (the default) or workspace, a fact about every repo in the lane's workspace")
 	what := fs.String("what", "", "ruling: the call you made")
 	why := fs.String("why", "", "ruling: why you chose it")
 	cost := fs.String("cost", "", "ruling: what it costs if the call is wrong")
 	threadOutcomes := fs.String("thread-outcomes", "", "complete or needs_decision: JSON array of thread outcomes")
 	fs.Parse(args[1:])
 	if kind == worker.Remember {
-		return remember(*note, *until, *corrects)
+		return remember(*note, *until, *scope, *corrects)
 	}
 	if kind == worker.RulingTool {
 		k, err := relay(relayWait)
@@ -2302,16 +2306,20 @@ func relay(wait time.Duration) (worker.Relay, error) {
 	return worker.Relay{RunDir: dir, Token: os.Getenv("AK_TOKEN"), Wait: wait}, nil
 }
 
-func remember(note, until string, corrects int64) error {
+func remember(note, until, scope string, corrects int64) error {
 	k, err := relay(relayWait)
 	if err != nil {
 		return err
 	}
-	id, err := k.Propose(worker.Learning{Note: note, Until: until, Corrects: corrects})
+	id, err := k.Propose(worker.Learning{Note: note, Until: until, Scope: scope, Corrects: corrects})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("noted for this repo as event %d\n", id)
+	where := "this repo"
+	if scope == "workspace" {
+		where = "this workspace"
+	}
+	fmt.Printf("noted for %s as event %d\n", where, id)
 	return nil
 }
 

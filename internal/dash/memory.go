@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -203,8 +204,17 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 	for i := range archived {
 		memory.Clean(&archived[i])
 	}
+	wss, err := store.ListWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	for _, w := range wss {
+		names[w.ID] = w.Name
+	}
 	var unrev, user []store.Memory
 	repos := map[string][]store.Memory{}
+	shared := map[int64][]store.Memory{}
 	live := map[int64]*store.Memory{}
 	for i := range ms {
 		m := ms[i]
@@ -225,6 +235,8 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			unrev = append(unrev, m)
 		case m.Scope == memory.User:
 			user = append(user, m)
+		case m.Scope == memory.Workspace:
+			shared[m.WorkspaceID] = append(shared[m.WorkspaceID], m)
 		default:
 			repos[m.Repo] = append(repos[m.Repo], m)
 		}
@@ -242,7 +254,7 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			g.Meter = meter(size, budget)
 		}
 		for i := range ms {
-			r := noteRow(&ms[i], now)
+			r := noteRow(&ms[i], now, names)
 			if c := live[r.Corrects]; ms[i].Status == memory.Unreviewed && c != nil && !memory.Protected(c) {
 				r.ArchivesCorrected = true
 			}
@@ -256,6 +268,14 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		return nil, err
 	}
 	group("Your notes", "you", user, env.User)
+	ids := make([]int64, 0, len(shared))
+	for id := range shared {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		group("workspace "+names[id], "workspace:"+names[id], shared[id], env.Workspace)
+	}
 	keys := make([]string, 0, len(repos))
 	for k := range repos {
 		keys = append(keys, k)
@@ -271,17 +291,21 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 	sort.SliceStable(archived, func(i, j int) bool { return archived[i].ArchivedAt > archived[j].ArchivedAt })
 	n.Archived = NoteGroup{Title: "Archived", Filter: "archived"}
 	for i := range archived[:min(len(archived), ArchivedShown)] {
-		n.Archived.Notes = append(n.Archived.Notes, noteRow(&archived[i], now))
+		n.Archived.Notes = append(n.Archived.Notes, noteRow(&archived[i], now, names))
 	}
 	return n, nil
 }
 
-func noteRow(m *store.Memory, now int64) MemoryRow {
+// noteRow is m as the page shows it. names maps workspace ids to names.
+func noteRow(m *store.Memory, now int64, names map[int64]string) MemoryRow {
 	r := MemoryRow{ID: m.ID, Text: Text{Kernel: m.Text}, Tier: m.Tier, Until: m.Until, Stale: memory.Stale(m, now),
 		Worker: m.Source == memory.FromWorker, Lane: m.LaneID, Corrects: m.Corrects, Saved: daysAgo(now, m.CreatedAt),
 		Confirmed: daysAgo(now, m.ReinforcedAt), Hash: noteHash(m), New: m.Status == memory.Unreviewed, Scope: m.Repo}
-	if m.Scope == memory.User {
+	switch m.Scope {
+	case memory.User:
 		r.Scope = "yours, in every repo"
+	case memory.Workspace:
+		r.Scope = "workspace " + names[m.WorkspaceID]
 	}
 	if r.Worker {
 		r.Text = Text{Quote: m.Text, Who: ByWorker}

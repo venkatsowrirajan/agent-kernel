@@ -7,17 +7,23 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// Set is the memory a worker on one repo starts with.
+// Set is the memory a worker on one repo, in one workspace, starts with.
 type Set struct {
-	Repo       string
+	Repo string
+	// Workspace names the workspace whose notes Shared and Proposed hold, or
+	// is "" for default, which has none.
+	Workspace  string
 	User       []store.Memory
+	Shared     []store.Memory // the workspace's confirmed notes
+	Proposed   []store.Memory // the workspace's unreviewed notes
 	Approved   []store.Memory
 	Unreviewed []store.Memory
 }
 
-// Load returns the live notes for a worker on repo, each list in Order. An
-// empty repo (one whose key could not be read) gets the user's notes only.
-func Load(q store.Q, repo string) (Set, error) {
+// Load returns the live notes for a worker on repo in workspace ws, each
+// list in Order. An empty repo (one whose key could not be read) gets no
+// repo notes, and workspace 0 (default) no workspace notes.
+func Load(q store.Q, repo string, ws int64) (Set, error) {
 	if repo != "" {
 		var err error
 		repo, err = store.MemoryRepo(q, repo)
@@ -27,31 +33,55 @@ func Load(q store.Q, repo string) (Set, error) {
 	}
 	s := Set{Repo: repo}
 	var err error
-	if s.User, err = status(q, User, "", Active); err != nil || repo == "" {
+	if s.User, err = status(q, key{scope: User}, Active); err != nil {
 		return s, err
 	}
-	if s.Approved, err = status(q, Repo, repo, Active); err != nil {
+	if ws != 0 {
+		w, err := store.GetWorkspace(q, ws)
+		if err != nil {
+			return s, err
+		}
+		s.Workspace = w.Name
+		k := key{scope: Workspace, ws: ws}
+		if s.Shared, err = status(q, k, Active); err != nil {
+			return s, err
+		}
+		if s.Proposed, err = status(q, k, Unreviewed); err != nil {
+			return s, err
+		}
+	}
+	if repo == "" {
+		return s, nil
+	}
+	k := key{scope: Repo, repo: repo}
+	if s.Approved, err = status(q, k, Active); err != nil {
 		return s, err
 	}
-	s.Unreviewed, err = status(q, Repo, repo, Unreviewed)
+	s.Unreviewed, err = status(q, k, Unreviewed)
 	return s, err
 }
 
-func status(q store.Q, scope, repo, st string) ([]store.Memory, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: scope, Repo: repo, Statuses: []string{st}})
+func status(q store.Q, k key, st string) ([]store.Memory, error) {
+	ms, err := store.ListMemory(q, k.filter(st))
 	Order(ms)
 	return ms, err
 }
 
 // Count is how many notes s holds, unreviewed ones included.
-func (s Set) Count() int { return len(s.User) + len(s.Approved) + len(s.Unreviewed) }
+func (s Set) Count() int {
+	return len(s.User) + len(s.Shared) + len(s.Proposed) + len(s.Approved) + len(s.Unreviewed)
+}
 
 // MaxSection bounds the memory section of a brief. Budgets count each note's
-// longest line in a brief, and it has room for the largest user and repo
-// budgets with their headings, so notes within their budgets always fit.
+// longest line in a brief, and it has room for the largest user, workspace
+// and repo budgets with their headings, so notes within their budgets always
+// fit.
 // Confirmed notes over a budget stay (see Overages), and this keeps them from
 // growing the brief: what doesn't fit is left out, and the brief says so.
-const MaxSection = MaxUserBudget + MaxRepoBudget + 2<<10
+const MaxSection = MaxUserBudget + MaxWorkspaceBudget + MaxRepoBudget + 2<<10
+
+// MaxWorkspaceBudget is a workspace's budget, which nothing raises.
+const MaxWorkspaceBudget = 4000
 
 // tail is room kept under MaxSection for the lines after the notes.
 const tail = 64
@@ -61,7 +91,7 @@ const tail = 64
 // Unreviewed notes stay out until the user confirms them: a worker may have
 // copied one from untrusted content it read.
 func (s Set) Section(now int64) (text string, shown, dropped []int64) {
-	if len(s.User)+len(s.Approved) == 0 {
+	if len(s.User)+len(s.Shared)+len(s.Approved) == 0 {
 		return "", nil, nil
 	}
 	var b strings.Builder
@@ -69,7 +99,8 @@ func (s Set) Section(now int64) (text string, shown, dropped []int64) {
 		"The #ids are what memory_used takes. corrects takes only a repo note a worker wrote, and not a pinned one: if a " +
 		"note the user wrote or pinned doesn't hold here, say so in your own note.\n\n")
 	// A list's heading goes in with its first note that fits, so neither runs
-	// past the cap.
+	// past the cap. Lists go in order, so repo notes drop before workspace
+	// notes, which drop before the user's.
 	list := func(heading string, ms []store.Memory) {
 		head := heading
 		for i := range ms {
@@ -87,6 +118,7 @@ func (s Set) Section(now int64) (text string, shown, dropped []int64) {
 		}
 	}
 	list("### From the user\n\nThese apply to every repo. Follow the ones that bear on your work.\n\n", s.User)
+	list(fmt.Sprintf("### About this workspace (%s)\n\n", s.Workspace), s.Shared)
 	list(fmt.Sprintf("### About this repo (%s)\n\n", s.Repo), s.Approved)
 	if len(dropped) > 0 {
 		fmt.Fprintf(&b, "(%d more notes did not fit in this brief.)\n\n", len(dropped))
@@ -98,7 +130,7 @@ func (s Set) Section(now int64) (text string, shown, dropped []int64) {
 // so a note's own lines read as part of the item, not as a section of the brief.
 func line(m *store.Memory, now int64) string {
 	stale := int64(-1)
-	if m.Scope == Repo && Stale(m, now) {
+	if m.Scope != User && Stale(m, now) {
 		stale = (now - m.ReinforcedAt) / day
 	}
 	return render(m, ago(now-m.CreatedAt), stale)
@@ -109,7 +141,7 @@ func line(m *store.Memory, now int64) string {
 // unreviewed one 14 days after it was saved, well inside 4 digits of age.
 func widest(m *store.Memory) string {
 	stale := int64(-1)
-	if m.Scope == Repo && m.Status == Active && m.Tier == Aging {
+	if m.Scope != User && m.Status == Active && m.Tier == Aging {
 		stale = 99
 	}
 	return render(m, ago(9999*day), stale)

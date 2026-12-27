@@ -56,8 +56,10 @@ type Decision struct {
 	AtMove     int64  // store.LastMove when the snapshot was taken
 	NoteHash   string // a memory card's note text, status and tier, hashed
 	// MemoryRepo is the repo key a memory_budget card is about, "" for the
-	// user's notes.
-	MemoryRepo string
+	// user's or a workspace's notes. MemoryWorkspace names the workspace for
+	// a workspace's.
+	MemoryRepo      string
+	MemoryWorkspace string
 	// ChangeRisk marks Risk as the PR change's risk, from its factory-reviewer
 	// verdict, rather than the riskiest option's.
 	ChangeRisk bool
@@ -172,7 +174,13 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		return nil, err
 	}
 	for _, m := range notes {
-		out = append(out, noteCard(m))
+		ws := ""
+		if m.Scope == memory.Workspace {
+			if w, err := store.GetWorkspace(q, m.WorkspaceID); err == nil {
+				ws = w.Name
+			}
+		}
+		out = append(out, noteCard(m, ws))
 	}
 	fs, err := store.OpenSideFindings(q)
 	if err != nil {
@@ -281,7 +289,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 	case it.Memory != nil:
 		// Merging notes takes the user's approval in chat, so the card only reports.
 		d.Question = kernel(it.Note().Text)
-		d.MemoryRepo, d.ReadOnly = it.Memory.Repo, true
+		d.MemoryRepo, d.MemoryWorkspace, d.ReadOnly = it.Memory.Repo, it.Memory.Workspace, true
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err
@@ -658,9 +666,14 @@ func textOf(it supervisor.AttentionItem) Text {
 	return Text{Kernel: "the lane's reason", Quote: v.OutcomeReason, Who: ByUnknown}
 }
 
-// noteCard is a worker's note waiting for the user to confirm it.
-func noteCard(m store.Memory) Decision {
-	what := "a worker saved this note for " + m.Repo + ". It reaches a brief only once you confirm it"
+// noteCard is a worker's note waiting for the user to confirm it. workspace
+// names a workspace note's workspace.
+func noteCard(m store.Memory, workspace string) Decision {
+	about := m.Repo
+	if m.Scope == memory.Workspace {
+		about = "workspace " + workspace
+	}
+	what := "a worker saved this note for " + about + ". It reaches a brief only once you confirm it"
 	if m.Corrects != 0 {
 		what += fmt.Sprintf(", and confirming it archives note %d, which it says is wrong", m.Corrects)
 	}

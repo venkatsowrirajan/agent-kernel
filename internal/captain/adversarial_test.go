@@ -53,7 +53,7 @@ func TestAddRepoReusedName(t *testing.T) {
 			if err != nil || y.Note.Repo != memory.OriginKey(a, "") {
 				t.Fatalf("reused name wrote another repo's notes: %+v, %v", y, err)
 			}
-			x, err := memory.Load(s.DB, memory.OriginKey(b, ""))
+			x, err := memory.Load(s.DB, memory.OriginKey(b, ""), 0)
 			if err != nil || len(x.Approved) != 1 || x.Approved[0].Text != "X only" {
 				t.Fatalf("re-registration mixed repo notes: %+v, %v", x, err)
 			}

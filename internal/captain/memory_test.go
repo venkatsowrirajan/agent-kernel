@@ -158,10 +158,10 @@ func TestMemoryTools(t *testing.T) {
 
 	// The CLI's results name ak commands; note text is left alone.
 	cli := &Service{S: s, Home: home, Clock: svc.Clock, CLI: true}
-	if _, err := cli.AddMemory("", "Ask before list_memory output is pasted.", "", ""); err != nil {
+	if _, err := cli.AddMemory("", "", "Ask before list_memory output is pasted.", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	got, err := cli.ListMemory("", false)
+	got, err := cli.ListMemory("", "", false)
 	if err != nil || !strings.Contains(got, "next: ak memory revise corrects") || !strings.Contains(got, "before list_memory output") {
 		t.Fatalf("cli list: %v\n%s", err, got)
 	}
@@ -667,5 +667,83 @@ func TestWaitHoldsMemoryBudget(t *testing.T) {
 	}
 	if out, _ := svc.FormatNew(nil, time.Second, false); !strings.Contains(out, "1 earlier item(s) still need you") {
 		t.Fatalf("present wait text:\n%s", out)
+	}
+}
+
+// add_memory with workspace saves a note for every repo in that workspace,
+// and list_memory shows it there and as a line otherwise. default and an
+// unknown workspace are refused, and so is a workspace with a repo.
+func TestMemoryWorkspace(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := store.AddWorkspace(s.DB, home, &store.Workspace{Name: "mai", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, &Service{S: s, Home: home, Clock: func() int64 { return 1000 }})
+	c.ok("add_memory", map[string]any{"text": "Use the work gh account.", "workspace": "mai"},
+		"saved #1 in memory for workspace mai (aging", "Every worker launched in this workspace from now on")
+	c.fails("add_memory", map[string]any{"text": "x", "workspace": "default"}, "default workspace has no workspace notes")
+	c.fails("add_memory", map[string]any{"text": "x", "workspace": "nope"}, `no workspace "nope": list_workspaces shows them`)
+	c.fails("add_memory", map[string]any{"text": "x", "workspace": "mai", "repo": checkout(t)}, "not both")
+	c.ok("list_memory", map[string]any{"workspace": "mai"},
+		"memory for workspace mai, for every repo in it (", "- #1 (aging, last confirmed today) Use the work gh account.")
+	c.ok("list_memory", map[string]any{}, "workspaces with notes (pass one as workspace to see its notes):\n- mai: 1 note")
+	if _, err := memory.Add(s.DB, 1000, memory.Note{Scope: memory.Workspace, WorkspaceID: 1, Text: "Worker idea.",
+		Source: memory.FromWorker, LaneID: "l1"}); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("list_memory", map[string]any{"workspace": "mai"}, "unreviewed notes from workers in workspace mai",
+		"no worker sees an unreviewed note until the user confirms it")
+	c.ok("confirm_memory", map[string]any{"ids": []int64{2}}, "confirmed #2 in memory for workspace mai")
+}
+
+// A worker's workspace note says in catch-up and show_lane that confirming
+// it reaches the workspace, not just the repo.
+func TestMemoryWorkspaceNoteWording(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, home, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memory.Add(s.DB, 1000, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "Reviews need two approvals.",
+		Source: memory.FromWorker, LaneID: "l1"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return 1000 }}
+	var b strings.Builder
+	svc.writeLaneNotes(&b, "l1")
+	got := b.String()
+	if !strings.Contains(got, "memory note #1 from the worker, for workspace mai, unreviewed") ||
+		!strings.Contains(got, "later workers in workspace mai get it only once the user confirms it, on every repo there") ||
+		!strings.Contains(got, "confirm_memory makes it one of the workspace's notes") || strings.Contains(got, "repo's notes") {
+		t.Fatalf("catch-up lines:\n%s", got)
+	}
+	if n := svc.laneMemoryNotes("l1"); len(n) != 1 || n[0].Workspace != "mai" {
+		t.Fatalf("memory notes %+v", n)
+	}
+	got, err = svc.LaneNotes("l1")
+	if err != nil || !strings.Contains(got, "#1 (unreviewed, for workspace mai)") ||
+		!strings.Contains(got, "later workers in workspace mai get it only once the user confirms it, on every repo there") ||
+		strings.Contains(got, "repo's notes") {
+		t.Fatalf("show_lane notes: %v\n%s", err, got)
+	}
+	// A repo note alongside names both scopes.
+	if _, err := memory.Add(s.DB, 1000, memory.Note{Scope: memory.Repo, Repo: "github.com/o/r", Text: "Tests need Docker.",
+		Source: memory.FromWorker, LaneID: "l1"}); err != nil {
+		t.Fatal(err)
+	}
+	b.Reset()
+	svc.writeLaneNotes(&b, "l1")
+	if got := b.String(); !strings.Contains(got, "makes a repo note one of the repo's notes and a workspace note one of its workspace's (mai)") {
+		t.Fatalf("mixed catch-up lines:\n%s", got)
 	}
 }

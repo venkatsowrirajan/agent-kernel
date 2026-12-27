@@ -387,6 +387,8 @@ func (c Card) Title() string {
 		return "Note #" + id + ", unreviewed"
 	case c.Kind == KindSideFinding:
 		return "Side finding #" + id
+	case c.Kind == supervisor.AttnMemory && c.MemoryWorkspace != "":
+		return "Workspace " + c.MemoryWorkspace
 	case c.Kind == supervisor.AttnMemory && c.MemoryRepo == "":
 		return "Your notes"
 	case c.Kind == supervisor.AttnMemory:

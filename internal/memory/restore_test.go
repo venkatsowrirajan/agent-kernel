@@ -73,7 +73,7 @@ func TestRestoreKeepsWorkerSource(t *testing.T) {
 	if n.Status != Unreviewed || n.Source != FromWorker || n.LaneID != "l1" || n.Corrects != wrong.ID || n.Tier != Aging {
 		t.Fatalf("restored = %+v", n)
 	}
-	set, err := Load(s.DB, repo)
+	set, err := Load(s.DB, repo, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

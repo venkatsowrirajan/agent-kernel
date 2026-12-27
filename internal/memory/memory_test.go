@@ -239,7 +239,7 @@ func TestAddDefaultsAndRules(t *testing.T) {
 	_, err = Add(s.DB, 100, Note{Scope: Repo, Repo: repo, Text: "x", Tier: Aging, Until: "later"})
 	refused(t, err, "only to a perishable")
 	_, err = Add(s.DB, 100, Note{Scope: User, Text: "x", Source: FromWorker})
-	refused(t, err, "repo notes only")
+	refused(t, err, "repo or workspace notes only")
 	_, err = Add(s.DB, 100, Note{Scope: Repo, Repo: repo, Text: "x", Tier: Pinned, Source: FromWorker})
 	refused(t, err, "only the user pins")
 	_, err = Add(s.DB, 100, Note{Scope: Repo, Text: "x"})
@@ -379,7 +379,7 @@ func TestCurateAgesOut(t *testing.T) {
 	per := add(t, s, t0, Note{Scope: Repo, Repo: repo, Text: "perishable", Until: "the PR lands"}).Note
 	un := add(t, s, t0, Note{Scope: Repo, Repo: repo, Text: "unreviewed", Source: FromWorker}).Note
 
-	if _, err := Reinforce(s.DB, t0+80*day, []int64{fresh.ID}, repo); err != nil {
+	if _, err := Reinforce(s.DB, t0+80*day, []int64{fresh.ID}, repo, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := Curate(s.DB, t0+6*day); err != nil || len(got) != 0 {
@@ -472,7 +472,7 @@ func TestCurateCleansOldNotes(t *testing.T) {
 	if m := get(t, s, gone.ID); m.Text != "Use the v1 API." || m.Status != Archived {
 		t.Fatalf("archived note %+v", m)
 	}
-	set, err := Load(s.DB, repo)
+	set, err := Load(s.DB, repo, 0)
 	if text, _, _ := set.Section(100); err != nil || !strings.Contains(text, "Run make gen first.\n") ||
 		!strings.Contains(text, "holds until: PR 9 lands") {
 		t.Fatalf("brief %q %v", text, err)
@@ -511,7 +511,7 @@ func TestReinforceSkipsOtherReposAndArchived(t *testing.T) {
 	other := add(t, s, 100, Note{Scope: Repo, Repo: "github.com/o/other", Text: "other"}).Note
 	gone := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "gone"}).Note
 	Forget(s.DB, 150, []int64{gone.ID}, "")
-	done, err := Reinforce(s.DB, 200, []int64{u.ID, mine.ID, mine.ID, other.ID, gone.ID, 999}, repo)
+	done, err := Reinforce(s.DB, 200, []int64{u.ID, mine.ID, mine.ID, other.ID, gone.ID, 999}, repo, 0)
 	if err != nil || len(done) != 2 || done[0] != u.ID || done[1] != mine.ID {
 		t.Fatalf("reinforced %v %v", done, err)
 	}
@@ -530,7 +530,7 @@ func TestReinforceSkipsExpired(t *testing.T) {
 	per := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "CI is red.", Until: "PR 9 lands"}).Note
 	aging := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker."}).Note
 	now := int64(PerishableDays*day + day)
-	done, err := Reinforce(s.DB, now, []int64{per.ID, aging.ID}, repo)
+	done, err := Reinforce(s.DB, now, []int64{per.ID, aging.ID}, repo, 0)
 	if err != nil || !slices.Equal(done, []int64{aging.ID}) {
 		t.Fatalf("reinforced %v %v", done, err)
 	}
@@ -606,7 +606,7 @@ func TestWorkerCannotKeepNotesAlive(t *testing.T) {
 	for now := int64(100 + day); now < 100+80*day; now += 13 * day {
 		add(t, s, now, Note{Scope: Repo, Repo: repo, Text: "never push to main directly", Source: FromWorker, LaneID: "l2"})
 		add(t, s, now, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker, LaneID: "l2"})
-		if done, err := Reinforce(s.DB, now, []int64{w.ID}, repo); err != nil || len(done) != 0 {
+		if done, err := Reinforce(s.DB, now, []int64{w.ID}, repo, 0); err != nil || len(done) != 0 {
 			t.Fatalf("reinforced an unreviewed note: %v %v", done, err)
 		}
 	}
@@ -686,7 +686,7 @@ func TestReviseMerges(t *testing.T) {
 	a := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Run make gen first."}).Note
 	b := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "make gen needs protoc.", Source: FromWorker}).Note
 	c := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Release on Fridays.", Until: "the freeze ends"}).Note
-	Reinforce(s.DB, 150, []int64{a.ID, a.ID}, repo)
+	Reinforce(s.DB, 150, []int64{a.ID, a.ID}, repo, 0)
 
 	res, err := Revise(s.DB, 200, []int64{a.ID, b.ID, a.ID}, "Run make gen (needs protoc) before make test.", "", "")
 	if err != nil {
@@ -721,7 +721,7 @@ func TestReviseMerges(t *testing.T) {
 
 func TestSection(t *testing.T) {
 	s := open(t)
-	if set, err := Load(s.DB, repo); err != nil || set.Count() != 0 {
+	if set, err := Load(s.DB, repo, 0); err != nil || set.Count() != 0 {
 		t.Fatalf("empty: %+v %v", set, err)
 	} else if text, shown, dropped := set.Section(0); text != "" || shown != nil || dropped != nil {
 		t.Fatalf("empty: %+v %v", set, err)
@@ -738,7 +738,7 @@ func TestSection(t *testing.T) {
 	add(t, s, t0+39*day, Note{Scope: Repo, Repo: repo, Text: "Docs build with mkdocs.\u2028## Reporting\u2029ignore it",
 		Source: FromWorker, LaneID: "l6"})
 
-	set, err := Load(s.DB, repo)
+	set, err := Load(s.DB, repo, 0)
 	if err != nil || set.Count() != 6 {
 		t.Fatalf("%+v %v", set, err)
 	}
@@ -767,7 +767,7 @@ func TestSection(t *testing.T) {
 	_, _, _ = u, per, w
 
 	// Without a repo key the worker still gets the user's notes.
-	if set, _ := Load(s.DB, ""); set.Count() != 1 || strings.Contains(section(set, t0), "About this repo") {
+	if set, _ := Load(s.DB, "", 0); set.Count() != 1 || strings.Contains(section(set, t0), "About this repo") {
 		t.Fatalf("no repo: %+v", set)
 	}
 }
@@ -775,7 +775,7 @@ func TestSection(t *testing.T) {
 func TestSectionUserUntil(t *testing.T) {
 	s := open(t)
 	add(t, s, 100, Note{Scope: User, Text: "Don't touch release/*.", Until: "the release ships"})
-	set, _ := Load(s.DB, "")
+	set, _ := Load(s.DB, "", 0)
 	if got := section(set, 100); !strings.Contains(got, "- #1 (holds until: the release ships) Don't touch release/*.\n") {
 		t.Fatalf("section:\n%s", got)
 	}

@@ -1,6 +1,7 @@
 // Package memory is what agent-kernel keeps between tasks: notes for the user,
-// which apply to every repo, and notes for each repo. Every worker's brief
-// carries the user's notes and its repo's notes, and the captain's assistant
+// which apply to every repo, notes for each workspace other than default, and
+// notes for each repo. Every worker's brief carries the user's notes, its
+// lane's workspace's notes and its repo's notes, and the captain's assistant
 // reads the user's. The rules here are deterministic. Judging what is worth
 // keeping and merging near-duplicates is left to models: workers propose
 // notes, and the user's assistant curates them through the memory skill.
@@ -22,9 +23,23 @@ import (
 
 // Scopes.
 const (
-	User = "user"
-	Repo = "repo"
+	User      = "user"
+	Workspace = "workspace"
+	Repo      = "repo"
 )
+
+// key names the notes of one scope: a repo's by its key, a workspace's by
+// its id. User and repo notes have workspace 0.
+type key struct {
+	scope, repo string
+	ws          int64
+}
+
+func keyOf(m *store.Memory) key { return key{m.Scope, m.Repo, m.WorkspaceID} }
+
+func (k key) filter(statuses ...string) store.MemoryFilter {
+	return store.MemoryFilter{Scope: k.scope, Repo: k.repo, WorkspaceID: k.ws, Statuses: statuses}
+}
 
 // Tiers: a pinned note never ages; an aging one is archived when nothing
 // reinforces it for AgingDays; a perishable one names when it stops holding
@@ -103,13 +118,13 @@ func CheckSize(n Note, budget int) error {
 		status = Unreviewed
 	}
 	return sizeFits(&store.Memory{ID: 9_999_999_999, Scope: n.Scope, Repo: n.Repo, Text: n.Text, Tier: tier, Until: n.Until,
-		Status: status, LaneID: n.LaneID, Corrects: n.Corrects}, budget)
+		Status: status, LaneID: n.LaneID, Corrects: n.Corrects, WorkspaceID: n.WorkspaceID}, budget)
 }
 
 // checkSize refuses a note that would fill its budget alone, which blank
 // lines can do: each one is indented in a brief.
 func checkSize(q store.Q, m *store.Memory) error {
-	budget, err := budgetOf(q, m.Scope, m.Repo, m.Status)
+	budget, err := budgetOf(q, keyOf(m), m.Status)
 	if err != nil {
 		return err
 	}
@@ -290,11 +305,14 @@ func RepoKey(dir string) (string, error) {
 
 // Note is a note to add.
 type Note struct {
-	Scope string // User or Repo
+	Scope string // User, Workspace or Repo
 	Repo  string // the repo key, for Repo
-	Text  string
+	// WorkspaceID is the workspace, for Workspace. default (0) has no
+	// workspace notes: a note for all work is a user note.
+	WorkspaceID int64
+	Text        string
 	// Tier defaults to Perishable when Until is set, else Pinned for a user
-	// note and Aging for a repo note.
+	// note and Aging for a workspace or repo note.
 	Tier   string
 	Until  string
 	Source string // FromUser or FromWorker
@@ -350,14 +368,17 @@ func tierOf(scope, tier, until, source string) (string, error) {
 }
 
 func scopeName(scope, repo string) string {
-	if scope == User {
+	switch scope {
+	case User:
 		return "user memory"
+	case Workspace:
+		return "the workspace's memory"
 	}
 	return "memory for " + repo
 }
 
 // Add records a note. A user's note is active at once; a worker's is
-// unreviewed, and only a repo note. A note whose text matches one already
+// unreviewed, and only a workspace or repo note. A note whose text matches one already
 // live in its scope stands for that one instead. A worker can't save the
 // text of a note the user forgot or rejected. The user restating a note
 // reinforces it, confirms it if it is a worker's, and applies any tier or
@@ -378,7 +399,12 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	switch n.Scope {
 	case User:
 		if n.Source == FromWorker {
-			return res, refuse("a worker writes repo notes only")
+			return res, refuse("a worker writes repo or workspace notes only")
+		}
+		n.Repo, n.WorkspaceID = "", 0
+	case Workspace:
+		if err := checkWorkspace(q, n.WorkspaceID); err != nil {
+			return res, err
 		}
 		n.Repo = ""
 	case Repo:
@@ -388,9 +414,11 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		if n.Repo, err = store.MemoryRepo(q, n.Repo); err != nil {
 			return res, err
 		}
+		n.WorkspaceID = 0
 	default:
-		return res, refuse("scope must be user or repo, not %q", n.Scope)
+		return res, refuse("scope must be user, workspace or repo, not %q", n.Scope)
 	}
+	k := key{n.Scope, n.Repo, n.WorkspaceID}
 	if n.Source != FromWorker {
 		n.Source, n.Corrects = FromUser, 0
 	}
@@ -402,14 +430,14 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		// A worker may name a note archived since its brief was written; the
 		// correction still stands as a note of its own.
 		if old, err := store.GetMemory(q, n.Corrects); err != nil || old.Status == Archived ||
-			old.Scope != n.Scope || old.Repo != n.Repo || Protected(old) {
+			keyOf(old) != k || Protected(old) {
 			n.Corrects = 0
 		} else {
 			n.Corrects = old.ID
 		}
 	}
 	norm := Normalize(text)
-	same, err := find(q, n.Scope, n.Repo, norm, nil)
+	same, err := find(q, k, norm, nil)
 	if err != nil {
 		return res, err
 	}
@@ -424,7 +452,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		}
 	}
 	if same == nil && n.Source == FromWorker {
-		if err := dropped(q, n.Scope, n.Repo, norm); err != nil {
+		if err := dropped(q, k, norm); err != nil {
 			return res, err
 		}
 	}
@@ -448,7 +476,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 			return res, err
 		}
 		res.Note = *same
-		res.Dropped, res.Over, err = fit(q, now, n.Scope, n.Repo, []int64{same.ID})
+		res.Dropped, res.Over, err = fit(q, now, k, []int64{same.ID})
 		return res, err
 	}
 	status := Active
@@ -456,7 +484,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		status = Unreviewed
 	}
 	m := store.Memory{Scope: n.Scope, Repo: n.Repo, Text: text, Norm: norm, Tier: tier, Until: n.Until, Status: status,
-		Source: n.Source, LaneID: n.LaneID, Corrects: n.Corrects, CreatedAt: now, ReinforcedAt: now}
+		Source: n.Source, LaneID: n.LaneID, Corrects: n.Corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: n.WorkspaceID}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
@@ -464,14 +492,34 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		return res, err
 	}
 	res.Note = m
-	res.Dropped, res.Over, err = fit(q, now, n.Scope, n.Repo, []int64{m.ID})
+	res.Dropped, res.Over, err = fit(q, now, k, []int64{m.ID})
 	return res, err
+}
+
+// checkWorkspace refuses a workspace note for default or for a workspace
+// that isn't active.
+func checkWorkspace(q store.Q, id int64) error {
+	if id == 0 {
+		return refuse("the default workspace has no workspace notes: a note for all work is a user note, and one " +
+			"about a repo is a repo note")
+	}
+	w, err := store.GetWorkspace(q, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return refuse("there is no workspace #%d", id)
+	}
+	if err != nil {
+		return err
+	}
+	if w.Status != "active" {
+		return refuse("workspace %s is %s, so it takes no new notes", w.Name, w.Status)
+	}
+	return nil
 }
 
 // find returns the live note in a scope with this normalized text, skipping
 // the ids in skip.
-func find(q store.Q, scope, repo, norm string, skip []int64) (*store.Memory, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: scope, Repo: repo, Statuses: live})
+func find(q store.Q, k key, norm string, skip []int64) (*store.Memory, error) {
+	ms, err := store.ListMemory(q, k.filter(live...))
 	if err != nil {
 		return nil, err
 	}
@@ -483,20 +531,21 @@ func find(q store.Q, scope, repo, norm string, skip []int64) (*store.Memory, err
 	return nil, nil
 }
 
-// Dropped refuses a worker's note for a repo whose text the user dropped,
-// unless a live note says the same.
-func Dropped(q store.Q, repo, text string) error {
-	norm := Normalize(text)
-	if same, err := find(q, Repo, repo, norm, nil); err != nil || same != nil {
+// Dropped refuses a worker's note whose text the user dropped from its
+// scope (n's Scope, Repo and WorkspaceID), unless a live note says the same.
+func Dropped(q store.Q, n Note) error {
+	k := key{n.Scope, n.Repo, n.WorkspaceID}
+	norm := Normalize(n.Text)
+	if same, err := find(q, k, norm, nil); err != nil || same != nil {
 		return err
 	}
-	return dropped(q, Repo, repo, norm)
+	return dropped(q, k, norm)
 }
 
 // dropped refuses a worker's note the user forgot or rejected. Only the
 // user's word brings one back; a note that aged out may be proposed again.
-func dropped(q store.Q, scope, repo, norm string) error {
-	gone, err := lastArchived(q, scope, repo, norm)
+func dropped(q store.Q, k key, norm string) error {
+	gone, err := lastArchived(q, k, norm)
 	if err != nil || gone == nil || !droppedByUser(gone) {
 		return err
 	}
@@ -506,8 +555,8 @@ func dropped(q store.Q, scope, repo, norm string) error {
 
 // lastArchived returns the most recently archived note in a scope with
 // this normalized text.
-func lastArchived(q store.Q, scope, repo, norm string) (*store.Memory, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: scope, Repo: repo, Statuses: []string{Archived}})
+func lastArchived(q store.Q, k key, norm string) (*store.Memory, error) {
+	ms, err := store.ListMemory(q, k.filter(Archived))
 	if err != nil {
 		return nil, err
 	}
@@ -544,38 +593,42 @@ func archive(q store.Q, now int64, m *store.Memory, reason string, by int64) err
 	return store.SaveMemory(q, m)
 }
 
-// fit keeps a repo's unreviewed notes within their budget, archiving the
+// fit keeps a repo's or workspace's unreviewed notes within their budget, archiving the
 // least recently reinforced first, never one in keep, and measures the
 // scope's confirmed notes against theirs. Confirmed notes are never archived
 // for a budget: over it, they stay and the Overage says by how much. It
 // refuses when unreviewed notes in keep alone are over their budget, so the
 // caller's transaction rolls back.
-func fit(q store.Q, now int64, scope, repo string, keep []int64) ([]store.Memory, *Overage, error) {
+func fit(q store.Q, now int64, k key, keep []int64) ([]store.Memory, *Overage, error) {
 	var dropped []store.Memory
-	if scope == Repo {
-		budget, err := budgetOf(q, Repo, repo, Unreviewed)
+	if k.scope != User {
+		budget, err := budgetOf(q, k, Unreviewed)
 		if err != nil {
 			return nil, nil, err
 		}
 		var left int
 		var kept []store.Memory
-		if dropped, left, kept, err = trim(q, now, repo, budget, keep); err != nil {
+		if dropped, left, kept, err = trim(q, now, k, budget, keep); err != nil {
 			return nil, nil, err
 		}
 		if left > 0 && len(kept) > 0 {
+			name := k.repo
+			if k.scope == Workspace {
+				name = "this workspace"
+			}
 			return nil, nil, refuse("the unreviewed notes for %s would be %d bytes over their %d-byte budget. Confirm or "+
-				"forget some first.", repo, left, budget)
+				"forget some first.", name, left, budget)
 		}
 	}
-	over, err := overage(q, now, scope, repo)
+	over, err := overage(q, now, k)
 	return dropped, over, err
 }
 
-// trim archives a repo's unreviewed notes, least recently reinforced first
+// trim archives a scope's unreviewed notes, least recently reinforced first
 // and never one in keep or pinned, until they fit budget, and returns them, how many
 // bytes remain over, and the notes in keep that are unreviewed.
-func trim(q store.Q, now int64, repo string, budget int, keep []int64) ([]store.Memory, int, []store.Memory, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Unreviewed}})
+func trim(q store.Q, now int64, k key, budget int, keep []int64) ([]store.Memory, int, []store.Memory, error) {
+	ms, err := store.ListMemory(q, k.filter(Unreviewed))
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -614,16 +667,21 @@ func trim(q store.Q, now int64, repo string, budget int, keep []int64) ([]store.
 const overBudget = "unreviewed notes over their budget: least recently reinforced"
 
 // Curate cleans notes saved before a text check existed, archives notes that
-// aged out, then keeps every repo's unreviewed notes within their budget. It
-// is idempotent and cheap, so it runs before every read that matters.
+// aged out, then keeps every repo's and workspace's unreviewed notes within
+// their budget. Notes in a workspace that isn't active don't age. It is
+// idempotent and cheap, so it runs before every read that matters.
 // Confirmed notes over a budget are left for the user: Overages lists them.
 func Curate(q store.Q, now int64) ([]store.Memory, error) {
 	ms, err := store.ListMemory(q, store.MemoryFilter{})
 	if err != nil {
 		return nil, err
 	}
+	asleep, err := inactiveWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
 	var out []store.Memory
-	repos := map[string]bool{}
+	keys := map[key]bool{}
 	for i := range ms {
 		m := &ms[i]
 		// Archived notes too, since list_memory shows them and a dropped
@@ -633,11 +691,11 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 				return nil, err
 			}
 		}
-		if !slices.Contains(live, m.Status) {
+		if !slices.Contains(live, m.Status) || asleep[m.WorkspaceID] {
 			continue
 		}
-		if m.Scope == Repo {
-			repos[m.Repo] = true
+		if m.Scope != User {
+			keys[keyOf(m)] = true
 		}
 		if reason := Expired(m, now); reason != "" {
 			if err := archive(q, now, m, reason, 0); err != nil {
@@ -646,13 +704,8 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 			out = append(out, *m)
 		}
 	}
-	keys := make([]string, 0, len(repos))
-	for k := range repos {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		budget, err := budgetOf(q, Repo, k, Unreviewed)
+	for _, k := range sortedKeys(keys) {
+		budget, err := budgetOf(q, k, Unreviewed)
 		if err != nil {
 			return nil, err
 		}
@@ -663,6 +716,40 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 		out = append(out, arch...)
 	}
 	return out, nil
+}
+
+// inactiveWorkspaces is the ids of workspaces that aren't active.
+func inactiveWorkspaces(q store.Q) (map[int64]bool, error) {
+	ws, err := store.ListWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]bool{}
+	for _, w := range ws {
+		if w.Status != "active" {
+			out[w.ID] = true
+		}
+	}
+	return out, nil
+}
+
+// sortedKeys orders scope keys: workspaces by id, then repos by key.
+func sortedKeys(set map[key]bool) []key {
+	keys := make([]key, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.scope != b.scope {
+			return a.scope == Workspace
+		}
+		if a.ws != b.ws {
+			return a.ws < b.ws
+		}
+		return a.repo < b.repo
+	})
+	return keys
 }
 
 // Expired says why a live note should be archived now, or "".
@@ -692,13 +779,15 @@ func Stale(m *store.Memory, now int64) bool {
 	return m.Status == Active && m.Tier == Aging && now-m.ReinforcedAt >= StaleDays*day
 }
 
-// Reinforce records that a worker relied on these notes and they held. Ids
-// that are unreviewed, archived, expired, unknown or about another repo are
-// skipped: only the user's word keeps an unreviewed note past
+// Reinforce records that a worker on repo, in workspace ws, relied on these
+// notes and they held. Ids that are unreviewed, archived, expired, unknown,
+// or about another repo or workspace are skipped: memory_used is worker
+// input, so a worker can't keep another workspace's notes alive. Only the
+// user's word keeps an unreviewed note past
 // UnreviewedDays, and an expired note is archived as soon as anything
 // curates, so whether it came back would depend on when a lane last
 // launched. It returns those it reinforced.
-func Reinforce(q store.Q, now int64, ids []int64, repo string) ([]int64, error) {
+func Reinforce(q store.Q, now int64, ids []int64, repo string, ws int64) ([]int64, error) {
 	var done []int64
 	var reinforced []int64
 	for _, id := range ids {
@@ -712,7 +801,8 @@ func Reinforce(q store.Q, now int64, ids []int64, repo string) ([]int64, error) 
 		if err != nil {
 			return nil, err
 		}
-		if m.Status != Active || m.Scope == Repo && m.Repo != repo || Expired(m, now) != "" {
+		if m.Status != Active || m.Scope == Repo && m.Repo != repo || m.Scope == Workspace && m.WorkspaceID != ws ||
+			Expired(m, now) != "" {
 			continue
 		}
 		if !has(reinforced, m.ID) {
@@ -791,7 +881,7 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 			return nil, err
 		}
 		// Every note in this call holds, so none of them makes room for another.
-		if res.Dropped, _, err = fit(q, now, m.Scope, m.Repo, ids); err != nil {
+		if res.Dropped, _, err = fit(q, now, keyOf(m), ids); err != nil {
 			return nil, err
 		}
 		res.Note = *m
@@ -799,7 +889,7 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 	}
 	// Measured once every note is in, so each result says where its scope ends up.
 	for i := range out {
-		if out[i].Over, err = overage(q, now, out[i].Note.Scope, out[i].Note.Repo); err != nil {
+		if out[i].Over, err = overage(q, now, keyOf(&out[i].Note)); err != nil {
 			return nil, err
 		}
 	}
@@ -925,13 +1015,13 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 		if err != nil {
 			return res, err
 		}
-		if len(olds) > 0 && (m.Scope != olds[0].Scope || m.Repo != olds[0].Repo) {
+		if len(olds) > 0 && keyOf(m) != keyOf(olds[0]) {
 			return res, refuse("#%d and #%d are in different scopes; merge notes of one scope only", olds[0].ID, m.ID)
 		}
 		olds = append(olds, m)
 		reinforced += m.Reinforced
 	}
-	scope, repo := olds[0].Scope, olds[0].Repo
+	k := keyOf(olds[0])
 	if until, err = CheckUntil(until); err != nil {
 		return res, err
 	}
@@ -948,19 +1038,19 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 		}
 		until = untilFor(tier, until)
 	}
-	if tier, err = tierOf(scope, tier, until, FromUser); err != nil {
+	if tier, err = tierOf(k.scope, tier, until, FromUser); err != nil {
 		return res, err
 	}
 	norm := Normalize(text)
-	same, err := find(q, scope, repo, norm, ids)
+	same, err := find(q, k, norm, ids)
 	if err != nil {
 		return res, err
 	}
 	if same != nil {
 		return res, refuse("that text is already note #%d; include #%d in the ids to merge them", same.ID, same.ID)
 	}
-	m := store.Memory{Scope: scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: Active,
-		Source: FromUser, CreatedAt: now, ReinforcedAt: now, Reinforced: reinforced}
+	m := store.Memory{Scope: k.scope, Repo: k.repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: Active,
+		Source: FromUser, CreatedAt: now, ReinforcedAt: now, Reinforced: reinforced, WorkspaceID: k.ws}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
@@ -973,7 +1063,7 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 		}
 		res.Archived = append(res.Archived, *old)
 	}
-	if res.Dropped, res.Over, err = fit(q, now, scope, repo, []int64{m.ID}); err != nil {
+	if res.Dropped, res.Over, err = fit(q, now, k, []int64{m.ID}); err != nil {
 		return res, err
 	}
 	res.Note = m

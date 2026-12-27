@@ -14,6 +14,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
@@ -103,7 +104,7 @@ func (m *memRig) rows() []store.Memory {
 
 func briefShows(t *testing.T, q store.Q, now, id int64) bool {
 	t.Helper()
-	set, err := memory.Load(q, memRepo)
+	set, err := memory.Load(q, memRepo, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +187,7 @@ func TestMemoryTabRenders(t *testing.T) {
 		t.Errorf("a fresh repo note's tone: %v", tone)
 	}
 	// The Decisions card for a worker's note carries the same guard.
-	if d := noteCard(*m.note(worker.ID)); d.NoteHash != hashOf(t, body, worker.ID) {
+	if d := noteCard(*m.note(worker.ID), ""); d.NoteHash != hashOf(t, body, worker.ID) {
 		t.Errorf("the Decisions card's hash %s differs from the Memory tab's", d.NoteHash)
 	}
 
@@ -304,7 +305,7 @@ func TestMemoryStaleGuard(t *testing.T) {
 	}
 
 	m.clock = m.clock.Add(3600e9)
-	if done, err := memory.Reinforce(m.w.DB, m.now(), []int64{c.ID}, memRepo); err != nil || len(done) != 1 {
+	if done, err := memory.Reinforce(m.w.DB, m.now(), []int64{c.ID}, memRepo, 0); err != nil || len(done) != 1 {
 		t.Fatalf("reinforce: %v %v", done, err)
 	}
 	if code, body := m.act(VerbForget, c.ID, hashOf(t, page, c.ID), ""); code != http.StatusOK {
@@ -516,5 +517,78 @@ func TestMemoryHello(t *testing.T) {
 		if got := (&Notes{Groups: c.groups}).Hello(); got != c.want {
 			t.Errorf("Hello() = %q, want %q", got, c.want)
 		}
+	}
+}
+
+// A workspace's notes get a group of their own, named for the workspace.
+func TestNotesWorkspaceGroup(t *testing.T) {
+	s, err := store.Open(t.TempDir() + "/ak.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "Use the work account."}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := notesOf(s.DB, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace mai" || n.Groups[0].Budget != "76 of 4000 bytes" ||
+		n.Groups[0].Notes[0].Scope != "workspace mai" {
+		t.Fatalf("groups %+v", n.Groups)
+	}
+}
+
+// A workspace's memory_budget card and a worker's workspace note name the
+// workspace, not the user's notes or an empty repo, as decisions builds them
+// from the store.
+func TestWorkspaceMemoryCards(t *testing.T) {
+	s, err := store.Open(t.TempDir() + "/ak.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "A worker's idea.",
+		Source: memory.FromWorker, LaneID: "l1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := supervisor.AttentionFrom(s.DB, nil, 100, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := decisions(s.DB, items, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var budget, worker *Decision
+	for i := range ds {
+		switch {
+		case ds[i].Kind == supervisor.AttnMemory:
+			budget = &ds[i]
+		case ds[i].Key == fmt.Sprintf("memory:%d", note.Note.ID):
+			worker = &ds[i]
+		}
+	}
+	if budget == nil || (Card{Decision: *budget}).Title() != "Workspace mai" {
+		t.Fatalf("budget card %+v", budget)
+	}
+	if worker == nil || !strings.Contains(worker.Question.Kernel, "saved this note for workspace mai.") {
+		t.Fatalf("note card %+v", worker)
 	}
 }

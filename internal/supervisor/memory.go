@@ -32,7 +32,7 @@ func (sv *Supervisor) memoryFor(l *store.Lane) (string, []int64, []int64, error)
 			return err
 		}
 		var err error
-		set, err = memory.Load(tx, key)
+		set, err = memory.Load(tx, key, l.WorkspaceID)
 		return err
 	})
 	if err != nil {
@@ -50,7 +50,8 @@ func noteIDs(ids []int64) string {
 	return strings.Join(s, " ")
 }
 
-// handleRemember adds a worker's learning to its repo's memory, unreviewed.
+// handleRemember adds a worker's learning to its repo's or workspace's
+// memory, unreviewed.
 func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Run) (outcome, error) {
 	var n worker.Learning
 	if err := json.Unmarshal(ev.Payload, &n); err != nil {
@@ -59,9 +60,17 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 	if _, err := memory.CheckText(n.Note); err != nil {
 		return outcome{}, reject("%v", err)
 	}
-	key, err := memory.LaneKey(sv.S.DB, l)
-	if err != nil {
-		return outcome{}, reject("the repo has no memory key: %v", err)
+	note := memory.Note{Scope: memory.Repo, Text: n.Note, Until: n.Until, Source: memory.FromWorker, LaneID: l.ID,
+		Corrects: n.Corrects}
+	if n.Scope == memory.Workspace {
+		// Add refuses default, inside the savepoint, so the refusal is audited.
+		note.Scope, note.WorkspaceID = memory.Workspace, l.WorkspaceID
+	} else {
+		key, err := memory.LaneKey(sv.S.DB, l)
+		if err != nil {
+			return outcome{}, reject("the repo has no memory key: %v", err)
+		}
+		note.Repo = key
 	}
 	return outcome{"noted", func(tx *sql.Tx) error {
 		// A refusal still commits the audit row, so the savepoint undoes
@@ -69,8 +78,7 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 		if _, err := tx.Exec("SAVEPOINT remember"); err != nil {
 			return err
 		}
-		res, err := memory.Add(tx, sv.now(), memory.Note{Scope: memory.Repo, Repo: key, Text: n.Note, Until: n.Until,
-			Source: memory.FromWorker, LaneID: l.ID, Corrects: n.Corrects})
+		res, err := memory.Add(tx, sv.now(), note)
 		if memory.IsRefused(err) {
 			if _, rerr := tx.Exec("ROLLBACK TO remember"); rerr != nil {
 				return rerr
@@ -91,8 +99,8 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 			for i, m := range res.Dropped {
 				ids[i] = m.ID
 			}
-			detail = fmt.Sprintf("%s, dropped unreviewed %s to keep the repo's unreviewed notes within their budget",
-				detail, noteIDs(ids))
+			detail = fmt.Sprintf("%s, dropped unreviewed %s to keep the %s's unreviewed notes within their budget",
+				detail, noteIDs(ids), note.Scope)
 		}
 		return sv.audit(tx, l, r.ID, ev.ID, "memory_noted", detail)
 	}}, nil
@@ -109,7 +117,7 @@ func (sv *Supervisor) reinforce(tx *sql.Tx, l *store.Lane, r *store.Run, eventID
 			ignored = append(ignored, id)
 		}
 	}
-	done, err := memory.Reinforce(tx, sv.now(), shown, key)
+	done, err := memory.Reinforce(tx, sv.now(), shown, key, l.WorkspaceID)
 	if err != nil {
 		return err
 	}

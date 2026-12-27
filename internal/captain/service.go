@@ -250,7 +250,7 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil {
 		out += "\n" + c.watchLine(cursor, false)
-		out += c.briefNotes(l.Repo)
+		out += c.briefNotes(l.Repo, l.WorkspaceID)
 	}
 	return out, nil
 }

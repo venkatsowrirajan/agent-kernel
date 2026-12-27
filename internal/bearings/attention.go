@@ -11,15 +11,17 @@ import (
 )
 
 // projectCalls puts the attention items into Your call. repo, when set,
-// keeps a memory_budget item only for the user's notes or that repo's.
-func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool, repo string) error {
+// keeps a memory_budget item only for the user's notes, that repo's, or a
+// workspace's that scope keeps.
+func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool, repo string,
+	scope memoryScope) error {
 	items, _, err := supervisor.AttentionFrom(q, views, b.Now, -1)
 	if err != nil {
 		return err
 	}
 	for _, a := range items {
 		if o := a.Memory; o != nil {
-			if repo == "" || o.Repo == "" || o.Repo == repo {
+			if repo == "" || scope.keeps(o.Scope, o.Repo, repo, o.WorkspaceID) {
 				b.YourCall = append(b.YourCall, budgetItem(a))
 			}
 			continue
@@ -106,7 +108,8 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 // its budget. Repo is the repo key for a repo's notes, "" for the user's.
 func budgetItem(a supervisor.AttentionItem) Item {
 	o := a.Memory
-	return Item{Repo: o.Repo, RepoURL: repoURL(o.Repo), Title: "Memory over budget", Kind: a.Kind, Text: a.Note().Text,
+	return Item{Repo: o.Repo, RepoURL: repoURL(o.Repo), Workspace: o.Workspace, Title: "Memory over budget", Kind: a.Kind,
+		Text:           a.Note().Text,
 		Options:        []string{"revise_memory", "forget_memory", "leave open"},
 		Recommendation: strings.ToUpper(supervisor.MemoryNext[:1]) + supervisor.MemoryNext[1:]}
 }
