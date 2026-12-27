@@ -4,6 +4,7 @@ import (
 	"errors"
 	"html/template"
 	"io/fs"
+	"net/http"
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -20,6 +21,10 @@ var tabs = []Tab{
 	{"Memory", "/memory", "memory"},
 	{"Admin", "/admin", "admin"},
 }
+
+// ByWorkspace reports whether the tab takes the workspace filter. Memory
+// and Admin show the whole kernel, with no workspace chips.
+func (t Tab) ByWorkspace() bool { return t.Page == "decisions" || t.Page == "lanes" }
 
 func tabAt(path string) *Tab {
 	for i := range tabs {
@@ -44,6 +49,9 @@ type View struct {
 	Schema string
 	Now    int64 // when the page rendered, the clock its ages count from
 	Write  bool  // whether memory actions can write
+	// Workspace is the workspace filter on, from ?workspace=, "" for every
+	// workspace. Snap is then that workspace's view of the snapshot.
+	Workspace string
 }
 
 // Tick is what the status panel says of the supervisor.
@@ -106,11 +114,20 @@ func tickState(hb *supervisor.Heartbeat) string {
 	return ""
 }
 
-func (s *Server) view(t *Tab) View {
+// view is tab t's page data for request r, filtered to the workspace its
+// ?workspace= names when t takes the filter. A name no workspace has shows
+// every workspace.
+func (s *Server) view(t *Tab, r *http.Request) View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap,
 		Now: s.cfg.Now().Unix(), Write: s.cfg.Write != nil}
+	if name := r.URL.Query().Get("workspace"); name != "" && v.Snap != nil && t.ByWorkspace() {
+		var ok bool
+		if v.Snap, ok = v.Snap.In(name); ok {
+			v.Workspace = name
+		}
+	}
 	var se *store.SchemaGenError
 	switch {
 	case errors.As(s.live.err, &se):

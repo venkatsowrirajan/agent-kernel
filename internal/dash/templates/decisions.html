@@ -8,6 +8,7 @@
 {{- if $groups}}
 <p class="hello">{{.Snap.Hello}}</p>
 <p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>{{end}}</div>
+{{- template "workspaces" .}}
 {{template "state" .}}
 {{- if $groups}}
 <nav class="pills" aria-label="Groups">{{range $groups}}<a class="pill {{.Tone}}" href="#g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg><b>{{len .Stacks}}</b> {{.Pill}}</a>{{end}}</nav>
@@ -31,7 +32,7 @@
 {{- $read := .ReadLine}}
 <details{{if .StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
 <span class="t" id="t-{{.N}}">{{.Title}}</span>
-<span class="s"><span class="chip-s">{{.Chip}}</span>{{if $read.Stale}}<span class="dot warn"></span>{{template "read" $}} · {{end}}{{.Status}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
+<span class="s">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{.Chip}}</span>{{if $read.Stale}}<span class="dot warn"></span>{{template "read" $}} · {{end}}{{.Status}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
 {{template "cbody" .}}</details>
 {{- with .PR}}
 <div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.PRName}}</a></div>{{end}}
@@ -61,7 +62,7 @@
 {{define "stack"}}{{$top := index .Cards 0}}<article class="card stack {{$top.Tone}}" id="{{.Key}}" aria-labelledby="t-{{$top.N}}">
 <details{{if $top.StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{$top.Icon}}"/></svg></span>
 <span class="t" id="t-{{$top.N}}">{{.Title}}</span>
-<span class="s"><span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
+<span class="s">{{with .Lane.Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
 <div class="body">
 {{- with .Lane}}
 <dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>

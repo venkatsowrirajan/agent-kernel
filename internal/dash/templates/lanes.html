@@ -9,9 +9,9 @@ lane page will link it. */}}
 {{define "lanecard"}}<article class="card {{.Tone}} prog p{{.Stage}}" id="{{.V.ID}}">
 <details><summary><span class="tile {{.Tone}}">{{template "icon" .Icon}}</span>
 <span class="t">{{.V.Title}}</span>
-<span class="s">{{if .Warn}}<span class="dot warn"></span>{{end}}<span class="chip-s">{{.Chip}}</span>{{.Status}}</span></summary>
+<span class="s">{{if .Warn}}<span class="dot warn"></span>{{end}}{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{.Chip}}</span>{{.Status}}</span></summary>
 <div class="body"><dl class="kv">
-<dt>Lane</dt><dd><span class="id">{{.V.ID}}</span></dd><dt>Repo</dt><dd>{{.V.Repo}}</dd><dt>Agent</dt><dd>{{.Agent}}</dd>
+<dt>Lane</dt><dd><span class="id">{{.V.ID}}</span></dd>{{with .Workspace}}<dt>Workspace</dt><dd>{{.}}</dd>{{end}}<dt>Repo</dt><dd>{{.V.Repo}}</dd><dt>Agent</dt><dd>{{.Agent}}</dd>
 <dt>State</dt><dd>{{.Age}}{{if .Frozen}} when the supervisor stopped{{end}}{{if .Idle}} · <span class="warn">{{.V.Activity}}</span>{{end}}</dd>
 <dt>Next move</dt><dd>{{.Owe.Who}}: {{.Owe.Why}}</dd>
 <dt>PR</dt><dd>{{template "pr" .}}</dd>
@@ -27,12 +27,13 @@ lane page will link it. */}}
 <main id="main" data-live class="wide">
 <div class="head"><h1>Lanes</h1>
 {{with .Board}}<details class="filters aside" id="filters"><summary class="btn calm">{{.FilterName}}</summary>
+{{- template "workspaces" $}}
 <div class="fl" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span>
-<a class="chip" href="?agent={{.Agent}}"{{if not .Repo}} aria-current="true"{{end}}>All</a>
-{{- range .Repos}}<a class="chip" href="?repo={{.}}&amp;agent={{$.Board.Agent}}"{{if eq . $.Board.Repo}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
+<a class="chip" href="?agent={{.Agent}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if not .Repo}} aria-current="true"{{end}}>All</a>
+{{- range .Repos}}<a class="chip" href="?repo={{.}}&amp;agent={{$.Board.Agent}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if eq . $.Board.Repo}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
 <div class="fl" role="group" aria-labelledby="f-agent"><span class="small" id="f-agent">Agent</span>
-<a class="chip" href="?repo={{.Repo}}"{{if not .Agent}} aria-current="true"{{end}}>All</a>
-{{- range .Agents}}<a class="chip" href="?repo={{$.Board.Repo}}&amp;agent={{.}}"{{if eq . $.Board.Agent}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
+<a class="chip" href="?repo={{.Repo}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if not .Agent}} aria-current="true"{{end}}>All</a>
+{{- range .Agents}}<a class="chip" href="?repo={{$.Board.Repo}}&amp;agent={{.}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if eq . $.Board.Agent}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
 </details>
 <p class="hello">{{.Hello}}</p>{{end}}</div>
 {{template "state" .}}
@@ -46,7 +47,7 @@ lane page will link it. */}}
 {{end}}</div></section>
 {{end}}</div>
 {{if .Folded}}<details class="folded" id="folded"><summary>Other closed and done lanes ({{len .Folded}})</summary>
-<ul class="list rows">{{range .Folded}}<li><span class="id">{{.V.ID}}</span><span>{{.V.Title}}</span><span class="small">{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
+<ul class="list rows">{{range .Folded}}<li><span class="id">{{.V.ID}}</span><span>{{.V.Title}}</span><span class="small">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
 <p class="sum-note">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
 </details>{{end}}{{end}}
 </main>

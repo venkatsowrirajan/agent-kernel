@@ -5,8 +5,11 @@ package dash
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -41,6 +44,10 @@ type Snapshot struct {
 	// lane, for the board's Landed note.
 	Closed map[string]int64
 	Notes  *Notes // the Memory tab
+	// Workspaces are every workspace by id, removed ones included, or nil
+	// while default is the only one, so a kernel with no named workspace
+	// shows no workspace at all.
+	Workspaces []store.Workspace
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -106,6 +113,73 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	ws, err := store.ListWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(ws, func(w store.Workspace) bool { return w.ID != 0 }) {
+		ws = nil
+	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Closed: closed, Notes: notes}, nil
+		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws}, nil
+}
+
+// WorkspaceNames are the names the workspace filter offers: every workspace
+// that isn't removed, default first. It is empty while default is the only
+// one.
+func (s *Snapshot) WorkspaceNames() []string {
+	var names []string
+	for _, w := range s.Workspaces {
+		if w.Status != "removed" {
+			names = append(names, w.Name)
+		}
+	}
+	return names
+}
+
+// workspaceOf names lane v's workspace for its pill, or "" for no lane or
+// while default is the only workspace.
+func (s *Snapshot) workspaceOf(v *supervisor.LaneView) string {
+	if v == nil || s.Workspaces == nil {
+		return ""
+	}
+	for _, w := range s.Workspaces {
+		if w.ID == v.WorkspaceID {
+			return w.Name
+		}
+	}
+	return fmt.Sprint("workspace ", v.WorkspaceID)
+}
+
+// In is the snapshot as a view of workspace name: its lanes, and the
+// attention items and decision cards of its lanes and its memory scope,
+// plus those with no lane in the snapshot and no other workspace's scope,
+// which every workspace shows. It shares what it keeps
+// with s and changes nothing in s. ok is false when no workspace that
+// isn't removed has the name, and s comes back as it is.
+func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
+	i := slices.IndexFunc(s.Workspaces, func(w store.Workspace) bool { return w.Name == name && w.Status != "removed" })
+	if i < 0 {
+		return s, false
+	}
+	id := s.Workspaces[i].ID
+	cp := *s
+	cp.Lanes = nil
+	other := map[string]bool{}
+	for _, v := range s.Lanes {
+		if v.WorkspaceID == id {
+			cp.Lanes = append(cp.Lanes, v)
+		} else {
+			other[v.ID] = true
+		}
+	}
+	// A workspace's memory_budget item has no lane but is that workspace's.
+	cp.Items = slices.DeleteFunc(slices.Clone(s.Items), func(it supervisor.AttentionItem) bool {
+		return it.Lane != nil && !supervisor.InWorkspace(&it.Lane.Lane, id) ||
+			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id
+	})
+	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
+		return other[d.Lane] || d.MemoryWorkspace != "" && d.MemoryWorkspace != name
+	})
+	return &cp, true
 }

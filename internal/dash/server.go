@@ -228,7 +228,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.lanes(w, r, t)
 		return
 	}
-	s.render(w, t.Page, s.view(t))
+	s.render(w, t.Page, s.view(t, r))
 }
 
 // hostOK stops DNS rebinding: the Host must be a loopback name with our port.

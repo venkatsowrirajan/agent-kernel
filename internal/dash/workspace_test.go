@@ -1,0 +1,327 @@
+package dash
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// workspaces adds workspaces mai and oss and moves the demo's lanes into
+// them by repo: mai-data-pipelines' to mai, the rest to oss. The memory
+// note's lane isn't in the snapshot, so its card belongs to no workspace.
+func (f *fixture) workspaces() {
+	f.t.Helper()
+	home := f.t.TempDir()
+	for _, name := range []string{"mai", "oss"} {
+		w := &store.Workspace{Name: name, CreatedAt: now}
+		if err := store.AddWorkspace(f.s.DB, home, w); err != nil {
+			f.t.Fatal(err)
+		}
+		where := `repo != '/src/mai-data-pipelines'`
+		if name == "mai" {
+			where = `repo = '/src/mai-data-pipelines'`
+		}
+		f.exec(`UPDATE lanes SET workspace_id = ? WHERE `+where, w.ID)
+	}
+}
+
+// workspaceRig serves the demo store's snapshot, with the board's lanes and
+// the demo's lanes split between mai and oss.
+func workspaceRig(t *testing.T, more ...func(*fixture)) *rig {
+	t.Helper()
+	f := newFixture(t)
+	f.demo()
+	f.board()
+	f.workspaces()
+	for _, m := range more {
+		m(f)
+	}
+	r := newRig(t)
+	r.leader.Store(true)
+	r.srv.Poll()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	return r
+}
+
+var (
+	laneCardFace = regexp.MustCompile(`(?s)<article class="card [^"]*" id="(l[0-9a-f]+)">\s*<details><summary>(.*?)</summary>`)
+	pillText     = regexp.MustCompile(`<span class="ws">([^<]*)</span>`)
+)
+
+// laneFaces maps each lane card on the Lanes page to the workspace its
+// face's pill names, "" for none.
+func laneFaces(body string) map[string]string {
+	out := map[string]string{}
+	for _, m := range laneCardFace.FindAllStringSubmatch(body, -1) {
+		ws := ""
+		if p := pillText.FindStringSubmatch(m[2]); p != nil {
+			ws = p[1]
+		}
+		out[m[1]] = ws
+	}
+	return out
+}
+
+// With named workspaces, every lane card names its workspace, and
+// ?workspace=mai keeps only mai's lanes on the board, with the filter's
+// chips marking mai and the other filters' links keeping it.
+func TestWorkspaceLanes(t *testing.T) {
+	r := workspaceRig(t)
+	all := laneFaces(r.page("/lanes"))
+	if all["l532ed4"] != "mai" || all["l2bfefd"] != "oss" || all["l8be401"] != "oss" {
+		t.Fatalf("pills on the whole board: %v", all)
+	}
+	for id, ws := range all {
+		if ws == "" {
+			t.Errorf("lane %s's card names no workspace", id)
+		}
+	}
+
+	body := r.page("/lanes?workspace=mai")
+	mai := laneFaces(body)
+	if len(mai) == 0 || len(mai) >= len(all) {
+		t.Fatalf("mai's board has %d of %d cards: %v", len(mai), len(all), mai)
+	}
+	for id, ws := range mai {
+		if ws != "mai" {
+			t.Errorf("mai's board shows %s from %q", id, ws)
+		}
+	}
+	for _, want := range []string{
+		`<summary class="btn calm">mai · All repos · All agents</summary>`,
+		`<a class="chip" href="/lanes">All</a>`,
+		`<a class="chip" href="/lanes?workspace=mai" aria-current="true">mai</a>`,
+		`<a class="chip" href="/lanes?workspace=oss">oss</a>`,
+		`<a class="chip" href="/lanes?workspace=default">default</a>`,
+		`<a class="chip" href="?repo=%2fsrc%2fmai-data-pipelines&amp;agent=&amp;workspace=mai">`,
+		`<a href="/?workspace=mai">Decisions`,
+		`<dt>Workspace</dt><dd>mai</dd>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("mai's board lacks %s", want)
+		}
+	}
+	if strings.Contains(body, "/src/agent-kernel") {
+		t.Error("mai's board offers an oss repo")
+	}
+
+	// A name no workspace has shows the whole board, with All marked.
+	nope := r.page("/lanes?workspace=nope")
+	if got := laneFaces(nope); len(got) != len(all) || !strings.Contains(nope, `href="/lanes" aria-current="true">All</a>`) {
+		t.Errorf("an unknown workspace shows %d of %d cards", len(got), len(all))
+	}
+}
+
+// ?workspace=mai keeps mai's decision cards and those with no lane, names
+// the workspace on each lane's card, and counts only those in the tab.
+func TestWorkspaceDecisions(t *testing.T) {
+	r := workspaceRig(t)
+	all := r.page("/")
+	mai := r.page("/?workspace=mai")
+	for _, c := range []struct {
+		body, card string
+		want       bool
+	}{
+		{all, `id="question:`, true},
+		{all, `id="lane:l2bfefd"`, true},
+		{mai, `id="question:`, true},
+		{mai, `id="failed:l2d6e7f`, true},
+		{mai, `id="memory:`, true},
+		{mai, `id="lane:l2bfefd"`, false},
+		{mai, `id="merge_ready:`, false},
+		{mai, `id="review:l6b2d18`, false},
+	} {
+		if got := strings.Contains(c.body, c.card); got != c.want {
+			t.Errorf("card %s on the page: %v, want %v", c.card, got, c.want)
+		}
+	}
+	if !strings.Contains(mai, `<a class="chip" href="/?workspace=mai" aria-current="true">mai</a>`) {
+		t.Error("the filter doesn't mark mai")
+	}
+	if n := strings.Count(mai, `<span class="ws">mai</span>`); n != 2 {
+		t.Errorf("%d mai pills on mai's cards, want 2 (its question and its failed lane)", n)
+	}
+	if strings.Contains(mai, `<span class="ws">oss</span>`) {
+		t.Error("mai's page names oss")
+	}
+	tab := regexp.MustCompile(`<a href="/\?workspace=mai" aria-current="page">Decisions (.*?)</a>`).FindStringSubmatch(mai)
+	if tab == nil || !strings.Contains(tab[1], `<span class="count">1<`) {
+		t.Errorf("mai's Decisions tab: %v", tab)
+	}
+}
+
+// With default the only workspace, no page shows a workspace.
+func TestWorkspaceHiddenWithoutNamed(t *testing.T) {
+	r, _ := demoRig(t, true)
+	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/memory", "/admin"} {
+		body := r.page(path)
+		if strings.Contains(body, `class="ws"`) || strings.Contains(body, `id="f-ws"`) ||
+			strings.Contains(body, "workspace=") || strings.Contains(body, "Workspace") {
+			t.Errorf("%s shows a workspace", path)
+		}
+	}
+}
+
+// In leaves the snapshot it cuts from as it was.
+func TestWorkspaceInKeepsSnapshot(t *testing.T) {
+	r := workspaceRig(t)
+	snap := r.srv.live.snap
+	lanes, items, ds := len(snap.Lanes), len(snap.Items), len(snap.Decisions)
+	in, ok := snap.In("mai")
+	if !ok || len(in.Lanes) == 0 || len(in.Lanes) >= lanes || len(in.Decisions) >= ds {
+		t.Fatalf("mai's cut: ok %v, %d lanes, %d cards", ok, len(in.Lanes), len(in.Decisions))
+	}
+	if len(snap.Lanes) != lanes || len(snap.Items) != items || len(snap.Decisions) != ds {
+		t.Fatal("In changed the snapshot it cut from")
+	}
+	if _, ok := snap.In(store.AllWorkspaces); ok {
+		t.Fatal("In found a workspace named all")
+	}
+}
+
+// workspaceDriver opens the Lanes filters and taps the mai chip. On the
+// page that loads, it reports each visible card with its pill, each folded
+// row's pill, the marked chip, the most lines a face takes and any
+// sideways scroll.
+const workspaceDriver = `
+if (!location.search) {
+  document.querySelector("#filters > summary").click();
+  var chip = Array.from(document.querySelectorAll("#filters a.chip")).find(function (a) { return a.textContent === "mai"; });
+  if (!chip || !chip.checkVisibility()) throw new Error("no mai chip to tap");
+  chip.click(); // loads the filtered page, which runs this again
+} else {
+  function pill(el) { var p = el.querySelector(".ws"); return p && p.checkVisibility() ? p.textContent : ""; }
+  function lines(el) {
+    return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+  }
+  var cards = Array.from(document.querySelectorAll("main article.card")).filter(function (c) { return c.checkVisibility(); });
+  var faces = 0;
+  cards.forEach(function (c) { var s = c.querySelector("summary"); faces = Math.max(faces, lines(s.querySelector(".t")) + lines(s.querySelector(".s"))); });
+  document.querySelector("#folded").open = true;
+  done({ search: location.search, faces: faces,
+    cards: cards.map(function (c) { return c.id + " " + pill(c); }),
+    rows: Array.from(document.querySelectorAll("#folded li")).map(pill),
+    current: Array.from(document.querySelectorAll('#filters a.chip[aria-current]')).map(function (a) { return a.textContent; }),
+    over: document.documentElement.scrollWidth - innerWidth });
+}
+`
+
+// Tapping the mai chip on the Lanes board, on a desktop and on a phone,
+// leaves only mai's lanes, each naming mai on its face, with mai marked
+// and no sideways scroll.
+func TestWorkspaceFilterInBrowser(t *testing.T) {
+	chrome(t)
+	for _, w := range []int{1280, 320} {
+		t.Run(fmt.Sprint(w), func(t *testing.T) {
+			srv, ln := demoServer(t, (*fixture).board, (*fixture).workspaces, (*fixture).closedLanes)
+			res, console := browse(t, srv, ln, visit{path: "/lanes", drive: workspaceDriver, width: w, height: 900})
+			if res["search"] != "?workspace=mai" {
+				t.Fatalf("the chip loaded %v", res["search"])
+			}
+			cards := fmt.Sprint(res["cards"])
+			if !strings.Contains(cards, "l532ed4 mai") || strings.Contains(cards, "oss") {
+				t.Errorf("mai's board shows %s", cards)
+			}
+			for _, c := range res["cards"].([]any) {
+				if !strings.HasSuffix(c.(string), " mai") {
+					t.Errorf("card %s names no workspace", c)
+				}
+			}
+			if got := fmt.Sprint(res["rows"]); got != "[mai]" {
+				t.Errorf("the folded rows name %s, want only mai's closed lane", got)
+			}
+			if got := fmt.Sprint(res["current"]); got != "[mai All All]" {
+				t.Errorf("the marked chips are %s", got)
+			}
+			if f := res["faces"].(float64); w == 1280 && f > 3 {
+				t.Errorf("a face takes %v lines", f)
+			}
+			if res["over"] != 0.0 {
+				t.Errorf("the page scrolls sideways by %v px", res["over"])
+			}
+			if len(console) > 0 {
+				t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+			}
+		})
+	}
+}
+
+// closedLanes adds a closed lane to each workspace, for the folded list
+// under the board.
+func (f *fixture) closedLanes() {
+	f.t.Helper()
+	for _, name := range []string{"mai", "oss"} {
+		f.lane(f.s.DB, "lc"+name+"01", "closed", func(l *store.Lane) {
+			l.Title, l.Repo, l.UpdatedAt = "Closed in "+name, "/src/"+name, now-90000
+		})
+		f.exec(`UPDATE lanes SET workspace_id = (SELECT id FROM workspaces WHERE name = ?) WHERE id = ?`, name, "lc"+name+"01")
+	}
+}
+
+// Memory and Admin show the whole kernel and offer no workspace chips, so
+// they ignore ?workspace= and the tab links to them never carry it.
+func TestWorkspaceFilterOffMemoryAndAdmin(t *testing.T) {
+	r := workspaceRig(t)
+	lanes := r.page("/lanes?workspace=mai")
+	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/admin">Admin`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
+		if !strings.Contains(lanes, want) {
+			t.Errorf("mai's board lacks the tab link %s", want)
+		}
+	}
+	for _, path := range []string{"/memory", "/admin"} {
+		if got, want := r.page(path+"?workspace=mai"), r.page(path); got != want {
+			t.Errorf("%s changes with ?workspace=mai", path)
+		}
+	}
+}
+
+// ossOverBudget puts oss's workspace notes over their memory budget.
+func (f *fixture) ossOverBudget() {
+	f.t.Helper()
+	w, err := store.WorkspaceByName(f.s.DB, "oss")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for i := 0; i < 15; i++ {
+		if _, err := memory.Add(f.s.DB, now, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+// A workspace's memory_budget item has no lane but belongs to that
+// workspace, so another workspace's view leaves out its item and its card,
+// as ak attention -workspace does.
+func TestWorkspaceMemoryBudget(t *testing.T) {
+	r := workspaceRig(t, (*fixture).ossOverBudget)
+	const kind = `Memory over budget · <span class="age"`
+	for path, want := range map[string]int{"/": 1, "/?workspace=oss": 1, "/?workspace=mai": 0} {
+		if n := strings.Count(r.page(path), kind); n != want {
+			t.Errorf("%s shows %d memory_budget cards, want %d", path, n, want)
+		}
+	}
+	snap := r.srv.live.snap
+	count := func(s *Snapshot) (n int) {
+		for _, it := range s.Items {
+			if it.Memory != nil {
+				n++
+			}
+		}
+		return n
+	}
+	mai, _ := snap.In("mai")
+	oss, _ := snap.In("oss")
+	if count(snap) != 1 || count(oss) != 1 || count(mai) != 0 {
+		t.Errorf("memory_budget items: all %d, oss %d, mai %d, want 1, 1, 0", count(snap), count(oss), count(mai))
+	}
+}

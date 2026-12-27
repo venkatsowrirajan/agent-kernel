@@ -67,7 +67,9 @@ ak: captain, 2 need you
 ak: full
 ```
 
-It reads the mode from the status line input Claude Code sends (`agent_type`, or `agent.name` when that's missing). The count is what `ak attention` lists. It opens `ak.db` read-only, though SQLite may add the database's `-shm` and `-wal` files if they aren't there. It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor. If the database can't be read, or the read takes longer than half a second, it shows the mode alone. In a lane's worker it prints nothing.
+It reads the mode from the status line input Claude Code sends (`agent_type`, or `agent.name` when that's missing). The count is what `ak attention` lists.
+
+A session bound to a [workspace](design/workspaces.md) shows its name after the mode, as in `ak: captain@mai, 2 need you`, and the count is only that workspace's, what `ak attention -workspace mai` lists. The binding is the one the session's captain MCP server made. Before that server starts, it's `AK_WORKSPACE`, else the workspace whose dirs hold the session's project dir (`workspace.project_dir` in the input, else `cwd`). An unbound session counts every workspace. It opens `ak.db` read-only, though SQLite may add the database's `-shm` and `-wal` files if they aren't there. It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor. If the database can't be read, or the read takes longer than half a second, it shows the mode alone. In a lane's worker it prints nothing.
 
 A plugin can't set the status line, so add it to `~/.claude/settings.json` yourself (use the full path to `ak`, such as `~/.agent-kernel/bin/ak`, if it isn't on PATH):
 
@@ -88,7 +90,7 @@ If you already have a status line command, have it print both. The command gets 
 }
 ```
 
-Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settings.json`, see `copilot help config`). Its input doesn't name the session's agent, so use `ak statusline copilot`, which leaves the mode out and shows `ak` or `ak: 2 need you`. Copilot reruns the command only on session events unless you set `refreshInterval`, so the snippet sets it to 30 seconds to keep the count fresh while the session sits idle:
+Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settings.json`, see `copilot help config`). Its input doesn't name the session's agent, so use `ak statusline copilot`, which leaves the mode out and shows `ak`, `ak: 2 need you` or, bound to a workspace, `ak: mai, 2 need you`. Copilot reruns the command only on session events unless you set `refreshInterval`, so the snippet sets it to 30 seconds to keep the count fresh while the session sits idle:
 
 ```json
 {

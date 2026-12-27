@@ -32,8 +32,11 @@ type Card struct {
 	StartOpen bool
 	// In is the lane whose stack the card is a row of, "" when it stands
 	// alone.
-	In  string
-	now int64
+	In string
+	// Workspace names the card's lane's workspace, "" for a card with no
+	// lane or while default is the only workspace.
+	Workspace string
+	now       int64
 }
 
 // Stack is one lane's cards, with those of the review and judge lanes
@@ -112,7 +115,7 @@ func (s *Snapshot) Groups() []Group {
 	var stacks []*Stack
 	byLane := map[string]*Stack{}
 	for _, d := range s.Decisions {
-		c := Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], now: s.Now}
+		c := Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], Workspace: s.workspaceOf(lanes[d.Lane]), now: s.Now}
 		if d.Lane == "" {
 			stacks = append(stacks, &Stack{Key: d.Key, Cards: []Card{c}})
 			continue
@@ -120,7 +123,8 @@ func (s *Snapshot) Groups() []Group {
 		id := laneOf(d.Lane, lanes)
 		st := byLane[id]
 		if st == nil {
-			st = &Stack{Key: "lane:" + id, Lane: Card{Decision: Decision{Lane: id}, L: lanes[id], now: s.Now}}
+			st = &Stack{Key: "lane:" + id, Lane: Card{Decision: Decision{Lane: id}, L: lanes[id],
+				Workspace: s.workspaceOf(lanes[id]), now: s.Now}}
 			byLane[id] = st
 			stacks = append(stacks, st)
 		}

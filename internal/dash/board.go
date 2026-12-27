@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -59,6 +60,10 @@ type Board struct {
 	Folded        []LaneCard // closed and done lanes no column takes, newest first
 	Repos, Agents []string   // the filter chips
 	Repo, Agent   string     // the filters on, "" for all
+	// Workspace is the workspace filter on, "" for all, and Workspaces
+	// whether a named workspace exists, so the filter shows.
+	Workspace  string
+	Workspaces bool
 	// Landed is the merged lane that closed last, within LandedWindow, or nil.
 	Landed *Landed
 }
@@ -117,7 +122,10 @@ func (b *Board) FilterName() string {
 	if b.Agent != "" {
 		agent = b.Agent
 	}
-	return repo + " · " + agent
+	if !b.Workspaces {
+		return repo + " · " + agent
+	}
+	return cmp.Or(b.Workspace, "All workspaces") + " · " + repo + " · " + agent
 }
 
 // LaneCard is one lane on the board and the head of its page.
@@ -132,6 +140,9 @@ type LaneCard struct {
 	Badge  *Badge
 	Serves []*supervisor.LaneView // the review and judge lanes working for it
 	Ready  bool                   // a merge recommendation waits on you
+	// Workspace names the lane's workspace, "" while default is the only
+	// one.
+	Workspace string
 }
 
 // Idle is whether the lane's worker sits idle at its prompt.
@@ -388,7 +399,7 @@ func (snap *Snapshot) owe(v *supervisor.LaneView, leaderUp bool) Owe {
 // and judge lanes working for it, whose cards count toward its own, since
 // they have no card of their own on the board.
 func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneView, leaderUp bool) LaneCard {
-	c := LaneCard{V: v, Agent: v.Harness, PR: lanePR(snap.PRs[v.ID], snap.Now)}
+	c := LaneCard{V: v, Agent: v.Harness, PR: lanePR(snap.PRs[v.ID], snap.Now), Workspace: snap.workspaceOf(v)}
 	if c.Agent == "" {
 		c.Agent = "default agent"
 	}
@@ -411,7 +422,7 @@ func laneCard(snap *Snapshot, v *supervisor.LaneView, served []*supervisor.LaneV
 
 // board lays the snapshot's lanes out, filtered by repo and agent.
 func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
-	b := Board{Repo: repo, Agent: agent}
+	b := Board{Repo: repo, Agent: agent, Workspaces: snap.Workspaces != nil}
 	cols := map[string]*Column{}
 	for _, c := range boardCols {
 		b.Columns = append(b.Columns, Column{boardCol: c})
@@ -468,10 +479,11 @@ type LanesView struct {
 }
 
 func (s *Server) lanes(w http.ResponseWriter, r *http.Request, t *Tab) {
-	v := LanesView{View: s.view(t)}
+	v := LanesView{View: s.view(t, r)}
 	if v.Snap != nil {
 		q := r.URL.Query()
 		b := board(v.Snap, v.Leader, q.Get("repo"), q.Get("agent"))
+		b.Workspace = v.Workspace // v.Snap is already that workspace's
 		v.Board = &b
 	}
 	s.render(w, "lanes", v)

@@ -136,8 +136,9 @@ func (c *Service) bind(w *store.Workspace, from string) (string, error) {
 // BindAtStart binds the captain session as it starts, from want, an earlier
 // binding of the same harness session or the session's directory, in that
 // order. A binding that doesn't take leaves the session unbound and says why
-// in Binding.Refused. An unbound session with no earlier binding writes
-// nothing.
+// in Binding.Refused. A refused bind, or one asked for default, writes the
+// session's row unbound. A session that asked for nothing and found no
+// earlier binding or directory writes nothing.
 func (c *Service) BindAtStart(want Want) error {
 	if c.Captain == nil {
 		return nil
@@ -147,8 +148,13 @@ func (c *Service) BindAtStart(want Want) error {
 		return err
 	}
 	if w == nil {
-		// An explicit default unbinds a resumed session that was bound.
-		err := c.unbindRow()
+		err := c.unbindRow() // a resumed session that was bound
+		if want.Name != "" {
+			// -workspace or AK_WORKSPACE named default or a workspace that
+			// doesn't exist. The row says unbound from the start, so the
+			// status line doesn't fall back to the session's directory.
+			_, err = c.bind(nil, "")
+		}
 		c.setRefused(refused)
 		return err
 	}
@@ -156,9 +162,11 @@ func (c *Service) BindAtStart(want Want) error {
 	if err != nil || held == "" {
 		return err
 	}
-	// A resumed session refused the workspace it asked for runs unbound, so
-	// its row mustn't hold the workspace it had before.
-	err = c.unbindRow()
+	// A session refused the workspace it asked for runs unbound. Its row says
+	// so from the start, so the status line, which reads it before the first
+	// tool call, doesn't fall back to the binding asked for, and a resumed
+	// session's row no longer holds the workspace it had before.
+	_, err = c.bind(nil, "")
 	c.setRefused(from + " asked for workspace " + w.Name + ", but " + held)
 	return err
 }
@@ -329,6 +337,37 @@ func SessionWorkspace(q store.Q, cs *store.CaptainSession) (*store.Workspace, er
 		return nil, err
 	}
 	return store.GetWorkspace(q, row.WorkspaceID)
+}
+
+// ServedWorkspace is the workspace session cs serves, read from q without
+// writing. Once its captain MCP server has stored a row for it, that row
+// decides, and a row with no workspace (unbound, or refused because another
+// session holds the workspace) serves none. Before that, it is the one the
+// server would bind it to as it starts. It is nil for an unbound session.
+// Unlike BindingBanner, it doesn't ask whether another session holds the
+// workspace.
+func ServedWorkspace(q store.Q, cs store.CaptainSession, want Want) (*store.Workspace, error) {
+	if !sessionIDPattern.MatchString(cs.SessionID) {
+		cs.SessionID = ""
+	}
+	if cs.SessionID != "" {
+		row, err := store.GetCaptainSession(q, cs)
+		if err != nil {
+			return nil, err
+		}
+		if row != nil {
+			if row.WorkspaceID == 0 {
+				return nil, nil
+			}
+			w, err := store.GetWorkspace(q, row.WorkspaceID)
+			if errors.Is(err, store.ErrNotFound) || err == nil && w.Status != "active" {
+				return nil, nil
+			}
+			return w, err
+		}
+	}
+	w, _, _, err := resolveBinding(q, cs, want)
+	return w, err
 }
 
 // BindingBanner is the SessionStart banner's sentence on the workspace the

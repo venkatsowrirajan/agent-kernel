@@ -3,6 +3,7 @@ package captain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,6 +117,23 @@ func TestBindAtStart(t *testing.T) {
 	}
 }
 
+// A server that -workspace keeps unbound, by naming default or a workspace
+// that doesn't exist, writes its row unbound at start. So the status line,
+// which reads the row and has no -workspace of its own, doesn't fall back to
+// the session's directory before the first tool call.
+func TestBindAtStartWantUnbound(t *testing.T) {
+	s, home, src, _, _ := bindKit(t)
+	for i, name := range []string{"default", "nope"} {
+		cs := &store.CaptainSession{Harness: "claude-code", SessionID: fmt.Sprint("want-", i), Cwd: src, PID: 1, PIDStart: "a"}
+		if err := (&Service{S: s, Home: home, Captain: cs}).BindAtStart(Want{name, "ak mcp-captain -workspace"}); err != nil {
+			t.Fatal(err)
+		}
+		if w, err := ServedWorkspace(s.DB, *cs, Want{}); err != nil || w != nil {
+			t.Errorf("-workspace %s: the session serves %v, %v", name, w, err)
+		}
+	}
+}
+
 // One live session serves a workspace. A second is refused, naming the
 // holder, until the holder's process is gone. The same harness session
 // coming back rebinds, and bind_workspace switches.
@@ -135,6 +153,11 @@ func TestBindWorkspaceHeld(t *testing.T) {
 	two := &Service{S: s, Home: home, Captain: second, Alive: alive, Clock: clock}
 	if err := two.BindAtStart(Want{"mai", "AK_WORKSPACE"}); err != nil {
 		t.Fatal(err)
+	}
+	// Its row says it's unbound before its first tool call, so its status
+	// line doesn't show mai.
+	if w, err := ServedWorkspace(s.DB, *second, Want{"mai", "AK_WORKSPACE"}); err != nil || w != nil {
+		t.Fatalf("the refused session serves %v, %v", w, err)
 	}
 	c2 := connect(t, two)
 	c2.ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace mai, but workspace mai is bound to another "+

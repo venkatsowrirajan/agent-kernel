@@ -1481,7 +1481,7 @@ func TestStatusLine(t *testing.T) {
 	// The command's time budget can cut a slow upgrade short, so call the
 	// count directly too, with no budget.
 	t.Setenv("AK_HOME", home)
-	if n := needYouCount(); n != -1 {
+	if n := needYouIn(store.CaptainSession{}, captain.Want{}).N; n != -1 {
 		t.Fatalf("older database: count %d, want -1", n)
 	}
 	s, err = store.OpenPeek(supervisor.DBPath(home))
@@ -1503,6 +1503,97 @@ func TestStatusLine(t *testing.T) {
 	}
 	if b, err := os.ReadFile(called); err == nil {
 		t.Fatalf("statusline ran a forge or harness binary: %s", b)
+	}
+}
+
+// A session bound to a workspace names it in the status line and counts
+// only its items: bound by its captain MCP server's row, by AK_WORKSPACE, or
+// by the directory it started in. An unbound one counts every workspace.
+func TestStatusLineWorkspace(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "ak")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	ids := map[string]int64{}
+	failed := func(id string, ws int64) {
+		t.Helper()
+		if err := store.InsertLane(s.DB, &store.Lane{ID: id, Title: id, Task: "x", Repo: home, State: "failed",
+			OutcomeReason: "gave up", WorkspaceID: ws, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"mai", "oss"} {
+		dir := filepath.Join(src, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		w := &store.Workspace{Name: name, CreatedAt: now, Dirs: []string{dir}}
+		if err := store.AddWorkspace(s.DB, home, w); err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = w.ID
+	}
+	failed("lmai0001", ids["mai"])
+	failed("loss0001", ids["oss"])
+	failed("loss0002", ids["oss"])
+	failed("ldef0001", 0)
+	bound := store.CaptainSession{Harness: "claude-code", SessionID: "0b1c2d3e-0000-4000-8000-000000000001",
+		Cwd: filepath.Join(src, "oss"), PID: os.Getpid(), PIDStart: "x"}
+	if _, err := store.BindCaptainSession(s.DB, bound, ids["mai"], now, func(int, string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	// A session whose captain MCP server stored no binding, as after
+	// bind_workspace default or a refused bind.
+	unbound := bound
+	unbound.SessionID = "0b1c2d3e-0000-4000-8000-000000000002"
+	if err := store.TouchCaptainSession(s.DB, unbound, now); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	input := func(session, dir string) string {
+		return `{"session_id":"` + session + `","agent_type":"agent-kernel:captain","cwd":"/elsewhere",` +
+			`"workspace":{"current_dir":"/elsewhere","project_dir":"` + dir + `"}}`
+	}
+	cases := []struct {
+		name, env, input string
+		args             []string
+		want             string
+	}{
+		{"AK_WORKSPACE", "mai", input("s1", "/elsewhere"), nil, "ak: captain@mai, 1 need you\n"},
+		{"directory", "", input("s1", filepath.Join(src, "oss", "repo")), nil, "ak: captain@oss, 2 need you\n"},
+		{"directory from cwd", "", `{"cwd":"` + filepath.Join(src, "oss") + `"}`, nil, "ak: full@oss, 2 need you\n"},
+		// The row the captain MCP server wrote wins over the directory.
+		{"stored binding", "", input(bound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain@mai, 1 need you\n"},
+		{"unbound", "", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
+		// Its server left it unbound, so neither AK_WORKSPACE nor its directory binds it.
+		{"stored unbound", "mai", input(unbound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
+		{"AK_WORKSPACE default", "default", input("s1", filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
+		{"unknown workspace", "nope", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
+		{"copilot", "oss", `{"session_id":"s1"}`, []string{"copilot"}, "ak: oss, 2 need you\n"},
+	}
+	for _, c := range cases {
+		env := []string{"AK_HOME=" + home, "AK_TOKEN=", "AK_WORKSPACE=" + c.env}
+		got := ""
+		// The read has a time budget, so a loaded host can drop it once.
+		for range 5 {
+			out, stderr, code := ak(t, env, c.input, append([]string{"statusline"}, c.args...)...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("%s: code %d, stderr %q", c.name, code, stderr)
+			}
+			if got = out; got == c.want {
+				break
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

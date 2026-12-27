@@ -2589,9 +2589,12 @@ const statusLineBudget = 500 * time.Millisecond
 
 // statusLine is a status line command. It prints the session's mode, as the
 // banner names it, and how many items need the user, as ak attention lists
-// them. Under Copilot CLI
-// ("statusline copilot"), whose status line input doesn't name the agent, it
-// leaves the mode out. The count comes from opening ak.db with mode=ro, which
+// them. A session bound to a workspace, by its captain MCP server, by
+// AK_WORKSPACE or by its directory, gets "@" and the workspace's name after
+// the mode ("captain@mai"), and the count covers only that workspace's
+// lanes. Under Copilot CLI ("statusline copilot"), whose status line input
+// doesn't name the agent, it leaves the mode out and prints the workspace
+// alone. The count comes from opening ak.db with mode=ro, which
 // never creates the kernel home, upgrades the database, calls the forge or
 // starts a supervisor. SQLite can still add ak.db's -shm and -wal files. Any error, or a read that takes longer than
 // statusLineBudget, leaves the count out. Inside a lane's worker or judge it
@@ -2608,13 +2611,24 @@ func statusLine(args []string, in io.Reader, out io.Writer) {
 	case captainAgent(b):
 		mode = "captain"
 	}
-	count := make(chan int, 1)
-	go func() { count <- needYouCount() }()
+	harness := "claude-code"
+	if mode == "" {
+		harness = "copilot"
+	}
+	read := make(chan needYou, 1)
+	go func() { read <- needYouIn(statusSession(harness, b), captain.WantFrom("", os.Getenv)) }()
 	need := ""
 	select {
-	case n := <-count:
-		if n > 0 {
-			need = fmt.Sprintf("%d need you", n)
+	case r := <-read:
+		switch {
+		case r.Workspace == "":
+		case mode == "":
+			mode = r.Workspace
+		default:
+			mode += "@" + r.Workspace
+		}
+		if r.N > 0 {
+			need = fmt.Sprintf("%d need you", r.N)
 		}
 	case <-time.After(statusLineBudget):
 	}
@@ -2626,23 +2640,57 @@ func statusLine(args []string, in io.Reader, out io.Writer) {
 	fmt.Fprintln(out, line)
 }
 
-// needYouCount counts what needs the user, as ak attention lists it, or
-// returns -1 when it can't read the database.
-func needYouCount() int {
+// statusSession is the session a status line input is from. Its directory
+// is the one the session started in, where its captain MCP server runs,
+// else the one it is in now.
+func statusSession(harness string, input []byte) store.CaptainSession {
+	var in struct {
+		SessionID string `json:"session_id"`
+		Cwd       string `json:"cwd"`
+		Workspace struct {
+			ProjectDir string `json:"project_dir"`
+		} `json:"workspace"`
+	}
+	json.Unmarshal(input, &in)
+	return store.CaptainSession{Harness: harness, SessionID: in.SessionID, Cwd: cmp.Or(in.Workspace.ProjectDir, in.Cwd)}
+}
+
+// needYou is what the status line says of the kernel: the workspace the
+// session serves, "" for none, and how many items need the user there, -1
+// when it can't read the database.
+type needYou struct {
+	Workspace string
+	N         int
+}
+
+// needYouIn reads the workspace session cs serves, from its binding or
+// want, and counts what needs the user there, as ak attention -workspace
+// lists it. An unbound session counts every workspace.
+func needYouIn(cs store.CaptainSession, want captain.Want) needYou {
 	db := supervisor.DBPath(home())
 	if !isFile(db) {
-		return -1
+		return needYou{N: -1}
 	}
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
-		return -1
+		return needYou{N: -1}
 	}
 	defer s.Close()
-	items, _, err := supervisor.Attention(s, now(), supervisor.DefaultBusyStale)
+	w, err := captain.ServedWorkspace(s.DB, cs, want)
 	if err != nil {
-		return -1
+		return needYou{N: -1}
 	}
-	return len(items)
+	r, ws := needYou{}, supervisor.AnyWorkspace
+	if w != nil {
+		r.Workspace, ws = w.Name, w.ID
+	}
+	items, _, err := supervisor.AttentionIn(s, now(), supervisor.DefaultBusyStale, ws)
+	if err != nil {
+		r.N = -1
+		return r
+	}
+	r.N = len(items)
+	return r
 }
 
 // sessionContextText is the session's context, with the kernel snapshot
