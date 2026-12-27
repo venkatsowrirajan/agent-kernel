@@ -86,7 +86,7 @@ Captain:
                             what landed, stopped and runs since your last
                             catch-up, and every open question; moves your mark
                             to now (-since: 3h, 2d, 09:00, 2026-11-28 09:00)
-  mode [present|away|quiet] [-note TEXT] [-expected-return RFC3339]
+  mode [present|away|quiet] [-note TEXT] [-preset merge-approved|decide|none] [-expected-return RFC3339] [-workspace W]
                             show or set your presence: away keeps questions
                             parked for you; away and quiet both keep silent
                             workers out of the notify command and attention
@@ -146,7 +146,7 @@ Captain:
   redrive EVENT             requeue a dead event
                             answer, retry, steer, redrive and cleanup take
                             -mandate TEXT before LANE/EVENT while away
-  away-action -mandate TEXT -action TEXT
+  away-action -mandate TEXT -action TEXT [-question TEXT -reason TEXT]
                             log an action taken outside the kernel while away
   checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL] [-follow on|off] [-follow-rounds N]
@@ -1538,16 +1538,19 @@ func awayAction(args []string) error {
 	mandate := fs.String("mandate", "", "quote the current mandate sentence covering the action")
 	action := fs.String("action", "", "what happened outside the kernel and its actual outcome")
 	workspace := fs.String("workspace", "", "the workspace whose mandate covers the action (default: default)")
+	question := fs.String("question", "", "decide preset only, with -reason: the question you decided yourself")
+	reason := fs.String("reason", "", "decide preset only, with -question: one line on why")
 	fs.Parse(args)
 	if fs.NArg() != 0 {
-		return errors.New("usage: ak away-action -mandate TEXT -action TEXT [-workspace W]")
+		return errors.New("usage: ak away-action -mandate TEXT -action TEXT [-workspace W] [-question TEXT -reason TEXT]")
 	}
 	s, err := openStore()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	text, err := (&captain.Service{S: s, Home: home()}).RecordAwayAction(*action, *mandate, "", *workspace)
+	text, err := (&captain.Service{S: s, Home: home()}).RecordAwayAction(store.AwayAction{Action: *action, Mandate: *mandate,
+		Question: *question, Reason: *reason}, *workspace)
 	if err != nil {
 		return err
 	}
@@ -1560,6 +1563,7 @@ func mode(args []string) error {
 	note := fs.String("note", "", "with away: your whole mandate, stored verbatim")
 	expected := fs.String("expected-return", "", "with away: expected return in RFC 3339 (context only)")
 	workspace := fs.String("workspace", "", "set or report only this workspace's mode (default: every workspace)")
+	preset := fs.String("preset", "", "with away: merge-approved, decide, or none to drop it")
 	// The mode may come before or after -note.
 	var m string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -1572,8 +1576,9 @@ func mode(args []string) error {
 	} else {
 		args = fs.Args()
 	}
-	if len(args) > 0 || (m == "" && (*note != "" || *expected != "")) {
-		return errors.New("usage: ak mode [present|away|quiet] [-note TEXT] [-expected-return RFC3339] [-workspace W]")
+	if len(args) > 0 || (m == "" && (*note != "" || *expected != "" || *preset != "")) {
+		return errors.New("usage: ak mode [present|away|quiet] [-note TEXT] [-preset merge-approved|decide|none] " +
+			"[-expected-return RFC3339] [-workspace W]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -1581,7 +1586,7 @@ func mode(args []string) error {
 	}
 	defer s.Close()
 	text, err := (&captain.Service{S: s, Home: home()}).SetMode(m, *note,
-		captain.AwayOptions{ExpectedReturn: *expected, Workspace: *workspace})
+		captain.AwayOptions{ExpectedReturn: *expected, Workspace: *workspace, Preset: *preset})
 	if err != nil {
 		return err
 	}

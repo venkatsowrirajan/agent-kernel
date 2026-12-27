@@ -25,9 +25,10 @@ type Presence struct {
 	AwayID         int64
 	ExpectedReturn string
 	Session        string
+	Preset         string // away mode: a key of Presets, or ""
 }
 
-const presenceCols = `mode, since, audit_mark, instructions, away_id, expected_return, session`
+const presenceCols = `mode, since, audit_mark, instructions, away_id, expected_return, session, preset`
 
 // presenceTable is where workspace ws keeps its presence, and the key column
 // and value of its row.
@@ -43,7 +44,7 @@ func GetPresence(q Q, ws int64) (Presence, error) {
 	table, key, id := presenceTable(ws)
 	p := Presence{Workspace: ws, Mode: Present}
 	err := q.QueryRow(`SELECT `+presenceCols+` FROM `+table+` WHERE `+key+` = ?`, id).
-		Scan(&p.Mode, &p.Since, &p.AuditMark, &p.Instructions, &p.AwayID, &p.ExpectedReturn, &p.Session)
+		Scan(&p.Mode, &p.Since, &p.AuditMark, &p.Instructions, &p.AwayID, &p.ExpectedReturn, &p.Session, &p.Preset)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Presence{Workspace: ws, Mode: Present}, nil
 	}
@@ -62,7 +63,7 @@ func Presences(q Q) (map[int64]Presence, error) {
 	for rows.Next() {
 		var p Presence
 		if err := rows.Scan(&p.Workspace, &p.Mode, &p.Since, &p.AuditMark, &p.Instructions, &p.AwayID,
-			&p.ExpectedReturn, &p.Session); err != nil {
+			&p.ExpectedReturn, &p.Session, &p.Preset); err != nil {
 			return nil, err
 		}
 		out[p.Workspace] = p
@@ -81,10 +82,11 @@ func ModeIn(modes map[int64]Presence, ws int64) string {
 // SetPresence records p as the captain's mode in workspace p.Workspace.
 func SetPresence(q Q, p Presence) error {
 	table, key, id := presenceTable(p.Workspace)
-	_, err := q.Exec(`INSERT INTO `+table+` (`+key+`, `+presenceCols+`) VALUES (?,?,?,?,?,?,?,?)
+	_, err := q.Exec(`INSERT INTO `+table+` (`+key+`, `+presenceCols+`) VALUES (?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(`+key+`) DO UPDATE SET mode = excluded.mode, since = excluded.since, audit_mark = excluded.audit_mark,
 		instructions = excluded.instructions, away_id = excluded.away_id, expected_return = excluded.expected_return,
-		session = excluded.session`, id, p.Mode, p.Since, p.AuditMark, p.Instructions, p.AwayID, p.ExpectedReturn, p.Session)
+		session = excluded.session, preset = excluded.preset`,
+		id, p.Mode, p.Since, p.AuditMark, p.Instructions, p.AwayID, p.ExpectedReturn, p.Session, p.Preset)
 	return err
 }
 

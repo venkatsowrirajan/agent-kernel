@@ -357,6 +357,15 @@ func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, 
 		if err := c.actsIn(l.WorkspaceID, "lane "+l.ID, cliCommand(kind)+" "+l.ID); err != nil {
 			return "", err
 		}
+		if kind == supervisor.CmdDiscard {
+			// Discarding work stays with the user; no away mandate or preset lifts that.
+			if p, err := store.GetPresence(c.S.DB, l.WorkspaceID); err != nil {
+				return "", err
+			} else if p.Mode == store.Away {
+				return "", errors.New("discarding work stays with the user, and away mode never lifts that; nothing " +
+					"was sent. If the user is back and asked for it, set_mode present first")
+			}
+		}
 	} else if ev, err := store.GetEvent(c.S.DB, cmd.Event); err == nil && ev.LaneID != "" {
 		// A lane's dead event belongs to the lane's workspace.
 		if l, err := store.GetLane(c.S.DB, ev.LaneID); err == nil {

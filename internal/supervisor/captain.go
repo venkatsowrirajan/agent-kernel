@@ -59,7 +59,10 @@ type Command struct {
 	Event    int64   `json:"event,omitempty"`
 	ReplyIDs []int64 `json:"reply_ids,omitempty"`
 	Mandate  string  `json:"mandate,omitempty"`
-	Session  string  `json:"session,omitempty"` // captain MCP session; empty for the CLI
+	// Reason is the one-line reason for an answer the captain gave on its own
+	// judgement under the decide away preset.
+	Reason  string `json:"reason,omitempty"`
+	Session string `json:"session,omitempty"` // captain MCP session; empty for the CLI
 	// Checks are the lane's own check commands, over the repo's settings and
 	// detection; NoChecks runs none. Auto (set_checks only) drops the lane's
 	// own setting. Review is on or off, or (set_checks only) repo for the
@@ -539,7 +542,7 @@ func SendDash(s *store.Store, now int64, kind, laneID, nonce string, c Command) 
 	case kind == CmdAnswer && c.Decision == 0:
 		return 0, false, errors.New("an answer needs the question it answers")
 	}
-	c.Session, c.Mandate = "", ""
+	c.Session, c.Mandate, c.Reason = "", "", ""
 	return send(s, now, SourceDash, DashDedupKey(kind, laneID, nonce), kind, laneID, c)
 }
 
@@ -582,12 +585,24 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 		if err != nil {
 			return err
 		}
-		if p.Mode != store.Away && c.Mandate != "" {
-			return errors.New("mandate is for away mode only; nothing was sent")
+		if p.Mode != store.Away && (c.Mandate != "" || c.Reason != "") {
+			return errors.New("mandate and reason are for away mode only; nothing was sent")
 		}
 		audited := kind == CmdAnswer || kind == CmdRetry || kind == CmdSteer || kind == CmdRedrive || kind == CmdCleanup
 		if c.Mandate != "" && !audited {
 			return errors.New("mandate is supported only for answer, retry, steer, redrive and cleanup")
+		}
+		if c.Reason != "" && kind != CmdAnswer {
+			return errors.New("reason is supported only for answer; nothing was sent")
+		}
+		// An answer under the decide preset that the user's own words don't
+		// cover is a judgement call: it records the question and a reason.
+		var question string
+		if kind == CmdAnswer && p.Mode == store.Away && (c.Reason != "" ||
+			p.Preset == store.PresetDecide && c.Mandate != "" && !strings.Contains(p.Instructions, c.Mandate)) {
+			if question, err = openQuestion(tx, laneID, c.Decision); err != nil {
+				return err
+			}
 		}
 		id, inserted, err = store.InsertEvent(tx, now, store.NewEvent{Source: source, Type: "captain." + kind,
 			LaneID: laneID, DedupKey: dedup, Payload: c})
@@ -604,8 +619,8 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 			case CmdRedrive:
 				action += fmt.Sprintf(" event %d", c.Event)
 			}
-			return store.RecordAwayAction(tx, now, store.AwayAction{Workspace: ws, Action: action, Mandate: c.Mandate,
-				LaneID: laneID, EventID: id, Session: c.Session})
+			return store.RecordAwayAction(tx, now, store.AwayAction{Workspace: ws, Kind: kind, Action: action, Mandate: c.Mandate,
+				LaneID: laneID, EventID: id, Session: c.Session, Question: question, Reason: c.Reason})
 		}
 		return nil
 	})
@@ -635,6 +650,21 @@ func commandWorkspace(q store.Q, laneID string, c Command) (int64, error) {
 		return 0, err
 	}
 	return l.WorkspaceID, nil
+}
+
+// openQuestion is the text of the question an answer is for: the decision
+// id when given, else the lane's open question.
+func openQuestion(q store.Q, laneID string, id int64) (string, error) {
+	ds, err := store.Decisions(q, laneID, true)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range ds {
+		if id == 0 || d.ID == id {
+			return d.Question, nil
+		}
+	}
+	return "", errors.New("the lane has no such open question; nothing was sent")
 }
 
 // HasWorktree reports whether l has a worktree. git can make one and still

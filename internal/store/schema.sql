@@ -314,7 +314,8 @@ CREATE TABLE IF NOT EXISTS presence (
   instructions TEXT    NOT NULL DEFAULT '', -- away mode: the user's own words, verbatim
   away_id      INTEGER NOT NULL DEFAULT 0,
   expected_return TEXT NOT NULL DEFAULT '',
-  session      TEXT NOT NULL DEFAULT ''
+  session      TEXT NOT NULL DEFAULT '',
+  preset       TEXT NOT NULL DEFAULT ''   -- away mode: a named mandate (store.Presets)
 );
 
 -- A named workspace's presence, with presence's columns. presence (id = 1)
@@ -327,7 +328,8 @@ CREATE TABLE IF NOT EXISTS workspace_presence (
   instructions TEXT    NOT NULL DEFAULT '',
   away_id      INTEGER NOT NULL DEFAULT 0,
   expected_return TEXT NOT NULL DEFAULT '',
-  session      TEXT NOT NULL DEFAULT ''
+  session      TEXT NOT NULL DEFAULT '',
+  preset       TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS away_windows (
@@ -342,7 +344,8 @@ CREATE TABLE IF NOT EXISTS away_mandates (
   at INTEGER NOT NULL,
   words TEXT NOT NULL,
   expected_return TEXT NOT NULL DEFAULT '',
-  session TEXT NOT NULL DEFAULT ''
+  session TEXT NOT NULL DEFAULT '',
+  preset TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS away_actions (
@@ -354,7 +357,9 @@ CREATE TABLE IF NOT EXISTS away_actions (
   mandate TEXT NOT NULL,
   lane_id TEXT NOT NULL DEFAULT '',
   event_id INTEGER NOT NULL DEFAULT 0,
-  session TEXT NOT NULL DEFAULT ''
+  session TEXT NOT NULL DEFAULT '',
+  question TEXT NOT NULL DEFAULT '', -- a judgement call under the decide preset: what was asked
+  reason TEXT NOT NULL DEFAULT ''    -- and the one-line reason for the answer
 );
 CREATE INDEX IF NOT EXISTS away_actions_at ON away_actions(at, id);
 CREATE INDEX IF NOT EXISTS away_mandates_window ON away_mandates(away_id, id);
