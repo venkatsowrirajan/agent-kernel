@@ -20,6 +20,23 @@ type launchDefaults struct {
 	Epoch   int64             `json:"epoch"`
 	Harness string            `json:"harness"`
 	Env     map[string]string `json:"env"`
+	// WS is the lane's workspace's defaults, between the repo's and Env.
+	// inWorkspace sets it on a copy, so the supervisor's own has none.
+	WS store.WorkspaceDefaults `json:"-"`
+}
+
+// inWorkspace is d with workspace id's defaults. A workspace that's gone
+// has none.
+func (d launchDefaults) inWorkspace(q store.Q, id int64) (launchDefaults, error) {
+	w, err := store.GetWorkspace(q, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return d, nil
+	}
+	if err != nil {
+		return d, err
+	}
+	d.WS = w.Defaults
+	return d, nil
 }
 
 func environmentDefaults(harness string) launchDefaults {
@@ -136,10 +153,11 @@ func pick(layers ...layer) (string, string) {
 	return "", store.SourceDefault
 }
 
-// resolveLaunch fills c's harness, model and effort from the repo and the
-// environment where c leaves them unset, and records where each came from.
+// resolveLaunch fills c's harness, model and effort from the repo, the
+// workspace and the environment where c leaves them unset, and records where
+// each came from.
 func (d launchDefaults) resolveLaunch(c *Command, rc devlane.RepoConfig) {
-	c.Harness = firstOf(c.Harness, firstOf(rc.Harness, d.Harness))
+	c.Harness = firstOf(c.Harness, firstOf(rc.Harness, firstOf(d.WS.Harness, d.Harness)))
 	if c.Harness == "agy" {
 		// agy picks its own, and a set value is refused later.
 		_, c.ModelSource = pick(layer{c.Model, store.SourceLane})
@@ -148,14 +166,20 @@ func (d launchDefaults) resolveLaunch(c *Command, rc devlane.RepoConfig) {
 	}
 	model, modelSource := d.envModel(c.Harness)
 	c.Model, c.ModelSource = pick(layer{c.Model, store.SourceLane}, layer{rc.Model, store.SourceRepo},
-		layer{model, modelSource})
+		layer{d.WS.Model, store.SourceWorkspace}, layer{model, modelSource})
 	effort, effortSource := d.envEffort(c.Harness)
 	c.ReasoningEffort, c.EffortSource = pick(layer{c.ReasoningEffort, store.SourceLane},
-		layer{rc.ReasoningEffort, store.SourceRepo}, layer{effort, effortSource})
+		layer{rc.ReasoningEffort, store.SourceRepo}, layer{d.WS.ReasoningEffort, store.SourceWorkspace},
+		layer{effort, effortSource})
 }
 
 // resolveCommand also returns the active or explicitly selected reviewers.
+// It takes c's workspace's defaults.
 func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewModel, error) {
+	d, err := d.inWorkspace(q, c.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
 	c.Harness = strings.TrimSpace(c.Harness)
 	root, err := devlane.RepoRoot(c.Repo)
 	if err != nil {
@@ -192,20 +216,22 @@ func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig
 	}
 	env, envSource := d.envEffort(harness)
 	return pick(layer{rc.ReviewReasoningEffort, store.SourceRepo},
+		layer{d.WS.ReviewReasoningEffort, store.SourceWorkspace},
 		layer{d.Env["AK_REVIEW_REASONING_EFFORT"], store.SourceEnv}, layer{env, envSource})
 }
 
 // resolveReview is a reviewer's harness and model, and where the model came
 // from.
 func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConfig, workerHarness string) (string, string, string) {
-	harness = firstOf(harness, firstOf(rc.ReviewHarness, firstOf(d.Env["AK_REVIEW_HARNESS"], workerHarness)))
+	harness = firstOf(harness, firstOf(rc.ReviewHarness, firstOf(d.WS.ReviewHarness,
+		firstOf(d.Env["AK_REVIEW_HARNESS"], workerHarness))))
 	if model != "" || harness == "agy" {
 		model, source := pick(layer{model, store.SourceLane})
 		return harness, model, source
 	}
 	env, envSource := d.envModel(harness)
-	model, source := pick(layer{rc.ReviewModel, store.SourceRepo}, layer{d.Env["AK_REVIEW_MODEL"], store.SourceEnv},
-		layer{env, envSource})
+	model, source := pick(layer{rc.ReviewModel, store.SourceRepo}, layer{d.WS.ReviewModel, store.SourceWorkspace},
+		layer{d.Env["AK_REVIEW_MODEL"], store.SourceEnv}, layer{env, envSource})
 	return harness, model, source
 }
 

@@ -279,3 +279,81 @@ func TestWorkspacePRReviewLane(t *testing.T) {
 		t.Fatalf("followed lane in %d, reviews %+v, want workspace %d", l.WorkspaceID, reports, mai)
 	}
 }
+
+// setWorkspace changes workspace id's config with set and saves it.
+func (e *env) setWorkspace(id int64, set func(w *store.Workspace)) {
+	e.t.Helper()
+	w, err := store.GetWorkspace(e.sv.S.DB, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	set(w)
+	if err := store.SetWorkspaceConfig(e.sv.S.DB, w); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// A lane takes its workspace's model and effort over the environment's, and
+// the repo's and its own over the workspace's. The run and its launch audit
+// name the workspace as the source.
+func TestWorkspaceDefaults(t *testing.T) {
+	// TestMain clears AK_*.
+	t.Setenv("AK_MODEL", "env-model")
+	t.Setenv("AK_REASONING_EFFORT", "low")
+	caps := hooked
+	caps.PickModel, caps.PickReasoningEffort = true, true
+	e := newEnv(t, caps, nil)
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) {
+		w.Defaults = store.WorkspaceDefaults{Model: "mai-model", ReasoningEffort: "high"}
+	})
+	e.homeRepo(mai)
+	launch := func(c Command, n int) string {
+		t.Helper()
+		c.Task, c.Repo = "task", e.repo
+		id, _, err := Submit(e.sv.S, e.clk.Now(), "", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.tick()
+		e.launches(n)
+		return id
+	}
+	ws := launch(Command{}, 1)
+	e.wantLaunch(ws, "mai-model", store.SourceWorkspace, "high", store.SourceWorkspace)
+	if !e.audited(ws, "launch", "model mai-model [workspace], effort high [workspace]") {
+		t.Fatal("launch audit lacks the workspace source")
+	}
+	dflt := launch(Command{Workspace: store.DefaultWorkspace}, 2)
+	e.wantLaunch(dflt, "env-model", store.SourceEnv, "low", store.SourceEnv)
+	e.repoChecks(devlane.RepoConfig{Model: "repo-model"})
+	repo := launch(Command{}, 3)
+	e.wantLaunch(repo, "repo-model", store.SourceRepo, "high", store.SourceWorkspace)
+	own := launch(Command{Model: "lane-model"}, 4)
+	e.wantLaunch(own, "lane-model", store.SourceLane, "high", store.SourceWorkspace)
+}
+
+// A reviewer takes the workspace's harness, model and effort between the
+// repo's and the environment's.
+func TestWorkspaceReviewDefaults(t *testing.T) {
+	t.Parallel()
+	d := launchDefaults{Harness: "copilot", Env: map[string]string{"AK_REVIEW_HARNESS": "claude-code",
+		"AK_REVIEW_MODEL": "env-model", "AK_REVIEW_REASONING_EFFORT": "low"}}
+	d.WS = store.WorkspaceDefaults{ReviewHarness: "copilot", ReviewModel: "ws-model", ReviewReasoningEffort: "high"}
+	h, m, src := d.resolveReview("", "", devlane.RepoConfig{}, "claude-code")
+	effort, esrc := d.resolveReviewEffort("", devlane.RepoConfig{}, h)
+	if h != "copilot" || m != "ws-model" || src != store.SourceWorkspace || effort != "high" || esrc != store.SourceWorkspace {
+		t.Fatalf("workspace reviewer %s %s [%s] %s [%s]", h, m, src, effort, esrc)
+	}
+	rc := devlane.RepoConfig{ReviewHarness: "claude-code", ReviewModel: "repo-model", ReviewReasoningEffort: "max"}
+	h, m, src = d.resolveReview("", "", rc, "copilot")
+	effort, esrc = d.resolveReviewEffort("", rc, h)
+	if h != "claude-code" || m != "repo-model" || src != store.SourceRepo || effort != "max" || esrc != store.SourceRepo {
+		t.Fatalf("repo reviewer %s %s [%s] %s [%s]", h, m, src, effort, esrc)
+	}
+	d.WS = store.WorkspaceDefaults{}
+	h, m, src = d.resolveReview("", "", devlane.RepoConfig{}, "copilot")
+	if h != "claude-code" || m != "env-model" || src != store.SourceEnv {
+		t.Fatalf("env reviewer %s %s [%s]", h, m, src)
+	}
+}

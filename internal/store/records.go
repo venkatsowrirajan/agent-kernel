@@ -321,7 +321,7 @@ type Run struct {
 	// Model and Effort are what the kernel passed to the harness at launch,
 	// "" when it passed none and the harness picks. ModelSource and
 	// EffortSource name the layer each came from: SourceLane, SourceRepo,
-	// SourceEnv or SourceDefault. All four are '' on runs from before they
+	// SourceWorkspace, SourceEnv or SourceDefault. All four are '' on runs from before they
 	// were recorded. Set at insert.
 	Model        string
 	Effort       string
@@ -331,10 +331,11 @@ type Run struct {
 
 // The layers a launch setting can come from, most specific first.
 const (
-	SourceLane    = "lane"    // set on the lane, or on the lane's own reviewer settings
-	SourceRepo    = "repo"    // the repo's settings
-	SourceEnv     = "env"     // an AK_* variable of the supervisor
-	SourceDefault = "default" // nothing set; the value is the kernel's own default, or "" when the harness picks
+	SourceLane      = "lane"      // set on the lane, or on the lane's own reviewer settings
+	SourceRepo      = "repo"      // the repo's settings
+	SourceWorkspace = "workspace" // the lane's workspace's defaults
+	SourceEnv       = "env"       // an AK_* variable of the supervisor
+	SourceDefault   = "default"   // nothing set; the value is the kernel's own default, or "" when the harness picks
 )
 
 const (
