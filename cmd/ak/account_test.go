@@ -181,14 +181,33 @@ func accountLane(t *testing.T, inWorkspace bool) {
 				t.Fatalf("the PR was not followed as the account:\n%s", tokens)
 			}
 		}
+		// Following goes on making calls, and fake-gh logs a call before
+		// its token. So take the calls first, then give each call's token
+		// line a moment to land.
 		calls, _ := os.ReadFile(filepath.Join(ghDir, "calls.log"))
+		var reads []string
 		for _, line := range strings.Split(string(calls), "\n") {
-			if strings.HasPrefix(line, "api") && strings.Contains(line, "ak-test/ws") &&
-				!strings.Contains(string(tokens), token+" "+line) {
-				t.Errorf("a PR read ran as gh's active account: %s", line)
+			if strings.HasPrefix(line, "api") && strings.Contains(line, "ak-test/ws") {
+				reads = append(reads, line)
 			}
 			if strings.HasPrefix(line, "auth switch") {
 				t.Errorf("gh's active account was switched: %s", line)
+			}
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			tokens, _ = os.ReadFile(filepath.Join(ghDir, "tokens.log"))
+			var untokened []string
+			for _, line := range reads {
+				if !strings.Contains(string(tokens), token+" "+line) {
+					untokened = append(untokened, line)
+				}
+			}
+			if len(untokened) == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("PR reads ran as gh's active account:\n%s", strings.Join(untokened, "\n"))
+				break
 			}
 		}
 	}
