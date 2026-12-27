@@ -157,7 +157,7 @@ func TestAdminWorkers(t *testing.T) {
 	// The face: the title, then busy and the hook's age, amber when idle.
 	for id, want := range map[string]string{
 		"lbusy": "blue cpu Busy one [worker] busy · hook 6s ago",
-		"lidle": "amber pause lidle [kernel] idle · hook 12m ago · " + rows["lidle"].Owe.Why,
+		"lidle": "amber pause lidle [kernel] idle · hook 12m ago · nudge or park as stale next",
 	} {
 		f := rows[id].Face
 		if got := f.Tone + " " + f.Icon + " " + f.Head + " [" + f.Chip + "] " + lineText(f.Status); got != want {
@@ -755,9 +755,10 @@ func TestAdminPageFacts(t *testing.T) {
 		`<blockquote class="q untrusted" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</blockquote>`)
 	face, open = card("run-l9e0b2d")
 	has("an idle worker", face+open, `<article class="card amber"`, `<span class="tile amber">`, `#i-pause`,
-		`<span class="chip-s">kernel</span>idle · hook `+age(now-720, "12m")+` ago · `, `<span class="warn">idle · `)
+		`<span class="chip-s">kernel</span>idle · hook `+age(now-720, "12m")+` ago · nudge or park as stale next</span>`,
+		`<span class="warn">idle · `)
 	face, open = card("run-l6ad0e1")
-	has("a launching worker", face+open, `#i-play`, `no hook yet · `, `phase launching · no · no hook yet`,
+	has("a launching worker", face+open, `#i-play`, `no hook yet · nudge or park as stale next</span>`, `phase launching · no · no hook yet`,
 		`<dt>Activity</dt><dd>`)
 
 	// Failures: a failed lane, a dead event that holds its lane and a dead

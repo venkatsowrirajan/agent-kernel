@@ -374,8 +374,14 @@ func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 	case w.Idle:
 		w.Tone, w.Icon = "amber", "pause"
 	}
+	// The face already shows the busy state and hook age, so the kernel's
+	// turn drops what it sees of the run, as dashboard.md asks.
+	why := w.Owe.Why
+	if w.Owe.Who == OwesKernel && strings.HasPrefix(why, nudgeNext) {
+		why = nudgeNext
+	}
 	if !busy || w.Owe.Who != OwesWorker {
-		w.Status.add(" · " + w.Owe.Why)
+		w.Status.add(" · " + why)
 	}
 	return w
 }
