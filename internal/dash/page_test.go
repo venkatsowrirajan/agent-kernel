@@ -625,6 +625,31 @@ func TestLoneCardStartsOpenOnlyWhenBlocking(t *testing.T) {
 	}
 }
 
+// A lane whose stack is the only card holding a lane up starts open, with
+// its top row open, and renders so. The hello line counts that one card,
+// not its items.
+func TestLoneBlockingStackStartsOpen(t *testing.T) {
+	s := &Snapshot{Now: now, Lanes: []supervisor.LaneView{*view("a", lane.Running, nil)},
+		Decisions: []Decision{{Key: "question:1", Lane: "a", Group: GroupBlocking}, {Key: "blocked:a:2", Lane: "a", Group: GroupBlocking},
+			{Key: "review:a:3", Lane: "a", Group: GroupReady}}}
+	g := s.Groups()
+	if len(g) != 1 || len(g[0].Stacks) != 1 || !g[0].Stacks[0].Cards[0].StartOpen || g[0].Stacks[0].Cards[1].StartOpen {
+		t.Fatalf("groups %+v", g)
+	}
+	if got, want := s.Hello(), "One card holds a lane up. Clear it and you're done."; got != want {
+		t.Errorf("hello %q, want %q", got, want)
+	}
+	r := newRig(t)
+	r.srv.live.snap = s
+	body := r.page("/")
+	for _, want := range []string{`<article class="card stack red" id="lane:a" aria-labelledby="t-1">
+<details open>`, `<details class="item red" id="question:1" open>`, `<details class="item red" id="blocked:a:2">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}
+
 // A memory scope over budget has no lane: its card names the kind and the
 // scope, never "Lane " with nothing after it.
 func TestMemoryBudgetCard(t *testing.T) {

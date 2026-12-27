@@ -146,8 +146,9 @@ func (s *Snapshot) Groups() []Group {
 		if len(grp.Stacks) == 0 {
 			continue
 		}
-		// The only card holding a lane up starts open.
-		if grp.Blocking && len(grp.Stacks) == 1 && len(grp.Stacks[0].Cards) == 1 {
+		// The only card holding a lane up starts open. On a lane's stack
+		// that opens its most urgent row too.
+		if grp.Blocking && len(grp.Stacks) == 1 {
 			grp.Stacks[0].Cards[0].StartOpen = true
 		}
 		out = append(out, grp)

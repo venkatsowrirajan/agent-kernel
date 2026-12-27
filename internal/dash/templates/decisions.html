@@ -59,14 +59,14 @@
      most urgent item's tone and chip and names every item, and each item
      opens as its own row. */}}
 {{define "stack"}}{{$top := index .Cards 0}}<article class="card stack {{$top.Tone}}" id="{{.Key}}" aria-labelledby="t-{{$top.N}}">
-<details><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{$top.Icon}}"/></svg></span>
+<details{{if $top.StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{$top.Icon}}"/></svg></span>
 <span class="t" id="t-{{$top.N}}">{{.Title}}</span>
 <span class="s"><span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
 <div class="body">
 {{- with .Lane}}
 <dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>
 {{- with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.Lane.StateLine}}</dd>{{end}}</dl>{{end}}
-<ul class="items">{{range .Cards}}<li><details class="item {{.Tone}}" id="{{.Key}}"><summary><span class="chip-s">{{.Chip}}</span><b>{{.ItemName}}</b> <span class="small">{{with .AgeWord}}{{.}} {{end}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
+<ul class="items">{{range .Cards}}<li><details class="item {{.Tone}}" id="{{.Key}}"{{if .StartOpen}} open{{end}}><summary><span class="chip-s">{{.Chip}}</span><b>{{.ItemName}}</b> <span class="small">{{with .AgeWord}}{{.}} {{end}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
 {{template "cbody" .}}</details></li>{{end}}</ul>
 </div></details>
 {{- with .Lane.PR}}
