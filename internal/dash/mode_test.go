@@ -317,3 +317,32 @@ func TestModeBackEverySection(t *testing.T) {
 		t.Errorf("the waiting question shows %d times", n)
 	}
 }
+
+// Away from the page sets every workspace away, so the tray lists what the
+// captain did in each, named by workspace.
+func TestModeHandledEveryWorkspace(t *testing.T) {
+	r := newModeRig(t)
+	oss := &store.Workspace{Name: "oss", CreatedAt: now}
+	if err := store.AddWorkspace(r.f.s.DB, t.TempDir(), oss); err != nil {
+		t.Fatal(err)
+	}
+	r.awayWithActions()
+	if p, err := store.GetPresence(r.f.s.DB, oss.ID); err != nil || p.Mode != store.Away {
+		t.Fatalf("oss: %+v %v", p, err)
+	}
+	if err := r.f.s.Tx(func(tx *sql.Tx) error {
+		return store.RecordAwayAction(tx, r.clock, store.AwayAction{Workspace: oss.ID, Action: "answered the oss question",
+			Mandate: "Retry a lane once"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := r.captainPage()
+	for _, want := range []string{"Handled under your words · 2",
+		"<q>Retry a lane once</q> · recorded · default · <span class=\"id\">l1a2b3c</span>",
+		`data-who="the captain">answered the oss question</blockquote>`, "<q>Retry a lane once</q> · recorded · oss</small>",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("tray lacks %q:\n%s", want, page)
+		}
+	}
+}

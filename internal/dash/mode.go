@@ -3,6 +3,7 @@ package dash
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
@@ -27,14 +28,31 @@ type modeRead struct {
 
 // readMode reads the default workspace's presence. The page sets the mode
 // as the unbound "dash" session, which sets every active workspace, as
-// ak mode does.
+// ak mode does, so the tray lists what the captain did in every workspace
+// since, each named when they span more than one.
 func readMode(q store.Q, now int64) (modeRead, error) {
 	p, err := store.GetPresence(q, 0)
 	if err != nil || p.Mode != store.Away {
 		return modeRead{P: p}, err
 	}
-	h, err := store.AwayActions(q, 0, p.Since, now, p.AwayID)
-	return modeRead{P: p, Handled: h}, err
+	h, err := store.AwayActions(q, -1, p.Since, now, p.AwayID)
+	if err != nil {
+		return modeRead{P: p}, err
+	}
+	if slices.ContainsFunc(h, func(a store.AwayAction) bool { return a.Workspace != h[0].Workspace }) {
+		wss, err := store.ListWorkspaces(q)
+		if err != nil {
+			return modeRead{P: p}, err
+		}
+		names := map[int64]string{0: store.DefaultWorkspace}
+		for _, w := range wss {
+			names[w.ID] = w.Name
+		}
+		for i := range h {
+			h[i].WorkspaceName = names[h[i].Workspace]
+		}
+	}
+	return modeRead{P: p, Handled: h}, nil
 }
 
 // ModeView is the Captain tab's mode control and, while away, its away box.

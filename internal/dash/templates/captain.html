@@ -193,7 +193,7 @@
      says it did, quoted as its own words, then the mandate line it cited
      and the kernel's status. */}}
 {{define "handled"}}<li><blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
-<small><q>{{vis .Mandate}}</q> · {{.Status}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small></li>{{end}}
+<small><q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small></li>{{end}}
 
 {{/* modectl is the mode control in the status line: Present, Away and
      Quiet, the current one pressed. It ships with its buttons off, and
