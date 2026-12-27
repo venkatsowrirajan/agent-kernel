@@ -22,6 +22,10 @@ var tabs = []Tab{
 	{"Admin", "/admin", "admin"},
 }
 
+// ByWorkspace reports whether the tab takes the workspace filter. Memory
+// and Admin show the whole kernel, with no workspace chips.
+func (t Tab) ByWorkspace() bool { return t.Page == "decisions" || t.Page == "lanes" }
+
 func tabAt(path string) *Tab {
 	for i := range tabs {
 		if tabs[i].Path == path {
@@ -111,13 +115,14 @@ func tickState(hb *supervisor.Heartbeat) string {
 }
 
 // view is tab t's page data for request r, filtered to the workspace its
-// ?workspace= names. A name no workspace has shows every workspace.
+// ?workspace= names when t takes the filter. A name no workspace has shows
+// every workspace.
 func (s *Server) view(t *Tab, r *http.Request) View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Title: t.Name, On: t.Path, Tabs: tabs, Leader: s.leader, Gen: s.live.gen, Snap: s.live.snap,
 		Now: s.cfg.Now().Unix(), Write: s.cfg.Write != nil}
-	if name := r.URL.Query().Get("workspace"); name != "" && v.Snap != nil {
+	if name := r.URL.Query().Get("workspace"); name != "" && v.Snap != nil && t.ByWorkspace() {
 		var ok bool
 		if v.Snap, ok = v.Snap.In(name); ok {
 			v.Workspace = name

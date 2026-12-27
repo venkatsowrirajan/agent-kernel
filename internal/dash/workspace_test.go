@@ -262,3 +262,20 @@ func (f *fixture) closedLanes() {
 		f.exec(`UPDATE lanes SET workspace_id = (SELECT id FROM workspaces WHERE name = ?) WHERE id = ?`, name, "lc"+name+"01")
 	}
 }
+
+// Memory and Admin show the whole kernel and offer no workspace chips, so
+// they ignore ?workspace= and the tab links to them never carry it.
+func TestWorkspaceFilterOffMemoryAndAdmin(t *testing.T) {
+	r := workspaceRig(t)
+	lanes := r.page("/lanes?workspace=mai")
+	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/admin">Admin`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
+		if !strings.Contains(lanes, want) {
+			t.Errorf("mai's board lacks the tab link %s", want)
+		}
+	}
+	for _, path := range []string{"/memory", "/admin"} {
+		if got, want := r.page(path+"?workspace=mai"), r.page(path); got != want {
+			t.Errorf("%s changes with ?workspace=mai", path)
+		}
+	}
+}
