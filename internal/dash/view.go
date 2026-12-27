@@ -80,15 +80,16 @@ func (v View) Tick() Tick {
 	}
 }
 
-// DotState is the header dot's state as the server renders it: "warn" when
-// the supervisor is late, stuck or not running, else "live". The page
-// script then shows the worse of this and the stream's state.
+// DotState is the header dot's class as the server renders it: "warn" when
+// the supervisor is late, stuck or not running, else "off", since nothing
+// is live until the page's script hears the stream. The script then shows
+// the worse of the tick and the stream, and pulses only while both are well.
 func (v View) DotState() string {
 	switch v.Tick().State {
 	case "late", "stuck", "none":
 		return "warn"
 	}
-	return "live"
+	return "off"
 }
 
 // tickState is "" for a heartbeat in time, "late" past half of StuckAfter

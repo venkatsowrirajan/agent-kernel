@@ -212,6 +212,10 @@ const wantCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-sr
 // The fonts are served from the binary, without the cookie, as font/woff2,
 // each with its licence beside it.
 func TestFontsServed(t *testing.T) {
+	// Go's built-in type table has no .woff2, so the server sets the type
+	// itself. mime also reads /etc/mime.types, and on a host that maps
+	// .woff2 there this check passes without the server's header too. It
+	// still guards hosts without that entry.
 	r := newRig(t)
 	for _, f := range []string{"PlusJakartaSans", "JetBrainsMono"} {
 		w := r.do(req{method: "GET", path: "/static/fonts/" + f + ".woff2", cookie: "-"})

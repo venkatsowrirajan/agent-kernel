@@ -576,7 +576,7 @@ func TestShellOnEveryTab(t *testing.T) {
 		body := r.page(tab.Path)
 		for _, want := range []string{`<body class="has-rail"`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
 			`<header class="top">`, `<span class="logo" aria-hidden="true">ak</span>agent-kernel</span>`,
-			`<details class="live"><summary><span class="dot pulse" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
+			`<details class="live"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
 			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
 			`<li id="tick" data-live`, `<li class="plain" id="busy" data-live>`,
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
@@ -609,7 +609,8 @@ func TestShellOnEveryTab(t *testing.T) {
 }
 
 // The dot panel says the supervisor's state in each tick state, and the
-// server renders the header dot amber for late, stuck and no supervisor.
+// server renders the header dot amber for late, stuck and no supervisor,
+// and hollow otherwise, since the stream isn't live until dash.js hears it.
 func TestDotPanel(t *testing.T) {
 	hb := func(age int64, ticked, stuck bool) *supervisor.Heartbeat {
 		return &supervisor.Heartbeat{LastTick: now - age, Ticked: ticked, AgeSeconds: age, Limit: 60, Stuck: stuck}
@@ -621,11 +622,11 @@ func TestDotPanel(t *testing.T) {
 		tick   string
 		dot    string
 	}{
-		{"in time", true, hb(2, true, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · last tick <span class="age" data-at="99998">2s</span> ago</span></li>`, "pulse"},
+		{"in time", true, hb(2, true, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · last tick <span class="age" data-at="99998">2s</span> ago</span></li>`, "off"},
 		{"late", true, hb(31, true, false), `<li id="tick" data-live data-state="late" class="warn"><span class="dot warn"></span><span>Supervisor · last tick <span class="age" data-at="99969">31s</span> ago</span></li>`, "warn"},
 		{"stuck", true, hb(180, true, true), `<li id="tick" data-live data-state="stuck" class="warn"><span class="dot warn"></span><span>Supervisor stuck · last tick <span class="age" data-at="99820">3m</span> ago</span></li>`, "warn"},
-		{"first tick", true, hb(8, false, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · started <span class="age" data-at="99992">8s</span> ago, no tick yet</span></li>`, "pulse"},
-		{"no heartbeat", true, nil, `<li id="tick" data-live data-state="unknown"><span class="dot off"></span><span>Supervisor · last tick unknown</span></li>`, "pulse"},
+		{"first tick", true, hb(8, false, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · started <span class="age" data-at="99992">8s</span> ago, no tick yet</span></li>`, "off"},
+		{"no heartbeat", true, nil, `<li id="tick" data-live data-state="unknown"><span class="dot off"></span><span>Supervisor · last tick unknown</span></li>`, "off"},
 		{"no supervisor", false, hb(540, true, true), `<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span>No supervisor · last tick <span class="age" data-at="99460">9m</span> ago</span></li>`, "warn"},
 	} {
 		r := pageRig(t, &Snapshot{Now: now, Heartbeat: c.hb, Busy: 3})
@@ -652,11 +653,11 @@ func TestTabCountsOnlyWhenNonZero(t *testing.T) {
 	}{
 		{"none", nil, `<a href="/" aria-current="page">Decisions</a>`},
 		{"blocking only", []Decision{d(GroupBlocking)},
-			`<a href="/" aria-current="page">Decisions<span class="count">1<span class="sr"> blocking a lane</span></span></a>`},
+			`<a href="/" aria-current="page">Decisions <span class="count">1<span class="sr"> blocking a lane</span></span></a>`},
 		{"others only", []Decision{d(GroupReady), d(GroupHousekeeping)},
-			`<a href="/" aria-current="page">Decisions<span class="count calm">2<span class="sr"> more waiting</span></span></a>`},
+			`<a href="/" aria-current="page">Decisions <span class="count calm">2<span class="sr"> more waiting</span></span></a>`},
 		{"both", []Decision{d(GroupBlocking), d(GroupHousekeeping)},
-			`<a href="/" aria-current="page">Decisions<span class="count">1<span class="sr"> blocking a lane</span></span><span class="count calm">1<span class="sr"> more waiting</span></span></a>`},
+			`<a href="/" aria-current="page">Decisions <span class="count">1<span class="sr"> blocking a lane</span></span><span class="count calm">1<span class="sr"> more waiting</span></span></a>`},
 	} {
 		r := pageRig(t, &Snapshot{Now: now, Decisions: c.ds})
 		if body := r.page("/"); !strings.Contains(body, c.tab) {

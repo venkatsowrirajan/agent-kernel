@@ -231,7 +231,7 @@
     wasOffline = off;
     var ts = tick ? tick.dataset.state : "";
     var late = ts === "late" || ts === "stuck" || ts === "none";
-    $("dot").className = "dot " + (off ? "off" : late || state === "reconnecting…" ? "warn" : "pulse");
+    $("dot").className = "dot " + (off ? "off" : late || state === "reconnecting…" ? "warn" : state === "live" ? "pulse" : "off");
     announce(off ? "offline, buttons off" : state === "reconnecting…" ? "reconnecting" : state !== "live" ? "" :
       ts === "stuck" ? "supervisor stuck" : ts === "none" ? "no supervisor" : "live");
   }

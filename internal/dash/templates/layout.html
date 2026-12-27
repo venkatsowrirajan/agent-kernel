@@ -31,14 +31,14 @@
 {{define "shell"}}{{template "sprite"}}
 <header class="top">
 <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
-<details class="live"><summary><span class="dot {{if eq .DotState "warn"}}warn{{else}}pulse{{end}}" id="dot"></span><span class="sr">Status. Open for details</span></summary>
+<details class="live"><summary><span class="dot {{.DotState}}" id="dot"></span><span class="sr">Status. Open for details</span></summary>
 <ul class="panel">
 <li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span></li>
 {{- with .Tick}}<li id="tick" data-live data-state="{{.State}}"{{if eq .State "late" "stuck" "none"}} class="warn"{{end}}><span class="dot{{if eq .State "unknown"}} off{{else if eq .State "late" "stuck" "none"}} warn{{end}}"></span><span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span></li>{{end}}
 {{- /* busy always renders, so a refetch has an element to swap */}}<li class="plain" id="busy" data-live>{{with .Snap}}{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}{{end}}</li>
 </ul></details>
 <nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
-{{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if .Blocking}}<span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}}<span class="count calm">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
+{{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if or .Blocking .Rest}} {{end}}{{if .Blocking}}<span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}}<span class="count calm">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
 <span class="sr" role="status" id="announce"></span>
 </header>
 <div class="banner off" id="offline" hidden><div class="wrap"><b>Offline.</b> The page lost the dashboard <span class="age" id="offline-age"></span> ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div></div>

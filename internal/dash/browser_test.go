@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // chrome finds a headless Chrome: AK_TEST_CHROME, else one on PATH.
@@ -59,8 +62,16 @@ type visit struct {
 	path     string            // the page to open
 	drive    string            // the driver's body, run after the page's own scripts
 	steps    map[string]func() // what the driver can ask the test to do
-	flags    []string          // more Chrome flags: window size, colour scheme, motion
+	flags    []string          // more Chrome flags: colour scheme, motion
 	noScript bool              // serve the page without dash.js
+	noStream bool              // refuse /stream, so the page never hears a ping
+	// width and height are the viewport in CSS px, 1280 by 900 when 0.
+	// Full Chrome won't make a headless window under 500 px wide, so the
+	// size is DevTools' device emulation rather than --window-size.
+	width, height int
+	// shot, when set, is where a full-height PNG of the page goes once
+	// the driver has reported.
+	shot string
 }
 
 // listen picks a free loopback port and makes a Server for it from cfg.
@@ -90,6 +101,8 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: srv.CookieName(), Value: srv.cookie})
 		switch {
+		case v.noStream && r.URL.Path == "/stream":
+			http.Error(w, "no stream in this test", http.StatusServiceUnavailable)
 		case r.URL.Path == "/zz/drive.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			io.WriteString(w, script)
@@ -132,36 +145,167 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 
 // browse runs v in headless Chrome against srv, which must have been made
 // for ln, does each step the driver asks for, and returns what it reported
-// and every console line Chrome logged.
+// and every console line Chrome logged. It drives Chrome over the DevTools
+// pipe: it sets the viewport, then opens the page.
 func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any, []string) {
 	t.Helper()
 	bin := chrome(t)
+	if v.width == 0 {
+		v.width, v.height = 1280, 900
+	}
 	results := make(chan map[string]any, 1)
 	serve(t, srv, ln, v, results)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	toChrome, chromeIn, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chromeOut, fromChrome, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stderr strings.Builder
 	args := append([]string{"--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
-		"--enable-logging=stderr", "--v=0", "--remote-debugging-port=0", "--user-data-dir=" + t.TempDir()}, v.flags...)
-	cmd := exec.CommandContext(ctx, bin, append(args, "http://"+ln.Addr().String()+v.path)...)
+		"--enable-logging=stderr", "--v=0", "--remote-debugging-pipe", "--user-data-dir=" + t.TempDir()}, v.flags...)
+	cmd := exec.CommandContext(ctx, bin, append(args, "about:blank")...)
 	cmd.Stderr = &stderr
+	cmd.ExtraFiles = []*os.File{toChrome, fromChrome} // Chrome reads fd 3 and writes fd 4
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
+	}
+	toChrome.Close()
+	fromChrome.Close()
+	defer func() { chromeIn.Close(); cmd.Process.Kill(); cmd.Wait(); chromeOut.Close() }()
+	dt := &devtools{w: chromeIn, r: bufio.NewReader(chromeOut)}
+	fail := func(err error) {
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatalf("DevTools: %v; chrome said:\n%s", err, stderr.String())
+	}
+	session, err := dt.page()
+	if err != nil {
+		fail(err)
+	}
+	if err := dt.size(session, v.width, v.height); err != nil {
+		fail(err)
+	}
+	if _, err := dt.call(session, "Page.navigate", map[string]any{"url": "http://" + ln.Addr().String() + v.path}); err != nil {
+		fail(err)
 	}
 	var res map[string]any
 	select {
 	case res = <-results:
 	case <-time.After(60 * time.Second):
 	}
-	cmd.Process.Kill()
-	cmd.Wait()
 	if res == nil {
+		cmd.Process.Kill()
+		cmd.Wait()
 		t.Fatalf("the driver never reported; chrome said:\n%s", stderr.String())
 	}
 	if res["error"] != nil {
 		t.Fatalf("the driver failed: %v", res["error"])
 	}
+	if v.shot != "" {
+		if err := dt.shoot(session, v.width, int(res["h"].(float64)), v.shot); err != nil {
+			fail(err)
+		}
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
 	return res, consoleLines(stderr.String())
+}
+
+// devtools speaks Chrome's DevTools protocol over --remote-debugging-pipe:
+// one JSON message per call, each ended by a NUL byte.
+type devtools struct {
+	w  io.Writer
+	r  *bufio.Reader
+	id int
+}
+
+// call sends method to the target session (the browser for "") and
+// returns its result, skipping the events Chrome sends meanwhile.
+func (d *devtools) call(session, method string, params any) (json.RawMessage, error) {
+	d.id++
+	msg := map[string]any{"id": d.id, "method": method, "params": params}
+	if session != "" {
+		msg["sessionId"] = session
+	}
+	b, _ := json.Marshal(msg)
+	if _, err := d.w.Write(append(b, 0)); err != nil {
+		return nil, err
+	}
+	for {
+		line, err := d.r.ReadBytes(0)
+		if err != nil {
+			return nil, err
+		}
+		var reply struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct{ Message string }
+		}
+		if err := json.Unmarshal(line[:len(line)-1], &reply); err != nil {
+			return nil, err
+		}
+		if reply.ID != d.id {
+			continue
+		}
+		if reply.Error != nil {
+			return nil, fmt.Errorf("%s: %s", method, reply.Error.Message)
+		}
+		return reply.Result, nil
+	}
+}
+
+// page attaches to Chrome's first page and returns its session.
+func (d *devtools) page() (string, error) {
+	raw, err := d.call("", "Target.getTargets", map[string]any{})
+	if err != nil {
+		return "", err
+	}
+	var got struct {
+		TargetInfos []struct{ TargetID, Type string }
+	}
+	json.Unmarshal(raw, &got)
+	for _, ti := range got.TargetInfos {
+		if ti.Type != "page" {
+			continue
+		}
+		raw, err := d.call("", "Target.attachToTarget", map[string]any{"targetId": ti.TargetID, "flatten": true})
+		if err != nil {
+			return "", err
+		}
+		var att struct{ SessionID string }
+		json.Unmarshal(raw, &att)
+		return att.SessionID, nil
+	}
+	return "", fmt.Errorf("no page among %+v", got.TargetInfos)
+}
+
+// size sets the page's viewport in CSS px, as a desktop browser at scale 1.
+func (d *devtools) size(session string, w, h int) error {
+	_, err := d.call(session, "Emulation.setDeviceMetricsOverride",
+		map[string]any{"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false})
+	return err
+}
+
+// shoot grows the viewport to h and writes a PNG of it to path.
+func (d *devtools) shoot(session string, w, h int, path string) error {
+	if err := d.size(session, w, h); err != nil {
+		return err
+	}
+	time.Sleep(300 * time.Millisecond) // lets the page lay out at its new height
+	raw, err := d.call(session, "Page.captureScreenshot", map[string]any{"format": "png"})
+	if err != nil {
+		return err
+	}
+	var shot struct{ Data []byte }
+	if err := json.Unmarshal(raw, &shot); err != nil {
+		return err
+	}
+	return os.WriteFile(path, shot.Data, 0o644)
 }
 
 // consoleLines are the lines of a Chrome log that the page's console
@@ -254,10 +398,10 @@ func TestPagesInBrowser(t *testing.T) {
 					sem <- struct{}{}
 					defer func() { <-sem }()
 					srv, ln := demoServer(t)
-					res, console := browse(t, srv, ln, visit{path: tab.Path, drive: layoutDriver,
-						flags: []string{fmt.Sprintf("--window-size=%d,%d", w, heights[w]), "--blink-settings=preferredColorScheme=" + th.scheme}})
+					res, console := browse(t, srv, ln, visit{path: tab.Path, drive: layoutDriver, width: w, height: heights[w],
+						flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme}})
 					if res["width"] != float64(w) {
-						t.Fatalf("the window is %v px wide, want %d", res["width"], w)
+						t.Fatalf("the viewport is %v px wide, want %d", res["width"], w)
 					}
 					if res["bg"] != th.bg {
 						t.Errorf("body background %v, want %s", res["bg"], th.bg)
@@ -325,6 +469,62 @@ done({ before: before, open: live.open, after: panel.checkVisibility(), text: pa
 	}
 }
 
+// The header dot shows the worse of the stream and the supervisor's tick,
+// and pulses only while both are well: amber for a late or stuck tick on a
+// live stream, hollow while connecting, amber while reconnecting, and
+// hollow offline whatever the tick says. The driver moves the page's clock
+// to step through the stream's states.
+func TestDotRuleInBrowser(t *testing.T) {
+	late := &supervisor.Heartbeat{LastTick: now - 31, Ticked: true, AgeSeconds: 31, Limit: 60}
+	stuck := &supervisor.Heartbeat{LastTick: now - 90, Ticked: true, AgeSeconds: 90, Limit: 60, Stuck: true}
+	const live = `
+await until(function () { return document.getElementById("stream-w").textContent === "Live"; }, 5000);
+await wait(1100);
+done({ states: [document.getElementById("stream-w").textContent + " " + document.getElementById("dot").className] });
+`
+	// Each step pushes the page's clock past the next threshold, then waits
+	// for the once-a-second redraw.
+	const quiet = `
+var real = Date.now, shift = 0;
+Date.now = function () { return real() + shift; };
+var states = [];
+async function at(s) {
+  shift = s * 1000;
+  await wait(1100);
+  states.push(document.getElementById("stream-w").textContent + " " + document.getElementById("dot").className +
+    (document.getElementById("offline").hidden ? "" : " banner"));
+}
+await at(0); await at(10); await at(40);
+done({ states: states });
+`
+	for _, c := range []struct {
+		name     string
+		hb       *supervisor.Heartbeat
+		noStream bool
+		drive    string
+		want     string
+	}{
+		{"late tick, live stream", late, false, live, "[Live dot warn]"},
+		{"stuck tick, live stream", stuck, false, live, "[Live dot warn]"},
+		{"healthy tick, no stream", nil, true, quiet, "[Connecting… dot off Reconnecting… dot warn Offline dot off banner]"},
+		{"late tick, no stream", late, true, quiet, "[Connecting… dot warn Reconnecting… dot warn Offline dot off banner]"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, ln := demoServer(t)
+			srv.live.snap.Heartbeat = c.hb
+			res, console := browse(t, srv, ln, visit{path: "/", noStream: c.noStream, drive: c.drive})
+			if got := fmt.Sprint(res["states"]); got != c.want {
+				t.Errorf("stream and dot: %s, want %s", got, c.want)
+			}
+			for _, l := range console {
+				if !strings.Contains(l, "/stream") { // the refused stream logs its 503
+					t.Errorf("Chrome's console: %s", l)
+				}
+			}
+		})
+	}
+}
+
 // TestScreenshots writes <tab>-<width>-<theme>.png for each tab at 1280
 // and 390 px in both themes, full height, into AK_DASH_SHOTS. They're
 // evidence for a PR, not assertions, so it skips unless that's set.
@@ -333,27 +533,14 @@ func TestScreenshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("set AK_DASH_SHOTS to a directory to write the screenshots")
 	}
-	bin := chrome(t)
 	for _, tab := range tabs {
 		for _, w := range []int{1280, 390} {
 			for _, th := range themes {
-				scheme := "--blink-settings=preferredColorScheme=" + th.scheme
 				srv, ln := demoServer(t)
-				res, _ := browse(t, srv, ln, visit{path: tab.Path, flags: []string{fmt.Sprintf("--window-size=%d,%d", w, heights[w]), scheme},
+				browse(t, srv, ln, visit{path: tab.Path, width: w, height: heights[w],
+					flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+					shot:  filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", tab.Page, w, th.name)),
 					drive: `await document.fonts.ready; await wait(500); done({ h: document.documentElement.scrollHeight });`})
-				h := int(res["h"].(float64))
-				srv, ln = demoServer(t)
-				serve(t, srv, ln, visit{path: tab.Path}, nil)
-				out := filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", tab.Page, w, th.name))
-				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-				cmd := exec.CommandContext(ctx, bin, "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run",
-					"--hide-scrollbars", "--user-data-dir="+t.TempDir(), fmt.Sprintf("--window-size=%d,%d", w, h), scheme,
-					"--virtual-time-budget=3000", "--screenshot="+out, "http://"+ln.Addr().String()+tab.Path)
-				msg, err := cmd.CombinedOutput()
-				cancel()
-				if _, serr := os.Stat(out); err != nil || serr != nil {
-					t.Fatalf("%s: %v\n%s", out, err, msg)
-				}
 			}
 		}
 	}

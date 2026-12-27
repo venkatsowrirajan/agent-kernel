@@ -1317,8 +1317,9 @@ func (f *fixture) moved(id, before, after string, at int64) {
 }
 
 // The heartbeat's state reads in the status panel: late past half its
-// limit, stuck past it. The header dot turns amber for late, stuck and no
-// supervisor, and stays live for a supervisor that records no heartbeat.
+// limit, stuck past it. The server renders the header dot amber for late,
+// stuck and no supervisor, and hollow otherwise, a missing heartbeat
+// included, until the page's script hears the stream.
 func TestTickStates(t *testing.T) {
 	for _, c := range []struct {
 		hb     *supervisor.Heartbeat
@@ -1327,12 +1328,12 @@ func TestTickStates(t *testing.T) {
 		text   string
 		dot    string
 	}{
-		{nil, true, "unknown", "Supervisor · last tick unknown", "live"},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Supervisor · last tick ", "live"},
+		{nil, true, "unknown", "Supervisor · last tick unknown", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Supervisor · last tick ", "off"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "Supervisor · last tick ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
 			"Supervisor stuck · last tick ", "warn"},
-		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Supervisor · started ", "live"},
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Supervisor · started ", "off"},
 		// A first tick that overruns reads stuck, not just started.
 		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
 			"Supervisor stuck · started ", "warn"},
