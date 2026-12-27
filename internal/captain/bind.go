@@ -331,6 +331,26 @@ func SessionWorkspace(q store.Q, cs *store.CaptainSession) (*store.Workspace, er
 	return store.GetWorkspace(q, row.WorkspaceID)
 }
 
+// ServedWorkspace is the workspace session cs serves, read from q without
+// writing: the one its stored row binds it to, else the one its captain MCP
+// server would bind it to as it starts. It is nil for an unbound session.
+// Unlike BindingBanner, it doesn't ask whether another session holds the
+// workspace.
+func ServedWorkspace(q store.Q, cs store.CaptainSession, want Want) (*store.Workspace, error) {
+	if !sessionIDPattern.MatchString(cs.SessionID) {
+		cs.SessionID = ""
+	}
+	w, err := SessionWorkspace(q, &cs)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	if w != nil && w.Status == "active" {
+		return w, nil
+	}
+	w, _, _, err = resolveBinding(q, cs, want)
+	return w, err
+}
+
 // BindingBanner is the SessionStart banner's sentence on the workspace the
 // session cs will serve, read from q without writing, or "" when it will
 // serve none. The captain MCP server makes the binding itself as it starts.
