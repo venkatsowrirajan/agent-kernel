@@ -612,7 +612,7 @@ func TestDecisionsInBrowser(t *testing.T) {
 // a card leaves the others open above the phone breakpoint.
 func decisionsFaces(t *testing.T) {
 	res := decisionsVisit(t, "/", 0, false, `
-var faces = Array.from(document.querySelectorAll("main article.card summary")).map(function (s) {
+var faces = Array.from(document.querySelectorAll("main article.card > details > summary")).map(function (s) {
   return lines(s.querySelector(".t")) + "+" + lines(s.querySelector(".s"));
 });
 var aside = document.querySelector(".head .aside").checkVisibility();
@@ -633,7 +633,7 @@ done({ faces: faces, aside: aside, cards: ids().length, opened: opened, closed: 
 			t.Errorf("a folded face takes %s lines (title+status)", f)
 		}
 	}
-	if res["aside"] != true || res["cards"] != float64(8) || res["opened"] != float64(8) || res["closed"] != float64(0) {
+	if res["aside"] != true || res["cards"] != float64(7) || res["opened"] != float64(7) || res["closed"] != float64(0) {
 		t.Errorf("Expand all and Collapse all: %v", res)
 	}
 	if res["both"] != true {
@@ -654,7 +654,12 @@ await wait(200);
 var change = { open: fold(last).open, onScreen: onScreen(document.getElementById(last)) };
 location.hash = "#%E0";
 await wait(200);
-done({ load: load, change: change, after: ids().filter(function (id) { return fold(id).open; }).length });
+var after = ids().filter(function (id) { return fold(id).open; }).length;
+var item = document.querySelector("li:last-child > details.item");
+location.hash = "#" + encodeURIComponent(item.id);
+await wait(200);
+done({ load: load, change: change, after: after,
+  item: { open: item.open, card: item.closest("article.card").querySelector(":scope > details").open, onScreen: onScreen(item) } });
 `)
 	if fmt.Sprint(res["load"]) != "map[onScreen:true open:true others:1]" {
 		t.Errorf("on load: %v", res["load"])
@@ -665,6 +670,10 @@ done({ load: load, change: change, after: ids().filter(function (id) { return fo
 	// On a phone the anchored card folded the one before it, and #%E0 changed nothing.
 	if res["after"] != float64(1) {
 		t.Errorf("%v cards open after #%%E0, want 1", res["after"])
+	}
+	// An anchor to an item in a lane's stack opens the item and its card.
+	if fmt.Sprint(res["item"]) != "map[card:true onScreen:true open:true]" {
+		t.Errorf("anchor to a stacked item: %v", res["item"])
 	}
 }
 
@@ -730,7 +739,7 @@ done({ lone: lone, before: before, after: ids().filter(function (id) { return fo
 			return d.Group == GroupBlocking && d.Kind == supervisor.AttnDead
 		})
 	})
-	if fmt.Sprint(res) != "map[after:7 before:7 lone:1]" {
+	if fmt.Sprint(res) != "map[after:6 before:6 lone:1]" {
 		t.Errorf("open cards on a phone, at load, after Expand all and after a refetch: %v", res)
 	}
 }

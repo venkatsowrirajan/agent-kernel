@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,8 +155,8 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	for id, keys := range map[string][]string{
 		GroupBlocking:     {`id="question:`, `id="dead:`},
-		GroupReady:        {`id="merge_ready:`, `id="review:l6b2d18`},
-		GroupHousekeeping: {`id="failed:l2d6e7f`, `id="dead:`, `id="memory:`},
+		GroupReady:        {`id="merge_ready:`, `id="review:l6b2d18`, `id="dead:`}, // l2bfefd's dead event stacks with its PR
+		GroupHousekeeping: {`id="failed:l2d6e7f`, `id="memory:`},
 	} {
 		for _, k := range keys {
 			if !strings.Contains(section(id), k) {
@@ -183,9 +184,9 @@ func TestDecisionsPage(t *testing.T) {
 	for _, want := range []string{`<section class="red" aria-labelledby="g-blocking">`,
 		`<section class="green" aria-labelledby="g-ready">`, `<section class="grey" aria-labelledby="g-housekeeping">`,
 		`<a class="pill red" href="#g-blocking"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a>`,
-		`<b>3</b> ready for you</a>`, `<b>3</b> to tidy up</a>`,
+		`<b>3</b> ready for you</a>`, `<b>2</b> to tidy up</a>`,
 		`Needs you now <span class="count">2<span class="sr"> cards</span>`, `Ready for you <span class="count calm">3`,
-		`Tidy-up <span class="count calm">3`,
+		`Tidy-up <span class="count calm">2`,
 		`<p class="hello">Two cards hold a lane up. Clear those and the rest can wait.</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -243,7 +244,7 @@ func TestDecisionsPage(t *testing.T) {
 	// the PR read row, and caps confidence at unknown.
 	for _, want := range []string{
 		fmt.Sprintf(`<dt>PR read</dt><dd><span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
-		`<span class="chip-s">PR read failing</span><span class="dot warn"></span><span class="read">last 3 PR reads failed</span> · Ready for review · following <span class="age"`,
+		`<span class="chip-s">PR read failing</span><b>Ready for review</b> <span class="small">following <span class="age"`,
 		`<dt>PR read</dt><dd class="warn"><span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
 		"<dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>"} {
 		if !strings.Contains(body, want) {
@@ -267,10 +268,16 @@ func TestDecisionsPage(t *testing.T) {
 		`<dt>Lane</dt><dd><span class="id">l532ed4</span> · mai-data-pipelines · <a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a></dd><dt>Worker</dt><dd>claude · parked</dd>`,
 		`<dt>Lane</dt><dd><span class="id">l1b7c35</span> · agent-kernel · no PR</dd><dt>Worker</dt><dd>verifying · checks running</dd><dt>Event</dt><dd>event 1, kernel.checked, failed 5 times</dd>`,
 		`<span class="chip-s">Stuck on you</span>Dead event · blocked`,
-		// The dead reply on a following lane: grey, and the lane keeps working.
-		`<article class="card grey" id="dead:2:`,
-		`<span class="chip-s">Lane keeps working</span><span class="dot warn"></span>`,
-		`<dt>Worker</dt><dd>claude · following · the lane keeps working</dd><dt>Event</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd>`,
+		// The following lane's review card and dead reply stack into one card
+		// that shows the lane once, the dead reply a grey row of it.
+		`<article class="card stack amber" id="lane:l2bfefd" aria-labelledby="t-3">`,
+		`<span class="t" id="t-3">Fix the flaky upload test</span>
+<span class="s"><span class="chip-s">PR read failing</span>2 items: Ready for review, Dead event</span></summary>`,
+		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
+		`<details class="item grey" id="dead:2:`,
+		`<span class="chip-s">Lane keeps working</span><b>Dead event</b> <span class="small">following <span class="age"`,
+		`<dl class="kv"><dt>Event</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd>`,
+		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" rel="noreferrer">Open PR #418</a></div>`,
 		`<dt>Lane</dt><dd>from <span class="id">lec22aa</span></dd>`,
 		`<article class="card purple" id="memory:`, `<span class="chip-s">New note</span>Memory note from a worker · <span`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
@@ -537,7 +544,7 @@ func TestGroupsAndHello(t *testing.T) {
 		{Key: "b:1", Group: GroupReady}, {Key: "c:1", Group: GroupHousekeeping}}}
 	var got []string
 	for _, g := range s.Groups() {
-		got = append(got, fmt.Sprintf("%s %s %s %d %s", g.Name, g.Tone, g.Icon, len(g.Cards), g.Pill))
+		got = append(got, fmt.Sprintf("%s %s %s %d %s", g.Name, g.Tone, g.Icon, len(g.Stacks), g.Pill))
 	}
 	if want := "[Needs you now red alert 2 need you now Ready for you green pr 1 ready for you Tidy-up grey inbox 1 to tidy up]"; fmt.Sprint(got) != want {
 		t.Errorf("groups %v, want %s", got, want)
@@ -609,11 +616,36 @@ func TestLoneCardStartsOpenOnlyWhenBlocking(t *testing.T) {
 	for _, g := range []string{GroupBlocking, GroupReady, GroupHousekeeping} {
 		s := &Snapshot{Decisions: []Decision{{Key: "k:1", Group: g}}}
 		groups := s.Groups()
-		if len(groups) != 1 || len(groups[0].Cards) != 1 {
+		if len(groups) != 1 || len(groups[0].Stacks) != 1 {
 			t.Fatalf("%s: groups %+v", g, groups)
 		}
-		if got := groups[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
+		if got := groups[0].Stacks[0].Cards[0].StartOpen; got != (g == GroupBlocking) {
 			t.Errorf("%s: lone card StartOpen %v", g, got)
+		}
+	}
+}
+
+// A lane whose stack is the only card holding a lane up starts open, with
+// its top row open, and renders so. The hello line counts that one card,
+// not its items.
+func TestLoneBlockingStackStartsOpen(t *testing.T) {
+	s := &Snapshot{Now: now, Lanes: []supervisor.LaneView{*view("a", lane.Running, nil)},
+		Decisions: []Decision{{Key: "question:1", Lane: "a", Group: GroupBlocking}, {Key: "blocked:a:2", Lane: "a", Group: GroupBlocking},
+			{Key: "review:a:3", Lane: "a", Group: GroupReady}}}
+	g := s.Groups()
+	if len(g) != 1 || len(g[0].Stacks) != 1 || !g[0].Stacks[0].Cards[0].StartOpen || g[0].Stacks[0].Cards[1].StartOpen {
+		t.Fatalf("groups %+v", g)
+	}
+	if got, want := s.Hello(), "One card holds a lane up. Clear it and you're done."; got != want {
+		t.Errorf("hello %q, want %q", got, want)
+	}
+	r := newRig(t)
+	r.srv.live.snap = s
+	body := r.page("/")
+	for _, want := range []string{`<article class="card stack red" id="lane:a" aria-labelledby="t-1">
+<details open>`, `<details class="item red" id="question:1" open>`, `<details class="item red" id="blocked:a:2">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
 		}
 	}
 }
@@ -873,6 +905,72 @@ func TestSameReadShowsRiskOnce(t *testing.T) {
 		}
 		if fmt.Sprint(rows) != tc.rows {
 			t.Errorf("change risk %v: risk rows %v, want %s", tc.changeRisk, rows, tc.rows)
+		}
+	}
+}
+
+// A lane's items stack into one card in the group of its most urgent item,
+// with the items of the review and judge lanes serving it, even one whose
+// view is gone. A card with no lane stacks alone.
+func TestStacksByLane(t *testing.T) {
+	s := &Snapshot{
+		Lanes: []supervisor.LaneView{
+			*view("a", lane.Following, func(v *supervisor.LaneView) { v.Title = "Lane A" }),
+			*view("a-p3", lane.Running, func(v *supervisor.LaneView) { v.PRReviewOf = "a" }),
+			*view("a-r1", lane.Running, func(v *supervisor.LaneView) { v.ReviewOf = "a" }),
+			*view("b", lane.Running, nil),
+		},
+		Decisions: []Decision{
+			{Key: "question:1", Lane: "a-r1", Group: GroupBlocking, Since: 5},
+			{Key: "question:2", Lane: "b", Group: GroupBlocking, Since: 6},
+			{Key: "pr_replies:993", Lane: "a", Group: GroupReady, Since: 1},
+			{Key: "pr_replies:1029", Lane: "a", Group: GroupReady, Since: 2},
+			{Key: "memory:7", Lane: "a-p3", Group: GroupHousekeeping, Since: 3},
+			{Key: "memory:8", Lane: "a-p9", Group: GroupHousekeeping, Since: 4}, // a closed review lane, no view
+			{Key: "memory_budget:x", Kind: supervisor.AttnMemory, Group: GroupHousekeeping, Since: 4},
+		},
+	}
+	var got []string
+	for _, g := range s.Groups() {
+		for _, st := range g.Stacks {
+			keys := []string{}
+			for _, c := range st.Cards {
+				keys = append(keys, c.Key)
+			}
+			got = append(got, fmt.Sprintf("%s %s %s: %s", g.ID, st.Key, st.Title(), strings.Join(keys, " ")))
+		}
+	}
+	want := []string{
+		"blocking lane:a Lane A: question:1 pr_replies:993 pr_replies:1029 memory:7 memory:8",
+		"blocking lane:b Lane b: question:2",
+		"housekeeping memory_budget:x Your notes: memory_budget:x",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("stacks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// Rows leave the lane to the stack, and a lone card keeps its own.
+	g := s.Groups()
+	if a, b := g[0].Stacks[0], g[0].Stacks[1]; a.Cards[4].In != "a" || b.Cards[0].In != "" || a.Merging() {
+		t.Errorf("rows' lane %q, lone card's %q, merging %v", a.Cards[4].In, b.Cards[0].In, a.Merging())
+	}
+	if !(Stack{Cards: []Card{{}, {Decision: Decision{Kind: supervisor.AttnMergeReady}}}}).Merging() {
+		t.Error("a stack with a merge card isn't merging")
+	}
+}
+
+// A row in a lane's stack names its item: which PR reply or note, or the
+// card's kind.
+func TestItemName(t *testing.T) {
+	for _, tc := range []struct {
+		d    Decision
+		want string
+	}{
+		{Decision{Key: "pr_replies:993", Kind: "pr_replies"}, "PR reply 993"},
+		{Decision{Key: "memory:7", Kind: KindMemory}, "Memory note #7"},
+		{Decision{Key: "follow:a:3", Kind: supervisor.AttnFollow}, "Follow round stopped"},
+	} {
+		if got := (Card{Decision: tc.d}).ItemName(); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.d.Key, got, tc.want)
 		}
 	}
 }

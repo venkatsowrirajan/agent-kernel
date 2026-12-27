@@ -166,3 +166,16 @@ a.btn.primary:hover { filter: brightness(1.08); }
   a.btn, button.ghost, .pill { min-height: 44px; }
   .head .aside { margin-left: 0; }
 }
+
+/* A lane with several items: one card, the lane shown once, and a row per
+   item that opens to what that item's own card would show. */
+.items { border: 1px solid var(--line); border-radius: 12px; }
+.items > li + li { border-top: 1px solid var(--line); }
+.card .item > summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+  min-height: 44px; padding: 10px 32px 10px 12px;
+}
+.card .item > summary::after { right: 12px; top: 10px; }
+.item .chip-s { margin-right: 0; }
+.item > summary .small { color: var(--muted); }
+.item > .body { padding: 2px 12px 12px; }

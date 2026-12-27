@@ -19,7 +19,8 @@
 // <details> can't do alone: it opens the card an anchor names, shows
 // Expand all and Collapse all, which ship hidden, folds the other cards when
 // you open one on a phone, and keeps the cards you opened open across a
-// refetch.
+// refetch. A lane with several items is one card with a <details> row
+// per item, and an anchor to an item opens its card and its row.
 (function () {
   "use strict";
   var body = document.body;
@@ -82,12 +83,13 @@
     var id;
     try { id = decodeURIComponent(href.replace(/^#/, "")); } catch (e) { return null; }
     var c = id && $(id);
-    return c && c.matches("article.card") ? c : null;
+    return c && c.matches("article.card, details.item") ? c : null;
   }
-  function show(card) {
-    var d = card.querySelector(":scope > details");
+  function show(c) {
+    var d = c.closest("article.card").querySelector(":scope > details");
     if (d) { userOpens(d); d.open = true; }
-    card.scrollIntoView();
+    if (c.matches("details")) c.open = true;
+    c.scrollIntoView();
   }
 
   // setupCards shows Expand all and Collapse all when there are cards, and

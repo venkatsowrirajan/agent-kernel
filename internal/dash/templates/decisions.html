@@ -10,12 +10,12 @@
 <p class="small">Read-only for now: answer, steer and redrive in chat or with <code>ak</code>.</p>{{end}}</div>
 {{template "state" .}}
 {{- if $groups}}
-<nav class="pills" aria-label="Groups">{{range $groups}}<a class="pill {{.Tone}}" href="#g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg><b>{{len .Cards}}</b> {{.Pill}}</a>{{end}}</nav>
+<nav class="pills" aria-label="Groups">{{range $groups}}<a class="pill {{.Tone}}" href="#g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg><b>{{len .Stacks}}</b> {{.Pill}}</a>{{end}}</nav>
 {{- range $groups}}
 <section class="{{.Tone}}" aria-labelledby="g-{{.ID}}">
-<h2 id="g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg>{{.Name}} <span class="count{{if not .Blocking}} calm{{end}}">{{len .Cards}}<span class="sr"> cards</span></span></h2>
+<h2 id="g-{{.ID}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg>{{.Name}} <span class="count{{if not .Blocking}} calm{{end}}">{{len .Stacks}}<span class="sr"> cards</span></span></h2>
 <div class="list">
-{{range .Cards}}{{template "card" .}}{{end}}
+{{range .Stacks}}{{if eq (len .Cards) 1}}{{template "card" index .Cards 0}}{{else}}{{template "stack" .}}{{end}}{{end}}
 </div></section>
 {{- end}}
 {{- else if .Snap}}
@@ -32,10 +32,18 @@
 <details{{if .StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
 <span class="t" id="t-{{.N}}">{{.Title}}</span>
 <span class="s"><span class="chip-s">{{.Chip}}</span>{{if $read.Stale}}<span class="dot warn"></span>{{template "read" $}} · {{end}}{{.Status}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
-<div class="body">
+{{template "cbody" .}}</details>
+{{- with .PR}}
+<div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.PRName}}</a></div>{{end}}
+</article>
+{{end}}
+
+{{/* cbody is what a card opens to. A row in a lane's stack leaves out the
+     lane and its worker, which the stack shows once. */}}
+{{define "cbody"}}{{$read := .ReadLine}}<div class="body">
 <dl class="kv">
-{{- if .Lane}}<dt>Lane</dt><dd>{{if eq .Kind "memory"}}from {{end}}<span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if and .L (ne .Kind "memory")}} · no PR{{end}}</dd>{{end}}
-{{- with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}</dd>{{end}}
+{{- if and .Lane (ne .Lane .In)}}<dt>Lane</dt><dd>{{if eq .Kind "memory"}}from {{end}}<span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if and .L (ne .Kind "memory")}} · no PR{{end}}</dd>{{end}}
+{{- if ne .Lane .In}}{{with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}</dd>{{end}}{{end}}
 {{- with .EventLine}}<dt>Event</dt><dd>{{.}}</dd>{{end}}
 {{- if $read.Text}}<dt>PR read</dt><dd{{if $read.Stale}} class="warn"{{end}}>{{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" $}}</dd>{{end}}
 {{if or .ChangeRisk (not .SameBars)}}<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>{{end}}
@@ -45,9 +53,24 @@
 {{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
 {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
 {{- if .ReadOnly}}<p class="small">Its actions stay in chat.</p>{{end}}
+</div>{{end}}
+
+{{/* stack is one lane's several cards as one card: the face takes its
+     most urgent item's tone and chip and names every item, and each item
+     opens as its own row. */}}
+{{define "stack"}}{{$top := index .Cards 0}}<article class="card stack {{$top.Tone}}" id="{{.Key}}" aria-labelledby="t-{{$top.N}}">
+<details{{if $top.StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{$top.Icon}}"/></svg></span>
+<span class="t" id="t-{{$top.N}}">{{.Title}}</span>
+<span class="s"><span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
+<div class="body">
+{{- with .Lane}}
+<dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>
+{{- with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.Lane.StateLine}}</dd>{{end}}</dl>{{end}}
+<ul class="items">{{range .Cards}}<li><details class="item {{.Tone}}" id="{{.Key}}"{{if .StartOpen}} open{{end}}><summary><span class="chip-s">{{.Chip}}</span><b>{{.ItemName}}</b> <span class="small">{{with .AgeWord}}{{.}} {{end}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
+{{template "cbody" .}}</details></li>{{end}}</ul>
 </div></details>
-{{- with .PR}}
-<div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.PRName}}</a></div>{{end}}
+{{- with .Lane.PR}}
+<div class="act"><a class="btn{{if $.Merging}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.Lane.PRName}}</a></div>{{end}}
 </article>
 {{end}}
 

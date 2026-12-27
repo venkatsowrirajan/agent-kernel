@@ -857,9 +857,17 @@ func (b *builder) judged(laneID, class, occurrence string) (judged, error) {
 	return judgedOf(vs, class, occurrence), err
 }
 
-// Hello is the line under the Decisions title: what needs you first.
+// Hello is the line under the Decisions title: what needs you first. It
+// counts cards as the page shows them, a lane's stack as one.
 func (s *Snapshot) Hello() string {
-	c := s.Counts()
+	var c Counts
+	for _, g := range s.Groups() {
+		if g.Blocking {
+			c.Blocking += len(g.Stacks)
+		} else {
+			c.Rest += len(g.Stacks)
+		}
+	}
 	switch {
 	case c.Blocking == 1 && c.Rest == 0:
 		return "One card holds a lane up. Clear it and you're done."
