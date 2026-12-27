@@ -85,9 +85,9 @@ func Main(args []string, stderr io.Writer) int {
 	}()
 	capHit, werr := box.Wait(func() {
 		if *reason != "" {
-			os.WriteFile(*reason, []byte(fmt.Sprintf("%d\n", *limit)), 0o600)
+			os.WriteFile(*reason, []byte(fmt.Sprintf("%d\n", box.Cap)), 0o600)
 		}
-		fmt.Fprintf(stderr, "\nak contain: %s\n", CapMessage(*limit))
+		fmt.Fprintf(stderr, "\nak contain: %s\n", CapMessage(box.Cap))
 		cmd.Process.Kill()
 	})
 	var ee *exec.ExitError

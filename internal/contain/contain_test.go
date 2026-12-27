@@ -231,6 +231,29 @@ func TestMainTopKilled(t *testing.T) {
 	}
 }
 
+// Where the user's own hard limit on processes is below what the cap asks
+// for, as on GitHub's runners, ak contain still runs the command, under
+// that limit, instead of failing to raise it. The limit stays high, since
+// it counts every process of this user on the host.
+func TestCapFitsInheritedLimit(t *testing.T) {
+	containtest.Need(t)
+	cmd := exec.Command("bash", "-c", `h=$(ulimit -Hu)
+if [ "$h" = unlimited ] || [ "$h" -gt 150000 ]; then h=150000; fi
+ulimit -u "$h" && echo "$h" && exec "$0" "$@"`, os.Args[0],
+		"-cap", "100000", "--", "bash", "-c", "ulimit -Hu")
+	cmd.Env = append(os.Environ(), "AK_TEST_CONTAIN_MAIN=1")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr.String())
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 || f[0] != f[1] {
+		t.Fatalf("hard limit outside, then inside the run: %q", out)
+	}
+}
+
 // ak contain must not hand the session's command SIGINT or SIGQUIT
 // ignored: ignored signals survive exec, so Ctrl-C would stop working in
 // the whole worker session.

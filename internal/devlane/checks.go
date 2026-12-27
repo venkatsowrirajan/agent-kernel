@@ -678,16 +678,16 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 			fmt.Fprintf(f, "\n[stopped: the lane stopped verifying]\n")
 			return res, ctx.Err()
 		}
-		if err == nil && !capHit {
+		if err == nil && capHit == 0 {
 			fmt.Fprintf(f, "\n[exit 0]\n\n")
 			continue
 		}
 		res.Command, res.Tail = c, fileTail(f, off)
 		var ee *exec.ExitError
 		switch {
-		case capHit:
-			res.ProcCap, res.Exit = limit, -1
-			fmt.Fprintf(f, "\n[killed: %s]\n", contain.CapMessage(limit))
+		case capHit > 0:
+			res.ProcCap, res.Exit = capHit, -1
+			fmt.Fprintf(f, "\n[killed: %s]\n", contain.CapMessage(capHit))
 		case tctx.Err() != nil:
 			res.TimedOut, res.Exit = true, -1
 			fmt.Fprintf(f, "\n[killed: the checks' time limit of %s ran out]\n", timeout)
@@ -714,34 +714,38 @@ var errNotStarted = errors.New("the check did not start")
 // runContained starts cmd, in a user namespace capped at limit unless limit
 // is 0, calls started with its process group, and waits for it. Then it
 // kills the group and sweeps the namespace, so nothing the command started
-// outlives it. It reports whether the command reached its cap, which ends
-// it at once.
-func runContained(cmd *exec.Cmd, limit int, started func(pg int)) (capHit bool, err error) {
+// outlives it. It returns the cap the command reached, which ends it at
+// once, or 0. That cap can be below limit when this process's own hard
+// limit is too low for it.
+func runContained(cmd *exec.Cmd, limit int, started func(pg int)) (capHit int, err error) {
 	var box *contain.Box
 	if limit > 0 {
 		if box, err = contain.Wrap(cmd, limit); err != nil {
-			return false, fmt.Errorf("%w: %w", errNotStarted, err)
+			return 0, fmt.Errorf("%w: %w", errNotStarted, err)
 		}
 	}
 	if err := cmd.Start(); err != nil {
 		if box != nil {
 			box.Close()
 		}
-		return false, fmt.Errorf("%w: %w", errNotStarted, err)
+		return 0, fmt.Errorf("%w: %w", errNotStarted, err)
 	}
 	pg := cmd.Process.Pid
 	started(pg)
 	if box == nil {
 		err = cmd.Wait()
 		syscall.Kill(-pg, syscall.SIGKILL)
-		return false, err
+		return 0, err
 	}
 	if err := box.Release(); err != nil {
 		cmd.Wait()
-		return false, fmt.Errorf("%w: %w", errNotStarted, err)
+		return 0, fmt.Errorf("%w: %w", errNotStarted, err)
 	}
-	capHit, err = box.Wait(func() { syscall.Kill(-pg, syscall.SIGKILL) })
+	hit, err := box.Wait(func() { syscall.Kill(-pg, syscall.SIGKILL) })
 	syscall.Kill(-pg, syscall.SIGKILL)
+	if hit {
+		capHit = box.Cap
+	}
 	return capHit, err
 }
 
