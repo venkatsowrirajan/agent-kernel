@@ -72,6 +72,7 @@ func TestModeInBrowser(t *testing.T) {
 	t.Run("a refetch keeps the form", modeFormSurvives)
 	t.Run("leaving the form stops its focus", modeFormLeft)
 	t.Run("a refetch doesn't scroll to the form", modeNoScroll)
+	t.Run("opening the form brings it into view", modeOpenInView)
 	t.Run("a refusal keeps the form", modeRefusal)
 	t.Run("empty words while away are refused", modeEmptyWords)
 	t.Run("back shows the brief", modeBack)
@@ -181,6 +182,32 @@ done({ msg: modeMsg(), open: !awayForm().hidden, posts: modePosts });
 	}
 	if p := r.presence(); p.Mode != store.Away || !strings.HasPrefix(p.Instructions, "Retry a lane once") {
 		t.Errorf("presence: %+v", p)
+	}
+}
+
+// Away, and Change words while away, open the form with its words box
+// focused and on screen, even when the form opens below the fold of a
+// short window.
+func modeOpenInView(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		before func(*modeRig)
+		button string
+	}{
+		{"away", nil, ".seg [data-set=away]"},
+		{"change words", awayBefore, "#awaybox [data-change]"},
+	} {
+		_, res := modeVisit(t, c.before, visit{width: 390, height: 400, drive: `
+var b = document.querySelector("` + c.button + `");
+await until(function () { return !b.disabled; }, 5000);
+b.click();
+await wait(100);
+var ta = awayForm().elements.words, r = ta.getBoundingClientRect();
+done({ focused: document.activeElement === ta, top: r.top, bottom: r.bottom, h: innerHeight });
+`})
+		if res["focused"] != true || res["top"].(float64) < 0 || res["bottom"].(float64) > res["h"].(float64) {
+			t.Errorf("%s: the opened form isn't in view: %v", c.name, res)
+		}
 	}
 }
 

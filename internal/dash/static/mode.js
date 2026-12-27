@@ -70,8 +70,11 @@
   function open() {
     var f = $("awayform");
     if (!f) return;
-    form = { words: f.elements.words.value, back: "", focus: "words", start: 0, end: 0 };
+    form = { words: f.elements.words.value, back: "", focus: "", start: 0, end: 0 };
     setup();
+    // A click opened it, so focus scrolls the box into view. Only a
+    // refetch's refocus in setup keeps the page still.
+    f.elements.words.focus();
   }
 
   function send(mode, words, back) {
