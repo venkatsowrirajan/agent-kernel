@@ -451,3 +451,54 @@ func TestWorkspaceMaxLivePrep(t *testing.T) {
 		<-j.done
 	}
 }
+
+// A kernel review of a lane in a workspace takes the workspace's review
+// model, and records it as the workspace's.
+func TestWorkspaceReviewLaneDefaults(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.ad.Capability.PickModel = true
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.ReviewModel = "mai-review" })
+	e.homeRepo(mai)
+	id := e.submitReviewed("add a greeting")
+	e.tick()
+	rv, _ := e.finish(id, e.launches(1), "a.txt")
+	if rv.Model != "mai-review" || rv.ModelSource != store.SourceWorkspace {
+		t.Fatalf("review lane model %q [%s], want mai-review [workspace]", rv.Model, rv.ModelSource)
+	}
+}
+
+// Turning review on for a lane checks the reviewer its workspace names: a
+// review harness the supervisor doesn't have is refused.
+func TestWorkspaceReviewHarnessChecked(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.ReviewHarness = "unconfigured" })
+	e.homeRepo(mai)
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Review: ReviewOff, NoChecks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.launches(1)
+	if res := e.send(CmdSetChecks, id, Command{Review: ReviewOn}); !strings.Contains(res,
+		"review harness unconfigured is not configured") {
+		t.Fatalf("review on with the workspace's missing harness: %s", res)
+	}
+}
+
+// A lane in a workspace runs on the workspace's harness.
+func TestWorkspaceHarness(t *testing.T) {
+	e, sc := newScreenEnv(t, nil)
+	mai := e.addWorkspace("mai")
+	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.Harness = "screeny" })
+	e.homeRepo(mai)
+	id := e.submit("task")
+	e.tick()
+	if l := e.lane(id); l.Harness != "screeny" || len(sc.Launches()) != 1 || len(e.ad.Launches()) != 0 {
+		t.Fatalf("lane harness %q, screeny launches %d, stub launches %d", l.Harness, len(sc.Launches()),
+			len(e.ad.Launches()))
+	}
+}
