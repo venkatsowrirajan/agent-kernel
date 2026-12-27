@@ -166,6 +166,14 @@ func (sv *Supervisor) pollMergeChecks() error {
 	if sv.runCtx().Err() != nil {
 		return nil
 	}
+	cands, err := mergeCandidates(sv.S.DB)
+	if err != nil {
+		return err
+	}
+	heads := map[string]string{}
+	for _, c := range cands {
+		heads[c.lane.ID] = c.head
+	}
 	var want []*mergeJob
 	for _, id := range slices.Sorted(maps.Keys(sv.mergeJobs)) {
 		j := sv.mergeJobs[id]
@@ -186,8 +194,11 @@ func (sv *Supervisor) pollMergeChecks() error {
 			if err := sv.mergeStopped(j); err != nil {
 				return err
 			}
-		case !j.run && j.due && why == "":
-			want = append(want, j) // stays, holding the lane, until it starts
+		case !j.run && j.due && why == "" && heads[id] == j.cand.head:
+			// It stays, holding the lane, until it starts. One whose PR
+			// stopped being a candidate while the gate held it goes, and
+			// the lane gets a fresh look when it comes back.
+			want = append(want, j)
 		default:
 			delete(sv.mergeJobs, id)
 		}
@@ -195,15 +206,9 @@ func (sv *Supervisor) pollMergeChecks() error {
 	if err := sv.startMergeRuns(want); err != nil {
 		return err
 	}
-	cands, err := mergeCandidates(sv.S.DB)
-	if err != nil {
-		return err
-	}
-	ids := map[string]bool{}
 	now := sv.now()
 	for _, c := range cands {
 		id := c.lane.ID
-		ids[id] = true
 		if sv.mergeJobs[id] != nil || sv.mergeNext[id] > now {
 			continue
 		}
@@ -212,7 +217,7 @@ func (sv *Supervisor) pollMergeChecks() error {
 		sv.startMergeJob(j, func(ctx context.Context) { j.base, j.due = sv.mergeLook(ctx, &c) })
 	}
 	for id := range sv.mergeNext {
-		if !ids[id] {
+		if _, ok := heads[id]; !ok {
 			delete(sv.mergeNext, id) // looked at again at once when it comes back
 		}
 	}

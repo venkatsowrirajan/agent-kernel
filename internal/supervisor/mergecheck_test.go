@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -428,11 +429,53 @@ func TestMergedCheckGate(t *testing.T) {
 	e.sv.gate = tickGate{} // as each tick starts
 	e.step()
 	e.waitRuns(1)
+	if e.sv.lastStart != e.clk.Now() {
+		t.Fatalf("a merged-tree check's start isn't noted for GateSettle: lastStart %d, now %d", e.sv.lastStart, e.clk.Now())
+	}
 	if n := e.sv.runningChecks(); n != 2 {
 		t.Fatalf("runningChecks = %d with a lane check and a merged-tree check running, want 2", n)
 	}
+	// With only the merged-tree check running, a lane's checks on a short
+	// host wait their turn: the check counts as busy.
+	e.sv.checksMu.Lock()
+	delete(e.sv.checks, "lother")
+	e.sv.checksMu.Unlock()
+	if err := store.InsertLane(e.sv.S.DB, &store.Lane{ID: "lver", Pack: lane.KindDev, Repo: e.repo,
+		State: string(lane.Verifying), VerifyStep: StepChecks, CreatedAt: 2, UpdatedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	res.set(100)
+	e.sv.gate = tickGate{}
+	if err := e.sv.startChecks(); err != nil || !slices.Equal(e.sv.gate.checks, []string{"lver"}) {
+		t.Fatalf("startChecks: %v, held %v; want lver's checks held behind the merged-tree check", err, e.sv.gate.checks)
+	}
+	e.exec(`UPDATE lanes SET state = 'done', verify_step = '' WHERE id = 'lver'`)
 	e.release()
 	e.waitJobs()
+}
+
+// TestMergedCheckHeldLookRechecked: a look the gate holds doesn't start its
+// check once its PR stops being a candidate, here because CI went red.
+func TestMergedCheckHeldLookRechecked(t *testing.T) {
+	res := &fakeRes{}
+	res.set(100)
+	e := newMergeEnv(t, "true", func(c *Config) { c.Gate, c.Resources = Gate{MaxLoad: 0.5}, res })
+	other := &checkJob{cancel: func() {}, done: make(chan struct{})}
+	e.sv.checks["lother"] = other
+	t.Cleanup(func() { close(other.done) })
+	e.release()
+	e.moveMain("main1.txt")
+	e.poll()
+	if j := e.sv.mergeJobs[e.l.ID]; j == nil || j.run || !j.due {
+		t.Fatalf("want a look held by the gate: %+v", j)
+	}
+	e.exec(`UPDATE forge_prs SET status = replace(status, '"pass"', '"fail"')`)
+	res.set(1)
+	e.sv.gate = tickGate{}
+	e.step()
+	if j := e.sv.mergeJobs[e.l.ID]; j != nil {
+		t.Fatalf("a held look started or stayed after CI went red: %+v", j)
+	}
 	e.sv.checksMu.Lock()
 	delete(e.sv.checks, "lother")
 	e.sv.checksMu.Unlock()
