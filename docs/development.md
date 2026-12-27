@@ -7,7 +7,7 @@
 ```sh
 CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go test ./...                    # offline, fake claude and gh over real tmux
-CGO_ENABLED=1 go test -race -timeout 20m ./... # race detector, needs a C compiler, main only in CI
+CGO_ENABLED=1 go test -race -timeout 40m ./... # race detector, needs a C compiler, main only in CI
 gofmt -l .                                     # should print nothing
 ```
 

@@ -29,11 +29,14 @@ jobs:
         shell: bash
         run: CGO_ENABLED=0 go test -json ./... | go run ./scripts/testskips -allow .github/expected-skips
 
-  # The race job takes 13 to 19 minutes, so it runs on pushes to main, not on
-  # PRs. Race repeat and Soak run -race nightly too.
+  # The race job takes about 25 minutes, so it runs on pushes to main, not on
+  # PRs. Race repeat and Soak run -race nightly too. Under -race on a hosted
+  # runner, internal/supervisor alone takes 16 to 20 minutes and cmd/ak 14 to
+  # 19, with no test hung, so a 20m -timeout failed them on a slow runner.
   race:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -43,4 +46,4 @@ jobs:
       # docs/development.md: the race detector needs cgo and a C compiler.
       - name: go test -race
         shell: bash
-        run: CGO_ENABLED=1 go test -race -timeout 20m -json ./... | go run ./scripts/testskips -allow .github/expected-skips
+        run: CGO_ENABLED=1 go test -race -timeout 40m -json ./... | go run ./scripts/testskips -allow .github/expected-skips
