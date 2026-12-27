@@ -238,7 +238,7 @@ func (c *Service) CatchUp(since string, keep bool, workspace string) (*Brief, er
 	if err := c.fill(b, after, sc.id); err != nil {
 		return nil, err
 	}
-	if b.Todos, err = store.ListTodos(c.S.DB, "", false); err != nil {
+	if b.Todos, err = store.ListTodos(c.S.DB, "", sc.id, false); err != nil {
 		return nil, err
 	}
 	if b.Captain, err = bearings.LatestCaptain(c.S.DB); err != nil {

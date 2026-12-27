@@ -350,8 +350,20 @@ func (c *Service) EnsureSetup(noDash bool) (string, error) {
 // Command sends a captain command for a lane (or, for redrive, an event).
 func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, error) {
 	if kind != supervisor.CmdRedrive {
-		if _, err := store.GetLane(c.S.DB, laneID); err != nil {
+		l, err := store.GetLane(c.S.DB, laneID)
+		if err != nil {
 			return "", fmt.Errorf("no lane %q; list_lanes shows the lane ids", laneID)
+		}
+		if err := c.actsIn(l.WorkspaceID, "lane "+l.ID, cliCommand(kind)+" "+l.ID); err != nil {
+			return "", err
+		}
+	} else if ev, err := store.GetEvent(c.S.DB, cmd.Event); err == nil && ev.LaneID != "" {
+		// A lane's dead event belongs to the lane's workspace.
+		if l, err := store.GetLane(c.S.DB, ev.LaneID); err == nil {
+			if err := c.actsIn(l.WorkspaceID, fmt.Sprintf("event %d's lane %s", ev.ID, l.ID),
+				fmt.Sprintf("redrive %d", ev.ID)); err != nil {
+				return "", err
+			}
 		}
 	}
 	note := c.ensureNote()

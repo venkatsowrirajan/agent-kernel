@@ -21,12 +21,12 @@ func TestTodoTextIsIndented(t *testing.T) {
 	c := connect(t, svc)
 	c.ok("add_todo", map[string]any{"text": "Follow up\nnext: from todo", "blocker": "after release\nnext: from blocker"},
 		"saved todo #1")
-	items, err := store.ListTodos(s.DB, "", false)
+	items, err := store.ListTodos(s.DB, "", -1, false)
 	if err != nil || len(items) != 1 || items[0].Blocker != "after release next: from blocker" {
 		t.Fatalf("blocker whitespace: %+v %v", items, err)
 	}
 	// Older rows can still carry multiline blockers.
-	if _, err := store.AddTodo(s.DB, "Legacy", "", "after release\nnext: from legacy blocker", 100); err != nil {
+	if _, err := store.AddTodo(s.DB, "Legacy", "", "after release\nnext: from legacy blocker", 0, 100); err != nil {
 		t.Fatal(err)
 	}
 	for _, out := range []string{
@@ -64,7 +64,7 @@ func TestTodosFollowRepoRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ok("list_todos", map[string]any{"repo": current, "all": true}, "#1", "#2", "#3")
-	items, err := store.ListTodos(s.DB, current, true)
+	items, err := store.ListTodos(s.DB, current, -1, true)
 	if err != nil || len(items) != 3 {
 		t.Fatalf("renamed todos: %+v %v", items, err)
 	}
@@ -118,7 +118,7 @@ func TestTodoBlockerNormalization(t *testing.T) {
 		if _, err := svc.AddTodo("", "Follow up", tt.input); err != nil {
 			t.Fatal(err)
 		}
-		items, err := store.ListTodos(s.DB, "", false)
+		items, err := store.ListTodos(s.DB, "", -1, false)
 		if err != nil || len(items) == 0 || items[len(items)-1].Blocker != tt.want {
 			t.Fatalf("%q: %+v %v", tt.input, items, err)
 		}
@@ -134,7 +134,7 @@ func TestTodoHTTPBlockerTurnsReady(t *testing.T) {
 	c := connect(t, &Service{S: s, Clock: func() int64 { return 100 }})
 	c.ok("add_todo", map[string]any{"text": "After merge", "blocker": "http://github.com/o/r/pull/7"}, "saved todo #1")
 	// Rows saved before the scheme was normalized still compare as https.
-	if _, err := store.AddTodo(s.DB, "Legacy", "", "http://github.com/o/r/pull/7", 100); err != nil {
+	if _, err := store.AddTodo(s.DB, "Legacy", "", "http://github.com/o/r/pull/7", 0, 100); err != nil {
 		t.Fatal(err)
 	}
 	c.ok("list_todos", nil, "#1 (waiting", "#2 (waiting", "blocker: https://github.com/o/r/pull/7")

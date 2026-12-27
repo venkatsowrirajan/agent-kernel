@@ -18,8 +18,9 @@ type TodoAddArg struct {
 }
 
 type TodoListArg struct {
-	Repo string `json:"repo,omitempty" jsonschema:"only todos for this checkout or known repo key"`
-	All  bool   `json:"all,omitempty" jsonschema:"include completed todos"`
+	Repo      string `json:"repo,omitempty" jsonschema:"only todos for this checkout or known repo key"`
+	All       bool   `json:"all,omitempty" jsonschema:"include completed todos"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"all for every workspace, or a workspace name. Default: the workspace this session serves (whoami), or every one when it serves none"`
 }
 
 type TodoDoneArg struct {
@@ -57,19 +58,24 @@ func (c *Service) AddTodo(repo, text, blocker string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, err := store.AddTodo(c.S.DB, text, repo, blocker, c.now())
+	id, err := store.AddTodo(c.S.DB, text, repo, blocker, c.boundID(), c.now())
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("saved todo #%d. %s shows open work; no lane was started.", id, c.tool("list_todos")), nil
 }
 
-func (c *Service) ListTodos(repo string, all bool) (string, error) {
-	repo, err := c.todoRepo(repo)
+// ListTodos lists the todos of workspace, as scope reads it.
+func (c *Service) ListTodos(repo string, all bool, workspace string) (string, error) {
+	sc, err := c.scope(workspace)
 	if err != nil {
 		return "", err
 	}
-	items, err := store.ListTodos(c.S.DB, repo, all)
+	repo, err = c.todoRepo(repo)
+	if err != nil {
+		return "", err
+	}
+	items, err := store.ListTodos(c.S.DB, repo, sc.id, all)
 	if err != nil {
 		return "", err
 	}
@@ -113,6 +119,9 @@ func formatTodos(items []store.Todo, now int64) string {
 			state = "ended without landing"
 		}
 		fmt.Fprintf(&b, "- #%d (%s; created at %s)", item.ID, state, clock(item.CreatedAt, now))
+		if item.Workspace != "" {
+			fmt.Fprintf(&b, " workspace %s", item.Workspace)
+		}
 		if item.Repo != "" {
 			fmt.Fprintf(&b, " repo %q", item.Repo)
 		}
@@ -128,10 +137,17 @@ func (c *Service) DoneTodo(id int64) (string, error) {
 	if id <= 0 {
 		return "", errors.New("give a positive todo id from list_todos")
 	}
+	ws, err := store.TodoWorkspace(c.S.DB, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", fmt.Errorf("no todo #%d: %s shows the saved todos", id, c.tool("list_todos"))
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := c.actsIn(ws, fmt.Sprintf("todo #%d", id), fmt.Sprintf("todo done %d", id)); err != nil {
+		return "", err
+	}
 	if err := store.DoneTodo(c.S.DB, id, c.now()); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return "", fmt.Errorf("no todo #%d: %s shows the saved todos", id, c.tool("list_todos"))
-		}
 		return "", err
 	}
 	return fmt.Sprintf("done todo #%d; kept in %s with all.", id, c.tool("list_todos")), nil

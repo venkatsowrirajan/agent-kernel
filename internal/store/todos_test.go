@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,10 +39,10 @@ func TestTodoLaneLanding(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := AddTodo(s.DB, "Follow up", "", l.ID, 10); err != nil {
+			if _, err := AddTodo(s.DB, "Follow up", "", l.ID, 0, 10); err != nil {
 				t.Fatal(err)
 			}
-			items, err := ListTodos(s.DB, "", false)
+			items, err := ListTodos(s.DB, "", -1, false)
 			if err != nil || len(items) != 1 || items[0].Ready != tt.ready {
 				t.Fatalf("want ready %v: %+v %v", tt.ready, items, err)
 			}
@@ -75,10 +76,10 @@ func TestTodoLaneStoredPRLanding(t *testing.T) {
 				if err := SaveForgePR(s.DB, &ForgePR{LaneID: "l1", PRURL: tt.url, Status: tt.status, ReadAt: tt.readAt}); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := AddTodo(s.DB, "Follow up after merge", "", "l1", 10); err != nil {
+				if _, err := AddTodo(s.DB, "Follow up after merge", "", "l1", 0, 10); err != nil {
 					t.Fatal(err)
 				}
-				items, err := ListTodos(s.DB, "", false)
+				items, err := ListTodos(s.DB, "", -1, false)
 				if err != nil || len(items) != 1 || items[0].Ready != tt.ready {
 					t.Fatalf("want ready %v: %+v %v", tt.ready, items, err)
 				}
@@ -99,13 +100,13 @@ func TestTodoBlockerPRRename(t *testing.T) {
 	if err := SaveForgePR(s.DB, &ForgePR{LaneID: "l1", PRURL: old, ReadAt: 20, Status: `{"state":"MERGED"}`}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddTodo(s.DB, "After the PR", "", old, 10); err != nil {
+	if _, err := AddTodo(s.DB, "After the PR", "", old, 0, 10); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Tx(func(tx *sql.Tx) error { return RenamePRURL(tx, 30, old, current, "42") }); err != nil {
 		t.Fatal(err)
 	}
-	items, err := ListTodos(s.DB, "", false)
+	items, err := ListTodos(s.DB, "", -1, false)
 	if err != nil || len(items) != 1 || !items[0].Ready {
 		t.Fatalf("renamed PR blocker: %+v %v", items, err)
 	}
@@ -116,14 +117,14 @@ func TestTodoBlockerPRRename(t *testing.T) {
 	if _, err := s.DB.Exec(`INSERT INTO captain_todos (text, blocker, created_at) VALUES ('Legacy', ?, 10)`, old); err != nil {
 		t.Fatal(err)
 	}
-	items, err = ListTodos(s.DB, "", false)
+	items, err = ListTodos(s.DB, "", -1, false)
 	if err != nil || len(items) != 2 || !items[1].Ready {
 		t.Fatalf("legacy alias did not resolve: %+v %v", items, err)
 	}
 	if err := ExpireRepoAliases(s.DB, "github.com/old/r", "99"); err != nil {
 		t.Fatal(err)
 	}
-	items, err = ListTodos(s.DB, "", false)
+	items, err = ListTodos(s.DB, "", -1, false)
 	if err != nil || len(items) != 2 || !items[0].Ready || items[1].Ready {
 		t.Fatalf("name reuse changed renamed todo's identity: %+v %v", items, err)
 	}
@@ -131,12 +132,12 @@ func TestTodoBlockerPRRename(t *testing.T) {
 
 func TestTodos(t *testing.T) {
 	s := open(t)
-	id, err := AddTodo(s.DB, "Follow up", "github.com/o/r", "", 10)
+	id, err := AddTodo(s.DB, "Follow up", "github.com/o/r", "", 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	items, err := ListTodos(s.DB, "", false)
+	items, err := ListTodos(s.DB, "", -1, false)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list: %+v %v", items, err)
 	}
@@ -144,7 +145,7 @@ func TestTodos(t *testing.T) {
 		got.CreatedAt != 10 || got.DoneAt != 0 || !got.Ready {
 		t.Fatalf("todo: %+v", got)
 	}
-	if items, err := ListTodos(s.DB, "other", false); err != nil || len(items) != 0 {
+	if items, err := ListTodos(s.DB, "other", -1, false); err != nil || len(items) != 0 {
 		t.Fatalf("repo filter: %+v %v", items, err)
 	}
 	if err := DoneTodo(s.DB, id, 20); err != nil {
@@ -153,10 +154,10 @@ func TestTodos(t *testing.T) {
 	if err := DoneTodo(s.DB, id, 30); err != nil {
 		t.Fatal(err)
 	}
-	if items, err := ListTodos(s.DB, "", false); err != nil || len(items) != 0 {
+	if items, err := ListTodos(s.DB, "", -1, false); err != nil || len(items) != 0 {
 		t.Fatalf("open: %+v %v", items, err)
 	}
-	items, err = ListTodos(s.DB, "", true)
+	items, err = ListTodos(s.DB, "", -1, true)
 	if err != nil || len(items) != 1 || items[0].DoneAt != 20 {
 		t.Fatalf("done: %+v %v", items, err)
 	}
@@ -173,13 +174,13 @@ func TestTodoBlockers(t *testing.T) {
 	}
 	pr := "https://github.com/o/r/pull/1"
 	for _, blocker := range []string{"l1", pr, "after the release", "unknown-lane"} {
-		if _, err := AddTodo(s.DB, "Follow up", "", blocker, 10); err != nil {
+		if _, err := AddTodo(s.DB, "Follow up", "", blocker, 0, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
 	check := func(want ...bool) {
 		t.Helper()
-		items, err := ListTodos(s.DB, "", false)
+		items, err := ListTodos(s.DB, "", -1, false)
 		if err != nil || len(items) != len(want) {
 			t.Fatalf("list: %+v %v", items, err)
 		}
@@ -218,7 +219,7 @@ func TestTodosSurviveReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := AddTodo(s.DB, "After the release", "", "release", 10)
+	id, err := AddTodo(s.DB, "After the release", "", "release", 0, 10)
 	if err != nil {
 		s.Close()
 		t.Fatal(err)
@@ -231,8 +232,45 @@ func TestTodosSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	items, err := ListTodos(s.DB, "", false)
+	items, err := ListTodos(s.DB, "", -1, false)
 	if err != nil || len(items) != 1 || items[0].ID != id || items[0].Blocker != "release" || items[0].Ready {
 		t.Fatalf("reopened: %+v %v", items, err)
+	}
+}
+
+// Todos list in the workspace they were added in, and a negative workspace
+// lists every one, named.
+func TestTodoWorkspace(t *testing.T) {
+	s := open(t)
+	oss := &Workspace{Name: "oss"}
+	if err := AddWorkspace(s.DB, t.TempDir(), oss); err != nil {
+		t.Fatal(err)
+	}
+	for _, ws := range []int64{0, oss.ID} {
+		if _, err := AddTodo(s.DB, "work", "", "", ws, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		ws   int64
+		want []string
+	}{{0, []string{""}}, {oss.ID, []string{"oss"}}, {-1, []string{"", "oss"}}} {
+		items, err := ListTodos(s.DB, "", tt.ws, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, it := range items {
+			got = append(got, it.Workspace)
+		}
+		if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+			t.Errorf("workspace %d lists %q, want %q", tt.ws, got, tt.want)
+		}
+	}
+	if ws, err := TodoWorkspace(s.DB, 2); err != nil || ws != oss.ID {
+		t.Fatalf("todo 2's workspace: %d %v", ws, err)
+	}
+	if _, err := TodoWorkspace(s.DB, 9); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing todo: %v", err)
 	}
 }

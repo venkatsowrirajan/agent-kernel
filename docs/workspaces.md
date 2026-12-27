@@ -73,6 +73,18 @@ Each of those tools takes `workspace`: `all` reads every workspace, and a worksp
 
 `catch_up` keeps a last-seen mark per user and workspace. A session's first catch-up of its workspace starts from the user's own mark. A catch-up with `workspace: "all"`, or from an unbound session, moves the user's mark. `ak attention`, `ak bearings` and `ak catchup` take `-workspace` the same way, and read every workspace without it.
 
+## What a bound session changes
+
+A bound session reads across workspaces but acts only in its own. `answer_question`, `steer_lane`, `retry_lane`, `resume_lane`, `pause_lane`, `cancel_lane`, `discard_lane`, `cleanup_lane`, `follow_lane`, `set_lane_checks`, `approve_pr_replies` and `redrive_event` refuse a lane in another workspace (`default` included) and say what to do instead:
+
+```text
+lane l1a2b3c is in workspace oss and this session is bound to mai: ask in the oss captain session, or run `ak cancel l1a2b3c` from a terminal
+```
+
+The lane and its events are left as they were. A dead event belongs to its lane's workspace. The `ak` CLI is never refused, and neither is an unbound session.
+
+Captain todos belong to the workspace of the session that added them, and `default` for an unbound session or `ak todo add`. A bound session's `list_todos`, `catch_up` and `bearings` list only its workspace's todos, and `list_todos` takes `workspace` like the reads above. `done_todo` refuses another workspace's todo, as the lane tools do. An unbound session and `ak todo ls` list every workspace's todos and name the workspace of each one outside `default`.
+
 ## Which workspace a lane is in
 
 A submit (`ak submit`, `submit_task`) or an adoption (`ak adopt`, `adopt_pr`) puts the new lane:
