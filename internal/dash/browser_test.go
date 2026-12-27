@@ -626,6 +626,7 @@ func TestDecisionsInBrowser(t *testing.T) {
 	t.Run("anchor", decisionsAnchor)
 	t.Run("phone folds others", decisionsPhoneFoldsOthers)
 	t.Run("refetch keeps open", decisionsRefetchKeepsOpen)
+	t.Run("refetch keeps a quote's fold open", decisionsRefetchKeepsFold)
 	t.Run("phone refetch with a lone blocking card", decisionsPhoneRefetchLoneBlocking)
 	t.Run("scripts off", decisionsScriptsOff)
 }
@@ -743,6 +744,44 @@ done({ swapped: fold(a) !== old, open: ids().filter(function (id) { return fold(
 `)
 	if res["swapped"] != true || res["open"] != res["want"] || res["aside"] != true {
 		t.Errorf("after a refetch: %v", res)
+	}
+}
+
+// A refetch keeps a long worker quote's "Read the rest" fold as the user
+// left it, on a lone card and on one item of a lane's stack, and leaves
+// the folds the user didn't open folded.
+func decisionsRefetchKeepsFold(t *testing.T) {
+	long := "Which way?\n\nSummary: " + strings.Repeat("word ", 100) + "\n\nOverlaps: none."
+	res := decisionsVisit(t, "/", 0, false, `
+document.querySelector('button[data-all="open"]').click();
+document.querySelectorAll("main details.item").forEach(function (d) { d.open = true; });
+function more() { return Array.from(document.querySelectorAll("main details.more")); }
+function where(d) { var item = d.closest("details.item"); return item ? "item" : "card"; }
+var all = more(), lone = all.find(function (d) { return where(d) === "card"; }),
+  item = all.find(function (d) { return where(d) === "item"; });
+lone.querySelector("summary").click();
+item.querySelector("summary").click();
+var sw = swapped(); await step("bump"); await sw; await wait(100);
+done({ folds: more().length, swapped: more().indexOf(lone) < 0,
+  open: more().filter(function (d) { return d.open; }).map(where).sort().join(" ") });
+`, func(s *Snapshot) {
+		// The demo's l2bfefd lane is a two-item stack, and l532ed4 a lone card.
+		// Each gets the long quote on one card, and l2bfefd's second item too,
+		// so a fold the user left shut has to stay shut.
+		seen := map[string]int{}
+		for i := range s.Decisions {
+			d := &s.Decisions[i]
+			if d.Lane == "l2bfefd" || d.Lane == "l532ed4" && seen[d.Lane] == 0 {
+				d.Question = Text{Quote: long, Who: ByWorker}
+				seen[d.Lane]++
+			}
+		}
+		if seen["l2bfefd"] != 2 || seen["l532ed4"] != 1 {
+			t.Fatalf("the demo's cards moved: %v", seen)
+		}
+	})
+	if fmt.Sprint(res) != "map[folds:3 open:card item swapped:true]" {
+		t.Errorf("open folds after a refetch: %v", res)
 	}
 }
 
