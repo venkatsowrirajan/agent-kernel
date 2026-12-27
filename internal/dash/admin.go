@@ -301,7 +301,8 @@ func supervisorFacts(s *Snapshot, up bool, readErr string) []SupFact {
 		schema = SupFact{Name: "Schema", Text: "not read now: " + readErr, Warn: true}
 	}
 	guards := SupFact{Name: "Dash guards", Text: "not read yet, this ak predates them"}
-	return []SupFact{running, tick, epoch, schema, guards}
+	sandbox := SupFact{Name: "Sandbox", Text: "Workers run unsandboxed, as your OS user"}
+	return []SupFact{running, tick, epoch, schema, guards, sandbox}
 }
 
 // supervisorFace is the supervisor card's face: running or not, its chip

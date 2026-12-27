@@ -194,7 +194,7 @@ code { font: 12.5px var(--mono); }
 main { max-width: 960px; margin: 0 auto; padding: 28px 16px 40px; }
 main.wide { max-width: 1440px; }
 
-/* Footer: the boundary line and the host warning, on every page. */
+/* Footer: the host warning, on every page. */
 footer {
   max-width: 960px; margin: 0 auto; padding: 16px 16px 40px;
   border-top: 1px solid var(--line);

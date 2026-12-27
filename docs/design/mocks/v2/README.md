@@ -46,8 +46,8 @@ Add `?font=b` to any mock to see B on the whole page.
 - Friendlier words where they don't cost a fact. Decisions opens with a line on what needs you, and pills under it jump to each group. Groups read "Needs you now", "Ready for you" and "Tidy-up". Empty states say so warmly ("All clear!", "Nothing in checks right now.").
 - When a PR merges or a lane lands, a green "Landed!" note pops in at the top of Lanes with a short burst of confetti, once. With reduced motion it just appears, and the live dot stops pulsing.
 - Risk and confidence move off the face into the open card, as one line of words each. A high-risk action keeps a small "high risk" tag on its button.
-- The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. Tap the dot for the stream's age, the supervisor's last tick and how many lanes are moving.
-- The boundary line ("Workers run unsandboxed…") and the shared-host warning sit in the footer of every page. The user approved that placement.
+- The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. Tap the dot for the stream's age, the supervisor's last tick, how many lanes are moving and that workers run unsandboxed.
+- The footer of every page holds only the shared-host warning. The live dot's panel says workers run unsandboxed, as your OS user, and Admin's Supervisor card says it too. The user moved it there from the footer in the Captain tab plan.
 - Decisions and Memory are one centred column up to 960 px. Lanes keeps its columns: four across from 1000 px, two from 641 px, one on a phone.
 
 ## Room for a captain panel

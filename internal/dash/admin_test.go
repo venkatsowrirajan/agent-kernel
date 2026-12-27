@@ -735,11 +735,12 @@ func TestAdminPageFacts(t *testing.T) {
 		`<nav class="jumps" aria-label="On this page"><a class="chip" href="#supervisor">Supervisor</a><a class="chip" href="#workers">Workers 6</a><a class="chip" href="#failures">Failures 3</a><a class="chip" href="#outbox">Outbox 1 not finished</a></nav>`)
 
 	// Supervisor: the face has running, its health, the tick, epoch and
-	// schema; the open card all five facts.
+	// schema; the open card all six facts, the unsandboxed one among them.
 	i := strings.Index(main, `<section id="supervisor"`)
 	sup := main[i : i+strings.Index(main[i:], "</section>")]
 	has("the supervisor card", sup, `<span class="t">Running</span>`, `<span class="chip-s">`, ` · no epoch · schema match`,
-		"<dt>Running</dt><dd>yes</dd>", "<dt>Last tick</dt>", "<dt>Epoch</dt>", "<dt>Schema</dt><dd>gen ", "<dt>Dash guards</dt>")
+		"<dt>Running</dt><dd>yes</dd>", "<dt>Last tick</dt>", "<dt>Epoch</dt>", "<dt>Schema</dt><dd>gen ", "<dt>Dash guards</dt>",
+		"<dt>Sandbox</dt><dd>Workers run unsandboxed, as your OS user</dd>")
 
 	// Workers: the count and busy count in the heading, one card per run.
 	has("the workers heading", main, `Workers <span class="count calm">6 live runs, 2 busy</span></h2>`)

@@ -298,7 +298,7 @@ func TestDecisionsPage(t *testing.T) {
 	if n := strings.Count(body, "<button"); n != 2 {
 		t.Errorf("%d buttons, want only Expand all and Collapse all", n)
 	}
-	for _, want := range []string{"Workers run unsandboxed, as your OS user with your credentials.",
+	for _, want := range []string{`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>`,
 		`id="offline" hidden`, "Supervisor · last tick unknown"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -737,9 +737,10 @@ func closeAt(s, name string) int {
 }
 
 // Every tab carries the v2 shell: the brand, the live dot whose panel holds
-// the stream, the tick and the lanes moving, the tabs, the footer with the
-// boundary line and the host warning, and the captain placeholder. The
-// boundary line sits only in the footer.
+// the stream, the tick, the lanes moving and the unsandboxed line, the tabs,
+// the footer with the host warning, and the captain placeholder. The
+// unsandboxed line sits in the panel, and on Admin in its Supervisor card
+// too. No footer repeats the boundary line.
 func TestShellOnEveryTab(t *testing.T) {
 	r := pageRig(t, snapOf(boardCases()))
 	r.leader.Store(true)
@@ -751,17 +752,25 @@ func TestShellOnEveryTab(t *testing.T) {
 			`<details class="live"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
 			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
 			`<li id="tick" data-live`, `<li class="plain" id="busy" data-live>`,
+			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul></details>",
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
-			"<footer>\n<p>Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</p>\n" +
-				"<p>ak dash serves only this machine, but anyone with an account on it can reach the port. Don't run it on a shared host.</p>\n</footer>",
+			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n</footer>",
 			`<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", tab.Path, want)
 			}
 		}
-		if n := strings.Count(body, "Workers run unsandboxed"); n != 1 {
-			t.Errorf("%s says the boundary line %d times, want once in the footer", tab.Path, n)
+		// Admin says it once more, as a row of its Supervisor card.
+		want := 1
+		if tab.Page == "admin" {
+			want = 2
+		}
+		if n := strings.Count(body, "Workers run unsandboxed"); n != want {
+			t.Errorf("%s says workers run unsandboxed %d times, want %d", tab.Path, n, want)
+		}
+		if strings.Contains(body, "never merges") {
+			t.Errorf("%s still has the boundary line", tab.Path)
 		}
 		// The rail is inert: no control inside it.
 		rail := body[strings.Index(body, `<aside class="captain"`):]
