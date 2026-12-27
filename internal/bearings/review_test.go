@@ -105,6 +105,25 @@ func TestPRReadVerdict(t *testing.T) {
 	if got := read().Verdict; got == nil || got.Lane != "l90" {
 		t.Fatalf("after another head: %+v", got)
 	}
+	// A review lane at another checkout of the repo stores under the origin
+	// key, and the PR lane finds it. Another repo's verdict on a PR with the
+	// same number and head is not this PR's.
+	for i, r := range []*store.Lane{
+		{ID: "l92", Repo: "/wt/app", OriginURL: "https://github.com/org/app"},
+		{ID: "l93", Repo: "/repo/other", OriginURL: "git@github.com:org/other.git"},
+	} {
+		r.Pack, r.State, r.PR, r.StartAt = "report", "closed", n, pr.Head
+		if err := store.InsertLane(s.DB, r); err != nil {
+			t.Fatal(err)
+		}
+		v := store.PRVerdict{Verdict: "approve", Risk: &store.PRRisk{Level: "low"}}
+		if err := store.SavePRVerdict(s.DB, r.ID, store.PRRepoKey(r), n, pr.Head, v, clock+10+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read().Verdict; got == nil || got.Lane != "l92" {
+		t.Fatalf("after reviews from another checkout and another repo: %+v", got)
+	}
 }
 
 // A PR report lane's item carries the verdict its report ended in, or none.

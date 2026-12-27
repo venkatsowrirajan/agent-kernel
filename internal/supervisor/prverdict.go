@@ -25,19 +25,19 @@ func (sv *Supervisor) recordPRVerdict(tx store.Q, l *store.Lane, runID, eventID 
 		}
 		return sv.audit(tx, l, runID, eventID, "pr_verdict_missing", "the report has no typed verdict block")
 	}
-	if err := store.SavePRVerdict(tx, l.ID, l.Repo, l.PR, l.StartAt, *v, sv.now()); err != nil {
+	if err := store.SavePRVerdict(tx, l.ID, store.PRRepoKey(l), l.PR, l.StartAt, *v, sv.now()); err != nil {
 		return err
 	}
 	return sv.audit(tx, l, runID, eventID, "pr_verdict", v.Summary())
 }
 
-// HeadVerdict is the newest typed review verdict stored on PR pr of repo at
-// head, or nil.
-func HeadVerdict(q store.Q, repo string, pr int, head string) (*store.StoredPRVerdict, error) {
+// HeadVerdict is the newest typed review verdict stored on PR pr of l's repo
+// at head, by a review from any checkout of that repo, or nil.
+func HeadVerdict(q store.Q, l *store.Lane, pr int, head string) (*store.StoredPRVerdict, error) {
 	if pr <= 0 || head == "" {
 		return nil, nil
 	}
-	v, err := store.HeadPRVerdict(q, repo, pr, head)
+	v, err := store.HeadPRVerdict(q, l, pr, head)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
 	}
@@ -74,7 +74,7 @@ func PRVerdictLine(q store.Q, l *store.Lane) (string, error) {
 	if err != nil || head == "" {
 		return "", err
 	}
-	v, err := HeadVerdict(q, l.Repo, n, head)
+	v, err := HeadVerdict(q, l, n, head)
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +91,7 @@ func withVerdict(q store.Q, l *store.Lane, head, lead string) (string, error) {
 	if err != nil {
 		return lead, nil
 	}
-	v, err := HeadVerdict(q, l.Repo, n, head)
+	v, err := HeadVerdict(q, l, n, head)
 	switch {
 	case err != nil:
 		return "", err

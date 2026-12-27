@@ -1,10 +1,13 @@
 package supervisor
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -50,8 +53,30 @@ func TestMergeReadyVerdict(t *testing.T) {
 	check("; no typed review verdict is stored on this head",
 		"review verdict: none stored on the delivered head "+short(head))
 
-	if err := store.SavePRVerdict(e.sv.S.DB, "rpt", l.Repo, n, head, v, e.clk.Now()); err != nil {
+	// A review lane from another checkout of the same origin, such as a
+	// worktree of the repo, stores the verdict the PR lane reads. A review of
+	// another repo's PR with the same number and head does not.
+	v.BaseSHA, v.Intent = head, "stated"
+	b, err := json.Marshal(v)
+	if err != nil {
 		t.Fatal(err)
+	}
+	report := "```json review-verdict\n" + string(b) + "\n```\n"
+	for _, r := range []*store.Lane{
+		{ID: "fork", Pack: lane.KindReport, State: "done", Repo: t.TempDir(), OriginURL: "git@github.com:p/r.git", PR: n, StartAt: head},
+		{ID: "rpt", Pack: lane.KindReport, State: "done", Repo: filepath.Join(l.Repo, ".claude", "worktrees", "x"),
+			OriginURL: l.OriginURL, PR: n, StartAt: head},
+	} {
+		if err := store.InsertLane(e.sv.S.DB, r); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.sv.recordPRVerdict(e.sv.S.DB, r, 0, 0, report); err != nil {
+			t.Fatal(err)
+		}
+		if r.ID == "fork" {
+			check("; no typed review verdict is stored on this head",
+				"review verdict: none stored on the delivered head "+short(head))
+		}
 	}
 	summary := "approve (clean) at " + head[:7] + ", risk low: 0 blocking, 0 should_fix, 0 ask_user, 1 nit"
 	check("; review verdict by lane rpt: "+summary, "review verdict by lane rpt: "+summary)

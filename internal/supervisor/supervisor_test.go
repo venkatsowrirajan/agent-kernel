@@ -2973,7 +2973,7 @@ func TestReportLanePR(t *testing.T) {
 	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "looks fine\n\n```json review-verdict\n" + block + "\n```\n"})
 	e.tick()
 	l = e.want(id, "done")
-	v, err := HeadVerdict(e.sv.S.DB, e.repo, 7, head)
+	v, err := HeadVerdict(e.sv.S.DB, &store.Lane{Repo: e.repo}, 7, head)
 	if err != nil || v == nil || v.Lane != id || v.Verdict.Clean() || v.Verdict.Count("should_fix") != 1 {
 		t.Fatalf("stored verdict %+v %v", v, err)
 	}
@@ -2988,7 +2988,7 @@ func TestReportLanePR(t *testing.T) {
 	if err := e.sv.recordPRVerdict(e.sv.S.DB, l, 0, 0, "```json review-verdict\n"+other+"\n```"); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := HeadVerdict(e.sv.S.DB, e.repo, 7, head); v != nil || err != nil ||
+	if v, err := HeadVerdict(e.sv.S.DB, &store.Lane{Repo: e.repo}, 7, head); v != nil || err != nil ||
 		!e.audited(id, "pr_verdict_rejected", "but the lane reviewed "+head) {
 		t.Fatalf("after a wrong head: %+v %v", v, err)
 	}

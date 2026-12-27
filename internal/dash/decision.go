@@ -767,7 +767,7 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	e := evidenceOf(l, head, supervisor.ChecksPassed(l, plan, head))
 	e.pr, e.forge = l.PRURL != "", pr.forge
 	if _, _, n, err := devlane.ParsePRURL(l.PRURL); err == nil {
-		sv, err := supervisor.HeadVerdict(b.q, l.Repo, n, head)
+		sv, err := supervisor.HeadVerdict(b.q, l, n, head)
 		if err != nil {
 			return Bar{}, pr, err
 		}
