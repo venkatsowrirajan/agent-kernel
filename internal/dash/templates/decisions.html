@@ -80,8 +80,8 @@
 
 {{define "question"}}
  {{- if eq .Question.Who "worker"}}
- <blockquote class="untrusted" data-who="worker's question and options">{{vis .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{vis $o.Label.Quote}}</span>{{if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
- {{- with .WorkerRec.Quote}}<blockquote class="untrusted" data-who="worker's recommendation, not an option">{{vis .}}</blockquote>{{end}}
+ <blockquote class="untrusted prose" data-who="worker's question and options">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span>{{if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
+ {{- with .WorkerRec.Quote}}<blockquote class="untrusted prose" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
  {{- if .SameBars}}{{with index .Options 0}}<div class="every"><p class="small">The kernel's read, the same for every option{{with $.WorkerPick}} · <span class="rec">worker's pick: {{.}}, not pre-selected</span>{{end}}</p>
  <dl class="kv"><dt>Risk</dt><dd>{{.Risk.Words}}</dd><dt>Confidence</dt><dd>{{.Confidence.Words}}</dd></dl></div>{{end}}
  {{- else}}{{with .WorkerPick}}<p class="small"><span class="rec">worker's pick: {{.}}, not pre-selected</span></p>{{end}}{{end}}

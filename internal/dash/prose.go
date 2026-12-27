@@ -1,0 +1,176 @@
+package dash
+
+import (
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// foldAt is how long, in runes, a worker's text can run before Prose folds
+// everything after its first paragraph behind "Read the rest".
+const foldAt = 400
+
+var (
+	blankLine = regexp.MustCompile(`\n[ \t]*\n`)
+	// bullet and number are list lines: "- x", "* x", "1. x", "1) x", "(1) x".
+	bullet = regexp.MustCompile(`^[-*] +`)
+	number = regexp.MustCompile(`^(\d{1,3}[.)]|\(\d{1,3}\)) +`)
+	// decision is a "D1 ..." line, one of a worker's numbered decisions.
+	decision = regexp.MustCompile(`^D\d{1,3}\b`)
+	// A label is a short lead at a paragraph's start: "Summary:", "Build
+	// order.", "Findings to know:". A colon label may run to four words, a
+	// full-stop one to three, so a short opening sentence stays plain.
+	colonLabel = regexp.MustCompile(`^[A-Z][\w'-]*(?: [\w'-]+){0,3}:(?:\s|$)`)
+	stopLabel  = regexp.MustCompile(`^[A-Z][\w'-]*(?: [\w'-]+){0,2}\.(?:\s|$)`)
+)
+
+// Prose is a worker's text laid out for the "prose" template without
+// changing its words: Open shows, Rest folds behind a <details> whose
+// summary names Rest's Labels. The template escapes every Span's Text.
+type Prose struct {
+	Open, Rest []Block
+	Labels     []string
+}
+
+// Block is a paragraph, with an optional bold lead Label, or a list.
+type Block struct {
+	Label string
+	Spans []Span
+	Items []Item // a list's items, nil for a paragraph
+}
+
+// Item is one list row. Dot marks a "- " or "* " row, drawn with a bullet
+// in place of its marker.
+type Item struct {
+	Spans []Span
+	Dot   bool
+}
+
+// Span is a run of text: plain, a `code` span, a [rec] mark, or a line
+// break when BR.
+type Span struct {
+	Text          string
+	Code, Rec, BR bool
+}
+
+// prose lays out s: blank lines split paragraphs, list lines become rows, a
+// short lead label goes bold, `code` spans become code and [rec] marks are
+// highlighted. Past foldAt runes, all but the first block fold.
+func prose(s string) Prose {
+	s = visible(strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")))
+	var blocks []Block
+	for _, para := range blankLine.Split(s, -1) {
+		blocks = append(blocks, parse(para)...)
+	}
+	if len(blocks) < 2 || utf8.RuneCountInString(s) <= foldAt {
+		return Prose{Open: blocks}
+	}
+	p := Prose{Open: blocks[:1], Rest: blocks[1:]}
+	for _, b := range p.Rest {
+		if b.Label != "" {
+			p.Labels = append(p.Labels, strings.TrimRight(b.Label, ":."))
+		}
+	}
+	return p
+}
+
+// parse splits one paragraph into its text and list blocks.
+func parse(para string) []Block {
+	var out []Block
+	var lines []string // the current text block's lines
+	flush := func() {
+		if lines != nil {
+			out[len(out)-1].Spans = spans(strings.Join(lines, "\n"))
+			lines = nil
+		}
+	}
+	for i, raw := range strings.Split(para, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		list := len(out) > 0 && out[len(out)-1].Items != nil
+		if text, dot, ok := listLine(line); ok {
+			flush()
+			it := Item{Spans: spans(text), Dot: dot}
+			if list {
+				out[len(out)-1].Items = append(out[len(out)-1].Items, it)
+			} else {
+				out = append(out, Block{Items: []Item{it}})
+			}
+			continue
+		}
+		if list && (raw[0] == ' ' || raw[0] == '\t') {
+			// An indented line under a row continues it.
+			last := &out[len(out)-1].Items[len(out[len(out)-1].Items)-1]
+			last.Spans = append(last.Spans, Span{BR: true})
+			last.Spans = append(last.Spans, spans(line)...)
+			continue
+		}
+		if lines == nil {
+			out = append(out, Block{})
+			if i == 0 {
+				if l := lead(line); l != "" {
+					out[len(out)-1].Label, line = l, strings.TrimSpace(line[len(l):])
+				}
+			}
+			lines = []string{}
+		}
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	flush()
+	return out
+}
+
+// listLine reports whether line is a list row, and the row's text: a
+// bullet row loses its marker, a numbered or decision row keeps its own.
+func listLine(line string) (text string, dot, ok bool) {
+	if m := bullet.FindString(line); m != "" {
+		return line[len(m):], true, true
+	}
+	return line, false, number.MatchString(line) || decision.MatchString(line)
+}
+
+// lead is line's label, or "" when it opens with none. A full-stop label
+// needs words after it on the line, so a one-sentence line stays plain.
+func lead(line string) string {
+	if m := colonLabel.FindString(line); m != "" {
+		return strings.TrimSpace(m)
+	}
+	if m := stopLabel.FindString(line); m != "" && len(m) < len(line) {
+		return strings.TrimSpace(m)
+	}
+	return ""
+}
+
+// spans splits text into its plain runs, `code` spans, [rec] marks and
+// line breaks. An unpaired backtick stays as it is.
+func spans(s string) []Span {
+	var out []Span
+	parts := strings.Split(s, "`")
+	for i, p := range parts {
+		if i%2 == 1 && i < len(parts)-1 {
+			out = append(out, Span{Text: p, Code: true})
+			continue
+		}
+		if i%2 == 1 {
+			p = "`" + p
+		}
+		for j, line := range strings.Split(p, "\n") {
+			if j > 0 {
+				out = append(out, Span{BR: true})
+			}
+			for k, run := range strings.Split(line, "[rec]") {
+				if k > 0 {
+					out = append(out, Span{Text: "[rec]", Rec: true})
+				}
+				if run != "" {
+					out = append(out, Span{Text: run})
+				}
+			}
+		}
+	}
+	return out
+}

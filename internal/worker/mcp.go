@@ -16,8 +16,8 @@ type ProgressIn struct {
 }
 
 type DecisionIn struct {
-	Question       string                `json:"question" jsonschema:"the question only the captain can answer"`
-	Options        []string              `json:"options,omitempty" jsonschema:"the choices you see"`
+	Question       string                `json:"question" jsonschema:"the question only the captain can answer: a one-line ask first, long context in a file named by its path"`
+	Options        []string              `json:"options,omitempty" jsonschema:"the choices you see, one per decision, the one you recommend marked [rec]"`
 	Recommendation string                `json:"recommendation,omitempty" jsonschema:"the option you recommend and why"`
 	ThreadOutcomes []store.ThreadOutcome `json:"thread_outcomes,omitempty" jsonschema:"follow-up rounds: classify every supplied thread. Decision threads need a question, options and recommendation and no reply"`
 }

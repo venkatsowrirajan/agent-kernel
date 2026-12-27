@@ -170,6 +170,8 @@ var funcs = template.FuncMap{
 	"ago":      ago,
 	"vis":      visible,
 	"sentence": sentence,
+	"prose":    prose,
+	"spans":    func(s string) []Span { return spans(visible(s)) },
 }
 
 // visible shows control characters in quoted text as their Unicode
