@@ -175,9 +175,45 @@ func (c *Service) Bound() Binding {
 	return c.binding
 }
 
+// keepBinding checks that a bound session's row still names its workspace.
+// A session whose row went stale (store.CaptainStale), say while its process
+// was stopped, loses its workspace to the next session that asks. Then it
+// binds again if no live session holds the workspace, and otherwise drops its
+// binding and says why in Binding.Refused, so two sessions never both send
+// lanes there.
+func (c *Service) keepBinding() error {
+	c.touchMu.Lock()
+	defer c.touchMu.Unlock()
+	w := c.binding.Workspace
+	if w == nil {
+		return nil
+	}
+	row, err := store.GetCaptainSession(c.S.DB, *c.Captain)
+	if err != nil || row != nil && row.WorkspaceID == w.ID {
+		return err
+	}
+	now := c.now()
+	var held *store.CaptainSession
+	if err := c.S.Tx(func(tx *sql.Tx) error {
+		var err error
+		held, err = store.BindCaptainSession(tx, *c.Captain, w.ID, now, c.alive())
+		return err
+	}); err != nil || held == nil {
+		return err
+	}
+	c.Captain.WorkspaceID = 0
+	c.binding = Binding{Refused: "this session served workspace " + w.Name + " until its row went stale, and now " +
+		HeldNote(w.Name, held, now)}
+	return nil
+}
+
 // sessionWorkspace is the workspace a submit from this session falls back
-// to (supervisor.Command.SessionWorkspace), 0 for none.
+// to (supervisor.Command.SessionWorkspace), 0 for none. It checks the
+// binding still holds first (keepBinding).
 func (c *Service) sessionWorkspace() int64 {
+	if c.Captain != nil {
+		c.keepBinding() // on an error, the binding stays as it was
+	}
 	if b := c.Bound(); b.Workspace != nil {
 		return b.Workspace.ID
 	}

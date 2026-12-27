@@ -644,7 +644,9 @@ func serverInstructions(c *Service) string {
 
 // heartbeat touches a bound captain session's row every so often, well
 // within store.CaptainStale, so a live session keeps its workspace while no
-// tool call comes. An unbound session's row moves only on tool calls.
+// tool call comes. An unbound session's row moves only on tool calls. Each
+// beat first checks the binding still holds (keepBinding), since a session
+// stopped for longer than that may have lost its workspace.
 func heartbeat(ctx context.Context, c *Service, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()

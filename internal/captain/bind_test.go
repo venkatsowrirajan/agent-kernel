@@ -247,3 +247,71 @@ func TestBindHeartbeat(t *testing.T) {
 		now.Store(1000)
 	}
 }
+
+// A session whose row went stale loses its workspace to the next session
+// that asks. When it runs again it drops the binding, saying who holds it,
+// rather than send lanes there too. When the new holder is gone by then, it
+// binds again.
+func TestBindLostWhileStale(t *testing.T) {
+	s, home, src, git, _ := bindKit(t)
+	live := map[int]bool{1: true, 2: true, 3: true, 4: true}
+	alive := func(pid int, _ string) bool { return live[pid] }
+	var now atomic.Int64
+	now.Store(1000)
+	clock := func() int64 { return now.Load() }
+	start := func(id, cwd string, pid int) *Service {
+		t.Helper()
+		cs := &store.CaptainSession{Harness: "copilot", SessionID: id, Cwd: cwd, PID: pid, PIDStart: "x"}
+		svc := &Service{S: s, Home: home, Captain: cs, Alive: alive, Clock: clock}
+		if err := svc.BindAtStart(Want{}); err != nil {
+			t.Fatal(err)
+		}
+		return svc
+	}
+	first, lapsed := start("first", src, 1), start("lapsed", git, 3)
+	now.Store(1000 + store.CaptainStale + 1)
+	second, taker := start("second", src, 2), start("taker", git, 4)
+	if second.sessionWorkspace() == 0 || taker.sessionWorkspace() == 0 {
+		t.Fatal("a stale binding held the workspace")
+	}
+	// The first session runs again: its next submit goes to no workspace.
+	if id := first.sessionWorkspace(); id != 0 {
+		t.Fatalf("first still sends lanes to workspace %d", id)
+	}
+	connect(t, first).ok("whoami", nil, "isn't bound", "this session served workspace mai until its row went stale, "+
+		"and now workspace mai is bound to another live captain session: copilot session second, pid 2")
+	if boundTo(t, s, *second.Captain) != "mai" || boundTo(t, s, *first.Captain) != "" {
+		t.Fatal("dropping the binding changed the holder's")
+	}
+	// The taker is gone by the time the lapsed session's heartbeat runs: the
+	// lapsed session binds oss again.
+	live[4] = false
+	ctx, cancel := context.WithCancel(context.Background())
+	go heartbeat(ctx, lapsed, time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if b := lapsed.Bound(); b.Workspace == nil || b.Workspace.Name != "oss" || boundTo(t, s, *lapsed.Captain) != "oss" {
+		t.Fatalf("lapsed session not bound again: %+v, row %q", b, boundTo(t, s, *lapsed.Captain))
+	}
+}
+
+// A resumed session that was bound, started again with AK_WORKSPACE=default,
+// is unbound, and so is its row.
+func TestBindResumeThenDefault(t *testing.T) {
+	s, home, src, _, _ := bindKit(t)
+	alive := func(int, string) bool { return true }
+	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: src, PID: 1, PIDStart: "a"}
+	if err := (&Service{S: s, Home: home, Captain: cs, Alive: alive}).BindAtStart(Want{}); err != nil ||
+		boundTo(t, s, *cs) != "mai" {
+		t.Fatalf("first start: %v %q", err, boundTo(t, s, *cs))
+	}
+	resumed := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: src, PID: 2, PIDStart: "b"}
+	svc := &Service{S: s, Home: home, Captain: resumed, Alive: alive}
+	if err := svc.BindAtStart(Want{"default", "AK_WORKSPACE"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := boundTo(t, s, *resumed); got != "" || svc.sessionWorkspace() != 0 {
+		t.Fatalf("resumed with default: row %q, session workspace %d", got, svc.sessionWorkspace())
+	}
+	connect(t, svc).ok("whoami", nil, "isn't bound to a workspace")
+}
