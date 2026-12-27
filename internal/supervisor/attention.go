@@ -101,6 +101,9 @@ type MemoryNote struct {
 	ID       int64  `json:"id"`
 	Text     string `json:"text"`
 	Corrects int64  `json:"corrects,omitempty"` // a note this one says is wrong; confirming it archives that one
+	// Workspace names the workspace a workspace note is for. Confirming it
+	// reaches every repo there. It is "" for a repo note.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 func (it AttentionItem) Note() Note {

@@ -700,3 +700,50 @@ func TestMemoryWorkspace(t *testing.T) {
 		"no worker sees an unreviewed note until the user confirms it")
 	c.ok("confirm_memory", map[string]any{"ids": []int64{2}}, "confirmed #2 in memory for workspace mai")
 }
+
+// A worker's workspace note says in catch-up and show_lane that confirming
+// it reaches the workspace, not just the repo.
+func TestMemoryWorkspaceNoteWording(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, home, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memory.Add(s.DB, 1000, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "Reviews need two approvals.",
+		Source: memory.FromWorker, LaneID: "l1"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return 1000 }}
+	var b strings.Builder
+	svc.writeLaneNotes(&b, "l1")
+	got := b.String()
+	if !strings.Contains(got, "memory note #1 from the worker, for workspace mai, unreviewed") ||
+		!strings.Contains(got, "later workers in workspace mai get it only once the user confirms it, on every repo there") ||
+		!strings.Contains(got, "confirm_memory makes it one of the workspace's notes") || strings.Contains(got, "repo's notes") {
+		t.Fatalf("catch-up lines:\n%s", got)
+	}
+	if n := svc.laneMemoryNotes("l1"); len(n) != 1 || n[0].Workspace != "mai" {
+		t.Fatalf("memory notes %+v", n)
+	}
+	got, err = svc.LaneNotes("l1")
+	if err != nil || !strings.Contains(got, "#1 (unreviewed, for workspace mai)") ||
+		!strings.Contains(got, "later workers in workspace mai get it only once the user confirms it, on every repo there") ||
+		strings.Contains(got, "repo's notes") {
+		t.Fatalf("show_lane notes: %v\n%s", err, got)
+	}
+	// A repo note alongside names both scopes.
+	if _, err := memory.Add(s.DB, 1000, memory.Note{Scope: memory.Repo, Repo: "github.com/o/r", Text: "Tests need Docker.",
+		Source: memory.FromWorker, LaneID: "l1"}); err != nil {
+		t.Fatal(err)
+	}
+	b.Reset()
+	svc.writeLaneNotes(&b, "l1")
+	if got := b.String(); !strings.Contains(got, "makes a repo note one of the repo's notes and a workspace note one of its workspace's (mai)") {
+		t.Fatalf("mixed catch-up lines:\n%s", got)
+	}
+}

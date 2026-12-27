@@ -585,7 +585,7 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.AddMemory(in.Repo, in.Workspace, in.Text, in.Tier, in.Until))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "confirm_memory", Annotations: change,
-		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes the repo's (unconfirmed ones are archived after 14 days, 7 for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned. Confirming never archives a note for the scope's budget: over it, the result says by how much and lists the ids, and a memory_budget attention item stays open until notes are merged back within it."},
+		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes one of its scope's notes: the repo's, or for a workspace note the workspace's, which reaches every repo there (unconfirmed ones are archived after 14 days, 7 for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned. Confirming never archives a note for the scope's budget: over it, the result says by how much and lists the ids, and a memory_budget attention item stays open until notes are merged back within it."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryConfirmArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ConfirmMemory(in.IDs, in.Tier))
 		})

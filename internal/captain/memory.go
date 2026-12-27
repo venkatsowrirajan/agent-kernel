@@ -765,9 +765,39 @@ func (c *Service) unreviewed(laneID string) []store.Memory {
 func (c *Service) laneMemoryNotes(laneID string) []supervisor.MemoryNote {
 	var out []supervisor.MemoryNote
 	for _, m := range c.unreviewed(laneID) {
-		out = append(out, supervisor.MemoryNote{ID: m.ID, Text: m.Text, Corrects: m.Corrects})
+		n := supervisor.MemoryNote{ID: m.ID, Text: m.Text, Corrects: m.Corrects}
+		if m.Scope == memory.Workspace {
+			n.Workspace = c.workspaceName(m.WorkspaceID)
+		}
+		out = append(out, n)
 	}
 	return out
+}
+
+// confirmReach says who gets a lane's unreviewed notes once the user
+// confirms them, by scope: repo says whether any is a repo note, and
+// workspaces names the workspaces of the others.
+func (c *Service) confirmReach(repo bool, workspaces []string) string {
+	confirm, forget := c.tool("confirm_memory"), c.tool("forget_memory")
+	switch {
+	case len(workspaces) == 0:
+		return fmt.Sprintf("later workers on this repo get it only once the user confirms it. Ask the user: %s "+
+			"makes it one of the repo's notes, %s drops it.", confirm, forget)
+	case !repo && len(workspaces) == 1:
+		return fmt.Sprintf("later workers in workspace %s get it only once the user confirms it, on every repo there. "+
+			"Ask the user: %s makes it one of the workspace's notes, %s drops it.", workspaces[0], confirm, forget)
+	}
+	return fmt.Sprintf("later workers get a note only once the user confirms it. Ask the user: %s makes a repo note "+
+		"one of the repo's notes and a workspace note one of its workspace's (%s), for every repo there, %s drops it.",
+		confirm, strings.Join(workspaces, ", "), forget)
+}
+
+// addWorkspace adds name to names once.
+func addWorkspace(names []string, name string) []string {
+	if !slices.Contains(names, name) {
+		names = append(names, name)
+	}
+	return names
 }
 
 // noteLines says what each note is and what to ask the user about it.
@@ -776,8 +806,17 @@ func (c *Service) noteLines(ms []supervisor.MemoryNote) []string {
 		return nil
 	}
 	var out []string
+	var repo bool
+	var workspaces []string
 	now := c.now()
 	for _, m := range ms {
+		scope := ""
+		if m.Workspace != "" {
+			scope = ", for workspace " + m.Workspace
+			workspaces = addWorkspace(workspaces, m.Workspace)
+		} else {
+			repo = true
+		}
 		says := ""
 		var old *store.Memory
 		if m.Corrects != 0 {
@@ -786,14 +825,13 @@ func (c *Service) noteLines(ms []supervisor.MemoryNote) []string {
 				says = " (" + s + ")"
 			}
 		}
-		out = append(out, fmt.Sprintf("memory note #%d from the worker, unreviewed%s, %s", m.ID, says,
+		out = append(out, fmt.Sprintf("memory note #%d from the worker%s, unreviewed%s, %s", m.ID, scope, says,
 			quoted(clip(m.Text, 200), "  ")))
 		if old != nil {
 			out = append(out, "  "+replaces(old, "  "))
 		}
 	}
-	return append(out, fmt.Sprintf("  later workers on this repo get it only once the user confirms it. Ask the user: %s "+
-		"makes it one of the repo's notes, %s drops it.", c.tool("confirm_memory"), c.tool("forget_memory")))
+	return append(out, "  "+c.confirmReach(repo, workspaces))
 }
 
 // writeLaneNotes lists a lane's worker notes still awaiting the user.
@@ -810,13 +848,23 @@ func (c *Service) laneNotes(b *strings.Builder, laneID string) error {
 		return err
 	}
 	b.WriteString("\nmemory notes its workers saved:\n")
-	unreviewed := false
+	var repo bool
+	var workspaces []string
 	now := c.now()
 	for i := range ms {
 		m := &ms[i]
 		state := m.Status
 		if m.Status == memory.Archived {
 			state = "archived: " + m.ArchiveReason
+		}
+		if m.Scope == memory.Workspace {
+			name := c.workspaceName(m.WorkspaceID)
+			state += ", for workspace " + name
+			if m.Status == memory.Unreviewed {
+				workspaces = addWorkspace(workspaces, name)
+			}
+		} else if m.Status == memory.Unreviewed {
+			repo = true
 		}
 		var old *store.Memory
 		if m.Status == memory.Unreviewed && m.Corrects != 0 {
@@ -825,7 +873,6 @@ func (c *Service) laneNotes(b *strings.Builder, laneID string) error {
 				state += ", " + s
 			}
 		}
-		unreviewed = unreviewed || m.Status == memory.Unreviewed
 		if unvetted(m) {
 			fmt.Fprintf(b, "  #%d (%s) %s\n", m.ID, state, quoted(clip(m.Text, 300), "    "))
 		} else {
@@ -835,10 +882,13 @@ func (c *Service) laneNotes(b *strings.Builder, laneID string) error {
 			fmt.Fprintf(b, "    %s\n", replaces(old, "    "))
 		}
 	}
-	if unreviewed {
+	switch {
+	case repo && len(workspaces) == 0:
 		fmt.Fprintf(b, "  later workers on this repo don't see an unreviewed note until %s makes it one of "+
 			"the repo's notes; %s drops it.\n",
 			c.tool("confirm_memory"), c.tool("forget_memory"))
+	case repo || len(workspaces) > 0:
+		fmt.Fprintf(b, "  %s\n", c.confirmReach(repo, workspaces))
 	}
 	return nil
 }
