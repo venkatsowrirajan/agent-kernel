@@ -21,8 +21,12 @@ type AwayAction struct {
 	LaneID        string `json:"lane,omitempty"`
 	EventID       int64  `json:"event,omitempty"`
 	Session       string `json:"session,omitempty"`
-	Status        string `json:"status"`
-	Result        string `json:"result,omitempty"`
+	// Question and Reason make the action a judgement call under the decide
+	// preset: what was asked and the one-line reason for the answer.
+	Question string `json:"question,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Status   string `json:"status"`
+	Result   string `json:"result,omitempty"`
 }
 
 // RecordAwayAction records a under workspace a.Workspace's mandate. It must
@@ -35,12 +39,15 @@ func RecordAwayAction(q Q, now int64, a AwayAction) error {
 	if p.Mode != Away {
 		return errors.New("mandate is for away mode only; nothing was recorded")
 	}
-	if !validMandateQuote(p.Instructions, a.Mandate) {
+	if !validMandateQuote(MandateWords(p.Preset, p.Instructions), a.Mandate) {
 		return errors.New("mandate must quote a whole line or at least 8 characters from the current away mandate; " +
 			"if the user is back, call set_mode present first; nothing was recorded")
 	}
 	if strings.TrimSpace(a.Action) == "" {
 		return errors.New("action is required; describe what happened and its outcome")
+	}
+	if err := checkJudgement(p, a); err != nil {
+		return err
 	}
 	if err := StartAway(q, &p); err != nil {
 		return err
@@ -48,10 +55,30 @@ func RecordAwayAction(q Q, now int64, a AwayAction) error {
 	if err := SetPresence(q, p); err != nil {
 		return err
 	}
-	_, err = q.Exec(`INSERT INTO away_actions (away_id, mandate_id, at, action, mandate, lane_id, event_id, session)
-		VALUES (?,(SELECT MAX(id) FROM away_mandates WHERE away_id = ?),?,?,?,?,?,?)`,
-		p.AwayID, p.AwayID, now, a.Action, a.Mandate, a.LaneID, a.EventID, a.Session)
+	_, err = q.Exec(`INSERT INTO away_actions (away_id, mandate_id, at, action, mandate, lane_id, event_id, session,
+		question, reason) VALUES (?,(SELECT MAX(id) FROM away_mandates WHERE away_id = ?),?,?,?,?,?,?,?,?)`,
+		p.AwayID, p.AwayID, now, a.Action, a.Mandate, a.LaneID, a.EventID, a.Session, a.Question, a.Reason)
 	return err
+}
+
+// checkJudgement allows a judgement call only under the decide preset, and
+// then only with its question and a one-line reason, so the delegation the
+// user gave is always explicit in the log.
+func checkJudgement(p Presence, a AwayAction) error {
+	question, reason := strings.TrimSpace(a.Question), strings.TrimSpace(a.Reason)
+	if question == "" && reason == "" {
+		return nil
+	}
+	switch {
+	case p.Preset != PresetDecide:
+		return errors.New("a judgement call (question and reason) needs the decide preset, which the user didn't give; " +
+			"it waits for the user; nothing was recorded")
+	case question == "" || reason == "":
+		return errors.New("a judgement call needs both the question and a one-line reason; nothing was recorded")
+	case strings.ContainsAny(reason, "\r\n"):
+		return errors.New("reason must be one line; nothing was recorded")
+	}
+	return nil
 }
 
 func validMandateQuote(words, quote string) bool {
@@ -76,7 +103,7 @@ func validMandateQuote(words, quote string) bool {
 func AwayActions(q Q, ws, since, now int64, includeWindow ...int64) ([]AwayAction, error) {
 	filter, args := awayWindows(ws, since, now, includeWindow)
 	rows, err := q.Query(`SELECT a.id, w.workspace_id, a.away_id, a.mandate_id, a.at, a.action, a.mandate, a.lane_id,
-		a.event_id, a.session, COALESCE(e.status, 'recorded'),
+		a.event_id, a.session, a.question, a.reason, COALESCE(e.status, 'recorded'),
 		CASE WHEN e.last_error != '' AND e.status != 'done' THEN e.last_error ELSE COALESCE(e.result, '') END
 		FROM away_actions a JOIN away_windows w ON w.id = a.away_id LEFT JOIN events e ON e.id = a.event_id
 		WHERE `+filter+` AND a.at <= ? ORDER BY a.at, a.id`, append(args, now)...)
@@ -88,7 +115,7 @@ func AwayActions(q Q, ws, since, now int64, includeWindow ...int64) ([]AwayActio
 	for rows.Next() {
 		var a AwayAction
 		if err := rows.Scan(&a.ID, &a.Workspace, &a.AwayID, &a.MandateID, &a.At, &a.Action, &a.Mandate, &a.LaneID,
-			&a.EventID, &a.Session, &a.Status, &a.Result); err != nil {
+			&a.EventID, &a.Session, &a.Question, &a.Reason, &a.Status, &a.Result); err != nil {
 			return nil, err
 		}
 		if a.Status == "done" && strings.HasPrefix(a.Result, "rejected: ") {
@@ -116,6 +143,32 @@ func awayWindows(ws, since, now int64, includeWindow []int64) (string, []any) {
 	return filter, args
 }
 
+// Away presets: named mandates the user picks instead of retyping the same
+// words. Their words are the kernel's, so a logged action can quote them.
+const (
+	PresetMergeApproved = "merge-approved"
+	PresetDecide        = "decide"
+)
+
+const presetMerge = "Merge a PR only when the factory-reviewer verdict on its exact head is a clean merge " +
+	"(0 blocking, 0 should_fix) and every merge gate holds."
+
+// Presets maps each preset to its mandate words.
+var Presets = map[string]string{
+	PresetMergeApproved: presetMerge + " Hold every worker question, ask_user finding and ambiguous case for the user.",
+	PresetDecide: presetMerge + " Answer worker questions and ask_user findings with your best judgement, " +
+		"logging each with the question, the answer and a one-line reason for the user to review or reverse.",
+}
+
+// MandateWords is everything a logged action may quote: the preset's words,
+// then the user's own.
+func MandateWords(preset, words string) string {
+	if p := Presets[preset]; p != "" {
+		return p + "\n" + words
+	}
+	return words
+}
+
 // AwayMandate is one verbatim version of the user's mandate in a workspace.
 type AwayMandate struct {
 	ID             int64  `json:"id"`
@@ -123,6 +176,7 @@ type AwayMandate struct {
 	AwayID         int64  `json:"away_id"`
 	At             int64  `json:"at"`
 	Words          string `json:"words"`
+	Preset         string `json:"preset,omitempty"`
 	ExpectedReturn string `json:"expected_return,omitempty"`
 	Session        string `json:"session"`
 	// Workspaces names the workspaces that had these words, when a brief
@@ -146,8 +200,8 @@ func StartAway(q Q, p *Presence) error {
 }
 
 func SaveMandate(q Q, p Presence, at int64) error {
-	_, err := q.Exec(`INSERT INTO away_mandates (away_id, at, words, expected_return, session) VALUES (?,?,?,?,?)`,
-		p.AwayID, at, p.Instructions, p.ExpectedReturn, p.Session)
+	_, err := q.Exec(`INSERT INTO away_mandates (away_id, at, words, preset, expected_return, session) VALUES (?,?,?,?,?,?)`,
+		p.AwayID, at, p.Instructions, p.Preset, p.ExpectedReturn, p.Session)
 	return err
 }
 
@@ -161,7 +215,7 @@ func EndAway(q Q, id, now int64) error {
 // includeWindow, even when the words were replaced before its start.
 func AwayMandates(q Q, ws, since, now int64, includeWindow ...int64) ([]AwayMandate, error) {
 	filter, args := awayWindows(ws, since, now, includeWindow)
-	rows, err := q.Query(`SELECT m.id, w.workspace_id, m.away_id, m.at, m.words, m.expected_return, m.session
+	rows, err := q.Query(`SELECT m.id, w.workspace_id, m.away_id, m.at, m.words, m.preset, m.expected_return, m.session
 		FROM away_mandates m JOIN away_windows w ON w.id = m.away_id
 		WHERE `+filter+` ORDER BY m.id`, args...)
 	if err != nil {
@@ -171,7 +225,7 @@ func AwayMandates(q Q, ws, since, now int64, includeWindow ...int64) ([]AwayMand
 	out := []AwayMandate{}
 	for rows.Next() {
 		var m AwayMandate
-		if err := rows.Scan(&m.ID, &m.Workspace, &m.AwayID, &m.At, &m.Words, &m.ExpectedReturn, &m.Session); err != nil {
+		if err := rows.Scan(&m.ID, &m.Workspace, &m.AwayID, &m.At, &m.Words, &m.Preset, &m.ExpectedReturn, &m.Session); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
