@@ -10,6 +10,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // repoKit is a store and a checkout of a bare origin, without a supervisor.
@@ -144,12 +145,43 @@ func TestSubmitTaskByName(t *testing.T) {
 	}
 }
 
+// A page submit runs the same checks as submit_task, with the registry's
+// words for a repo it doesn't know.
+func TestSubmitDashByName(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home}
+	c := connect(t, svc)
+	unregister(t, s)
+	c.ok("add_repo", map[string]any{"path": repo, "name": "app", "delivery": "local"}, "registered repo app.")
+	id, ev, err := svc.SubmitDash("0123456789abcdef", supervisor.Command{Repo: "app", Task: "add hello.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := store.GetEvent(s.DB, ev)
+	if err != nil || e.Source != supervisor.SourceDash || e.LaneID != id || !strings.Contains(string(e.Payload), repo) {
+		t.Fatalf("%+v %v", e, err)
+	}
+	for _, bad := range []struct {
+		cmd  supervisor.Command
+		want string
+	}{
+		{supervisor.Command{Repo: "nope", Task: "x"}, "no repo named nope"},
+		{supervisor.Command{Repo: "app", Task: "x", Delivery: "pr"}, "delivery local only"},
+		{supervisor.Command{Task: "x"}, "repo is required"},
+	} {
+		if _, _, err := svc.SubmitDash("0123456789abcdef1", bad.cmd); err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%+v: %v", bad.cmd, err)
+		}
+	}
+}
+
 func TestRepoAccount(t *testing.T) {
 	_, s, home, _, repo := repoKit(t)
 	ghDir := t.TempDir()
 	t.Setenv("FAKE_GH_DIR", ghDir)
 	fakeGH, _ := filepath.Abs("../../demo/fake-gh")
-	c := connect(t, &Service{S: s, Home: home, Setup: &Setup{Home: home, GH: fakeGH}})
+	svc := &Service{S: s, Home: home, Setup: &Setup{Home: home, GH: fakeGH}}
+	c := connect(t, svc)
 	git(t, repo, "remote", "set-url", "--push", "origin", "https://github.com/o/r.git")
 
 	if out, isErr := c.call("add_repo", map[string]any{"path": repo, "account": "-bad"}); !isErr {
@@ -166,6 +198,10 @@ func TestRepoAccount(t *testing.T) {
 	if out, isErr := c.call("submit_task", map[string]any{"repo": repo, "task": "x", "delivery": "push"}); !isErr ||
 		!strings.Contains(out, "not submitted") || !strings.Contains(out, "gh auth login --hostname github.com") {
 		t.Fatalf("push delivery: %v %s", isErr, out)
+	}
+	if _, _, err := svc.SubmitDash("0123456789abcdef", supervisor.Command{Repo: repo, Task: "x"}); err == nil ||
+		!strings.Contains(err.Error(), "gh auth login --hostname github.com") {
+		t.Fatalf("page submit: %v", err)
 	}
 	c.ok("submit_task", map[string]any{"repo": repo, "task": "x", "delivery": "local"}, "queued as event")
 
