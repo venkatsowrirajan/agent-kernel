@@ -1133,6 +1133,7 @@ func testFollowCrashAfterPost(t *testing.T, merged bool) {
 		}
 	}
 	if merged {
+		e.tick() // the cleanup's landed check runs off the tick
 		e.want(l.ID, "closed")
 	} else {
 		e.want(l.ID, "following")

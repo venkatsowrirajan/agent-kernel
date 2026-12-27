@@ -318,13 +318,15 @@ func (sv *Supervisor) advance(ev *store.Event, l *store.Lane, summary string) (a
 // releases the claim; effect rows keep it from pushing or opening a PR twice.
 type deliverJob struct {
 	forgeWrite bool
-	originRead bool // an origin check alone; see originRead
-	lane       string
-	round      int // the lane's VerifyRound when it started
-	phase      atomic.Int32
-	cancel     context.CancelFunc
-	done       chan struct{}
-	res        deliverResult // set before done closes
+	// check is "origin" or "landed" for a check alone, which pushes nothing
+	// and leaves the worktree as it is; see originRead and landedRead.
+	check  string
+	lane   string
+	round  int // the lane's VerifyRound when it started
+	phase  atomic.Int32
+	cancel context.CancelFunc
+	done   chan struct{}
+	res    deliverResult // set before done closes
 	// prURL is the PR the job may edit. Two on one PR never run at once.
 	prURL string
 }
@@ -337,9 +339,9 @@ const (
 	jobStopped               // taken back before it pushed
 )
 
-// delivers says whether j is a delivery, not a forge write or an origin
-// check that only shares its event's job.
-func (j *deliverJob) delivers() bool { return !j.forgeWrite && !j.originRead }
+// delivers says whether j is a delivery, not a forge write or an origin or
+// landed check that only shares its event's job.
+func (j *deliverJob) delivers() bool { return !j.forgeWrite && j.check == "" }
 
 func (j *deliverJob) ended() bool {
 	select {
@@ -367,6 +369,7 @@ type deliverResult struct {
 	err     error
 	command *outcome
 	origin  *originResult
+	landed  *landedResult
 	note    string // what a review-log write did
 }
 
@@ -498,7 +501,8 @@ func (sv *Supervisor) finishDeliveries() error {
 		return nil
 	}
 	for _, id := range slices.Sorted(maps.Keys(sv.deliveries)) {
-		if job := sv.deliveries[id]; job == nil || !job.ended() {
+		job := sv.deliveries[id]
+		if job == nil || !job.ended() {
 			continue
 		}
 		ev, err := store.GetEvent(sv.S.DB, id)
@@ -511,7 +515,11 @@ func (sv *Supervisor) finishDeliveries() error {
 				return err
 			}
 		}
-		delete(sv.deliveries, id)
+		// The event may have started its next job, as a cleanup's landed
+		// check follows its origin check.
+		if sv.deliveries[id] == job {
+			delete(sv.deliveries, id)
+		}
 	}
 	return nil
 }
@@ -540,11 +548,11 @@ func (sv *Supervisor) stopDeliveries(id string) {
 }
 
 // stopWrites stops lane id's deliveries and thread writes, as stopDeliveries
-// does, and waits for them to end. It leaves the lane's origin checks
-// running, since they don't touch the worktree.
+// does, and waits for them to end. It leaves the lane's origin and landed
+// checks running, since they don't touch the worktree.
 func (sv *Supervisor) stopWrites(id string) {
 	for _, job := range sv.deliveries {
-		if job.lane == id && !job.originRead {
+		if job.lane == id && job.check == "" {
 			job.cancel()
 			<-job.done
 		}

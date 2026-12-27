@@ -1250,8 +1250,9 @@ func leftBehind(effs []store.Effect, branch string) string {
 // cleanWorktree removes a finished lane's worktree once the guards show
 // nothing in it would be lost, for the captain's cleanup and the kernel's
 // after a merge, in event evID. A refusal comes back as a reject;
-// l.WorktreeState says whether there was a worktree. A moved origin is
-// checked off the tick, so until that check ends it returns errDelivering.
+// l.WorktreeState says whether there was a worktree. The origin and landed
+// checks run off the tick (see landedRead), so until they end it returns
+// errDelivering.
 func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 	if HasWorktree(l) {
 		l.WorktreeState = "present"
@@ -1290,20 +1291,9 @@ func (sv *Supervisor) cleanWorktree(evID int64, l *store.Lane) (string, error) {
 			return fmt.Sprintf("worktree removed; %s kept; lane closed", kept), nil
 		}
 	} else if l.WorktreeState == "present" {
-		if why, err := sv.originRead(evID, l); err != nil {
-			return "", err
-		} else if why != "" {
-			return "", reject("%s, then clean it up again; or discard the lane to remove it anyway", why)
-		}
-		ctx, cancel := context.WithTimeout(sv.runCtx(), sv.cfg.DeliverTimeout)
-		if err := sv.reconcilePRAtBranch(ctx, l); err != nil {
-			cancel()
-			return "", reject("%v; fix that, or discard the lane", err)
-		}
-		res, err := devlane.CheckLanded(ctx, devlane.LaneWorktree(l), devlane.FetchURL(l), l.BaseBranch, l.Branch, l.Delivery, sv.cfg.Forge)
-		cancel()
+		res, err := sv.landedRead(evID, l)
 		if err != nil {
-			return "", reject("%v; fix that, or discard the lane to remove it anyway", err)
+			return "", err
 		}
 		if !res.Landed {
 			return "", reject("not landed: %s; land it first (retry a cancelled or failed lane so it delivers), "+
