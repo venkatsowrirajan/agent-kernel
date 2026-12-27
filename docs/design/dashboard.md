@@ -73,7 +73,7 @@ Text and its background meet WCAG AA (4.5:1). Dots, control borders and other ma
 
 **Fonts.** Plus Jakarta Sans for text and JetBrains Mono for lane ids, SHAs and event types (pairing A in `docs/design/mocks/v2/fonts.html`). Both are served from the binary under `/static/fonts/` as variable latin woff2 files, each with its SIL Open Font License beside it, so they work offline and over a tunnel. The CSP's `font-src 'self'` lets them load and nothing else. `font-display: swap` and the system font stack cover the first paint.
 
-**The shell.** The header holds the brand, the live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. Banners sit under the header. The footer of every page holds only the shared-host warning, "Serves only this machine. Don't run it on a shared host." Every tab keeps a slim dashed rail on the right edge, a dashed pill on a phone, as a placeholder for a captain panel. It's labelled a placeholder and does nothing.
+**The shell.** The header holds the brand, the live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. Banners sit under the header. The footer of every page holds only the shared-host warning, "Serves only this machine. Don't run it on a shared host." Every tab keeps a slim rail on the right edge, a pill on a phone, that links to the Captain tab. The Captain tab shows what needs you one card at a time, the live lanes a note can reach, and the page's own recent actions. It acts only through the same lane actions as Decisions cards, and a skip there stays in the browser.
 
 ## Decisions (the home page)
 

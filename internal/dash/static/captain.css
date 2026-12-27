@@ -8,7 +8,7 @@ main.cap { max-width: 760px; }
 .caphead h1 { margin: 0; }
 .caphead .meta { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 
-main.cap h2.eyebrow {
+main.cap h2.eyebrow, .recent > summary {
   margin: 0; padding: 0;
   font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
 }
@@ -93,5 +93,6 @@ main.cap section.inflight { margin-top: 32px; }
 
 @media (max-width: 640px) {
   .key { padding: 16px; }
+  .key .ctx a, .elsewhere a { display: inline-flex; align-items: center; min-height: 44px; }
   .key .kind .ago { margin-left: 0; width: 100%; }
 }

@@ -4,7 +4,7 @@
 // renders every card in its order, and this script hides all but the one in
 // focus, says "1 of N" and names the next two under "Up next". Sending an
 // action brings up the next card once the kernel took it. A refused action
-// keeps the card in focus with the kernel's reason.
+// keeps the card in focus, or brings it back, with the kernel's reason.
 //
 // Later moves the focused card to the Skipped tray, and "Back to queue"
 // puts it at the end. A skip is the page's own: it lives in localStorage,
@@ -136,16 +136,28 @@
   });
 
   // An event the kernel took (pending, queued or applied) brings up the
-  // next card after a beat, so the sent line shows first. A refusal or a
-  // change that did nothing keeps the card, with its reason.
+  // next card after a beat, so the sent line shows first. A refusal, a
+  // failure or a change that did nothing keeps the card, or brings it back,
+  // with its reason.
+  var timers = {}; // card key -> the timer that moves past it
   document.addEventListener("ak:event", function (e) {
     var d = e.detail || {};
-    if (["pending", "queued", "applied"].indexOf(d.state) < 0) return;
+    if (["pending", "queued", "applied"].indexOf(d.state) < 0) {
+      clearTimeout(timers[d.key]);
+      delete timers[d.key];
+      var back = false;
+      Object.keys(sent).forEach(function (id) {
+        if (id.split("|")[1] === d.key) { delete sent[id]; back = true; }
+      });
+      if (back) renderAll();
+      return;
+    }
     var card = Array.prototype.slice.call(document.querySelectorAll("main.cap article.key"))
       .filter(function (c) { return c.dataset.key === d.key; })[0];
-    if (!card || sent[idOf(card)]) return;
+    if (!card || sent[idOf(card)] || timers[d.key]) return;
     var id = idOf(card);
-    setTimeout(function () {
+    timers[d.key] = setTimeout(function () {
+      delete timers[d.key];
       sent[id] = true;
       var deck = document.querySelector('main.cap .queue[data-deck="' + id.split("|")[0] + '"]');
       if (deck) { render(deck); focusQueue(deck); }

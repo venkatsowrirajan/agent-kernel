@@ -23,12 +23,11 @@ func (f *fixture) progress(id, note string, at int64) {
 	}
 }
 
-// captainDemo adds to demo a running lane whose last progress note is
-// hostile, and a steer from the page that the supervisor refused with a
-// hostile reason.
-func (f *fixture) captainDemo() {
+// captain adds what the Captain tab shows beyond the demo: a running lane
+// whose last progress note is hostile, and a steer from the page that the
+// supervisor refused with a hostile reason.
+func (f *fixture) captain() {
 	f.t.Helper()
-	f.demo()
 	l := f.lane(f.s.DB, "l7a11c0", string(lane.Running), func(l *store.Lane) {
 		l.Title, l.Repo, l.Harness = "Fix the flaky upload test", "/src/yolo", "claude"
 	})
@@ -44,11 +43,12 @@ func (f *fixture) captainDemo() {
 		"rejected: lane l7a11c0 moved since you looked "+hostile, now-20, id)
 }
 
-// captainRig serves the Captain tab over captainDemo's store.
+// captainRig serves the Captain tab over the demo store with captain's lanes.
 func captainRig(t *testing.T) (*rig, *fixture) {
 	t.Helper()
 	f := newFixture(t)
-	f.captainDemo()
+	f.demo()
+	f.captain()
 	r := newRig(t)
 	r.leader.Store(true)
 	r.srv.Poll()
