@@ -119,16 +119,6 @@ type Choice struct {
 	Checked bool
 }
 
-// Rec is the recommended choice's label, "" for none.
-func (c CapCard) Rec() string {
-	for _, ch := range c.Choices {
-		if ch.By != "" {
-			return ch.Label
-		}
-	}
-	return ""
-}
-
 // OwnChecked is whether "Write your own" starts checked: when nothing else
 // is.
 func (c CapCard) OwnChecked() bool {
@@ -302,14 +292,6 @@ func tellChip(v *supervisor.LaneView) (string, string) {
 	return "PR open", "violet"
 }
 
-// NoteAge is how long ago the worker's last note came, for the kind line.
-func (c CapCard) NoteAge() string {
-	if c.Last == nil {
-		return ""
-	}
-	return c.Ago(c.Last.At)
-}
-
 // Reach says what a note does to a lane in its state, when that isn't
 // "the worker reads it".
 func (c CapCard) Reach() string {
@@ -346,22 +328,19 @@ var verbs = map[string]string{
 
 func recentRow(e *store.Event, now int64, leader bool) RecentRow {
 	kind := strings.TrimPrefix(e.Type, "captain.")
+	var c supervisor.Command
+	_ = json.Unmarshal(e.Payload, &c) // a bad payload reads as an empty command
 	what, ok := verbs[kind]
 	switch {
+	case kind == supervisor.CmdFollow && c.Follow == devlane.FollowOff:
+		what = "Stopped following the PR of"
 	case kind == supervisor.CmdFollow:
-		var c supervisor.Command
-		_ = json.Unmarshal(e.Payload, &c)
 		what = "Followed the PR of"
-		if c.Follow == devlane.FollowOff {
-			what = "Stopped following the PR of"
-		}
 	case !ok:
 		what = "Sent " + kind + " to"
 	}
 	subject := e.LaneID
 	if kind == supervisor.CmdRedrive {
-		var c supervisor.Command
-		_ = json.Unmarshal(e.Payload, &c)
 		subject = strconv.FormatInt(c.Event, 10)
 	}
 	return RecentRow{What: what + " " + subject, At: e.CreatedAt, Ev: eventView(e, leader), now: now}
