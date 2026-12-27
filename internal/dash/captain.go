@@ -36,6 +36,7 @@ type captainRead struct {
 	Steered  map[string]int64    // each live lane's newest note from the dashboard, by event id
 	Recent   []store.Event       // the dashboard's own events, newest first
 	Session  *store.CaptainSession
+	Repos    []string // the registered repos' names, for the New task form
 }
 
 // Progress is a worker's newest progress note and when it sent it.
@@ -88,7 +89,13 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 			c.Recent = append(c.Recent, e)
 		}
 	}
-	c.Session, err = store.LatestCaptainSession(q)
+	if c.Session, err = store.LatestCaptainSession(q); err != nil {
+		return c, err
+	}
+	repos, err := store.ListRepos(q)
+	for _, r := range repos {
+		c.Repos = append(c.Repos, r.Name)
+	}
 	return c, err
 }
 
@@ -102,6 +109,7 @@ type CaptainView struct {
 	// notes to review, side findings and items whose actions stay in chat.
 	Elsewhere int
 	Seen      *store.CaptainSession // the newest captain session, nil for none
+	Repos     []string              // the New task form's repos, by registered name
 }
 
 // CapCard is one card of a Captain queue. Its form carries the same guards
@@ -145,7 +153,7 @@ func (c CapCard) Waited() string {
 // Captain builds the tab from the snapshot. leader says whether a
 // supervisor runs, for the status of the page's own events.
 func (s *Snapshot) Captain(leader bool) CaptainView {
-	cv := CaptainView{Seen: s.Cap.Session}
+	cv := CaptainView{Seen: s.Cap.Session, Repos: s.Cap.Repos}
 	lanes := map[string]*supervisor.LaneView{}
 	for i := range s.Lanes {
 		lanes[s.Lanes[i].ID] = &s.Lanes[i]
@@ -337,7 +345,7 @@ func (r RecentRow) Ago() string { return ago(r.now, r.At) }
 var verbs = map[string]string{
 	supervisor.CmdAnswer: "Answered", supervisor.CmdSteer: "Sent a note to", supervisor.CmdPause: "Paused",
 	supervisor.CmdResume: "Resumed", supervisor.CmdCancel: "Cancelled", supervisor.CmdRetry: "Retried",
-	supervisor.CmdDiscard: "Discarded", supervisor.CmdRedrive: "Redrove event",
+	supervisor.CmdDiscard: "Discarded", supervisor.CmdRedrive: "Redrove event", supervisor.CmdSubmit: "Started lane",
 }
 
 func recentRow(e *store.Event, now int64, leader bool) RecentRow {

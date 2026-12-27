@@ -413,6 +413,9 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 		Write: func(func(*sql.Tx) error) error { return errors.New("the demo changes no notes") },
 		Send: func(int64, string, string, string, supervisor.Command) (int64, bool, error) {
 			return 0, false, errors.New("the demo sends nothing")
+		},
+		Submit: func(string, supervisor.Command) (string, int64, error) {
+			return "", 0, errors.New("the demo starts nothing")
 		}})
 	srv.Poll()
 	srv.live.snap = snap
@@ -913,7 +916,29 @@ func TestScreenshots(t *testing.T) {
 				drive: actShotDriver})
 		}
 	}
+	// The Captain tab's New task tile, opened with a task typed.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			srv, ln := demoServer(t, extra("captain")...)
+			browse(t, srv, ln, visit{path: "/captain", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("captain-newtask-%d-%s.png", w, th.name)),
+				drive: newTaskShotDriver})
+		}
+	}
 }
+
+// newTaskShotDriver opens the New task tile and types a task once the
+// form is on.
+const newTaskShotDriver = `
+await document.fonts.ready;
+var tile = document.getElementById("newtask");
+tile.open = true;
+await until(function () { return !tile.querySelector("textarea").disabled; }, 5000);
+tile.querySelector("textarea").value = "When the dashboard or chat answered a question, say which on the card's history line.";
+await wait(500);
+done({ h: document.documentElement.scrollHeight });
+`
 
 // actShotDriver opens the worker question's card and the failed lane's,
 // and the failed lane's discard step, once the buttons are on.

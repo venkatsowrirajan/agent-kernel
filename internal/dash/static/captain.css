@@ -13,7 +13,30 @@ main.cap h2.eyebrow, .recent > summary {
   font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
 }
 main.cap h2.eyebrow.red { color: var(--red-ink); }
-.queue + .queue { margin-top: 32px; }
+.queue + .queue, .top2 + .queue { margin-top: 32px; }
+
+/* New task: a square tile beside Needs you on a wide screen, a full-width
+   bar above it on a phone. Open, it spans the row and shows the form. */
+.top2 { display: grid; gap: 20px; }
+@media (min-width: 861px) { .top2:has(.newtask) { grid-template-columns: 160px minmax(0, 1fr); align-items: start; } }
+.newtask > summary { list-style: none; cursor: pointer; display: grid; place-items: center; align-content: center; gap: 10px;
+  aspect-ratio: 1; border-radius: 18px; background: var(--violet-bg); color: var(--violet-ink); font-size: 18px; }
+.newtask > summary::-webkit-details-marker { display: none; }
+.newtask .plus { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); }
+.newtask .plus .i { width: 28px; height: 28px; stroke-width: 2.5; }
+.newtask[open], .newtask[open] + .queue { grid-column: 1 / -1; }
+.newtask[open] > summary { aspect-ratio: auto; grid-auto-flow: column; justify-content: start; padding: 12px 18px; border-radius: 18px 18px 0 0; }
+.newtask .form { background: var(--surface); border-radius: 0 0 18px 18px; padding: 18px; }
+.newtask .form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.newtask .two { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+.newtask select, .newtask textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 10px; min-height: 44px; padding: 8px 10px; width: 100%; }
+.newtask textarea { min-height: 96px; resize: vertical; }
+@media (max-width: 860px) {
+  .newtask > summary { aspect-ratio: auto; grid-auto-flow: column; justify-content: start; padding: 14px 18px; min-height: 72px; }
+  .newtask .plus { width: 44px; height: 44px; }
+}
+@media (max-width: 400px) { .newtask .two { grid-template-columns: 1fr; } }
 .deckhead { display: flex; align-items: baseline; gap: 12px; margin: 0 0 10px; }
 .pos { font-size: 13px; color: var(--muted); }
 .pos b { color: var(--ink); }

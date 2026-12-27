@@ -32,8 +32,9 @@ import (
 // running one, and -foreground serves in this process, for debugging.
 //
 // The serving dash never takes the leader lock or ticks. It writes ak.db
-// only for a Memory tab action, in one transaction per action, and to queue
-// a lane action through supervisor.SendDash.
+// only for a Memory tab action, in one transaction per action, to queue
+// a lane action through supervisor.SendDash, and to queue a new task
+// through captain.Service.SubmitDash.
 func dashCmd(args []string) error {
 	if os.Getenv("AK_TOKEN") != "" {
 		return errors.New("ak dash is the user's own view of the kernel, and this is a worker run (AK_TOKEN is set). " +
@@ -192,6 +193,9 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		Send: func(now int64, kind, laneID, nonce string, c supervisor.Command) (int64, bool, error) {
 			return dashSend(supervisor.DBPath(h), now, kind, laneID, nonce, c)
 		},
+		Submit: func(nonce string, c supervisor.Command) (string, int64, error) {
+			return dashSubmit(h, nonce, c)
+		},
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -328,6 +332,19 @@ func dashSend(path string, now int64, kind, laneID, nonce string, c supervisor.C
 	}
 	defer s.Close()
 	return supervisor.SendDash(s, now, kind, laneID, nonce, c)
+}
+
+// dashSubmit queues a new lane from the page through
+// captain.Service.SubmitDash, so it runs submit_task's checks, on a write
+// handle opened as dashWrite opens one.
+func dashSubmit(h, nonce string, c supervisor.Command) (string, int64, error) {
+	s, err := openDashWrite(supervisor.DBPath(h))
+	if err != nil {
+		return "", 0, err
+	}
+	defer s.Close()
+	svc := &captain.Service{S: s, Home: h, Setup: &captain.Setup{Home: h, GH: envOr("AK_GH", "gh")}}
+	return svc.SubmitDash(nonce, c)
 }
 
 func openDashWrite(path string) (*store.Store, error) {
