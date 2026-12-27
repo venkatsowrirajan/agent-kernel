@@ -627,9 +627,7 @@ func Serve(ctx context.Context, c *Service, version string) error {
 		c.Captain = &cs
 	}
 	if err := c.BindAtStart(c.Want); err != nil {
-		c.touchMu.Lock()
-		c.binding.Refused = "the binding couldn't be read or written: " + err.Error()
-		c.touchMu.Unlock()
+		c.setRefused("the binding couldn't be read or written: " + err.Error())
 	}
 	srv := NewServer(c, version)
 	go pushLogs(ctx, srv, c, 5*time.Second)

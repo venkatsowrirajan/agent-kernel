@@ -147,24 +147,25 @@ func (c *Service) BindAtStart(want Want) error {
 		return err
 	}
 	if w == nil {
-		c.binding.Refused = refused
-		row, err := store.GetCaptainSession(c.S.DB, *c.Captain)
-		if err != nil || row == nil || row.WorkspaceID == 0 {
-			return err
-		}
 		// An explicit default unbinds a resumed session that was bound.
-		_, err = c.bind(nil, "")
-		c.binding.Refused = refused
+		row, err := store.GetCaptainSession(c.S.DB, *c.Captain)
+		if err == nil && row != nil && row.WorkspaceID != 0 {
+			_, err = c.bind(nil, "")
+		}
+		c.setRefused(refused)
 		return err
 	}
-	refused, err = c.bind(w, from)
-	if err != nil {
-		return err
+	held, err := c.bind(w, from)
+	if held != "" {
+		c.setRefused(from + " asked for workspace " + w.Name + ", but " + held)
 	}
-	if refused != "" {
-		c.binding.Refused = from + " asked for workspace " + w.Name + ", but " + refused
-	}
-	return nil
+	return err
+}
+
+func (c *Service) setRefused(why string) {
+	c.touchMu.Lock()
+	defer c.touchMu.Unlock()
+	c.binding.Refused = why
 }
 
 // Bound is the session's binding.
