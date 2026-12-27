@@ -212,17 +212,11 @@ func limits(limit int, own uint64) (int, uint64) {
 	return min(limit, fitCap(int(own))), own
 }
 
-// fitCap is the largest cap whose Hard fits under limit, leaving less room
-// only when limit is too low to leave hardRoom.
-func fitCap(limit int) int {
-	switch {
-	case limit >= 2*hardRoom:
-		return limit / 2
-	case limit > hardRoom:
-		return limit - hardRoom
-	}
-	return max(limit/2, 1)
-}
+// fitCap is the cap for a hard limit too low for the cap asked for: half
+// the limit, the largest whose Hard fits under it once the limit is
+// 2*hardRoom or more. Below that the room is less than hardRoom, but the
+// cap never drops as the limit rises.
+func fitCap(limit int) int { return max(limit/2, 1) }
 
 // Watch watches the run's task count until done closes, and reports true as
 // soon as the count reaches the cap. Scanning /proc for the run's tasks is

@@ -20,9 +20,26 @@ func TestLimits(t *testing.T) {
 		{600, 1000, 500, 1000},
 		{4096, 3000, 1500, 3000},
 		{100000, 150000, 75000, 150000},
+		{4096, 1024, 512, 1024},
+		{4096, 1025, 512, 1025},
+		{4096, 1500, 750, 1500},
+		{4096, 2048, 1024, 2048},
+		{100, 1025, 100, 1025},
 	} {
 		if cp, hard := limits(c.limit, c.own); cp != c.cap || hard != c.hard {
 			t.Errorf("limits(%d, %d) = %d, %d, want %d, %d", c.limit, c.own, cp, hard, c.cap, c.hard)
 		}
+	}
+}
+
+// A higher hard limit never gives a run a lower cap.
+func TestLimitsMonotonic(t *testing.T) {
+	prev := 0
+	for own := uint64(1); own <= 3*hardRoom; own++ {
+		cp, _ := limits(4096, own)
+		if cp < prev || cp < 1 || Hard(cp) > int(own) && own >= 2*hardRoom {
+			t.Fatalf("limits(4096, %d) = %d, after %d", own, cp, prev)
+		}
+		prev = cp
 	}
 }
