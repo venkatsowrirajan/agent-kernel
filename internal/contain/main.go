@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 )
 
 // ReasonFile is the file in a run dir that ak contain writes the cap to
@@ -81,23 +80,13 @@ func Main(args []string, stderr io.Writer) int {
 			cmd.Process.Signal(s)
 		}
 	}()
-	done, hit := make(chan struct{}), make(chan bool, 1)
-	go func() {
-		h := box.Watch(done)
-		if h {
-			if *reason != "" {
-				os.WriteFile(*reason, []byte(fmt.Sprintf("%d\n", *limit)), 0o600)
-			}
-			fmt.Fprintf(stderr, "\nak contain: %s\n", CapMessage(*limit))
-			cmd.Process.Kill()
-			box.Sweep(10 * time.Second)
+	capHit, werr := box.Wait(func() {
+		if *reason != "" {
+			os.WriteFile(*reason, []byte(fmt.Sprintf("%d\n", *limit)), 0o600)
 		}
-		hit <- h
-	}()
-	werr := cmd.Wait()
-	close(done)
-	capHit := <-hit
-	box.Sweep(10 * time.Second)
+		fmt.Fprintf(stderr, "\nak contain: %s\n", CapMessage(*limit))
+		cmd.Process.Kill()
+	})
 	var ee *exec.ExitError
 	switch {
 	case capHit:

@@ -98,7 +98,6 @@ func Wrap(cmd *exec.Cmd, limit int) (*Box, error) {
 // Release sets the cap on the started command and lets it run. On an error
 // the command is killed and Close should still be called.
 func (b *Box) Release() error {
-	b.cmd.ExtraFiles[len(b.cmd.ExtraFiles)-1].Close()
 	pid := b.cmd.Process.Pid
 	hard := uint64(Hard(b.Cap))
 	lim := syscall.Rlimit{Cur: hard, Max: hard}
@@ -120,8 +119,35 @@ func (b *Box) Release() error {
 	return err
 }
 
-// Close drops the barrier's write end. A command still held exits 125.
-func (b *Box) Close() { b.w.Close() }
+// Close drops both ends of the barrier. A command still held exits 125.
+func (b *Box) Close() {
+	b.w.Close()
+	b.cmd.ExtraFiles[len(b.cmd.ExtraFiles)-1].Close()
+}
+
+// Wait waits for the released command while watching its cap. At the cap
+// it calls onCap, which should end the command, then sweeps. Once the
+// command exits it sweeps again, so nothing it started outlives it, and
+// reports whether it hit the cap along with Wait's error.
+func (b *Box) Wait(onCap func()) (capHit bool, err error) {
+	done, hit := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		h := b.Watch(done)
+		if h {
+			onCap()
+			b.Sweep(sweepTimeout)
+		}
+		hit <- h
+	}()
+	err = b.cmd.Wait()
+	close(done)
+	capHit = <-hit
+	b.Sweep(sweepTimeout)
+	return capHit, err
+}
+
+// sweepTimeout bounds how long a sweep of a run's namespace keeps killing.
+const sweepTimeout = 10 * time.Second
 
 // Tasks counts the run's tasks now.
 func (b *Box) Tasks() int { return proc.Tasks(b.NS) }

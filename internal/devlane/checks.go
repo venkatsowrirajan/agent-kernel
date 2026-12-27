@@ -736,25 +736,10 @@ func runContained(cmd *exec.Cmd, limit int, started func(pg int)) (capHit bool, 
 		cmd.Wait()
 		return false, fmt.Errorf("%w: %w", errNotStarted, err)
 	}
-	done, hit := make(chan struct{}), make(chan bool, 1)
-	go func() {
-		h := box.Watch(done)
-		if h {
-			syscall.Kill(-pg, syscall.SIGKILL)
-			box.Sweep(sweepTimeout)
-		}
-		hit <- h
-	}()
-	err = cmd.Wait()
+	capHit, err = box.Wait(func() { syscall.Kill(-pg, syscall.SIGKILL) })
 	syscall.Kill(-pg, syscall.SIGKILL)
-	close(done)
-	capHit = <-hit
-	box.Sweep(sweepTimeout)
 	return capHit, err
 }
-
-// sweepTimeout bounds how long a sweep of a check's namespace keeps killing.
-const sweepTimeout = 10 * time.Second
 
 // missingProgram is the program c starts with if it is a bare name the shell
 // cannot find, else "". A path is the repo's, so a missing one may be the worker's
