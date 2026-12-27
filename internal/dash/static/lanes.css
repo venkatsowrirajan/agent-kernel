@@ -11,18 +11,11 @@ main ul { padding: 0; list-style: none; }
 .head .aside { margin-left: auto; min-width: 0; max-width: 100%; }
 
 /* The filters open from one button that names them. Each filter is a link
-   with aria-current, since it loads a filtered page. */
+   with aria-current, since it loads a filtered page.
 .filters > summary { list-style: none; cursor: pointer; }
 .filters > summary::-webkit-details-marker { display: none; }
-.fl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
-.fl .small { min-width: 48px; }
-.chip {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px;
-  color: var(--muted); font-weight: 600; overflow-wrap: anywhere;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
-}
-.chip[aria-current] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }
-.chip:hover { text-decoration: none; background: var(--hover); }
+   Their rows and chips are dash.css's .fl, shared with the workspace
+   filter. */
 
 /* Buttons and button-like links. */
 a.btn, summary.btn {
@@ -174,7 +167,7 @@ details[open] > summary .s { white-space: normal; }
   .card > .act { justify-content: flex-end; padding-left: 0; }
   .body { padding-left: 0; padding-right: 0; }
   .kv a { display: inline-flex; align-items: center; min-height: 44px; }
-  a.btn, summary.btn, .chip { min-height: 44px; }
+  a.btn, summary.btn { min-height: 44px; }
   .head .aside { margin-left: 0; }
   .rows li { grid-template-columns: minmax(0, 1fr); }
   .rows .small { grid-column: 1; }

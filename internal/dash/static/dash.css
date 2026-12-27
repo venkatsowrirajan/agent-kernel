@@ -218,6 +218,25 @@ main.wide + footer { max-width: 1440px; }
 .captain span:last-child { writing-mode: vertical-rl; letter-spacing: 0.04em; }
 body.has-rail { padding-right: 64px; }
 
+/* A row of filter chips, each a link with aria-current, since it loads a
+   filtered page: the Lanes filters, and the workspace filter on Lanes and
+   Decisions. */
+.fl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
+.fl .small { min-width: 48px; }
+.fl .chip {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px;
+  color: var(--muted); font-weight: 600; overflow-wrap: anywhere;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+}
+.fl .chip[aria-current] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }
+.fl .chip:hover { text-decoration: none; background: var(--hover); }
+/* The pill that names a card's workspace, once a named one exists. */
+.ws {
+  display: inline-block; margin-right: 8px; padding: 0 7px;
+  border: 1px solid var(--line); border-radius: 999px; line-height: 18px;
+  font: 600 12px var(--mono); color: var(--muted);
+}
+
 /* A notice: why the page can't show fresh state, or what an action did. */
 .notice { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--amber-bg); color: var(--amber-ink); font-size: 14px; }
 
@@ -226,6 +245,7 @@ body.has-rail { padding-right: 64px; }
   .top { flex-wrap: wrap; padding: 0 8px 0 16px; }
   .tabs { order: 3; width: calc(100% + 24px); margin: 0 -8px 0 -16px; padding: 0 4px; gap: 0; border-top: 1px solid var(--line); justify-content: space-between; }
   .tabs a { min-height: 44px; padding: 0 6px; }
+  .fl .chip { min-height: 44px; }
   .count { min-width: 18px; padding: 0 5px; }
   .live { margin-left: auto; }
   .panel { left: auto; right: 0; width: min(300px, calc(100vw - 24px)); }

@@ -39,7 +39,7 @@
 {{- /* the unsandboxed fact, one tap away on every page (VISION.md:63) */}}
 <li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>
 </ul></details>
-<nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
+<nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}{{with $.Workspace}}?workspace={{.}}{{end}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
 {{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if or .Blocking .Rest}} {{end}}{{if .Blocking}}<span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}}<span class="count calm">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
 <span class="sr" role="status" id="announce"></span>
 </header>
@@ -61,5 +61,11 @@
 {{/* foot is a tab's footer and the captain placeholder, which does nothing yet. */}}
 {{define "foot"}}{{template "footer"}}
 <aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>{{end}}
+
+{{/* workspaces is the workspace filter: a chip per workspace and All, once
+a named workspace exists. Picking one drops the page's other filters. */}}
+{{define "workspaces"}}{{with .Snap}}{{with .WorkspaceNames}}<div class="fl" role="group" aria-labelledby="f-ws"><span class="small" id="f-ws">Workspace</span>
+<a class="chip" href="{{$.On}}"{{if not $.Workspace}} aria-current="true"{{end}}>All</a>
+{{- range .}}<a class="chip" href="{{$.On}}?workspace={{.}}"{{if eq . $.Workspace}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>{{end}}{{end}}{{end}}
 
 {{define "quote"}}{{if .Kernel}}<p class="lead">{{.Kernel}}</p>{{end}}{{if .Quote}}<blockquote class="untrusted" data-who="{{who .Who}}">{{vis .Quote}}</blockquote>{{end}}{{end}}

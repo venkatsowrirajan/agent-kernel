@@ -19,6 +19,9 @@ button.ghost {
 }
 button.ghost:hover { background: var(--hover); color: var(--ink); }
 
+/* The workspace filter, between the title and the group pills. */
+main.deck > .fl { margin: -6px 0 22px; }
+
 /* A pill per group under the title, each a jump link to its section. */
 .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; }
 .pill {
