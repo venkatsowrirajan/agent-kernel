@@ -76,7 +76,7 @@ func TestRekey(t *testing.T) {
 	if err != nil || key != current {
 		t.Fatalf("old lane key = %q, %v", key, err)
 	}
-	set, err := Load(s.DB, key)
+	set, err := Load(s.DB, key, 0)
 	if err != nil || len(set.Approved) != 1 || set.Approved[0].ID != b.ID {
 		t.Fatalf("old lane notes = %+v, %v", set, err)
 	}
@@ -153,7 +153,7 @@ func TestRekeyAliasesCountOnce(t *testing.T) {
 	if err := s.Tx(func(tx *sql.Tx) error { return Rekey(tx, a.Repo, b.Repo, "42") }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Reinforce(s.DB, 30, []int64{a.ID, b.ID}, b.Repo); err != nil {
+	if _, err := Reinforce(s.DB, 30, []int64{a.ID, b.ID}, b.Repo, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := get(t, s, b.ID); got.Reinforced != 1 {
@@ -196,7 +196,7 @@ func TestRekeySeparatesReusedAliasNames(t *testing.T) {
 		if err != nil || key != wantKey {
 			t.Fatalf("%s key = %q, %v", owner, key, err)
 		}
-		set, err := Load(s.DB, key)
+		set, err := Load(s.DB, key, 0)
 		if err != nil || len(set.Approved) != 1 || set.Approved[0].ID != wantID {
 			t.Fatalf("%s lost notes: %+v, %v", owner, set, err)
 		}

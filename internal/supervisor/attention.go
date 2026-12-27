@@ -201,7 +201,12 @@ func memoryItems(q store.Q, now int64) ([]AttentionItem, error) {
 	var items []AttentionItem
 	for i := range over {
 		o := &over[i]
-		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s:%d", AttnMemory, o.Scope, o.Repo, o.Size),
+		scope := o.Repo
+		if o.Scope == memory.Workspace {
+			// A workspace's notes have no repo: its id tells two apart.
+			scope = fmt.Sprint(o.WorkspaceID)
+		}
+		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s:%d", AttnMemory, o.Scope, scope, o.Size),
 			Kind: AttnMemory, Memory: o})
 	}
 	return items, nil

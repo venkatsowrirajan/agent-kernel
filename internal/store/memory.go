@@ -25,15 +25,18 @@ type Memory struct {
 	ArchivedAt    int64
 	ArchiveReason string
 	ReplacedBy    int64
+	// WorkspaceID is a workspace note's workspace, and 0 for user and repo
+	// notes.
+	WorkspaceID int64
 }
 
 const memoryCols = `id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects, created_at,
-	reinforced_at, reinforced, archived_at, archive_reason, replaced_by`
+	reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id`
 
 func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 	var m Memory
 	err := sc.Scan(&m.ID, &m.Scope, &m.Repo, &m.Text, &m.Norm, &m.Tier, &m.Until, &m.Status, &m.Source, &m.LaneID,
-		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy)
+		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy, &m.WorkspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -44,12 +47,12 @@ func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 func InsertMemory(q Q, m *Memory) error {
 	// SQLite must not reuse a deduplicated id that an old brief still names.
 	return q.QueryRow(`INSERT INTO memory (id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects,
-		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by)
+		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id)
 		VALUES (MAX(COALESCE((SELECT MAX(id) FROM memory), 0),
 			COALESCE((SELECT MAX(old_id) FROM memory_note_aliases), 0)) + 1,
-			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
 		m.Scope, m.Repo, m.Text, m.Norm, m.Tier, m.Until, m.Status, m.Source, m.LaneID, m.Corrects, m.CreatedAt,
-		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy).Scan(&m.ID)
+		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID).Scan(&m.ID)
 }
 
 // SaveMemory writes every mutable column. A note's text never changes, beyond
@@ -101,10 +104,12 @@ func MemoryRepo(q Q, key string) (string, error) {
 // MemoryFilter selects notes; empty fields match everything. Scope "user"
 // ignores Repo.
 type MemoryFilter struct {
-	Scope    string
-	Repo     string
-	LaneID   string
-	Statuses []string
+	Scope  string
+	Repo   string
+	LaneID string
+	// WorkspaceID, when not 0, selects that workspace's notes.
+	WorkspaceID int64
+	Statuses    []string
 }
 
 // ListMemory returns the notes f selects, oldest first.
@@ -123,6 +128,9 @@ func ListMemory(q Q, f MemoryFilter) ([]Memory, error) {
 	}
 	if f.LaneID != "" {
 		where, args = append(where, "lane_id = ?"), append(args, f.LaneID)
+	}
+	if f.WorkspaceID != 0 {
+		where, args = append(where, "workspace_id = ?"), append(args, f.WorkspaceID)
 	}
 	if len(f.Statuses) > 0 {
 		where = append(where, "status IN (?"+strings.Repeat(",?", len(f.Statuses)-1)+")")

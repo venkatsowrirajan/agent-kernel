@@ -3,7 +3,6 @@ package memory
 import (
 	"fmt"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -20,11 +19,15 @@ type Budgets struct {
 	User       int
 	Repo       int
 	Unreviewed int
+	// Workspace and WorkspaceUnreviewed are a workspace's, which nothing
+	// sets but these defaults.
+	Workspace           int
+	WorkspaceUnreviewed int
 }
 
-// DefaultBudgets apply when nothing sets a budget. The user's and repo's
-// are both in every brief, so their maximums bound MaxSection.
-var DefaultBudgets = Budgets{User: 6000, Repo: 12000, Unreviewed: 4000}
+// DefaultBudgets apply when nothing sets a budget. The user's, workspace's
+// and repo's are all in a brief, so their maximums bound MaxSection.
+var DefaultBudgets = Budgets{User: 6000, Repo: 12000, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}
 
 // MinBudget and the maximums bound a budget set in the environment or a
 // repo's settings. MinBudget is MaxText: one note's text.
@@ -75,6 +78,10 @@ func (b Budgets) Of(scope, status string) int {
 	switch {
 	case scope == User:
 		return b.User
+	case scope == Workspace && status == Unreviewed:
+		return b.WorkspaceUnreviewed
+	case scope == Workspace:
+		return b.Workspace
 	case status == Unreviewed:
 		return b.Unreviewed
 	}
@@ -125,18 +132,22 @@ func BudgetsFor(q store.Q, repo string) (Budgets, error) {
 }
 
 // budgetOf is the budget of a scope's notes in status.
-func budgetOf(q store.Q, scope, repo, status string) (int, error) {
-	if scope == User {
+func budgetOf(q store.Q, k key, status string) (int, error) {
+	repo := k.repo
+	if k.scope != Repo {
 		repo = ""
 	}
 	b, err := BudgetsFor(q, repo)
-	return b.Of(scope, status), err
+	return b.Of(k.scope, status), err
 }
 
 // Overage is a scope whose confirmed notes are over its budget. The kernel
 // keeps them all and asks the captain to propose merges.
 type Overage struct {
-	Scope, Repo  string
+	Scope, Repo string
+	// WorkspaceID and Workspace (its name) are set for a workspace's notes.
+	WorkspaceID  int64
+	Workspace    string
 	Size, Budget int
 	// IDs are the scope's live confirmed notes, in Order.
 	IDs []int64
@@ -146,13 +157,18 @@ type Overage struct {
 func (o Overage) Over() int { return o.Size - o.Budget }
 
 // Name is the scope as the user knows it.
-func (o Overage) Name() string { return scopeName(o.Scope, o.Repo) }
+func (o Overage) Name() string {
+	if o.Scope == Workspace {
+		return "memory for workspace " + o.Workspace
+	}
+	return scopeName(o.Scope, o.Repo)
+}
 
 // overage measures a scope's confirmed notes against its budget, or nil
 // when they fit. Notes whose time is up don't count: the next Curate
 // archives them.
-func overage(q store.Q, now int64, scope, repo string) (*Overage, error) {
-	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: scope, Repo: repo, Statuses: []string{Active}})
+func overage(q store.Q, now int64, k key) (*Overage, error) {
+	ms, err := store.ListMemory(q, k.filter(Active))
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +179,7 @@ func overage(q store.Q, now int64, scope, repo string) (*Overage, error) {
 			keep = append(keep, ms[i])
 		}
 	}
-	budget, err := budgetOf(q, scope, repo, Active)
+	budget, err := budgetOf(q, k, Active)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +188,14 @@ func overage(q store.Q, now int64, scope, repo string) (*Overage, error) {
 		return nil, nil
 	}
 	Order(keep)
-	o := &Overage{Scope: scope, Repo: repo, Size: n, Budget: budget}
+	o := &Overage{Scope: k.scope, Repo: k.repo, WorkspaceID: k.ws, Size: n, Budget: budget}
+	if k.scope == Workspace {
+		w, err := store.GetWorkspace(q, k.ws)
+		if err != nil {
+			return nil, err
+		}
+		o.Workspace = w.Name
+	}
 	for _, m := range keep {
 		o.IDs = append(o.IDs, m.ID)
 	}
@@ -180,36 +203,27 @@ func overage(q store.Q, now int64, scope, repo string) (*Overage, error) {
 }
 
 // Overages lists every scope whose confirmed notes are over its budget, the
-// user's first, then repos by key. It only reads.
+// user's first, then workspaces by id, then repos by key. It only reads.
 func Overages(q store.Q, now int64) ([]Overage, error) {
 	ms, err := store.ListMemory(q, store.MemoryFilter{Statuses: []string{Active}})
 	if err != nil {
 		return nil, err
 	}
-	user, repos := false, map[string]bool{}
-	var keys []string
-	for _, m := range ms {
-		switch {
-		case m.Scope == User:
+	user, scopes := false, map[key]bool{}
+	for i := range ms {
+		if ms[i].Scope == User {
 			user = true
-		case !repos[m.Repo]:
-			repos[m.Repo] = true
-			keys = append(keys, m.Repo)
+		} else {
+			scopes[keyOf(&ms[i])] = true
 		}
+	}
+	keys := sortedKeys(scopes)
+	if user {
+		keys = append([]key{{scope: User}}, keys...)
 	}
 	var out []Overage
-	if user {
-		o, err := overage(q, now, User, "")
-		if err != nil {
-			return nil, err
-		}
-		if o != nil {
-			out = append(out, *o)
-		}
-	}
-	sort.Strings(keys)
 	for _, k := range keys {
-		o, err := overage(q, now, Repo, k)
+		o, err := overage(q, now, k)
 		if err != nil {
 			return nil, err
 		}

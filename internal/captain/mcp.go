@@ -255,17 +255,20 @@ type RulingArg struct {
 }
 
 type MemoryListArg struct {
-	Repo     string `json:"repo,omitempty" jsonschema:"a local checkout's path, or a repo key list_memory shows: list that repo's notes in full. Omit for the user's notes and a line per repo"`
-	Archived bool   `json:"archived,omitempty" jsonschema:"also list archived notes, newest first, with why each was archived"`
+	Repo      string `json:"repo,omitempty" jsonschema:"a local checkout's path, or a repo key list_memory shows: list that repo's notes in full. Omit for the user's notes and a line per workspace and repo"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"a workspace from list_workspaces, not default: list its notes in full"`
+	Archived  bool   `json:"archived,omitempty" jsonschema:"also list archived notes, newest first, with why each was archived"`
 }
 
 const tierDoc = "pinned never ages (the default for user notes); aging is archived after 90 days no worker or user confirms it (the default for repo notes); perishable is for a fact that stops holding at a known point, named in until, and is archived 7 days after it was saved, confirmed or used, whichever is latest; the kernel doesn't check until"
 
 type MemoryAddArg struct {
-	Text  string `json:"text" jsonschema:"the note: one fact or rule, in a sentence or two, worded for a reader who knows nothing of this conversation"`
-	Repo  string `json:"repo,omitempty" jsonschema:"for a note about one repo: its local checkout's path or its key from list_memory. Omit for a note about the user, which applies to every repo"`
-	Tier  string `json:"tier,omitempty" jsonschema:"pinned, aging or perishable; see add_memory"`
-	Until string `json:"until,omitempty" jsonschema:"for a perishable note: when it stops holding, such as 'PR 42 merges'. A label: the kernel doesn't check it, and archives the note 7 days after it was saved, confirmed or used"`
+	Text string `json:"text" jsonschema:"the note: one fact or rule, in a sentence or two, worded for a reader who knows nothing of this conversation"`
+	Repo string `json:"repo,omitempty" jsonschema:"for a note about one repo: its local checkout's path or its key from list_memory. Omit for a note about the user, which applies to every repo"`
+	// Workspace is a named workspace, for a note about all its work.
+	Workspace string `json:"workspace,omitempty" jsonschema:"for a note about every repo in one workspace, such as an account or a team rule: its name from list_workspaces, not default. Not with repo"`
+	Tier      string `json:"tier,omitempty" jsonschema:"pinned, aging or perishable; see add_memory"`
+	Until     string `json:"until,omitempty" jsonschema:"for a perishable note: when it stops holding, such as 'PR 42 merges'. A label: the kernel doesn't check it, and archives the note 7 days after it was saved, confirmed or used"`
 }
 
 type MemoryForgetArg struct {
@@ -572,14 +575,14 @@ func NewServer(c *Service, version string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_memory", Annotations: readOnly,
-		Description: "List the notes agent-kernel keeps between tasks: the user's (every worker gets them, and you should follow them too) and, with repo, that repo's, including unreviewed notes workers saved. Each note has an id the other memory tools take. Notes that aged out are shown as archived, as a worker's launch would leave them; listing changes nothing."},
+		Description: "List the notes agent-kernel keeps between tasks: the user's (every worker gets them, and you should follow them too), with workspace that workspace's, and, with repo, that repo's, including unreviewed notes workers saved. Each note has an id the other memory tools take. Notes that aged out are shown as archived, as a worker's launch would leave them; listing changes nothing."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryListArg) (*mcp.CallToolResult, any, error) {
-			return text(c.ListMemory(in.Repo, in.Archived))
+			return text(c.ListMemory(in.Repo, in.Workspace, in.Archived))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "add_memory", Annotations: change,
-		Description: "Save a note for later tasks, at the user's word: when they ask you to remember something, or state a preference or rule that should outlast this task. Without repo it is a user note: every worker on any repo gets it, and you follow it too. With repo it is about that repo: how to build or test it, a gotcha, a convention, a decision. Text that matches a note already kept confirms that note instead. Tiers: " + tierDoc + ". Each scope has a size budget. Over it, nothing the user wrote or confirmed is archived: the note is kept, the result says by how much the scope is over and lists its ids, and a memory_budget attention item stays open until you merge notes back within it (revise_memory, once the user approves). Never save a secret."},
+		Description: "Save a note for later tasks, at the user's word: when they ask you to remember something, or state a preference or rule that should outlast this task. Without repo or workspace it is a user note: every worker on any repo gets it, and you follow it too. With workspace it is about every repo in that workspace, and only that workspace's workers get it. With repo it is about that repo: how to build or test it, a gotcha, a convention, a decision. Text that matches a note already kept confirms that note instead. Tiers: " + tierDoc + ". Each scope has a size budget. Over it, nothing the user wrote or confirmed is archived: the note is kept, the result says by how much the scope is over and lists its ids, and a memory_budget attention item stays open until you merge notes back within it (revise_memory, once the user approves). Never save a secret."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryAddArg) (*mcp.CallToolResult, any, error) {
-			return text(c.AddMemory(in.Repo, in.Text, in.Tier, in.Until))
+			return text(c.AddMemory(in.Repo, in.Workspace, in.Text, in.Tier, in.Until))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "confirm_memory", Annotations: change,
 		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes the repo's (unconfirmed ones are archived after 14 days, 7 for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned. Confirming never archives a note for the scope's budget: over it, the result says by how much and lists the ids, and a memory_budget attention item stays open until notes are merged back within it."},

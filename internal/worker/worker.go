@@ -286,9 +286,13 @@ func Hook(s *store.Store, now int64, token, kind, harnessEvent, detail string) e
 // Remember is the event a worker makes to propose a memory note.
 const Remember = "remember"
 
-// Learning is a note a worker proposes for its repo's memory.
+// Learning is a note a worker proposes for its repo's or its workspace's
+// memory.
 type Learning struct {
-	Note     string `json:"note"`
+	Note string `json:"note"`
+	// Scope is memory.Repo (the default, "") or memory.Workspace: a fact
+	// about every repo in the lane's workspace. default has no workspace notes.
+	Scope    string `json:"scope,omitempty"`
 	Until    string `json:"until,omitempty"`    // a label for when it stops holding; makes the note perishable
 	Corrects int64  `json:"corrects,omitempty"` // a note this one says is wrong
 }
@@ -305,6 +309,12 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 		return 0, err
 	}
 	n.Note = text
+	if n.Scope == memory.Repo {
+		n.Scope = ""
+	}
+	if n.Scope != "" && n.Scope != memory.Workspace {
+		return 0, fmt.Errorf("scope must be repo or workspace, not %q", n.Scope)
+	}
 	if n.Corrects < 0 {
 		return 0, errors.New("corrects must be a note id")
 	}
@@ -331,26 +341,37 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 	case lane.KindJudge:
 		return 0, errors.New("you are judging, and a judge saves no notes")
 	}
-	// Without a key the supervisor refuses the note anyway.
-	key, keyErr := memory.LaneKey(s.DB, l)
+	note := memory.Note{Scope: memory.Repo, Text: text, Until: n.Until, Source: memory.FromWorker, LaneID: l.ID,
+		Corrects: n.Corrects}
 	budgets := memory.EnvBudgets()
-	if keyErr == nil {
-		if budgets, err = memory.BudgetsFor(s.DB, key); err != nil {
+	var keyErr error
+	if n.Scope == memory.Workspace {
+		if l.WorkspaceID == 0 {
+			return 0, errors.New("this lane runs in the default workspace, which has no workspace notes. Save the " +
+				"fact as a repo note, or say in your report that it holds beyond this repo")
+		}
+		note.Scope, note.WorkspaceID = memory.Workspace, l.WorkspaceID
+	} else if note.Repo, keyErr = memory.LaneKey(s.DB, l); keyErr == nil {
+		// Without a key the supervisor refuses the note anyway.
+		if budgets, err = memory.BudgetsFor(s.DB, note.Repo); err != nil {
 			return 0, err
 		}
 	}
 	// The supervisor checks again when it saves the note; this tells the
 	// worker now. The repo key only names the budget in the refusal.
-	if err := memory.CheckSize(memory.Note{Scope: memory.Repo, Repo: "this repo", Text: text, Until: n.Until, Source: memory.FromWorker,
-		LaneID: l.ID, Corrects: n.Corrects}, budgets.Unreviewed); err != nil {
+	sized := note
+	if sized.Scope == memory.Repo {
+		sized.Repo = "this repo"
+	}
+	if err := memory.CheckSize(sized, budgets.Of(note.Scope, memory.Unreviewed)); err != nil {
 		return 0, err
 	}
 	if keyErr == nil {
-		if err := memory.Dropped(s.DB, key, text); err != nil {
+		if err := memory.Dropped(s.DB, note); err != nil {
 			return 0, err
 		}
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s", memory.Normalize(text), n.Corrects, n.Until))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s", memory.Normalize(text), n.Corrects, n.Until, n.Scope))
 	id, _, err := store.InsertEvent(s.DB, now, store.NewEvent{Source: "worker", Type: "worker." + Remember,
 		LaneID: r.LaneID, RunID: r.ID, Token: token,
 		DedupKey: fmt.Sprintf("worker:%d:remember:%x", r.ID, sum[:8]), Payload: n})

@@ -103,7 +103,7 @@ func (m *memRig) rows() []store.Memory {
 
 func briefShows(t *testing.T, q store.Q, now, id int64) bool {
 	t.Helper()
-	set, err := memory.Load(q, memRepo)
+	set, err := memory.Load(q, memRepo, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestMemoryStaleGuard(t *testing.T) {
 	}
 
 	m.clock = m.clock.Add(3600e9)
-	if done, err := memory.Reinforce(m.w.DB, m.now(), []int64{c.ID}, memRepo); err != nil || len(done) != 1 {
+	if done, err := memory.Reinforce(m.w.DB, m.now(), []int64{c.ID}, memRepo, 0); err != nil || len(done) != 1 {
 		t.Fatalf("reinforce: %v %v", done, err)
 	}
 	if code, body := m.act(VerbForget, c.ID, hashOf(t, page, c.ID), ""); code != http.StatusOK {
@@ -516,5 +516,29 @@ func TestMemoryHello(t *testing.T) {
 		if got := (&Notes{Groups: c.groups}).Hello(); got != c.want {
 			t.Errorf("Hello() = %q, want %q", got, c.want)
 		}
+	}
+}
+
+// A workspace's notes get a group of their own, named for the workspace.
+func TestNotesWorkspaceGroup(t *testing.T) {
+	s, err := store.Open(t.TempDir() + "/ak.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "Use the work account."}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := notesOf(s.DB, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace mai" || n.Groups[0].Budget != "76 of 4000 bytes" ||
+		n.Groups[0].Notes[0].Scope != "workspace mai" {
+		t.Fatalf("groups %+v", n.Groups)
 	}
 }
