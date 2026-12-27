@@ -369,10 +369,14 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 }
 
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
-// board gets a lane in each column.
+// board gets a lane in each column, and Admin a worker, an effect and a
+// notification of each kind.
 func extra(page string) []func(*fixture) {
-	if page == "lanes" {
+	switch page {
+	case "lanes":
 		return []func(*fixture){(*fixture).board}
+	case "admin":
+		return []func(*fixture){(*fixture).admin}
 	}
 	return nil
 }
@@ -387,12 +391,23 @@ var themes = []struct{ name, scheme, bg string }{
 var heights = map[int]int{1280: 900, 390: 844, 320: 640}
 
 // layoutDriver reports what TestPagesInBrowser checks: the background,
-// the fonts, sideways scroll with everything folded and then with every
-// <details> and card open, tap targets under 44 px, any theme control, and
-// the live dot's animation.
+// the fonts, the most text lines a folded card's face takes and how many
+// cards there are, sideways scroll with everything folded and then with
+// every <details> and card open, tap targets under 44 px, any theme
+// control, and the live dot's animation.
 const layoutDriver = `
 var out = {};
 await document.fonts.ready;
+function lines(el) {
+  return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+}
+var summaries = document.querySelectorAll("main article.card > details > summary");
+out.cards = summaries.length;
+out.faces = 0;
+summaries.forEach(function (s) {
+  var n = lines(s.querySelector(".t")) + lines(s.querySelector(".s"));
+  if (n > out.faces) { out.faces = n; out.worst = s.textContent.trim().slice(0, 80); }
+});
 out.width = innerWidth;
 out.bg = getComputedStyle(document.body).backgroundColor;
 out.fonts = {};
@@ -425,8 +440,9 @@ done(out);
 `
 
 // Every tab, at 1280, 390 and 320 px, light and dark: the theme's
-// background, both self-hosted fonts loaded, no sideways scroll folded or
-// open, 44 px tap targets on a phone, no theme control, a pulsing dot, and
+// background, both self-hosted fonts loaded, folded faces of at most three
+// lines at 1280, no sideways scroll folded or open, 44 px tap targets on a
+// phone, no theme control, a pulsing dot, and
 // nothing in Chrome's console (no CSP violation, no script error).
 func TestPagesInBrowser(t *testing.T) {
 	chrome(t)
@@ -457,6 +473,11 @@ func TestPagesInBrowser(t *testing.T) {
 					}
 					if got := fmt.Sprint(res["over"]); got != "[0 0]" {
 						t.Errorf("the page scrolls sideways by %s px (folded, open)", got)
+					}
+					// Every tab's demo has cards, and at 1280 px no folded
+					// face is more than three lines: the head two, the status one.
+					if f := res["faces"].(float64); res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3 {
+						t.Errorf("%v cards, and a folded face takes %v lines: %v", res["cards"], f, res["worst"])
 					}
 					if small := res["small"].([]any); w < 1280 && len(small) > 0 {
 						t.Errorf("tap targets under 44 px: %v", small)

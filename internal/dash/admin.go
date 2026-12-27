@@ -99,6 +99,21 @@ type Ago struct {
 
 func since(now, at int64) *Ago { return &Ago{at, span(now - at)} }
 
+// Line is a line of text with an age in it: Text, then the age, then After.
+// With no age, Text holds it all.
+type Line struct {
+	Text  string
+	Ago   *Ago
+	After string
+}
+
+// Face is what a folded Admin card shows: the tone of its icon tile and
+// chip, the icon, its head, the chip's words and one status line.
+type Face struct {
+	Tone, Icon, Head, Chip string
+	Status                 Line
+}
+
 // WorkerRow is one live run.
 type WorkerRow struct {
 	Lane, Title, Agent, Repo, Phase string
@@ -109,6 +124,8 @@ type WorkerRow struct {
 	Activity                        string // the kernel's words for the run's state
 	Note                            string // the worker's note on a declared wait, quoted
 	Owe                             Owe
+	Serves                          string // the lane a review or judge lane works for
+	Face
 }
 
 // FailedRow is a failed lane. Reason is its outcome reason split as the
@@ -118,6 +135,8 @@ type FailedRow struct {
 	Reason            Text
 	Label             string // whose words Reason.Quote holds
 	Ago               *Ago
+	Card              string // its Decisions card's anchor, "" for none
+	Face
 }
 
 // DeadRow is a dead event. Lead is the kernel's own words from its newest
@@ -131,6 +150,7 @@ type DeadRow struct {
 	Lead, Error     string
 	Card            string // its Decisions card's anchor
 	LaneKeepsMoving bool
+	Face
 }
 
 // EffectRow is one effects row. State is the kernel's words, Result says
@@ -145,6 +165,7 @@ type EffectRow struct {
 	Dead          int64  // the dead event a thread_reply shares its key with
 	Error         string // that event's error when no pr_reply_failed row says more, quoted
 	External      string // an id or URL the forge gave back, quoted
+	Face
 }
 
 // NoteRow is an attention item the notifier was handed.
@@ -153,8 +174,8 @@ type NoteRow struct{ Kind, Lane, Title string }
 // Admin is the Admin tab's model.
 type Admin struct {
 	Running    bool
-	Supervisor []SupFact
-	Degraded   bool
+	Supervisor []SupFact // the open card's facts, one row each
+	Sup        Face
 	Workers    []WorkerRow
 	BusyCount  int
 	Failed     []FailedRow
@@ -172,7 +193,14 @@ func (v View) Admin() *Admin {
 		return nil
 	}
 	a := &Admin{Running: v.Leader, Open: s.Admin.Open, Total: s.Admin.Total}
-	a.Supervisor, a.Degraded = supervisorFacts(s, v.Leader, v.Err)
+	a.Supervisor = supervisorFacts(s, v.Leader, v.Err)
+	a.Sup = supervisorFace(s, v.Leader, v.Err)
+	failedCard := map[string]string{} // a failed lane's id to its card's anchor
+	for _, it := range s.Items {
+		if it.Kind == supervisor.AttnFailed && it.Lane != nil {
+			failedCard[it.Lane.ID] = it.Key
+		}
+	}
 	titles := map[string]*supervisor.LaneView{}
 	for i := range s.Lanes {
 		l := &s.Lanes[i]
@@ -184,9 +212,7 @@ func (v View) Admin() *Admin {
 			}
 		}
 		if lane.State(l.State) == lane.Failed {
-			why := failedReason(l)
-			a.Failed = append(a.Failed, FailedRow{Lane: l.ID, Title: printable(l.Title), Repo: repoName(l.Repo),
-				Reason: why, Label: quoteLabel(why.Who), Ago: since(s.Now, l.UpdatedAt)})
+			a.Failed = append(a.Failed, failedRow(s, l, failedCard[l.ID]))
 		}
 	}
 	dead := map[string]*store.Event{} // a dead event's key, less ":approved", to it
@@ -222,19 +248,22 @@ func (v View) Admin() *Admin {
 				}
 			}
 		}
+		if r.Warn {
+			r.Tone = "amber"
+		}
+		r.Status = Line{r.State, r.Ago, r.After}
 		a.Outbox = append(a.Outbox, r)
 	}
 	return a
 }
 
-func supervisorFacts(s *Snapshot, up bool, readErr string) ([]SupFact, bool) {
+func supervisorFacts(s *Snapshot, up bool, readErr string) []SupFact {
 	running := SupFact{Name: "Running", Text: "yes"}
 	if !up {
 		running = SupFact{Name: "Running", Text: "no", Warn: true}
 	}
 	tick := SupFact{Name: "Last tick"}
 	hb := s.Heartbeat
-	degraded := !up
 	switch {
 	case hb == nil:
 		tick.Text = "unknown · this supervisor records no heartbeat, so it is never called stuck"
@@ -245,14 +274,12 @@ func supervisorFacts(s *Snapshot, up bool, readErr string) ([]SupFact, bool) {
 		if !hb.Ticked {
 			tick.After = " ago since it started, no tick yet"
 		}
-		degraded = true
 	default:
 		tick.Warn = hb.AgeSeconds > hb.Limit/2
 		tick.Ago, tick.After = since(s.Now, hb.LastTick), " ago"
 		if !hb.Ticked {
 			tick.Text, tick.After = "started ", " ago, no tick yet"
 		}
-		degraded = degraded || tick.Warn
 	}
 	epoch := SupFact{Name: "Epoch", Text: "none recorded"}
 	if l := s.Admin.Leader; l != nil && up {
@@ -265,24 +292,105 @@ func supervisorFacts(s *Snapshot, up bool, readErr string) ([]SupFact, bool) {
 		schema = SupFact{Name: "Schema", Text: "not read now: " + readErr, Warn: true}
 	}
 	guards := SupFact{Name: "Dash guards", Text: "not read yet, this ak predates them"}
-	return []SupFact{running, tick, epoch, schema, guards}, degraded
+	return []SupFact{running, tick, epoch, schema, guards}
+}
+
+// supervisorFace is the supervisor card's face: running or not, its chip
+// (healthy, late, stuck, a tick it can't read, or stopped), then the tick,
+// the epoch and the schema on one line.
+func supervisorFace(s *Snapshot, up bool, readErr string) Face {
+	f := Face{Tone: "green", Icon: "pulse", Head: "Running", Chip: "Healthy"}
+	hb := s.Heartbeat
+	switch {
+	case !up:
+		f.Tone, f.Chip = "amber", "Stopped"
+	case hb == nil:
+		f.Tone, f.Chip = "grey", "Tick unknown"
+	case hb.Stuck:
+		f.Tone, f.Chip = "amber", "Stuck"
+	case hb.AgeSeconds > hb.Limit/2:
+		f.Tone, f.Chip = "amber", "Late"
+	}
+	switch {
+	case hb == nil:
+		f.Status.Text = "tick unknown"
+	case !hb.Ticked:
+		f.Status = Line{Text: "started ", Ago: since(s.Now, hb.LastTick), After: " ago, no tick yet"}
+	default:
+		f.Status = Line{Text: "last tick ", Ago: since(s.Now, hb.LastTick), After: " ago"}
+	}
+	rest := " · no epoch"
+	if l := s.Admin.Leader; l != nil {
+		rest = fmt.Sprintf(" · epoch %d", l.Epoch)
+	}
+	if readErr != "" {
+		rest += " · schema not read"
+	} else {
+		rest += " · schema match"
+	}
+	if f.Status.Ago == nil {
+		f.Status.Text += rest
+	} else {
+		f.Status.After += rest
+	}
+	if !up {
+		f.Head = "Not running"
+	}
+	return f
 }
 
 func workerRow(s *Snapshot, l *supervisor.LaneView, up bool) WorkerRow {
 	r := l.Run
 	lead, note := supervisor.SplitActivity(r, l.Activity)
 	w := WorkerRow{Lane: l.ID, Title: printable(l.Title), Agent: r.Adapter, Repo: repoName(l.Repo), Phase: r.Phase,
-		Age: since(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: s.owe(l, up)}
+		Age: since(s.Now, r.StartedAt), Activity: printable(lead), Note: printable(note), Owe: s.owe(l, up),
+		Serves: l.ReviewOf + l.JudgeOf}
+	// The face: busy and the hook's age, then who owes the next move and
+	// why, unless that only says busy again. Amber when idle, but a
+	// declared wait isn't idle.
+	w.Face = Face{Tone: "blue", Icon: "cpu", Head: w.Title, Chip: w.Owe.Who}
+	waiting := r.WaitUntil > s.Now
+	busy := r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity
 	switch {
 	case r.LastHookAt == 0:
 		w.Busy = "no · no hook yet"
-	case r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity:
+		w.Icon, w.Status.Text = "play", "no hook yet"
+	case busy:
 		w.Busy, w.Hook = "busy · "+r.LastHook+" ", since(s.Now, r.LastHookAt)
+		w.Status = Line{Text: "busy · hook ", Ago: w.Hook, After: " ago"}
 	default:
 		w.Busy, w.Hook = r.Busy+" · "+r.LastHook+" ", since(s.Now, r.LastHookAt)
-		w.Idle = r.Busy == adapter.HookIdle
+		w.Idle = r.Busy == adapter.HookIdle && !waiting
+		w.Status = Line{Text: r.Busy + " · hook ", Ago: w.Hook, After: " ago"}
+	}
+	switch {
+	case waiting:
+		w.Icon = "clock"
+	case w.Idle:
+		w.Tone, w.Icon = "amber", "pause"
+	}
+	switch {
+	case busy && w.Owe.Who == OwesWorker:
+	case w.Status.Ago == nil:
+		w.Status.Text += " · " + w.Owe.Why
+	default:
+		w.Status.After += " · " + w.Owe.Why
 	}
 	return w
+}
+
+// failedRow is a failed lane's card. Its face shows the kernel's lead only
+// when the kernel wrote it, since a face has no room to label others' words.
+func failedRow(s *Snapshot, l *supervisor.LaneView, card string) FailedRow {
+	why := failedReason(l)
+	r := FailedRow{Lane: l.ID, Title: printable(l.Title), Repo: repoName(l.Repo), Reason: why, Label: quoteLabel(why.Who),
+		Ago: since(s.Now, l.UpdatedAt), Card: card}
+	lead := "failed"
+	if why.Who != ByUnknown && why.Kernel != "" {
+		lead = why.Kernel
+	}
+	r.Face = Face{Tone: "grey", Icon: "x", Head: r.Title, Chip: "Failed lane", Status: Line{Text: lead + " · ", Ago: r.Ago, After: " ago"}}
+	return r
 }
 
 func deadRow(s *Snapshot, it supervisor.AttentionItem, l *supervisor.LaneView) DeadRow {
@@ -303,11 +411,38 @@ func deadRow(s *Snapshot, it supervisor.AttentionItem, l *supervisor.LaneView) D
 			d.LaneKeepsMoving = true
 		}
 	}
+	// Red only when the event holds its lane up, as on Decisions.
+	d.Face = Face{Tone: "grey", Icon: "bolt", Head: fmt.Sprintf("Dead event %d · %s", d.ID, d.Type), Chip: "Dead event"}
+	switch {
+	case l != nil && supervisor.Stalls(l, ev):
+		d.Tone, d.Chip = "red", "Blocks a lane"
+	case d.LaneKeepsMoving:
+		d.Chip = "Lane keeps working"
+	}
+	lead := ""
+	if d.Title != "" {
+		lead = d.Title + " · "
+	}
+	d.Status = Line{Text: fmt.Sprintf("%s%d attempts · ", lead, d.Attempts), Ago: d.Ago, After: " ago"}
 	return d
+}
+
+// effectChips are an effect's chip by its status, for the statuses the
+// kernel writes.
+var effectChips = map[string]string{
+	"intent": "At intent", "posted": "Reply posted", "approval": "Waits for approval", "approved": "Approved",
+	"done": "Done", "skipped": "Skipped", "superseded": "Superseded",
 }
 
 func effectRow(s *Snapshot, e store.Effect) EffectRow {
 	r := EffectRow{ID: e.ID, Kind: e.Kind, Lane: e.LaneID}
+	r.Face = Face{Tone: "grey", Icon: "out", Head: e.Kind + " · " + e.LaneID, Chip: effectChips[e.Status]}
+	if r.Chip == "" {
+		r.Chip = e.Status
+	}
+	if e.Status == "done" {
+		r.Tone = "teal"
+	}
 	switch e.Status {
 	case "intent", "posted":
 		// RunEffect records the intent first and finishes it only on

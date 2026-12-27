@@ -19,7 +19,7 @@ v2 has no lane page and no lane action controls (pause, resume, cancel, retry, d
 
 ## Where v2 departs from dashboard.md
 
-The build PRs update `dashboard.md` to match. Until then these are the differences:
+Every page is now built from these mocks, and `dashboard.md` states each of these, under Colours and theme. They were:
 
 - **Colours.** The spec (`dashboard.md:50-57`) makes blue the colour for links, the primary action and recommendations, violet the colour for caution (risk fill, low confidence, danger buttons), and who-owes chips neutral grey apart from solid-ink "you". v2 makes violet the one accent for links, the logo, the active tab and the primary button, uses blue for running lanes, and colours each status chip, icon tile and progress bar by the card's tone. Red still means only that you're blocking something, and amber still means stale or degraded.
 - **Risk and confidence.** The spec draws them as three-segment bars on the card (`dashboard.md:243`). v2 writes them as words in the open card ("Medium. The answer steers…"), and only a high-risk action keeps a tag on its face button.

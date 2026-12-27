@@ -83,18 +83,6 @@
   }
 }
 
-/* Aliases: the tokens the pages not yet in v2 still name, mapped onto
-   v2's so those pages read in both themes. Each page's own PR deletes the
-   ones it stops using. */
-:root {
-  --card: var(--surface);
-  --mute: var(--muted);
-  --ctl: var(--mark);
-  --md: var(--dot-stale);
-  --quote: var(--bg);
-  --bad: var(--red-ink);
-}
-
 /* A tone class sets --ti (ink) and --tb (tint) for everything inside it. */
 .red    { --ti: var(--red-ink);    --tb: var(--red-bg); }
 .amber  { --ti: var(--amber-ink);  --tb: var(--amber-bg); }
@@ -230,17 +218,8 @@ main.wide + footer { max-width: 1440px; }
 .captain span:last-child { writing-mode: vertical-rl; letter-spacing: 0.04em; }
 body.has-rail { padding-right: 64px; }
 
-/* Shared by the pages not yet in v2: each page's own PR moves what it
-   keeps into its v2 markup, and the last one deletes this block. */
+/* A notice: why the page can't show fresh state, or what an action did. */
 .notice { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--amber-bg); color: var(--amber-ink); font-size: 14px; }
-.toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
-.toolbar h1 { font-size: 20px; margin: 0 12px 0 0; }
-.toolbar .aside { margin-left: auto; }
-.note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
-.lid { font-family: var(--mono); font-size: 13px; }
-button, a.btn { font: inherit; font-weight: 600; border-radius: 8px; padding: 0 14px; border: 1px solid var(--mark); background: var(--surface); color: var(--ink); min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer; }
-a.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
-@media (max-width: 860px) { .hide-sm { display: none; } }
 
 /* Phone and small tablet. Every tap target is at least 44 px tall. */
 @media (max-width: 640px) {

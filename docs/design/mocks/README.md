@@ -4,14 +4,14 @@ Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a
 
 | Mock | Page | Status |
 |---|---|---|
-| [decisions.html](decisions.html) | Decisions, the home page, with folded cards that open in place, plus the status strip, the banners and a card's action states. `decisions.js` runs the toggles | Revised, pending re-approval |
-| [memory.html](memory.html) | Memory | Revised, pending re-approval |
-| [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Revised, pending re-approval |
-| [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Revised, pending re-approval |
+| [decisions.html](decisions.html) | Decisions, the home page, with folded cards that open in place, plus the status strip, the banners and a card's action states. `decisions.js` runs the toggles | Superseded by v2 |
+| [memory.html](memory.html) | Memory | Superseded by v2 |
+| [lanes.html](lanes.html) | Lanes (phase 6): the flow board, who owes the next move, the lane page with its action bar, Recent block and discard step | Board superseded by v2. The lane page stays phase 6's reference |
+| [admin.html](admin.html) | Admin (phase 7): supervisor, workers, failures, outbox, merge recommendations (phase 7b), cost placeholder | Superseded by v2 |
 
-[v2/](v2/README.md) holds the user-approved redesign of the same pages, with less on each card until you open it, a livelier look, light and dark themes, and a font comparison. v2 has no lane page, so the lane page in [lanes.html](lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for phase 6. A v2 card reaches it through the lane id in its open part.
+[v2/](v2/README.md) holds the user-approved redesign of the same pages, with less on each card until you open it, a livelier look, light and dark themes, and a font comparison. v2 supersedes these v1 mocks: every tab of `ak dash` is built from v2, so the v1 Decisions, Memory, Lanes board and Admin mocks are history. The one exception is the lane page in [lanes.html](lanes.html#lane), with its action bar, Recent block and discard step. v2 has no lane page, so that stays the reference for phase 6. A v2 card reaches it through the lane id in its open part.
 
-The user approved earlier versions of these mocks. This round rewrote each of them, so each needs approval again.
+The user approved earlier versions of these mocks, then approved v2 in their place.
 
 Every mock links [dash.css](dash.css), and each page adds its own rules in [lanes.css](lanes.css), [admin.css](admin.css) or [memory.css](memory.css). No mock uses inline styles or inline script, since the real page's CSP allows styles and scripts from `'self'` only. The user dropped the map view, so there is no Map mock.
 
