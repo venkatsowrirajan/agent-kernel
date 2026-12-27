@@ -107,9 +107,13 @@ type Command struct {
 	// travels.
 	Workspace        string `json:"-"`
 	SessionWorkspace int64  `json:"-"`
-	// WorkspaceID is the new lane's workspace, 0 for default, resolved once
-	// at submit, so a queued submit keeps it when its repo moves.
-	WorkspaceID int64 `json:"workspace_id,omitempty"`
+	// WorkspaceID is the new lane's workspace, resolved at submit, so a
+	// queued submit keeps it when its repo moves. WorkspaceDefault marks one
+	// resolved to default. With neither, the submit came from a client older
+	// than workspaces, and the supervisor resolves its workspace from the
+	// repo's home when it takes it; see ResolveWorkspace.
+	WorkspaceID      int64 `json:"workspace_id,omitempty"`
+	WorkspaceDefault bool  `json:"workspace_default,omitempty"`
 }
 
 // SourceDash is the event source of the dashboard's guarded commands.
@@ -273,9 +277,7 @@ func oldLeader(s *store.Store, c Command) error {
 		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which can't follow a PR; "+
 			"ask the user before restarting it with this ak, then try again", l.PID)
 	case !l.Workspaces && c.WorkspaceID != 0:
-		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which ignores workspaces "+
-			"and would put this lane in workspace %s; ask the user before restarting it with this ak, then try again",
-			l.PID, store.DefaultWorkspace)
+		return oldWorkspaceLeader(l)
 	}
 	return nil
 }
@@ -1100,6 +1102,9 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		return outcome{}, reject("%v", err)
 	}
 	if err := submitChecks(&c, kind); err != nil {
+		return outcome{}, reject("%v", err)
+	}
+	if err := ResolveWorkspace(sv.S.DB, &c); err != nil {
 		return outcome{}, reject("%v", err)
 	}
 	if err := laneWorkspace(sv.S.DB, c.WorkspaceID); err != nil {

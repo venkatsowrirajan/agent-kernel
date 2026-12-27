@@ -59,6 +59,9 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	if err := sv.cfg.CheckAccount(sv.S.DB, c); err != nil {
 		return outcome{}, err
 	}
+	if err := ResolveWorkspace(sv.S.DB, &c); err != nil {
+		return outcome{}, reject("%v", err)
+	}
 	if err := laneWorkspace(sv.S.DB, c.WorkspaceID); err != nil {
 		return outcome{}, reject("%v", err)
 	}

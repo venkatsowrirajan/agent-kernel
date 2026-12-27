@@ -48,11 +48,11 @@ A submit (`ak submit`, `submit_task`) or an adoption (`ak adopt`, `adopt_pr`) pu
 2. else in the workspace its repo is homed in;
 3. else in `default`.
 
-The workspace is resolved once, when the submit is queued, so a queued submit keeps it if its repo is homed elsewhere before the supervisor takes it, and across a supervisor restart. The result names a named workspace, as in `queued lane l1a2b3c in workspace mai`. A review, judge or PR review lane is in its parent lane's workspace. A lane's workspace changes nothing about where its worktree is or how it runs yet.
+The workspace is resolved once, when the submit is queued, so a queued submit keeps it if its repo is homed elsewhere before the supervisor takes it, and across a supervisor restart. A submit queued by an `ak` from before workspaces carries no workspace, so the supervisor puts it in the workspace its repo is homed in when it takes it. The result names a named workspace, as in `queued lane l1a2b3c in workspace mai`. A review, judge or PR review lane is in its parent lane's workspace. A lane's workspace changes nothing about where its worktree is or how it runs yet.
 
 ## Upgrading
 
-Every repo, lane and note starts in `default`. To move what you have into a workspace, add it with its dirs, then run:
+Every repo, lane and note starts in `default`. To move what you have into a workspace, restart the supervisor with this `ak`, add the workspace with its dirs, then run:
 
 ```sh
 ak workspace adopt mai
@@ -60,4 +60,4 @@ ak workspace adopt mai
 
 It homes every registered repo under mai's dirs in mai, and moves those repos' open lanes and queued submits there. No files move: a running lane keeps its worktree and delivers from it.
 
-A supervisor started by an `ak` from before lanes had a workspace would put every new lane in `default`. While one runs, a submit that would land in a named workspace is refused, with a note to restart the supervisor with the newer `ak`. Such an `ak` also refuses to take over `ak.db` while a repo is homed in a named workspace, or an open lane or a queued submit is in one.
+A supervisor started by an `ak` from before lanes had a workspace would put every new lane in `default`. While one runs, a submit that would land in a named workspace and `ak workspace adopt` are refused, with a note to restart the supervisor with the newer `ak`. Such an `ak` also refuses to take over `ak.db` while a repo is homed in a named workspace, or an open lane or a queued submit is in one.

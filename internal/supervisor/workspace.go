@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -12,11 +13,19 @@ import (
 // c.Workspace names, else the one c.Repo is homed in, else
 // c.SessionWorkspace, else default. Call it after ApplyRegistry. A name that
 // isn't an active workspace is refused.
+//
+// A command the submit already resolved keeps its workspace: a named one in
+// WorkspaceID, or default, which sets WorkspaceDefault. A queued command with
+// neither came from a client older than workspaces, so the supervisor calls
+// this too and resolves it from the repo's home.
 func ResolveWorkspace(q store.Q, c *Command) error {
 	switch c.Workspace {
 	case "":
+		if c.WorkspaceID != 0 || c.WorkspaceDefault {
+			return nil
+		}
 	case store.DefaultWorkspace:
-		c.WorkspaceID = 0
+		c.WorkspaceID, c.WorkspaceDefault = 0, true
 		return nil
 	default:
 		w, err := store.WorkspaceByName(q, c.Workspace)
@@ -26,7 +35,7 @@ func ResolveWorkspace(q store.Q, c *Command) error {
 		} else if err != nil {
 			return err
 		}
-		c.WorkspaceID = w.ID
+		c.WorkspaceID, c.WorkspaceDefault = w.ID, false
 		return nil
 	}
 	root, err := devlane.RepoRoot(c.Repo)
@@ -41,7 +50,25 @@ func ResolveWorkspace(q store.Q, c *Command) error {
 	if r := of.Owner(); r != nil && r.WorkspaceID != 0 {
 		c.WorkspaceID = r.WorkspaceID
 	}
+	c.WorkspaceDefault = c.WorkspaceID == 0
 	return nil
+}
+
+// WorkspaceLeader refuses while a live supervisor started by an ak from
+// before workspaces leads: it would run a named workspace's lanes, and the
+// review and judge lanes they start, as default's.
+func WorkspaceLeader(q store.Q) error {
+	l, err := store.CurrentLeader(q)
+	if err != nil || !proc.Alive(l.PID, l.PIDStart) || l.Workspaces {
+		return nil
+	}
+	return oldWorkspaceLeader(l)
+}
+
+func oldWorkspaceLeader(l *store.Leader) error {
+	return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which ignores workspaces "+
+		"and would run a named workspace's lanes as workspace %s's; ask the user before restarting it with this ak, "+
+		"then try again", l.PID, store.DefaultWorkspace)
 }
 
 // laneWorkspace refuses a workspace a new lane can't go in: one that was

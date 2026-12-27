@@ -244,8 +244,11 @@ func (c *Service) writeWorkspace(b *strings.Builder, w *store.Workspace, repos [
 // AdoptWorkspace homes every registered repo under the dirs of the named
 // workspace in it, and moves those repos' open lanes and queued submits
 // there. It moves no files: lanes keep their worktrees and deliver from
-// them.
+// them. It's refused while a supervisor from before workspaces leads.
 func (c *Service) AdoptWorkspace(name string) (string, error) {
+	if err := supervisor.WorkspaceLeader(c.S.DB); err != nil {
+		return "", fmt.Errorf("nothing adopted: %w", err)
+	}
 	var b strings.Builder
 	err := c.S.Tx(func(tx *sql.Tx) error {
 		w, err := namedWorkspace(tx, name)

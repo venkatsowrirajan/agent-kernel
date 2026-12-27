@@ -5,8 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Two workspaces add and list with their dirs and accounts, and dirs that
@@ -220,5 +223,58 @@ func TestAdoptWorkspace(t *testing.T) {
 	}
 	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "with 0 open lanes and 0 queued") {
 		t.Fatalf("again: %v %s", err, out)
+	}
+}
+
+// submit_task's workspace reaches the submit, and the lane lands there.
+func TestSubmitTaskWorkspace(t *testing.T) {
+	home, repo, s := kernel(t)
+	svc := &Service{S: s, Home: home, Wait: 10 * time.Second, Poll: 20 * time.Millisecond}
+	var got supervisor.Command
+	svc.submit = func(s *store.Store, now int64, gh string, cmd supervisor.Command) (string, int64, error) {
+		got = cmd
+		return supervisor.Submit(s, now, gh, cmd)
+	}
+	w := &store.Workspace{Name: "oss", CreatedAt: 1}
+	if err := store.AddWorkspace(s.DB, home, w); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, svc)
+	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "HANG please", "workspace": "oss"},
+		"in workspace oss"))
+	if got.Workspace != "oss" {
+		t.Fatalf("submit got workspace %q", got.Workspace)
+	}
+	if l, err := store.GetLane(s.DB, id); err != nil || l.WorkspaceID != w.ID {
+		t.Fatalf("lane %+v: %v, want workspace %d", l, err, w.ID)
+	}
+}
+
+// ak workspace adopt is refused while a supervisor from before workspaces
+// leads, and changes nothing.
+func TestAdoptWorkspaceOldLeader(t *testing.T) {
+	c, s, home, _, repo := repoKit(t)
+	svc := &Service{S: s, Home: home}
+	c.ok("add_repo", map[string]any{"path": repo}, "registered repo app.")
+	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{filepath.Dir(repo)}})
+	if _, err := store.BumpEpoch(s.DB, store.Leader{PID: os.Getpid(), PIDStart: proc.StartTime(os.Getpid())}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE leader SET workspace_epoch = 0`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.AdoptWorkspace("mai")
+	if err == nil || !strings.Contains(err.Error(), "older ak, which ignores workspaces") ||
+		!strings.Contains(err.Error(), "ask the user before restarting it with this ak") {
+		t.Fatalf("adopt under an old leader: %v", err)
+	}
+	if r, _ := store.GetRepo(s.DB, "app"); r.WorkspaceID != 0 {
+		t.Fatalf("repo homed in %d", r.WorkspaceID)
+	}
+	if _, err := s.DB.Exec(`UPDATE leader SET workspace_epoch = epoch`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "adopted repos app") {
+		t.Fatalf("%v %s", err, out)
 	}
 }
