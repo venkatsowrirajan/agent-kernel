@@ -281,6 +281,27 @@ func TestBoundWatchLines(t *testing.T) {
 				t.Errorf("%s, bound %v:\n%s", tool, want, out)
 			}
 		}
+		// A submit the supervisor has already handled prints the watch line
+		// after the lane's own text.
+		lid := "lmade" + fmt.Sprint(want)
+		svc.submit = func(*store.Store, int64, string, supervisor.Command) (string, int64, error) {
+			if err := store.InsertLane(s.DB, &store.Lane{ID: lid, Pack: lane.KindDev, Title: "t", State: string(lane.Queued),
+				Repo: src, WorkspaceID: ids["mai"]}); err != nil {
+				return "", 0, err
+			}
+			ev, _, err := store.InsertEvent(s.DB, fixtureNow, store.NewEvent{Source: "captain", Type: "captain.test",
+				DedupKey: "test:" + lid})
+			if err != nil {
+				return "", 0, err
+			}
+			_, err = s.DB.Exec(`UPDATE events SET status = 'done', result = 'made' WHERE id = ?`, ev)
+			return lid, ev, err
+		}
+		out := must(svc.Submit(supervisor.Command{Repo: elsewhere, Task: "t"}))
+		if !strings.Contains(out, "lane "+lid+": ") || strings.Contains(out, "created when the supervisor handles") ||
+			strings.Contains(out, "-workspace mai -since") != want || !strings.Contains(out, "attention -wait -captain") {
+			t.Errorf("handled submit_task, bound %v:\n%s", want, out)
+		}
 	}
 
 	srv := NewServer(bound, "test")
