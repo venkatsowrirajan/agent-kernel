@@ -3,6 +3,7 @@ package captain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,6 +114,23 @@ func TestBindAtStart(t *testing.T) {
 	c.ok("whoami", nil, "isn't bound", "AK_WORKSPACE names workspace mia, which doesn't exist")
 	if ins := c.cs.InitializeResult().Instructions; !strings.Contains(ins, "Workspace: this session isn't bound. AK_WORKSPACE names") {
 		t.Fatalf("instructions:\n%s", ins)
+	}
+}
+
+// A server that -workspace keeps unbound, by naming default or a workspace
+// that doesn't exist, writes its row unbound at start. So the status line,
+// which reads the row and has no -workspace of its own, doesn't fall back to
+// the session's directory before the first tool call.
+func TestBindAtStartWantUnbound(t *testing.T) {
+	s, home, src, _, _ := bindKit(t)
+	for i, name := range []string{"default", "nope"} {
+		cs := &store.CaptainSession{Harness: "claude-code", SessionID: fmt.Sprint("want-", i), Cwd: src, PID: 1, PIDStart: "a"}
+		if err := (&Service{S: s, Home: home, Captain: cs}).BindAtStart(Want{name, "ak mcp-captain -workspace"}); err != nil {
+			t.Fatal(err)
+		}
+		if w, err := ServedWorkspace(s.DB, *cs, Want{}); err != nil || w != nil {
+			t.Errorf("-workspace %s: the session serves %v, %v", name, w, err)
+		}
 	}
 }
 

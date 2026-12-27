@@ -136,8 +136,9 @@ func (c *Service) bind(w *store.Workspace, from string) (string, error) {
 // BindAtStart binds the captain session as it starts, from want, an earlier
 // binding of the same harness session or the session's directory, in that
 // order. A binding that doesn't take leaves the session unbound and says why
-// in Binding.Refused, and a refused bind writes the session's row unbound.
-// An unbound session with no earlier binding and no refusal writes nothing.
+// in Binding.Refused. A refused bind, or one asked for default, writes the
+// session's row unbound. A session that asked for nothing and found no
+// earlier binding or directory writes nothing.
 func (c *Service) BindAtStart(want Want) error {
 	if c.Captain == nil {
 		return nil
@@ -147,8 +148,13 @@ func (c *Service) BindAtStart(want Want) error {
 		return err
 	}
 	if w == nil {
-		// An explicit default unbinds a resumed session that was bound.
-		err := c.unbindRow()
+		err := c.unbindRow() // a resumed session that was bound
+		if want.Name != "" {
+			// -workspace or AK_WORKSPACE named default or a workspace that
+			// doesn't exist. The row says unbound from the start, so the
+			// status line doesn't fall back to the session's directory.
+			_, err = c.bind(nil, "")
+		}
 		c.setRefused(refused)
 		return err
 	}
