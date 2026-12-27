@@ -513,7 +513,9 @@ main.wide + footer { max-width: 1440px; }
   .captain span { writing-mode: horizontal-tb; letter-spacing: 0; }
 }
 @media (max-width: 360px) {
-  .tabs a { padding: 0 3px; }
+  /* Five tabs fit at 320 px only with a smaller label and less padding. */
+  .tabs a { padding: 0 2px; font-size: 13px; }
+  .frame .tabs a { padding: 0 1px; font-size: 12px; }
 }
 @media (min-width: 641px) {
   .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -538,3 +540,21 @@ main.wide + footer { max-width: 1440px; }
 .filters-row { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 24px; }
 .filters-row .chip { font: inherit; font-weight: 600; cursor: pointer; }
 .chip[aria-pressed="true"] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }
+
+/* Metrics: the window and workspace chips sit open under the title, as the
+   real page's .fl rows do. A state's meter takes that state's tone, in 5%
+   steps, since the CSP allows no style attribute. */
+.flt { margin: -6px 0 10px; }
+.flt .fl { display: flex; margin-top: 0; }
+.flt .fl + .fl { margin-top: 4px; }
+.readline { margin: 0 2px 18px; font-size: 13px; color: var(--muted); }
+.good { color: var(--green-ink); font-weight: 600; }
+.sum-note.warn { color: var(--amber-ink); }
+.st .meter { display: block; margin-top: 4px; }
+.st .meter i { background: var(--ti); }
+.meter .w0 { width: 0; }
+.meter .w1 { width: 5%; } .meter .w2 { width: 10%; } .meter .w3 { width: 15%; } .meter .w4 { width: 20%; }
+.meter .w5 { width: 25%; } .meter .w6 { width: 30%; } .meter .w7 { width: 35%; } .meter .w8 { width: 40%; }
+.meter .w9 { width: 45%; } .meter .w10 { width: 50%; } .meter .w11 { width: 55%; } .meter .w12 { width: 60%; }
+.meter .w13 { width: 65%; } .meter .w14 { width: 70%; } .meter .w15 { width: 75%; } .meter .w16 { width: 80%; }
+.meter .w17 { width: 85%; } .meter .w18 { width: 90%; } .meter .w19 { width: 95%; } .meter .w20 { width: 100%; }
