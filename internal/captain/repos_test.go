@@ -221,6 +221,21 @@ func TestRepoAccountFromWorkspace(t *testing.T) {
 		!strings.Contains(out, "ak workspace set mai -account github.com=LOGIN") {
 		t.Fatalf("%v %s", isErr, out)
 	}
+	// A changed origin is checked as the workspace's login too.
+	os.MkdirAll(filepath.Join(ghDir, "accounts"), 0o700)
+	os.WriteFile(filepath.Join(ghDir, "accounts", "mona_corp"), []byte("tok-mona\n"), 0o600)
+	for _, r := range []string{"r", "renamed"} {
+		os.MkdirAll(filepath.Join(ghDir, "ids", "o"), 0o700)
+		os.WriteFile(filepath.Join(ghDir, "ids", "o", r), []byte("42\n"), 0o600)
+	}
+	git(t, repo, "remote", "set-url", "origin", "https://github.com/o/r.git")
+	c.ok("add_repo", map[string]any{"path": repo}, line)
+	git(t, repo, "remote", "set-url", "origin", "https://github.com/o/renamed.git")
+	c.ok("add_repo", map[string]any{"path": repo}, "origin: https://github.com/o/renamed.git")
+	if b, _ := os.ReadFile(filepath.Join(ghDir, "tokens.log")); !strings.Contains(string(b), "tok-mona api") ||
+		!strings.Contains(string(b), "repos/o/renamed") {
+		t.Fatalf("the rename check did not run as the workspace's login:\n%s", b)
+	}
 	// The repo's own account wins.
 	c.ok("add_repo", map[string]any{"path": repo, "account": "bob"}, "github account: bob, for")
 	c.ok("show_lane", map[string]any{"lane": "l1"}, "github account: bob\n")

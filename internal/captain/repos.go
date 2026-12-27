@@ -86,22 +86,33 @@ func (c *Service) addCheckout(ctx context.Context, in RepoAdd) (string, error) {
 	if c.Setup != nil {
 		gh.Bin = c.Setup.GH
 	}
-	account := in.Account
-	if account == "" && previous != nil {
-		account = previous.Account
+	own := in.Account
+	if own == "" && previous != nil {
+		own = previous.Account
+	}
+	// The origin is checked as the account the repo will have, its own or
+	// that of the workspace it will be homed in.
+	checkedWS, err := repoWorkspace(c.S.DB, in.Workspace, root, previous)
+	if err != nil {
+		return "", err
+	}
+	account, err := devlane.RepoAccount(c.S.DB, &store.Repo{Name: firstOf(in.Name, filepath.Base(root)), Origin: origin,
+		Account: accountSetting(own), WorkspaceID: checkedWS})
+	if err != nil {
+		return "", err
 	}
 	check, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var renameID string
 	if changed {
 		var checkErr error
-		renameID, checkErr = gh.RepositoryRename(check, root, accountSetting(account), previous.Origin, origin)
+		renameID, checkErr = gh.RepositoryRename(check, root, account.Login, previous.Origin, origin)
 		if checkErr != nil {
 			return "", fmt.Errorf("cannot verify the changed origin; registration and repo notes were left unchanged: %w; "+
 				"fix GitHub access and run ak repo add -path %s -account ACCOUNT again", checkErr, root)
 		}
 	}
-	aliasID, err := gh.AliasRepositoryID(check, c.S.DB, root, accountSetting(account), origin)
+	aliasID, err := gh.AliasRepositoryID(check, c.S.DB, root, account.Login, origin)
 	if err != nil && !errors.Is(err, devlane.ErrRepositoryGone) {
 		return "", fmt.Errorf("cannot verify repo aliases; registration and repo notes were left unchanged: %w", err)
 	}
@@ -110,6 +121,9 @@ func (c *Service) addCheckout(ctx context.Context, in RepoAdd) (string, error) {
 		ws, err := repoWorkspace(tx, in.Workspace, root, previous)
 		if err != nil {
 			return err
+		}
+		if ws != checkedWS {
+			return errors.New("the workspaces changed while checking the repo's origin; run add_repo again")
 		}
 		if aliasID != "" {
 			if err := store.ExpireRepoAliases(tx, memory.OriginKey(origin, root), aliasID); err != nil {
