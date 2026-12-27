@@ -13,13 +13,54 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// progress audits a worker's progress note on lane id at at, as the
-// supervisor does.
+// progress audits a worker's progress note on lane id at at, against the
+// lane's current run, as the supervisor does.
 func (f *fixture) progress(id, note string, at int64) {
 	f.t.Helper()
-	if err := store.Audit(f.s.DB, store.AuditRow{At: at, Actor: string(lane.Worker), LaneID: id,
+	var run int64
+	if err := f.s.DB.QueryRow(`SELECT current_run_id FROM lanes WHERE id = ?`, id).Scan(&run); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := store.Audit(f.s.DB, store.AuditRow{At: at, Actor: string(lane.Worker), LaneID: id, RunID: run,
 		Action: string(lane.Progress), Before: "running", After: "running", Detail: note}); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+// A progress note from an earlier run neither shows on the Tell card nor
+// makes a just-started run look quiet: after a retry the new run has said
+// nothing yet, and its own start is what the rule counts from.
+func TestTellIgnoresEarlierRunsNote(t *testing.T) {
+	f := newFixture(t)
+	l := f.lane(f.s.DB, "l1", string(lane.Running), nil)
+	f.moved(l.ID, "queued", "running", now-60)
+	old := &store.Run{LaneID: l.ID, Incarnation: 0, Token: "tok-old", Adapter: "stub", Phase: store.PhaseLive,
+		StartedAt: now - 7200}
+	if err := store.InsertRun(f.s.DB, old); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE lanes SET current_run_id = ? WHERE id = ?`, old.ID, l.ID)
+	f.progress(l.ID, "the old run's note", now-7000)
+	f.run(l, "busy", now-60) // the retry's run is current now
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cv := snap.Captain(true)
+	if len(cv.Tell) != 1 {
+		t.Fatalf("%d Tell cards, want l1's", len(cv.Tell))
+	}
+	c := cv.Tell[0]
+	if c.Last != nil || !c.OwnChecked() {
+		t.Errorf("after a retry: last note %+v, own checked %v; want no note and nothing suggested", c.Last, c.OwnChecked())
+	}
+	// The new run's own note shows.
+	f.progress(l.ID, "the new run's note", now-30)
+	if snap, err = Collect(context.Background(), f.reader(), now, stale); err != nil {
+		t.Fatal(err)
+	}
+	if c := snap.Captain(true).Tell[0]; c.Last == nil || c.Last.Note != "the new run's note" {
+		t.Errorf("the current run's note: %+v", c.Last)
 	}
 }
 

@@ -31,7 +31,7 @@ var tellStates = []lane.State{lane.Running, lane.Verifying, lane.Following}
 
 // captainRead is what the Captain tab reads beside the other tabs' snapshot.
 type captainRead struct {
-	Progress map[string]Progress // each live lane's newest progress note
+	Progress map[string]Progress // each live lane's newest progress note in its current run
 	Moved    map[string][2]int64 // each live lane's last move and when it entered its state
 	Recent   []store.Event       // the dashboard's own events, newest first
 	Session  *store.CaptainSession
@@ -55,9 +55,14 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 			return c, err
 		}
 		c.Moved[v.ID] = [2]int64{move, at}
+		if v.Run == nil {
+			continue
+		}
+		// Only the current run's note counts: after a retry or resume an
+		// earlier run's note would make a run that just started look quiet.
 		var p Progress
-		err = q.QueryRow(`SELECT at, detail FROM audit WHERE lane_id = ? AND actor = ? AND action = ?
-			ORDER BY id DESC LIMIT 1`, v.ID, string(lane.Worker), string(lane.Progress)).Scan(&p.At, &p.Note)
+		err = q.QueryRow(`SELECT at, detail FROM audit WHERE lane_id = ? AND run_id = ? AND actor = ? AND action = ?
+			ORDER BY id DESC LIMIT 1`, v.ID, v.Run.ID, string(lane.Worker), string(lane.Progress)).Scan(&p.At, &p.Note)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 		case err != nil:
@@ -265,7 +270,7 @@ var tellNotes = map[lane.State][]string{
 
 // quiet is the one rule that suggests a note: a running worker that has
 // sent no progress note for QuietNote, counted from its run's start when
-// it sent none.
+// its current run sent none.
 func quiet(v *supervisor.LaneView, last *Progress, now int64) bool {
 	if lane.State(v.State) != lane.Running {
 		return false
