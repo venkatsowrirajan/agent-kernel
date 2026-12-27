@@ -2873,6 +2873,64 @@ func TestSubmitRejectsSecret(t *testing.T) {
 	}
 }
 
+// A command acts under the away mandate of its lane's workspace, of a
+// redriven event's lane's, or else of the sending session's.
+func TestSendMandatePerWorkspace(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	words := "Retry failed mai lanes once."
+	mai := store.Presence{Workspace: 1, Mode: store.Away, Since: 100, Instructions: words}
+	if err := store.StartAway(s.DB, &mai); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetPresence(s.DB, mai); err != nil {
+		t.Fatal(err)
+	}
+	for id, ws := range map[string]int64{"lmai": 1, "loss": 2} {
+		if err := store.InsertLane(s.DB, &store.Lane{ID: id, Pack: lane.KindDev, State: string(lane.Failed), Repo: "/r",
+			WorkspaceID: ws}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	event := func(laneID string) int64 {
+		id, _, err := store.InsertEvent(s.DB, 100, store.NewEvent{Source: "kernel", Type: "kernel.ring", LaneID: laneID,
+			DedupKey: "ring:" + laneID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	maiEvent, loose := event("lmai"), event("")
+	for _, tc := range []struct {
+		name, lane string
+		cmd        Command
+		ok         bool
+	}{
+		{"mai lane", "lmai", Command{Mandate: words}, true},
+		{"mai lane, other words", "lmai", Command{Mandate: "Merge green oss PRs."}, false},
+		{"oss lane", "loss", Command{Mandate: words}, false},
+		{"oss lane from a mai session", "loss", Command{Mandate: words, SessionWorkspace: 1}, false},
+		{"redrive of a mai lane's event", "", Command{Event: maiEvent, Mandate: words}, true},
+		{"redrive with no lane from a mai session", "", Command{Event: loose, Mandate: words, SessionWorkspace: 1}, true},
+		{"redrive with no lane from an unbound session", "", Command{Event: loose, Mandate: words}, false},
+	} {
+		kind := CmdRetry
+		if tc.cmd.Event != 0 {
+			kind = CmdRedrive
+		}
+		tc.cmd.Session = "mcp:test"
+		before, _ := store.AwayActions(s.DB, 1, 0, 100)
+		_, err := Send(s, 100, kind, tc.lane, tc.cmd)
+		after, _ := store.AwayActions(s.DB, 1, 0, 100)
+		if tc.ok && (err != nil || len(after) != len(before)+1) || !tc.ok && (err == nil || len(after) != len(before)) {
+			t.Errorf("%s: %v, %d actions before and %d after", tc.name, err, len(before), len(after))
+		}
+	}
+}
+
 func TestSendHumanCommandsWhileAway(t *testing.T) {
 	for _, words := range []string{"", "Retry flaky lanes once."} {
 		t.Run(words, func(t *testing.T) {
@@ -2893,7 +2951,7 @@ func TestSendHumanCommandsWhileAway(t *testing.T) {
 					t.Fatalf("human %s while away: event %d, %v", kind, id, err)
 				}
 			}
-			actions, err := store.AwayActions(s.DB, 0, 100)
+			actions, err := store.AwayActions(s.DB, 0, 0, 100)
 			if err != nil || len(actions) != 0 {
 				t.Fatalf("human commands attributed to the assistant: %+v, %v", actions, err)
 			}
@@ -2905,7 +2963,7 @@ func TestSendHumanCommandsWhileAway(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				actions, err = store.AwayActions(s.DB, 0, 100)
+				actions, err = store.AwayActions(s.DB, 0, 0, 100)
 				if err != nil || len(actions) != 1 || actions[0].Mandate != words || actions[0].EventID != id {
 					t.Fatalf("explicit CLI attribution: %+v, %v", actions, err)
 				}

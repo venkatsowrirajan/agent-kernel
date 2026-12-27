@@ -49,7 +49,7 @@ func TestCaptainSessionRecordedAndShown(t *testing.T) {
 		t.Fatalf("recorded before any tool call: %+v", cs)
 	}
 	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Answer lint questions."})
-	if p, _ := store.GetPresence(s.DB); p.Session != "copilot:abc-123" {
+	if p, _ := store.GetPresence(s.DB, 0); p.Session != "copilot:abc-123" {
 		t.Fatalf("away session %q, want the harness id", p.Session)
 	}
 	now = 1300
@@ -86,7 +86,7 @@ func TestCaptainSessionWithoutID(t *testing.T) {
 		Captain: &store.CaptainSession{Harness: "unknown", Cwd: "/wd", PID: 7}}
 	c := connect(t, svc)
 	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Answer lint questions."})
-	if p, _ := store.GetPresence(s.DB); !strings.HasPrefix(p.Session, "mcp:") {
+	if p, _ := store.GetPresence(s.DB, 0); !strings.HasPrefix(p.Session, "mcp:") {
 		t.Fatalf("away session %q, want the mcp fallback", p.Session)
 	}
 	b, err := svc.Bearings("", "", "")

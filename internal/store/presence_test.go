@@ -12,7 +12,7 @@ func TestPresenceSurvivesReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := GetPresence(s.DB); err != nil || p != (Presence{Mode: Present}) {
+	if p, err := GetPresence(s.DB, 0); err != nil || p != (Presence{Mode: Present}) {
 		t.Fatalf("fresh home: %+v %v", p, err)
 	}
 	want := Presence{Mode: Away, Since: 100, AuditMark: 7, Instructions: "  say yes to lint fixes\n ",
@@ -34,7 +34,7 @@ func TestPresenceSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if p, err := GetPresence(s.DB); err != nil || p != want {
+	if p, err := GetPresence(s.DB, 0); err != nil || p != want {
 		t.Fatalf("after reopen: %+v %v", p, err)
 	}
 }
@@ -162,7 +162,7 @@ func TestPresenceTablesOnOldDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if p, err := GetPresence(s.DB); err != nil || p.Mode != Present {
+	if p, err := GetPresence(s.DB, 0); err != nil || p.Mode != Present {
 		t.Fatalf("%+v %v", p, err)
 	}
 	if err := MarkSeen(s.DB, "ann", 1, 1); err != nil {
@@ -188,12 +188,56 @@ func TestLegacyAwayMandateUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	p, err := GetPresence(s.DB)
+	p, err := GetPresence(s.DB, 0)
 	if err != nil || p.Instructions != words || p.Since != 100 || p.AuditMark != 7 || p.AwayID == 0 {
 		t.Fatalf("legacy presence: %+v, %v", p, err)
 	}
-	ms, err := AwayMandates(s.DB, 90, 110)
+	ms, err := AwayMandates(s.DB, 0, 90, 110)
 	if err != nil || len(ms) != 1 || ms[0].Words != words {
 		t.Fatalf("legacy mandate: %+v, %v", ms, err)
+	}
+}
+
+// Each workspace keeps its own mode, mandate and actions.
+func TestPresencePerWorkspace(t *testing.T) {
+	s := open(t)
+	mai := Presence{Workspace: 7, Mode: Away, Since: 100, Instructions: "Merge green mai PRs."}
+	if err := StartAway(s.DB, &mai); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPresence(s.DB, mai); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPresence(s.DB, Presence{Workspace: 0, Mode: Quiet, Since: 90}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := GetPresence(s.DB, 7); err != nil || p != mai {
+		t.Fatalf("mai: %+v %v, want %+v", p, err, mai)
+	}
+	if p, err := GetPresence(s.DB, 8); err != nil || p != (Presence{Workspace: 8, Mode: Present}) {
+		t.Fatalf("oss: %+v %v", p, err)
+	}
+	if p, err := GetPresence(s.DB, 0); err != nil || p.Mode != Quiet {
+		t.Fatalf("default: %+v %v", p, err)
+	}
+	modes, err := Presences(s.DB)
+	if err != nil || len(modes) != 2 || ModeIn(modes, 7) != Away || ModeIn(modes, 0) != Quiet || ModeIn(modes, 8) != Present {
+		t.Fatalf("Presences: %+v %v", modes, err)
+	}
+	if err := RecordAwayAction(s.DB, 110, AwayAction{Workspace: 8, Action: "merged", Mandate: "Merge green mai PRs."}); err == nil {
+		t.Fatal("oss recorded an action under mai's mandate")
+	}
+	if err := RecordAwayAction(s.DB, 110, AwayAction{Workspace: 7, Action: "merged", Mandate: "Merge green mai PRs."}); err != nil {
+		t.Fatal(err)
+	}
+	for ws, want := range map[int64]int{7: 1, 8: 0, -1: 1} {
+		actions, err := AwayActions(s.DB, ws, 0, 120)
+		if err != nil || len(actions) != want || want > 0 && actions[0].Workspace != 7 {
+			t.Errorf("actions in %d: %+v %v", ws, actions, err)
+		}
+		ms, err := AwayMandates(s.DB, ws, 0, 120)
+		if err != nil || len(ms) != want || want > 0 && ms[0].Words != mai.Instructions {
+			t.Errorf("mandates in %d: %+v %v", ws, ms, err)
+		}
 	}
 }

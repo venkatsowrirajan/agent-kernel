@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -361,5 +362,174 @@ func TestBoundWatchLines(t *testing.T) {
 		b, _ := json.Marshal(m.Data)
 		t.Fatalf("another log message: %s", b)
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// Away and quiet are per workspace: set_mode from a bound session sets its
+// own workspace, an action there needs a quote from its own mandate, and its
+// return brief covers it alone. An unbound set_mode sets every workspace.
+func TestModePerWorkspace(t *testing.T) {
+	s, home, src, git, _ := bindKit(t)
+	l, err := lock.Acquire(supervisor.LockPath(home), fixtureNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Release() })
+	ids := map[string]int64{"default": 0}
+	for _, name := range []string{"mai", "oss"} {
+		w, err := store.WorkspaceByName(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = w.ID
+	}
+	modes := func(want string) {
+		t.Helper()
+		for name, id := range ids {
+			if p, err := store.GetPresence(s.DB, id); err != nil || p.Mode != want {
+				t.Errorf("%s: %+v %v, want %s", name, p, err, want)
+			}
+		}
+	}
+	now := int64(fixtureNow)
+	alive := func(int, string) bool { return true }
+	clock := func() int64 { return now }
+	session := func(name, dir string, pid int) *client {
+		cs := &store.CaptainSession{Harness: "claude-code", SessionID: name, Cwd: dir, PID: pid, PIDStart: "x"}
+		svc := &Service{S: s, Home: home, Captain: cs, Alive: alive, Clock: clock, User: "ann"}
+		if err := svc.BindAtStart(Want{}); err != nil {
+			t.Fatal(err)
+		}
+		return connect(t, svc)
+	}
+	mai, oss := session("mai-session", src, 1), session("oss-session", git, 2)
+	plain := connect(t, &Service{S: s, Home: home, Clock: clock, User: "ann"})
+	maiWords, ossWords := "Retry failed mai lanes once.", "Merge green oss PRs."
+
+	mai.ok("set_mode", map[string]any{"mode": "away", "instructions": maiWords}, "away mode is on", maiWords)
+	oss.ok("set_mode", map[string]any{}, "mode: present")
+	plain.ok("set_mode", map[string]any{}, "mode: present", "other workspaces: mai is away")
+	oss.ok("set_mode", map[string]any{"mode": "away", "instructions": ossWords}, "away mode is on", ossWords)
+
+	// An action in mai needs a quote from mai's mandate, and one in oss from
+	// oss's.
+	mai.fails("record_away_action", map[string]any{"action": "merged", "mandate": ossWords}, "must quote")
+	now += 10
+	mai.ok("record_away_action", map[string]any{"action": "retried lmai", "mandate": maiWords}, "recorded")
+	oss.ok("record_away_action", map[string]any{"action": "merged #9", "mandate": ossWords}, "recorded")
+	plain.fails("record_away_action", map[string]any{"action": "merged", "mandate": maiWords}, "away mode only")
+
+	// mai's return brief has mai's mandate and action alone, and oss stays away.
+	now += 10
+	out := mai.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off", maiWords, "retried lmai")
+	if strings.Contains(out, ossWords) || strings.Contains(out, "merged #9") {
+		t.Errorf("mai's return brief shows oss's time away:\n%s", out)
+	}
+	if p, _ := store.GetPresence(s.DB, ids["oss"]); p.Mode != store.Away || p.Instructions != ossWords {
+		t.Errorf("oss after mai came back: %+v", p)
+	}
+
+	// An unbound set_mode sets every workspace, and leaving away from it
+	// briefs on each one that was away.
+	now += 10
+	plain.ok("set_mode", map[string]any{"mode": "quiet"}, "quiet mode is on", "away mode is off", ossWords)
+	modes(store.Quiet)
+	plain.ok("set_mode", map[string]any{"mode": "away", "instructions": maiWords}, "away mode is on")
+	modes(store.Away)
+	oss.ok("record_away_action", map[string]any{"action": "retried loss", "mandate": maiWords}, "recorded")
+	now += 10
+	out = plain.ok("set_mode", map[string]any{"mode": "present"}, "away mode is off",
+		"status recorded, workspace oss\n    mandate: \"Retry failed mai lanes once.\"\n",
+		"workspace default, mai, oss:\n    \"Retry failed mai lanes once.\"")
+	if n := strings.Count(out, `    "`+maiWords+`"`); n != 1 {
+		t.Errorf("the unbound return brief gives the shared mandate %d times:\n%s", n, out)
+	}
+	modes(store.Present)
+
+	// An unbound catch-up names the workspace of a mandate while default is
+	// present.
+	mai.ok("set_mode", map[string]any{"mode": "away", "instructions": maiWords}, "away mode is on")
+	plain.ok("catch_up", map[string]any{"keep_mark": true}, "workspace mai:\n    \""+maiWords+"\"")
+}
+
+// wait_attention holds a silent worker by its own workspace's mode, and
+// marks a question as waiting for the return brief only in an away
+// workspace.
+func TestWaitModePerWorkspace(t *testing.T) {
+	s, home, _, _, _ := bindKit(t)
+	ids := map[string]int64{}
+	for _, name := range []string{"mai", "oss"} {
+		w, err := store.WorkspaceByName(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = w.ID
+		// A worker busy with no hook since long ago is silent.
+		silent := "lsilent" + name
+		if err := store.InsertLane(s.DB, &store.Lane{ID: silent, Pack: lane.KindDev, State: string(lane.Running),
+			Repo: "/r/" + name, WorkspaceID: w.ID}); err != nil {
+			t.Fatal(err)
+		}
+		r := &store.Run{LaneID: silent, Incarnation: 1, Token: "t" + name, Phase: store.PhaseLive, StartedAt: 1}
+		if err := store.InsertRun(s.DB, r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`UPDATE runs SET busy = 'busy', last_activity_at = 1 WHERE id = ?`, r.ID); err == nil {
+			_, err = s.DB.Exec(`UPDATE lanes SET current_run_id = ? WHERE id = ?`, r.ID, silent)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		asks := "lasks" + name
+		if err := store.InsertLane(s.DB, &store.Lane{ID: asks, Pack: lane.KindDev, State: string(lane.Parked),
+			ParkedReason: lane.ReasonDecision, Repo: "/r/" + name, WorkspaceID: w.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.InsertDecision(s.DB, &store.Decision{LaneID: asks, Question: name + " asks which?",
+			Options: []string{"a", "b"}, CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SetPresence(s.DB, store.Presence{Workspace: ids["mai"], Mode: store.Away, Since: 1}); err != nil {
+		t.Fatal(err)
+	}
+	all, _, err := supervisor.Attention(s, fixtureNow, supervisor.DefaultBusyStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range all {
+		laneID := ""
+		if it.Lane != nil {
+			laneID = it.Lane.ID
+		}
+		if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return fixtureNow }, User: "ann"}
+	items, _, err := svc.WaitNew(context.Background(), 0, 0, supervisor.AnyWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Kind+" "+it.Lane.ID)
+	}
+	slices.Sort(got)
+	if want := []string{"question lasksmai", "question lasksoss", "silent lsilentoss"}; !slices.Equal(got, want) {
+		t.Fatalf("WaitNew returned %q, want %q", got, want)
+	}
+	out, err := svc.FormatNew(items, time.Second, false, supervisor.AnyWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each question's next step comes after its text.
+	mai, oss := out[strings.Index(out, "mai asks"):], out[strings.Index(out, "oss asks"):]
+	away := "waits for the return brief"
+	if i := strings.Index(mai, away); i < 0 || strings.Contains(mai[:i], "oss asks") {
+		t.Errorf("mai's question isn't marked to wait while away:\n%s", out)
+	}
+	if i := strings.Index(oss, "\n  next:"); i < 0 || strings.HasPrefix(oss[i+len("\n  next: "):], "this needs the user") {
+		t.Errorf("oss's question is marked to wait though oss is present:\n%s", out)
 	}
 }

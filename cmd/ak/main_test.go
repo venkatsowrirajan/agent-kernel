@@ -952,8 +952,45 @@ func TestCatchUpAndModeCLI(t *testing.T) {
 	has(out, "away mode is off", "catch-up since", "Answered an external question with no.", `mandate: "say no"`)
 	_, stderr = run(1, "away-action", "-mandate", "say no", "-action", "answered")
 	has(stderr, "away mode only")
-	if p, _ := store.GetPresence(s.DB); p.Mode != store.Present {
+	if p, _ := store.GetPresence(s.DB, 0); p.Mode != store.Present {
 		t.Fatalf("mode %+v", p)
+	}
+
+	// -workspace sets one workspace's mode, and without it every one.
+	run(0, "workspace", "add", "mai", "-dirs", t.TempDir())
+	mai, err := store.WorkspaceByName(s.DB, "mai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ = run(0, "mode", "quiet", "-workspace", "mai")
+	has(out, "quiet mode is on")
+	out, _ = run(0, "mode")
+	has(out, "mode: present", "other workspaces: mai is quiet")
+	out, _ = run(0, "mode", "-workspace", "mai")
+	has(out, "mode: quiet since")
+	_, stderr = run(1, "mode", "away", "-workspace", "nope")
+	has(stderr, "workspace nope doesn't exist")
+	run(0, "mode", "away")
+	for _, ws := range []int64{0, mai.ID} {
+		if p, _ := store.GetPresence(s.DB, ws); p.Mode != store.Away {
+			t.Fatalf("workspace %d after an unscoped ak mode away: %+v", ws, p)
+		}
+	}
+
+	// With only mai away, an action outside the kernel and a redrive of an
+	// event with no lane name mai to quote its mandate.
+	run(0, "mode", "present")
+	run(0, "mode", "away", "-workspace", "mai", "-note", "redrive mai deliveries")
+	_, stderr = run(1, "away-action", "-mandate", "redrive mai deliveries", "-action", "redrove by hand")
+	has(stderr, "away mode only")
+	out, _ = run(0, "away-action", "-workspace", "mai", "-mandate", "redrive mai deliveries", "-action", "redrove by hand")
+	has(out, "away action recorded")
+	_, stderr = run(1, "redrive", "-mandate", "redrive mai deliveries", fmt.Sprint(id))
+	has(stderr, "away mode only")
+	ak(t, env, "", "redrive", "-wait", "1ms", "-workspace", "mai", "-mandate", "redrive mai deliveries", fmt.Sprint(id))
+	actions, err := store.AwayActions(s.DB, mai.ID, 0, now()+60)
+	if err != nil || len(actions) != 2 || actions[1].Action != fmt.Sprintf("redrive event %d", id) {
+		t.Fatalf("mai's actions: %+v %v", actions, err)
 	}
 }
 

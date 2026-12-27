@@ -19,7 +19,7 @@ func TestAwayActionsAndReturnBrief(t *testing.T) {
 	svc := &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return now }}
 	c := connect(t, svc)
 	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Redrive after gh recovers.\nMerge #247 once reviews are clean."})
-	p, _ := store.GetPresence(s.DB)
+	p, _ := store.GetPresence(s.DB, 0)
 	if p.Session == "" {
 		t.Fatal("MCP setting session not recorded")
 	}
@@ -195,7 +195,7 @@ func TestAwayMandateRecord(t *testing.T) {
 	if _, err := c.SetMode("away", words, AwayOptions{ExpectedReturn: "2026-12-19T10:00:00Z", Session: "session-one"}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := store.GetPresence(s.DB)
+	p, err := store.GetPresence(s.DB, 0)
 	if err != nil || p.Instructions != words || p.Since != 100 || p.Session != "session-one" ||
 		p.ExpectedReturn != "2026-12-19T10:00:00Z" {
 		t.Fatalf("record: %+v, %v", p, err)
@@ -256,7 +256,7 @@ func TestAwayCommandAttribution(t *testing.T) {
 	if _, bad := c.call("retry_lane", map[string]any{"lane": "ltest", "mandate": quote}); !bad {
 		t.Fatal("superseded mandate accepted")
 	}
-	actions, err := store.AwayActions(s.DB, 0, 100)
+	actions, err := store.AwayActions(s.DB, 0, 0, 100)
 	if err != nil || len(actions) != 5 {
 		t.Fatalf("actions: %+v, %v", actions, err)
 	}
@@ -291,7 +291,7 @@ func TestAwayReturnFailureRemainsAway(t *testing.T) {
 	if _, err := c.SetMode("present", ""); err == nil {
 		t.Fatal("return succeeded without a brief")
 	}
-	p, err := store.GetPresence(s.DB)
+	p, err := store.GetPresence(s.DB, 0)
 	if err != nil || p.Mode != store.Away {
 		t.Fatalf("presence: %+v, %v", p, err)
 	}

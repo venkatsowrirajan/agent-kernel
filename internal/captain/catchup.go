@@ -199,7 +199,7 @@ func (c *Service) CatchUp(since string, keep bool, workspace string) (*Brief, er
 	if err != nil {
 		return nil, err
 	}
-	p, err := store.GetPresence(c.S.DB)
+	p, err := store.GetPresence(c.S.DB, modeWorkspace(sc.id))
 	if err != nil {
 		return nil, err
 	}
@@ -293,14 +293,21 @@ func (c *Service) awayFrom(p store.Presence, seen store.Seen, now int64) (since,
 }
 
 // fill fills b with what happened after audit row after, for lanes in
-// workspace ws (supervisor.InWorkspace) and items with no lane.
+// workspace ws (supervisor.InWorkspace) and items with no lane. Its mandates
+// and away actions are ws's, from away windows that overlap the brief or are
+// one of includeWindow.
 func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error {
 	var err error
-	if b.Mandates, err = store.AwayMandates(c.S.DB, b.Since, b.Now, includeWindow...); err != nil {
+	if b.Mandates, err = store.AwayMandates(c.S.DB, ws, b.Since, b.Now, includeWindow...); err != nil {
 		return err
 	}
-	if b.AwayActions, err = store.AwayActions(c.S.DB, b.Since, b.Now, includeWindow...); err != nil {
+	if b.AwayActions, err = store.AwayActions(c.S.DB, ws, b.Since, b.Now, includeWindow...); err != nil {
 		return err
+	}
+	if ws == supervisor.AnyWorkspace {
+		if err := c.labelAway(b); err != nil {
+			return err
+		}
 	}
 	views, err := supervisor.Status(c.S, b.Now, supervisor.DefaultBusyStale)
 	if err != nil {
@@ -800,6 +807,9 @@ func (c *Service) FormatBrief(b *Brief) string {
 		}
 		for _, a := range b.AwayActions {
 			fmt.Fprintf(&w, "  %s: status %s", clock(a.At, b.Now), a.Status)
+			if a.WorkspaceName != "" {
+				fmt.Fprintf(&w, ", workspace %s", a.WorkspaceName)
+			}
 			if a.LaneID != "" {
 				fmt.Fprintf(&w, ", lane %q", a.LaneID)
 			}
@@ -823,8 +833,11 @@ func (c *Service) FormatBrief(b *Brief) string {
 		}
 		w.WriteString("\nmandate words (oldest first, replaced words retained):\n")
 		for _, m := range b.Mandates {
-			fmt.Fprintf(&w, "  %s, session %q, expected return %q:\n    %q\n",
-				clock(m.At, b.Now), m.Session, m.ExpectedReturn, m.Words)
+			fmt.Fprintf(&w, "  %s, session %q, expected return %q", clock(m.At, b.Now), m.Session, m.ExpectedReturn)
+			if len(m.Workspaces) > 0 {
+				fmt.Fprintf(&w, ", workspace %s", strings.Join(m.Workspaces, ", "))
+			}
+			fmt.Fprintf(&w, ":\n    %q\n", m.Words)
 		}
 	}
 	if len(b.Mandates) == 0 {
@@ -994,7 +1007,11 @@ func (c *Service) CatchUpText(since string, keep bool, workspace string) (string
 	if err != nil {
 		return "", err
 	}
-	out := note + "\n" + c.modeLine() + bearings.CaptainLine(b.Captain, b.Now) + c.FormatBrief(b)
+	ws, err := c.ScopeID(workspace)
+	if err != nil {
+		return "", err
+	}
+	out := note + "\n" + c.modeLine(ws) + bearings.CaptainLine(b.Captain, b.Now) + c.FormatBrief(b)
 	switch {
 	case keep:
 	case b.Mode == store.Away:
@@ -1023,9 +1040,111 @@ func ParseMode(s string) (string, error) {
 	return "", fmt.Errorf("unknown mode %q; use present, away or quiet", s)
 }
 
-// modeLine describes the presence mode for tool results, or "" when present.
-func (c *Service) modeLine() string {
-	p, err := store.GetPresence(c.S.DB)
+// labelAway names the workspace of each mandate and away action in b, once
+// any is outside default, and merges the copies of one mandate that an
+// unbound set_mode gave each workspace. With only default's, b is left as
+// before workspaces.
+func (c *Service) labelAway(b *Brief) error {
+	named := false
+	for _, m := range b.Mandates {
+		named = named || m.Workspace != 0
+	}
+	for _, a := range b.AwayActions {
+		named = named || a.Workspace != 0
+	}
+	if !named {
+		return nil
+	}
+	wss, err := store.ListWorkspaces(c.S.DB)
+	if err != nil {
+		return err
+	}
+	names := map[int64]string{0: store.DefaultWorkspace}
+	for _, w := range wss {
+		names[w.ID] = w.Name
+	}
+	type words struct {
+		at                      int64
+		words, session, expects string
+	}
+	merged := b.Mandates[:0]
+	at := map[words]int{}
+	for _, m := range b.Mandates {
+		k := words{m.At, m.Words, m.Session, m.ExpectedReturn}
+		if i, ok := at[k]; ok {
+			merged[i].Workspaces = append(merged[i].Workspaces, names[m.Workspace])
+			continue
+		}
+		at[k] = len(merged)
+		m.Workspaces = []string{names[m.Workspace]}
+		merged = append(merged, m)
+	}
+	for _, m := range merged {
+		// default first, then by name, whatever order the windows were made in.
+		slices.SortFunc(m.Workspaces, func(x, y string) int {
+			switch {
+			case x == y:
+				return 0
+			case x == store.DefaultWorkspace:
+				return -1
+			case y == store.DefaultWorkspace:
+				return 1
+			}
+			return strings.Compare(x, y)
+		})
+	}
+	b.Mandates = merged
+	for i := range b.AwayActions {
+		b.AwayActions[i].WorkspaceName = names[b.AwayActions[i].Workspace]
+	}
+	return nil
+}
+
+// modeWorkspace is the workspace whose mode a read of workspace ws reports:
+// ws, or default for every workspace.
+func modeWorkspace(ws int64) int64 {
+	if ws == supervisor.AnyWorkspace {
+		return 0
+	}
+	return ws
+}
+
+// modeLine describes the presence mode of workspace ws for tool results, or
+// "" when present. For every workspace it describes default's, and names
+// each other workspace in another mode.
+func (c *Service) modeLine(ws int64) string {
+	line := c.presenceLine(modeWorkspace(ws))
+	if ws != supervisor.AnyWorkspace {
+		return line
+	}
+	return line + c.otherModes()
+}
+
+// otherModes names each active workspace whose mode isn't default's, or "".
+func (c *Service) otherModes() string {
+	modes, err := store.Presences(c.S.DB)
+	if err != nil {
+		return ""
+	}
+	wss, err := store.ListWorkspaces(c.S.DB)
+	if err != nil {
+		return ""
+	}
+	var other []string
+	for _, w := range wss {
+		if m := store.ModeIn(modes, w.ID); w.ID != 0 && w.Status == "active" && m != store.ModeIn(modes, 0) {
+			other = append(other, fmt.Sprintf("%s is %s", w.Name, m))
+		}
+	}
+	if len(other) == 0 {
+		return ""
+	}
+	return "other workspaces: " + strings.Join(other, ", ") + ". A session bound to one reads its mode and mandate.\n"
+}
+
+// presenceLine is modeLine for workspace ws alone.
+func (c *Service) presenceLine(ws int64) string {
+	p, err := store.GetPresence(c.S.DB, ws)
 	if err != nil || p.Mode == store.Present {
 		return ""
 	}
@@ -1049,32 +1168,44 @@ func (c *Service) modeLine() string {
 		"set_mode present first unless they are replacing the away mandate; it returns the catch-up.\n"
 }
 
-// Mode reports the current presence mode.
-func (c *Service) Mode() (string, error) {
-	if l := c.modeLine(); l != "" {
-		return l, nil
+// Mode reports the presence mode of workspace ws, as modeLine does.
+func (c *Service) Mode(ws int64) (string, error) {
+	l := c.presenceLine(modeWorkspace(ws))
+	if l == "" {
+		l = "mode: present. set_mode away or quiet changes it.\n"
 	}
-	return "mode: present. set_mode away or quiet changes it.\n", nil
+	if ws == supervisor.AnyWorkspace {
+		l += c.otherModes()
+	}
+	return l, nil
 }
 
 type AwayOptions struct {
 	ExpectedReturn string
 	Session        string
+	// Workspace is the workspace to set, as scope reads it: "" is the
+	// session's bound workspace, or every workspace for an unbound one.
+	Workspace string
 }
 
-// SetMode switches the presence mode. Leaving away mode returns the catch-up
-// for the time away and moves the user's mark.
+// SetMode switches the presence mode of opt.Workspace, or of every active
+// workspace. Leaving away mode returns the catch-up for the time away in
+// those workspaces and moves the user's mark.
 func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (string, error) {
+	var opt AwayOptions
+	if len(options) > 0 {
+		opt = options[0]
+	}
+	sc, err := c.scope(opt.Workspace)
+	if err != nil {
+		return "", err
+	}
 	if strings.TrimSpace(mode) == "" {
-		return c.Mode()
+		return c.Mode(sc.id)
 	}
 	m, err := ParseMode(mode)
 	if err != nil {
 		return "", err
-	}
-	var opt AwayOptions
-	if len(options) > 0 {
-		opt = options[0]
 	}
 	if opt.Session == "" {
 		opt.Session = "local:" + rand.Text()
@@ -1087,70 +1218,60 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 			return "", fmt.Errorf("expected_return must be RFC 3339: %w", err)
 		}
 	}
+	wss := []int64{sc.id}
+	if sc.all() {
+		if wss, err = c.modeWorkspaces(); err != nil {
+			return "", err
+		}
+	}
 	now := c.now()
-	var prev store.Presence
+	var prevs []store.Presence
 	err = c.S.Tx(func(tx *sql.Tx) error {
-		if prev, err = store.GetPresence(tx); err != nil {
-			return err
-		}
-		if prev.Mode == store.Away {
-			if err := store.StartAway(tx, &prev); err != nil {
+		prevs = prevs[:0]
+		for _, ws := range wss {
+			prev, err := setMode(tx, ws, m, instructions, opt, now)
+			if err != nil {
 				return err
 			}
+			prevs = append(prevs, prev)
 		}
-		next := store.Presence{Mode: m, Since: now, Instructions: instructions,
-			ExpectedReturn: opt.ExpectedReturn, Session: opt.Session}
-		if m == store.Away && prev.Mode == store.Away {
-			// Again while away: keep when it started; new words replace the old.
-			next.Since, next.AuditMark, next.AwayID = prev.Since, prev.AuditMark, prev.AwayID
-			if opt.ExpectedReturn == "" {
-				next.ExpectedReturn = prev.ExpectedReturn
-			}
-			if instructions == "" {
-				next.Instructions = prev.Instructions
-				next.Session = prev.Session
-			}
-			if instructions != "" || opt.ExpectedReturn != "" {
-				if err := store.SaveMandate(tx, next, now); err != nil {
-					return err
-				}
-			}
-		} else if m == prev.Mode {
-			return nil
-		} else if next.AuditMark, err = store.MaxAudit(tx); err != nil {
-			return err
-		}
-		if m == store.Away {
-			if err := store.StartAway(tx, &next); err != nil {
-				return err
-			}
-		} else if prev.Mode == store.Away {
-			if err := store.EndAway(tx, prev.AwayID, now); err != nil {
-				return err
-			}
-		}
-		return store.SetPresence(tx, next)
+		return nil
 	})
 	if err != nil {
 		return "", err
 	}
+	// prev is the mode this read reports, as modeLine does.
+	prev := prevs[slices.Index(wss, modeWorkspace(sc.id))]
+	var back []store.Presence // the workspaces whose time away ended
+	quiet := false
+	for _, p := range prevs {
+		if p.Mode == store.Away && m != store.Away {
+			back = append(back, p)
+		}
+		quiet = quiet || p.Mode == store.Quiet
+	}
 	var out strings.Builder
-	if prev.Mode == store.Away && m != store.Away {
+	if len(back) > 0 {
 		// The user is back: the brief covers the time away. If it can't be
 		// built, stay away so a retry still has the start of the time away.
-		b, err := c.backBrief(prev, m, now)
+		b, start, err := c.backBrief(back, m, now, sc)
 		if err != nil {
 			if rerr := c.S.Tx(func(tx *sql.Tx) error {
-				if err := store.EndAway(tx, prev.AwayID, 0); err != nil {
-					return err
+				for _, p := range back {
+					if err := store.EndAway(tx, p.AwayID, 0); err != nil {
+						return err
+					}
+					if err := store.SetPresence(tx, p); err != nil {
+						return err
+					}
 				}
-				return store.SetPresence(tx, prev)
+				return nil
 			}); rerr != nil {
 				err = errors.Join(err, rerr)
 			}
 			return "", err
 		}
-		fmt.Fprintf(&out, "away mode is off; the user is back after %s.\n", ago(now-prev.Since))
+		fmt.Fprintf(&out, "away mode is off; the user is back after %s.\n", ago(now-start))
 		if m == store.Quiet {
 			out.WriteString("quiet mode is on. " + c.quietText())
 		}
@@ -1171,7 +1292,7 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 		} else {
 			fmt.Fprintf(&out, "away mode is on from %s.\n", clock(now, now))
 		}
-		out.WriteString(c.awayText())
+		out.WriteString(c.awayText(modeWorkspace(sc.id)))
 	case store.Quiet:
 		if prev.Mode == store.Quiet {
 			out.WriteString("quiet mode was already on.\n")
@@ -1180,7 +1301,7 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 		}
 		out.WriteString(c.quietText())
 	default:
-		if prev.Mode == store.Quiet {
+		if quiet {
 			out.WriteString("quiet mode is off: the notify command and wait_attention carry everything again.\n")
 		} else {
 			out.WriteString("mode: present; nothing changed.\n")
@@ -1189,27 +1310,98 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 	return out.String(), nil
 }
 
-// backBrief is the catch-up for the time away, and moves the user's mark.
-func (c *Service) backBrief(prev store.Presence, m string, now int64) (*Brief, error) {
+// backBrief is the catch-up of sc for the time away that ended in each of
+// back, and when the earliest of those started. It moves the user's mark for
+// sc.
+func (c *Service) backBrief(back []store.Presence, m string, now int64, sc scope) (*Brief, int64, error) {
 	b := newBrief(c.user(), now, m)
 	mark, err := store.MaxAudit(c.S.DB)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	seen, err := store.GetSeen(c.S.DB, b.User)
+	seen, err := c.seen(b.User, sc)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	since, after, reason, err := c.awayFrom(prev, seen, now)
+	first := back[0]
+	var windows []int64
+	for _, p := range back {
+		if p.Since < first.Since {
+			first = p
+		}
+		windows = append(windows, p.AwayID)
+	}
+	since, after, reason, err := c.awayFrom(first, seen, now)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	b.Since, b.SinceReason = since, reason
-	// Entry and return can share a second, so also select this window by ID.
-	if err := c.fill(b, after, supervisor.AnyWorkspace, prev.AwayID); err != nil {
+	// Entry and return can share a second, so also select these windows by ID.
+	if err := c.fill(b, after, sc.id, windows...); err != nil {
+		return nil, 0, err
+	}
+	return b, first.Since, store.MarkSeen(c.S.DB, seenUser(b.User, sc), now, mark)
+}
+
+// modeWorkspaces is what an unbound set_mode sets: default and every active
+// workspace.
+func (c *Service) modeWorkspaces() ([]int64, error) {
+	wss, err := store.ListWorkspaces(c.S.DB)
+	if err != nil {
 		return nil, err
 	}
-	return b, store.MarkSeen(c.S.DB, b.User, now, mark)
+	out := []int64{0}
+	for _, w := range wss {
+		if w.ID != 0 && w.Status == "active" {
+			out = append(out, w.ID)
+		}
+	}
+	return out, nil
+}
+
+// setMode moves workspace ws to mode m in tx and returns its mode before.
+func setMode(tx *sql.Tx, ws int64, m, instructions string, opt AwayOptions, now int64) (store.Presence, error) {
+	prev, err := store.GetPresence(tx, ws)
+	if err != nil {
+		return prev, err
+	}
+	if prev.Mode == store.Away {
+		if err := store.StartAway(tx, &prev); err != nil {
+			return prev, err
+		}
+	}
+	next := store.Presence{Workspace: ws, Mode: m, Since: now, Instructions: instructions,
+		ExpectedReturn: opt.ExpectedReturn, Session: opt.Session}
+	if m == store.Away && prev.Mode == store.Away {
+		// Again while away: keep when it started; new words replace the old.
+		next.Since, next.AuditMark, next.AwayID = prev.Since, prev.AuditMark, prev.AwayID
+		if opt.ExpectedReturn == "" {
+			next.ExpectedReturn = prev.ExpectedReturn
+		}
+		if instructions == "" {
+			next.Instructions = prev.Instructions
+			next.Session = prev.Session
+		}
+		if instructions != "" || opt.ExpectedReturn != "" {
+			if err := store.SaveMandate(tx, next, now); err != nil {
+				return prev, err
+			}
+		}
+	} else if m == prev.Mode {
+		return prev, nil
+	} else if next.AuditMark, err = store.MaxAudit(tx); err != nil {
+		return prev, err
+	}
+	if m == store.Away {
+		if err := store.StartAway(tx, &next); err != nil {
+			return prev, err
+		}
+	} else if prev.Mode == store.Away {
+		if err := store.EndAway(tx, prev.AwayID, now); err != nil {
+			return prev, err
+		}
+	}
+	return prev, store.SetPresence(tx, next)
 }
 
 func (c *Service) quietText() string {
@@ -1264,8 +1456,9 @@ func (c *Service) oldSupervisor() string {
 		"if it has one, still sends a silent worker. Restarting the supervisor fixes that.\n"
 }
 
-func (c *Service) awayText() string {
-	p, _ := store.GetPresence(c.S.DB)
+// awayText is what away mode means in workspace ws.
+func (c *Service) awayText(ws int64) string {
+	p, _ := store.GetPresence(c.S.DB, ws)
 	var b strings.Builder
 	b.WriteString("- Worker questions keep their lanes parked until the user answers. The one exception is a repo whose " +
 		"judge config gives worker_question a model tier: there the kernel's judge may answer with one of the " +
