@@ -34,7 +34,7 @@ The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code version
 
 `claude --agent agent-kernel:captain` starts a session as a captain: it delegates repo work to lanes. Its tools are the agent-kernel tools, Read, Grep and Glob, plus read-only Slack, Jira, Linear and Datadog tools, with no Edit, Write or Bash, so it can't fall back to editing inline. `TestToolList` (`internal/captain/captain_test.go`) checks that list. With [workspaces](workspaces.md), start one captain per workspace, each with `AK_WORKSPACE` naming it, as in `AK_WORKSPACE=mai claude --agent agent-kernel:captain` and `AK_WORKSPACE=oss claude --agent agent-kernel:captain`. A session started in a directory under a workspace's dirs serves that workspace without it. Its integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, give it another name and change the server part of each tool name.
 
-The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
+The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. That path keeps a marker per session in `$AK_HOME/session-context`, so a failed write leaves no marker and the next prompt tries again. Neither hook prints anything inside a lane's worker or judge. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
 
 ### What stays inline
 
@@ -155,7 +155,7 @@ To move the running supervisor onto the newest build in `$AK_HOME/bin` without s
 
 Pass `-no-autostart` to `ak mcp-captain` if you'd rather run `ak supervise` yourself.
 
-`ak supervise` takes flags matching the environment variables (`-claude`, `-gh`, `-pass-env`, `-session-backend`, `-notify-cmd`, `-allow-unverified`), plus `-interval` (default 2s), `-max-live` (default `AK_MAX_LIVE`, else 20) and `-max-checks` (default `AK_MAX_CHECKS`, else 3).
+`ak supervise` takes flags matching the environment variables (`-claude`, `-copilot`, `-agy`, `-gh`, `-harness`, `-pass-env`, `-session-backend`, `-notify-cmd`, `-allow-unverified`), plus `-interval` (default 2s), `-max-live` (default `AK_MAX_LIVE`, else 20), `-max-checks` (default `AK_MAX_CHECKS`, else 3), `-follow-every` (how often a followed PR is read), and the `-deliver-timeout`, `-prep-timeout`, `-notify-timeout` and `-restart-wait` limits. `ak supervise -h` has their defaults.
 
 ## Running it daily
 
@@ -168,16 +168,9 @@ Set these in the shell profile that starts your assistant, since the supervisor 
 
 **Hearing back.** After a submit, the captain starts `ak attention -wait -captain -since <cursor> -timeout 2h` as a background shell command (Claude Code's Bash `run_in_background`, Copilot CLI's bash `mode: async`). It exits when something new needs you, both harnesses then start a turn for the captain, and the captain tells you and starts the watch again while lanes are busy. The chat stays free in between. A captain with no shell, such as the `agent-kernel:captain` agent, uses the blocking `wait_attention` instead, so ask it to wait only when you mean to. A background watch ends with its session. `AK_NOTIFY_CMD` covers the time no session is open.
 
-The supervisor pushes and opens PRs with the one `gh` and git login it was started with. If you work under two GitHub accounts, give each its own `AK_HOME` and start each assistant with that account's `GH_CONFIG_DIR`. That only picks the git identity for HTTPS remotes that push through gh's credential helper; an SSH remote pushes with whatever key SSH picks.
+The supervisor pushes and opens PRs with gh's active account, unless a repo or its workspace names another. If you work under two GitHub accounts, log both in with `gh auth login` and set the account per repo (`ak repo add -path DIR -account LOGIN`) or per workspace ([GitHub account](repos.md#github-account)). The account applies to HTTPS remotes. An SSH remote pushes with whatever key SSH picks.
 
-**Renamed your repo or account?** Update the checkout's origin and re-register it with the current GitHub login:
-
-```sh
-git -C DIR remote set-url origin https://github.com/OWNER/REPO.git
-ak repo add -path DIR -account NEW
-```
-
-Log in with `gh auth login` first if gh does not yet know `NEW`. If you set a separate push URL, update it too with `git -C DIR remote set-url --push origin URL`. The kernel checks the new name first, then the old name against GitHub's repository id, and moves all repo notes to the new key when they match, merging duplicates without demoting confirmed notes. Older lanes keep seeing those notes and accept the renamed origin after their own forge check. Any new-name lookup error, including 404, leaves registration and notes unchanged so you can fix access and retry. If the new name resolves but the old name returns 404 or 410, registration changes without moving notes. Other connection or login errors leave registration unchanged. A reused GitHub name with a different repo id doesn't inherit the previous repo's aliases. A delivery already marked dead still needs redriving.
+Renamed your repo or account? See [renamed repos](repos.md#renamed-repos-and-accounts).
 
 After a plugin upgrade, restart the supervisor as described above. The running one keeps the old build until you do, and `check_setup` says so. This matters most for the upgrade that brought the worker socket ([#196](https://github.com/venkatsowrirajan/agent-kernel/pull/196)): workers reach the kernel through a socket the supervisor serves, and an older supervisor serves none, so until the restart their reports fail after 30 seconds and their hooks are dropped.
 
@@ -199,4 +192,4 @@ The server also sends each new attention item as an MCP log message, but only to
 
 ## What's in AK_HOME
 
-`ak.db` (lanes, events, memory notes and the repo registry), `leader.lock`, `supervise.log`, `supervisor-fingerprint.json`, `repos/<name>` (repo clones the kernel made with `add_repo`), `worktrees/<lane>`, `runs/<lane>/<n>` (each run's launch script, settings, MCP config, prompt, `checks.log`, `pr/` for a report on a PR, and `ak.sock` while the run is live) and the plugin's `bin/`.
+`ak.db` (lanes, events, memory notes and the repo registry), `leader.lock`, `supervise.log`, `supervisor-fingerprint.json`, `repos/<name>` (repo clones the kernel made with `add_repo`), `worktrees/<lane>`, `runs/<lane>/<n>` (each run's launch script, settings, MCP config, prompt, `checks.log`, `pr/` for a report on a PR, and `ak.sock` while the run is live) `worker-home/` (the home a worker with a skills pack runs in), `skills/` (pinned skills pack checkouts), `workspaces/<name>` (a named workspace's root), `worker-login.json` and `harness-version.json` (what the supervisor last read of each harness's login and version), `dash/`, `dash.pid` and `dash.log` (the dashboard `ak ensure` starts), and the plugin's `bin/`.

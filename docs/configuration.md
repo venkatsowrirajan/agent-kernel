@@ -14,6 +14,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | `AK_REASONING_EFFORT` | default reasoning effort for new worker and review lanes on harnesses that can select it |
 | `AK_COPILOT_REASONING_EFFORT`, `AK_CLAUDE_REASONING_EFFORT` | per-harness effort defaults, over `AK_REASONING_EFFORT` |
 | `AK_REVIEW_REASONING_EFFORT` | default reviewer effort, over the review harness's effort environment |
+| `AK_REVIEW_MODELS`, `AK_REVIEW_ROUNDS` | default reviewer rotation (a comma list such as `gpt-6.3-astra:high,claude-opus-5.5`) and review round cap, below a repo's settings ([reviewer rotation](checks-and-review.md#reviewer-rotation)) |
 | `AK_AGY` | the `agy` binary. It can be absent only when `agy` is not the default and no custom binary was configured |
 | `AK_COPILOT` | the `copilot` binary, for workers, reviews and judges on Copilot CLI. It can be absent only when Copilot is not the default and no custom binary was configured |
 | `AK_GH` | the `gh` binary |

@@ -128,11 +128,13 @@ or any repo with a home. Closed lanes don't count.
 
 The brief lists three scopes in order, and where notes disagree the earlier one wins.
 
-| scope | budget (bytes) | default tier |
-|---|---|---|
-| user | 3000 | pinned |
-| workspace | 4000, plus 2000 unreviewed | aging |
-| repo | 6000, plus 2000 unreviewed | aging |
+| scope | default tier |
+|---|---|
+| user | pinned |
+| workspace | aging |
+| repo | aging |
+
+Each scope has a byte budget, and [memory](../memory.md) gives today's numbers.
 
 `default` has no workspace notes, since a note for all work is a user note. That's what keeps
 default briefs unchanged. In code, `Workspace` joins the scopes, and `Add`, `find`, `fit` and

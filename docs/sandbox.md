@@ -1,6 +1,8 @@
 # Sandboxing workers, checks and the reviewer
 
-This is a design, not a feature. Nothing here is built yet, and [Safety](safety.md) still holds: workers run as you with every credential you have. Part of #10.
+This is a design, not a feature. Beyond the groundwork in phase 1 (the [ak.db broker](#the-akdb-broker) and the hardened kernel `git` calls), nothing here is built yet, and [Safety](safety.md) still holds: workers run as you with every credential you have. Part of #10.
+
+[Process containment](internals.md#process-containment) shipped separately: each lane run and check runs in a user namespace of its own with a process cap. It stops a runaway from loading the host, but it hides no files, credentials or network, so it's no sandbox. The tables and line references below describe the code when this was written, before containment and the Copilot CLI adapter, and have drifted.
 
 Experiment IDs like N1, L6 and R3 refer to the last version of [sandbox experiments](https://github.com/venkatsowrirajan/agent-kernel/blob/4dc177b7429aebdeccbb2139588e14e52a91139d/docs/sandbox-experiments.md), which has the commands and results.
 

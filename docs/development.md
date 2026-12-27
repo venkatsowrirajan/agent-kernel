@@ -1,8 +1,8 @@
 # Development
 
-`go test ./...` runs offline. It covers the store, lane table, lock and landed check against local bare repos, the Claude Code adapter launching a fake `claude` in real tmux, the supervisor over a stub adapter, check detection and verification end to end, delivery SIGKILLed before and after each git and gh call and then restarted, every captain tool and setup check, the memory rules, and in `cmd/ak` the real binary end to end over tmux with `demo/fake-claude` and `demo/fake-gh` plus the plugin launcher with a fake `go`.
+`go test ./...` runs offline. It covers the store, lane table, lock and landed check against local bare repos, the Claude Code adapter launching a fake `claude` in real tmux, the supervisor over a stub adapter, check detection and verification end to end, delivery SIGKILLed before and after each git and gh call and then restarted, every captain tool and setup check, the memory rules, the dashboard, and in `cmd/ak` the real binary end to end over tmux and hc with `demo/fake-claude`, `demo/fake-copilot` and `demo/fake-gh`, a lane with a skills pack, plus the plugin launcher with a fake `go`.
 
-`go test ./cmd/ak -run EndToEnd` is the quickest demo. CI runs vet, the tests and gofmt on every PR and on pushes to main. The slow race run is on pushes to main only. A PR should pass all four:
+`go test ./cmd/ak -run '^TestEndToEndTmux$'` is the quickest demo, and `-run EndToEnd` runs all five end-to-end tests. CI runs vet, the tests and gofmt on every PR and on pushes to main. The slow race run is on pushes to main only. A PR should pass all four:
 
 ```sh
 CGO_ENABLED=0 go vet ./...
@@ -52,6 +52,7 @@ git init -q -b main $D/repo && echo '# greeter' > $D/repo/README.md
 git -C $D/repo add . && git -C $D/repo commit -qm init
 git -C $D/repo remote add origin $D/origin.git
 git -C $D/repo push -q -u origin main && git -C $D/repo remote set-head origin main
+CGO_ENABLED=0 go build -o bin/ak ./cmd/ak
 export AK_HOME=$D/home AK_GH=$PWD/demo/fake-gh FAKE_GH_DIR=$D/gh
 bin/ak supervise > $D/supervise.log 2>&1 &
 bin/ak submit -repo $D/repo "Add a POSIX shell script greet.sh that prints 'Hello, NAME!' ..."

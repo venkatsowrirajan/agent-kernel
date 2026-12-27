@@ -21,7 +21,7 @@ func knownBug(t *testing.T, ref string) {
 }
 
 // F1: overruling a blocking finding is the strong tier's call only
-// (judge-lane.md:86). A cheap fix that leaves one out must not drop it.
+// (judge-lane.md, Decision classes). A cheap fix that leaves one out must not drop it.
 func TestKnownCheapFixKeepsEveryBlockingFinding(t *testing.T) {
 	knownBug(t, "F1")
 	fs := []store.Finding{
@@ -51,7 +51,7 @@ func TestKnownForgeClassInClasses(t *testing.T) {
 }
 
 // F7: a worker_stuck item retires when what it's about no longer holds
-// (judge-lane.md:290-292): here the worker finished and the lane is done.
+// (judge-lane.md, Failure handling): here the worker finished and the lane is done.
 func TestKnownStuckItemRetires(t *testing.T) {
 	knownBug(t, "F7")
 	e, id, r1 := stuckJudged(t)
@@ -66,7 +66,7 @@ func TestKnownStuckItemRetires(t *testing.T) {
 	}
 }
 
-// F8: with its PR open, an ended lane's item stays (judge-lane.md:301,:305),
+// F8: with its PR open, an ended lane's item stays (judge-lane.md, Failure handling),
 // for a closed or cancelled lane as for a failed one.
 func TestKnownEndedLaneOpenPRKeepsItem(t *testing.T) {
 	knownBug(t, "F8")

@@ -1,6 +1,6 @@
 # Captain memory
 
-**Status:** Proposed
+**Status:** Proposed. Nothing here is built. Its prerequisites, workspaces, `captain_sessions` and the Copilot `userPromptSubmitted` hook, shipped. Line references below date from when it was written and may have drifted.
 **Author:** vsowrirajan
 
 A captain session can be purged on a schedule and replaced by a fresh one, on any harness, without
@@ -29,12 +29,11 @@ resume. Today a fresh captain gets some of that and loses the rest.
 
 ## What exists today
 
-- **Memory has two scopes, both written for workers' briefs.** `user` and `repo`
-  (`internal/memory/memory.go:24-27`, `docs/memory.md:5-6`). `Load` reads the user's active notes
-  for every brief (`internal/memory/brief.go:20-38`), and `Section` lists them under "From the
-  user" (`brief.go:87`). The user budget is 3000 bytes (`memory.go:57`, `docs/memory.md:32`).
-  `Add` accepts only those two scopes (`memory.go:378-393`), and a note saved through the captain's
-  tools counts as the user's (`memory.go:394-396`).
+- **Memory has three scopes, all written for workers' briefs.** `user`, `workspace` and `repo`
+  (`internal/memory/memory.go`, [memory](../memory.md)). `Load` reads the user's active notes
+  for every brief (`internal/memory/brief.go`), and `Section` lists them under "From the user".
+  The user budget is 6000 bytes by default (`AK_MEMORY_USER_BUDGET`). A note saved through the
+  captain's tools counts as the user's. There's no `captain` scope.
 - **The captain sees user notes in two places.** MCP instructions at server start, capped at 4096
   characters (`internal/captain/mcp.go:22`, `:262`), and the SessionStart hook's
   `ak session-context`, capped at 9000 (`internal/captain/session.go:9-21`). The routing
@@ -58,12 +57,9 @@ resume. Today a fresh captain gets some of that and loses the rest.
   sweeps a chat into notes and todos after a yes from the user
   (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:170-174`). Its receipt says whether the session
   is safe to reset (`:191-192`), but nothing checks that it ran.
-- **Work in flight elsewhere.** Another lane adds a `captain_sessions` table with the harness
-  session id and a resume command. This design uses its row id and doesn't redesign it.
-  `docs/design/workspaces.md:273-275` plans the same table with a workspace binding. A second lane
-  fixes session-context loading on Copilot CLI with a `userPromptSubmitted` hook, since today the
-  hook is wired for Claude Code only (`plugins/agent-kernel/hooks/hooks.json`). This design needs
-  both.
+- **Captain sessions.** The `captain_sessions` table keeps the 20 most recently seen captain
+  sessions with their harness session id and a resume command, which bearings and catch-up print
+  ([bearings](../usage.md#bearings-snapshot)). This design uses its row id and doesn't redesign it.
 
 firstmate, another agent supervisor, already restarts its mates this way. Its restart script runs
 a PERSIST phase first: each mate is asked to record every open item it holds only in conversation,
