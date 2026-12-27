@@ -13,7 +13,7 @@ import (
 // failed clone leaves nothing at dir. With account set it clones as that gh
 // login, reading its token from the gh binary gh, as the repo's later
 // fetches do.
-func Clone(ctx context.Context, url, dir, gh, account string) error {
+func Clone(ctx context.Context, url, dir, gh string, account Account) error {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
@@ -28,7 +28,7 @@ func Clone(ctx context.Context, url, dir, gh, account string) error {
 	defer os.RemoveAll(tmp)
 	var set [][2]string
 	var env []string
-	if account != "" {
+	if account.Login != "" {
 		if set, env, err = urlAuth(ctx, gh, account, url); err != nil {
 			return err
 		}

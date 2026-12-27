@@ -23,7 +23,7 @@ func TestAddListWorkspaces(t *testing.T) {
 	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src},
 		"accounts": []string{"github.com=vsowrirajan_microsoft"}},
 		"added workspace mai", "root: "+filepath.Join(home, "workspaces", "mai"), "dirs: "+src,
-		"github accounts: github.com=vsowrirajan_microsoft", "lanes don't use them yet")
+		"github accounts: github.com=vsowrirajan_microsoft", "run as its account for the origin's host", "lanes don't use them yet")
 	c.ok("add_workspace", map[string]any{"name": "oss", "dirs": []string{git},
 		"accounts": []string{"github.com=venkatsowrirajan"}}, "added workspace oss")
 	out := c.ok("list_workspaces", nil, "workspace mai", "dirs: "+src, "workspace oss", "dirs: "+git,

@@ -487,6 +487,39 @@ func TestFollowLoginByAccount(t *testing.T) {
 	}
 }
 
+// A repo with no account of its own, homed in a workspace that sets one,
+// posts as the workspace's login. So its lane's login is read for that
+// account, not shared with the no-account lanes that read gh's active one:
+// sharing it would take the lane's own replies for a reviewer's.
+func TestFollowLoginByWorkspaceAccount(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	logins := func() int {
+		ff.mu.Lock()
+		defer ff.mu.Unlock()
+		return ff.logins
+	}
+	before := logins()
+	if before == 0 {
+		t.Fatal("login never read")
+	}
+	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "mona_corp"}}
+	if err := store.AddWorkspace(e.sv.S.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.sv.S.DB.Exec(`UPDATE repos SET workspace_id = ? WHERE path = ?`, w.ID, l.Repo); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+	}
+	if got := logins(); got != before+1 {
+		t.Fatalf("login read %d times after the workspace account applied, want %d", got, before+1)
+	}
+}
+
 // A review with more inline comments than a round takes, and more
 // conversation comments than a read keeps, lose none: what a round didn't
 // hand over waits for the next.

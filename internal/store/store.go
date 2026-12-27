@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 15
+const SchemaGen = 16
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -322,6 +322,8 @@ var added = []struct{ table, column, def string }{
 	{"memory", "promoted_from", "INTEGER NOT NULL DEFAULT 0"},
 	{"runs", "layout", "TEXT NOT NULL DEFAULT ''"},
 	{"leader", "workspace_epoch", "INTEGER NOT NULL DEFAULT 0"},
+	// A leader that runs a repo's GitHub calls as its workspace's account.
+	{"leader", "workspace_account_epoch", "INTEGER NOT NULL DEFAULT 0"},
 	{"decisions", "kernel_note", "TEXT NOT NULL DEFAULT ''"},
 	{"runs", "total_nudges", "INTEGER NOT NULL DEFAULT 0"},
 	// The launch a run took and the layer each value came from; see
@@ -458,7 +460,13 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_workspace`); err != nil {
 			return err
 		}
-		_, err = tx.Exec(workspaceGuard)
+		if _, err := tx.Exec(workspaceGuard); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_workspace_account`); err != nil {
+			return err
+		}
+		_, err = tx.Exec(workspaceAccountGuard)
 		return err
 	})
 }
@@ -583,6 +591,21 @@ const workspaceGuard = `CREATE TRIGGER IF NOT EXISTS leader_workspace BEFORE INS
 			AND type IN ('captain.submit', 'captain.adopt') AND COALESCE(json_extract(payload, '$.workspace_id'), 0) != 0))
 	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some are in a named workspace, '
 		|| 'and it would run them and new lanes of their repos as workspace default''s; supervise with a newer ak'); END`
+
+// workspaceAccountGuard is accountGuard for a workspace's accounts: an ak
+// older than workspace_account_epoch would push, open and follow the PR of a
+// lane of a repo with no account of its own, homed in a workspace that sets
+// one, as gh's active account. It counts such a repo's open lanes and its
+// pending, claimed or dead submits and adoptions, whichever hosts the
+// workspace's accounts are for.
+const workspaceAccountGuard = `CREATE TRIGGER IF NOT EXISTS leader_workspace_account BEFORE INSERT ON leader
+	WHEN NEW.workspace_account_epoch != NEW.epoch AND EXISTS (SELECT 1 FROM repos r
+		JOIN workspaces w ON w.id = r.workspace_id AND w.status != 'removed' AND w.accounts NOT IN ('', '{}')
+		WHERE r.account = '' AND (EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND repo = r.path)
+			OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed', 'dead')
+				AND type IN ('captain.submit', 'captain.adopt') AND json_extract(payload, '$.repo') = r.path)))
+	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some are of a repo whose workspace sets a '
+		|| 'github account, and it would push and open their PR as gh''s active account; supervise with a newer ak'); END`
 
 func (s *Store) Close() error { return s.DB.Close() }
 

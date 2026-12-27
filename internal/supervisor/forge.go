@@ -1022,16 +1022,19 @@ func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
 	}
 	host, _, _, _ := devlane.ParsePRURL(l.PRURL) // a bad URL fails the read
 	fj := &followJob{lane: *l, host: host, seen: devlane.DecodeFollowSeen(l.FollowSeen), logs: map[int64]string{}}
-	// gh posts as the repo's account, if it has one, so the login is
-	// cached by host and account. One that can't be read is asked again.
+	// gh posts as the repo's account, its own or its workspace's, if it
+	// has one, so the login is cached by host and account. One that can't
+	// be read is asked again.
 	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
 	if err != nil {
 		return err
 	}
-	{
-		fj.who = host + "\x00" + rc.Account
-		fj.login = sv.forgeLogins[fj.who]
+	account, _, err := devlane.AccountAt(sv.S.DB, l.Repo)
+	if err != nil {
+		return err
 	}
+	fj.who = host + "\x00" + account.Login
+	fj.login = sv.forgeLogins[fj.who]
 	if fj.head, err = DeliveredHead(sv.S.DB, l.ID); err != nil {
 		return err
 	}

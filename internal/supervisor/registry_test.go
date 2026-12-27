@@ -104,6 +104,55 @@ func TestCheckAccountRefusedByOldSupervisor(t *testing.T) {
 	}
 }
 
+// A repo with no account of its own, homed in a workspace that sets one for
+// its origin's host, is checked as that account, and the refusal names the
+// workspace. A supervisor that predates workspace accounts refuses it, but
+// not a repo with its own account.
+func TestCheckAccountWorkspace(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	const origin = "https://github.com/o/r.git"
+	git(t, e.repo, "remote", "set-url", "origin", origin)
+	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "mona_corp"}}
+	if err := store.AddWorkspace(e.sv.S.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.reregister(&store.Repo{Name: "web", Path: e.repo, Origin: origin, WorkspaceID: w.ID}); err != nil {
+		t.Fatal(err)
+	}
+	fakeGH, _ := filepath.Abs("../../demo/fake-gh")
+	ghDir := t.TempDir()
+	t.Setenv("FAKE_GH_DIR", ghDir)
+	os.MkdirAll(filepath.Join(ghDir, "accounts"), 0o700)
+	os.MkdirAll(filepath.Join(ghDir, "push"), 0o700)
+	c := Command{Task: "x", Repo: "web"}
+	check := func(what string, want ...string) {
+		t.Helper()
+		err := CheckAccount(e.sv.S.DB, fakeGH, c)
+		if len(want) == 0 && err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		for _, w := range want {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Fatalf("%s: %v, want %q", what, err, w)
+			}
+		}
+	}
+	check("no login", "not submitted", "no gh login for account mona_corp (from workspace mai) on github.com",
+		"ak workspace set mai -account github.com=LOGIN")
+	os.WriteFile(filepath.Join(ghDir, "accounts", "mona_corp"), []byte("tok-mona\n"), 0o600)
+	check("no push access", "account mona_corp (from workspace mai) cannot push to o/r")
+	os.WriteFile(filepath.Join(ghDir, "push", "tok-mona"), nil, 0o600)
+	check("push access")
+	if _, err := e.sv.S.DB.Exec(`UPDATE leader SET workspace_account_epoch = 0`); err != nil {
+		t.Fatal(err)
+	}
+	check("old supervisor", "older ak", "mona_corp (from workspace mai)")
+	if err := devlane.SetRepoAccount(e.sv.S.DB, e.repo, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	check("the repo's own account", "no gh login for account bob on github.com")
+}
+
 // The account check reads the path the submit queues, and a repo with an
 // account whose checkout it can't read is refused, not let through.
 func TestCheckAccountPath(t *testing.T) {

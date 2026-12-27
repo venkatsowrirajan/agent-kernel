@@ -221,24 +221,24 @@ func TestCheckAccount(t *testing.T) {
 		"carol": "account carol cannot push to venkatsowrirajan/agent-kernel",
 		"bob":   "no gh login for account bob on github.com",
 	} {
-		err := CheckAccount(t.Context(), bin, account, origin)
+		err := CheckAccount(t.Context(), bin, Account{Login: account}, origin)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want) ||
 			!strings.Contains(err.Error(), "fix:")) {
 			t.Errorf("%s: %v, want %q", account, err, want)
 		}
 	}
-	if err := CheckAccount(t.Context(), bin, "alice", "/some/path"); err == nil {
+	if err := CheckAccount(t.Context(), bin, Account{Login: "alice"}, "/some/path"); err == nil {
 		t.Error("a non-GitHub origin passed")
 	}
 	for account, want := range map[string]bool{"carol": false, "bob": false} {
-		if err := CheckAccount(t.Context(), bin, account, origin); errors.Is(err, ErrAccountUnchecked) != want {
+		if err := CheckAccount(t.Context(), bin, Account{Login: account}, origin); errors.Is(err, ErrAccountUnchecked) != want {
 			t.Errorf("%s: %v, unchecked want %v", account, err, want)
 		}
 	}
 	// No answer about the account: one to try again, not a refusal.
 	unchecked := func(gh, why string) {
 		t.Helper()
-		if err := CheckAccount(t.Context(), gh, "alice", origin); !errors.Is(err, ErrAccountUnchecked) {
+		if err := CheckAccount(t.Context(), gh, Account{Login: "alice"}, origin); !errors.Is(err, ErrAccountUnchecked) {
 			t.Errorf("%s: %v, want unchecked", why, err)
 		}
 	}
@@ -249,11 +249,11 @@ func TestCheckAccount(t *testing.T) {
 	unchecked(bin, "network")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := CheckAccount(ctx, bin, "alice", origin); !errors.Is(err, ErrAccountUnchecked) {
+	if err := CheckAccount(ctx, bin, Account{Login: "alice"}, origin); !errors.Is(err, ErrAccountUnchecked) {
 		t.Errorf("timed out: %v, want unchecked", err)
 	}
 	write(t, filepath.Join(dir, "api-error"), "gh: Not Found (HTTP 404)\n")
-	if err := CheckAccount(t.Context(), bin, "alice", origin); err == nil || errors.Is(err, ErrAccountUnchecked) ||
+	if err := CheckAccount(t.Context(), bin, Account{Login: "alice"}, origin); err == nil || errors.Is(err, ErrAccountUnchecked) ||
 		!strings.Contains(err.Error(), "account alice cannot read") {
 		t.Errorf("not found: %v", err)
 	}
@@ -373,7 +373,7 @@ func TestAccountSSHOrigin(t *testing.T) {
 		"auth token --hostname github.com --user alice") {
 		t.Fatalf("gh's token not read for the real host:\n%s", b)
 	}
-	if err := CheckAccount(t.Context(), gh.Bin, "alice", "git@gh-personal:me/app.git"); err == nil ||
+	if err := CheckAccount(t.Context(), gh.Bin, Account{Login: "alice"}, "git@gh-personal:me/app.git"); err == nil ||
 		!strings.Contains(err.Error(), "cannot push to me/app") {
 		t.Fatalf("check through the alias: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestCloneAsAccount(t *testing.T) {
 		mu.Lock()
 		auths = nil
 		mu.Unlock()
-		if err := Clone(t.Context(), srv.URL+"/o/r.git", filepath.Join(parent, "r"), bin, account); err == nil {
+		if err := Clone(t.Context(), srv.URL+"/o/r.git", filepath.Join(parent, "r"), bin, Account{Login: account}); err == nil {
 			t.Fatalf("%q: clone of a server that refuses everyone worked", account)
 		}
 		mu.Lock()
@@ -422,7 +422,7 @@ func TestCloneAsAccount(t *testing.T) {
 			t.Errorf("%q: the token sent %v, want %v", account, got, want)
 		}
 	}
-	if err := Clone(t.Context(), srv.URL+"/o/r.git", filepath.Join(parent, "r"), bin, "bob"); err == nil ||
+	if err := Clone(t.Context(), srv.URL+"/o/r.git", filepath.Join(parent, "r"), bin, Account{Login: "bob"}); err == nil ||
 		!strings.Contains(err.Error(), "no gh login for account bob") {
 		t.Fatalf("clone as a missing login: %v", err)
 	}
@@ -485,6 +485,93 @@ func TestValidAccount(t *testing.T) {
 	for _, a := range []string{"", "-bad", "_octo", "mona_", "a_b_c", "a b", "a/b", "a@b"} {
 		if ValidAccount(a) {
 			t.Errorf("%q taken", a)
+		}
+	}
+}
+
+// A repo with no account of its own runs as the account its workspace sets
+// for its origin's host. Its own account wins, and a workspace with none
+// for that host, or a removed one, leaves gh's active account.
+func TestWorkspaceAccount(t *testing.T) {
+	s := openStore(t)
+	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"GitHub.com": "mona_corp", "ghe.example.com": "ent"}}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		r    store.Repo
+		want Account
+	}{
+		{store.Repo{Name: "plain", Origin: "https://github.com/o/r.git"}, Account{}},
+		{store.Repo{Name: "homed", Origin: "https://github.com/o/r.git", WorkspaceID: w.ID},
+			Account{Login: "mona_corp", Workspace: "mai"}},
+		{store.Repo{Name: "ssh", Origin: "git@github.com:o/r.git", WorkspaceID: w.ID},
+			Account{Login: "mona_corp", Workspace: "mai"}},
+		{store.Repo{Name: "ghe", Origin: "https://ghe.example.com/o/r", WorkspaceID: w.ID},
+			Account{Login: "ent", Workspace: "mai"}},
+		{store.Repo{Name: "own", Origin: "https://github.com/o/r.git", WorkspaceID: w.ID, Account: "bob"},
+			Account{Login: "bob"}},
+		{store.Repo{Name: "other", Origin: "https://gitlab.com/o/r.git", WorkspaceID: w.ID}, Account{}},
+		{store.Repo{Name: "gone", Origin: "https://github.com/o/r.git", WorkspaceID: 99}, Account{}},
+	} {
+		if got, err := RepoAccount(s.DB, &c.r); err != nil || got != c.want {
+			t.Errorf("%s: %+v %v, want %+v", c.r.Name, got, err, c.want)
+		}
+	}
+	if _, err := s.DB.Exec(`UPDATE workspaces SET status = 'removed' WHERE id = ?`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := RepoAccount(s.DB, &store.Repo{Origin: "https://github.com/o/r", WorkspaceID: w.ID}); err != nil ||
+		got != (Account{}) {
+		t.Errorf("removed workspace: %+v %v", got, err)
+	}
+}
+
+// The kernel's gh calls in a lane worktree of a repo homed in a workspace
+// run with the workspace login's token, and a missing login names the
+// workspace it came from and how to change it.
+func TestWorkspaceAccountGH(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+	f := newFixture(t)
+	s := openStore(t)
+	bin, _ := filepath.Abs("../../demo/fake-gh")
+	ghDir := t.TempDir()
+	t.Setenv("FAKE_GH_DIR", ghDir)
+	os.MkdirAll(filepath.Join(ghDir, "accounts"), 0o700)
+	write(t, filepath.Join(ghDir, "accounts", "mona_corp"), "tok-mona\n")
+	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "mona_corp"}}
+	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertRepo(s.DB, &store.Repo{Name: "repo", Path: f.repo, Origin: f.origin,
+		WorkspaceID: w.ID}); err != nil {
+		t.Fatal(err)
+	}
+	UseAccounts(s.DB, bin)
+	t.Cleanup(func() { UseAccounts(nil, "") })
+	wt := filepath.Join(f.tmp, "wt-ws")
+	if err := CreateWorktree(context.Background(), f.repo, wt, "ak/ws", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l", Title: "t", State: "running", Repo: f.repo, Worktree: wt,
+		WorkspaceID: w.ID}); err != nil {
+		t.Fatal(err)
+	}
+	gh := GH{Bin: bin}
+	if _, err := gh.FindPR(t.Context(), wt, "ak/ws"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ghDir, "tokens.log")); !strings.HasPrefix(string(b), "tok-mona pr list") {
+		t.Fatalf("gh in the lane worktree ran without the workspace's account: %q", b)
+	}
+	os.Remove(filepath.Join(ghDir, "accounts", "mona_corp"))
+	_, err := gh.FindPR(t.Context(), wt, "ak/ws")
+	for _, want := range []string{"no gh login for account mona_corp (from workspace mai) on github.com",
+		"ak workspace set mai -account github.com=LOGIN"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("missing login: %v, want %q", err, want)
 		}
 	}
 }

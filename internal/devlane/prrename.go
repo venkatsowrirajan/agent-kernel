@@ -30,7 +30,7 @@ func (g GH) SamePR(ctx context.Context, dir, old, current string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return g.RepositoryRename(ctx, dir, account, "https://"+oldHost+"/"+oldRepo, "https://"+host+"/"+repo)
+	return g.RepositoryRename(ctx, dir, account.Login, "https://"+oldHost+"/"+oldRepo, "https://"+host+"/"+repo)
 }
 
 // ReconcilePR records a changed URL only after the forge proves it is the

@@ -52,17 +52,17 @@ func (sv *Supervisor) notificationKey(l *store.Lane) (key, host string, named bo
 	if err != nil {
 		return "", "", false, err
 	}
-	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
+	a, _, err := devlane.AccountAt(sv.S.DB, l.Repo)
 	if err != nil {
 		return "", "", false, err
 	}
-	account := rc.Account
+	account := a.Login
 	if _, ok := sv.cfg.Forge.(devlane.PRFollower); ok && account == "" {
 		if account = sv.forgeLogins[host+"\x00"]; account == "" {
 			return "", host, false, nil
 		}
 	}
-	return notificationPrefix + host + ":" + account, host, rc.Account != "", nil
+	return notificationPrefix + host + ":" + account, host, a.Login != "", nil
 }
 
 func readNotificationState(q store.Q, key string) (notificationState, error) {

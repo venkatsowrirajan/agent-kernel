@@ -138,7 +138,7 @@ func (g GH) OriginRename(ctx context.Context, l *store.Lane) (fetch, push, githu
 	}
 	for i, pair := range [][2]string{{l.OriginURL, fetch}, {l.PushURL, push}} {
 		if pair[0] != pair[1] {
-			id, err := g.RepositoryRename(ctx, l.Repo, account, pair[0], pair[1])
+			id, err := g.RepositoryRename(ctx, l.Repo, account.Login, pair[0], pair[1])
 			if err != nil || id == "" {
 				return "", "", "", false
 			}
@@ -148,7 +148,7 @@ func (g GH) OriginRename(ctx context.Context, l *store.Lane) (fetch, push, githu
 		}
 	}
 	if githubID == "" {
-		githubID, err = g.RepositoryID(ctx, l.Repo, account, fetch)
+		githubID, err = g.RepositoryID(ctx, l.Repo, account.Login, fetch)
 		if err != nil {
 			return "", "", "", false
 		}

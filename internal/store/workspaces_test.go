@@ -72,11 +72,12 @@ func TestOldDatabaseOpensUnchanged(t *testing.T) {
 	if _, err := s.DB.Exec(`INSERT INTO runs (lane_id, incarnation, token, adapter, started_at) VALUES ('l1', 1, 'tok', 'fake', 5);
 		INSERT INTO memory (scope, repo, text, norm, tier, status, source, created_at, reinforced_at)
 			VALUES ('repo', 'github.com/o/r', 'note', 'note', 'aging', 'active', 'worker', 1, 1);
-		DROP TRIGGER leader_workspace; DROP TABLE workspaces; DROP TABLE artifacts`); err != nil {
+		DROP TRIGGER leader_workspace; DROP TRIGGER leader_workspace_account; DROP TABLE workspaces; DROP TABLE artifacts`); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []string{"lanes.workspace_id", "repos.workspace_id", "memory.workspace_id", "memory.run_id",
-		"memory.promoted_from", "runs.layout", "leader.workspace_epoch"} {
+		"memory.promoted_from", "runs.layout", "leader.workspace_epoch",
+		"leader.workspace_account_epoch"} {
 		table, column, _ := strings.Cut(c, ".")
 		if _, err := s.DB.Exec(`ALTER TABLE ` + table + ` DROP COLUMN ` + column); err != nil {
 			t.Fatal(err)
@@ -501,4 +502,69 @@ func TestWorkspaceDirs(t *testing.T) {
 			t.Errorf("%s: %+v %v, want %s", path, w, err, want)
 		}
 	}
+}
+
+// An ak that claims workspace_epoch but not workspace_account_epoch runs a
+// repo's GitHub calls as the repo's account or gh's active one. It may not
+// lead while a repo with no account of its own, homed in a workspace that
+// sets one, has an open lane or a queued submit or adoption.
+func TestPreWorkspaceAccountLeaderRefused(t *testing.T) {
+	const olderLeader = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch)
+		VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1) ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1,
+		kinds_epoch = epoch + 1, verify_epoch = epoch + 1, judge_epoch = epoch + 1, act_epoch = epoch + 1,
+		follow_epoch = epoch + 1, account_epoch = epoch + 1, skills_epoch = epoch + 1, reviewer_epoch = epoch + 1,
+		workspace_epoch = epoch + 1`
+	s := open(t)
+	check := func(what string, ok bool) {
+		t.Helper()
+		_, err := s.DB.Exec(olderLeader)
+		if ok != (err == nil) || !ok && !strings.Contains(err.Error(), "workspace sets a github account") {
+			t.Errorf("%s: %v", what, err)
+		}
+		if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
+			t.Errorf("%s, this ak: %v", what, err)
+		}
+		if l, err := CurrentLeader(s.DB); err != nil || !l.WorkspaceAccounts {
+			t.Errorf("%s: leader %+v %v, want workspace accounts claimed", what, l, err)
+		}
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := &Workspace{Name: "mai"}
+	if err := AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO repos (name, path, created_at, workspace_id) VALUES ('r', '/r', 1, ?)`, w.ID)
+	l := &Lane{ID: "l1", Pack: "dev", Title: "t", Task: "do", Repo: "/r", BaseBranch: "main", Branch: "ak/l1",
+		WorktreeState: "none", State: "running", Delivery: "pr", WorkspaceID: w.ID}
+	if err := InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	check("a workspace with no accounts", true)
+	exec(`UPDATE workspaces SET accounts = '{"github.com":"mona"}' WHERE id = ?`, w.ID)
+	check("a lane of a homed repo", false)
+	exec(`UPDATE repos SET account = 'bob'`)
+	check("a repo with its own account", true)
+	exec(`UPDATE repos SET account = ''`)
+	exec(`UPDATE lanes SET state = 'closed'`)
+	check("a closed lane", true)
+	for i, typ := range []string{"captain.submit", "captain.adopt"} {
+		key := fmt.Sprint(typ, i)
+		if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: typ, DedupKey: key,
+			Payload: json.RawMessage(`{"task":"x","repo":"/r"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range []string{"pending", "claimed", "dead", "done"} {
+			exec(`UPDATE events SET status = ? WHERE dedup_key = ?`, st, key)
+			check(st+" "+typ, st == "done")
+		}
+	}
+	exec(`UPDATE events SET status = 'pending'`)
+	exec(`UPDATE workspaces SET status = 'removed'`)
+	check("a removed workspace", true)
 }
