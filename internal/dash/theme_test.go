@@ -111,3 +111,22 @@ func luminance(hex string) float64 {
 	}
 	return 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2]
 }
+
+// Every page is in v2, so dash.css holds no alias token for v1's names any
+// more, and no stylesheet defines or reads one.
+func TestNoAliasTokens(t *testing.T) {
+	alias := regexp.MustCompile(`--(card|mute|ctl|md|quote|bad|unk)\b`)
+	files, err := fs.Glob(assets, "static/*.css")
+	if err != nil || len(files) < 5 {
+		t.Fatalf("stylesheets %v, %v", files, err)
+	}
+	for _, f := range files {
+		b, err := fs.ReadFile(assets, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := alias.FindAllString(string(b), -1); len(got) > 0 {
+			t.Errorf("%s names alias tokens %v", f, got)
+		}
+	}
+}

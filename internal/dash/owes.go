@@ -20,6 +20,10 @@ const (
 	NoSupervisor = "nobody until a supervisor runs"
 )
 
+// nudgeNext is the kernel's turn on a running lane that isn't busy, before
+// what it sees of the run.
+const nudgeNext = "nudge or park as stale next"
+
 // Owe names who owes a lane's next move, with a short reason in kernel words.
 type Owe struct{ Who, Why string }
 
@@ -109,7 +113,7 @@ func owes(v *supervisor.LaneView, now int64, prState string) Owe {
 			!strings.HasPrefix(v.Activity, "busy-stale") {
 			return Owe{OwesWorker, fmt.Sprintf("busy · hook %s ago", ago(now, r.LastHookAt))}
 		}
-		why := "nudge or park as stale next"
+		why := nudgeNext
 		if v.Activity != "" {
 			why += " · " + v.Activity
 		}
