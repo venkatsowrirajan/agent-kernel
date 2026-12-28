@@ -40,6 +40,7 @@ func TestMain(m *testing.M) {
 		keep = append(keep, "AK_HC", "AK_HC_LIVE_SESSION", "AK_HC_LIVE_SOCKET")
 	}
 	testenv.ScrubAK(keep...)
+	testenv.UTC()
 	// The supervisors these tests start would otherwise hold lanes back on
 	// a loaded test host. The gate has tests of its own.
 	for _, s := range supervisor.GateSettings {

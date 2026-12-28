@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
@@ -45,6 +46,20 @@ func ScrubGit() {
 			k == "GIT_CONFIG_COUNT" || k == "GIT_CONFIG_PARAMETERS" {
 			os.Unsetenv(k)
 		}
+	}
+}
+
+// UTC makes time.Local UTC for the rest of the test binary and for the
+// processes it starts, so tests can print times without depending on the
+// host's zone. Call it from TestMain before m.Run. The time package loads
+// Local from TZ on first use, so setting TZ here works as long as nothing has
+// read a local time yet, and UTC panics if something has. Assigning
+// time.Local in a test instead races with every time.Now on another
+// goroutine, such as a supervisor's ticker.
+func UTC() {
+	os.Setenv("TZ", "UTC")
+	if _, off := time.Now().Zone(); off != 0 {
+		panic("testenv.UTC: time.Local was loaded before TZ was set")
 	}
 }
 
