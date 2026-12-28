@@ -89,16 +89,9 @@ func (s *Server) metricsFor(ctx context.Context, w Window, ws int64) (*store.Met
 	if err := store.CheckSchemaGen(tx); err != nil {
 		return nil, now, err
 	}
-	read := c.laneMetrics
-	if read == nil {
-		read = store.LaneMetricsIn
-	}
-	m, err := read(tx, now.Unix(), now.Unix()-w.Seconds, "", ws)
+	m, err := c.laneMetrics(tx, now.Unix(), now.Unix()-w.Seconds, "", ws)
 	if err != nil {
 		return nil, now, err
-	}
-	if c.read == nil {
-		c.read = map[metricsKey]metricsRead{}
 	}
 	c.read[k] = metricsRead{m, now}
 	return m, now, tx.Commit()

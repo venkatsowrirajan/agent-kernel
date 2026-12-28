@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
@@ -99,7 +100,8 @@ func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, addr: addr, port: addr.Port, pages: pages,
-		static: http.StripPrefix("/static/", http.FileServerFS(sub))}
+		static:  http.StripPrefix("/static/", http.FileServerFS(sub)),
+		metrics: metricsCache{read: map[metricsKey]metricsRead{}, laneMetrics: store.LaneMetricsIn}}
 	for _, p := range []*string{&s.first, &s.cookie, &s.action} {
 		if *p, err = secret(); err != nil {
 			return nil, err
