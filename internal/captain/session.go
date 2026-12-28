@@ -77,7 +77,7 @@ func SnapshotWatch(home string, cursor int64, leader bool, workspace string) str
 		return noWatch
 	}
 	return fmt.Sprintf("watch: cursor %d. Unless a watch is still running, start it again in the background: `%s`. Without a background shell, call wait_attention.\n",
-		cursor, WatchCommand(home, cursor, true, workspace))
+		cursor, WatchCommand(home, cursor, true, workspace, 0))
 }
 
 // Snapshot is the short kernel state a session gets after a compaction: the

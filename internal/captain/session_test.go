@@ -34,7 +34,7 @@ func TestSnapshot(t *testing.T) {
 			"  user notes [memory_budget] Memory over budget: 7000 of 6000 bytes.\n",
 		"Underway:\n  l2 following Add hooks https://github.com/o/r/pull/9\n",
 		"watch: cursor 42.",
-		WatchCommand(home, 42, true, ""),
+		WatchCommand(home, 42, true, "", 0),
 		"Without a background shell, call wait_attention.",
 	} {
 		if !strings.Contains(got, want) {

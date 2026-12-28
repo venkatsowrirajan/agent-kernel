@@ -8,6 +8,12 @@ Since `wait_attention` blocks the chat, a captain with a shell watches in the ba
 
 A result about an open lane ends with a `next:` line saying what you can do about it now. Results are short by default so a long session doesn't fill up with repeats. Pass `detail: true` (or `-detail` on the CLI) for the full text. `redrive_event` retries an event that failed 5 times, once you've fixed the cause (say `gh` can open PRs again).
 
+### Messages from the dashboard
+
+The Captain tab in `ak dash` has a "Message the captain" box. The page saves the message in `ak.db`, and while it waits for a reply it is a `dash_message` item, so the next supervisor tick records it and the captain's watch wakes on it. Away and quiet never hold one back, since you sent it. The captain acts on it as your own request. While away, it still answers on the page, but the message isn't a mandate: `answer_question`, `retry_lane`, `steer_lane`, `redrive_event` and `cleanup_lane` still need a quote from your away words, so for anything they don't cover, its reply says the request waits for your return. It answers with `reply_dashboard`, giving the message id and its reply (`ak reply-dashboard -message ID -text TEXT` from a terminal). The page shows the reply quoted, labelled "the captain", and the item closes. The reply goes to the page, not to chat, and a dashboard message doesn't end away mode. `ak dash` never starts a model of its own.
+
+The watch command carries the captain session's row as `-session N`. While it waits, `ak attention -wait -session N` records its pid and deadline against that session and clears them when it ends. A captain with no background shell that blocks in `wait_attention` is recorded the same way, with the captain MCP server's process. The page says "Captain connected" only while a recorded watch's process runs and its deadline hasn't passed. Otherwise it says "No captain connected", and a message waits until a captain watches.
+
 ## Catch-up
 
 `catch_up` tells you what happened since your last one: work that landed, lanes that failed, were cancelled, blocked, went stale or were paused, PRs closed without merging, open worker questions with their options and the worker's recommendation, what's running now and for how long, and what you did from `ak dash`. In a repo with a [judge](checks-and-review.md#the-judge), it also lists the judge's decisions and the problems workers noticed outside their tasks. Notes workers saved that wait on you show under their lane.

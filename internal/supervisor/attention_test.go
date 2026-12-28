@@ -954,3 +954,44 @@ func TestNotifyMetaWithoutCommand(t *testing.T) {
 		t.Fatalf("an older leader taken for this one: %v %v", known, err)
 	}
 }
+
+// A message from the dashboard is an item the next tick records, pushed even
+// in away and quiet mode since the user sent it, and the reply closes it.
+func TestDashMessageAttention(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "notes")
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+	for _, mode := range []string{store.Away, store.Quiet} {
+		if it := (AttentionItem{Kind: AttnDashMessage}); it.Held(mode) {
+			t.Fatalf("a dash message is held in %s mode", mode)
+		}
+	}
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Away, Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.AddCaptainMessage(e.sv.S.DB, "pause the docs lane", e.clk.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	items, cur := e.fresh(0)
+	if kinds(items) != "dash_message:pause the docs lane" || items[0].Message.ID != id || items[0].Lane != nil {
+		t.Fatalf("after the message: %s", kinds(items))
+	}
+	if n := items[0].Note(); n.Message != id || n.WorkerWords {
+		t.Fatalf("note = %+v", n)
+	}
+	waitFor(t, "the message in away mode", func() bool {
+		b, _ := os.ReadFile(out)
+		return strings.Contains(string(b), `"kind":"dash_message"`)
+	})
+	if err := store.ReplyCaptainMessage(e.sv.S.DB, id, "paused it", e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if items, _ := e.fresh(0); len(items) != 0 {
+		t.Fatalf("still open after the reply: %s", kinds(items))
+	}
+	if items, _ := e.fresh(cur); len(items) != 0 {
+		t.Fatalf("new after the reply: %s", kinds(items))
+	}
+}

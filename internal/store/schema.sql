@@ -408,6 +408,35 @@ CREATE TABLE IF NOT EXISTS captain_sessions (
 CREATE UNIQUE INDEX IF NOT EXISTS captain_sessions_harness_id
   ON captain_sessions(harness, harness_session_id) WHERE harness_session_id != '';
 
+-- The watches captain sessions run: an `ak attention -wait` process or a
+-- wait_attention call, with the process that waits and when it gives up.
+-- Each watch has its own row, so watches of one session can overlap and
+-- each removes only its own when it ends. A watch killed before it ends
+-- leaves its row until the deadline passes or a later watch starts.
+CREATE TABLE IF NOT EXISTS captain_watches (
+  session_id INTEGER NOT NULL,
+  pid        INTEGER NOT NULL,
+  pid_start  TEXT    NOT NULL,
+  started_at INTEGER NOT NULL,
+  deadline   INTEGER NOT NULL,
+  PRIMARY KEY (session_id, pid, pid_start)
+);
+
+-- Messages the user sent the captain from the dashboard. Each one with
+-- replied_at 0 is an open dash_message attention item that the terminal
+-- captain's watch wakes on, until reply_dashboard records its reply. The ids
+-- are never reused, since an attention item's key names one. workspace_id
+-- stays NULL until workspaces land.
+CREATE TABLE IF NOT EXISTS captain_messages (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER,
+  text         TEXT    NOT NULL,
+  created_at   INTEGER NOT NULL,
+  replied_at   INTEGER NOT NULL DEFAULT 0,
+  reply        TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS captain_messages_open ON captain_messages(replied_at, id);
+
 -- When each user last caught up, so a catch-up can say what happened since.
 CREATE TABLE IF NOT EXISTS seen (
   user       TEXT    PRIMARY KEY,

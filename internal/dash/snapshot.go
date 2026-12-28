@@ -51,7 +51,8 @@ type Snapshot struct {
 	// Guards is why lane buttons are off because of the supervisor, "" when
 	// the leader checks the dashboard's guards.
 	Guards string
-	Cap    captainRead // the Captain tab's own reads
+	Cap    captainRead  // the Captain tab's own reads
+	Msg    messagesRead // the Captain tab's message box
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -132,8 +133,12 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	msg, err := readMessages(q, now)
+	if err != nil {
+		return nil, err
+	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr}, nil
+		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr, Msg: msg}, nil
 }
 
 // WorkspaceNames are the names the workspace filter offers: every workspace

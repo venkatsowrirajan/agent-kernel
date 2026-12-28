@@ -47,7 +47,7 @@ The look follows the approved [v2 mocks](mocks/v2/README.md). Colour comes only 
 
 A card, column or section takes one tone for its icon tile, status chip and progress bar. Risk and confidence are words in the open card, not bars. A filter that loads a page is a link with `aria-current`, and one that works in place is a button with `aria-pressed`. The page follows `prefers-color-scheme` for light and dark. Text meets WCAG AA in both themes, and `TestTokenContrast` checks every pair in the v2 README's Contrast table.
 
-**The shell.** The header holds the brand, the live dot and the tabs, and banners sit under it. The footer holds only the shared-host warning. Every tab keeps a slim rail on the right edge, a pill on a phone, that links to the Captain tab. The Captain tab shows what needs you one card at a time, the live lanes a note can reach, and the page's own recent actions. It acts only through the same lane actions as Decisions cards, and a skip there stays in the browser.
+**The shell.** The header holds the brand, the live dot and the tabs, and banners sit under it. The footer holds only the shared-host warning. Every tab keeps a slim rail on the right edge, a pill on a phone, that links to the Captain tab. The Captain tab shows what needs you one card at a time, the live lanes a note can reach, and the page's own recent actions. It acts only through the same lane actions as Decisions cards, and a skip there stays in the browser. Its message box writes to the terminal captain and shows the reply, as `docs/attention.md` describes.
 
 ## Decisions (the home page)
 

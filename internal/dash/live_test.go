@@ -422,6 +422,8 @@ func TestSameView(t *testing.T) {
 		"item count":   func(s *Snapshot) { s.Items = s.Items[:1] },
 		"decision":     func(s *Snapshot) { s.Decisions[1] = Decision{Key: "c", Kind: supervisor.AttnFailed} },
 		"decision cnt": func(s *Snapshot) { s.Decisions = s.Decisions[:1] },
+		"message":      func(s *Snapshot) { s.Msg.Messages = []store.CaptainMessage{{ID: 1, Text: "hi"}} },
+		"watching":     func(s *Snapshot) { s.Msg.Watching = true },
 	} {
 		b := base()
 		change(b)

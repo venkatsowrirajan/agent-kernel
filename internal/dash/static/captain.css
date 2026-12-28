@@ -121,3 +121,27 @@ main.cap section.inflight { margin-top: 32px; }
   .key .ctx a, .elsewhere a { display: inline-flex; align-items: center; min-height: 44px; }
   .key .kind .ago { margin-left: 0; width: 100%; }
 }
+
+/* The message box: a text box to the terminal captain, then each message
+   with the captain's reply, quoted. */
+main.cap section.capmsg { margin-top: 32px; }
+.msgform { display: grid; gap: 8px; }
+.msgform textarea {
+  width: 100%; min-height: 72px; padding: 10px 12px; resize: vertical;
+  font: inherit; font-size: 15px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--mark); border-radius: 12px;
+}
+.msgform .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.msgform .btn {
+  min-height: 44px; padding: 0 22px; border-radius: 12px; font-weight: 600;
+  color: var(--on-accent); background: var(--accent-fill); border: 1px solid var(--accent-fill);
+}
+.msgform .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
+.msgform .waits { margin: 0; }
+.msgs { list-style: none; margin: 12px 0 0; padding: 0; }
+.msgs > li { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+.msgs .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0; }
+.msgs .t { flex: 1; font-weight: 600; }
+.msgs .m { font-size: 13px; color: var(--muted); }
+.msgs .said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msgs .pending { margin: 0; color: var(--amber-ink); }

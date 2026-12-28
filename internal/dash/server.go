@@ -240,6 +240,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.laneAction(w, r)
 		case "/tasks/new":
 			s.newTask(w, r)
+		case "/captain/message":
+			s.captainMessage(w, r)
 		default:
 			http.NotFound(w, r)
 		}

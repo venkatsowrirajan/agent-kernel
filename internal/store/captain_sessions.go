@@ -133,3 +133,65 @@ func BindCaptainSession(q Q, cs CaptainSession, id, now int64, alive func(pid in
 	_, err := q.Exec(`UPDATE captain_sessions SET workspace_id = NULLIF(?, 0) WHERE `+match, append([]any{id}, args...)...)
 	return nil, err
 }
+
+// CaptainSessionRow is the row id TouchCaptainSession keeps for cs, or 0
+// when it has none yet.
+func CaptainSessionRow(q Q, cs CaptainSession) (int64, error) {
+	match, args := cs.match()
+	var id int64
+	err := q.QueryRow(`SELECT id FROM captain_sessions WHERE `+match+` ORDER BY id DESC LIMIT 1`, args...).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+// CaptainWatch is a watch a captain session runs: the `ak attention -wait`
+// process and when it gives up.
+type CaptainWatch struct {
+	Session  int64 // the captain_sessions row
+	PID      int
+	PIDStart string
+	Started  int64
+	Deadline int64
+}
+
+// StartWatch records w while the watch waits, next to any other watch of
+// its session, and drops the rows of watches whose deadline has passed.
+func StartWatch(q Q, w CaptainWatch) error {
+	if _, err := q.Exec(`DELETE FROM captain_watches WHERE deadline <= ?`, w.Started); err != nil {
+		return err
+	}
+	_, err := q.Exec(`INSERT INTO captain_watches (session_id, pid, pid_start, started_at, deadline) VALUES (?,?,?,?,?)
+		ON CONFLICT (session_id, pid, pid_start) DO UPDATE SET started_at = excluded.started_at,
+		deadline = excluded.deadline`, w.Session, w.PID, w.PIDStart, w.Started, w.Deadline)
+	return err
+}
+
+// EndWatch removes w's row when the watch ends. Other watches of its
+// session keep theirs.
+func EndWatch(q Q, w CaptainWatch) error {
+	_, err := q.Exec(`DELETE FROM captain_watches WHERE session_id = ? AND pid = ? AND pid_start = ?`,
+		w.Session, w.PID, w.PIDStart)
+	return err
+}
+
+// CaptainWatches are the recorded watches whose deadline hasn't passed at
+// now, newest first. Whether each process still runs is the caller's check.
+func CaptainWatches(q Q, now int64) ([]CaptainWatch, error) {
+	rows, err := q.Query(`SELECT session_id, pid, pid_start, started_at, deadline FROM captain_watches
+		WHERE deadline > ? ORDER BY started_at DESC, session_id DESC, pid DESC`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CaptainWatch
+	for rows.Next() {
+		var w CaptainWatch
+		if err := rows.Scan(&w.Session, &w.PID, &w.PIDStart, &w.Started, &w.Deadline); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
