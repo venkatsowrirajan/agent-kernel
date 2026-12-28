@@ -370,7 +370,7 @@ The page has no form, no POST target and no button. Every action stays on Decisi
 
 **Drill-down** comes in its own PR. Each count with lanes behind it opens a folded list of those lanes, from a `Behind` field (`json:"-"`) the accumulator fills, so a list's length always equals its count. A lane still on the board links to `/lanes#<id>`, keeping `?workspace=`, and an older one shows its id with `ak show <id>`. Merged lanes list slowest first.
 
-**Left for later,** roughly in this order: deltas against the window before, a "Your attention" section from decision wait times (a first step for #269), compare by harness, model, effort or pack, daily sparklines from a bucketed reader, `-workspace` on `ak metrics` and the MCP tool, #271's outcome numbers, the `ak scorecard` numbers, and links to the lane page once phase 6 builds it. The tab shows only what the store measures today, so it has no empty sections waiting for #271 or #269.
+**Left for later,** roughly in this order: deltas against the window before, a "Your attention" section from decision wait times (a first step for #269), compare by harness, model, effort or pack, daily sparklines from a bucketed reader, `-workspace` on `ak metrics` and the MCP tool, #271's outcome numbers, the `ak scorecard` numbers, and links to the lane page once it's built. The tab shows only what the store measures today, so it has no empty sections waiting for #271 or #269.
 
 ## Admin (P1)
 

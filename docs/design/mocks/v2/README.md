@@ -16,7 +16,7 @@ Every page links [v2.css](v2.css) and [mock.js](mock.js), and opens from `file:/
 
 ## No lane page in v2
 
-v2 has no lane page and no lane action controls (pause, resume, cancel, retry, discard, steer). The [v1 lane page](../lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for phase 6. A v2 card reaches it the way the spec says (`dashboard.md:243`): every lane id in an open card links to the lane page. In these mocks that link goes to the v1 mock.
+v2 has no lane page and no lane action controls (pause, resume, cancel, retry, discard, steer). The [v1 lane page](../lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for the lane page. A v2 card reaches it the way the spec says (`dashboard.md:243`): every lane id in an open card links to the lane page. In these mocks that link goes to the v1 mock.
 
 ## Where v2 departs from dashboard.md
 
