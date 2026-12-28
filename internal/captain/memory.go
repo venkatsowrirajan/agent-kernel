@@ -145,16 +145,20 @@ func noteTags(m *store.Memory, now int64, old *store.Memory) string {
 			t = append(t, "repo "+m.Repo)
 		}
 	}
+	// A live note on any tier says when it was last confirmed or used.
+	confirmed := "last confirmed " + daysAgo(now-m.ReinforcedAt)
 	switch {
 	case m.Tier == memory.Perishable && unvetted(m):
 		t = append(t, fmt.Sprintf("perishable, holds until: %q", m.Until))
+	case m.Tier == memory.Perishable && m.Status == memory.Active:
+		t = append(t, "perishable, holds until: "+m.Until, confirmed)
 	case m.Tier == memory.Perishable:
 		t = append(t, "perishable, holds until: "+m.Until)
 	case m.Status == memory.Unreviewed:
 	case memory.Stale(m, now):
-		t = append(t, fmt.Sprintf("aging, last confirmed %s: check it still holds", daysAgo(now-m.ReinforcedAt)))
-	case m.Tier == memory.Aging && m.Status == memory.Active:
-		t = append(t, "aging, last confirmed "+daysAgo(now-m.ReinforcedAt))
+		t = append(t, fmt.Sprintf("aging, %s: check it still holds", confirmed))
+	case m.Status == memory.Active:
+		t = append(t, m.Tier+", "+confirmed)
 	default:
 		t = append(t, m.Tier)
 	}
@@ -631,11 +635,15 @@ func writeArchived(b *strings.Builder, ms []store.Memory) {
 	}
 }
 
-// ForgetMemory archives notes at the user's word.
-func (c *Service) ForgetMemory(ids []int64, reason string) (string, error) {
+// ForgetMemory archives notes at the word of by: the user (memory.ByUser,
+// the default) or the captain on its own (memory.ByCaptain).
+func (c *Service) ForgetMemory(ids []int64, reason, by string) (string, error) {
+	if by == "" {
+		by = memory.ByUser
+	}
 	var gone []store.Memory
 	err := c.memoryTx(func(tx *sql.Tx) (err error) {
-		gone, err = memory.Forget(tx, c.now(), ids, reason)
+		gone, err = memory.Forget(tx, c.now(), ids, reason, by)
 		return err
 	})
 	if err != nil {
@@ -643,9 +651,9 @@ func (c *Service) ForgetMemory(ids []int64, reason string) (string, error) {
 	}
 	var b strings.Builder
 	writeArchived(&b, gone)
-	shows, restore := "list_memory with archived", "ak memory restore ID"
+	shows, restore := "list_memory with archived", "restore_memory"
 	if c.CLI {
-		shows = "ak memory list -archived"
+		shows, restore = "ak memory list -archived", "ak memory restore ID"
 	}
 	fmt.Fprintf(&b, "Later workers no longer see them. %s shows them; %s saves one again as a new note. Workers can't.\n", shows, restore)
 	return b.String(), nil

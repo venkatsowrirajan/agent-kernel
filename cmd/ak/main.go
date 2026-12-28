@@ -2023,7 +2023,7 @@ func memoryCmd(args []string) error {
 	case "confirm":
 		out, err = svc.ConfirmMemory(ids, *tier)
 	case "forget":
-		out, err = svc.ForgetMemory(ids, *reason)
+		out, err = svc.ForgetMemory(ids, *reason, "")
 	case "revise":
 		out, err = svc.ReviseMemory(ids, text, *tier, *until)
 	case "restore":

@@ -177,7 +177,7 @@ func TestWorkspaceRestore(t *testing.T) {
 	s := open(t)
 	mai := workspace(t, s, "mai")
 	m := add(t, s, 100, Note{Scope: Workspace, WorkspaceID: mai, Text: "Use the work account."}).Note
-	if _, err := Forget(s.DB, 110, []int64{m.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 110, []int64{m.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	r, err := Restore(s.DB, 120, m.ID)
@@ -187,7 +187,7 @@ func TestWorkspaceRestore(t *testing.T) {
 	if set := load(t, s, "", mai); len(set.Shared) != 1 || set.Shared[0].ID != r.Note.ID {
 		t.Fatalf("mai notes %+v", set.Shared)
 	}
-	if _, err := Forget(s.DB, 130, []int64{r.Note.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 130, []int64{r.Note.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB.Exec(`UPDATE workspaces SET status = 'archived' WHERE id = ?`, mai); err != nil {

@@ -569,14 +569,26 @@ func lastArchived(q store.Q, k key, norm string) (*store.Memory, error) {
 	return last, nil
 }
 
-// Reasons Forget archives a note with.
+// Who forgets a note: the user, or the captain acting on its own, as a
+// stow sweep does. Only the user's forget keeps a worker from saving the
+// note again.
 const (
-	forgotten = "forgotten by the user"
-	rejected  = "rejected by the user"
+	ByUser    = "user"
+	ByCaptain = "captain"
 )
 
+// Forget's reason is one of these and then who: an unreviewed note is
+// rejected, any other forgotten.
+const (
+	forgotten = "forgotten by the "
+	rejected  = "rejected by the "
+)
+
+// byKernel starts the reason of every note the kernel archives on its own.
+const byKernel = "by the kernel: "
+
 func droppedByUser(m *store.Memory) bool {
-	return strings.HasPrefix(m.ArchiveReason, forgotten) || strings.HasPrefix(m.ArchiveReason, rejected)
+	return strings.HasPrefix(m.ArchiveReason, forgotten+ByUser) || strings.HasPrefix(m.ArchiveReason, rejected+ByUser)
 }
 
 func has(ids []int64, id int64) bool {
@@ -664,7 +676,7 @@ func trim(q store.Q, now int64, k key, budget int, keep []int64) ([]store.Memory
 }
 
 // overBudget is why trim archives an unreviewed note.
-const overBudget = "unreviewed notes over their budget: least recently reinforced"
+const overBudget = byKernel + "unreviewed notes over their budget: least recently reinforced"
 
 // Curate cleans notes saved before a text check existed, archives notes that
 // aged out, then keeps every repo's and workspace's unreviewed notes within
@@ -752,8 +764,15 @@ func sortedKeys(set map[key]bool) []key {
 	return keys
 }
 
-// Expired says why a live note should be archived now, or "".
+// Expired says why the kernel should archive a live note now, or "".
 func Expired(m *store.Memory, now int64) string {
+	if why := expired(m, now); why != "" {
+		return byKernel + why
+	}
+	return ""
+}
+
+func expired(m *store.Memory, now int64) string {
 	idle := now - m.ReinforcedAt
 	switch {
 	case strings.TrimSpace(m.Text) == "":
@@ -827,7 +846,7 @@ func getLive(q store.Q, id int64) (*store.Memory, error) {
 		return nil, err
 	}
 	if m.Status == Archived {
-		return nil, refuse("note #%d is archived (%s); ak memory restore %d saves it again as a new note", id, m.ArchiveReason, id)
+		return nil, refuse("note #%d is archived (%s); restore_memory (ak memory restore %d) saves it again as a new note", id, m.ArchiveReason, id)
 	}
 	return m, nil
 }
@@ -955,9 +974,13 @@ func untilFor(tier, until string) string {
 	return ""
 }
 
-// Forget archives notes at the user's word. Nothing is deleted: list_memory
-// with archived shows them, with why.
-func Forget(q store.Q, now int64, ids []int64, why string) ([]store.Memory, error) {
+// Forget archives notes at the word of by, ByUser or ByCaptain, and the
+// reason says which. Nothing is deleted: list_memory with archived shows
+// them, with why.
+func Forget(q store.Q, now int64, ids []int64, why, by string) ([]store.Memory, error) {
+	if by != ByUser && by != ByCaptain {
+		return nil, refuse("notes are forgotten by %q or %q, not %q", ByUser, ByCaptain, by)
+	}
 	if len(ids) == 0 {
 		return nil, refuse("name the notes to forget by id")
 	}
@@ -971,9 +994,9 @@ func Forget(q store.Q, now int64, ids []int64, why string) ([]store.Memory, erro
 		if err != nil {
 			return nil, err
 		}
-		reason := forgotten
+		reason := forgotten + by
 		if m.Status == Unreviewed {
-			reason = rejected
+			reason = rejected + by
 		}
 		if why = strings.TrimSpace(why); why != "" {
 			reason += ": " + why

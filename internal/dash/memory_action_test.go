@@ -69,13 +69,13 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 	t.Run("restore", func(t *testing.T) {
 		m := newMemRig(t)
 		notes := m.fill(3, memory.FromWorker)
-		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID}, ""); err != nil {
+		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID}, "", memory.ByUser); err != nil {
 			t.Fatal(err)
 		}
 		m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9), Source: memory.FromWorker})
 		page := m.memPage()
 		code, body := m.act(VerbRestore, notes[2].ID, hashOf(t, page, notes[2].ID), "")
-		want := fmt.Sprintf("Archived note %d (unreviewed notes over their budget: least recently reinforced).", notes[0].ID)
+		want := fmt.Sprintf("Archived note %d (by the kernel: unreviewed notes over their budget: least recently reinforced).", notes[0].ID)
 		if code != http.StatusOK || !strings.Contains(body, want) {
 			t.Errorf("restore: %d %q, want it to name %q", code, body, want)
 		}
@@ -85,7 +85,7 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		m := newMemRig(t)
 		notes := m.fill(3, memory.FromUser)
 		w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9), Source: memory.FromWorker})
-		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID, w.ID}, ""); err != nil {
+		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID, w.ID}, "", memory.ByUser); err != nil {
 			t.Fatal(err)
 		}
 		page := m.memPage()
@@ -112,7 +112,7 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		t.Setenv(memory.EnvUnreviewedBudget, "1000")
 		page := m.memPage()
 		code, body := m.act(VerbConfirm, ws[0].ID, hashOf(t, page, ws[0].ID), "")
-		want := fmt.Sprintf("note %d was archived just now (unreviewed notes over their budget", ws[0].ID)
+		want := fmt.Sprintf("note %d was archived just now (by the kernel: unreviewed notes over their budget", ws[0].ID)
 		if code != http.StatusConflict || !strings.HasPrefix(body, want) || m.note(ws[0].ID).Status != memory.Archived {
 			t.Fatalf("confirm of a trimmed note: %d %q", code, body)
 		}
@@ -139,7 +139,7 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		m.clock = m.clock.Add((memory.PerishableDays + 1) * 24 * time.Hour)
 		page := m.memPage()
 		code, body := m.act(VerbForget, u.ID, hashOf(t, page, u.ID), "")
-		want := fmt.Sprintf("Archived note %d (perishable, not reinforced in %d days).", p.ID, memory.PerishableDays)
+		want := fmt.Sprintf("Archived note %d (by the kernel: perishable, not reinforced in %d days).", p.ID, memory.PerishableDays)
 		if code != http.StatusOK || !strings.HasPrefix(body, want) {
 			t.Errorf("forget: %d %q, want it to start with %q", code, body, want)
 		}
@@ -249,7 +249,7 @@ func TestMemoryCorrectionOfProtectedNote(t *testing.T) {
 	if _, err := memory.Confirm(m.w.DB, m.now(), []int64{wrong.ID}, memory.Pinned); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := memory.Forget(m.w.DB, m.now(), []int64{gone.ID}, ""); err != nil {
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{gone.ID}, "", memory.ByUser); err != nil {
 		t.Fatal(err)
 	}
 	page := m.memPage()
@@ -300,7 +300,7 @@ func TestMemoryArchivedNewestFirst(t *testing.T) {
 	for i := range ArchivedShown + 2 {
 		n := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: fmt.Sprintf("fact %d", i)})
 		m.clock = m.clock.Add(time.Second)
-		if _, err := memory.Forget(m.w.DB, m.now(), []int64{n.ID}, ""); err != nil {
+		if _, err := memory.Forget(m.w.DB, m.now(), []int64{n.ID}, "", memory.ByUser); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, n.ID)

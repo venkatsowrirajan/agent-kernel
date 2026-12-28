@@ -212,7 +212,7 @@ func TestRememberRejectedNote(t *testing.T) {
 	}
 	reject := func(id int64) {
 		t.Helper()
-		if _, err := memory.Forget(e.sv.S.DB, e.clk.Now(), []int64{id}, "wrong"); err != nil {
+		if _, err := memory.Forget(e.sv.S.DB, e.clk.Now(), []int64{id}, "wrong", memory.ByUser); err != nil {
 			t.Fatal(err)
 		}
 	}

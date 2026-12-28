@@ -25,7 +25,7 @@ Every worker's brief carries the user's notes, its workspace's and its repo's, e
 | "that note's wrong, it's actually ..." | `revise_memory` with its id and the corrected text |
 | "yes, keep that" about a worker's note, or a digest reply (the agent-kernel-stow skill) | `confirm_memory` |
 | "never let that expire" | `confirm_memory` with `tier: pinned` |
-| "what did you forget?", "bring that back" | `list_memory` with `archived: true`, then `add_memory` with its text, and its repo or workspace unless the listing calls it a user note |
+| "what did you forget?", "bring that back" | `list_memory` with `archived: true`, then `restore_memory` with its id. Tell the user the new id it prints. A worker's note comes back unreviewed |
 
 ## User note or repo note
 

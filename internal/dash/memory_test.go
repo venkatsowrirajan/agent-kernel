@@ -126,7 +126,7 @@ func TestMemoryTabRenders(t *testing.T) {
 	worker := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: `<img src=x onerror=alert(3)> [x](javascript:y)`,
 		Source: memory.FromWorker, LaneID: "lw1"})
 	gone := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "old fact"})
-	if _, err := memory.Forget(m.w.DB, m.now(), []int64{gone.ID}, ""); err != nil {
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{gone.ID}, "", memory.ByUser); err != nil {
 		t.Fatal(err)
 	}
 	body := m.memPage()

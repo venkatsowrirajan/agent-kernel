@@ -1215,11 +1215,11 @@ func TestMemoryCLI(t *testing.T) {
 	fails("usage: ak memory COMMAND")
 	fails(`unknown memory command "frob"`, "frob")
 	run("no notes yet. ak memory add saves one", "list")
-	run("saved #1 in user memory (pinned)", "add", "Use", "local", "delivery.")
-	run("saved #2 in memory for github.com/o/r (perishable, holds until: PR 9 lands)",
+	run("saved #1 in user memory (pinned, last confirmed today)", "add", "Use", "local", "delivery.")
+	run("saved #2 in memory for github.com/o/r (perishable, holds until: PR 9 lands; last confirmed today)",
 		"add", "-repo", repo, "-until", "PR 9 lands", "CI is red.")
 	run("- github.com/o/r: 1 note", "list")
-	out := run("- #2 (perishable, holds until: PR 9 lands) CI is red.", "list", "-repo", "github.com/o/r")
+	out := run("- #2 (perishable, holds until: PR 9 lands; last confirmed today) CI is red.", "list", "-repo", "github.com/o/r")
 	if !strings.Contains(out, "next: ak memory revise corrects or merges notes, ak memory forget drops one") {
 		t.Fatalf("hints name tools:\n%s", out)
 	}
@@ -1239,7 +1239,7 @@ func TestMemoryCLI(t *testing.T) {
 	run("archived #1 (replaced by #3)", "revise", "#1", "Use", "local", "delivery", "for", "agent-kernel.")
 	run("ak memory list -archived shows them", "forget", "-reason", "CI is green", "2")
 	run("- #2 (archived today: forgotten by the user: CI is green; repo github.com/o/r; aging) CI is red.", "list", "-archived")
-	run("user memory, for every repo (42 of 6000 bytes):\n- #3 (pinned) Use local delivery for agent-kernel.", "list")
+	run("user memory, for every repo (42 of 6000 bytes):\n- #3 (pinned, last confirmed today) Use local delivery for agent-kernel.", "list")
 
 	// ak show lists the notes a lane's workers saved.
 	s, err := store.Open(supervisor.DBPath(home))
@@ -1265,8 +1265,8 @@ func TestMemoryCLI(t *testing.T) {
 	run("saved #6 in memory for github.com/o/r", "add", "-repo", "github.com/o/r", "Tests run in CI too.")
 	fails("there is no note #98", "revise", "5", ",98", "x")
 	run("archived #6 (replaced by #7)", "revise", "5,", "6", "Tests need Docker, locally and in CI.")
-	run("saved #8 in user memory (pinned)", "add", "--", "Pass", "-tier", "pinned", "to", "pin.")
-	run("- #8 (pinned) Pass -tier pinned to pin.", "list")
+	run("saved #8 in user memory (pinned, last confirmed today)", "add", "--", "Pass", "-tier", "pinned", "to", "pin.")
+	run("- #8 (pinned, last confirmed today) Pass -tier pinned to pin.", "list")
 
 	// Restore saves a forgotten note again under a new id, once.
 	run("restored #2 as #9 in memory for github.com/o/r (aging, last confirmed today).", "restore", "2")

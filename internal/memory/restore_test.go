@@ -22,7 +22,7 @@ func count(t *testing.T, s *store.Store) int {
 func TestRestoreUserNote(t *testing.T) {
 	s := open(t)
 	m := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "run race tests alone", Until: "PR 9 lands"}).Note
-	if _, err := Forget(s.DB, 200, []int64{m.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 200, []int64{m.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Restore(s.DB, 300, m.ID)
@@ -58,7 +58,7 @@ func TestRestoreKeepsWorkerSource(t *testing.T) {
 	wrong := learned(t, s, 100, "tests need -p 1")
 	m := add(t, s, 110, Note{Scope: Repo, Repo: repo, Text: "tests run in parallel fine", Source: FromWorker,
 		LaneID: "l1", Corrects: wrong.ID}).Note
-	if _, err := Forget(s.DB, 120, []int64{m.ID}, "not sure"); err != nil {
+	if _, err := Forget(s.DB, 120, []int64{m.ID}, "not sure", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	// Add refuses a worker's copy of a rejected note; Restore is the user's word.
@@ -81,7 +81,7 @@ func TestRestoreKeepsWorkerSource(t *testing.T) {
 		t.Fatalf("an unreviewed restored note reached the brief: %v", shown)
 	}
 	// Once the corrected note is gone, the restored copy names nothing.
-	if _, err := Forget(s.DB, 140, []int64{n.ID, wrong.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 140, []int64{n.ID, wrong.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	if res, err = Restore(s.DB, 150, n.ID); err != nil || res.Note.Corrects != 0 {
@@ -97,7 +97,7 @@ func TestRestoreRefusesWhatAddWould(t *testing.T) {
 	if _, err := Confirm(s.DB, 110, []int64{m.ID}, Pinned); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Forget(s.DB, 120, []int64{m.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 120, []int64{m.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Restore(s.DB, 130, m.ID)
@@ -122,7 +122,7 @@ func TestRestoreKeepsBudget(t *testing.T) {
 	for i := range 4 {
 		ids = append(ids, add(t, s, int64(100+i), Note{Scope: Repo, Repo: repo, Text: big(i), Source: FromWorker}).Note.ID)
 		if i == 2 {
-			if _, err := Forget(s.DB, 110, []int64{ids[2]}, ""); err != nil {
+			if _, err := Forget(s.DB, 110, []int64{ids[2]}, "", ByUser); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -145,7 +145,7 @@ func TestRestoreKeepsBudget(t *testing.T) {
 		ids = append(ids, add(t, s, int64(200+i), Note{Scope: User, Text: big(10 + i)}).Note.ID)
 	}
 	mine := ids[len(ids)-1]
-	if _, err := Forget(s.DB, 210, []int64{mine}, ""); err != nil {
+	if _, err := Forget(s.DB, 210, []int64{mine}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	if res, err = Restore(s.DB, 220, mine); err != nil {
