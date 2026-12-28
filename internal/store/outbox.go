@@ -228,9 +228,9 @@ func (s *Store) Digest(now int64, r OutboxRow, ids []int64) (int64, error) {
 	if len(ids) == 0 {
 		return 0, errors.New("a digest needs at least one held note")
 	}
+	r.State = NotePending
 	var id int64
 	err := s.Tx(func(tx *sql.Tx) error {
-		r.State = NotePending
 		var added bool
 		var err error
 		if id, added, err = EnqueueNote(tx, now, r); err != nil {
