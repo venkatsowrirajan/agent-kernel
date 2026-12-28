@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 744 690" width="744" height="690" role="img"><title>agent-kernel overview</title><desc>You drive the kernel from your chat, the ak CLI or ak dash. All three write commands into ak.db. ak supervise reads them, launches and nudges worker lanes, delivers a PR or branch and notifies you.</desc><style>text{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}
+.t{font-size:17px;font-weight:700;fill:#17151f}
+.s{font-size:14px;fill:#5a5770}
+.l{font-size:13px;font-weight:600;fill:#5a5770;paint-order:stroke;stroke:#f6f5fb;stroke-width:5px;stroke-linejoin:round}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.c{font-size:12px;font-weight:700}
+.h{font-size:13px;font-weight:700;letter-spacing:.06em;fill:#5a5770}
+.card{fill:#ffffff;stroke:#e4e1ef;stroke-width:1.5}
+.dash{stroke:#85829a;stroke-dasharray:6 5;fill:#f6f5fb}
+.panel{fill:#efedf7;stroke:#e4e1ef;stroke-width:1.5}
+.ar{fill:none;stroke:#85829a;stroke-width:1.75;stroke-linejoin:round}#h path{fill:#85829a}
+.d-blue{fill:#1452b5}
+.d-purple{fill:#7a2fd0}
+.i-purple{fill:#7a2fd0}
+.b-purple{fill:#f1e7fe}
+.d-green{fill:#146c3a}
+.d-grey{fill:#4f4c63}
+.d-violet{fill:#4c2fd6}</style><defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs><rect width="744" height="690" rx="16" fill="#f6f5fb"/><rect class="card" x="20" y="20" width="690" height="48" rx="24"/>
+<text class="t" x="365" y="50" text-anchor="middle">You</text>
+<rect class="card" x="20" y="134" width="210" height="78" rx="14"/>
+<circle class="d-purple" cx="43" cy="156" r="5"/>
+<rect class="b-purple" x="172.8" y="145" width="43.2" height="22" rx="11"/><text class="c i-purple" x="194.4" y="160.5" text-anchor="middle">LLM</text>
+<text class="t" x="56" y="162">Your chat</text>
+<text class="s" x="38" y="185">with the ak skills</text>
+<rect class="card" x="260" y="134" width="210" height="78" rx="14"/>
+<circle class="d-grey" cx="283" cy="156" r="5"/>
+<text class="t" x="296" y="162">ak CLI</text>
+<text class="s" x="278" y="185">the same tools, typed</text>
+<rect class="card" x="500" y="134" width="210" height="78" rx="14"/>
+<circle class="d-violet" cx="523" cy="156" r="5"/>
+<text class="t" x="536" y="162">ak dash</text>
+<text class="s" x="518" y="185">a page on localhost</text>
+<path class="ar" d="M125 68 L125 134" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="135" y="106" text-anchor="start">asks, answers</text>
+<path class="ar" d="M365 68 L365 134" marker-end="url(#h)"/>
+<text class="l" x="375" y="106" text-anchor="start">commands</text>
+<path class="ar" d="M605 68 L605 134" marker-end="url(#h)"/>
+<text class="l" x="615" y="106" text-anchor="start">browser</text>
+<rect class="panel" x="10" y="246" width="710" height="262" rx="18"/>
+<text class="h" x="140" y="272">KERNEL: ALWAYS ON</text>
+<rect class="card" x="20" y="306" width="210" height="80" rx="14"/>
+<circle class="d-grey" cx="43" cy="328" r="5"/>
+<text class="t" x="56" y="334">ak mcp-captain</text>
+<text class="s" x="38" y="357">one per chat</text>
+<path class="card" d="M260 307a105.0 9 0 0 1 210 0v78a105.0 9 0 0 1 -210 0z"/><path class="card" fill="none" d="M260 307a105.0 9 0 0 0 210 0"/>
+<text class="t" x="365.0" y="338" text-anchor="middle">ak.db</text>
+<text class="s" x="365.0" y="360" text-anchor="middle">SQLite, all state</text>
+<rect class="card" x="260" y="436" width="210" height="60" rx="14"/>
+<circle class="d-blue" cx="283" cy="466.0" r="5"/>
+<text class="t" x="296" y="472.0">ak supervise</text>
+<path class="ar" d="M125 212 L125 306" marker-end="url(#h)"/>
+<text class="l" x="135" y="236" text-anchor="start">MCP calls</text>
+<path class="ar" d="M365 212 L365 298" marker-end="url(#h)"/>
+<path class="ar" d="M230 346 L260 346" marker-end="url(#h)" marker-start="url(#h)"/>
+<path class="ar" d="M605 212 L605 346 L470 346" marker-end="url(#h)"/>
+<text class="l" x="615" y="236" text-anchor="start">actions</text>
+<path class="ar" d="M365 436 L365 394" marker-end="url(#h)" marker-start="url(#h)"/>
+<rect class="card" x="20" y="572" width="210" height="78" rx="14"/>
+<circle class="d-blue" cx="43" cy="594" r="5"/>
+<rect class="b-purple" x="172.8" y="583" width="43.2" height="22" rx="11"/><text class="c i-purple" x="194.4" y="598.5" text-anchor="middle">LLM</text>
+<text class="t" x="56" y="600">Workers</text>
+<text class="s" x="38" y="623">a session per lane</text>
+<rect class="card" x="500" y="572" width="210" height="78" rx="14"/>
+<circle class="d-green" cx="523" cy="594" r="5"/>
+<text class="t" x="536" y="600">PR or branch</text>
+<text class="s" x="518" y="623">you merge it</text>
+<path class="ar" d="M260 454 L70 454 L70 572" marker-end="url(#h)"/>
+<text class="l" x="80" y="448" text-anchor="start">launch, nudge, stop</text>
+<path class="ar" d="M170 572 L170 480 L260 480" marker-end="url(#h)"/>
+<text class="l" x="180" y="558" text-anchor="start">reports</text>
+<path class="ar" d="M470 480 L605 480 L605 572" marker-end="url(#h)"/>
+<text class="l" x="615" y="558" text-anchor="start">deliver</text>
+<path class="ar" d="M470 454 L728 454 L728 44 L711 44" marker-end="url(#h)"/>
+<text class="l m" x="718" y="448" text-anchor="end">AK_NOTIFY_CMD</text>
+<rect class="b-purple" x="20.0" y="660" width="43.2" height="22" rx="11"/><text class="c i-purple" x="41.6" y="675.5" text-anchor="middle">LLM</text>
+<text class="l" x="71.21875" y="676" text-anchor="start">runs a model, everything else is plain Go</text></svg>

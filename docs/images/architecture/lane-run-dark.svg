@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 668" width="720" height="668" role="img"><title>A lane's run</title><desc>ak supervise launches the worker in its worktree. The worker reports through ak mcp and ak hook over ak.sock. When it completes, the kernel runs the checks, an optional review lane, delivers a PR or branch and follows the PR.</desc><style>text{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}
+.t{font-size:17px;font-weight:700;fill:#efeef6}
+.s{font-size:14px;fill:#a8a5bb}
+.l{font-size:13px;font-weight:600;fill:#a8a5bb;paint-order:stroke;stroke:#0f0e16;stroke-width:5px;stroke-linejoin:round}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.c{font-size:12px;font-weight:700}
+.h{font-size:13px;font-weight:700;letter-spacing:.06em;fill:#a8a5bb}
+.card{fill:#18171f;stroke:#2d2b3a;stroke-width:1.5}
+.dash{stroke:#78758d;stroke-dasharray:6 5;fill:#0f0e16}
+.panel{fill:#14131c;stroke:#2d2b3a;stroke-width:1.5}
+.ar{fill:none;stroke:#78758d;stroke-width:1.75;stroke-linejoin:round}#h path{fill:#78758d}
+.d-blue{fill:#8fb9ff}
+.d-teal{fill:#6fdfcd}
+.d-purple{fill:#cfa9ff}
+.i-purple{fill:#cfa9ff}
+.b-purple{fill:#2b1b46}
+.d-green{fill:#75e0a0}
+.d-grey{fill:#c4c1d5}
+.i-grey{fill:#c4c1d5}
+.b-grey{fill:#282735}
+.d-violet{fill:#b9abff}</style><defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs><rect width="720" height="668" rx="16" fill="#0f0e16"/><text class="h" x="20" y="36">WHILE THE WORKER RUNS</text>
+<rect class="card" x="370" y="56" width="190" height="62" rx="14"/>
+<circle class="d-blue" cx="393" cy="87.0" r="5"/>
+<text class="t" x="406" y="93.0">ak supervise</text>
+<path class="card" d="M590 53a55.0 9 0 0 1 110 0v68a55.0 9 0 0 1 -110 0z"/><path class="card" fill="none" d="M590 53a55.0 9 0 0 0 110 0"/>
+<text class="t" x="645.0" y="84" text-anchor="middle">ak.db</text>
+<path class="ar" d="M560 87 L590 87" marker-end="url(#h)" marker-start="url(#h)"/>
+<rect class="card" x="20" y="166" width="270" height="150" rx="14"/>
+<circle class="d-blue" cx="43" cy="188" r="5"/>
+<rect class="b-purple" x="232.8" y="177" width="43.2" height="22" rx="11"/><text class="c i-purple" x="254.4" y="192.5" text-anchor="middle">LLM</text>
+<text class="t" x="56" y="194">Worker</text>
+<text class="s" x="38" y="217">Claude Code, Copilot CLI</text>
+<text class="s" x="38" y="237">or agy, in tmux or hc,</text>
+<text class="s" x="38" y="257">under ak contain, on</text>
+<text class="s" x="38" y="277">branch ak/&lt;lane&gt;</text>
+<rect class="card" x="370" y="166" width="130" height="62" rx="14"/>
+<circle class="d-grey" cx="393" cy="197.0" r="5"/>
+<text class="t" x="406" y="203.0">ak mcp</text>
+<rect class="card" x="370" y="254" width="190" height="62" rx="14"/>
+<circle class="d-grey" cx="393" cy="285.0" r="5"/>
+<text class="t" x="406" y="291.0">ak hook</text>
+<path class="ar" d="M370 87 L155 87 L155 166" marker-end="url(#h)"/>
+<text class="l" x="165" y="81" text-anchor="start">launch, nudge, stop</text>
+<path class="ar" d="M290 197 L370 197" marker-end="url(#h)"/>
+<text class="l" x="330" y="189" text-anchor="middle">calls</text>
+<path class="ar" d="M290 285 L370 285" marker-end="url(#h)"/>
+<text class="l" x="330" y="277" text-anchor="middle">busy, idle</text>
+<path class="ar" d="M435 166 L435 118" marker-end="url(#h)"/>
+<path class="ar" d="M530 254 L530 118" marker-end="url(#h)"/>
+<text class="l m" x="482" y="146" text-anchor="middle">ak.sock</text>
+<path class="ar" d="M155 316 L155 412" marker-end="url(#h)"/>
+<text class="h" x="170" y="370">ON COMPLETE</text>
+<rect class="card" x="20" y="412" width="320" height="92" rx="14"/>
+<circle class="d-teal" cx="43" cy="434" r="5"/>
+<text class="t" x="56" y="440">1  Checks</text>
+<text class="s" x="38" y="463">the repo's tests and lint,</text>
+<text class="s" x="38" y="483">each in its own namespace</text>
+<rect class="card" x="380" y="412" width="320" height="92" rx="14"/>
+<circle class="d-purple" cx="403" cy="434" r="5"/>
+<text class="t" x="416" y="440">2  Review lane</text>
+<text class="s" x="398" y="463">a fresh worker sees only</text>
+<text class="s" x="398" y="483">the task and the change</text>
+<rect class="b-grey" x="614.3" y="424" width="71.7" height="22" rx="11"/><text class="c i-grey" x="650.2" y="439.5" text-anchor="middle">optional</text>
+<rect class="card" x="380" y="534" width="320" height="92" rx="14"/>
+<circle class="d-violet" cx="403" cy="556" r="5"/>
+<text class="t" x="416" y="562">3  Deliver</text>
+<text class="s" x="398" y="585">push, then open a PR</text>
+<text class="s" x="398" y="605">or leave a branch</text>
+<rect class="card" x="20" y="534" width="320" height="92" rx="14"/>
+<circle class="d-green" cx="43" cy="556" r="5"/>
+<text class="t" x="56" y="562">4  Follow the PR</text>
+<text class="s" x="38" y="585">CI, conflicts and reviews</text>
+<text class="s" x="38" y="605">go back to the worker</text>
+<path class="ar" d="M340 458 L380 458" marker-end="url(#h)"/>
+<path class="ar" d="M540 504 L540 534" marker-end="url(#h)"/>
+<path class="ar" d="M380 580 L340 580" marker-end="url(#h)"/>
+<text class="l" x="20" y="652" text-anchor="start">A failed check or review sends findings back to the worker. The kernel never merges.</text></svg>
