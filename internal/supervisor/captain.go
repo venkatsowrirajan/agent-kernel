@@ -957,6 +957,9 @@ func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcom
 		}
 	case lane.Verifying:
 		result = "message queued; the worker finished, so it gets it only if verification sends the lane back"
+		if l.PRURL != "" {
+			result = "message queued; the worker finished, so it gets it in the next round, or once the lane follows its PR again"
+		}
 	}
 	return outcome{result, func(tx *sql.Tx) error {
 		if err := store.InsertMessage(tx, m); err != nil {
@@ -1009,13 +1012,19 @@ func (sv *Supervisor) steerRound(tx *sql.Tx, l *store.Lane, ev *store.Event, tex
 		}
 		l.FollowRounds = 0
 	}
+	return sv.startSteerRound(tx, l, ev.ID, lane.Captain)
+}
+
+// startSteerRound sends following lane l back to its worker in a steer
+// round, outside the round limit, on whatever the PR shows.
+func (sv *Supervisor) startSteerRound(tx *sql.Tx, l *store.Lane, evID int64, by lane.Actor) error {
 	l.FollowRound, l.FollowBrief = devlane.RoundSteer, ""
 	seen := devlane.DecodeFollowSeen(l.FollowSeen)
 	seen.Pending, seen.Outcomes, seen.RoundHead = nil, nil, ""
 	l.FollowSeen = seen.Encode()
 	l.FollowTotal++
 	l.VerifyAttempts, l.Relaunches, l.NotBefore, l.Feedback, l.OutcomeReason = 0, 0, 0, "", ""
-	return sv.move(tx, l, lane.FollowUp, lane.Captain, ev.ID, 0, "steer")
+	return sv.move(tx, l, lane.FollowUp, by, evID, 0, "steer")
 }
 
 // guard rejects a guarded command the lane has moved past: an answer to a

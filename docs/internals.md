@@ -201,6 +201,8 @@ A head that doesn't merge onto the new tip is stored as `conflict`, with the con
 
 A lane that isn't running gets its unread messages in the next run's prompt. Done and closed lanes refuse new messages. A message to a `following` lane, or one parked on its PR, starts a fix round with it, which doesn't count against the round limit.
 
+When a PR lane goes back to `following` after a round, the kernel checks for messages that round's prompt didn't carry. That covers one sent while the lane was verifying, and one rung during the round that the worker finished without reading. If there are any, it starts a steer round for them right away.
+
 ## The board
 
 Workers run on the kernel's private tmux server (`tmux -L ak-<hash of AK_HOME>`), so the kernel never touches your own tmux sessions, and `ak show` gives the command to attach to one worker. The board is an opt-in view of all of them at once. With it on (`ak board on`, or `set_board` from chat), the supervisor keeps a session named `ak` on your own tmux server with one window per live worker, review lanes included, named `<lane>-<short title>`. Each window runs a read-only nested attach, `env -u TMUX tmux -L <private socket> attach -r -t '=<session>'`, so a stray key can't type into a worker. To take a worker over, use the attach command from `ak show`.
