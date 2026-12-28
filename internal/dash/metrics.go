@@ -93,8 +93,11 @@ func (s *Server) metricsFor(ctx context.Context, w Window, ws int64) (*store.Met
 	if err != nil {
 		return nil, now, err
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, now, err
+	}
 	c.read[k] = metricsRead{m, now}
-	return m, now, tx.Commit()
+	return m, now, nil
 }
 
 // MetricsView is the Metrics tab's page data.
