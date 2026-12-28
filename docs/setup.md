@@ -133,7 +133,7 @@ No tool starts the supervisor while a check it needs is failing, and a submit in
 
 ## The skills
 
-The plugin brings seven skills. `agent-kernel` tells the model how to drive lanes. `agent-kernel-bearings` shows the current state and takes pending decisions one at a time. `agent-kernel-catch-up` briefs you on what changed. `agent-kernel-away` maps "I'm going afk", "quiet mode" and "I'm back" to `set_mode`. `agent-kernel-memory` saves, reviews and tidies notes. `agent-kernel-stow` sweeps a session into memory and todos after your yes. `agent-kernel-setup` runs `ensure_setup`, explains each `needs you` item and fixes what it can, asking first before it installs Go, clones the source, stops a supervisor or runs a live login check.
+The plugin brings seven skills. `agent-kernel` tells the model how to drive lanes. `agent-kernel-bearings` shows the current state and takes pending decisions one at a time. `agent-kernel-catch-up` briefs you on what changed. `agent-kernel-away` maps "I'm going afk", "quiet mode" and "I'm back" to `set_mode`. `agent-kernel-memory` saves, reviews and tidies notes. `agent-kernel-stow` sweeps a session into memory and todos through one memory digest you answer once, at stow or once a day. `agent-kernel-setup` runs `ensure_setup`, explains each `needs you` item and fixes what it can, asking first before it installs Go, clones the source, stops a supervisor or runs a live login check.
 
 ## The supervisor
 
