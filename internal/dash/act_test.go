@@ -196,8 +196,8 @@ func (r *actRig) events() []store.Event {
 const nonce = "0123456789abcdef0123"
 
 // An answer from the page carries the question and the move its card
-// showed, picks the option by its place so the worker's words never leave
-// their quote, and lands on its event's status.
+// showed, picks the option by its place, never its text, and lands on its
+// event's status.
 func TestLaneActionSendsCardGuards(t *testing.T) {
 	r := newActRig(t, true)
 	l := r.asking("l1")
@@ -210,8 +210,8 @@ func TestLaneActionSendsCardGuards(t *testing.T) {
 		key = page[i+4 : i+4+strings.Index(page[i+4:], `"`)]
 	}
 	g := form(t, page, key)
-	if !strings.Contains(page, `<input type="radio" name="pick-1" value="2" disabled><span>Option 2</span>`) {
-		t.Errorf("the worker's option isn't offered by its place:\n%s", page)
+	if !strings.Contains(page, `<input type="radio" name="pick-1" value="2" disabled><span>v2 &lt;script&gt;alert(1)&lt;/script&gt;`) {
+		t.Errorf("the worker's option isn't offered by its place, labelled with its escaped text:\n%s", page)
 	}
 	resp := r.act(g, ActAnswer, nonce, "pick", "2")
 	if resp.StatusCode != http.StatusSeeOther {

@@ -74,7 +74,7 @@
 <p class="ctx">{{with .Repo}}{{.}} · {{end}}{{if .PR}}<a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else}}no PR yet{{end}}{{with .Reach}} · {{.}}{{end}}</p>
 {{- if eq .Deck "tell"}}{{with .Last}}<blockquote class="untrusted note" data-who="the worker's last note">{{vis .Note}}</blockquote>{{end}}
 {{- else if and (eq .Kind "question") (eq .Question.Who "worker")}}
-<blockquote class="untrusted prose ask" data-who="Worker on {{.Title}}">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span></li>{{end}}</ol>{{end}}</blockquote>
+<blockquote class="untrusted prose ask" data-who="Worker on {{.Title}}">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts{{if .Choices}} nojs{{end}}">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span></li>{{end}}</ol>{{end}}</blockquote>
 {{- with .WorkerRec.Quote}}<blockquote class="untrusted prose" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
 {{- else}}{{template "quote" .Question}}
 {{- range $i, $o := .Options}}{{if $o.Label.Quote}}<blockquote class="untrusted" data-who="option {{inc $i}}, {{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{end}}{{end}}
@@ -91,7 +91,7 @@
      A choice of the kernel's fixed notes carries its text in data-note.
      The "Write your own" choice has an empty value. */}}
 {{define "capacts"}}{{if .Primary}}<form class="acts" data-key="{{.Key}}" data-lane="{{.Lane}}" data-at-move="{{.AtMove}}" data-decision="{{.DecisionID}}" hidden>
-{{- if or .Choices .Own}}<fieldset class="choices"><legend class="sr">{{if eq .Input "steer"}}Your note{{else}}Your answer{{end}}</legend>
+{{- if or .Choices .Own}}<fieldset class="choices"><legend{{if not .Worker}} class="sr"{{end}}>{{if .Worker}}The worker's options{{else if eq .Input "steer"}}Your note{{else}}Your answer{{end}}</legend>
 {{- range .Choices}}<label class="pick{{if .By}} rec{{end}}"><input type="radio" name="pick-{{$.Key}}" value="{{.N}}"{{with .Note}} data-note="{{.}}"{{end}} disabled><span>{{.Label}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}
 {{- if .Own}}<label class="pick own"><input type="radio" name="pick-{{.Key}}" value="" disabled><span>Write your own</span></label>
 <label class="say"><span class="sr">{{if eq .Input "steer"}}Your note for the worker{{else}}Your answer{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}</fieldset>{{end}}

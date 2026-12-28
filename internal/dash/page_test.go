@@ -193,7 +193,8 @@ func TestDecisionsPage(t *testing.T) {
 		}
 	}
 
-	// Worker text is escaped and only ever inside a labelled quote.
+	// Worker text is escaped and only ever inside a labelled quote, or as an
+	// option's label under the worker's legend.
 	for _, raw := range []string{"<script>alert", `href="javascript`, "\x1b"} {
 		if strings.Contains(body, raw) {
 			t.Errorf("hostile text rendered raw: %q", raw)
@@ -201,9 +202,12 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	esc := "&lt;script&gt;alert(1)&lt;/script&gt;"
 	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted( prose)?" data-who="[^"]+">.*?</blockquote>`)
-	outside := quotes.ReplaceAllString(body, "")
+	outside := workerOpts.ReplaceAllString(quotes.ReplaceAllString(body, ""), "")
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
+	}
+	if !workerOpts.MatchString(body) || !strings.Contains(body, `<ol class="wopts nojs">`) {
+		t.Error("the worker's options aren't the form's labels, or their numbered list shows with scripts on")
 	}
 	if !strings.Contains(body, `data-who="worker's question and options"`) {
 		t.Error("the worker question isn't labelled")

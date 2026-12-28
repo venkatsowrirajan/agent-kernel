@@ -180,7 +180,9 @@ a.btn.primary:hover { filter: brightness(1.08); }
 .acts { display: grid; gap: 10px; margin-top: 4px; }
 .acts .picks { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
 .acts legend { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
-.acts .pick { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
+.acts .pick { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border-radius: 10px; cursor: pointer; }
+.acts .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.acts .pick em { flex: none; font-style: normal; font-size: 12px; font-weight: 600; color: var(--violet-ink); }
 .acts .pick:has(input:checked) { background: var(--violet-bg); color: var(--violet-ink); font-weight: 600; }
 .acts .pick input { margin: 0; accent-color: var(--accent-fill); }
 .acts .say { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }

@@ -172,7 +172,7 @@ A cookie can't be scoped to a port (RFC 6265 section 8.5), so any local server y
 - **Action secret.** The login page hands it to `dash.js`, which keeps it in `localStorage` (scoped by origin, port included) and sends it in an `X-Ak-Dash` header on every POST. A server that got the cookie can read pages but can't act.
 - **Host and Origin.** Every request needs a loopback `Host` with the right port, which stops DNS rebinding. Every POST needs a matching `Origin`.
 - **Headers.** A CSP of `'self'` for scripts, styles, images and fonts, with `frame-ancestors 'none'` and `form-action 'self'`, plus `nosniff`, `no-referrer`, and `no-store` on login. No inline script or style.
-- **Untrusted text.** Other people's words are `panel.Untrusted`. Only `quote` renders them, inside a labelled `<blockquote class="untrusted">`. Links in quoted text aren't clickable. The only links are `https://` PR URLs the kernel stored. Run tokens and dashboard secrets never appear.
+- **Untrusted text.** Other people's words are `panel.Untrusted`. Only `quote` renders them, inside a labelled `<blockquote class="untrusted">`. The one exception is a worker's options. Each renders escaped as its radio label, inside a fieldset whose legend reads "The worker's options", and the form sends the option's place, never its text. Links in quoted text aren't clickable. The only links are `https://` PR URLs the kernel stored. Run tokens and dashboard secrets never appear.
 
 A restart makes new secrets, and old tabs say to use the new URL. On a shared host other users can reach the port, and the page says not to run it there.
 

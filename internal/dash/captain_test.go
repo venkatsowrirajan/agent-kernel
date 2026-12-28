@@ -108,12 +108,16 @@ func captainRig(t *testing.T) (*rig, *fixture) {
 
 var (
 	untrustedBlock = regexp.MustCompile(`(?s)<blockquote class="untrusted[^"]*" data-who="[^"]*">.*?</blockquote>`)
-	keyCard        = regexp.MustCompile(`(?s)<article class="key[^"]*" id="([^"]+)".*?</article>`)
+	// workerOpts is a form's worker options: their text, escaped, as radio
+	// labels under a legend that says whose words they are.
+	workerOpts = regexp.MustCompile(`(?s)<fieldset class="[^"]+"><legend>The worker's options</legend>.*?</fieldset>`)
+	keyCard    = regexp.MustCompile(`(?s)<article class="key[^"]*" id="([^"]+)".*?</article>`)
 )
 
 // Worker text in a question, a progress note and a refused steer renders
-// escaped inside blockquote.untrusted, and never in a kernel line, a
-// choice or an attribute.
+// escaped inside blockquote.untrusted, its options escaped as the labels
+// of a fieldset whose legend names them the worker's, and never in a
+// kernel line, another choice or an attribute.
 func TestCaptainQuotesWorkerText(t *testing.T) {
 	r, _ := captainRig(t)
 	page := r.page("/captain")
@@ -129,7 +133,7 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 			t.Errorf("%q isn't quoted escaped in a blockquote.untrusted", want)
 		}
 	}
-	if rest := untrustedBlock.ReplaceAllString(main, ""); strings.Contains(rest, esc) {
+	if rest := workerOpts.ReplaceAllString(untrustedBlock.ReplaceAllString(main, ""), ""); strings.Contains(rest, esc) {
 		i := strings.Index(rest, esc)
 		t.Errorf("hostile text outside a quote: %s", rest[max(0, i-300):i+len(esc)])
 	}
@@ -137,9 +141,15 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 	if !strings.Contains(main, `<blockquote class="untrusted prose ask" data-who="Worker on `) {
 		t.Error("the worker's question isn't rendered through the prose template")
 	}
-	// The question's options are quoted above, and its choices only number them.
-	if !strings.Contains(main, `<span>Option 2</span>`) {
-		t.Error("the question's choices don't number its quoted options")
+	// The choices are the options' own words, and the numbered list in the
+	// quote is only for a page with scripts off, where the form stays hidden.
+	if !slices.ContainsFunc(workerOpts.FindAllString(main, -1), func(f string) bool {
+		return strings.Contains(f, `value="2" disabled><span>Take upstream&#39;s timestamp policy `+esc)
+	}) {
+		t.Error("the question's choices aren't its options' escaped text under the worker's legend")
+	}
+	if strings.Contains(main, "Option 2") || !strings.Contains(main, `<ol class="wopts nojs">`) {
+		t.Error("the choices still number the options, or the numbered list shows with scripts on")
 	}
 }
 
@@ -210,7 +220,7 @@ func TestCaptainCardsOnePrimary(t *testing.T) {
 			t.Errorf("%s: a choice starts checked", c[1])
 		}
 	}
-	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" disabled><span>Option 1</span><em>worker&#39;s pick</em>`) {
+	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" disabled><span>Keep your ruling: exact submitter equality</span><em>worker&#39;s pick</em>`) {
 		t.Error("the worker's pick isn't labelled")
 	}
 	if !strings.Contains(page, `data-note="Say where you are, then keep going." disabled><span>Say where you are, then keep going.</span><em>suggested</em>`) {
