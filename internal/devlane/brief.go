@@ -17,8 +17,6 @@ var afterComplete = map[string]string{
 	DeliverPR:    "After you report complete, the kernel checks the branch, pushes it and opens the PR.",
 	DeliverPush:  "After you report complete, the kernel checks the branch and pushes it. No PR is opened.",
 	DeliverLocal: "After you report complete, the kernel checks the branch and leaves it here for the captain to merge. Nothing is pushed and no PR is opened.",
-	DeliverNoMistakes: "After you report complete, the kernel checks the branch and hands it to no-mistakes, " +
-		"which reviews and tests it, then pushes it and opens the PR.",
 }
 
 // voiceRule asks for a voice pass on every bit of prose a worker writes, said

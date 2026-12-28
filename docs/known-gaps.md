@@ -36,7 +36,6 @@
 - The reviewer isn't sandboxed. It's told only the task, your later messages and the change, but it runs as you and could find the first worker's session on disk.
 - Check detection looks only at the top of the repo. A monorepo needs its commands saved with `repo_checks`.
 - Detected checks use the supervisor's environment, so a missing dependency fails the check as if the worker broke it. Save a command that sets up the environment (`tox`, say).
-- The no-mistakes hand-off has only run against a bare repo standing in for the gate.
 
 ## Following PRs
 

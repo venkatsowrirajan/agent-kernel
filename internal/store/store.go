@@ -275,7 +275,7 @@ var added = []struct{ table, column, def string }{
 	{"runs", "memory_ids", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "origin_url", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "push_url", "TEXT NOT NULL DEFAULT ''"},
-	{"lanes", "handoff_url", "TEXT NOT NULL DEFAULT ''"},
+	{"lanes", "handoff_url", "TEXT NOT NULL DEFAULT ''"}, // unused since its delivery was removed
 	{"lanes", "harness", "TEXT NOT NULL DEFAULT ''"},
 	{"lanes", "severities", "INTEGER NOT NULL DEFAULT 0"},
 	{"lanes", "findings", "TEXT NOT NULL DEFAULT ''"},

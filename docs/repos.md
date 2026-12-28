@@ -2,7 +2,7 @@
 
 The kernel keeps a registry of the repos its lanes run on, in the `repos` table of `ak.db`. Each entry has a name, the checkout lanes branch from, the `origin` remote, and these optional settings:
 
-- **delivery**: the only delivery the repo's dev lanes may use, and their default. `pr`, `push`, `local` or `no-mistakes`, and `any` stops enforcing one.
+- **delivery**: the only delivery the repo's dev lanes may use, and their default. `pr`, `push` or `local`, and `any` stops enforcing one. A repo an older ak saved with `no-mistakes`, a delivery since removed, refuses dev lanes until you set one of these.
 - **base**: the default base branch. Empty means origin's default branch.
 - **account**: the `gh` login the kernel's GitHub work for the repo runs as. See [GitHub account](#github-account).
 - **harness, model, effort**: the repo's defaults for its lanes' workers, over the environment ([configuration](configuration.md#harness-and-model-selection)).

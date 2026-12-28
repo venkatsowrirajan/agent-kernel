@@ -51,7 +51,7 @@ type Command struct {
 	Base  string `json:"base,omitempty"`
 	// Kind is dev or report; empty means dev.
 	Kind string `json:"kind,omitempty"`
-	// Delivery is pr, push, local or no-mistakes; empty means pr. A report
+	// Delivery is pr, push or local; empty means pr. A report
 	// lane takes none.
 	Delivery string  `json:"delivery,omitempty"`
 	Answer   string  `json:"answer,omitempty"`
@@ -277,9 +277,8 @@ func oldLeader(s *store.Store, c Command) error {
 	case !l.Kinds && (c.Kind != lane.KindDev || c.Delivery != devlane.DeliverPR):
 		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which may run this "+
 			"as a dev lane and open a PR; ask the user before restarting it with this ak, then try again", l.PID)
-	case !l.Verify && (hasVerify(c) || c.Delivery == devlane.DeliverNoMistakes):
-		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which ignores check and review settings "+
-			"and has no no-mistakes delivery; ask the user before restarting it with this ak, then try again", l.PID)
+	case !l.Verify && hasVerify(c):
+		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which ignores check and review settings; ask the user before restarting it with this ak, then try again", l.PID)
 	case !l.Follow && c.Follow == devlane.FollowOn:
 		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which can't follow a PR; "+
 			"ask the user before restarting it with this ak, then try again", l.PID)
@@ -433,11 +432,6 @@ func submit(s *store.Store, now int64, gh string, c Command, nonce string, recor
 	c.Repo = repo
 	if err := refreshRepoAliases(s, gh, repo); err != nil {
 		return "", 0, false, err
-	}
-	if c.Delivery == devlane.DeliverNoMistakes {
-		if why := devlane.NoMistakesReady(repo); why != "" {
-			return "", 0, false, fmt.Errorf("not submitted: delivery no-mistakes: %s", why)
-		}
 	}
 	if c.Title == "" {
 		c.Title = defaultTitle(c.Task)
@@ -1262,20 +1256,9 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if err != nil {
 		return outcome{}, reject("%v", err)
 	}
-	if delivery == devlane.DeliverNoMistakes {
-		if why := devlane.NoMistakesReady(root); why != "" {
-			return outcome{}, reject("delivery no-mistakes: %s", why)
-		}
-	}
 	fetchURL, pushURL, err := devlane.Remotes(root)
 	if err != nil {
 		return outcome{}, reject("%v", err)
-	}
-	handoff := ""
-	if delivery == devlane.DeliverNoMistakes {
-		if handoff, err = devlane.HandoffURL(root); err != nil {
-			return outcome{}, reject("delivery no-mistakes: %v", err)
-		}
 	}
 	base := c.Base
 	if base == "" {
@@ -1287,7 +1270,7 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	l := &store.Lane{ID: ev.LaneID, Pack: kind, Title: c.Title, Task: c.Task, Repo: root, BaseBranch: base,
 		Branch: "ak/" + ev.LaneID, Worktree: filepath.Join(sv.cfg.Home, "worktrees", ev.LaneID),
 		WorktreeState: "none", Delivery: delivery, CreatedAt: sv.now(), Checks: c.Checks, NoChecks: c.NoChecks,
-		Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, HandoffURL: handoff, Harness: c.Harness, PR: c.PR,
+		Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, Harness: c.Harness, PR: c.PR,
 		Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID,
@@ -1360,7 +1343,8 @@ func defaultTitle(task string) string {
 }
 
 // leftBehind says what a lane's deliveries may have left on the forge for the
-// user to close, from its effect rows, or "" when nothing.
+// user to close, from its effect rows, or "" when nothing. A handoff row is
+// from a no-mistakes lane an older ak delivered.
 func leftBehind(effs []store.Effect, branch string) string {
 	var pr *store.Effect
 	var pushed, mayPush, handed, mayHand bool

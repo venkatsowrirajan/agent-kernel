@@ -22,35 +22,24 @@ const (
 	DeliverPush  = "push"  // push the branch, open no PR
 	DeliverLocal = "local" // push nothing; the branch waits in the repo
 	DeliverNone  = "none"  // a report lane: nothing is delivered
-	// DeliverNoMistakes pushes the branch to the repo's no-mistakes gate,
-	// whose own pipeline reviews and tests it, pushes it and opens the PR.
-	DeliverNoMistakes = "no-mistakes"
 )
-
-// NoMistakesRemote is the git remote `no-mistakes init` adds for its gate.
-const NoMistakesRemote = "no-mistakes"
-
-// NoMistakesReady says why repo cannot hand lanes to no-mistakes, or "".
-func NoMistakesReady(repo string) string {
-	if _, err := lookPath("no-mistakes"); err != nil {
-		return "the no-mistakes command is not on PATH"
-	}
-	if _, err := git(repo, "remote", "get-url", NoMistakesRemote); err != nil {
-		return fmt.Sprintf("%s has no %q remote; run no-mistakes init there first", repo, NoMistakesRemote)
-	}
-	return ""
-}
 
 // ParseDelivery checks a delivery mode. Empty means DeliverPR.
 func ParseDelivery(s string) (string, error) {
 	switch s {
 	case "":
 		return DeliverPR, nil
-	case DeliverPR, DeliverPush, DeliverLocal, DeliverNoMistakes:
+	case DeliverPR, DeliverPush, DeliverLocal:
 		return s, nil
+	case removedDelivery:
+		return "", fmt.Errorf("delivery %s was removed from ak; use pr, push or local", s)
 	}
-	return "", fmt.Errorf("unknown delivery %q; use pr, push, local or no-mistakes", s)
+	return "", fmt.Errorf("unknown delivery %q; use pr, push or local", s)
 }
+
+// removedDelivery handed the branch to an external gate. A repo or lane
+// saved with it is refused, never delivered another way.
+const removedDelivery = "no-mistakes"
 
 func modeOf(l *store.Lane) string {
 	if l.Delivery == "" {
@@ -80,9 +69,8 @@ func plainReject(s string) Reject { return Reject{s, s} }
 // for pr and push it pushes the branch, and for pr it finds or creates the
 // PR. Each external step is an effect row: intent first, then an external
 // lookup, then create only if absent, so a crash or retry never duplicates a
-// push or a PR. A local lane has no external step, and a no-mistakes lane's
-// only one is the push to its gate. PR metadata comes from the completion
-// stored on the lane, separately from the worker's status summary.
+// push or a PR. A local lane has no external step. PR metadata comes from the
+// completion stored on the lane, separately from the worker's status summary.
 func Deliver(ctx context.Context, s *store.Store, now int64, l *store.Lane, forge Forge, summary string) (Delivery, error) {
 	head, reject, err := Precheck(ctx, l)
 	if err != nil || reject.Feedback != "" {
@@ -112,18 +100,14 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 	switch mode {
 	case DeliverLocal:
 		return Delivery{Head: head, Where: Ready(l)}, nil
-	case DeliverNoMistakes:
-		if why := NoMistakesReady(l.Repo); why != "" {
-			return Delivery{}, fmt.Errorf("cannot hand off to no-mistakes: %s", why)
-		}
-		to := NoMistakesRemote
-		if l.HandoffURL != "" {
-			to = l.HandoffURL
-		}
-		if err := pushOnce(ctx, s, now, l, "handoff", to, head); err != nil {
-			return Delivery{}, err
-		}
-		return Delivery{Head: head, Where: Ready(l)}, nil
+	case DeliverPR, DeliverPush:
+	default:
+		// A lane saved by an older ak may name a delivery this one doesn't
+		// have. Pushing it to origin instead would publish what the user
+		// meant to send elsewhere. The error takes the event dead, which
+		// the captain sees, and the lane waits.
+		return Delivery{}, fmt.Errorf("lane %s has delivery %s, which this ak doesn't have (it delivers by pr, push or "+
+			"local); branch %s waits in %s: push it yourself, or discard the lane", l.ID, mode, l.Branch, wt)
 	}
 	fetchURL, pushURL := remotes(l)
 	if err := pushOnce(ctx, s, now, l, "push", pushURL, head); err != nil {
@@ -550,8 +534,6 @@ func Ready(l *store.Lane) string {
 		return "origin/" + l.Branch
 	case DeliverLocal:
 		return fmt.Sprintf("branch %s in %s", l.Branch, l.Repo)
-	case DeliverNoMistakes:
-		return fmt.Sprintf("branch %s, handed to no-mistakes", l.Branch)
 	}
 	return l.PRURL
 }

@@ -414,24 +414,10 @@ func absURL(u, top string) string {
 	return filepath.Join(top, u)
 }
 
-// HandoffURL returns the no-mistakes remote's push URL in repo, made
-// absolute as Remotes does.
-func HandoffURL(repo string) (string, error) {
-	top, err := git(repo, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", err
-	}
-	u, err := git(top, "remote", "get-url", "--push", NoMistakesRemote)
-	if err != nil {
-		return "", err
-	}
-	return absURL(u, top), nil
-}
-
-// OriginMoved says how origin (or the no-mistakes remote) in l's repo differs
-// from what it was at submit, or "" if it has not changed. The worktree shares
-// the repo's config, so a worker can repoint them; the lane must not then
-// deliver or remember there. The caller adds what to do next.
+// OriginMoved says how origin in l's repo differs from what it was at submit,
+// or "" if it has not changed. The worktree shares the repo's config, so a
+// worker can repoint it; the lane must not then deliver or remember there.
+// The caller adds what to do next.
 func OriginMoved(l *store.Lane) string {
 	const tail = ". A worker may have changed it. Check it and restore it with git remote set-url"
 	if l.OriginURL != "" {
@@ -442,16 +428,6 @@ func OriginMoved(l *store.Lane) string {
 		if fetch != l.OriginURL || push != l.PushURL {
 			return fmt.Sprintf("origin in %s changed after the lane was submitted: it was %s, and is now %s",
 				l.Repo, urls(l.OriginURL, l.PushURL), urls(fetch, push)) + tail
-		}
-	}
-	if l.HandoffURL != "" {
-		u, err := HandoffURL(l.Repo)
-		if err != nil {
-			return fmt.Sprintf("cannot read the %s remote in %s: %v", NoMistakesRemote, l.Repo, err)
-		}
-		if u != l.HandoffURL {
-			return fmt.Sprintf("the %s remote in %s changed after the lane was submitted: it was %s, and is now %s",
-				NoMistakesRemote, l.Repo, l.HandoffURL, u) + tail
 		}
 	}
 	return ""
@@ -801,8 +777,8 @@ func pushLFS(ctx context.Context, repo, remote, sha string) error {
 		return nil
 	}
 	if filepath.IsAbs(remote) {
-		// git lfs push refuses a plain path, which a no-mistakes gate is. The
-		// URL escapes "#", "?" and "%" in it.
+		// git lfs push refuses a plain path, which a local remote is. The URL
+		// escapes "#", "?" and "%" in it.
 		remote = (&url.URL{Scheme: "file", Path: remote}).String()
 	}
 	_, err := gitCtx(ctx, repo, "lfs", "push", remote, sha)

@@ -74,6 +74,10 @@ func ApplyRegistry(q store.Q, c *Command) error {
 	if kind, err := lane.ParseKind(c.Kind); err != nil || kind != lane.KindDev {
 		return nil
 	}
+	// A repo saved by an older ak may name a delivery this one doesn't have.
+	if _, err := devlane.ParseDelivery(r.Delivery); err != nil {
+		return fmt.Errorf("repo %s: %v; change the repo's delivery with add_repo", r.Name, err)
+	}
 	if c.Delivery == "" {
 		c.Delivery = r.Delivery
 	} else if c.Delivery != r.Delivery {

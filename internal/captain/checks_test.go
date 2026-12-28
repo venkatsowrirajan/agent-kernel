@@ -97,30 +97,19 @@ func TestReviewTools(t *testing.T) {
 	c.until("needs_attention", nil, bad+"  done")
 }
 
-// Hand-off to no-mistakes from chat: refused without a gate, then done with
-// the branch on the gate and how to follow the pipeline.
-func TestNoMistakesTool(t *testing.T) {
+// The no-mistakes delivery is gone: submit_task and add_repo refuse it and
+// name the deliveries there are.
+func TestRemovedDeliveryTool(t *testing.T) {
 	home, repo, s := kernel(t)
 	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
-	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "no-mistakes"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-
-	args := map[string]any{"repo": repo, "task": "add hello.txt", "delivery": "no-mistakes", "skip_checks": true}
-	if out, isErr := c.call("submit_task", args); !isErr || !strings.Contains(out, "no-mistakes init") {
-		t.Fatalf("no gate: %s", out)
-	}
-	gate := filepath.Join(t.TempDir(), "gate.git")
-	git(t, repo, "init", "-q", "--bare", gate)
-	git(t, repo, "remote", "add", "no-mistakes", gate)
-	id := laneID(t, c.ok("submit_task", args, "delivery no-mistakes", "pushes the branch to the repo's no-mistakes gate"))
-	att := c.until("needs_attention", nil, id+"  done")
-	for _, w := range []string{"handed to no-mistakes", "no-mistakes axi status"} {
-		if !strings.Contains(att, w) {
-			t.Fatalf("needs_attention missing %q:\n%s", w, att)
+	for tool, args := range map[string]map[string]any{
+		"submit_task": {"repo": repo, "task": "x", "delivery": "no-mistakes"},
+		"add_repo":    {"path": repo, "delivery": "no-mistakes"},
+	} {
+		if out, isErr := c.call(tool, args); !isErr || !strings.Contains(out, "use pr, push or local") {
+			t.Fatalf("%s: %v %s", tool, isErr, out)
 		}
 	}
-	git(t, gate, "rev-parse", "refs/heads/ak/"+id)
 }
 
 // The kernel's PR review is on by default and repo_checks turns it off and

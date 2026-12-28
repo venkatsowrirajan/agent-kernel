@@ -795,9 +795,9 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 
 // delivery is the head the kernel last delivered for the lane and when.
 // A push or adopt counts first, as supervisor.Delivery reads it. A
-// no-mistakes handoff records a handoff effect instead, and a local
-// delivery records no effect at all, only the verify_pass move whose
-// detail ends " at " and the head.
+// no-mistakes handoff, which an older ak delivered, records a handoff effect
+// instead, and a local delivery records no effect at all, only the
+// verify_pass move whose detail ends " at " and the head.
 func delivery(q store.Q, laneID string) (string, int64, error) {
 	head, at, err := supervisor.Delivery(q, laneID)
 	if err != nil || head != "" {

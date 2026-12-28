@@ -17,7 +17,7 @@ var originCheckTimeout = 30 * time.Second
 const originCheckEvery = 30
 
 type originCheckKey struct {
-	lane, oldFetch, oldPush, fetch, push, handoff, account string
+	lane, oldFetch, oldPush, fetch, push, account string
 }
 
 type originCheck struct {
@@ -40,15 +40,11 @@ func (sv *Supervisor) originMoved(ctx context.Context, l *store.Lane) string {
 	if err != nil {
 		return why
 	}
-	handoff, err := devlane.HandoffURL(l.Repo)
-	if l.HandoffURL != "" && (err != nil || handoff != l.HandoffURL) {
-		return why
-	}
 	account, _, err := devlane.AccountAt(sv.S.DB, l.Repo)
 	if err != nil {
 		return why
 	}
-	key := originCheckKey{l.ID, l.OriginURL, l.PushURL, fetch, push, handoff, account.Login}
+	key := originCheckKey{l.ID, l.OriginURL, l.PushURL, fetch, push, account.Login}
 	sv.originMu.Lock()
 	check, cached := sv.originChecks[key]
 	sv.originMu.Unlock()
