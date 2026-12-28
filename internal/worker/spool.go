@@ -143,7 +143,7 @@ func DrainSpool(s *store.Store, now int64, runDir string, r *store.Run) (replaye
 		// such as a FIFO, which would block, or a socket, a directory or an
 		// unreadable file, which would fail every drain. Drop it.
 		logHookError(runDir, "spool", fmt.Errorf("%w, so it is removed", err))
-		return 0, os.RemoveAll(draining)
+		return 0, discard(runDir, draining)
 	} else if err != nil {
 		return 0, err
 	}
@@ -177,6 +177,26 @@ func DrainSpool(s *store.Store, now int64, runDir string, r *store.Run) (replaye
 		}
 	}
 	return replayed, os.Remove(draining)
+}
+
+// junkPrefix names what discard moves aside in a run dir.
+const junkPrefix = "hook-spool.junk."
+
+// discard removes path from runDir. When the worker made it something
+// RemoveAll can't empty, such as a dir holding a read-only dir, it moves it
+// aside under a fresh name, so the next drain can rename a new spool in.
+// It first clears what earlier calls moved aside, where it can.
+func discard(runDir, path string) error {
+	if err := os.RemoveAll(path); err == nil {
+		return nil
+	}
+	if old, err := filepath.Glob(filepath.Join(runDir, junkPrefix+"*")); err == nil {
+		for _, p := range old {
+			os.RemoveAll(p)
+		}
+	}
+	// A rename within one dir doesn't need write access to a dir it moves.
+	return os.Rename(path, filepath.Join(runDir, junkPrefix+nonce()))
 }
 
 var errNotRegular = fmt.Errorf("%s isn't a regular file", drainingName)

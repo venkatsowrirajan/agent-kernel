@@ -284,6 +284,17 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 		{"dir", notRegular, func(p string) error { return os.MkdirAll(filepath.Join(p, "x"), 0o700) }},
 		{"symlink", notRegular, func(p string) error { return os.Symlink("/dev/zero", p) }},
 		{"socket", notRegular, func(p string) error { return syscall.Mknod(p, syscall.S_IFSOCK|0o600, 0) }},
+		{"dir-readonly", notRegular, func(p string) error {
+			// RemoveAll can't empty the read-only dir inside.
+			ro := filepath.Join(p, "ro")
+			if err := os.MkdirAll(ro, 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(ro, "x"), nil, 0o600); err != nil {
+				return err
+			}
+			return os.Chmod(ro, 0o500)
+		}},
 		{"mode000", "permission denied", func(p string) error { return os.WriteFile(p, []byte("{}\n"), 0) }},
 	} {
 		if c.name == "mode000" && os.Geteuid() == 0 {
@@ -293,6 +304,14 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 			t.Run(c.name+"/"+at, func(t *testing.T) {
 				s, _, r := setup(t)
 				dir := t.TempDir()
+				t.Cleanup(func() {
+					filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+						if err == nil && d.IsDir() {
+							os.Chmod(p, 0o700)
+						}
+						return nil
+					})
+				})
 				if err := c.make(filepath.Join(dir, at)); err != nil {
 					t.Fatal(err)
 				}
