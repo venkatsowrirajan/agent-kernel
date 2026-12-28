@@ -164,7 +164,7 @@ func TestMetricsPage(t *testing.T) {
 	for _, n := range names {
 		order = append(order, n[1])
 	}
-	if strings.Join(order, " ") != "Decisions Lanes Metrics Memory Admin" {
+	if strings.Join(order, " ") != "Decisions Lanes Metrics Memory Admin Captain" {
 		t.Errorf("tabs %v", order)
 	}
 	main := body[strings.Index(body, `<main`):]
