@@ -49,7 +49,7 @@
      then the choices, one primary button, Later and muted secondary
      actions. The lane id, harness and risk sit behind Details. */}}
 {{define "capcard"}}<article class="key {{.ChipTone}}" id="{{.Key}}" data-key="{{.Key}}" data-version="{{.Version}}" data-title="{{.Title}}" aria-labelledby="ct-{{.Key}}">
-<p class="kind"><span class="chip-s">{{.ChipName}}</span><span class="ago">{{.Waited}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{with .Last}} · last note <span class="age" data-at="{{.At}}">{{$.Ago .At}}</span> ago{{end}}</span></p>
+<p class="kind">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{.ChipName}}</span><span class="ago">{{.Waited}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{with .Last}} · last note <span class="age" data-at="{{.At}}">{{$.Ago .At}}</span> ago{{end}}</span></p>
 <h3 class="ct" id="ct-{{.Key}}">{{.Title}}</h3>
 <p class="ctx">{{with .Repo}}{{.}} · {{end}}{{if .PR}}<a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else}}no PR yet{{end}}{{with .Reach}} · {{.}}{{end}}</p>
 {{- if eq .Deck "tell"}}{{with .Last}}<blockquote class="untrusted note" data-who="the worker's last note">{{vis .Note}}</blockquote>{{end}}

@@ -10,8 +10,10 @@
 // puts it at the end. A skip is the page's own: it lives in localStorage,
 // sends nothing and writes nothing to ak.db. Each skip is keyed by the
 // card's key and the version it showed (the question's id, or the lane's
-// last move), so a card whose item changed comes back on its own. The page
-// works the same when storage throws, keeping skips for this page only.
+// last move, plus a Tell card's newest note from here), so a card whose item
+// changed comes back on its own. Another tab's skips are read in as they're
+// saved. The page works the same when storage throws, keeping skips for
+// this page only.
 //
 // dash.js sends the actions, as it does for Decisions cards, and tells this
 // script each event's state with "ak:event".
@@ -21,18 +23,27 @@
   // st is {skip: {id: 1}, back: {id: n}, seq: n}. An id is the deck, the
   // card's key and its version.
   var st = { skip: {}, back: {}, seq: 0 };
-  try {
-    var saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    if (saved && typeof saved === "object") {
-      st.skip = saved.skip || {};
-      st.back = saved.back || {};
-      st.seq = Number(saved.seq) || 0;
-    }
-  } catch (e) {}
+  function parse(raw) {
+    var saved = JSON.parse(raw || "null");
+    if (!saved || typeof saved !== "object") return null;
+    return { skip: saved.skip || {}, back: saved.back || {}, seq: Number(saved.seq) || 0 };
+  }
+  try { st = parse(localStorage.getItem(KEY)) || st; } catch (e) {}
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
   }
+  // Another tab saved its skips: take them, so this page's next save
+  // doesn't write over them.
+  window.addEventListener("storage", function (e) {
+    if (e.key !== KEY) return;
+    try { st = parse(e.newValue) || { skip: {}, back: {}, seq: 0 }; } catch (err) { return; }
+    renderAll();
+  });
   var sent = {}; // ids this page acted on, gone from the queue until their item changes
+  // again holds the keys of cards this page acted on, in order. One that
+  // comes back with a new version, such as a Tell card once its note is
+  // sent, goes to the end of its queue.
+  var again = {}, seqAgain = 0;
 
   function idOf(card) {
     var deck = card.closest(".queue");
@@ -56,16 +67,18 @@
   }
 
   function render(deck) {
-    var all = cardsOf(deck), queue = [], back = [], skipped = [];
+    var all = cardsOf(deck), queue = [], back = [], later = [], skipped = [];
     all.forEach(function (c) {
       var id = idOf(c);
       if (sent[id]) return;
       if (st.skip[id]) skipped.push(c);
       else if (st.back[id]) back.push(c);
+      else if (again[c.dataset.key]) later.push(c);
       else queue.push(c);
     });
     back.sort(function (a, b) { return st.back[idOf(a)] - st.back[idOf(b)]; });
-    queue = queue.concat(back);
+    later.sort(function (a, b) { return again[a.dataset.key] - again[b.dataset.key]; });
+    queue = queue.concat(back, later);
     all.forEach(function (c) { c.hidden = c !== queue[0]; });
 
     var pos = deck.querySelector(".pos");
@@ -74,7 +87,7 @@
       b.textContent = "1";
       pos.replaceChildren(b, " of " + queue.length);
     } else {
-      pos.textContent = all.length ? "all done" : pos.textContent;
+      pos.textContent = skipped.length ? skipped.length + " skipped" : all.length ? "all done" : pos.textContent;
     }
     var next = queue.slice(1, 3).map(function (c) { return c.dataset.title; });
     deck.querySelector(".upnext").textContent = next.length ? "Up next: " + next.join(" · ") : "";
@@ -131,6 +144,7 @@
       // Opening the PR is the card's action: the next card is up when you come back.
       var dc = done.closest("article.key");
       sent[idOf(dc)] = true;
+      again[dc.dataset.key] = ++seqAgain;
       setTimeout(function () { render(dc.closest(".queue")); }, 0);
     }
   });
@@ -140,11 +154,13 @@
   // failure or a change that did nothing keeps the card, or brings it back,
   // with its reason.
   var timers = {}; // card key -> the timer that moves past it
+  var moved = {}; // the events whose card this page moved past, once each
   document.addEventListener("ak:event", function (e) {
     var d = e.detail || {};
     if (["pending", "queued", "applied"].indexOf(d.state) < 0) {
       clearTimeout(timers[d.key]);
       delete timers[d.key];
+      delete again[d.key];
       var back = false;
       Object.keys(sent).forEach(function (id) {
         if (id.split("|")[1] === d.key) { delete sent[id]; back = true; }
@@ -154,11 +170,15 @@
     }
     var card = Array.prototype.slice.call(document.querySelectorAll("main.cap article.key"))
       .filter(function (c) { return c.dataset.key === d.key; })[0];
-    if (!card || sent[idOf(card)] || timers[d.key]) return;
+    // An event moves past its card once: its later states, after the card
+    // came back with a new version, leave the card where it is.
+    if (!card || sent[idOf(card)] || timers[d.key] || (d.id && moved[d.id])) return;
+    if (d.id) moved[d.id] = true;
     var id = idOf(card);
     timers[d.key] = setTimeout(function () {
       delete timers[d.key];
       sent[id] = true;
+      again[d.key] = ++seqAgain;
       var deck = document.querySelector('main.cap .queue[data-deck="' + id.split("|")[0] + '"]');
       if (deck) { render(deck); focusQueue(deck); }
     }, 1200);

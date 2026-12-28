@@ -422,7 +422,7 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Admin a worker, an effect and a
 // notification of each kind, Decisions a long worker question and the
-// Captain tab a running lane.
+// Captain tab a running lane and the same long question.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
@@ -432,7 +432,7 @@ func extra(page string) []func(*fixture) {
 	case "decisions":
 		return []func(*fixture){(*fixture).longAsk}
 	case "captain":
-		return []func(*fixture){(*fixture).captain}
+		return []func(*fixture){(*fixture).captain, (*fixture).longAsk}
 	}
 	return nil
 }
@@ -481,6 +481,7 @@ function small() {
 out.over = [over()];
 out.small = small();
 document.querySelectorAll("details").forEach(function (d) { d.open = true; });
+document.querySelectorAll("main.cap article.key[hidden]").forEach(function (c) { c.hidden = false; });
 var all = document.querySelector('button[data-all="open"]');
 if (all && !all.closest("[hidden]")) all.click();
 out.over.push(over());

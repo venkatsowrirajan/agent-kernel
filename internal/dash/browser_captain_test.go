@@ -96,6 +96,7 @@ func TestCaptainInBrowser(t *testing.T) {
 	t.Run("changed card comes back", capChangedComesBack)
 	t.Run("no storage", capNoStorage)
 	t.Run("refusal keeps the card", capRefusal)
+	t.Run("a note with nothing picked", capNoteNoPick)
 	t.Run("keyboard and details", capKeyboard)
 	t.Run("wide and narrow", capWidths)
 }
@@ -152,7 +153,7 @@ func capChangedComesBack(t *testing.T) {
 await until(function () { return !btn("l1", "answer").disabled; }, 5000);
 later("needs");
 later("tell");
-var skipped = { needs: tray("needs"), tell: tray("tell"), tellShown: shownKey("tell") };
+var skipped = { needs: tray("needs"), tell: tray("tell"), tellShown: shownKey("tell"), tellPos: pos("tell") };
 var sw = swapped();
 await step("newq");
 await sw;
@@ -164,7 +165,8 @@ done({ skipped: skipped, newq: newq, tell: shownKey("tell"), tellTray: tray("tel
   stored: localStorage.getItem("ak_dash_skips") });
 `})
 	s, n := res["skipped"].(map[string]any), res["newq"].(map[string]any)
-	if fmt.Sprint(s["needs"]) != "[l1]" || fmt.Sprint(s["tell"]) != "[Fix the upload test]" || s["tellShown"] != "" {
+	if fmt.Sprint(s["needs"]) != "[l1]" || fmt.Sprint(s["tell"]) != "[Fix the upload test]" || s["tellShown"] != "" ||
+		s["tellPos"] != "1 skipped" {
 		t.Errorf("after Later: %v", s)
 	}
 	if n["key"] != "question:2" || fmt.Sprint(n["tray"]) != "[]" {
@@ -193,6 +195,38 @@ done({ skipped: skipped, back: tray("needs"), pos: pos("needs"), storage: storag
 	if s["key"] != "failed:l2:2" || fmt.Sprint(s["tray"]) != "[l1]" || fmt.Sprint(res["back"]) != "[]" ||
 		res["pos"] != "1 of 2" || res["storage"] != "SecurityError" {
 		t.Errorf("without storage: %v", res)
+	}
+}
+
+// With nothing picked a Tell card's text box shows, and Send sends what's
+// typed. The card moves on, then comes back with the note's event in its
+// version once a refetch shows the note.
+func capNoteNoPick(t *testing.T) {
+	r, res := capVisit(t, visit{drive: `
+await until(function () { return !btn("l3", "steer").disabled; }, 5000);
+var ta = form("l3").querySelector("textarea");
+var before = { box: ta.checkVisibility(), picked: form("l3").querySelectorAll("input:checked").length,
+  version: card("tell:l3").dataset.version };
+ta.value = "check the retry count";
+btn("l3", "steer").click();
+await until(function () { return shownKey("tell") === ""; }, 5000);
+var gone = pos("tell");
+var sw = swapped();
+await step("bump");
+await sw;
+await until(function () { return shownKey("tell") === "tell:l3"; }, 3000);
+done({ before: before, gone: gone, version: card("tell:l3").dataset.version, pos: pos("tell") });
+`})
+	b := res["before"].(map[string]any)
+	if b["box"] != true || b["picked"] != float64(0) {
+		t.Errorf("before sending: %v", b)
+	}
+	es := r.events()
+	if len(es) != 1 || !strings.HasPrefix(es[0].DedupKey, "dash:steer:l3:") || !strings.Contains(string(es[0].Payload), "check the retry count") {
+		t.Fatalf("events: %+v", es)
+	}
+	if res["gone"] != "all done" || res["version"] != fmt.Sprintf("%v.%d", b["version"], es[0].ID) || res["pos"] != "1 of 1" {
+		t.Errorf("after sending: %v", res)
 	}
 }
 

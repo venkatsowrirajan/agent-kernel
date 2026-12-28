@@ -49,11 +49,13 @@ main.cap blockquote.ask::before { font-size: 12px; line-height: 1.5; }
 .cap .choices .pick { min-height: 48px; padding: 8px 14px; border-radius: 12px; font-size: 16px; gap: 12px; }
 .cap .choices .pick input { width: 20px; height: 20px; flex: none; }
 .cap .choices .pick:has(input:checked) { background: var(--hover); color: var(--ink); }
-.cap .choices .pick.rec:has(input:checked) { background: var(--violet-bg); }
+.cap .choices .pick.rec, .cap .choices .pick.rec:has(input:checked) { background: var(--violet-bg); }
 .cap .choices .pick em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--muted); }
 .cap .choices .pick.rec em { color: var(--violet-ink); font-weight: 600; }
 .cap .choices .say { margin-top: 4px; }
-.cap .choices:not(:has(.own input:checked)) .say { display: none; }
+/* The text box shows while nothing is picked, or once "Write your own" is:
+   with no choice checked, typed text is what the card sends. */
+.cap .choices:has(input:checked):not(:has(.own input:checked)) .say { display: none; }
 .cap .acts .row-actions { align-items: center; gap: 6px 14px; }
 .cap .btn.big { min-height: 48px; padding: 0 28px; font-size: 16px; border-radius: 12px; }
 button.quiet {

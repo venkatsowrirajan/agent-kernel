@@ -33,6 +33,7 @@ var tellStates = []lane.State{lane.Running, lane.Verifying, lane.Following}
 type captainRead struct {
 	Progress map[string]Progress // each live lane's newest progress note in its current run
 	Moved    map[string][2]int64 // each live lane's last move and when it entered its state
+	Steered  map[string]int64    // each live lane's newest note from the dashboard, by event id
 	Recent   []store.Event       // the dashboard's own events, newest first
 	Session  *store.CaptainSession
 }
@@ -44,7 +45,7 @@ type Progress struct {
 }
 
 func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
-	c := captainRead{Progress: map[string]Progress{}, Moved: map[string][2]int64{}}
+	c := captainRead{Progress: map[string]Progress{}, Moved: map[string][2]int64{}, Steered: map[string]int64{}}
 	for i := range views {
 		v := &views[i]
 		if !slices.Contains(tellStates, lane.State(v.State)) {
@@ -55,6 +56,13 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 			return c, err
 		}
 		c.Moved[v.ID] = [2]int64{move, at}
+		steers, err := store.EventsKeyed(q, supervisor.DashDedupKey(supervisor.CmdSteer, v.ID, ""), 1)
+		if err != nil {
+			return c, err
+		}
+		if len(steers) > 0 {
+			c.Steered[v.ID] = steers[0].ID
+		}
 		if v.Run == nil {
 			continue
 		}
@@ -100,8 +108,11 @@ type CaptainView struct {
 // as a Decisions card's.
 type CapCard struct {
 	Card
-	Deck               string // "needs" or "tell"
-	Version            int64  // the question's id, or the lane's last move: what a skip remembers
+	Deck string // "needs" or "tell"
+	// Version is what a skip remembers: the question's id, or the lane's
+	// last move, and for a Tell card its newest note from here too, so a
+	// card comes back once its note is sent.
+	Version            string
 	ChipName, ChipTone string
 	Choices            []Choice
 	Own                bool   // a "Write your own" choice with a text box
@@ -146,7 +157,7 @@ func (s *Snapshot) Captain(leader bool) CaptainView {
 		}
 	}
 	for _, d := range s.Decisions {
-		c, ok := needsCard(Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], now: s.Now})
+		c, ok := needsCard(Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], Workspace: s.workspaceOf(lanes[d.Lane]), now: s.Now})
 		if !ok {
 			cv.Elsewhere++
 			continue
@@ -178,10 +189,11 @@ func (s *Snapshot) Captain(leader bool) CaptainView {
 // its action is a redrive, which stays there and on the lane page, as
 // discard does, with their confirm steps.
 func needsCard(c Card) (CapCard, bool) {
-	cc := CapCard{Card: c, Deck: "needs", Version: c.DecisionID, ChipName: c.Chip(), ChipTone: c.Tone()}
-	if cc.Version == 0 {
-		cc.Version = c.AtMove
+	v := c.DecisionID
+	if v == 0 {
+		v = c.AtMove
 	}
+	cc := CapCard{Card: c, Deck: "needs", Version: strconv.FormatInt(v, 10), ChipName: c.Chip(), ChipTone: c.Tone()}
 	if c.Kind == supervisor.AttnMergeReady && c.PR() != "" {
 		cc.PrimaryURL, cc.Label = c.PR(), "Open "+c.PRName()
 		return cc, true
@@ -221,10 +233,13 @@ func needsCard(c Card) (CapCard, bool) {
 func (s *Snapshot) tellCard(v *supervisor.LaneView) CapCard {
 	m := s.Cap.Moved[v.ID]
 	c := CapCard{Card: Card{Decision: Decision{Key: "tell:" + v.ID, Lane: v.ID, AtMove: m[0], Since: m[1], Rec: -1},
-		L: v, now: s.Now}, Deck: "tell", Version: m[0], Input: InputSteer, Own: true,
+		L: v, Workspace: s.workspaceOf(v), now: s.Now}, Deck: "tell", Version: strconv.FormatInt(m[0], 10), Input: InputSteer, Own: true,
 		Primary: ActSteer, Label: "Send"}
 	if c.Since == 0 {
 		c.Since = v.UpdatedAt
+	}
+	if n := s.Cap.Steered[v.ID]; n != 0 {
+		c.Version += "." + strconv.FormatInt(n, 10)
 	}
 	if p, ok := s.Cap.Progress[v.ID]; ok {
 		c.Last = &p

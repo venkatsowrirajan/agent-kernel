@@ -32,7 +32,7 @@
 // under the card and is asked again until the supervisor applies or
 // refuses it. A refetch keeps your typed text, your pick while the card
 // still asks the same question, and the status row. Each status it shows
-// fires "ak:event" with the card's key and the event's state, which the
+// fires "ak:event" with the card's key, the event's id and its state, which the
 // Captain tab's queues follow.
 (function () {
   "use strict";
@@ -206,7 +206,7 @@
     var final = ev.hasAttribute("data-final"), id = ev.dataset.event;
     acts[key] = { node: document.importNode(ev, true), final: final, id: id };
     announce(ev.textContent.trim());
-    document.dispatchEvent(new CustomEvent("ak:event", { detail: { key: key, state: ev.dataset.state } }));
+    document.dispatchEvent(new CustomEvent("ak:event", { detail: { key: key, state: ev.dataset.state, id: id } }));
     if (final) {
       Object.keys(nonces).forEach(function (k) { if (k.indexOf(key + " ") === 0) delete nonces[k]; });
       delete picks[key]; // a refused answer's card shows the new question, and its pick goes

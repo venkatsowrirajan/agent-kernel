@@ -187,8 +187,9 @@ func TestTellSuggestedNote(t *testing.T) {
 }
 
 // Each card has exactly one primary button. A recommended choice is
-// labelled but, as on Decisions, nothing starts checked, so one tap can't
-// send an answer or a note you didn't pick.
+// labelled but nothing starts checked, not even a kernel or judge pick as
+// on Decisions (act.go's Picks), so one tap can't send an answer or a note
+// you didn't pick.
 func TestCaptainCardsOnePrimary(t *testing.T) {
 	r, _ := captainRig(t)
 	page := r.page("/captain")
@@ -338,5 +339,30 @@ func TestNeedsCardPickNames(t *testing.T) {
 		if got := cc.Choices[1]; got.By != c.want || cc.Choices[0].By != "" {
 			t.Errorf("%s: choices %+v, want option 2 labelled %q", c.by, cc.Choices, c.want)
 		}
+	}
+}
+
+// With more than one workspace each card names its lane's, and a Tell
+// card's version carries the lane's newest note from here, so a card comes
+// back once its note is sent.
+func TestCaptainWorkspaceAndVersion(t *testing.T) {
+	r, f := captainRig(t)
+	f.workspaces()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	page := r.page("/captain")
+	cards := keyCard.FindAllStringSubmatch(page, -1)
+	for _, c := range cards {
+		if !strings.Contains(c[0], `<p class="kind"><span class="ws">`) {
+			t.Errorf("%s: no workspace chip", c[1])
+		}
+	}
+	if !strings.Contains(page, `id="tell:l7a11c0" data-key="tell:l7a11c0" data-version="`) ||
+		!regexp.MustCompile(`data-key="tell:l7a11c0" data-version="\d+\.\d+"`).MatchString(page) ||
+		!strings.Contains(page, `<span class="ws">oss</span><span class="chip-s">Running</span>`) {
+		t.Error("the Tell card's version lacks its note, or its chip its workspace")
 	}
 }
