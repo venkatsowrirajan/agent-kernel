@@ -168,6 +168,16 @@ func (s *Snapshot) workspaceOf(v *supervisor.LaneView) string {
 	return fmt.Sprint("workspace ", v.WorkspaceID)
 }
 
+// workspaceID is the id of the workspace named name that isn't removed. A
+// removed one stays as a tombstone that can share a live one's name.
+func (s *Snapshot) workspaceID(name string) (int64, bool) {
+	i := slices.IndexFunc(s.Workspaces, func(w store.Workspace) bool { return w.Name == name && w.Status != "removed" })
+	if i < 0 {
+		return 0, false
+	}
+	return s.Workspaces[i].ID, true
+}
+
 // In is the snapshot as a view of workspace name: its lanes, and the
 // attention items and decision cards of its lanes and its memory scope,
 // plus those with no lane in the snapshot and no other workspace's scope,
@@ -175,11 +185,10 @@ func (s *Snapshot) workspaceOf(v *supervisor.LaneView) string {
 // with s and changes nothing in s. ok is false when no workspace that
 // isn't removed has the name, and s comes back as it is.
 func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
-	i := slices.IndexFunc(s.Workspaces, func(w store.Workspace) bool { return w.Name == name && w.Status != "removed" })
-	if i < 0 {
+	id, ok := s.workspaceID(name)
+	if !ok {
 		return s, false
 	}
-	id := s.Workspaces[i].ID
 	cp := *s
 	cp.Lanes = nil
 	other := map[string]bool{}

@@ -6,7 +6,7 @@ The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every ta
 |---|---|
 | [decisions.html](decisions.html) | Decisions: two cards block a lane (a worker question with options, a dead check result), one PR is ready to merge, one PR has a failing read, and Tidy-up has a failed lane, a review-thread reply that went dead while its lane keeps working, and a worker's note |
 | [lanes.html](lanes.html) | Lanes: 17 lanes across the eight columns, a "Landed!" celebration for the newest merge, and the folded list of older closed ones |
-| [metrics.html](metrics.html) | Metrics, pending approval: the last 7 days of `ak metrics` from the live ak.db, with window and workspace chips, the read's age, a card each for velocity, time in state, stale lanes, failures, flaky checks and concurrent runs, and the data-quality line |
+| [metrics.html](metrics.html) | Metrics, approved on 28 Dec 2026: the last 7 days of `ak metrics` from the live ak.db, with window and workspace chips, the read's age, a card each for velocity, time in state, stale lanes, failures, flaky checks and concurrent runs, and the data-quality line |
 | [memory.html](memory.html) | Memory: filter chips, an unreviewed worker note that corrects another, three repo notes (one to check again), a pinned captain note, and the newest two of nine archived notes |
 | [admin.html](admin.html) | Admin: supervisor, workers, failures, outbox and notifications |
 | [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act, Memory's notices, Admin's empty states and a sketch of the captain panel |

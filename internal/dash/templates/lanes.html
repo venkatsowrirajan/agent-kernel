@@ -25,7 +25,7 @@ lane page will link it. */}}
 {{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="wide">
-<div class="head"><h1>Lanes</h1>
+<div class="head"><h1>Activity</h1>
 {{with .Board}}<details class="filters aside" id="filters"><summary class="btn calm">{{.FilterName}}</summary>
 {{- template "workspaces" $}}
 <div class="fl" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span>
@@ -36,6 +36,7 @@ lane page will link it. */}}
 {{- range .Agents}}<a class="chip" href="?repo={{$.Board.Repo}}&amp;agent={{.}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if eq . $.Board.Agent}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>
 </details>
 <p class="hello">{{.Hello}}</p>{{end}}</div>
+{{template "activity" .}}
 {{template "state" .}}
 {{with .Board}}
 {{- with .Landed}}<div class="toast" id="landed" data-lane="{{.Card.V.ID}}"><span class="tile green">{{template "icon" "spark"}}</span><p><b>Landed!</b> {{if .Card.V.PRURL}}{{.Card.PRName}}, {{end}}{{.Card.V.Title}}, merged <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago. Nice work.</p><span class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span></div>{{end}}

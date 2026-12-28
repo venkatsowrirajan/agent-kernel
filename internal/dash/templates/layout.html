@@ -40,7 +40,7 @@
 {{- /* the unsandboxed fact, a status line beside the tick, not a warning (docs/safety.md). VISION.md:63 puts it in lane status and the setup check, which don't carry it yet (#206) */}}
 <li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>
 </ul></details>
-<nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}{{if and $.Workspace .ByWorkspace}}?workspace={{$.Workspace}}{{end}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
+<nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}{{if and $.Workspace .ByWorkspace}}?workspace={{$.Workspace}}{{end}}"{{if $.Opens .}} aria-current="page"{{end}}>{{.Name}}
 {{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if or .Blocking .Rest}} {{end}}{{if .Blocking}}<span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}}<span class="count calm">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
 <span class="sr" role="status" id="announce"></span>
 </header>
@@ -63,6 +63,11 @@
 {{/* foot is a tab's footer and the captain rail, a link to the Captain tab. */}}
 {{define "foot"}}{{template "footer"}}
 <a class="captain" href="/captain"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain</span></a>{{end}}
+
+{{/* activity is the switch between the Activity tab's two views. Each
+keeps the workspace filter. */}}
+{{define "activity"}}<nav class="sub" aria-label="Activity views">
+{{- range .Views}}<a href="{{.Path}}{{with $.Workspace}}?workspace={{.}}{{end}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
 {{/* workspaces is the workspace filter: a chip per workspace and All, once
 a named workspace exists. Picking one drops the page's other filters. */}}

@@ -24,6 +24,9 @@ type fixture struct {
 	s    *store.Store
 	path string
 	n    int // lanes made, for created_at
+	// serveRO has demoServer read ak.db through the fixture's handle, as
+	// the Metrics tab must.
+	serveRO bool
 }
 
 func newFixture(t *testing.T) *fixture {

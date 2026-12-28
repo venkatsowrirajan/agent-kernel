@@ -159,10 +159,101 @@ func TestWorkspaceDecisions(t *testing.T) {
 	}
 }
 
+// ?workspace=mai shows mai's numbers on the Metrics tab, and the window
+// and workspace chips each keep the other's parameter.
+func TestWorkspaceMetrics(t *testing.T) {
+	r, f := metricsRig(t, (*fixture).workspaces)
+	ids := map[string]int64{}
+	ws, err := store.ListWorkspaces(f.s.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range ws {
+		ids[w.Name] = w.ID
+	}
+	for _, name := range []string{"", "mai", "oss"} {
+		path, id := "/metrics?since=30d", int64(-1)
+		if name != "" {
+			path, id = path+"&workspace="+name, ids[name]
+		}
+		m, err := store.LaneMetricsIn(f.s.DB, now, now-30*day, "", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := m.Groups[0].Velocity
+		body := r.page(path)
+		head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
+		if !strings.Contains(body, head) {
+			t.Errorf("%s lacks %s", path, head)
+		}
+		dead := fmt.Sprintf(`<dt>Dead events</dt><dd>%d</dd>`, m.Groups[0].Reliability.DeadEvents)
+		if !strings.Contains(body, dead) {
+			t.Errorf("%s lacks %s", path, dead)
+		}
+		if name == "oss" && v.Merged != 3 || name == "mai" && v.Merged != 0 {
+			t.Errorf("%s: %d merged, want metricsDemo's 3 in oss only", path, v.Merged)
+		}
+	}
+	body := r.page("/metrics?since=30d&workspace=mai")
+	for _, want := range []string{
+		`<a class="chip" href="/metrics?since=24h&amp;workspace=mai">24 hours</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">30 days</a>`,
+		`<a class="chip" href="/metrics?since=30d">All</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">mai</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=oss">oss</a>`,
+		`<a href="/metrics?workspace=mai" aria-current="page">Metrics</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("mai's metrics lack %s", want)
+		}
+	}
+}
+
+// A removed workspace stays as a tombstone that can share a live one's
+// name. ?workspace=mai shows the live mai's numbers, never the tombstone's.
+func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
+	var tomb int64
+	r, f := metricsRig(t, func(f *fixture) {
+		w := &store.Workspace{Name: "mai", CreatedAt: now}
+		if err := store.AddWorkspace(f.s.DB, f.t.TempDir(), w); err != nil {
+			f.t.Fatal(err)
+		}
+		f.exec(`UPDATE workspaces SET status = 'removed' WHERE id = ?`, w.ID)
+		tomb = w.ID
+		f.workspaces()
+		f.exec(`UPDATE lanes SET workspace_id = ? WHERE id LIKE 'lm%'`, tomb) // metricsDemo's merged lanes
+	})
+	var live int64
+	ws, err := store.ListWorkspaces(f.s.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range ws {
+		if w.Name == "mai" && w.Status != "removed" {
+			live = w.ID
+		}
+	}
+	if live == 0 || live == tomb {
+		t.Fatalf("live mai %d, tombstone %d", live, tomb)
+	}
+	m, err := store.LaneMetricsIn(f.s.DB, now, now-7*day, "", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := m.Groups[0].Velocity
+	if v.Merged != 0 {
+		t.Fatalf("live mai merged %d, want 0 with metricsDemo's lanes in the tombstone", v.Merged)
+	}
+	head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
+	if body := r.page("/metrics?workspace=mai"); !strings.Contains(body, head) {
+		t.Errorf("?workspace=mai lacks the live mai's %s", head)
+	}
+}
+
 // With default the only workspace, no page shows a workspace.
 func TestWorkspaceHiddenWithoutNamed(t *testing.T) {
 	r, _ := demoRig(t, true)
-	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/memory", "/admin"} {
+	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/metrics", "/memory", "/admin"} {
 		body := r.page(path)
 		if strings.Contains(body, `class="ws"`) || strings.Contains(body, `id="f-ws"`) ||
 			strings.Contains(body, "workspace=") || strings.Contains(body, "Workspace") {
@@ -199,6 +290,7 @@ if (!location.search) {
   if (!chip || !chip.checkVisibility()) throw new Error("no mai chip to tap");
   chip.click(); // loads the filtered page, which runs this again
 } else {
+  await document.fonts.ready; // the fallback font is wider, so measure in the real one
   function pill(el) { var p = el.querySelector(".ws"); return p && p.checkVisibility() ? p.textContent : ""; }
   function lines(el) {
     return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));

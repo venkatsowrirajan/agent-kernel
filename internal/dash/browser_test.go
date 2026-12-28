@@ -419,14 +419,17 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 		}})
 	srv.Poll()
 	srv.live.snap = snap
+	if f.serveRO {
+		srv.live.ro = f.reader()
+	}
 	return srv, ln
 }
 
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Admin a worker, an effect and a
-// notification of each kind, Decisions a long worker question and the
+// notification of each kind, Decisions a long worker question, the
 // Captain tab a running lane, the same long question and two messages to
-// the captain.
+// the captain, and Metrics a week of lane history.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
@@ -437,6 +440,8 @@ func extra(page string) []func(*fixture) {
 		return []func(*fixture){(*fixture).longAsk}
 	case "captain":
 		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages}
+	case "metrics":
+		return []func(*fixture){(*fixture).metricsDemo}
 	}
 	return nil
 }
@@ -510,7 +515,7 @@ done(out);
 func TestPagesInBrowser(t *testing.T) {
 	chrome(t)
 	sem := make(chan struct{}, 4)
-	for _, tab := range tabs {
+	for _, tab := range pages {
 		for _, w := range []int{1280, 390, 320} {
 			for _, th := range themes {
 				t.Run(fmt.Sprintf("%s-%d-%s", tab.Page, w, th.name), func(t *testing.T) {
@@ -895,7 +900,7 @@ func TestScreenshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("set AK_DASH_SHOTS to a directory to write the screenshots")
 	}
-	for _, tab := range tabs {
+	for _, tab := range pages {
 		for _, w := range []int{1280, 390} {
 			for _, th := range themes {
 				srv, ln := demoServer(t, extra(tab.Page)...)
@@ -904,6 +909,17 @@ func TestScreenshots(t *testing.T) {
 					shot:  filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", tab.Page, w, th.name)),
 					drive: `await document.fonts.ready; await wait(500); done({ h: document.documentElement.scrollHeight });`})
 			}
+		}
+	}
+	// Every Metrics card open: the state meters, causes and caveats.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			srv, ln := demoServer(t, (*fixture).metricsDemo)
+			browse(t, srv, ln, visit{path: "/metrics", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("metrics-open-%d-%s.png", w, th.name)),
+				drive: `await document.fonts.ready; document.querySelectorAll("main details").forEach(function (d) { d.open = true; });
+await wait(500); done({ h: document.documentElement.scrollHeight });`})
 		}
 	}
 	// The Decisions cards' lane actions: a worker question's answer form,

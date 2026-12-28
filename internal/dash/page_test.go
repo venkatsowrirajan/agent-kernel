@@ -720,7 +720,7 @@ func TestMemoryBudgetCard(t *testing.T) {
 func TestLiveRegionsHoldNoAssets(t *testing.T) {
 	r := pageRig(t, snapOf(boardCases()))
 	open := regexp.MustCompile(`<([a-z]+)\b[^>]*\bdata-live\b[^>]*>`)
-	for _, tab := range tabs {
+	for _, tab := range pages {
 		body := r.page(tab.Path)
 		if !regexp.MustCompile(`<body [^>]*data-now="\d+"`).MatchString(body) {
 			t.Errorf("%s: the body has no data-now", tab.Path)
@@ -764,7 +764,7 @@ func TestShellOnEveryTab(t *testing.T) {
 	r := pageRig(t, snapOf(boardCases()))
 	r.leader.Store(true)
 	r.srv.Poll()
-	for _, tab := range tabs {
+	for _, tab := range pages {
 		body := r.page(tab.Path)
 		for _, want := range []string{`<body class="has-rail"`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
 			`<header class="top">`, `<span class="logo" aria-hidden="true">ak</span>agent-kernel</span>`,

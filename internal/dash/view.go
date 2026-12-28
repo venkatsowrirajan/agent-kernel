@@ -11,29 +11,62 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// Tab is one tab in the header. Page names its template.
+// Tab is one tab in the header, or one page a path serves. Page names its
+// template.
 type Tab struct{ Name, Path, Page string }
 
-// tabs are dashboard.md's tabs, in order.
+// tabs are dashboard.md's tabs, in order. Activity opens on Lanes, and its
+// switch leads to Metrics.
 var tabs = []Tab{
 	{"Decisions", "/", "decisions"},
-	{"Lanes", "/lanes", "lanes"},
 	{"Memory", "/memory", "memory"},
+	{"Activity", "/lanes", "lanes"},
 	{"Admin", "/admin", "admin"},
 	{"Captain", "/captain", "captain"},
 }
 
+// activity are the views behind the Activity tab's switch.
+var activity = []Tab{{"Lanes", "/lanes", "lanes"}, {"Metrics", "/metrics", "metrics"}}
+
+// pages are every page a path serves: each header tab, with Activity's
+// views in its place.
+var pages = func() []Tab {
+	var out []Tab
+	for _, t := range tabs {
+		if t.Page == "lanes" {
+			out = append(out, activity...)
+		} else {
+			out = append(out, t)
+		}
+	}
+	return out
+}()
+
 // ByWorkspace reports whether the tab takes the workspace filter. Memory
 // and Admin show the whole kernel, with no workspace chips.
-func (t Tab) ByWorkspace() bool { return t.Page == "decisions" || t.Page == "lanes" }
+func (t Tab) ByWorkspace() bool {
+	return t.Page == "decisions" || t.Page == "lanes" || t.Page == "metrics"
+}
 
 func tabAt(path string) *Tab {
-	for i := range tabs {
-		if tabs[i].Path == path {
-			return &tabs[i]
+	for i := range pages {
+		if pages[i].Path == path {
+			return &pages[i]
 		}
 	}
 	return nil
+}
+
+// Views are the Activity tab's views, for its switch.
+func (View) Views() []Tab { return activity }
+
+// Opens says whether header tab t is the open page's: its own page, or
+// for Activity either of its views.
+func (v View) Opens(t Tab) bool {
+	if t.Page == "lanes" {
+		return v.On == "/lanes" || v.On == "/metrics"
+	}
+	return t.Path == v.On
 }
 
 // View is what a tab renders: the shell's state and the snapshot.

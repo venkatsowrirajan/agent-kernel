@@ -14,13 +14,13 @@ The dashboard is a headless service, one per `AK_HOME`, in its own process, so i
 ## Tabs
 
 - **Decisions** is the home page. Every item that needs you is a card: worker questions, the kernel's own questions (review limit, diff size, no checks), blocked, stale and failed lanes, dead events, PRs ready for you, unreviewed memory notes and side findings. They sit in three sections, Needs you now, Ready for you and Tidy-up, oldest first in each.
-- **Lanes** is a board with a section per stage, from blocked on you through running, checks, review, queued, PR open and stopped by you / cleanup to merged, and each lane a card in its section.
 - **Memory** shows the notes workers' briefs carry, grouped by scope, with their budgets. You can confirm, revise, forget and restore a note ([memory](memory.md)).
+- **Activity** has two views behind a switch. **Lanes** is a board with a section per stage, from blocked on you through running, checks, review, queued, PR open and stopped by you / cleanup to merged, and each lane a card in its section. **Metrics** shows what `ak metrics` prints, for the last 24 hours, 7 days or 30 days, read at most once a minute for each window and workspace. `/lanes` and `/metrics` open each view.
 - **Admin** shows kernel health: the supervisor, live workers, failures and side effects that haven't finished.
 
 A Captain panel, which will talk to your terminal captain session without starting a model of its own, is being built. The page shows a placeholder for it until then ([design](design/dashboard.md)).
 
-Once you add a named [workspace](workspaces.md), every lane and decision card names its workspace, and Lanes and Decisions get a chip per workspace to filter by.
+Once you add a named [workspace](workspaces.md), every lane and decision card names its workspace, and Decisions, Lanes and Metrics get a chip per workspace to filter by.
 
 ## Acting from the page
 
