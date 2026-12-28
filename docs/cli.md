@@ -14,7 +14,7 @@ bin/ak supervise &                 # the one supervisor per AK_HOME
 bin/ak submit -repo ~/src/app "Fix the flaky retry test in pkg/client"
 bin/ak status                      # whether the supervisor runs, then lanes, activity, open questions, PR links
 bin/ak bearings -json              # whole current state, cached forge facts and their ages
-bin/ak show <lane>                 # runs, questions, findings, audit trail, attach command (-detail: a typed PR review's full report)
+bin/ak show <lane>                 # runs, questions, findings, the skill graph's next moves after a review, audit trail, attach command (-detail: a typed PR review's full report)
 bin/ak attention -wait             # block until something new needs you
 bin/ak answer <lane> "use v2"      # answer a worker's question
 bin/ak steer <lane> "add tests"    # new instructions for a worker ("-" reads stdin)

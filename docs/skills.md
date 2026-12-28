@@ -8,6 +8,7 @@ Workers load no skills pack until you pin one. With no pin, a worker starts with
 ak skills pin v0.3.0
 ak skills pin -repo https://github.com/you/your-fork v0.3.0
 ak skills show
+ak skills next plan
 ak skills unpin
 ```
 
@@ -45,6 +46,19 @@ The section says the skill sets how to do the work, and the prompt still wins on
 The kernel names a skill only when the built plugin has it and its `SKILL.md` doesn't set `disable-model-invocation`. Otherwise the lane gets no section. The map from run to skill lives in the kernel, and each lane saves it at its first launch, so a newer kernel that changes the map doesn't change a running lane.
 
 A pack's `registry.json` can also carry a skill graph (`graph.version` 1): the moves out of each skill, keyed by the outcome it ends with, and a loop cap. The kernel takes its default review round cap from that graph ([checks and review](checks-and-review.md#reviewer-rotation)). When a dev lane's run after a review that asked for changes starts with a skill other than the graph's default move for `review` `changes` (`implement` before delivery, `pr-fix` in a follow round), the supervisor logs it once per pack. The kernel's map still picks the skill. A graph version the kernel doesn't know is ignored, and a malformed version 1 graph makes `ak skills pin` refuse the tag.
+
+`ak skills next SKILL [OUTCOME]`, or `pin_skills` with `next` and `outcome` from chat, prints the moves the pinned graph takes after a skill ends with an outcome (`done` by default). Defaults come first. A move that needs the user's yes is marked `[needs user]`, and a loop shows its cap:
+
+```
+$ ak skills next diagnostic-reasoning
+skills v0.4.0@1a2b3c4: after diagnostic-reasoning done
+  user (default)
+  implement [needs user]
+```
+
+It works in a worker run too, since it changes nothing. With no pin it prints `no skills pack pinned`.
+
+After a review, `ak show` prints a `next` row and `show_lane` a `next skill:` line with the moves the graph in the lane's own pack takes from the last verdict, in the lane's delivery state. A clean review shows `end`. One that asked for changes shows the fix skill with the rounds used of the lane's cap, such as `implement (default) [review round 1 of 4], plan [needs user]`. A lane with no review yet, or a pack with no graph the kernel reads, shows none.
 
 ## Rulings
 

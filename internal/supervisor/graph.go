@@ -3,6 +3,7 @@ package supervisor
 import (
 	"fmt"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -12,11 +13,7 @@ import (
 // version names no pack, or its pack has no graph the kernel can read. A
 // graph it ignores, or can't read, is logged once per pack.
 func (sv *Supervisor) packGraph(version string) (skills.Graph, bool) {
-	tag, sha, ok := skills.ParseVersion(version)
-	if !ok {
-		return skills.Graph{}, false
-	}
-	g, ok, err := skills.ReadGraph(skills.Dir(sv.cfg.Home, skills.Pin{Tag: tag, SHA: sha}))
+	g, ok, err := LaneGraph(sv.cfg.Home, version)
 	switch {
 	case err != nil:
 		sv.logGraphOnce(version, "can't read the skill graph, so the kernel ignores it: %v", err)
@@ -24,6 +21,42 @@ func (sv *Supervisor) packGraph(version string) (skills.Graph, bool) {
 		sv.logGraphOnce(version, "ignoring skill graph version %d: this kernel reads version %d", g.Version, skills.GraphVersion)
 	}
 	return g, ok
+}
+
+// LaneGraph is the skill graph in pack version (tag@sha), the version a
+// lane recorded at its first launch, read from its clone under home. ok is
+// false when version names no pack, or its pack has no graph the kernel
+// reads: none, or a version it doesn't know, which g.Version then names.
+func LaneGraph(home, version string) (g skills.Graph, ok bool, err error) {
+	tag, sha, ok := skills.ParseVersion(version)
+	if !ok {
+		return skills.Graph{}, false, nil
+	}
+	return skills.ReadGraph(skills.Dir(home, skills.Pin{Tag: tag, SHA: sha}))
+}
+
+// ReviewRoundCap is the review round cap the supervisor gives lane l, with
+// the rounds the captain added, as reviewRoundLimit works it out from the
+// running supervisor's published defaults.
+func ReviewRoundCap(q store.Q, home string, l *store.Lane) (int, error) {
+	d, err := submissionDefaults(q)
+	if err != nil {
+		return 0, err
+	}
+	rc, err := devlane.LoadRepoConfig(q, l.Repo)
+	if err != nil {
+		return 0, err
+	}
+	d.packCap = func(l *store.Lane) int {
+		g, ok, _ := LaneGraph(home, l.Skills)
+		if !ok {
+			return 0
+		}
+		limit, _, _ := g.Cap()
+		return limit
+	}
+	n, _, err := d.reviewRoundLimit(l, rc)
+	return n, err
 }
 
 // packCap is the loop cap in the graph of the pack l recorded at its first

@@ -104,3 +104,66 @@ func TestPinReviewerSkillsDevOnlyLeader(t *testing.T) {
 		t.Fatalf("refused pin changed from %+v to %+v", first, got)
 	}
 }
+
+// skills next lists the moves the pinned pack's graph takes after a skill
+// and outcome: defaults first, a guarded move marked, a loop with its cap.
+func TestSkillsNext(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	c.ok("pin_skills", map[string]any{"next": "plan"}, "skills: no skills pack pinned")
+	url, sha := skillstest.GraphRepo(t, skillstest.Registry)
+	if _, err := skills.PinTag(s.DB, home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	v := "graph@" + sha[:7]
+	c.ok("pin_skills", map[string]any{"next": "plan"}, "skills "+v+": after plan done\n  implement (default)\n")
+	c.ok("pin_skills", map[string]any{"next": "plan", "outcome": "split"}, "after plan split\n  to-tickets\n")
+	c.ok("pin_skills", map[string]any{"next": "diagnostic-reasoning", "outcome": "done"},
+		"after diagnostic-reasoning done\n  user (default)\n  implement [needs user]\n")
+	c.ok("pin_skills", map[string]any{"next": "review", "outcome": "changes"},
+		"  implement (default) [when undelivered] [loop: cap 4, then ask_user]\n"+
+			"  pr-fix (default) [when delivered] [loop: cap 4, then ask_user]\n  plan [needs user]\n")
+	c.ok("pin_skills", map[string]any{"next": "plan", "outcome": "gap"}, "the skill graph has no move after plan gap")
+	for _, in := range []map[string]any{{"next": "plan", "tag": "graph"}, {"next": "plan", "unpin": true}, {"outcome": "done"}} {
+		if out, isErr := c.call("pin_skills", in); !isErr {
+			t.Errorf("pin_skills %v = %s, want an error", in, out)
+		}
+	}
+	if p, _, _ := skills.Current(s.DB); p.Tag != "graph" {
+		t.Fatalf("pin %+v after skills next", p)
+	}
+}
+
+// show_lane prints next skill: for a dev lane after a review, from the graph in
+// the lane's own pack: end after approve, and the loop's target with the
+// rounds used since the cycle last reset after changes.
+func TestShowLaneNext(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	url, sha := skillstest.GraphRepo(t, skillstest.Registry)
+	if _, err := skills.PinTag(s.DB, home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := skills.Unpin(s.DB); err != nil { // the lane's own pin counts, not the current one
+		t.Fatal(err)
+	}
+	round := func(verdict string) store.ReviewRound { return store.ReviewRound{Lane: "r", Verdict: verdict} }
+	for _, l := range []store.Lane{
+		{ID: "approved", ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes"), round("approve")}}},
+		{ID: "changes", ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes")}}},
+		{ID: "delivered", PRURL: "https://example.invalid/pull/1",
+			ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes"), round("changes"), round("changes")}, Since: 1, Extra: 2}},
+		{ID: "unreviewed"},
+	} {
+		l.Title, l.State, l.Pack, l.Skills = "t", "running", "dev", "graph@"+sha
+		if err := store.InsertLane(s.DB, &l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ok("show_lane", map[string]any{"lane": "approved"}, "\nnext skill: end\n")
+	c.ok("show_lane", map[string]any{"lane": "changes"}, "\nnext skill: implement (default) [review round 1 of 4], plan [needs user]\n")
+	c.ok("show_lane", map[string]any{"lane": "delivered"}, "\nnext skill: pr-fix (default) [review round 2 of 6], plan [needs user]\n")
+	if out := c.ok("show_lane", map[string]any{"lane": "unreviewed"}); strings.Contains(out, "next skill:") {
+		t.Fatalf("a lane with no review shows a next skill:\n%s", out)
+	}
+}

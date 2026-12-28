@@ -1282,6 +1282,12 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 			fmt.Fprintf(&b, "review failure, %s\n", quoted(r.Reason, "  "))
 		}
 	}
+	// Its label keeps it apart from the guidance's next: line at the end.
+	if next, err := NextMoves(c.S.DB, c.Home, l); err != nil {
+		return "", err
+	} else if next != "" {
+		fmt.Fprintf(&b, "next skill: %s\n", next)
+	}
 	if a, _, err := devlane.AccountAt(c.S.DB, l.Repo); err == nil && a.Login != "" {
 		fmt.Fprintf(&b, "github account: %s\n", a)
 	}

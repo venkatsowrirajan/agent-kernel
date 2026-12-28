@@ -248,9 +248,11 @@ type BoardArg struct {
 }
 
 type SkillsArg struct {
-	Tag   string `json:"tag,omitempty" jsonschema:"a tag of the skills repo to pin, such as v0.1.0; empty reports the current pin"`
-	Repo  string `json:"repo,omitempty" jsonschema:"the skills repo's git URL; default https://github.com/venkatsowrirajan/software-factory-skills"`
-	Unpin bool   `json:"unpin,omitempty" jsonschema:"clear the pin instead, so lanes that launch from now on load no skills pack. It takes no tag or repo"`
+	Tag     string `json:"tag,omitempty" jsonschema:"a tag of the skills repo to pin, such as v0.1.0; empty reports the current pin"`
+	Repo    string `json:"repo,omitempty" jsonschema:"the skills repo's git URL; default https://github.com/venkatsowrirajan/software-factory-skills"`
+	Unpin   bool   `json:"unpin,omitempty" jsonschema:"clear the pin instead, so lanes that launch from now on load no skills pack. It takes no tag or repo"`
+	Next    string `json:"next,omitempty" jsonschema:"a skill, such as plan: report the moves the pinned pack's skill graph takes after it instead of pinning. It takes no tag, repo or unpin"`
+	Outcome string `json:"outcome,omitempty" jsonschema:"with next, the outcome the skill ended with, such as done, changes or split. Default done"`
 }
 
 type ScorecardArg struct {
@@ -546,8 +548,16 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.SetBoard(in.Board, in.Target))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "pin_skills", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false)},
-		Description: "Pin a version of the skills pack workers load, or report the pin. Off by default: with no pin, workers launch with no pack. Pinning clones the tag into the kernel's home once and checks the roles in its registry.json (an older pack with no roles needs valid plugins/factory-worker/skills). Each launch builds a plugin named factory from the lane's role: dev lanes load the dev role, report lanes the review role when present, otherwise none. A review lane needs the review role and refuses to launch without it. Judge lanes load no pack. Each lane keeps the version it first launched with, so a new pin or an unpin changes only lanes that launch after it. With unpin it clears the pin, and new lanes go back to no pack. Only when the user asks to pin, change or unpin the skills version."},
+		Description: "Pin a version of the skills pack workers load, or report the pin. Off by default: with no pin, workers launch with no pack. Pinning clones the tag into the kernel's home once and checks the roles in its registry.json (an older pack with no roles needs valid plugins/factory-worker/skills). Each launch builds a plugin named factory from the lane's role: dev lanes load the dev role, report lanes the review role when present, otherwise none. A review lane needs the review role and refuses to launch without it. Judge lanes load no pack. Each lane keeps the version it first launched with, so a new pin or an unpin changes only lanes that launch after it. With unpin it clears the pin, and new lanes go back to no pack. Pin, change or unpin only when the user asks. With next (and outcome) it changes nothing and reports the moves the pinned pack's skill graph takes after that skill ends that way: defaults first, moves that need the user's yes marked [needs user], and a loop's cap. Use next after a captain skill such as clarify or plan to see where the work goes."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SkillsArg) (*mcp.CallToolResult, any, error) {
+			switch {
+			case in.Next != "" && (in.Tag != "" || in.Repo != "" || in.Unpin):
+				return text("", fmt.Errorf("next takes no tag, repo or unpin"))
+			case in.Next != "":
+				return text(c.SkillsNext(in.Next, in.Outcome))
+			case in.Outcome != "":
+				return text("", fmt.Errorf("outcome needs next"))
+			}
 			if in.Unpin {
 				if in.Tag != "" || in.Repo != "" {
 					return text("", fmt.Errorf("unpin takes no tag or repo"))
