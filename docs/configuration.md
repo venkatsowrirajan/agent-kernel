@@ -12,7 +12,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | `AK_MODEL`, `AK_COPILOT_MODEL`, `AK_CLAUDE_MODEL` | default model for new worker and review lanes. The per-harness one wins over `AK_MODEL` |
 | `AK_REASONING_EFFORT`, `AK_COPILOT_REASONING_EFFORT`, `AK_CLAUDE_REASONING_EFFORT` | default reasoning effort, the same way |
 | `AK_REVIEW_HARNESS`, `AK_REVIEW_MODEL`, `AK_REVIEW_REASONING_EFFORT` | review defaults, below a repo's and a workspace's review settings |
-| `AK_REVIEW_MODELS`, `AK_REVIEW_ROUNDS` | default reviewer rotation (a comma list such as `gpt-6.3-astra:high,claude-opus-5.5`) and review round cap, below a repo's settings ([reviewer rotation](checks-and-review.md#reviewer-rotation)) |
+| `AK_REVIEW_MODELS`, `AK_REVIEW_ROUNDS` | default reviewer rotation (a comma list such as `gpt-6.3-astra:high,claude-opus-5.5`) and review round cap, below a repo's settings and above the cap in the lane's skills pack ([reviewer rotation](checks-and-review.md#reviewer-rotation)) |
 | `AK_PASS_ENV` | extra variable names to pass to workers, comma separated. A name ending in `*` matches a prefix |
 | `AK_NOTIFY_CMD` | a command to run for each new attention item ([notifications](attention.md#notifications)) |
 | `AK_MAX_LIVE` | how many lanes run at once, default 20. A review lane takes one. `ak supervise -max-live` overrides it |

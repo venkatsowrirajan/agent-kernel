@@ -44,6 +44,8 @@ The section says the skill sets how to do the work, and the prompt still wins on
 
 The kernel names a skill only when the built plugin has it and its `SKILL.md` doesn't set `disable-model-invocation`. Otherwise the lane gets no section. The map from run to skill lives in the kernel, and each lane saves it at its first launch, so a newer kernel that changes the map doesn't change a running lane.
 
+A pack's `registry.json` can also carry a skill graph (`graph.version` 1): the moves out of each skill, keyed by the outcome it ends with, and a loop cap. The kernel takes its default review round cap from that graph ([checks and review](checks-and-review.md#reviewer-rotation)). When a dev lane's run after a review that asked for changes starts with a skill other than the graph's default move for `review` `changes` (`implement` before delivery, `pr-fix` in a follow round), the supervisor logs it once per pack. The kernel's map still picks the skill. A graph version the kernel doesn't know is ignored, and a malformed version 1 graph makes `ak skills pin` refuse the tag.
+
 ## Rulings
 
 A dev worker that makes a call the task didn't settle records it with the `ruling` tool: what it chose, why, and what it costs if wrong. The pack's implement skill does this. A worker with no tool writes a `Ruling: what - why - cost` line in its report instead. A run can record 20. `ak show` and `show_lane` quote each ruling with its id.

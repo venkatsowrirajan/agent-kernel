@@ -294,6 +294,9 @@ type Supervisor struct {
 	beatAt    int64
 	lastEvent int64
 	interval  time.Duration
+	// graphLogged holds the skill graph notes logGraphOnce has logged.
+	graphMu     sync.Mutex
+	graphLogged map[string]bool
 }
 
 func (sv *Supervisor) runCtx() context.Context {
@@ -449,7 +452,9 @@ func Open(cfg Config) (*Supervisor, error) {
 	sv := &Supervisor{cfg: cfg, defaults: defaults, S: s, lock: lk, epoch: epoch, owner: claimOwner(o.PID, epoch, o.PIDStart),
 		checks: map[string]*checkJob{}, checkSlots: newCheckSlots(cfg.MaxChecks),
 		mergeJobs: map[string]*mergeJob{}, mergeNext: map[string]int64{}, deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
-		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{}}
+		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{},
+		graphLogged: map[string]bool{}}
+	sv.defaults.packCap = sv.packCap
 	if sv.cfg.Resources == nil {
 		sv.cfg.Resources = NewProcResources(filepath.Join(cfg.Home, "worktrees"))
 	}

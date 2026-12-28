@@ -66,10 +66,15 @@ type Skill struct {
 	Rel  string
 }
 
+// registry is the part of registry.json the kernel reads. The graph and
+// each skill's moves stay raw until ReadGraph knows the graph's version, so
+// a version the kernel doesn't know can't break a launch.
 type registry struct {
+	Graph  json.RawMessage `json:"graph"`
 	Skills []struct {
-		Name   string `json:"name"`
-		Plugin string `json:"plugin"`
+		Name   string          `json:"name"`
+		Plugin string          `json:"plugin"`
+		Next   json.RawMessage `json:"next"`
 	} `json:"skills"`
 	Roles map[string]struct {
 		Skills []string `json:"skills"`

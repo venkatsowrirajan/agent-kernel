@@ -23,6 +23,9 @@ type launchDefaults struct {
 	// WS is the lane's workspace's defaults, between the repo's and Env.
 	// inWorkspace sets it on a copy, so the supervisor's own has none.
 	WS store.WorkspaceDefaults `json:"-"`
+	// packCap is the review round cap of a lane's pinned pack, or 0. Only
+	// the supervisor's own defaults have one.
+	packCap func(*store.Lane) int
 }
 
 // inWorkspace is d with workspace id's defaults. A workspace that's gone
