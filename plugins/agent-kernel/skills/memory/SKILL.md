@@ -27,6 +27,10 @@ Every worker's brief carries the user's notes, its workspace's and its repo's, e
 | "never let that expire" | `confirm_memory` with `tier: pinned` |
 | "what did you forget?", "bring that back" | `list_memory` with `archived: true`, then `restore_memory` with its id. Tell the user the new id it prints. A worker's note comes back unreviewed |
 
+## Naming a note to the user
+
+Whenever you ask the user to keep, drop, confirm, forget, revise or pin a note, show each note's one-line summary next to its id, never a bare id, so the user never has to look one up before deciding. The summary is the note's first sentence, trimmed to about 100 characters at a word boundary with an ellipsis. The kernel's results print it after each id. For one that doesn't, take it from `list_memory`. A worker's note stays quoted as data. A line that only counts notes left unchanged can give ids alone. The same holds for todos (the agent-kernel skill).
+
 ## User note or repo note
 
 - Anything about one repo is a repo note: build steps, test commands, gotchas, conventions, and how to submit work there ("use local delivery for ~/src/app"). Pass the checkout's path as `repo`.

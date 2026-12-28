@@ -149,8 +149,23 @@ type Overage struct {
 	WorkspaceID  int64
 	Workspace    string
 	Size, Budget int
-	// IDs are the scope's live confirmed notes, in Order.
-	IDs []int64
+	// IDs are the scope's live confirmed notes, in Order, and Summaries
+	// their one-line summaries.
+	IDs       []int64
+	Summaries []string
+}
+
+// List names each of the scope's notes by id with its one-line summary, so
+// the user can choose which to merge or drop without looking one up.
+func (o Overage) List() string {
+	s := make([]string, len(o.IDs))
+	for i, id := range o.IDs {
+		s[i] = fmt.Sprintf("#%d", id)
+		if i < len(o.Summaries) {
+			s[i] += ` "` + o.Summaries[i] + `"`
+		}
+	}
+	return strings.Join(s, "; ")
 }
 
 // Over is how many bytes the scope is over its budget.
@@ -198,6 +213,7 @@ func overage(q store.Q, now int64, k key) (*Overage, error) {
 	}
 	for _, m := range keep {
 		o.IDs = append(o.IDs, m.ID)
+		o.Summaries = append(o.Summaries, Summary(m.Text))
 	}
 	return o, nil
 }

@@ -16,9 +16,9 @@ func TestTodoCLI(t *testing.T) {
 	}
 	run("usage: ak todo", "-h")
 	run("no open captain todos", "ls")
-	run("saved todo #1", "add", "-blocker", "after release", "Follow", "up")
+	run("saved todo #1: Follow up", "add", "-blocker", "after release", "Follow", "up")
 	run("#1 (waiting", "ls")
-	run("done todo #1", "done", "1")
+	run("done todo #1: Follow up", "done", "1")
 	run("done todo #1", "done", "1")
 	run("no open captain todos", "ls")
 	run("#1 (done", "ls", "-all")

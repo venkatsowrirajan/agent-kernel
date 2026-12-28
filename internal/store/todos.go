@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"regexp"
+	"strconv"
 )
 
 // Todo is captain work kept outside lanes until the user chooses to act.
@@ -12,6 +14,9 @@ type Todo struct {
 	Text    string `json:"text"`
 	Repo    string `json:"repo,omitempty"`
 	Blocker string `json:"blocker,omitempty"`
+	// BlockerTodo is the text of the todo Blocker names, such as "todo #60",
+	// so a listing can say what that todo is. It is "" for any other blocker.
+	BlockerTodo string `json:"blocker_todo,omitempty"`
 	// WorkspaceID is the workspace the todo was added in, 0 for default.
 	// Workspace is its name, "" for default.
 	WorkspaceID         int64  `json:"workspace_id,omitempty"`
@@ -90,8 +95,28 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		m := todoRef.FindStringSubmatch(out[i].Blocker)
+		if m == nil {
+			continue
+		}
+		id, _ := strconv.ParseInt(m[1], 10, 64)
+		err := q.QueryRow(`SELECT text FROM captain_todos WHERE id = ?`, id).Scan(&out[i].BlockerTodo)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	return out, nil
 }
+
+// todoRef matches a blocker that names another todo: "todo 60", "todo #60",
+// "captain todo 60" or "captain todo #60". A bare "#60" could as well be an
+// issue or PR, so it names no todo.
+var todoRef = regexp.MustCompile(`^(?i:(?:captain )?todo #?)([1-9][0-9]*)$`)
 
 // DoneTodo keeps the first completion time on retries.
 func DoneTodo(q Q, id, now int64) error {
@@ -107,12 +132,13 @@ func DoneTodo(q Q, id, now int64) error {
 	return err
 }
 
-// TodoWorkspace is the workspace todo id was added in.
-func TodoWorkspace(q Q, id int64) (int64, error) {
+// GetTodo is the workspace todo id was added in, and its text.
+func GetTodo(q Q, id int64) (int64, string, error) {
 	var ws int64
-	err := q.QueryRow(`SELECT workspace_id FROM captain_todos WHERE id = ?`, id).Scan(&ws)
+	var text string
+	err := q.QueryRow(`SELECT workspace_id, text FROM captain_todos WHERE id = ?`, id).Scan(&ws, &text)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
+		return 0, "", ErrNotFound
 	}
-	return ws, err
+	return ws, text, err
 }

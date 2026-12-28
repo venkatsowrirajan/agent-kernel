@@ -225,3 +225,20 @@ func TestTodoTools(t *testing.T) {
 	c.fails("add_todo", map[string]any{"text": "token ghp_" + strings.Repeat("a", 36)}, "secret")
 	c.fails("add_todo", map[string]any{"text": "safe", "blocker": "ghp_" + strings.Repeat("a", 36)}, "secret")
 }
+
+// A todo's receipts and a blocker that names another todo show that todo's
+// one-line summary, so the user never looks an id up to decide.
+func TestTodoSummaries(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := connect(t, &Service{S: s, Clock: func() int64 { return 100 }})
+	c.ok("add_todo", map[string]any{"text": "Ship the release. Then tag it."}, "saved todo #1: Ship the release.\n")
+	c.ok("add_todo", map[string]any{"text": "Announce it", "blocker": "todo #1"}, "saved todo #2: Announce it\n")
+	c.ok("list_todos", nil, "  blocker: todo #1 (Ship the release.)\n")
+	c.ok("catch_up", map[string]any{"keep_mark": true}, "  blocker: todo #1 (Ship the release.)\n")
+	c.ok("bearings", nil, `"blocker":"todo #1","blocker_todo":"Ship the release. Then tag it."`)
+	c.ok("done_todo", map[string]any{"id": 1}, "done todo #1: Ship the release.\n")
+}

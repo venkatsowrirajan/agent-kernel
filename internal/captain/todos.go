@@ -62,7 +62,8 @@ func (c *Service) AddTodo(repo, text, blocker string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("saved todo #%d. %s shows open work; no lane was started.", id, c.tool("list_todos")), nil
+	return fmt.Sprintf("saved todo #%d: %s\n%s shows open work; no lane was started.", id, memory.Summary(text),
+		c.tool("list_todos")), nil
 }
 
 // ListTodos lists the todos of workspace, as scope reads it.
@@ -127,17 +128,25 @@ func formatTodos(items []store.Todo, now int64) string {
 		}
 		fmt.Fprintf(&b, " %s\n", strings.ReplaceAll(item.Text, "\n", "\n  "))
 		if item.Blocker != "" {
-			fmt.Fprintf(&b, "  blocker: %s\n", strings.ReplaceAll(item.Blocker, "\n", "\n    "))
+			fmt.Fprintf(&b, "  blocker: %s%s\n", strings.ReplaceAll(item.Blocker, "\n", "\n    "), blockerTodo(item))
 		}
 	}
 	return b.String()
+}
+
+// blockerTodo is the one-line summary of the todo a blocker names, or "".
+func blockerTodo(t store.Todo) string {
+	if t.BlockerTodo == "" {
+		return ""
+	}
+	return " (" + memory.Summary(t.BlockerTodo) + ")"
 }
 
 func (c *Service) DoneTodo(id int64) (string, error) {
 	if id <= 0 {
 		return "", errors.New("give a positive todo id from list_todos")
 	}
-	ws, err := store.TodoWorkspace(c.S.DB, id)
+	ws, text, err := store.GetTodo(c.S.DB, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", fmt.Errorf("no todo #%d: %s shows the saved todos", id, c.tool("list_todos"))
 	}
@@ -150,5 +159,5 @@ func (c *Service) DoneTodo(id int64) (string, error) {
 	if err := store.DoneTodo(c.S.DB, id, c.now()); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("done todo #%d; kept in %s with all.", id, c.tool("list_todos")), nil
+	return fmt.Sprintf("done todo #%d: %s\nkept in %s with all.", id, memory.Summary(text), c.tool("list_todos")), nil
 }

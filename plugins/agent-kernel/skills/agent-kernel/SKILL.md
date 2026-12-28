@@ -59,7 +59,7 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "restart the dashboard", "stop the dashboard", "is the dashboard up?" | `ak dash restart` / `ak dash stop` / `ak dash status` in the shell. Never run `ak dash -foreground`, or any dash in the background of your session: it would die when the session restarts |
 | "remember that ...", "forget that", "what do you know about this repo?" | the memory tools, as the agent-kernel-memory skill says |
 | "stow", "save what we learned", "before I reset", "remember this session", and once a day while worker notes wait | the agent-kernel-stow skill: one memory digest with a summary and a recommendation per item, saved only after the user's reply |
-| "do X after PR Y merges", "keep this for later", "what's left to do?", "that todo is done" | `add_todo` (optional `repo` and `blocker`), `list_todos`, `done_todo`; list first to avoid duplicates, never start work just because a todo is ready |
+| "do X after PR Y merges", "keep this for later", "what's left to do?", "that todo is done" | `add_todo` (optional `repo` and `blocker`), `list_todos`, `done_todo`; list first to avoid duplicates, never start work just because a todo is ready. When you ask about a todo, or a todo text or blocker names another ("addendum to todo 60"), give each its id with its one-line summary |
 | "run these tickets as lanes", "build the tickets" | `submit_task` for each unblocked ticket, `add_todo` for each blocked one, as Tickets below says |
 
 ### Workspaces

@@ -1269,7 +1269,7 @@ func TestMemoryCLI(t *testing.T) {
 	run("- #8 (pinned, last confirmed today) Pass -tier pinned to pin.", "list")
 
 	// Restore saves a forgotten note again under a new id, once.
-	run("restored #2 as #9 in memory for github.com/o/r (aging, last confirmed today).", "restore", "2")
+	run("restored #2 as #9 in memory for github.com/o/r (aging, last confirmed today): CI is red.", "restore", "2")
 	fails("that text is already note #9", "restore", "2")
 	fails("usage: ak memory restore ID", "restore", "2", "9")
 }

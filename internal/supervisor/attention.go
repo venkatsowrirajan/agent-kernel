@@ -206,10 +206,11 @@ func (it AttentionItem) Note() Note {
 }
 
 // MemoryText says which memory scope is over budget, by how much, and which
-// notes it holds. It holds ids, never note text.
+// notes it holds, each with its one-line summary. They are all notes the user
+// wrote or confirmed, so none is a worker's unvetted text.
 func MemoryText(o *memory.Overage) string {
 	return fmt.Sprintf("%s is %d bytes, %d over its %d-byte budget. The kernel archived nothing. Notes: %s",
-		o.Name(), o.Size, o.Over(), o.Budget, noteIDs(o.IDs))
+		o.Name(), o.Size, o.Over(), o.Budget, o.List())
 }
 
 // MemoryNext is what the captain does about a memory_budget item.

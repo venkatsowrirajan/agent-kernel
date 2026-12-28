@@ -1399,3 +1399,35 @@ func TestStreamPingsEveryTwoSeconds(t *testing.T) {
 		t.Fatalf("StreamPing = %v, want 2s", StreamPing)
 	}
 }
+
+// A worker's correction card names the note it says is wrong with that
+// note's one-line summary, unless that note is a worker's unreviewed text.
+func TestNoteCardNamesCorrected(t *testing.T) {
+	f := newFixture(t)
+	add := func(text, source, status string, corrects int64) int64 {
+		m := &store.Memory{Scope: memory.Repo, Repo: "/r", Text: text, Norm: text, Tier: memory.Aging, Status: status,
+			Source: source, LaneID: "l", Corrects: corrects, CreatedAt: 5}
+		if err := store.InsertMemory(f.s.DB, m); err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	user := add("Tests use npm. Always.", memory.FromUser, memory.Active, 0)
+	worker := add("Tests use yarn.", memory.FromWorker, memory.Unreviewed, 0)
+	add("Tests use pnpm.", memory.FromWorker, memory.Unreviewed, user)
+	add("Tests use bun.", memory.FromWorker, memory.Unreviewed, worker)
+	ds, err := decisions(f.s.DB, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, d := range ds {
+		got[d.Question.Quote] = d.Question.Kernel
+	}
+	if want := fmt.Sprintf("archives note %d, which it says is wrong (“Tests use npm.”)", user); !strings.HasSuffix(got["Tests use pnpm."], want) {
+		t.Errorf("correction of the user's note: %q, want it to end %q", got["Tests use pnpm."], want)
+	}
+	if want := fmt.Sprintf("archives note %d, which it says is wrong", worker); !strings.HasSuffix(got["Tests use bun."], want) {
+		t.Errorf("correction of a worker's note: %q, want it to end %q", got["Tests use bun."], want)
+	}
+}
