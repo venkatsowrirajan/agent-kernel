@@ -136,7 +136,7 @@ func TestSkillsNext(t *testing.T) {
 
 // show_lane prints next skill: for a dev lane after a review, from the graph in
 // the lane's own pack: end after approve, and the loop's target with the
-// rounds used after changes.
+// rounds used since the cycle last reset after changes.
 func TestShowLaneNext(t *testing.T) {
 	home, _, s := kernel(t)
 	c := connect(t, &Service{S: s, Home: home})
@@ -152,7 +152,7 @@ func TestShowLaneNext(t *testing.T) {
 		{ID: "approved", ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes"), round("approve")}}},
 		{ID: "changes", ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes")}}},
 		{ID: "delivered", PRURL: "https://example.invalid/pull/1",
-			ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes"), round("changes")}, Extra: 2}},
+			ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{round("changes"), round("changes"), round("changes")}, Since: 1, Extra: 2}},
 		{ID: "unreviewed"},
 	} {
 		l.Title, l.State, l.Pack, l.Skills = "t", "running", "dev", "graph@"+sha

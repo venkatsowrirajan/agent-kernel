@@ -167,7 +167,8 @@ func moveText(m skills.Move, notes ...string) string {
 
 // NextMoves lists the moves after dev lane l's last review: the moves the
 // graph in l's own pack takes from that review's verdict, in l's delivery
-// state, with the review rounds used of l's cap on a loop. It is "" before
+// state, with the review rounds used of l's cap on a loop: those since
+// the cycle last reset, as the supervisor counts them. It is "" before
 // a review, or when l's pack has no graph the kernel reads (the supervisor
 // logs why).
 func NextMoves(q store.Q, home string, l *store.Lane) (string, error) {
@@ -193,7 +194,7 @@ func NextMoves(q store.Q, home string, l *store.Lane) (string, error) {
 					return "", err
 				}
 			}
-			notes = append(notes, fmt.Sprintf("review round %d of %d", len(h), limit))
+			notes = append(notes, fmt.Sprintf("review round %d of %d", len(h)-l.ReviewCycle.Since, limit))
 		}
 		parts = append(parts, moveText(m, notes...))
 	}
