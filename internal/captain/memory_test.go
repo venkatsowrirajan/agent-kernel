@@ -802,7 +802,7 @@ func TestRestoreMemoryTool(t *testing.T) {
 
 	now += 3 * 86400
 	c.ok("restore_memory", map[string]any{"id": 1},
-		"restored #1 as #3 in memory for github.com/o/r (aging, last confirmed today).", "Every worker launched on this repo")
+		"restored #1 as #3 in memory for github.com/o/r (aging, last confirmed today): Run make gen first.", "Every worker launched on this repo")
 	c.ok("restore_memory", map[string]any{"id": 2},
 		"restored #2 as #4 in memory for github.com/o/r (unreviewed, from lane l1, today)", "reaches a brief only once confirm_memory confirms it")
 	c.fails("restore_memory", map[string]any{"id": 2}, "that text is already note #4")
