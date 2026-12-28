@@ -113,9 +113,10 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 	return out, nil
 }
 
-// todoRef matches a blocker that names another todo: "todo #60", "todo 60",
-// "captain todo #60" or "#60".
-var todoRef = regexp.MustCompile(`^(?i:(?:captain )?todo #?|#)([1-9][0-9]*)$`)
+// todoRef matches a blocker that names another todo: "todo 60", "todo #60",
+// "captain todo 60" or "captain todo #60". A bare "#60" could as well be an
+// issue or PR, so it names no todo.
+var todoRef = regexp.MustCompile(`^(?i:(?:captain )?todo #?)([1-9][0-9]*)$`)
 
 // DoneTodo keeps the first completion time on retries.
 func DoneTodo(q Q, id, now int64) error {

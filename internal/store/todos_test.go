@@ -276,13 +276,14 @@ func TestTodoWorkspace(t *testing.T) {
 }
 
 // A blocker that names another todo carries that todo's text, whatever
-// its spelling, and any other blocker carries none.
+// its spelling, and any other blocker carries none. A bare "#1" could be an
+// issue or PR, so it is left alone.
 func TestTodoBlockerTodo(t *testing.T) {
 	s := open(t)
 	if _, err := AddTodo(s.DB, "Ship the release. Then tag it.", "", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range []string{"todo #1", "Todo 1", "captain todo #1", "#1", "todo #9", "after todo #1", "l1"} {
+	for _, b := range []string{"todo #1", "Todo 1", "captain todo #1", "CAPTAIN TODO 1", "#1", "todo #99", "after todo #1", "l1"} {
 		if _, err := AddTodo(s.DB, "blocked by "+b, "", b, 0, 10); err != nil {
 			t.Fatal(err)
 		}
@@ -292,7 +293,7 @@ func TestTodoBlockerTodo(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"todo #1": "Ship the release. Then tag it.", "Todo 1": "Ship the release. Then tag it.",
-		"captain todo #1": "Ship the release. Then tag it.", "#1": "Ship the release. Then tag it."}
+		"captain todo #1": "Ship the release. Then tag it.", "CAPTAIN TODO 1": "Ship the release. Then tag it."}
 	for _, it := range items[1:] {
 		if it.BlockerTodo != want[it.Blocker] {
 			t.Errorf("blocker %q carries %q, want %q", it.Blocker, it.BlockerTodo, want[it.Blocker])
