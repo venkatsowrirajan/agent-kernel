@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
@@ -94,5 +96,43 @@ func TestShowMergedCheckCLI(t *testing.T) {
 	want := "merged    merged-tree check passed: head ccccccc merged onto main at bbbbbbb; checks passed in 9s; log /m.log\n"
 	if code != 0 || !strings.Contains(out, want) {
 		t.Fatalf("show: code %d %s\n%s", code, stderr, out)
+	}
+}
+
+// ak skills next prints the pinned graph's moves after a skill and outcome,
+// even in a worker run, and ak show prints the moves after a dev lane's
+// last review from the lane's own pack.
+func TestSkillsNextCommand(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home, "AK_TOKEN=", "AK_REVIEW_ROUNDS="}
+	if out, stderr, code := ak(t, env, "", "skills", "next", "plan"); code != 0 || out != "skills: no skills pack pinned, so there is no skill graph to read.\n" {
+		t.Fatalf("next with no pin: %d %q %s", code, out, stderr)
+	}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	url, sha := skillstest.GraphRepo(t, skillstest.Registry)
+	if _, err := skills.PinTag(s.DB, home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	l := &store.Lane{ID: "l1", Pack: lane.KindDev, State: "running", Skills: "graph@" + sha,
+		ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{{Lane: "r1", Verdict: "changes"}}}}
+	if err := store.InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if out, stderr, code := ak(t, append(env, "AK_TOKEN="+testenv.Token(t)), "", "skills", "next", "diagnostic-reasoning", "done"); code != 0 ||
+		!strings.Contains(out, "after diagnostic-reasoning done\n  user (default)\n  implement [needs user]\n") {
+		t.Fatalf("next: %d %s %s", code, out, stderr)
+	}
+	for _, args := range [][]string{{"next"}, {"next", "plan", "done", "extra"}, {"next", "-repo", url, "plan"}} {
+		if _, stderr, code := ak(t, env, "", append([]string{"skills"}, args...)...); code == 0 || !strings.Contains(stderr, "usage: ak skills") {
+			t.Errorf("skills %v: %d %s", args, code, stderr)
+		}
+	}
+	if out, stderr, code := ak(t, env, "", "show", "l1"); code != 0 ||
+		!strings.Contains(out, "\nnext      implement (default) [review round 1 of 4], plan [needs user]\n") {
+		t.Fatalf("show: %d %s %s", code, out, stderr)
 	}
 }

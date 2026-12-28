@@ -77,7 +77,8 @@ func UnfinishedReviewerRepo(t testing.TB) (url, sha string) {
 // Registry is a roles pack's registry.json with a version 1 skill graph,
 // in the shape software-factory-skills PR 52 lands: a cap of 4, and
 // review's changes going to implement before delivery and to pr-fix on a
-// delivered PR.
+// delivered PR. diagnostic-reasoning lists its guarded move before its
+// default.
 const Registry = `{"schema": 1,
   "graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},
   "skills": [
@@ -85,6 +86,8 @@ const Registry = `{"schema": 1,
     {"name": "pr-fix", "plugin": "factory-worker", "outcomes": ["done"], "next": [{"to": "end", "default": true}]},
     {"name": "plan", "plugin": "factory-captain", "outcomes": ["done", "split"],
      "next": [{"to": "implement", "default": true}, {"to": "to-tickets", "on": "split"}]},
+    {"name": "diagnostic-reasoning", "plugin": "factory-captain", "outcomes": ["done"],
+     "next": [{"to": "implement", "guard": "user"}, {"to": "user", "default": true}]},
     {"name": "review", "plugin": "factory-reviewer", "outcomes": ["approve", "changes", "ask_user"],
      "next": [
        {"to": "end", "on": "approve"},

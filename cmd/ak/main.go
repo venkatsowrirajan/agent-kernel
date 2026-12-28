@@ -108,6 +108,11 @@ Captain:
                             off until pinned, and a lane keeps the version it
                             first launched with
   skills show               the pinned skills version, or none
+  skills next SKILL [OUTCOME]
+                            the moves the pinned pack's skill graph takes
+                            after SKILL ends with OUTCOME (default done):
+                            defaults first, [needs user] on a move that
+                            needs the user's yes, and a loop's cap
   skills unpin              clear the pin: lanes that launch from now on load
                             no skills pack, and launched lanes keep theirs
   scorecard [-since T] [-failures] [-json]
@@ -1239,6 +1244,11 @@ func show(args []string) error {
 	if l.Pack == lane.KindDev {
 		fmt.Printf("checks    %s\n", supervisor.ChecksText(s.DB, l))
 	}
+	if next, err := captain.NextMoves(s.DB, home(), l); err != nil {
+		return err
+	} else if next != "" {
+		fmt.Printf("next      %s\n", next)
+	}
 	for _, kv := range [][2]string{{"pr", l.PRURL}, {"following", supervisor.FollowText(s.DB, l)},
 		{"reason", l.OutcomeReason}, {"feedback", l.Feedback}} {
 		if kv[1] != "" {
@@ -1674,7 +1684,7 @@ func board(args []string) error {
 	return nil
 }
 
-const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills unpin"
+const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin"
 
 func skillsCmd(args []string) error {
 	if len(args) == 0 {
@@ -1696,6 +1706,7 @@ func skillsCmd(args []string) error {
 	}
 	switch {
 	case sub == "show" && tag == "" && *repo == "":
+	case sub == "next" && tag != "" && *repo == "" && len(rest) <= 1:
 	case (sub == "pin" && tag != "" || sub == "unpin" && tag == "" && *repo == "") && len(rest) == 0:
 		if os.Getenv("AK_TOKEN") != "" {
 			return errors.New("ak skills " + sub + " changes the skills every new worker loads, at the user's word, " +
@@ -1711,9 +1722,12 @@ func skillsCmd(args []string) error {
 	defer s.Close()
 	c := &captain.Service{S: s, Home: home()}
 	var text string
-	if sub == "unpin" {
+	switch sub {
+	case "unpin":
 		text, err = c.UnpinSkills()
-	} else {
+	case "next":
+		text, err = c.SkillsNext(tag, strings.Join(rest, ""))
+	default:
 		text, err = c.PinSkills(tag, *repo)
 	}
 	if err != nil {
