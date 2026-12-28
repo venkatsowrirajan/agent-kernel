@@ -71,7 +71,7 @@ func (e *env) steerLines(id string, n int, file string, lines int) {
 }
 
 // A first delivery over the limit with no seam named is one coherent piece:
-// the gate delivers it without asking, and its PR's size is the allowance.
+// the gate delivers it without asking, and allows its size.
 func TestSizeGateDeliversWithoutSeam(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
@@ -81,8 +81,7 @@ func TestSizeGateDeliversWithoutSeam(t *testing.T) {
 	e.commitLines(e.launches(1), "big.txt", 11)
 	l := e.want(id, "done")
 	e.noQuestion(id)
-	// Delivering on its own isn't the captain's approval: it allows nothing.
-	if l.SizeGate.Pending || l.SizeGate.Allowed != 0 {
+	if l.SizeGate.Pending || l.SizeGate.Allowed != 11 {
 		t.Fatalf("gate %+v", l.SizeGate)
 	}
 	if !e.audited(id, "diff_size", "11 added lines in 1 files, limit 10: over the limit, delivered anyway: no seam named") {
@@ -657,5 +656,31 @@ func TestSizeGateFollowRoundSplitsAtNamedSeam(t *testing.T) {
 	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, `named a seam: "the second helper". Split it there`) ||
 		!strings.Contains(p, "follow-up PR") {
 		t.Fatalf("worker not told to split at its seam:\n%s", p)
+	}
+}
+
+// A PR the gate delivered over the limit on its own allows its size, so a
+// small follow-up round passes instead of asking.
+func TestSizeGateAutoDeliveryAllowsFollowRound(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+	id := e.submit("x")
+	e.tick()
+	r := e.launches(1)
+	e.hook(r, adapter.HookBusy)
+	e.commitLines(r, "big.txt", 11)
+	l := e.want(id, "following")
+	if l.SizeGate.Allowed != 11 {
+		t.Fatalf("gate %+v after delivering 11 lines over the limit", l.SizeGate)
+	}
+	e.waitForge()
+	e.tickOnce()
+	ff.set(l.PRURL, green(l, git(t, l.Worktree, "rev-parse", "HEAD")))
+	e.steerLines(id, 2, "fix.txt", 1)
+	e.want(id, "following")
+	e.noQuestion(id)
+	if !e.audited(id, "diff_size", "12 added lines in 2 files, limit 10: pass, within the lane's allowance of 11 lines") {
+		t.Fatal("small round within the allowance not audited")
 	}
 }

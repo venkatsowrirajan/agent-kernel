@@ -152,13 +152,15 @@ func (sv *Supervisor) sizeOnPRBase(ctx context.Context, l *store.Lane, head stri
 	return r, err
 }
 
-// sizePass records a delivered head's gate result. Passing raises no
-// allowance: only the captain's deliver anyway or an adoption does.
+// sizePass records a delivered head's gate result. Passing within the
+// limit raises no allowance. A head the gate delivered over the limit itself,
+// as the captain's deliver anyway would, allows its size.
 func (sv *Supervisor) sizePass(tx *sql.Tx, l *store.Lane, runID, evID int64, head string, r sizeResult) error {
 	result := "pass"
 	switch {
 	case r.Auto:
 		result = "over the limit, delivered anyway: no seam named, so it is one coherent piece"
+		l.SizeGate.Allowed = r.Lines
 	case r.Allowed > 0:
 		result = fmt.Sprintf("pass, within the lane's allowance of %d lines (asks again past %d)", r.Allowed, sizeGrowth*r.Allowed/2)
 	}
