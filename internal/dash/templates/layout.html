@@ -36,7 +36,7 @@
 <li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span></li>
 {{- with .Tick}}<li id="tick" data-live data-state="{{.State}}"{{if eq .State "late" "stuck" "none"}} class="warn"{{end}}><span class="dot{{if eq .State "unknown"}} off{{else if eq .State "late" "stuck" "none"}} warn{{end}}"></span><span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span></li>{{end}}
 {{- /* busy always renders, so a refetch has an element to swap */}}<li class="plain" id="busy" data-live>{{with .Snap}}{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}{{end}}</li>
-{{- /* the unsandboxed fact, one tap away on every page (VISION.md:63) */}}
+{{- /* the unsandboxed fact, a status line beside the tick, not a warning (docs/safety.md). VISION.md:63 puts it in lane status and the setup check, which don't carry it yet (#206) */}}
 <li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>
 </ul></details>
 <nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}{{if and $.Workspace .ByWorkspace}}?workspace={{$.Workspace}}{{end}}"{{if eq .Path $.On}} aria-current="page"{{end}}>{{.Name}}
