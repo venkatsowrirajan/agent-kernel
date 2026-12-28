@@ -59,9 +59,9 @@
 <p>Serves only this machine. Don't run it on a shared host.</p>
 </footer>{{end}}
 
-{{/* foot is a tab's footer and the captain placeholder, which does nothing yet. */}}
+{{/* foot is a tab's footer and the captain rail, a link to the Captain tab. */}}
 {{define "foot"}}{{template "footer"}}
-<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>{{end}}
+<a class="captain" href="/captain"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain</span></a>{{end}}
 
 {{/* workspaces is the workspace filter: a chip per workspace and All, once
 a named workspace exists. Picking one drops the page's other filters. */}}

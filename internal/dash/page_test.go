@@ -751,9 +751,9 @@ func closeAt(s, name string) int {
 
 // Every tab carries the v2 shell: the brand, the live dot whose panel holds
 // the stream, the tick, the lanes moving and the unsandboxed line, the tabs,
-// the footer with the host warning, and the captain placeholder. The
-// unsandboxed line sits in the panel, and on Admin in its Supervisor card
-// too. No footer repeats the boundary line.
+// the footer with the host warning, and the captain rail, a link to the
+// Captain tab. The unsandboxed line sits in the panel, and on Admin in its
+// Supervisor card too. No footer repeats the boundary line.
 func TestShellOnEveryTab(t *testing.T) {
 	r := pageRig(t, snapOf(boardCases()))
 	r.leader.Store(true)
@@ -768,7 +768,7 @@ func TestShellOnEveryTab(t *testing.T) {
 			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul></details>",
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
 			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n</footer>",
-			`<aside class="captain" aria-label="Captain panel, a placeholder"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain · coming later</span></aside>`,
+			`<a class="captain" href="/captain"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain</span></a>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", tab.Path, want)
@@ -785,12 +785,12 @@ func TestShellOnEveryTab(t *testing.T) {
 		if strings.Contains(body, "never merges") {
 			t.Errorf("%s still has the boundary line", tab.Path)
 		}
-		// The rail is inert: no control inside it.
-		rail := body[strings.Index(body, `<aside class="captain"`):]
-		rail = rail[:strings.Index(rail, "</aside>")]
+		// The rail is one link: no other control inside it.
+		rail := body[strings.Index(body, `<a class="captain"`)+2:]
+		rail = rail[:strings.Index(rail, "</a>")]
 		for _, tag := range []string{"<a ", "<button", "<input", "<details"} {
 			if strings.Contains(rail, tag) {
-				t.Errorf("%s: the captain placeholder holds %s", tab.Path, tag)
+				t.Errorf("%s: the captain rail holds %s", tab.Path, tag)
 			}
 		}
 	}

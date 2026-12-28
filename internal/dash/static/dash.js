@@ -31,7 +31,9 @@
 // reply makes one event. An edit makes a new action with a new nonce. The POST lands on the event's status, which shows
 // under the card and is asked again until the supervisor applies or
 // refuses it. A refetch keeps your typed text, your pick while the card
-// still asks the same question, and the status row.
+// still asks the same question, and the status row. Each status it shows
+// fires "ak:event" with the card's key, the event's id and its state, which the
+// Captain tab's queues follow.
 (function () {
   "use strict";
   var body = document.body;
@@ -204,6 +206,7 @@
     var final = ev.hasAttribute("data-final"), id = ev.dataset.event;
     acts[key] = { node: document.importNode(ev, true), final: final, id: id };
     announce(ev.textContent.trim());
+    document.dispatchEvent(new CustomEvent("ak:event", { detail: { key: key, state: ev.dataset.state, id: id } }));
     if (final) {
       Object.keys(nonces).forEach(function (k) { if (k.indexOf(key + " ") === 0) delete nonces[k]; });
       delete picks[key]; // a refused answer's card shows the new question, and its pick goes
@@ -226,14 +229,17 @@
   function act(f, kind) {
     var key = f.dataset.key, body = new URLSearchParams(), ta = f.querySelector("textarea");
     var text = ta ? ta.value : "";
+    var pick = f.querySelector("input[type=radio]:checked");
+    // On the Captain tab a choice with an empty value is "Write your own":
+    // the checked choice decides, and a fixed note sends its own text.
+    if (f.querySelector('input[type=radio][value=""]') && pick && pick.value !== "") text = pick.dataset.note || "";
     body.set("kind", kind);
     body.set("lane", f.dataset.lane);
     body.set("at_move", f.dataset.atMove);
     if (kind === "answer") {
       body.set("decision", f.dataset.decision);
-      var pick = f.querySelector("input[type=radio]:checked");
       if (text.trim()) body.set("text", text);
-      else if (pick) body.set("pick", pick.value);
+      else if (pick && pick.value) body.set("pick", pick.value);
       else return say(f, "Pick an answer or type one.");
     } else if (kind === "steer") {
       if (!text.trim()) return say(f, "Type a note for the worker first.");

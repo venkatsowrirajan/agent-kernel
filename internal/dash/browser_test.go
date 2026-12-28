@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,6 +55,7 @@ function step(n) { return fetch("/zz/step?n=" + n).then(function (r) { return r.
 function swapped() { return new Promise(function (r) { document.addEventListener("ak:swapped", r, { once: true }); }); }
 function row(id) { return document.querySelector('#main article[data-note="' + id + '"]'); }
 function done(v) { fetch("/zz/result", { method: "PUT", body: JSON.stringify(v) }); }
+function press(k) { return fetch("/zz/key?k=" + encodeURIComponent(k)).then(function (r) { return r.text(); }); }
 async function until(f, ms) {
   for (var end = Date.now() + ms; Date.now() < end; await wait(50)) { if (f()) return true; }
   return false;
@@ -77,6 +79,32 @@ type visit struct {
 	// shot, when set, is where a full-height PNG of the page goes once
 	// the driver has reported.
 	shot string
+	// early runs before any of the page's scripts, on every document.
+	early string
+}
+
+// keyboard presses keys in the page through DevTools, for a driver's
+// press(): a key event a script makes doesn't move a radio.
+type keyboard struct {
+	mu      sync.Mutex
+	dt      *devtools
+	session string
+}
+
+func (k *keyboard) press(key string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	codes := map[string]int{"ArrowDown": 40, "ArrowUp": 38}
+	if k.dt == nil || codes[key] == 0 {
+		return fmt.Errorf("can't press %q", key)
+	}
+	for _, typ := range []string{"rawKeyDown", "keyUp"} {
+		if _, err := k.dt.call(k.session, "Input.dispatchKeyEvent", map[string]any{"type": typ, "key": key,
+			"code": key, "windowsVirtualKeyCode": codes[key]}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // listen picks a free loopback port and makes a Server for it from cfg.
@@ -98,7 +126,7 @@ func listen(t *testing.T, cfg Config) (*Server, net.Listener) {
 // browser would send it, and the driver's routes under /zz. A navigation
 // to v.path gets the driver's script tag, and loses its own scripts when
 // v.noScript.
-func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- map[string]any) {
+func serve(t *testing.T, srv *Server, ln net.Listener, v visit, kb *keyboard, results chan<- map[string]any) {
 	t.Helper()
 	secret, _ := json.Marshal(srv.action)
 	script := "(async function () {\nvar SECRET = " + string(secret) + ";\n" + driverLib +
@@ -111,6 +139,10 @@ func serve(t *testing.T, srv *Server, ln net.Listener, v visit, results chan<- m
 		case r.URL.Path == "/zz/drive.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			io.WriteString(w, script)
+		case r.URL.Path == "/zz/key":
+			if err := kb.press(r.URL.Query().Get("k")); err != nil {
+				t.Errorf("the driver's key: %v", err)
+			}
 		case r.URL.Path == "/zz/step":
 			f := v.steps[r.URL.Query().Get("n")]
 			if f == nil {
@@ -165,7 +197,8 @@ func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	results := make(chan map[string]any, 1)
-	serve(t, srv, ln, v, results)
+	kb := &keyboard{}
+	serve(t, srv, ln, v, kb, results)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	toChrome, chromeIn, err := os.Pipe()
@@ -207,7 +240,21 @@ func browse(t *testing.T, srv *Server, ln net.Listener, v visit) (map[string]any
 	if err := dt.focus(session); err != nil {
 		fail(err)
 	}
-	if _, err := dt.call(session, "Page.navigate", map[string]any{"url": "http://" + ln.Addr().String() + v.path}); err != nil {
+	if v.early != "" {
+		// Chrome keeps the script only once the Page domain is on.
+		if _, err := dt.call(session, "Page.enable", map[string]any{}); err != nil {
+			fail(err)
+		}
+		if _, err := dt.call(session, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": v.early}); err != nil {
+			fail(err)
+		}
+	}
+	// kb.mu covers the navigate call too: a press shares dt's reader.
+	kb.mu.Lock()
+	kb.dt, kb.session = dt, session
+	_, err = dt.call(session, "Page.navigate", map[string]any{"url": "http://" + ln.Addr().String() + v.path})
+	kb.mu.Unlock()
+	if err != nil {
 		fail(err)
 	}
 	var res map[string]any
@@ -374,7 +421,8 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Admin a worker, an effect and a
-// notification of each kind, and Decisions a long worker question.
+// notification of each kind, Decisions a long worker question and the
+// Captain tab a running lane and the same long question.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
@@ -383,6 +431,8 @@ func extra(page string) []func(*fixture) {
 		return []func(*fixture){(*fixture).admin}
 	case "decisions":
 		return []func(*fixture){(*fixture).longAsk}
+	case "captain":
+		return []func(*fixture){(*fixture).captain, (*fixture).longAsk}
 	}
 	return nil
 }
@@ -428,9 +478,12 @@ function small() {
     return e.checkVisibility() && e.getBoundingClientRect().height < 44;
   }).map(function (e) { return e.tagName + " " + e.textContent.trim().slice(0, 40) + " " + e.getBoundingClientRect().height; });
 }
+var fold = document.querySelector("main.cap blockquote.prose .more > summary");
+out.fold = fold ? getComputedStyle(fold).minHeight : "";
 out.over = [over()];
 out.small = small();
 document.querySelectorAll("details").forEach(function (d) { d.open = true; });
+document.querySelectorAll("main.cap article.key[hidden]").forEach(function (c) { c.hidden = false; });
 var all = document.querySelector('button[data-all="open"]');
 if (all && !all.closest("[hidden]")) all.click();
 out.over.push(over());
@@ -484,6 +537,10 @@ func TestPagesInBrowser(t *testing.T) {
 					// face is more than three lines: the head two, the status one.
 					if f := res["faces"].(float64); res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3 {
 						t.Errorf("%v cards, and a folded face takes %v lines: %v", res["cards"], f, res["worst"])
+					}
+					// The Captain tab's long question folds with Decisions' 44 px summary.
+					if tab.Page == "captain" && res["fold"] != "44px" {
+						t.Errorf("the question's Read the rest summary has min-height %v, want 44px", res["fold"])
 					}
 					if small := res["small"].([]any); w < 1280 && len(small) > 0 {
 						t.Errorf("tap targets under 44 px: %v", small)
