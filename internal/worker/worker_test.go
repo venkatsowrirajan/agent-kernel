@@ -554,3 +554,35 @@ func TestPropose(t *testing.T) {
 		t.Fatalf("stale run: %v", err)
 	}
 }
+
+// A seam goes only with a dev task's complete with a change, as one line of
+// at most MaxSeam bytes.
+func TestDeclareSeam(t *testing.T) {
+	for _, bad := range []Declaration{
+		{Kind: Progress, Note: "x", Seam: "the docs"},
+		{Kind: Complete, NoChange: true, Note: "nothing to do", Seam: "the docs"},
+		{Kind: Complete, Note: "done", Seam: strings.Repeat("x", MaxSeam+1)},
+	} {
+		s, _, r := setup(t)
+		if _, err := Declare(s, 1, r.Token, bad); err == nil || !strings.Contains(err.Error(), "seam") {
+			t.Errorf("%+v accepted: %v", bad, err)
+		}
+	}
+	s, _, r := setup(t)
+	id, err := Declare(s, 1, r.Token, Declaration{Kind: Complete, Note: "done", Seam: "  the docs\n page  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := store.GetEvent(s.DB, id)
+	if err != nil || !strings.Contains(string(ev.Payload), `"seam":"the docs page"`) {
+		t.Fatalf("event %s, %v", ev.Payload, err)
+	}
+	report := &store.Lane{ID: "l2", Pack: "report", State: "running"}
+	if err := store.InsertLane(s.DB, report); err != nil {
+		t.Fatal(err)
+	}
+	rr := newRun(t, s, report, 2)
+	if _, err := Declare(s, 2, rr.Token, Declaration{Kind: Complete, Note: "findings", Seam: "x"}); err == nil {
+		t.Error("a report lane named a seam")
+	}
+}

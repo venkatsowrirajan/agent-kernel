@@ -58,4 +58,9 @@ type SizeGate struct {
 	Lines   int    `json:"lines,omitempty"`
 	Files   int    `json:"files,omitempty"`
 	Allowed int    `json:"allowed,omitempty"`
+	// Seam is where the worker's last completion said its change splits
+	// naturally, and Split the seam the gate last sent the lane back to
+	// split at, which it doesn't send it back for twice.
+	Seam  string `json:"seam,omitempty"`
+	Split string `json:"split,omitempty"`
 }

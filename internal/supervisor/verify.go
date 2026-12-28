@@ -469,7 +469,14 @@ func (sv *Supervisor) deliver(ctx context.Context, job *deliverJob, l *store.Lan
 			}
 		}
 		if r.size.Over {
-			return r
+			// A named seam sends the change back to split there, and a PR's
+			// round past its allowance with none is the captain's call.
+			if sizeSeam(l) != "" || l.PRURL != "" {
+				return r
+			}
+			// With no PR yet and no seam named, the change is one coherent
+			// piece, which the gate delivers whatever its size.
+			r.size.Over, r.size.Auto = false, true
 		}
 	}
 	if r.noChecks = needsChecksAnswer(r.plan); r.noChecks {

@@ -19,13 +19,27 @@ import (
 // commitLines commits file with n lines in r's worktree and reports complete.
 func (e *env) commitLines(r *stub.Run, file string, n int) {
 	e.t.Helper()
+	e.commitSeam(r, file, n, "")
+}
+
+// commitSeam is commitLines with seam named in the completion.
+func (e *env) commitSeam(r *stub.Run, file string, n int, seam string) {
+	e.t.Helper()
 	if err := os.WriteFile(filepath.Join(r.Spec.Worktree, file), []byte(strings.Repeat("x\n", n)), 0o644); err != nil {
 		e.t.Fatal(err)
 	}
 	git(e.t, r.Spec.Worktree, "add", ".")
 	git(e.t, r.Spec.Worktree, "commit", "-qm", "add "+file)
-	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added " + file})
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added " + file, Seam: seam})
 	e.tick()
+}
+
+// noQuestion checks that lane id has no open question.
+func (e *env) noQuestion(id string) {
+	e.t.Helper()
+	if qs, err := store.Decisions(e.sv.S.DB, id, true); err != nil || len(qs) != 0 {
+		e.t.Fatalf("open questions %+v, err %v", qs, err)
+	}
 }
 
 // sizeQuestion checks that lane id parked with the diff size question,
@@ -56,52 +70,52 @@ func (e *env) steerLines(id string, n int, file string, lines int) {
 	e.commitLines(r, file, lines)
 }
 
-func TestSizeGateParksThenDeliverAnyway(t *testing.T) {
+// A first delivery over the limit with no seam named is one coherent piece:
+// the gate delivers it without asking, and its PR's size is the allowance.
+func TestSizeGateDeliversWithoutSeam(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
 	id := e.submit("x")
 	e.tick()
 	e.commitLines(e.launches(1), "big.txt", 11)
-	e.sizeQuestion(id, "11", SizeSplit)
-	if remote := git(t, e.repo, "ls-remote", "origin", e.lane(id).Branch); remote != "" {
-		t.Fatalf("pushed past the gate: %s", remote)
-	}
-	for _, kind := range []string{CmdResume, CmdSteer} {
-		if res := e.send(kind, id, Command{Text: "go on"}); !strings.Contains(res, "answer the diff size question") {
-			t.Fatalf("%s bypassed the diff size question: %s", kind, res)
-		}
-	}
-	for _, a := range []string{"ship anyway", SizeRevise} {
-		if res := e.send(CmdAnswer, id, Command{Answer: a}); !strings.Contains(res, "deliver anyway or split") {
-			t.Fatalf("wrong answer %q accepted: %s", a, res)
-		}
-	}
-	e.send(CmdAnswer, id, Command{Answer: SizeDeliver})
-	e.tick()
 	l := e.want(id, "done")
+	e.noQuestion(id)
 	if l.SizeGate.Pending || l.SizeGate.Allowed != 11 {
 		t.Fatalf("gate %+v", l.SizeGate)
 	}
-	if !e.audited(id, "diff_size", "captain answered deliver anyway") || !e.audited(id, "diff_size", "pass, within the lane's allowance of 11 lines (asks again past 16)") {
-		t.Fatal("answer or delivery not audited")
+	if !e.audited(id, "diff_size", "11 added lines in 1 files, limit 10: over the limit, delivered anyway: no seam named") {
+		t.Fatal("delivery over the limit not audited")
 	}
 }
 
-func TestSizeGateSplitReturnsToWorker(t *testing.T) {
+// A first delivery over the limit whose worker named a seam goes back to be
+// split there, with no question. Naming the same seam again doesn't send it
+// back twice.
+func TestSizeGateSplitsAtNamedSeam(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
 	id := e.submit("x")
 	e.tick()
-	e.commitLines(e.launches(1), "big.txt", 11)
-	e.sizeQuestion(id, "11", SizeSplit)
-	e.send(CmdAnswer, id, Command{Answer: SizeSplit})
-	e.tick()
+	seam := "the docs page can be a follow-up PR"
+	e.commitSeam(e.launches(1), "big.txt", 11, seam)
 	e.want(id, "running")
-	if p := e.launches(2).Spec.Prompt; !strings.Contains(p, "split this change") {
-		t.Fatalf("worker not told to split:\n%s", p)
+	e.noQuestion(id)
+	if p := e.launches(2).Spec.Prompt; !strings.Contains(p, `named a seam: "`+seam+`". Split it there`) {
+		t.Fatalf("worker not told to split at its seam:\n%s", p)
 	}
+	if remote := git(t, e.repo, "ls-remote", "origin", e.lane(id).Branch); remote != "" {
+		t.Fatalf("pushed past the gate: %s", remote)
+	}
+	if !e.audited(id, "diff_size", "sent back to split at the seam") {
+		t.Fatal("split not audited")
+	}
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.commitSeam(r, "big.txt", 12, seam)
+	e.want(id, "done")
+	e.noQuestion(id)
 }
 
 func TestSizeGateExcludedPathsDontCount(t *testing.T) {
@@ -132,9 +146,19 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.send(CmdSteer, l.ID, Command{Text: "add more"})
 	e.commitLines(e.launches(2), "more.txt", 6)
 	// hello.txt's one line counts too: the whole PR is measured.
-	e.sizeQuestion(l.ID, "7", SizeRevise)
-	if res := e.send(CmdAnswer, l.ID, Command{Answer: "ship anyway"}); !strings.Contains(res, "deliver anyway or revise") {
-		t.Fatalf("wrong answer accepted on a follow-up round: %s", res)
+	if q := e.sizeQuestion(l.ID, "7", SizeRevise); !strings.Contains(q.Question, sizeRule) ||
+		!strings.Contains(q.Question, "named no seam") {
+		t.Fatalf("question %q", q.Question)
+	}
+	for _, kind := range []string{CmdResume, CmdSteer} {
+		if res := e.send(kind, l.ID, Command{Text: "go on"}); !strings.Contains(res, "answer the diff size question") {
+			t.Fatalf("%s bypassed the diff size question: %s", kind, res)
+		}
+	}
+	for _, a := range []string{"ship anyway", SizeSplit + "x"} {
+		if res := e.send(CmdAnswer, l.ID, Command{Answer: a}); !strings.Contains(res, "deliver anyway or revise") {
+			t.Fatalf("wrong answer %q accepted on a follow-up round: %s", a, res)
+		}
 	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeDeliver})
 	e.tick()
@@ -153,7 +177,7 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.steerLines(l.ID, 4, "more.txt", 15)
 	if q := e.sizeQuestion(l.ID, "16", SizeRevise); !strings.Contains(q.Question, "was allowed 10 added lines") ||
 		!strings.Contains(q.Question, "grew it by 6") || !strings.Contains(q.Question, "follow-up round") ||
-		!strings.Contains(q.Question, "rule of thumb") {
+		!strings.Contains(q.Question, sizeRule) {
 		t.Fatalf("question %q", q.Question)
 	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeRevise})
@@ -212,12 +236,12 @@ func TestSizeGateDefaultExcludes(t *testing.T) {
 				}
 			}
 			e.commitLines(r, "small.txt", 3)
-			if own {
-				e.sizeQuestion(id, "153", SizeSplit)
-				return
-			}
 			e.want(id, "done")
-			if !e.audited(id, "diff_size", "3 added lines in 1 files, limit 10: pass") {
+			want := "3 added lines in 1 files, limit 10: pass"
+			if own {
+				want = "153 added lines in 4 files, limit 10: over the limit"
+			}
+			if !e.audited(id, "diff_size", want) {
 				t.Fatal("pass not audited")
 			}
 		})
@@ -239,8 +263,9 @@ func TestSizeGateQuestionCountsBinaryFiles(t *testing.T) {
 		}
 	}
 	e.commitLines(r, "big.txt", 11)
-	if q := e.sizeQuestion(id, "11", SizeSplit); !strings.Contains(q.Question, "11 lines in 3 files (2 binary, whose lines with NUL bytes don't count)") {
-		t.Fatalf("question %q", q.Question)
+	e.want(id, "done")
+	if !e.audited(id, "diff_size", "11 added lines in 3 files (2 binary, whose lines with NUL bytes don't count)") {
+		t.Fatal("binary files not counted in the audit")
 	}
 }
 
@@ -613,5 +638,24 @@ func TestSizeGateFollowRoundAllowsLastDelivery(t *testing.T) {
 	e.want(l.ID, "following")
 	if !e.audited(l.ID, "diff_size", "12 added lines in 2 files, limit 10: pass, within the lane's allowance of 8 lines") {
 		t.Fatal("pass within the last delivery's size not audited")
+	}
+}
+
+// A follow-up round past its allowance whose worker named a seam goes back
+// to be split there, with no question.
+func TestSizeGateFollowRoundSplitsAtNamedSeam(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
+	e.send(CmdSteer, l.ID, Command{Text: "add more"})
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.commitSeam(r, "more.txt", 6, "the second helper")
+	e.want(l.ID, "running")
+	e.noQuestion(l.ID)
+	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, `named a seam: "the second helper". Split it there`) ||
+		!strings.Contains(p, "follow-up PR") {
+		t.Fatalf("worker not told to split at its seam:\n%s", p)
 	}
 }

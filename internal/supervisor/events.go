@@ -211,6 +211,7 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 				break
 			}
 			l.Summary = d.Note
+			l.SizeGate.Seam = d.Seam
 			l.ReviewCycle.Optional = nil
 			// A rewrite of the description needs a fresh review even when
 			// the commit has not changed.

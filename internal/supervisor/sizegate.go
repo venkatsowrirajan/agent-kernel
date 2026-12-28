@@ -33,8 +33,18 @@ func sizeOptions(l *store.Lane) []string {
 	return []string{SizeDeliver, SizeSplit}
 }
 
-// sizeRule is how the captain should weigh the diff-size question.
-const sizeRule = "The limit is a rule of thumb, not a cap: deliver a cohesive change anyway, and split only at a natural seam."
+// sizeRule is how the gate decides, and how whoever answers its question
+// should.
+const sizeRule = "Deliver anyway when the change is one coherent piece; split only at a real seam, and name it."
+
+// sizeSeam is the seam l's worker named for its change, unless the gate
+// already sent the lane back to split there.
+func sizeSeam(l *store.Lane) string {
+	if s := l.SizeGate.Seam; s != l.SizeGate.Split {
+		return s
+	}
+	return ""
+}
 
 // grewText says how much a PR of allowed added lines at its last delivery
 // grew to reach lines, or "" when the kernel didn't record its size.
@@ -56,6 +66,7 @@ type sizeResult struct {
 	Limit   int
 	Allowed int // the lane's allowance, when it let this head through
 	Over    bool
+	Auto    bool // over the limit, and the gate delivers it anyway: no seam was named
 	// Base is the branch the PR now merges into, when the gate measured
 	// against it rather than the lane's base.
 	Base string
@@ -146,22 +157,52 @@ func (sv *Supervisor) sizeOnPRBase(ctx context.Context, l *store.Lane, head stri
 // grows the PR past 1.5 times what was last delivered.
 func (sv *Supervisor) sizePass(tx *sql.Tx, l *store.Lane, runID, evID int64, head string, r sizeResult) error {
 	result := "pass"
-	if r.Allowed > 0 {
+	switch {
+	case r.Auto:
+		result = "over the limit, delivered anyway: no seam named, so it is one coherent piece"
+	case r.Allowed > 0:
 		result = fmt.Sprintf("pass, within the lane's allowance of %d lines (asks again past %d)", r.Allowed, sizeGrowth*r.Allowed/2)
 	}
 	if l.PRURL != "" {
 		l.SizeGate.Allowed = max(l.SizeGate.Allowed, r.Lines)
 	}
+	l.SizeGate.Split = ""
 	return sv.audit(tx, l, runID, evID, "diff_size", sizeAudit(head, r, result))
 }
 
-// sizePark parks l with the captain's question about head's size.
+// sizeSplitBack sends l back to its worker to split head's change at the
+// seam it named, with no question: a named seam is the split the rule asks for.
+func (sv *Supervisor) sizeSplitBack(ev *store.Event, l *store.Lane, head string, r sizeResult) (app.Step, app.Change, error) {
+	seam := sizeSeam(l)
+	feedback := fmt.Sprintf("The change adds %d lines in %s against %s, over the repo's diff limit of %d, and you "+
+		"named a seam: %q. Split it there: keep the first part on this branch and leave the rest for a follow-up. "+
+		"Say in your summary what is left.", r.Lines, filesText(r.DiffStat), r.baseText(), r.Limit, seam)
+	if l.PRURL != "" {
+		feedback = fmt.Sprintf("This round grows the PR to %d added lines in %s against %s, over the repo's diff "+
+			"limit of %d and past its allowance, and you named a seam: %q. Split it there: keep what this round "+
+			"needs on this branch and leave the rest for a follow-up PR. Leave the PR's earlier rounds as they are. "+
+			"Say in your summary what you took out.", r.Lines, filesText(r.DiffStat), r.baseText(), r.Limit, seam)
+	}
+	why := "diff over the size limit at the worker's seam: " + r.String()
+	return app.Step{Kind: app.BackToWorker, Reason: why, Feedback: feedback, NoRejectLimit: true},
+		func(tx *sql.Tx) error {
+			l.SizeGate.Split = seam
+			return sv.audit(tx, l, ev.RunID, ev.ID, "diff_size", sizeAudit(head, r, fmt.Sprintf("sent back to split at the seam %q", seam)))
+		}, nil
+}
+
+// sizePark settles a head over the limit that sizeGate didn't let through:
+// it sends it back to split at the worker's seam, or else parks l with the
+// captain's question about its size.
 func (sv *Supervisor) sizePark(ev *store.Event, l *store.Lane, head string, r sizeResult) (app.Step, app.Change, error) {
+	if sizeSeam(l) != "" {
+		return sv.sizeSplitBack(ev, l, head, r)
+	}
 	why := "diff over the size limit: " + r.String()
 	opts := sizeOptions(l)
-	ask := sizeRule + " Deliver it anyway, or send it back to the worker to split?"
+	ask := sizeRule + " No seam was named. Deliver it anyway, or send it back to the worker to split?"
 	if opts[1] == SizeRevise {
-		ask = "This is a follow-up round on an open PR. " + sizeRule +
+		ask = "This is a follow-up round on an open PR, and the worker named no seam. " + sizeRule +
 			" Deliver it anyway, or send it back to the worker to trim what this round added?"
 	}
 	if a := l.SizeGate.Allowed; a > 0 {
