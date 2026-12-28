@@ -1,6 +1,6 @@
 # Sandboxing workers, checks and the reviewer
 
-This is a design, not a feature. Nothing here is built yet, and the README's [Safety](../README.md#safety) section still holds: workers run as you with every credential you have. Part of #10.
+This is a design, not a feature. Nothing here is built yet, and [Safety](safety.md) still holds: workers run as you with every credential you have. Part of #10.
 
 Experiment IDs like N1, L6 and R3 refer to [sandbox experiments](sandbox-experiments.md), which has the commands and results.
 
@@ -208,7 +208,7 @@ How the box handles the metadata:
 
 ## The ak.db broker
 
-`ak mcp`, `ak hook` and `ak worker` run inside the worker's process tree, and they used to open `ak.db` themselves, guarded only by `AK_TOKEN`. In a box that hides `$AK_HOME` they couldn't work. Even without a box, any worker could open `ak.db` and write any lane's rows (README [Safety](../README.md#safety)).
+`ak mcp`, `ak hook` and `ak worker` run inside the worker's process tree, and they used to open `ak.db` themselves, guarded only by `AK_TOKEN`. In a box that hides `$AK_HOME` they couldn't work. Even without a box, any worker could open `ak.db` and write any lane's rows ([Safety](safety.md)).
 
 Now the supervisor serves each run on a Unix socket, `ak.sock` in the run dir (`worker.Listen`, `internal/worker/broker.go:31`), and those three commands are thin relays (`Relay`, `internal/worker/relay.go:102`). Each call sends the token and one request and gets one answer. A socket answers only its own run's token, and the supervisor does the writes with the same code the commands ran before. The supervisor starts the socket when it launches a run. Each tick first keeps one for every run that hasn't ended and closes the rest, so a restarted supervisor serves the runs it inherited even if a later step of the tick keeps failing (`syncBrokers`, `internal/supervisor/broker.go:32`). `ak mcp` gets `AK_RUN_DIR` in place of `AK_HOME`, and the supervisor writes `hook-errors.log`, so the run dir can be read-only. A socket path too long for a socket address goes through a symlink to the run dir in a short temp dir.
 
