@@ -1,4 +1,4 @@
-// The Captain tab's message box.
+// The message box behind the page header's Message captain button.
 //
 // Send posts the text to /captain/message with the action secret, as every
 // action does. The server saves it, and the stream then refreshes the page

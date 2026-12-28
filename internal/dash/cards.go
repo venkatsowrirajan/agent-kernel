@@ -15,12 +15,11 @@ import (
 )
 
 // Group is one of the Decisions page's three groups of cards. Tone and
-// Icon colour and mark its heading and its pill, and Pill is what the pill
-// says after the count.
+// Icon colour and mark its heading.
 type Group struct {
-	ID, Name, Tone, Icon, Pill string
-	Blocking                   bool
-	Stacks                     []Stack
+	ID, Name, Tone, Icon string
+	Blocking             bool
+	Stacks               []Stack
 }
 
 // Card is a Decision with what its card shows of the lane and event.
@@ -71,10 +70,17 @@ func (s Stack) Merging() bool {
 	return slices.ContainsFunc(s.Cards, func(c Card) bool { return c.Kind == supervisor.AttnMergeReady })
 }
 
-var groupNames = []struct{ id, name, tone, icon, pill string }{
-	{GroupBlocking, "Needs you now", "red", "alert", "need you now"},
-	{GroupReady, "Ready for you", "green", "pr", "ready for you"},
-	{GroupHousekeeping, "Tidy-up", "grey", "inbox", "to tidy up"},
+// Held is the Needs you group as away mode names it: what waits for you
+// to come back.
+func (g Group) Held() Group {
+	g.Name = "Held for you"
+	return g
+}
+
+var groupNames = []struct{ id, name, tone, icon string }{
+	{GroupBlocking, "Needs you", "red", "alert"},
+	{GroupReady, "Ready for you", "green", "pr"},
+	{GroupHousekeeping, "Tidy-up", "grey", "inbox"},
 }
 
 // servingID is a review, PR review or judge lane's id: its lane's id and a
@@ -133,7 +139,7 @@ func (s *Snapshot) Groups() []Group {
 	var out []Group
 	n := 0
 	for _, g := range groupNames {
-		grp := Group{ID: g.id, Name: g.name, Tone: g.tone, Icon: g.icon, Pill: g.pill, Blocking: g.id == GroupBlocking}
+		grp := Group{ID: g.id, Name: g.name, Tone: g.tone, Icon: g.icon, Blocking: g.id == GroupBlocking}
 		for _, st := range stacks {
 			if st.Cards[0].Group != g.id {
 				continue
@@ -150,9 +156,10 @@ func (s *Snapshot) Groups() []Group {
 		if len(grp.Stacks) == 0 {
 			continue
 		}
-		// The only card holding a lane up starts open. On a lane's stack
-		// that opens its most urgent row too.
-		if grp.Blocking && len(grp.Stacks) == 1 {
+		// The first card holding a lane up starts open, so the page leads
+		// with its question. On a lane's stack that opens its most urgent
+		// row too.
+		if grp.Blocking {
 			grp.Stacks[0].Cards[0].StartOpen = true
 		}
 		out = append(out, grp)

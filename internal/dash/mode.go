@@ -55,7 +55,7 @@ func readMode(q store.Q, now int64) (modeRead, error) {
 	return modeRead{P: p, Handled: h}, nil
 }
 
-// ModeView is the Captain tab's mode control and, while away, its away box.
+// ModeView is the page header's mode control and, while away, its away box.
 type ModeView struct {
 	Mode    string // store.Present, store.Away or store.Quiet
 	Since   int64  // when the mode was set; for away, when it started
@@ -67,7 +67,7 @@ type ModeView struct {
 	now     int64
 }
 
-// Mode is the Captain tab's mode, nil before the first read.
+// Mode is the header's mode control, nil before the first read.
 func (v View) Mode() *ModeView {
 	if v.Snap == nil {
 		return nil
@@ -152,7 +152,7 @@ func (s *Server) modeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.pages["captain"].ExecuteTemplate(w, "back", backView(b)); err != nil {
+	if err := s.pages["decisions"].ExecuteTemplate(w, "back", backView(b)); err != nil {
 		fmt.Fprint(w, "\n<p>ak dash couldn't render the brief. Run catch_up in chat for it.</p>")
 	}
 }

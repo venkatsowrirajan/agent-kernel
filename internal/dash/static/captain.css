@@ -1,83 +1,63 @@
-/* ak dash: the Captain tab, as the approved mock draws it. Key things are
-   loud: the open question, the recommended choice and each card's one
-   primary button, on a plain surface card. Supporting things are muted:
-   12 to 13 px in the muted ink, or folded behind Details. It builds on
-   decisions.css, which this page loads first. */
+/* ak dash: what the Captain tab brought to Decisions. The page header's
+   mode, Message captain and New task; the worker's one-line ask and the
+   Captain-style answer form inside a card; and the Running now and Sent
+   from here folds. Key things are loud: the ask, the recommended choice
+   and each card's one primary button. It builds on decisions.css, which
+   the page loads first. */
 main.cap { max-width: 760px; }
-.caphead { align-items: baseline; }
-.caphead h1 { margin: 0; }
-.caphead .meta { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 
-main.cap h2.eyebrow, .recent > summary {
-  margin: 0; padding: 0;
-  font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+/* The page header: the title, then the mode and two buttons, each of
+   which opens a sheet under the header. */
+.pagehead { position: relative; align-items: center; }
+.pagehead h1 { margin: 0; }
+.capbar { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.capbar .mode { margin-left: 0; }
+.capbar :is(.pop, .newtask) > summary {
+  list-style: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 0 14px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line);
 }
-main.cap h2.eyebrow.red { color: var(--red-ink); }
-.queue + .queue, .top2 + .queue { margin-top: 32px; }
-
-/* New task: a square tile beside Needs you on a wide screen, a full-width
-   bar above it on a phone. Open, it spans the row and shows the form. */
-.top2 { display: grid; gap: 20px; }
-@media (min-width: 861px) { .top2:has(.newtask) { grid-template-columns: 160px minmax(0, 1fr); align-items: start; } }
-.newtask > summary { list-style: none; cursor: pointer; display: grid; place-items: center; align-content: center; gap: 10px;
-  aspect-ratio: 1; border-radius: 18px; background: var(--violet-bg); color: var(--violet-ink); font-size: 18px; }
-.newtask > summary::-webkit-details-marker { display: none; }
-.newtask .plus { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); }
-.newtask .plus .i { width: 28px; height: 28px; stroke-width: 2.5; }
-.newtask[open], .newtask[open] + .queue { grid-column: 1 / -1; }
-.newtask[open] > summary { aspect-ratio: auto; grid-auto-flow: column; justify-content: start; padding: 12px 18px; border-radius: 18px 18px 0 0; }
-.newtask .form { background: var(--surface); border-radius: 0 0 18px 18px; padding: 18px; }
-.newtask .form label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.capbar :is(.pop, .newtask) > summary::-webkit-details-marker { display: none; }
+.capbar :is(.pop, .newtask)[open] > summary { background: var(--violet-bg); color: var(--violet-ink); border-color: transparent; }
+.newtask .plus { display: inline-grid; place-items: center; }
+.newtask .plus .i { width: 16px; height: 16px; stroke-width: 2.5; }
+.capbar .sheet {
+  position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); width: min(560px, 100%);
+  max-height: 70vh; overflow: auto;
+  display: grid; gap: 12px; padding: 18px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 12px 32px rgb(20 10 60 / 0.18);
+}
+.capbar .sheet .meta { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.newtask .sheet label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .newtask .two { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
 .newtask select, .newtask textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
   border-radius: 10px; min-height: 44px; padding: 8px 10px; width: 100%; }
 .newtask textarea { min-height: 96px; resize: vertical; }
-@media (max-width: 860px) {
-  .newtask > summary { aspect-ratio: auto; grid-auto-flow: column; justify-content: start; padding: 14px 18px; min-height: 72px; }
-  .newtask .plus { width: 44px; height: 44px; }
-}
 @media (max-width: 400px) { .newtask .two { grid-template-columns: 1fr; } }
-.deckhead { display: flex; align-items: baseline; gap: 12px; margin: 0 0 10px; }
-.pos { font-size: 13px; color: var(--muted); }
-.pos b { color: var(--ink); }
-.empty-deck { background: var(--surface); border-radius: 18px; padding: 24px; text-align: center; color: var(--muted); }
-.elsewhere { margin-top: 8px; }
 
-/* The card in focus: no border, more padding, a red edge when it blocks. */
-.stack { position: relative; }
-.stack::after { content: ""; display: block; height: 10px; margin: -4px 14px 0; border-radius: 0 0 16px 16px; background: var(--surface); opacity: .55; }
-.key { display: grid; gap: 0; background: var(--surface); border-radius: 18px; padding: 20px; min-width: 0; }
-.key.red { box-shadow: inset 4px 0 0 var(--red-ink); }
-.key.green { box-shadow: inset 4px 0 0 var(--green-ink); }
-.key .kind { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 6px; }
-.key .kind .chip-s { margin: 0; }
-.key .kind .ago { font-size: 13px; color: var(--muted); margin-left: auto; }
-.key .ct { font-size: 18px; font-weight: 700; margin: 0 0 2px; overflow-wrap: anywhere; }
-.key .ctx { font-size: 14px; color: var(--muted); margin: 0 0 14px; overflow-wrap: anywhere; }
-.key > .lead { margin-bottom: 6px; }
-.key > blockquote.untrusted { margin-bottom: 14px; }
-.key .facts { display: grid; gap: 4px; margin: 0 0 14px; font-size: 15px; }
-
-/* The worker's question, set large and in quote marks, still quoted. */
+/* The worker's ask: one line, set large, still quoted and labelled. */
 main.cap blockquote.ask {
   padding: 10px 14px; border-left-color: var(--violet-ink);
-  font-size: 19px; line-height: 1.45; font-weight: 600; color: var(--ink);
+  font-size: 20px; line-height: 1.4; font-weight: 600; color: var(--ink);
 }
-main.cap blockquote.ask::before { font-size: 12px; line-height: 1.5; }
-.ask .wopts { font-size: 16px; font-weight: 400; }
+main.cap blockquote.ask::before { font-size: 13px; line-height: 1.5; }
 
 /* Choices: big rows, the recommended one on a violet tint with who picked it. */
 .cap .acts { margin-top: 0; gap: 12px; }
 .cap .choices { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.cap .choices .pick { min-height: 48px; padding: 8px 14px; border-radius: 12px; font-size: 16px; gap: 12px; }
+.cap .choices .pick { min-height: 48px; padding: 8px 14px; border-radius: 12px; font-size: 16px; gap: 12px; border: 1px solid var(--line); }
 .cap .choices .pick input { width: 20px; height: 20px; flex: none; }
 .cap .choices .pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cap .choices legend:not(.sr) { padding: 0; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
-.cap .choices .pick:has(input:checked) { background: var(--hover); color: var(--ink); }
+.cap .choices .pick:has(input:checked) { background: var(--hover); color: var(--ink); border-color: var(--accent); }
 .cap .choices .pick.rec, .cap .choices .pick.rec:has(input:checked) { background: var(--violet-bg); }
-.cap .choices .pick em { flex: none; font-style: normal; font-size: 12px; color: var(--muted); }
+.cap .choices .pick em { flex: none; font-style: normal; font-size: 13px; color: var(--muted); }
 .cap .choices .pick.rec em { color: var(--violet-ink); font-weight: 600; }
 .cap .choices .say { margin-top: 4px; }
+.cap .choices textarea { font-size: 16px; }
 /* The text box shows while nothing is picked, or once "Write your own" is:
    with no choice checked, typed text is what the card sends. */
 .cap .choices:has(input:checked):not(:has(.own input:checked)) .say { display: none; }
@@ -90,23 +70,16 @@ button.quiet {
 }
 button.quiet:hover { color: var(--ink); background: none; }
 button.quiet:disabled { color: var(--line); cursor: not-allowed; }
-.key .after { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; margin-top: 4px; }
 
-.upnext { font-size: 13px; color: var(--muted); margin: 10px 2px 0; }
-.upnext:empty { display: none; }
-.tray { margin-top: 8px; font-size: 14px; }
-.tray > summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
-.tray li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); }
-.tray li .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Running now, Tidy-up and Sent from here: a heading that folds its list. */
+main.cap > .fold { margin-top: 30px; }
+main.cap > .fold > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+main.cap > .fold > summary::-webkit-details-marker { display: none; }
+main.cap > .fold > summary h2 { margin: 0; }
+main.cap > .fold > summary::after { content: "›"; content: "›" / ""; margin-left: 8px; font-size: 18px; color: var(--muted); }
+main.cap > .fold[open] > summary::after { transform: rotate(90deg); }
 
-main.cap section.inflight { margin-top: 32px; }
-
-/* Recent from here: plain rows, folded. */
-.recent { margin-top: 24px; }
-.recent > summary { cursor: pointer; list-style: none; min-height: 44px; display: flex; align-items: center; }
-.recent > summary::-webkit-details-marker { display: none; }
-.recent > summary::after { content: "▸"; margin-left: 8px; }
-.recent[open] > summary::after { content: "▾"; }
+/* Sent from here: plain rows. */
 .recent .rows > li { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
 .recent .rows > li:first-child { border-top: 0; }
 .recent .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
@@ -115,18 +88,19 @@ main.cap section.inflight { margin-top: 32px; }
 .recent .refused .m, .recent .ignored .m, .recent .failed .m { color: var(--amber-ink); }
 
 @media (max-width: 640px) {
-  .key { padding: 16px; }
-  .key .ctx a, .elsewhere a { display: inline-flex; align-items: center; min-height: 44px; }
-  .key .kind .ago { margin-left: 0; width: 100%; }
+  .capbar { margin-left: 0; width: 100%; }
+  .capbar :is(.pop, .newtask) > summary { min-height: 44px; }
+  .capbar .sheet { left: 0; width: auto; }
+  main.cap blockquote.ask { font-size: 18px; }
 }
 
 /* The message box: a text box to the terminal captain, then each message
    with the captain's reply, quoted. */
-main.cap section.capmsg { margin-top: 32px; }
+.capmsg h2 { margin: 0 0 8px; font-size: 15px; }
 .msgform { display: grid; gap: 8px; }
 .msgform textarea {
   width: 100%; min-height: 72px; padding: 10px 12px; resize: vertical;
-  font: inherit; font-size: 15px; color: var(--ink); background: var(--surface);
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--bg);
   border: 1px solid var(--mark); border-radius: 12px;
 }
 .msgform .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }

@@ -147,8 +147,8 @@ func TestWorkspaceDecisions(t *testing.T) {
 	if !strings.Contains(mai, `<a class="chip" href="/?workspace=mai" aria-current="true">mai</a>`) {
 		t.Error("the filter doesn't mark mai")
 	}
-	if n := strings.Count(mai, `<span class="ws">mai</span>`); n != 2 {
-		t.Errorf("%d mai pills on mai's cards, want 2 (its question and its failed lane)", n)
+	if n := strings.Count(mai, `<span class="ws">mai</span>`); n != 3 {
+		t.Errorf("%d mai pills on mai's cards, want 3 (its question, its failed lane and its live lane in Running now)", n)
 	}
 	if strings.Contains(mai, `<span class="ws">oss</span>`) {
 		t.Error("mai's page names oss")

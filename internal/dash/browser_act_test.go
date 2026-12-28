@@ -17,6 +17,8 @@ function form(lane) { return document.querySelector('form.acts[data-lane="' + la
 function btn(lane, kind) { return form(lane).querySelector('button[data-kind="' + kind + '"]'); }
 function msg(lane) { return form(lane).querySelector(".actmsg").textContent.trim(); }
 function typeIn(el, text) { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }
+// reveal opens a lane's card and every fold around it, such as Tidy-up.
+function reveal(lane) { for (var d = form(lane).closest("details"); d; d = d.parentElement.closest("details")) d.open = true; }
 `
 
 // actVisit serves a real ak.db with lane l1 parked on a worker question and
@@ -179,7 +181,7 @@ ta.setSelectionRange(4, 8, "backward");
 var sw = swapped(); await step("bump"); await sw;
 var a = document.activeElement, focus = { same: a !== ta, field: a === form("l1").querySelector("textarea"),
   start: a.selectionStart, end: a.selectionEnd, dir: a.selectionDirection, val: a.value };
-form("l2").closest("details").open = true;
+reveal("l2");
 form("l2").querySelector('button[data-ask="discard"]').click();
 var c = form("l2").querySelector(".confirm input");
 typeIn(c, "l");
@@ -205,7 +207,7 @@ func laneActsDiscard(t *testing.T) {
 	r, res := actVisit(t, true, visit{drive: `
 await until(function () { return !btn("l2", "retry").disabled; }, 5000);
 var c = form("l2").querySelector(".confirm"), hidden = !c.checkVisibility();
-form("l2").closest("details").open = true;
+reveal("l2");
 form("l2").querySelector('button[data-ask="discard"]').click();
 var shown = c.checkVisibility(), says = c.querySelector("p").textContent;
 btn("l2", "discard").click();
@@ -242,12 +244,13 @@ done({ off: btn("l2", "retry").disabled && btn("l1", "answer").disabled,
 	}
 }
 
-// A leader that doesn't check the guards keeps every button off, with the
-// dark banner, though the stream is live.
+// A leader that doesn't check the guards keeps every lane button off, with
+// the dark banner, though the stream is live. Later, which sends nothing,
+// stays on.
 func laneActsOldLeader(t *testing.T) {
 	_, res := actVisit(t, false, visit{drive: `
 await until(function () { return document.getElementById("dot").classList.contains("pulse"); }, 5000);
-done({ off: Array.from(document.querySelectorAll("form.acts button")).every(function (b) { return b.disabled; }),
+done({ off: Array.from(document.querySelectorAll("form.acts button:not([data-later])")).every(function (b) { return b.disabled; }),
   banner: document.getElementById("guards").checkVisibility() });
 `})
 	if res["off"] != true || res["banner"] != true {

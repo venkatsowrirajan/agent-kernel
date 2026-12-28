@@ -136,13 +136,14 @@ func TestDecisionsPage(t *testing.T) {
 	r, _ := demoRig(t, true)
 	body := r.page("/")
 
-	// The three groups, in order, each with its cards.
+	// The three groups, with Running now before Tidy-up and Sent from here
+	// last, in order, each with its cards.
 	groups := regexp.MustCompile(`<h2 id="g-(\w+)">`).FindAllStringSubmatch(body, -1)
 	var order []string
 	for _, g := range groups {
 		order = append(order, g[1])
 	}
-	if strings.Join(order, " ") != "blocking ready housekeeping" {
+	if strings.Join(order, " ") != "blocking ready running housekeeping sent" {
 		t.Fatalf("groups %v", order)
 	}
 	section := func(id string) string {
@@ -180,12 +181,11 @@ func TestDecisionsPage(t *testing.T) {
 	if n := strings.Count(body, `<article class="card red"`); n != 2 {
 		t.Errorf("%d red cards, want 2", n)
 	}
-	// Each group's section and pill take its tone, and red only for blocking.
+	// Each group's section takes its tone, and red only for blocking.
+	// Tidy-up starts folded.
 	for _, want := range []string{`<section class="red" aria-labelledby="g-blocking">`,
-		`<section class="green" aria-labelledby="g-ready">`, `<section class="grey" aria-labelledby="g-housekeeping">`,
-		`<a class="pill red" href="#g-blocking"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><b>2</b> need you now</a>`,
-		`<b>3</b> ready for you</a>`, `<b>2</b> to tidy up</a>`,
-		`Needs you now <span class="count">2<span class="sr"> cards</span>`, `Ready for you <span class="count calm">3`,
+		`<section class="green" aria-labelledby="g-ready">`, `<details class="fold" id="fold-housekeeping"><summary><h2 id="g-housekeeping">`,
+		`Needs you <span class="count">2<span class="sr"> cards</span>`, `Ready for you <span class="count calm">3`,
 		`Tidy-up <span class="count calm">2`,
 		`<p class="hello">Two cards hold a lane up. Clear those and the rest can wait.</p>`} {
 		if !strings.Contains(body, want) {
@@ -201,19 +201,19 @@ func TestDecisionsPage(t *testing.T) {
 		}
 	}
 	esc := "&lt;script&gt;alert(1)&lt;/script&gt;"
-	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted( prose)?" data-who="[^"]+">.*?</blockquote>`)
+	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted[^"]*" data-who="[^"]+">.*?</blockquote>`)
 	outside := workerOpts.ReplaceAllString(quotes.ReplaceAllString(body, ""), "")
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
 	}
-	if !workerOpts.MatchString(body) || !strings.Contains(body, `<ol class="wopts nojs">`) {
+	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose nojs" data-who="The worker's options"><ol class="wopts">`) {
 		t.Error("the worker's options aren't the form's labels, or their numbered list shows with scripts on")
 	}
-	if !strings.Contains(body, `data-who="worker's question and options"`) {
+	if !strings.Contains(body, `<blockquote class="untrusted ask" data-who="The worker asks">`) {
 		t.Error("the worker question isn't labelled")
 	}
 	// The worker's pick shows, never pre-selected.
-	if !strings.Contains(body, "worker's pick: 1, not pre-selected") || strings.Contains(body, " checked") {
+	if !strings.Contains(body, "<em>worker&#39;s pick</em>") || strings.Contains(body, " checked") {
 		t.Error("worker's pick")
 	}
 
@@ -255,9 +255,10 @@ func TestDecisionsPage(t *testing.T) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	// The only blocking card starts open only when it's alone; here there are two.
-	if strings.Contains(body, "<details open>") {
-		t.Error("a card starts open with two blocking cards")
+	// Only the first blocking card starts open.
+	if n := strings.Count(body, "<details open>"); n != 1 || !strings.Contains(body, `aria-labelledby="t-1">
+<details open>`) {
+		t.Errorf("%d cards start open, want only the first blocking one", n)
 	}
 	// The v2 facts table's Decisions rows and every fact the v1 page showed:
 	// the read-only line, Expand and Collapse all (hidden until the script
@@ -267,7 +268,7 @@ func TestDecisionsPage(t *testing.T) {
 	for _, want := range []string{
 		`<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>`,
 		// This server has no Send, so the lane buttons are off and say why.
-		`<main id="main" data-live class="deck" data-act="off">`,
+		`<main id="main" data-live class="deck cap" data-act="off">`,
 		`<p class="small acts-off">Lane buttons are off. This ak dash can&#39;t act on lanes.</p>`,
 		`<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>`,
 		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,
@@ -279,7 +280,7 @@ func TestDecisionsPage(t *testing.T) {
 		`<span class="chip-s">Stuck on you</span>Dead event · blocked`,
 		// The following lane's review card and dead reply stack into one card
 		// that shows the lane once, the dead reply a grey row of it.
-		`<article class="card stack amber" id="lane:l2bfefd" aria-labelledby="t-3">`,
+		`<article class="card stack amber" id="lane:l2bfefd" data-version="4" aria-labelledby="t-3">`,
 		`<span class="t" id="t-3">Fix the flaky upload test</span>
 <span class="s"><span class="chip-s">PR read failing</span>2 items: Ready for review, Dead event</span></summary>`,
 		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
@@ -290,12 +291,11 @@ func TestDecisionsPage(t *testing.T) {
 		`<dt>Lane</dt><dd>from <a href="/lanes#lec22aa" class="id">lec22aa</a></dd>`,
 		`<article class="card purple" id="memory:`, `<span class="chip-s">New note</span>Memory note from a worker · <span`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
-		// Each option's risk, and its confidence when known, in words.
-		`<b>Retry.</b>
-   <span class="why">Risk: Medium. Starts another full run.</span>`,
+		// Each option's risk, and its confidence when known, in words: in
+		// the fold for a card with the Captain-style form.
+		`<dt>Retry.</dt><dd>Risk: Medium. Starts another full run.</dd>`,
 		`<span class="why">Risk: High. Merging on the forge lands the change.</span><span class="why">Confidence: Medium. The PR is green,`,
-		// A worker question's options share one read, said once.
-		`<p class="small">The kernel's read, the same for every option · <span class="rec">worker's pick: 1, not pre-selected</span></p>`,
+		// A worker question's options share one read, said once in the fold.
 		`<dl class="kv"><dt>Risk</dt><dd>Medium. The answer steers the worker&#39;s next run.</dd><dt>Confidence</dt><dd>Unknown. No evidence about this choice.</dd></dl>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -303,10 +303,11 @@ func TestDecisionsPage(t *testing.T) {
 		}
 	}
 	// Every lane button ships off, and each action form hidden, until the
-	// page's script turns them on: only Expand all and Collapse all aren't.
+	// page's script turns them on: only Expand all, Collapse all and Later,
+	// which send nothing, aren't.
 	off := regexp.MustCompile(`<button[^>]* disabled>`).FindAllString(body, -1)
-	if n := strings.Count(body, "<button"); n-len(off) != 2 {
-		t.Errorf("%d buttons and %d of them off, want only Expand all and Collapse all on", n, len(off))
+	if n, later := strings.Count(body, "<button"), strings.Count(body, "data-later>Later"); later == 0 || n-len(off) != 2+later {
+		t.Errorf("%d buttons, %d of them off and %d Later, want only Expand all, Collapse all and Later on", n, len(off), later)
 	}
 	forms := regexp.MustCompile(`<form class="acts"[^>]*>`).FindAllString(body, -1)
 	if len(forms) == 0 {
@@ -452,16 +453,18 @@ func TestDecisionsEmpty(t *testing.T) {
 	r := newRig(t)
 	r.srv.live.snap = &Snapshot{Now: now}
 	body := r.page("/")
-	if !strings.Contains(body, "<p><b>All clear!</b> Nothing needs you right now.</p>") || strings.Contains(body, "<section") ||
-		strings.Contains(body, `class="count`) || strings.Contains(body, `class="pills"`) || strings.Contains(body, `class="acts"`) {
+	if !strings.Contains(body, "<p><b>All clear!</b> Nothing needs you right now.</p>") || strings.Contains(body, `aria-labelledby="g-`) ||
+		strings.Contains(body, `<span class="count">`) || strings.Contains(body, `class="acts"`) {
 		t.Errorf("empty page:\n%s", body)
 	}
 }
 
-// One blocking card starts open, since it's the only thing holding a lane up.
+// The first blocking card starts open, so the page leads with its
+// question, and only that one.
 func TestOnlyBlockingCardStartsOpen(t *testing.T) {
 	f := newFixture(t)
 	asker(t, f.s, "one")
+	asker(t, f.s, "two")
 	r := newRig(t)
 	snap, err := Collect(context.Background(), f.reader(), now, stale)
 	if err != nil {
@@ -469,7 +472,7 @@ func TestOnlyBlockingCardStartsOpen(t *testing.T) {
 	}
 	r.srv.live.snap = snap
 	if body := r.page("/"); strings.Count(body, "<details open>") != 1 {
-		t.Errorf("the only blocking card doesn't start open:\n%s", body)
+		t.Errorf("not just the first blocking card starts open:\n%s", body)
 	}
 }
 
@@ -557,15 +560,15 @@ func TestCardToneChipIcon(t *testing.T) {
 	}
 }
 
-// The groups' headings, tones and pills, and the hello line over them.
+// The groups' headings and tones, and the hello line over them.
 func TestGroupsAndHello(t *testing.T) {
 	s := &Snapshot{Decisions: []Decision{{Key: "a:1", Group: GroupBlocking}, {Key: "a:2", Group: GroupBlocking},
 		{Key: "b:1", Group: GroupReady}, {Key: "c:1", Group: GroupHousekeeping}}}
 	var got []string
 	for _, g := range s.Groups() {
-		got = append(got, fmt.Sprintf("%s %s %s %d %s", g.Name, g.Tone, g.Icon, len(g.Stacks), g.Pill))
+		got = append(got, fmt.Sprintf("%s %s %s %d", g.Name, g.Tone, g.Icon, len(g.Stacks)))
 	}
-	if want := "[Needs you now red alert 2 need you now Ready for you green pr 1 ready for you Tidy-up grey inbox 1 to tidy up]"; fmt.Sprint(got) != want {
+	if want := "[Needs you red alert 2 Ready for you green pr 1 Tidy-up grey inbox 1]"; fmt.Sprint(got) != want {
 		t.Errorf("groups %v, want %s", got, want)
 	}
 	for _, tc := range []struct {
@@ -661,7 +664,7 @@ func TestLoneBlockingStackStartsOpen(t *testing.T) {
 	r := newRig(t)
 	r.srv.live.snap = s
 	body := r.page("/")
-	for _, want := range []string{`<article class="card stack red" id="lane:a" aria-labelledby="t-1">
+	for _, want := range []string{`<article class="card stack red" id="lane:a" data-version="0" aria-labelledby="t-1">
 <details open>`, `<details class="item red" id="question:1" open>`, `<details class="item red" id="blocked:a:2">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -757,16 +760,17 @@ func closeAt(s, name string) int {
 
 // Every tab carries the v2 shell: the brand, the live dot whose panel holds
 // the stream, the tick, the lanes moving and the unsandboxed line, the tabs,
-// the footer with the host warning, and the captain rail, a link to the
-// Captain tab. The unsandboxed line sits in the panel, and on Admin in its
-// Supervisor card too. No footer repeats the boundary line.
+// and the footer with the host warning. The Captain rail is gone, since
+// Decisions holds what the Captain tab did. The unsandboxed line sits in
+// the panel, and on Admin in its Supervisor card too. No footer repeats
+// the boundary line.
 func TestShellOnEveryTab(t *testing.T) {
 	r := pageRig(t, snapOf(boardCases()))
 	r.leader.Store(true)
 	r.srv.Poll()
 	for _, tab := range pages {
 		body := r.page(tab.Path)
-		for _, want := range []string{`<body class="has-rail"`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
+		for _, want := range []string{`<body data-gen=`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
 			`<header class="top">`, `<span class="logo" aria-hidden="true">ak</span>agent-kernel</span>`,
 			`<details class="live"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
 			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
@@ -774,7 +778,6 @@ func TestShellOnEveryTab(t *testing.T) {
 			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul></details>",
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
 			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n</footer>",
-			`<a class="captain" href="/captain"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain</span></a>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", tab.Path, want)
@@ -791,19 +794,14 @@ func TestShellOnEveryTab(t *testing.T) {
 		if strings.Contains(body, "never merges") {
 			t.Errorf("%s still has the boundary line", tab.Path)
 		}
-		// The rail is one link: no other control inside it.
-		rail := body[strings.Index(body, `<a class="captain"`)+2:]
-		rail = rail[:strings.Index(rail, "</a>")]
-		for _, tag := range []string{"<a ", "<button", "<input", "<details"} {
-			if strings.Contains(rail, tag) {
-				t.Errorf("%s: the captain rail holds %s", tab.Path, tag)
-			}
+		if strings.Contains(body, `class="captain"`) || strings.Contains(body, "has-rail") || strings.Contains(body, `href="/captain"`) {
+			t.Errorf("%s still has the Captain rail or tab", tab.Path)
 		}
 	}
 	for _, p := range []string{"/login?t=x", "/nope-with-no-cookie"} {
 		w := r.do(req{method: "GET", path: p, cookie: "-"})
 		if body := w.Body.String(); !strings.Contains(body, "<footer>") || strings.Contains(body, `class="captain"`) {
-			t.Errorf("GET %s: the footer without the rail:\n%s", p, body)
+			t.Errorf("GET %s: the footer, and no rail:\n%s", p, body)
 		}
 	}
 }
@@ -901,7 +899,7 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 	if strings.Contains(body, "worker's pick") {
 		t.Error("a judge's pick reads as the worker's")
 	}
-	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted( prose)?" data-who="[^"]+">.*?</blockquote>`)
+	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted[^"]*" data-who="[^"]+">.*?</blockquote>`)
 	if outside := quotes.ReplaceAllString(body, ""); strings.Contains(outside, "&lt;script") {
 		t.Errorf("hostile text outside a quote:\n%s", outside)
 	}

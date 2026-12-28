@@ -1,4 +1,4 @@
-// The Captain tab's mode control.
+// The page header's mode control, on Decisions.
 //
 // Present, Away and Quiet set the mode through POST /mode, the same
 // captain.Service.SetMode that set_mode and ak mode call. Away, and

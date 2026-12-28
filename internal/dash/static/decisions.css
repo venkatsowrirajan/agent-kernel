@@ -131,24 +131,24 @@ main.deck blockquote.prose { white-space: normal; }
 .prose .ql li.dot { position: relative; padding-left: 14px; }
 .prose .ql li.dot::before { content: "•"; content: "•" / ""; position: absolute; left: 2px; color: var(--muted); }
 .prose code { overflow-wrap: anywhere; }
-:is(.card, .key) .prose .more > summary {
+.card .prose .more > summary {
   display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0;
   font-size: 13px; color: var(--muted);
 }
-:is(.card, .key) .prose .more > summary::after { position: static; font-size: 16px; line-height: 1; }
-:is(.card, .key) .prose .more > summary b { font-weight: 600; color: var(--ink); }
+.card .prose .more > summary::after { position: static; font-size: 16px; line-height: 1; }
+.card .prose .more > summary b { font-weight: 600; color: var(--ink); }
 /* What's behind this: a card's facts, folded at its end. */
 .why { border-top: 1px solid var(--line); }
 .why[open] { padding-bottom: 6px; }
 .why > * + * { margin-top: 8px; }
-:is(.card, .key) .why > summary {
+.card .why > summary {
   display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0;
   list-style: none; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--muted);
 }
-:is(.card, .key) .why > summary::-webkit-details-marker { display: none; }
-:is(.card, .key) .why > summary::after { content: "›"; content: "›" / ""; position: static; font-size: 16px; line-height: 1; }
-:is(.card, .key) .why[open] > summary { color: var(--ink); }
-:is(.card, .key) .why[open] > summary::after { transform: rotate(90deg); }
+.card .why > summary::-webkit-details-marker { display: none; }
+.card .why > summary::after { content: "›"; content: "›" / ""; position: static; font-size: 16px; line-height: 1; }
+.card .why[open] > summary { color: var(--ink); }
+.card .why[open] > summary::after { transform: rotate(90deg); }
 /* A worker's options, numbered inside its quote, never pre-selected. */
 .wopts { display: grid; gap: 4px; margin-top: 6px; white-space: normal; }
 .wopts b { color: var(--muted); margin-right: 4px; }

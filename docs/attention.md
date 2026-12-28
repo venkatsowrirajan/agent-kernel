@@ -10,7 +10,7 @@ A result about an open lane ends with a `next:` line saying what you can do abou
 
 ### Messages from the dashboard
 
-The Captain tab in `ak dash` has a "Message the captain" box. The page saves the message in `ak.db`, and while it waits for a reply it is a `dash_message` item, so the next supervisor tick records it and the captain's watch wakes on it. Away and quiet never hold one back, since you sent it. The captain acts on it as your own request. While away, it still answers on the page, but the message isn't a mandate: `answer_question`, `retry_lane`, `steer_lane`, `redrive_event` and `cleanup_lane` still need a quote from your away words, so for anything they don't cover, its reply says the request waits for your return. It answers with `reply_dashboard`, giving the message id and its reply (`ak reply-dashboard -message ID -text TEXT` from a terminal). The page shows the reply quoted, labelled "the captain", and the item closes. The reply goes to the page, not to chat, and a dashboard message doesn't end away mode. `ak dash` never starts a model of its own.
+Decisions in `ak dash` has a "Message captain" button in its header. The page saves the message in `ak.db`, and while it waits for a reply it is a `dash_message` item, so the next supervisor tick records it and the captain's watch wakes on it. Away and quiet never hold one back, since you sent it. The captain acts on it as your own request. While away, it still answers on the page, but the message isn't a mandate: `answer_question`, `retry_lane`, `steer_lane`, `redrive_event` and `cleanup_lane` still need a quote from your away words, so for anything they don't cover, its reply says the request waits for your return. It answers with `reply_dashboard`, giving the message id and its reply (`ak reply-dashboard -message ID -text TEXT` from a terminal). The page shows the reply quoted, labelled "the captain", and the item closes. The reply goes to the page, not to chat, and a dashboard message doesn't end away mode. `ak dash` never starts a model of its own.
 
 The watch command carries the captain session's row as `-session N`. While it waits, `ak attention -wait -session N` records its pid and deadline against that session and clears them when it ends. A captain with no background shell that blocks in `wait_attention` is recorded the same way, with the captain MCP server's process. The page says "Captain connected" only while a recorded watch's process runs and its deadline hasn't passed. Otherwise it says "No captain connected", and a message waits until a captain watches.
 
@@ -33,7 +33,7 @@ While you're away, the assistant's `answer_question`, `retry_lane`, `steer_lane`
 
 Saying you're back gives the brief for the whole time away: the actions with their quoted sentences, what still waits for you and why, then your mandate words, old versions included.
 
-The Captain tab in `ak dash` sets the mode through the same `set_mode` call, with the session `dash`. Your clicks there need no mandate quote and aren't attributed to the assistant.
+The mode control in the header of `ak dash`'s Decisions page sets the mode through the same `set_mode` call, with the session `dash`. Your clicks there need no mandate quote and aren't attributed to the assistant.
 
 Each [workspace](workspaces.md) has its own mode and mandate. Going away in a session bound to `mai` leaves `oss` present, and an action on a lane needs a quote from its own workspace's mandate. `ak mode` and an unbound session set every workspace.
 

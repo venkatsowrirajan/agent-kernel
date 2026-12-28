@@ -47,7 +47,7 @@ type Config struct {
 	// Send queues a lane action, as supervisor.SendDash does. Nil turns the
 	// lane buttons off.
 	Send SendFunc
-	// Submit queues a new lane from the Captain tab, as
+	// Submit queues a new lane from the New task form, as
 	// captain.Service.SubmitDash does. Nil leaves the New task tile out.
 	Submit SubmitFunc
 	// SetMode sets the captain's presence mode, as set_mode does. Nil keeps
@@ -262,6 +262,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/events/") {
 		s.event(w, r)
+		return
+	}
+	if r.URL.Path == "/captain" {
+		// The Captain tab merged into Decisions. Old links and bookmarks land there.
+		to := "/"
+		if r.URL.RawQuery != "" {
+			to += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, to, http.StatusFound)
 		return
 	}
 	t := tabAt(r.URL.Path)

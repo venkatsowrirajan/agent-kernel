@@ -22,7 +22,7 @@ lane page will link it. */}}
 </article>{{end}}
 
 {{define "more"}}<link rel="stylesheet" href="/static/lanes.css">{{end}}
-{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="wide">
 <div class="head"><h1>Activity</h1>
@@ -52,5 +52,5 @@ lane page will link it. */}}
 <p class="sum-note">Older closed lanes aren't listed here. <code>ak show</code> prints one by its id.</p>
 </details>{{end}}{{end}}
 </main>
-{{template "foot"}}
+{{template "footer"}}
 </body></html>{{end}}

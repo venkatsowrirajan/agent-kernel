@@ -11,9 +11,9 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// The Captain tab's message box: the user writes to the terminal captain,
-// whose watch wakes on the message, and the captain's reply shows here. ak
-// dash never starts a model of its own.
+// The message box behind Decisions' Message captain button: the user
+// writes to the terminal captain, whose watch wakes on the message, and the
+// captain's reply shows here. ak dash never starts a model of its own.
 
 // MessagesShown is how many messages the box lists, newest first.
 const MessagesShown = 10
@@ -61,6 +61,17 @@ type MessageBox struct {
 	Can      bool                   // whether this ak dash can send a message
 	Max      int                    // MaxMessage, for the text box
 	Now      int64
+}
+
+// Waiting counts the messages the captain hasn't replied to yet.
+func (b MessageBox) Waiting() int {
+	n := 0
+	for _, m := range b.Messages {
+		if m.RepliedAt == 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Messages is the message box, nil before the first read.

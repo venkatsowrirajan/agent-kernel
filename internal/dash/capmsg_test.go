@@ -36,7 +36,7 @@ func (m *memRig) capPage() string {
 	if err := m.srv.live.err; err != nil {
 		m.t.Fatal(err)
 	}
-	return m.page("/captain")
+	return m.page("/")
 }
 
 func (m *memRig) send(text string) (int, string) {

@@ -8,7 +8,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// SubmitFunc queues a new lane from the Captain tab's New task form. ak
+// SubmitFunc queues a new lane from the page header's New task form. ak
 // dash wires it to captain.Service.SubmitDash, so a page submit runs
 // submit_task's own checks. ev is the submit's event.
 type SubmitFunc func(nonce string, c supervisor.Command) (laneID string, ev int64, err error)

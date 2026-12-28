@@ -349,7 +349,7 @@ func dashSubmit(h, nonce string, c supervisor.Command) (string, int64, error) {
 	return svc.SubmitDash(nonce, c)
 }
 
-// dashSetMode sets the presence mode from the Captain tab through
+// dashSetMode sets the presence mode from the dashboard header through
 // captain.Service.SetModeBrief, as ak mode does, on a write handle opened as
 // dashWrite opens one. The Service has no Ensure, so the page never starts
 // a supervisor, and the session it records is "dash".

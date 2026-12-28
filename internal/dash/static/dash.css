@@ -190,7 +190,7 @@ code { font: 12.5px var(--mono); }
 .banner.warn { background: var(--amber-bg); color: var(--amber-ink); }
 .banner .wrap { max-width: 928px; margin: 0 auto; }
 
-/* Page. The right edge keeps a slim rail for a future captain panel. */
+/* Page. */
 main { max-width: 960px; margin: 0 auto; padding: 28px 16px 40px; }
 main.wide { max-width: 1440px; }
 
@@ -203,21 +203,6 @@ footer {
 footer p { margin: 0; }
 footer p + p { margin-top: 4px; }
 main.wide + footer { max-width: 1440px; }
-
-/* The captain rail on wide screens and the captain pill on a phone: a
-   link to the Captain tab. */
-.captain {
-  position: fixed; z-index: 11; right: 0; top: 0; bottom: 0; width: 64px;
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  padding-top: 18px;
-  color: var(--muted); background: var(--surface);
-  border-left: 1px solid var(--line);
-  font-size: 12px; font-weight: 600;
-}
-.captain:hover { color: var(--ink); text-decoration: none; background: var(--hover); }
-.captain .tile { width: 36px; height: 36px; }
-.captain span:last-child { writing-mode: vertical-rl; letter-spacing: 0.04em; }
-body.has-rail { padding-right: 64px; }
 
 /* A row of filter chips, each a link with aria-current, since it loads a
    filtered page: the Lanes filters, and the workspace filter on Lanes and
@@ -267,19 +252,9 @@ body.has-rail { padding-right: 64px; }
   main { padding-top: 20px; padding-bottom: 88px; }
   h1 { font-size: 22px; }
   footer a, .banner a { display: inline-flex; align-items: center; min-height: 44px; }
-  footer { padding-bottom: 72px; } /* clears the captain pill */
-  body.has-rail { padding-right: 0; }
-  .captain {
-    top: auto; left: auto; right: 12px; bottom: 12px; width: auto; height: 44px;
-    flex-direction: row; padding: 0 14px 0 6px; gap: 8px;
-    border: 1px solid var(--line); border-radius: 999px;
-    box-shadow: 0 6px 18px rgb(20 10 60 / 0.16);
-  }
-  .captain .tile { width: 32px; height: 32px; }
-  .captain span:last-child { writing-mode: horizontal-tb; letter-spacing: 0; }
 }
 @media (max-width: 360px) {
-  /* Five tabs and the Decisions counts fit 320 px, in the fallback font too. */
+  /* Four tabs and the Decisions counts fit 320 px, in the fallback font too. */
   .tabs a { padding: 0 2px; gap: 3px; font-size: 12px; }
   .count { min-width: 16px; padding: 0 4px; }
 }

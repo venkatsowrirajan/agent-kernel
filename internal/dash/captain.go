@@ -14,26 +14,27 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// The Captain tab: where the user works through what needs them one card
-// at a time, and tells workers what to do. It reads the same snapshot as
-// the other tabs and acts only through POST /lanes/act.
+// What the Captain tab brought to Decisions: the Captain-style answer
+// form, Running now with a note for each live lane, and Sent from here. It
+// reads the same snapshot as the other tabs and acts only through POST
+// /lanes/act.
 
-// RecentFromHere is how many of the dashboard's own events the tab lists.
+// RecentFromHere is how many of the dashboard's own events Sent from here
+// lists.
 const RecentFromHere = 20
 
 // QuietNote is how long a running worker can go without a progress note
-// before the tab suggests asking where it is.
+// before Running now suggests asking where it is.
 const QuietNote = 14 * 60 // seconds
 
-// tellStates are the states of the lanes a note can reach, in the order
-// the Tell a worker queue lists them.
+// tellStates are the states of the lanes Running now lists, in its order.
 var tellStates = []lane.State{lane.Running, lane.Verifying, lane.Following}
 
-// captainRead is what the Captain tab reads beside the other tabs' snapshot.
+// captainRead is what Decisions reads for Running now, Sent from here and
+// the header beside the cards' snapshot.
 type captainRead struct {
 	Progress map[string]Progress // each live lane's newest progress note in its current run
 	Moved    map[string][2]int64 // each live lane's last move and when it entered its state
-	Steered  map[string]int64    // each live lane's newest note from the dashboard, by event id
 	Recent   []store.Event       // the dashboard's own events, newest first
 	Session  *store.CaptainSession
 	Repos    []string // the registered repos' names, for the New task form
@@ -46,7 +47,7 @@ type Progress struct {
 }
 
 func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
-	c := captainRead{Progress: map[string]Progress{}, Moved: map[string][2]int64{}, Steered: map[string]int64{}}
+	c := captainRead{Progress: map[string]Progress{}, Moved: map[string][2]int64{}}
 	for i := range views {
 		v := &views[i]
 		if !slices.Contains(tellStates, lane.State(v.State)) {
@@ -57,13 +58,6 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 			return c, err
 		}
 		c.Moved[v.ID] = [2]int64{move, at}
-		steers, err := store.EventsKeyed(q, supervisor.DashDedupKey(supervisor.CmdSteer, v.ID, ""), 1)
-		if err != nil {
-			return c, err
-		}
-		if len(steers) > 0 {
-			c.Steered[v.ID] = steers[0].ID
-		}
 		if v.Run == nil {
 			continue
 		}
@@ -99,38 +93,29 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 	return c, err
 }
 
-// CaptainView is what the Captain tab shows.
+// CaptainView is what Decisions shows beside its cards.
 type CaptainView struct {
-	Needs  []CapCard // what needs you, most urgent first
-	Tell   []CapCard // the live lanes a note can reach
-	Flight []CapCard // the same lanes, as folded cards
-	Recent []RecentRow
-	// Elsewhere counts the Decisions cards this tab leaves to that tab:
-	// notes to review, side findings and items whose actions stay in chat.
-	Elsewhere int
-	Seen      *store.CaptainSession // the newest captain session, nil for none
-	Repos     []string              // the New task form's repos, by registered name
+	Running []CapCard // the live lanes, a Tell form on those a note can reach
+	Recent  []RecentRow
+	Seen    *store.CaptainSession // the newest captain session, nil for none
+	Repos   []string              // the New task form's repos, by registered name
 }
 
-// CapCard is one card of a Captain queue. Its form carries the same guards
-// as a Decisions card's.
+// CapCard is a card's answer form as the Captain tab drew it: the choices
+// in full, "Write your own", one primary button and quiet secondary ones.
+// Its form carries the same guards as a Decisions card's.
 type CapCard struct {
 	Card
-	Deck string // "needs" or "tell"
-	// Version is what a skip remembers: the question's id, or the lane's
-	// last move, and for a Tell card its newest note from here too, so a
-	// card comes back once its note is sent.
-	Version            string
 	ChipName, ChipTone string
 	Choices            []Choice
-	Own                bool   // a "Write your own" choice with a text box
-	Worker             bool   // the choices are a worker's options, in its words
-	Input              string // InputAnswer or InputSteer when the card takes text
-	// Primary is the card's one primary button: an action, or PrimaryURL
-	// for a PR to open.
-	Primary, Label, PrimaryURL string
-	Buttons                    []Button // the secondary actions, as plain text buttons
-	Last                       *Progress
+	Own                bool     // a "Write your own" choice with a text box
+	Worker             bool     // the choices are a worker's options, in its words
+	Input              string   // InputAnswer or InputSteer when the card takes text
+	Primary, Label     string   // the card's one primary button
+	Buttons            []Button // the secondary actions, as plain text buttons
+	Discard            *Discard // the lane's Discard step, nil when it has none
+	Later              bool     // whether Later can move the card to its section's end
+	Last               *Progress
 }
 
 // Choice is one radio on a card: an answer by its place among the
@@ -143,36 +128,10 @@ type Choice struct {
 	By    string
 }
 
-// Waited is the kind line's age: how long the card has waited.
-func (c CapCard) Waited() string {
-	if c.Deck == "tell" {
-		return c.AgeWordState() + " "
-	}
-	return "waiting "
-}
-
-// Captain builds the tab from the snapshot. leader says whether a
-// supervisor runs, for the status of the page's own events.
+// Captain builds Running now and Sent from here from the snapshot. leader
+// says whether a supervisor runs, for the status of the page's own events.
 func (s *Snapshot) Captain(leader bool) CaptainView {
 	cv := CaptainView{Seen: s.Cap.Session, Repos: s.Cap.Repos}
-	lanes := map[string]*supervisor.LaneView{}
-	for i := range s.Lanes {
-		lanes[s.Lanes[i].ID] = &s.Lanes[i]
-	}
-	events := map[string]*store.Event{}
-	for _, it := range s.Items {
-		if it.Event != nil {
-			events[it.Key] = it.Event
-		}
-	}
-	for _, d := range s.Decisions {
-		c, ok := needsCard(Card{Decision: d, L: lanes[d.Lane], Ev: events[d.Key], Workspace: s.workspaceOf(lanes[d.Lane]), now: s.Now})
-		if !ok {
-			cv.Elsewhere++
-			continue
-		}
-		cv.Needs = append(cv.Needs, c)
-	}
 	for _, st := range tellStates {
 		for i := range s.Lanes {
 			v := &s.Lanes[i]
@@ -180,10 +139,10 @@ func (s *Snapshot) Captain(leader bool) CaptainView {
 				continue
 			}
 			c := s.tellCard(v)
-			cv.Flight = append(cv.Flight, c)
-			if slices.Contains(buttons(v), ActSteer) {
-				cv.Tell = append(cv.Tell, c)
+			if !slices.Contains(buttons(v), ActSteer) {
+				c.Primary = "" // no note reaches it, so no form
 			}
+			cv.Running = append(cv.Running, c)
 		}
 	}
 	for i := range s.Cap.Recent {
@@ -192,21 +151,22 @@ func (s *Snapshot) Captain(leader bool) CaptainView {
 	return cv
 }
 
-// needsCard turns a Decisions card into a Needs you card, or reports false
-// when the card has nothing this tab sends: notes to review and items whose
-// actions stay in chat. A dead event's card stays on Decisions too, since
-// its action is a redrive, which stays there and on the lane page, as
-// discard does, with their confirm steps.
+// Cap is the card's answer form in the Captain tab's shape, or nil when
+// the card keeps the Decisions form: a PR ready to merge, whose action is
+// the Open PR button, notes to review, items whose actions stay in chat,
+// and a dead event, whose redrive has its own confirm step.
+func (c Card) Cap() *CapCard {
+	cc, ok := needsCard(c)
+	if !ok {
+		return nil
+	}
+	return &cc
+}
+
+// needsCard turns a Decisions card into a Captain-style card, or reports
+// false when it has nothing that form sends.
 func needsCard(c Card) (CapCard, bool) {
-	v := c.DecisionID
-	if v == 0 {
-		v = c.AtMove
-	}
-	cc := CapCard{Card: c, Deck: "needs", Version: strconv.FormatInt(v, 10), ChipName: c.Chip(), ChipTone: c.Tone()}
-	if c.Kind == supervisor.AttnMergeReady && c.PR() != "" {
-		cc.PrimaryURL, cc.Label = c.PR(), "Open "+c.PRName()
-		return cc, true
-	}
+	cc := CapCard{Card: c, ChipName: c.Chip(), ChipTone: c.Tone(), Later: true}
 	f := c.Form()
 	if f == nil || c.Kind == supervisor.AttnDead {
 		return cc, false
@@ -214,7 +174,7 @@ func needsCard(c Card) (CapCard, bool) {
 	for _, p := range f.Picks {
 		cc.Choices = append(cc.Choices, Choice{N: p.N, Label: p.Label, By: p.By})
 	}
-	cc.Worker = f.Worker
+	cc.Worker, cc.Discard = f.Worker, f.Discard
 	cc.Input, cc.Own = f.Input, f.Input != ""
 	cc.Primary, cc.Label = f.Primary, f.Label
 	for _, b := range f.Buttons {
@@ -228,19 +188,43 @@ func needsCard(c Card) (CapCard, bool) {
 	return cc, cc.Primary != ""
 }
 
-// tellCard is a live lane's Tell a worker card: the kernel's fixed notes
+// Version is what Later remembers a card by: its question's id, or its
+// lane's last move, so a card whose item changed comes back to its place.
+func (c Card) Version() string {
+	v := c.DecisionID
+	if v == 0 {
+		v = c.AtMove
+	}
+	return strconv.FormatInt(v, 10)
+}
+
+// Ask is a worker question's one-line ask: its first line, and whether
+// the question says more than that.
+type Ask struct {
+	Line string
+	More bool
+}
+
+// Ask is the card's one-line ask, the first line of a worker's question,
+// or the zero Ask for any other card.
+func (c Card) Ask() Ask {
+	if c.Kind != supervisor.AttnQuestion || c.Question.Who != ByWorker {
+		return Ask{}
+	}
+	q := strings.TrimSpace(c.Question.Quote)
+	line, rest, _ := strings.Cut(q, "\n")
+	return Ask{Line: strings.TrimSpace(line), More: strings.TrimSpace(rest) != ""}
+}
+
+// tellCard is a live lane's Running now card: the kernel's fixed notes
 // for its state, the one a rule on stored facts suggests, and the lane's
 // other buttons.
 func (s *Snapshot) tellCard(v *supervisor.LaneView) CapCard {
 	m := s.Cap.Moved[v.ID]
 	c := CapCard{Card: Card{Decision: Decision{Key: "tell:" + v.ID, Lane: v.ID, AtMove: m[0], Since: m[1], Rec: -1},
-		L: v, Workspace: s.workspaceOf(v), now: s.Now}, Deck: "tell", Version: strconv.FormatInt(m[0], 10), Input: InputSteer, Own: true,
-		Primary: ActSteer, Label: "Send"}
+		L: v, Workspace: s.workspaceOf(v), now: s.Now}, Input: InputSteer, Own: true, Primary: ActSteer, Label: "Send"}
 	if c.Since == 0 {
 		c.Since = v.UpdatedAt
-	}
-	if n := s.Cap.Steered[v.ID]; n != 0 {
-		c.Version += "." + strconv.FormatInt(n, 10)
 	}
 	if p, ok := s.Cap.Progress[v.ID]; ok {
 		c.Last = &p
@@ -264,7 +248,7 @@ func (s *Snapshot) tellCard(v *supervisor.LaneView) CapCard {
 	return c
 }
 
-// tellNotes are the Tell a worker notes for each state, in the kernel's words.
+// tellNotes are the Running now notes for each state, in the kernel's words.
 // A note's text is what the steer sends.
 var tellNotes = map[lane.State][]string{
 	lane.Running: {
@@ -361,7 +345,7 @@ func recentRow(e *store.Event, now int64, leader bool) RecentRow {
 	return RecentRow{What: what + " " + subject, At: e.CreatedAt, Ev: eventView(e, leader), now: now}
 }
 
-// FlightIcon is an In flight card's icon: play running, shield checks, the
+// FlightIcon is a Running now card's icon: play running, shield checks, the
 // PR mark following.
 func (c CapCard) FlightIcon() string {
 	switch lane.State(c.L.State) {
