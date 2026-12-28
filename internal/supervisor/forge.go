@@ -70,6 +70,11 @@ type followJob struct {
 	logs    map[int64]string // by run id
 	notes   []string         // what failed, for the log
 	base    *baseRead        // the base's failing checks, nil when not read
+	// defBase is the repo's default base branch, "" until known. retarget
+	// is the PR's base when the PR, at the delivered head, moved from the
+	// lane's base to defBase, as a stacked PR does once its parent merges.
+	defBase  string
+	retarget string
 }
 
 func (j *forgeJob) ended() bool {
@@ -215,6 +220,7 @@ func (sv *Supervisor) startForgeJob(w devlane.PRWatcher, l *store.Lane, fj *foll
 					return
 				}
 			}
+			fj.retargeted(dir, job.st)
 			fj.run(ctx, f, dir, job.prURL, job.st)
 			sv.readBase(ctx, w, dir, job.prURL, job.st, fj)
 		}
@@ -1033,6 +1039,11 @@ func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
 	if err != nil {
 		return err
 	}
+	if r, err := store.RepoAt(sv.S.DB, l.Repo); err == nil {
+		fj.defBase = r.Base
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	fj.who = host + "\x00" + account.Login
 	fj.login = sv.forgeLogins[fj.who]
 	if fj.head, err = DeliveredHead(sv.S.DB, l.ID); err != nil {
@@ -1058,6 +1069,21 @@ func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
 	}
 	sv.startForgeJob(w, l, fj)
 	return nil
+}
+
+// retargeted notes st's base when the PR, still at the kernel's delivery,
+// now merges into the repo's default branch instead of the lane's base, and
+// takes it as the lane's base for the rest of the read.
+func (fj *followJob) retargeted(dir string, st *devlane.PRStatus) {
+	if st.State != "OPEN" || st.Base == fj.lane.BaseBranch || st.Head != fj.head || st.Branch != fj.lane.Branch {
+		return
+	}
+	if fj.defBase == "" {
+		fj.defBase = devlane.DefaultBranch(dir)
+	}
+	if st.Base == fj.defBase {
+		fj.retarget, fj.lane.BaseBranch = st.Base, st.Base
+	}
 }
 
 // run posts the replies the lane owes the PR, unless a reply cut short by a
@@ -1173,6 +1199,19 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	head, err := DeliveredHead(tx, l.ID)
 	if err != nil {
 		return err
+	}
+	if fj != nil && fj.retarget != "" && st.Head == head && l.BaseBranch != fj.retarget {
+		// The parent of a stacked lane merged and its PR now merges into
+		// the default branch: follow it there.
+		was := l.BaseBranch
+		l.BaseBranch = fj.retarget
+		if err := store.SetLaneBase(tx, l.ID, l.BaseBranch, sv.now()); err != nil {
+			return err
+		}
+		if err := sv.audit(tx, l, 0, 0, "follow_base", fmt.Sprintf("%s now merges into %s, not %s; the kernel "+
+			"follows it there", l.PRURL, l.BaseBranch, was)); err != nil {
+			return err
+		}
 	}
 	if !factsOf(st, l, head).matches {
 		// Someone else pushed, or a read raced the kernel's own push. Seen

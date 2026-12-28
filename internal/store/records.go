@@ -235,6 +235,13 @@ func SetLaneOrigin(q Q, id, fetch, push string, now int64) error {
 	return err
 }
 
+// SetLaneBase records that lane id's PR now merges into base, as a stacked
+// lane's does once its parent merged.
+func SetLaneBase(q Q, id, base string, now int64) error {
+	_, err := q.Exec(`UPDATE lanes SET base_branch = ?, updated_at = ? WHERE id = ?`, base, now, id)
+	return err
+}
+
 // SaveLane writes every mutable lane column.
 func SaveLane(q Q, l *Lane, now int64) error {
 	l.UpdatedAt = now

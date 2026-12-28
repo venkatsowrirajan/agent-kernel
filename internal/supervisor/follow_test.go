@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,7 +111,16 @@ func newFollowEnv(t *testing.T) (*env, *followForge) {
 // returns it, its head and its run. The PR reads green.
 func (e *env) following(ff *followForge) (*store.Lane, string, *stub.Run) {
 	e.t.Helper()
-	id := e.submit("Add hello.txt")
+	return e.followingOn(ff, "")
+}
+
+// followingOn is following for a lane onto base, "" for the default.
+func (e *env) followingOn(ff *followForge, base string) (*store.Lane, string, *stub.Run) {
+	e.t.Helper()
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "Add hello.txt", Repo: e.repo, Base: base})
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	e.tick()
 	r := e.launches(1)
 	e.hook(r, adapter.HookBusy)
@@ -1068,6 +1079,131 @@ func TestFollowSteer(t *testing.T) {
 	e.round(ff, l, r2, "nl.txt", "Added it.")
 	if v := e.lane(l.ID); v.FollowRounds != 0 || len(ff.posts()) != 0 {
 		t.Fatalf("lane %+v, posts %q", v, ff.posts())
+	}
+}
+
+// A stacked lane whose parent squash-merges keeps following its PR once
+// the PR is retargeted to the default branch: the kernel's own delivery,
+// before and after the worker rebases onto it, isn't a foreign move.
+func TestFollowStackedRetargetedToDefault(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, r := e.stacked(ff)
+
+	// The parent merges as a squash, and the PR is retargeted to main.
+	git(t, e.repo, "checkout", "-q", "main")
+	git(t, e.repo, "merge", "-q", "--squash", "ak/lparent")
+	git(t, e.repo, "commit", "-qm", "parent (#1)")
+	git(t, e.repo, "push", "-q", "origin", "main")
+	st := green(l, head)
+	st.Base = "main"
+	ff.set(l.PRURL, st)
+	for range 2 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.want(l.ID, "following")
+	}
+	if v := e.lane(l.ID); v.BaseBranch != "main" {
+		t.Fatalf("lane base %q after the PR moved to main", v.BaseBranch)
+	}
+
+	// The worker rebases onto main, and the kernel delivers it.
+	e.send(CmdSteer, l.ID, Command{Text: "rebase onto main"})
+	e.tick()
+	r = e.launches(2)
+	git(t, l.Worktree, "fetch", "-q", "origin")
+	git(t, l.Worktree, "rebase", "-q", "--onto", "origin/main", "origin/ak/lparent")
+	head = e.round(ff, e.lane(l.ID), r, "fix.txt", "Rebased onto main.")
+	if got := git(t, e.origin, "rev-parse", "refs/heads/"+l.Branch); got != head {
+		t.Fatalf("origin has %s, want the rebased %s", got, head)
+	}
+	for range 2 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.want(l.ID, "following")
+	}
+}
+
+// stacked is following for a lane stacked on ak/lparent, a branch on origin
+// one commit past main.
+func (e *env) stacked(ff *followForge) (*store.Lane, string, *stub.Run) {
+	e.t.Helper()
+	git(e.t, e.repo, "checkout", "-qb", "ak/lparent")
+	os.WriteFile(filepath.Join(e.repo, "parent.txt"), []byte("parent\n"), 0o644)
+	git(e.t, e.repo, "add", ".")
+	git(e.t, e.repo, "commit", "-qm", "parent")
+	git(e.t, e.repo, "push", "-q", "origin", "ak/lparent")
+	git(e.t, e.repo, "checkout", "-q", "main")
+	return e.followingOn(ff, "ak/lparent")
+}
+
+// The read that first sees a stacked PR retargeted acts on it against the
+// new base: a red push run starts a CI round with its log.
+func TestFollowRetargetedCIRound(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.stacked(ff)
+	st := green(l, head)
+	st.Base = "main"
+	st.Runs[0].Result = devlane.CIFail
+	ff.logs[7] = "FAIL pkg/b: TestX: want 1, got 2"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	r2 := e.launches(2)
+	for _, w := range []string{"### Failing checks on your delivered head", "Workflow run 7, > test",
+		"> FAIL pkg/b: TestX: want 1, got 2"} {
+		if !strings.Contains(r2.Spec.Prompt, w) {
+			t.Errorf("prompt lacks %q:\n%s", w, r2.Spec.Prompt)
+		}
+	}
+	if v := e.lane(l.ID); v.BaseBranch != "main" || v.FollowRound != devlane.RoundCI {
+		t.Fatalf("lane base %q, round %q", v.BaseBranch, v.FollowRound)
+	}
+}
+
+// The repo's registered base, not origin's default, is where a retargeted
+// stacked PR may go.
+func TestFollowRetargetedToRegisteredBase(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	r, err := store.RepoAt(e.sv.S.DB, e.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Base = "release"
+	if err := e.reregister(r); err != nil {
+		t.Fatal(err)
+	}
+	l, head, _ := e.stacked(ff)
+	st := green(l, head)
+	st.Base = "release"
+	ff.set(l.PRURL, st)
+	for range 2 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.want(l.ID, "following")
+	}
+	if v := e.lane(l.ID); v.BaseBranch != "release" {
+		t.Fatalf("lane base %q", v.BaseBranch)
+	}
+}
+
+// A PR moved to a base other than the default branch is still not what the
+// kernel delivered.
+func TestFollowRetargetedElsewhereParks(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Base = "release"
+	ff.set(l.PRURL, st)
+	for range 2 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+	}
+	if v := e.want(l.ID, "parked/follow"); v.BaseBranch != "main" {
+		t.Fatalf("lane base %q", v.BaseBranch)
 	}
 }
 
