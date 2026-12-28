@@ -40,22 +40,14 @@
 </article>
 {{end}}
 
-{{/* cbody is what a card opens to. A row in a lane's stack leaves out the
-     lane and its worker, which the stack shows once. */}}
-{{define "cbody"}}{{$read := .ReadLine}}<div class="body">
-<dl class="kv">
-{{- if and .Lane (ne .Lane .In)}}<dt>Lane</dt><dd>{{if eq .Kind "memory"}}from {{end}}<span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if and .L (ne .Kind "memory")}} · no PR{{end}}</dd>{{end}}
-{{- if ne .Lane .In}}{{with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}</dd>{{end}}{{end}}
-{{- with .EventLine}}<dt>Event</dt><dd>{{.}}</dd>{{end}}
-{{- if $read.Text}}<dt>PR read</dt><dd{{if $read.Stale}} class="warn"{{end}}>{{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" $}}</dd>{{end}}
-{{if or .ChangeRisk (not .SameBars)}}<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>{{end}}
-<dt>Confidence</dt><dd>{{.Confidence.Words}}</dd>
-</dl>
-{{- with .RiskReason}}<blockquote class="untrusted" data-who="AI review verdict">{{vis .}}</blockquote>{{end}}
+{{/* cbody is what a card opens to: the question, its options and the
+     action form, then what's behind it, folded. */}}
+{{define "cbody"}}<div class="body">
 {{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
 {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
 {{- if .ReadOnly}}<p class="small">Its actions stay in chat.</p>{{end}}
 {{- template "acts" .}}
+<details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>{{template "behind" .}}</details>
 </div>{{end}}
 
 {{/* stack is one lane's several cards as one card: the face takes its
@@ -77,12 +69,9 @@
 </article>
 {{end}}
 
-{{/* read is a PR read's age, ticking live when it has one. */}}
-{{define "read"}}{{with .ReadLine}}<span class="read">{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{$.Ago .At}}</span>{{.After}}{{end}}</span>{{end}}{{end}}
-
 {{define "question"}}
  {{- if eq .Question.Who "worker"}}
- <blockquote class="untrusted prose" data-who="worker's question and options">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span>{{if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
+ <blockquote class="untrusted prose" data-who="worker's question and options">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts{{if $.Form}} nojs{{end}}">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span>{{if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
  {{- with .WorkerRec.Quote}}<blockquote class="untrusted prose" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
  {{- if .SameBars}}{{with index .Options 0}}<div class="every"><p class="small">The kernel's read, the same for every option{{with $.WorkerPick}} · <span class="rec">worker's pick: {{.}}, not pre-selected</span>{{end}}</p>
  <dl class="kv"><dt>Risk</dt><dd>{{.Risk.Words}}</dd><dt>Confidence</dt><dd>{{.Confidence.Words}}</dd></dl></div>{{end}}
@@ -107,7 +96,7 @@
 {{/* acts is a card's action form. It ships hidden, and the page's script
      shows it and turns its buttons on when lane actions can send. */}}
 {{define "acts"}}{{with .Form}}<form class="acts" data-key="{{$.Key}}" data-lane="{{$.Lane}}" data-at-move="{{$.AtMove}}" data-decision="{{$.DecisionID}}" hidden>
-{{- if .Picks}}<fieldset class="picks"><legend>Your answer</legend>{{range .Picks}}<label class="pick"><input type="radio" name="pick-{{$.N}}" value="{{.N}}"{{if .Checked}} checked{{end}} disabled><span>{{.Label}}</span></label>{{end}}</fieldset>{{end}}
+{{- if .Picks}}{{$worker := .Worker}}<fieldset class="picks"><legend>{{if .Worker}}The worker's options{{else}}Your answer{{end}}</legend>{{range .Picks}}<label class="pick"><input type="radio" name="pick-{{$.N}}" value="{{.N}}"{{if .Checked}} checked{{end}} disabled><span>{{if $worker}}{{template "spans" spans .Label}}{{else}}{{.Label}}{{end}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}</fieldset>{{end}}
 {{- if .Input}}<label class="say"><span>{{if eq .Input "answer"}}{{if .Picks}}Or type{{else}}Type{{end}} your answer{{else}}A note for the worker{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}
 <div class="row-actions">{{if .Primary}}<button type="button" class="btn primary" data-kind="{{.Primary}}" disabled>{{.Label}}</button>{{end}}
 {{- range .Buttons}}<button type="button" class="btn" data-kind="{{.Kind}}"{{with .Event}} data-event="{{.}}"{{end}} disabled>{{.Label}}</button>{{end}}

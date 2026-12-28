@@ -124,6 +124,7 @@ type CapCard struct {
 	ChipName, ChipTone string
 	Choices            []Choice
 	Own                bool   // a "Write your own" choice with a text box
+	Worker             bool   // the choices are a worker's options, in its words
 	Input              string // InputAnswer or InputSteer when the card takes text
 	// Primary is the card's one primary button: an action, or PrimaryURL
 	// for a PR to open.
@@ -211,17 +212,9 @@ func needsCard(c Card) (CapCard, bool) {
 		return cc, false
 	}
 	for _, p := range f.Picks {
-		ch := Choice{N: p.N, Label: p.Label}
-		switch {
-		case c.Recommended(p.N-1) && c.RecBy == RecJudge:
-			ch.By = "judge's pick"
-		case c.Recommended(p.N - 1):
-			ch.By = "kernel rule's pick"
-		case c.WorkerPick() == p.N:
-			ch.By = "worker's pick"
-		}
-		cc.Choices = append(cc.Choices, ch)
+		cc.Choices = append(cc.Choices, Choice{N: p.N, Label: p.Label, By: p.By})
 	}
+	cc.Worker = f.Worker
 	cc.Input, cc.Own = f.Input, f.Input != ""
 	cc.Primary, cc.Label = f.Primary, f.Label
 	for _, b := range f.Buttons {

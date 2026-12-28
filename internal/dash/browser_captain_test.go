@@ -103,6 +103,7 @@ func TestCaptainInBrowser(t *testing.T) {
 	t.Run("another tab's skips", capOtherTab)
 	t.Run("refusal keeps the card", capRefusal)
 	t.Run("a note with nothing picked", capNoteNoPick)
+	t.Run("refetch keeps the caret", capKeepCaret)
 	t.Run("keyboard and details", capKeyboard)
 	t.Run("wide and narrow", capWidths)
 	t.Run("new task", capNewTask)
@@ -318,6 +319,26 @@ done({ before: before, gone: gone, version: card("tell:l3").dataset.version, pos
 	}
 }
 
+// Typing your own answer, a refetch leaves the box focused with its caret
+// and text where they were.
+func capKeepCaret(t *testing.T) {
+	_, res := capVisit(t, visit{drive: `
+await until(function () { return !btn("l1", "answer").disabled; }, 5000);
+form("l1").querySelector('input[type=radio][value=""]').click();
+var ta = form("l1").querySelector("textarea");
+ta.focus();
+typeIn(ta, "use the submitter");
+ta.setSelectionRange(4, 4);
+var sw = swapped(); await step("bump"); await sw;
+var a = document.activeElement;
+done({ replaced: !ta.isConnected, field: a === form("l1").querySelector("textarea"), caret: [a.selectionStart, a.selectionEnd],
+  val: a.value, own: form("l1").querySelector('input[type=radio][value=""]').checked });
+`})
+	if fmt.Sprint(res) != "map[caret:[4 4] field:true own:true replaced:true val:use the submitter]" {
+		t.Errorf("after a refetch: %v", res)
+	}
+}
+
 // An action the kernel refuses keeps the card in focus with the reason.
 func capRefusal(t *testing.T) {
 	r, res := capVisit(t, visit{drive: `
@@ -339,7 +360,7 @@ done({ msg: msg("l1"), key: shownKey("needs") });
 }
 
 // Nothing starts checked, the suggested note is labelled, the choices work
-// by keyboard, and Details starts folded.
+// by keyboard, and What's behind this starts folded.
 func capKeyboard(t *testing.T) {
 	_, res := capVisit(t, visit{drive: `
 await until(function () { return !btn("l3", "steer").disabled; }, 5000);
@@ -350,10 +371,10 @@ var was = form("l3").querySelector("input[type=radio]:checked").value;
 first.focus();
 await press("ArrowDown");
 var now = form("l3").querySelector("input[type=radio]:checked");
-var more = Array.from(document.querySelectorAll("article.key .after > details.more"));
+var more = Array.from(document.querySelectorAll("article.key > details.why"));
 done({ checked: checked, was: was, now: now.value, focused: document.activeElement === now,
   rec: first.closest("label").textContent,
-  folded: more.length > 0 && more.every(function (d) { return !d.open && !d.querySelector("p").checkVisibility(); }) });
+  folded: more.length > 0 && more.every(function (d) { return !d.open && !d.querySelector("dl").checkVisibility(); }) });
 `})
 	if res["checked"] != float64(0) || res["was"] != "1" || res["now"] != "2" || res["focused"] != true || res["folded"] != true ||
 		res["rec"] != "Say where you are, then keep going.suggested" {

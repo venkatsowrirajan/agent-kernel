@@ -66,6 +66,7 @@ func TestLaneActionsInBrowser(t *testing.T) {
 	t.Run("offline", laneActsOffline)
 	t.Run("old leader", laneActsOldLeader)
 	t.Run("refetch keeps text", laneActsKeepText)
+	t.Run("refetch keeps focus", laneActsKeepFocus)
 	t.Run("refusals are final", laneActsRefusals)
 	t.Run("an edit is a new action", laneActsEditIsNew)
 }
@@ -165,6 +166,41 @@ done({ lost: lost, onAfterLoss: onAfterLoss, offWhileSending: offWhileSending, q
 
 // Discard asks for the lane id, says what it deletes, and sends nothing
 // until the id is typed.
+// A refetch keeps the focused box focused, with its caret, selection and
+// scroll, and the discard confirm step open with what's typed in it. While
+// an IME composition is open the swap waits for it to end.
+func laneActsKeepFocus(t *testing.T) {
+	_, res := actVisit(t, true, visit{drive: `
+await until(function () { return !btn("l2", "retry").disabled; }, 5000);
+var ta = form("l1").querySelector("textarea");
+ta.focus();
+typeIn(ta, "use the submitter");
+ta.setSelectionRange(4, 8, "backward");
+var sw = swapped(); await step("bump"); await sw;
+var a = document.activeElement, focus = { same: a !== ta, field: a === form("l1").querySelector("textarea"),
+  start: a.selectionStart, end: a.selectionEnd, dir: a.selectionDirection, val: a.value };
+form("l2").closest("details").open = true;
+form("l2").querySelector('button[data-ask="discard"]').click();
+var c = form("l2").querySelector(".confirm input");
+typeIn(c, "l");
+var old = form("l2");
+c.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+await step("bump"); await wait(300);
+var held = form("l2") === old;
+sw = swapped();
+c.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+await sw;
+var b = document.activeElement;
+done({ focus: focus, held: held, confirm: { open: form("l2").querySelector(".confirm").checkVisibility(),
+  focused: b === form("l2").querySelector(".confirm input"), val: b.value, caret: b.selectionStart } });
+`})
+	want := "map[confirm:map[caret:1 focused:true open:true val:l] focus:map[dir:backward end:8 field:true same:true start:4 " +
+		"val:use the submitter] held:true]"
+	if fmt.Sprint(res) != want {
+		t.Errorf("after a refetch:\n got %v\nwant %s", res, want)
+	}
+}
+
 func laneActsDiscard(t *testing.T) {
 	r, res := actVisit(t, true, visit{drive: `
 await until(function () { return !btn("l2", "retry").disabled; }, 5000);

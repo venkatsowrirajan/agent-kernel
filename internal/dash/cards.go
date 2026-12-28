@@ -475,6 +475,20 @@ func (c Card) RecSource() string {
 	return "kernel rule"
 }
 
+// CI is what the merge rule's facts say of the PR's CI, "" when the card
+// has none.
+func (c Card) CI() string {
+	for _, f := range c.Facts {
+		if f.Name == "CI" {
+			if f.Holds {
+				return f.Value
+			}
+			return f.Short
+		}
+	}
+	return ""
+}
+
 // EventLine says which event went dead and how often it failed.
 func (c Card) EventLine() string {
 	if c.Ev == nil {

@@ -72,9 +72,11 @@ func captainRule(s lane.State, ev lane.Event) bool {
 
 // ActForm is what a card's action form shows: the answers to pick from,
 // the free text box, the primary button, the other buttons and, when the
-// card offers discard, its typed confirm step.
+// card offers discard, its typed confirm step. Worker says the picks are a
+// worker's options in its own words.
 type ActForm struct {
 	Picks          []Pick
+	Worker         bool
 	Input          string // InputAnswer, InputSteer or ""
 	Primary, Label string // the primary button's action and label, "" for none
 	Buttons        []Button
@@ -82,12 +84,14 @@ type ActForm struct {
 }
 
 // Pick is one answer to choose, by its place among the question's options
-// from 1. The page sends the place, never the text, so a worker's words stay
-// inside their quote.
+// from 1. The page sends the place, never the text. A worker's option shows
+// its own words as the label, escaped, under a legend that says whose they
+// are. By names who recommends it, "" for no one.
 type Pick struct {
 	N       int
 	Label   string
 	Checked bool
+	By      string
 }
 
 // Button is one secondary action. Event is a redrive's dead event.
@@ -110,11 +114,19 @@ func (c Card) Form() *ActForm {
 		k := o.Action.Kind
 		switch {
 		case o.Action.Answer != "":
-			label := sentence(o.Label.Kernel)
+			p := Pick{N: i + 1, Label: sentence(o.Label.Kernel), Checked: c.Recommended(i)}
 			if o.Label.Quote != "" {
-				label = fmt.Sprintf("Option %d", i+1) // the quoted list above numbers them
+				p.Label, f.Worker = visible(o.Label.Quote), true
 			}
-			f.Picks = append(f.Picks, Pick{N: i + 1, Label: label, Checked: c.Recommended(i)})
+			switch {
+			case c.Recommended(i) && c.RecBy == RecJudge:
+				p.By = "judge's pick"
+			case c.Recommended(i):
+				p.By = "kernel rule's pick"
+			case c.WorkerPick() == i+1:
+				p.By = "worker's pick"
+			}
+			f.Picks = append(f.Picks, p)
 		case k == ActRedrive:
 			f.Buttons = append(f.Buttons, Button{Kind: k, Label: "Redrive event " + strconv.FormatInt(o.Action.Event, 10),
 				Event: o.Action.Event})

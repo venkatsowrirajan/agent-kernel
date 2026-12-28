@@ -193,7 +193,8 @@ func TestDecisionsPage(t *testing.T) {
 		}
 	}
 
-	// Worker text is escaped and only ever inside a labelled quote.
+	// Worker text is escaped and only ever inside a labelled quote, or as an
+	// option's label under the worker's legend.
 	for _, raw := range []string{"<script>alert", `href="javascript`, "\x1b"} {
 		if strings.Contains(body, raw) {
 			t.Errorf("hostile text rendered raw: %q", raw)
@@ -201,9 +202,12 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	esc := "&lt;script&gt;alert(1)&lt;/script&gt;"
 	quotes := regexp.MustCompile(`(?s)<blockquote class="untrusted( prose)?" data-who="[^"]+">.*?</blockquote>`)
-	outside := quotes.ReplaceAllString(body, "")
+	outside := workerOpts.ReplaceAllString(quotes.ReplaceAllString(body, ""), "")
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
+	}
+	if !workerOpts.MatchString(body) || !strings.Contains(body, `<ol class="wopts nojs">`) {
+		t.Error("the worker's options aren't the form's labels, or their numbered list shows with scripts on")
 	}
 	if !strings.Contains(body, `data-who="worker's question and options"`) {
 		t.Error("the worker question isn't labelled")
@@ -241,11 +245,11 @@ func TestDecisionsPage(t *testing.T) {
 		t.Error("the verifying lane doesn't name its step")
 	}
 	// PR read ages: a failing read is amber, with a dot on the face and in
-	// the PR read row, and caps confidence at unknown.
+	// the PR row, and caps confidence at unknown.
 	for _, want := range []string{
-		fmt.Sprintf(`<dt>PR read</dt><dd><span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
+		fmt.Sprintf(`<a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
 		`<span class="chip-s">PR read failing</span><b>Ready for review</b> <span class="small">following <span class="age"`,
-		`<dt>PR read</dt><dd class="warn"><span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
+		`<a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a> · <span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
 		"<dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -257,8 +261,9 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	// The v2 facts table's Decisions rows and every fact the v1 page showed:
 	// the read-only line, Expand and Collapse all (hidden until the script
-	// shows them), each face's icon, chip, kind and age, and the open card's
-	// Lane, Worker and Event rows.
+	// shows them), each face's icon, chip, kind and age, and what's behind
+	// each card, folded: the event that changed, the PR, the lane and its
+	// state, linked to its lane on the board.
 	for _, want := range []string{
 		`<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>`,
 		// This server has no Send, so the lane buttons are off and say why.
@@ -268,8 +273,9 @@ func TestDecisionsPage(t *testing.T) {
 		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,
 		`<span class="t" id="t-1">Corpus Lens: rebase onto upstream ownership</span>`,
 		fmt.Sprintf(`<span class="chip-s">Needs your answer</span>Worker question · blocked <span class="age" data-at="%d">2h</span>`, now-7200),
-		`<dt>Lane</dt><dd><span class="id">l532ed4</span> · mai-data-pipelines · <a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a></dd><dt>Worker</dt><dd>claude · parked</dd>`,
-		`<dt>Lane</dt><dd><span class="id">l1b7c35</span> · agent-kernel · no PR</dd><dt>Worker</dt><dd>verifying · checks running</dd><dt>Event</dt><dd>event 1, kernel.checked, failed 5 times</dd>`,
+		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · mai-data-pipelines · claude · parked</dd>`,
+		`<details class="why" id="why:dead:1:99960">`,
+		`<summary>What's behind this</summary><dl class="kv"><dt>What changed</dt><dd>event 1, kernel.checked, failed 5 times</dd><dt>Lane</dt><dd><a href="/lanes#l1b7c35" class="id">l1b7c35</a> · agent-kernel · verifying · checks running</dd>`,
 		`<span class="chip-s">Stuck on you</span>Dead event · blocked`,
 		// The following lane's review card and dead reply stack into one card
 		// that shows the lane once, the dead reply a grey row of it.
@@ -279,9 +285,9 @@ func TestDecisionsPage(t *testing.T) {
 		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
 		`<details class="item grey" id="dead:2:`,
 		`<span class="chip-s">Lane keeps working</span><b>Dead event</b> <span class="small">following <span class="age"`,
-		`<dl class="kv"><dt>Event</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd>`,
+		`<dl class="kv"><dt>What changed</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd><dt>PR</dt>`,
 		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" rel="noreferrer">Open PR #418</a></div>`,
-		`<dt>Lane</dt><dd>from <span class="id">lec22aa</span></dd>`,
+		`<dt>Lane</dt><dd>from <a href="/lanes#lec22aa" class="id">lec22aa</a></dd>`,
 		`<article class="card purple" id="memory:`, `<span class="chip-s">New note</span>Memory note from a worker · <span`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
 		// Each option's risk, and its confidence when known, in words.
@@ -903,7 +909,8 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 
 // When every option of a worker question has the same read, the card says
 // it once, under the options, and drops its own Risk row. A PR lane's
-// Change risk row stays, since it comes from the reviewer, not the options.
+// Change risk row stays in the fold below, since it comes from the
+// reviewer, not the options.
 func TestSameReadShowsRiskOnce(t *testing.T) {
 	q := func(changeRisk bool) Decision {
 		d := Decision{Key: "question:9", Kind: supervisor.AttnQuestion, Group: GroupBlocking, Rec: -1,
@@ -918,7 +925,7 @@ func TestSameReadShowsRiskOnce(t *testing.T) {
 	for _, tc := range []struct {
 		changeRisk bool
 		rows       string
-	}{{false, "[Risk]"}, {true, "[Change risk Risk]"}} {
+	}{{false, "[Risk]"}, {true, "[Risk Change risk]"}} {
 		r := newRig(t)
 		r.srv.live.snap = &Snapshot{Now: now, Decisions: []Decision{q(tc.changeRisk)}}
 		var rows []string

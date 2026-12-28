@@ -31,7 +31,8 @@
 // reply makes one event. An edit makes a new action with a new nonce. The POST lands on the event's status, which shows
 // under the card and is asked again until the supervisor applies or
 // refuses it. A refetch keeps your typed text, your pick while the card
-// still asks the same question, and the status row. Each status it shows
+// still asks the same question, the discard confirm step, the status row,
+// and the focused field with its caret. Each status it shows
 // fires "ak:event" with the card's key, the event's id and its state, which the
 // Captain tab's queues follow. The Captain tab's New task form is one more
 // such form: data-post names where it posts, it sends its fields as they
@@ -161,6 +162,7 @@
   var acts = {};   // card key -> {node, final, id}: the status row and its event
   var drafts = {}, picks = {}; // card key -> typed text, and {decision, n}
   var chosen = {}; // form key -> {select name: value}, for the New task form
+  var confirms = {}; // card key -> the discard confirm step: {open, text}
   var offline = false;
   function actSecret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
@@ -186,6 +188,11 @@
         var s = f.querySelector('select[name="' + n + '"]');
         if (s && s.querySelector('option[value="' + CSS.escape(chosen[key][n]) + '"]')) s.value = chosen[key][n];
       });
+      var c = confirms[key], box = f.querySelector(".confirm");
+      if (c && box) {
+        box.hidden = !c.open;
+        box.querySelector("input").value = c.text;
+      }
       var p = picks[key];
       if (p && p.decision === f.dataset.decision) {
         var r = f.querySelector('input[type=radio][value="' + p.n + '"]');
@@ -219,6 +226,7 @@
       delete picks[key]; // a refused answer's card shows the new question, and its pick goes
       if (ev.dataset.state === "applied") {
         delete drafts[key];
+        delete confirms[key];
         var ta = document.querySelector('main.deck form.acts[data-post][data-key="' + key + '"] textarea');
         if (ta) ta.value = ""; // a started task's form is ready for the next one
       }
@@ -308,6 +316,7 @@
     if (ask) {
       var c = f.querySelector(".confirm");
       c.hidden = ask !== "discard";
+      confirms[f.dataset.key] = { open: !c.hidden, text: c.querySelector("input").value };
       if (!c.hidden) c.querySelector("input").focus();
       return;
     }
@@ -318,6 +327,7 @@
     var f = e.target.closest && e.target.closest("main.deck form.acts");
     if (!f) return;
     if (e.target.matches("textarea")) drafts[f.dataset.key] = e.target.value;
+    if (e.target.matches("input[name=confirm]")) confirms[f.dataset.key] = { open: true, text: e.target.value };
   });
   document.addEventListener("change", function (e) {
     var f = e.target.closest && e.target.closest("main.deck form.acts");
@@ -351,6 +361,35 @@
     var was = old.querySelector("#landed"), is = fresh.querySelector("#landed");
     if (was && is && was.dataset.lane === is.dataset.lane) is.classList.add("seen");
   }
+  // focusOf notes the focused field in a live element, so a swap can put
+  // back its focus, selection and scroll. The swap makes a new field, found
+  // again by its nearest holder with an id, its tag and name, and its place
+  // among the holder's fields like it.
+  function focusOf() {
+    var el = document.activeElement;
+    if (!el || !el.matches("input, textarea") || !el.closest("[data-live]")) return null;
+    var holder = el.parentElement.closest("[id]");
+    if (!holder) return null;
+    var sel = el.localName + (el.name ? '[name="' + CSS.escape(el.name) + '"]' : "");
+    var f = { id: holder.id, sel: sel, at: Array.prototype.indexOf.call(holder.querySelectorAll(sel), el), top: el.scrollTop };
+    try { f.start = el.selectionStart; f.end = el.selectionEnd; f.dir = el.selectionDirection; } catch (e) {}
+    return f;
+  }
+  function refocus(f) {
+    var holder = f && $(f.id), el = holder && holder.querySelectorAll(f.sel)[f.at];
+    if (!el || el === document.activeElement) return;
+    el.focus({ preventScroll: true });
+    if (f.start != null) try { el.setSelectionRange(f.start, f.end, f.dir); } catch (e) {}
+    el.scrollTop = f.top;
+  }
+  // A swap waits while an IME composition is open, since it would end it.
+  var composing = false, held = false;
+  document.addEventListener("compositionstart", function () { composing = true; });
+  document.addEventListener("compositionend", function () {
+    composing = false;
+    if (held) { held = false; refetch(); }
+  });
+
   var fetching = false, again = false, retry = null, delay = 1000;
   var applied = now(); // when the page last applied a snapshot
 
@@ -365,8 +404,9 @@
       if (!r.ok) throw new Error("status " + r.status);
       return r.text();
     }).then(function (html) {
+      if (composing) { held = true; return; }
       var doc = new DOMParser().parseFromString(html, "text/html");
-      var was = openCards();
+      var was = openCards(), focus = focusOf();
       doc.querySelectorAll("[data-live][id]").forEach(function (fresh) {
         var old = $(fresh.id);
         if (!old) return;
@@ -380,6 +420,7 @@
       $("stream").querySelector(".age").dataset.at = doc.body.dataset.now;
       setupCards(was);
       document.dispatchEvent(new Event("ak:swapped")); // a tab's own script redraws its state
+      refocus(focus);
       $("stale").hidden = true;
       delay = 1000;
       status();
