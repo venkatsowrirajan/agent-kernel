@@ -157,6 +157,15 @@ func (v View) ActOff() string {
 	switch {
 	case !v.Send:
 		return "This ak dash can't act on lanes."
+	}
+	return v.readOff()
+}
+
+// readOff is why the page can't act on what it read, "" when it can: the
+// schema doesn't match, the read failed or hasn't happened, or the leader
+// doesn't check the dashboard's guards.
+func (v View) readOff() string {
+	switch {
 	case v.Schema != "":
 		return v.Schema
 	case v.Err != "":
@@ -351,6 +360,8 @@ func eventView(e *store.Event, leader bool) EventView {
 		} else if why, ok := strings.CutPrefix(e.Result, "ignored:"); ok {
 			v.State, v.Text = EvIgnored, Text{Kernel: "Event " + n + " changed nothing.",
 				Quote: strings.TrimSpace(why), Who: ByUnknown}
+		} else if e.Type == "captain."+supervisor.CmdSubmit {
+			v.State, v.Text = EvApplied, kernel("Done. Event "+n+" queued lane "+e.LaneID+".")
 		} else {
 			v.State, v.Text = EvApplied, kernel("Done. The supervisor applied event "+n+".")
 		}

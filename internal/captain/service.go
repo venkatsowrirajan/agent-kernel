@@ -177,13 +177,15 @@ func (c *Service) verdict(id int64) (res string, done bool, err error) {
 	return msg, false, nil
 }
 
-// Submit queues a lane from the submit fields of cmd: title, task, repo,
-// base, kind, delivery and the check settings.
-func (c *Service) Submit(cmd supervisor.Command) (string, error) {
+// checkSubmit runs a submit's checks on cmd, filling it in from the
+// registry: the repo, kind and delivery, the check settings, the setup
+// preflight when preflight is set, and the repo's account. It returns the
+// preflight's warnings.
+func (c *Service) checkSubmit(cmd *supervisor.Command, preflight bool) (warn string, err error) {
 	if strings.TrimSpace(cmd.Repo) == "" {
 		return "", errors.New("repo is required: a registered repo's name, or the path of a local git checkout")
 	}
-	if err := supervisor.ApplyRegistry(c.S.DB, &cmd); err != nil {
+	if err := supervisor.ApplyRegistry(c.S.DB, cmd); err != nil {
 		return "", err
 	}
 	cmd.SessionWorkspace = c.sessionWorkspace()
@@ -191,25 +193,50 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := supervisor.VerifyOptions(&cmd, false); err != nil {
+	if err := supervisor.VerifyOptions(cmd, false); err != nil {
 		return "", err
 	}
-	pr := k == lane.KindDev && d == devlane.DeliverPR || k == lane.KindReport && cmd.PR > 0
-	pack, err := c.submitSkills(k, cmd.Harness)
-	if err != nil {
-		return "", err
+	if preflight {
+		pr := k == lane.KindDev && d == devlane.DeliverPR || k == lane.KindReport && cmd.PR > 0
+		pack, err := c.submitSkills(k, cmd.Harness)
+		if err != nil {
+			return "", err
+		}
+		if warn, err = c.preflight(pr, pack); err != nil {
+			return "", err
+		}
 	}
-	warn, err := c.preflight(pr, pack)
-	if err != nil {
-		return "", err
-	}
-	gh := ""
+	return warn, supervisor.CheckAccount(c.S.DB, c.gh(), *cmd)
+}
+
+func (c *Service) gh() string {
 	if c.Setup != nil {
-		gh = c.Setup.GH
+		return c.Setup.GH
 	}
-	if err := supervisor.CheckAccount(c.S.DB, gh, cmd); err != nil {
+	return ""
+}
+
+// SubmitDash queues a lane from the dashboard after the same checks as
+// Submit, through supervisor.SubmitDash with the page's nonce. It returns
+// the lane and its event without waiting, since the page asks for the
+// event's status itself. It skips the setup preflight: the page never
+// starts a supervisor, and with none to start the preflight only warns.
+func (c *Service) SubmitDash(nonce string, cmd supervisor.Command) (laneID string, ev int64, err error) {
+	if _, err := c.checkSubmit(&cmd, false); err != nil {
+		return "", 0, err
+	}
+	laneID, ev, _, err = supervisor.SubmitDash(c.S, c.now(), c.gh(), nonce, cmd)
+	return laneID, ev, err
+}
+
+// Submit queues a lane from the submit fields of cmd: title, task, repo,
+// base, kind, delivery and the check settings.
+func (c *Service) Submit(cmd supervisor.Command) (string, error) {
+	warn, err := c.checkSubmit(&cmd, true)
+	if err != nil {
 		return "", err
 	}
+	gh := c.gh()
 	note := c.supervisorNote() + warn
 	// The watch starts from before the submit, so it hears of the lane's
 	// first item however soon it comes.

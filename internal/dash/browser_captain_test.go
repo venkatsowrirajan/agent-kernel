@@ -35,12 +35,13 @@ window.fetch = function (u, o) { if (u === "/lanes/act") posts++; return realFet
 // capVisit serves a real ak.db whose lane actions go through
 // supervisor.SendDash: lane l1 parked on a worker question, lane l2
 // failed, and lane l3 running with a progress note 14 minutes old. It runs
-// drive on the Captain tab. The driver's steps: "newq" answers l1's
-// question and asks another, "move" moves l3, and "bump" refreshes the
-// snapshot and moves the generation.
+// drive on the Captain tab. Its New task form submits to repo app through
+// supervisor.SubmitDash. The driver's steps: "newq" answers l1's question
+// and asks another, "move" moves l3, "apply" marks every pending event
+// applied, and "bump" refreshes the snapshot and moves the generation.
 func capVisit(t *testing.T, v visit) (*actRig, map[string]any) {
 	t.Helper()
-	r := newActRig(t, true)
+	r := newTaskRig(t, true)
 	r.asking("l1")
 	r.f.lane(r.f.s.DB, "l2", string(lane.Failed), func(l *store.Lane) { l.Title = "Migrate the loader" })
 	r.f.moved("l2", "running", "failed", now-30)
@@ -78,6 +79,10 @@ func capVisit(t *testing.T, v visit) (*actRig, map[string]any) {
 			r.f.moved("l3", "parked", "running", now)
 			refresh()
 		},
+		"apply": func() {
+			r.f.exec(`UPDATE events SET status = 'done', result = 'ok', done_at = ? WHERE status = 'pending'`, now)
+			refresh()
+		},
 		"bump": refresh,
 	}
 	res, console := browse(t, srv, ln, v)
@@ -100,6 +105,73 @@ func TestCaptainInBrowser(t *testing.T) {
 	t.Run("a note with nothing picked", capNoteNoPick)
 	t.Run("keyboard and details", capKeyboard)
 	t.Run("wide and narrow", capWidths)
+	t.Run("new task", capNewTask)
+}
+
+// The New task tile opens into its form. A retry after a lost reply makes
+// one event, a started task clears the text, and a refusal shows the
+// kernel's words and queues nothing.
+func capNewTask(t *testing.T) {
+	r, res := capVisit(t, visit{drive: `
+// A refetch swaps the form, so each read finds it again.
+function tile() { return document.getElementById("newtask"); }
+function f() { return tile().querySelector("form.acts"); }
+function start() { return f().querySelector('button[data-kind="task"]'); }
+function ta() { return f().querySelector("textarea"); }
+function said() { return f().querySelector(".actmsg").textContent.trim(); }
+var out = { closed: !tile().open };
+tile().querySelector("summary").click();
+await until(function () { return !start().disabled; }, 5000);
+["kind", "report", "repo", "web"].forEach(function (v, i, a) {
+  if (i % 2) return;
+  var s = f().querySelector('select[name="' + v + '"]');
+  s.value = a[i + 1];
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+});
+typeIn(ta(), "Find why the upload test flakes");
+// The first reply is lost after the server took it.
+var lose = true, sent = 0, fetch0 = window.fetch;
+window.fetch = function (u, o) {
+  if (u !== "/tasks/new") return fetch0(u, o);
+  sent++;
+  return fetch0(u, o).then(function (r) { if (lose) { lose = false; throw new Error("lost"); } return r; });
+};
+start().click();
+await until(function () { return /Not sure/.test(said()); }, 5000);
+start().click();
+await until(function () { return /Queued as event/.test(said()); }, 5000);
+out.queued = said();
+out.busy = start().disabled;
+var sw = swapped(); await step("bump"); await sw;
+out.kept = { open: tile().open, text: ta().value, kind: f().querySelector('select[name="kind"]').value,
+  repo: f().querySelector('select[name="repo"]').value, said: said() };
+await step("apply");
+await until(function () { return /queued lane/.test(said()); }, 8000);
+out.applied = said();
+out.cleared = ta().value;
+typeIn(ta(), "use ghp_" + "a1B2".repeat(9));
+start().click();
+await until(function () { return /Not submitted/.test(said()); }, 5000);
+out.refused = said();
+out.sent = sent;
+done(out);
+`})
+	if res["closed"] != true || res["queued"] == "" || res["busy"] != true || res["sent"] != float64(3) {
+		t.Errorf("the tile: %v", res)
+	}
+	if k := res["kept"].(map[string]any); k["open"] != true || k["text"] != "Find why the upload test flakes" ||
+		k["kind"] != "report" || k["repo"] != "web" || k["said"] != res["queued"] {
+		t.Errorf("a refetch lost the form: %v", k)
+	}
+	if !strings.HasPrefix(res["applied"].(string), "Done. Event") || res["cleared"] != "" ||
+		!strings.HasPrefix(res["refused"].(string), "Not submitted: the task looks like it holds a secret") {
+		t.Errorf("after the submit: %v", res)
+	}
+	es := r.events()
+	if len(es) != 1 || es[0].Type != "captain.submit" || es[0].Source != "dash" ||
+		!strings.Contains(string(es[0].Payload), `"kind":"report"`) || !strings.Contains(string(es[0].Payload), `/web"`) {
+		t.Errorf("events: %+v", es)
+	}
 }
 
 // Answering the focused card sends one event and brings up the next.

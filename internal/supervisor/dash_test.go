@@ -343,3 +343,57 @@ func TestSendBackClosedAndParked(t *testing.T) {
 		}
 	})
 }
+
+// A page submit carries its nonce: a double click or a retry after a lost
+// reply makes one event and one lane, recorded as the dashboard's.
+func TestSubmitDashMakesOneLane(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	ids := []string{"lsame", "lsame", "lother"}
+	t.Cleanup(func(f func() string) func() { return func() { newLaneID = f } }(newLaneID))
+	draw := newLaneID
+	newLaneID = func() string {
+		if len(ids) == 0 {
+			return draw()
+		}
+		id := ids[0]
+		ids = ids[1:]
+		return id
+	}
+	e.submit("chat's own") // takes lsame, so the page's first draw is taken
+	c := Command{Task: "page task\nmore", Repo: e.repo}
+	var evs []int64
+	for i := range 3 {
+		id, ev, inserted, err := SubmitDash(e.sv.S, e.clk.Now(), "", "0123456789abcdef", c)
+		if err != nil || inserted != (i == 0) || id != "lother" {
+			t.Fatalf("submit %d: %s inserted %v, %v", i, id, inserted, err)
+		}
+		evs = append(evs, ev)
+	}
+	if evs[0] != evs[1] || evs[1] != evs[2] {
+		t.Fatalf("events %v", evs)
+	}
+	ev, err := store.GetEvent(e.sv.S.DB, evs[0])
+	if err != nil || ev.Source != SourceDash || ev.Type != "captain."+CmdSubmit || ev.DedupKey != "dash:submit::0123456789abcdef" {
+		t.Fatalf("event %+v, %v", ev, err)
+	}
+	e.tick()
+	if l := e.lane("lother"); l.Title != "page task" {
+		t.Fatalf("lane %+v", l)
+	}
+	var n int
+	if err := e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM lanes`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("%d lanes, %v", n, err)
+	}
+	for _, bad := range []struct {
+		nonce string
+		c     Command
+	}{
+		{"short", c},
+		{"0123456789abcdef1", Command{Task: "token ghp_" + strings.Repeat("a1B2", 9), Repo: e.repo}},
+		{"0123456789abcdef2", Command{Task: "x", Repo: "nosuchrepo"}},
+	} {
+		if _, _, _, err := SubmitDash(e.sv.S, e.clk.Now(), "", bad.nonce, bad.c); err == nil {
+			t.Errorf("%q %+v submitted", bad.nonce, bad.c)
+		}
+	}
+}

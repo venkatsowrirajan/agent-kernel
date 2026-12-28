@@ -347,97 +347,140 @@ func Submit(s *store.Store, now int64, gh string, c Command) (string, int64, err
 // lane, so what record writes lands if and only if the submit does. An error
 // from record refuses the submit.
 func SubmitRecord(s *store.Store, now int64, gh string, c Command, record func(q store.Q, laneID string) error) (string, int64, error) {
+	id, ev, _, err := submit(s, now, gh, c, "", record)
+	return id, ev, err
+}
+
+// SubmitDash queues a new lane from the dashboard, with source dash and the
+// dedup key dash:submit::<nonce>. nonce is the page's, one per submit and
+// reused on a retry, so a double click or a resent POST finds the event
+// already there: inserted is false, and the lane and event are that
+// submit's.
+func SubmitDash(s *store.Store, now int64, gh, nonce string, c Command) (laneID string, ev int64, inserted bool, err error) {
+	if len(nonce) < 16 || len(nonce) > 64 {
+		return "", 0, false, errors.New("a submit needs a nonce of 16 to 64 characters")
+	}
+	return submit(s, now, gh, c, nonce, nil)
+}
+
+// laneTaken says whether a lane, or a submit from chat, has id already.
+func laneTaken(q store.Q, id string) (bool, error) {
+	var n int
+	err := q.QueryRow(`SELECT (SELECT COUNT(*) FROM lanes WHERE id = ?) + (SELECT COUNT(*) FROM events WHERE dedup_key = ?)`,
+		id, "submit:"+id).Scan(&n)
+	return n > 0, err
+}
+
+// submit is SubmitRecord, and SubmitDash when nonce is set.
+func submit(s *store.Store, now int64, gh string, c Command, nonce string, record func(q store.Q, laneID string) error) (string, int64, bool, error) {
 	c.Task = strings.TrimSpace(c.Task)
 	if c.Task == "" {
-		return "", 0, errors.New("empty task")
+		return "", 0, false, errors.New("empty task")
 	}
 	// The task goes into the brief, the run logs and the lane's history.
 	if memory.HasSecret(c.Task) || memory.HasSecret(c.Title) {
-		return "", 0, errors.New("not submitted: the task looks like it holds a secret (a token or private key), " +
+		return "", 0, false, errors.New("not submitted: the task looks like it holds a secret (a token or private key), " +
 			"and the kernel keeps task text in briefs, logs and history; name where the secret lives instead, " +
 			"such as an environment variable")
 	}
 	if err := ApplyRegistry(s.DB, &c); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if err := ResolveWorkspace(s.DB, &c); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	defaults, err := submissionDefaults(s.DB)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	resolved := c
 	reviewers, err := defaults.resolveCommand(s.DB, &resolved)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if c.Kind, c.Delivery, err = KindDelivery(c.Kind, c.Delivery); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if c.Base != "" && !devlane.ValidBranch(c.Base) {
-		return "", 0, fmt.Errorf("bad base branch %q", c.Base)
+		return "", 0, false, fmt.Errorf("bad base branch %q", c.Base)
 	}
 	if err := submitFollow(c, c.Kind, c.Delivery); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if err := submitChecks(&c, c.Kind); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if err := oldLeader(s, c); err != nil {
-		return "", 0, fmt.Errorf("not submitted: %w", err)
+		return "", 0, false, fmt.Errorf("not submitted: %w", err)
 	}
 	if c.Harness = strings.TrimSpace(c.Harness); c.Harness != "" {
 		if !harnessRe.MatchString(c.Harness) {
-			return "", 0, fmt.Errorf("bad harness %q", c.Harness)
+			return "", 0, false, fmt.Errorf("bad harness %q", c.Harness)
 		}
 		if err := leaderHarness(s, c.Harness); err != nil {
-			return "", 0, fmt.Errorf("not submitted: %w", err)
+			return "", 0, false, fmt.Errorf("not submitted: %w", err)
 		}
 	}
 	for _, reviewer := range reviewers {
 		if err := leaderHarness(s, reviewer.Harness); err != nil {
-			return "", 0, fmt.Errorf("review not configured: %w", err)
+			return "", 0, false, fmt.Errorf("review not configured: %w", err)
 		}
 	}
 	repo, err := filepath.Abs(c.Repo)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	c.Repo = repo
 	if err := refreshRepoAliases(s, gh, repo); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if c.Delivery == devlane.DeliverNoMistakes {
 		if why := devlane.NoMistakesReady(repo); why != "" {
-			return "", 0, fmt.Errorf("not submitted: delivery no-mistakes: %s", why)
+			return "", 0, false, fmt.Errorf("not submitted: delivery no-mistakes: %s", why)
 		}
 	}
 	if c.Title == "" {
 		c.Title = defaultTitle(c.Task)
 	}
-	// A taken id would return the earlier submit's event as this one's.
+	// A taken id would return the earlier submit's event as this one's. A
+	// page submit's key is its nonce, so it looks for a taken id itself.
 	for range 5 {
 		id := newLaneID()
+		ne := store.NewEvent{Source: "captain", Type: "captain." + CmdSubmit, LaneID: id, DedupKey: "submit:" + id, Payload: c}
+		if nonce != "" {
+			ne.Source, ne.DedupKey = SourceDash, DashDedupKey(CmdSubmit, "", nonce)
+		}
 		var ev int64
-		var inserted bool
+		var inserted, taken bool
 		err := s.Tx(func(tx *sql.Tx) error {
 			var err error
-			ev, inserted, err = store.InsertEvent(tx, now, store.NewEvent{Source: "captain", Type: "captain." + CmdSubmit,
-				LaneID: id, DedupKey: "submit:" + id, Payload: c})
-			if err != nil || !inserted || record == nil {
+			if nonce != "" {
+				if taken, err = laneTaken(tx, id); err != nil || taken {
+					return err
+				}
+			}
+			ev, inserted, err = store.InsertEvent(tx, now, ne)
+			switch {
+			case err == nil && !inserted && nonce != "":
+				// The page sent this submit already: it's that one's lane.
+				e, err := store.GetEvent(tx, ev)
+				if err == nil {
+					id = e.LaneID
+				}
+				return err
+			case err != nil || !inserted || record == nil:
 				return err
 			}
 			return record(tx, id)
 		})
-		if err != nil {
-			return "", 0, err
-		}
-		if inserted {
-			return id, ev, nil
+		switch {
+		case err != nil:
+			return "", 0, false, err
+		case inserted || nonce != "" && !taken:
+			return id, ev, inserted, nil
 		}
 	}
-	return "", 0, errors.New("not submitted: no free lane id")
+	return "", 0, false, errors.New("not submitted: no free lane id")
 }
 
 func submitChecks(c *Command, kind string) error {

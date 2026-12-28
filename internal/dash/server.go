@@ -46,11 +46,15 @@ type Config struct {
 	// Send queues a lane action, as supervisor.SendDash does. Nil turns the
 	// lane buttons off.
 	Send SendFunc
+	// Submit queues a new lane from the Captain tab, as
+	// captain.Service.SubmitDash does. Nil leaves the New task tile out.
+	Submit SubmitFunc
 }
 
 // Server is the dashboard's HTTP side and its live state. It never takes
 // the leader lock or ticks, and its own handle only reads. A memory action
-// writes through Config.Write, and a lane action through Config.Send.
+// writes through Config.Write, a lane action through Config.Send and a new
+// task through Config.Submit.
 type Server struct {
 	cfg  Config
 	addr *net.TCPAddr // where it listens
@@ -234,6 +238,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.memoryAction(w, r)
 		case "/lanes/act":
 			s.laneAction(w, r)
+		case "/tasks/new":
+			s.newTask(w, r)
 		default:
 			http.NotFound(w, r)
 		}

@@ -33,7 +33,9 @@
 // refuses it. A refetch keeps your typed text, your pick while the card
 // still asks the same question, and the status row. Each status it shows
 // fires "ak:event" with the card's key, the event's id and its state, which the
-// Captain tab's queues follow.
+// Captain tab's queues follow. The Captain tab's New task form is one more
+// such form: data-post names where it posts, it sends its fields as they
+// are, and a started task clears its text.
 (function () {
   "use strict";
   var body = document.body;
@@ -158,6 +160,7 @@
   var nonces = {}; // card key and kind -> {body, nonce}: what a retry of the same action reuses
   var acts = {};   // card key -> {node, final, id}: the status row and its event
   var drafts = {}, picks = {}; // card key -> typed text, and {decision, n}
+  var chosen = {}; // form key -> {select name: value}, for the New task form
   var offline = false;
   function actSecret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
@@ -179,6 +182,10 @@
       f.hidden = false;
       var ta = f.querySelector("textarea");
       if (ta && key in drafts && ta.value !== drafts[key]) ta.value = drafts[key];
+      Object.keys(chosen[key] || {}).forEach(function (n) {
+        var s = f.querySelector('select[name="' + n + '"]');
+        if (s && s.querySelector('option[value="' + CSS.escape(chosen[key][n]) + '"]')) s.value = chosen[key][n];
+      });
       var p = picks[key];
       if (p && p.decision === f.dataset.decision) {
         var r = f.querySelector('input[type=radio][value="' + p.n + '"]');
@@ -186,7 +193,7 @@
       }
       var msg = f.querySelector(".actmsg");
       if (a && msg.firstChild !== a.node) msg.replaceChildren(a.node);
-      f.querySelectorAll("button, input, textarea").forEach(function (c) { c.disabled = !on || busy; });
+      f.querySelectorAll("button, input, textarea, select").forEach(function (c) { c.disabled = !on || busy; });
     });
   }
   function say(f, text) {
@@ -210,7 +217,11 @@
     if (final) {
       Object.keys(nonces).forEach(function (k) { if (k.indexOf(key + " ") === 0) delete nonces[k]; });
       delete picks[key]; // a refused answer's card shows the new question, and its pick goes
-      if (ev.dataset.state === "applied") delete drafts[key];
+      if (ev.dataset.state === "applied") {
+        delete drafts[key];
+        var ta = document.querySelector('main.deck form.acts[data-post][data-key="' + key + '"] textarea');
+        if (ta) ta.value = ""; // a started task's form is ready for the next one
+      }
     } else {
       setTimeout(function () { poll(key, id); }, 1000);
     }
@@ -229,6 +240,11 @@
   function act(f, kind) {
     var key = f.dataset.key, body = new URLSearchParams(), ta = f.querySelector("textarea");
     var text = ta ? ta.value : "";
+    if (f.dataset.post) { // the New task form: its fields as they are
+      if (!text.trim()) return say(f, "Say what the worker should do first.");
+      f.querySelectorAll("select, textarea").forEach(function (c) { body.set(c.name, c.value); });
+      return post(f, f.dataset.post, key, kind, body);
+    }
     var pick = f.querySelector("input[type=radio]:checked");
     // On the Captain tab a choice with an empty value is "Write your own":
     // the checked choice decides, and a fixed note sends its own text.
@@ -249,9 +265,13 @@
     } else if (kind === "discard") {
       body.set("confirm", f.querySelector("input[name=confirm]").value);
     }
-    // A retry reuses the nonce only for the same action. An edited note or
-    // another pick is a new action with a nonce of its own, so the server
-    // never hands back the first one's event as the edit's.
+    post(f, "/lanes/act", key, kind, body);
+  }
+  // post sends a form's body with its nonce to url, and shows the event it
+  // lands on. A retry reuses the nonce only for the same action. An edited
+  // note, another pick or another task is a new action with a nonce of its
+  // own, so the server never hands back the first one's event as the edit's.
+  function post(f, url, key, kind, body) {
     var nk = key + " " + kind, sent = body.toString();
     if (!nonces[nk] || nonces[nk].body !== sent) nonces[nk] = { body: sent, nonce: nonce() };
     body.set("nonce", nonces[nk].nonce);
@@ -260,7 +280,7 @@
     p.textContent = "Sending.";
     acts[key] = { node: p, final: false };
     setupActs();
-    fetch("/lanes/act", { method: "POST", credentials: "same-origin", body: body,
+    fetch(url, { method: "POST", credentials: "same-origin", body: body,
       headers: { "X-Ak-Dash": actSecret() || "" } }).then(function (r) {
       return r.text().then(function (t) {
         // /lanes/act's own refusals queued nothing, so the next try gets a
@@ -302,6 +322,7 @@
   document.addEventListener("change", function (e) {
     var f = e.target.closest && e.target.closest("main.deck form.acts");
     if (f && e.target.matches("input[type=radio]")) picks[f.dataset.key] = { decision: f.dataset.decision, n: e.target.value };
+    if (f && e.target.matches("select")) (chosen[f.dataset.key] = chosen[f.dataset.key] || {})[e.target.name] = e.target.value;
   });
   document.addEventListener("submit", function (e) {
     if (e.target.matches("form.acts")) e.preventDefault(); // Enter in the confirm box

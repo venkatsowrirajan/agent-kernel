@@ -69,6 +69,11 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 // supervisor refused with a hostile reason.
 func (f *fixture) captain() {
 	f.t.Helper()
+	for _, name := range []string{"agent-kernel", "corpus-lens", "yolo"} {
+		if err := store.InsertRepo(f.s.DB, &store.Repo{Name: name, Path: "/src/" + name, CreatedAt: now}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 	l := f.lane(f.s.DB, "l7a11c0", string(lane.Running), func(l *store.Lane) {
 		l.Title, l.Repo, l.Harness = "Fix the flaky upload test", "/src/yolo", "claude"
 	})

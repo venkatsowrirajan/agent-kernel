@@ -10,6 +10,8 @@
 {{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>
 {{template "state" .}}
 {{- with .Captain}}
+<div class="top2">
+{{- if $.Submit}}{{template "newtask" .}}{{end}}
 <section class="queue" data-deck="needs" aria-labelledby="c-needs">
 <div class="deckhead"><h2 id="c-needs" class="eyebrow red">Needs you</h2><span class="pos" aria-live="polite">{{len .Needs}} waiting</span></div>
 {{- if .Needs}}
@@ -19,6 +21,7 @@
 <details class="tray" id="tray-needs" hidden><summary>Skipped · <span class="tn">0</span></summary><ul></ul></details>
 {{- with .Elsewhere}}<p class="small elsewhere"><a href="/">{{.}} more on Decisions</a>, such as notes to review and items that stay in chat.</p>{{end}}
 </section>
+</div>
 
 <section class="queue" data-deck="tell" aria-labelledby="c-tell">
 <div class="deckhead"><h2 id="c-tell" class="eyebrow">Tell a worker</h2><span class="pos" aria-live="polite">{{len .Tell}} live</span></div>
@@ -44,6 +47,23 @@
 </main>
 {{template "foot"}}
 </body></html>{{end}}
+
+{{/* newtask is the New task tile: a square that opens into the form.
+     It posts to /tasks/new with the same contract as a card's "acts"
+     form, so dash.js shows it, turns it on and sends it. Harness, model
+     and checks take the repo's settings, and the title is the task's
+     first line. */}}
+{{define "newtask"}}<details class="newtask" id="newtask"><summary><span class="plus"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span><b>New task</b></summary>
+<div class="form">
+{{- if .Repos}}<form class="acts" data-key="newtask" data-post="/tasks/new" hidden>
+<div class="two"><label>Repo<select name="repo" disabled>{{range .Repos}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
+<label>Kind<select name="kind" disabled><option value="dev">Dev</option><option value="report">Report</option></select></label></div>
+<label>Task<textarea name="task" rows="4" placeholder="What should the worker do?" disabled></textarea></label>
+<div class="row-actions"><button type="button" class="btn primary big" data-kind="task" disabled>Start</button></div>
+<div class="actmsg" role="status"></div>
+</form>
+{{- else}}<p class="small">No repo is registered yet. Register one with ak repo add, then start a task here.</p>{{end}}
+</div></details>{{end}}
 
 {{/* capcard is one card of a queue: what it's about and what happened,
      then the choices, one primary button, Later and muted secondary
