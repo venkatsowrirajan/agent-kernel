@@ -100,9 +100,9 @@ session's evidence, not only the ones a new finding routes to:
   `memory_used`, so this is what keeps it out of the pinned review). These
   confirms get one count line in the digest, not an item each, and go ahead
   on the user's reply. Unreviewed worker notes are confirmed only on the
-  user's yes to that item in a digest, or their own word in chat. If the user accepted a worker's correction, don't confirm its
-  target (confirming the correction archives it). If they rejected it, forget
-  the correction first.
+  user's yes to that item in a digest, or their own word in chat. If the user
+  accepted a worker's correction, don't confirm its target (confirming the
+  correction archives it). If they rejected it, forget the correction first.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
 - **Captain notes** are user or repo notes the captain acts on before
@@ -226,8 +226,8 @@ groups:
   the kernel then refuses a worker saving it again. One not worth keeping but
   not wrong expires instead. Show a policy-like note in full (one about a
   user decision, merging, delivery, routing or review rules), and show the
-  full text of any note an item claims to correct, both quoted. Those two
-  never expire unseen: recommend keep or drop.
+  full text of any note an item claims to correct, both quoted. Neither kind
+  is left to expire: recommend keep or drop.
 - **Saves and updates**: new notes and todos with their exact text and
   destination, revises with the ids they replace, captain-note pins with why
   you rely on the note, forgets with the reason, relocation todos.
