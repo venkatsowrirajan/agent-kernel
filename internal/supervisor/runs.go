@@ -899,6 +899,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			if err != nil {
 				sv.logf("lane %s: no starting skill: %v", l.ID, err)
 			}
+			sv.checkGraphStart(pack.version, l, name)
 			plugin := skills.PluginName(spec.Skills)
 			entry = app.Skill{Plugin: plugin, Name: name, Call: a.Caps().SkillCall(plugin, name)}
 		}
