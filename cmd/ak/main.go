@@ -56,6 +56,9 @@ Captain:
   supervise -restart        ask the running supervisor to restart in place on
                             $AK_HOME/bin/ak, and wait until it has
   backup [-o PATH]          write a consistent copy of ak.db (default: beside it)
+  upgrade [-n] [-force]     fast-forward the plugin's source, back up ak.db, rebuild,
+                            restart the supervisor in place and the dash; -n only
+                            reports what would change, schema migration included
   submit -repo DIR [-base B] [-deliver pr|push|local|no-mistakes] [-check CMD]...
          [-harness H] [-model ID] [-effort LEVEL]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
@@ -353,6 +356,8 @@ func main() {
 		err = versionCmd()
 	case "backup":
 		err = backupCmd(args)
+	case "upgrade":
+		err = upgradeCmd(args)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -2997,6 +3002,9 @@ func doctor(args []string) error {
 		return err
 	}
 	cs := newSetup(home(), *backend, resolveBin(self)).Run(*live)
+	if c, ok := schemaCheck(supervisor.DBPath(home())); ok {
+		cs = append(cs, c)
+	}
 	healthy := captain.Healthy(cs)
 	// The floor report doesn't change doctor's exit status.
 	if db := supervisor.DBPath(home()); isFile(db) {
