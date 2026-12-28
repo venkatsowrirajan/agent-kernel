@@ -17,7 +17,7 @@ import (
 const (
 	SizeDeliver = "deliver anyway"
 	SizeSplit   = "split"  // first delivery: cut the branch down to a first slice
-	SizeRevise  = "revise" // PR follow-up round: trim the round's change
+	SizeRevise  = "revise" // PR follow-up round: trim what the round added
 )
 
 // sizeGrowth is how far, in halves, a head may grow past the lines the
@@ -33,6 +33,18 @@ func sizeOptions(l *store.Lane) []string {
 	return []string{SizeDeliver, SizeSplit}
 }
 
+// sizeRule is how the captain should weigh the diff-size question.
+const sizeRule = "The limit is a rule of thumb, not a cap: deliver a cohesive change anyway, and split only at a natural seam."
+
+// grewText says how much a PR of allowed added lines at its last delivery
+// grew to reach lines, or "" when the kernel didn't record its size.
+func grewText(allowed, lines int) string {
+	if allowed <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(", and this round added %d of them to the %d it had", lines-allowed, allowed)
+}
+
 // sizeAllows reports whether lines are within the lane's allowance.
 func sizeAllows(allowed, lines int) bool {
 	return allowed > 0 && 2*lines <= sizeGrowth*allowed
@@ -42,12 +54,27 @@ func sizeAllows(allowed, lines int) bool {
 type sizeResult struct {
 	devlane.DiffStat
 	Limit   int
-	Allowed int // the lane's allowance, from deliver anyway or adoption, when it let this head through
+	Allowed int // the lane's allowance, when it let this head through
 	Over    bool
+	// Base is the branch the PR now merges into, when the gate measured
+	// against it rather than the lane's base.
+	Base string
 }
 
 func (r sizeResult) String() string {
-	return fmt.Sprintf("%d changed lines in %s, limit %d", r.Lines, filesText(r.DiffStat), r.Limit)
+	t := fmt.Sprintf("%d added lines in %s, limit %d", r.Lines, filesText(r.DiffStat), r.Limit)
+	if r.Base != "" {
+		t += ", against " + r.Base + ", the PR's base"
+	}
+	return t
+}
+
+// baseText is what r was measured against.
+func (r sizeResult) baseText() string {
+	if r.Base != "" {
+		return "origin/" + r.Base + ", the base its PR now merges into"
+	}
+	return "its base"
 }
 
 // filesText is how many files st changes, and how many of them are binary.
@@ -64,8 +91,9 @@ func filesText(st devlane.DiffStat) string {
 	return t
 }
 
-// sizeGate measures head's change against the repo's diff limit. A head over
-// the limit passes only if it's at most 1.5 times the lane's allowance.
+// sizeGate measures the lines head adds against the repo's diff limit. A
+// head over the limit passes only if it's at most 1.5 times the lane's
+// allowance.
 func (sv *Supervisor) sizeGate(ctx context.Context, l *store.Lane, head string) (sizeResult, error) {
 	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
 	if err != nil {
@@ -91,11 +119,38 @@ func sizeAudit(head string, r sizeResult, result string) string {
 	return fmt.Sprintf("head %s: %s: %s", short(head), r, result)
 }
 
-// sizePass records a delivered head's gate result.
+// sizeOnPRBase measures head again against the base st, a read of l's PR,
+// says it merges into, when that isn't l's base. A stacked lane keeps its
+// parent's branch as base until a follow read sees its PR retargeted at the
+// kernel's own delivery. When the parent squash-merges and the captain
+// retargets the PR and steers a rebase in one go, no such read comes before
+// the round's gate, and the parent's old branch shares no history with the
+// rebased one: measured against it, the change would count everything the
+// default branch gained since. r is the result against l's base.
+func (sv *Supervisor) sizeOnPRBase(ctx context.Context, l *store.Lane, head string, st *devlane.PRStatus, r sizeResult) (sizeResult, error) {
+	if st.State != "OPEN" || st.Base == "" || st.Base == l.BaseBranch || st.Branch != l.Branch || !devlane.ValidBranch(st.Base) {
+		return r, nil
+	}
+	pr := *l
+	pr.BaseBranch = st.Base
+	if _, err := devlane.FetchBase(ctx, &pr); err != nil {
+		return sizeResult{}, fmt.Errorf("fetching %s, the base %s merges into: %w", st.Base, l.PRURL, err)
+	}
+	r, err := sv.sizeGate(ctx, &pr, head)
+	r.Base = st.Base
+	return r, err
+}
+
+// sizePass records a delivered head's gate result. A lane delivered to a PR
+// takes the PR's size as its allowance, so a later round asks only when it
+// grows the PR past 1.5 times what was last delivered.
 func (sv *Supervisor) sizePass(tx *sql.Tx, l *store.Lane, runID, evID int64, head string, r sizeResult) error {
 	result := "pass"
 	if r.Allowed > 0 {
 		result = fmt.Sprintf("pass, within the lane's allowance of %d lines (asks again past %d)", r.Allowed, sizeGrowth*r.Allowed/2)
+	}
+	if l.PRURL != "" {
+		l.SizeGate.Allowed = max(l.SizeGate.Allowed, r.Lines)
 	}
 	return sv.audit(tx, l, runID, evID, "diff_size", sizeAudit(head, r, result))
 }
@@ -104,13 +159,14 @@ func (sv *Supervisor) sizePass(tx *sql.Tx, l *store.Lane, runID, evID int64, hea
 func (sv *Supervisor) sizePark(ev *store.Event, l *store.Lane, head string, r sizeResult) (app.Step, app.Change, error) {
 	why := "diff over the size limit: " + r.String()
 	opts := sizeOptions(l)
-	ask := "Deliver it anyway, or send it back to the worker to split?"
+	ask := sizeRule + " Deliver it anyway, or send it back to the worker to split?"
 	if opts[1] == SizeRevise {
-		ask = "This is a follow-up round on an open PR. Deliver it anyway, or send it back to the worker to revise this round's change?"
+		ask = "This is a follow-up round on an open PR. " + sizeRule +
+			" Deliver it anyway, or send it back to the worker to trim what this round added?"
 	}
-	if l.SizeGate.Allowed > 0 {
-		ask = fmt.Sprintf("The lane was allowed %d lines, by an earlier deliver anyway or when it adopted its PR, "+
-			"and it grew past 1.5 times that. ", l.SizeGate.Allowed) + ask
+	if a := l.SizeGate.Allowed; a > 0 {
+		ask = fmt.Sprintf("The lane was allowed %d added lines, its PR's size at its last delivery or an earlier "+
+			"deliver anyway, and this round grew it by %d, past 1.5 times that. ", a, r.Lines-a) + ask
 	}
 	return app.Step{Kind: app.Ask, Result: why + "; captain decision required", Detail: why},
 		func(tx *sql.Tx) error {
@@ -123,10 +179,10 @@ func (sv *Supervisor) sizePark(ev *store.Event, l *store.Lane, head string, r si
 			}
 			return store.InsertDecision(tx, &store.Decision{LaneID: l.ID, RunID: l.CurrentRunID, CreatedAt: sv.now(),
 				Asker: store.AskerKernel,
-				Question: fmt.Sprintf("Head %s changes %d lines in %s against its base, over this repo's limit of %d "+
-					"(repo_checks diff_limit). %s", short(head), r.Lines, filesText(r.DiffStat), r.Limit, ask),
+				Question: fmt.Sprintf("Head %s adds %d lines in %s against %s, over this repo's limit of %d "+
+					"(repo_checks diff_limit). %s", short(head), r.Lines, filesText(r.DiffStat), r.baseText(), r.Limit, ask),
 				Options:        opts,
-				Recommendation: opts[1]})
+				Recommendation: SizeDeliver})
 		}, nil
 }
 
@@ -151,7 +207,7 @@ func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer stri
 		if err := sv.closeQuestions(tx, l, answer); err != nil {
 			return err
 		}
-		if err := sv.audit(tx, l, ev.RunID, ev.ID, "diff_size", fmt.Sprintf("head %s: %d changed lines in %d files: captain answered %s",
+		if err := sv.audit(tx, l, ev.RunID, ev.ID, "diff_size", fmt.Sprintf("head %s: %d added lines in %d files: captain answered %s",
 			short(g.Head), g.Lines, g.Files, answer)); err != nil {
 			return err
 		}
@@ -160,14 +216,15 @@ func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer stri
 		}
 		switch answer {
 		case SizeSplit:
-			l.Feedback = fmt.Sprintf("The captain asked you to split this change. It has %d changed lines in %d files "+
+			l.Feedback = fmt.Sprintf("The captain asked you to split this change. It adds %d lines in %d files "+
 				"against its base, over the repo's diff limit. Cut this branch down to a first self-contained slice under "+
 				"the limit, and say in your summary what is left for follow-up work.", g.Lines, g.Files)
 			return sv.move(tx, l, lane.VerifyReject, lane.Kernel, ev.ID, l.CurrentRunID, "captain asked to split the change")
 		case SizeRevise:
-			l.Feedback = fmt.Sprintf("The captain asked you to revise this round's change. With it the PR has %d changed "+
-				"lines in %d files against its base, over the repo's diff limit. Keep this round to what it needs: drop "+
-				"changes it doesn't need and do the fix in fewer lines. Say in your summary what you took out.", g.Lines, g.Files)
+			l.Feedback = fmt.Sprintf("The captain asked you to trim what this round added. With it the PR adds %d "+
+				"lines in %d files against its base, over the repo's diff limit%s. Keep this round to what it needs: drop "+
+				"changes it doesn't need and do the fix in fewer lines. Leave the PR's earlier rounds as they are. Say in "+
+				"your summary what you took out.", g.Lines, g.Files, grewText(g.Allowed, g.Lines))
 			return sv.move(tx, l, lane.VerifyReject, lane.Kernel, ev.ID, l.CurrentRunID, "captain asked to revise the change")
 		}
 		l.VerifyRound++

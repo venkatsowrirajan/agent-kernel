@@ -998,7 +998,7 @@ func repoChecks(args []string) error {
 	prReview := fs.String("pr-review", "", "on: start a factory-reviewer review lane on each new head of a followed PR (the default); off: review only when asked")
 	replies := fs.String("pr-replies", "", "auto, ask or off: post review-thread replies and resolve fix threads (default auto)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
-	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
+	diffLimit := fs.Int("diff-limit", 0, "added lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
 	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are dropped over it (default 4000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
 	var diffExclude multi

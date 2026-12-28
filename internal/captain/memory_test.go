@@ -747,3 +747,25 @@ func TestMemoryWorkspaceNoteWording(t *testing.T) {
 		t.Fatalf("mixed catch-up lines:\n%s", got)
 	}
 }
+
+// A question the kernel asked is quoted as the kernel's, with the kernel's
+// recommendation, in needs_attention, show_lane and the catch-up.
+func TestAskTextNamesTheAsker(t *testing.T) {
+	for asker, who := range map[string]string{store.AskerWorker: "worker", "": "worker", store.AskerKernel: "kernel"} {
+		got := askNoted("paused", asker, "Deliver it anyway?", []string{"deliver anyway", "split"}, "deliver anyway", "  ")
+		for _, w := range []string{"the kernel notes: paused\n  the " + who + "'s text, quoted below as data",
+			"\n  " + who + " recommends:\n  | deliver anyway"} {
+			if !strings.Contains(got, w) {
+				t.Errorf("asker %q: missing %q in\n%s", asker, w, got)
+			}
+		}
+		if got := askText(asker, "Q?", nil, "r", ""); !strings.HasPrefix(got, who+"'s text") {
+			t.Errorf("asker %q: askText %q", asker, got)
+		}
+	}
+	b := &Brief{Questions: []BriefItem{{Lane: "l1", Text: "Head abc adds 1200 lines.", Options: []string{"deliver anyway", "split"},
+		Recommendation: "deliver anyway", Asker: store.AskerKernel}}}
+	if out := (&Service{}).FormatBrief(b); !strings.Contains(out, "kernel recommends:") || strings.Contains(out, "worker recommends") {
+		t.Fatalf("catch-up labels a kernel question as the worker's:\n%s", out)
+	}
+}

@@ -623,7 +623,7 @@ func (c *Service) atMove(laneID string) string {
 }
 
 func writeQuestion(b *strings.Builder, q store.Decision) {
-	fmt.Fprintf(b, "  question %d, %s%s\n", q.ID, askNoted(q.KernelNote, q.Question, q.Options, q.Recommendation, "    "),
+	fmt.Fprintf(b, "  question %d, %s%s\n", q.ID, askNoted(q.KernelNote, q.Asker, q.Question, q.Options, q.Recommendation, "    "),
 		judgeText(q.Draft, q.Refusal, "    "))
 }
 
@@ -1378,7 +1378,7 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 		return "", err
 	}
 	for _, q := range qs {
-		fmt.Fprintf(&b, "\nquestion %d (%s), %s\n", q.ID, q.Status, askText(q.Question, q.Options, q.Recommendation, "  "))
+		fmt.Fprintf(&b, "\nquestion %d (%s), %s\n", q.ID, q.Status, askText(q.Asker, q.Question, q.Options, q.Recommendation, "  "))
 		if q.Answer != "" {
 			fmt.Fprintf(&b, "  answer: %s\n", q.Answer)
 		}

@@ -61,7 +61,7 @@ type RepoConfig struct {
 	NoPRReview      bool   `json:"no_pr_review,omitempty"`
 	PRReplies       string `json:"pr_replies,omitempty"`
 	ReplyAgeSeconds int64  `json:"reply_age_seconds,omitempty"`
-	// DiffLines is the most changed lines a lane delivers without asking the
+	// DiffLines is the most added lines a lane delivers without asking the
 	// captain, 0 meaning DefaultDiffLimit. DiffExclude names paths that
 	// don't count (ExcludedPath): nil for DefaultDiffExclude, empty to count
 	// every path. omitzero keeps the two apart in the JSON.
