@@ -157,14 +157,18 @@ func TestLoadLanes(t *testing.T) {
 	})
 
 	// Answer each question and steer each waiting worker, concurrently, by
-	// the lane's channel. A steer can race a worker that already read one;
-	// the extra one is harmless.
+	// the lane's channel. A waiting worker gets one steer per run: an extra
+	// one it never reads gets a round of its own once the lane follows its
+	// PR, whose worker waits for a steer again.
 	inflight := map[string]bool{}
-	act := func(p *plan, cmd, text string) {
+	steered := map[string]int64{} // the run each lane was last steered in
+	// act reports whether it sent the command: none goes while another for
+	// the lane is still in flight.
+	act := func(p *plan, cmd, text string) bool {
 		mu.Lock()
 		if inflight[p.id] {
 			mu.Unlock()
-			return
+			return false
 		}
 		inflight[p.id] = true
 		mu.Unlock()
@@ -176,6 +180,7 @@ func TestLoadLanes(t *testing.T) {
 			delete(inflight, p.id)
 			mu.Unlock()
 		}()
+		return true
 	}
 	every(150*time.Millisecond, func() {
 		ls := f.lanes()
@@ -184,8 +189,11 @@ func TestLoadLanes(t *testing.T) {
 			switch {
 			case l.State == "parked" && l.ParkedReason == "decision":
 				act(p, "answer", "hi")
-			case p.role == "steer" && l.State == "running" && strings.HasPrefix(activity(f, p.id), "busy"):
-				act(p, "steer", "howdy")
+			case p.role == "steer" && l.State == "running" && steered[p.id] != l.CurrentRunID &&
+				strings.HasPrefix(activity(f, p.id), "busy"):
+				if act(p, "steer", "howdy") {
+					steered[p.id] = l.CurrentRunID
+				}
 			}
 		}
 	})
