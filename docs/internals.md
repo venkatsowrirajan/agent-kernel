@@ -247,6 +247,34 @@ Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`, w
 
 A cgroup per run would be the natural tool, but where the kernel runs in a container `/sys/fs/cgroup` is often read-only. Containment can't catch work handed to a daemon outside the namespace (`hc run`, an existing tmux server, `docker run`), and it caps only the number of tasks, not CPU, memory or disk. Where the host doesn't allow unprivileged user namespaces, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
 
+## How workers get their login
+
+A tmux server or hc core keeps the environment of whoever started it, so a worker's launch script first unsets every name on its harness's pass list. Then it reads the login from a FIFO in the run dir (`env.pipe`, mode 0600) that the supervisor writes once the session opens it. Nothing else in the run dir holds a value, and neither do `ak.db`, the audit trail or the logs. At start the supervisor logs the names it will pass, never the values. That's all the protection there is: a worker can read its own login, and the tmux server or hc core a supervisor started keeps that supervisor's environment, login included, for as long as it runs.
+
+Git's repository variables (what `git rev-parse --local-env-vars` lists, like `GIT_DIR`, `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`) never reach the kernel's `git` and `gh` calls or a worker, and `AK_PASS_ENV` can't put them back. So git config passed in the environment is dropped too. Put it in a git config file instead.
+
+The Copilot login check runs `copilot -p --model ak-login-probe` from a scratch Copilot home under `$AK_HOME/worker-home`, seeded with your stored login as a [skills pin](skills.md)'s is. Copilot loads its model list with the login before it checks `--model`, so a rejected login fails there and a good one ends with `Model "ak-login-probe" is not available`. A good answer is kept for an hour and no answer for 2 minutes, unless the login variables or the stored login change. A refusal isn't kept, so a fix counts at the next launch. A supervisor told to stop during the check launches nothing more and leaves the lane queued.
+
+## The supervisor fingerprint
+
+At start the supervisor writes `$AK_HOME/supervisor-fingerprint.json`: its resolved `ak` and that build's VCS revision (plus a hash of the binary for a build with uncommitted changes, or a hash of the plugin's `ak.stamp` when there's no revision), and the settings it keeps for life. Those are the session backend, `AK_HARNESS`, `AK_ALLOW_UNVERIFIED`, `AK_CLAUDE`, `AK_COPILOT`, `AK_AGY`, `AK_GH`, the names `AK_PASS_ENV` lists, `AK_MAX_LIVE`, `AK_MAX_CHECKS`, `AK_GO_P`, the launch gate's `AK_LAUNCH_*` limits, the model, effort and review variables, and hashes of `GH_CONFIG_DIR` and `AK_NOTIFY_CMD`. It holds no secret value.
+
+`check_setup`, `ak doctor` and `ensure_setup` compare it with what a supervisor started now would get: the `ak` `ensure_setup` would start and the caller's environment, read again on each call. A setting the supervisor took from a flag is skipped, since a restart passes the flag again. An `ak` with no version stamp counts as replaced when Linux shows its running binary as deleted or moved, and as unknown elsewhere. Not compared: flag-only settings such as `-interval`, the `claude`, `gh` and `tmux` that PATH resolves to, `CLAUDE_CONFIG_DIR`, the `AK_HC*` variables and `AK_BOARD_SOCKET`. `ak doctor -json` reports `out_of_date` and `reasons` on the `supervisor` check. `ak supervise -restart` removes the old build's fingerprint before it switches.
+
+## The status line command
+
+`ak statusline` reads the mode from the status line input Claude Code sends (`agent_type`, or `agent.name` when that's missing). Its workspace is the one the session's captain MCP server bound. Before that server starts it's `AK_WORKSPACE`, else the workspace whose dirs hold the session's project dir (`workspace.project_dir` in the input, else `cwd`). An unbound session counts every workspace. It opens `ak.db` read-only, though SQLite may add the `-shm` and `-wal` files. It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor, and gives up on a read that takes over half a second. In a lane's worker it prints nothing.
+
+The mode banner comes from the SessionStart hook's `systemMessage`, which reads `agent_type` from its input. Claude Code sets that only for a session started with `--agent`.
+
+## The captain session
+
+The kernel reads the captain's harness and session id from the captain MCP server's own environment (`COPILOT_AGENT_SESSION_ID` with `COPILOT_SESSION_CWD` from Copilot CLI, `CLAUDE_CODE_SESSION_ID` from Claude Code), never from tool input, and keeps the 20 most recently seen sessions in `captain_sessions`. Last seen is written at most every 30 seconds. The MCP server also sends each new attention item as an MCP log message, only to clients that set a log level, and with no worker text in it.
+
+## What's in AK_HOME
+
+`ak.db` (lanes, events, memory notes and the repo registry), `leader.lock`, `supervise.log`, `supervisor-fingerprint.json`, `repos/<name>` (clones the kernel made with `add_repo`), `worktrees/<lane>`, `runs/<lane>/<n>` (each run's launch script, settings, MCP config, prompt, `checks.log`, `pr/` for a report on a PR, and `ak.sock` while the run is live), `worker-home/` (the home a worker with a skills pack runs in), `skills/` (pinned skills pack checkouts), `workspaces/<name>` (a named workspace's root), `worker-login.json` and `harness-version.json` (what the supervisor last read of each harness's login and version), `session-context/` (the Copilot hook's per-session markers), `dash/`, `dash.pid` and `dash.log` (the dashboard `ak ensure` starts), and the plugin's `bin/`.
+
 ## Code map
 
 | package | what it does |
