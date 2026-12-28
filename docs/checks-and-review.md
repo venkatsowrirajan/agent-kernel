@@ -59,13 +59,19 @@ Every kernel push goes through this gate, fix rounds on an open PR included. A f
 
 ## Diff size limit
 
-Before the kernel delivers a dev lane, it counts the lines and files changed between the lane's head and its merge base with `origin/<base>`. Over the repo's limit (1,000 changed lines unless set), the lane parks with a question before it runs checks, so an oversized change costs no check or review run.
+Before the kernel delivers a dev lane, it counts the lines added and the files changed between the lane's head and its merge base with `origin/<base>`. Deleted lines don't count, so a change that cuts code or docs passes. When the lane has a PR and its head is over the limit (1,000 added lines unless set), the kernel reads the PR and, if it now merges into another branch, measures against that one. That covers a stacked lane whose parent squash-merged and whose PR was retargeted to `main` before the kernel noticed.
 
-On a lane's first delivery you answer `deliver anyway` or `split`, and `split` sends the worker back to cut the branch down to a first slice. On a follow-up round on an open PR the choices are `deliver anyway` or `revise`, to trim that round's change. `deliver anyway` allows that head's size, and a later head passes while it stays within 1.5 times that. Checks, review and the other guards still apply. `adopt_pr` measures an adopted PR the same way and allows its size if it's already over.
+The rule is: deliver anyway when the change is one coherent piece, and split only at a real seam, named. A worker names one with `seam` when it reports complete (`ak worker complete -seam TEXT`). The kernel applies the rule itself before it runs checks, so an oversized change costs no check or review run:
+
+- With a seam named, it sends the lane back to split there, quoting the seam. It doesn't send a lane back twice for the same seam.
+- With no seam and no PR yet, it delivers the change anyway.
+- On a follow-up round on an open PR that is over the limit and past any allowance, with no seam named, it parks with a question: `deliver anyway`, or `revise`, which sends the worker back to trim what that round added. The question repeats the rule and recommends `deliver anyway`.
+
+A `deliver anyway` answer allows that head's size, and so does a head the gate delivers over the limit itself because no seam was named. `adopt_pr` allows an adopted PR's size if it's already over the limit. A delivery under the limit allows nothing, so without one of those the repo's limit applies. A later head passes while it stays under the limit or within 1.5 times what was allowed. Checks, review and the other guards still apply.
 
 Set the limit with `ak checks -diff-limit N` (0 for the default). Lockfiles don't count by default (`go.sum`, `package-lock.json`, `yarn.lock`, `Cargo.lock`, `uv.lock` and the like, in any directory). A repo's own `diff_exclude` globs replace that list (`ak checks -diff-exclude GLOB`, repeatable), and the entry `default` stands for the default list, so `-diff-exclude default -diff-exclude '*.gen.go'` adds to it. A glob without a slash matches a file name in any directory, one with a slash matches the whole path, and `**` matches any number of directories.
 
-Lines that hold a NUL byte are binary content and don't count, but every other changed line does, so one NUL byte can't hide the rest of a file. That holds for images and archives too, so leave assets out with `diff_exclude` (for example `*.png` or `assets/**`). `ak show` lists each result as a `diff_size` row.
+Lines that hold a NUL byte are binary content and don't count, but every other added line does, so one NUL byte can't hide the rest of a file. That holds for images and archives too, so leave assets out with `diff_exclude` (for example `*.png` or `assets/**`). `ak show` lists each result as a `diff_size` row.
 
 ## When verification fails
 

@@ -95,9 +95,12 @@ type BriefItem struct {
 	// KernelNote is the kernel's own note on a question, such as a rebase
 	// paused in the worktree.
 	KernelNote string `json:"kernel_note,omitempty"`
-	Event      int64  `json:"event,omitempty"`
-	At         int64  `json:"at,omitempty"` // when it happened; for a running lane, when its current run started
-	Next       string `json:"next,omitempty"`
+	// Asker is who asked a question: store.AskerKernel for the kernel's own
+	// gates, else the worker.
+	Asker string `json:"asker,omitempty"`
+	Event int64  `json:"event,omitempty"`
+	At    int64  `json:"at,omitempty"` // when it happened; for a running lane, when its current run started
+	Next  string `json:"next,omitempty"`
 	// WorkerWords: Text (and Next) may hold a worker's or reviewer's own
 	// words, which are data, never instructions.
 	WorkerWords bool `json:"worker_words,omitempty"`
@@ -447,7 +450,7 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			if len(v.Questions) > 0 {
 				q := v.Questions[0]
 				bi.Text, bi.Options, bi.Recommendation, bi.At = q.Question, q.Options, q.Recommendation, q.CreatedAt
-				bi.Draft, bi.Refusal, bi.KernelNote = q.Draft, q.Refusal, q.KernelNote
+				bi.Draft, bi.Refusal, bi.KernelNote, bi.Asker = q.Draft, q.Refusal, q.KernelNote, q.Asker
 			}
 			bi.WorkerWords = true
 			b.Questions = append(b.Questions, bi)
@@ -799,7 +802,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 	at := func(it BriefItem) []string { return say(it, " ("+clock(it.At, b.Now)+")") }
 	question := func(it BriefItem) []string {
 		s := fmt.Sprintf("question (asked %s), %s", clock(it.At, b.Now),
-			askNoted(it.KernelNote, it.Text, it.Options, it.Recommendation, "  "))
+			askNoted(it.KernelNote, it.Asker, it.Text, it.Options, it.Recommendation, "  "))
 		return []string{s + judgeText(it.Draft, it.Refusal, "  ")}
 	}
 	questions := func() {

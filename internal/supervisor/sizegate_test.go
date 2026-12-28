@@ -19,13 +19,27 @@ import (
 // commitLines commits file with n lines in r's worktree and reports complete.
 func (e *env) commitLines(r *stub.Run, file string, n int) {
 	e.t.Helper()
+	e.commitSeam(r, file, n, "")
+}
+
+// commitSeam is commitLines with seam named in the completion.
+func (e *env) commitSeam(r *stub.Run, file string, n int, seam string) {
+	e.t.Helper()
 	if err := os.WriteFile(filepath.Join(r.Spec.Worktree, file), []byte(strings.Repeat("x\n", n)), 0o644); err != nil {
 		e.t.Fatal(err)
 	}
 	git(e.t, r.Spec.Worktree, "add", ".")
 	git(e.t, r.Spec.Worktree, "commit", "-qm", "add "+file)
-	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added " + file})
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added " + file, Seam: seam})
 	e.tick()
+}
+
+// noQuestion checks that lane id has no open question.
+func (e *env) noQuestion(id string) {
+	e.t.Helper()
+	if qs, err := store.Decisions(e.sv.S.DB, id, true); err != nil || len(qs) != 0 {
+		e.t.Fatalf("open questions %+v, err %v", qs, err)
+	}
 }
 
 // sizeQuestion checks that lane id parked with the diff size question,
@@ -35,10 +49,10 @@ func (e *env) sizeQuestion(id, lines, other string) store.Decision {
 	l := e.want(id, "parked/decision")
 	qs, err := store.Decisions(e.sv.S.DB, id, true)
 	if err != nil || len(qs) != 1 || qs[0].Asker != store.AskerKernel || !strings.Contains(qs[0].Question, lines+" lines") ||
-		strings.Join(qs[0].Options, "|") != SizeDeliver+"|"+other || qs[0].Recommendation != other || !l.SizeGate.Pending {
+		strings.Join(qs[0].Options, "|") != SizeDeliver+"|"+other || qs[0].Recommendation != SizeDeliver || !l.SizeGate.Pending {
 		e.t.Fatalf("questions %+v, err %v, gate %+v", qs, err, l.SizeGate)
 	}
-	if !e.audited(id, "diff_size", lines+" changed lines") || !e.audited(id, "diff_size", "parked") {
+	if !e.audited(id, "diff_size", lines+" added lines") || !e.audited(id, "diff_size", "parked") {
 		e.t.Fatal("parked diff size not audited")
 	}
 	return qs[0]
@@ -56,52 +70,52 @@ func (e *env) steerLines(id string, n int, file string, lines int) {
 	e.commitLines(r, file, lines)
 }
 
-func TestSizeGateParksThenDeliverAnyway(t *testing.T) {
+// A first delivery over the limit with no seam named is one coherent piece:
+// the gate delivers it without asking, and allows its size.
+func TestSizeGateDeliversWithoutSeam(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
 	id := e.submit("x")
 	e.tick()
 	e.commitLines(e.launches(1), "big.txt", 11)
-	e.sizeQuestion(id, "11", SizeSplit)
-	if remote := git(t, e.repo, "ls-remote", "origin", e.lane(id).Branch); remote != "" {
-		t.Fatalf("pushed past the gate: %s", remote)
-	}
-	for _, kind := range []string{CmdResume, CmdSteer} {
-		if res := e.send(kind, id, Command{Text: "go on"}); !strings.Contains(res, "answer the diff size question") {
-			t.Fatalf("%s bypassed the diff size question: %s", kind, res)
-		}
-	}
-	for _, a := range []string{"ship anyway", SizeRevise} {
-		if res := e.send(CmdAnswer, id, Command{Answer: a}); !strings.Contains(res, "deliver anyway or split") {
-			t.Fatalf("wrong answer %q accepted: %s", a, res)
-		}
-	}
-	e.send(CmdAnswer, id, Command{Answer: SizeDeliver})
-	e.tick()
 	l := e.want(id, "done")
+	e.noQuestion(id)
 	if l.SizeGate.Pending || l.SizeGate.Allowed != 11 {
 		t.Fatalf("gate %+v", l.SizeGate)
 	}
-	if !e.audited(id, "diff_size", "captain answered deliver anyway") || !e.audited(id, "diff_size", "pass, within the lane's allowance of 11 lines (asks again past 16)") {
-		t.Fatal("answer or delivery not audited")
+	if !e.audited(id, "diff_size", "11 added lines in 1 files, limit 10: over the limit, delivered anyway: no seam named") {
+		t.Fatal("delivery over the limit not audited")
 	}
 }
 
-func TestSizeGateSplitReturnsToWorker(t *testing.T) {
+// A first delivery over the limit whose worker named a seam goes back to be
+// split there, with no question. Naming the same seam again doesn't send it
+// back twice.
+func TestSizeGateSplitsAtNamedSeam(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
 	id := e.submit("x")
 	e.tick()
-	e.commitLines(e.launches(1), "big.txt", 11)
-	e.sizeQuestion(id, "11", SizeSplit)
-	e.send(CmdAnswer, id, Command{Answer: SizeSplit})
-	e.tick()
+	seam := "the docs page can be a follow-up PR"
+	e.commitSeam(e.launches(1), "big.txt", 11, seam)
 	e.want(id, "running")
-	if p := e.launches(2).Spec.Prompt; !strings.Contains(p, "split this change") {
-		t.Fatalf("worker not told to split:\n%s", p)
+	e.noQuestion(id)
+	if p := e.launches(2).Spec.Prompt; !strings.Contains(p, `named a seam: "`+seam+`". Split it there`) {
+		t.Fatalf("worker not told to split at its seam:\n%s", p)
 	}
+	if remote := git(t, e.repo, "ls-remote", "origin", e.lane(id).Branch); remote != "" {
+		t.Fatalf("pushed past the gate: %s", remote)
+	}
+	if !e.audited(id, "diff_size", "sent back to split at the seam") {
+		t.Fatal("split not audited")
+	}
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.commitSeam(r, "big.txt", 12, seam)
+	e.want(id, "done")
+	e.noQuestion(id)
 }
 
 func TestSizeGateExcludedPathsDontCount(t *testing.T) {
@@ -116,13 +130,14 @@ func TestSizeGateExcludedPathsDontCount(t *testing.T) {
 	}
 	e.commitLines(r, "small.txt", 3)
 	e.want(id, "done")
-	if !e.audited(id, "diff_size", "3 changed lines in 1 files, limit 10: pass") {
+	if !e.audited(id, "diff_size", "3 added lines in 1 files, limit 10: pass") {
 		t.Fatal("pass not audited")
 	}
 }
 
 // On a follow-up round the question offers revise, not split. Deliver anyway
-// allows up to 1.5 times the head's lines before asking again.
+// allows up to 1.5 times the head's lines before asking again, and each
+// passing delivery leaves that allowance as it is.
 func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	t.Parallel()
 	e, ff := newFollowEnv(t)
@@ -131,9 +146,19 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	e.send(CmdSteer, l.ID, Command{Text: "add more"})
 	e.commitLines(e.launches(2), "more.txt", 6)
 	// hello.txt's one line counts too: the whole PR is measured.
-	e.sizeQuestion(l.ID, "7", SizeRevise)
-	if res := e.send(CmdAnswer, l.ID, Command{Answer: "ship anyway"}); !strings.Contains(res, "deliver anyway or revise") {
-		t.Fatalf("wrong answer accepted on a follow-up round: %s", res)
+	if q := e.sizeQuestion(l.ID, "7", SizeRevise); !strings.Contains(q.Question, sizeRule) ||
+		!strings.Contains(q.Question, "named no seam") {
+		t.Fatalf("question %q", q.Question)
+	}
+	for _, kind := range []string{CmdResume, CmdSteer} {
+		if res := e.send(kind, l.ID, Command{Text: "go on"}); !strings.Contains(res, "answer the diff size question") {
+			t.Fatalf("%s bypassed the diff size question: %s", kind, res)
+		}
+	}
+	for _, a := range []string{"ship anyway", SizeSplit + "x"} {
+		if res := e.send(CmdAnswer, l.ID, Command{Answer: a}); !strings.Contains(res, "deliver anyway or revise") {
+			t.Fatalf("wrong answer %q accepted on a follow-up round: %s", a, res)
+		}
 	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeDeliver})
 	e.tick()
@@ -144,20 +169,21 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	// 10 lines is within 1.5 times 7.
 	e.steerLines(l.ID, 3, "more.txt", 9)
 	e.want(l.ID, "following")
-	if !e.audited(l.ID, "diff_size", "10 changed lines in 2 files, limit 5: pass, within the lane's allowance of 7 lines") {
+	if !e.audited(l.ID, "diff_size", "10 added lines in 2 files, limit 5: pass, within the lane's allowance of 7 lines") {
 		t.Fatal("pass within the allowance not audited")
 	}
 
-	// 11 is past it.
+	// 11 is past 1.5 times 7: the passing delivery of 10 didn't raise it.
 	e.steerLines(l.ID, 4, "more.txt", 10)
-	if q := e.sizeQuestion(l.ID, "11", SizeRevise); !strings.Contains(q.Question, "was allowed 7 lines") ||
-		!strings.Contains(q.Question, "follow-up round") {
+	if q := e.sizeQuestion(l.ID, "11", SizeRevise); !strings.Contains(q.Question, "was allowed 7 added lines") ||
+		!strings.Contains(q.Question, "follow-up round") || !strings.Contains(q.Question, sizeRule) {
 		t.Fatalf("question %q", q.Question)
 	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeRevise})
 	e.tick()
 	e.want(l.ID, "running")
-	if p := e.launches(5).Spec.Prompt; !strings.Contains(p, "revise this round's change") {
+	if p := e.launches(5).Spec.Prompt; !strings.Contains(p, "trim what this round added") ||
+		!strings.Contains(p, "past 1.5 times the 7 the lane was allowed") {
 		t.Fatalf("worker not told to revise:\n%s", p)
 	}
 }
@@ -181,7 +207,7 @@ func TestSizeGateOldSplitOptionMeansRevise(t *testing.T) {
 	}
 	e.tick()
 	e.want(l.ID, "running")
-	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, "revise this round's change") {
+	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, "trim what this round added") {
 		t.Fatalf("worker not told to revise:\n%s", p)
 	}
 	if !e.audited(l.ID, "diff_size", "captain answered revise") {
@@ -209,12 +235,12 @@ func TestSizeGateDefaultExcludes(t *testing.T) {
 				}
 			}
 			e.commitLines(r, "small.txt", 3)
-			if own {
-				e.sizeQuestion(id, "153", SizeSplit)
-				return
-			}
 			e.want(id, "done")
-			if !e.audited(id, "diff_size", "3 changed lines in 1 files, limit 10: pass") {
+			want := "3 added lines in 1 files, limit 10: pass"
+			if own {
+				want = "153 added lines in 4 files, limit 10: over the limit"
+			}
+			if !e.audited(id, "diff_size", want) {
 				t.Fatal("pass not audited")
 			}
 		})
@@ -236,8 +262,9 @@ func TestSizeGateQuestionCountsBinaryFiles(t *testing.T) {
 		}
 	}
 	e.commitLines(r, "big.txt", 11)
-	if q := e.sizeQuestion(id, "11", SizeSplit); !strings.Contains(q.Question, "11 lines in 3 files (2 binary, whose lines with NUL bytes don't count)") {
-		t.Fatalf("question %q", q.Question)
+	e.want(id, "done")
+	if !e.audited(id, "diff_size", "11 added lines in 3 files (2 binary, whose lines with NUL bytes don't count)") {
+		t.Fatal("binary files not counted in the audit")
 	}
 }
 
@@ -254,9 +281,9 @@ func TestSizeGateAdoptedPR(t *testing.T) {
 		rounds          []int // more.txt's lines each follow-up round, the last one parking
 		parkedAt, other string
 	}{
-		{"over", 20, 20, "20 changed lines in 1 files, limit 10: allowed as adopted", []int{10, 11}, "31", "was allowed 20 lines"},
-		{"within", 8, 0, "8 changed lines in 1 files, limit 10: within limit", []int{4}, "12", ""},
-		{"at limit", 10, 0, "10 changed lines in 1 files, limit 10: within limit", []int{1}, "11", ""},
+		{"over", 20, 20, "20 added lines in 1 files, limit 10: allowed as adopted", []int{10, 11}, "31", "was allowed 20 added lines"},
+		{"within", 8, 0, "8 added lines in 1 files, limit 10: within limit", []int{4}, "12", ""},
+		{"at limit", 10, 0, "10 added lines in 1 files, limit 10: within limit", []int{1}, "11", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, ff := newFollowEnv(t)
@@ -526,5 +553,134 @@ func TestAdoptFailureKeepsExistingBranch(t *testing.T) {
 	adoptFails(t, e)
 	if got := git(t, e.repo, "rev-parse", "refs/heads/hand-opened"); got != head {
 		t.Fatalf("local branch at %q, want %s", got, head)
+	}
+}
+
+// A stacked lane whose parent squash-merged is measured against the base its
+// PR now merges into. The captain retargets the PR to main and steers a
+// rebase before any follow read sees it, so the lane's base is still the
+// parent's old branch, against which the rebased head would count all that
+// main gained since.
+func TestSizeGateRetargetedStackMeasuresPRBase(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.stacked(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+
+	git(t, e.repo, "checkout", "-q", "main")
+	git(t, e.repo, "merge", "-q", "--squash", "ak/lparent")
+	git(t, e.repo, "commit", "-qm", "parent (#1)")
+	if err := os.WriteFile(filepath.Join(e.repo, "other.txt"), []byte(strings.Repeat("x\n", 50)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, e.repo, "add", ".")
+	git(t, e.repo, "commit", "-qm", "other work")
+	git(t, e.repo, "push", "-q", "origin", "main")
+	st := green(l, head)
+	st.Base = "main"
+	ff.set(l.PRURL, st)
+
+	e.send(CmdSteer, l.ID, Command{Text: "rebase onto main"})
+	e.tick()
+	r := e.launches(2)
+	git(t, l.Worktree, "fetch", "-q", "origin")
+	git(t, l.Worktree, "rebase", "-q", "--onto", "origin/main", "origin/ak/lparent")
+	pr := *e.lane(l.ID)
+	if pr.BaseBranch != "ak/lparent" {
+		t.Fatalf("lane base %q before the gate; the test needs the stale one", pr.BaseBranch)
+	}
+	pr.BaseBranch = "main"
+	e.round(ff, &pr, r, "fix.txt", "Rebased onto main.")
+	if !e.audited(l.ID, "diff_size", "2 added lines in 2 files, limit 10, against main, the PR's base: pass") {
+		t.Fatal("pass against the PR's base not audited")
+	}
+	if v := e.lane(l.ID); v.BaseBranch != "main" {
+		t.Fatalf("lane base %q after delivering to the retargeted PR", v.BaseBranch)
+	}
+}
+
+// Deleted lines don't count: a change that cuts a long file passes.
+func TestSizeGateDeletionsDontCount(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+	if err := os.WriteFile(filepath.Join(e.repo, "long.md"), []byte(strings.Repeat("old\n", 200)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, e.repo, "add", ".")
+	git(t, e.repo, "commit", "-qm", "long doc")
+	git(t, e.repo, "push", "-q", "origin", "main")
+	git(t, e.repo, "fetch", "-q", "origin")
+	id := e.submit("x")
+	e.tick()
+	e.commitLines(e.launches(1), "long.md", 3)
+	e.want(id, "done")
+	if !e.audited(id, "diff_size", "3 added lines in 1 files, limit 10: pass") {
+		t.Fatal("pass not audited")
+	}
+}
+
+// A followed PR that creeps past the limit over several rounds, with no
+// deliver anyway from the captain, is asked about: a passing delivery isn't
+// an approval, so the repo's limit still applies.
+func TestSizeGateFollowRoundsGrowPastLimit(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+	for i, n := range []int{5, 9} {
+		e.steerLines(l.ID, i+2, "more.txt", n)
+		if v := e.want(l.ID, "following"); v.SizeGate.Allowed != 0 {
+			t.Fatalf("round %d: gate %+v; a passing delivery allows nothing", i+2, v.SizeGate)
+		}
+	}
+	e.steerLines(l.ID, 4, "more.txt", 10)
+	if q := e.sizeQuestion(l.ID, "11", SizeRevise); strings.Contains(q.Question, "was allowed") {
+		t.Fatalf("question %q", q.Question)
+	}
+}
+
+// A follow-up round past its allowance whose worker named a seam goes back
+// to be split there, with no question.
+func TestSizeGateFollowRoundSplitsAtNamedSeam(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 5})
+	e.send(CmdSteer, l.ID, Command{Text: "add more"})
+	r := e.launches(2)
+	e.hook(r, adapter.HookBusy)
+	e.commitSeam(r, "more.txt", 6, "the second helper")
+	e.want(l.ID, "running")
+	e.noQuestion(l.ID)
+	if p := e.launches(3).Spec.Prompt; !strings.Contains(p, `named a seam: "the second helper". Split it there`) ||
+		!strings.Contains(p, "follow-up PR") {
+		t.Fatalf("worker not told to split at its seam:\n%s", p)
+	}
+}
+
+// A PR the gate delivered over the limit on its own allows its size, so a
+// small follow-up round passes instead of asking.
+func TestSizeGateAutoDeliveryAllowsFollowRound(t *testing.T) {
+	t.Parallel()
+	e, ff := newFollowEnv(t)
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
+	id := e.submit("x")
+	e.tick()
+	r := e.launches(1)
+	e.hook(r, adapter.HookBusy)
+	e.commitLines(r, "big.txt", 11)
+	l := e.want(id, "following")
+	if l.SizeGate.Allowed != 11 {
+		t.Fatalf("gate %+v after delivering 11 lines over the limit", l.SizeGate)
+	}
+	e.waitForge()
+	e.tickOnce()
+	ff.set(l.PRURL, green(l, git(t, l.Worktree, "rev-parse", "HEAD")))
+	e.steerLines(id, 2, "fix.txt", 1)
+	e.want(id, "following")
+	e.noQuestion(id)
+	if !e.audited(id, "diff_size", "12 added lines in 2 files, limit 10: pass, within the lane's allowance of 11 lines") {
+		t.Fatal("small round within the allowance not audited")
 	}
 }

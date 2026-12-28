@@ -599,3 +599,34 @@ func TestSnapshotMemoryWorkspace(t *testing.T) {
 		t.Errorf("default workspace notes: %v", got)
 	}
 }
+
+// A question the kernel asked, such as the diff-size gate's, carries the
+// kernel's recommendation, not the worker's.
+func TestKernelQuestionIsNotWorkerAdvice(t *testing.T) {
+	for _, asker := range []string{store.AskerWorker, store.AskerKernel} {
+		t.Run(asker, func(t *testing.T) {
+			s := fixture(t)
+			if _, err := s.DB.Exec(`UPDATE decisions SET asker = ? WHERE lane_id = 'l02'`, asker); err != nil {
+				t.Fatal(err)
+			}
+			b, err := Snapshot(s, Options{Now: clock})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var it *Item
+			for i := range b.YourCall {
+				if b.YourCall[i].Lane == "l02" && b.YourCall[i].Decision != 0 {
+					it = &b.YourCall[i]
+				}
+			}
+			if it == nil || it.WorkerAdvice != (asker == store.AskerWorker) {
+				t.Fatalf("question item %+v", it)
+			}
+			out := Format(b)
+			worker, kernel := strings.Contains(out, `worker recommends: "hello"`), strings.Contains(out, "recommendation: hello")
+			if worker != (asker == store.AskerWorker) || kernel == worker {
+				t.Fatalf("recommendation labelled wrong for a %s question:\n%s", asker, out)
+			}
+		})
+	}
+}

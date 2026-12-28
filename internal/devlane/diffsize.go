@@ -10,14 +10,15 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// DefaultDiffLimit is the changed lines (added plus deleted) a lane may
-// deliver before the kernel asks the captain, for a repo that sets none.
+// DefaultDiffLimit is the added lines a lane may deliver before the kernel
+// asks the captain, for a repo that sets none. Deleted lines don't count: a
+// change that cuts code or docs is easy to review.
 const DefaultDiffLimit = 1000
 
 // MaxDiffLimit is the largest diff limit a repo can set.
 const MaxDiffLimit = 1_000_000
 
-// DiffLimit is the repo's diff-size limit in changed lines.
+// DiffLimit is the repo's diff-size limit in added lines.
 func (c RepoConfig) DiffLimit() int {
 	if c.DiffLines > 0 {
 		return c.DiffLines
@@ -56,7 +57,7 @@ func (c RepoConfig) DiffExcludes() []string {
 
 // DiffStat is how big a lane's change is against its base.
 type DiffStat struct {
-	Lines  int // added plus deleted
+	Lines  int // added lines; deleted ones don't count
 	Files  int // binary ones included
 	Binary int // files with changed lines holding a NUL byte, which don't count
 	// Unmatched is how many files git showed as binary that the recount
@@ -65,9 +66,9 @@ type DiffStat struct {
 	Unmatched int
 }
 
-// DiffSize counts the lines and files that head changes since its merge base
-// with origin/<base>, leaving out paths that match a glob in exclude (see
-// ExcludedPath). A .gitattributes or info/attributes can make git show any
+// DiffSize counts the lines head adds and the files it changes since its
+// merge base with origin/<base>, leaving out paths that match a glob in
+// exclude (see ExcludedPath). A .gitattributes or info/attributes can make git show any
 // file as binary, so those files have their lines counted as text, except
 // the changed lines that hold a NUL byte, which are binary content.
 func DiffSize(ctx context.Context, l *store.Lane, head string, exclude []string) (DiffStat, error) {
@@ -110,12 +111,12 @@ func DiffSize(ctx context.Context, l *store.Lane, head string, exclude []string)
 	return res, nil
 }
 
-// recount adds to st the lines of the files numstat showed as binary, from
+// recount adds to st the added lines of the files numstat showed as binary, from
 // files, the patch of the range. Changed lines holding a NUL byte are binary
 // content and don't count, and a file with any is counted binary. If a
 // binary path isn't found in the patch, renamed from the same path numstat
 // showed, the gate can't tell which lines are whose, so it fails closed:
-// every NUL-free line of the patch outside exclude counts, and st.Unmatched
+// every NUL-free added line of the patch outside exclude counts, and st.Unmatched
 // says how many paths were missing.
 func recount(st DiffStat, binary map[string]string, files []patchFile, exclude []string) DiffStat {
 	found, nul, lines, all := map[string]bool{}, map[string]bool{}, 0, 0
@@ -171,20 +172,22 @@ func parseNumstat(out string, exclude []string) (DiffStat, map[string]string, er
 			binary[p] = src
 			continue
 		}
-		for _, c := range cols[:2] {
+		for i, c := range cols[:2] {
 			n, err := strconv.Atoi(c)
 			if err != nil {
 				return DiffStat{}, nil, fmt.Errorf("unexpected git diff --numstat count %q", c)
 			}
-			st.Lines += n
+			if i == 0 {
+				st.Lines += n // added; deleted lines don't count
+			}
 		}
 	}
 	return st, binary, nil
 }
 
 // patchFile is one file's part of a git diff patch: its path (the new one
-// of a rename), its added and deleted lines without a NUL byte, and whether
-// any changed line holds one.
+// of a rename), its added lines without a NUL byte, and whether any changed
+// line, added or deleted, holds one.
 type patchFile struct {
 	path  string
 	lines int
@@ -199,6 +202,7 @@ func patchFiles(patch string) []patchFile {
 	inHunk := false
 	for _, line := range strings.Split(patch, "\n") {
 		n := len(fs) - 1
+		added := strings.HasPrefix(line, "+")
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
 			fs, inHunk = append(fs, patchFile{path: headerPath(strings.TrimPrefix(line, "diff --git "))}), false
@@ -212,7 +216,7 @@ func patchFiles(patch string) []patchFile {
 		case inHunk && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")):
 			if strings.Contains(line, "\x00") {
 				fs[n].nul = true
-			} else {
+			} else if added {
 				fs[n].lines++
 			}
 		}

@@ -18,10 +18,10 @@ func TestParseNumstat(t *testing.T) {
 	out := "3\t1\tmain.go\x00" + "-\t-\tlogo.png\x00" + "2\t2\t\x00old/name.go\x00new/name.go\x00" +
 		"500\t0\tgo.sum\x00" + "40\t0\tvendor/x/y.go\x00" + "7\t0\tsub/yarn.lock\x00"
 	st, bin, err := parseNumstat(out, []string{"go.sum", "vendor/**", "*.lock"})
-	if from, ok := bin["logo.png"]; err != nil || st.Lines != 8 || st.Files != 3 || len(bin) != 1 || !ok || from != "" {
-		t.Fatalf("got %+v %v, %v; want 8 lines in 3 files, logo.png binary", st, bin, err)
+	if from, ok := bin["logo.png"]; err != nil || st.Lines != 5 || st.Files != 3 || len(bin) != 1 || !ok || from != "" {
+		t.Fatalf("got %+v %v, %v; want 5 added lines in 3 files, logo.png binary", st, bin, err)
 	}
-	if st, _, _ := parseNumstat(out, nil); st.Lines != 555 || st.Files != 6 {
+	if st, _, _ := parseNumstat(out, nil); st.Lines != 552 || st.Files != 6 {
 		t.Fatalf("without exclusions got %+v", st)
 	}
 	if _, _, err := parseNumstat("x\ty\n", nil); err == nil {
@@ -216,10 +216,11 @@ func TestDiffSizeRealBinaryCountsNulFreeLines(t *testing.T) {
 	}
 }
 
-// A deleted line with a NUL byte doesn't count either.
+// A deleted line with a NUL byte still makes the file binary. Deleted lines
+// don't count.
 func TestPatchFilesDeletedNulLine(t *testing.T) {
 	got := patchFiles("diff --git a/x b/x\n@@ -1,2 +0,0 @@\n-a\x00b\n-text\n")
-	if !slices.Equal(got, []patchFile{{path: "x", lines: 1, nul: true}}) {
+	if !slices.Equal(got, []patchFile{{path: "x", nul: true}}) {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -298,6 +299,22 @@ func TestDiffSizeExcludeRepairsRename(t *testing.T) {
 	}
 }
 
+// A change that mostly deletes stays small: only added lines count, so a
+// doc cut of +2 -300 is 2 lines.
+func TestDiffSizeCountsAddedLinesOnly(t *testing.T) {
+	f := newFixture(t)
+	wt := f.worktree(t, "cut")
+	commit(t, wt, "doc.md", strings.Repeat("old line\n", 300))
+	must(t, wt, "push", "-q", "origin", "HEAD:main")
+	must(t, wt, "fetch", "-q", "origin")
+	head := commit(t, wt, "doc.md", "new\nshort\n")
+	l := &store.Lane{Repo: f.repo, Worktree: wt, BaseBranch: "main"}
+	st, err := DiffSize(context.Background(), l, head, nil)
+	if err != nil || st != (DiffStat{Lines: 2, Files: 1}) {
+		t.Fatalf("got %+v, %v; want 2 added lines in 1 file", st, err)
+	}
+}
+
 func TestPatchFiles(t *testing.T) {
 	patch := "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-old\n+++new\n+--more\n\\ No newline at end of file\n" +
 		"diff --git a/dir with space/y b/dir with space/y\nnew file mode 100644\n--- /dev/null\n+++ b/dir with space/y\n@@ -0,0 +1 @@\n+y\x00z\n" +
@@ -306,8 +323,8 @@ func TestPatchFiles(t *testing.T) {
 		"diff --git a/l b/l\ndeleted file mode 120000\n@@ -1 +0,0 @@\n-x\n" +
 		"diff --git a/l b/l\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\n"
 	got := patchFiles(patch)
-	want := []patchFile{{path: "x", lines: 3}, {path: "dir with space/y", nul: true},
-		{path: "new name", lines: 2, from: "old name"}, {path: `q"uote`, lines: 1}, {path: "l", lines: 1}, {path: "l", lines: 1}}
+	want := []patchFile{{path: "x", lines: 2}, {path: "dir with space/y", nul: true},
+		{path: "new name", lines: 1, from: "old name"}, {path: `q"uote`}, {path: "l"}, {path: "l", lines: 1}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}

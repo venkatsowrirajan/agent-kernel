@@ -47,9 +47,11 @@ type ChecksGate struct {
 }
 
 // SizeGate is the diff-size gate's state on a lane. Pending is set while the
-// captain's question about Head, of Lines changed lines in Files files, is
-// open. Allowed is the changed lines the captain last let through, or the
-// PR's size when the lane adopted it. A later head is asked about again only
+// captain's question about Head, of Lines added lines in Files files, is
+// open. Allowed is the added lines last let through over the limit, by the
+// captain's deliver anyway or by the gate delivering a head with no seam
+// named, or the PR's size when the lane adopted it over the limit. Without
+// one the repo's limit applies, and with one a later head is asked about only
 // when it grows past both the limit and 1.5 times Allowed.
 type SizeGate struct {
 	Pending bool   `json:"pending,omitempty"`
@@ -57,4 +59,9 @@ type SizeGate struct {
 	Lines   int    `json:"lines,omitempty"`
 	Files   int    `json:"files,omitempty"`
 	Allowed int    `json:"allowed,omitempty"`
+	// Seam is where the worker's last completion said its change splits
+	// naturally, and Split the seam the gate last sent the lane back to
+	// split at, which it doesn't send it back for twice.
+	Seam  string `json:"seam,omitempty"`
+	Split string `json:"split,omitempty"`
 }

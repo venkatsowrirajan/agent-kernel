@@ -1008,7 +1008,7 @@ func repoChecks(args []string) error {
 	prReview := fs.String("pr-review", "", "on: start a factory-reviewer review lane on each new head of a followed PR (the default); off: review only when asked")
 	replies := fs.String("pr-replies", "", "auto, ask or off: post review-thread replies and resolve fix threads (default auto)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
-	diffLimit := fs.Int("diff-limit", 0, "changed lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
+	diffLimit := fs.Int("diff-limit", 0, "added lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
 	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are dropped over it (default 4000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
 	var diffExclude multi
@@ -2254,6 +2254,7 @@ The worker MCP tools as commands, for this run ($AK_TOKEN):
   blocked -reason TEXT
   complete -summary TEXT [-no-change] [-used ID,ID...] [-side-finding TEXT]...
            [-pr-title TEXT -pr-body TEXT]  required for an initial pr delivery
+           [-seam TEXT]  where a change over the diff limit splits naturally
   fail -reason TEXT
   remember -note TEXT [-until TEXT] [-corrects ID]
   ruling -what TEXT -why TEXT -cost TEXT
@@ -2292,6 +2293,7 @@ func workerCmd(args []string) error {
 	prTitle := fs.String("pr-title", "", "complete: PR title for reviewers (pr delivery only)")
 	prBody := fs.String("pr-body", "", "complete: PR description with Testing Done and exact commands (pr delivery only)")
 	noChange := fs.Bool("no-change", false, "complete: the task needs no change; -summary says why")
+	seam := fs.String("seam", "", "complete: where a change over the repo's diff limit splits naturally; the kernel sends it back to split there")
 	findings := fs.String("findings", "", "request_changes: what the worker must fix")
 	var severe multi
 	fs.Var(&severe, "finding", "request_changes: SEVERITY:TEXT, a finding with its severity (repeatable)")
@@ -2343,7 +2345,7 @@ func workerCmd(args []string) error {
 	case worker.Blocked, worker.Fail:
 		d.Note = *reason
 	case worker.Complete:
-		d.Note, d.NoChange, d.SideFindings = *summary, *noChange, side
+		d.Note, d.NoChange, d.SideFindings, d.Seam = *summary, *noChange, side, *seam
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
 			case "pr-title":

@@ -34,6 +34,7 @@ type SummaryIn struct {
 	MemoryUsed     []int64               `json:"memory_used,omitempty" jsonschema:"ids of the memory notes in your brief that you relied on and found true"`
 	SideFindings   []string              `json:"side_findings,omitempty" jsonschema:"problems you saw outside your task and did not fix, one per entry, each in a sentence or two (at most 5)"`
 	ThreadOutcomes []store.ThreadOutcome `json:"thread_outcomes,omitempty" jsonschema:"follow-up rounds: a fix or no_change disposition and one-line reply for every supplied thread. Use needs_decision for unresolved scope or authority"`
+	Seam           string                `json:"seam,omitempty" jsonschema:"only when your change is over the repo's diff limit and has a natural seam: one line naming where to split it, what stays in this change and what goes to a follow-up. The kernel sends the change back to you to split there. Leave it empty for one coherent change, which the kernel delivers whatever its size"`
 }
 
 type RememberIn struct {
@@ -200,7 +201,8 @@ func NewServer(k Kernel, version string) (*mcp.Server, error) {
 		"Use needs_decision for unresolved scope or authority. The kernel posts replies after verifying delivery, never the worker."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SummaryIn) (*mcp.CallToolResult, Ack, error) {
 			return declare(Declaration{Kind: Complete, Note: in.Summary, NoChange: in.NoChange, MemoryUsed: in.MemoryUsed,
-				SideFindings: in.SideFindings, ThreadOutcomes: in.ThreadOutcomes, PRTitle: in.PRTitle, PRBody: in.PRBody}, endTurn)
+				SideFindings: in.SideFindings, ThreadOutcomes: in.ThreadOutcomes, PRTitle: in.PRTitle, PRBody: in.PRBody,
+				Seam: in.Seam}, endTurn)
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: Fail, Description: "Report that the task cannot be done, and why."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ReasonIn) (*mcp.CallToolResult, Ack, error) {

@@ -85,7 +85,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		return "", errors.New("reply_age_seconds must be nonnegative (0 disables reminders)")
 	}
 	if ch.DiffLimit != nil && (*ch.DiffLimit < 0 || *ch.DiffLimit > devlane.MaxDiffLimit) {
-		return "", fmt.Errorf("diff_limit must be from 1 to %d changed lines (0 restores the default %d)",
+		return "", fmt.Errorf("diff_limit must be from 1 to %d added lines (0 restores the default %d)",
 			devlane.MaxDiffLimit, devlane.DefaultDiffLimit)
 	}
 	if err := devlane.ValidDiffExclude(ch.DiffExclude); err != nil {
@@ -235,7 +235,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	} else {
 		b.WriteString("pr_review: off; a followed PR is reviewed only when you submit a review\n")
 	}
-	fmt.Fprintf(&b, "diff limit: %d changed lines against the base; a bigger delivery waits for your decision\n", rc.DiffLimit())
+	fmt.Fprintf(&b, "diff limit: %d added lines against the base; a bigger delivery waits for your decision\n", rc.DiffLimit())
 	switch {
 	case rc.DiffExclude == nil:
 		fmt.Fprintf(&b, "  not counted (the default lockfiles): %s\n", strings.Join(devlane.DefaultDiffExclude, ", "))

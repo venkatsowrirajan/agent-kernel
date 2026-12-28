@@ -51,7 +51,7 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 				d := v.Questions[0]
 				it.Decision, it.At = d.ID, d.CreatedAt
 				it.Options, it.Recommendation = d.Options, d.Recommendation
-				it.WorkerAdvice = true
+				it.WorkerAdvice = d.Asker != store.AskerKernel
 			}
 		case supervisor.AttnFailed:
 			it.Options = []string{"retry_lane", "leave stopped"}

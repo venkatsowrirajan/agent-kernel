@@ -63,7 +63,13 @@ type Declaration struct {
 	ThreadOutcomes []store.ThreadOutcome `json:"thread_outcomes,omitempty"`
 	PRTitle        *string               `json:"pr_title,omitempty"`
 	PRBody         *string               `json:"pr_body,omitempty"`
+	// Seam (complete): where a change over the repo's diff limit splits
+	// naturally. The diff-size gate sends the lane back to split there.
+	Seam string `json:"seam,omitempty"`
 }
+
+// MaxSeam is the longest seam a worker may name.
+const MaxSeam = 300
 
 // ErrStale means the token does not belong to the lane's current, unended
 // run. The worker must stop.
@@ -192,6 +198,13 @@ func Declare(s *store.Store, now int64, token string, d Declaration) (int64, err
 		return 0, err
 	}
 	review, judge := l.Pack == lane.KindReview, l.Pack == lane.KindJudge
+	d.Seam = strings.Join(strings.Fields(d.Seam), " ")
+	switch {
+	case d.Seam != "" && (d.Kind != Complete || l.Pack != lane.KindDev || d.NoChange):
+		return 0, errors.New("seam is only for complete with a change on a dev task")
+	case len(d.Seam) > MaxSeam:
+		return 0, fmt.Errorf("seam is %d bytes, over %d: name the split point in a line", len(d.Seam), MaxSeam)
+	}
 	hasPR := d.PRTitle != nil || d.PRBody != nil
 	if hasPR && (d.Kind != Complete || l.Pack != lane.KindDev || (l.Delivery != "" && l.Delivery != "pr") || d.NoChange) {
 		return 0, errors.New("pr_title and pr_body are only for complete with a change on a pr delivery")

@@ -1328,18 +1328,33 @@ func (sv *Supervisor) prEnded(l *store.Lane, state, note string) (app.Step, app.
 // or a retry of a lane that followed it, pushes, and returns its state if
 // it merged or closed meanwhile, or "".
 func (sv *Supervisor) followedPRState(ctx context.Context, l *store.Lane) (string, error) {
+	st, err := sv.followedPR(ctx, l)
+	if err != nil || st == nil {
+		return "", err
+	}
+	return prEndState(st), nil
+}
+
+// followedPR reads the PR lane l already has, or returns nil when it has
+// none or the forge can't read PRs.
+func (sv *Supervisor) followedPR(ctx context.Context, l *store.Lane) (*devlane.PRStatus, error) {
 	w, ok := sv.cfg.Forge.(devlane.PRWatcher)
 	if !ok || l.PRURL == "" {
-		return "", nil // devlane.DeliverHead still opens no new PR
+		return nil, nil // devlane.DeliverHead still opens no new PR
 	}
 	st, err := sv.readPR(ctx, l, w)
 	if err != nil {
-		return "", fmt.Errorf("reading %s before pushing to it: %w", l.PRURL, err)
+		return nil, fmt.Errorf("reading %s before pushing to it: %w", l.PRURL, err)
 	}
+	return st, nil
+}
+
+// prEndState is MERGED or CLOSED for a PR that ended, or "".
+func prEndState(st *devlane.PRStatus) string {
 	if st.State == "MERGED" || st.State == "CLOSED" {
-		return st.State, nil
+		return st.State
 	}
-	return "", nil
+	return ""
 }
 
 // roundPREnded ends the delivery of a lane whose PR merged or closed while

@@ -120,7 +120,11 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 		}
 		in.refs = len(q.Options)
 		if q.Recommendation != "" {
-			section(&b, "The worker recommends", q.Recommendation, capText)
+			who := "The worker recommends"
+			if q.Asker == store.AskerKernel {
+				who = "The kernel recommends"
+			}
+			section(&b, who, q.Recommendation, capText)
 		}
 		p, err := store.GetPresence(sv.S.DB, d.l.WorkspaceID)
 		if err != nil {

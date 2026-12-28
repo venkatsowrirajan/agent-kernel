@@ -79,6 +79,11 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 	if !report && modeOf(l) == DeliverPR {
 		complete += " Pass pr_title and pr_body for the PR, separate from this status summary."
 	}
+	if l.Pack == lane.KindDev {
+		complete += " If the change is over the repo's diff limit and splits at a natural seam, name it in seam, and " +
+			"the kernel sends the change back for you to split there. Leave seam empty for one coherent change, which " +
+			"the kernel delivers whatever its size."
+	}
 	if report {
 		// No commit, push or PR is ever asked of a report worker.
 		complete = "- complete: you have the answer. Pass your findings in full as the summary, then end your turn."
