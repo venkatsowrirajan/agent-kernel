@@ -1,10 +1,11 @@
 /* ak dash: the page header's mode control, away box and the brief on
-   coming back, on Decisions. Loaded after captain.css. */
+   coming back, on Decisions, on decisions.css's type scale. Loaded after
+   decisions.css. */
 .mode { margin-left: auto; }
 .seg { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 4px; gap: 2px; }
 .seg button {
-  font: inherit; font-size: 14px; border: 0; background: none; color: var(--muted);
-  min-height: 36px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  font: inherit; font-size: 15px; border: 0; background: none; color: var(--muted);
+  min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer;
 }
 .seg button:disabled { cursor: default; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
@@ -15,33 +16,33 @@
   .seg button { flex: 1; min-height: 44px; }
 }
 
-.awaybox { background: var(--amber-bg); border-radius: 18px; padding: 18px 20px; margin: 0 0 20px; display: grid; gap: 12px; }
+.awaybox { background: var(--amber-bg); border-radius: 16px; padding: 24px; margin: 0 0 24px; display: grid; gap: 12px; }
 .awaybox[hidden] { display: none; }
 .awaybox h2 { margin: 0; font-size: 17px; color: var(--amber-ink); }
 .awaybox .mandate {
   margin: 0; padding: 0; border: 0; background: none;
   font-size: 16px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.awaybox .mandate::before { content: attr(data-who); display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.awaybox label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.awaybox .mandate::before { content: attr(data-who); display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.awaybox label { display: grid; gap: 8px; font-size: 13px; color: var(--muted); }
 .awaybox textarea, .awaybox input {
   font: inherit; font-size: 16px; color: var(--ink); background: var(--surface);
-  border: 1px solid var(--line); border-radius: 10px; min-height: 44px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 12px; min-height: 44px; padding: 8px 12px;
 }
 .awaybox textarea { min-height: 96px; resize: vertical; }
-.awaybox .row-actions, .brief .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.awaybox .row-actions, .brief .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .modemsg:empty { display: none; }
-.modemsg { color: var(--amber-ink); font-size: 14px; margin: 0 0 16px; }
+.modemsg { color: var(--amber-ink); font-size: 15px; margin: 0 0 16px; }
 
-.handled { margin-top: 8px; font-size: 14px; }
+.handled { margin-top: 8px; font-size: 15px; }
 .handled > summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
-.handled li, .brief li { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.handled li, .brief li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
 .handled ul, .brief ul { list-style: none; padding: 0; margin: 0; }
 .handled li blockquote, .brief li blockquote { margin: 0; }
 .handled small, .brief small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
-.brief { background: var(--surface); border-radius: 18px; padding: 20px; margin: 0 0 24px; display: grid; gap: 14px; }
-.brief h2 { margin: 0; font-size: 19px; }
+.brief { background: var(--surface); border-radius: 16px; padding: 24px; margin: 0 0 24px; display: grid; gap: 16px; }
+.brief h2 { margin: 0; font-size: 20px; }
 .brief h2:focus { outline: none; }
 .brief h3 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .brief li:first-child { border-top: 0; }
@@ -50,12 +51,12 @@
 
 /* The brief: a line of counts, what waits open, every other section folded
    with its count, so the whole of it is there without reading it at once. */
-.bksum { margin: 0; font-size: 15px; font-weight: 600; }
+.bksum { margin: 0; font-size: 16px; font-weight: 600; }
 .bksec > summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer;
   font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-top: 1px solid var(--line);
 }
 .bksec > summary .n { font-variant-numeric: tabular-nums; color: var(--ink); }
-.brief .prose .more > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.brief .prose .more > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; color: var(--muted); cursor: pointer; }
 .brief .prose .more > summary b { font-weight: 600; color: var(--ink); }
 .brief blockquote.prose .small { margin: 0; }
