@@ -319,3 +319,74 @@ func TestLaneMetricsEdges(t *testing.T) {
 		}
 	}
 }
+
+// TestLaneMetricsWorkspace puts a and c in workspace 1 and b, d and e in
+// workspace 2, and adds a dead event with no lane, which every workspace
+// counts.
+func TestLaneMetricsWorkspace(t *testing.T) {
+	s := metricsDB(t)
+	all, err := LaneMetrics(s.DB, mNow, mT0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LaneMetricsIn(s.DB, mNow, mT0, "", -1); err != nil || !reflect.DeepEqual(got, all) {
+		t.Fatalf("every workspace: %+v, %v, want LaneMetrics's %+v", got, err, all)
+	}
+	for _, q := range []string{
+		`UPDATE lanes SET workspace_id = 1 WHERE id IN ('a', 'c')`,
+		`UPDATE lanes SET workspace_id = 2 WHERE id IN ('b', 'd', 'e')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, _, err := InsertEvent(s.DB, mT0+mDay, NewEvent{Source: "kernel", Type: "kernel.notify", DedupKey: "laneless"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE events SET status = 'dead', done_at = ? WHERE id = ?`, mT0+mDay, id); err != nil {
+		t.Fatal(err)
+	}
+	in := func(ws int64) MetricsGroup {
+		t.Helper()
+		m, err := LaneMetricsIn(s.DB, mNow, mT0, "", ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.RunsWithoutStart != 1 {
+			t.Errorf("workspace %d: runs without start %d, want the whole database's 1", ws, m.RunsWithoutStart)
+		}
+		return m.Groups[0]
+	}
+	one, two := in(1), in(2)
+	if v := one.Velocity; v.PRs != 1 || v.Merged != 1 || v.Rounds != 1 {
+		t.Errorf("workspace 1 velocity: %+v, want a's PR only", v)
+	}
+	if v := two.Velocity; v.PRs != 1 || v.Merged != 0 || *v.ToPRP50 != 21 {
+		t.Errorf("workspace 2 velocity: %+v, want d's PR only", v)
+	}
+	if got := one.Stale; !reflect.DeepEqual(got, Staleness{Lanes: stale([5]int{0, 1, 0, 0, 0})}) {
+		t.Errorf("workspace 1 stale: %+v, want c running", got)
+	}
+	if got := two.Stale; !reflect.DeepEqual(got, Staleness{Lanes: stale([5]int{0, 0, 1, 0, 1}), PRsUnread: 1}) {
+		t.Errorf("workspace 2 stale: %+v, want b parked and d followed", got)
+	}
+	if one.States[2].TotalMinutes != 0 || two.States[2].TotalMinutes != 10080 {
+		t.Errorf("parked time: %v and %v, want b's week in workspace 2 only", one.States[2], two.States[2])
+	}
+	if r := one.Reliability; r.Failed != 1 || r.Retries != 1 || r.LostRuns != 1 || r.DeadEvents != 2 {
+		t.Errorf("workspace 1 reliability: %+v, want c's failure and a's and the lane-less dead events", r)
+	}
+	if r := two.Reliability; r.Failed != 0 || r.Retries != 0 || r.LostRuns != 0 || r.DeadEvents != 1 {
+		t.Errorf("workspace 2 reliability: %+v, want only the lane-less dead event", r)
+	}
+	if one.Flake != (Flake{FailedChecks: 2, Flaky: 1, Lanes: 1}) || two.Flake != (Flake{}) {
+		t.Errorf("flake: %+v and %+v, want a's checks in workspace 1 only", one.Flake, two.Flake)
+	}
+	if one.Concurrency.Peak != 1 || two.Concurrency.Peak != 2 {
+		t.Errorf("peak: %d and %d, want 1 (a, c) and 2 (d's two runs)", one.Concurrency.Peak, two.Concurrency.Peak)
+	}
+	if empty := in(3); empty.Velocity.PRs != 0 || empty.Concurrency.Peak != 0 || empty.Reliability.DeadEvents != 1 {
+		t.Errorf("workspace with no lanes: %+v", empty)
+	}
+}

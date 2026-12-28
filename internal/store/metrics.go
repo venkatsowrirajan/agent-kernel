@@ -114,12 +114,24 @@ type Concurrency struct {
 // LaneMetrics reads the metrics for the window from since to now, grouped by
 // one of MetricsBy, or not at all when by is empty. It only reads.
 func LaneMetrics(q Q, now, since int64, by string) (*Metrics, error) {
+	return LaneMetricsIn(q, now, since, by, -1)
+}
+
+// LaneMetricsIn is LaneMetrics for the lanes of workspace ws, or of every
+// workspace when ws is -1. Rows with no lane, like a lane-less dead event,
+// count in every workspace, and RunsWithoutStart is the whole database's.
+func LaneMetricsIn(q Q, now, since int64, by string, ws int64) (*Metrics, error) {
 	m := &Metrics{Since: since, Until: now, By: by, Groups: []MetricsGroup{}}
 	keys, err := laneKeys(q, by)
 	if err != nil {
 		return nil, err
 	}
 	acc := newMetricsAcc(by, keys)
+	if ws >= 0 {
+		if acc.in, err = workspaceLanes(q, ws); err != nil {
+			return nil, err
+		}
+	}
 	for _, f := range []func(Q, *Metrics, *metricsAcc) error{velocity, statesAndStaleness, unreadPRs, reliability, flake, concurrency} {
 		if err := f(q, m, acc); err != nil {
 			return nil, err
@@ -184,7 +196,30 @@ type metricsAcc struct {
 	by   string
 	keys map[string]string
 	g    map[string]*groupAcc
+	in   map[string]bool // the lanes counted, nil for every lane
 }
+
+// workspaceLanes is the set of lane ids in workspace ws.
+func workspaceLanes(q Q, ws int64) (map[string]bool, error) {
+	rows, err := q.Query(`SELECT id FROM lanes WHERE workspace_id = ?`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	in := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		in[id] = true
+	}
+	return in, rows.Err()
+}
+
+// skip says whether lane id is outside the workspace filter. A row with no
+// lane is in every workspace.
+func (a *metricsAcc) skip(id string) bool { return a.in != nil && id != "" && !a.in[id] }
 
 func newMetricsAcc(by string, keys map[string]string) *metricsAcc {
 	a := &metricsAcc{by: by, keys: keys, g: map[string]*groupAcc{}}
@@ -295,6 +330,9 @@ func velocity(q Q, m *Metrics, a *metricsAcc) error {
 		if err := rows.Scan(&id, &created, &opened, &merged, &rounds); err != nil {
 			return err
 		}
+		if a.skip(id) {
+			continue
+		}
 		g := a.lane(id)
 		if in(opened) {
 			g.toPR = append(g.toPR, minutes(opened-created))
@@ -327,7 +365,7 @@ func statesAndStaleness(q Q, m *Metrics, a *metricsAcc) error {
 	var lane, state, now string
 	var from int64
 	visit := func(to int64, ended bool) {
-		if lane == "" || !live[state] {
+		if lane == "" || !live[state] || a.skip(lane) {
 			return
 		}
 		g := a.lane(lane)
@@ -378,7 +416,9 @@ func unreadPRs(q Q, m *Metrics, a *metricsAcc) error {
 		if err := pr.Scan(&id); err != nil {
 			return err
 		}
-		a.lane(id).prsUnread++
+		if !a.skip(id) {
+			a.lane(id).prsUnread++
+		}
 	}
 	return pr.Err()
 }
@@ -394,6 +434,9 @@ func reliability(q Q, m *Metrics, a *metricsAcc) error {
 		var id, action, after string
 		if err := rows.Scan(&id, &action, &after); err != nil {
 			return err
+		}
+		if a.skip(id) {
+			continue
 		}
 		g := a.lane(id)
 		switch {
@@ -420,7 +463,9 @@ func reliability(q Q, m *Metrics, a *metricsAcc) error {
 		if err := dead.Scan(&id); err != nil {
 			return err
 		}
-		a.lane(id).rel.DeadEvents++
+		if !a.skip(id) {
+			a.lane(id).rel.DeadEvents++
+		}
 	}
 	return dead.Err()
 }
@@ -446,6 +491,9 @@ func flake(q Q, m *Metrics, a *metricsAcc) error {
 		var flaky bool
 		if err := rows.Scan(&id, &flaky); err != nil {
 			return err
+		}
+		if a.skip(id) {
+			continue
 		}
 		g := a.lane(id)
 		g.flake.FailedChecks++
@@ -475,7 +523,7 @@ func concurrency(q Q, m *Metrics, a *metricsAcc) error {
 		if err := rows.Scan(&id, &from, &to); err != nil {
 			return err
 		}
-		if from, to = max(from, m.Since), min(to, m.Until); to > from {
+		if from, to = max(from, m.Since), min(to, m.Until); to > from && !a.skip(id) {
 			g := a.lane(id)
 			g.intervals = append(g.intervals, [2]int64{from, to})
 		}
