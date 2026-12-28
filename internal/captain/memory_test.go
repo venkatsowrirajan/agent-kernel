@@ -130,10 +130,10 @@ func TestMemoryTools(t *testing.T) {
 
 	c.ok("add_memory", map[string]any{"text": "Docker must be running.", "repo": repo}, "saved #5")
 	c.ok("revise_memory", map[string]any{"ids": []int64{4, 5}, "text": "Tests need Docker, running."},
-		"saved #6 in memory for github.com/o/r (pinned, last confirmed today)", "archived #4 (replaced by #6)", "archived #5 (replaced by #6)")
+		"saved #6 in memory for github.com/o/r (pinned, last confirmed today): Tests need Docker, running.", "archived #4 (replaced by #6)", "archived #5 (replaced by #6)")
 	c.fails("revise_memory", map[string]any{"ids": []int64{1, 6}, "text": "x"}, "different scopes")
 	c.ok("forget_memory", map[string]any{"ids": []int64{6}, "reason": "Docker is gone"},
-		"archived #6 (forgotten by the user: Docker is gone)", "list_memory with archived shows them")
+		"archived #6 (forgotten by the user: Docker is gone): Tests need Docker, running.", "list_memory with archived shows them")
 	c.ok("list_memory", map[string]any{"repo": "github.com/o/r"}, "no notes for github.com/o/r yet")
 
 	// Revising a worker's correction leaves the note it corrects to the user.
@@ -144,7 +144,7 @@ func TestMemoryTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ok("revise_memory", map[string]any{"ids": []int64{8}, "text": "Tests use pnpm 9."}, "archived #8 (replaced by #9)",
-		"#8 said #7 is wrong, and #7 still stands. If the user agrees it's wrong, forget_memory drops it.")
+		"#8 said #7 is wrong, and #7 still stands. If the user agrees it's wrong, forget_memory drops it. #7 says: Tests use npm.")
 
 	// The server's instructions carry the user's notes as it started.
 	c.ok("add_memory", map[string]any{"text": "Don't touch release/*.", "until": "the release ships"}, "saved #10")
@@ -224,7 +224,7 @@ func TestCorrectsPinnedLater(t *testing.T) {
 	}
 	c.ok("list_memory", map[string]any{"repo": "github.com/o/r"}, "; "+leaves+")", was)
 	out := c.ok("confirm_memory", map[string]any{"ids": []int64{fix}}, "confirmed #2",
-		"#2 said #1 is wrong, and #1 still stands. If the user agrees it's wrong, forget_memory drops it.")
+		"#2 said #1 is wrong, and #1 still stands. If the user agrees it's wrong, forget_memory drops it. #1 says: Never push to main.")
 	if strings.Contains(out, "archived") {
 		t.Fatalf("confirming archived a pinned note:\n%s", out)
 	}
@@ -589,7 +589,7 @@ func TestMemoryOverBudget(t *testing.T) {
 	}
 	c.ok("needs_attention", nil, "nothing needs you right now")
 	out := c.ok("confirm_memory", map[string]any{"ids": []int64{w.Note.ID}},
-		fmt.Sprintf("confirmed #%d in memory for %s", w.Note.ID, key),
+		fmt.Sprintf("confirmed #%d in memory for %s (aging, last confirmed today): %s…", w.Note.ID, key, strings.Repeat("w", 100)),
 		"memory for "+key+" is now ", "-byte budget. Every note is kept, and the captain has an attention item",
 		"revise_memory", fmt.Sprintf("#%d", w.Note.ID))
 	if strings.Contains(out, "archived") {
@@ -600,7 +600,8 @@ func TestMemoryOverBudget(t *testing.T) {
 		t.Fatalf("%d live notes, want 13", len(live))
 	}
 	c.ok("needs_attention", nil, "memory: memory for "+key+" is ", "over its 12000-byte budget. The kernel archived nothing.",
-		fmt.Sprintf("#%d", ids[0]), "next: propose to the user merging")
+		fmt.Sprintf(`#%d "%s…"; #%d "`, ids[0], strings.Repeat("a", 100), ids[1]), "next: propose to the user merging")
+	c.ok("catch_up", nil, fmt.Sprintf(`#%d "%s…"`, ids[0], strings.Repeat("a", 100)))
 	c.ok("list_memory", map[string]any{"repo": repo}, "over budget)", "a scope over its budget keeps every note")
 
 	// A larger repo budget takes the scope back in, and 0 restores the default.
@@ -633,7 +634,8 @@ func TestMemoryBudgetFromEnv(t *testing.T) {
 	c := connect(t, svc)
 	c.ok("add_memory", map[string]any{"text": strings.Repeat("u", 900)}, "saved #1")
 	c.ok("add_memory", map[string]any{"text": strings.Repeat("v", 900)}, "saved #2",
-		"user memory is now ", "over its 1000-byte budget", "#1 #2")
+		"user memory is now ", "over its 1000-byte budget",
+		`#1 "`+strings.Repeat("u", 100)+`…"; #2 "`+strings.Repeat("v", 100)+`…"`)
 	c.ok("list_memory", nil, "of 1000 bytes, ")
 }
 

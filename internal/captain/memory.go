@@ -209,6 +209,16 @@ func writeNote(b *strings.Builder, m *store.Memory, now int64, lookup func(int64
 	}
 }
 
+// gist is the one-line summary that follows a note's id: after a colon, or
+// quoted as data on lines of its own when it is a worker's unvetted text.
+// indent is that of the lines under the id's own.
+func gist(m *store.Memory, indent string) string {
+	if unvetted(m) {
+		return ", " + quoted(memory.Summary(m.Text), indent)
+	}
+	return ": " + memory.Summary(m.Text)
+}
+
 // unvetted says whether a note is a worker's text that isn't live and
 // confirmed. An archived note is quoted even if it was once confirmed.
 func unvetted(m *store.Memory) bool {
@@ -582,7 +592,7 @@ func (c *Service) AddMemory(repo, workspace, text, tier, until string) (string, 
 		fmt.Fprintf(&b, "#%d in %s already says that (%s); it now counts as confirmed today.\n", m.ID, c.scopeTitle(m),
 			tags(m, c.now()))
 	} else {
-		fmt.Fprintf(&b, "saved #%d in %s (%s).\n", m.ID, c.scopeTitle(m), tags(m, c.now()))
+		fmt.Fprintf(&b, "saved #%d in %s (%s)%s\n", m.ID, c.scopeTitle(m), tags(m, c.now()), gist(m, "  "))
 	}
 	writeArchived(&b, res.Archived)
 	c.writeBudget(&b, res.Dropped, res.Over)
@@ -605,8 +615,8 @@ func reach(m *store.Memory) string {
 // and whether the scope's confirmed notes are over theirs.
 func (c *Service) writeBudget(b *strings.Builder, dropped []store.Memory, over *memory.Overage) {
 	for _, m := range dropped {
-		fmt.Fprintf(b, "dropped unreviewed #%d to keep the %s's unreviewed notes within their budget, %s\n", m.ID,
-			m.Scope, quoted(clip(m.Text, 120), "  "))
+		fmt.Fprintf(b, "dropped unreviewed #%d to keep the %s's unreviewed notes within their budget%s\n", m.ID,
+			m.Scope, gist(&m, "  "))
 	}
 	if over == nil {
 		return
@@ -614,24 +624,12 @@ func (c *Service) writeBudget(b *strings.Builder, dropped []store.Memory, over *
 	fmt.Fprintf(b, "%s is now %d bytes, %d over its %d-byte budget. Every note is kept, and the captain has an "+
 		"attention item until the scope is within budget. Propose to the user merging overlapping notes with %s, or "+
 		"dropping ones that no longer hold with %s: %s\n", over.Name(), over.Size, over.Over(), over.Budget,
-		c.tool("revise_memory"), c.tool("forget_memory"), noteList(over.IDs))
-}
-
-func noteList(ids []int64) string {
-	s := make([]string, len(ids))
-	for i, id := range ids {
-		s[i] = fmt.Sprintf("#%d", id)
-	}
-	return strings.Join(s, " ")
+		c.tool("revise_memory"), c.tool("forget_memory"), over.List())
 }
 
 func writeArchived(b *strings.Builder, ms []store.Memory) {
 	for _, m := range ms {
-		if unvetted(&m) {
-			fmt.Fprintf(b, "archived #%d (%s), %s\n", m.ID, m.ArchiveReason, quoted(clip(m.Text, 120), "  "))
-			continue
-		}
-		fmt.Fprintf(b, "archived #%d (%s): %s\n", m.ID, m.ArchiveReason, clip(m.Text, 120))
+		fmt.Fprintf(b, "archived #%d (%s)%s\n", m.ID, m.ArchiveReason, gist(&m, "  "))
 	}
 }
 
@@ -675,7 +673,8 @@ func (c *Service) ConfirmMemory(ids []int64, tier string) (string, error) {
 	overs := map[string]*memory.Overage{}
 	var scopes []string
 	for _, r := range res {
-		fmt.Fprintf(&b, "confirmed #%d in %s (%s).\n", r.Note.ID, c.scopeTitle(&r.Note), tags(&r.Note, c.now()))
+		fmt.Fprintf(&b, "confirmed #%d in %s (%s)%s\n", r.Note.ID, c.scopeTitle(&r.Note), tags(&r.Note, c.now()),
+			gist(&r.Note, "  "))
 		writeArchived(&b, r.Archived)
 		if r.Note.Corrects != 0 {
 			c.stillStands(&b, r.Note.ID, r.Note.Corrects)
@@ -699,8 +698,8 @@ func (c *Service) ConfirmMemory(ids []int64, tier string) (string, error) {
 // stillStands says that note id said #wrong is wrong, if #wrong is still live.
 func (c *Service) stillStands(b *strings.Builder, id, wrong int64) {
 	if m, err := store.GetMemory(c.S.DB, wrong); err == nil && m.Status != memory.Archived {
-		fmt.Fprintf(b, "#%d said #%d is wrong, and #%d still stands. If the user agrees it's wrong, %s drops it.\n",
-			id, m.ID, m.ID, c.tool("forget_memory"))
+		fmt.Fprintf(b, "#%d said #%d is wrong, and #%d still stands. If the user agrees it's wrong, %s drops it. "+
+			"#%d says%s\n", id, m.ID, m.ID, c.tool("forget_memory"), m.ID, gist(m, "  "))
 	}
 }
 
@@ -716,7 +715,8 @@ func (c *Service) ReviseMemory(ids []int64, text, tier, until string) (string, e
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "saved #%d in %s (%s).\n", res.Note.ID, c.scopeTitle(&res.Note), tags(&res.Note, c.now()))
+	fmt.Fprintf(&b, "saved #%d in %s (%s)%s\n", res.Note.ID, c.scopeTitle(&res.Note), tags(&res.Note, c.now()),
+		gist(&res.Note, "  "))
 	writeArchived(&b, res.Archived)
 	for _, old := range res.Archived {
 		if old.Corrects == 0 || old.ReplacedBy != res.Note.ID {
@@ -742,7 +742,7 @@ func (c *Service) RestoreMemory(id int64) (string, error) {
 	}
 	m := &res.Note
 	var b strings.Builder
-	fmt.Fprintf(&b, "restored #%d as #%d in %s (%s).\n", id, m.ID, c.scopeTitle(m), tags(m, c.now()))
+	fmt.Fprintf(&b, "restored #%d as #%d in %s (%s)%s\n", id, m.ID, c.scopeTitle(m), tags(m, c.now()), gist(m, "  "))
 	c.writeBudget(&b, res.Dropped, res.Over)
 	if m.Status == memory.Unreviewed {
 		fmt.Fprintf(&b, "It is still a worker's note, so it reaches a brief only once %s confirms it.\n", c.tool("confirm_memory"))
