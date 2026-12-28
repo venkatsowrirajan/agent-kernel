@@ -378,6 +378,24 @@ func TestNeedsCardPickNames(t *testing.T) {
 	}
 }
 
+// A merge card keeps the Decisions body even on a followed lane, whose
+// note box would otherwise make it a Captain-style card: Send note and
+// Later would take the place of the merge rule's facts.
+func TestMergeCardKeepsDecisionsBody(t *testing.T) {
+	for _, s := range []lane.State{lane.Done, lane.Following} {
+		v := view("m", s, nil)
+		d := build(t, supervisor.AttentionItem{Key: "merge_ready:1", Kind: supervisor.AttnMergeReady, Lane: v,
+			Judge: &supervisor.JudgeItem{Lead: "green"}})["merge_ready:1"]
+		c := Card{Decision: d, L: v}
+		if s == lane.Following && c.Form() == nil {
+			t.Fatalf("%s: no form, so the test proves nothing", s)
+		}
+		if cc := c.Cap(); cc != nil {
+			t.Errorf("%s: merge card renders Captain-style: %+v", s, cc)
+		}
+	}
+}
+
 // With more than one workspace each card names its lane's, Running now
 // cards too, and every Decisions card carries the version Later keys on.
 func TestCaptainWorkspaceAndVersion(t *testing.T) {

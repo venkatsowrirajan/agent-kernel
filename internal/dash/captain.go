@@ -164,11 +164,12 @@ func (c Card) Cap() *CapCard {
 }
 
 // needsCard turns a Decisions card into a Captain-style card, or reports
-// false when it has nothing that form sends.
+// false when it has nothing that form sends, or when it is a merge card,
+// whose facts and kernel-won't-merge line only the Decisions body shows.
 func needsCard(c Card) (CapCard, bool) {
 	cc := CapCard{Card: c, Later: true}
 	f := c.Form()
-	if f == nil || c.Kind == supervisor.AttnDead {
+	if f == nil || c.Kind == supervisor.AttnDead || c.Kind == supervisor.AttnMergeReady {
 		return cc, false
 	}
 	for _, p := range f.Picks {
