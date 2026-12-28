@@ -19,7 +19,7 @@ running ──report──> done              (a report lane: its findings, no d
 running ──needs_decision | blocked | stale_park──> parked ──answer | resume──> queued
 running ──run_lost──> queued          (at most 2 relaunches, then failed)
 verifying ──verify_reject──> queued   (legacy/check failures: at most 2, then failed)
-verifying ──review_limit──> parked   (captain question: review limit, or diff size on a PR round with no seam; never automatic ship/fail)
+verifying ──review_limit──> parked   (captain question: review limit or diff size; never automatic ship/fail)
 parked ──review_continue──> verifying (ship the reviewed head, or grant more review rounds)
 parked ──review_abort──> failed       (captain chose fail)
 verifying ──follow──> following       (a pr lane whose PR the kernel follows)

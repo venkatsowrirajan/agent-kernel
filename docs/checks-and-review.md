@@ -65,9 +65,9 @@ The rule is: deliver anyway when the change is one coherent piece, and split onl
 
 - With a seam named, it sends the lane back to split there, quoting the seam. It doesn't send a lane back twice for the same seam.
 - With no seam and no PR yet, it delivers the change anyway.
-- On a follow-up round on an open PR that grew past its allowance with no seam named, it parks with a question: `deliver anyway`, or `revise`, which sends the worker back to trim what that round added. The question repeats the rule and recommends `deliver anyway`.
+- On a follow-up round on an open PR that is over the limit and past any allowance, with no seam named, it parks with a question: `deliver anyway`, or `revise`, which sends the worker back to trim what that round added. The question repeats the rule and recommends `deliver anyway`.
 
-Each delivery to a PR allows the PR's size at that point, and so do `adopt_pr` and a `deliver anyway` answer. A later head passes while it stays under the limit or within 1.5 times what was allowed, so a follow-up round only comes up when it grows the PR. Checks, review and the other guards still apply.
+A `deliver anyway` answer allows that head's size, and `adopt_pr` allows an adopted PR's size if it's already over the limit. A delivery that merely passes allows nothing, so without one of those the repo's limit applies. A later head passes while it stays under the limit or within 1.5 times what was allowed. Checks, review and the other guards still apply.
 
 Set the limit with `ak checks -diff-limit N` (0 for the default). Lockfiles don't count by default (`go.sum`, `package-lock.json`, `yarn.lock`, `Cargo.lock`, `uv.lock` and the like, in any directory). A repo's own `diff_exclude` globs replace that list (`ak checks -diff-exclude GLOB`, repeatable), and the entry `default` stands for the default list, so `-diff-exclude default -diff-exclude '*.gen.go'` adds to it. A glob without a slash matches a file name in any directory, one with a slash matches the whole path, and `**` matches any number of directories.
 

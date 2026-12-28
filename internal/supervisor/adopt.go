@@ -157,10 +157,11 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	if err != nil {
 		return outcome{}, err
 	}
-	// An adopted PR's size is its allowance, as a delivered one's is, so a
-	// follow-up round asks only when it grows the PR past 1.5 times that and
-	// the limit. A failed measurement fails the event, and the adoption is
-	// retried.
+	// A PR already over the limit when adopted has its size allowed, so its
+	// first follow-up round doesn't park on the diff size question. It asks
+	// again only past 1.5 times that. One within the limit gets no allowance
+	// and is gated like any lane. A failed measurement fails the event, and
+	// the adoption is retried.
 	size, err := sv.sizeGate(ctx, l, pr.HeadRefOid)
 	if err != nil {
 		// No lane row holds the new worktree, so remove it, or it would keep
@@ -180,9 +181,8 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	}
 	sizeResult := "within limit"
 	if size.Lines > size.Limit {
-		sizeResult = "allowed as adopted"
+		l.SizeGate.Allowed, sizeResult = size.Lines, "allowed as adopted"
 	}
-	l.SizeGate.Allowed = size.Lines
 	where, err := workspaceNote(sv.S.DB, l.WorkspaceID)
 	if err != nil {
 		return outcome{}, err

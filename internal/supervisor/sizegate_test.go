@@ -81,7 +81,8 @@ func TestSizeGateDeliversWithoutSeam(t *testing.T) {
 	e.commitLines(e.launches(1), "big.txt", 11)
 	l := e.want(id, "done")
 	e.noQuestion(id)
-	if l.SizeGate.Pending || l.SizeGate.Allowed != 11 {
+	// Delivering on its own isn't the captain's approval: it allows nothing.
+	if l.SizeGate.Pending || l.SizeGate.Allowed != 0 {
 		t.Fatalf("gate %+v", l.SizeGate)
 	}
 	if !e.audited(id, "diff_size", "11 added lines in 1 files, limit 10: over the limit, delivered anyway: no seam named") {
@@ -137,7 +138,7 @@ func TestSizeGateExcludedPathsDontCount(t *testing.T) {
 
 // On a follow-up round the question offers revise, not split. Deliver anyway
 // allows up to 1.5 times the head's lines before asking again, and each
-// delivery that passes allows its own size.
+// passing delivery leaves that allowance as it is.
 func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 	t.Parallel()
 	e, ff := newFollowEnv(t)
@@ -173,18 +174,17 @@ func TestSizeGateFollowRoundGrowsPastAllowance(t *testing.T) {
 		t.Fatal("pass within the allowance not audited")
 	}
 
-	// That delivery allowed 10, so 16 is past 1.5 times it.
-	e.steerLines(l.ID, 4, "more.txt", 15)
-	if q := e.sizeQuestion(l.ID, "16", SizeRevise); !strings.Contains(q.Question, "was allowed 10 added lines") ||
-		!strings.Contains(q.Question, "grew it by 6") || !strings.Contains(q.Question, "follow-up round") ||
-		!strings.Contains(q.Question, sizeRule) {
+	// 11 is past 1.5 times 7: the passing delivery of 10 didn't raise it.
+	e.steerLines(l.ID, 4, "more.txt", 10)
+	if q := e.sizeQuestion(l.ID, "11", SizeRevise); !strings.Contains(q.Question, "was allowed 7 added lines") ||
+		!strings.Contains(q.Question, "follow-up round") || !strings.Contains(q.Question, sizeRule) {
 		t.Fatalf("question %q", q.Question)
 	}
 	e.send(CmdAnswer, l.ID, Command{Answer: SizeRevise})
 	e.tick()
 	e.want(l.ID, "running")
 	if p := e.launches(5).Spec.Prompt; !strings.Contains(p, "trim what this round added") ||
-		!strings.Contains(p, "this round added 6 of them to the 10 it had") {
+		!strings.Contains(p, "past 1.5 times the 7 the lane was allowed") {
 		t.Fatalf("worker not told to revise:\n%s", p)
 	}
 }
@@ -269,9 +269,9 @@ func TestSizeGateQuestionCountsBinaryFiles(t *testing.T) {
 	}
 }
 
-// An adopted PR has its size allowed, so its first follow-up round doesn't
-// ask, and a round that grows it past both the limit and 1.5 times that
-// does.
+// An adopted PR already over the limit has its size allowed, so its first
+// follow-up round doesn't ask, and a round that grows it past 1.5 times that
+// does. One within the limit gets no allowance and is gated like any lane.
 func TestSizeGateAdoptedPR(t *testing.T) {
 	parallelForgeTest(t)
 	for _, c := range []struct {
@@ -282,10 +282,9 @@ func TestSizeGateAdoptedPR(t *testing.T) {
 		rounds          []int // more.txt's lines each follow-up round, the last one parking
 		parkedAt, other string
 	}{
-		// The first round's 30 lines pass and become the allowance.
-		{"over", 20, 20, "20 added lines in 1 files, limit 10: allowed as adopted", []int{10, 26}, "46", "was allowed 30 added lines"},
-		{"within", 8, 8, "8 added lines in 1 files, limit 10: within limit", []int{5}, "13", "was allowed 8 added lines"},
-		{"at limit", 10, 10, "10 added lines in 1 files, limit 10: within limit", []int{6}, "16", "was allowed 10 added lines"},
+		{"over", 20, 20, "20 added lines in 1 files, limit 10: allowed as adopted", []int{10, 11}, "31", "was allowed 20 added lines"},
+		{"within", 8, 0, "8 added lines in 1 files, limit 10: within limit", []int{4}, "12", ""},
+		{"at limit", 10, 0, "10 added lines in 1 files, limit 10: within limit", []int{1}, "11", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, ff := newFollowEnv(t)
@@ -334,7 +333,7 @@ func TestSizeGateAdoptedPR(t *testing.T) {
 				}
 			}
 			q := e.sizeQuestion(id, c.parkedAt, SizeRevise)
-			if !strings.Contains(q.Question, c.other) {
+			if c.other != "" && !strings.Contains(q.Question, c.other) || c.other == "" && strings.Contains(q.Question, "was allowed") {
 				t.Fatalf("question %q", q.Question)
 			}
 		})
@@ -622,22 +621,23 @@ func TestSizeGateDeletionsDontCount(t *testing.T) {
 	}
 }
 
-// A follow-up round asks only about growth: the PR's size at its last
-// delivery is the lane's allowance, so a round over the limit but within 1.5
-// times that passes.
-func TestSizeGateFollowRoundAllowsLastDelivery(t *testing.T) {
+// A followed PR that creeps past the limit over several rounds, with no
+// deliver anyway from the captain, is asked about: a passing delivery isn't
+// an approval, so the repo's limit still applies.
+func TestSizeGateFollowRoundsGrowPastLimit(t *testing.T) {
 	t.Parallel()
 	e, ff := newFollowEnv(t)
 	l, _, _ := e.following(ff)
 	e.repoChecks(devlane.RepoConfig{NoChecks: true, DiffLines: 10})
-	e.steerLines(l.ID, 2, "more.txt", 7)
-	if v := e.want(l.ID, "following"); v.SizeGate.Allowed != 8 {
-		t.Fatalf("gate %+v after delivering 8 lines", v.SizeGate)
+	for i, n := range []int{5, 9} {
+		e.steerLines(l.ID, i+2, "more.txt", n)
+		if v := e.want(l.ID, "following"); v.SizeGate.Allowed != 0 {
+			t.Fatalf("round %d: gate %+v; a passing delivery allows nothing", i+2, v.SizeGate)
+		}
 	}
-	e.steerLines(l.ID, 3, "more.txt", 11)
-	e.want(l.ID, "following")
-	if !e.audited(l.ID, "diff_size", "12 added lines in 2 files, limit 10: pass, within the lane's allowance of 8 lines") {
-		t.Fatal("pass within the last delivery's size not audited")
+	e.steerLines(l.ID, 4, "more.txt", 10)
+	if q := e.sizeQuestion(l.ID, "11", SizeRevise); strings.Contains(q.Question, "was allowed") {
+		t.Fatalf("question %q", q.Question)
 	}
 }
 

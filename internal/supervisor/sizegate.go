@@ -46,13 +46,13 @@ func sizeSeam(l *store.Lane) string {
 	return ""
 }
 
-// grewText says how much a PR of allowed added lines at its last delivery
-// grew to reach lines, or "" when the kernel didn't record its size.
-func grewText(allowed, lines int) string {
+// grewText says the head is past the lane's allowance, or "" when it has
+// none.
+func grewText(allowed int) string {
 	if allowed <= 0 {
 		return ""
 	}
-	return fmt.Sprintf(", and this round added %d of them to the %d it had", lines-allowed, allowed)
+	return fmt.Sprintf(", past 1.5 times the %d the lane was allowed", allowed)
 }
 
 // sizeAllows reports whether lines are within the lane's allowance.
@@ -152,9 +152,8 @@ func (sv *Supervisor) sizeOnPRBase(ctx context.Context, l *store.Lane, head stri
 	return r, err
 }
 
-// sizePass records a delivered head's gate result. A lane delivered to a PR
-// takes the PR's size as its allowance, so a later round asks only when it
-// grows the PR past 1.5 times what was last delivered.
+// sizePass records a delivered head's gate result. Passing raises no
+// allowance: only the captain's deliver anyway or an adoption does.
 func (sv *Supervisor) sizePass(tx *sql.Tx, l *store.Lane, runID, evID int64, head string, r sizeResult) error {
 	result := "pass"
 	switch {
@@ -162,9 +161,6 @@ func (sv *Supervisor) sizePass(tx *sql.Tx, l *store.Lane, runID, evID int64, hea
 		result = "over the limit, delivered anyway: no seam named, so it is one coherent piece"
 	case r.Allowed > 0:
 		result = fmt.Sprintf("pass, within the lane's allowance of %d lines (asks again past %d)", r.Allowed, sizeGrowth*r.Allowed/2)
-	}
-	if l.PRURL != "" {
-		l.SizeGate.Allowed = max(l.SizeGate.Allowed, r.Lines)
 	}
 	l.SizeGate.Split = ""
 	return sv.audit(tx, l, runID, evID, "diff_size", sizeAudit(head, r, result))
@@ -179,7 +175,7 @@ func (sv *Supervisor) sizeSplitBack(ev *store.Event, l *store.Lane, head string,
 		"Say in your summary what is left.", r.Lines, filesText(r.DiffStat), r.baseText(), r.Limit, seam)
 	if l.PRURL != "" {
 		feedback = fmt.Sprintf("This round grows the PR to %d added lines in %s against %s, over the repo's diff "+
-			"limit of %d and past its allowance, and you named a seam: %q. Split it there: keep what this round "+
+			"limit of %d, and you named a seam: %q. Split it there: keep what this round "+
 			"needs on this branch and leave the rest for a follow-up PR. Leave the PR's earlier rounds as they are. "+
 			"Say in your summary what you took out.", r.Lines, filesText(r.DiffStat), r.baseText(), r.Limit, seam)
 	}
@@ -206,8 +202,8 @@ func (sv *Supervisor) sizePark(ev *store.Event, l *store.Lane, head string, r si
 			" Deliver it anyway, or send it back to the worker to trim what this round added?"
 	}
 	if a := l.SizeGate.Allowed; a > 0 {
-		ask = fmt.Sprintf("The lane was allowed %d added lines, its PR's size at its last delivery or an earlier "+
-			"deliver anyway, and this round grew it by %d, past 1.5 times that. ", a, r.Lines-a) + ask
+		ask = fmt.Sprintf("The lane was allowed %d added lines, by an earlier deliver anyway or when it adopted "+
+			"its PR, and it grew past 1.5 times that. ", a) + ask
 	}
 	return app.Step{Kind: app.Ask, Result: why + "; captain decision required", Detail: why},
 		func(tx *sql.Tx) error {
@@ -265,7 +261,7 @@ func (sv *Supervisor) answerSizeGate(ev *store.Event, l *store.Lane, answer stri
 			l.Feedback = fmt.Sprintf("The captain asked you to trim what this round added. With it the PR adds %d "+
 				"lines in %d files against its base, over the repo's diff limit%s. Keep this round to what it needs: drop "+
 				"changes it doesn't need and do the fix in fewer lines. Leave the PR's earlier rounds as they are. Say in "+
-				"your summary what you took out.", g.Lines, g.Files, grewText(g.Allowed, g.Lines))
+				"your summary what you took out.", g.Lines, g.Files, grewText(g.Allowed))
 			return sv.move(tx, l, lane.VerifyReject, lane.Kernel, ev.ID, l.CurrentRunID, "captain asked to revise the change")
 		}
 		l.VerifyRound++

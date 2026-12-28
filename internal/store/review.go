@@ -48,10 +48,10 @@ type ChecksGate struct {
 
 // SizeGate is the diff-size gate's state on a lane. Pending is set while the
 // captain's question about Head, of Lines added lines in Files files, is
-// open. Allowed is the added lines the captain last let through, or the PR's
-// size when the kernel last delivered or adopted it, whichever is larger. A
-// later head is asked about again only when it grows past both the limit and
-// 1.5 times Allowed.
+// open. Allowed is the added lines the captain last let through with deliver
+// anyway, or the PR's size when the lane adopted it over the limit. Without
+// one the repo's limit applies, and with one a later head is asked about only
+// when it grows past both the limit and 1.5 times Allowed.
 type SizeGate struct {
 	Pending bool   `json:"pending,omitempty"`
 	Head    string `json:"head,omitempty"`

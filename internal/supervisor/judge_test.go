@@ -419,3 +419,32 @@ func TestJudgeQuestionReadsLaneWorkspaceMandate(t *testing.T) {
 		}
 	}
 }
+
+// The judge sees a kernel-asked question's recommendation as the kernel's,
+// and a worker's as the worker's.
+func TestJudgeInputNamesTheRecommender(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sv := &Supervisor{S: s}
+	for asker, want := range map[string]string{store.AskerKernel: "The kernel recommends", store.AskerWorker: "The worker recommends"} {
+		l := &store.Lane{ID: "l" + asker, Pack: lane.KindDev, State: string(lane.Parked), Task: "do it", Repo: "/r"}
+		if err := store.InsertLane(s.DB, l); err != nil {
+			t.Fatal(err)
+		}
+		q := &store.Decision{LaneID: l.ID, Question: "Deliver it anyway?", Options: []string{SizeDeliver, SizeRevise},
+			Recommendation: SizeDeliver, Asker: asker, CreatedAt: 100}
+		if err := store.InsertDecision(s.DB, q); err != nil {
+			t.Fatal(err)
+		}
+		in, err := sv.judgeInput(decision{l: l, p: decidePayload{Class: ClassWorkerQuestion, Occurrence: strconv.FormatInt(q.ID, 10)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(in.body, want) || strings.Count(in.body, "recommends") != 1 {
+			t.Errorf("%s question: want %q once in:\n%s", asker, want, in.body)
+		}
+	}
+}

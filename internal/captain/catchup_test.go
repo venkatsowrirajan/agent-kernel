@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -891,5 +892,41 @@ func TestCatchUpReplyOnlyOpenItem(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A catch-up quotes a question the kernel asked, such as the diff-size
+// gate's, with the kernel's recommendation, not the worker's.
+func TestCatchUpKernelQuestion(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return 120 }}
+	for id, asker := range map[string]string{"lgate": store.AskerKernel, "lask": store.AskerWorker} {
+		if err := store.InsertLane(s.DB, &store.Lane{ID: id, Pack: "dev", State: "parked", ParkedReason: "decision"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.InsertDecision(s.DB, &store.Decision{LaneID: id, CreatedAt: 110, Asker: asker,
+			Question: "Deliver " + id + " anyway?", Options: []string{"deliver anyway", "revise"}, Recommendation: "deliver anyway"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := c.CatchUp("", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	askers := map[string]string{}
+	for _, it := range b.Questions {
+		askers[it.Lane] = it.Asker
+	}
+	if askers["lgate"] != store.AskerKernel || askers["lask"] != store.AskerWorker {
+		t.Fatalf("question askers %v", askers)
+	}
+	out := c.FormatBrief(b)
+	gate, ask := out[strings.Index(out, "Deliver lgate anyway?"):], out[strings.Index(out, "Deliver lask anyway?"):]
+	if !strings.Contains(gate[:min(len(gate), 300)], "kernel recommends:") || !strings.Contains(ask[:min(len(ask), 300)], "worker recommends:") {
+		t.Fatalf("catch-up mislabels the recommendations:\n%s", out)
 	}
 }
