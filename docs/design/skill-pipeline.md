@@ -128,7 +128,10 @@ The kernel shows a rule-based recommendation on the `merge_ready` card. It never
 
 Otherwise the card names each failed condition in the kernel's own words. This covers followed `pr` lanes with `pr_review` on. A followed lane never gets `merge_ready` today, and lifting that is P7. [dashboard.md](dashboard.md) draws the card, and which of the two docs owns the rule and its data is that doc's open question (g).
 
-Every span in which a recommendation held on one head is recorded with an outcome: `sent_back`, `closed`, `superseded`, `withdrawn`, `merged`, or `reverted` and `fixed_after` when a revert or a fix PR follows within 14 days. Accuracy is right merges over right merges plus send-backs, closes, reverts and fixes after. Merges without a recommendation are counted apart.
+Every span in which a recommendation held on one head is recorded with an outcome: `sent_back`, `closed`, `superseded`, `withdrawn`, `merged`, or `reverted` and `fixed_after` when a revert or a fix PR follows within 14 days. Accuracy is right merges over right merges plus send-backs, closes, reverts and fixes after. Merges without a recommendation are counted apart. Two new tables hold it:
+
+- `merge_recs`: one row per span, with the lane, PR, head, the `review_verdicts` row and forge read it rests on, when it started and ended, and its outcome. At most one span per lane is open.
+- `pr_outcomes`: one row per PR the kernel delivered and reads, written when it merges or closes, recommended or not. It holds the head and merge commit, the matching `merge_recs` span (none if there wasn't one), and `reverted` or `fixed_after` when either shows up later.
 
 ## Measurement
 
