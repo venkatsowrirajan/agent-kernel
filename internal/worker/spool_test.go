@@ -75,3 +75,23 @@ func TestSpoolEnded(t *testing.T) {
 		t.Fatalf("spool after ended: %v", err)
 	}
 }
+
+// A relayed call that finds no supervisor says so with ErrUnreachable, which
+// a broker's refusal and an ended run don't.
+func TestRelayUnreachable(t *testing.T) {
+	s, _, r := setup(t)
+	dir := t.TempDir()
+	k := Relay{RunDir: dir, Token: r.Token}
+	if err := k.Hook("idle", "Stop", ""); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("no broker: %v", err)
+	}
+	b := listen(t, s, dir, r.Token)
+	s.Close()
+	if err := k.Hook("idle", "Stop", ""); err == nil || errors.Is(err, ErrUnreachable) {
+		t.Fatalf("refused by the broker: %v", err)
+	}
+	b.End()
+	if err := k.Hook("idle", "Stop", ""); !errors.Is(err, ErrStale) || errors.Is(err, ErrUnreachable) {
+		t.Fatalf("ended: %v", err)
+	}
+}

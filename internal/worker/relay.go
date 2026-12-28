@@ -181,6 +181,10 @@ func (k Relay) Role() (Role, error) {
 	return resp.Role, err
 }
 
+// ErrUnreachable means no supervisor answered a relayed call before its wait
+// ran out, as opposed to a broker that answered with an error.
+var ErrUnreachable = errors.New("can't reach the supervisor")
+
 func (k Relay) call(req request) (response, error) {
 	req.Token = k.Token
 	sock := filepath.Join(k.RunDir, SocketName)
@@ -199,7 +203,7 @@ func (k Relay) call(req request) (response, error) {
 			return response{}, ErrStale
 		}
 		if time.Now().Add(pause).After(deadline) {
-			return response{}, fmt.Errorf("can't reach the supervisor (%v); it may be restarting, so try again in a minute", err)
+			return response{}, fmt.Errorf("%w (%v); it may be restarting, so try again in a minute", ErrUnreachable, err)
 		}
 		time.Sleep(pause)
 	}
