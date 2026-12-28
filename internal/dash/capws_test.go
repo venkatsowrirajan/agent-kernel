@@ -2,9 +2,11 @@ package dash
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -208,6 +210,40 @@ func TestWorkspaceMode(t *testing.T) {
 	}
 	if p, err := store.GetPresence(r.f.s.DB, ids["oss"]); err != nil || p.Mode != store.Quiet {
 		t.Errorf("the unfiltered control left oss %q, %v", p.Mode, err)
+	}
+}
+
+// While away everywhere, a workspace's page lists only what the captain did
+// in that workspace under the words, and the unfiltered page lists all of it.
+func TestWorkspaceAwayTray(t *testing.T) {
+	r := newModeRig(t)
+	ids := addWorkspaces(t, r.f.s.DB, "oss")
+	if w := r.set("mode", "away", "words", "Retry a lane once if it failed on a flaky test."); w.Code != http.StatusOK {
+		t.Fatalf("away: %d %s", w.Code, w.Body)
+	}
+	r.clock = now + 60
+	for ws, action := range map[int64]string{0: "retried the default lane", ids["oss"]: "retried the oss lane"} {
+		if err := r.f.s.Tx(func(tx *sql.Tx) error {
+			return store.RecordAwayAction(tx, r.clock, store.AwayAction{Workspace: ws, Action: action, Mandate: "Retry a lane once"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.captainPage()
+	for path, want := range map[string][]string{
+		"/":                   {"retried the default lane", "retried the oss lane"},
+		"/?workspace=default": {"retried the default lane"},
+		"/?workspace=oss":     {"retried the oss lane"},
+	} {
+		page := r.page(path)
+		if head := fmt.Sprintf("Handled under your words · %d", len(want)); !strings.Contains(page, head) {
+			t.Errorf("%s lacks %q", path, head)
+		}
+		for _, action := range []string{"retried the default lane", "retried the oss lane"} {
+			if got := strings.Contains(page, `data-who="the captain">`+action+`</blockquote>`); got != slices.Contains(want, action) {
+				t.Errorf("%s lists %q: %v, want %v", path, action, got, !got)
+			}
+		}
 	}
 }
 
