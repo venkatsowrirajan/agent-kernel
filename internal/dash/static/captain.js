@@ -33,11 +33,12 @@
     try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
   }
   // Another tab saved its skips: take them, so this page's next save
-  // doesn't write over them.
+  // doesn't write over them. Render only: this page's cards can be older
+  // than that tab's, so pruning here could drop a skip it just made.
   window.addEventListener("storage", function (e) {
     if (e.key !== KEY) return;
     try { st = parse(e.newValue) || { skip: {}, back: {}, seq: 0 }; } catch (err) { return; }
-    renderAll();
+    renderAll(false);
   });
   var sent = {}; // ids this page acted on, gone from the queue until their item changes
   // again holds the keys of cards this page acted on, in order. One that
@@ -53,7 +54,8 @@
   function cardsOf(deck) { return Array.prototype.slice.call(deck.querySelectorAll(".stack > article.key")); }
 
   // prune forgets skips of cards the page no longer shows, so storage
-  // doesn't grow and a changed card isn't held by its old version.
+  // doesn't grow and a changed card isn't held by its old version. It runs
+  // only on this page's own load and refetch.
   function prune() {
     var here = {};
     decks().forEach(function (d) { cardsOf(d).forEach(function (c) { here[idOf(c)] = true; }); });
@@ -108,9 +110,9 @@
     tray.querySelector(".tn").textContent = String(items.length);
     tray.hidden = items.length === 0;
   }
-  function renderAll() {
+  function renderAll(clean) {
     if (!decks().length) return; // nothing read yet: keep every skip
-    prune();
+    if (clean) prune();
     decks().forEach(render);
   }
   function focusQueue(deck) {
@@ -165,7 +167,7 @@
       Object.keys(sent).forEach(function (id) {
         if (id.split("|")[1] === d.key) { delete sent[id]; back = true; }
       });
-      if (back) renderAll();
+      if (back) renderAll(false);
       return;
     }
     var card = Array.prototype.slice.call(document.querySelectorAll("main.cap article.key"))
@@ -184,6 +186,6 @@
     }, 1200);
   });
 
-  document.addEventListener("ak:swapped", renderAll);
-  renderAll();
+  document.addEventListener("ak:swapped", function () { renderAll(true); });
+  renderAll(true);
 })();

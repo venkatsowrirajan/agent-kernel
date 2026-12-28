@@ -478,6 +478,8 @@ function small() {
     return e.checkVisibility() && e.getBoundingClientRect().height < 44;
   }).map(function (e) { return e.tagName + " " + e.textContent.trim().slice(0, 40) + " " + e.getBoundingClientRect().height; });
 }
+var fold = document.querySelector("main.cap blockquote.prose .more > summary");
+out.fold = fold ? getComputedStyle(fold).minHeight : "";
 out.over = [over()];
 out.small = small();
 document.querySelectorAll("details").forEach(function (d) { d.open = true; });
@@ -535,6 +537,10 @@ func TestPagesInBrowser(t *testing.T) {
 					// face is more than three lines: the head two, the status one.
 					if f := res["faces"].(float64); res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3 {
 						t.Errorf("%v cards, and a folded face takes %v lines: %v", res["cards"], f, res["worst"])
+					}
+					// The Captain tab's long question folds with Decisions' 44 px summary.
+					if tab.Page == "captain" && res["fold"] != "44px" {
+						t.Errorf("the question's Read the rest summary has min-height %v, want 44px", res["fold"])
 					}
 					if small := res["small"].([]any); w < 1280 && len(small) > 0 {
 						t.Errorf("tap targets under 44 px: %v", small)

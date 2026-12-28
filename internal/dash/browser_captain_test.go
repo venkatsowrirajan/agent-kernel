@@ -95,6 +95,7 @@ func TestCaptainInBrowser(t *testing.T) {
 	t.Run("later and back", capLaterBack)
 	t.Run("changed card comes back", capChangedComesBack)
 	t.Run("no storage", capNoStorage)
+	t.Run("another tab's skips", capOtherTab)
 	t.Run("refusal keeps the card", capRefusal)
 	t.Run("a note with nothing picked", capNoteNoPick)
 	t.Run("keyboard and details", capKeyboard)
@@ -174,6 +175,21 @@ done({ skipped: skipped, newq: newq, tell: shownKey("tell"), tellTray: tray("tel
 	}
 	if res["tell"] != "tell:l3" || fmt.Sprint(res["tellTray"]) != "[]" || res["stored"] != `{"skip":{},"back":{},"seq":0}` {
 		t.Errorf("a lane that moved: %v", res)
+	}
+}
+
+// Another tab's saved skips are taken and shown, and kept as they are: a
+// skip of a card this page doesn't show isn't pruned or saved over.
+func capOtherTab(t *testing.T) {
+	_, res := capVisit(t, visit{drive: `
+await until(function () { return !btn("l1", "answer").disabled; }, 5000);
+var theirs = '{"skip":{"needs|question:1|1":1,"needs|question:99|7":1},"back":{},"seq":0}';
+localStorage.setItem("ak_dash_skips", theirs);
+window.dispatchEvent(new StorageEvent("storage", { key: "ak_dash_skips", newValue: theirs }));
+done({ tray: tray("needs"), key: shownKey("needs"), kept: localStorage.getItem("ak_dash_skips") === theirs });
+`})
+	if fmt.Sprint(res["tray"]) != "[l1]" || res["key"] != "failed:l2:2" || res["kept"] != true {
+		t.Errorf("another tab's skips: %v", res)
 	}
 }
 
