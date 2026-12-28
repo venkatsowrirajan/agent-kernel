@@ -3,7 +3,7 @@
 **Status:** Proposed
 **Version:** 1.5 (2026-12-26)
 **Built so far:** the review-submission part of the PR loop (D5, D13). On each new head of a PR it follows, the kernel now starts the factory-reviewer review lane itself, as a report lane on the PR at that head ([docs/internals.md](../internals.md#reviewing-each-new-head)). The repo knob is `pr_review`, on by default with values `on` and `off`, not `auto` and `off`. The review stays a report lane, so its findings reach the captain and don't start a findings round yet. The rest of §5 (review lanes of kind `review`, verdict routing, findings rounds and loop questions, K9a and K9b) is still to build.
-**Supersedes:** the parts of [toolchain-composition.md](toolchain-composition.md), [skills.md](../skills.md), [checks-and-review.md](../checks-and-review.md) and [dashboard.md](dashboard.md) listed in [§12](#12-what-this-supersedes).
+**Supersedes:** the parts of [skills.md](../skills.md), [checks-and-review.md](../checks-and-review.md) and [dashboard.md](dashboard.md) listed in [§12](#12-what-this-supersedes).
 
 ## 1. Goal
 
@@ -428,11 +428,6 @@ Stage attribution for `ak mine` replaces the text regex (`internal/captain/mine.
 
 ## 12. What this supersedes
 
-- `docs/design/toolchain-composition.md`:
-  - R7 (:51), "A lane gets at most one automatic AI review", becomes one pack review per head under P1(a) or (c), or one per distinct rotation model where rotation needs two. Under P1(b) a `pr` lane gets two per head. A no-mistakes lane with `review` on gets the pack's `review` and the pipeline's own.
-  - The job table: AI review (:32) is the pack's review or review-pr. Other people's PRs (:34) and requirements and plan (:35) move to factory-reviewer `review-pr` and factory-captain `clarify` and `plan`. TDD, cleanup and evidence (:38) are factory-worker, chained per D3.
-  - :71 and :75 (relay `clarify`, `plan`, `oss-pr-review`, write-like-me disabled) give way to the pack's captain and reviewer plugins.
-  - §5 review precedence (:121) keeps the lane-then-repo order, but its no-mistakes rule gives way to [§4.3](#43-where-review-runs).
 - `docs/skills.md`: :3 (kind-to-plugin) gives way to role entries (D2). :43 (a changes request with no severities counts as one) no longer applies to lanes with severities. :60 (mine's text matching) gives way to stage attribution.
 - `docs/checks-and-review.md`:
   - :36, the review lane and the rubric it relies on (`brief.go:357-369`).
@@ -764,7 +759,7 @@ Each item is one lane, under about 1,000 changed lines, with the test that must 
 **K14. `ak mine` stage attribution.** PR findings enter `ScoreFailures` (`internal/store/scorecard.go:124-126`, read by `internal/captain/mine.go:86`) through a new `pr_findings` count added to its `WHERE`, and a new `LaneFailure.PRFindings` list, quoted. Until K14, mine misses a lane whose only failures are PR findings.
 - Tests: fixture lanes hit each rule, and the regex path is gone. A lane with a passing first check, no pre-delivery blocking, no questions and one PR `changes` verdict appears in `ScoreFailures` with its finding under `PRFindings`, and `ak mine` reads it.
 
-**K15. Docs.** Rewrite the review sections of `docs/skills.md` and `docs/checks-and-review.md`, and mark the superseded parts of toolchain-composition. Under P7(a), update `docs/known-gaps.md:48`.
+**K15. Docs.** Rewrite the review sections of `docs/skills.md` and `docs/checks-and-review.md`. Under P7(a), update `docs/known-gaps.md:48`.
 - Tests: docs review.
 
 **K16. Plan and `fixes_pr`.** `plan` on `submit_task` and `ak submit -plan FILE`, stored in `lanes.plan` and quoted in the dev and review briefs. Under [P6](#p6-windows-and-fixes_pr)(a), `fixes_pr` (`-fixes-pr N`, `lanes.fixes_pr`). SchemaGen bump.
