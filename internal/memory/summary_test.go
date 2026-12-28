@@ -21,6 +21,7 @@ func TestSummary(t *testing.T) {
 		{"one long word", strings.Repeat("x", 150), strings.Repeat("x", 100) + "…"},
 		{"unicode", strings.Repeat("ünïcødé ", 20), strings.TrimSpace(strings.Repeat("ünïcødé ", 12)) + "…"},
 		{"trailing comma dropped", strings.Repeat("a", 95) + ", bbbbbbbbbbbb", strings.Repeat("a", 95) + "…"},
+		{"closing paren", "Done (see PR 1.) Then more.", "Done (see PR 1.)"},
 		{"empty", "  ", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -55,12 +56,7 @@ func sentenceEnd(r []rune) int {
 // doesn't end a sentence.
 func abbreviation(r []rune) bool {
 	word := strings.ToLower(strings.TrimLeft(string(r[lastSpace(r)+1:]), `(["'`))
-	for _, a := range abbreviations {
-		if word == a {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(abbreviations, word)
 }
 
 func lastSpace(r []rune) int {
