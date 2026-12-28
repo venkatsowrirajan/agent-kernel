@@ -691,6 +691,7 @@ func TestDecisionsInBrowser(t *testing.T) {
 	chrome(t) // skips here, as one allowlisted test, rather than in each case
 	t.Run("faces", decisionsFaces)
 	t.Run("anchor", decisionsAnchor)
+	t.Run("anchor clears the header", decisionsAnchorClearsHeader)
 	t.Run("phone folds others", decisionsPhoneFoldsOthers)
 	t.Run("refetch keeps open", decisionsRefetchKeepsOpen)
 	t.Run("refetch keeps a quote's fold open", decisionsRefetchKeepsFold)
@@ -765,6 +766,31 @@ done({ load: load, change: change, after: after,
 	// An anchor to an item in a lane's stack opens the item and its card.
 	if fmt.Sprint(res["item"]) != "map[card:true onScreen:true open:true]" {
 		t.Errorf("anchor to a stacked item: %v", res["item"])
+	}
+}
+
+// An anchored card lands just below the sticky header, which is one row
+// on a laptop and two on a phone: never under it, and without a gap
+// twice the header's height. With scripts off, the CSS's own padding
+// does it. The viewport is short, so the page can scroll that far.
+func decisionsAnchorClearsHeader(t *testing.T) {
+	for _, w := range []int{1280, 390} {
+		for _, noScript := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d scripts off %v", w, noScript), func(t *testing.T) {
+				srv, ln := demoServer(t)
+				res, console := browse(t, srv, ln, visit{path: "/#dead:1:99960", width: w, height: 400, noScript: noScript,
+					drive: `await document.fonts.ready; await wait(200);
+var h = document.querySelector("header.top").getBoundingClientRect().bottom;
+done({ gap: Math.round(document.getElementById("dead:1:99960").getBoundingClientRect().top - h), y: window.scrollY });`})
+				if len(console) > 0 {
+					t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+				}
+				gap, _ := res["gap"].(float64)
+				if res["y"] == float64(0) || gap < 0 || gap > 16 {
+					t.Errorf("the card is %vpx below the header at scroll %v, want 0 to 16px", res["gap"], res["y"])
+				}
+			})
+		}
 	}
 }
 
