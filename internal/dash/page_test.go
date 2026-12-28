@@ -993,7 +993,8 @@ func TestItemName(t *testing.T) {
 		want string
 	}{
 		{Decision{Key: "pr_replies:993", Kind: "pr_replies"}, "PR reply 993"},
-		{Decision{Key: "memory:7", Kind: KindMemory}, "Memory note #7"},
+		{Decision{Key: "memory:7", Kind: KindMemory, Question: Text{Quote: "Run gen first. Then test."}},
+			"Memory note #7: “Run gen first.”"},
 		{Decision{Key: "follow:a:3", Kind: supervisor.AttnFollow}, "Follow round stopped"},
 	} {
 		if got := (Card{Decision: tc.d}).ItemName(); got != tc.want {

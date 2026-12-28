@@ -187,7 +187,7 @@ func TestMemoryTabRenders(t *testing.T) {
 		t.Errorf("a fresh repo note's tone: %v", tone)
 	}
 	// The Decisions card for a worker's note carries the same guard.
-	if d := noteCard(*m.note(worker.ID), ""); d.NoteHash != hashOf(t, body, worker.ID) {
+	if d := noteCard(*m.note(worker.ID), "", ""); d.NoteHash != hashOf(t, body, worker.ID) {
 		t.Errorf("the Decisions card's hash %s differs from the Memory tab's", d.NoteHash)
 	}
 

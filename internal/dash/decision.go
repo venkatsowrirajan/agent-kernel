@@ -183,7 +183,7 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 				ws = w.Name
 			}
 		}
-		out = append(out, noteCard(m, ws))
+		out = append(out, noteCard(m, ws, corrected(q, m.Corrects)))
 	}
 	fs, err := store.OpenSideFindings(q)
 	if err != nil {
@@ -656,9 +656,24 @@ func textOf(it supervisor.AttentionItem) Text {
 	return Text{Kernel: "the lane's reason", Quote: v.OutcomeReason, Who: ByUnknown}
 }
 
+// corrected is the one-line summary of the note id a worker's note says is
+// wrong, or "" when there is none or it is a worker's unreviewed text, which
+// the kernel's own words on a card never carry.
+func corrected(q store.Q, id int64) string {
+	if id == 0 {
+		return ""
+	}
+	old, err := store.GetMemory(q, id)
+	if err != nil || old.Source == memory.FromWorker && old.Status != memory.Active {
+		return ""
+	}
+	return memory.Summary(old.Text)
+}
+
 // noteCard is a worker's note waiting for the user to confirm it. workspace
-// names a workspace note's workspace.
-func noteCard(m store.Memory, workspace string) Decision {
+// names a workspace note's workspace, and old summarizes the note it says is
+// wrong.
+func noteCard(m store.Memory, workspace, old string) Decision {
 	about := m.Repo
 	if m.Scope == memory.Workspace {
 		about = "workspace " + workspace
@@ -666,6 +681,9 @@ func noteCard(m store.Memory, workspace string) Decision {
 	what := "a worker saved this note for " + about + ". It reaches a brief only once you confirm it"
 	if m.Corrects != 0 {
 		what += fmt.Sprintf(", and confirming it archives note %d, which it says is wrong", m.Corrects)
+		if old != "" {
+			what += " (“" + old + "”)"
+		}
 	}
 	clean := m
 	memory.Clean(&clean) // as the Memory tab and the next curate see it

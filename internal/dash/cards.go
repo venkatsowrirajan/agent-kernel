@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -235,7 +236,8 @@ func (c Card) ItemName() string {
 	case "pr_replies":
 		return "PR reply " + id
 	case KindMemory:
-		return "Memory note #" + id
+		// The summary is a worker's words, so it stays in quotes.
+		return "Memory note #" + id + ": “" + memory.Summary(c.Question.Quote) + "”"
 	}
 	return c.KindName()
 }

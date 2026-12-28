@@ -184,7 +184,7 @@ func TestReviseWorkerNoteIsMedium(t *testing.T) {
 			}
 		}
 	}
-	if d := noteCard(*m.note(w.ID), ""); d.Options[1].Risk.Level != Medium {
+	if d := noteCard(*m.note(w.ID), "", ""); d.Options[1].Risk.Level != Medium {
 		t.Errorf("the Decisions card rates revising a worker's note %s", d.Options[1].Risk.Level)
 	}
 	for _, k := range []string{ActConfirmNote, ActRestoreNote, ActRestoreWorkerNote, ActReviseWorkerNote} {
@@ -287,7 +287,7 @@ func TestNoteCardHashesCleanedText(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := m.memPage()
-	if got := noteCard(*m.note(n.ID), "").NoteHash; got != hashOf(t, page, n.ID) {
+	if got := noteCard(*m.note(n.ID), "", "").NoteHash; got != hashOf(t, page, n.ID) {
 		t.Errorf("the card hashes %s, the tab %s", got, hashOf(t, page, n.ID))
 	}
 }
