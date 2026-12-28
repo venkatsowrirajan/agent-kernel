@@ -1,6 +1,6 @@
 # Dashboard mocks, v2
 
-A cleaner, livelier take on the [`ak dash`](../../dashboard.md) pages. The user approved this design. It keeps the spec's data rules (what's red, what blocks, what's quoted, what each card holds) but changes how they look, and the list below says where it departs from the spec. Two things change most. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. And the page has more personality: a confident violet accent, coloured status chips, an icon per kind of lane or card, progress along each lane, friendlier words and a small celebration when a PR lands. These pages are for review from screenshots. Nothing under `internal/` changes until they're approved.
+The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every tab is built from it, except Metrics, which isn't built yet. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. The page has a violet accent, coloured status chips, an icon per kind of card and a small celebration when a PR lands.
 
 | Mock | Page |
 |---|---|
@@ -12,58 +12,34 @@ A cleaner, livelier take on the [`ak dash`](../../dashboard.md) pages. The user 
 | [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act, Memory's notices, Admin's empty states and a sketch of the captain panel |
 | [fonts.html](fonts.html) | Mock only: the two font pairings side by side, to pick one |
 
-Every page links [v2.css](v2.css) and [mock.js](mock.js), and opens from `file://`. There's no inline style or script. The one thing outside the page's own files is the Google Fonts stylesheet, which the real page's CSP wouldn't allow. The build would serve the chosen font files from `/static` instead. Both pairings are under the SIL Open Font License, which allows that. Each page draws its icons from an SVG sprite at the top of the page, so they need no extra file either.
+Every page links [v2.css](v2.css) and [mock.js](mock.js) and opens from `file://`, with no inline style or script. Icons come from an SVG sprite at the top of each page. The mocks load fonts from Google Fonts, while the real page serves them from `/static`.
 
-## No lane page in v2
-
-v2 has no lane page and no lane action controls (pause, resume, cancel, retry, discard, steer). The [v1 lane page](../lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for the lane page. A v2 card reaches it the way the spec says (`dashboard.md`, Decisions): every lane id in an open card links to the lane page. In these mocks that link goes to the v1 mock.
-
-## Where v2 departs from dashboard.md
-
-Every page is now built from these mocks, and `dashboard.md` states each of these, under Colours and theme. They were:
-
-- **Colours.** The spec (`dashboard.md`, Colours and theme) makes blue the colour for links, the primary action and recommendations, violet the colour for caution (risk fill, low confidence, danger buttons), and who-owes chips neutral grey apart from solid-ink "you". v2 makes violet the one accent for links, the logo, the active tab and the primary button, uses blue for running lanes, and colours each status chip, icon tile and progress bar by the card's tone. Red still means only that you're blocking something, and amber still means stale or degraded.
-- **Risk and confidence.** The spec draws them as three-segment bars on the card (`dashboard.md`, Decisions). v2 writes them as words in the open card ("Medium. The answer steers…"), and only a high-risk action keeps a tag on its face button.
-- **The Lanes board.** The spec has flow-order columns that scroll sideways within the board below about 1300 px (`dashboard.md`, Lanes). v2 wraps the eight columns into a grid four across from 1000 px, two from 641 px and one on a phone, so nothing scrolls sideways.
-- **Themes.** The spec's mocks are light only (`dashboard.md`, Colours and theme). v2 has light and dark from `prefers-color-scheme`, with every pair rechecked below.
-- **Filter chips.** The spec's chips are buttons with `aria-pressed` (`dashboard.md`, Decisions and Memory). v2's Lanes filters are links with `aria-current`, since each one loads a filtered page, as `templates/lanes.html` does today. Memory's chips stay buttons with `aria-pressed`, as `templates/memory.html` has them.
+There's no lane page in v2. The [v1 lane page](../lanes.html#lane) stays its reference, and every lane id in an open v2 card links to it. Where v2 departs from the original spec (colours, risk and confidence as words, the wrapped Lanes board, dark mode, filter chips as links on Lanes) is now written into `dashboard.md` under Colours and theme.
 
 ## Fonts
 
-[fonts.html](fonts.html) puts two pairings side by side, each with a matching mono for lane ids, SHAs and event types:
-
-- **A**, the default in every mock: Plus Jakarta Sans with JetBrains Mono. Geometric and warm, crisp at 13 px.
-- **B**: Nunito with Fira Code. Rounded and the friendlier of the two.
-
-Add `?font=b` to any mock to see B on the whole page.
+Pairing A shipped: Plus Jakarta Sans with JetBrains Mono. [fonts.html](fonts.html) shows it next to pairing B, Nunito with Fira Code, which stays mock-only.
 
 ## The look
 
-- Off-white or near-black page, white or dark-grey cards, thin borders and room around things. Each section is one rounded list with thin lines between its rows.
-- One confident accent, violet, for links, the logo, the active tab and the primary button.
-- Tones carry meaning, and each card, column and section takes one. A tone colours the card's icon tile, its status chip and its progress bar together. Red means only that you are blocking something. Amber means stale or degraded. Blue is running, teal is checks, purple is review and memory notes, violet is an open PR or a pinned note, green is ready, landed or healthy, and grey is queued, stopped or done.
-- Every card has an icon for its kind: a question mark for a worker question, a bolt for a dead event, branch shapes for a PR and a merge, an eye for review, a cross for a failed lane, a page for a memory note, and so on.
-- Each Lanes card has a thin progress bar along its foot, filled one sixth per stage: queued, running, checks, review, PR open and landed.
-- Friendlier words where they don't cost a fact. Decisions opens with a line on what needs you, and pills under it jump to each group. Groups read "Needs you now", "Ready for you" and "Tidy-up". Empty states say so warmly ("All clear!", "Nothing in checks right now.").
-- When a PR merges or a lane lands, a green "Landed!" note pops in at the top of Lanes with a short burst of confetti, once. With reduced motion it just appears, and the live dot stops pulsing.
-- Risk and confidence move off the face into the open card, as one line of words each. A high-risk action keeps a small "high risk" tag on its button.
-- The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. Tap the dot for the stream's age, the supervisor's last tick, how many lanes are moving and that workers run unsandboxed.
-- The footer of every page holds only the shared-host warning. The live dot's panel says workers run unsandboxed, as your OS user, and Admin's Supervisor card says it too. The user moved it there from the footer in the Captain tab plan.
-- Decisions and Memory are one centred column up to 960 px. Lanes keeps its columns: four across from 1000 px, two from 641 px, one on a phone.
-
-## Room for a captain panel
-
-The user may move captain work into the page later, so every page keeps a place for it. On a wide screen that's a slim dashed rail on the right edge, 64 px wide. On a phone it's a dashed pill at the bottom right. The end of [states.html](states.html) sketches the rail opened to about 300 px beside the page. It's a placeholder only: nothing in it is designed, and it does nothing on a click.
+- Off-white or near-black page, white or dark-grey cards, thin borders. Each section is one rounded list with thin lines between rows.
+- Violet is the one accent: links, the logo, the active tab and the primary button.
+- Each card, column and section takes one tone, which colours its icon tile, status chip and progress bar. Red means only that you're blocking something. Amber is stale or degraded. Blue is running, teal is checks, purple is review and memory notes, violet is an open PR or a pinned note, green is ready, landed or healthy, and grey is queued, stopped or done.
+- Every card has an icon for its kind, like a question mark for a worker question or a bolt for a dead event.
+- Each Lanes card has a progress bar along its foot, one sixth per stage: queued, running, checks, review, PR open and landed.
+- Friendlier words where they don't cost a fact: "Needs you now", "Ready for you", "Tidy-up", "All clear!".
+- When a PR lands, a green "Landed!" note pops in at the top of Lanes with a short burst of confetti, once. With reduced motion it just appears.
+- Risk and confidence are one line of words each in the open card. Only a high-risk action keeps a tag on its face button.
+- The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. The dot's panel has the stream's age, the supervisor's last tick, how many lanes are moving and that workers run unsandboxed.
+- The footer holds only the shared-host warning.
+- Decisions and Memory are one centred column up to 960 px. Lanes is four columns across from 1000 px, two from 641 px and one on a phone.
+- Every page keeps room for a future captain panel: a slim dashed rail on the right on a wide screen, a dashed pill on a phone. The end of [states.html](states.html) sketches it open. Nothing in it is designed yet.
 
 ## Cards
 
-A card is an `<article>` with a `<details>` for the face and the opened part, and its one action beside it. No script is needed to open or close one. Folded, the title clamps to two lines and the status line to one, so at 1280 px a face is never more than three lines of text plus the action. Open, both show in full. On a phone the action drops to its own row on the right, near the thumb.
+A card is an `<article>` with a `<details>` for the face and the opened part, and its one action beside it, so opening one needs no script. Folded, the title clamps to two lines and the status line to one. On a phone the action drops to its own row.
 
-`mock.js` adds what `<details>` can't do alone. It opens the card an anchor names, and it shows Expand all and Collapse all, which ship hidden. A malformed anchor, such as `#%E0`, opens nothing rather than throwing. It also carries three mock-only hooks:
-
-- `?theme=dark` or `?theme=light` sets `data-theme` on `<html>`, which forces that theme. The real page has no switch and follows `prefers-color-scheme`.
-- `?open=<card id>` opens one card without scrolling to it.
-- `?font=b` swaps in font pairing B.
+`mock.js` opens the card an anchor names and shows Expand all and Collapse all. A malformed anchor opens nothing. Its mock-only hooks are `?theme=dark` or `?theme=light` (the real page follows `prefers-color-scheme`), `?open=<card id>` and `?font=b`.
 
 ## Where each fact lives
 
@@ -178,14 +154,14 @@ Every pair below meets WCAG AA in both themes: 4.5:1 for text, 3:1 for dots, con
 
 ## Screenshots
 
-Screenshots aren't committed. To take one, use Playwright's headless shell:
+Screenshots aren't committed. Take one with Playwright's headless shell:
 
 ```sh
 chrome-headless-shell --no-sandbox --hide-scrollbars --virtual-time-budget=4000 \
   --window-size=1280,900 --screenshot=out.png "file://$PWD/decisions.html?theme=dark"
 ```
 
-`--virtual-time-budget` gives the Google Fonts time to load. `?theme=dark` is the mock's hook. To check the real `prefers-color-scheme` path without it, add `--blink-settings=preferredColorScheme=0` (0 is dark).
+`--virtual-time-budget` gives the fonts time to load. To check the real `prefers-color-scheme` path without the `?theme` hook, add `--blink-settings=preferredColorScheme=0` (0 is dark).
 
 ## Checked
 
