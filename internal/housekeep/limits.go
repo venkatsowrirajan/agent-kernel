@@ -18,8 +18,8 @@ type Limits struct {
 	// usual guards.
 	UnmergedDays int
 	// EventRetentionDays is how long the kernel keeps the done hook events
-	// of exited runs, and the fired or cancelled timers of exited runs or
-	// closed lanes, before it deletes them.
+	// of exited runs, the fired or cancelled timers of exited runs or closed
+	// lanes, and the finished outbox notes, before it deletes them.
 	EventRetentionDays int
 	// KeepEvents turns that delete off, so EventRetentionDays is unused.
 	KeepEvents bool

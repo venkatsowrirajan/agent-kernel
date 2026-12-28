@@ -14,13 +14,15 @@ const PruneBatch = 2000
 type Pruned struct {
 	Events int
 	Timers int
+	Notes  int
 }
 
-// Each prune predicate keeps its table's MAX(id) row. Neither table uses
+// Each prune predicate keeps its table's MAX(id) row. No table here uses
 // AUTOINCREMENT, so deleting the max row would let the next insert reuse its
 // id. A reused timer id makes the new timer's "timer:<id>" event a dedup
 // no-op, so the timer is stamped fired and never runs, and a reused event id
-// would rebind away_actions, audit and the attention cursors.
+// would rebind away_actions, audit and the attention cursors. A reused
+// outbox id would rebind the digested rows that name it as their digest.
 
 // pruneEvents picks done hook events created before cutoff whose run has
 // exited. Nothing reads them after that: queue work reads pending, claimed
@@ -42,8 +44,16 @@ const pruneTimers = `SELECT id FROM timers t
 	AND NOT EXISTS (SELECT 1 FROM events e WHERE e.dedup_key = 'timer:' || t.id AND e.status != 'done')
 	ORDER BY t.id LIMIT ?`
 
-// PruneRows deletes the event and timer rows above that were created
-// before cutoff, at most batch rows per transaction. It leaves every other
+// pruneNotes picks outbox rows that finished before cutoff: sent, expired,
+// or folded into a digest. Pending, sending, held, failed and unknown rows
+// stay, since each still has a send or a captain's decision ahead of it.
+const pruneNotes = `SELECT id FROM outbox
+	WHERE id > ? AND state IN ('sent', 'expired', 'digested') AND updated_at < ?
+	AND id < (SELECT MAX(id) FROM outbox)
+	ORDER BY id LIMIT ?`
+
+// PruneRows deletes the event, timer and outbox rows above that are older
+// than cutoff, at most batch rows per transaction. It leaves every other
 // table alone and doesn't VACUUM: SQLite reuses the freed pages.
 func (s *Store) PruneRows(cutoff int64, batch int) (Pruned, error) {
 	var p Pruned
@@ -51,7 +61,10 @@ func (s *Store) PruneRows(cutoff int64, batch int) (Pruned, error) {
 	if p.Events, err = s.pruneTable("events", pruneEvents, cutoff, batch); err != nil {
 		return p, err
 	}
-	p.Timers, err = s.pruneTable("timers", pruneTimers, cutoff, batch)
+	if p.Timers, err = s.pruneTable("timers", pruneTimers, cutoff, batch); err != nil {
+		return p, err
+	}
+	p.Notes, err = s.pruneTable("outbox", pruneNotes, cutoff, batch)
 	return p, err
 }
 

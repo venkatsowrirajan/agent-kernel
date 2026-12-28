@@ -195,3 +195,47 @@ func TestPruneRowsBatches(t *testing.T) {
 		t.Fatalf("events left %v, want only %d", got, last)
 	}
 }
+
+// The prune deletes sent, expired and digested notes that finished before
+// the cutoff. It keeps every note still waiting on a send or the captain,
+// and the newest row whatever its state.
+func TestPruneNotes(t *testing.T) {
+	s := open(t)
+	old, recent, now := int64(day), int64(9*day), int64(10*day)
+	cutoff := now - 3*day
+	at := func(id, when int64, state string) int64 {
+		if _, err := s.DB.Exec(`UPDATE outbox SET state = ?, updated_at = ? WHERE id = ?`, state, when, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	var gone, keep []int64
+	for _, state := range []string{NoteSent, NoteExpired, NoteDigested} {
+		gone = append(gone, at(note(t, s, old, "gone-"+state, NotePending, 0), old, state))
+		keep = append(keep, at(note(t, s, old, "recent-"+state, NotePending, 0), recent, state))
+	}
+	for _, state := range []string{NotePending, NoteSending, NoteHeld, NoteFailed, NoteUnknown} {
+		keep = append(keep, at(note(t, s, old, "keep-"+state, NotePending, 0), old, state))
+	}
+	maxNote := at(note(t, s, old, "max", NotePending, 0), old, NoteSent)
+
+	p, err := s.PruneRows(cutoff, PruneBatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p != (Pruned{Notes: len(gone)}) {
+		t.Errorf("pruned %+v, want %d notes", p, len(gone))
+	}
+	f := &pruneFixture{s: s}
+	left := f.ids(t, "outbox")
+	for _, id := range gone {
+		if slices.Contains(left, id) {
+			t.Errorf("finished note %d past the window stayed", id)
+		}
+	}
+	for _, id := range append(keep, maxNote) {
+		if !slices.Contains(left, id) {
+			t.Errorf("note %d was pruned", id)
+		}
+	}
+}
