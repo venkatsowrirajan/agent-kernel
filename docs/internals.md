@@ -166,6 +166,8 @@ A head that doesn't merge is stored as `conflict` with the conflicting files, an
 
 `steer_lane` and `ak steer` store the message as a row. The kernel never pastes it into the worker's terminal. It types one line telling the worker to call `read_messages`, which returns the text and marks it read. An unread message is retried every 2 minutes, 3 times in all, then shows as unread in `ak status`. A lane that isn't running gets it in the next run's prompt. Done and closed lanes refuse messages. A message to a `following` lane, or one parked on its PR, starts a fix round that doesn't count against the round limit.
 
+When a PR lane goes back to `following` after a round, the kernel checks for messages that round's prompt didn't carry. That covers one sent while the lane was verifying, and one rung during the round that the worker finished without reading. If there are any, it starts a steer round for them right away.
+
 ## The board
 
 Workers run on the kernel's private tmux server (`tmux -L ak-<hash of AK_HOME>`), so the kernel never touches your tmux sessions. The board is an opt-in view of all of them (`ak board on`, or `set_board` from chat). The supervisor keeps a session named `ak` on your tmux server with one window per live worker, review lanes included. Each window runs a read-only nested attach, so a stray key can't type into a worker. To take a worker over, use the attach command from `ak show`.

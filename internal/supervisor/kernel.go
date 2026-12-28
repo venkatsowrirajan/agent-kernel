@@ -3,7 +3,10 @@ package supervisor
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -76,8 +79,40 @@ func (sv *Supervisor) take(eventID, runID int64, l *store.Lane, st app.Step, ch 
 		if counted != nil {
 			counted()
 		}
-		return sv.step(tx, l, eventID, runID, st)
+		if err := sv.step(tx, l, eventID, runID, st); err != nil {
+			return err
+		}
+		if st.Kind == app.Follow && l.State == string(lane.Following) {
+			return sv.missedSteers(tx, l, eventID)
+		}
+		return nil
 	}, nil
+}
+
+// missedSteers starts a steer round for lane l, now following its PR again
+// after its current run, when the captain sent messages that run's prompt didn't
+// carry: ones sent while it ran, which the worker may have finished without
+// reading, or while it was verifying. A message the prompt carried is left
+// alone, read or not, since the worker saw it.
+func (sv *Supervisor) missedSteers(tx *sql.Tx, l *store.Lane, eventID int64) error {
+	ms, err := store.Messages(tx, l.ID, true)
+	if err != nil {
+		return err
+	}
+	var seqs []string
+	for _, m := range ms {
+		if m.Via != "prompt" || m.RunID != l.CurrentRunID {
+			seqs = append(seqs, strconv.Itoa(m.Seq))
+		}
+	}
+	if len(seqs) == 0 {
+		return nil
+	}
+	detail := fmt.Sprintf("message %s arrived after the worker's prompt; starting a steer round", strings.Join(seqs, ", "))
+	if err := sv.audit(tx, l, l.CurrentRunID, eventID, "steer_missed", detail); err != nil {
+		return err
+	}
+	return sv.startSteerRound(tx, l, eventID, lane.Kernel)
 }
 
 // step makes the transition st makes from l's state, if any.

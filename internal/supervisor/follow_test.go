@@ -1082,6 +1082,103 @@ func TestFollowSteer(t *testing.T) {
 	}
 }
 
+// A steer sent while a fix round is verifying reaches the worker in a round
+// of its own once verification passes and the lane follows its PR again. The
+// head that round pushed still gets its review.
+func TestFollowSteerDuringVerifyStartsRound(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.prReviewOn(true)
+	l, _, _ := e.following(ff)
+	e.send(CmdSteer, l.ID, Command{Text: "first"})
+	r2 := e.runsOf(l.ID)[1]
+	e.hook(r2, adapter.HookBusy)
+	e.commit(r2, "one.txt")
+	head := git(t, l.Worktree, "rev-parse", "HEAD")
+	ff.set(l.PRURL, green(l, head))
+	e.fg.mu.Lock()
+	e.fg.fail = errors.New("forge down")
+	e.fg.mu.Unlock()
+	e.declare(r2, worker.Declaration{Kind: worker.Complete, Note: "did first"})
+	e.tick()
+	e.want(l.ID, "verifying")
+	if res := e.send(CmdSteer, l.ID, Command{Text: "second"}); !strings.Contains(res, "once the lane follows its PR again") {
+		t.Fatalf("result %q", res)
+	}
+	e.fg.mu.Lock()
+	e.fg.fail = nil
+	e.fg.mu.Unlock()
+	e.clk.Add(3600)
+	e.tick()
+	e.tick()
+	runs := e.runsOf(l.ID)
+	if len(runs) != 3 {
+		t.Fatalf("%d runs of %s, want 3", len(runs), l.ID)
+	}
+	r3 := runs[2]
+	if !strings.Contains(r3.Spec.Prompt, "second") {
+		t.Fatalf("prompt:\n%s", r3.Spec.Prompt)
+	}
+	if v := e.lane(l.ID); v.FollowRound != devlane.RoundSteer {
+		t.Fatalf("round %q", v.FollowRound)
+	}
+	ms, err := store.Messages(e.sv.S.DB, l.ID, false)
+	if err != nil || len(ms) != 2 || ms[1].Via != "prompt" || ms[1].RunID != e.lane(l.ID).CurrentRunID {
+		t.Fatalf("messages %+v, %v", ms, err)
+	}
+	// The head the verified round pushed still gets its review.
+	if rs := e.prReports(l); len(rs) != 2 || rs[1].StartAt != head || rs[1].State == string(lane.Closed) {
+		t.Fatalf("review lanes %+v", rs)
+	}
+}
+
+// A steer the doorbell rang during a fix round that the worker finished
+// without reading goes out in a new round once verification passes. One the
+// verified run's prompt carried, read or not, starts none.
+func TestFollowSteerRungThenCompleteStartsRound(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		steer bool // a steer during the round, rung but never read
+		ack   bool // the worker read the round's own message
+	}{{"rung", true, false}, {"prompt unread", false, false}, {"prompt read", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			parallelForgeTest(t)
+			e, ff := newFollowEnv(t)
+			l, _, _ := e.following(ff)
+			e.send(CmdSteer, l.ID, Command{Text: "first"})
+			r2 := e.launches(2)
+			e.hook(r2, adapter.HookBusy)
+			if tc.ack {
+				if _, err := worker.ReadMessages(e.sv.S, e.clk.Now(), r2.Spec.Token); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.steer {
+				e.send(CmdSteer, l.ID, Command{Text: "second"})
+				e.tick()
+				if s := r2.Sent(); len(s) != 1 || s[0] != worker.Doorbell {
+					t.Fatalf("sent %q", s)
+				}
+			}
+			e.commit(r2, "one.txt")
+			ff.set(l.PRURL, green(l, git(t, l.Worktree, "rev-parse", "HEAD")))
+			e.declare(r2, worker.Declaration{Kind: worker.Complete, Note: "did first"})
+			e.tick()
+			if !tc.steer {
+				e.want(l.ID, "following")
+				e.tick()
+				e.launches(2)
+				return
+			}
+			e.tick()
+			r3 := e.launches(3)
+			if !strings.Contains(r3.Spec.Prompt, "second") {
+				t.Fatalf("prompt:\n%s", r3.Spec.Prompt)
+			}
+		})
+	}
+}
+
 // A stacked lane whose parent squash-merges keeps following its PR once
 // the PR is retargeted to the default branch: the kernel's own delivery,
 // before and after the worker rebases onto it, isn't a foreign move.
