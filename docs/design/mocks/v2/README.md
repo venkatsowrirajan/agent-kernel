@@ -6,6 +6,7 @@ A cleaner, livelier take on the [`ak dash`](../../dashboard.md) pages. The user 
 |---|---|
 | [decisions.html](decisions.html) | Decisions: two cards block a lane (a worker question with options, a dead check result), one PR is ready to merge, one PR has a failing read, and Tidy-up has a failed lane, a review-thread reply that went dead while its lane keeps working, and a worker's note |
 | [lanes.html](lanes.html) | Lanes: 17 lanes across the eight columns, a "Landed!" celebration for the newest merge, and the folded list of older closed ones |
+| [metrics.html](metrics.html) | Metrics, pending approval: the last 7 days of `ak metrics` from the live ak.db, with window and workspace chips, the read's age, a card each for velocity, time in state, stale lanes, failures, flaky checks and concurrent runs, and the data-quality line |
 | [memory.html](memory.html) | Memory: filter chips, an unreviewed worker note that corrects another, three repo notes (one to check again), a pinned captain note, and the newest two of nine archived notes |
 | [admin.html](admin.html) | Admin: supervisor, workers, failures, outbox and notifications |
 | [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act, Memory's notices, Admin's empty states and a sketch of the captain panel |
@@ -121,6 +122,8 @@ Every fact the current templates (`internal/dash/templates/*.html`) show is stil
 | Admin empty states (no live runs, no failed lanes, no dead events, no effects recorded) | `states.html`, one line each |
 | Notifications and "delivery unknown" | One list, with "attention recorded, delivery unknown" said once in its heading |
 | The intent note | Under the outbox list |
+| Metrics window and workspace chips | Chips under the Metrics title, links with `aria-current` |
+| Metrics numbers, the window and the read's age | One card per section, its headline on the face and its rows open, with the window and read age on a line under the chips |
 | Memory filter chips with counts | Chips under the Memory title |
 | Note text, tier, until (none in this sample), "check it still holds", confirmed or archived age | Face: the text, a chip for the tier and the status line. Open: the rest |
 | A note's source: your words or a worker's, the lane, "says note N is wrong, and confirming archives note N", saved age | Open card, Source row (note #65 shows the correction) |
