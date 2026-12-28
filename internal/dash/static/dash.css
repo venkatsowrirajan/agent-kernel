@@ -238,6 +238,19 @@ body.has-rail { padding-right: 64px; }
   font: 600 12px var(--mono); color: var(--muted);
 }
 
+/* The Activity tab's switch between Lanes and Metrics: links, so each view
+   loads as its own page and works with scripts off. */
+.sub {
+  display: flex; gap: 4px; width: max-content; margin: -6px 0 22px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+}
+.sub a {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px;
+  border-radius: 9px; color: var(--muted); font-weight: 600;
+}
+.sub a:hover { text-decoration: none; background: var(--hover); }
+.sub a[aria-current="page"] { color: var(--violet-ink); background: var(--violet-bg); }
+
 /* A notice: why the page can't show fresh state, or what an action did. */
 .notice { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--amber-bg); color: var(--amber-ink); font-size: 14px; }
 
@@ -247,6 +260,7 @@ body.has-rail { padding-right: 64px; }
   .tabs { order: 3; width: calc(100% + 24px); margin: 0 -8px 0 -16px; padding: 0 4px; gap: 0; border-top: 1px solid var(--line); justify-content: space-between; }
   .tabs a { min-height: 44px; padding: 0 6px; }
   .fl .chip { min-height: 44px; }
+  .sub { width: 100%; } .sub a { flex: 1; justify-content: center; min-height: 44px; }
   .count { min-width: 18px; padding: 0 5px; }
   .live { margin-left: auto; }
   .panel { left: auto; right: 0; width: min(300px, calc(100vw - 24px)); }

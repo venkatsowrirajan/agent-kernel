@@ -515,7 +515,7 @@ done(out);
 func TestPagesInBrowser(t *testing.T) {
 	chrome(t)
 	sem := make(chan struct{}, 4)
-	for _, tab := range tabs {
+	for _, tab := range pages {
 		for _, w := range []int{1280, 390, 320} {
 			for _, th := range themes {
 				t.Run(fmt.Sprintf("%s-%d-%s", tab.Page, w, th.name), func(t *testing.T) {
@@ -900,7 +900,7 @@ func TestScreenshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("set AK_DASH_SHOTS to a directory to write the screenshots")
 	}
-	for _, tab := range tabs {
+	for _, tab := range pages {
 		for _, w := range []int{1280, 390} {
 			for _, th := range themes {
 				srv, ln := demoServer(t, extra(tab.Page)...)

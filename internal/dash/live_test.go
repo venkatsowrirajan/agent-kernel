@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -144,12 +145,26 @@ func TestReadFailureKeepsLastSnapshot(t *testing.T) {
 
 func TestTabs(t *testing.T) {
 	r := newRig(t)
-	for _, tab := range tabs {
+	header := regexp.MustCompile(`(?s)<nav class="tabs".*?</nav>`)
+	switcher := regexp.MustCompile(`(?s)<nav class="sub" aria-label="Activity views">.*?</nav>`)
+	for _, tab := range pages {
 		body := r.page(tab.Path)
-		if !strings.Contains(body, `<a href="`+tab.Path+`" aria-current="page">`+tab.Name) {
-			t.Errorf("%s doesn't mark its own tab:\n%s", tab.Path, body)
+		nav := header.FindString(body)
+		// Lanes and Metrics are the Activity tab's views, behind its switch.
+		own, view := tab, switcher.FindString(body)
+		if tab.Page == "lanes" || tab.Page == "metrics" {
+			own = Tab{"Activity", "/lanes", "lanes"}
+			if !strings.Contains(view, `<a href="`+tab.Path+`" aria-current="page">`+tab.Name+`</a>`) ||
+				strings.Count(view, `aria-current`) != 1 {
+				t.Errorf("%s's switch doesn't mark it alone: %s", tab.Path, view)
+			}
+		} else if view != "" {
+			t.Errorf("%s has the Activity switch", tab.Path)
 		}
-		if strings.Count(body, `aria-current="page"`) != 1 {
+		if !strings.Contains(nav, `<a href="`+own.Path+`" aria-current="page">`+own.Name) {
+			t.Errorf("%s doesn't mark its own tab:\n%s", tab.Path, nav)
+		}
+		if strings.Count(nav, `aria-current="page"`) != 1 {
 			t.Errorf("%s marks more than one tab", tab.Path)
 		}
 		for _, want := range []string{`name="viewport"`, `href="/static/dash.css"`, "Workers run unsandboxed",

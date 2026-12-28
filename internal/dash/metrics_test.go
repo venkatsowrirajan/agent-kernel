@@ -124,7 +124,8 @@ func TestMetricsPage(t *testing.T) {
 	}
 	stamp := func(at int64) string { return time.Unix(at, 0).Format("2 Jan 15:04") }
 	want := []string{
-		`<a href="/metrics" aria-current="page">Metrics</a>`,
+		`<a href="/lanes" aria-current="page">Activity</a>`,
+		`<nav class="sub" aria-label="Activity views"><a href="/lanes">Lanes</a><a href="/metrics" aria-current="page">Metrics</a></nav>`,
 		fmt.Sprintf(`<p class="hello">Last 7 days: %d PRs opened, %d merged, %d lanes failed.</p>`, v.PRs, v.Merged, rel.Failed),
 		fmt.Sprintf(`From %s to %s · read <span class="age" data-at="%d">0s</span> ago`, stamp(now-7*day), stamp(now), now),
 		fmt.Sprintf(`<span class="t">%d PRs opened · %d merged</span>`, v.PRs, v.Merged),
@@ -164,7 +165,7 @@ func TestMetricsPage(t *testing.T) {
 	for _, n := range names {
 		order = append(order, n[1])
 	}
-	if strings.Join(order, " ") != "Decisions Lanes Metrics Memory Admin Captain" {
+	if strings.Join(order, " ") != "Decisions Memory Activity Admin Captain" {
 		t.Errorf("tabs %v", order)
 	}
 	main := body[strings.Index(body, `<main`):]

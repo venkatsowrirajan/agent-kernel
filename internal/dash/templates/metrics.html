@@ -2,7 +2,8 @@
 {{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="mtx">
-<div class="head"><h1>Metrics</h1>{{with .Page}}<p class="hello">{{.Hello}}</p>{{end}}</div>
+<div class="head"><h1>Activity</h1>{{with .Page}}<p class="hello">{{.Hello}}</p>{{end}}</div>
+{{template "activity" .}}
 {{template "state" .}}
 {{- with .ReadErr}}<p class="notice">{{.}}</p>{{end}}
 <div class="flt">
