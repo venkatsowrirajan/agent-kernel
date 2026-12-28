@@ -1,6 +1,6 @@
 # A local dashboard: `ak dash`
 
-**Status:** Mostly built. The four tabs, the status layer, live updates and lane and memory actions shipped. [What's left](#whats-left) lists the rest.
+**Status:** Mostly built. The four tabs, the status layer, live updates and lane and memory actions shipped. [What's left](#whats-left) lists the rest, and [the dashboard](../dashboard.md) page says how it works today.
 **Author:** vsowrirajan
 
 ## What and why
