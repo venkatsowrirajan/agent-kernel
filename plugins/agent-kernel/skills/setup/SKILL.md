@@ -9,7 +9,7 @@ The plugin sets itself up. Its MCP server is a launcher script that finds an `ak
 
 ## 1. Ask the kernel to fix what it can
 
-Call `ensure_setup` first. It runs `check_setup`'s checks, builds `ak` if it's missing or stale, starts the supervisor if none is running and starts the dashboard (`ak dash`) if none is serving, then reports each step as ok, fixed or needs you. Tell the user in a sentence what it fixed (for a dashboard it started, say its login address is in the log it names), then explain each "needs you" line with its fix and act on it as below. Call `ensure_setup` again after a fix; running it twice changes nothing.
+Call `ensure_setup` first. It runs `check_setup`'s checks, builds `ak` if it's missing or stale, starts the supervisor if none is running and starts the dashboard (`ak dash`) if none is serving, then reports each step as ok, fixed or needs you. Tell the user in a sentence what it fixed (for a dashboard it started, say `ak dash login` prints a login address), then explain each "needs you" line with its fix and act on it as below. Call `ensure_setup` again after a fix; running it twice changes nothing.
 
 If `ensure_setup` isn't there (only `check_setup` exists while the first build runs, or an older `ak` serves), call `check_setup` instead and relay every FAIL and warn line with its fix, in a sentence each.
 

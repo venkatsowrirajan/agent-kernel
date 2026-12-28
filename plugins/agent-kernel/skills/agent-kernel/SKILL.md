@@ -56,6 +56,8 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "let me approve review replies", "don't post replies" | `repo_checks` with `pr_replies: ask` / `off`. Show queued replies with `show_lane`, then `approve_pr_replies` only after the user approves |
 | "throw it away", "delete that work" | confirm, then `discard_lane` |
 | "is agent-kernel set up?", or a refused submit | `check_setup` |
+| "open the dashboard", "give me a dashboard link" | run `ak dash` in the shell and pass on the address it prints (good once, for 2 minutes). It starts the dashboard as its own headless service if none serves, else asks the running one for a fresh address. `ak dash login` does only the second |
+| "restart the dashboard", "stop the dashboard", "is the dashboard up?" | `ak dash restart` / `ak dash stop` / `ak dash status` in the shell. Never run `ak dash -foreground`, or any dash in the background of your session: it would die when the session restarts |
 | "remember that ...", "forget that", "what do you know about this repo?" | the memory tools, as the agent-kernel-memory skill says |
 | "stow", "save what we learned", "before I reset", "remember this session" | the agent-kernel-stow skill: inspect memory and todos, show a grouped proposal, save only after yes |
 | "do X after PR Y merges", "keep this for later", "what's left to do?", "that todo is done" | `add_todo` (optional `repo` and `blocker`), `list_todos`, `done_todo`; list first to avoid duplicates, never start work just because a todo is ready |
