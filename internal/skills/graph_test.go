@@ -1,0 +1,135 @@
+package skills
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
+)
+
+func graphPack(t *testing.T, registry string) string {
+	t.Helper()
+	dir := t.TempDir()
+	skillstest.WritePack(t, dir, registry)
+	return dir
+}
+
+func moveNames(ms []Move) []string {
+	var out []string
+	for _, m := range ms {
+		s := m.To
+		if m.Default {
+			s += " (default)"
+		}
+		if m.Guard != "" {
+			s += " [" + m.Guard + "]"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestGraphNext(t *testing.T) {
+	g, ok, err := ReadGraph(graphPack(t, skillstest.Registry))
+	if err != nil || !ok || g.Version != 1 {
+		t.Fatalf("ReadGraph = %+v, %v, %v", g, ok, err)
+	}
+	for _, c := range []struct {
+		skill, outcome string
+		st             LaneState
+		want           []string
+	}{
+		{"review", "changes", Undelivered, []string{"implement (default)", "plan [user]"}},
+		{"review", "changes", Delivered, []string{"pr-fix (default)", "plan [user]"}},
+		{"review", "changes", "", []string{"implement (default)", "pr-fix (default)", "plan [user]"}},
+		{"review", "approve", Delivered, []string{"end"}},
+		{"plan", "done", "", []string{"implement (default)"}},
+		{"plan", "split", "", []string{"to-tickets"}},
+		{"plan", "gap", "", nil},
+		{"clarify", "done", "", nil},
+	} {
+		if got := moveNames(g.Next(c.skill, c.outcome, c.st)); !slices.Equal(got, c.want) {
+			t.Errorf("Next(%s, %s, %q) = %q, want %q", c.skill, c.outcome, c.st, got, c.want)
+		}
+	}
+	if m := g.Next("review", "changes", Delivered)[0]; !m.Loop {
+		t.Errorf("review's changes move lost loop: %+v", m)
+	}
+	if limit, onLimit, ok := g.Cap(); limit != 4 || onLimit != OnLimitAskUser || !ok {
+		t.Errorf("Cap() = %d, %q, %v, want 4, ask_user, true", limit, onLimit, ok)
+	}
+}
+
+// A graph the kernel can't read leaves the kernel's own behaviour: no graph,
+// or a version it doesn't know, is ok false and no error.
+func TestGraphAbsentOrUnknown(t *testing.T) {
+	for name, c := range map[string]struct {
+		registry string
+		version  int
+	}{
+		"no graph":   {strings.Replace(skillstest.Registry, `"graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},`, "", 1), 0},
+		"null graph": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`, "null", 1), 0},
+		// A later version may change the moves' shape too.
+		"version 2": {strings.NewReplacer(`"version": 1`, `"version": 2`, `"default": true`, `"default": "yes"`).Replace(skillstest.Registry), 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := graphPack(t, c.registry)
+			g, ok, err := ReadGraph(dir)
+			if err != nil || ok || g.Version != c.version {
+				t.Fatalf("ReadGraph = %+v, %v, %v, want version %d, false, nil", g, ok, err, c.version)
+			}
+			if _, _, ok := g.Cap(); ok {
+				t.Error("an unread graph has a cap")
+			}
+			if err := validate(dir, "v"); err != nil {
+				t.Errorf("pinning refused it: %v", err)
+			}
+		})
+	}
+	g, ok, err := ReadGraph(t.TempDir())
+	if err != nil || ok || g.Version != 0 {
+		t.Fatalf("no registry: %+v, %v, %v", g, ok, err)
+	}
+}
+
+func TestGraphNoCap(t *testing.T) {
+	g, ok, err := ReadGraph(graphPack(t, strings.Replace(skillstest.Registry, `, "limit": 4, "on_limit": "ask_user"`, "", 1)))
+	if err != nil || !ok {
+		t.Fatalf("ReadGraph = %v, %v", ok, err)
+	}
+	if limit, _, ok := g.Cap(); ok {
+		t.Fatalf("a graph with no limit has cap %d", limit)
+	}
+}
+
+// A malformed graph of a known version is an error, and pinning refuses it.
+func TestGraphMalformed(t *testing.T) {
+	for name, c := range map[string]struct{ old, new, want string }{
+		"graph not an object": {`{"version": 1, "limit": 4, "on_limit": "ask_user"}`, `[1]`, "graph"},
+		"no version":          {`"version": 1, `, ``, "version must be a positive integer"},
+		"version a string":    {`"version": 1`, `"version": "1"`, "graph"},
+		"negative limit":      {`"limit": 4`, `"limit": -1`, "limit must not be negative"},
+		"unknown on_limit":    {`"on_limit": "ask_user"}`, `"on_limit": "stop"}`, `on_limit "stop"`},
+		"next not a list":     {`"next": [{"to": "end", "default": true}]},`, `"next": {"to": "end"}},`, "skill implement next"},
+		"move with no to":     {`{"to": "end", "on": "approve"}`, `{"on": "approve"}`, "skill review next[0]: a move needs to"},
+		"unknown when":        {`"when": "delivered"`, `"when": "merged"`, `when "merged"`},
+		"unknown guard":       {`"guard": "user"`, `"guard": "captain"`, `guard "captain"`},
+		"guarded default":     {`"guard": "user"`, `"guard": "user", "default": true`, "a guarded move can't be a default"},
+		"negative move limit": {`"loop": true}`, `"loop": true, "limit": -2}`, "limit must not be negative"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry := strings.Replace(skillstest.Registry, c.old, c.new, 1)
+			if registry == skillstest.Registry {
+				t.Fatalf("%q isn't in the fixture", c.old)
+			}
+			dir := graphPack(t, registry)
+			if _, ok, err := ReadGraph(dir); err == nil || ok || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("ReadGraph = %v, %v, want an error with %q", ok, err, c.want)
+			}
+			if err := validate(dir, "v7"); err == nil || !strings.Contains(err.Error(), "tag v7: registry.json") {
+				t.Fatalf("pinning accepted it: %v", err)
+			}
+		})
+	}
+}

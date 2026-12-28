@@ -74,6 +74,51 @@ func UnfinishedReviewerRepo(t testing.TB) (url, sha string) {
 	return url, git(t, repo, "rev-parse", "HEAD")
 }
 
+// Registry is a roles pack's registry.json with a version 1 skill graph,
+// in the shape software-factory-skills PR 52 lands: a cap of 4, and
+// review's changes going to implement before delivery and to pr-fix on a
+// delivered PR.
+const Registry = `{"schema": 1,
+  "graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},
+  "skills": [
+    {"name": "implement", "plugin": "factory-worker", "outcomes": ["done"], "next": [{"to": "end", "default": true}]},
+    {"name": "pr-fix", "plugin": "factory-worker", "outcomes": ["done"], "next": [{"to": "end", "default": true}]},
+    {"name": "plan", "plugin": "factory-captain", "outcomes": ["done", "split"],
+     "next": [{"to": "implement", "default": true}, {"to": "to-tickets", "on": "split"}]},
+    {"name": "review", "plugin": "factory-reviewer", "outcomes": ["approve", "changes", "ask_user"],
+     "next": [
+       {"to": "end", "on": "approve"},
+       {"to": "plan", "on": "changes", "guard": "user"},
+       {"to": "implement", "on": "changes", "when": "undelivered", "default": true, "loop": true},
+       {"to": "pr-fix", "on": "changes", "when": "delivered", "default": true, "loop": true},
+       {"to": "user", "on": "ask_user"}
+     ]}
+  ],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review"]}}}`
+
+// WritePack writes a roles pack into dir: registry as its registry.json,
+// and a SKILL.md for each of implement, pr-fix and review.
+func WritePack(t testing.TB, dir, registry string) {
+	t.Helper()
+	write(t, filepath.Join(dir, "registry.json"), registry)
+	for _, name := range []string{"implement", "pr-fix", "review"} {
+		write(t, filepath.Join(dir, "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+name+" it\n---\nDo it.\n")
+	}
+}
+
+// GraphRepo makes a skills pack repo whose tag graph holds WritePack's
+// pack with registry. It returns the repo's file URL and the tag's commit.
+func GraphRepo(t testing.TB, registry string) (url, sha string) {
+	t.Helper()
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	WritePack(t, repo, registry)
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "graph pack")
+	git(t, repo, "tag", "graph")
+	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
+}
+
 func git(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)

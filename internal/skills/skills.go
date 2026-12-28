@@ -357,10 +357,14 @@ func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 	return nil
 }
 
-// validate requires the dev role and checks the review role when present.
+// validate requires the dev role, checks the review role when present and
+// checks the shape of a graph whose version the kernel knows.
 func validate(dir, tag string) error {
 	if err := validateRole(dir, tag, RoleDev); err != nil {
 		return err
+	}
+	if _, _, err := ReadGraph(dir); err != nil {
+		return fmt.Errorf("tag %s: %w", tag, err)
 	}
 	if has, err := HasRole(dir, RoleReview); err != nil || !has {
 		return err
