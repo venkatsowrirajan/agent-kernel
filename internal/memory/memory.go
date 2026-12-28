@@ -577,7 +577,8 @@ const (
 	ByCaptain = "captain"
 )
 
-// Reasons Forget archives the user's notes with, and a worker's.
+// Forget's reason is one of these and then who: an unreviewed note is
+// rejected, any other forgotten.
 const (
 	forgotten = "forgotten by the "
 	rejected  = "rejected by the "
