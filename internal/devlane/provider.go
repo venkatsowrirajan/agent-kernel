@@ -8,8 +8,8 @@ import (
 
 // WorktreeProvider hands a lane the directory it works in and takes it back.
 // The kernel keeps all branch work in its own git: a provider only makes,
-// adopts and gives back directories. See docs/design/toolchain-composition.md,
-// section 4.
+// adopts and gives back directories. See "Events and the supervisor" in
+// docs/internals.md.
 type WorktreeProvider interface {
 	// Name is what a lane row records as the provider that holds its lease.
 	Name() string

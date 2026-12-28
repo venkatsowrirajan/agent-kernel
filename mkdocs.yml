@@ -93,7 +93,6 @@ nav:
   - Inside:
       - internals.md
       - sandbox.md
-      - sandbox-experiments.md
       - development.md
   - Design:
       - design/captain-mode.md
@@ -104,5 +103,3 @@ nav:
       - design/kernel-app-split.md
       - design/skill-pipeline.md
       - design/judge-lane.md
-      - design/model-catalog.md
-      - design/toolchain-composition.md

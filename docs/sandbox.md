@@ -2,7 +2,7 @@
 
 This is a design, not a feature. Nothing here is built yet, and [Safety](safety.md) still holds: workers run as you with every credential you have. Part of #10.
 
-Experiment IDs like N1, L6 and R3 refer to [sandbox experiments](sandbox-experiments.md), which has the commands and results.
+Experiment IDs like N1, L6 and R3 refer to the last version of [sandbox experiments](https://github.com/venkatsowrirajan/agent-kernel/blob/4dc177b7429aebdeccbb2139588e14e52a91139d/docs/sandbox-experiments.md), which has the commands and results.
 
 The recommendation, in short. Linux and macOS come first.
 
@@ -295,7 +295,7 @@ The captain decided against it (2026-11-30). The reasons it doesn't fit:
 - **It shows file existence and process command lines.** Landlock doesn't control `stat`, so `test -e ~/.ssh` still succeeds. And without mounts `/proc` can't be remounted, so other processes' command lines stay readable, prompts included (L10).
 - **It needs the loopback broker.** That's a second transport for `ak.db` that only this backend would use, open to any local process that has the run token.
 
-It had other limits too. Landlock has no read-only hole inside a writable tree, so `commondir`, `gitdir`, `config.worktree` and the worktree's `.git` file stayed writable, and the seccomp rules covered x86_64 only. Whether Claude Code runs under the filter was never tested. The launcher and its results stay in [sandbox experiments](sandbox-experiments.md), and several [git metadata](#git-metadata) findings came from it.
+It had other limits too. Landlock has no read-only hole inside a writable tree, so `commondir`, `gitdir`, `config.worktree` and the worktree's `.git` file stayed writable, and the seccomp rules covered x86_64 only. Whether Claude Code runs under the filter was never tested. The launcher and its results are in [sandbox experiments](https://github.com/venkatsowrirajan/agent-kernel/blob/4dc177b7429aebdeccbb2139588e14e52a91139d/docs/sandbox-experiments.md), and several [git metadata](#git-metadata) findings came from it.
 
 ## Evener, for comparison
 
