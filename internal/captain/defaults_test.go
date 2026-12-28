@@ -211,7 +211,7 @@ func TestRepoChecksDiffLimit(t *testing.T) {
 		"not counted: go.sum, go.work.sum, package-lock.json")
 	c.ok("repo_checks", map[string]any{"repo": repo}, "flake.lock, *.gen.go")
 	// Omitted fields keep their values; an empty list counts every path.
-	c.ok("repo_checks", map[string]any{"repo": repo, "diff_exclude": []string{}}, "diff limit: 300 changed lines")
+	c.ok("repo_checks", map[string]any{"repo": repo, "diff_exclude": []string{}}, "diff limit: 300 added lines")
 	c.ok("repo_checks", map[string]any{"repo": repo}, "every path counts")
 	rc, err := devlane.LoadRepoConfig(s.DB, repo)
 	if err != nil || rc.DiffLines != 300 || rc.DiffExclude == nil || len(rc.DiffExcludes()) != 0 {
