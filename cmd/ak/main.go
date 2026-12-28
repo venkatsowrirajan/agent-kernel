@@ -2482,15 +2482,23 @@ func hook(args []string) {
 	default:
 		return
 	}
+	at := time.Now().Unix()
 	// Busy and activity hooks try once, so a stopped supervisor doesn't slow
 	// each tool call.
 	var wait time.Duration
 	if kind == adapter.HookIdle || kind == adapter.HookFatal {
-		wait = adapter.HookWait
+		wait = hookWait
 	}
 	k, _ := relay(wait)
-	k.Hook(kind, args[1], detail)
+	// With no supervisor, keep the hook for the next one to replay. An
+	// activity hook only bumps the run's last activity, so it isn't kept.
+	if err := k.Hook(kind, args[1], detail); errors.Is(err, worker.ErrUnreachable) && kind != adapter.HookActivity {
+		worker.Spool(k.RunDir, worker.SpoolEntry{Token: k.Token, Kind: kind, Event: args[1], Detail: detail, At: at})
+	}
 }
+
+// hookWait is adapter.HookWait, shortened by tests.
+var hookWait = adapter.HookWait
 
 // sessionContext writes the plugin's SessionStart hook output. Inside a
 // lane's worker or judge (AK_TOKEN set) it writes nothing: the routing rule

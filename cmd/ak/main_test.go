@@ -30,6 +30,9 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv("AK_TEST_MAIN") == "1" {
+		if w := os.Getenv("AK_TEST_HOOK_WAIT"); w != "" {
+			hookWait, _ = time.ParseDuration(w)
+		}
 		main()
 		os.Exit(0)
 	}
@@ -305,6 +308,55 @@ func TestHookWaitsForSupervisor(t *testing.T) {
 			var typ string
 			if err := s.DB.QueryRow(`SELECT type FROM events WHERE source = 'hook'`).Scan(&typ); err != nil || typ != c.want {
 				t.Fatalf("event %q, %v", typ, err)
+			}
+		})
+	}
+}
+
+// A hook that finds no supervisor goes to the run dir's spool for the next
+// one to replay, stamped with when it fired. Activity hooks and an ended
+// run's hooks don't.
+func TestHookSpoolsWithoutSupervisor(t *testing.T) {
+	login := `{"error":"authentication_failed","last_assistant_message":"Invalid API key"}`
+	for _, c := range []struct {
+		event, payload, want string
+		ended                bool
+	}{
+		{"Stop", "{}", "idle", false},
+		{"StopFailure", login, "fatal", false},
+		{"UserPromptSubmit", "{}", "busy", false},
+		{"SessionEnd", "{}", "exiting", false},
+		{"PostToolUse", "{}", "", false},
+		{"Stop", "{}", "", true},
+	} {
+		t.Run(fmt.Sprintf("%s/ended=%v", c.event, c.ended), func(t *testing.T) {
+			runDir := t.TempDir()
+			if c.ended {
+				if err := os.WriteFile(filepath.Join(runDir, worker.EndedName), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := time.Now().Unix()
+			if _, stderr, code := ak(t, []string{"AK_TEST_HOOK_WAIT=200ms", "AK_RUN_DIR=" + runDir, "AK_TOKEN=" + testenv.Token(t)},
+				c.payload, "hook", "claude", c.event); code != 0 {
+				t.Fatalf("hook exited %d: %s", code, stderr)
+			}
+			b, err := os.ReadFile(filepath.Join(runDir, worker.SpoolName))
+			if c.want == "" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("spooled %q, %v", b, err)
+				}
+				return
+			}
+			var e worker.SpoolEntry
+			if err != nil || strings.Count(string(b), "\n") != 1 || json.Unmarshal(b, &e) != nil {
+				t.Fatalf("spool %q, %v", b, err)
+			}
+			if e.Token != testenv.Token(t) || e.Kind != c.want || e.Event != c.event || e.At < before || e.At > time.Now().Unix() {
+				t.Fatalf("entry %+v", e)
+			}
+			if c.want == "fatal" && e.Detail == "" {
+				t.Fatal("fatal entry without its detail")
 			}
 		})
 	}

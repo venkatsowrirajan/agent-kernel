@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -116,7 +117,7 @@ func (b *Broker) answer(req request) (resp response) {
 	case opHook:
 		h := req.Hook
 		if err = b.k.Hook(h.Kind, h.Event, h.Detail); err != nil && !errors.Is(err, ErrStale) {
-			b.hookError(h.Event, err)
+			logHookError(b.runDir, h.Event, err)
 		}
 	default:
 		err = fmt.Errorf("unknown call %q", req.Op)
@@ -127,11 +128,18 @@ func (b *Broker) answer(req request) (resp response) {
 	return resp
 }
 
-// hookError notes a hook report the store refused in the run dir, since the
-// harness ignores what its hook says.
-func (b *Broker) hookError(event string, err error) {
-	f, ferr := os.OpenFile(filepath.Join(b.runDir, "hook-errors.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+// logHookError notes a hook that was refused or lost in runDir's
+// hook-errors.log, since the harness ignores what its hook says. The worker
+// can write the run dir, so the note skips a FIFO, which would block, and
+// doesn't follow a symlink.
+func logHookError(runDir, event string, err error) {
+	f, ferr := os.OpenFile(filepath.Join(runDir, "hook-errors.log"),
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0o600)
 	if ferr != nil {
+		return
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
 		return
 	}
 	fmt.Fprintf(f, "%s %s: %v\n", time.Now().Format(time.RFC3339), event, err)
