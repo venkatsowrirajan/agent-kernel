@@ -630,3 +630,12 @@ func TestKernelQuestionIsNotWorkerAdvice(t *testing.T) {
 		})
 	}
 }
+
+// A todo whose blocker names another todo shows that todo's one-line summary.
+func TestFormatBlockerTodo(t *testing.T) {
+	out := Format(&Report{Todos: []store.Todo{{ID: 2, Text: "Announce it", Blocker: "todo #1",
+		BlockerTodo: "Ship the release. Then tag it."}}})
+	if !strings.Contains(out, "    blocker: todo #1 (Ship the release.)\n") {
+		t.Fatalf("blocker line:\n%s", out)
+	}
+}

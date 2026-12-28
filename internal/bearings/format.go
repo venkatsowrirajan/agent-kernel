@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 )
 
 // Format renders the structured snapshot and its open captain todos.
@@ -96,7 +98,11 @@ func Format(b *Report) string {
 			fmt.Fprintf(&out, "  #%d [%s]%s: %s (created %s)\n", todo.ID, state,
 				repo, oneLine(todo.Text), time.Unix(todo.CreatedAt, 0).UTC().Format(time.RFC3339))
 			if todo.Blocker != "" {
-				fmt.Fprintf(&out, "    blocker: %s\n", oneLine(todo.Blocker))
+				fmt.Fprintf(&out, "    blocker: %s", oneLine(todo.Blocker))
+				if todo.BlockerTodo != "" {
+					fmt.Fprintf(&out, " (%s)", memory.Summary(todo.BlockerTodo))
+				}
+				out.WriteByte('\n')
 			}
 		}
 	}

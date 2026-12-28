@@ -267,10 +267,35 @@ func TestTodoWorkspace(t *testing.T) {
 			t.Errorf("workspace %d lists %q, want %q", tt.ws, got, tt.want)
 		}
 	}
-	if ws, err := TodoWorkspace(s.DB, 2); err != nil || ws != oss.ID {
-		t.Fatalf("todo 2's workspace: %d %v", ws, err)
+	if ws, text, err := GetTodo(s.DB, 2); err != nil || ws != oss.ID || text != "work" {
+		t.Fatalf("todo 2's workspace and text: %d %q %v", ws, text, err)
 	}
-	if _, err := TodoWorkspace(s.DB, 9); !errors.Is(err, ErrNotFound) {
+	if _, _, err := GetTodo(s.DB, 9); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing todo: %v", err)
+	}
+}
+
+// A blocker that names another todo carries that todo's text, whatever
+// its spelling, and any other blocker carries none.
+func TestTodoBlockerTodo(t *testing.T) {
+	s := open(t)
+	if _, err := AddTodo(s.DB, "Ship the release. Then tag it.", "", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{"todo #1", "Todo 1", "captain todo #1", "#1", "todo #9", "after todo #1", "l1"} {
+		if _, err := AddTodo(s.DB, "blocked by "+b, "", b, 0, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := ListTodos(s.DB, "", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"todo #1": "Ship the release. Then tag it.", "Todo 1": "Ship the release. Then tag it.",
+		"captain todo #1": "Ship the release. Then tag it.", "#1": "Ship the release. Then tag it."}
+	for _, it := range items[1:] {
+		if it.BlockerTodo != want[it.Blocker] {
+			t.Errorf("blocker %q carries %q, want %q", it.Blocker, it.BlockerTodo, want[it.Blocker])
+		}
 	}
 }
