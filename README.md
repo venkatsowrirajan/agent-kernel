@@ -10,7 +10,7 @@ It's one static Go binary, `ak`, with all state in one SQLite database. [VISION.
 
 ## Why agent-kernel
 
-- **The supervisor is code, not a model.** A worker exiting, going idle, finishing or hitting red CI is handled by rules in Go, with no model call by default. A repo can turn on a [judge lane](docs/checks-and-review.md#the-judge), whose model settles some cases the rules don't, behind the kernel's hard rules. firstmate's model supervisor took 4,284 turns and $575 over 18 days on one fleet, about 15% of its spend ([cost](docs/cost.md)).
+- **The supervisor is code, not a model.** A worker exiting, going idle, finishing or hitting red CI is handled by rules in Go, with no model call by default. A repo can turn on a [judge lane](docs/checks-and-review.md#the-judge), whose model settles some cases the rules don't, behind the kernel's hard rules. firstmate's model supervisor took 4,284 turns and $575 over 18 days on one fleet, about 15% of its spend ([cost](docs/architecture.md#supervision-cost)).
 - **State survives restarts.** Lanes, events and side effects live in SQLite. Kill the supervisor, and the next one adopts the workers still running. A retried delivery never opens a second PR.
 - **You stay in your chat.** You drive it in plain words. A worker's question reaches you there, and only what needs you interrupts you.
 - **It's yours.** One binary on your machine, with your tools and logins. There's no hosted service.
@@ -60,7 +60,7 @@ After that, ask "how are my tasks going?" or "tell me when it's done". [Usage](d
 - **Away mode.** Tell your chat you're away and questions wait for you, with a catch-up when you're back. The `merge-approved` and `decide` presets let your assistant merge clean, approved PRs or answer questions on its own judgement, logged for you to review ([attention and away mode](docs/attention.md#away-and-quiet)).
 - **Memory.** Notes you confirm reach every later worker's brief ([memory](docs/memory.md)).
 - **Many workers, more than one harness.** 20 lanes run at once by default, on Claude Code or Copilot CLI (or `agy`, experimental), with a model and reasoning effort per lane, per repo or per workspace ([configuration](docs/configuration.md)).
-- **Containment.** Each worker run and check runs in a user namespace of its own with a process cap, so a runaway can't fork-bomb the host ([containment](docs/containment.md)).
+- **Containment.** Each worker run and check runs in a user namespace of its own with a process cap, so a runaway can't fork-bomb the host ([containment](docs/internals.md#process-containment)).
 - **Skills pack.** Pin a version of [software-factory-skills](https://github.com/venkatsowrirajan/software-factory-skills) and dev and review workers load it ([skills](docs/skills.md)).
 - **Metrics.** `ak metrics` reports velocity, time in state, failures and flaky checks from `ak.db` ([the ak CLI](docs/cli.md#metrics)).
 
@@ -72,7 +72,7 @@ The kernel never merges. You do. While you're away, the `merge-approved` and `de
 
 ## Safety
 
-Workers run as your OS user with all your credentials, and nothing boxes them in yet. [Containment](docs/containment.md) caps a run's processes, not what it can read. [Safety](docs/safety.md) has the details.
+Workers run as your OS user with all your credentials, and nothing boxes them in yet. [Containment](docs/internals.md#process-containment) caps a run's processes, not what it can read. [Safety](docs/safety.md) has the details.
 
 ## Status
 
@@ -81,8 +81,8 @@ agent-kernel is in daily use, and its own changes are built in its lanes. It isn
 ## Documentation
 
 - Using it: [chat](docs/usage.md), [setup](docs/setup.md), [configuration](docs/configuration.md), [worker login](docs/worker-login.md), [attention and away mode](docs/attention.md), [dashboard](docs/dashboard.md), [workspaces](docs/workspaces.md), [the ak CLI](docs/cli.md), [safety](docs/safety.md)
-- Lanes: [repos](docs/repos.md), [checks and review](docs/checks-and-review.md), [memory](docs/memory.md), [worker skills](docs/skills.md), [housekeeping](docs/housekeeping.md)
-- Inside: [architecture](docs/architecture.md), [internals](docs/internals.md), [Herdr Core](docs/hc-backend.md), [containment](docs/containment.md), [sandbox design](docs/sandbox.md)
+- Lanes: [repos](docs/repos.md), [checks and review](docs/checks-and-review.md), [memory](docs/memory.md), [worker skills](docs/skills.md)
+- Inside: [architecture](docs/architecture.md), [internals](docs/internals.md), [Herdr Core](docs/setup.md#herdr-core-backend), [sandbox design](docs/sandbox.md)
 
 ## Contributing
 

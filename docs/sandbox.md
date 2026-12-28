@@ -152,7 +152,7 @@ Go, npm and pip fetch dependencies during builds and tests, and proxy-only alone
 
 ### Report lanes
 
-Report lanes research as well as read code, so proxy-only would cut them off from docs and issue trackers. They get a public-web posture on the egress proxy instead (the captain's call, 2026-12-05): the public internet is allowed, and loopback, private ranges, link-local and metadata addresses are refused. A network setting per lane kind picks it, and dev lanes stay proxy-only. A report on a PR reads its PR from the files the kernel writes into the run dir before launch, not with `gh` ([captain mode](design/captain-mode.md)). None of this is built: the setting comes with [phase 2](#plan) and the posture with phase 4.
+Report lanes research as well as read code, so proxy-only would cut them off from docs and issue trackers. They get a public-web posture on the egress proxy instead (the captain's call, 2026-12-05): the public internet is allowed, and loopback, private ranges, link-local and metadata addresses are refused. A network setting per lane kind picks it, and dev lanes stay proxy-only. A report on a PR reads its PR from the files the kernel writes into the run dir before launch, not with `gh` ([`-pr`](cli.md)). None of this is built: the setting comes with [phase 2](#plan) and the posture with phase 4.
 
 ## Agent login and config dirs
 
@@ -172,7 +172,7 @@ Claude Code has its own sandbox, and it's a bonus, not a replacement. It covers 
 
 ## The captain's session
 
-The box is for lanes, never for the captain's own process. The supervisor that the captain's ak MCP server starts inherits that process's box, and it needs `gh` and SSH to push and open PRs ([what has to stay reachable](#what-has-to-stay-reachable)). So boxing the captain, or turning on Copilot CLI's local sandbox in a captain, which covers local MCP servers, breaks delivery. Captain mode limits the captain with its tool list instead ([captain mode](design/captain-mode.md)).
+The box is for lanes, never for the captain's own process. The supervisor that the captain's ak MCP server starts inherits that process's box, and it needs `gh` and SSH to push and open PRs ([what has to stay reachable](#what-has-to-stay-reachable)). So boxing the captain, or turning on Copilot CLI's local sandbox in a captain, which covers local MCP servers, breaks delivery. Captain mode limits the captain with its tool list instead ([captain mode](setup.md#captain-mode-and-the-sessionstart-hook)).
 
 ## Git metadata
 
@@ -353,7 +353,7 @@ None are left open. Decided by the captain, 2026-11-30:
 - Checks and builds fetch dependencies through a per-repo registry allowlist on an egress proxy outside the box, empty by default. A repo can opt out to network on (see [dependencies](#dependencies)).
 - Windows is out of scope.
 
-Decided by the captain, 2026-12-05 ([captain mode](design/captain-mode.md#decisions)):
+Decided by the captain, 2026-12-05:
 
 - A host that can't run bwrap, like this one, needs a container fix that the image's builder owns. Lanes there run with `AK_SANDBOX=off` until then (see [failing closed](#failing-closed)).
 - Report lanes get a public-web egress posture, picked through a network setting per lane kind, which reverses "no per-lane form" (see [report lanes](#report-lanes)).

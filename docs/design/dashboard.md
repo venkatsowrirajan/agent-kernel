@@ -413,7 +413,7 @@ func Words(who, text string) Untrusted
 type Panels interface{ Panels() []Panel }
 ```
 
-A panel returns data and a template, and the kernel renders it, so an app can't skip escaping. `Data` gets the read handle, read-only because of `mode=ro` and the `ATTACH` guard (`query_only` alone can be turned off). A panel can only offer kernel command buttons, through the guarded path. Panels register through `Manifest.Panels` in the [app platform](app-platform.md) design (proposed).
+A panel returns data and a template, and the kernel renders it, so an app can't skip escaping. `Data` gets the read handle, read-only because of `mode=ro` and the `ATTACH` guard (`query_only` alone can be turned off). A panel can only offer kernel command buttons, through the guarded path. Panels register through `Manifest.Panels` in the [app platform](kernel-app-split.md#after-the-split) design (proposed).
 
 **Cost** (an Admin panel and a lane column). Claude Code runs only, from their transcripts. At launch the adapter records the transcript path in a new `runs.transcript` column. A resumed run reuses the earlier session (`internal/supervisor/runs.go:734-735`), so lane totals count each transcript once. The worker can write its transcript, so counts read "reported by the agent's transcript" and dollars say "estimate" (`VISION.md:41`). It reads at most 64 MiB per file, off the request path. Other agents show "not measured".
 

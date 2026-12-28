@@ -4,7 +4,7 @@
 **Author:** vsowrirajan
 **Version:** 0.2 (2026-12-15). Added the transaction, effect and lifecycle contracts after review, and reordered the phases.
 
-What comes after the split, so that many apps can be built on the kernel quickly, is in [agent-kernel as an app platform](app-platform.md).
+What comes after the split, so that many apps can be built on the kernel quickly, is in [after the split](#after-the-split).
 
 ## 1. Problem
 
@@ -140,3 +140,18 @@ That's about 17 days. The two lanes running now don't need to wait. The tmux boa
 - Q1. Should memory stay keyed by repo? A repo is a factory concept, so a general "subject" key may fit other apps better.
 - Q2. Does `report` belong to the factory or to the kernel? Most apps will want a "go find out and tell me" lane, but today's report lanes work in a repo checkout.
 - Q3. When a second app arrives, does it run in the same supervisor or its own? This design assumes the same one.
+
+## After the split
+
+Once phases 2 to 5 land, the kernel should run many apps, with a new app costing a package and a line in a registry. The next ones are a professional feed (Slack, GitHub PRs, Slack canvases, SharePoint docs), a personal feed (OSS GitHub PRs, email, blogs) and custom lane kinds like "triage my inbox". None has a branch, a check or a PR, most have no repo, and all read outside systems on a schedule. So the kernel builds what they need once, and lanes stay the unit of work:
+
+- **A manifest.** An app declares its name, API version, kinds (each with a profile, payload schema and whether it needs a repo), sources, schedules, sinks, migrations, captain tools and panels. The kernel checks every manifest at start and refuses two apps claiming one kind. A lane whose kind no app claims parks with attention.
+- **Repo-less lanes.** A kind with `Repo: false` runs in an empty dir of its run, as judge lanes do.
+- **Cursor sources.** A source only fetches. Items are stored once per `(app, source, key, revision)`, so a refetch stores nothing and an edit is a new item. Fetches run off the tick with a deadline, and a cursor moves only by compare-and-swap from the fetch that started from it.
+- **Schedules.** A small grammar in local time (`daily 08:00`, `weekdays 09:00`, `every 2h`). A schedule opens at most one lane per slot, and a digest covers the items stored since the last one, so nothing fetched late is skipped.
+- **An outbox for sends.** A step's sends commit with it as pending rows. A dispatcher runs `Find`, then `Do` only if `Find` saw nothing. An outward send whose outcome is unknown is never repeated without the user. Local sinks are catch-up and a file under `$AK_HOME/apps/<app>/out/`. `notify` is outward and needs the user's opt-in per app.
+- **Untrusted data.** Fetched text is data, never instructions. Feed lanes get no repo, only `Read`, no credentials and no network but the model login proxy. Output links must point at items in the lane's batch.
+- **Credentials.** Until the sandbox lands, feed secrets live only in the OS keychain and never enter a run's env, files or brief. Unattended outward sends need the sandbox on.
+- **Packaging.** An app is `internal/apps/<name>` with `New(k app.Kernel) app.App`, listed in `internal/apps/registry.go`. Apps other than the factory stay off until `ak app enable`. Every app passes a conformance kit with a fake clock, a fake worker and crash tests.
+
+Phases A1 to A8, about 38 days, build these in order: manifest and repo-less lanes, the test kit with a `hello` app, sources, the outbox, schedules, secrets, the professional feed as the proof, then API versioning. Open questions: memory keyed by subject rather than repo (Q1), whether `report` becomes a kernel kind (Q2), whether digest lanes read items through `Read` or a kernel tool, and where a feed's interest profile lives.
