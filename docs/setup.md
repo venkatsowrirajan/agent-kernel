@@ -32,9 +32,21 @@ The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code version
 
 ## Captain mode and the SessionStart hook
 
-`claude --agent agent-kernel:captain` starts a session as a captain: it delegates repo work to lanes and has no Edit, Write or Bash ([captain mode](design/captain-mode.md)). With [workspaces](workspaces.md), start one captain per workspace, each with `AK_WORKSPACE` naming it, as in `AK_WORKSPACE=mai claude --agent agent-kernel:captain` and `AK_WORKSPACE=oss claude --agent agent-kernel:captain`. A session started in a directory under a workspace's dirs serves that workspace without it. Its integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, give it another name and change the server part of each tool name.
+`claude --agent agent-kernel:captain` starts a session as a captain: it delegates repo work to lanes. Its tools are the agent-kernel tools, Read, Grep and Glob, plus read-only Slack, Jira, Linear and Datadog tools, with no Edit, Write or Bash, so it can't fall back to editing inline. `TestToolList` (`internal/captain/captain_test.go`) checks that list. With [workspaces](workspaces.md), start one captain per workspace, each with `AK_WORKSPACE` naming it, as in `AK_WORKSPACE=mai claude --agent agent-kernel:captain` and `AK_WORKSPACE=oss claude --agent agent-kernel:captain`. A session started in a directory under a workspace's dirs serves that workspace without it. Its integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, give it another name and change the server part of each tool name.
 
 The plugin's SessionStart hook (`hooks/hooks.json`) adds the routing rule and your notes to every session on startup, resume, clear and compaction. It runs an `ak` that's already there, in the launcher's order, and never builds one. Copilot CLI ignores that hook's context, so under Copilot the plugin's `userPromptSubmitted` hook adds the same text on a session's first prompt and on the first prompt after a compaction. Claude Code doesn't run that hook. Copilot also leaves out the agent-kernel MCP server's instructions unless you start it with `--allow-all-mcp-server-instructions`.
+
+### What stays inline
+
+A captain keeps these for itself and sends everything else to a lane:
+
+- Chat, status and managing lanes: submit, answer, steer, clean up, memory notes.
+- Small read-only questions, like a few file reads or "what does this function do".
+- Work that needs its own MCP servers or credentials. Claude Code workers get only the ak server, so the captain reads Slack, Jira, Linear or Datadog and puts what the task needs in the brief.
+- Work outside a repo, since a lane needs a local checkout with an `origin`. The captain can't edit, so it tells you what to change.
+- Fast interactive debugging, where a lane's start-up gets in the way.
+
+It has limits. It can't answer "is CI green on that PR" itself, so it offers a report lane. With no shell, it waits for news with the blocking `wait_attention`, so it watches only while you agree to wait, and `AK_NOTIFY_CMD` covers the rest. Plugin agents can't bring their own hooks or MCP servers, so the plugin's hook and server cover that. Copilot CLI has its own agents, and the plugin doesn't ship a captain for it.
 
 ### Compaction
 
@@ -97,6 +109,16 @@ Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settin
   "statusLine": { "type": "command", "command": "ak statusline copilot", "refreshInterval": 30 }
 }
 ```
+
+## Herdr Core backend
+
+`AK_SESSION_BACKEND=hc` (or `ak supervise -session-backend hc`) starts new runs as Herdr Core terminals instead of tmux windows. You need `hc` on PATH or `AK_HC` pointing at it. We built and tested against hc 0.1.15, and tmux stays the default.
+
+The kernel uses a core session of its own, named `ak-` plus 8 hex digits from a hash of `AK_HOME`, and never touches your own hc core. The core keeps running after the supervisor exits, so workers survive a restart as they do on tmux. Each run records its backend, so after you switch, old runs are adopted or stopped through the backend that launched them. `ak show <lane>` prints the attach command. Detach with ctrl+\, or add `--observe` after `attach` to watch without typing.
+
+Workers inherit the core's environment. If reaching the core needs environment of its own, like a lab core's XDG dirs, put it in `AK_HC_ENV`. That can break a launcher that keeps state under those dirs, such as `maigent-claude`, so run one only on a core whose environment matches its usual one, or use tmux. The other variables are in [configuration](configuration.md).
+
+Gaps: nudges and the steer message have only been confirmed landing on tmux, login pass-through on hc has run only against a fake `hc`, and nothing stops the kernel's core (`HC_SESSION=ak-… hc server stop` does). Two homes sharing one core through `AK_HC_SESSION` can collide on terminal names. The Herdr app doesn't show the kernel's private core, so turn on the [Herdr board](internals.md#on-herdr) with `ak board on -target herdr` to see the workers there.
 
 ## One-step setup: ensure_setup and ak ensure
 

@@ -188,7 +188,7 @@ Nothing walks a tree on list. `ak artifacts save-logs LANE` copies a run's kerne
 `kernel/logs/`.
 
 `<root>/data` is the user's. Workers see it read-only as `AK_WORKSPACE_DATA`. An app saves its own
-output under `$AK_HOME/apps/<app>/out/`, to match `docs/design/app-platform.md`, through the same
+output under `$AK_HOME/apps/<app>/out/`, to match `docs/design/kernel-app-split.md`, through the same
 effect path.
 
 ## Archive, move and remove
