@@ -60,7 +60,7 @@ One stalled lane never blocks the others.
 `ak` is one static Go binary with one SQLite database, and with the plugin installed the user never has to run an `ak` command.
 Chat is the main interface.
 A local dashboard is welcome as a second place to see the same state and act on it, answering questions and discarding lanes included.
-Where the host can't enforce a sandbox, the worker runs unsandboxed with no extra opt-in, and the kernel says so plainly everywhere the user looks.
+Workers run unsandboxed, as the user's OS user, until the kernel can enforce a sandbox ([#10](https://github.com/venkatsowrirajan/agent-kernel/issues/10)), and the kernel says so where it matters: in the setup check, in each lane's status and in the safety docs, not as a warning on every page.
 New worker adapters can ship as experimental, tested against fakes, and they say so until they've run against the real tool.
 Every fix comes with a test that fails without it.
 Docs get corrected to match the code.
