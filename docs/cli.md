@@ -6,6 +6,8 @@ Everything the tools do is also a command. The plugin doesn't need any of them, 
 CGO_ENABLED=0 go build -o bin/ak ./cmd/ak
 bin/ak version                     # ak and Claude Code versions, and whether that one is verified
 bin/ak doctor                      # the same checks as check_setup, plus repos below the quality floor
+bin/ak upgrade -n                  # what an upgrade would change: build commits, schema migration, busy lanes
+bin/ak upgrade                     # fast-forward the source, back up ak.db, rebuild, restart the supervisor and dash
 bin/ak dash                        # start the dashboard service if none serves, and print a one-use login address
 bin/ak ensure                      # one-step setup: check_setup's checks, then build and start the supervisor and ak dash if missing (-no-dash skips the dash)
 bin/ak supervise &                 # the one supervisor per AK_HOME

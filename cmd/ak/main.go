@@ -56,6 +56,9 @@ Captain:
   supervise -restart        ask the running supervisor to restart in place on
                             $AK_HOME/bin/ak, and wait until it has
   backup [-o PATH]          write a consistent copy of ak.db (default: beside it)
+  upgrade [-n] [-force]     fast-forward the plugin's source, back up ak.db, rebuild,
+                            restart the supervisor in place and the dash; -n only
+                            reports what would change, schema migration included
   submit -repo DIR [-base B] [-deliver pr|push|local|no-mistakes] [-check CMD]...
          [-harness H] [-model ID] [-effort LEVEL]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
@@ -359,6 +362,8 @@ func main() {
 		err = versionCmd()
 	case "backup":
 		err = backupCmd(args)
+	case "upgrade":
+		err = upgradeCmd(args)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -2931,17 +2936,19 @@ func newSetup(h, backend, self string) *captain.Setup {
 	}
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {
-		s, err := store.Open(supervisor.DBPath(h))
+		// Read-only, so a check never upgrades ak.db under the supervisor.
+		s, err := store.OpenPeek(supervisor.DBPath(h))
 		if err != nil {
 			cfg = errors.Join(cfg, err)
 		} else {
-			name, err := supervisor.LeaderHarness(s.DB)
-			s.Close()
-			if err != nil {
-				cfg = errors.Join(cfg, err)
-			} else if name != "" {
+			// An error here is most likely a supervisor that holds the lock
+			// but hasn't created its tables yet. It has no leader row to
+			// name a harness, so the default stands, as it would on an
+			// empty store.
+			if name, err := supervisor.LeaderHarness(s.DB); err == nil && name != "" {
 				harnessName = name
 			}
+			s.Close()
 		}
 	}
 	// A rebuild changes the current build mid-session, so it's read on each check.
@@ -2993,13 +3000,13 @@ func (s setupHarness) CheckLogin() adapter.Login {
 }
 
 // pinned reports whether home's store has a skills pin. It never creates
-// the store.
+// or upgrades the store.
 func pinned(home string) bool {
 	db := supervisor.DBPath(home)
 	if !isFile(db) {
 		return false
 	}
-	s, err := store.Open(db)
+	s, err := store.OpenPeek(db)
 	if err != nil {
 		return false
 	}
@@ -3034,11 +3041,19 @@ func doctor(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Before anything else reads ak.db. Every read in doctor is read-only,
+	// so doctor never upgrades the database under a running supervisor.
+	db := supervisor.DBPath(home())
+	schema, haveDB := schemaCheck(db)
 	cs := newSetup(home(), *backend, resolveBin(self)).Run(*live)
+	if haveDB {
+		cs = append(cs, schema)
+	}
 	healthy := captain.Healthy(cs)
-	// The floor report doesn't change doctor's exit status.
-	if db := supervisor.DBPath(home()); isFile(db) {
-		if s, err := store.Open(db); err == nil {
+	// The floor report doesn't change doctor's exit status. It needs the
+	// schema of this build, so an ak.db of another one skips it.
+	if haveDB {
+		if s, err := store.OpenReadOnly(db); err == nil {
 			cs = append(cs, captain.FloorChecks(s.DB)...)
 			s.Close()
 		}
