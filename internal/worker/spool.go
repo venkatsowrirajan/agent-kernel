@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -32,8 +33,10 @@ const (
 	maxSpoolDetail = 1 << 10
 )
 
-// drainingName holds a spool while DrainSpool reads it. A late hook appends
-// to a fresh spool, and a drain that crashed leaves this for the next one.
+// drainingName holds a spool while DrainSpool reads it. A hook that opens
+// the spool after the rename appends to a fresh one, Spool writes again a
+// line that lands here after the rename, and a drain that crashed leaves
+// this for the next one.
 const drainingName = "hook-spool.draining"
 
 // spoolKinds are the hooks ak hook spools. An activity hook only bumps the
@@ -65,23 +68,49 @@ func Spool(runDir string, e SpoolEntry) error {
 		return err
 	}
 	line = append(line, '\n')
-	f, err := os.OpenFile(filepath.Join(runDir, SpoolName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	// A drain can rename the spool after this opens it, and then the line
+	// lands in a file the drain may have read already. Write it again to the
+	// fresh spool. If the drain read it too, its replay keys on the line, so
+	// it is still inserted once.
+	for range 3 {
+		if moved, err := spoolLine(runDir, e.Event, line); err != nil || !moved {
+			return err
+		}
+	}
+	return nil
+}
+
+// afterSpoolOpen lets a test drain the spool between spoolLine's open and
+// its write.
+var afterSpoolOpen func()
+
+// spoolLine appends line to runDir's spool and says whether the spool was
+// moved away while it wrote.
+func spoolLine(runDir, event string, line []byte) (moved bool, err error) {
+	path := filepath.Join(runDir, SpoolName)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if fi.Size()+int64(len(line)) > maxSpool {
 		err := fmt.Errorf("hook spool is full (%d bytes), so this hook is lost", fi.Size())
-		logHookError(runDir, e.Event, err)
-		return err
+		logHookError(runDir, event, err)
+		return false, err
+	}
+	if afterSpoolOpen != nil {
+		afterSpoolOpen()
 	}
 	// One write, so concurrent hooks don't interleave their lines.
-	_, err = f.Write(line)
-	return err
+	if _, err := f.Write(line); err != nil {
+		return false, err
+	}
+	now, err := os.Lstat(path)
+	return err != nil || !os.SameFile(fi, now), nil
 }
 
 // DrainSpool replays runDir's spool for run r into s and removes it. It
@@ -102,8 +131,13 @@ func DrainSpool(s *store.Store, now int64, runDir string, r *store.Run) (replaye
 	} else if err != nil {
 		return 0, err
 	}
-	f, err := os.Open(draining)
-	if err != nil {
+	f, err := openRegular(draining)
+	if errors.Is(err, errNotRegular) {
+		// The worker put something else there. Reading a FIFO would block
+		// and a directory would fail every drain, so drop it.
+		logHookError(runDir, "spool", err)
+		return 0, os.RemoveAll(draining)
+	} else if err != nil {
 		return 0, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxSpool+1))
@@ -136,6 +170,27 @@ func DrainSpool(s *store.Store, now int64, runDir string, r *store.Run) (replaye
 		}
 	}
 	return replayed, os.Remove(draining)
+}
+
+var errNotRegular = fmt.Errorf("%s isn't a regular file, so it is removed", drainingName)
+
+// openRegular opens path for reading without following a symlink or
+// blocking on a FIFO, and returns errNotRegular unless it is a regular file.
+func openRegular(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, errNotRegular
+	} else if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
+		if err == nil {
+			err = errNotRegular
+		}
+		return nil, err
+	}
+	return f, nil
 }
 
 // parseSpoolLine reads one spool line written for the run with token.

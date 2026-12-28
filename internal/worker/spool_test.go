@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -249,5 +251,71 @@ func TestDrainSpoolStale(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, drainingName)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("draining file after a stale drain: %v", err)
+	}
+}
+
+// The worker can put anything at the spool's names. A FIFO must not block the
+// drain and a directory must not fail every drain after it: each is noted in
+// hook-errors.log and removed, and the next spool drains as usual.
+func TestDrainSpoolNotRegular(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		make func(path string) error
+	}{
+		{"fifo", func(p string) error { return syscall.Mkfifo(p, 0o600) }},
+		{"dir", func(p string) error { return os.MkdirAll(filepath.Join(p, "x"), 0o700) }},
+		{"symlink", func(p string) error { return os.Symlink("/dev/zero", p) }},
+	} {
+		for _, at := range []string{SpoolName, drainingName} {
+			t.Run(c.name+"/"+at, func(t *testing.T) {
+				s, _, r := setup(t)
+				dir := t.TempDir()
+				if err := c.make(filepath.Join(dir, at)); err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan error, 1)
+				go func() {
+					_, err := DrainSpool(s, 1000, dir, r)
+					done <- err
+				}()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatalf("drain: %v", err)
+					}
+				case <-time.After(10 * time.Second):
+					t.Fatal("drain blocked")
+				}
+				if b, _ := os.ReadFile(filepath.Join(dir, "hook-errors.log")); !strings.Contains(string(b), "isn't a regular file") {
+					t.Fatalf("hook-errors.log: %q", b)
+				}
+				writeSpool(t, dir, SpoolName, `{"token":"tok1","kind":"idle","event":"Stop","at":160}`)
+				if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 1 {
+					t.Fatalf("drain after: %d %v", n, err)
+				}
+			})
+		}
+	}
+}
+
+// A hook that opened the spool just before a drain renamed it writes into the
+// file the drain is reading or has read. Spool sees the spool moved and
+// writes its line again to the fresh one, so the hook isn't lost.
+func TestSpoolDuringDrain(t *testing.T) {
+	s, _, r := setup(t)
+	dir := t.TempDir()
+	writeSpool(t, dir, SpoolName, `{"token":"tok1","kind":"busy","event":"UserPromptSubmit","at":150}`)
+	afterSpoolOpen = func() {
+		afterSpoolOpen = nil
+		if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 1 {
+			t.Errorf("drain: %d %v", n, err)
+		}
+	}
+	t.Cleanup(func() { afterSpoolOpen = nil })
+	if err := Spool(dir, SpoolEntry{Token: "tok1", Kind: "idle", Event: "Stop", At: 160}); err != nil {
+		t.Fatal(err)
+	}
+	if es := spoolLines(t, dir); len(es) != 1 || es[0].Kind != "idle" {
+		t.Fatalf("spool after the drain %+v", es)
 	}
 }
