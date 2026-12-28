@@ -41,15 +41,16 @@ func (sv *Supervisor) housekeep() error {
 	return nil
 }
 
-// pruneRows deletes the done hook events and finished timers older than
-// Keep.EventRetentionDays that nothing reads any more (store.PruneRows).
+// pruneRows deletes the done hook events, finished timers and finished
+// outbox notes older than Keep.EventRetentionDays that nothing reads any
+// more (store.PruneRows).
 func (sv *Supervisor) pruneRows(now int64) error {
 	days := sv.cfg.Keep.EventRetentionDays
 	p, err := sv.S.PruneRows(now-int64(days)*24*60*60, store.PruneBatch)
 	if err != nil {
 		return err
 	}
-	sv.logf("pruned %d hook events and %d timers older than %d days", p.Events, p.Timers, days)
+	sv.logf("pruned %d hook events, %d timers and %d finished notes older than %d days", p.Events, p.Timers, p.Notes, days)
 	return nil
 }
 
