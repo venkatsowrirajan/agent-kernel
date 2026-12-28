@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// F2: only failure and timed_out are failures (judge-lane.md:123). GitHub
+// F2: only failure and timed_out are failures (judge-lane.md, When a forge read is unknown). GitHub
 // leaves a startup_failure suite with no check runs out of the PR's rollup,
 // so counting it red keeps a PR from ever going green.
 func TestKnownStartupFailureIsNotAFailure(t *testing.T) {

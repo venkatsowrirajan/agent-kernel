@@ -63,26 +63,13 @@ button.chip[aria-pressed=true]{border-color:var(--accent);background:#e8edfd;col
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 /* Three columns from 1300 px, on a page wide enough to give each one room */
 @media (min-width:1300px){main.deck,footer.deck{max-width:1440px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.group>h2 button.gtog{font-size:16px;width:auto}
 
-/* A Decisions card folds to a summary: its kind and one risk mark, the title as the toggle, then lane, repo and PR with one button.
-   The toggles are buttons with aria-expanded, run by decisions.js. */
-.dc .sum{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;cursor:pointer}
-.dc .sum .title{grid-column:1/-1;margin:0}
-.dc .sum .meta{min-width:0}
 .meta a{white-space:nowrap}
-.dc .sum .go{justify-self:end}
-.bar.risk{font-size:13px;justify-self:end;white-space:nowrap}
-button.tog,button.gtog{width:100%;justify-content:flex-start;gap:6px;padding:0;border:0;background:none;text-align:left;color:var(--ink);font:inherit;font-weight:650;line-height:1.3}
-button.tog::before,button.gtog::before{content:"▸";content:"▸" / "";color:var(--mute)}
-button.tog[aria-expanded=true]::before,button.gtog[aria-expanded=true]::before{content:"▾";content:"▾" / ""}
-button.tog:focus-visible,button.gtog:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 /* Above the phone breakpoint the header is sticky, so every in-page link's target scrolls in below it.
    Below about 1240 px the header wraps to two rows (95 px), above that it is one row (57 px).
    The mock's constants fit its sample header only. */
 @media (min-width:861px){html{scroll-padding-top:106px}}
 @media (min-width:1280px){html{scroll-padding-top:68px}}
-.dc .detail{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
 
 /* Cards */
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}

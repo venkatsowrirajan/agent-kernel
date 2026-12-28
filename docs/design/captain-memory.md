@@ -1,6 +1,6 @@
 # Captain memory
 
-**Status:** Proposed
+**Status:** Proposed. Nothing here is built. Its prerequisites, workspaces, `captain_sessions` and the Copilot `userPromptSubmitted` hook, shipped. Line references below date from when it was written and may have drifted.
 **Author:** vsowrirajan
 
 A captain session can be purged on a schedule and replaced by a fresh one, on any harness, without
@@ -29,12 +29,11 @@ resume. Today a fresh captain gets some of that and loses the rest.
 
 ## What exists today
 
-- **Memory has two scopes, both written for workers' briefs.** `user` and `repo`
-  (`internal/memory/memory.go:24-27`, `docs/memory.md:5-6`). `Load` reads the user's active notes
-  for every brief (`internal/memory/brief.go:20-38`), and `Section` lists them under "From the
-  user" (`brief.go:87`). The user budget is 3000 bytes (`memory.go:57`, `docs/memory.md:32`).
-  `Add` accepts only those two scopes (`memory.go:378-393`), and a note saved through the captain's
-  tools counts as the user's (`memory.go:394-396`).
+- **Memory has three scopes, all written for workers' briefs.** `user`, `workspace` and `repo`
+  (`internal/memory/memory.go`, [memory](../memory.md)). `Load` reads the user's active notes
+  for every brief (`internal/memory/brief.go`), and `Section` lists them under "From the user".
+  The user budget is 6000 bytes by default (`AK_MEMORY_USER_BUDGET`). A note saved through the
+  captain's tools counts as the user's. There's no `captain` scope.
 - **The captain sees user notes in two places.** MCP instructions at server start, capped at 4096
   characters (`internal/captain/mcp.go:22`, `:262`), and the SessionStart hook's
   `ak session-context`, capped at 9000 (`internal/captain/session.go:9-21`). The routing
@@ -58,12 +57,9 @@ resume. Today a fresh captain gets some of that and loses the rest.
   sweeps a chat into notes and todos after a yes from the user
   (`plugins/agent-kernel/skills/stow/SKILL.md:9-14`, `:170-174`). Its receipt says whether the session
   is safe to reset (`:191-192`), but nothing checks that it ran.
-- **Work in flight elsewhere.** Another lane adds a `captain_sessions` table with the harness
-  session id and a resume command. This design uses its row id and doesn't redesign it.
-  `docs/design/workspaces.md:273-275` plans the same table with a workspace binding. A second lane
-  fixes session-context loading on Copilot CLI with a `userPromptSubmitted` hook, since today the
-  hook is wired for Claude Code only (`plugins/agent-kernel/hooks/hooks.json`). This design needs
-  both.
+- **Captain sessions.** The `captain_sessions` table keeps the 20 most recently seen captain
+  sessions with their harness session id and a resume command, which bearings and catch-up print
+  ([bearings](../usage.md#bearings-snapshot)). This design uses its row id and doesn't redesign it.
 
 firstmate, another agent supervisor, already restarts its mates this way. Its restart script runs
 a PERSIST phase first: each mate is asked to record every open item it holds only in conversation,
@@ -82,7 +78,7 @@ who follows them:
 
 | scope | who loads it | holds | budget (bytes) | default tier |
 |---|---|---|---|---|
-| user | every worker and the captain | rules for everyone, like "PR descriptions follow ~/write-like-me.md" or "at most about 1000 changed lines per PR" | 3000 (unchanged) | pinned |
+| user | every worker and the captain | rules for everyone, like "PR descriptions follow ~/write-like-me.md" or "at most about 1000 changed lines per PR" | 6000 (the default since #335, unchanged here) | pinned |
 | captain (new) | the captain only | rules for the captain, like "ask before any invasive action", "never send Slack without approval", "show URLs as plain text", "review order: correctness, robustness, scale, speed" | 2500 | pinned |
 
 A rule longer than a note stays in the user's own file, and the note points at it, the way the
@@ -100,16 +96,19 @@ note that isn't pinned, with `confirm_memory` and `tier: pinned`, after the same
 writes.
 
 **Why 2500.** Session context is capped at 9000 characters. The header and routing rule take about
-2900, user notes up to 3000 and the resume pointer about 250, which leaves about 2850. 2500 keeps a
-margin, and `fitNotes` already cuts cleanly with a "call list_memory" line
-(`internal/captain/memory.go:699-729`). MCP instructions stay as they are: routing text and user
+2900. When this was written, user notes took up to 3000 and the resume pointer about 250, which left
+about 2850, so 2500 kept a margin. Since #335 the user budget is 6000, so a full user budget and the
+resume pointer come to about 9150 with the header, over the 9000 cap, before any captain notes. How
+to split the room between user and captain notes is an open question for this design. `fitNotes`
+(`internal/captain/memory.go`) already cuts cleanly with a "call list_memory" line, so an over-full context drops notes, not
+the routing rule. MCP instructions stay as they are: routing text and user
 notes, never captain notes, since only about 1300 bytes are free there. They gain one line telling a
 new captain to call `resume_captain`. A harness with no session hook, like agy, gets captain rules
 only through `resume_captain`.
 
 **Trade-off.** During the move a rule can sit in two places, and Copilot Memory may drift from the
 kernel. The kernel can't see the drift. The digest says "these are agent-kernel's rules. If your
-harness remembers a different one, ask the user." The split also means 5500 bytes of rules in all,
+harness remembers a different one, ask the user." The split also means 8500 bytes of rules in all,
 without adding a byte to any worker's brief. Raising the user budget instead would cost every brief.
 
 ### 2. Save, seal, then purge

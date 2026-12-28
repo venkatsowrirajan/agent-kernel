@@ -31,7 +31,7 @@ The quality floor ([#265](https://github.com/venkatsowrirajan/agent-kernel/issue
 
 A repo can still opt out of the first, for now. `ak checks -repo DIR -off` (or `repo_checks` with `off`) turns its checks off, so its lanes deliver without asking. A lane can do the same with `skip_checks`. That is below the floor, and `ak doctor` says so. Waivers with a reason and an expiry will replace this switch in a later change.
 
-The kernel's own review stays off unless a lane or repo asks for it (see [review by a fresh worker](#review-by-a-fresh-worker)). The review half of the floor is meant to come from factory-reviewer report lanes in a later change. Until then `ak doctor` still lists a repo without review as below the floor.
+The kernel's own review stays off unless a lane or repo asks for it (see [review by a fresh worker](#review-by-a-fresh-worker)). On a followed PR, each new head gets a factory-reviewer review lane ([reviewing each new head](internals.md#reviewing-each-new-head)), but `ak doctor` still lists a repo without the kernel's review as below the floor.
 
 ### The floor report
 
@@ -43,11 +43,11 @@ Review is off unless you ask for it, per lane or for every lane of a repo, becau
 
 Every review lane runs factory-reviewer. Its prompt sends the reviewer to the `factory:review` skill, built from the pinned skills pack's `review` role, and there's no built-in rubric to fall back on. So a review lane refuses to launch when it can't load that skill. That happens when no pack is pinned, when the pinned version has no valid `review` role or its role has no `review` skill, or when the review harness can't load a skills pack. A review lane relaunched after a first run that loaded no pack keeps none, so it needs a fresh review. The refusal says which and how to fix it, for example `review lanes run the factory-reviewer skills, but no skills pack with factory-reviewer is pinned; pin one with ak skills pin TAG, then retry the review`. The review then ends failed like any [review that couldn't finish](#when-verification-fails), and the change isn't reviewed without the pack. That holds with reviewer rotation too: the refusal fails the lane at once with its reason, without spending a round on a retry that would be refused the same way. Pin a pack with the role (see [skills](skills.md)) and retry the lane.
 
-Reviews can use any configured harness. Set `review_harness` and `review_model` on `submit_task` or `set_lane_checks`, or save repo defaults with `repo_checks`. The CLI equivalents are `-review-harness` and `-review-model` on `ak submit`, `ak lane-checks` and `ak checks`. Harness precedence is lane, repo, `AK_REVIEW_HARNESS`, then the reviewed lane's harness. Model precedence is lane, repo, `AK_REVIEW_MODEL`, then the review harness's model variable, then `AK_MODEL`, then the harness's own default. The worker's explicit model does not become the reviewer's model. Review settings are resolved for each fresh review, and that review lane keeps them across relaunches.
+Reviews can use any configured harness. Set `review_harness` and `review_model` on `submit_task` or `set_lane_checks`, or save repo defaults with `repo_checks`. The CLI equivalents are `-review-harness` and `-review-model` on `ak submit`, `ak lane-checks` and `ak checks`. Harness precedence is lane, repo, workspace, `AK_REVIEW_HARNESS`, then the reviewed lane's harness. Model precedence is lane, repo, workspace, `AK_REVIEW_MODEL`, then the review harness's model variable, then `AK_MODEL`, then the harness's own default. The worker's explicit model does not become the reviewer's model. Review settings are resolved for each fresh review, and that review lane keeps them across relaunches.
 
 For adversarial review, choose a different model from the worker. For example, with `AK_HARNESS=copilot`, submit `model: "mai-experimental-internal"`, `review: "on"` and `review_model: "claude-opus-5.5"`. Both sessions run on Copilot CLI, on different models. To cross harnesses too, set `review_harness: "claude-code"` and use a Claude Code model ID. Model IDs are not translated between harnesses. A reviewer still sees only the task, your later messages and answers, and the change, not the worker's reasoning.
 
-Set `review_reasoning_effort` on the same tools, or `-review-effort` on their CLI equivalents, to select reviewer effort independently. Precedence is lane, repo, `AK_REVIEW_REASONING_EFFORT`, the review harness's effort variable, then `AK_REASONING_EFFORT`. Without an override, the review uses its harness default, not the worker's explicit effort. `agy` ignores model and effort defaults but refuses explicit lane selections. See [configuration](configuration.md#harness-and-model-selection) for harness flags and supported effort levels.
+Set `review_reasoning_effort` on the same tools, or `-review-effort` on their CLI equivalents, to select reviewer effort independently. Precedence is lane, repo, workspace, `AK_REVIEW_REASONING_EFFORT`, the review harness's effort variable, then `AK_REASONING_EFFORT`. Without an override, the review uses its harness default, not the worker's explicit effort. `agy` ignores model and effort defaults but refuses explicit lane selections. See [configuration](configuration.md#harness-and-model-selection) for harness flags and supported effort levels.
 
 On `set_lane_checks`, an empty `review_harness`, `review_model` or `review_reasoning_effort` clears that lane override and uses the repo and supervisor defaults again. On `repo_checks`, empty values clear the repo defaults instead. Omit a field to keep its saved value. The CLI accepts the same reset with `ak lane-checks LANE -review-harness '' -review-model '' -review-effort ''`, or `ak checks -repo DIR` with those flags, individually or together.
 
@@ -66,7 +66,7 @@ Review lanes launch ahead of queued lanes but count against `-max-live` (`AK_MAX
 ],"review_rounds":4}
 ```
 
-The lane's list wins over the repo's, then `AK_REVIEW_MODELS`, a comma list such as `gpt-6.3-astra:high,claude-opus-5.5`. An omitted harness uses the usual review harness precedence. Effort is passed as Copilot's `--reasoning-effort` or Claude Code's `--effort`; leaving it out keeps the harness default. Model IDs pass through unchanged. Lists and caps do not turn review on: set `review: "on"` too.
+The lane's list wins over the repo's, then `AK_REVIEW_MODELS`, a comma list such as `gpt-6.3-astra:high,claude-opus-5.5`. An omitted harness uses the usual review harness precedence. Effort is passed as Copilot's `--reasoning-effort` or Claude Code's `--effort`; leaving it out keeps the harness default. Model IDs pass through unchanged. Lists and caps do not turn review on: set `review: "on"` too. On `set_lane_checks` and `repo_checks`, omit a setting to keep it, or send `review_models: []` or `review_rounds: 0` to clear that override, so a lane inherits the repo's and a repo the environment's. Cap changes apply when a running review finishes, without replacing its reviewer.
 
 Each round uses the next entry, continuing the rotation after a worker fix and across deliveries. A clean head needs the latest review from each of the last two distinct model IDs in the rotation to find nothing blocking on that exact head; a single-model rotation needs one. A new commit needs fresh reviews. The reviewer labels findings `blocking`, `should_fix` or `nit`. Only blocking findings require a worker fix. The others are recorded and included as quoted, optional data in the next worker brief, without a bounce. They are never promoted to captain messages. The kernel decides whether the head is clean; a reviewer cannot authorize delivery or override another review.
 
@@ -109,7 +109,7 @@ Two failures aren't the worker's to fix, so on the legacy path they fail the lan
 A repo whose settings have a `judge` block runs steps 1 to 3 of the [judge lane](design/judge-lane.md). There's no tool for it yet, so add it by hand in the registry, for example `sqlite3 ~/.agent-kernel/ak.db "UPDATE repos SET config = json_set(config, '$.judge', json('{\"forge\": true}')) WHERE name = 'app'"`. `repo_checks` keeps it when it saves other settings. A repo with no `judge` block works as before.
 
 ```json
-"/path/to/repo": {"review": true, "judge": {
+{"review": true, "judge": {
   "models": {"cheap": "claude-haiku-5-5", "strong": "claude-opus-5-5"},
   "classes": {"review_done": {"tiers": ["rule", "cheap", "strong"]}}
 }}
@@ -159,10 +159,10 @@ So a stored `approve` is always clean: no `blocking`, `should_fix` or `ask_user`
 
 ## Reading the PR after delivery
 
-A repo with `"judge": {"forge": true}` also has the kernel read each delivered lane's PR. It's off unless you set it, and the supervisor picks up the change within 5 minutes, without a restart. It also turns on the judge above. The poller's own decisions get the rule tier only, whatever `classes` lists, so it never calls a model.
+A repo with `"judge": {"forge": true}` also has the kernel read each delivered lane's PR. Following a PR reads it too, and following is on by default ([following a PR](internals.md#following-a-pr)). For a PR that isn't followed, the read is off unless you set it, and the supervisor picks up the change within 5 minutes, without a restart. It also turns on the judge above. The poller's own decisions get the rule tier only, whatever `classes` lists, so it never calls a model.
 
 ```json
-"/path/to/repo": {"judge": {"forge": true}}
+{"judge": {"forge": true}}
 ```
 
 Every 5 minutes the supervisor reads the PR with `gh api`, the login delivery already uses: the workflow runs, check runs and commit statuses on its head, whether it merges cleanly, the checks its base requires, and its reviews with their inline comments. It reads at most 2 PRs at once. After a failed read it waits twice as long each time, up to 30 minutes. A rate limit stops every read for 5 minutes, doubling up to an hour. Once the PR merges or closes, the kernel stops reading it, and doesn't start again if it's reopened, unless `follow_lane` starts following it. Discarding a lane leaves its PR open, so close the PR to stop the reads. A closed lane's PR is read only while its repo has the poller on. When its settings say the poller is off, the kernel stops reading it. Settings that don't load stop nothing.

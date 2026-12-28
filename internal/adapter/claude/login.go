@@ -46,8 +46,9 @@ func LoginFailure(event string, payload []byte) (string, bool) {
 	case account:
 		lead = adapter.AccountUnusable
 	case model:
-		// The kernel never passes --model, so the user's or project's
-		// settings or the ANTHROPIC_* variables chose it.
+		// The kernel passes --model only when a lane, repo, workspace or
+		// AK_*MODEL names one; otherwise the user's or project's settings
+		// or the ANTHROPIC_* variables chose it.
 		lead = adapter.ModelUnavailable
 	}
 	// The worker can send this hook itself, so its message stays quoted.

@@ -8,6 +8,7 @@ The kernel keeps a registry of the repos its lanes run on, in the `repos` table 
 - **delivery**: if set, the only delivery the repo's dev lanes may use, and their default.
 - **base**: the default base branch for its lanes; empty means origin's default branch.
 - **account**: a `gh` login the kernel's own GitHub work for the repo runs as; empty means gh's active account. See [GitHub account](#github-account).
+- **harness, model, effort**: the repo's defaults for its lanes' workers, over the environment ([configuration](configuration.md#harness-and-model-selection)).
 - **workspace**: the [workspace](workspaces.md) the repo is homed in. A repo under a workspace's dirs is homed there when it's registered.
 - **checks**: the check, review and judge settings `repo_checks` and `ak checks` save ([checks and review](checks-and-review.md)).
 
@@ -18,7 +19,7 @@ The kernel keeps a registry of the repos its lanes run on, in the `repos` table 
 - `path`: your own checkout. The kernel only branches lane worktrees from it, as it does for any submit.
 - `origin`: a git URL. The kernel clones it into `$AK_HOME/repos/<name>`, or with `workspace` into that workspace's first dir, and owns that clone. A target dir that already exists is refused. Lanes still fetch origin before they branch, so the clone doesn't go stale.
 
-`name` defaults to the checkout's directory or the URL's last part (`app`, then `app-2` if that's taken). `delivery` takes `pr`, `push`, `local` or `no-mistakes`; `any` stops enforcing one. `account` takes a gh login, an Enterprise Managed User's (`mona_octo`) included; `none` goes back to gh's active account. Calling `add_repo` again with a registered path changes its name, delivery, base or account and keeps its checks.
+`name` defaults to the checkout's directory or the URL's last part (`app`, then `app-2` if that's taken). `delivery` takes `pr`, `push`, `local` or `no-mistakes`; `any` stops enforcing one. `account` takes a gh login, an Enterprise Managed User's (`mona_octo`) included; `none` goes back to gh's active account. Calling `add_repo` again with a registered path changes its name, delivery, base, account, workspace or harness, model and effort defaults, and keeps its checks.
 
 `list_repos` (`ak repo list`) shows each repo with its settings and the lanes of it that aren't closed.
 
@@ -59,6 +60,17 @@ A submit of a pr or push lane, or a report on a PR, checks first that the login 
 A worker's own `gh` calls run as the lane's account too. For a lane whose repo has an account, its own or its workspace's, the supervisor writes a `gh` shim into the run dir (`gh-shim/gh`) and the launch script puts that dir first on the worker's PATH. Each call through the shim reads the token with `gh auth token --hostname HOST --user ACCOUNT` and hands it only to the real gh it then runs, in `GH_TOKEN` (`GH_ENTERPRISE_TOKEN` on a GitHub Enterprise Server host). So `gh api user` in the worktree answers with the account's login. The token isn't in the worker's environment, the shim file or the brief. A Copilot worker still logs in through its stored login or `COPILOT_GITHUB_TOKEN`, since the shim sets `GH_TOKEN` only for the gh it runs. If the login has no token, the call fails and says so rather than run as gh's active account. A lane with no account gets no shim.
 
 The shim runs the real gh by the absolute path the supervisor found when it wrote it, from `AK_GH` (default `gh`), never by a PATH lookup. That lookup passes over any other shim on the supervisor's own PATH. A shim refuses to run when its real gh is the shim itself (exit 97), and gh calls nested through shims stop 8 deep. This narrows nothing: a worker runs as you and can still run your gh with any login it holds.
+
+## Renamed repos and accounts
+
+Update the checkout's origin and re-register it with the current GitHub login:
+
+```sh
+git -C DIR remote set-url origin https://github.com/OWNER/REPO.git
+ak repo add -path DIR -account NEW
+```
+
+Log in with `gh auth login` first if gh does not yet know `NEW`. If you set a separate push URL, update it too with `git -C DIR remote set-url --push origin URL`. The kernel checks the new name first, then the old name against GitHub's repository id, and moves all repo notes to the new key when they match, merging duplicates without demoting confirmed notes. Older lanes keep seeing those notes and accept the renamed origin after their own forge check. Any new-name lookup error, including 404, leaves registration and notes unchanged so you can fix access and retry. If the new name resolves but the old name returns 404 or 410, registration changes without moving notes. Other connection or login errors leave registration unchanged. A reused GitHub name with a different repo id doesn't inherit the previous repo's aliases. A delivery already marked dead still needs redriving.
 
 ## Moving from repos.json
 
