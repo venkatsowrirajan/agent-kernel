@@ -209,6 +209,47 @@ func TestWorkspaceMetrics(t *testing.T) {
 	}
 }
 
+// A removed workspace stays as a tombstone that can share a live one's
+// name. ?workspace=mai shows the live mai's numbers, never the tombstone's.
+func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
+	var tomb int64
+	r, f := metricsRig(t, func(f *fixture) {
+		w := &store.Workspace{Name: "mai", CreatedAt: now}
+		if err := store.AddWorkspace(f.s.DB, f.t.TempDir(), w); err != nil {
+			f.t.Fatal(err)
+		}
+		f.exec(`UPDATE workspaces SET status = 'removed' WHERE id = ?`, w.ID)
+		tomb = w.ID
+		f.workspaces()
+		f.exec(`UPDATE lanes SET workspace_id = ? WHERE id LIKE 'lm%'`, tomb) // metricsDemo's merged lanes
+	})
+	var live int64
+	ws, err := store.ListWorkspaces(f.s.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range ws {
+		if w.Name == "mai" && w.Status != "removed" {
+			live = w.ID
+		}
+	}
+	if live == 0 || live == tomb {
+		t.Fatalf("live mai %d, tombstone %d", live, tomb)
+	}
+	m, err := store.LaneMetricsIn(f.s.DB, now, now-7*day, "", live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := m.Groups[0].Velocity
+	if v.Merged != 0 {
+		t.Fatalf("live mai merged %d, want 0 with metricsDemo's lanes in the tombstone", v.Merged)
+	}
+	head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
+	if body := r.page("/metrics?workspace=mai"); !strings.Contains(body, head) {
+		t.Errorf("?workspace=mai lacks the live mai's %s", head)
+	}
+}
+
 // With default the only workspace, no page shows a workspace.
 func TestWorkspaceHiddenWithoutNamed(t *testing.T) {
 	r, _ := demoRig(t, true)

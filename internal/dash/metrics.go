@@ -146,8 +146,7 @@ func (s *Server) metricsTab(w http.ResponseWriter, r *http.Request, t *Tab) {
 	}
 	ws := int64(-1)
 	if v.Workspace != "" {
-		i := slices.IndexFunc(v.Snap.Workspaces, func(w store.Workspace) bool { return w.Name == v.Workspace })
-		ws = v.Snap.Workspaces[i].ID // view found it
+		ws, _ = v.Snap.workspaceID(v.Workspace) // view found it
 	}
 	m, at, err := s.metricsFor(r.Context(), v.Window, ws)
 	switch {
