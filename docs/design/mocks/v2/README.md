@@ -33,7 +33,7 @@ Pairing A shipped: Plus Jakarta Sans with JetBrains Mono. [fonts.html](fonts.htm
 - The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. The dot's panel has the stream's age, the supervisor's last tick, how many lanes are moving and that workers run unsandboxed.
 - The footer holds only the shared-host warning.
 - Decisions and Memory are one centred column up to 960 px. Lanes is four columns across from 1000 px, two from 641 px and one on a phone.
-- Every page keeps room for a future captain panel: a slim dashed rail on the right on a wide screen, a dashed pill on a phone. The end of [states.html](states.html) sketches it open. Nothing in it is designed yet.
+- These mocks keep room for a captain panel: a slim dashed rail on the right on a wide screen, a dashed pill on a phone. The built dashboard dropped it, since Decisions holds what the Captain tab did and its header holds Message captain, New task and the mode.
 
 ## Cards
 

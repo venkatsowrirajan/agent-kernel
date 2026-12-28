@@ -1,5 +1,5 @@
 {{define "more"}}<link rel="stylesheet" href="/static/metrics.css">{{end}}
-{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="mtx">
 <div class="head"><h1>Activity</h1>{{with .Page}}<p class="hello">{{.Hello}}</p>{{end}}</div>
@@ -41,5 +41,5 @@
 <p class="sum-note warn">{{.}}</p>{{end}}
 {{end}}
 </main>
-{{template "foot"}}
+{{template "footer"}}
 </body></html>{{end}}

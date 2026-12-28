@@ -210,7 +210,7 @@ func TestLaneActionSendsCardGuards(t *testing.T) {
 		key = page[i+4 : i+4+strings.Index(page[i+4:], `"`)]
 	}
 	g := form(t, page, key)
-	if !strings.Contains(page, `<input type="radio" name="pick-1" value="2" disabled><span>v2 &lt;script&gt;alert(1)&lt;/script&gt;`) {
+	if !strings.Contains(page, `<input type="radio" name="pick-question:1" value="2" disabled><span>v2 &lt;script&gt;alert(1)&lt;/script&gt;`) {
 		t.Errorf("the worker's option isn't offered by its place, labelled with its escaped text:\n%s", page)
 	}
 	resp := r.act(g, ActAnswer, nonce, "pick", "2")

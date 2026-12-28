@@ -32,10 +32,8 @@
 // under the card and is asked again until the supervisor applies or
 // refuses it. A refetch keeps your typed text, your pick while the card
 // still asks the same question, the discard confirm step, the status row,
-// and the focused field with its caret. Each status it shows
-// fires "ak:event" with the card's key, the event's id and its state, which the
-// Captain tab's queues follow. The Captain tab's New task form is one more
-// such form: data-post names where it posts, it sends its fields as they
+// and the focused field with its caret. The header's New task form is one
+// more such form: data-post names where it posts, it sends its fields as they
 // are, and a started task clears its text.
 (function () {
   "use strict";
@@ -101,7 +99,10 @@
     var c = id && $(id);
     return c && c.matches("article.card, details.item") ? c : null;
   }
+  // show opens a card, and the section fold around it, such as Tidy-up.
   function show(c) {
+    var f = c.closest("details.fold");
+    if (f) f.open = true;
     var d = c.closest("article.card").querySelector(":scope > details");
     if (d) { userOpens(d); d.open = true; }
     if (c.matches("details")) c.open = true;
@@ -200,7 +201,8 @@
       }
       var msg = f.querySelector(".actmsg");
       if (a && msg.firstChild !== a.node) msg.replaceChildren(a.node);
-      f.querySelectorAll("button, input, textarea, select").forEach(function (c) { c.disabled = !on || busy; });
+      // Later sends nothing, so it stays on (captain.js).
+      f.querySelectorAll("button:not([data-later]), input, textarea, select").forEach(function (c) { c.disabled = !on || busy; });
     });
   }
   function say(f, text) {
@@ -220,7 +222,6 @@
     var final = ev.hasAttribute("data-final"), id = ev.dataset.event;
     acts[key] = { node: document.importNode(ev, true), final: final, id: id };
     announce(ev.textContent.trim());
-    document.dispatchEvent(new CustomEvent("ak:event", { detail: { key: key, state: ev.dataset.state, id: id } }));
     if (final) {
       Object.keys(nonces).forEach(function (k) { if (k.indexOf(key + " ") === 0) delete nonces[k]; });
       delete picks[key]; // a refused answer's card shows the new question, and its pick goes
@@ -254,7 +255,7 @@
       return post(f, f.dataset.post, key, kind, body);
     }
     var pick = f.querySelector("input[type=radio]:checked");
-    // On the Captain tab a choice with an empty value is "Write your own":
+    // In a Captain-style form a choice with an empty value is "Write your own":
     // the checked choice decides, and a fixed note sends its own text.
     if (f.querySelector('input[type=radio][value=""]') && pick && pick.value !== "") text = pick.dataset.note || "";
     body.set("kind", kind);
@@ -311,7 +312,7 @@
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest("main.deck form.acts button");
-    if (!b || b.disabled) return;
+    if (!b || b.disabled || b.hasAttribute("data-later")) return;
     var f = b.closest("form.acts"), ask = b.dataset.ask;
     if (ask) {
       var c = f.querySelector(".confirm");

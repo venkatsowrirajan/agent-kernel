@@ -26,10 +26,10 @@ func (f *fixture) messages() {
 	}
 }
 
-// TestCaptainMessageInBrowser sends a message from the Captain tab in
-// headless Chrome: a refusal keeps the text, a draft survives a refetch
-// with its focus and caret,
-// a sent message waits, and the captain's reply shows quoted.
+// TestCaptainMessageInBrowser sends a message from Decisions' Message
+// captain button in headless Chrome: the button opens the box, a refusal
+// keeps the text, a draft survives a refetch with its focus and caret, a
+// sent message waits, and the captain's reply shows quoted.
 func TestCaptainMessageInBrowser(t *testing.T) {
 	chrome(t)
 	r := newActRig(t, true)
@@ -49,7 +49,7 @@ func TestCaptainMessageInBrowser(t *testing.T) {
 		srv.mu.Unlock()
 	}
 	reply := `On it. <img src=x onerror="alert(1)">`
-	res, console := browse(t, srv, ln, visit{path: "/captain", steps: map[string]func(){
+	res, console := browse(t, srv, ln, visit{path: "/", steps: map[string]func(){
 		"bump": refresh,
 		"reply": func() {
 			msgs, err := store.OpenCaptainMessages(r.f.s.DB)
@@ -67,7 +67,10 @@ function box() { return document.querySelector("main.cap form.msgform"); }
 function said() { return box().querySelector(".msgsay").textContent; }
 function send(text) { box().querySelector("textarea").value = text; box().querySelector("button").click(); }
 await until(function () { return !box().hidden && !box().querySelector("button").disabled; }, 5000);
-var out = { line: document.getElementById("caplink").textContent.trim() };
+var out = { closed: !box().checkVisibility() };
+document.querySelector("#msgbox > summary").click(); // the header's Message captain button
+out.opened = box().checkVisibility();
+out.line = document.getElementById("caplink").textContent.trim();
 send("my token is ghp_" + "a".repeat(36));
 await until(function () { return said().indexOf("Not sent") === 0; }, 5000);
 out.refused = said();
@@ -109,6 +112,8 @@ done(out);
 		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
 	}
 	want := map[string]any{
+		"closed":     true,
+		"opened":     true,
 		"line":       "No captain connected",
 		"kept":       true,
 		"draft":      "half typed",

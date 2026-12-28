@@ -20,14 +20,15 @@ const modeDriver = `
 function seg(m) { return document.querySelector('.seg [data-set="' + m + '"]'); }
 function awayForm() { return document.getElementById("awayform"); }
 function modeMsg() { return document.getElementById("modemsg").textContent; }
+function needsHead() { var h = document.getElementById("g-blocking"); return h ? h.childNodes[1].textContent.trim() : ""; }
 function briefText() { var b = document.querySelector("#backslot .brief"); return b ? b.textContent : ""; }
 var modePosts = 0, realModeFetch = window.fetch;
 window.fetch = function (u, o) { if (u === "/mode") modePosts++; return realModeFetch(u, o); };
 `
 
 // modeVisit serves a real ak.db whose mode control goes through
-// captain.Service.SetModeBrief with the session dash, and runs drive on the
-// Captain tab. before runs on the fixture first. The driver's "bump" step
+// captain.Service.SetModeBrief with the session dash, and runs drive on
+// Decisions. before runs on the fixture first. The driver's "bump" step
 // refreshes the snapshot and moves the generation, as Run would after a
 // write.
 func modeVisit(t *testing.T, before func(*modeRig), v visit) (*modeRig, map[string]any) {
@@ -37,6 +38,11 @@ func modeVisit(t *testing.T, before func(*modeRig), v visit) (*modeRig, map[stri
 	l := r.f.lane(r.f.s.DB, "l3", string(lane.Running), func(l *store.Lane) { l.Title = "Fix the upload test" })
 	r.f.moved("l3", "queued", "running", now-3600)
 	r.f.run(l, "busy", now-60)
+	// A question waiting on you, for Needs you, held while away.
+	r.f.lane(r.f.s.DB, "l1", string(lane.Parked), func(l *store.Lane) { l.ParkedReason = lane.ReasonDecision })
+	if err := store.InsertDecision(r.f.s.DB, &store.Decision{LaneID: "l1", Question: "Which API?", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 	if before != nil {
 		before(r)
 	}
@@ -48,7 +54,7 @@ func modeVisit(t *testing.T, before func(*modeRig), v visit) (*modeRig, map[stri
 	r.srv = srv
 	srv.refresh(t.Context(), true)
 	if v.path == "" {
-		v.path = "/captain"
+		v.path = "/"
 	}
 	v.drive = modeDriver + v.drive
 	v.steps = map[string]func(){"bump": func() {
@@ -64,7 +70,7 @@ func modeVisit(t *testing.T, before func(*modeRig), v visit) (*modeRig, map[stri
 	return r, res
 }
 
-// TestModeInBrowser runs the Captain tab's mode control in headless
+// TestModeInBrowser runs the page header's mode control in headless
 // Chrome, one subtest per behaviour below.
 func TestModeInBrowser(t *testing.T) {
 	chrome(t)
@@ -97,7 +103,7 @@ await step("bump");
 await sw;
 var box = document.getElementById("awaybox");
 done({ hidden: hidden, focused: focused, posts: modePosts, box: box ? box.querySelector("h2").textContent : "",
-  words: box ? box.querySelector(".mandate").textContent : "", held: document.getElementById("c-needs").textContent,
+  words: box ? box.querySelector(".mandate").textContent : "", held: needsHead(),
   pressed: seg("away").getAttribute("aria-pressed") });
 `})
 	p := r.presence()
@@ -291,7 +297,7 @@ await sw;
 var kept = briefText() !== "", box = !!document.getElementById("awaybox");
 document.querySelector("[data-gotit]").click();
 done({ tray: tray, focused: focused, hostile: hostile, kept: kept, box: box, gone: briefText() === "",
-  needs: document.getElementById("c-needs").textContent, scripts: document.querySelectorAll("#main script").length });
+  needs: needsHead(), scripts: document.querySelectorAll("#main script").length });
 `})
 	if p := r.presence(); p.Mode != store.Present {
 		t.Fatalf("presence: %+v", p)
@@ -393,7 +399,7 @@ var sw = swapped(); await step("bump"); await sw;`},
 			for _, th := range themes {
 				modeVisit(t, s.before, visit{width: w, height: heights[w],
 					flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
-					shot:  filepath.Join(dir, fmt.Sprintf("captain-%s-%d-%s.png", s.name, w, th.name)),
+					shot:  filepath.Join(dir, fmt.Sprintf("mode-%s-%d-%s.png", s.name, w, th.name)),
 					drive: "await document.fonts.ready;\n" + s.drive + "\nawait wait(500); done({ h: document.documentElement.scrollHeight });"})
 			}
 		}

@@ -176,25 +176,25 @@ func tagless(s string) string {
 }
 
 // longAskDriver opens the API split card and reports what shows of its
-// question: the ask, the fold's summary, whether the rest shows, the
-// findings rows, the numbered option list and the [rec] marks in the
-// options' radio labels, before and after a click on the fold.
+// question: the one-line ask, whether the whole question shows before
+// What's behind this opens, and once it does its section labels, findings
+// rows and code, and the [rec] marks in the options' radio labels.
 const longAskDriver = `
 var card = Array.from(document.querySelectorAll("article.card")).find(function (a) { return a.textContent.indexOf("API split") >= 0; });
 card.querySelector(":scope > details").open = true;
-var q = card.querySelector("blockquote.prose"), more = q.querySelector("details.more");
+var why = card.querySelector("details.why"), q = why.querySelector('blockquote[data-who="the worker\'s full question"]');
 function shown(sel) { return Array.from(q.querySelectorAll(sel)).filter(function (e) { return e.checkVisibility(); }).length; }
-var out = { ask: q.querySelector(":scope > p").textContent.slice(0, 30), summary: more.querySelector("summary").textContent,
+var out = { ask: card.querySelector("blockquote.ask").textContent.slice(0, 30),
   folded: { labels: shown("b.hd"), rows: shown(".ql li"), list: shown(".wopts"),
     recs: Array.from(card.querySelectorAll("form .pick .rec")).filter(function (e) { return e.checkVisibility(); }).length } };
-more.querySelector("summary").click();
+why.querySelector("summary").click();
 await wait(50);
 out.open = { labels: shown("b.hd"), rows: shown(".ql li"), code: shown("code") };
 done(out);
 `
 
-// The API split question opens on its ask, folds the rest behind a summary
-// that names its sections, and shows the sections once the fold opens.
+// The API split question leads with its first line, and its whole text,
+// laid out with its sections, sits in What's behind this.
 func TestLongQuestionInBrowser(t *testing.T) {
 	chrome(t)
 	srv, ln := demoServer(t, (*fixture).longAsk)
@@ -203,10 +203,9 @@ func TestLongQuestionInBrowser(t *testing.T) {
 		t.Errorf("console: %v", console)
 	}
 	want := map[string]any{
-		"ask":     "The API split plan is at ~/.ca",
-		"summary": "Read the rest: Summary · Build order · Findings to know · Overlaps",
-		"folded":  map[string]any{"labels": 0.0, "rows": 0.0, "list": 0.0, "recs": 7.0},
-		"open":    map[string]any{"labels": 4.0, "rows": 5.0, "code": 9.0},
+		"ask":    "The API split plan is at ~/.ca",
+		"folded": map[string]any{"labels": 0.0, "rows": 0.0, "list": 0.0, "recs": 7.0},
+		"open":   map[string]any{"labels": 4.0, "rows": 5.0, "code": 9.0},
 	}
 	for k, v := range want {
 		if got, _ := json.Marshal(res[k]); string(got) != string(must(json.Marshal(v))) {

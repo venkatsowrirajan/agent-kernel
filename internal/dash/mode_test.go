@@ -58,7 +58,7 @@ func (r *modeRig) captainPage() string {
 	if err := r.srv.live.err; err != nil {
 		r.t.Fatal(err)
 	}
-	return r.page("/captain")
+	return r.page("/")
 }
 
 func (r *modeRig) presence() store.Presence {
@@ -84,18 +84,23 @@ func TestModeAwayVerbatim(t *testing.T) {
 	if p.Mode != store.Away || p.Instructions != words || p.Session != "dash" || p.ExpectedReturn != back {
 		t.Fatalf("presence: %+v", p)
 	}
+	// A question waiting on you reads as held for you.
+	r.f.lane(r.f.s.DB, "l1", string(lane.Parked), func(l *store.Lane) { l.ParkedReason = lane.ReasonDecision })
+	if err := store.InsertDecision(r.f.s.DB, &store.Decision{LaneID: "l1", Question: "Which API?", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 	page := r.captainPage()
 	for _, want := range []string{
 		`<h2 id="aw-h">Away since ` + clock(now, now) + ` · back by ` + clock(now, now+3600) + `</h2>`,
 		`<blockquote class="mandate" data-who="your words">` + html.EscapeString(words) + `</blockquote>`,
-		`>Held for you</h2>`, `Handled under your words · 0`,
+		`>Held for you <span class="count">`, `Handled under your words · 0`,
 		`data-set="away" aria-pressed="true"`, `<span class="mode" data-mode="away" data-on="on">`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	if strings.Contains(page, ">Needs you</h2>") {
+	if strings.Contains(page, ">Needs you <span") {
 		t.Error("Needs you while away")
 	}
 
@@ -233,7 +238,7 @@ func TestModeBackBrief(t *testing.T) {
 		t.Fatalf("not back: %+v", p)
 	}
 	page := r.captainPage()
-	if strings.Contains(page, `id="awaybox"`) || !strings.Contains(page, ">Needs you</h2>") ||
+	if strings.Contains(page, `id="awaybox"`) || strings.Contains(page, "Held for you") ||
 		!strings.Contains(page, `data-set="present" aria-pressed="true"`) {
 		t.Errorf("page after coming back:\n%s", page)
 	}

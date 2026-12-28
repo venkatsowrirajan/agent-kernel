@@ -36,7 +36,7 @@ func newTaskRig(t *testing.T, guards bool) *actRig {
 func (r *actRig) captain() string {
 	r.t.Helper()
 	r.srv.refresh(r.t.Context(), true)
-	return r.page("/captain")
+	return r.page("/")
 }
 
 func readBody(t *testing.T, resp *http.Response) string {
@@ -69,8 +69,8 @@ func TestNewTaskSubmitsOnce(t *testing.T) {
 			t.Fatalf("no %s in:\n%s", want, page)
 		}
 	}
-	if strings.Index(page, `id="newtask"`) > strings.Index(page, `data-deck="needs"`) {
-		t.Error("the tile isn't before Needs you")
+	if i := strings.Index(page, `id="newtask"`); i < 0 || i > strings.Index(page, `<p class="hello">`) {
+		t.Error("New task isn't in the page header")
 	}
 	var loc string
 	for i := range 2 {

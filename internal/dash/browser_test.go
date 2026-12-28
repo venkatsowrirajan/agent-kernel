@@ -427,9 +427,9 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Admin a worker, an effect and a
-// notification of each kind, Decisions a long worker question, the
-// Captain tab a running lane, the same long question and two messages to
-// the captain, and Metrics a week of lane history.
+// notification of each kind, Decisions a running lane, a long worker
+// question and two messages to the captain, and Metrics a week of lane
+// history.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
@@ -437,8 +437,6 @@ func extra(page string) []func(*fixture) {
 	case "admin":
 		return []func(*fixture){(*fixture).admin}
 	case "decisions":
-		return []func(*fixture){(*fixture).longAsk}
-	case "captain":
 		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages}
 	case "metrics":
 		return []func(*fixture){(*fixture).metricsDemo}
@@ -492,7 +490,6 @@ out.fold = fold ? getComputedStyle(fold).minHeight : "";
 out.over = [over()];
 out.small = small();
 document.querySelectorAll("details").forEach(function (d) { d.open = true; });
-document.querySelectorAll("main.cap article.key[hidden]").forEach(function (c) { c.hidden = false; });
 var all = document.querySelector('button[data-all="open"]');
 if (all && !all.closest("[hidden]")) all.click();
 out.over.push(over());
@@ -547,8 +544,8 @@ func TestPagesInBrowser(t *testing.T) {
 					if f := res["faces"].(float64); res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3 {
 						t.Errorf("%v cards, and a folded face takes %v lines: %v", res["cards"], f, res["worst"])
 					}
-					// The Captain tab's What's behind this folds with a 44 px summary.
-					if tab.Page == "captain" && res["fold"] != "44px" {
+					// Decisions' What's behind this folds with a 44 px summary.
+					if tab.Page == "decisions" && res["fold"] != "44px" {
 						t.Errorf("What's behind this has min-height %v, want 44px", res["fold"])
 					}
 					if small := res["small"].([]any); w < 1280 && len(small) > 0 {
@@ -727,7 +724,7 @@ done({ faces: faces, aside: aside, cards: ids().length, opened: opened, closed: 
 			t.Errorf("a folded face takes %s lines (title+status)", f)
 		}
 	}
-	if res["aside"] != true || res["cards"] != float64(7) || res["opened"] != float64(7) || res["closed"] != float64(0) {
+	if res["aside"] != true || res["cards"] != float64(9) || res["opened"] != float64(9) || res["closed"] != float64(0) {
 		t.Errorf("Expand all and Collapse all: %v", res)
 	}
 	if res["both"] != true {
@@ -801,7 +798,8 @@ done({ a: fold(a).open, b: fold(b).open, open: ids().filter(function (id) { retu
 	}
 }
 
-// A refetch keeps every card the user opened open and every other folded.
+// A refetch keeps every card open that was, the first blocking one the
+// server opened and those the user opened, and every other folded.
 func decisionsRefetchKeepsOpen(t *testing.T) {
 	res := decisionsVisit(t, "/", 0, false, `
 var a = ids()[1], b = ids()[4];
@@ -809,7 +807,7 @@ fold(a).querySelector("summary").click();
 fold(b).querySelector("summary").click();
 var old = fold(a);
 var sw = swapped(); await step("bump"); await sw; await wait(100);
-done({ swapped: fold(a) !== old, open: ids().filter(function (id) { return fold(id).open; }).join(" "), want: a + " " + b,
+done({ swapped: fold(a) !== old, open: ids().filter(function (id) { return fold(id).open; }).join(" "), want: ids()[0] + " " + a + " " + b,
   aside: document.querySelector(".head .aside").checkVisibility() });
 `)
 	if res["swapped"] != true || res["open"] != res["want"] || res["aside"] != true {
@@ -835,18 +833,20 @@ var sw = swapped(); await step("bump"); await sw; await wait(100);
 done({ folds: more().length, swapped: more().indexOf(lone) < 0,
   open: more().filter(function (d) { return d.open; }).map(where).sort().join(" ") });
 `, func(s *Snapshot) {
-		// The demo's l2bfefd lane is a two-item stack, and l532ed4 a lone card.
-		// Each gets the long quote on one card, and l2bfefd's second item too,
-		// so a fold the user left shut has to stay shut.
+		// The demo's l2bfefd lane is a two-item stack, and l1b7c35's dead
+		// event a lone card. Each gets the long quote, l2bfefd on both its
+		// items, so a fold the user left shut has to stay shut. A card with
+		// the Captain-style form shows a one-line ask instead, so these are
+		// cards that keep the Decisions form.
 		seen := map[string]int{}
 		for i := range s.Decisions {
 			d := &s.Decisions[i]
-			if d.Lane == "l2bfefd" || d.Lane == "l532ed4" && seen[d.Lane] == 0 {
+			if d.Lane == "l2bfefd" || d.Lane == "l1b7c35" && d.Kind == supervisor.AttnDead {
 				d.Question = Text{Quote: long, Who: ByWorker}
 				seen[d.Lane]++
 			}
 		}
-		if seen["l2bfefd"] != 2 || seen["l532ed4"] != 1 {
+		if seen["l2bfefd"] != 2 || seen["l1b7c35"] != 1 {
 			t.Fatalf("the demo's cards moved: %v", seen)
 		}
 	})
@@ -871,16 +871,17 @@ done({ lone: lone, before: before, after: ids().filter(function (id) { return fo
 			return d.Group == GroupBlocking && d.Kind == supervisor.AttnDead
 		})
 	})
-	if fmt.Sprint(res) != "map[after:6 before:6 lone:1]" {
+	if fmt.Sprint(res) != "map[after:8 before:8 lone:1]" {
 		t.Errorf("open cards on a phone, at load, after Expand all and after a refetch: %v", res)
 	}
 }
 
 // With scripts off every card opens and closes as a native <details>, and
-// Expand all and Collapse all stay hidden.
+// no button is on: Expand all and Collapse all stay hidden, and the mode
+// control shows the mode with its buttons off.
 func decisionsScriptsOff(t *testing.T) {
 	res := decisionsVisit(t, "/", 0, true, `
-var buttons = Array.from(document.querySelectorAll("button")).filter(function (b) { return b.checkVisibility(); }).length;
+var buttons = Array.from(document.querySelectorAll("button")).filter(function (b) { return b.checkVisibility() && !b.disabled; }).length;
 var a = ids()[2];
 fold(a).querySelector("summary").click();
 var opened = fold(a).open && fold(a).querySelector(".body").checkVisibility();
@@ -933,19 +934,19 @@ await wait(500); done({ h: document.documentElement.scrollHeight });`})
 				drive: actShotDriver})
 		}
 	}
-	// The Captain tab's New task tile, opened with a task typed.
+	// The header's New task form, opened with a task typed.
 	for _, w := range []int{1280, 390} {
 		for _, th := range themes {
-			srv, ln := demoServer(t, extra("captain")...)
-			browse(t, srv, ln, visit{path: "/captain", width: w, height: heights[w],
+			srv, ln := demoServer(t, extra("decisions")...)
+			browse(t, srv, ln, visit{path: "/", width: w, height: heights[w],
 				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
-				shot:  filepath.Join(dir, fmt.Sprintf("captain-newtask-%d-%s.png", w, th.name)),
+				shot:  filepath.Join(dir, fmt.Sprintf("decisions-newtask-%d-%s.png", w, th.name)),
 				drive: newTaskShotDriver})
 		}
 	}
 }
 
-// newTaskShotDriver opens the New task tile and types a task once the
+// newTaskShotDriver opens the New task form and types a task once the
 // form is on.
 const newTaskShotDriver = `
 await document.fonts.ready;
@@ -958,12 +959,14 @@ done({ h: document.documentElement.scrollHeight });
 `
 
 // actShotDriver opens the worker question's card and the failed lane's,
-// and the failed lane's discard step, once the buttons are on.
+// with Tidy-up around it, and the failed lane's discard step, once the buttons are on.
 const actShotDriver = `
 await document.fonts.ready;
 function form(lane) { return document.querySelector('form.acts[data-lane="' + lane + '"]'); }
 await until(function () { return !form("l2d6e7f").querySelector("button").disabled; }, 5000);
-["l532ed4", "l2d6e7f"].forEach(function (l) { form(l).closest("details").open = true; });
+["l532ed4", "l2d6e7f"].forEach(function (l) {
+  for (var d = form(l).closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+});
 form("l2d6e7f").querySelector('button[data-ask="discard"]').click();
 await wait(500);
 done({ h: document.documentElement.scrollHeight });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,7 +29,7 @@ func (f *fixture) progress(id, note string, at int64) {
 	}
 }
 
-// A progress note from an earlier run neither shows on the Tell card nor
+// A progress note from an earlier run neither shows on the Running now card nor
 // makes a just-started run look quiet: after a retry the new run has said
 // nothing yet, and its own start is what the rule counts from.
 func TestTellIgnoresEarlierRunsNote(t *testing.T) {
@@ -48,10 +49,10 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	cv := snap.Captain(true)
-	if len(cv.Tell) != 1 {
-		t.Fatalf("%d Tell cards, want l1's", len(cv.Tell))
+	if len(cv.Running) != 1 {
+		t.Fatalf("%d Running now cards, want l1's", len(cv.Running))
 	}
-	c := cv.Tell[0]
+	c := cv.Running[0]
 	if suggested := slices.ContainsFunc(c.Choices, func(ch Choice) bool { return ch.By != "" }); c.Last != nil || suggested {
 		t.Errorf("after a retry: last note %+v, suggested %v; want no note and nothing suggested", c.Last, suggested)
 	}
@@ -60,12 +61,12 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 	if snap, err = Collect(context.Background(), f.reader(), now, stale); err != nil {
 		t.Fatal(err)
 	}
-	if c := snap.Captain(true).Tell[0]; c.Last == nil || c.Last.Note != "the new run's note" {
+	if c := snap.Captain(true).Running[0]; c.Last == nil || c.Last.Note != "the new run's note" {
 		t.Errorf("the current run's note: %+v", c.Last)
 	}
 }
 
-// captain adds what the Captain tab shows beyond the demo: a running lane
+// captain adds what Decisions' Running now and Sent from here show beyond the demo: a running lane
 // whose last progress note is hostile, and a steer from the page that the
 // supervisor refused with a hostile reason.
 func (f *fixture) captain() {
@@ -90,7 +91,7 @@ func (f *fixture) captain() {
 		"rejected: lane l7a11c0 moved since you looked "+hostile, now-20, id)
 }
 
-// captainRig serves the Captain tab over the demo store with captain's lanes.
+// captainRig serves Decisions over the demo store with captain's lanes.
 func captainRig(t *testing.T) (*rig, *fixture) {
 	t.Helper()
 	f := newFixture(t)
@@ -112,7 +113,7 @@ var (
 	// workerOpts is a form's worker options: their text, escaped, as radio
 	// labels under a legend that says whose words they are.
 	workerOpts = regexp.MustCompile(`(?s)<fieldset class="[^"]+"><legend>The worker's options</legend>.*?</fieldset>`)
-	keyCard    = regexp.MustCompile(`(?s)<article class="key[^"]*" id="([^"]+)".*?</article>`)
+	keyCard    = regexp.MustCompile(`(?s)<article class="card[^"]*" id="([^"]+)".*?</article>`)
 )
 
 // Worker text in a question, a progress note and a refused steer renders
@@ -121,7 +122,7 @@ var (
 // kernel line, another choice or an attribute.
 func TestCaptainQuotesWorkerText(t *testing.T) {
 	r, _ := captainRig(t)
-	page := r.page("/captain")
+	page := r.page("/")
 	main := page[strings.Index(page, `<main`):strings.Index(page, `</main>`)]
 	if strings.Contains(main, "<script>") || strings.Contains(main, "\x1b") {
 		t.Fatal("raw hostile text on the page")
@@ -138,9 +139,9 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 		i := strings.Index(rest, esc)
 		t.Errorf("hostile text outside a quote: %s", rest[max(0, i-300):i+len(esc)])
 	}
-	// A worker's question is laid out as prose, as on Decisions.
-	if !strings.Contains(main, `<blockquote class="untrusted prose ask" data-who="Worker on `) {
-		t.Error("the worker's question isn't rendered through the prose template")
+	// A worker's question leads with its first line, labelled as the worker's.
+	if !strings.Contains(main, `<blockquote class="untrusted ask" data-who="The worker asks">Upstream changed the policy. `+esc) {
+		t.Error("the worker's question doesn't lead with its first line under The worker asks")
 	}
 	// The choices are the options' own words, and the numbered list in the
 	// quote is only for a page with scripts off, where the form stays hidden.
@@ -149,7 +150,7 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 	}) {
 		t.Error("the question's choices aren't its options' escaped text under the worker's legend")
 	}
-	if strings.Contains(main, "Option 2") || !strings.Contains(main, `<ol class="wopts nojs">`) {
+	if strings.Contains(main, "Option 2") || !strings.Contains(main, `<blockquote class="untrusted prose nojs" data-who="The worker's options"><ol class="wopts">`) {
 		t.Error("the choices still number the options, or the numbered list shows with scripts on")
 	}
 }
@@ -202,24 +203,32 @@ func TestTellSuggestedNote(t *testing.T) {
 	}
 }
 
-// Each card has exactly one primary button. A recommended choice is
-// labelled but nothing starts checked, not even a kernel or judge pick as
-// on Decisions (act.go's Picks), so one tap can't send an answer or a note
-// you didn't pick.
+// A card with the Captain-style form has exactly one primary button. A
+// recommended choice is labelled but nothing starts checked, not even a
+// kernel or judge pick (act.go's Picks), so one tap can't send an answer
+// or a note you didn't pick.
 func TestCaptainCardsOnePrimary(t *testing.T) {
 	r, _ := captainRig(t)
-	page := r.page("/captain")
+	page := r.page("/")
 	cards := keyCard.FindAllStringSubmatch(page, -1)
-	if len(cards) < 5 {
+	if len(cards) < 8 {
 		t.Fatalf("%d cards, want the demo's", len(cards))
 	}
+	choices := 0
 	for _, c := range cards {
-		if n := strings.Count(c[0], `class="btn primary`); n != 1 {
+		if !strings.Contains(c[0], `<fieldset class="choices">`) {
+			continue
+		}
+		choices++
+		if n := strings.Count(c[0], `class="btn primary big"`); n != strings.Count(c[0], `<fieldset class="choices">`) {
 			t.Errorf("%s: %d primary buttons", c[1], n)
 		}
 		if strings.Contains(c[0], " checked") {
 			t.Errorf("%s: a choice starts checked", c[1])
 		}
+	}
+	if choices < 4 {
+		t.Errorf("%d cards with the Captain-style form, want the questions' and the live lanes'", choices)
 	}
 	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" disabled><span>Keep your ruling: exact submitter equality</span><em>worker&#39;s pick</em>`) {
 		t.Error("the worker's pick isn't labelled")
@@ -229,12 +238,12 @@ func TestCaptainCardsOnePrimary(t *testing.T) {
 	}
 }
 
-// The tab offers exactly the buttons lane.Table allows: a Tell card sends a
-// note plus each of buttons' commands but discard, and a Needs card sends
-// none buttons doesn't list. Dead events and discard stay on Decisions.
+// The page offers exactly the buttons lane.Table allows: a Running now
+// card sends a note plus each of buttons' commands but discard, and any
+// other card sends none buttons doesn't list.
 func TestCaptainButtonsFollowLaneTable(t *testing.T) {
 	r, f := captainRig(t)
-	page := r.page("/captain")
+	page := r.page("/")
 	snap, err := Collect(context.Background(), f.reader(), now, stale)
 	if err != nil {
 		t.Fatal(err)
@@ -248,16 +257,13 @@ func TestCaptainButtonsFollowLaneTable(t *testing.T) {
 	tells := 0
 	for _, c := range keyCard.FindAllStringSubmatch(page, -1) {
 		lm := laneOf.FindStringSubmatch(c[0])
-		if lm == nil {
-			continue // a PR to open
+		if lm == nil || strings.HasPrefix(c[1], "dead:") || strings.HasPrefix(c[1], "lane:") {
+			continue // a PR to open, or a dead event's redrive
 		}
 		allowed := buttons(lanes[lm[1]])
 		var got []string
 		for _, k := range kinds.FindAllStringSubmatch(c[0], -1) {
 			got = append(got, k[1])
-		}
-		if slices.Contains(got, ActDiscard) || slices.Contains(got, ActRedrive) || strings.HasPrefix(c[1], "dead:") {
-			t.Errorf("%s offers discard or redrive: %v", c[1], got)
 		}
 		if strings.HasPrefix(c[1], "tell:") {
 			tells++
@@ -274,42 +280,56 @@ func TestCaptainButtonsFollowLaneTable(t *testing.T) {
 		}
 	}
 	if tells != 3 {
-		t.Errorf("%d Tell cards, want the running, verifying and following lanes", tells)
+		t.Errorf("%d Running now cards, want the running, verifying and following lanes", tells)
 	}
 	// The running lane comes first, then verifying, then following.
 	if a, b, c := strings.Index(page, `id="tell:l7a11c0"`), strings.Index(page, `id="tell:l1b7c35"`),
 		strings.Index(page, `id="tell:l2bfefd"`); a >= b || b >= c {
-		t.Errorf("Tell order: running %d, verifying %d, following %d", a, b, c)
+		t.Errorf("Running now order: running %d, verifying %d, following %d", a, b, c)
 	}
 }
 
-// Needs you takes the Decision model's order, blocking first and longest
-// waiting inside each group.
+// The page's sections come in the plan's order: Needs you, Ready for
+// you, Running now, Tidy-up and Sent from here. Needs you takes the
+// Decision model's order, and only its first card starts open.
 func TestCaptainNeedsOrder(t *testing.T) {
 	r, _ := captainRig(t)
-	page := r.page("/captain")
-	needs := page[strings.Index(page, `data-deck="needs"`):strings.Index(page, `data-deck="tell"`)]
+	page := r.page("/")
+	var at []int
+	for _, id := range []string{`id="g-blocking"`, `id="g-ready"`, `id="g-running"`, `id="g-housekeeping"`, `id="g-sent"`} {
+		at = append(at, strings.Index(page, id))
+	}
+	if !slices.IsSorted(at) || at[0] < 0 {
+		t.Errorf("section order: %v", at)
+	}
+	needs := page[strings.Index(page, `aria-labelledby="g-blocking"`):strings.Index(page, `aria-labelledby="g-ready"`)]
 	var got []string
 	for _, c := range keyCard.FindAllStringSubmatch(needs, -1) {
 		got = append(got, c[1])
 	}
-	want := []string{"question:1", "review:l2bfefd:4", "merge_ready:1", "failed:l2d6e7f:5"}
+	want := []string{"question:1", "dead:1:99960"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Needs you: %v, want %v", got, want)
 	}
-	if !strings.Contains(needs, `<a href="/">4 more on Decisions</a>`) {
-		t.Error("the cards left to Decisions aren't counted")
+	if n := strings.Count(page, "<details open>"); n != 1 || !strings.HasPrefix(keyCard.FindString(needs)[strings.Index(keyCard.FindString(needs), ">")+1:], "\n<details open>") {
+		t.Errorf("%d cards start open, want only Needs you's first", n)
+	}
+	for _, fold := range []string{`<details class="fold blue" id="fold-running">`, `<details class="fold" id="fold-housekeeping">`,
+		`<details class="fold recent" id="recent">`} {
+		if !strings.Contains(page, fold) {
+			t.Errorf("%s isn't a folded section", fold)
+		}
 	}
 }
 
-// Recent from here lists the page's own events, newest first, with the
+// Sent from here lists the page's own events, newest first, with the
 // status and the kernel's reason for a refusal. The status line says when
 // no captain is connected, and when one was last seen.
 func TestCaptainRecentAndStatus(t *testing.T) {
 	r, f := captainRig(t)
-	page := r.page("/captain")
+	page := r.page("/")
 	for _, want := range []string{
-		`<summary class="eyebrow">Recent from here · 1</summary>`,
+		`Sent from here <span class="count calm">1</span>`,
 		`<li class="refused"><div class="line"><span class="t">Sent a note to l7a11c0</span><span class="m">refused · `,
 		`<p class="lead">Not done. The supervisor refused event `,
 		`<span class="dot off"></span>No captain connected</p>`,
@@ -327,17 +347,17 @@ func TestCaptainRecentAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.srv.live.snap = snap
-	if page := r.page("/captain"); !strings.Contains(page,
+	if page := r.page("/"); !strings.Contains(page,
 		`No captain connected · last seen <span class="age" data-at="99820">3m</span> ago`) {
 		t.Error("the status line doesn't say when the captain was last seen")
 	}
 }
 
-// Before the first read the tab says so and renders no queue.
+// Before the first read the page says so and renders no section.
 func TestCaptainBeforeFirstRead(t *testing.T) {
 	r := newRig(t)
-	page := r.page("/captain")
-	if !strings.Contains(page, "Reading ak.db.") || strings.Contains(page, `class="queue"`) {
+	page := r.page("/")
+	if !strings.Contains(page, "Reading ak.db.") || strings.Contains(page, `class="fold`) || strings.Contains(page, `id="g-`) {
 		t.Errorf("before the first read:\n%s", page)
 	}
 }
@@ -358,9 +378,26 @@ func TestNeedsCardPickNames(t *testing.T) {
 	}
 }
 
-// With more than one workspace each card names its lane's, and a Tell
-// card's version carries the lane's newest note from here, so a card comes
-// back once its note is sent.
+// A merge card keeps the Decisions body even on a followed lane, whose
+// note box would otherwise make it a Captain-style card: Send note and
+// Later would take the place of the merge rule's facts.
+func TestMergeCardKeepsDecisionsBody(t *testing.T) {
+	for _, s := range []lane.State{lane.Done, lane.Following} {
+		v := view("m", s, nil)
+		d := build(t, supervisor.AttentionItem{Key: "merge_ready:1", Kind: supervisor.AttnMergeReady, Lane: v,
+			Judge: &supervisor.JudgeItem{Lead: "green"}})["merge_ready:1"]
+		c := Card{Decision: d, L: v}
+		if s == lane.Following && c.Form() == nil {
+			t.Fatalf("%s: no form, so the test proves nothing", s)
+		}
+		if cc := c.Cap(); cc != nil {
+			t.Errorf("%s: merge card renders Captain-style: %+v", s, cc)
+		}
+	}
+}
+
+// With more than one workspace each card names its lane's, Running now
+// cards too, and every Decisions card carries the version Later keys on.
 func TestCaptainWorkspaceAndVersion(t *testing.T) {
 	r, f := captainRig(t)
 	f.workspaces()
@@ -369,17 +406,18 @@ func TestCaptainWorkspaceAndVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.srv.live.snap = snap
-	page := r.page("/captain")
-	cards := keyCard.FindAllStringSubmatch(page, -1)
-	for _, c := range cards {
-		if !strings.Contains(c[0], `<p class="kind"><span class="ws">`) {
+	page := r.page("/")
+	for _, c := range keyCard.FindAllStringSubmatch(page, -1) {
+		if strings.HasPrefix(c[1], "memory:") {
+			continue // a memory note has no lane
+		}
+		if !strings.Contains(c[0], `<span class="s"><span class="ws">`) {
 			t.Errorf("%s: no workspace chip", c[1])
 		}
 	}
-	if !strings.Contains(page, `id="tell:l7a11c0" data-key="tell:l7a11c0" data-version="`) ||
-		!regexp.MustCompile(`data-key="tell:l7a11c0" data-version="\d+\.\d+"`).MatchString(page) ||
+	if !strings.Contains(page, `<article class="card red" id="question:1" data-version="1" `) ||
 		!strings.Contains(page, `<span class="ws">oss</span><span class="chip-s">Running</span>`) {
-		t.Error("the Tell card's version lacks its note, or its chip its workspace")
+		t.Error("a card lacks its version, or a Running now chip its workspace")
 	}
 }
 
@@ -396,8 +434,8 @@ func TestCaptainBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.srv.live.snap = snap
-	page := r.page("/captain")
-	if strings.Contains(page, ">Details<") || strings.Contains(page, `class="why" open`) || strings.Contains(page, "Read the rest") {
+	page := r.page("/")
+	if q := keyCard.FindString(page); strings.Contains(page, ">Details<") || strings.Contains(page, `class="why" open`) || strings.Contains(q, "Read the rest") {
 		t.Error("a card still has Details, starts its fold open, or folds its question inline")
 	}
 	behind := regexp.MustCompile(`(?s)<details class="why" id="why:([^"]+)"><summary>What's behind this</summary>(.*?)</details>`)
@@ -417,9 +455,8 @@ func TestCaptainBehind(t *testing.T) {
 			t.Errorf("question:1's fold lacks %q:\n%s", want, q)
 		}
 	}
-	ask := regexp.MustCompile(`(?s)<blockquote class="untrusted prose ask".*?</blockquote>`).FindString(page)
-	if !strings.Contains(ask, "<p>Which ownership rule should the rebase follow?</p><ol") {
-		t.Errorf("the card's question isn't its first block:\n%s", ask)
+	if !strings.Contains(page, `<blockquote class="untrusted ask" data-who="The worker asks">Which ownership rule should the rebase follow?</blockquote>`) {
+		t.Error("the card doesn't lead with the question's first line")
 	}
 	if got := folds["merge_ready:1"]; !strings.Contains(got, " · CI is green on 3f9c1e2 · ") {
 		t.Errorf("the merge card's PR row lacks CI:\n%s", got)
@@ -428,5 +465,18 @@ func TestCaptainBehind(t *testing.T) {
 	if got := folds["tell:l7a11c0"]; got != `<dl class="kv"><dt>Lane</dt><dd><a href="/lanes#l7a11c0" class="id">l7a11c0</a> · yolo · claude · running</dd>
 </dl>` {
 		t.Errorf("a running lane's fold:\n%s", got)
+	}
+}
+
+// The Captain tab merged into Decisions: /captain sends old links and
+// bookmarks to /, its query kept, and the header no longer has the tab.
+func TestCaptainRedirects(t *testing.T) {
+	r := newRig(t)
+	w := r.do(req{method: "GET", path: "/captain?workspace=mai"})
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/?workspace=mai" {
+		t.Errorf("GET /captain: %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	if tabAt("/captain") != nil {
+		t.Error("/captain still serves a tab")
 	}
 }

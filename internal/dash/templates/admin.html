@@ -6,7 +6,7 @@
 <span class="t">{{.Head}}</span>
 <span class="s"><span class="chip-s">{{.Chip}}</span>{{template "line" .Status}}</span></summary>{{end}}
 {{define "more"}}<link rel="stylesheet" href="/static/admin.css">{{end}}
-{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="adm">
 <div class="head"><h1>Admin</h1><p class="hello">What runs under the hood: the supervisor, workers, failures and outbox.</p></div>
@@ -97,5 +97,5 @@
 </section>
 {{end}}
 </main>
-{{template "foot"}}
+{{template "footer"}}
 </body></html>{{end}}

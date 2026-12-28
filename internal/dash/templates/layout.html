@@ -60,10 +60,6 @@
 <p>Serves only this machine. Don't run it on a shared host.</p>
 </footer>{{end}}
 
-{{/* foot is a tab's footer and the captain rail, a link to the Captain tab. */}}
-{{define "foot"}}{{template "footer"}}
-<a class="captain" href="/captain"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span><span>Captain</span></a>{{end}}
-
 {{/* activity is the switch between the Activity tab's two views. Each
 keeps the workspace filter. */}}
 {{define "activity"}}<nav class="sub" aria-label="Activity views">

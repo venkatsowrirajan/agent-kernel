@@ -22,7 +22,6 @@ var tabs = []Tab{
 	{"Memory", "/memory", "memory"},
 	{"Activity", "/lanes", "lanes"},
 	{"Admin", "/admin", "admin"},
-	{"Captain", "/captain", "captain"},
 }
 
 // activity are the views behind the Activity tab's switch.
@@ -88,11 +87,12 @@ type View struct {
 	// Workspace is the workspace filter on, from ?workspace=, "" for every
 	// workspace. Snap is then that workspace's view of the snapshot.
 	Workspace string
-	// SetMode is whether the Captain tab can set the mode.
+	// SetMode is whether the page header's mode control can set the mode.
 	SetMode bool
 }
 
-// Captain is the Captain tab's queues, nil before the first read.
+// Captain is what Decisions shows beside the cards: Running now, Sent
+// from here and the New task repos. Nil before the first read.
 func (v View) Captain() *CaptainView {
 	if v.Snap == nil {
 		return nil
