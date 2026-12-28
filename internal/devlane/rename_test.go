@@ -56,11 +56,10 @@ func TestOriginRename(t *testing.T) {
 
 func TestOriginRenamePreservesRemoteGuards(t *testing.T) {
 	for _, tt := range []struct {
-		name, fetch, push, handoff string
+		name, fetch, push string
 	}{
-		{"different push", "https://github.com/new/r.git", "https://github.com/other/r.git", ""},
-		{"non github fetch", "/tmp/local-origin.git", "https://github.com/new/r.git", ""},
-		{"changed handoff", "https://github.com/new/r.git", "https://github.com/new/r.git", "/tmp/other.git"},
+		{"different push", "https://github.com/new/r.git", "https://github.com/other/r.git"},
+		{"non github fetch", "/tmp/local-origin.git", "https://github.com/new/r.git"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -70,10 +69,6 @@ func TestOriginRenamePreservesRemoteGuards(t *testing.T) {
 			l := &store.Lane{Repo: f.repo, OriginURL: old, PushURL: old}
 			if tt.name == "non github fetch" {
 				l.OriginURL = tt.fetch
-			}
-			if tt.handoff != "" {
-				must(t, f.repo, "remote", "add", NoMistakesRemote, tt.handoff)
-				l.HandoffURL = "/tmp/pinned.git"
 			}
 			gh, _ := fakeGH(t, map[string]string{"repos/old/r": "42", "repos/new/r": "42", "repos/other/r": "43"})
 			if _, _, _, ok := gh.OriginRename(t.Context(), l); ok {

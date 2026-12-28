@@ -63,3 +63,13 @@ func TestCatchUpClosedUnmerged(t *testing.T) {
 		t.Errorf("refused: %q", r)
 	}
 }
+
+// A lane an older ak delivered by a mode this one lacks isn't told it has a
+// PR.
+func TestNextStepRemovedDelivery(t *testing.T) {
+	v := supervisor.LaneView{Lane: store.Lane{ID: "l1", State: "done", Delivery: "no-mistakes", Branch: "ak/l1"}}
+	got := (&Service{}).nextStep(v, true)
+	if !strings.Contains(got, "no longer has") || !strings.Contains(got, "ak/l1 is on origin") || strings.Contains(got, "PR") {
+		t.Fatalf("got %q", got)
+	}
+}

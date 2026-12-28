@@ -46,7 +46,7 @@ type RepoTask struct {
 	Base         string              `json:"base,omitempty" jsonschema:"base branch; default is the registered repo's base, else origin's default branch"`
 	Workspace    string              `json:"workspace,omitempty" jsonschema:"the workspace the lane goes in (list_workspaces), or default. Default: the one the repo is homed in, else the one this session serves (whoami), else default"`
 	// Delivery is checked by Service.Submit, which refuses anything else.
-	Delivery              string   `json:"delivery,omitempty" jsonschema:"dev lanes only; how the finished branch is delivered: pr (default) pushes it and opens a PR; push pushes it with no PR; local pushes nothing and leaves the branch in the repo for the user to merge; no-mistakes pushes it to the repo's no-mistakes gate, whose pipeline reviews, tests, pushes and opens the PR (the repo must be set up with no-mistakes init); a registered repo may allow only one, and then it's the default"`
+	Delivery              string   `json:"delivery,omitempty" jsonschema:"dev lanes only; how the finished branch is delivered: pr (default) pushes it and opens a PR; push pushes it with no PR; local pushes nothing and leaves the branch in the repo for the user to merge; a registered repo may allow only one, and then it's the default"`
 	Checks                []string `json:"checks,omitempty" jsonschema:"dev lanes only; shell commands that must pass in the lane's worktree before delivery, in order (such as \"make test\"); default: the repo's saved checks, else detected ones"`
 	SkipChecks            bool     `json:"skip_checks,omitempty" jsonschema:"dev lanes only; run no checks before delivery for this lane"`
 	Review                string   `json:"review,omitempty" jsonschema:"dev lanes only; on to have a fresh worker review the change before delivery, off for no review; default: the repo's setting (repo_checks), else off"`
@@ -103,7 +103,7 @@ type RepoAddArg struct {
 	Path            string  `json:"path,omitempty" jsonschema:"the user's own local checkout (with an origin remote) to register; give this or origin"`
 	Origin          string  `json:"origin,omitempty" jsonschema:"a git URL the kernel clones into its home and manages; give this or path"`
 	Name            string  `json:"name,omitempty" jsonschema:"short name submit_task can use instead of a path: letters, digits, '.', '_' and '-'; default: the checkout's directory or the URL's last part"`
-	Delivery        string  `json:"delivery,omitempty" jsonschema:"pr, push, local or no-mistakes: the only delivery this repo's dev lanes may use, and their default; any to stop enforcing one"`
+	Delivery        string  `json:"delivery,omitempty" jsonschema:"pr, push or local: the only delivery this repo's dev lanes may use, and their default; any to stop enforcing one"`
 	Base            string  `json:"base,omitempty" jsonschema:"default base branch for this repo's lanes; default: origin's default branch"`
 	Account         string  `json:"account,omitempty" jsonschema:"a gh login (gh auth login) the kernel pushes, opens and follows PRs as for this repo, for a repo gh's active account can't reach; none to go back to the active account"`
 	Workspace       string  `json:"workspace,omitempty" jsonschema:"the workspace to home the repo in (list_workspaces), or default. Default: the one it's in, else the one whose dirs hold its path. An origin clone into a named workspace goes under the workspace's first dir"`

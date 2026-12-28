@@ -496,10 +496,6 @@ func TestChecksRefusedByOldSupervisor(t *testing.T) {
 		!strings.Contains(err.Error(), "not sent") {
 		t.Fatalf("send: %v", err)
 	}
-	if _, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "x", Repo: e.repo, Delivery: devlane.DeliverNoMistakes}); err == nil ||
-		!strings.Contains(err.Error(), "no no-mistakes delivery") {
-		t.Fatalf("submit no-mistakes: %v", err)
-	}
 	if why := OldVerifyLeader(e.cfg.Home); !strings.Contains(why, "older ak") {
 		t.Fatalf("old leader: %q", why)
 	}

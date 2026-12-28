@@ -921,62 +921,52 @@ func TestDeliverModes(t *testing.T) {
 	}
 }
 
-// no-mistakes: the branch goes to the gate remote once, never to origin, and
-// only while the command and the remote are both there. The gate here is a
-// plain bare repo, so nothing runs a pipeline.
-func TestDeliverNoMistakes(t *testing.T) {
+// A lane saved by an older ak with a delivery this one lacks isn't pushed to
+// origin or given a PR instead.
+func TestDeliverRemovedMode(t *testing.T) {
 	f := newFixture(t)
 	s := openStore(t)
 	forge := &fakeForge{origin: f.origin, prs: map[string]*PR{}}
-	t.Cleanup(func() { lookPath = exec.LookPath })
-	lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	wt := f.worktree(t, "n")
 	l := f.newLane(t, s, "n", wt)
-	l.Delivery, l.Repo = DeliverNoMistakes, f.repo
-	head := commit(t, wt, "n.txt", "n")
-
-	if why := NoMistakesReady(f.repo); why != "the no-mistakes command is not on PATH" {
-		t.Fatalf("no command: %q", why)
+	l.Delivery = removedDelivery
+	commit(t, wt, "n.txt", "n")
+	_, err := Deliver(t.Context(), s, 1, l, forge, "")
+	if err == nil || !strings.Contains(err.Error(), "pr, push or local") || !strings.Contains(err.Error(), "ak/n") {
+		t.Fatalf("deliver: %v", err)
 	}
-	lookPath = func(f string) (string, error) { return "/bin/" + f, nil }
-	if why := NoMistakesReady(f.repo); !strings.Contains(why, "no-mistakes init") {
-		t.Fatalf("no remote: %q", why)
+	if out := must(t, f.origin, "branch", "--list", "ak/n"); out != "" || forge.creates != 0 {
+		t.Fatalf("delivered anyway: branch %q, creates %d", out, forge.creates)
 	}
-	if _, err := Deliver(t.Context(), s, 1, l, forge, ""); err == nil || !strings.Contains(err.Error(), "cannot hand off to no-mistakes") {
-		t.Fatalf("deliver with no gate: %v", err)
-	}
-	gate := filepath.Join(f.tmp, "gate.git")
-	must(t, f.tmp, "init", "--bare", "-b", "main", gate)
-	must(t, f.repo, "remote", "add", NoMistakesRemote, gate)
-	if why := NoMistakesReady(f.repo); why != "" {
-		t.Fatalf("ready: %q", why)
-	}
-	for i := 0; i < 2; i++ {
-		d, err := Deliver(t.Context(), s, int64(i), l, forge, "")
-		if err != nil || d.Reject.Feedback != "" || d.PRURL != "" || d.Head != head || d.Where != "branch ak/n, handed to no-mistakes" {
-			t.Fatalf("deliver %d: %+v %v", i, d, err)
-		}
-	}
-	if must(t, gate, "rev-parse", "refs/heads/ak/n") != head || forge.creates != 0 {
-		t.Fatalf("gate: creates=%d", forge.creates)
-	}
-	if out := must(t, f.origin, "branch", "--list", "ak/n"); out != "" {
-		t.Fatalf("pushed to origin: %q", out)
-	}
-	effs, _ := store.LaneEffects(s.DB, "n")
-	if len(effs) != 1 || effs[0].Kind != "handoff" || effs[0].Status != "done" {
+	if effs, _ := store.LaneEffects(s.DB, "n"); len(effs) != 0 {
 		t.Fatalf("effects %+v", effs)
 	}
 }
 
+// Ready names the branch of a lane an older ak delivered by a mode this one
+// lacks, which has no PR to point at.
+func TestReadyRemovedMode(t *testing.T) {
+	l := &store.Lane{Branch: "ak/n", Delivery: removedDelivery}
+	if got := Ready(l); !strings.Contains(got, "ak/n") || !strings.Contains(got, removedDelivery+" delivery was removed") {
+		t.Fatalf("Ready = %q", got)
+	}
+	l.Delivery, l.PRURL = DeliverPR, "https://example.invalid/pull/1"
+	if got := Ready(l); got != l.PRURL {
+		t.Fatalf("pr lane: Ready = %q", got)
+	}
+	if got := Ready(&store.Lane{Delivery: DeliverNone}); got != "" {
+		t.Fatalf("report lane: Ready = %q", got)
+	}
+}
+
 func TestParseDelivery(t *testing.T) {
-	for in, want := range map[string]string{"": "pr", "pr": "pr", "push": "push", "local": "local", "no-mistakes": "no-mistakes"} {
+	for in, want := range map[string]string{"": "pr", "pr": "pr", "push": "push", "local": "local"} {
 		if got, err := ParseDelivery(in); err != nil || got != want {
 			t.Errorf("ParseDelivery(%q) = %q, %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"merge", DeliverNone} {
-		if _, err := ParseDelivery(in); err == nil || !strings.Contains(err.Error(), "use pr, push, local or no-mistakes") {
+	for _, in := range []string{"merge", DeliverNone, removedDelivery} {
+		if _, err := ParseDelivery(in); err == nil || !strings.Contains(err.Error(), "use pr, push or local") {
 			t.Errorf("ParseDelivery(%q): %v", in, err)
 		}
 	}
@@ -1131,7 +1121,7 @@ func TestBriefVoiceRule(t *testing.T) {
 	}
 	cases := map[string]briefCase{
 		"dev pr": {l: lane("dev", DeliverPR, "")}, "dev push": {l: lane("dev", DeliverPush, "")},
-		"dev local": {l: lane("dev", DeliverLocal, "")}, "dev no-mistakes": {l: lane("dev", DeliverNoMistakes, "")},
+		"dev local":    {l: lane("dev", DeliverLocal, "")},
 		"follow round": {l: lane("dev", DeliverPR, RoundReview)}, "follow steer": {l: lane("dev", DeliverPR, RoundSteer)},
 		"report": {l: lane("report", "none", "")}, "review": {l: lane("review", "", "")},
 		"feedback": {l: with(lane("dev", DeliverPR, ""), func(l *store.Lane) { l.Feedback = "PR description check failed" })},
@@ -1952,8 +1942,7 @@ func TestFetchSkipsAutoMaintenance(t *testing.T) {
 }
 
 // The kernel runs no hooks, so its push uploads the LFS objects that
-// git-lfs's pre-push hook would have, to a URL or a plain path (a no-mistakes
-// gate).
+// git-lfs's pre-push hook would have, to a URL or a plain path.
 func TestPushUploadsLFS(t *testing.T) {
 	if _, err := exec.LookPath("git-lfs"); err != nil {
 		t.Skip("git-lfs not installed")

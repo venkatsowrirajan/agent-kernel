@@ -77,7 +77,7 @@ A repo that turns `require_stages` on gets D3's skills plus the fix round's entr
 
 **What evidence counts.** The gate asks whether each required skill ran in this attempt. Order isn't gated, only recorded. An attempt is the runs since the lane's start, its last delivered head, a review bounce, or the start of a follow, steer or findings round. The round boundary matters because a round that ends `no_change` delivers no head, and the next round on that head mustn't reuse its evidence. A retry after a failed check, a relaunch or a resume stays in the same attempt, so a lint-only retry that skips validate isn't refused.
 
-**Where review runs.** With `pr_review` off, `review` on runs the pack's `review` before each push or hand-off, for every delivery. With `pr_review` on, a `pr` lane gets the PR loop, and whether it also gets pre-delivery review is [P1](#pending-decisions) (moot on agent-kernel, D15). A `no-mistakes` lane is treated like `push`, since the kernel never sees its PR.
+**Where review runs.** With `pr_review` off, `review` on runs the pack's `review` before each push, for every delivery. With `pr_review` on, a `pr` lane gets the PR loop, and whether it also gets pre-delivery review is [P1](#pending-decisions) (moot on agent-kernel, D15).
 
 **Harnesses.** Claude Code records evidence from `PostToolUse` with `tool_name: "Skill"`, which shows the skill was invoked, not that the stage finished. Copilot's `postToolUse` payload shape isn't known yet (K4), so Copilot runs record `unsupported`, are never refused and get no merge recommendation until K5.
 

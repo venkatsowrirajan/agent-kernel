@@ -59,7 +59,7 @@ Captain:
   upgrade [-n] [-force]     fast-forward the plugin's source, back up ak.db, rebuild,
                             restart the supervisor in place and the dash; -n only
                             reports what would change, schema migration included
-  submit -repo DIR [-base B] [-deliver pr|push|local|no-mistakes] [-check CMD]...
+  submit -repo DIR [-base B] [-deliver pr|push|local] [-check CMD]...
          [-harness H] [-model ID] [-effort LEVEL]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
          [-no-checks] [-review|-no-review] [-follow on|off] [-workspace W] TASK...
@@ -804,7 +804,7 @@ func submit(args []string) error {
 	base := fs.String("base", "", "base branch (default: origin's default)")
 	title := fs.String("title", "", "lane title (default: first line of the task)")
 	kind := fs.String("kind", "dev", "dev: change the code and deliver it; report: investigate or answer, ending with findings and no commit")
-	deliver := fs.String("deliver", "", "dev lanes: pr (default): push and open a PR; push: push, no PR; local: push nothing, leave the branch to merge; no-mistakes: push to the repo's no-mistakes gate, whose pipeline reviews, tests, pushes and opens the PR")
+	deliver := fs.String("deliver", "", "dev lanes: pr (default): push and open a PR; push: push, no PR; local: push nothing, leave the branch to merge")
 	file := fs.String("f", "", "read the task from a file")
 	var checks multi
 	fs.Var(&checks, "check", "dev lanes: a command that must pass in the worktree before delivery (repeatable); default: the repo's saved checks, else detected ones")
@@ -2053,7 +2053,7 @@ const repoUsage = `usage: ak repo COMMAND [flags] [args]
                             if the kernel made it, never your checkout; refused
                             while a lane of it isn't closed
 
--delivery (pr, push, local, no-mistakes) is enforced for every dev lane of the
+-delivery (pr, push, local) is enforced for every dev lane of the
 repo; any stops enforcing one. -account names a gh login (gh auth login) the
 kernel pushes, opens and follows PRs as for the repo; none goes back to gh's
 active account. submit -repo takes a name as well as a path.
@@ -2082,7 +2082,7 @@ func repoCmd(args []string) error {
 		fs.StringVar(&in.Path, "path", "", "your own checkout")
 		fs.StringVar(&in.Origin, "origin", "", "a git URL the kernel clones and manages")
 		fs.StringVar(&in.Name, "name", "", "the repo's name (default: the directory or URL's last part)")
-		fs.StringVar(&in.Delivery, "delivery", "", "pr, push, local or no-mistakes, enforced; any to stop enforcing")
+		fs.StringVar(&in.Delivery, "delivery", "", "pr, push or local, enforced; any to stop enforcing")
 		fs.StringVar(&in.Base, "base", "", "default base branch (default: origin's default branch)")
 		fs.StringVar(&in.Account, "account", "", "gh login the kernel pushes and opens PRs as; none for gh's active account")
 		fs.StringVar(&in.Workspace, "workspace", "", "the workspace to home the repo in, or default (default: by its path)")

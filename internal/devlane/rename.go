@@ -115,7 +115,7 @@ func (g GH) AliasRepositoryID(ctx context.Context, q store.Q, dir, account, orig
 }
 
 // OriginRename returns the current remotes only when every changed origin
-// URL names the same GitHub repository. The handoff remote stays strict.
+// URL names the same GitHub repository.
 // The caller must persist the change before delivering to the new URLs.
 func (g GH) OriginRename(ctx context.Context, l *store.Lane) (fetch, push, githubID string, ok bool) {
 	if l.OriginURL == "" {
@@ -125,12 +125,6 @@ func (g GH) OriginRename(ctx context.Context, l *store.Lane) (fetch, push, githu
 	if err != nil || githubSlug(l.OriginURL) == "" || githubSlug(fetch) == "" ||
 		fetch == l.OriginURL && push == l.PushURL {
 		return "", "", "", false
-	}
-	if l.HandoffURL != "" {
-		u, err := HandoffURL(l.Repo)
-		if err != nil || u != l.HandoffURL {
-			return "", "", "", false
-		}
 	}
 	account, _, err := repoAccount(l.Repo)
 	if err != nil {

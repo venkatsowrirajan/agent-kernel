@@ -155,9 +155,3 @@ A few lines of prose about the review.
 When the lane ends, the kernel copies the entry into the PR's description between `<!-- ak:reviews:start -->` and `<!-- ak:reviews:end -->` lines at its end, with no model call. The section holds only the latest review, and everything outside it stays byte for byte. A marker counts only on a line of its own. The first line must name the head the lane reviewed, and the entry can be at most 10 lines and 3000 bytes. The kernel escapes HTML and breaks `@` mentions and closing keywords like `Fixes #12`, and refuses an entry with a local path or a token-like string.
 
 It writes only to an open PR a lane delivered, follows or adopted, and only when the new review's head is the PR's head or a descendant of the shown one. Otherwise it writes nothing, and the lane's audit gets a `review_log` row saying why. A worker that rewrites the PR description keeps the section.
-
-## Handing off to no-mistakes
-
-`delivery: no-mistakes` (`ak submit -deliver no-mistakes`) is for a repo already set up with `no-mistakes init`. The kernel's checks and review run as usual. Then the kernel pushes the lane's branch to the repo's `no-mistakes` remote, not to origin, and the lane is done. The no-mistakes pipeline takes it from there.
-
-The kernel never runs `no-mistakes` and doesn't follow the pipeline. `no-mistakes axi status` in the worktree shows how it's going. `cleanup_lane` passes once the pipeline has pushed the branch to origin. If the pipeline changed the branch, run `no-mistakes sync` in the worktree first. This has only run against a bare repo standing in for the gate, never a real no-mistakes daemon.
