@@ -72,8 +72,9 @@ a named workspace exists. Picking one drops the page's other filters. */}}
 
 {{/* behind is what a card's "What's behind this" fold lists: what
      changed, the PR with its CI and read age, the lane and its state, the
-     risk and the AI review verdict, each only when it has something to say. A row in a
-     lane's stack leaves out the lane, which the stack shows once. */}}
+     risk and the AI review verdict, each only when it has something to
+     say. A row in a lane's stack leaves out the lane, which the stack
+     shows once. */}}
 {{define "behind"}}{{$read := .ReadLine}}<dl class="kv">
 {{- with .EventLine}}<dt>What changed</dt><dd>{{.}}</dd>{{end}}
 {{- if .PR}}<dt>PR</dt><dd><a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{with .CI}} · {{.}}{{end}}{{if $read.Text}} · {{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" .}}{{end}}</dd>{{end}}
