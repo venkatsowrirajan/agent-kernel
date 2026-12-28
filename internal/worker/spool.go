@@ -64,6 +64,12 @@ func Spool(runDir string, e SpoolEntry) error {
 		e.Detail = e.Detail[:maxSpoolDetail]
 	}
 	line, err := json.Marshal(e)
+	// JSON escapes some bytes as six, so cut the detail until the line fits
+	// what DrainSpool reads.
+	for err == nil && len(line) > maxSpoolLine && e.Detail != "" {
+		e.Detail = e.Detail[:len(e.Detail)/2]
+		line, err = json.Marshal(e)
+	}
 	if err != nil {
 		return err
 	}
@@ -132,10 +138,11 @@ func DrainSpool(s *store.Store, now int64, runDir string, r *store.Run) (replaye
 		return 0, err
 	}
 	f, err := openRegular(draining)
-	if errors.Is(err, errNotRegular) {
-		// The worker put something else there. Reading a FIFO would block
-		// and a directory would fail every drain, so drop it.
-		logHookError(runDir, "spool", err)
+	if err != nil && !transient(err) {
+		// The worker put something there that can't be read as a spool,
+		// such as a FIFO, which would block, or a socket, a directory or an
+		// unreadable file, which would fail every drain. Drop it.
+		logHookError(runDir, "spool", fmt.Errorf("%w, so it is removed", err))
 		return 0, os.RemoveAll(draining)
 	} else if err != nil {
 		return 0, err
@@ -172,13 +179,19 @@ func DrainSpool(s *store.Store, now int64, runDir string, r *store.Run) (replaye
 	return replayed, os.Remove(draining)
 }
 
-var errNotRegular = fmt.Errorf("%s isn't a regular file, so it is removed", drainingName)
+var errNotRegular = fmt.Errorf("%s isn't a regular file", drainingName)
 
 // openRegular opens path for reading without following a symlink or
 // blocking on a FIFO, and returns errNotRegular unless it is a regular file.
 func openRegular(path string) (*os.File, error) {
+	if fi, err := os.Lstat(path); err != nil {
+		return nil, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	// It can be swapped after the Lstat, so the open guards too.
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, syscall.ELOOP) {
+	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENXIO) {
 		return nil, errNotRegular
 	} else if err != nil {
 		return nil, err
@@ -191,6 +204,17 @@ func openRegular(path string) (*os.File, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// transient says whether err opening a spool may pass on its own, so the
+// spool is kept for the next drain.
+func transient(err error) bool {
+	for _, e := range []syscall.Errno{syscall.EINTR, syscall.EMFILE, syscall.ENFILE, syscall.ENOMEM} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseSpoolLine reads one spool line written for the run with token.

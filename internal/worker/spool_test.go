@@ -66,6 +66,23 @@ func TestSpool(t *testing.T) {
 	}
 }
 
+// A detail of characters JSON escapes still fits a line DrainSpool reads,
+// cut short as needed.
+func TestSpoolEscapedDetail(t *testing.T) {
+	s, _, r := setup(t)
+	dir := t.TempDir()
+	if err := Spool(dir, SpoolEntry{Token: "tok1", Kind: "fatal", Event: "StopFailure", Detail: strings.Repeat("<", 5000), At: 7}); err != nil {
+		t.Fatal(err)
+	}
+	es := spoolLines(t, dir)
+	if len(es) != 1 || es[0].Detail == "" || strings.Trim(es[0].Detail, "<") != "" {
+		t.Fatalf("spool %+v", es)
+	}
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 1 {
+		t.Fatalf("drain: %d %v", n, err)
+	}
+}
+
 // An ended run's hooks are stale, so nothing is spooled for them.
 func TestSpoolEnded(t *testing.T) {
 	dir := t.TempDir()
@@ -258,14 +275,20 @@ func TestDrainSpoolStale(t *testing.T) {
 // drain and a directory must not fail every drain after it: each is noted in
 // hook-errors.log and removed, and the next spool drains as usual.
 func TestDrainSpoolNotRegular(t *testing.T) {
+	const notRegular = "isn't a regular file"
 	for _, c := range []struct {
-		name string
-		make func(path string) error
+		name, log string
+		make      func(path string) error
 	}{
-		{"fifo", func(p string) error { return syscall.Mkfifo(p, 0o600) }},
-		{"dir", func(p string) error { return os.MkdirAll(filepath.Join(p, "x"), 0o700) }},
-		{"symlink", func(p string) error { return os.Symlink("/dev/zero", p) }},
+		{"fifo", notRegular, func(p string) error { return syscall.Mkfifo(p, 0o600) }},
+		{"dir", notRegular, func(p string) error { return os.MkdirAll(filepath.Join(p, "x"), 0o700) }},
+		{"symlink", notRegular, func(p string) error { return os.Symlink("/dev/zero", p) }},
+		{"socket", notRegular, func(p string) error { return syscall.Mknod(p, syscall.S_IFSOCK|0o600, 0) }},
+		{"mode000", "permission denied", func(p string) error { return os.WriteFile(p, []byte("{}\n"), 0) }},
 	} {
+		if c.name == "mode000" && os.Geteuid() == 0 {
+			continue // root reads it anyway
+		}
 		for _, at := range []string{SpoolName, drainingName} {
 			t.Run(c.name+"/"+at, func(t *testing.T) {
 				s, _, r := setup(t)
@@ -286,7 +309,7 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 				case <-time.After(10 * time.Second):
 					t.Fatal("drain blocked")
 				}
-				if b, _ := os.ReadFile(filepath.Join(dir, "hook-errors.log")); !strings.Contains(string(b), "isn't a regular file") {
+				if b, _ := os.ReadFile(filepath.Join(dir, "hook-errors.log")); !strings.Contains(string(b), c.log) {
 					t.Fatalf("hook-errors.log: %q", b)
 				}
 				writeSpool(t, dir, SpoolName, `{"token":"tok1","kind":"idle","event":"Stop","at":160}`)
@@ -297,12 +320,26 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 		}
 	}
 	// hook-errors.log is the worker's too. A FIFO there must not block the
-	// drain's note, and a symlink must not send it elsewhere.
+	// drain's note or take it, with or without a reader, and a symlink must
+	// not send it elsewhere.
+	var reader *os.File
+	t.Cleanup(func() {
+		if reader != nil {
+			reader.Close()
+		}
+	})
 	for _, c := range []struct {
 		name string
 		make func(path, outside string) error
 	}{
 		{"log-fifo", func(p, _ string) error { return syscall.Mkfifo(p, 0o600) }},
+		{"log-fifo-reader", func(p, _ string) (err error) {
+			if err := syscall.Mkfifo(p, 0o600); err != nil {
+				return err
+			}
+			reader, err = os.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+			return err
+		}},
 		{"log-symlink", func(p, outside string) error { return os.Symlink(outside, p) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -311,6 +348,14 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 			outside := filepath.Join(t.TempDir(), "elsewhere")
 			if err := c.make(filepath.Join(dir, "hook-errors.log"), outside); err != nil {
 				t.Fatal(err)
+			}
+			if reader != nil {
+				defer func() {
+					buf := make([]byte, 512)
+					if n, _ := reader.Read(buf); n > 0 {
+						t.Errorf("note went to the FIFO: %q", buf[:n])
+					}
+				}()
 			}
 			writeSpool(t, dir, SpoolName, `{"token":"tok2","kind":"idle","event":"Stop","at":160}`)
 			done := make(chan error, 1)
