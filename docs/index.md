@@ -3,7 +3,7 @@
 agent-kernel is a small Go binary, `ak`, that you drive from a Claude Code or Copilot CLI chat. Each task becomes a lane: a worker in its own git worktree, checks, an optional review, and a PR that you merge.
 
 - **Getting started:** [install](https://github.com/venkatsowrirajan/agent-kernel#install), [setup](setup.md), [usage](usage.md), [worker login](worker-login.md), [known gaps](known-gaps.md), [safety](safety.md)
-- **Concepts:** [architecture](architecture.md), [repos](repos.md), [workspaces](workspaces.md), [memory](memory.md), [attention](attention.md), [checks and review](checks-and-review.md), [cost](cost.md)
+- **Concepts:** [architecture](architecture.md), [repos](repos.md), [workspaces](workspaces.md), [memory](memory.md), [attention](attention.md), [dashboard](dashboard.md), [checks and review](checks-and-review.md), [cost](cost.md)
 - **Software factory:** [worker skills](skills.md)
 - **Reference:** [CLI](cli.md), [configuration](configuration.md)
 - **Running it:** [housekeeping](housekeeping.md), [Herdr Core backend](hc-backend.md), [containment](containment.md)
