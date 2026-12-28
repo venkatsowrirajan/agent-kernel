@@ -38,7 +38,9 @@ func upgradeCmd(args []string) error {
 	if script == "" {
 		return errors.New("no agent-kernel plugin launcher found, so there is no plugin build to upgrade")
 	}
-	u := &upgrader{home: h, script: script, dryRun: *dry, force: *force, out: os.Stdout}
+	u := &upgrader{home: h, script: script, dryRun: *dry, force: *force, out: os.Stdout, schemaWait: time.Minute}
+	u.restart = u.restartSupervisor
+	u.dash = u.restartDash
 	return u.run()
 }
 
@@ -46,6 +48,11 @@ type upgrader struct {
 	home, script  string
 	dryRun, force bool
 	out           io.Writer
+	// restart and dash move the supervisor and the dashboard onto bin and
+	// return the supervisor's pid and the dashboard's address and pid.
+	restart    func(bin string) (int, error)
+	dash       func(bin string) (string, int, error)
+	schemaWait time.Duration // how long the new supervisor has to stamp its schema
 }
 
 func (u *upgrader) printf(format string, a ...any) { fmt.Fprintf(u.out, format, a...) }
@@ -57,11 +64,8 @@ func (u *upgrader) run() error {
 		return err
 	}
 	oldBin, _ := managedBuild(u.home)
-	src, oldHead := readStamp(u.home)
-	if src == "" {
-		// No build yet: the launcher builds from the checkout it sits in.
-		src = filepath.Clean(filepath.Join(filepath.Dir(u.script), "..", "..", ".."))
-	}
+	stampSrc, oldHead := readStamp(u.home)
+	src := u.source(stampSrc)
 	target, err := fetchSource(src)
 	if err != nil {
 		return err
@@ -99,35 +103,69 @@ func (u *upgrader) run() error {
 	if out, err := exec.Command("git", "-C", src, "merge", "--ff-only", "--quiet", target).CombinedOutput(); err != nil {
 		return fmt.Errorf("fast-forward %s to %s: %v: %s", src, short(target), err, strings.TrimSpace(string(out)))
 	}
-	if s := captain.LauncherBuild(u.script, buildEnv(u.home), 15*time.Minute); s.Status == captain.StepYou {
+	if s := captain.LauncherBuild(u.script, buildEnv(u.home, src), 15*time.Minute); s.Status == captain.StepYou {
 		return fmt.Errorf("build: %s; %s", s.Detail, s.Fix)
 	}
 	newBin, err := managedBuild(u.home)
 	if err != nil {
 		return err
 	}
-	_, newHead := readStamp(u.home)
+	// The launcher stamps the source and commit it built from. Anything but
+	// src at target means the build isn't the one the checks above vetted.
+	newSrc, newHead := readStamp(u.home)
+	if newSrc != src || newHead != target {
+		return fmt.Errorf("the launcher built %s from %s at %s, not %s at %s (backup: %s)",
+			newBin, orNone(newSrc), short(newHead), src, short(target), backup)
+	}
 
-	pid, err := u.restartSupervisor(newBin)
+	pid, err := u.restart(newBin)
 	if err != nil {
 		return fmt.Errorf("%w (backup: %s)", err, backup)
 	}
-	after, err := waitSchemaGen(db, want, time.Minute)
+	after, err := waitSchemaGen(db, want, u.schemaWait)
 	if err != nil {
 		return fmt.Errorf("the supervisor (pid %d) on %s did not stamp schema generation %d: %w (backup: %s)",
 			pid, newBin, want, err, backup)
 	}
-	d := captain.DashStarter{Home: u.home, Bin: newBin}
-	if err := dashControl("restart", nil, d, launch, u.out); err != nil {
+	addr, dashPID, err := u.dash(newBin)
+	if err != nil {
 		return fmt.Errorf("%w (backup: %s)", err, backup)
 	}
-	r, _ := d.Running()
 	u.printf("\nupgraded:   %s (%s) -> %s (%s)\n", orNone(oldBin), short(oldHead), newBin, short(newHead))
 	u.printf("schema:     %d -> %d\n", have, after)
 	u.printf("backup:     %s\n", backup)
 	u.printf("supervisor: pid %d\n", pid)
-	u.printf("dash:       %s (pid %d)\n", orUnknown(r.Addr), r.PID)
+	u.printf("dash:       %s (pid %d)\n", orUnknown(addr), dashPID)
 	return nil
+}
+
+// source is the checkout the launcher builds from, found as its find_src
+// finds it: AK_SRC, else the source of the current build (stampSrc), else
+// the checkout the launcher sits in. The build gets it as AK_SRC, so it
+// can't pick another.
+func (u *upgrader) source(stampSrc string) string {
+	src := os.Getenv("AK_SRC")
+	if src == "" {
+		src = stampSrc
+	}
+	if src == "" {
+		src = filepath.Join(filepath.Dir(u.script), "..", "..", "..")
+	}
+	// The launcher stamps the physical path (pwd -P).
+	if r, err := filepath.EvalSymlinks(src); err == nil {
+		return r
+	}
+	return filepath.Clean(src)
+}
+
+// restartDash restarts ak dash on bin, in its own detached process.
+func (u *upgrader) restartDash(bin string) (string, int, error) {
+	d := captain.DashStarter{Home: u.home, Bin: bin}
+	if err := dashControl("restart", nil, d, launch, u.out); err != nil {
+		return "", 0, err
+	}
+	r, err := d.Running()
+	return r.Addr, r.PID, err
 }
 
 // restartSupervisor moves the running supervisor onto bin in place, which
@@ -295,12 +333,12 @@ func schemaCheck(db string) (captain.Check, bool) {
 	return c, true
 }
 
-// buildEnv is the launcher's environment for a build into h/bin. Without
-// AK_BIN, which would make the launcher skip the build.
-func buildEnv(h string) []string {
-	env := []string{"AK_HOME=" + h}
+// buildEnv is the launcher's environment for a build of src into h/bin.
+// Without AK_BIN, which would make the launcher skip the build.
+func buildEnv(h, src string) []string {
+	env := []string{"AK_HOME=" + h, "AK_SRC=" + src}
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "AK_BIN=") && !strings.HasPrefix(kv, "AK_HOME=") {
+		if !strings.HasPrefix(kv, "AK_BIN=") && !strings.HasPrefix(kv, "AK_HOME=") && !strings.HasPrefix(kv, "AK_SRC=") {
 			env = append(env, kv)
 		}
 	}

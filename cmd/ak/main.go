@@ -2898,7 +2898,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 	}
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {
-		s, err := store.Open(supervisor.DBPath(h))
+		// Read-only, so a check never upgrades ak.db under the supervisor.
+		s, err := store.OpenPeek(supervisor.DBPath(h))
 		if err != nil {
 			cfg = errors.Join(cfg, err)
 		} else {
@@ -2960,13 +2961,13 @@ func (s setupHarness) CheckLogin() adapter.Login {
 }
 
 // pinned reports whether home's store has a skills pin. It never creates
-// the store.
+// or upgrades the store.
 func pinned(home string) bool {
 	db := supervisor.DBPath(home)
 	if !isFile(db) {
 		return false
 	}
-	s, err := store.Open(db)
+	s, err := store.OpenPeek(db)
 	if err != nil {
 		return false
 	}
@@ -3001,14 +3002,19 @@ func doctor(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Before anything else reads ak.db. Every read in doctor is read-only,
+	// so doctor never upgrades the database under a running supervisor.
+	db := supervisor.DBPath(home())
+	schema, haveDB := schemaCheck(db)
 	cs := newSetup(home(), *backend, resolveBin(self)).Run(*live)
-	if c, ok := schemaCheck(supervisor.DBPath(home())); ok {
-		cs = append(cs, c)
+	if haveDB {
+		cs = append(cs, schema)
 	}
 	healthy := captain.Healthy(cs)
-	// The floor report doesn't change doctor's exit status.
-	if db := supervisor.DBPath(home()); isFile(db) {
-		if s, err := store.Open(db); err == nil {
+	// The floor report doesn't change doctor's exit status. It needs the
+	// schema of this build, so an ak.db of another one skips it.
+	if haveDB {
+		if s, err := store.OpenReadOnly(db); err == nil {
 			cs = append(cs, captain.FloorChecks(s.DB)...)
 			s.Close()
 		}
