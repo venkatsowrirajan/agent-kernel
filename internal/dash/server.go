@@ -50,6 +50,9 @@ type Config struct {
 	// Submit queues a new lane from the Captain tab, as
 	// captain.Service.SubmitDash does. Nil leaves the New task tile out.
 	Submit SubmitFunc
+	// SetMode sets the captain's presence mode, as set_mode does. Nil keeps
+	// the mode read-only.
+	SetMode ModeFunc
 }
 
 // Server is the dashboard's HTTP side and its live state. It never takes
@@ -246,6 +249,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.newTask(w, r)
 		case "/captain/message":
 			s.captainMessage(w, r)
+		case "/mode":
+			s.modeAction(w, r)
 		default:
 			http.NotFound(w, r)
 		}

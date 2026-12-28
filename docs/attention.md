@@ -33,6 +33,8 @@ While you're away, the assistant's `answer_question`, `retry_lane`, `steer_lane`
 
 Saying you're back gives the brief for the whole time away: the actions with their quoted sentences, what still waits for you and why, then your mandate words, old versions included.
 
+The Captain tab in `ak dash` sets the mode through the same `set_mode` call, with the session `dash`. Your clicks there need no mandate quote and aren't attributed to the assistant.
+
 Each [workspace](workspaces.md) has its own mode and mandate. Going away in a session bound to `mai` leaves `oss` present, and an action on a lane needs a quote from its own workspace's mandate. `ak mode` and an unbound session set every workspace.
 
 The kernel's own part is small. In either mode it holds back `silent` items (a busy worker with no hooks for a while) and `memory_budget` items from the notify command and `wait_attention`. `needs_attention` and the catch-up still list them.

@@ -1271,39 +1271,47 @@ type AwayOptions struct {
 // workspace. Leaving away mode returns the catch-up for the time away in
 // those workspaces and moves the user's mark.
 func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (string, error) {
+	text, _, err := c.SetModeBrief(mode, instructions, options...)
+	return text, err
+}
+
+// SetModeBrief is SetMode, and also returns the catch-up for the time away
+// when it leaves away mode, nil otherwise, for ak dash to render.
+func (c *Service) SetModeBrief(mode, instructions string, options ...AwayOptions) (string, *Brief, error) {
 	var opt AwayOptions
 	if len(options) > 0 {
 		opt = options[0]
 	}
 	sc, err := c.scope(opt.Workspace)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if strings.TrimSpace(mode) == "" {
-		return c.Mode(sc.id)
+		text, err := c.Mode(sc.id)
+		return text, nil, err
 	}
 	m, err := ParseMode(mode)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if opt.Session == "" {
 		opt.Session = "local:" + rand.Text()
 	}
 	if (instructions != "" || opt.ExpectedReturn != "" || opt.Preset != "") && m != store.Away {
-		return "", errors.New("instructions and presets are for away mode only; nothing was changed")
+		return "", nil, errors.New("instructions and presets are for away mode only; nothing was changed")
 	}
 	if _, ok := store.Presets[opt.Preset]; !ok && opt.Preset != "" && opt.Preset != "none" {
-		return "", fmt.Errorf("unknown preset %q; use merge-approved, decide or none; nothing was changed", opt.Preset)
+		return "", nil, fmt.Errorf("unknown preset %q; use merge-approved, decide or none; nothing was changed", opt.Preset)
 	}
 	if opt.ExpectedReturn != "" {
 		if _, err := time.Parse(time.RFC3339, opt.ExpectedReturn); err != nil {
-			return "", fmt.Errorf("expected_return must be RFC 3339: %w", err)
+			return "", nil, fmt.Errorf("expected_return must be RFC 3339: %w", err)
 		}
 	}
 	wss := []int64{sc.id}
 	if sc.all() {
 		if wss, err = c.modeWorkspaces(); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	now := c.now()
@@ -1320,7 +1328,7 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	// prev is the mode this read reports, as modeLine does.
 	prev := prevs[slices.Index(wss, modeWorkspace(sc.id))]
@@ -1351,14 +1359,14 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 			}); rerr != nil {
 				err = errors.Join(err, rerr)
 			}
-			return "", err
+			return "", nil, err
 		}
 		fmt.Fprintf(&out, "away mode is off; the user is back after %s.\n", ago(now-start))
 		if m == store.Quiet {
 			out.WriteString("quiet mode is on. " + c.quietText())
 		}
 		out.WriteString("\n" + c.FormatBrief(b))
-		return out.String(), nil
+		return out.String(), b, nil
 	}
 	switch m {
 	case store.Away:
@@ -1389,7 +1397,7 @@ func (c *Service) SetMode(mode, instructions string, options ...AwayOptions) (st
 			out.WriteString("mode: present; nothing changed.\n")
 		}
 	}
-	return out.String(), nil
+	return out.String(), nil, nil
 }
 
 // backBrief is the catch-up of sc for the time away that ended in each of

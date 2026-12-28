@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
@@ -218,4 +219,56 @@ func TestDashWriteChecksSchemaFirst(t *testing.T) {
 	if v, _, err := store.MetaValue(p.DB, store.SchemaGenMeta); err != nil || v != older {
 		t.Fatalf("the stamp is %q, %v; want %s left alone", v, err, older)
 	}
+}
+
+// Setting away from the page records the words verbatim with the session
+// dash and starts no supervisor, and coming back returns the brief.
+func TestDashSetModeStartsNoSupervisor(t *testing.T) {
+	h := testenv.NewHome(t).Dir
+	if err := os.MkdirAll(h, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(supervisor.DBPath(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	words := "Retry flaky tests once.\n  Hold the rest. "
+	if b, err := dashSetMode(h, "away", words, ""); err != nil || b != nil {
+		t.Fatalf("away: %v, %v", b, err)
+	}
+	if o := captain.Leader(h); o != nil {
+		t.Fatalf("setting away started a supervisor: %+v", o)
+	}
+	p := readPresence(t, h)
+	if p.Mode != store.Away || p.Instructions != words || p.Session != "dash" {
+		t.Fatalf("presence: %+v", p)
+	}
+	if _, err := dashSetMode(h, "away", "", "18:00"); err == nil || !strings.Contains(err.Error(), "RFC 3339") {
+		t.Fatalf("bad time: %v", err)
+	}
+	b, err := dashSetMode(h, "present", "", "")
+	if err != nil || b == nil {
+		t.Fatalf("back: %v, %v", b, err)
+	}
+	if o := captain.Leader(h); o != nil {
+		t.Fatalf("coming back started a supervisor: %+v", o)
+	}
+	if p := readPresence(t, h); p.Mode != store.Present {
+		t.Fatalf("presence: %+v", p)
+	}
+}
+
+func readPresence(t *testing.T, h string) store.Presence {
+	t.Helper()
+	s, err := store.OpenPeek(supervisor.DBPath(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p, err := store.GetPresence(s.DB, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

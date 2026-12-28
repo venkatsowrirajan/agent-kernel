@@ -47,7 +47,7 @@ The look follows the approved [v2 mocks](mocks/v2/README.md). Colour comes only 
 
 A card, column or section takes one tone for its icon tile, status chip and progress bar. Risk and confidence are words in the open card, not bars. A filter that loads a page is a link with `aria-current`, and one that works in place is a button with `aria-pressed`. The page follows `prefers-color-scheme` for light and dark. Text meets WCAG AA in both themes, and `TestTokenContrast` checks every pair in the v2 README's Contrast table.
 
-**The shell.** The header holds the brand, the live dot and the tabs, and banners sit under it. The footer holds only the shared-host warning. Every tab keeps a slim rail on the right edge, a pill on a phone, that links to the Captain tab. The Captain tab shows what needs you one card at a time, the live lanes a note can reach, and the page's own recent actions. It acts only through the same lane actions as Decisions cards, and a skip there stays in the browser. Its message box writes to the terminal captain and shows the reply, as `docs/attention.md` describes.
+**The shell.** The header holds the brand, the live dot and the tabs, and banners sit under it. The footer holds only the shared-host warning. Every tab keeps a slim rail on the right edge, a pill on a phone, that links to the Captain tab. The Captain tab shows what needs you one card at a time, the live lanes a note can reach, and the page's own recent actions. It acts only through the same lane actions as Decisions cards, and a skip there stays in the browser. Its message box writes to the terminal captain and shows the reply, as `docs/attention.md` describes. It also sets the presence mode, through the same call `set_mode` and `ak mode` use (see Captain tab mode below). The other tabs never change the mode.
 
 ## Decisions (the home page)
 
@@ -119,6 +119,16 @@ The supervisor refuses an answer whose `Decision` isn't the lane's open question
 ## Memory
 
 Notes grouped by scope, with filter chips that are buttons with `aria-pressed`, since they filter in place. Each note is a card showing its tier, age, when it was last confirmed and where it came from, and a worker's note renders quoted. The actions are confirm, revise, forget and restore. They call the same `internal/memory` functions `ak memory` uses, one write transaction each, not the lane event path. Forget archives and never deletes. Each edit carries the note's id and a hash of its text, status and tier, and a stale one is refused with "note N changed since you looked". There's no action that moves a note into a skill. If one comes, a user note may move only into a cross-repo skill. Workspace notes join once [workspaces](workspaces.md) lands, and a captain scope if [captain memory](captain-memory.md) does.
+
+Presence mode stays read-only here. Only the Captain tab sets it.
+
+### Captain tab mode
+
+The Captain tab's head has a Present, Away and Quiet control beside its status line. It posts `POST /mode`, behind the same Host, Origin, cookie and secret checks as every action, which calls `captain.Service.SetModeBrief`, the call behind `set_mode` and `ak mode`, with the session `dash`. `ak dash` builds that `Service` with no `Ensure`, so setting a mode never starts a supervisor. Words that look like they hold a secret are refused, as a steer's are.
+
+Away opens a form for your words, stored verbatim, and an optional back-by time, which the page sends as RFC 3339. While away, an amber box shows when you left, when you said you'd be back and your words, labelled as yours, with "I'm back" and "Change words". Changing the words keeps the start time. Saving an empty box while away is refused on the page, since `SetMode` would keep the old words. To drop them, come back. Needs you reads "Held for you", and a "Handled under your words" tray lists what the captain recorded doing under them, each with the line it quoted and its status. A preset set with `ak mode` or `set_mode` shows above your words with its words as the kernel keeps them, and changing the words from the page keeps it. A judgement call under the decide preset shows the question it decided and the captain's reason. The page sets every workspace away, as `ak mode` does, so the tray reads every workspace's actions and names each workspace when they span more than one. The captain's own words there render quoted.
+
+"I'm back" sets present and shows the whole brief for the time away from its fields, not chat text, so nothing in it is lost. Since that's a lot to read at once, it leads with one line of counts, such as "4 waiting on you, 1 done under your words, 3 landed, 1 stopped". What waits on you shows open. Every other section folds into a `<details>` with its count: what the captain did under your words, each with the line it quoted, its status and its outcome, the judgement calls you delegated with the decide preset, then landed, stopped, other open items, running, answered, the kernel's judge, what you did from the dashboard, side findings, open todos and your words with any preset, replaced ones included. An item that waits on you isn't listed again below. The kernel's text renders through the same prose layout as a worker's question, so a long report folds behind "Read the rest", and a refetch keeps each fold as you left it. A brief that can't be built leaves you away, as `set_mode` does. Your words only limit the terminal captain's MCP tools ([attention](../attention.md)). Clicks on the page stay your own and need no quote.
 
 ## Lanes
 
@@ -211,7 +221,7 @@ A panel returns data and a template and the kernel renders it, so an app can't s
 - App panels (the `panel` package and factory PR health) and cost (`runs.transcript`, a reader and a price table).
 - The Metrics view's drill-down from each count to its lanes.
 
-Out of scope: a map view, remote access, more than one user, a phone channel, editing repo settings or presence mode, and a dismiss button for cards (a card leaves when its cause clears).
+Out of scope: a map view, remote access, more than one user, a phone channel, editing repo settings, presence mode outside the Captain tab, and a dismiss button for cards (a card leaves when its cause clears).
 
 ## Decided questions
 
@@ -235,4 +245,4 @@ The user has settled that red means only that you're blocking something, and tha
 - **(k) A shadow period.** Blocks 7b. VISION.md says every model-driven step ships in shadow first, and the rule rests on a model's review. Should 7b record `merge_recs` rows for a stated period before showing any recommendation, and does that also gate R2's review lanes? Recommendation: yes, so Admin's accuracy count exists before any card recommends. While lanes can run unconfined, a worker can write `ak.db`, so R1's stored findings and R3's skill record keep out worker text by design, not by a boundary.
 - **(l) Redrive ratings for event types `redriveKinds` doesn't map.** Blocks nothing. They keep the High default in `redrive()` until answered. Should a redriven `worker.remember` rate Low or Medium? Should `worker.read` and `worker.ruling` map to Low? What level fits `timer.launch_grace`, `timer.idle_check` and `timer.judge_deadline`, given what sending each again does? And should the other unmapped types share one honest default reason or get one each?
 
-These block nothing: should `ak dash` accept a named tunnel host for phones, should the supervisor record each notification's outcome so the outbox can say "delivered" or "failed", should presence move onto the event path so the page can change it, and should `ak status` render from the same snapshot?
+These block nothing: should `ak dash` accept a named tunnel host for phones, should the supervisor record each notification's outcome so the outbox can say "delivered" or "failed", should presence move onto the event path (the Captain tab sets it through `SetMode` directly, as `ak mode` does), and should `ak status` render from the same snapshot?

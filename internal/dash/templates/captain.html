@@ -1,24 +1,28 @@
-{{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/captain.css">
-<script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script>{{end}}
+{{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/captain.css"><link rel="stylesheet" href="/static/mode.css">
+<script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script><script src="/static/mode.js" defer></script>{{end}}
 {{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}">
 <div class="head caphead"><h1>Captain</h1>
 {{- with .Messages}}<p class="meta" id="caplink" data-link="{{.Link}}">{{template "caplink" .}}</p>{{end}}
+{{- template "modectl" .}}
 {{- if .Snap}}
 <p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>
 {{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>
+{{template "away" .}}
 {{template "state" .}}
 {{- with .Captain}}
 <div class="top2">
 {{- if $.Submit}}{{template "newtask" .}}{{end}}
 <section class="queue" data-deck="needs" aria-labelledby="c-needs">
-<div class="deckhead"><h2 id="c-needs" class="eyebrow red">Needs you</h2><span class="pos" aria-live="polite">{{len .Needs}} waiting</span></div>
+<div class="deckhead"><h2 id="c-needs" class="eyebrow red">{{if $.Mode.Away}}Held for you{{else}}Needs you{{end}}</h2><span class="pos" aria-live="polite">{{len .Needs}} waiting</span></div>
 {{- if .Needs}}
 <div class="stack">{{range .Needs}}{{template "capcard" .}}{{end}}</div>
 {{- else}}<p class="empty-deck">Nothing here needs you right now.</p>{{end}}
 <p class="upnext"></p>
 <details class="tray" id="tray-needs" hidden><summary>Skipped · <span class="tn">0</span></summary><ul></ul></details>
+{{- with $.Mode}}{{if .Away}}<details class="handled" id="handled"><summary>Handled under your words · {{len .Handled}}</summary>
+{{- if .Handled}}<ul>{{range .Handled}}{{template "handled" .}}{{end}}</ul>{{else}}<p class="small">The captain hasn't acted under your words yet.</p>{{end}}</details>{{end}}{{end}}
 {{- with .Elsewhere}}<p class="small elsewhere"><a href="/">{{.}} more on Decisions</a>, such as notes to review and items that stay in chat.</p>{{end}}
 </section>
 </div>
@@ -145,3 +149,78 @@
 {{- else}}<p class="small pending">Waiting for the captain.</p>{{end}}</li>{{end}}</ol>
 {{- end}}
 </section>{{end}}
+
+{{/* back is the brief "I'm back" shows, the fragment POST /mode answers
+     when the user leaves away mode. It holds the whole brief: a line of
+     counts, what waits on the user open, and every other section folded
+     with its count. The kernel's lines and the captain's own words render
+     quoted, since either can repeat a worker's. */}}
+{{define "back"}}<section class="brief" id="brief" aria-labelledby="bk-h">
+<h2 id="bk-h" tabindex="-1">Welcome back{{with .Away}} · away {{.}}{{end}}</h2>
+<p class="bksum">{{or .Summary "Nothing happened while you were away."}}</p>
+<div class="bksec" id="bk-waiting"><h3>What waits on you · {{len .Waiting}}</h3>
+{{- if .Waiting}}<ul>{{range .Waiting}}{{template "bitem" .}}{{end}}</ul>{{else}}<p class="small">Nothing.</p>{{end}}</div>
+{{- range .Sections}}<details class="bksec" id="{{.ID}}"><summary><span>{{.Title}}</span><span class="n">{{.Count}}</span></summary><ul>
+{{- if .Did}}{{range .Did}}{{template "bdid" .}}{{end}}
+{{- else if .Words}}{{range .Words}}<li>{{with .Preset}}<blockquote class="mandate" data-who="the {{.}} preset you chose">{{presetwords .}}</blockquote>{{end}}{{with .Words}}<blockquote class="mandate" data-who="your words">{{.}}</blockquote>{{end}}
+<small>{{.When}}{{with .ExpectedReturn}} · back by {{.}}{{end}}{{range .Workspaces}} · {{.}}{{end}}</small></li>{{end}}
+{{- else if .Todos}}{{range .Todos}}<li><blockquote class="untrusted" data-who="a captain todo">{{vis .Text}}</blockquote>
+<small>{{with .Workspace}}{{.}} · {{end}}{{with .Repo}}{{.}} · {{end}}{{if .Ready}}ready{{else}}not ready{{end}}{{with .Blocker}} · waits on {{vis .}}{{end}}</small></li>{{end}}
+{{- else}}{{range .Items}}{{template "bitem" .}}{{end}}{{end}}</ul></details>{{end}}
+<div class="row-actions"><button type="button" class="btn primary big" data-gotit>Got it</button></div>
+</section>{{end}}
+
+{{/* bitem is one item of the brief: the lane, then the kernel's full text
+     and whatever else the brief keeps on it, all quoted, laid out by the
+     prose template without changing a word. */}}
+{{define "bitem"}}<li><b>{{.Head}}</b>{{if or .Sub .When .PRURL}}<small>{{.Sub}}{{if and .Sub .When}} · {{end}}{{.When}}{{with .PRURL}} · <a href="{{.}}" rel="noreferrer">PR</a>{{end}}</small>{{end}}
+<blockquote class="untrusted prose" data-who="{{if .WorkerWords}}may quote a worker{{else}}the kernel's brief{{end}}">
+{{- with .KernelNote}}<p class="small">{{vis .}}</p>{{end}}{{template "prose" prose .Text}}
+{{- with .Options}}<ol class="wopts">{{range .}}<li>{{template "spans" spans .}}</li>{{end}}</ol>{{end}}
+{{- with .Recommendation}}<p><b class="hd">Recommended</b> {{template "spans" spans .}}</p>{{end}}
+{{- with .Draft}}<p><b class="hd">The judge's draft</b> {{template "spans" spans .}}</p>{{end}}
+{{- with .Refusal}}<p><b class="hd">Refused</b> {{template "spans" spans .}}</p>{{end}}
+{{- range .UnreviewedMemory}}<p><b class="hd">Memory note</b> {{template "spans" spans .Text}}</p>{{end}}
+{{- with .Next}}<p class="small">Next: {{vis .}}</p>{{end}}</blockquote></li>{{end}}
+
+{{/* bdid is one thing the captain did under the away words in the brief:
+     what it says it did, quoted as its own words, the mandate line it
+     cited, the kernel's status and the outcome. */}}
+{{define "bdid"}}<li>{{with .Question}}<blockquote class="untrusted" data-who="the question it decided">{{vis .}}</blockquote>{{end}}<blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+{{- with .Reason}}<blockquote class="untrusted" data-who="the captain's reason">{{vis .}}</blockquote>{{end}}
+<small>{{.When}} · <q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small>
+{{- with .Result}}<blockquote class="untrusted" data-who="the outcome">{{vis .}}</blockquote>{{end}}</li>{{end}}
+
+{{/* handled is one thing the captain did under the away words: what it
+     says it did, quoted as its own words, then the mandate line it cited
+     and the kernel's status. */}}
+{{define "handled"}}<li>{{with .Question}}<blockquote class="untrusted" data-who="the question it decided">{{vis .}}</blockquote>{{end}}<blockquote class="untrusted" data-who="the captain">{{vis .Action}}</blockquote>
+{{- with .Reason}}<blockquote class="untrusted" data-who="the captain's reason">{{vis .}}</blockquote>{{end}}
+<small><q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small></li>{{end}}
+
+{{/* modectl is the mode control in the tab's head, beside the status
+     line: Present, Away and Quiet, the current one pressed. It ships with its buttons off, and
+     mode.js turns them on while the page holds the action secret. */}}
+{{define "modectl"}}{{with .Mode}}<span class="mode" data-mode="{{.Mode}}" data-on="{{if .On}}on{{else}}off{{end}}"><span class="seg" role="group" aria-label="Your mode">
+{{- range .Buttons}}<button type="button" class="m-{{.Mode}}" data-set="{{.Mode}}" aria-pressed="{{if .Pressed}}true{{else}}false{{end}}" disabled>{{.Label}}</button>{{end}}</span></span>{{end}}{{end}}
+
+{{/* away is the away box while away, the form that sets away or changes
+     its words, and the slot the brief fills on coming back. The words show
+     verbatim, as the user wrote them, labelled as theirs. */}}
+{{define "away"}}{{with .Mode}}
+{{- if .Away}}<section class="awaybox" id="awaybox" aria-labelledby="aw-h">
+<h2 id="aw-h">Away since {{.SinceClock}}{{with .Back}} · back by {{.}}{{end}}</h2>
+{{- with .Preset}}<blockquote class="mandate" data-who="the {{.}} preset you chose">{{presetwords .}}</blockquote>{{end}}
+{{- if .Words}}<blockquote class="mandate" data-who="your words">{{.Words}}</blockquote>{{else if not .Preset}}<p class="small">You left no words, so the captain acts on nothing for you.</p>{{end}}
+{{- if .On}}<div class="row-actions"><button type="button" class="btn primary big" data-set="present" disabled>I'm back</button><button type="button" class="quiet" data-change disabled>Change words</button></div>{{end}}
+</section>{{end}}
+{{- if .On}}<form class="awaybox awayform" id="awayform" aria-labelledby="af-h" hidden>
+<h2 id="af-h">{{if .Away}}Change your words{{else}}Going away{{end}}</h2>
+<label>What may the captain do while you're away? Your words, kept as you write them.<textarea name="words" rows="4">{{.Words}}</textarea></label>
+<label>Back by (optional{{if .Away}}, blank keeps {{with .Back}}{{.}}{{else}}none{{end}}{{end}})<input type="time" name="back"></label>
+<div class="row-actions"><button type="submit" class="btn primary big">{{if .Away}}Save words{{else}}Go away{{end}}</button><button type="button" class="quiet" data-cancel>Cancel</button></div>
+<p class="small">The captain acts only where these words clearly cover the case. Everything else waits for you. What you do on this page stays your own.</p>
+</form>
+<div class="modemsg" id="modemsg" role="status"></div>
+<div class="backslot" id="backslot"></div>{{end}}
+{{- end}}{{end}}

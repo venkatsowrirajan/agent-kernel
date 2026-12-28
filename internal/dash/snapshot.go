@@ -53,6 +53,7 @@ type Snapshot struct {
 	Guards string
 	Cap    captainRead  // the Captain tab's own reads
 	Msg    messagesRead // the Captain tab's message box
+	Mode   modeRead     // the presence mode, for the Captain tab's control
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -137,8 +138,12 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	mode, err := readMode(q, now)
+	if err != nil {
+		return nil, err
+	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr, Msg: msg}, nil
+		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr, Msg: msg, Mode: mode}, nil
 }
 
 // WorkspaceNames are the names the workspace filter offers: every workspace

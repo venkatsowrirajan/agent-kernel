@@ -1,6 +1,7 @@
 package captain
 
 import (
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -150,5 +151,55 @@ func TestBackBriefNamesPageActions(t *testing.T) {
 	}
 	if strings.Contains(page, "paused the lane") {
 		t.Errorf("a page action from before the last catch-up is listed:\n%s", page)
+	}
+}
+
+// TestSetModeBriefFields: leaving away hands back the brief itself, with
+// the captain's away actions and the page's own, so ak dash renders fields
+// rather than the chat text. Setting a mode that isn't a return gives none.
+func TestSetModeBriefFields(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(100)
+	c := &Service{S: s, Home: t.TempDir(), Clock: func() int64 { return now }}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lask", Pack: "dev", Title: "Pick a port", State: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	words := "Retry flaky tests once.\nHold the rest."
+	_, b, err := c.SetModeBrief("away", words, AwayOptions{Session: "dash"})
+	if err != nil || b != nil {
+		t.Fatalf("away: brief %v, %v", b, err)
+	}
+	now = 110
+	if err := s.Tx(func(tx *sql.Tx) error {
+		return store.RecordAwayAction(tx, now, store.AwayAction{Action: "retried lask", Mandate: "Retry flaky tests once."})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := supervisor.SendDash(s, now, supervisor.CmdPause, "lask", "nonce-while-away-001", supervisor.Command{AtMove: 1}); err != nil {
+		t.Fatal(err)
+	}
+	now = 400
+	text, b, err := c.SetModeBrief("present", "")
+	if err != nil || b == nil {
+		t.Fatalf("back: brief %v, %v", b, err)
+	}
+	if !strings.Contains(text, "away mode is off") {
+		t.Errorf("text: %s", text)
+	}
+	if len(b.AwayActions) != 1 || b.AwayActions[0].Mandate != "Retry flaky tests once." || b.AwayActions[0].Action != "retried lask" {
+		t.Errorf("away actions: %+v", b.AwayActions)
+	}
+	if len(b.Dashboard) != 1 || b.Dashboard[0].Kind != supervisor.CmdPause {
+		t.Errorf("dashboard: %+v", b.Dashboard)
+	}
+	if len(b.Mandates) == 0 || b.Mandates[0].Words != words || b.Mandates[0].Session != "dash" {
+		t.Errorf("mandates: %+v", b.Mandates)
+	}
+	if _, b, err := c.SetModeBrief("quiet", ""); err != nil || b != nil {
+		t.Errorf("quiet: brief %v, %v", b, err)
 	}
 }
