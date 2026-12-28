@@ -91,10 +91,6 @@ button.quiet {
 button.quiet:hover { color: var(--ink); background: none; }
 button.quiet:disabled { color: var(--line); cursor: not-allowed; }
 .key .after { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; margin-top: 4px; }
-.key .after > .more { margin-left: auto; font-size: 13px; color: var(--muted); }
-.key .after > .more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
-.key .after > .more[open] { flex-basis: 100%; margin-left: 0; }
-.key .after > .more p { overflow-wrap: anywhere; }
 
 .upnext { font-size: 13px; color: var(--muted); margin: 10px 2px 0; }
 .upnext:empty { display: none; }

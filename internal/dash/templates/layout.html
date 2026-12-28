@@ -70,6 +70,22 @@ a named workspace exists. Picking one drops the page's other filters. */}}
 <a class="chip" href="{{$.On}}"{{if not $.Workspace}} aria-current="true"{{end}}>All</a>
 {{- range .}}<a class="chip" href="{{$.On}}?workspace={{.}}"{{if eq . $.Workspace}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>{{end}}{{end}}{{end}}
 
+{{/* behind is what a card's "What's behind this" fold lists: what
+     changed, the PR with its CI and read age, the lane and its state, the
+     risk and the AI review verdict, each only when it has something to say. A row in a
+     lane's stack leaves out the lane, which the stack shows once. */}}
+{{define "behind"}}{{$read := .ReadLine}}<dl class="kv">
+{{- with .EventLine}}<dt>What changed</dt><dd>{{.}}</dd>{{end}}
+{{- if .PR}}<dt>PR</dt><dd><a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{with .CI}} · {{.}}{{end}}{{if $read.Text}} · {{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" .}}{{end}}</dd>{{end}}
+{{- if and .Lane (ne .Lane .In)}}<dt>Lane</dt><dd>{{if eq .Kind "memory"}}from {{end}}<a href="/lanes#{{.Lane}}" class="id">{{.Lane}}</a>{{with .Repo}} · {{.}}{{end}}{{with .L}}{{with .Harness}} · {{.}}{{end}} · {{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}{{end}}</dd>{{end}}
+{{- if and .Risk.Level (or .ChangeRisk (not .SameBars))}}<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>{{end}}
+{{- if .Confidence.Level}}<dt>Confidence</dt><dd>{{.Confidence.Words}}</dd>{{end}}
+</dl>
+{{- with .RiskReason}}<blockquote class="untrusted" data-who="AI review verdict">{{vis .}}</blockquote>{{end}}{{end}}
+
+{{/* read is a PR read's age, ticking live when it has one. */}}
+{{define "read"}}{{with .ReadLine}}<span class="read">{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{$.Ago .At}}</span>{{.After}}{{end}}</span>{{end}}{{end}}
+
 {{/* prose is a worker's text laid out by prose() in prose.go: the same
      words, escaped here, in paragraphs and list rows, the rest folded. */}}
 {{define "prose"}}{{range .Open}}{{template "block" .}}{{end}}{{if .Rest}}<details class="more"><summary><span>Read the rest{{range $i, $l := .Labels}}{{if $i}} · {{else}}: {{end}}<b>{{$l}}</b>{{end}}</span></summary>{{range .Rest}}{{template "block" .}}{{end}}</details>{{end}}{{end}}

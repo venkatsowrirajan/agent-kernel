@@ -177,14 +177,16 @@ func tagless(s string) string {
 
 // longAskDriver opens the API split card and reports what shows of its
 // question: the ask, the fold's summary, whether the rest shows, the
-// findings rows and the [rec] rows, before and after a click on the fold.
+// findings rows, the numbered option list and the [rec] marks in the
+// options' radio labels, before and after a click on the fold.
 const longAskDriver = `
 var card = Array.from(document.querySelectorAll("article.card")).find(function (a) { return a.textContent.indexOf("API split") >= 0; });
 card.querySelector(":scope > details").open = true;
 var q = card.querySelector("blockquote.prose"), more = q.querySelector("details.more");
 function shown(sel) { return Array.from(q.querySelectorAll(sel)).filter(function (e) { return e.checkVisibility(); }).length; }
 var out = { ask: q.querySelector(":scope > p").textContent.slice(0, 30), summary: more.querySelector("summary").textContent,
-  folded: { labels: shown("b.hd"), rows: shown(".ql li"), recs: shown(".wopts li .rec") } };
+  folded: { labels: shown("b.hd"), rows: shown(".ql li"), list: shown(".wopts"),
+    recs: Array.from(card.querySelectorAll("form .pick .rec")).filter(function (e) { return e.checkVisibility(); }).length } };
 more.querySelector("summary").click();
 await wait(50);
 out.open = { labels: shown("b.hd"), rows: shown(".ql li"), code: shown("code") };
@@ -203,8 +205,8 @@ func TestLongQuestionInBrowser(t *testing.T) {
 	want := map[string]any{
 		"ask":     "The API split plan is at ~/.ca",
 		"summary": "Read the rest: Summary · Build order · Findings to know · Overlaps",
-		"folded":  map[string]any{"labels": 0.0, "rows": 0.0, "recs": 7.0},
-		"open":    map[string]any{"labels": 4.0, "rows": 5.0, "code": 11.0},
+		"folded":  map[string]any{"labels": 0.0, "rows": 0.0, "list": 0.0, "recs": 7.0},
+		"open":    map[string]any{"labels": 4.0, "rows": 5.0, "code": 9.0},
 	}
 	for k, v := range want {
 		if got, _ := json.Marshal(res[k]); string(got) != string(must(json.Marshal(v))) {

@@ -2,6 +2,7 @@ package dash
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"regexp"
 	"slices"
@@ -379,5 +380,53 @@ func TestCaptainWorkspaceAndVersion(t *testing.T) {
 		!regexp.MustCompile(`data-key="tell:l7a11c0" data-version="\d+\.\d+"`).MatchString(page) ||
 		!strings.Contains(page, `<span class="ws">oss</span><span class="chip-s">Running</span>`) {
 		t.Error("the Tell card's version lacks its note, or its chip its workspace")
+	}
+}
+
+// "What's behind this" replaces Details: folded, it lists the PR with its
+// read age, the lane linked to the board with its state, and the risk,
+// and leaves out a row with nothing to say. A long question shows its
+// first block on the card, and the whole of it, escaped, in the fold.
+func TestCaptainBehind(t *testing.T) {
+	r, f := captainRig(t)
+	long := "Which ownership rule should the rebase follow?\n\n" + strings.Repeat("Upstream changed the policy. ", 15) + hostile
+	f.exec(`UPDATE decisions SET question = ? WHERE id = 1`, long)
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+	page := r.page("/captain")
+	if strings.Contains(page, ">Details<") || strings.Contains(page, `class="why" open`) || strings.Contains(page, "Read the rest") {
+		t.Error("a card still has Details, starts its fold open, or folds its question inline")
+	}
+	behind := regexp.MustCompile(`(?s)<details class="why" id="why:([^"]+)"><summary>What's behind this</summary>(.*?)</details>`)
+	folds := map[string]string{}
+	for _, m := range behind.FindAllStringSubmatch(page, -1) {
+		folds[m[1]] = m[2]
+	}
+	q := folds["question:1"]
+	for _, want := range []string{
+		fmt.Sprintf(`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
+		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · mai-data-pipelines · claude · parked</dd>`,
+		`<dt>Change risk</dt><dd>Medium.`,
+		`<blockquote class="untrusted prose" data-who="the worker's full question"><p>Which ownership rule should the rebase follow?</p><p>Upstream changed the policy.`,
+		html.EscapeString("<script>alert(1)</script>") + " [x](javascript:alert(1)) ␛[31mred</p></blockquote>",
+	} {
+		if !strings.Contains(q, want) {
+			t.Errorf("question:1's fold lacks %q:\n%s", want, q)
+		}
+	}
+	ask := regexp.MustCompile(`(?s)<blockquote class="untrusted prose ask".*?</blockquote>`).FindString(page)
+	if !strings.Contains(ask, "<p>Which ownership rule should the rebase follow?</p><ol") {
+		t.Errorf("the card's question isn't its first block:\n%s", ask)
+	}
+	if got := folds["merge_ready:1"]; !strings.Contains(got, " · CI is green on 3f9c1e2 · ") {
+		t.Errorf("the merge card's PR row lacks CI:\n%s", got)
+	}
+	// A running lane's Tell card has no PR, event, risk or question to show.
+	if got := folds["tell:l7a11c0"]; got != `<dl class="kv"><dt>Lane</dt><dd><a href="/lanes#l7a11c0" class="id">l7a11c0</a> · yolo · claude · running</dd>
+</dl>` {
+		t.Errorf("a running lane's fold:\n%s", got)
 	}
 }
