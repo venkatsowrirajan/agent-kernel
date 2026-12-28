@@ -62,26 +62,33 @@ func ReadGraph(dir string) (g Graph, ok bool, err error) {
 	if err != nil || reg.Graph == nil || string(reg.Graph) == "null" {
 		return Graph{}, false, err
 	}
+	// Read the version alone first: a later version may change the rest.
+	var version struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(reg.Graph, &version); err != nil {
+		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
+	}
+	switch {
+	case version.Version < 1:
+		return Graph{}, false, fmt.Errorf("registry.json graph: version must be a positive integer")
+	case version.Version != GraphVersion:
+		return Graph{Version: version.Version}, false, nil
+	}
 	var head struct {
-		Version int    `json:"version"`
 		Limit   int    `json:"limit"`
 		OnLimit string `json:"on_limit"`
 	}
 	if err := json.Unmarshal(reg.Graph, &head); err != nil {
 		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
 	}
-	switch {
-	case head.Version < 1:
-		return Graph{}, false, fmt.Errorf("registry.json graph: version must be a positive integer")
-	case head.Version != GraphVersion:
-		return Graph{Version: head.Version}, false, nil
-	case head.Limit < 0:
+	if head.Limit < 0 {
 		return Graph{}, false, fmt.Errorf("registry.json graph: limit must not be negative")
 	}
 	if err := checkOnLimit(head.OnLimit); err != nil {
 		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
 	}
-	g = Graph{Version: head.Version, limit: head.Limit, onLimit: head.OnLimit, next: map[string][]Move{}}
+	g = Graph{Version: version.Version, limit: head.Limit, onLimit: head.OnLimit, next: map[string][]Move{}}
 	for _, s := range reg.Skills {
 		if s.Next == nil {
 			continue

@@ -72,6 +72,8 @@ func TestGraphAbsentOrUnknown(t *testing.T) {
 		"null graph": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`, "null", 1), 0},
 		// A later version may change the moves' shape too.
 		"version 2": {strings.NewReplacer(`"version": 1`, `"version": 2`, `"default": true`, `"default": "yes"`).Replace(skillstest.Registry), 2},
+		"version 2 with a new graph shape": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`,
+			`{"version": 2, "limit": {"review": 4}, "on_limit": ["ask_user"]}`, 1), 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := graphPack(t, c.registry)
@@ -110,6 +112,7 @@ func TestGraphMalformed(t *testing.T) {
 		"no version":          {`"version": 1, `, ``, "version must be a positive integer"},
 		"version a string":    {`"version": 1`, `"version": "1"`, "graph"},
 		"negative limit":      {`"limit": 4`, `"limit": -1`, "limit must not be negative"},
+		"limit an object":     {`"limit": 4`, `"limit": {"review": 4}`, "graph"},
 		"unknown on_limit":    {`"on_limit": "ask_user"}`, `"on_limit": "stop"}`, `on_limit "stop"`},
 		"next not a list":     {`"next": [{"to": "end", "default": true}]},`, `"next": {"to": "end"}},`, "skill implement next"},
 		"move with no to":     {`{"to": "end", "on": "approve"}`, `{"on": "approve"}`, "skill review next[0]: a move needs to"},
