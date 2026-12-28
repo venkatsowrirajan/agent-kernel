@@ -1,6 +1,5 @@
 /* ak dash: the Captain tab's mode control, away box and the brief on
    coming back, as the approved mock draws them. Loaded after captain.css. */
-.caphead .meta { flex-wrap: wrap; flex: 1; }
 .mode { margin-left: auto; }
 .seg { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 4px; gap: 2px; }
 .seg button {

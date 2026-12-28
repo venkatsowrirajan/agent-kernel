@@ -4,7 +4,8 @@
 {{template "shell" .}}
 <main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}">
 <div class="head caphead"><h1>Captain</h1>
-{{- with .Messages}}<p class="meta" id="caplink" data-link="{{.Link}}">{{template "caplink" .}}{{template "modectl" $}}</p>{{end}}
+{{- with .Messages}}<p class="meta" id="caplink" data-link="{{.Link}}">{{template "caplink" .}}</p>{{end}}
+{{- template "modectl" .}}
 {{- if .Snap}}
 <p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>
 {{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>
@@ -197,8 +198,8 @@
 {{- with .Reason}}<blockquote class="untrusted" data-who="the captain's reason">{{vis .}}</blockquote>{{end}}
 <small><q>{{vis .Mandate}}</q> · {{.Status}}{{with .WorkspaceName}} · {{.}}{{end}}{{with .LaneID}} · <span class="id">{{.}}</span>{{end}}</small></li>{{end}}
 
-{{/* modectl is the mode control in the status line: Present, Away and
-     Quiet, the current one pressed. It ships with its buttons off, and
+{{/* modectl is the mode control in the tab's head, beside the status
+     line: Present, Away and Quiet, the current one pressed. It ships with its buttons off, and
      mode.js turns them on while the page holds the action secret. */}}
 {{define "modectl"}}{{with .Mode}}<span class="mode" data-mode="{{.Mode}}" data-on="{{if .On}}on{{else}}off{{end}}"><span class="seg" role="group" aria-label="Your mode">
 {{- range .Buttons}}<button type="button" class="m-{{.Mode}}" data-set="{{.Mode}}" aria-pressed="{{if .Pressed}}true{{else}}false{{end}}" disabled>{{.Label}}</button>{{end}}</span></span>{{end}}{{end}}
