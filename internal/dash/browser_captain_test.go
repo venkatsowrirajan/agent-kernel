@@ -103,6 +103,7 @@ func TestCaptainInBrowser(t *testing.T) {
 	t.Run("another tab's skips", capOtherTab)
 	t.Run("refusal keeps the card", capRefusal)
 	t.Run("a note with nothing picked", capNoteNoPick)
+	t.Run("refetch keeps the caret", capKeepCaret)
 	t.Run("keyboard and details", capKeyboard)
 	t.Run("wide and narrow", capWidths)
 	t.Run("new task", capNewTask)
@@ -315,6 +316,26 @@ done({ before: before, gone: gone, version: card("tell:l3").dataset.version, pos
 	}
 	if res["gone"] != "all done" || res["version"] != fmt.Sprintf("%v.%d", b["version"], es[0].ID) || res["pos"] != "1 of 1" {
 		t.Errorf("after sending: %v", res)
+	}
+}
+
+// Typing your own answer, a refetch leaves the box focused with its caret
+// and text where they were.
+func capKeepCaret(t *testing.T) {
+	_, res := capVisit(t, visit{drive: `
+await until(function () { return !btn("l1", "answer").disabled; }, 5000);
+form("l1").querySelector('input[type=radio][value=""]').click();
+var ta = form("l1").querySelector("textarea");
+ta.focus();
+typeIn(ta, "use the submitter");
+ta.setSelectionRange(4, 4);
+var sw = swapped(); await step("bump"); await sw;
+var a = document.activeElement;
+done({ replaced: !ta.isConnected, field: a === form("l1").querySelector("textarea"), caret: [a.selectionStart, a.selectionEnd],
+  val: a.value, own: form("l1").querySelector('input[type=radio][value=""]').checked });
+`})
+	if fmt.Sprint(res) != "map[caret:[4 4] field:true own:true replaced:true val:use the submitter]" {
+		t.Errorf("after a refetch: %v", res)
 	}
 }
 
