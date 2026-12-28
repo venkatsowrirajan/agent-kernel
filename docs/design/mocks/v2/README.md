@@ -16,17 +16,17 @@ Every page links [v2.css](v2.css) and [mock.js](mock.js), and opens from `file:/
 
 ## No lane page in v2
 
-v2 has no lane page and no lane action controls (pause, resume, cancel, retry, discard, steer). The [v1 lane page](../lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for the lane page. A v2 card reaches it the way the spec says (`dashboard.md:243`): every lane id in an open card links to the lane page. In these mocks that link goes to the v1 mock.
+v2 has no lane page and no lane action controls (pause, resume, cancel, retry, discard, steer). The [v1 lane page](../lanes.html#lane), with its action bar, Recent block and discard step, stays the reference for the lane page. A v2 card reaches it the way the spec says (`dashboard.md`, Decisions): every lane id in an open card links to the lane page. In these mocks that link goes to the v1 mock.
 
 ## Where v2 departs from dashboard.md
 
 Every page is now built from these mocks, and `dashboard.md` states each of these, under Colours and theme. They were:
 
-- **Colours.** The spec (`dashboard.md:50-57`) makes blue the colour for links, the primary action and recommendations, violet the colour for caution (risk fill, low confidence, danger buttons), and who-owes chips neutral grey apart from solid-ink "you". v2 makes violet the one accent for links, the logo, the active tab and the primary button, uses blue for running lanes, and colours each status chip, icon tile and progress bar by the card's tone. Red still means only that you're blocking something, and amber still means stale or degraded.
-- **Risk and confidence.** The spec draws them as three-segment bars on the card (`dashboard.md:243`). v2 writes them as words in the open card ("Medium. The answer steers…"), and only a high-risk action keeps a tag on its face button.
-- **The Lanes board.** The spec has flow-order columns that scroll sideways within the board below about 1300 px (`dashboard.md:298`). v2 wraps the eight columns into a grid four across from 1000 px, two from 641 px and one on a phone, so nothing scrolls sideways.
-- **Themes.** The spec's mocks are light only (`dashboard.md:59`). v2 has light and dark from `prefers-color-scheme`, with every pair rechecked below.
-- **Filter chips.** The spec's chips are buttons with `aria-pressed` (`dashboard.md:243`, `:286`). v2's Lanes filters are links with `aria-current`, since each one loads a filtered page, as `templates/lanes.html` does today. Memory's chips stay buttons with `aria-pressed`, as `templates/memory.html` has them.
+- **Colours.** The spec (`dashboard.md`, Colours and theme) makes blue the colour for links, the primary action and recommendations, violet the colour for caution (risk fill, low confidence, danger buttons), and who-owes chips neutral grey apart from solid-ink "you". v2 makes violet the one accent for links, the logo, the active tab and the primary button, uses blue for running lanes, and colours each status chip, icon tile and progress bar by the card's tone. Red still means only that you're blocking something, and amber still means stale or degraded.
+- **Risk and confidence.** The spec draws them as three-segment bars on the card (`dashboard.md`, Decisions). v2 writes them as words in the open card ("Medium. The answer steers…"), and only a high-risk action keeps a tag on its face button.
+- **The Lanes board.** The spec has flow-order columns that scroll sideways within the board below about 1300 px (`dashboard.md`, Lanes). v2 wraps the eight columns into a grid four across from 1000 px, two from 641 px and one on a phone, so nothing scrolls sideways.
+- **Themes.** The spec's mocks are light only (`dashboard.md`, Colours and theme). v2 has light and dark from `prefers-color-scheme`, with every pair rechecked below.
+- **Filter chips.** The spec's chips are buttons with `aria-pressed` (`dashboard.md`, Decisions and Memory). v2's Lanes filters are links with `aria-current`, since each one loads a filtered page, as `templates/lanes.html` does today. Memory's chips stay buttons with `aria-pressed`, as `templates/memory.html` has them.
 
 ## Fonts
 

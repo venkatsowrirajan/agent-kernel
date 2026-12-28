@@ -49,7 +49,7 @@ Not in scope: an out-of-process app API, or a second real app. Both wait until w
 
 The judge already has the pattern we need (`internal/supervisor/judgeact.go:27-43`). Its `act` does any I/O first and then returns a `func(tx *sql.Tx) error`, which the kernel commits together with the state change and the event ack. Every app hook works the same way, so app rows, child lanes, kernel state and the event ack always commit in one transaction.
 
-The interface as built is `App` in `internal/app/app.go`, and it differs from the first draft in a few places. It has `Profile` and `Close`, and no `Submit`, `Migrations` or `Captain` yet. `Acquire` returns only an error, and `Transition` takes a `store.Q` rather than a `*sql.Tx`. Every hook still returns a `Change` the kernel commits with the state change and the event ack.
+The interface as built is `App` in `internal/app/app.go`, and it differs from the first draft in a few places. It has `Profile` and `Close`, and no `Submit`, `Migrations` or `Captain` yet. `Acquire` returns only an error, and `Transition` takes a `store.Q` rather than a `*sql.Tx`. `Finish` and `Observe` return a `Change`, which the kernel commits with the state change and the event ack.
 
 `LaunchPlan` covers everything the kernel varies per run today: the brief, a working dir in place of the worktree, the model, the tool restrictions that judge runs rely on, and whether to start a fresh session rather than resume. The kernel still refuses a plan the harness's capabilities can't run (`adapter.Caps.Refuses`). Skill dirs and env aren't per run today; each adapter takes them from its own config, so they join `LaunchPlan` only when an app needs to vary them.
 
@@ -93,7 +93,7 @@ Crash tests for the later phases kill the supervisor after an effect's external 
 - **A refactor this size collides with feature work.** `runs.go` alone is 1,248 lines. Mitigation: phase 1 routes calls without moving files, and feature lanes rebase after each phase.
 - **Transaction and effect contracts are the hard part.** Phase 1 is mostly about getting `Change`, `Find` and `Transition` right, and it should get its own review before phase 2 starts.
 - **Designing an interface around one app.** The `echo` app is the check: anything only the factory needs stays in the factory.
-- **The schema migration** has to be right on the first try for people's existing lanes. The saved-database test covers it.
+- **The schema migration** has to be right on the first try for people's existing lanes. Phase 4's migration check, an old `ak.db` with pending events, timers and open effects that must carry on, covers it.
 
 ## 8. Open questions
 

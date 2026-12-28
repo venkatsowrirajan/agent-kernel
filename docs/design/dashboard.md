@@ -93,7 +93,7 @@ The tab's red count is the first group's cards only, so it reaches zero when not
 
 **In-page links.** On every page, the target of an in-page link or of the address's anchor, a card, a lane section or an Admin panel, scrolls into view below the sticky header. The build sets that offset from the header's real height, or keeps the header from wrapping, rather than copying the mock's 106 and 68 px constants, which fit only the mock's sample header. On a lane page the sticky action bar covers the bottom of the screen the same way, so a focused control and an anchor's target also clear the bar, with a bottom offset taken from the bar's real height.
 
-**Where the landed phase-2 code differs.** The build changes the code to match this spec. Line numbers in this list are from the phase-2 code as it landed in #287:
+**Where the first Decision model differed.** The build changed the code to match this spec. Line numbers in this list are from the Decision model as it landed in #287:
 
 - `internal/dash/decision.go:133` sorts every card newest first, with no groups. It needs the three groups, longest blocked first, and blocking from kind and state.
 - The merge link sets the card's risk: `internal/dash/decision.go:174-177` makes it the card's only option and `cardRisk` (`:271-277`) takes the highest. The spec exempts it (see Risk).
@@ -115,7 +115,7 @@ The tab's red count is the first group's cards only, so it reaches zero when not
 - Grouping isn't in the code yet, so a side-finding `judge` item and the lane-state rules above come with the groups.
 - `Since` starts as the lane's `updated_at` (`internal/dash/decision.go:141`). Judge and `merge_ready` items replace it with the verdict's time (`:158`), dead events with the event's failure time (`:163`), and unread items with when the kernel gave up on the steer (`:196`). Questions use the question's `CreatedAt` (`:215`). Plain lane-state items (`blocked`, `stale`, `silent`, `failed`, `follow`, `review`, `merged`, `pr_closed`, `cleanup_refused`, `report`, `pr_reminder`, `pr_replies`) keep `updated_at`, since only `:158`, `:163` and `:196` override it, which a follow read, a reminder or any other lane write moves, so "longest blocked first" resets on activity that doesn't unblock anything. They need the time the lane entered its state.
 
-**Where the landed phase-3a shell differs.** #299 built the shell before this review, so 3b changes it to match:
+**Where the first server shell differed.** #299 built the shell before this review, and the Decisions tab changed it to match:
 
 - `/stream` pings every 25 seconds (`internal/dash/live.go:19`). The status layer needs a ping every 2 seconds for its 5 and 30 second limits.
 - The header says "supervisor running" or "no supervisor running" and a count of lanes moving, with no stream state and no tick age (`internal/dash/templates/layout.html`). A lost stream shows the amber `.notice` "This page lost touch with ak dash", where the spec has the solid dark offline banner with buttons off.
@@ -422,7 +422,7 @@ A panel returns data and a template, and the kernel renders it, so an app can't 
 The Decisions, Lanes, Memory and Admin tabs and the actions on cards are built, from the [v2 mocks](mocks/v2/README.md), and [cli.md](../cli.md#dash) describes them. Not built yet:
 
 - The lane page, with its action bar and Recent block. The [v1 mock](mocks/lanes.html#lane) is its reference.
-- The merge recommendation and its record (`merge_recs`), called 7b below, and its prerequisites: review findings stored per PR head (R1), a PR review on each new head whose findings go back to the dev lane (R2), and a record of which skill each run used, `run_skills` (R3). The [skill pipeline](skill-pipeline.md) designs these.
+- The merge recommendation and its record (`merge_recs`), which this page calls 7b, and its prerequisites: review findings stored per PR head (R1), a PR review on each new head whose findings go back to the dev lane (R2), and a record of which skill each run used, `run_skills` (R3). The [skill pipeline](skill-pipeline.md) designs these.
 - App panels (the `panel` package and factory PR health) and cost (`runs.transcript`, a reader and a price table).
 - The Metrics tab: its [mock](mocks/v2/metrics.html) and the Metrics section above are in, and the read-only tab (`LaneMetricsIn`, the route, a 60 second cache, the window and workspace chips) and the drill-down from each count to its lanes come next.
 

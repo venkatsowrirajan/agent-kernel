@@ -98,9 +98,9 @@ writes.
 **Why 2500.** Session context is capped at 9000 characters. The header and routing rule take about
 2900. When this was written, user notes took up to 3000 and the resume pointer about 250, which left
 about 2850, so 2500 kept a margin. Since #335 the user budget is 6000, so a full user budget and the
-resume pointer leave almost no room, and captain notes would have to share it with user notes. How
-to split that room is an open question for this design. `fitNotes` already cuts cleanly with a "call
-list_memory" line (`internal/captain/memory.go:699-729`), so an over-full context drops notes, not
+resume pointer come to about 9150 with the header, over the 9000 cap, before any captain notes. How
+to split the room between user and captain notes is an open question for this design. `fitNotes`
+(`internal/captain/memory.go`) already cuts cleanly with a "call list_memory" line, so an over-full context drops notes, not
 the routing rule. MCP instructions stay as they are: routing text and user
 notes, never captain notes, since only about 1300 bytes are free there. They gain one line telling a
 new captain to call `resume_captain`. A harness with no session hook, like agy, gets captain rules
