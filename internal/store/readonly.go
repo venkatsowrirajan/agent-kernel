@@ -99,11 +99,7 @@ func OpenPeek(path string) (*Store, error) {
 // this build's SchemaGen. A long-lived reader runs it in each read
 // transaction, since a newer ak can upgrade the database under it.
 func CheckSchemaGen(q Q) error {
-	var have int
-	err := q.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?`, SchemaGenMeta).Scan(&have)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
+	have, err := StoredSchemaGen(q)
 	if err != nil {
 		return err
 	}
