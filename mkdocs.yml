@@ -79,6 +79,7 @@ nav:
       - workspaces.md
       - memory.md
       - attention.md
+      - dashboard.md
       - checks-and-review.md
       - cost.md
   - Software factory:

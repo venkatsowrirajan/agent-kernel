@@ -65,7 +65,7 @@ The running dash is found through `$AK_HOME/dash.pid`, which holds its pid and s
 
 Once a named workspace exists, every lane card and decision card names its workspace, and the Lanes and Decisions tabs get workspace chips. A chip adds `?workspace=NAME` to the address, which shows that workspace's lanes and their cards, and cards with no lane, which every workspace shows. The Lanes and Decisions tab links keep it. Memory and Admin always show the whole kernel.
 
-The dashboard never takes the leader lock or ticks, and works with no supervisor, saying so on the page. It writes `ak.db` only when you act on a note in the Memory tab, one transaction per action. It refuses any request whose `Host` isn't a loopback name with its port, so a forward that rewrites `Host` doesn't work, but an SSH forward does. A restart makes new secrets, so reopen the new address it prints. Anyone with an account on the machine can reach the port, so don't run it on a shared host. For now the page shows only whether a supervisor runs. [The design](design/dashboard.md) says what comes next.
+The dashboard never takes the leader lock or ticks, and works with no supervisor, saying so on the page. It reads `ak.db` read-only. A lane action queues an event the supervisor applies or refuses, as the CLI's commands do, and an action on a note in the Memory tab writes it directly, one transaction per action. It refuses any request whose `Host` isn't a loopback name with its port, so a forward that rewrites `Host` doesn't work, but an SSH forward does. A restart makes new secrets, so reopen the new address it prints. Anyone with an account on the machine can reach the port, so don't run it on a shared host. [The dashboard](dashboard.md) says what each tab shows and which actions it takes, and [the design](design/dashboard.md) says what comes next.
 
 ## submit
 
@@ -77,7 +77,7 @@ The dashboard never takes the leader lock or ticks, and works with no supervisor
 
 `-check CMD` (repeatable) sets the lane's own checks, `-no-checks` runs none, and `-review` or `-no-review` overrides the repo's review setting.
 
-`-harness agy` runs the lane's worker in Google Antigravity's `agy` instead of Claude Code, and `-harness copilot` runs it in GitHub Copilot CLI. The supervisor must have found that binary when it started (`AK_AGY`, `AK_COPILOT`), or the submit is refused. A review lane always uses Claude Code.
+`-harness agy` runs the lane's worker in Google Antigravity's `agy` instead of Claude Code, and `-harness copilot` runs it in GitHub Copilot CLI. The supervisor must have found that binary when it started (`AK_AGY`, `AK_COPILOT`), or the submit is refused. A review lane runs on `-review-harness` when given, else the repo's, the workspace's or `AK_REVIEW_HARNESS` reviewer harness, else the lane's own worker harness.
 
 `-workspace NAME` puts the lane in a [workspace](workspaces.md#which-workspace-a-lane-is-in) other than its repo's, and `-workspace default` in `default`.
 

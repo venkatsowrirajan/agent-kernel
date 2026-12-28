@@ -1,0 +1,35 @@
+# The dashboard
+
+`ak dash` serves a web page on localhost that shows the same state your chat sees, and lets you act on it. Chat stays the main interface. The page is a second place to look, built for when 20 lanes are going and you want everything that needs you in one view. It works on a phone-sized screen.
+
+```sh
+ak dash -open      # start it if none serves, and open a login in your browser
+ak dash login      # a fresh login address from the dash already serving
+ak dash status     # whether one serves, and where
+ak dash stop       # stop it (ak dash restart starts a new one)
+```
+
+The dashboard is a headless service, one per `AK_HOME`, in its own process, so it outlives the shell or chat that started it. `ak ensure` (or `ensure_setup` from chat) starts it too if none is serving. Each login address works once, within 2 minutes. [The ak CLI](cli.md#dash) covers the flags, login and what the page refuses.
+
+## Tabs
+
+- **Decisions** is the home page. Every item that needs you is a card: worker questions, the kernel's own questions (review limit, diff size, no checks), blocked, stale and failed lanes, dead events, PRs ready for you, unreviewed memory notes and side findings. They sit in three sections, Needs you now, Ready for you and Tidy-up, oldest first in each.
+- **Lanes** is a board with a section per stage, from blocked on you through running, checks, review, queued, PR open and stopped by you / cleanup to merged, and each lane a card in its section.
+- **Memory** shows the notes workers' briefs carry, grouped by scope, with their budgets. You can confirm, revise, forget and restore a note ([memory](memory.md)).
+- **Admin** shows kernel health: the supervisor, live workers, failures and side effects that haven't finished.
+
+A Captain panel, which will talk to your terminal captain session without starting a model of its own, is being built. The page shows a placeholder for it until then ([design](design/dashboard.md)).
+
+Once you add a named [workspace](workspaces.md), every lane and decision card names its workspace, and Lanes and Decisions get a chip per workspace to filter by.
+
+## Acting from the page
+
+A decision card carries the actions its lane allows in its current state: answer a question (pick an option or type your own), send the worker a note, pause, resume, retry, cancel, follow or stop following the PR, redrive a dead event, and discard after you type the lane's id. Each action becomes an event, checked by the same rules as the CLI and the chat tools, and the supervisor applies it or refuses it with its reason. An action is refused when its question or lane moved since the page rendered, so a click always means what you saw. Your chat's next catch-up lists what you did from the page.
+
+Nothing on the page merges, closes a PR or deletes a remote branch.
+
+## What it shows about itself
+
+Every page has a live dot in its header. Open it to see the stream's age, when the supervisor last ticked, and that workers run unsandboxed as your OS user. A banner says when actions won't do what the buttons say. While the page is offline, every button is off until it reconnects. While `ak.db`'s schema comes from a different `ak` than the dashboard, the lane and memory buttons are off, and the banner says which command fixes it. While the supervisor is from an `ak` too old to check the dashboard's guards, the lane buttons are off until you restart it with this `ak`. While no supervisor runs, the page shows the state it left, and lane actions queue until one starts.
+
+The dashboard works with no supervisor and never starts one. It reads `ak.db` read-only and opens a write handle only for an action.
