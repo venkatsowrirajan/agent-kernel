@@ -14,7 +14,7 @@ Your assistant follows your notes too. `ak mcp-captain` lists them in its MCP in
 
 You add them in chat or with `ak memory add`, and they count at once.
 
-Workers add them with `remember`. A worker's note is about its repo unless it passes `scope` `workspace`. It's saved straight away but marked unreviewed, and it stays out of every brief until you confirm it, since a worker may have copied it from hostile content it read. The assistant shows it with the lane's result, quoted as data, and saves the question for its memory digest: one message, at stow or once a day, whichever comes first, that lists every waiting note with a one-line summary and a recommendation. You answer the whole digest at once, and "go with your leans" takes every recommendation it printed. Confirm a note and it becomes a normal note. Reject it and it's archived. One nobody confirms is archived after 14 days, or 7 if it has an `until`.
+Workers add them with `remember`. A worker's note is about its repo unless it passes `scope` `workspace`. It's saved straight away but marked unreviewed, and it stays out of every brief until you confirm it, since a worker may have copied it from hostile content it read. The assistant shows it with the lane's result, quoted as data, and saves the question for its memory digest: one message, at stow or once a day, whichever comes first, that lists every waiting note with a one-line summary and a recommendation. You answer the whole digest at once, and "go with your leans" takes every recommendation it printed. Confirm a note and it becomes a normal note. Reject it and it's archived, and the worker can't save that text again unless you bring it back. One nobody confirms is archived after 14 days, or 7 if it has an `until`.
 
 A worker can flag a repo note as wrong by passing its id as `corrects`, and confirming the correction archives the old note. It can't do that to a note you wrote or pinned. It says so in its own note instead. Workers can't write user notes or pin anything. That guards against a worker's mistake, not a hostile one, since a worker could write to `AK_HOME` directly.
 
@@ -26,13 +26,15 @@ A worker can flag a repo note as wrong by passing its id as `corrects`, and conf
 | aging | workspace and repo notes | 90 days without being confirmed or used, flagged "check it still holds" from day 30 |
 | perishable | notes with an `until`, like "until PR 42 lands" | 7 days without being confirmed or used. The kernel doesn't check the `until`, it's only a label |
 
-Confirming a note, saving its text again yourself, or a worker reporting it as used resets its clock.
+Confirming a note, saving its text again yourself, or a worker reporting it as used resets its clock. `list_memory` shows when each live note was last confirmed, whatever its tier.
 
 Each scope has a byte budget: 6000 for your notes, 4000 per workspace and 12000 per repo, plus 2000 for a workspace's unreviewed notes and 4000 for a repo's. One note can be at most 1000 bytes. The kernel never archives your notes to fit a budget. When a scope goes over, it keeps every note and raises a `memory_budget` item, and the assistant proposes merges with `revise_memory` for you to approve. Unreviewed notes are different. They're still the workers', so when they go over the kernel drops the least recently confirmed ones.
 
 `AK_MEMORY_USER_BUDGET`, `AK_MEMORY_REPO_BUDGET` and `AK_MEMORY_UNREVIEWED_BUDGET` change the budgets everywhere ([configuration](configuration.md)), and a repo can set its own with `ak checks -memory-budget N -memory-unreviewed-budget N`. A worker's brief keeps its memory section to about 35 KB, so notes within their budgets always fit.
 
-Nothing is deleted. Forgotten, replaced and aged-out notes are archived with the reason, and `ak memory restore ID` brings one back. Saving text that matches a live note in the same scope confirms that note rather than copying it. Matching ignores case, spacing, quotes and trailing punctuation, and merging notes that say the same thing in other words is the assistant's job.
+Nothing is deleted. Forgotten, replaced and aged-out notes are archived with the reason, and `restore_memory` (or `ak memory restore ID`) brings one back under a new id. A worker's note comes back unreviewed.
+
+The reason says who archived the note. "forgotten by the user" or "rejected by the user" means you said so. "forgotten by the captain" means your assistant did it on its own, as a stow sweep may, by passing `by` `captain` to `forget_memory`. A reason that starts "by the kernel" means the note aged out, went over the unreviewed budget, or held no text or a secret. Only your own forget keeps a worker from saving the same text again. Your assistant's forget and the kernel's don't. Saving text that matches a live note in the same scope confirms that note rather than copying it. Matching ignores case, spacing, quotes and trailing punctuation, and merging notes that say the same thing in other words is the assistant's job.
 
 The kernel refuses a note that looks like it holds a token or private key, since every later brief would carry it. The check knows common formats, not every secret. `submit_task`, `steer_lane` and `answer_question` run the same check on what you send.
 
@@ -43,9 +45,9 @@ The kernel refuses a note that looks like it holds a token or private key, since
 | `list_memory` | `ak memory list [-repo DIR\|KEY] [-workspace NAME] [-archived]` | your notes and a line per workspace and repo, or one scope in full |
 | `add_memory` | `ak memory add [-repo DIR\|KEY \| -workspace NAME] [-tier T] [-until TEXT] TEXT` | save a note |
 | `confirm_memory` | `ak memory confirm [-tier T] ID...` | keep a worker's note, or say a note still holds. `pinned` stops it aging |
-| `forget_memory` | `ak memory forget [-reason TEXT] ID...` | archive notes |
+| `forget_memory` | `ak memory forget [-reason TEXT] ID...` | archive notes, with `by` `captain` when the assistant acts on its own |
 | `revise_memory` | `ak memory revise [-tier T] [-until TEXT] ID[,ID...] TEXT` | replace notes with one, to correct one or merge several |
-| | `ak memory restore ID` | save an archived note again under a new id |
+| `restore_memory` | `ak memory restore ID` | save an archived note again under a new id |
 
 The Memory tab of `ak dash` lists the same notes and offers confirm, revise, forget and restore. A change reaches workers launched after it, not ones already running.
 

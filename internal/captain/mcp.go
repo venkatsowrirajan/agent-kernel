@@ -290,6 +290,11 @@ type MemoryAddArg struct {
 type MemoryForgetArg struct {
 	IDs    []int64 `json:"ids" jsonschema:"note ids, from list_memory"`
 	Reason string  `json:"reason,omitempty" jsonschema:"why, kept with the archived note"`
+	By     string  `json:"by,omitempty" jsonschema:"who decided: user (the default) when the user said to forget them, or captain when you forget them on your own, as a stow sweep does. Only a note the user forgot keeps a worker from saving it again"`
+}
+
+type MemoryRestoreArg struct {
+	ID int64 `json:"id" jsonschema:"an archived note's id, from list_memory with archived or a forget's result"`
 }
 
 type MemoryConfirmArg struct {
@@ -621,9 +626,14 @@ func NewServer(c *Service, version string) *mcp.Server {
 			return text(c.ConfirmMemory(in.IDs, in.Tier))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "forget_memory", Annotations: change,
-		Description: "Archive notes the user says are wrong or no longer wanted; later workers stop seeing them. Nothing is deleted: list_memory with archived shows them, with the reason."},
+		Description: "Archive notes the user says are wrong or no longer wanted; later workers stop seeing them. The reason says who decided, the user or the captain (by). Nothing is deleted: list_memory with archived shows them, with the reason, and restore_memory brings one back under a new id."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryForgetArg) (*mcp.CallToolResult, any, error) {
-			return text(c.ForgetMemory(in.IDs, in.Reason))
+			return text(c.ForgetMemory(in.IDs, in.Reason, in.By))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "restore_memory", Annotations: change,
+		Description: "Bring back an archived note, to undo a forget or a revise, or a note that aged out: its text is saved again in its scope, with its tier and until, under a new id, and the result names that id. The archived note stays archived. A worker's note comes back unreviewed and reaches a brief only once the user confirms it. Refused when a live note in the scope already says the same."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryRestoreArg) (*mcp.CallToolResult, any, error) {
+			return text(c.RestoreMemory(in.ID))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "revise_memory", Annotations: change,
 		Description: "Replace notes with one new note: one id corrects a note, several merge near-duplicates or related notes into one. The new note is the user's and active, keeps the replaced notes' confirmations, and the old ones are archived as replaced by it. All ids must be in one scope (the user's, or one repo's). It is how a scope over its budget gets back within it: propose the merge, and make it once the user approves."},

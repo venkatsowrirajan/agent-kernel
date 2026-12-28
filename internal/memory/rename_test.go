@@ -49,7 +49,7 @@ func TestRekey(t *testing.T) {
 	b := add(t, s, 20, Note{Scope: Repo, Repo: current, Text: "run make gen first", Tier: Pinned}).Note
 	u := add(t, s, 30, Note{Scope: Repo, Repo: old, Text: "Unreviewed fact", Source: FromWorker}).Note
 	h := add(t, s, 40, Note{Scope: Repo, Repo: old, Text: "Archived fact"}).Note
-	if _, err := Forget(s.DB, 50, []int64{h.ID}, "obsolete"); err != nil {
+	if _, err := Forget(s.DB, 50, []int64{h.ID}, "obsolete", ByUser); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,7 +122,7 @@ func TestRekeyActiveOutranksNewerArchiveAndKeepsIDs(t *testing.T) {
 	const old, current = "github.com/old/r", "github.com/new/r"
 	archived := add(t, s, 30, Note{Scope: Repo, Repo: current, Text: "Same fact"}).Note
 	active := add(t, s, 10, Note{Scope: Repo, Repo: old, Text: "`SAME` FACT."}).Note
-	if _, err := Forget(s.DB, 40, []int64{archived.ID}, "no longer true"); err != nil {
+	if _, err := Forget(s.DB, 40, []int64{archived.ID}, "no longer true", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Tx(func(tx *sql.Tx) error { return Rekey(tx, old, current, "42") }); err != nil {

@@ -497,7 +497,7 @@ func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string, curate
 			}
 		}
 	case VerbForget:
-		if _, err := memory.Forget(tx, now, []int64{id}, ""); err != nil {
+		if _, err := memory.Forget(tx, now, []int64{id}, "", memory.ByUser); err != nil {
 			return nil, err
 		}
 		said = append(said, fmt.Sprintf("Archived note %d. Restore brings it back from the Archived filter.", id))

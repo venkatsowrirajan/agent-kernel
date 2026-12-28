@@ -276,7 +276,7 @@ func TestAddDedupReinforces(t *testing.T) {
 		t.Fatal("dedup crossed repos")
 	}
 	// An archived note does not absorb a new one.
-	if _, err := Forget(s.DB, 400, []int64{w.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 400, []int64{w.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	if back := add(t, s, 500, Note{Scope: Repo, Repo: repo, Text: "Run make gen first"}); back.Existing || back.Note.ID == w.ID {
@@ -457,10 +457,10 @@ func TestCurateCleansOldNotes(t *testing.T) {
 	}
 	old := note("Run \u202emake gen\u202c first.\u200b", "", Pinned, Active, "")
 	until := note("CI is red.", "PR\u200b 9\ufe0f lands", Perishable, Active, "")
-	gone := note("Use the \ufeffv1 API.", "", Aging, Archived, forgotten)
+	gone := note("Use the \ufeffv1 API.", "", Aging, Archived, forgotten+ByUser)
 	blank := note("\u200b\u2060", "", Pinned, Active, "")
 	got, err := Curate(s.DB, 100)
-	if err != nil || len(got) != 1 || got[0].ID != blank.ID || got[0].ArchiveReason != "holds no visible text" {
+	if err != nil || len(got) != 1 || got[0].ID != blank.ID || got[0].ArchiveReason != "by the kernel: holds no visible text" {
 		t.Fatalf("curate: %+v %v", got, err)
 	}
 	if m := get(t, s, old.ID); m.Text != "Run make gen first." || m.Norm != Normalize(m.Text) || m.Status != Active {
@@ -499,7 +499,7 @@ func TestUnreviewedWithUntilPerishes(t *testing.T) {
 	if _, err := Curate(s.DB, PerishableDays*day); err != nil {
 		t.Fatal(err)
 	}
-	if m := get(t, s, w.ID); m.Status != Archived || m.ArchiveReason != "perishable, not reinforced in 7 days" {
+	if m := get(t, s, w.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: perishable, not reinforced in 7 days" {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -510,7 +510,7 @@ func TestReinforceSkipsOtherReposAndArchived(t *testing.T) {
 	mine := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "mine"}).Note
 	other := add(t, s, 100, Note{Scope: Repo, Repo: "github.com/o/other", Text: "other"}).Note
 	gone := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "gone"}).Note
-	Forget(s.DB, 150, []int64{gone.ID}, "")
+	Forget(s.DB, 150, []int64{gone.ID}, "", ByUser)
 	done, err := Reinforce(s.DB, 200, []int64{u.ID, mine.ID, mine.ID, other.ID, gone.ID, 999}, repo, 0)
 	if err != nil || len(done) != 2 || done[0] != u.ID || done[1] != mine.ID {
 		t.Fatalf("reinforced %v %v", done, err)
@@ -583,7 +583,7 @@ func TestConfirmForget(t *testing.T) {
 	refused(t, err, "no note #42")
 
 	w := add(t, s, 400, Note{Scope: Repo, Repo: repo, Text: "Wrong.", Source: FromWorker}).Note
-	gone, err := Forget(s.DB, 500, []int64{w.ID, fix.ID, w.ID, yarn.ID}, "no longer true")
+	gone, err := Forget(s.DB, 500, []int64{w.ID, fix.ID, w.ID, yarn.ID}, "no longer true", ByUser)
 	if err != nil || len(gone) != 3 {
 		t.Fatal(err)
 	}
@@ -593,8 +593,23 @@ func TestConfirmForget(t *testing.T) {
 	if m := get(t, s, fix.ID); m.ArchiveReason != "forgotten by the user: no longer true" || m.Status != Archived {
 		t.Fatalf("%+v", m)
 	}
-	_, err = Forget(s.DB, 500, nil, "")
+	_, err = Forget(s.DB, 500, nil, "", ByUser)
 	refused(t, err, "by id")
+	_, err = Forget(s.DB, 500, []int64{yarn.ID}, "", "worker")
+	refused(t, err, `not "worker"`)
+
+	// The captain acting on its own says so.
+	c := add(t, s, 600, Note{Scope: Repo, Repo: repo, Text: "Use make lint."}).Note
+	cw := add(t, s, 600, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Source: FromWorker}).Note
+	if _, err := Forget(s.DB, 700, []int64{c.ID, cw.ID}, "stale", ByCaptain); err != nil {
+		t.Fatal(err)
+	}
+	if m := get(t, s, c.ID); m.ArchiveReason != "forgotten by the captain: stale" {
+		t.Fatalf("%+v", m)
+	}
+	if m := get(t, s, cw.ID); m.ArchiveReason != "rejected by the captain: stale" {
+		t.Fatalf("%+v", m)
+	}
 }
 
 // Only the user's word resets a note's clock: a worker restating a note, or
@@ -630,7 +645,7 @@ func TestWorkerRestatesExpiredNote(t *testing.T) {
 	if again.ID == u.ID || again.Status != Unreviewed {
 		t.Fatalf("restated expired note: %+v", again)
 	}
-	if m := get(t, s, u.ID); m.Status != Archived || m.ArchiveReason != "perishable, not reinforced in 7 days" {
+	if m := get(t, s, u.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: perishable, not reinforced in 7 days" {
 		t.Fatalf("expired note: %+v", m)
 	}
 	if _, err := Curate(s.DB, 8*day+1); err != nil {
@@ -646,13 +661,13 @@ func TestWorkerRestatesExpiredNote(t *testing.T) {
 func TestWorkerCannotRestoreDroppedNote(t *testing.T) {
 	s := open(t)
 	w := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker}).Note
-	if _, err := Forget(s.DB, day, []int64{w.ID}, "wrong"); err != nil {
+	if _, err := Forget(s.DB, day, []int64{w.ID}, "wrong", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	_, err := Add(s.DB, 2*day, Note{Scope: Repo, Repo: repo, Text: "tests need docker", Source: FromWorker})
 	refused(t, err, "the user dropped this note as #1 (rejected by the user: wrong)")
 	u := add(t, s, 2*day, Note{Scope: Repo, Repo: repo, Text: "Use make lint."}).Note
-	if _, err := Forget(s.DB, 3*day, []int64{u.ID}, ""); err != nil {
+	if _, err := Forget(s.DB, 3*day, []int64{u.ID}, "", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Add(s.DB, 4*day, Note{Scope: Repo, Repo: repo, Text: "Use make lint.", Source: FromWorker})
@@ -675,10 +690,27 @@ func TestWorkerCannotRestoreDroppedNote(t *testing.T) {
 	if _, err := Curate(s.DB, 6*day+AgingDays*day); err != nil {
 		t.Fatal(err)
 	}
-	if m := get(t, s, aged.ID); m.Status != Archived {
+	if m := get(t, s, aged.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: unreviewed for 14 days" {
 		t.Fatalf("%+v", m)
 	}
 	add(t, s, 7*day+AgingDays*day, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Source: FromWorker})
+
+	// Only the user's no sticks: a note the captain dropped on its own may
+	// be proposed again.
+	for _, n := range []Note{{Scope: Repo, Repo: repo, Text: "Docs build with mkdocs.", Source: FromWorker},
+		{Scope: Repo, Repo: repo, Text: "Use go 1.27."}} {
+		text := n.Text
+		m := add(t, s, 8*day+AgingDays*day, n).Note
+		if _, err := Forget(s.DB, 9*day+AgingDays*day, []int64{m.ID}, "", ByCaptain); err != nil {
+			t.Fatal(err)
+		}
+		if err := Dropped(s.DB, Note{Scope: Repo, Repo: repo, Text: text}); err != nil {
+			t.Fatalf("Dropped refuses %q the captain forgot: %v", text, err)
+		}
+		if r := add(t, s, 10*day+AgingDays*day, Note{Scope: Repo, Repo: repo, Text: text, Source: FromWorker}).Note; r.Status != Unreviewed {
+			t.Fatalf("re-proposed after the captain dropped it: %+v", r)
+		}
+	}
 }
 
 func TestReviseMerges(t *testing.T) {
@@ -820,7 +852,7 @@ func TestBudgetsDontGrowWithAge(t *testing.T) {
 			t.Fatal(err)
 		}
 		if r.Over != nil {
-			if _, err := Forget(s.DB, int64(1000+i), []int64{r.Note.ID}, ""); err != nil {
+			if _, err := Forget(s.DB, int64(1000+i), []int64{r.Note.ID}, "", ByUser); err != nil {
 				t.Fatal(err)
 			}
 			break

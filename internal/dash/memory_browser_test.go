@@ -178,7 +178,7 @@ func TestMemoryScriptRescuesEveryDraft(t *testing.T) {
 	c := m.add(memory.Note{Scope: memory.User, Text: "fact c"})
 	m.memPage()
 	forget := func() {
-		if _, err := memory.Forget(m.w.DB, m.now(), []int64{a.ID, b.ID}, ""); err != nil {
+		if _, err := memory.Forget(m.w.DB, m.now(), []int64{a.ID, b.ID}, "", memory.ByUser); err != nil {
 			t.Error(err)
 		}
 	}
@@ -249,7 +249,7 @@ func (f *fixture) demoNotes() {
 			Text: "The flaky upload test passes when GOMAXPROCS=1, so run it that way in CI."}),
 		add(now-20*86400, memory.Note{Scope: memory.User, Text: "Run the race tests on their own with -timeout 45m."}),
 	}
-	if _, err := memory.Forget(f.s.DB, now-2*86400, gone, ""); err != nil {
+	if _, err := memory.Forget(f.s.DB, now-2*86400, gone, "", memory.ByUser); err != nil {
 		f.t.Fatal(err)
 	}
 }

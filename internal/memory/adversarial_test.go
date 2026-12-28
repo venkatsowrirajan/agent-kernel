@@ -101,7 +101,7 @@ func TestRekeyUnreviewedOutranksArchived(t *testing.T) {
 	const old, current = "github.com/old/r", "github.com/new/r"
 	a := add(t, s, 10, Note{Scope: Repo, Repo: old, Text: "Same fact", Source: FromWorker}).Note
 	b := add(t, s, 20, Note{Scope: Repo, Repo: current, Text: "SAME FACT."}).Note
-	if _, err := Forget(s.DB, 30, []int64{b.ID}, "obsolete"); err != nil {
+	if _, err := Forget(s.DB, 30, []int64{b.ID}, "obsolete", ByUser); err != nil {
 		t.Fatal(err)
 	}
 	rekey(t, s, old, current)
