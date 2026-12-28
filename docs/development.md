@@ -31,7 +31,7 @@ CI pipes `go test -json` through `scripts/testskips`, which lists every skipped 
 
 The hc backend is tested against a fake `hc`. `TestHcLive` and `TestEndToEndHc` need a real core and skip unless `AK_HC_LIVE_SESSION` and `AK_HC_LIVE_SOCKET` name one. Use a throwaway core with its own XDG dirs, never one you work in.
 
-The forge poller's and `FindPR`'s gh calls also run against real GitHub responses recorded in `internal/devlane/testdata/gh`, through a replay `gh` that applies their real `--jq` filters and `--json` field lists with `jq`. Those tests need `jq`; they skip without it, except in CI. [`testdata/gh/README.md`](../internal/devlane/testdata/gh/README.md) says how to record more.
+The forge poller's and `FindPR`'s gh calls also run against real GitHub responses recorded in `internal/devlane/testdata/gh`, through a replay `gh` that applies their real `--jq` filters and `--json` field lists with `jq`. Those tests need `jq`; they skip without it, except in CI. [`testdata/gh/README.md`](https://github.com/venkatsowrirajan/agent-kernel/blob/main/internal/devlane/testdata/gh/README.md) says how to record more.
 
 Each `TestKnown*` test pins an open product bug. These tests skip unless `AK_KNOWN_BUGS=1`, and with it set they fail until their bug is fixed. A fix turns its test green.
 
@@ -60,3 +60,15 @@ bin/ak submit -repo $D/repo "Add a POSIX shell script greet.sh that prints 'Hell
 Export the same three variables before you start Claude Code or Copilot CLI with the plugin, and the chat path runs against that scratch repo too.
 
 The launch script unsets a parent Claude Code or Copilot CLI session's variables, so starting the supervisor from inside either is fine. A worker that inherited `CLAUDE_CODE_CHILD_SESSION` would save no transcript and couldn't `--resume`.
+
+## Docs site
+
+The site at https://venkatsowrirajan.github.io/agent-kernel/ is built from `docs/` with MkDocs Material (`mkdocs.yml` at the repo root). `.github/workflows/docs.yml` runs `mkdocs build --strict` on every PR that touches `docs/`, `mkdocs.yml` or the workflow, and deploys from `main`. The strict build fails on a broken link or anchor, or on a page that isn't in `nav` or `not_in_nav`, so add each new page to the nav. Links must stay inside `docs/`, since a file outside it isn't on the site. Use a full GitHub URL for those.
+
+To preview locally, with the same pinned versions CI uses:
+
+```sh
+uvx --from mkdocs==1.6.1 --with-requirements docs/requirements.txt mkdocs serve
+```
+
+`pip install -r docs/requirements.txt` then `mkdocs serve` works too. Swap `serve` for `build --strict` to run CI's check.

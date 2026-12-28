@@ -1,0 +1,108 @@
+# The docs site. docs/ stays the single source: MkDocs reads it in place.
+# Preview and build steps are in docs/development.md#docs-site.
+site_name: agent-kernel
+site_description: A local kernel that runs coding agents in lanes and never merges.
+site_url: https://venkatsowrirajan.github.io/agent-kernel/
+repo_url: https://github.com/venkatsowrirajan/agent-kernel
+repo_name: venkatsowrirajan/agent-kernel
+edit_uri: edit/main/docs/
+docs_dir: docs
+# Keep each page at its file's path (architecture.md becomes architecture.html),
+# so relative URLs in raw HTML, like architecture.md's <picture> diagrams,
+# resolve on the site the same way they do on GitHub.
+use_directory_urls: false
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+# With --strict, every warning below fails the build.
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+# The dashboard mocks are published as they are and linked from
+# design/dashboard.md, not listed in the nav.
+# docs/requirements.txt pins the toolchain and isn't a page.
+exclude_docs: |
+  /requirements.txt
+
+not_in_nav: |
+  /design/mocks/**
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - setup.md
+      - usage.md
+      - worker-login.md
+      - known-gaps.md
+      - safety.md
+  - Concepts:
+      - architecture.md
+      - repos.md
+      - workspaces.md
+      - memory.md
+      - attention.md
+      - checks-and-review.md
+      - cost.md
+  - Software factory:
+      - skills.md
+  - Reference:
+      - cli.md
+      - configuration.md
+  - Running it:
+      - housekeeping.md
+      - hc-backend.md
+      - containment.md
+  - Inside:
+      - internals.md
+      - sandbox.md
+      - sandbox-experiments.md
+      - development.md
+  - Design:
+      - design/captain-mode.md
+      - design/captain-memory.md
+      - design/dashboard.md
+      - design/workspaces.md
+      - design/app-platform.md
+      - design/kernel-app-split.md
+      - design/skill-pipeline.md
+      - design/judge-lane.md
+      - design/model-catalog.md
+      - design/toolchain-composition.md
