@@ -106,7 +106,7 @@ type CaptainView struct {
 // Its form carries the same guards as a Decisions card's.
 type CapCard struct {
 	Card
-	ChipName, ChipTone string
+	ChipName, ChipTone string // a Running now card's chip, from tellChip
 	Choices            []Choice
 	Own                bool     // a "Write your own" choice with a text box
 	Worker             bool     // the choices are a worker's options, in its words
@@ -166,7 +166,7 @@ func (c Card) Cap() *CapCard {
 // needsCard turns a Decisions card into a Captain-style card, or reports
 // false when it has nothing that form sends.
 func needsCard(c Card) (CapCard, bool) {
-	cc := CapCard{Card: c, ChipName: c.Chip(), ChipTone: c.Tone(), Later: true}
+	cc := CapCard{Card: c, Later: true}
 	f := c.Form()
 	if f == nil || c.Kind == supervisor.AttnDead {
 		return cc, false

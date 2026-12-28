@@ -1,7 +1,6 @@
 /* ak dash: the Decisions tab, as the v2 mock draws it
    (docs/design/mocks/v2/decisions.html). One centred column: the hello
-   line and a pill per group, then one section per group, each a rounded
-   list of cards. A card is an <article> whose <details> folds it, so cards
+   line, then one section per group, each a rounded list of cards. A card is an <article> whose <details> folds it, so cards
    open and close with scripts off. */
 main.deck :is(h1, h2, p, dl, dd, ol, ul, blockquote) { margin: 0; }
 main.deck :is(ol, ul) { padding: 0; list-style: none; }
@@ -19,19 +18,8 @@ button.ghost {
 }
 button.ghost:hover { background: var(--hover); color: var(--ink); }
 
-/* The workspace filter, between the title and the group pills. */
+/* The workspace filter, between the title and the first section. */
 main.deck > .fl { margin: -6px 0 22px; }
-
-/* A pill per group under the title, each a jump link to its section. */
-.pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; }
-.pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 36px; padding: 0 14px 0 10px;
-  border-radius: 999px; font-weight: 600;
-  color: var(--ti); background: var(--tb);
-}
-.pill:hover { text-decoration: none; filter: brightness(0.97); }
-.pill b { font-weight: 700; }
 
 main.deck section + section { margin-top: 30px; }
 main.deck h2 {
@@ -231,7 +219,7 @@ a.btn.primary:hover { filter: brightness(1.08); }
   .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
   .body { padding-left: 0; padding-right: 0; }
   .kv a, .lead a, .facts a { display: inline-flex; align-items: center; min-height: 44px; }
-  a.btn, button.ghost, .pill, .acts .btn, .acts .pick, .acts input[name=confirm] { min-height: 44px; }
+  a.btn, button.ghost, .acts .btn, .acts .pick, .acts input[name=confirm] { min-height: 44px; }
   .head .aside { margin-left: 0; }
 }
 
