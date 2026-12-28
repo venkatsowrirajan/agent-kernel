@@ -296,6 +296,29 @@ CREATE TABLE IF NOT EXISTS attention (
   created_at INTEGER NOT NULL
 );
 
+-- Notes the kernel sends to the user through AK_NOTIFY_CMD, one row per
+-- send, so a send survives a restart and a failed one is retried or shown to
+-- the captain. The supervisor writes every row. A held row waits for its
+-- workspace to be present again and then goes out in a digest row.
+CREATE TABLE IF NOT EXISTS outbox (
+  id           INTEGER PRIMARY KEY,
+  key          TEXT    NOT NULL UNIQUE,   -- attention key, or digest:<ws>:<max held id>
+  sink         TEXT    NOT NULL DEFAULT 'notify' CHECK (sink = 'notify'),
+  attention_id INTEGER NOT NULL DEFAULT 0,
+  workspace_id INTEGER NOT NULL DEFAULT 0,
+  lane_id      TEXT    NOT NULL DEFAULT '',
+  kind         TEXT    NOT NULL,          -- attention kind, or digest
+  body         TEXT    NOT NULL,          -- the Note JSON as sent
+  state        TEXT    NOT NULL,          -- pending | sending | sent | failed | unknown | expired | held | digested
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  next_at      INTEGER NOT NULL DEFAULT 0,
+  last_error   TEXT    NOT NULL DEFAULT '',
+  digest_id    INTEGER NOT NULL DEFAULT 0, -- for a digested row, its digest's id
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outbox_due ON outbox (state, next_at, id);
+
 -- Facts about the database itself, such as work an upgrade left to do.
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
