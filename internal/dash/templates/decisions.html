@@ -2,7 +2,7 @@
 <script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script><script src="/static/mode.js" defer></script>{{end}}
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
-<main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}">
+<main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}"{{with .Workspace}} data-workspace="{{.}}"{{end}}>
 {{- $groups := ""}}{{with .Snap}}{{$groups = .Groups}}{{end}}{{$cap := .Captain}}{{$away := false}}{{with .Mode}}{{$away = .Away}}{{end}}
 <div class="head pagehead"><h1>Decisions</h1>
 <div class="capbar">{{template "modectl" .}}
@@ -205,13 +205,15 @@
      It posts to /tasks/new with the same contract as a card's "acts"
      form, so dash.js shows it, turns it on and sends it. Harness, model
      and checks take the repo's settings, and the title is the task's
-     first line. */}}
+     first line. With the workspace filter on, the lane goes in that
+     workspace. */}}
 {{define "newtask"}}<details class="newtask" id="newtask"><summary><span class="plus"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span><b>New task</b></summary>
 <div class="form sheet">
 {{- if .Repos}}<form class="acts" data-key="newtask" data-post="/tasks/new" hidden>
 <div class="two"><label>Repo<select name="repo" disabled>{{range .Repos}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
 <label>Kind<select name="kind" disabled><option value="dev">Dev</option><option value="report">Report</option></select></label></div>
 <label>Task<textarea name="task" rows="4" placeholder="What should the worker do?" disabled></textarea></label>
+{{- with .Workspace}}<input type="hidden" name="workspace" value="{{.}}"><p class="small">It goes in workspace {{.}}.</p>{{end}}
 <div class="row-actions"><button type="button" class="btn primary big" data-kind="task" disabled>Start</button></div>
 <div class="actmsg" role="status"></div>
 </form>
@@ -231,6 +233,7 @@
      repeat a worker's words, so it stays quoted. */}}
 {{define "capmsg"}}<section class="capmsg" id="capmsg" aria-labelledby="c-msg">
 <div class="deckhead"><h2 id="c-msg" class="eyebrow">Message the captain</h2></div>
+{{- with .Workspace}}<p class="small">It goes only to the captain of workspace {{.}}, or one that serves every workspace.</p>{{end}}
 {{- if .Can}}
 <form class="msgform" hidden>
 <textarea id="msg-text" name="text" aria-label="Message to the captain" rows="3" maxlength="{{.Max}}" placeholder="Ask the captain something, or tell it what to do"></textarea>
@@ -300,7 +303,7 @@
 {{/* modectl is the mode control in the tab's head, beside the status
      line: Present, Away and Quiet, the current one pressed. It ships with its buttons off, and
      mode.js turns them on while the page holds the action secret. */}}
-{{define "modectl"}}{{with .Mode}}<span class="mode" data-mode="{{.Mode}}" data-on="{{if .On}}on{{else}}off{{end}}"><span class="seg" role="group" aria-label="Your mode">
+{{define "modectl"}}{{with .Mode}}<span class="mode" data-mode="{{.Mode}}" data-on="{{if .On}}on{{else}}off{{end}}"><span class="seg" role="group" aria-label="Your mode{{with .Workspace}} in workspace {{.}}{{end}}">
 {{- range .Buttons}}<button type="button" class="m-{{.Mode}}" data-set="{{.Mode}}" aria-pressed="{{if .Pressed}}true{{else}}false{{end}}" disabled>{{.Label}}</button>{{end}}</span></span>{{end}}{{end}}
 
 {{/* away is the away box while away, the form that sets away or changes

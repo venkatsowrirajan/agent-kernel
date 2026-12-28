@@ -314,8 +314,8 @@ done({ tray: tray, focused: focused, hostile: hostile, kept: kept, box: box, gon
 func backFull(r *modeRig) {
 	awayBefore(r)
 	set := r.srv.cfg.SetMode
-	r.srv.cfg.SetMode = func(mode, words, back string) (*captain.Brief, error) {
-		if b, err := set(mode, words, back); b == nil || err != nil {
+	r.srv.cfg.SetMode = func(mode, words, back, ws string) (*captain.Brief, error) {
+		if b, err := set(mode, words, back, ws); b == nil || err != nil {
 			return b, err
 		}
 		return fullBrief(), nil

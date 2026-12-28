@@ -36,8 +36,7 @@ type captainRead struct {
 	Progress map[string]Progress // each live lane's newest progress note in its current run
 	Moved    map[string][2]int64 // each live lane's last move and when it entered its state
 	Recent   []store.Event       // the dashboard's own events, newest first
-	Session  *store.CaptainSession
-	Repos    []string // the registered repos' names, for the New task form
+	Repos    []string            // the registered repos' names, for the New task form
 }
 
 // Progress is a worker's newest progress note and when it sent it.
@@ -83,9 +82,6 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 			c.Recent = append(c.Recent, e)
 		}
 	}
-	if c.Session, err = store.LatestCaptainSession(q); err != nil {
-		return c, err
-	}
 	repos, err := store.ListRepos(q)
 	for _, r := range repos {
 		c.Repos = append(c.Repos, r.Name)
@@ -97,8 +93,10 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 type CaptainView struct {
 	Running []CapCard // the live lanes, a Tell form on those a note can reach
 	Recent  []RecentRow
-	Seen    *store.CaptainSession // the newest captain session, nil for none
-	Repos   []string              // the New task form's repos, by registered name
+	Repos   []string // the New task form's repos, by registered name
+	// Workspace is the workspace filter on, the one a New task goes in,
+	// "" for the repo's home.
+	Workspace string
 }
 
 // CapCard is a card's answer form as the Captain tab drew it: the choices
@@ -131,7 +129,7 @@ type Choice struct {
 // Captain builds Running now and Sent from here from the snapshot. leader
 // says whether a supervisor runs, for the status of the page's own events.
 func (s *Snapshot) Captain(leader bool) CaptainView {
-	cv := CaptainView{Seen: s.Cap.Session, Repos: s.Cap.Repos}
+	cv := CaptainView{Repos: s.Cap.Repos}
 	for _, st := range tellStates {
 		for i := range s.Lanes {
 			v := &s.Lanes[i]

@@ -98,6 +98,7 @@ func (v View) Captain() *CaptainView {
 		return nil
 	}
 	c := v.Snap.Captain(v.Leader)
+	c.Workspace = v.Workspace
 	return &c
 }
 

@@ -208,14 +208,14 @@ func TestCaptainWatchDeathMovesGen(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.srv.refresh(t.Context(), true)
-	if !m.srv.live.snap.Msg.Watching {
+	if len(m.srv.live.snap.Msg.Watches) == 0 {
 		t.Fatal("the live watch isn't seen")
 	}
 	before := m.srv.live.gen
 	cmd.Process.Kill()
 	cmd.Wait()
 	m.srv.refresh(t.Context(), true)
-	if m.srv.live.snap.Msg.Watching || m.srv.live.gen == before {
-		t.Fatalf("after the watch died: watching %v, gen %d (was %d)", m.srv.live.snap.Msg.Watching, m.srv.live.gen, before)
+	if len(m.srv.live.snap.Msg.Watches) > 0 || m.srv.live.gen == before {
+		t.Fatalf("after the watch died: watching %v, gen %d (was %d)", len(m.srv.live.snap.Msg.Watches) > 0, m.srv.live.gen, before)
 	}
 }

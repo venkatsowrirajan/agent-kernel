@@ -82,6 +82,8 @@
   function send(mode, words, back) {
     var body = new URLSearchParams();
     body.set("mode", mode);
+    var ws = document.getElementById("main").dataset.workspace;
+    if (ws) body.set("workspace", ws);
     if (mode === "away") {
       body.set("words", words);
       if (back) body.set("back", rfc3339(back));

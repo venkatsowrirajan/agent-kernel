@@ -995,3 +995,32 @@ func TestDashMessageAttention(t *testing.T) {
 		t.Fatalf("new after the reply: %s", kinds(items))
 	}
 }
+
+// A message stamped with a workspace wakes only a watch of that workspace
+// or of every workspace. An unstamped one wakes every watch.
+func TestDashMessageWorkspace(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	for _, m := range []struct {
+		text string
+		ws   int64
+	}{{"to all", store.NoWorkspace}, {"to default", 0}, {"to five", 5}} {
+		if _, err := store.AddCaptainMessageIn(e.sv.S.DB, m.text, m.ws, e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.tick()
+	for ws, want := range map[int64]string{
+		AnyWorkspace: "dash_message:to all,dash_message:to default,dash_message:to five",
+		0:            "dash_message:to all,dash_message:to default",
+		5:            "dash_message:to all,dash_message:to five",
+		9:            "dash_message:to all",
+	} {
+		items, _, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := kinds(items); got != want {
+			t.Errorf("watch of workspace %d wakes on %q, want %q", ws, got, want)
+		}
+	}
+}

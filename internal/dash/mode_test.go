@@ -30,8 +30,8 @@ func newModeRig(t *testing.T) *modeRig {
 	r := &modeRig{rig: newRig(t), f: f, clock: now}
 	c := &captain.Service{S: f.s, Home: t.TempDir(), Clock: func() int64 { return r.clock }}
 	r.srv.cfg.DB = f.path
-	r.srv.cfg.SetMode = func(mode, words, back string) (*captain.Brief, error) {
-		_, b, err := c.SetModeBrief(mode, words, captain.AwayOptions{ExpectedReturn: back, Session: "dash"})
+	r.srv.cfg.SetMode = func(mode, words, back, ws string) (*captain.Brief, error) {
+		_, b, err := c.SetModeBrief(mode, words, captain.AwayOptions{ExpectedReturn: back, Session: "dash", Workspace: ws})
 		return b, err
 	}
 	r.srv.cfg.Send = func(now int64, kind, laneID, nonce string, c supervisor.Command) (int64, bool, error) {
@@ -290,7 +290,7 @@ func fullBrief() *captain.Brief {
 // shown twice.
 func TestModeBackEverySection(t *testing.T) {
 	r := newModeRig(t)
-	r.srv.cfg.SetMode = func(mode, words, back string) (*captain.Brief, error) { return fullBrief(), nil }
+	r.srv.cfg.SetMode = func(mode, words, back, ws string) (*captain.Brief, error) { return fullBrief(), nil }
 	w := r.set("mode", "present")
 	b := w.Body.String()
 	if w.Code != http.StatusOK {

@@ -81,6 +81,25 @@ func LatestCaptainSession(q Q) (*CaptainSession, error) {
 	return scanCaptain(q.QueryRow(`SELECT ` + captainCols + ` FROM captain_sessions ORDER BY seen_at DESC, id DESC LIMIT 1`))
 }
 
+// CaptainSessions are the stored captain sessions, most recently seen
+// first.
+func CaptainSessions(q Q) ([]CaptainSession, error) {
+	rows, err := q.Query(`SELECT ` + captainCols + ` FROM captain_sessions ORDER BY seen_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CaptainSession
+	for rows.Next() {
+		cs, err := scanCaptain(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *cs)
+	}
+	return out, rows.Err()
+}
+
 // GetCaptainSession is cs's own row, or nil when it has none yet.
 func GetCaptainSession(q Q, cs CaptainSession) (*CaptainSession, error) {
 	match, args := cs.match()
@@ -154,6 +173,9 @@ type CaptainWatch struct {
 	PIDStart string
 	Started  int64
 	Deadline int64
+	// Workspace is the workspace its session is bound to, 0 for none, as
+	// CaptainWatches reads it.
+	Workspace int64
 }
 
 // StartWatch records w while the watch waits, next to any other watch of
@@ -179,8 +201,9 @@ func EndWatch(q Q, w CaptainWatch) error {
 // CaptainWatches are the recorded watches whose deadline hasn't passed at
 // now, newest first. Whether each process still runs is the caller's check.
 func CaptainWatches(q Q, now int64) ([]CaptainWatch, error) {
-	rows, err := q.Query(`SELECT session_id, pid, pid_start, started_at, deadline FROM captain_watches
-		WHERE deadline > ? ORDER BY started_at DESC, session_id DESC, pid DESC`, now)
+	rows, err := q.Query(`SELECT w.session_id, w.pid, w.pid_start, w.started_at, w.deadline, COALESCE(s.workspace_id, 0)
+		FROM captain_watches w LEFT JOIN captain_sessions s ON s.id = w.session_id
+		WHERE w.deadline > ? ORDER BY w.started_at DESC, w.session_id DESC, w.pid DESC`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +211,7 @@ func CaptainWatches(q Q, now int64) ([]CaptainWatch, error) {
 	var out []CaptainWatch
 	for rows.Next() {
 		var w CaptainWatch
-		if err := rows.Scan(&w.Session, &w.PID, &w.PIDStart, &w.Started, &w.Deadline); err != nil {
+		if err := rows.Scan(&w.Session, &w.PID, &w.PIDStart, &w.Started, &w.Deadline, &w.Workspace); err != nil {
 			return nil, err
 		}
 		out = append(out, w)

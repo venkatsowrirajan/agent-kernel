@@ -28,7 +28,8 @@ func (v View) TaskOff() string {
 
 // newTask queues a lane through Config.Submit and answers 303 to the
 // submit's event, as a lane action does. Repo, kind and task come from the
-// form. Title, harness, model and checks take the repo's settings, and an
+// form, and so does the workspace the page's filter is on, which the lane
+// goes in over its repo's home. Title, harness, model and checks take the repo's settings, and an
 // empty title takes the task's first line. A refusal answers 409 with the
 // kernel's reason.
 func (s *Server) newTask(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +61,7 @@ func (s *Server) newTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, ev, err := s.cfg.Submit(f.Get("nonce"), supervisor.Command{Repo: f.Get("repo"), Kind: f.Get("kind"),
-		Task: f.Get("task")})
+		Task: f.Get("task"), Workspace: f.Get("workspace")})
 	if err != nil {
 		why := err.Error()
 		if rest, ok := strings.CutPrefix(why, "not submitted"); ok {
