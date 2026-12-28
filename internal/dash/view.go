@@ -18,6 +18,7 @@ type Tab struct{ Name, Path, Page string }
 var tabs = []Tab{
 	{"Decisions", "/", "decisions"},
 	{"Lanes", "/lanes", "lanes"},
+	{"Metrics", "/metrics", "metrics"},
 	{"Memory", "/memory", "memory"},
 	{"Admin", "/admin", "admin"},
 	{"Captain", "/captain", "captain"},
@@ -25,7 +26,9 @@ var tabs = []Tab{
 
 // ByWorkspace reports whether the tab takes the workspace filter. Memory
 // and Admin show the whole kernel, with no workspace chips.
-func (t Tab) ByWorkspace() bool { return t.Page == "decisions" || t.Page == "lanes" }
+func (t Tab) ByWorkspace() bool {
+	return t.Page == "decisions" || t.Page == "lanes" || t.Page == "metrics"
+}
 
 func tabAt(path string) *Tab {
 	for i := range tabs {

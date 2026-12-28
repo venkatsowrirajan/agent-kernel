@@ -69,6 +69,8 @@ type Server struct {
 	tokens map[string]time.Time // unused login tokens and when each expires
 	leader bool
 	live   live
+
+	metrics metricsCache // the Metrics tab's reads, outside mu
 }
 
 // New makes a server for the address it listens on, with fresh secrets.
@@ -260,8 +262,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if t.Page == "lanes" {
+	switch t.Page {
+	case "lanes":
 		s.lanes(w, r, t)
+		return
+	case "metrics":
+		s.metricsTab(w, r, t)
 		return
 	}
 	s.render(w, t.Page, s.view(t, r))

@@ -1,0 +1,44 @@
+{{define "more"}}<link rel="stylesheet" href="/static/metrics.css">{{end}}
+{{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{template "shell" .}}
+<main id="main" data-live class="mtx">
+<div class="head"><h1>Metrics</h1>{{with .Page}}<p class="hello">{{.Hello}}</p>{{end}}</div>
+{{template "state" .}}
+{{- with .ReadErr}}<p class="notice">{{.}}</p>{{end}}
+<div class="flt">
+<div class="fl" role="group" aria-labelledby="f-win"><span class="small" id="f-win">Window</span>
+{{- range .Windows}}<a class="chip" href="{{$.On}}?since={{.Key}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if eq .Key $.Window.Key}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>
+{{- /* The workspace chips keep the window, unlike the shared ones. */}}
+{{- with .Snap}}{{with .WorkspaceNames}}
+<div class="fl" role="group" aria-labelledby="f-ws"><span class="small" id="f-ws">Workspace</span>
+<a class="chip" href="{{$.On}}?since={{$.Window.Key}}"{{if not $.Workspace}} aria-current="true"{{end}}>All</a>
+{{- range .}}<a class="chip" href="{{$.On}}?since={{$.Window.Key}}&amp;workspace={{.}}"{{if eq . $.Workspace}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>{{end}}{{end}}
+</div>
+{{with .Page}}
+<p class="readline">From {{.From}} to {{.To}} · read <span class="age" data-at="{{.ReadAt}}">{{ago $.Now .ReadAt}}</span> ago</p>
+<nav class="jumps" aria-label="On this page"><a class="chip" href="#velocity">Velocity</a><a class="chip" href="#states">Time in state</a><a class="chip" href="#stale">Stale {{.Stale}}</a><a class="chip" href="#failures">Failures {{.Failed}}</a><a class="chip" href="#checks">Checks</a><a class="chip" href="#runs">Runs</a></nav>
+
+<div class="list">
+{{- range .Cards}}
+<article class="card {{.Tone}}" id="{{.ID}}">
+<details{{if .Open}} open{{end}}><summary><span class="tile {{.Tone}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
+<span class="t">{{.Head}}</span>
+<span class="s"><span class="chip-s">{{.Chip}}</span>{{.Status}}</span></summary>
+<div class="body">
+<dl class="kv{{if .Meters}} st{{end}}">{{range .Rows}}<dt>{{.Name}}</dt><dd>
+{{- if .Codes}}{{range $i, $c := .Codes}}{{if $i}} · {{end}}<code>{{$c.Cause}}</code> {{$c.Lanes}}{{end}}
+{{- else if .Good}}<span class="good">{{.Value}}</span>{{.After}}
+{{- else}}{{.Value}}{{end}}
+{{- if .Meter}}<span class="meter {{.Meter}}"><i class="w{{.Step}}"></i></span>{{end}}</dd>{{end}}</dl>
+{{- with .Note}}
+<p class="small">{{.}}</p>{{end}}
+</div></details>
+</article>
+{{- end}}
+</div>
+{{- with .RunsWithoutStart}}
+<p class="sum-note warn">{{.}}</p>{{end}}
+{{end}}
+</main>
+{{template "foot"}}
+</body></html>{{end}}
