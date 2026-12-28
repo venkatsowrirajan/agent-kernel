@@ -296,6 +296,41 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 			})
 		}
 	}
+	// hook-errors.log is the worker's too. A FIFO there must not block the
+	// drain's note, and a symlink must not send it elsewhere.
+	for _, c := range []struct {
+		name string
+		make func(path, outside string) error
+	}{
+		{"log-fifo", func(p, _ string) error { return syscall.Mkfifo(p, 0o600) }},
+		{"log-symlink", func(p, outside string) error { return os.Symlink(outside, p) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, r := setup(t)
+			dir := t.TempDir()
+			outside := filepath.Join(t.TempDir(), "elsewhere")
+			if err := c.make(filepath.Join(dir, "hook-errors.log"), outside); err != nil {
+				t.Fatal(err)
+			}
+			writeSpool(t, dir, SpoolName, `{"token":"tok2","kind":"idle","event":"Stop","at":160}`)
+			done := make(chan error, 1)
+			go func() {
+				_, err := DrainSpool(s, 1000, dir, r)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("drain: %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("drain blocked on hook-errors.log")
+			}
+			if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("note went through the symlink: %v", err)
+			}
+		})
+	}
 }
 
 // A hook that opened the spool just before a drain renamed it writes into the
