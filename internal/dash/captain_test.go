@@ -51,8 +51,8 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 		t.Fatalf("%d Tell cards, want l1's", len(cv.Tell))
 	}
 	c := cv.Tell[0]
-	if c.Last != nil || !c.OwnChecked() {
-		t.Errorf("after a retry: last note %+v, own checked %v; want no note and nothing suggested", c.Last, c.OwnChecked())
+	if suggested := slices.ContainsFunc(c.Choices, func(ch Choice) bool { return ch.By != "" }); c.Last != nil || suggested {
+		t.Errorf("after a retry: last note %+v, suggested %v; want no note and nothing suggested", c.Last, suggested)
 	}
 	// The new run's own note shows.
 	f.progress(l.ID, "the new run's note", now-30)
@@ -140,7 +140,7 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 
 // The suggested note follows its one rule: a running worker with no note for
 // QuietNote, from its last note or its run's start. With no rule matching,
-// no note is marked and "Write your own" starts checked.
+// no note is marked.
 func TestTellSuggestedNote(t *testing.T) {
 	run := func(started int64) *supervisor.LaneView {
 		return view("l1", lane.Running, func(v *supervisor.LaneView) { v.Run = &store.Run{StartedAt: started} })
@@ -167,7 +167,7 @@ func TestTellSuggestedNote(t *testing.T) {
 		card := s.tellCard(c.v)
 		var marked []string
 		for _, ch := range card.Choices {
-			if ch.By != "" || ch.Checked {
+			if ch.By != "" {
 				marked = append(marked, ch.By+":"+ch.Label)
 			}
 		}
@@ -175,8 +175,8 @@ func TestTellSuggestedNote(t *testing.T) {
 		if c.suggest {
 			want = []string{"suggested:" + tellNotes[lane.Running][0]}
 		}
-		if !slices.Equal(marked, want) || card.OwnChecked() == c.suggest {
-			t.Errorf("%s: marked %q, own checked %v; want %q", c.name, marked, card.OwnChecked(), want)
+		if !slices.Equal(marked, want) {
+			t.Errorf("%s: marked %q; want %q", c.name, marked, want)
 		}
 		for i, ch := range card.Choices {
 			if ch.Note != tellNotes[lane.State(c.v.State)][i] {
@@ -186,8 +186,9 @@ func TestTellSuggestedNote(t *testing.T) {
 	}
 }
 
-// Each card has exactly one primary button, and the checked choice is the
-// recommended one, or "Write your own" when nothing is recommended.
+// Each card has exactly one primary button. A recommended choice is
+// labelled but, as on Decisions, nothing starts checked, so one tap can't
+// send an answer or a note you didn't pick.
 func TestCaptainCardsOnePrimary(t *testing.T) {
 	r, _ := captainRig(t)
 	page := r.page("/captain")
@@ -195,29 +196,18 @@ func TestCaptainCardsOnePrimary(t *testing.T) {
 	if len(cards) < 5 {
 		t.Fatalf("%d cards, want the demo's", len(cards))
 	}
-	checked := regexp.MustCompile(`<label class="pick( rec)?( own)?"><input type="radio" name="[^"]+" value="[^"]*"[^>]* checked`)
 	for _, c := range cards {
 		if n := strings.Count(c[0], `class="btn primary`); n != 1 {
 			t.Errorf("%s: %d primary buttons", c[1], n)
 		}
-		if !strings.Contains(c[0], "<input") {
-			continue
-		}
-		m := checked.FindAllStringSubmatch(c[0], -1)
-		rec := strings.Contains(c[0], `<label class="pick rec">`)
-		switch {
-		case len(m) != 1:
-			t.Errorf("%s: %d checked choices", c[1], len(m))
-		case rec && m[0][1] == "":
-			t.Errorf("%s: a choice is recommended but another is checked", c[1])
-		case !rec && m[0][2] == "":
-			t.Errorf("%s: nothing is recommended, yet %q is checked", c[1], m[0][0])
+		if strings.Contains(c[0], " checked") {
+			t.Errorf("%s: a choice starts checked", c[1])
 		}
 	}
-	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" checked disabled><span>Option 1</span><em>worker&#39;s pick</em>`) {
-		t.Error("the worker's pick isn't checked and labelled")
+	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" disabled><span>Option 1</span><em>worker&#39;s pick</em>`) {
+		t.Error("the worker's pick isn't labelled")
 	}
-	if !strings.Contains(page, `data-note="Say where you are, then keep going." checked disabled><span>Say where you are, then keep going.</span><em>suggested</em>`) {
+	if !strings.Contains(page, `data-note="Say where you are, then keep going." disabled><span>Say where you are, then keep going.</span><em>suggested</em>`) {
 		t.Error("the quiet worker's note isn't suggested")
 	}
 }
@@ -336,7 +326,7 @@ func TestCaptainBeforeFirstRead(t *testing.T) {
 }
 
 // A recommended choice is labelled by who recommended it: the judge's pick
-// or the kernel rule's pick.
+// or the kernel rule's pick. It isn't checked: the template checks nothing.
 func TestNeedsCardPickNames(t *testing.T) {
 	for _, c := range []struct{ by, want string }{{RecJudge, "judge's pick"}, {RecKernel, "kernel rule's pick"}} {
 		card := Card{Decision: Decision{Key: "question:1", Kind: supervisor.AttnQuestion, Lane: "l1", Rec: 1, RecBy: c.by,
@@ -345,8 +335,8 @@ func TestNeedsCardPickNames(t *testing.T) {
 		if !ok || len(cc.Choices) != 2 {
 			t.Fatalf("%s: card %v, choices %+v", c.by, ok, cc.Choices)
 		}
-		if got := cc.Choices[1]; got.By != c.want || !got.Checked || cc.Choices[0].By != "" {
-			t.Errorf("%s: choices %+v, want option 2 checked as %q", c.by, cc.Choices, c.want)
+		if got := cc.Choices[1]; got.By != c.want || cc.Choices[0].By != "" {
+			t.Errorf("%s: choices %+v, want option 2 labelled %q", c.by, cc.Choices, c.want)
 		}
 	}
 }

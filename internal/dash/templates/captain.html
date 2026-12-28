@@ -72,8 +72,8 @@
      The "Write your own" choice has an empty value. */}}
 {{define "capacts"}}{{if .Primary}}<form class="acts" data-key="{{.Key}}" data-lane="{{.Lane}}" data-at-move="{{.AtMove}}" data-decision="{{.DecisionID}}" hidden>
 {{- if or .Choices .Own}}<fieldset class="choices"><legend class="sr">{{if eq .Input "steer"}}Your note{{else}}Your answer{{end}}</legend>
-{{- range .Choices}}<label class="pick{{if .By}} rec{{end}}"><input type="radio" name="pick-{{$.Key}}" value="{{.N}}"{{with .Note}} data-note="{{.}}"{{end}}{{if .Checked}} checked{{end}} disabled><span>{{.Label}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}
-{{- if .Own}}<label class="pick own"><input type="radio" name="pick-{{.Key}}" value=""{{if .OwnChecked}} checked{{end}} disabled><span>Write your own</span></label>
+{{- range .Choices}}<label class="pick{{if .By}} rec{{end}}"><input type="radio" name="pick-{{$.Key}}" value="{{.N}}"{{with .Note}} data-note="{{.}}"{{end}} disabled><span>{{.Label}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}
+{{- if .Own}}<label class="pick own"><input type="radio" name="pick-{{.Key}}" value="" disabled><span>Write your own</span></label>
 <label class="say"><span class="sr">{{if eq .Input "steer"}}Your note for the worker{{else}}Your answer{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}</fieldset>{{end}}
 <div class="row-actions"><button type="button" class="btn primary big" data-kind="{{.Primary}}" disabled>{{.Label}}</button>
 {{- range .Buttons}}<button type="button" class="quiet" data-kind="{{.Kind}}" disabled>{{.Label}}</button>{{end}}</div>

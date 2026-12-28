@@ -216,21 +216,24 @@ done({ msg: msg("l1"), key: shownKey("needs") });
 	}
 }
 
-// The choices work by keyboard, and Details starts folded.
+// Nothing starts checked, the suggested note is labelled, the choices work
+// by keyboard, and Details starts folded.
 func capKeyboard(t *testing.T) {
 	_, res := capVisit(t, visit{drive: `
 await until(function () { return !btn("l3", "steer").disabled; }, 5000);
-var first = form("l3").querySelector("input[type=radio]:checked");
-var was = first.value;
+var checked = document.querySelectorAll("main.cap input[type=radio]:checked").length;
+var first = form("l3").querySelector("input[type=radio]");
+first.click();
+var was = form("l3").querySelector("input[type=radio]:checked").value;
 first.focus();
 await press("ArrowDown");
 var now = form("l3").querySelector("input[type=radio]:checked");
 var more = Array.from(document.querySelectorAll("article.key .after > details.more"));
-done({ was: was, now: now.value, focused: document.activeElement === now,
+done({ checked: checked, was: was, now: now.value, focused: document.activeElement === now,
   rec: first.closest("label").textContent,
   folded: more.length > 0 && more.every(function (d) { return !d.open && !d.querySelector("p").checkVisibility(); }) });
 `})
-	if res["was"] != "1" || res["now"] != "2" || res["focused"] != true || res["folded"] != true ||
+	if res["checked"] != float64(0) || res["was"] != "1" || res["now"] != "2" || res["focused"] != true || res["folded"] != true ||
 		res["rec"] != "Say where you are, then keep going.suggested" {
 		t.Errorf("keyboard and details: %v", res)
 	}

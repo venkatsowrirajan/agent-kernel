@@ -117,17 +117,10 @@ type CapCard struct {
 // question's options (N from 1), or one of the kernel's fixed notes
 // (Note). By names who recommends it, "" for no one.
 type Choice struct {
-	N       int
-	Label   string
-	Note    string
-	By      string
-	Checked bool
-}
-
-// OwnChecked is whether "Write your own" starts checked: when nothing else
-// is.
-func (c CapCard) OwnChecked() bool {
-	return !slices.ContainsFunc(c.Choices, func(ch Choice) bool { return ch.Checked })
+	N     int
+	Label string
+	Note  string
+	By    string
 }
 
 // Waited is the kind line's age: how long the card has waited.
@@ -207,7 +200,6 @@ func needsCard(c Card) (CapCard, bool) {
 		case c.WorkerPick() == p.N:
 			ch.By = "worker's pick"
 		}
-		ch.Checked = ch.By != ""
 		cc.Choices = append(cc.Choices, ch)
 	}
 	cc.Input, cc.Own = f.Input, f.Input != ""
@@ -242,7 +234,7 @@ func (s *Snapshot) tellCard(v *supervisor.LaneView) CapCard {
 	for i, n := range tellNotes[lane.State(v.State)] {
 		ch := Choice{N: i + 1, Label: n, Note: n}
 		if i == 0 && suggest {
-			ch.By, ch.Checked = "suggested", true
+			ch.By = "suggested"
 		}
 		c.Choices = append(c.Choices, ch)
 	}
