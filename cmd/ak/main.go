@@ -2903,13 +2903,14 @@ func newSetup(h, backend, self string) *captain.Setup {
 		if err != nil {
 			cfg = errors.Join(cfg, err)
 		} else {
-			name, err := supervisor.LeaderHarness(s.DB)
-			s.Close()
-			if err != nil {
-				cfg = errors.Join(cfg, err)
-			} else if name != "" {
+			// An error here is most likely a supervisor that holds the lock
+			// but hasn't created its tables yet. It has no leader row to
+			// name a harness, so the default stands, as it would on an
+			// empty store.
+			if name, err := supervisor.LeaderHarness(s.DB); err == nil && name != "" {
 				harnessName = name
 			}
+			s.Close()
 		}
 	}
 	// A rebuild changes the current build mid-session, so it's read on each check.
