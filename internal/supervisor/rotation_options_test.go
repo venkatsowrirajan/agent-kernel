@@ -1,9 +1,12 @@
 package supervisor
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -154,5 +157,71 @@ func TestOldSupervisorRefusesRotationResets(t *testing.T) {
 	if _, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo,
 		ReviewModels: []store.ReviewModel{}}); err != nil {
 		t.Fatalf("an empty initial list is inheritance, not a reset: %v", err)
+	}
+}
+
+// The review round cap is the lane's, else the repo's, else
+// AK_REVIEW_ROUNDS, else the cap in the graph of the lane's pinned pack,
+// else 4. Only the first three turn a rotation on.
+func TestReviewRoundLimitPrecedence(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	pin := func(registry string) string {
+		url, _ := skillstest.GraphRepo(t, registry)
+		p, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "graph")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Version()
+	}
+	six := pin(strings.Replace(skillstest.Registry, `"limit": 4`, `"limit": 6`, 1))
+	v2 := pin(strings.NewReplacer(`"version": 1`, `"version": 2`, `"limit": 4`, `"limit": 6`).Replace(skillstest.Registry))
+	noCap := pin(strings.Replace(skillstest.Registry, `"limit": 4, `, ``, 1))
+	for _, c := range []struct {
+		name         string
+		lane, repo   int
+		env, pack    string
+		want         int
+		wantExplicit bool
+	}{
+		{"lane", 2, 3, "5", six, 2, true},
+		{"repo", 0, 3, "5", six, 3, true},
+		{"env", 0, 0, "5", six, 5, true},
+		{"pack", 0, 0, "", six, 6, false},
+		{"no pack", 0, 0, "", "", 4, false},
+		{"pack with no cap", 0, 0, "", noCap, 4, false},
+		{"unknown graph version", 0, 0, "", v2, 4, false},
+	} {
+		d := e.sv.defaults
+		d.Env = map[string]string{"AK_REVIEW_ROUNDS": c.env}
+		l := &store.Lane{ID: "l1", Skills: c.pack, ReviewCycle: store.ReviewCycle{Rounds: c.lane, Extra: 1}}
+		got, explicit, err := d.reviewRoundLimit(l, devlane.RepoConfig{ReviewRounds: c.repo})
+		if err != nil || got != c.want+1 || explicit != c.wantExplicit {
+			t.Errorf("%s: reviewRoundLimit = %d, %v, %v, want %d, %v", c.name, got, explicit, err, c.want+1, c.wantExplicit)
+		}
+	}
+}
+
+// A lane with review models and no cap of its own stops at its pinned
+// pack's cap and asks the captain.
+func TestReviewRoundLimitFromPack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	e.ad.Capability.PickModel = true
+	e.ad.Capability.LoadSkills = true
+	url, _ := skillstest.GraphRepo(t, strings.Replace(skillstest.Registry, `"limit": 4`, `"limit": 1`, 1))
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	e.repoChecks(devlane.RepoConfig{NoChecks: true, Review: true, ReviewModels: []store.ReviewModel{{Model: "a"}, {Model: "b"}}})
+	id := e.submit("task")
+	e.tick()
+	_, rr := e.finish(id, e.launches(1), "change.txt")
+	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges,
+		Findings: []store.Finding{{Text: "must fix", Severity: worker.SevBlocking}}})
+	e.tick()
+	e.tick()
+	if l := e.want(id, "parked/decision"); !strings.Contains(l.OutcomeReason, "used its 1 rounds") {
+		t.Fatalf("lane %+v", l)
 	}
 }
