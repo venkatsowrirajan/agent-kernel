@@ -527,15 +527,19 @@ func ConfirmNoChange(l *store.Lane) (Reject, error) {
 }
 
 // Ready says where a delivered lane's work waits: its PR, its pushed branch,
-// or its local branch.
+// or its local branch. A lane an older ak delivered by a mode this one lacks
+// has no PR, so it names the branch.
 func Ready(l *store.Lane) string {
-	switch modeOf(l) {
+	switch mode := modeOf(l); mode {
+	case DeliverPR, DeliverNone:
+		return l.PRURL
 	case DeliverPush:
 		return "origin/" + l.Branch
 	case DeliverLocal:
 		return fmt.Sprintf("branch %s in %s", l.Branch, l.Repo)
+	default:
+		return fmt.Sprintf("branch %s (its %s delivery was removed from ak)", l.Branch, mode)
 	}
-	return l.PRURL
 }
 
 // LandLocal says how to land a local lane's branch. The kernel never runs it,

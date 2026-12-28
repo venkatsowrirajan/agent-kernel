@@ -943,6 +943,22 @@ func TestDeliverRemovedMode(t *testing.T) {
 	}
 }
 
+// Ready names the branch of a lane an older ak delivered by a mode this one
+// lacks, which has no PR to point at.
+func TestReadyRemovedMode(t *testing.T) {
+	l := &store.Lane{Branch: "ak/n", Delivery: removedDelivery}
+	if got := Ready(l); !strings.Contains(got, "ak/n") || !strings.Contains(got, removedDelivery+" delivery was removed") {
+		t.Fatalf("Ready = %q", got)
+	}
+	l.Delivery, l.PRURL = DeliverPR, "https://example.invalid/pull/1"
+	if got := Ready(l); got != l.PRURL {
+		t.Fatalf("pr lane: Ready = %q", got)
+	}
+	if got := Ready(&store.Lane{Delivery: DeliverNone}); got != "" {
+		t.Fatalf("report lane: Ready = %q", got)
+	}
+}
+
 func TestParseDelivery(t *testing.T) {
 	for in, want := range map[string]string{"": "pr", "pr": "pr", "push": "push", "local": "local"} {
 		if got, err := ParseDelivery(in); err != nil || got != want {
