@@ -1088,12 +1088,7 @@ func TestFollowSteer(t *testing.T) {
 func TestFollowStackedRetargetedToDefault(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
-	git(t, e.repo, "checkout", "-qb", "ak/lparent")
-	os.WriteFile(filepath.Join(e.repo, "parent.txt"), []byte("parent\n"), 0o644)
-	git(t, e.repo, "add", ".")
-	git(t, e.repo, "commit", "-qm", "parent")
-	git(t, e.repo, "push", "-q", "origin", "ak/lparent")
-	l, head, r := e.followingOn(ff, "ak/lparent")
+	l, head, r := e.stacked(ff)
 
 	// The parent merges as a squash, and the PR is retargeted to main.
 	git(t, e.repo, "checkout", "-q", "main")
@@ -1126,6 +1121,71 @@ func TestFollowStackedRetargetedToDefault(t *testing.T) {
 		e.clk.Add(e.sv.cfg.FollowEvery)
 		e.forgeTick()
 		e.want(l.ID, "following")
+	}
+}
+
+// stacked is following for a lane stacked on ak/lparent, a branch on origin
+// one commit past main.
+func (e *env) stacked(ff *followForge) (*store.Lane, string, *stub.Run) {
+	e.t.Helper()
+	git(e.t, e.repo, "checkout", "-qb", "ak/lparent")
+	os.WriteFile(filepath.Join(e.repo, "parent.txt"), []byte("parent\n"), 0o644)
+	git(e.t, e.repo, "add", ".")
+	git(e.t, e.repo, "commit", "-qm", "parent")
+	git(e.t, e.repo, "push", "-q", "origin", "ak/lparent")
+	git(e.t, e.repo, "checkout", "-q", "main")
+	return e.followingOn(ff, "ak/lparent")
+}
+
+// The read that first sees a stacked PR retargeted acts on it against the
+// new base: a red push run starts a CI round with its log.
+func TestFollowRetargetedCIRound(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.stacked(ff)
+	st := green(l, head)
+	st.Base = "main"
+	st.Runs[0].Result = devlane.CIFail
+	ff.logs[7] = "FAIL pkg/b: TestX: want 1, got 2"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	r2 := e.launches(2)
+	for _, w := range []string{"### Failing checks on your delivered head", "Workflow run 7, > test",
+		"> FAIL pkg/b: TestX: want 1, got 2"} {
+		if !strings.Contains(r2.Spec.Prompt, w) {
+			t.Errorf("prompt lacks %q:\n%s", w, r2.Spec.Prompt)
+		}
+	}
+	if v := e.lane(l.ID); v.BaseBranch != "main" || v.FollowRound != devlane.RoundCI {
+		t.Fatalf("lane base %q, round %q", v.BaseBranch, v.FollowRound)
+	}
+}
+
+// The repo's registered base, not origin's default, is where a retargeted
+// stacked PR may go.
+func TestFollowRetargetedToRegisteredBase(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	r, err := store.RepoAt(e.sv.S.DB, e.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Base = "release"
+	if err := e.reregister(r); err != nil {
+		t.Fatal(err)
+	}
+	l, head, _ := e.stacked(ff)
+	st := green(l, head)
+	st.Base = "release"
+	ff.set(l.PRURL, st)
+	for range 2 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.want(l.ID, "following")
+	}
+	if v := e.lane(l.ID); v.BaseBranch != "release" {
+		t.Fatalf("lane base %q", v.BaseBranch)
 	}
 }
 
