@@ -1,11 +1,11 @@
 # A local dashboard: `ak dash`
 
-**Status:** Mostly built. The Decisions, Lanes, Memory, Admin and Captain tabs, the status layer, live updates and lane and memory actions shipped. [The dashboard](../dashboard.md) page says how it works today, and the code wins where the two disagree. [What's left](#whats-left) lists the rest.
+**Status:** Mostly built. The Decisions, Memory, Activity (Lanes and Metrics), Admin and Captain tabs, the status layer, live updates and lane and memory actions shipped. [The dashboard](../dashboard.md) page says how it works today, and the code wins where the two disagree. [What's left](#whats-left) lists the rest.
 **Author:** vsowrirajan
 
 ## What and why
 
-`ak dash` is a web page the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision is a card with its options, a recommendation that names who made it, a box for your own answer, and its risk and confidence in words. The tabs are Decisions (home), Lanes, Metrics, Memory, Admin and Captain, in that order. There's no Map tab, since the user dropped it. Every tab follows a [v2 mock](mocks/v2/README.md), and it has to work on a phone-sized screen.
+`ak dash` is a web page the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision is a card with its options, a recommendation that names who made it, a box for your own answer, and its risk and confidence in words. The tabs are Decisions (home), Memory, Activity, Admin and Captain, in that order. Activity holds Lanes and Metrics behind a two-way switch, and `/lanes` and `/metrics` open it on that view, so five tabs fit at 320 px (user decision, 28 Dec 2026). There's no Map tab, since the user dropped it. Every tab follows a [v2 mock](mocks/v2/README.md), and it has to work on a phone-sized screen.
 
 Chat stays the main interface, but with 20 live lanes it's slow for this. Decisions end up scattered across the model's replies with nothing saying how much is at stake. VISION.md asks for "a second place to see the same state and act on it, answering questions and discarding lanes included".
 
@@ -138,13 +138,13 @@ A full timeline could come later for wide screens, on the `events_lane` index.
 
 ## Metrics
 
-Not built. A read-only tab with the numbers `ak metrics` prints, for a window and a workspace you pick. It follows the [mock](mocks/v2/metrics.html), which waits on the user's approval before any Go code. It sits between Lanes and Admin.
+A read-only view with the numbers `ak metrics` prints, for a window and a workspace you pick, at `/metrics`. It's the second view of the Activity tab, after Lanes. It follows the [mock](mocks/v2/metrics.html), which the user approved on 28 Dec 2026.
 
 **Where the numbers come from.** Only `store.LaneMetricsIn(q, now, since, by, ws)`, a new sibling of `store.LaneMetrics` that adds a workspace filter. `LaneMetrics` calls it with `ws = -1`, so `ak metrics`, its `-json` output and the MCP `metrics` tool don't change, and the page and the CLI can't disagree. Durations print as the CLI prints them, through a local copy, since `internal/dash` doesn't import `internal/captain`.
 
-**Reading it.** `LaneMetrics` costs about 60 to 190 ms on the live ak.db, so it never runs in `Collect`. The tab has its own handler, `Server.metrics`, which reads in a deferred transaction with `store.CheckSchemaGen`, outside `Server.mu`, and caches each result for 60 seconds per window and workspace. A read error shows the notice line and isn't cached.
+**Reading it.** `LaneMetrics` costs about 60 to 190 ms on the live ak.db, so it never runs in `Collect`. The view has its own handler, `Server.metricsTab`, which reads in a deferred transaction with `store.CheckSchemaGen`, outside `Server.mu`, and caches each result for 60 seconds per window and workspace, once the transaction commits. A read error shows its own notice line under the `state` line, in place of the numbers, and isn't cached.
 
-**Window and workspace.** Chips for 24 hours, 7 days and 30 days link to `?since=24h`, `?since=7d` and `?since=30d`. Anything else means 7 days, matching `captain.DefaultMetricsSince`. A line says what the numbers cover and how old the read is, aged from the read's own time, so a cached read never looks fresher than it is. The workspace chips show once a named workspace exists. A lane counts in the workspace its `lanes.workspace_id` names, and a dead event with no lane counts in every workspace, as attention does. The filter applies where rows join a group, since concurrency and the percentiles are per group.
+**Window and workspace.** Chips for 24 hours, 7 days and 30 days link to `?since=24h`, `?since=7d` and `?since=30d`. Anything else means 7 days, matching `captain.DefaultMetricsSince`. A line says what the numbers cover and how old the read is, aged from the read's own time, so a cached read never looks fresher than it is. The workspace chips show once a named workspace exists. `metrics.html` draws its own rather than the shared `workspaces` template, since the shared ones drop a page's other filters and these keep `since`, as the window chips keep `workspace`. A lane counts in the workspace its `lanes.workspace_id` names, and a dead event with no lane counts in every workspace, as attention does. The filter applies where rows join a group, since concurrency and the percentiles are per group.
 
 **Layout.** One column up to 960 px, a hello line ("Last 7 days: 148 PRs opened, 149 merged, 7 lanes failed."), the chips, and six folding cards:
 
@@ -155,7 +155,7 @@ Not built. A read-only tab with the numbers `ak metrics` prints, for a window an
 - **Checks**, teal, chip "Proxy". Failed check runs that looked flaky, with the CLI's caveat.
 - **Runs**, blue. Peak and average concurrent runs.
 
-When `RunsWithoutStart` is above 0, an amber line says how many runs in the whole database are left out of Runs. The page has no form and no button. Five tabs fit at 320 px only with 13 px tab labels and 2 px padding below 361 px, so the build changes `dash.css`'s narrow-screen tab rule to match.
+When `RunsWithoutStart` is above 0, an amber line says how many runs in the whole database are left out of Runs. The page has no form and no button.
 
 **Drill-down** comes in its own PR: each count opens a folded list of the lanes behind it, from a `Behind` field the accumulator fills, so a list's length always equals its count. **Left for later,** roughly in order: deltas against the previous window, decision wait times (#269), compare by harness, model, effort or pack, daily sparklines, `-workspace` on `ak metrics` and the MCP tool, #271's outcome numbers, and links to the lane page.
 
@@ -209,7 +209,7 @@ A panel returns data and a template and the kernel renders it, so an app can't s
 - The lane page, with its action bar and Recent block.
 - The merge recommendation and its record (`merge_recs`), which this page calls 7b, and its prerequisites: review findings stored per PR head (R1), a PR review on each new head whose findings go back to the dev lane (R2), and a record of which skill each run used, `run_skills` (R3). The [skill pipeline](skill-pipeline.md) designs these.
 - App panels (the `panel` package and factory PR health) and cost (`runs.transcript`, a reader and a price table).
-- The Metrics tab and then its drill-down.
+- The Metrics view's drill-down from each count to its lanes.
 
 Out of scope: a map view, remote access, more than one user, a phone channel, editing repo settings or presence mode, and a dismiss button for cards (a card leaves when its cause clears).
 
