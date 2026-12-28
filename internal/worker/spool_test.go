@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 func spoolLines(t *testing.T, dir string) []SpoolEntry {
@@ -93,5 +95,159 @@ func TestRelayUnreachable(t *testing.T) {
 	b.End()
 	if err := k.Hook("idle", "Stop", ""); !errors.Is(err, ErrStale) || errors.Is(err, ErrUnreachable) {
 		t.Fatalf("ended: %v", err)
+	}
+}
+
+func writeSpool(t *testing.T, dir, name string, lines ...string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hookEvents(t *testing.T, s *store.Store) []store.Event {
+	t.Helper()
+	rows, err := s.DB.Query(`SELECT id FROM events WHERE source = 'hook' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var evs []store.Event
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ev, err := store.GetEvent(s.DB, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs = append(evs, *ev)
+	}
+	return evs
+}
+
+// DrainSpool replays the newest spooled hook as the event the relay would
+// have made, stamped when the harness fired it, and removes the spool.
+func TestDrainSpool(t *testing.T) {
+	s, _, r := setup(t)
+	r.StartedAt = 100
+	dir := t.TempDir()
+	writeSpool(t, dir, SpoolName,
+		`{"token":"tok1","kind":"busy","event":"UserPromptSubmit","at":150}`,
+		`{"token":"tok1","kind":"idle","event":"Stop","detail":"why","at":160}`,
+		`{"token":"tok1","kind":"busy","event":"UserPromptSubmit","at":155}`)
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 1 {
+		t.Fatalf("drain: %d %v", n, err)
+	}
+	evs := hookEvents(t, s)
+	if len(evs) != 1 || evs[0].Type != "hook.idle" || evs[0].CreatedAt != 160 || evs[0].RunID != r.ID ||
+		evs[0].Token != r.Token || string(evs[0].Payload) != `{"detail":"why","event":"Stop"}` {
+		t.Fatalf("events %+v", evs)
+	}
+	for _, f := range []string{SpoolName, drainingName} {
+		if _, err := os.Stat(filepath.Join(dir, f)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s after drain: %v", f, err)
+		}
+	}
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 0 {
+		t.Fatalf("drain with no spool: %d %v", n, err)
+	}
+}
+
+// A spooled fatal hook wins over any later entry, and the time comes clamped
+// into the run's life.
+func TestDrainSpoolFatalAndClamp(t *testing.T) {
+	for _, c := range []struct {
+		lines []string
+		typ   string
+		at    int64
+	}{
+		{[]string{`{"token":"tok1","kind":"fatal","event":"StopFailure","detail":"not logged in","at":150}`,
+			`{"token":"tok1","kind":"idle","event":"Stop","at":160}`}, "hook.fatal", 150},
+		{[]string{`{"token":"tok1","kind":"idle","event":"Stop","at":5}`}, "hook.idle", 100},
+		{[]string{`{"token":"tok1","kind":"idle","event":"Stop","at":5000}`}, "hook.idle", 1000},
+	} {
+		s, _, r := setup(t)
+		r.StartedAt = 100
+		dir := t.TempDir()
+		writeSpool(t, dir, SpoolName, c.lines...)
+		if _, err := DrainSpool(s, 1000, dir, r); err != nil {
+			t.Fatal(err)
+		}
+		if evs := hookEvents(t, s); len(evs) != 1 || evs[0].Type != c.typ || evs[0].CreatedAt != c.at {
+			t.Fatalf("%v: events %+v", c.lines, evs)
+		}
+	}
+}
+
+// The worker can write the spool, so a line with another token, an unknown
+// kind or bad JSON is skipped with the reason in hook-errors.log.
+func TestDrainSpoolRejects(t *testing.T) {
+	s, _, r := setup(t)
+	dir := t.TempDir()
+	writeSpool(t, dir, SpoolName,
+		`{"token":"tok2","kind":"idle","event":"Stop","at":160}`,
+		`{"token":"tok1","kind":"activity","event":"PostToolUse","at":160}`,
+		`{"token":"tok1","kind":"idle"`,
+		`{"token":"tok1","kind":"idle","event":"Stop","detail":"`+strings.Repeat("x", maxSpoolLine)+`","at":160}`)
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 0 {
+		t.Fatalf("drain: %d %v", n, err)
+	}
+	if evs := hookEvents(t, s); len(evs) != 0 {
+		t.Fatalf("events %+v", evs)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "hook-errors.log"))
+	for _, want := range []string{"line 1: token", "line 2: kind", "line 3: ", "line 4: over"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("hook-errors.log lacks %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(string(b), "tok2") {
+		t.Errorf("hook-errors.log names the token:\n%s", b)
+	}
+}
+
+// A drain that crashed after its insert leaves the draining file. The next
+// drain uses it and inserts nothing new, and a spool appended since waits for
+// the drain after.
+func TestDrainSpoolAgain(t *testing.T) {
+	s, _, r := setup(t)
+	dir := t.TempDir()
+	line := `{"token":"tok1","kind":"idle","event":"Stop","at":160}`
+	writeSpool(t, dir, SpoolName, line)
+	if _, err := DrainSpool(s, 1000, dir, r); err != nil {
+		t.Fatal(err)
+	}
+	writeSpool(t, dir, drainingName, line)
+	writeSpool(t, dir, SpoolName, `{"token":"tok1","kind":"busy","event":"UserPromptSubmit","at":170}`)
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 0 {
+		t.Fatalf("re-drain: %d %v", n, err)
+	}
+	if evs := hookEvents(t, s); len(evs) != 1 {
+		t.Fatalf("events %+v", evs)
+	}
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 1 {
+		t.Fatalf("drain of the later spool: %d %v", n, err)
+	}
+}
+
+// A spooled hook older than a hook already stored for the run is stale: a
+// live busy after the restart isn't overwritten by an earlier idle.
+func TestDrainSpoolStale(t *testing.T) {
+	s, _, r := setup(t)
+	dir := t.TempDir()
+	if err := Hook(s, 170, r.Token, "busy", "UserPromptSubmit", ""); err != nil {
+		t.Fatal(err)
+	}
+	writeSpool(t, dir, SpoolName, `{"token":"tok1","kind":"idle","event":"Stop","at":160}`)
+	if n, err := DrainSpool(s, 1000, dir, r); err != nil || n != 0 {
+		t.Fatalf("drain: %d %v", n, err)
+	}
+	if evs := hookEvents(t, s); len(evs) != 1 || evs[0].Type != "hook.busy" {
+		t.Fatalf("events %+v", evs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, drainingName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("draining file after a stale drain: %v", err)
 	}
 }
