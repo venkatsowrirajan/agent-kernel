@@ -424,6 +424,11 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, Next: c.next(it, false)})
 			continue
 		}
+		if m := it.Message; m != nil {
+			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: fmt.Sprintf("%q", m.Text), At: m.CreatedAt,
+				Next: c.next(it, false)})
+			continue
+		}
 		v := it.Lane
 		if j := it.Judge; j != nil {
 			bi := c.briefLane(v)
@@ -757,6 +762,8 @@ func (c *Service) FormatBrief(b *Brief) string {
 			switch {
 			case it.Kind == supervisor.AttnMemory:
 				head = "memory"
+			case it.Kind == supervisor.AttnDashMessage:
+				head = "dashboard message"
 			case it.Lane == "":
 				head = fmt.Sprintf("event %d", it.Event)
 			}
@@ -1199,11 +1206,11 @@ func (c *Service) presenceLine(ws int64) string {
 		s += fmt.Sprintf("The user's away mandate, verbatim: %q. Act only where these words clearly cover the case, "+
 			"quote the covering sentence in mandate, and log every action. Everything else waits.", p.Instructions)
 	}
-	s += " Post nothing in chat on a watch wake: the return brief carries it."
+	s += " Post nothing in chat on a watch wake: the return brief carries it." + " " + DashAway
 	if p.ExpectedReturn != "" {
 		s += fmt.Sprintf(" Expected return: %s.", p.ExpectedReturn)
 	}
-	return s + " If a new message from the user arrives after the one that set away mode, they are back: run " +
+	return s + " If a new chat message from the user arrives after the one that set away mode, they are back: run " +
 		"set_mode present first unless they are replacing the away mandate; it returns the catch-up.\n"
 }
 
@@ -1227,6 +1234,16 @@ func presetText(preset string) string {
 		"discard lanes, close PRs or delete branches; act outward only on the lane's own branch, PR and review " +
 		"threads unless the user's own words cover more; diff-size gates follow the user's note."
 }
+
+// DashAway is how away mode treats a dashboard message: the user's own
+// words, answered on the page, but not a mandate. The tools that need a
+// mandate quote while away still need one, and the message doesn't end
+// away mode.
+const DashAway = "A dashboard message (dash_message) is the user's own words to you, so answer it with " +
+	"reply_dashboard, not in chat, even while away. It is not a mandate: answer_question, retry_lane, steer_lane, " +
+	"redrive_event and cleanup_lane still need a quote from the away mandate, so if it asks for one the mandate " +
+	"doesn't cover, say in the reply that it waits for the user's return or a mandate that covers it. " +
+	"It doesn't end away mode."
 
 // Mode reports the presence mode of workspace ws, as modeLine does.
 func (c *Service) Mode(ws int64) (string, error) {

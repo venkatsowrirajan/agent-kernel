@@ -1,10 +1,10 @@
 {{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/captain.css">
-<script src="/static/captain.js" defer></script>{{end}}
+<script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script>{{end}}
 {{define "page"}}{{template "head" .}}<body class="has-rail" data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}">
 <div class="head caphead"><h1>Captain</h1>
-{{- with .Captain}}<p class="meta">{{with .Seen}}<span class="dot off"></span>Captain last seen <span class="age" data-at="{{.SeenAt}}">{{ago $.Now .SeenAt}}</span> ago{{else}}No captain session seen yet{{end}}</p>{{end}}
+{{- with .Messages}}<p class="meta" id="caplink" data-link="{{.Link}}">{{template "caplink" .}}</p>{{end}}
 {{- if .Snap}}
 <p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>
 {{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>
@@ -31,6 +31,8 @@
 <p class="upnext"></p>
 <details class="tray" id="tray-tell" hidden><summary>Skipped · <span class="tn">0</span></summary><ul></ul></details>
 </section>
+
+{{- with $.Messages}}{{template "capmsg" .}}{{end}}
 
 {{- if .Flight}}
 <section class="blue inflight" aria-labelledby="c-fly">
@@ -109,3 +111,34 @@
 {{- with .L.Harness}}<dt>Worker</dt><dd>{{.}}</dd>{{end}}</dl>
 {{- with .Last}}<blockquote class="untrusted" data-who="the worker's last note">{{vis .Note}}</blockquote>{{else}}<p class="small">No progress note yet.</p>{{end}}
 </div></details></article>{{end}}
+
+{{/* caplink is the connection line: whether a captain's watch will wake on
+     a message. */}}
+{{define "caplink"}}
+{{- if eq .Link "on"}}<span class="dot pulse"></span>Captain connected
+{{- else if eq .Link "none"}}<span class="dot warn"></span>No supervisor running, so no captain hears a message yet
+{{- else}}<span class="dot off"></span>No captain connected{{with .Seen}} · last seen <span class="age" data-at="{{.SeenAt}}">{{ago $.Now .SeenAt}}</span> ago{{end}}{{end}}
+{{- end}}
+
+{{/* capmsg is the message box: a message to the terminal captain, and each
+     message with its reply. The reply is the captain's own text, which may
+     repeat a worker's words, so it stays quoted. */}}
+{{define "capmsg"}}<section class="capmsg" id="capmsg" aria-labelledby="c-msg">
+<div class="deckhead"><h2 id="c-msg" class="eyebrow">Message the captain</h2></div>
+{{- if .Can}}
+<form class="msgform" hidden>
+<textarea id="msg-text" name="text" aria-label="Message to the captain" rows="3" maxlength="{{.Max}}" placeholder="Ask the captain something, or tell it what to do"></textarea>
+<div class="row-actions"><button type="submit" class="btn primary">Send</button><span class="msgsay small" aria-live="polite"></span></div>
+<p class="small waits">{{if eq .Link "on"}}The captain's watch wakes on it, and its reply shows here.{{else if eq .Link "none"}}It waits until a supervisor runs and a captain watches.{{else}}No captain connected, so it waits until one watches.{{end}}</p>
+</form>
+<p class="small nojs">Sending needs JavaScript.</p>
+{{- else}}<p class="small">This ak dash can't send messages.</p>{{end}}
+{{- if .Messages}}
+<ol class="msgs">{{range .Messages}}<li id="msg-{{.ID}}" class="{{if .RepliedAt}}replied{{else}}waiting{{end}}">
+<p class="line"><span class="t">You</span><span class="m"><span class="age" data-at="{{.CreatedAt}}">{{ago $.Now .CreatedAt}}</span> ago{{if .RepliedAt}} · replied <span class="age" data-at="{{.RepliedAt}}">{{ago $.Now .RepliedAt}}</span> ago{{end}}</span></p>
+<p class="said">{{vis .Text}}</p>
+{{- if .RepliedAt}}
+<blockquote class="untrusted reply" data-who="the captain">{{vis .Reply}}</blockquote>
+{{- else}}<p class="small pending">Waiting for the captain.</p>{{end}}</li>{{end}}</ol>
+{{- end}}
+</section>{{end}}

@@ -425,7 +425,8 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Admin a worker, an effect and a
 // notification of each kind, Decisions a long worker question and the
-// Captain tab a running lane and the same long question.
+// Captain tab a running lane, the same long question and two messages to
+// the captain.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
@@ -435,7 +436,7 @@ func extra(page string) []func(*fixture) {
 	case "decisions":
 		return []func(*fixture){(*fixture).longAsk}
 	case "captain":
-		return []func(*fixture){(*fixture).captain, (*fixture).longAsk}
+		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages}
 	}
 	return nil
 }

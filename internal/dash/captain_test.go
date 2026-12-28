@@ -293,7 +293,7 @@ func TestCaptainNeedsOrder(t *testing.T) {
 
 // Recent from here lists the page's own events, newest first, with the
 // status and the kernel's reason for a refusal. The status line says when
-// the captain was last seen.
+// no captain is connected, and when one was last seen.
 func TestCaptainRecentAndStatus(t *testing.T) {
 	r, f := captainRig(t)
 	page := r.page("/captain")
@@ -301,7 +301,7 @@ func TestCaptainRecentAndStatus(t *testing.T) {
 		`<summary class="eyebrow">Recent from here · 1</summary>`,
 		`<li class="refused"><div class="line"><span class="t">Sent a note to l7a11c0</span><span class="m">refused · `,
 		`<p class="lead">Not done. The supervisor refused event `,
-		`No captain session seen yet`,
+		`<span class="dot off"></span>No captain connected</p>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the tab lacks %q", want)
@@ -317,7 +317,7 @@ func TestCaptainRecentAndStatus(t *testing.T) {
 	}
 	r.srv.live.snap = snap
 	if page := r.page("/captain"); !strings.Contains(page,
-		`Captain last seen <span class="age" data-at="99820">3m</span> ago`) {
+		`No captain connected · last seen <span class="age" data-at="99820">3m</span> ago`) {
 		t.Error("the status line doesn't say when the captain was last seen")
 	}
 }

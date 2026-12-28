@@ -78,10 +78,11 @@ Captain:
   attention [-detail] [-json]
                             what needs you now, and a cursor for -wait;
                             -detail gives each full next step
-  attention -wait [-since CURSOR] [-timeout D] [-captain] [-detail] [-json]
+  attention -wait [-since CURSOR] [-timeout D] [-captain] [-session N] [-detail] [-json]
                             block until something new needs you; exits 124
                             when the timeout passes with nothing new;
-                            -captain keeps the MCP tool names in next steps
+                            -captain keeps the MCP tool names in next steps;
+                            -session records the watch for the dashboard
   catchup [-since T] [-keep-mark] [-json]
                             what landed, stopped and runs since your last
                             catch-up, and every open question; moves your mark
@@ -146,6 +147,9 @@ Captain:
   redrive EVENT             requeue a dead event
                             answer, retry, steer, redrive and cleanup take
                             -mandate TEXT before LANE/EVENT while away
+  reply-dashboard -message ID -text TEXT
+                            reply to a message the user sent from the
+                            dashboard; the page shows it
   away-action -mandate TEXT -action TEXT [-question TEXT -reason TEXT]
                             log an action taken outside the kernel while away
   checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off]
@@ -296,6 +300,8 @@ func main() {
 		err = mode(args)
 	case "away-action":
 		err = awayAction(args)
+	case "reply-dashboard":
+		err = replyDashboard(args)
 	case "board":
 		err = board(args)
 	case "skills":
@@ -1359,6 +1365,7 @@ func attention(args []string) error {
 	asCaptain := fs.Bool("captain", false, "name the captain's MCP tools in next steps, for a captain's background watch")
 	detail := fs.Bool("detail", false, "give the full next step for each item rather than one line")
 	workspace := fs.String("workspace", "", "only lanes in this workspace (default: every workspace)")
+	session := fs.Int64("session", 0, "with -wait: the captain session this watch serves, recorded while it waits so the dashboard can tell a captain listens")
 	fs.Parse(args)
 	// A captain's watch reads tool names (answer_question); a person reads
 	// the ak commands (ak answer).
@@ -1368,7 +1375,7 @@ func attention(args []string) error {
 	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
-		if !*wait && (f.Name == "since" || f.Name == "timeout") {
+		if !*wait && (f.Name == "since" || f.Name == "timeout" || f.Name == "session") {
 			err = fmt.Errorf("-%s needs -wait", f.Name)
 		}
 	})
@@ -1393,6 +1400,9 @@ func attention(args []string) error {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
+		if *session > 0 {
+			defer svc.RecordWatch(*session, *timeout)()
+		}
 		if items, cursor, err = svc.WaitNew(ctx, *since, *timeout, ws); err != nil {
 			return err
 		}
@@ -1438,7 +1448,7 @@ func attention(args []string) error {
 		fmt.Println("\nno supervisor is running, so nothing new will be recorded; `ak supervise` starts one.")
 		return nil
 	}
-	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain, *workspace))
+	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain, *workspace, *session))
 	return waitTimedOut(*wait, items, *timeout)
 }
 
@@ -1561,6 +1571,27 @@ func awayAction(args []string) error {
 	defer s.Close()
 	text, err := (&captain.Service{S: s, Home: home()}).RecordAwayAction(store.AwayAction{Action: *action, Mandate: *mandate,
 		Question: *question, Reason: *reason}, *workspace)
+	if err != nil {
+		return err
+	}
+	fmt.Println(text)
+	return nil
+}
+
+func replyDashboard(args []string) error {
+	fs := flag.NewFlagSet("reply-dashboard", flag.ExitOnError)
+	id := fs.Int64("message", 0, "the dashboard message's id")
+	reply := fs.String("text", "", "your reply")
+	fs.Parse(args)
+	if fs.NArg() != 0 || *id == 0 {
+		return errors.New("usage: ak reply-dashboard -message ID -text TEXT")
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	text, err := (&captain.Service{S: s, Home: home()}).ReplyDashboard(*id, *reply)
 	if err != nil {
 		return err
 	}
@@ -2753,41 +2784,48 @@ func kernelSnapshot(self *store.CaptainSession) func(int) string {
 	if !isFile(db) {
 		return nil
 	}
-	b, cursor, workspace, err := readSnapshot(db, self)
+	b, cursor, workspace, row, err := readSnapshot(db, self)
 	if err != nil {
 		return func(int) string { return captain.SnapshotUnavailable }
 	}
 	watch := ""
 	if self != nil {
-		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace)
+		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace, row)
 	}
 	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
 }
 
 // readSnapshot reads the attention cursor and the bearings snapshot, scoped
-// to the workspace self is bound to, and that workspace's name ("" for
-// none).
-func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, error) {
+// to the workspace self is bound to, that workspace's name ("" for none),
+// and self's captain session row (0 for none) for its watch to record
+// itself against.
+func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, int64, error) {
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", 0, err
 	}
 	defer s.Close()
 	cursor, err := store.MaxAttention(s.DB)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", 0, err
 	}
 	o := bearings.Options{Now: now()}
 	w, err := captain.SessionWorkspace(s.DB, self)
 	if err != nil {
-		return nil, 0, "", err
+		return nil, 0, "", 0, err
 	}
 	name := ""
 	if w != nil {
 		o.Workspace, name = &w.ID, w.Name
 	}
+	var row int64
+	if self != nil {
+		if row, err = store.CaptainSessionRow(s.DB, *self); err != nil {
+			return nil, 0, "", 0, err
+		}
+	}
 	b, err := bearings.Snapshot(s, o)
-	return b, cursor, name, err
+	return b, cursor, name, row, err
 }
 
 // sessionMarkerAge is how long a Copilot session's marker is kept. A session

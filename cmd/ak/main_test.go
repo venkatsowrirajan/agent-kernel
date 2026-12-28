@@ -1917,7 +1917,8 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 }
 
 // After a compaction, a captain session bound to mai gets a snapshot of mai's
-// lanes only and a watch line for mai. An unbound one gets every lane.
+// lanes only and a watch line for mai that records itself against the
+// session. An unbound one gets every lane.
 func TestSessionSnapshotWorkspace(t *testing.T) {
 	home := t.TempDir()
 	env := []string{"AK_HOME=" + home, "AK_TOKEN="}
@@ -1960,12 +1961,20 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 		}
 		return out
 	}
+	row, err := store.CaptainSessionRow(s.DB, cs)
+	if err != nil || row == 0 {
+		t.Fatalf("no captain session row: %d %v", row, err)
+	}
+	// The watch command names the session's row, so the watch it starts
+	// after the compaction records itself and the dashboard still shows a
+	// captain connected.
 	if got := snapshot(cs.SessionID); !strings.Contains(got, "lmai0001") || strings.Contains(got, "loss0001") ||
-		!strings.Contains(got, " attention -wait -captain -workspace mai -since ") {
+		!strings.Contains(got, fmt.Sprintf(" attention -wait -captain -session %d -workspace mai -since ", row)) {
 		t.Fatalf("a mai session's snapshot: %s", got)
 	}
+	// A session with no row yet has nothing to record against.
 	if got := snapshot("another"); !strings.Contains(got, "lmai0001") || !strings.Contains(got, "loss0001") ||
-		strings.Contains(got, "-workspace") {
+		strings.Contains(got, "-workspace") || strings.Contains(got, "-session") {
 		t.Fatalf("an unbound session's snapshot: %s", got)
 	}
 }
@@ -2067,5 +2076,86 @@ func TestAttentionWaitTimeout(t *testing.T) {
 	}
 	if code := w.ProcessState.ExitCode(); code != 1 || !strings.Contains(werr.String(), "the supervisor stopped") {
 		t.Fatalf("a watch whose supervisor stopped: code %d after %s, stderr %q", code, time.Since(start), werr.String())
+	}
+}
+
+// A captain's watch with -session records itself against that session while
+// it waits, so the dashboard can tell a captain listens, wakes on a message
+// from the dashboard, and clears the record when it ends.
+func TestAttentionWaitRecordsWatch(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l, err := lock.Acquire(supervisor.LockPath(home), time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	cs := store.CaptainSession{Harness: "claude-code", SessionID: "s1", Cwd: home, PID: 1}
+	if err := store.TouchCaptainSession(s.DB, cs, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.CaptainSessionRow(s.DB, cs)
+	if err != nil || row == 0 {
+		t.Fatalf("row %d, %v", row, err)
+	}
+	w := exec.Command(os.Args[0], "attention", "-wait", "-captain", "-session", fmt.Sprint(row), "-since", "0",
+		"-timeout", "2m")
+	w.Env = append(append(os.Environ(), "AK_TEST_MAIN=1"), env...)
+	var wout, werr bytes.Buffer
+	w.Stdout, w.Stderr = &wout, &werr
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	defer func() {
+		w.Process.Kill()
+		<-done
+	}()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		ws, err := store.CaptainWatches(s.DB, time.Now().Unix())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ws) == 1 && ws[0].Session == row && ws[0].PID == w.Process.Pid && ws[0].PIDStart != "" &&
+			ws[0].Deadline-ws[0].Started == 120 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the watch never recorded itself: %+v\n%s%s", ws, wout.String(), werr.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	id, err := store.AddCaptainMessage(s.DB, "how is it going?", time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.RecordAttention(s.DB, time.Now().Unix(), fmt.Sprintf("dash_message:%d", id), "",
+		supervisor.AttnDashMessage); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the message didn't wake the watch\n%s%s", wout.String(), werr.String())
+	}
+	out := wout.String()
+	if code := w.ProcessState.ExitCode(); code != 0 || !strings.Contains(out, `"how is it going?"`) ||
+		!strings.Contains(out, fmt.Sprintf("reply_dashboard with message %d", id)) ||
+		!strings.Contains(out, fmt.Sprintf(" attention -wait -captain -session %d -since 1 -timeout 2h` waits", row)) {
+		t.Fatalf("the woken watch: code %d\n%s%s", code, out, werr.String())
+	}
+	if ws, err := store.CaptainWatches(s.DB, time.Now().Unix()); err != nil || len(ws) != 0 {
+		t.Fatalf("the ended watch is still recorded: %+v %v", ws, err)
+	}
+	if _, stderr, code := ak(t, env, "", "attention", "-session", "1"); code == 0 || !strings.Contains(stderr, "-session needs -wait") {
+		t.Fatalf("-session without -wait: code %d, %q", code, stderr)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -30,11 +31,16 @@ const ExitWaitTimeout = 124
 // other than ~/.agent-kernel goes in as an AK_HOME= prefix: the MCP server
 // may be the only process that has it set, and the captain's shell would
 // watch the default kernel instead. A workspace other than "" goes in as
-// -workspace, so the watch wakes only for that workspace's items.
-func WatchCommand(home string, cursor int64, captain bool, workspace string) string {
+// -workspace, so the watch wakes only for that workspace's items. A session
+// other than 0 is the captain session's row, which the watch records itself
+// against while it waits so the dashboard can tell a captain is listening.
+func WatchCommand(home string, cursor int64, captain bool, workspace string, session int64) string {
 	flag := ""
 	if captain {
 		flag = " -captain"
+	}
+	if session > 0 {
+		flag += fmt.Sprintf(" -session %d", session)
 	}
 	if workspace != "" {
 		flag += " -workspace " + shellWord(workspace)
@@ -68,7 +74,7 @@ func (c *Service) watchLine(cursor int64, detail bool, workspace string) string 
 			"shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). When it exits, "+
 			"relay what it printed and start the command it ends with. Exit %d: nothing new, start it again while lanes "+
 			"are busy. Exit 1: call needs_attention. Without a background shell, call wait_attention.\n",
-			cursor, WatchCommand(c.Home, cursor, true, workspace), ExitWaitTimeout)
+			cursor, WatchCommand(c.Home, cursor, true, workspace, c.sessionRow()), ExitWaitTimeout)
 	}
 	return fmt.Sprintf("watch: cursor %d. Unless a watch is already running (one watch covers all lanes), run `%s` "+
 		"as a background shell command (Claude Code: Bash with run_in_background; Copilot CLI: bash with mode async). "+
@@ -76,7 +82,7 @@ func (c *Service) watchLine(cursor int64, detail bool, workspace string) string 
 		"(while away, post nothing but your own tool failures), then start the command it ends with. "+
 		"Exit %d means nothing new yet: start it again while lanes are busy. Exit 1 is an error "+
 		"(no supervisor, say): call needs_attention, which starts one, and run the command it gives. "+
-		"Without a background shell, call wait_attention.\n", cursor, WatchCommand(c.Home, cursor, true, workspace), ExitWaitTimeout)
+		"Without a background shell, call wait_attention.\n", cursor, WatchCommand(c.Home, cursor, true, workspace, c.sessionRow()), ExitWaitTimeout)
 }
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./+:@%=-]+$`)
@@ -122,6 +128,42 @@ func shortDuration(d time.Duration) string {
 		s = strings.TrimSuffix(s, "0m")
 	}
 	return s
+}
+
+// sessionRow is the captain session's row for its watch to record itself
+// against, or 0 when there is none. It is bookkeeping only, so a failed
+// read gives 0.
+func (c *Service) sessionRow() int64 {
+	if c.Captain == nil {
+		return 0
+	}
+	id, _ := store.CaptainSessionRow(c.S.DB, *c.Captain)
+	return id
+}
+
+// recordWatch records a wait_attention call as the captain session's watch
+// for the dashboard. See RecordWatch.
+func (c *Service) recordWatch(timeout time.Duration) func() {
+	return c.RecordWatch(c.sessionRow(), timeout)
+}
+
+// RecordWatch records this process as a watch of captain session row
+// session for the dashboard, with a deadline timeout from now, and returns
+// what removes it. Each watch has its own record, so when a shell watch and
+// wait_attention overlap, in either order, the one that ends first leaves
+// the other's alone. Like the wait itself, it is bookkeeping only: a failed
+// write leaves the wait as it was.
+func (c *Service) RecordWatch(session int64, timeout time.Duration) func() {
+	if session == 0 {
+		return func() {}
+	}
+	now := c.now()
+	w := store.CaptainWatch{Session: session, PID: os.Getpid(), PIDStart: proc.StartTime(os.Getpid()), Started: now,
+		Deadline: now + int64(timeout.Seconds())}
+	if store.StartWatch(c.S.DB, w) != nil {
+		return func() {}
+	}
+	return func() { store.EndWatch(c.S.DB, w) }
 }
 
 // AttentionWatch is needs_attention: what is open now, then where a

@@ -181,6 +181,11 @@ type EventArg struct {
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence covering this action. Refused outside away mode"`
 }
 
+type ReplyDashboardArg struct {
+	Message int64  `json:"message" jsonschema:"the dashboard message's id, from its dash_message attention item"`
+	Text    string `json:"text" jsonschema:"your reply, which the dashboard shows under the user's message"`
+}
+
 type AwayActionArg struct {
 	Action   string `json:"action" jsonschema:"what the assistant did outside the kernel and its actual outcome, including relevant PR, head or other evidence. This records an action, it does not authorize or perform it"`
 	Mandate  string `json:"mandate" jsonschema:"quote the current mandate sentence that covered this action. Away mode only"`
@@ -523,6 +528,11 @@ func NewServer(c *Service, version string) *mcp.Server {
 		func(_ context.Context, req *mcp.CallToolRequest, in ModeArg) (*mcp.CallToolResult, any, error) {
 			return text(c.SetMode(in.Mode, in.Instructions, AwayOptions{ExpectedReturn: in.ExpectedReturn, Session: sessionID(req),
 				Preset: in.Preset}))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "reply_dashboard", Annotations: change,
+		Description: "Reply to a message the user sent from the dashboard (a dash_message attention item), after acting on it. The page shows the reply under the message, and the item closes. One reply per message."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in ReplyDashboardArg) (*mcp.CallToolResult, any, error) {
+			return text(c.ReplyDashboard(in.Message, in.Text))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "record_away_action", Annotations: change,
 		Description: "Record an action the assistant already took under the user's away mandate without built-in mandate logging, including outside the kernel, such as a gh merge. Include the quoted mandate sentence and actual outcome. This log grants no approval and bypasses no merge or safety gate. Away mode only."},

@@ -44,6 +44,9 @@ const (
 	AttnMemory = "memory_budget"
 	// The forge poller stopped reading a PR it kept finding no trace of.
 	AttnPRNotFound = "pr_not_found"
+	// The user sent the captain a message from the dashboard. It is open
+	// until the captain replies with reply_dashboard.
+	AttnDashMessage = "dash_message"
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -63,6 +66,8 @@ type AttentionItem struct {
 	// Memory is the scope a memory_budget item is about. Such an item has no
 	// lane.
 	Memory *memory.Overage
+	// Message is a dash_message item's message. Such an item has no lane.
+	Message *store.CaptainMessage
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -106,6 +111,8 @@ type Note struct {
 	// KernelNote is the kernel's own note on a question, such as a rebase
 	// paused in the worktree. Unlike Text, it never holds a worker's words.
 	KernelNote string `json:"kernel_note,omitempty"`
+	// Message is a dash_message item's message id, for reply_dashboard.
+	Message int64 `json:"message,omitempty"`
 	// UnreviewedMemory is notes the lane's workers saved that await the user.
 	UnreviewedMemory []MemoryNote `json:"unreviewed_memory,omitempty"`
 }
@@ -123,6 +130,10 @@ func (it AttentionItem) Note() Note {
 	n := Note{ID: it.ID, Kind: it.Kind}
 	if o := it.Memory; o != nil {
 		n.Text = MemoryText(o)
+		return n
+	}
+	if m := it.Message; m != nil {
+		n.Message, n.Text = m.ID, m.Text
 		return n
 	}
 	if e := it.Event; e != nil {
@@ -205,6 +216,28 @@ func MemoryText(o *memory.Overage) string {
 const MemoryNext = "propose to the user merging overlapping or related notes into one with revise_memory, or " +
 	"dropping ones that no longer hold with forget_memory (list_memory shows their text), and make each change only " +
 	"once the user approves it. The item clears once the scope is within its budget."
+
+// DashMessageNext is what the captain does about a dash_message item.
+func DashMessageNext(id int64) string {
+	return fmt.Sprintf("the user sent this from the dashboard, in their own words. Act on it as their request, "+
+		"then reply_dashboard with message %d and your reply, which the page shows. The item stays open until you reply. "+
+		"While away, an action that needs a mandate quote still needs one: the message doesn't stand in for it.", id)
+}
+
+// messageItems are the dashboard's messages that wait for a reply. Away and
+// quiet never hold one back, since the user is the one who sent it.
+func messageItems(q store.Q) ([]AttentionItem, error) {
+	open, err := store.OpenCaptainMessages(q)
+	if err != nil {
+		return nil, err
+	}
+	var items []AttentionItem
+	for i := range open {
+		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d", AttnDashMessage, open[i].ID),
+			Kind: AttnDashMessage, Message: &open[i]})
+	}
+	return items, nil
+}
 
 // memoryItems are the memory scopes whose confirmed notes are over budget.
 // The key has the scope's size, so a scope that grows again while over is
@@ -433,6 +466,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = notFoundItems(q, views); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = messageItems(q); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)

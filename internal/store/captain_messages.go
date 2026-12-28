@@ -1,0 +1,80 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+// CaptainMessage is a message the user sent the captain from the
+// dashboard, and the captain's reply once it gave one.
+type CaptainMessage struct {
+	ID        int64
+	Text      string
+	CreatedAt int64
+	RepliedAt int64 // 0 while it waits for the captain
+	Reply     string
+}
+
+// ErrReplied refuses a second reply to a message.
+var ErrReplied = errors.New("already replied")
+
+// AddCaptainMessage records a message from the dashboard and returns its id.
+func AddCaptainMessage(q Q, text string, now int64) (int64, error) {
+	r, err := q.Exec(`INSERT INTO captain_messages (text, created_at) VALUES (?, ?)`, text, now)
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// ReplyCaptainMessage records the captain's reply to message id, which
+// closes its attention item. It returns ErrNotFound for no such message and
+// ErrReplied when it has a reply already.
+func ReplyCaptainMessage(q Q, id int64, reply string, now int64) error {
+	r, err := q.Exec(`UPDATE captain_messages SET reply = ?, replied_at = ? WHERE id = ? AND replied_at = 0`,
+		reply, now, id)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	var at int64
+	err = q.QueryRow(`SELECT replied_at FROM captain_messages WHERE id = ?`, id).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("message %d: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("message %d: %w", id, ErrReplied)
+}
+
+// OpenCaptainMessages are the messages still waiting for a reply, oldest
+// first.
+func OpenCaptainMessages(q Q) ([]CaptainMessage, error) {
+	return captainMessages(q, `WHERE replied_at = 0 ORDER BY id`)
+}
+
+// RecentCaptainMessages are the newest limit messages, newest first.
+func RecentCaptainMessages(q Q, limit int) ([]CaptainMessage, error) {
+	return captainMessages(q, `ORDER BY id DESC LIMIT ?`, limit)
+}
+
+func captainMessages(q Q, tail string, args ...any) ([]CaptainMessage, error) {
+	rows, err := q.Query(`SELECT id, text, created_at, replied_at, reply FROM captain_messages `+tail, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CaptainMessage
+	for rows.Next() {
+		var m CaptainMessage
+		if err := rows.Scan(&m.ID, &m.Text, &m.CreatedAt, &m.RepliedAt, &m.Reply); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

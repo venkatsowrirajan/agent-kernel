@@ -491,23 +491,26 @@ func TestWatchCommandNamesAk(t *testing.T) {
 		t.Fatal(err)
 	}
 	def := filepath.Join(u, ".agent-kernel")
-	if got := WatchCommand(def, 7, true, ""); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
+	if got := WatchCommand(def, 7, true, "", 0); !strings.HasPrefix(got, self+" attention -wait -captain -since 7 -timeout 2h") &&
 		!strings.HasPrefix(got, "'"+self+"' attention") {
 		t.Fatalf("with no ak on PATH, the watch command is %q, want it to name %s", got, self)
 	}
 	if err := os.Symlink(self, filepath.Join(dir, "ak")); err != nil {
 		t.Fatal(err)
 	}
-	if got := WatchCommand(def, 7, false, ""); got != "ak attention -wait -since 7 -timeout 2h" {
+	if got := WatchCommand(def, 7, false, "", 0); got != "ak attention -wait -since 7 -timeout 2h" {
 		t.Fatalf("with this ak on PATH, the watch command is %q", got)
 	}
 	// Another home goes in quoted, since the captain's shell may not have
 	// the MCP server's AK_HOME.
-	if got := WatchCommand("/srv/ak homes/it's", 7, false, ""); got != `AK_HOME='/srv/ak homes/it'\''s' ak attention -wait -since 7 -timeout 2h` {
+	if got := WatchCommand("/srv/ak homes/it's", 7, false, "", 0); got != `AK_HOME='/srv/ak homes/it'\''s' ak attention -wait -since 7 -timeout 2h` {
 		t.Fatalf("with another home, the watch command is %q", got)
 	}
-	if got := WatchCommand("/srv/ak", 7, true, ""); got != "AK_HOME=/srv/ak ak attention -wait -captain -since 7 -timeout 2h" {
+	if got := WatchCommand("/srv/ak", 7, true, "", 0); got != "AK_HOME=/srv/ak ak attention -wait -captain -since 7 -timeout 2h" {
 		t.Fatalf("with another home, the watch command is %q", got)
+	}
+	if got := WatchCommand("/srv/ak", 7, true, "w1", 3); got != "AK_HOME=/srv/ak ak attention -wait -captain -session 3 -workspace w1 -since 7 -timeout 2h" {
+		t.Fatalf("with a captain session, the watch command is %q", got)
 	}
 }
 

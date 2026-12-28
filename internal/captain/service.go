@@ -907,6 +907,11 @@ func (c *Service) attention(note string, detail bool, sc scope) (string, error) 
 }
 
 func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, away, detail bool) {
+	if m := it.Message; m != nil {
+		// The user sent it, so away mode doesn't hold it for the return brief.
+		fmt.Fprintf(b, "\ndashboard message %d from the user: %q\n  next: %s\n", m.ID, m.Text, c.next(it, detail))
+		return
+	}
 	if it.Memory != nil {
 		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
@@ -940,6 +945,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if it.Memory != nil {
 		return supervisor.MemoryNext
+	}
+	if m := it.Message; m != nil {
+		return supervisor.DashMessageNext(m.ID)
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)
@@ -990,7 +998,7 @@ var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup"
 	"adopt_pr", "ak adopt", "approve_pr_replies", "ak approve-replies",
 	"list_lanes", "ak status", "needs_attention", "ak attention", "wait_attention", "ak attention -wait",
 	"recent_events", "ak events", "redrive_event", "ak redrive", "submit_task", "ak submit",
-	"record_away_action", "ak away-action",
+	"record_away_action", "ak away-action", "reply_dashboard", "ak reply-dashboard",
 	"cancel_lane", "ak cancel", "cleanup_lane", "ak cleanup", "discard_lane", "ak discard",
 	"pause_lane", "ak pause", "resume_lane", "ak resume", "retry_lane", "ak retry",
 	"show_lane", "ak show", "steer_lane", "ak steer", "follow_lane", "ak follow", "bearings", "ak bearings", "catch_up", "ak catchup", "set_mode", "ak mode",
@@ -1109,6 +1117,12 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	if len(items) > 0 && away {
 		b.WriteString("\nnext: while away, act only where the mandate clearly covers an item, post nothing in chat, " +
 			"and wait again to keep watching.\n")
+		for _, it := range items {
+			if it.Message != nil {
+				b.WriteString(DashAway + "\n")
+				break
+			}
+		}
 		return b.String(), nil
 	}
 	if len(items) > 0 {
@@ -1171,6 +1185,7 @@ func (c *Service) WaitAttention(ctx context.Context, timeout time.Duration, deta
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.recordWatch(timeout)()
 	items, next, err := c.WaitNew(ctx, c.cursor, timeout, sc.id)
 	if errors.Is(err, ErrSupervisorGone) {
 		c.cursor = next

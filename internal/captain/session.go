@@ -71,13 +71,15 @@ const SnapshotUnavailable = "\n\nThe kernel's state couldn't be read after this 
 
 // SnapshotWatch is the snapshot's watch line for a captain session: the
 // cursor and the command that starts the watch again, or noWatch when no
-// supervisor runs. The watch covers workspace, "" for every one.
-func SnapshotWatch(home string, cursor int64, leader bool, workspace string) string {
+// supervisor runs. The watch covers workspace, "" for every one, and
+// records itself against captain session row session (0 for none), so the
+// dashboard still sees the captain listening after a compaction.
+func SnapshotWatch(home string, cursor int64, leader bool, workspace string, session int64) string {
 	if !leader {
 		return noWatch
 	}
 	return fmt.Sprintf("watch: cursor %d. Unless a watch is still running, start it again in the background: `%s`. Without a background shell, call wait_attention.\n",
-		cursor, WatchCommand(home, cursor, true, workspace))
+		cursor, WatchCommand(home, cursor, true, workspace, session))
 }
 
 // Snapshot is the short kernel state a session gets after a compaction: the
