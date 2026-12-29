@@ -29,6 +29,7 @@ internal/dash TestDecisionsInBrowser
 internal/dash TestWorkspaceFilterInBrowser
 internal/dash TestLongQuestionInBrowser
 internal/dash TestLaneActionsInBrowser
+internal/dash TestOutboxInBrowser
 internal/dash TestHomeInBrowser
 internal/dash TestCaptainMessageInBrowser
 internal/dash TestWorkspaceCaptainInBrowser

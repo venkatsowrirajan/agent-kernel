@@ -48,8 +48,8 @@ type Decision struct {
 	Input            string // "answer", "steer" or "" for no free text
 	ReadOnly         bool   // its actions stay in chat for now
 	// Guards, sent back with every action.
-	DecisionID int64  // the open question's id
-	AtMove     int64  // store.LastMove when the snapshot was taken
+	DecisionID int64 // the open question's id
+	AtMove     int64 // store.LastMove when the snapshot was taken
 	// ChangeRisk marks Risk as the PR change's risk, from its factory-reviewer
 	// verdict, rather than the riskiest option's.
 	ChangeRisk bool
@@ -498,7 +498,8 @@ var redriveKinds = map[string]string{
 	"captain." + supervisor.CmdResume: ActResume, "captain." + supervisor.CmdCancel: ActCancel,
 	"captain." + supervisor.CmdRetry: ActRetry, "captain." + supervisor.CmdCleanup: ActCleanup,
 	"captain." + supervisor.CmdDiscard: ActDiscard, "captain." + supervisor.CmdRedrive: ActRedrivePush,
-	"captain." + supervisor.CmdSteer: ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
+	"captain." + supervisor.CmdMarkSent: ActMarkSent,
+	"captain." + supervisor.CmdSteer:    ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
 	"captain." + supervisor.CmdFollow: ActFollow, "captain." + supervisor.CmdApproveReplies: ActApproveReplies,
 }
 

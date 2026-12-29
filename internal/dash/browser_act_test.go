@@ -23,14 +23,22 @@ function reveal(lane) { for (var d = form(lane).closest("details"); d; d = d.par
 
 // actVisit serves a real ak.db with lane l1 parked on a worker question and
 // lane l2 failed, its actions sent through supervisor.SendDash, and runs
-// drive in Chrome. The driver's steps: "apply" marks every pending event
-// applied, and "bump" refreshes the snapshot and moves the generation.
+// drive on Decisions in Chrome.
 func actVisit(t *testing.T, guards bool, v visit) (*actRig, map[string]any) {
 	t.Helper()
 	r := newActRig(t, guards)
 	r.asking("l1")
 	r.f.lane(r.f.s.DB, "l2", string(lane.Failed), func(l *store.Lane) { l.Worktree = "/wt/l2" })
 	r.f.moved("l2", "running", "failed", now-30)
+	v.path = "/"
+	return r, r.visit(t, v)
+}
+
+// visit serves the rig's ak.db and runs v in Chrome with actDriver. The
+// driver's steps: "apply" marks every pending event applied, and "bump"
+// refreshes the snapshot and moves the generation.
+func (r *actRig) visit(t *testing.T, v visit) map[string]any {
+	t.Helper()
 	srv, ln := listen(t, r.srv.cfg)
 	srv.cfg.Now = func() time.Time { return time.Unix(now, 0) }
 	var leader atomic.Bool
@@ -44,7 +52,7 @@ func actVisit(t *testing.T, guards bool, v visit) (*actRig, map[string]any) {
 		srv.bump()
 		srv.mu.Unlock()
 	}
-	v.path, v.drive = "/", actDriver+v.drive
+	v.drive = actDriver + v.drive
 	v.steps = map[string]func(){
 		"apply": func() {
 			r.f.exec(`UPDATE events SET status = 'done', result = 'applied', done_at = ? WHERE status = 'pending'`, now)
@@ -56,7 +64,7 @@ func actVisit(t *testing.T, guards bool, v visit) (*actRig, map[string]any) {
 	if len(console) > 0 {
 		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
 	}
-	return r, res
+	return res
 }
 
 // TestLaneActionsInBrowser runs the Decisions cards' lane actions in

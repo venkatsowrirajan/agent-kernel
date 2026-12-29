@@ -1393,4 +1393,3 @@ func TestStreamPingsEveryTwoSeconds(t *testing.T) {
 		t.Fatalf("StreamPing = %v, want 2s", StreamPing)
 	}
 }
-

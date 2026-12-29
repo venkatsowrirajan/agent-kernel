@@ -537,4 +537,3 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 		t.Fatalf("groups %+v", n.Groups)
 	}
 }
-

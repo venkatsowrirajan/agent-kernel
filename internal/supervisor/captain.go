@@ -42,6 +42,10 @@ const (
 	CmdSetChecks = "set_checks"
 	// CmdFollow turns following a lane's PR on or off (Command.Follow).
 	CmdFollow = "follow"
+	// CmdMarkSent records, on the user's word, that an effect left at
+	// intent happened (Command.Effect), and settles the dead event that
+	// would send it again (Command.Event). It sends nothing.
+	CmdMarkSent = "mark_sent"
 )
 
 type Command struct {
@@ -57,6 +61,7 @@ type Command struct {
 	Answer   string  `json:"answer,omitempty"`
 	Text     string  `json:"text,omitempty"` // a steer message, or follow's send-back note
 	Event    int64   `json:"event,omitempty"`
+	Effect   int64   `json:"effect,omitempty"` // mark_sent's effect
 	ReplyIDs []int64 `json:"reply_ids,omitempty"`
 	Mandate  string  `json:"mandate,omitempty"`
 	// Reason is the one-line reason for an answer the captain gave on its own
@@ -127,7 +132,8 @@ const SourceDash = "dash"
 const DashGuardsVersion = 1
 
 // DashKinds are the commands the dashboard sends.
-var DashKinds = []string{CmdAnswer, CmdSteer, CmdPause, CmdResume, CmdCancel, CmdRetry, CmdDiscard, CmdRedrive, CmdFollow}
+var DashKinds = []string{CmdAnswer, CmdSteer, CmdPause, CmdResume, CmdCancel, CmdRetry, CmdDiscard, CmdRedrive, CmdFollow,
+	CmdMarkSent}
 
 // Review settings; see Command.Review.
 const (
@@ -574,7 +580,9 @@ func SendDash(s *store.Store, now int64, kind, laneID, nonce string, c Command) 
 		return 0, false, errors.New("an action needs a nonce of 16 to 64 characters")
 	case kind == CmdRedrive && c.Event == 0:
 		return 0, false, errors.New("redrive needs an event")
-	case kind != CmdRedrive && (laneID == "" || c.AtMove == 0):
+	case kind == CmdMarkSent && (c.Event == 0 || c.Effect == 0):
+		return 0, false, errors.New("mark_sent needs an effect and its dead event")
+	case kind != CmdRedrive && kind != CmdMarkSent && (laneID == "" || c.AtMove == 0):
 		return 0, false, errors.New("a lane command needs its lane and the move the page saw")
 	case kind == CmdAnswer && c.Decision == 0:
 		return 0, false, errors.New("an answer needs the question it answers")
@@ -584,7 +592,7 @@ func SendDash(s *store.Store, now int64, kind, laneID, nonce string, c Command) 
 }
 
 // DashDedupKey is the dedup key of a dashboard command: one per kind, lane
-// and nonce. A redrive's lane is "".
+// and nonce. A redrive's or mark_sent's lane is "".
 func DashDedupKey(kind, laneID, nonce string) string {
 	return fmt.Sprintf("dash:%s:%s:%s", kind, laneID, nonce)
 }
@@ -766,6 +774,8 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return sv.adopt(ev, c)
 	case CmdSubmit:
 		return sv.submit(ev, c)
+	case CmdMarkSent:
+		return sv.markSent(ev, c)
 	case CmdRedrive:
 		dead, err := store.GetEvent(sv.S.DB, c.Event)
 		if err != nil || dead.Status != "dead" {
@@ -1494,3 +1504,42 @@ func removeChecked(l *store.Lane) error {
 
 // quoteWords quotes a worker's words in a reply to the captain.
 func quoteWords(s string) string { return strconv.Quote(clipLine(s, 300)) }
+
+// markSent finishes effect c.Effect, left at intent, as done on the user's
+// word, and settles c.Event, the dead event that would send it again. It
+// sends nothing: the user has seen the send happen, or chose not to repeat
+// it (docs/design/kernel-app-split.md, After the split).
+func (sv *Supervisor) markSent(ev *store.Event, c Command) (outcome, error) {
+	dead, err := store.GetEvent(sv.S.DB, c.Event)
+	if errors.Is(err, store.ErrNotFound) || err == nil && dead.Status != "dead" {
+		return outcome{}, reject("event %d is not dead", c.Event)
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	e, err := store.GetEffect(sv.S.DB, c.Effect)
+	if errors.Is(err, store.ErrNotFound) {
+		return outcome{}, reject("no effect %d", c.Effect)
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	switch {
+	case e.Status != "intent":
+		return outcome{}, reject("effect %d is %s, not left at intent", e.ID, e.Status)
+	case strings.TrimSuffix(dead.DedupKey, ":approved") != e.IdemKey:
+		return outcome{}, reject("event %d doesn't send effect %d", dead.ID, e.ID)
+	}
+	// Both writes hold only if nothing moved since the reads above. If one
+	// did, the commit fails, and the retry's reads refuse.
+	return outcome{fmt.Sprintf("effect %d marked sent", e.ID), func(tx *sql.Tx) error {
+		if err := store.MarkEffectSent(tx, sv.now(), e.ID); err != nil {
+			return err
+		}
+		if err := store.Settle(tx, dead.ID, sv.now(), fmt.Sprintf("settled: event %d marked effect %d sent", ev.ID, e.ID)); err != nil {
+			return err
+		}
+		return sv.auditLane(tx, e.LaneID, dead.RunID, ev.ID, "effect_marked_sent",
+			fmt.Sprintf("effect %d %s marked sent; event %d %s settled", e.ID, e.Kind, dead.ID, dead.Type))
+	}}, nil
+}

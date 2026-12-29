@@ -6,9 +6,28 @@
 <span class="t">{{.Head}}</span>
 <span class="s"><span class="chip-s">{{.Chip}}</span>{{template "line" .Status}}</span></summary>{{end}}
 {{define "more"}}<link rel="stylesheet" href="/static/admin.css">{{end}}
+{{/* effect is one Outbox card. One stuck at intent offers Send again and
+     Mark as sent, and nothing sends it again until you pick one. The form
+     ships hidden, and the page's script shows it when actions can send. */}}
+{{define "effect"}}<article class="card {{.Tone}}" id="effect-{{.ID}}">
+<details>{{template "face" .Face}}
+<div class="body">
+<dl class="kv"><dt>Effect</dt><dd>effect {{.ID}} · lane <span class="id">{{.Lane}}</span></dd>
+<dt>State</dt><dd>{{if .Warn}}<span class="warn">{{template "line" .Status}}</span>{{else}}{{template "line" .Status}}{{end}}{{if .Dead}}, and its event went dead, <a href="#dead-{{.Dead}}">see {{.Dead}} under Failures</a>{{end}}</dd>
+{{- if and (not .External) .Result}}<dt>Result</dt><dd>{{.Result}}</dd>{{end}}</dl>
+{{- if .Error}}<blockquote class="q untrusted" data-who="error">{{.Error}}</blockquote>{{end}}
+{{- if .External}}<blockquote class="q untrusted" data-who="from GitHub">{{.External}}</blockquote>{{end}}
+</div></details>
+{{- if .Stuck}}
+<form class="acts" data-key="effect-{{.ID}}" data-effect="{{.ID}}" data-event="{{.Dead}}" hidden>
+<p class="lead">It may or may not have reached GitHub. Check there, then pick one. Nothing sends it again until you do.</p>
+<div class="row-actions"><button type="button" class="btn" data-kind="redrive" disabled>Send again</button><button type="button" class="btn" data-kind="mark_sent" disabled>Mark as sent</button></div>
+<div class="actmsg" role="status"></div>
+</form>{{end}}
+</article>{{end}}
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
-<main id="main" data-live class="adm">
+<main id="main" data-live class="adm" data-act="{{if .ActOff}}off{{else}}on{{end}}">
 <div class="head"><h1>Admin</h1><p class="hello">What runs under the hood: the supervisor, workers, failures and outbox.</p></div>
 {{template "state" .}}
 {{with .Admin}}
@@ -72,20 +91,14 @@
 
 <section id="outbox" class="teal" aria-labelledby="a-out">
 <h2 id="a-out"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Outbox <span class="count calm">{{.Total}} {{if eq .Total 1}}effect{{else}}effects{{end}}, {{.Open}} not finished</span></h2>
+{{- $done := .OutboxDone}}
 <div class="list">
-{{- range .Outbox}}
-<article class="card {{.Tone}}" id="effect-{{.ID}}">
-<details>{{template "face" .Face}}
-<div class="body">
-<dl class="kv"><dt>Effect</dt><dd>effect {{.ID}} · lane <span class="id">{{.Lane}}</span></dd>
-<dt>State</dt><dd>{{if .Warn}}<span class="warn">{{template "line" .Status}}</span>{{else}}{{template "line" .Status}}{{end}}{{if .Dead}}, and its event went dead, <a href="#dead-{{.Dead}}">see {{.Dead}} under Failures</a>{{end}}</dd>
-{{- if and (not .External) .Result}}<dt>Result</dt><dd>{{.Result}}</dd>{{end}}</dl>
-{{- if .Error}}<blockquote class="q untrusted" data-who="error">{{.Error}}</blockquote>{{end}}
-{{- if .External}}<blockquote class="q untrusted" data-who="from GitHub">{{.External}}</blockquote>{{end}}
-</div></details>
-</article>
-{{- else}}<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No effects recorded.</p>{{end}}
+{{- range .OutboxOpen}}{{template "effect" .}}
+{{- else}}<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>{{if $done}}Nothing left to send.{{else}}No effects recorded.{{end}}</p>{{end}}
 </div>
+{{- with $done}}
+<details class="fold" id="outbox-done"><summary>Show finished · {{len .}}</summary>
+<div class="list">{{range .}}{{template "effect" .}}{{end}}</div></details>{{end}}
 {{- if gt .Total (len .Outbox)}}<p class="sum-note">Showing {{len .Outbox}} of {{.Total}} effects, unfinished ones first.</p>{{end}}
 <p class="sum-note">An effect left at intent may or may not have happened, so it never reads "failed".</p>
 {{- if .Notes}}

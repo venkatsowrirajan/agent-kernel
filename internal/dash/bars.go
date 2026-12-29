@@ -53,6 +53,7 @@ const (
 	ActRevise   = "revise"
 	ActForget   = "forget"
 	ActRedrive  = "redrive" // redriving any other event
+	ActMarkSent = "mark_sent"
 
 	// Memory actions phase 5 offers, rated now so every action has a row.
 	ActConfirmNote       = "confirm_note"        // your own note
@@ -88,6 +89,7 @@ var riskTable = []struct {
 		ActConfirmWorkerNote: "puts a worker's words in every later brief in that repo",
 		ActReviseWorkerNote:  "saving it makes the worker's text an active note in every later brief in that repo",
 		ActRestoreWorkerNote: "puts a worker's words back on the path to every later brief in that repo",
+		ActMarkSent:          "the kernel takes your word that it went out and never sends it again",
 	}},
 	{Low, "reversible bookkeeping", map[string]string{
 		ActPause:    "reversible: resume picks it up",

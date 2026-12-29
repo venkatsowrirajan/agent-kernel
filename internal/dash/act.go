@@ -26,7 +26,7 @@ var pageKinds = map[string]string{
 	ActAnswer: supervisor.CmdAnswer, ActSteer: supervisor.CmdSteer, ActPause: supervisor.CmdPause,
 	ActResume: supervisor.CmdResume, ActCancel: supervisor.CmdCancel, ActRetry: supervisor.CmdRetry,
 	ActDiscard: supervisor.CmdDiscard, ActRedrive: supervisor.CmdRedrive, ActFollow: supervisor.CmdFollow,
-	ActUnfollow: supervisor.CmdFollow,
+	ActUnfollow: supervisor.CmdFollow, ActMarkSent: supervisor.CmdMarkSent,
 }
 
 // buttons are the commands a lane's card offers in its state, in order, by
@@ -218,8 +218,8 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 	// A retry of an action whose reply was lost finds its event here, before
 	// any refusal below could say it wasn't sent.
 	laneID := f.Get("lane")
-	if act == ActRedrive {
-		laneID = ""
+	if act == ActRedrive || act == ActMarkSent {
+		laneID = "" // the event names its lane
 	}
 	switch id, err := s.queued(supervisor.DashDedupKey(kind, laneID, f.Get("nonce"))); {
 	case err != nil:
@@ -246,9 +246,9 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		bad = bad || err != nil || n < 0
 		return n
 	}
-	c.AtMove, c.Decision, c.Event = num("at_move"), num("decision"), num("event")
+	c.AtMove, c.Decision, c.Event, c.Effect = num("at_move"), num("decision"), num("event"), num("effect")
 	if bad {
-		http.Error(w, "Not sent: at_move, decision and event are numbers.", http.StatusBadRequest)
+		http.Error(w, "Not sent: at_move, decision, event and effect are numbers.", http.StatusBadRequest)
 		return
 	}
 	text := f.Get("text")
@@ -267,7 +267,7 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		c.Follow = devlane.FollowOn
 	case ActUnfollow:
 		c.Follow = devlane.FollowOff
-	case ActRedrive:
+	case ActRedrive, ActMarkSent:
 		c.AtMove = 0 // as redrive_lane sends it: the event names its lane
 	case ActDiscard:
 		if laneID == "" || f.Get("confirm") != laneID {
