@@ -154,24 +154,29 @@ func (g GH) CanBypass(ctx context.Context, dir, prURL, base string) (bool, strin
 		return fail(err)
 	}
 	for _, id := range ids {
-		var can *string
-		if err := one(fmt.Sprintf("%s/rulesets/%d?includes_parents=true", r, id), `.current_user_can_bypass`, &can); err != nil {
+		// gh prints a bare string unquoted, so the value comes in an object.
+		var rs struct {
+			Can *string `json:"can"`
+		}
+		if err := one(fmt.Sprintf("%s/rulesets/%d?includes_parents=true", r, id), `{can: .current_user_can_bypass}`, &rs); err != nil {
 			return fail(err)
 		}
-		if can == nil || *can != "never" {
+		if rs.Can == nil || *rs.Can != "never" {
 			v := "nothing"
-			if can != nil {
-				v = strconv.Quote(*can)
+			if rs.Can != nil {
+				v = strconv.Quote(*rs.Can)
 			}
 			return true, fmt.Sprintf("ruleset %d on %s reads current_user_can_bypass %s, not \"never\"", id, base, v), nil
 		}
 	}
 
-	var br struct{ Protected bool }
-	if err := one(r+"/branches/"+b, `{protected}`, &br); err != nil {
+	// A branch that only rulesets guard reads protected true with
+	// protection.enabled false, and its classic protection read is a 404.
+	var br struct{ Classic bool }
+	if err := one(r+"/branches/"+b, `{classic: (.protected and .protection.enabled != false)}`, &br); err != nil {
 		return fail(err)
 	}
-	if br.Protected {
+	if br.Classic {
 		var p struct {
 			EnforceAdmins bool `json:"enforce_admins"`
 			Allowed       int  `json:"allowed"`

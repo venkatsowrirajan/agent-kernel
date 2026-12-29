@@ -58,7 +58,7 @@ func TestMergeStateReadsNullsAsUnknown(t *testing.T) {
 func TestCanBypass(t *testing.T) {
 	const url = "https://github.com/o/r/pull/3"
 	r := "repos/o/r"
-	unprotected := `{"protected":false}`
+	unprotected := `{"classic":false}`
 	for _, tc := range []struct {
 		name    string
 		answers map[string]string
@@ -70,39 +70,39 @@ func TestCanBypass(t *testing.T) {
 			why: "0 ruleset(s)"},
 		{name: "rulesets bind the token", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "7\n7\n9",
-			r + "/rulesets/7?includes_parents=true": `"never"`,
-			r + "/rulesets/9?includes_parents=true": `"never"`,
+			r + "/rulesets/7?includes_parents=true": `{"can":"never"}`,
+			r + "/rulesets/9?includes_parents=true": `{"can":"never"}`,
 			r + "/branches/main":                    unprotected,
 		}, why: "2 ruleset(s)"},
 		{name: "ruleset bypass", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "7",
-			r + "/rulesets/7?includes_parents=true": `"always"`,
+			r + "/rulesets/7?includes_parents=true": `{"can":"always"}`,
 		}, can: true, why: `ruleset 7 on main reads current_user_can_bypass "always"`},
 		{name: "ruleset bypass unset", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "7",
-			r + "/rulesets/7?includes_parents=true": `null`,
+			r + "/rulesets/7?includes_parents=true": `{"can":null}`,
 		}, can: true, why: "current_user_can_bypass nothing"},
 		{name: "ruleset unreadable", answers: map[string]string{r + "/rules/branches/main?per_page=100": "7"},
 			can: true, why: "the bypass read failed", err: true},
 		{name: "rules unreadable", answers: map[string]string{}, can: true, why: "the bypass read failed", err: true},
 		{name: "protection binds admins", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main":                    `{"classic":true}`,
 			r + "/branches/main/protection":         `{"enforce_admins":true,"allowed":0}`,
 		}, why: "0 ruleset(s)"},
 		{name: "protection spares admins", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main":                    `{"classic":true}`,
 			r + "/branches/main/protection":         `{"enforce_admins":false,"allowed":0}`,
 		}, can: true, why: "doesn't enforce its rules for admins"},
 		{name: "protection allows skipping", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main":                    `{"classic":true}`,
 			r + "/branches/main/protection":         `{"enforce_admins":true,"allowed":1}`,
 		}, can: true, why: "skip its pull request rules"},
 		{name: "protection unreadable", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main":                    `{"classic":true}`,
 		}, can: true, why: "the bypass read failed", err: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,12 +124,13 @@ func TestCanBypassFilters(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "gh")
 	// Each call answers with the file named by its path, slashes as
-	// underscores and no query, through the caller's own --jq filter.
+	// underscores and no query, through the caller's own --jq filter, which
+	// prints a string raw as gh does.
 	write(t, bin, `#!/bin/sh
 for a; do [ "${prev:-}" = --jq ] && f=$a; prev=$a; p=$a; done
 p=$(echo "${p%%\?*}" | tr / _)
 [ -f "`+dir+`/$p" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-exec jq -c "$f" "`+dir+`/$p"
+exec jq -rc "$f" "`+dir+`/$p"
 `)
 	if err := os.Chmod(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -158,6 +159,34 @@ exec jq -c "$f" "`+dir+`/$p"
 	check(false, "0 ruleset(s)")
 	set("repos/o/r/branches/main/protection", `{"enforce_admins":{"enabled":false}}`)
 	check(true, "for admins")
+	// A ruleset-only branch has no classic protection to read.
+	set("repos/o/r/branches/main", `{"name":"main","protected":true,"protection":{"enabled":false}}`)
+	check(false, "0 ruleset(s)")
+}
+
+// agent-kernel's main is guarded only by a ruleset: GitHub reads it
+// protected with protection.enabled false, and its classic protection read
+// is a 404, which must not hold the merge.
+func TestCanBypassRulesetOnlyRecorded(t *testing.T) {
+	gh, log, script := scriptedGH(t, "agent-kernel")
+	const url = "https://github.com/venkatsowrirajan/agent-kernel/pull/211"
+	const ruleset = "api repos/venkatsowrirajan/agent-kernel/rulesets/28354062?includes_parents=true"
+	if can, _, err := gh.CanBypass(t.Context(), t.TempDir(), url, "main"); !can || err == nil {
+		t.Fatalf("an unread ruleset passed: %v %v", can, err)
+	}
+	script.set(ruleset, `{"id":28354062,"name":"main","target":"branch","enforcement":"active","bypass_actors":[],`+
+		`"current_user_can_bypass":"never","rules":[{"type":"deletion"},{"type":"non_fast_forward"}]}`)
+	can, why, err := gh.CanBypass(t.Context(), t.TempDir(), url, "main")
+	if can || err != nil || !strings.Contains(why, "1 ruleset(s) on main") {
+		t.Fatalf("got %v %q %v", can, why, err)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "/protection") {
+		t.Fatalf("read classic protection of a ruleset-only branch:\n%s", b)
+	}
+	script.set(ruleset, `{"id":28354062,"current_user_can_bypass":"always"}`)
+	if can, _, err := gh.CanBypass(t.Context(), t.TempDir(), url, "main"); !can || err != nil {
+		t.Fatalf("bypass ruleset: %v %v", can, err)
+	}
 }
 
 func TestMergeCall(t *testing.T) {

@@ -99,7 +99,7 @@ if [ -n "${FAKE_GH_REPO:-}" ] && [ "${1:-} ${2:-}" = "api --hostname" ]; then
     "$r"/rulesets/*\?includes_parents=true)
       id=${path#"$r"/rulesets/}; id=${id%%\?*}
       [ -f "$dir/rulesets/$id" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-      printf '"%s"\n' "$(cat "$dir/rulesets/$id")"; exit 0 ;;
+      printf '{"can":"%s"}\n' "$(cat "$dir/rulesets/$id")"; exit 0 ;;
     "$r"/pulls/*/merge)
       n=${path#"$r"/pulls/}; n=${n%/merge}
       pr_record "$n" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
