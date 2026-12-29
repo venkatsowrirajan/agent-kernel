@@ -959,7 +959,9 @@ done({ folds: more.length, open: more.filter(function (d) { return d.open; }).le
 				}
 			}
 		})
-		if fmt.Sprint(res) != "map[bad:[] folds:2 open:2 rows:4]" {
+		// The demo's Tidy-up holds one card, the failed lane, since workers'
+		// notes moved to the Memory tab.
+		if fmt.Sprint(res) != "map[bad:[] folds:1 open:1 rows:2]" {
 			t.Errorf("at %d px, Tidy-up's Read the rest folds: %v", w, res)
 		}
 	}
