@@ -216,7 +216,7 @@ At start the supervisor writes `$AK_HOME/supervisor-fingerprint.json`: its resol
 
 ## The status line command
 
-`ak statusline` takes the mode from the status line input Claude Code sends (`agent_type`, else `agent.name`). Its workspace is the one the session's captain MCP server bound. Before that server starts, it's `AK_WORKSPACE`, else the workspace whose dirs hold the session's project dir (`workspace.project_dir`, else `cwd`). An unbound session counts every workspace. It opens `ak.db` read-only (SQLite may still add `-shm` and `-wal` files), never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor, and gives up on a read over half a second. In a lane's worker it prints nothing.
+`ak statusline` takes the mode from the status line input Claude Code sends (`agent_type`, else `agent.name`). `ak statusline copilot`, for Copilot CLI, whose input doesn't name the agent, leaves the mode out and prints the workspace alone. Its workspace is the one the session's captain MCP server bound. Before that server starts, it's `AK_WORKSPACE`, else the workspace whose dirs hold the session's project dir (`workspace.project_dir`, else `cwd`). An unbound session counts every workspace. It opens `ak.db` read-only (SQLite may still add `-shm` and `-wal` files), never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor, and gives up on a read over half a second. In a lane's worker it prints nothing.
 
 The mode banner comes from the SessionStart hook's `systemMessage`, which reads `agent_type` from its input. Claude Code sets that only for a session started with `--agent`.
 
@@ -226,7 +226,7 @@ The kernel reads the captain's harness and session id from the captain MCP serve
 
 ## What's in AK_HOME
 
-`ak.db` (lanes, events, memory notes and the repo registry), `leader.lock`, `supervise.log`, `supervisor-fingerprint.json`, `repos/<name>` (clones the kernel made with `add_repo`), `worktrees/<lane>`, `runs/<lane>/<n>` (each run's launch script, settings, MCP config, prompt, `checks.log`, `pr/` for a report on a PR, and `ak.sock` while the run is live), `worker-home/` (the home a worker with a skills pack runs in), `skills/` (pinned skills pack checkouts), `workspaces/<name>` (a named workspace's root), `worker-login.json` and `harness-version.json` (what the supervisor last read of each harness's login and version), `session-context/` (the Copilot hook's per-session markers), `dash/`, `dash.pid` and `dash.log` (the dashboard `ak ensure` starts), and the plugin's `bin/`.
+`ak.db` (lanes, events, memory notes and the repo registry), `leader.lock`, `supervise-start.lock` (held while a supervisor starts), `supervise.log`, `supervisor-fingerprint.json`, `repos/<name>` (clones the kernel made with `add_repo`), `worktrees/<lane>`, `runs/<lane>/<n>` (each run's launch script, settings, MCP config, prompt, `checks.log`, `pr/` for a report on a PR, and `ak.sock` while the run is live), `worker-home/` (the home a worker with a skills pack runs in), `skills/` (pinned skills pack checkouts), `workspaces/<name>` (a named workspace's root), `worker-login.json` and `harness-version.json` (what the supervisor last read of each harness's login and version), `session-context/` (the Copilot hook's per-session markers), `dash/`, `dash.pid`, `dash.log` and `dash-start.lock` (the dashboard `ak ensure` starts), `herdr/` (the herdr board's folder), `tmp/` (lanes' scratch dirs, unless the path would be too long for sockets), `restart-note` (word passed across an in-place restart), and the plugin's `bin/`.
 
 ## Code map
 
@@ -254,5 +254,8 @@ The kernel reads the captain's harness and session id from the captain MCP serve
 | `internal/devlane` | worktrees, the task brief, check detection and running, delivery, landed check, `gh` |
 | `internal/memory` | notes kept between tasks: scopes, tiers, budgets, aging and the brief's Memory section |
 | `internal/captain` | captain MCP server, setup checks and supervisor autostart |
+| `internal/docmd` | parses the decision docs the captain writes when it asks the user something |
+| `internal/testenv` | setup the test binaries share, such as a test's own kernel home |
+| `internal/hcfake` | a fake `hc` for tests |
 | `cmd/ak` | the CLI |
 | `plugins/agent-kernel` | the Claude Code and Copilot CLI plugin: launcher, skills, hooks and the captain agent |
