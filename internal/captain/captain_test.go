@@ -21,6 +21,8 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
+	"github.com/venkatsowrirajan/agent-kernel/internal/apps/factory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/gitenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
@@ -369,7 +371,7 @@ func TestToolList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	c := connect(t, &Service{S: s, Home: home})
+	c := connect(t, &Service{S: s, Home: home, Apps: []app.CaptainExtension{factory.Captain(s.DB, home)}})
 	res, err := c.cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -380,7 +382,8 @@ func TestToolList(t *testing.T) {
 		// whoami and bind_workspace act on the server's own captain session,
 		// and a terminal has none.
 		session := tl.Name == "whoami" || tl.Name == "bind_workspace"
-		if cli := ForCLI("x " + tl.Name + " y"); !session && !strings.HasPrefix(cli, "x ak ") {
+		// skill is the factory app's, and has no ak command.
+		if cli := ForCLI("x " + tl.Name + " y"); !session && tl.Name != "skill" && !strings.HasPrefix(cli, "x ak ") {
 			t.Errorf("%s has no ak command: %q", tl.Name, cli)
 		}
 		destructive := tl.Annotations != nil && !tl.Annotations.ReadOnlyHint &&
@@ -396,7 +399,7 @@ func TestToolList(t *testing.T) {
 	sort.Strings(names)
 	want := "add_memory,add_repo,add_todo,add_workspace,adopt_pr,answer_question,approve_pr_replies,bearings,bind_workspace,cancel_lane,catch_up,check_setup,cleanup_lane,close_doc,confirm_memory,discard_lane,doc_answers,done_todo,ensure_setup," +
 		"follow_lane,forget_memory,list_lanes,list_memory,list_repos,list_todos,list_workspaces,metrics,needs_attention,pause_lane,pin_skills,recent_events,record_away_action,redrive_event,register_doc," +
-		"remove_repo,reply_dashboard,repo_checks,restore_memory,resume_lane,retry_lane,revise_memory,scorecard,set_board,set_lane_checks,set_mode,show_lane,show_workspace,steer_lane," +
+		"remove_repo,reply_dashboard,repo_checks,restore_memory,resume_lane,retry_lane,revise_memory,scorecard,set_board,set_lane_checks,set_mode,show_lane,show_workspace,skill,steer_lane," +
 		"submit_task,undo_ruling,wait_attention,whoami"
 	if got := strings.Join(names, ","); got != want {
 		t.Fatalf("tools %s", got)

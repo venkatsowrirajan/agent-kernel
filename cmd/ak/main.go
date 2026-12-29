@@ -29,6 +29,8 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
+	"github.com/venkatsowrirajan/agent-kernel/internal/apps/factory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
@@ -2509,7 +2511,8 @@ func mcpCaptain(args []string) error {
 		Attach:  func(r *store.Run) (string, string) { return attach(h, r) },
 		Setup:   setup,
 		Ensurer: newEnsurer(setup, self, svArgs, *noStart, 4*time.Minute),
-		Want:    captain.WantFrom(*workspace, os.Getenv)}
+		Want:    captain.WantFrom(*workspace, os.Getenv),
+		Apps:    []app.CaptainExtension{factory.Captain(s.DB, h)}}
 	if !*noStart {
 		svc.Ensure = st.Ensure
 	}

@@ -143,3 +143,24 @@ func write(t testing.TB, path, text string) {
 		t.Fatal(err)
 	}
 }
+
+// CaptainRepo makes a skills pack repo whose tag captain has a dev, a
+// review and a captain role. The captain role's skill clarify has a
+// references/questions.md. It returns the repo's file URL and the tag's
+// commit.
+func CaptainRepo(t testing.TB) (url, sha string) {
+	t.Helper()
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	WritePack(t, repo, `{"schema": 1,
+  "skills": [{"name": "implement"}, {"name": "pr-fix"}, {"name": "review"}, {"name": "clarify"}],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review"]},
+    "captain": {"skills": ["clarify"]}}}`)
+	write(t, filepath.Join(repo, "skills", "clarify", "SKILL.md"),
+		"---\nname: clarify\ndescription: pin down what the user wants\n---\nAsk one question at a time.\n")
+	write(t, filepath.Join(repo, "skills", "clarify", "references", "questions.md"), "Ask what done looks like.\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "captain pack")
+	git(t, repo, "tag", "captain")
+	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
+}

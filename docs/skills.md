@@ -30,6 +30,12 @@ A pack lists its roles in `registry.json`, and each role names its skills:
 
 Each launch copies the role's skill dirs into `<run>/pack/skills/<name>/` and writes a plugin manifest named `factory`, whatever the role. So a Claude Code worker invokes a skill as `factory:implement`, and a Copilot worker as `implement`. Nothing else in the pack comes along: no hooks, agents, commands or `.mcp.json`. A symlink, or anything but a dir or a regular file, refuses the build. A pack with no roles in `registry.json` maps them to its plugins instead: `dev` to `factory-worker`, `review` to `factory-reviewer` and `captain` to `factory-captain`.
 
+## The captain's skills
+
+The captain doesn't get a built plugin. Its MCP server has a `skill` tool instead, which serves the pin's `captain` and `review` skills from the verified clone. With no name it lists them with their descriptions. A name loads the skill's `SKILL.md`, and `path` loads a file under the skill's dir, such as `references/questions.md`. Each result names the pack version it came from. With no pin, the tool says so and points at `pin_skills`. Skills served this way don't trigger from their descriptions, so the captain's own skill says when to call it.
+
+The tool reads only the clone under `$AK_HOME/skills/`, never a worktree, so a worker can't plant a skill the captain then loads. It refuses an absolute path, a path that climbs out of the skill, a symlink, anything but a regular file, and a file over 256 KiB.
+
 ## What the worker is told to run
 
 Workers rarely pick a skill nobody named, so the prompt names one. A lane with a pack gets a `## Skill` section after its task that says which skill to start with:

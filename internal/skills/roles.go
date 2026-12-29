@@ -35,8 +35,8 @@ const PackName = "factory"
 // PackDir is the dir under a run dir that holds the run's built plugin.
 const PackDir = "pack"
 
-// CaptainPlugin is the legacy captain plugin for a pack with no roles. A
-// follow-up change serves the captain role through a skill tool.
+// CaptainPlugin is the legacy captain plugin for a pack with no roles. The
+// factory app's captain skill tool serves the captain role.
 const CaptainPlugin = "factory-captain"
 
 // legacyPlugins maps each role to its plugin in a pack with no roles.
