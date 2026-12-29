@@ -170,8 +170,9 @@ const (
 const MaxStowItems = 8
 
 // ProposedDays is how many calendar days a proposed todo waits for the user
-// before ExpireProposedTodos closes it, as memory.UnreviewedDays is a stow
-// note's.
+// before ExpireProposedTodos closes it. A todo has no scope to count
+// lane-days in, unlike a stow note, which ages on memory.UnreviewedLaneDays
+// lane-days.
 const ProposedDays = 14
 
 // ErrStowFull refuses a stow's item past MaxStowItems.

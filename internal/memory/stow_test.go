@@ -157,27 +157,40 @@ func TestStowNoteBudgetUser(t *testing.T) {
 	}
 }
 
+// An unkept stow note ages on its scope's lane-days, as a worker's does: any
+// lane for a user note, one on its repo for a repo note.
 func TestStowNoteExpires(t *testing.T) {
 	s := open(t)
 	m := add(t, s, 100, stowNote(User, "Ask before rebasing.", "ls1")).Note
 	r := add(t, s, 100, stowNote(Repo, "The macOS job flakes.", "ls1")).Note
 	w := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Worker note.", Source: FromWorker, LaneID: "lw"}).Note
-	if out, err := Curate(s.DB, 100+(UnreviewedDays*day)-1); err != nil || len(out) != 0 {
-		t.Fatalf("Curate a second early = %+v, %v; want nothing archived", out, err)
+	// Days 1 to 14 on another repo count for the user note only, and days 1
+	// to 13 on this repo leave its notes a lane-day short.
+	ran(t, s, 0, "github.com/o/other", 1*day, UnreviewedLaneDays*day+1)
+	ran(t, s, 0, repo, 1*day, (UnreviewedLaneDays-1)*day+1)
+	now := int64(UnreviewedLaneDays*day + 10)
+	archived := func() []int64 {
+		t.Helper()
+		out, err := Curate(s.DB, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, a := range out {
+			ids = append(ids, a.ID)
+		}
+		return ids
 	}
-	out, err := Curate(s.DB, 100+UnreviewedDays*day)
-	if err != nil {
-		t.Fatal(err)
+	if ids := archived(); len(ids) != 1 || ids[0] != m.ID {
+		t.Fatalf("archived %v; want only user stow note #%d", ids, m.ID)
 	}
-	var ids []int64
-	for _, a := range out {
-		ids = append(ids, a.ID)
-	}
-	if len(ids) != 3 || !has(ids, m.ID) || !has(ids, r.ID) || !has(ids, w.ID) {
-		t.Fatalf("archived %v; want #%d, #%d and #%d", ids, m.ID, r.ID, w.ID)
-	}
-	if got := get(t, s, m.ID); got.ArchiveReason != byKernel+"unreviewed for 14 days" {
+	if got := get(t, s, m.ID); got.ArchiveReason != byKernel+"unreviewed for 14 lane-days" {
 		t.Fatalf("reason %q", got.ArchiveReason)
+	}
+	// A 14th lane-day on this repo ages its stow and worker notes alike.
+	ran(t, s, 0, repo, UnreviewedLaneDays*day, UnreviewedLaneDays*day+1)
+	if ids := archived(); len(ids) != 2 || !has(ids, r.ID) || !has(ids, w.ID) {
+		t.Fatalf("archived %v; want #%d and #%d", ids, r.ID, w.ID)
 	}
 }
 
