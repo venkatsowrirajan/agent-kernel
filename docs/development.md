@@ -27,12 +27,14 @@ env $(env | grep -oE '^(AK_|ANTHROPIC_|CLAUDE_CONFIG_DIR)[A-Z_]*' | sed 's/^/-u 
 
 Leave `$D` for the kernel to remove. Claude Code's guard blocks an `rm` of a path built from a shell variable even with permissions skipped, so an unattended worker running `rm -rf "$D/x"` stalls until the prompt times out. If something must go, use its literal path.
 
+Keep `ANTHROPIC_API_KEY` unset for mutant and fault-injection runs too. When the launch line doesn't load the pipe's value, `TestSendEnv` in `internal/adapter/term` fails with the inherited key in its message, so a real key would land in logs and reports.
+
 For slow packages, load flakes and race runs, see [Temp dirs, timeouts and flakes](#temp-dirs-timeouts-and-flakes).
 
 ## Slow and optional tests
 
 - **Chaos and load.** `TestChaosSupervisorKill` SIGKILLs `ak supervise` at random points and restarts it. `TestLoadLanes` runs many lanes under a `-max-live` cap while the captain answers, steers, pauses and cancels them. Both then check every lane ended where it should, with one push and one PR per delivered lane and nothing stuck, duplicated or left over. `go test ./...` runs short versions. `scripts/soak [COUNT]` runs the long ones under `-race` (`AK_SOAK=1`), and the Soak workflow runs it nightly. A failure logs its seed and how to replay it with `AK_CHAOS_SEED` or `AK_LOAD_SEED`. The seed fixes the schedule, not the timing, so a replay isn't exact.
-- **Real GitHub responses.** The forge poller's and `FindPR`'s gh calls also run against responses recorded in `internal/devlane/testdata/gh`, through a replay `gh` that applies their real `--jq` filters with `jq`. They skip without `jq`, except in CI. [`testdata/gh/README.md`](https://github.com/venkatsowrirajan/agent-kernel/blob/main/internal/devlane/testdata/gh/README.md) says how to record more.
+- **Real GitHub responses.** The forge poller's and `FindPR`'s gh calls also run against responses recorded in `internal/devlane/testdata/gh`, through a replay `gh` that applies their real `--jq` filters with `jq -rc`. They skip without `jq`, except in CI. The `-r` matters: `gh api --jq` prints a bare string result unquoted, so a filter that yields a string, like `.current_user_can_bypass`, can't go through `jsonValues` in `internal/devlane`. Wrap it in an object (`{can: .x}`). This repo's `main` is protected only by a ruleset, so `GET branches/main` reads `protected: true` with `protection.enabled: false` (see `internal/devlane/testdata/gh/agent-kernel/branch.json`) and the classic protection read returns 404 "Branch not protected". `demo/fake-gh` answers `protected: false`, so test anything that reads branch protection against the recorded shape. [`testdata/gh/README.md`](https://github.com/venkatsowrirajan/agent-kernel/blob/main/internal/devlane/testdata/gh/README.md) says how to record more.
 - **Herdr Core.** The hc backend is tested against a fake `hc`. `TestHcLive` and `TestEndToEndHc` need a real core and skip unless `AK_HC_LIVE_SESSION` and `AK_HC_LIVE_SOCKET` name one. Use a throwaway core with its own XDG dirs, never one you work in.
 - **Known bugs.** Each `TestKnown*` test pins an open product bug. They skip unless `AK_KNOWN_BUGS=1`, and with it set they fail until their bug is fixed.
 
@@ -46,15 +48,21 @@ The `TestMain` of each package whose tests run git calls `testenv.ScrubGit`. It 
 
 ### Temp dirs, timeouts and flakes
 
-`t.TempDir` makes its dirs under `GOTMPDIR` when that's set, and only falls back to `TMPDIR`. So a test that steers `TMPDIR` sets both, as `internal/testenv/home_test.go` does. Give `go test` a clean absolute dir either way.
+`t.TempDir` makes its dirs under `GOTMPDIR` when that's set, and only falls back to `TMPDIR`. So a test that steers `TMPDIR` sets both, as `internal/testenv/home_test.go` does. Give `go test` a clean absolute dir with no `..` either way: `TestPinRelativeRepoPath` in `internal/skills` and `TestProcResources` in `internal/supervisor` compare against the uncleaned `t.TempDir` path.
 
 A Unix socket path holds about 104 bytes, so a long `TMPDIR`, such as Copilot CLI's, breaks tests that make sockets under it. Packages whose `TestMain` calls `testenv.WithTmux` put their tmux sockets under `/tmp` when `TMPDIR` is long. Other sockets don't move: `internal/captain` tests like `TestLoginReachesCaptain` and `TestCaptainStaleAnswerRefused` fail under a `TMPDIR` of about 110 bytes, because the stub worker can't bind its `.../d/ak.sock` ("bind: invalid argument"). That's why `MakeRunTmp` in `internal/housekeep/runtmp.go` puts each run's `TMPDIR` in an `ak-run-*` dir under the user cache dir (`~/.cache`), or under `/tmp` when that path is too long, and never in the kernel home, where `testenv.NewHome` refuses to make a test home. Clean up only inside your own run's dir, never `/tmp`, `~/.akt.*` or `~/.agent-kernel` as a whole.
 
-On a loaded host, run the slow packages alone and give them room: `-timeout 45m` for `internal/supervisor` and `internal/devlane`, `-timeout 30m` for `cmd/ak` and `internal/captain`. A package that exits with -1 and no FAIL or panic was killed, so rerun it. These tests flake under load: `TestDeliverRestartMidDelivery`, `TestCheckLogin`, `TestReviewTools`, `TestShowLaneJudge`, `TestConcurrentWorktreesMovedOrigin`, `TestDiscardStopsCleanupOriginRead`, `TestLoadLanes` and `TestMainTopKilled`. If one fails, rerun it alone with `-run '^Name$' -count=5` before you go after a bug.
+On a loaded host, run the slow packages alone and give them room: `-timeout 45m` for `internal/supervisor` and `internal/devlane`, `-timeout 30m` for `cmd/ak` and `internal/captain`. Under `-race`, `internal/devlane` takes over 10 minutes even on an idle host, so pass `-timeout 40m` as CI does, or `-skip Crash`. A package that exits with -1 and no FAIL or panic was killed, so rerun it. These tests flake under load: `TestDeliverRestartMidDelivery`, `TestCheckLogin`, `TestReviewTools`, `TestShowLaneJudge`, `TestConcurrentWorktreesMovedOrigin`, `TestDiscardStopsCleanupOriginRead`, `TestLoadLanes`, `TestMainTopKilled` and the `fixes` subtest of `TestEnsure` in `cmd/ak` (about 1 in 15, when the second ensure reads `ErrNoDatabase` right after the first started the supervisor). `TestHalfAddedWorktree` reproduces the worktree `commondir` race behind `TestConcurrentWorktreesMovedOrigin` every time. If one fails, rerun it alone with `-run '^Name$' -count=5` before you go after a bug.
+
+The kernel host is a cgroup v2 container with 15 CPUs (`cpu.max`) and about 56 GiB (`memory.max`), but `/proc/loadavg`, `/sys/devices/system/cpu/online` and `MemAvailable` show the 96-CPU host, so size work from the cgroup. `memory.current` sits near the limit because of about 41 GiB of active file cache, so count file pages less shmem as reclaimable, or read `memory.pressure`. Go takes `GOMAXPROCS` from `cpu.max` only when `go.mod` says `go 1.25` or later. A plain `ulimit -u` counts the uid's processes host-wide, so test a low `RLIMIT_NPROC` in a user namespace: `unshare -U --map-current-user bash -c "ulimit -u N && ..."`.
 
 CI runs `-race` only on pushes to main, so a PR's new tests get no race run before they merge. Run them yourself with `CGO_ENABLED=1 go test -race -count=10 -run ...`.
 
 In a worker session, `gofmt` may not be on `PATH`, so call `"$(go env GOROOT)/bin/gofmt"`. And `rg` is a shell function there, not a binary, so a bash script uses `grep`.
+
+### macOS
+
+Shell that runs on macOS must work in bash 3.2, whose `.` and `source` read a FIFO or `<(...)` as empty. That's why launch scripts read the env pipe with `term.EnvLine`, which uses `cat` and `eval`. On macOS, `os.UserCacheDir` is `$HOME/Library/Caches` whatever `XDG_CACHE_HOME` says, and only root can `mknod` a socket (see `makeSocket` in `internal/worker/spool_test.go`).
 
 ### Fakes, shims and fixtures
 
