@@ -25,6 +25,26 @@ func TestContractGraphSchema(t *testing.T) {
 	for name, c := range unreadGraphs {
 		accept[name] = c.registry
 	}
+	// Edits the kernel still reads: the caps themselves, null where
+	// encoding/json takes null as absent, and keys it doesn't read.
+	for name, e := range map[string]struct{ old, new string }{
+		"limit at the cap":               {`"limit": 4`, `"limit": 1000`},
+		"move limit at the cap":          {`"loop": true}`, `"loop": true, "limit": 1000, "on_limit": "ask_user"}`},
+		"version at the cap":             {`"version": 1`, `"version": 1000`},
+		"null limit":                     {`"limit": 4`, `"limit": null`},
+		"null on_limit":                  {`"on_limit": "ask_user"}`, `"on_limit": null}`},
+		"null default on a guarded move": {`"guard": "user"`, `"guard": "user", "default": null`},
+		"null on, when and loop":         {`"on": "approve"}`, `"on": null, "when": null, "loop": null}`},
+		"null skill":                     {`"skills": [`, `"skills": [null, `},
+		"null role skills":               {`"review": {"skills": ["review"]}`, `"review": {"skills": null}`},
+		"unread keys":                    {`"graph":`, `"Graphs": 1, "job": "x", "Job": "y", "graph":`},
+	} {
+		registry := strings.Replace(skillstest.Registry, e.old, e.new, 1)
+		if registry == skillstest.Registry {
+			t.Fatalf("%s: %q isn't in the fixture", name, e.old)
+		}
+		accept[name] = registry
+	}
 	for name, registry := range accept {
 		if _, _, err := ReadGraph(graphPack(t, registry)); err != nil {
 			t.Fatalf("%s: ReadGraph refused it: %v", name, err)

@@ -55,11 +55,13 @@ Today the kernel still picks the skill from its own map (the last column) and lo
 
 ## Skill graph, version 1
 
-`registry.json` can carry a skill graph: a top-level `graph` with its `version`, a loop cap `limit` and `on_limit`, and on each skill a `next` list of moves. The JSON Schema is in `graph.schema` of the JSON. It accepts exactly the registries the kernel reads, and refuses every graph that makes `ak skills pin` refuse a tag.
+`registry.json` can carry a skill graph: a top-level `graph` with its `version`, a loop cap `limit` and `on_limit`, and on each skill a `next` list of moves. The JSON Schema is in `graph.schema` of the JSON. Checked with the two JSON rules in [Review verdict](#review-verdict) (unique keys, integer literals), it accepts every registry the kernel reads and refuses every one that makes `ak skills pin` refuse a tag. The rules are stricter than the kernel only on keys it doesn't read, such as a repeated `job` key.
 
 - A registry with no graph, a `null` graph, or a graph whose `version` isn't 1 is fine. The kernel ignores it and keeps its own behavior.
 - A move needs `to`: a skill, `end` or `user`. `on` is the outcome that takes it, `done` when absent. `when` is `delivered` or `undelivered`. `guard` is `user`, and a guarded move can't be a `default`. `loop` marks a move that counts against a cap, its own `limit` or else the graph's.
-- `limit` is a whole number of rounds, 0 for none.
+- `limit` is a whole number of rounds, at most 1000, and 0 for none. A graph `version` is at most 1000 too.
+- A key that matches one the kernel reads, ignoring case, must match it exactly. `Guard` is refused, not read as `guard`, and so is a key the kernel reads written twice.
+- `null` counts as absent, except for a move's `to` and the graph's `version`, which are required. `skills` items and `roles` values are objects or `null`.
 - `on_limit` allows only `ask_user`. That list is the kernel's, never the pack's, so pack data can't pick an action that gets past a gate.
 
 The outcome words the kernel maps its own events onto are `done` (a skill ends with no other outcome), `approve` (a review lane's `approve` tool) and `changes` (its `request_changes` tool). The kernel reads the moves out of the `review` skill with those words.
@@ -86,7 +88,7 @@ A PR review ends its report with one typed verdict block. The kernel stores it, 
 - The object matches schema 1, in `verdict.json_schema` of the JSON. An `approve` carries only `nit` findings, reviews at least one path and leaves none unreviewed. `coverage.unreviewed` is required even when it's empty.
 - `head_sha` is the PR head the kernel fetched for the review. Only the kernel can check that one.
 
-The kernel's tests run every case of its verdict parser through the schema, so a block the schema accepts is one the parser accepts.
+The kernel's tests run every case of its verdict parser through the schema, and the two agree on each. A text made only of white space is blank, and that includes Unicode spaces such as U+00A0.
 
 ## Run dir
 

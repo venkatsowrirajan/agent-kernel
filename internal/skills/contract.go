@@ -16,7 +16,10 @@ const ContractVersion = 1
 var ContractSupports = []int{ContractVersion}
 
 // GraphSchema is the JSON Schema of the parts of registry.json ReadGraph
-// reads, for graph version 1. A registry it accepts, ReadGraph reads.
+// reads, for graph version 1. With the contract's unique-key and
+// integer-literal rules (skillstest.ValidateJSON), it accepts exactly the
+// registries ReadGraph reads, except that those rules also refuse a
+// repeated or fractional value under a key ReadGraph ignores.
 //
 //go:embed graph.schema.json
 var GraphSchema []byte

@@ -1,17 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "registry.json skill graph, version 1",
-  "description": "The parts of a pack's registry.json the kernel reads for its skill graph. A graph with another version is ignored, not refused, and the kernel reads no skill's next without a version 1 graph.",
-  "type": "object",
+  "description": "The parts of a pack's registry.json the kernel reads for its skill graph. A key that matches one of these ignoring case must match it exactly. A graph with another version is ignored, not refused, and the kernel reads no skill's next without a version 1 graph.",
+  "type": ["object", "null"],
+  "propertyNames": {
+    "anyOf": [
+      {"enum": ["graph", "skills", "roles"]},
+      {
+        "not": {
+          "pattern": "^(?:[Gg][Rr][Aa][Pp][Hh]|[Ss\u017f][Kk\u212a][Ii][Ll][Ll][Ss\u017f]|[Rr][Oo][Ll][Ee][Ss\u017f])$"
+        }
+      }
+    ]
+  },
   "properties": {
-    "graph": {
-      "anyOf": [
-        {"type": "null"},
-        {"$ref": "#/$defs/graphV1"},
-        {"$ref": "#/$defs/graphLater"}
-      ]
-    },
-    "skills": {"type": "array"}
+    "graph": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/graphV1"}, {"$ref": "#/$defs/graphLater"}]},
+    "skills": {"type": ["array", "null"], "items": {"$ref": "#/$defs/skill"}},
+    "roles": {"type": ["object", "null"], "additionalProperties": {"$ref": "#/$defs/role"}}
   },
   "if": {
     "required": ["graph"],
@@ -22,12 +27,7 @@
       "skills": {
         "items": {
           "properties": {
-            "next": {
-              "anyOf": [
-                {"type": "null"},
-                {"type": "array", "items": {"$ref": "#/$defs/move"}}
-              ]
-            }
+            "next": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/$defs/move"}}]}
           }
         }
       }
@@ -37,6 +37,16 @@
     "graphV1": {
       "type": "object",
       "required": ["version"],
+      "propertyNames": {
+        "anyOf": [
+          {"enum": ["version", "limit", "on_limit"]},
+          {
+            "not": {
+              "pattern": "^(?:[Vv][Ee][Rr][Ss\u017f][Ii][Oo][Nn]|[Ll][Ii][Mm][Ii][Tt]|[Oo][Nn]_[Ll][Ii][Mm][Ii][Tt])$"
+            }
+          }
+        ]
+      },
       "properties": {
         "version": {"const": 1},
         "limit": {"$ref": "#/$defs/limit"},
@@ -44,35 +54,72 @@
       }
     },
     "graphLater": {
+      "description": "A graph version this kernel doesn't read. Only its version is checked.",
       "type": "object",
       "required": ["version"],
-      "properties": {"version": {"type": "integer", "minimum": 2}}
+      "propertyNames": {
+        "anyOf": [{"enum": ["version"]}, {"not": {"pattern": "^(?:[Vv][Ee][Rr][Ss\u017f][Ii][Oo][Nn])$"}}]
+      },
+      "properties": {"version": {"type": "integer", "minimum": 2, "maximum": 1000}}
+    },
+    "skill": {
+      "type": ["object", "null"],
+      "propertyNames": {
+        "anyOf": [
+          {"enum": ["name", "plugin", "next"]},
+          {"not": {"pattern": "^(?:[Nn][Aa][Mm][Ee]|[Pp][Ll][Uu][Gg][Ii][Nn]|[Nn][Ee][Xx][Tt])$"}}
+        ]
+      },
+      "properties": {"name": {"type": ["string", "null"]}, "plugin": {"type": ["string", "null"]}}
+    },
+    "role": {
+      "type": ["object", "null"],
+      "propertyNames": {
+        "anyOf": [
+          {"enum": ["skills"]},
+          {"not": {"pattern": "^(?:[Ss\u017f][Kk\u212a][Ii][Ll][Ll][Ss\u017f])$"}}
+        ]
+      },
+      "properties": {"skills": {"type": ["array", "null"], "items": {"type": ["string", "null"]}}}
     },
     "limit": {
-      "description": "A loop cap in rounds. 0 or absent sets none.",
-      "type": "integer",
-      "minimum": 0
+      "description": "A loop cap in rounds, at most 1000. 0, null or absent sets none.",
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 1000
     },
     "onLimit": {
-      "description": "What a loop does at its cap. The kernel allows only ask_user, so a pack can never pick an action that passes its gates.",
-      "type": "string",
-      "enum": ["", "ask_user"]
+      "description": "What a loop does at its cap. The kernel allows only ask_user, so a pack can never pick an action that gets past its gates.",
+      "enum": ["", "ask_user", null]
     },
     "move": {
       "type": "object",
       "required": ["to"],
+      "propertyNames": {
+        "anyOf": [
+          {"enum": ["to", "on", "when", "guard", "default", "loop", "limit", "on_limit"]},
+          {
+            "not": {
+              "pattern": "^(?:[Tt][Oo]|[Oo][Nn]|[Ww][Hh][Ee][Nn]|[Gg][Uu][Aa][Rr][Dd]|[Dd][Ee][Ff][Aa][Uu][Ll][Tt]|[Ll][Oo][Oo][Pp]|[Ll][Ii][Mm][Ii][Tt]|[Oo][Nn]_[Ll][Ii][Mm][Ii][Tt])$"
+            }
+          }
+        ]
+      },
       "properties": {
         "to": {"description": "A skill, or a terminal: end or user.", "type": "string", "minLength": 1},
-        "on": {"description": "The outcome that takes this move. Empty or absent is done.", "type": "string"},
-        "when": {"type": "string", "enum": ["", "delivered", "undelivered"]},
-        "guard": {"type": "string", "enum": ["", "user"]},
-        "default": {"type": "boolean"},
-        "loop": {"type": "boolean"},
+        "on": {
+          "description": "The outcome that takes this move. Empty, null or absent is done.",
+          "type": ["string", "null"]
+        },
+        "when": {"enum": ["", "delivered", "undelivered", null]},
+        "guard": {"enum": ["", "user", null]},
+        "default": {"type": ["boolean", "null"]},
+        "loop": {"type": ["boolean", "null"]},
         "limit": {"$ref": "#/$defs/limit"},
         "on_limit": {"$ref": "#/$defs/onLimit"}
       },
       "if": {"required": ["guard"], "properties": {"guard": {"const": "user"}}},
-      "then": {"properties": {"default": {"const": false}}}
+      "then": {"properties": {"default": {"enum": [false, null]}}}
     }
   }
 }
