@@ -3,7 +3,6 @@ package captain
 import (
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -310,6 +309,11 @@ func (c *Service) CatchUp(since string, keep bool, workspace string) (*Brief, er
 			return nil, err
 		}
 		b.MarkMoved = true
+		// The brief lists the dashboard's actions, so the watch needn't
+		// show them again.
+		if err := c.markNewsShown(b.Since, sc.id); err != nil {
+			return nil, err
+		}
 	}
 	return b, nil
 }
@@ -1045,15 +1049,11 @@ func (c *Service) dashActions(since, now int64, byID map[string]*supervisor.Lane
 	}
 	out := []BriefItem{}
 	for _, e := range evs {
-		var cmd supervisor.Command
-		if err := json.Unmarshal(e.Payload, &cmd); err != nil {
-			return nil, fmt.Errorf("event %d: %w", e.ID, err)
-		}
 		bi := BriefItem{Lane: e.LaneID, Event: e.ID, At: e.CreatedAt, Kind: strings.TrimPrefix(e.Type, "captain.")}
 		if v := byID[e.LaneID]; v != nil {
 			bi.Title, bi.Repo, bi.State = v.Title, v.Repo, stateOf(&v.Lane)
 		}
-		did := dashDid(bi.Kind, cmd)
+		did := supervisor.DashDid(&e)
 		why, refused := strings.CutPrefix(e.Result, "rejected: ")
 		switch {
 		case e.Status == "done" && refused:
@@ -1075,32 +1075,16 @@ func (c *Service) dashActions(since, now int64, byID map[string]*supervisor.Lane
 	return out, nil
 }
 
-// dashDid says in kernel words what a command from ak dash asked for.
-func dashDid(kind string, cmd supervisor.Command) string {
-	switch kind {
-	case supervisor.CmdAnswer:
-		return fmt.Sprintf("answered question %d with your words %q", cmd.Decision, cmd.Answer)
-	case supervisor.CmdSteer:
-		return fmt.Sprintf("sent the worker your words %q", cmd.Text)
-	case supervisor.CmdRedrive:
-		return fmt.Sprintf("redrove event %d", cmd.Event)
-	case supervisor.CmdFollow:
-		if cmd.Follow == devlane.FollowOff {
-			return "stopped following the PR"
-		}
-		return "started following the PR"
-	case supervisor.CmdPause:
-		return "paused the lane"
-	case supervisor.CmdResume:
-		return "resumed the lane"
-	case supervisor.CmdCancel:
-		return "cancelled the lane"
-	case supervisor.CmdRetry:
-		return "retried the lane"
-	case supervisor.CmdDiscard:
-		return "discarded the lane"
+// markNewsShown marks shown the dashboard actions in workspace ws a brief
+// from since listed.
+func (c *Service) markNewsShown(since, ws int64) error {
+	items, _, err := supervisor.FeedIn(c.S, c.now(), supervisor.DefaultBusyStale, ws)
+	if err != nil {
+		return err
 	}
-	return "sent " + kind
+	return supervisor.MarkShown(c.S, slices.DeleteFunc(items, func(it supervisor.AttentionItem) bool {
+		return it.News == nil || it.News.Event.CreatedAt < since
+	}))
 }
 
 // CatchUpText is catch_up: the brief, with the supervisor and mode lines.

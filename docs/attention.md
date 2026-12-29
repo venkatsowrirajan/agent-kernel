@@ -22,6 +22,10 @@ When you send answers, the doc is a `doc_answer` item until the captain reads th
 
 The watch command carries the captain session's row as `-session N`. While it waits, `ak attention -wait -session N` records its pid and deadline against that session and clears them when it ends. A captain with no background shell that blocks in `wait_attention` is recorded the same way, with the captain MCP server's process. The page says "Captain connected" only while a recorded watch's process runs and its deadline hasn't passed. Otherwise it says "No captain connected", and a message waits until a captain watches.
 
+### What you did from the dashboard
+
+When you act from `ak dash` (answer a question, retry, redrive, pause, follow, steer, discard, mark an effect sent, submit a task, or confirm, revise, forget or restore a memory note), the captain hears about it once as a `dash_action` item, such as `From the dashboard, on lane lcc2cba: you answered question 174 with your words "A"`. The watch wakes on it, so the captain stops listing a question you already answered as waiting on you. It's news, not a decision: it needs no action, never reaches the notify command, and doesn't count in the dashboard or the status line. It clears once `needs_attention`, a wait or `catch_up` shows it. The captain's own commands never come back as news, and only a captain whose workspace holds the lane hears of it. Away and quiet hold it back like a silent worker, and the catch-up lists it under what you did from `ak dash`.
+
 ## Catch-up
 
 `catch_up` tells you what happened since your last one: work that landed, lanes that failed, were cancelled, blocked, went stale or were paused, PRs closed without merging, open worker questions with their options and the worker's recommendation, what's running now and for how long, and what you did from `ak dash`. In a repo with a [judge](checks-and-review.md#the-judge), it also lists the judge's decisions and the problems workers noticed outside their tasks. Notes workers saved that wait on you show under their lane.
