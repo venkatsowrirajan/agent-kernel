@@ -177,7 +177,8 @@ func buildContract() (packContract, error) {
 		contractRole{Role: skills.RolePRReview, Note: "a report lane the kernel starts on a followed PR's new head loads it when the pack has it, else review"},
 		contractRole{Role: skills.RoleCaptain, Note: "the captain's skills; the kernel builds no lane plugin from it"})
 	for _, ctx := range slices.Sorted(maps.Keys(skills.Starts)) {
-		c.Starts = append(c.Starts, contractStart{Context: ctx, Lane: strings.SplitN(ctx, ".", 2)[0],
+		kind, _, _ := strings.Cut(ctx, ".") // dev.follow is a dev lane's context
+		c.Starts = append(c.Starts, contractStart{Context: ctx, Lane: kind,
 			Triggers: skills.StartTriggers[ctx], Skill: skills.Starts[ctx]})
 	}
 	return c, nil
