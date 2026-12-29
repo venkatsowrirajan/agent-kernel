@@ -10,12 +10,13 @@ import (
 var (
 	anchor = regexp.MustCompile(`<a\s[^>]*>`)
 	hrefOf = regexp.MustCompile(`\shref="([^"]*)"`)
+	relOf  = regexp.MustCompile(`\srel="([^"]*)"`)
 )
 
 // checkLinks says what is wrong with the links in page: a link off the
-// dashboard, such as a PR on GitHub, opens in a new tab with no opener or
-// referrer, and a link inside it stays in the same tab. It returns how many
-// links went off the dashboard.
+// dashboard, such as a PR on GitHub, opens in a new tab with noopener and
+// noreferrer in its rel, and a link inside it stays in the same tab. It
+// returns how many links went off the dashboard.
 func checkLinks(t *testing.T, where, page string) int {
 	t.Helper()
 	off := 0
@@ -25,7 +26,11 @@ func checkLinks(t *testing.T, where, page string) int {
 			continue
 		}
 		external := strings.HasPrefix(m[1], "http://") || strings.HasPrefix(m[1], "https://")
-		newTab := strings.Contains(a, ` target="_blank"`) && strings.Contains(a, ` rel="noopener noreferrer"`)
+		rel := ""
+		if r := relOf.FindStringSubmatch(a); r != nil {
+			rel = " " + r[1] + " "
+		}
+		newTab := strings.Contains(a, ` target="_blank"`) && strings.Contains(rel, " noopener ") && strings.Contains(rel, " noreferrer ")
 		switch {
 		case external && !newTab:
 			t.Errorf("%s: %s leaves the dashboard in the same tab", where, a)
