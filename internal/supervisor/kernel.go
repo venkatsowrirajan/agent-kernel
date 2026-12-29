@@ -16,7 +16,7 @@ import (
 // apps is every app this supervisor runs lanes for. Phase 1 of
 // docs/design/kernel-app-split.md has one, the factory.
 func (sv *Supervisor) apps() []app.App {
-	return []app.App{&factory{sv: sv, k: kernel{sv}}}
+	return append(slices.Clone(sv.testApps), &factory{sv: sv, k: kernel{sv}})
 }
 
 // appOf is the app that owns l's kind. A kind no app claims stays with the
@@ -28,7 +28,7 @@ func (sv *Supervisor) appOf(l *store.Lane) app.App {
 			return a
 		}
 	}
-	return apps[0]
+	return apps[len(apps)-1]
 }
 
 // pollSources polls every app's sources for phase p of the tick.

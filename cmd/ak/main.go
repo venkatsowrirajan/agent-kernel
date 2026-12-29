@@ -2980,10 +2980,12 @@ func newSetup(h, backend, self string) *captain.Setup {
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {
 		// Read-only, so a check never upgrades ak.db under the supervisor.
+		// A supervisor that holds the lock may not have created ak.db yet,
+		// which leaves the default harness, as an empty store does.
 		s, err := store.OpenPeek(supervisor.DBPath(h))
-		if err != nil {
+		if err != nil && !errors.Is(err, store.ErrNoDatabase) {
 			cfg = errors.Join(cfg, err)
-		} else {
+		} else if err == nil {
 			// An error here is most likely a supervisor that holds the lock
 			// but hasn't created its tables yet. It has no leader row to
 			// name a harness, so the default stands, as it would on an
