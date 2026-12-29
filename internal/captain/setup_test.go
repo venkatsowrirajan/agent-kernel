@@ -32,7 +32,10 @@ func (h *harness) Version() (string, error) {
 	}
 	return h.ver, nil
 }
-func (h *harness) Verified(v string) bool    { return v == "2.1.332" }
+func (h *harness) Verified(v string) bool { return v == "2.1.332" }
+func (h *harness) NewerPatch(v string) (string, bool) {
+	return adapter.NewerPatch(v, []string{"2.1.332"})
+}
 func (h *harness) CheckLogin() adapter.Login { h.calls++; return h.login }
 
 // skillsHarness also checks the login a worker with the skills pack gets.
@@ -106,6 +109,25 @@ func TestSetupChecks(t *testing.T) {
 		t.Fatalf("%q", warn)
 	}
 	s.AllowUnverified = false
+
+	// A newer patch of the newest verified version runs with a warning that
+	// names both versions. Older versions and newer minors and majors don't.
+	for _, c := range []struct{ ver, want string }{
+		{"2.1.300", Fail}, {"2.1.332", Pass}, {"2.1.358", Warn}, {"2.2.0", Fail}, {"3.0.0", Fail},
+	} {
+		h.ver = c.ver
+		cs := s.Run(false)
+		got := status(cs, "claude-code")
+		if got.Status != c.want || Healthy(cs) != (c.want != Fail) {
+			t.Errorf("%s: %s", c.ver, FormatChecks(cs))
+		}
+		if c.want == Warn && (!strings.Contains(got.Detail, "2.1.358 is a newer patch of verified 2.1.332") || got.Scope != ScopeInfo) {
+			t.Errorf("%s: %+v", c.ver, got)
+		}
+		if c.want == Fail && !strings.Contains(got.Fix, "AK_ALLOW_UNVERIFIED=1") {
+			t.Errorf("%s: %+v", c.ver, got)
+		}
+	}
 	h.ver, h.calls = "", 0
 	if cs := s.Run(true); status(cs, "claude-code").Status != Fail || status(cs, "worker login").Name != "" || h.calls != 0 {
 		t.Fatalf("login checked without a harness: %s", FormatChecks(cs))

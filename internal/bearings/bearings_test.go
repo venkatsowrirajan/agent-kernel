@@ -639,3 +639,21 @@ func TestFormatBlockerTodo(t *testing.T) {
 		t.Fatalf("blocker line:\n%s", out)
 	}
 }
+
+// A lane on an unverified harness says so, and names the verified version
+// when it runs a newer patch of it.
+func TestHarnessWarning(t *testing.T) {
+	for _, c := range []struct{ adapter, ver, want string }{
+		{"claude-code", "2.1.351", ""},
+		{"claude-code", "2.1.358", "claude-code 2.1.358 is a newer patch of verified 2.1.351, not itself verified"},
+		{"claude-code", "2.1.300", "claude-code 2.1.300 is outside this build's verified versions"},
+		{"claude-code", "2.2.0", "claude-code 2.2.0 is outside this build's verified versions"},
+		{"copilot", "1.0.130-9", "copilot 1.0.130-9 is a newer patch of verified 1.0.123-2, not itself verified"},
+		{"copilot", "2.0.0", "copilot 2.0.0 is outside this build's verified versions"},
+		{"stub", "9.9.9", ""},
+	} {
+		if got := harnessWarning(&store.Run{Adapter: c.adapter, AdapterVersion: c.ver}); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.adapter, c.ver, got, c.want)
+		}
+	}
+}

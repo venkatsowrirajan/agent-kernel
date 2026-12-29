@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
@@ -123,17 +124,22 @@ func harnessWarning(r *store.Run) string {
 	if r == nil || r.AdapterVersion == "" {
 		return ""
 	}
-	verified := true
+	var a adapter.Adapter
 	switch r.Adapter {
 	case "claude-code":
-		verified = (&claude.Adapter{}).Verified(r.AdapterVersion)
+		a = &claude.Adapter{}
 	case "copilot":
-		verified = (&copilot.Adapter{}).Verified(r.AdapterVersion)
+		a = &copilot.Adapter{}
 	case "agy":
-		verified = (&agy.Adapter{}).Verified(r.AdapterVersion)
-	}
-	if verified {
+		a = &agy.Adapter{}
+	default:
 		return ""
+	}
+	if a.Verified(r.AdapterVersion) {
+		return ""
+	}
+	if newest, ok := adapter.NewerPatchOf(a, r.AdapterVersion); ok {
+		return fmt.Sprintf("%s %s is a newer patch of verified %s, not itself verified", r.Adapter, r.AdapterVersion, newest)
 	}
 	return fmt.Sprintf("%s %s is outside this build's verified versions", r.Adapter, r.AdapterVersion)
 }

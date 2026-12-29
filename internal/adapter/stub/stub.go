@@ -120,6 +120,10 @@ func (a *Adapter) Version() (string, error) {
 
 func (a *Adapter) Verified(v string) bool { return v == "1.0.0" }
 
+func (a *Adapter) NewerPatch(v string) (string, bool) {
+	return adapter.NewerPatch(v, []string{"1.0.0"})
+}
+
 func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 	if a.OnPrepare != nil {
 		a.OnPrepare(s)
