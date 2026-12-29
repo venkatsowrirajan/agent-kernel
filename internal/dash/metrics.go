@@ -229,14 +229,14 @@ func metricsPage(m *store.Metrics, w Window, at time.Time) *MetricsPage {
 		Status: "as of now, whatever the window",
 		Rows: []MetricsRow{
 			{Name: "Lanes over 24h in one state", Value: orNone(strings.Join(staleLanes, ", "))},
-			{Name: "Followed PRs with no good forge read", Value: fmt.Sprint(g.Stale.PRsUnread)},
+			{Name: "Followed PRs with no good GitHub read", Value: fmt.Sprint(g.Stale.PRsUnread)},
 		}}
 	switch {
 	case n > 0:
 		stale.Tone, stale.Icon, stale.Head = "amber", "alert", plural(n, "lane", "lanes")+" stale over 24h"
 	case g.Stale.PRsUnread > 0:
 		stale.Tone, stale.Icon = "amber", "alert"
-		stale.Head = plural(g.Stale.PRsUnread, "followed PR", "followed PRs") + " with no good forge read over 24h"
+		stale.Head = plural(g.Stale.PRsUnread, "followed PR", "followed PRs") + " with no good GitHub read over 24h"
 	}
 
 	p.Failed = r.Failed

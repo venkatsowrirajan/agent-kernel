@@ -806,7 +806,7 @@ func TestAdminPageFacts(t *testing.T) {
 		`<blockquote class="q untrusted" data-who="error">boom</blockquote>`, `<dt>Result</dt><dd>intent recorded, no result yet</dd>`)
 	face, open = card("effect-" + itoa(ids["pr_open:l493cdf"]))
 	has("a done effect", face+open, `<article class="card teal"`, `<span class="chip-s">Done</span>done · `+age(now-3600, "1h 0m")+` ago`,
-		`<blockquote class="q untrusted" data-who="from the forge">https://github.com/o/r/pull/279</blockquote>`)
+		`<blockquote class="q untrusted" data-who="from GitHub">https://github.com/o/r/pull/279</blockquote>`)
 	has("the outbox notes", main, `<p class="sum-note">An effect left at intent may or may not have happened, so it never reads "failed".</p>`,
 		`Notifications <span class="count calm">attention recorded, delivery unknown</span></h2>`,
 		`<li><span class="id">l532ed4</span><span>question · Corpus Lens: rebase onto upstream ownership</span></li>`,

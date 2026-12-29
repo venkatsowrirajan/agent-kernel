@@ -81,7 +81,7 @@
 <dt>State</dt><dd>{{if .Warn}}<span class="warn">{{template "line" .Status}}</span>{{else}}{{template "line" .Status}}{{end}}{{if .Dead}}, and its event went dead, <a href="#dead-{{.Dead}}">see {{.Dead}} under Failures</a>{{end}}</dd>
 {{- if and (not .External) .Result}}<dt>Result</dt><dd>{{.Result}}</dd>{{end}}</dl>
 {{- if .Error}}<blockquote class="q untrusted" data-who="error">{{.Error}}</blockquote>{{end}}
-{{- if .External}}<blockquote class="q untrusted" data-who="from the forge">{{.External}}</blockquote>{{end}}
+{{- if .External}}<blockquote class="q untrusted" data-who="from GitHub">{{.External}}</blockquote>{{end}}
 </div></details>
 </article>
 {{- else}}<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No effects recorded.</p>{{end}}

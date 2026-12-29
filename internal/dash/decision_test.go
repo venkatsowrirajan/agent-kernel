@@ -1084,7 +1084,7 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 		// Green CI is evidence for the head while the forge works out
 		// whether it merges.
 		{"CI green, mergeability unknown", &unchecked, now - 60, 0, false, Medium,
-			"CI is green on the PR, but no checks passed, no clean factory-reviewer review of it yet, the forge hasn't said whether it merges",
+			"CI is green on the PR, but no checks passed, no clean factory-reviewer review of it yet, GitHub hasn't said whether it merges",
 			&unsure},
 		// A changes request on h holds the size gate's head z low, until
 		// the read goes stale.
@@ -1170,7 +1170,7 @@ func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
 	// What each fact says, where its case pins it.
 	values := map[string]map[string]string{
 		"conflict":             {"CI": "CI is green on h", "mergeable": "the PR has merge conflicts"},
-		"mergeability unknown": {"CI": "CI is green on h", "mergeable": "the forge hasn't said whether h merges"},
+		"mergeability unknown": {"CI": "CI is green on h", "mergeable": "GitHub hasn't said whether h merges"},
 		"red CI":               {"CI": "CI isn't green on h"},
 	}
 	for _, c := range []struct {
@@ -1185,7 +1185,7 @@ func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
 		// Each failing fact alone names what's missing: CI holds while the
 		// forge works out mergeability or reports a conflict.
 		{"mergeability unknown", unknown, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
-			"the forge hasn't said whether it merges"},
+			"GitHub hasn't said whether it merges"},
 		{"conflict", conflict, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
 			"the PR has merge conflicts"},
 		{"red CI", red, 60, map[string]bool{"CI": false, "changes request": true, "mergeable": true},

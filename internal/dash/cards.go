@@ -546,7 +546,7 @@ func ago(now, at int64) string {
 // whoLabel labels a quote by who wrote it.
 func whoLabel(who string) string {
 	if l, ok := map[string]string{ByWorker: "worker's words", ByReviewer: "reviewer's findings",
-		ByJudge: "judge's words", ByForge: "from the forge", ByCaptain: "your message", ByError: "last error",
+		ByJudge: "judge's words", ByForge: "from GitHub", ByCaptain: "your message", ByError: "last error",
 		ByUnknown: "may quote a worker, reviewer or check"}[who]; ok {
 		return l
 	}

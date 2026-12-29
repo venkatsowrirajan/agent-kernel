@@ -344,7 +344,7 @@ func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
 		case "no":
 			fs[5].Value = "the PR has merge conflicts"
 		case "":
-			fs[5].Value = "the forge hasn't said whether " + h + " merges"
+			fs[5].Value = "GitHub hasn't said whether " + h + " merges"
 		}
 	}
 	if open {

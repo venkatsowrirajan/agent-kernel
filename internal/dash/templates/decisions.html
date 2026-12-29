@@ -163,7 +163,7 @@
 
 {{/* confirm is the Discard step: what discarding deletes, and the lane's
      id typed to confirm it. */}}
-{{define "confirm"}}<div class="confirm" hidden><p>This deletes the local branch <code>{{.Branch}}</code>{{with .Worktree}} and the worktree <code>{{.}}</code>{{end}}. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on the forge.</p>
+{{define "confirm"}}<div class="confirm" hidden><p>This deletes the local branch <code>{{.Branch}}</code>{{with .Worktree}} and the worktree <code>{{.}}</code>{{end}}. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on GitHub.</p>
 <label class="say"><span>Type <code>{{.Lane}}</code> to discard it</span><input name="confirm" autocomplete="off" spellcheck="false" disabled></label>
 <div class="row-actions"><button type="button" class="btn danger" data-kind="discard" disabled>Discard {{.Lane}}</button><button type="button" class="btn" data-ask="keep" disabled>Keep it</button></div></div>{{end}}
 

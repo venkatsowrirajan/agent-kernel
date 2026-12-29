@@ -71,7 +71,7 @@ var riskTable = []struct {
 		ActDeliverAnyway:  "delivers a change over the repo's diff limit",
 		ActDeliverNoCheck: "delivers this head unchecked and turns checks off for the lane",
 		ActShipAnyway:     "delivers past open blocking review findings",
-		ActMergeLink:      "merging on the forge lands the change",
+		ActMergeLink:      "merging on GitHub lands the change",
 		ActApproveReplies: "posts the worker's replies on the PR",
 		ActCleanup:        "removes the lane's worktree",
 		ActSkipGates:      "can turn off the lane's checks or review",
@@ -216,7 +216,7 @@ func (e evidence) bar() Bar {
 	case e.forge.CIGreen:
 		// A conflict reads low above, so the forge hasn't said yet.
 		for_ = append(for_, "CI is green on the PR")
-		miss = append(miss, "no clean factory-reviewer review of it yet", "the forge hasn't said whether it merges")
+		miss = append(miss, "no clean factory-reviewer review of it yet", "GitHub hasn't said whether it merges")
 	case e.unread:
 		miss = append(miss, "no clean factory-reviewer review of it yet", "nothing has read the PR yet")
 	default:

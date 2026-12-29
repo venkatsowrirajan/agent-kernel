@@ -220,7 +220,7 @@ done({ hidden: hidden, shown: shown, says: says, refused: refused, sent: msg("l2
 `})
 	if res["hidden"] != true || res["shown"] != true ||
 		res["says"] != "This deletes the local branch ak/l2 and the worktree /wt/l2. Commits on that branch that "+
-			"were never pushed are lost. A pushed branch or open PR stays on the forge." ||
+			"were never pushed are lost. A pushed branch or open PR stays on GitHub." ||
 		res["refused"] != "Not sent: type the lane id to discard it." {
 		t.Errorf("the confirm step: %v", res)
 	}

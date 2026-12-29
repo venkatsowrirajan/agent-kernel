@@ -292,7 +292,7 @@ func TestDecisionsPage(t *testing.T) {
 		// Each option's risk, and its confidence when known, in words: in
 		// the fold for a card with the Captain-style form.
 		`<dt>Retry.</dt><dd>Risk: Medium. Starts another full run.</dd>`,
-		`<span class="why">Risk: High. Merging on the forge lands the change.</span><span class="why">Confidence: Medium. The PR is green,`,
+		`<span class="why">Risk: High. Merging on GitHub lands the change.</span><span class="why">Confidence: Medium. The PR is green,`,
 		// A worker question's options share one read, said once in the fold.
 		`<dl class="kv"><dt>Risk</dt><dd>Medium. The answer steers the worker&#39;s next run.</dd><dt>Confidence</dt><dd>Unknown. No evidence about this choice.</dd></dl>`,
 	} {
@@ -396,7 +396,7 @@ func TestMergeCardMergeabilityUnknown(t *testing.T) {
 	r.srv.live.snap = snap
 	body := r.page("/")
 	for _, want := range []string{`<span class="ok">✓</span><span>CI is green on 3f9c1e2</span>`,
-		`<span class="no">✗</span><span>the forge hasn't said whether 3f9c1e2 merges</span>`} {
+		`<span class="no">✗</span><span>GitHub hasn't said whether 3f9c1e2 merges</span>`} {
 		if !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("merge card lacks %q", want)
 		}

@@ -116,7 +116,7 @@ The supervisor refuses an answer whose `Decision` isn't the lane's open question
 | failed, cancelled | steer, retry, discard |
 | closed | none |
 
-**Discard** asks you to type the lane id and says exactly what goes: "This deletes the local branch `ak/<lane>` and the worktree `<path>`. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on the forge." That's what `Release` with force does, down to `git branch -D`.
+**Discard** asks you to type the lane id and says exactly what goes: "This deletes the local branch `ak/<lane>` and the worktree `<path>`. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on GitHub." That's what `Release` with force does, down to `git branch -D`.
 
 ## Memory
 
