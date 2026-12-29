@@ -174,7 +174,10 @@ func TestPushLogs(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	srv := NewServer(svc, "test")
+	srv, err := NewServer(svc, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go pushLogs(ctx, srv, svc, 20*time.Millisecond)
