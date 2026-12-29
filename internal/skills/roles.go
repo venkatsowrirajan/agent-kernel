@@ -78,13 +78,12 @@ type registry struct {
 	} `json:"roles"`
 }
 
-// registrySkill is one skill's entry in registry.json. Its moves and entry
-// triggers stay raw, like the graph.
+// registrySkill is one skill's entry in registry.json. Its moves stay raw,
+// like the graph.
 type registrySkill struct {
 	Name   string          `json:"name"`
 	Plugin string          `json:"plugin"`
 	Next   json.RawMessage `json:"next"`
-	Entry  json.RawMessage `json:"entry"`
 }
 
 // readRegistry reads the clone's registry.json. ok is false for a legacy

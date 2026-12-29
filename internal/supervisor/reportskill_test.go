@@ -35,7 +35,7 @@ func TestReportSkillLoadsItsRole(t *testing.T) {
 	caps := skilled
 	caps.SkillTool, caps.SkillNamespaced = "Skill", true
 	e := newEnv(t, caps, nil)
-	url, _ := skillstest.RolesRepo(t)
+	url, _ := skillstest.RolesRepo(t, skillstest.RolesRegistry)
 	p, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "roles")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestReportSkillRefused(t *testing.T) {
 	if !strings.HasPrefix(ev.Result, "rejected") || !strings.Contains(ev.Result, "pin_skills") {
 		t.Fatalf("no pin: %s %s", ev.Status, ev.Result)
 	}
-	url, _ := skillstest.RolesRepo(t)
+	url, _ := skillstest.RolesRepo(t, skillstest.RolesRegistry)
 	p, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "roles")
 	if err != nil {
 		t.Fatal(err)
@@ -102,11 +102,70 @@ func TestReportSkillRefused(t *testing.T) {
 func TestReportSkillNeedsPackHarness(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, hooked, nil)
-	url, _ := skillstest.RolesRepo(t)
+	url, _ := skillstest.RolesRepo(t, skillstest.RolesRegistry)
 	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "roles"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ev := e.submitSkill("clarify"); !strings.HasPrefix(ev.Result, "rejected") || !strings.Contains(ev.Result, "can't load a skills pack") {
 		t.Fatalf("%s %s", ev.Status, ev.Result)
+	}
+}
+
+// A pack with no review role still starts a clarify report in its captain
+// role: the reviewer's absence keeps only plain report lanes off the pack.
+func TestReportSkillWithoutReviewRole(t *testing.T) {
+	t.Parallel()
+	caps := skilled
+	caps.SkillTool, caps.SkillNamespaced = "Skill", true
+	e := newEnv(t, caps, nil)
+	url, _ := skillstest.RolesRepo(t, skillstest.NoReviewRegistry)
+	p, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "roles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Reviewer != skills.ReviewerAbsent {
+		t.Fatalf("reviewer %q", p.Reviewer)
+	}
+	id, ev := e.submitSkill("clarify")
+	if strings.HasPrefix(ev.Result, "rejected") {
+		t.Fatalf("submit: %s", ev.Result)
+	}
+	r := e.launches(1)
+	if l := e.want(id, "running"); !builtWith(r.Spec, "clarify") || l.Skills != p.Version() ||
+		!strings.Contains(r.Spec.Prompt, `call the Skill tool with skill "factory:clarify"`) {
+		t.Fatalf("lane skills %q, plugin %q:\n%s", l.Skills, r.Spec.Skills, r.Spec.Prompt)
+	}
+	plain := e.submitReport("investigate")
+	e.tick()
+	if l := e.want(plain, "running"); l.Skills != "" || e.launches(2).Spec.Skills != "" {
+		t.Fatalf("plain report loaded %q", l.Skills)
+	}
+}
+
+// A report whose pin is gone by its launch refuses to launch rather than
+// run without its skill.
+func TestReportSkillUnpinnedAtLaunch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, skilled, nil)
+	url, _ := skillstest.RolesRepo(t, skillstest.RolesRegistry)
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "roles"); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "Look into it", Repo: e.repo, Kind: lane.KindReport, Skill: "clarify"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sv.drain(200); err != nil {
+		t.Fatal(err)
+	}
+	e.want(id, "queued")
+	if _, _, err := skills.Unpin(e.sv.S.DB); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	e.tick()
+	if l := e.want(id, "failed"); !strings.Contains(l.OutcomeReason, "starts with skill clarify") ||
+		!strings.Contains(l.OutcomeReason, "pin_skills") || len(e.ad.Launches()) != 0 {
+		t.Fatalf("lane %+v, %d launches", l, len(e.ad.Launches()))
 	}
 }

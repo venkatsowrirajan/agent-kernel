@@ -111,6 +111,12 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 		return "", start, nil, app.Refuse("the kernel's PR reviews run the factory-reviewer skills, but this run has no skills pack; " +
 			"pin one with ak skills pin TAG, then retry the review")
 	}
+	if skill := skills.ReportSkill(l); skill != "" && dir == "" {
+		// The pin went away after the submit checked the skill. Launching
+		// with no pack would drop the skill without a word.
+		return "", start, nil, app.Refuse("this report starts with skill %s, but no skills pack is pinned to load it from; "+
+			"pin one with pin_skills (ak skills pin TAG), then retry the lane", skill)
+	}
 	if l.Pack == lane.KindReview {
 		// Every review runs factory-reviewer's review skill, never a review
 		// without it.

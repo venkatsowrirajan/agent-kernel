@@ -1,7 +1,6 @@
 package skills
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -15,10 +14,9 @@ import (
 var ReportRoles = []string{RoleReview, RoleDev, RoleCaptain}
 
 // ReportRole is the role a report lane that starts with skill loads from the
-// clone at dir: the first of ReportRoles that carries it. The skill must be
-// an entry in the pack's graph (its registry entry has entry triggers) or a
-// skill the model can invoke. The error says which check failed, for the
-// captain to read.
+// clone at dir: the first of ReportRoles that carries it. The model must be
+// able to invoke the skill, since the worker's prompt tells it to. The error
+// says which check failed, for the captain to read.
 func ReportRole(dir, skill string) (string, error) {
 	if !ValidName(skill) {
 		return "", fmt.Errorf("skill name %q isn't [a-z0-9-]", skill)
@@ -45,15 +43,13 @@ func ReportRole(dir, skill string) (string, error) {
 		if i < 0 {
 			continue
 		}
-		if graphEntry(reg, skill) {
-			return role, nil
-		}
-		ok, warn := invocable(filepath.Join(dir, list[i].Rel, "SKILL.md"), skill)
-		if !ok {
+		// The worker is told to invoke it, so a skill the model can't
+		// invoke can't start a lane, even when it's a graph entry.
+		if ok, warn := invocable(filepath.Join(dir, list[i].Rel, "SKILL.md"), skill); !ok {
 			if warn == "" {
 				warn = "skill " + skill + " has no SKILL.md"
 			}
-			return "", fmt.Errorf("%s, and it isn't an entry in the skill graph", warn)
+			return "", errors.New(warn)
 		}
 		return role, nil
 	}
@@ -61,21 +57,6 @@ func ReportRole(dir, skill string) (string, error) {
 		return "", fmt.Errorf("skill %s is in no role the kernel builds (%s)", skill, strings.Join(ReportRoles, ", "))
 	}
 	return "", fmt.Errorf("the pack has no skill %s in its %s roles", skill, strings.Join(ReportRoles, ", "))
-}
-
-// graphEntry says whether the registry gives skill entry triggers: an
-// "entry" with at least one "on". A shape the kernel doesn't know counts as
-// none.
-func graphEntry(reg registry, skill string) bool {
-	for _, e := range reg.Skills {
-		var entry struct {
-			On []string `json:"on"`
-		}
-		if e.Name == skill && e.Entry != nil && json.Unmarshal(e.Entry, &entry) == nil && len(entry.On) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // ReportDir builds the plugin a report lane that starts with skill loads

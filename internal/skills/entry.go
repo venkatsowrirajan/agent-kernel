@@ -97,7 +97,8 @@ func Record(pluginDir string, l *store.Lane, starts map[string]string) (rec stri
 			warnings = append(warnings, warn)
 		}
 		// The captain's report skill picked the lane's role, so the lane
-		// keeps it even when it's a graph entry the model can't invoke.
+		// keeps it, and a retry loads that role again. ReportDir refused
+		// the launch already if the model can't invoke it.
 		if ok || ctx == StartReport {
 			m[ctx] = skill
 		}

@@ -55,14 +55,13 @@ func TestReportRoleRefuses(t *testing.T) {
 	put(t, filepath.Join(dir, "skills", "hidden", "SKILL.md"),
 		"---\nname: hidden\ndescription: d\ndisable-model-invocation: true\n---\n", 0o644)
 	put(t, filepath.Join(dir, "skills", "loose", "SKILL.md"), skillMD("loose"), 0o644)
-	// A graph entry starts a lane even when the model can't invoke it.
-	if role, err := ReportRole(dir, "plan"); role != RoleCaptain || err != nil {
-		t.Fatalf("plan: role %q, %v", role, err)
-	}
+	// The worker is told to invoke its skill, so even a graph entry the
+	// model can't invoke is refused.
 	for skill, want := range map[string]string{
+		"plan":   "skill plan counts as absent: " + filepath.Join(dir, "skills", "plan", "SKILL.md") + " sets disable-model-invocation",
 		"nope":   "the pack has no skill nope in its review, dev, captain roles",
 		"loose":  "skill loose is in no role the kernel builds (review, dev, captain)",
-		"hidden": "sets disable-model-invocation, and it isn't an entry in the skill graph",
+		"hidden": "sets disable-model-invocation",
 		"Bad":    `skill name "Bad" isn't [a-z0-9-]`,
 	} {
 		if role, err := ReportRole(dir, skill); err == nil || !strings.Contains(err.Error(), want) {
@@ -102,10 +101,12 @@ func TestRecordReportSkill(t *testing.T) {
 	if got, err := Start(rec, StartContext(&l)); got != "clarify" || err != nil {
 		t.Fatalf("Start = %q, %v", got, err)
 	}
+	// The lane keeps its skill even if the plugin lost it, so a retry
+	// loads the same role.
 	hidden := pluginDir(t, map[string]string{"plan": doc("plan", "disable-model-invocation: true\n")})
 	l.SkillsStart = ReportStart("plan")
 	if rec, warn := Record(hidden, &l, Starts); rec != `{"report":"plan"}` || len(warn) != 1 {
-		t.Fatalf("graph entry: Record = %s, %v", rec, warn)
+		t.Fatalf("hidden skill: Record = %s, %v", rec, warn)
 	}
 	for _, other := range []store.Lane{{Pack: lane.KindReport}, {Pack: lane.KindDev, SkillsStart: ReportStart("clarify")},
 		{Pack: lane.KindReport, SkillsStart: "{bad"}} {

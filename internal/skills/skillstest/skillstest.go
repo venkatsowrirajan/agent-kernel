@@ -129,14 +129,20 @@ const RolesRegistry = `{"schema": 1,
   "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review", "review-pr"]},
     "captain": {"skills": ["clarify"], "entry": {}}}}`
 
-// RolesRepo makes a skills pack repo whose tag roles holds RolesRegistry
-// and a SKILL.md for each of its skills. It returns the repo's file URL and
-// the tag's commit.
-func RolesRepo(t testing.TB) (url, sha string) {
+// NoReviewRegistry is RolesRegistry with no review role, as a pack whose
+// report lanes load no reviewer.
+const NoReviewRegistry = `{"schema": 1,
+  "skills": [{"name": "implement"}, {"name": "pr-fix"}, {"name": "clarify"}],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "captain": {"skills": ["clarify"], "entry": {}}}}`
+
+// RolesRepo makes a skills pack repo whose tag roles holds registry, such
+// as RolesRegistry, and a SKILL.md for each of RolesRegistry's skills. It
+// returns the repo's file URL and the tag's commit.
+func RolesRepo(t testing.TB, registry string) (url, sha string) {
 	t.Helper()
 	repo := t.TempDir()
 	git(t, repo, "init", "-q", "-b", "main")
-	write(t, filepath.Join(repo, "registry.json"), RolesRegistry)
+	write(t, filepath.Join(repo, "registry.json"), registry)
 	for _, name := range []string{"implement", "pr-fix", "review", "review-pr", "clarify"} {
 		write(t, filepath.Join(repo, "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+name+" it\n---\nDo it.\n")
 	}
