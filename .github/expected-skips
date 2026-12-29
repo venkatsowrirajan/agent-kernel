@@ -18,6 +18,7 @@ internal/dash TestMemoryScriptConfirmKeepsDraft
 internal/dash TestMemoryScriptRescuesEveryDraft
 internal/dash TestMemoryScriptFolds
 internal/dash TestMemoryScriptRepoPicker
+internal/dash TestMemoryScriptRepoPickerRemembers
 internal/dash TestMemoryScriptUndo
 internal/dash TestMemoryScriptCards
 internal/dash TestMemoryScriptsOff

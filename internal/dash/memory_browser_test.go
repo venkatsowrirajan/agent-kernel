@@ -16,6 +16,12 @@ import (
 // reported.
 func inBrowser(t *testing.T, m *memRig, drive string, steps map[string]func()) map[string]any {
 	t.Helper()
+	return memVisit(t, m, visit{drive: drive, steps: steps})
+}
+
+// memVisit is inBrowser for any visit, such as one with an early script.
+func memVisit(t *testing.T, m *memRig, v visit) map[string]any {
+	t.Helper()
 	chrome(t)
 	cfg := m.srv.cfg
 	cfg.DataEvery, cfg.LeaderEvery = 50*time.Millisecond, time.Second
@@ -24,7 +30,8 @@ func inBrowser(t *testing.T, m *memRig, drive string, steps map[string]func()) m
 	ran := make(chan struct{})
 	go func() { srv.Run(ctx); close(ran) }()
 	defer func() { cancel(); <-ran }()
-	res, _ := browse(t, srv, ln, visit{path: "/memory", drive: memDriverLib + drive, steps: steps})
+	v.path, v.drive = "/memory", memDriverLib+v.drive
+	res, _ := browse(t, srv, ln, v)
 	return res
 }
 
@@ -344,6 +351,29 @@ done({ first: first, names: names, picked: picked, after: repos(), saved: saved 
 	}
 	if got := fmt.Sprint(v["after"]); got != want || v["saved"] != "github.com/a/one" {
 		t.Errorf("after a refetch: %s, saved %v", got, v["saved"])
+	}
+}
+
+// A repo picked on an earlier visit is where the menu starts. A saved
+// pick whose repo has no notes now falls back to the page's default.
+func TestMemoryScriptRepoPickerRemembers(t *testing.T) {
+	m := newMemRig(t)
+	m.add(memory.Note{Scope: memory.Repo, Repo: "github.com/a/one", Text: "a fact about one"})
+	m.add(memory.Note{Scope: memory.Repo, Repo: "github.com/b/two", Text: "a fact about two"})
+	m.add(memory.Note{Scope: memory.Repo, Repo: "github.com/b/two", Source: memory.FromWorker, LaneID: "lw1",
+		Text: "a worker's fact about two"})
+	m.memPage()
+	const drive = `
+var sel = document.getElementById("memrepo");
+done({ picked: sel.value, shows: Array.from(document.querySelectorAll("#main section[data-repo]")).filter(function (s) {
+  return !s.hidden;
+}).map(function (s) { return s.dataset.repo; }).join(" ") });
+`
+	for saved, want := range map[string]string{"github.com/a/one": "github.com/a/one", "github.com/gone/repo": "github.com/b/two"} {
+		v := memVisit(t, m, visit{drive: drive, early: `try { localStorage.setItem("ak_dash_memrepo", "` + saved + `"); } catch (e) {}`})
+		if v["picked"] != want || v["shows"] != want {
+			t.Errorf("with %s saved the menu starts on %v showing %v, want %s", saved, v["picked"], v["shows"], want)
+		}
 	}
 }
 
