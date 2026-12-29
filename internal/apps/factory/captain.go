@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
@@ -35,7 +34,7 @@ const skillInput = `{"type":"object","properties":{` +
 // Captain is the factory's part of the captain MCP server: the skill tool,
 // which reads the pin from q and serves from its verified clone under home.
 func Captain(q store.Q, home string) app.CaptainExtension {
-	t := &skillTool{q: q, home: home, ready: map[string]bool{}}
+	t := &skillTool{q: q, home: home}
 	return app.CaptainExtension{App: "factory", Tools: []app.CaptainTool{{
 		Name: "skill", Description: skillDescription, Input: json.RawMessage(skillInput), ReadOnly: true, Call: t.call,
 	}}}
@@ -44,9 +43,6 @@ func Captain(q store.Q, home string) app.CaptainExtension {
 type skillTool struct {
 	q    store.Q
 	home string
-
-	mu    sync.Mutex
-	ready map[string]bool // pin versions whose clone Ensure has checked
 }
 
 func (t *skillTool) call(ctx context.Context, args json.RawMessage) (string, error) {
@@ -100,19 +96,15 @@ func (t *skillTool) call(ctx context.Context, args json.RawMessage) (string, err
 	return fmt.Sprintf("skill %s, %s, from skills %s:\n\n%s", name, path, v, body), nil
 }
 
-// ensure checks p's clone, cloning it again if it is gone, once per version
-// for the life of the server, as ServeList and ServeFile expect.
+// ensure checks p's clone on every call, as a launch does, so a clone
+// edited since the pin is refused. It clones p again only when the clone is
+// gone.
 func (t *skillTool) ensure(ctx context.Context, p skills.Pin) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.ready[p.Version()] {
-		return nil
-	}
-	if err := skills.Ensure(ctx, t.home, p); err != nil {
+	missing, err := skills.Check(t.home, p)
+	if err != nil || !missing {
 		return err
 	}
-	t.ready[p.Version()] = true
-	return nil
+	return skills.Ensure(ctx, t.home, p)
 }
 
 // roles are the captain roles p's clone carries.
