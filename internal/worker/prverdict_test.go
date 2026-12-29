@@ -80,6 +80,13 @@ var badVerdicts = map[string]struct{ report, head, want string }{
 	"approve blocks": {verdictBlock(goodVerdict("approve",
 		`[{"severity":"blocking","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
 	"two objects": {verdictBlock(goodApprove + goodApprove), vHead, "malformed"},
+	// strings.TrimSpace trims Unicode spaces too, so these are blank.
+	"no-break space text": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go","text":"\u00a0","confidence":90}]`)), vHead, "no text"},
+	"next line where": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"\u0085","text":"x","confidence":90}]`)), vHead, "no where"},
+	"em space reason":       {verdictBlock(strings.Replace(goodApprove, `"reason":"small"`, `"reason":"\u2003\u3000"`, 1)), vHead, "risk needs a reason"},
+	"vertical tab reviewed": {verdictBlock(strings.Replace(goodApprove, `"reviewed":["a.go"]`, `"reviewed":["\u000b"]`, 1)), vHead, "coverage reviewed entry 1 is blank"},
 }
 
 // askFindings are an ask_user finding and a nit.
