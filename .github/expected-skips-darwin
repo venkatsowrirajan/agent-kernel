@@ -1,0 +1,30 @@
+# Tests allowed to skip in the macOS job; scripts/testskips fails the run on
+# any other skip. "<package> <test>", package relative to the module. The
+# job runs only the packages ci.yml lists, so this covers those.
+
+# Helper processes the tests start as children; they skip when run directly.
+internal/lock TestHelperHoldLock
+
+# Needs a real hc core (AK_HC_LIVE_SESSION, AK_HC_LIVE_SOCKET).
+internal/session TestHcLive
+
+# Known bug: late tmux session left after a mid-launch SIGKILL.
+internal/adapter/term TestExitKillsLateSession
+
+# Known bug from the ak-adversarial report; skips unless AK_KNOWN_BUGS=1.
+internal/worker TestKnownIdleConnDoesNotStallEnd
+
+# Need procfs, which macOS doesn't have.
+internal/proc TestScanAndKill
+internal/proc TestKillWithSlowScan
+
+# Need Linux user namespaces (process containment).
+internal/contain TestCapStopsForkChain
+internal/contain TestRunawayOutlastsLateWatch
+internal/contain TestSweepAfterTopKilled
+internal/contain TestCapCannotBeRaised
+internal/contain TestMainCap
+internal/contain TestMainTopKilled
+internal/contain TestCapFitsInheritedLimit
+internal/contain TestMainKeepsChildSignals
+internal/contain TestBoxPinsNamespace

@@ -215,7 +215,7 @@ None of this ran here, since `bwrap` can't mount on this host (N1, N2, N4, N5). 
 
 ### macOS: Seatbelt (unverified)
 
-`ak` builds for macOS. The backend is `/usr/bin/sandbox-exec` with a generated profile, by full path so `PATH` can't swap it, even though Apple marks it deprecated. The profile would allow by default, deny `file-write*` except the worktree, git dirs, config dir and a private temp dir, deny `file-read*` under `$HOME` except granted paths, and deny outbound connections to Unix sockets outside granted paths. Paths must be canonical (`/tmp` is `/private/tmp`). There are no namespaces, so stopping `kill` and environment reads of outside processes relies on SBPL's `signal` and `process-info*` rules, which need testing. The Keychain can be blocked, since the login proxy runs outside the box.
+`ak` builds and runs on macOS, but with no process containment, which needs Linux user namespaces. The backend is `/usr/bin/sandbox-exec` with a generated profile, by full path so `PATH` can't swap it, even though Apple marks it deprecated. The profile would allow by default, deny `file-write*` except the worktree, git dirs, config dir and a private temp dir, deny `file-read*` under `$HOME` except granted paths, and deny outbound connections to Unix sockets outside granted paths. Paths must be canonical (`/tmp` is `/private/tmp`). There are no namespaces, so stopping `kill` and environment reads of outside processes relies on SBPL's `signal` and `process-info*` rules, which need testing. The Keychain can be blocked, since the login proxy runs outside the box.
 
 ## Plan
 
