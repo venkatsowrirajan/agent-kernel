@@ -20,6 +20,8 @@ Each lane keeps the version it first launched with, as `tag@sha`. A later pin or
 
 Only the Claude Code and Copilot CLI adapters load a pack. A lane on `agy` launches with none.
 
+What a pack must look like, and every kernel tool, file and format it may rely on, is in the [skills pack contract](pack-contract.md). `ak skills contract -json` prints it as data.
+
 ## The built plugin
 
 A pack lists its roles in `registry.json`, and each role names its skills:
