@@ -160,8 +160,8 @@ main.deck blockquote.untrusted::before {
 main.deck blockquote.prose { white-space: normal; }
 .prose > * + *, .prose .more > * + * { margin-top: 8px; }
 .prose ul.ql { display: grid; gap: 4px; padding: 0; list-style: none; }
-.prose .ql li.dot { position: relative; padding-left: 16px; }
-.prose .ql li.dot::before { content: "•"; content: "•" / ""; position: absolute; left: 2px; color: var(--muted); }
+.prose .ql li.bul { position: relative; padding-left: 16px; }
+.prose .ql li.bul::before { content: "•"; content: "•" / ""; position: absolute; left: 2px; color: var(--muted); }
 .prose code { overflow-wrap: anywhere; }
 .card .prose .more > summary {
   display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0;
