@@ -52,7 +52,7 @@
         if (!r.ok) throw new Error(msg || "status " + r.status);
         ok(msg);
       });
-    }).then(null, function (err) { return err; }).then(function (err) {
+    }).catch(function (err) { return err; }).then(function (err) {
       busy = false;
       setup();
       return err;
