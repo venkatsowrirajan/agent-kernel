@@ -21,6 +21,7 @@ internal/dash TestMemoryScriptCards
 internal/dash TestMemoryScriptsOff
 internal/dash TestPagesInBrowser
 internal/dash TestDotInBrowser
+internal/dash TestBrandInBrowser
 internal/dash TestDotRuleInBrowser
 internal/dash TestLanesInBrowser
 internal/dash TestLandedInBrowser

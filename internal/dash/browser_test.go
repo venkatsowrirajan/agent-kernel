@@ -566,6 +566,28 @@ func TestPagesInBrowser(t *testing.T) {
 	}
 }
 
+// The header names the dashboard Software Factory with its tag line, on a
+// desktop and on a phone, and the footer says it runs on agent-kernel.
+func TestBrandInBrowser(t *testing.T) {
+	chrome(t)
+	for _, w := range []int{1280, 390} {
+		srv, ln := demoServer(t)
+		res, _ := browse(t, srv, ln, visit{path: "/", width: w, height: heights[w], drive: `
+var tag = document.querySelector("header .brand .tagline"), r = tag.getBoundingClientRect();
+done({ title: document.title, name: document.querySelector("header .brand b").textContent,
+  tag: tag.textContent, shown: tag.checkVisibility(), inside: r.right <= innerWidth,
+  foot: document.querySelector("footer").textContent });
+`})
+		if res["title"] != "Software Factory · Decisions" || res["name"] != "Software Factory" ||
+			res["tag"] != "Long-running coding work, without losing control of it." || res["shown"] != true || res["inside"] != true {
+			t.Errorf("at %d px the header reads %v", w, res)
+		}
+		if foot, _ := res["foot"].(string); !strings.Contains(foot, "Software Factory runs on agent-kernel.") {
+			t.Errorf("at %d px the footer reads %q", w, foot)
+		}
+	}
+}
+
 // With reduced motion the live dot doesn't pulse. Without dash.js the dot
 // panel is a plain <details> that opens on a click and shows what the
 // server rendered.

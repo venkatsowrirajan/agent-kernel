@@ -770,14 +770,15 @@ func TestShellOnEveryTab(t *testing.T) {
 	r.srv.Poll()
 	for _, tab := range pages {
 		body := r.page(tab.Path)
-		for _, want := range []string{`<body data-gen=`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
-			`<header class="top">`, `<span class="logo" aria-hidden="true">ak</span>agent-kernel</span>`,
+		for _, want := range []string{"<title>Software Factory · ", `<body data-gen=`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
+			`<header class="top">`,
+			`<span class="brand"><span class="logo" aria-hidden="true">SF</span><span class="name"><b>Software Factory</b><span class="tagline">Long-running coding work, without losing control of it.</span></span></span>`,
 			`<details class="live"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
 			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
 			`<li id="tick" data-live`, `<li class="plain" id="busy" data-live>`,
 			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul></details>",
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
-			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n</footer>",
+			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n<p>Software Factory runs on agent-kernel.</p>\n</footer>",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s lacks %q", tab.Path, want)

@@ -1,6 +1,6 @@
 {{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>agent-kernel · {{.Title}}</title><link rel="stylesheet" href="/static/dash.css">
+<title>Software Factory · {{.Title}}</title><link rel="stylesheet" href="/static/dash.css">
 <script src="/static/dash.js" defer></script>{{block "more" .}}{{end}}</head>{{end}}
 
 {{/* The icons, drawn by <use href="#i-…">. The sprite itself draws nothing. */}}
@@ -31,7 +31,7 @@
 
 {{define "shell"}}{{template "sprite"}}
 <header class="top">
-<span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
+<span class="brand"><span class="logo" aria-hidden="true">SF</span><span class="name"><b>Software Factory</b><span class="tagline">Long-running coding work, without losing control of it.</span></span></span>
 <details class="live"><summary><span class="dot {{.DotState}}" id="dot"></span><span class="sr">Status. Open for details</span></summary>
 <ul class="panel">
 <li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span></li>
@@ -55,9 +55,11 @@
 {{define "state"}}{{if .Err}}<p class="notice">{{.Err}}</p>{{end}}
 {{- if and (not .Snap) (not .Err) (not .Schema)}}<p class="notice">Reading ak.db.</p>{{end}}{{end}}
 
-{{/* footer is the host warning, on every page. */}}
+{{/* footer is the host warning, on every page, and what the dashboard
+     runs on. */}}
 {{define "footer"}}<footer>
 <p>Serves only this machine. Don't run it on a shared host.</p>
+<p>Software Factory runs on agent-kernel.</p>
 </footer>{{end}}
 
 {{/* activity is the switch between the Activity tab's two views. Each
