@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -132,5 +133,59 @@ func TestCaptainMessageWorkspace(t *testing.T) {
 		if open[i].WorkspaceID != want {
 			t.Errorf("message %d stamped %d, want %d", i, open[i].WorkspaceID, want)
 		}
+	}
+}
+
+// TestClearCaptainMessages clears a workspace's view and then the
+// unfiltered one: only replied messages go, and the rows stay.
+func TestClearCaptainMessages(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	add := func(text string, ws int64, reply bool) int64 {
+		t.Helper()
+		id, err := AddCaptainMessageIn(s.DB, text, ws, 10)
+		if err == nil && reply {
+			err = ReplyCaptainMessage(s.DB, id, "ok", 20)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	add("all, replied", NoWorkspace, true)
+	add("ws 2, replied", 2, true)
+	add("ws 3, replied", 3, true)
+	open := add("ws 2, waiting", 2, false)
+	shown := func() (texts []string) {
+		t.Helper()
+		ms, err := ShownCaptainMessages(s.DB, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			texts = append(texts, m.Text)
+		}
+		return texts
+	}
+	if n, err := ClearCaptainMessages(s.DB, 2, 30); err != nil || n != 2 {
+		t.Fatalf("clear ws 2 = %d, %v; want 2", n, err)
+	}
+	if got := fmt.Sprint(shown()); got != "[ws 2, waiting ws 3, replied]" {
+		t.Fatalf("shown after clearing ws 2 = %s", got)
+	}
+	if n, err := ClearCaptainMessages(s.DB, NoWorkspace, 40); err != nil || n != 1 {
+		t.Fatalf("clear all = %d, %v; want 1", n, err)
+	}
+	if got := fmt.Sprint(shown()); got != "[ws 2, waiting]" {
+		t.Fatalf("shown after clearing all = %s", got)
+	}
+	if o, err := OpenCaptainMessages(s.DB); err != nil || len(o) != 1 || o[0].ID != open {
+		t.Fatalf("open = %+v, %v", o, err)
+	}
+	if r, err := RecentCaptainMessages(s.DB, 10); err != nil || len(r) != 4 {
+		t.Fatalf("recent = %d rows, %v; want all 4 kept", len(r), err)
 	}
 }

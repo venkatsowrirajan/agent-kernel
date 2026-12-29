@@ -75,6 +75,26 @@ func OpenCaptainMessages(q Q) ([]CaptainMessage, error) {
 	return captainMessages(q, `WHERE replied_at = 0 ORDER BY id`)
 }
 
+// ShownCaptainMessages are the newest limit messages the user hasn't
+// cleared, newest first.
+func ShownCaptainMessages(q Q, limit int) ([]CaptainMessage, error) {
+	return captainMessages(q, `WHERE cleared_at = 0 ORDER BY id DESC LIMIT ?`, limit)
+}
+
+// ClearCaptainMessages hides the replied messages workspace ws's view of
+// the dashboard lists, those stamped ws or none, or every one when ws is
+// NoWorkspace, the view with no workspace filter on. A message still waiting for a reply stays, so clearing never
+// drops a question the captain hasn't answered. The rows stay too: only
+// the list hides them. It returns how many it cleared.
+func ClearCaptainMessages(q Q, ws, now int64) (int64, error) {
+	r, err := q.Exec(`UPDATE captain_messages SET cleared_at = ?
+		WHERE cleared_at = 0 AND replied_at > 0 AND (? = -1 OR workspace_id IS NULL OR workspace_id = ?)`, now, ws, ws)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
 // RecentCaptainMessages are the newest limit messages, newest first.
 func RecentCaptainMessages(q Q, limit int) ([]CaptainMessage, error) {
 	return captainMessages(q, `ORDER BY id DESC LIMIT ?`, limit)

@@ -230,8 +230,10 @@
 {{- end}}
 
 {{/* capmsg is the message box: a message to the terminal captain, and each
-     message with its reply. The reply is the captain's own text, which may
-     repeat a worker's words, so it stays quoted. */}}
+     message with its reply, newest first. The reply is the captain's own
+     Markdown, which may repeat a worker's words, so it stays quoted and
+     goes through prose: escaped, with lists, bold, code and links laid
+     out. Clear hides the answered ones; see clearMessages. */}}
 {{define "capmsg"}}<section class="capmsg" id="capmsg" aria-labelledby="c-msg">
 <div class="deckhead"><h2 id="c-msg" class="eyebrow">Message the captain</h2></div>
 {{- with .Workspace}}<p class="small">It goes only to the captain of workspace {{.}}, or one that serves every workspace.</p>{{end}}
@@ -244,11 +246,14 @@
 <p class="small nojs">Sending needs JavaScript.</p>
 {{- else}}<p class="small">This ak dash can't send messages.</p>{{end}}
 {{- if .Messages}}
+<div class="msghead"><h3>Your messages · newest first</h3>{{if and .Can .Answered}}<button type="button" class="btn msgclear" hidden>Clear</button>{{end}}</div>
+{{- if and .Can .Answered}}<p class="small msgclearsay" hidden>Clear hides the answered messages here. One still waiting for the captain stays until it replies.</p>{{end}}
 <ol class="msgs">{{range .Messages}}<li id="msg-{{.ID}}" class="{{if .RepliedAt}}replied{{else}}waiting{{end}}">
-<p class="line"><span class="t">You</span><span class="m"><span class="age" data-at="{{.CreatedAt}}">{{ago $.Now .CreatedAt}}</span> ago{{if .RepliedAt}} · replied <span class="age" data-at="{{.RepliedAt}}">{{ago $.Now .RepliedAt}}</span> ago{{end}}</span></p>
-<p class="said">{{vis .Text}}</p>
+<div class="you"><p class="line"><span class="t">You</span><span class="m"><span class="age" data-at="{{.CreatedAt}}">{{ago $.Now .CreatedAt}}</span> ago</span></p>
+<p class="said">{{vis .Text}}</p></div>
 {{- if .RepliedAt}}
-<blockquote class="untrusted reply" data-who="the captain">{{vis .Reply}}</blockquote>
+<blockquote class="untrusted reply prose" data-who="the captain">{{with prose .Reply}}{{range .Open}}{{template "block" .}}{{end}}{{range .Rest}}{{template "block" .}}{{end}}{{end}}</blockquote>
+<p class="m">Replied <span class="age" data-at="{{.RepliedAt}}">{{ago $.Now .RepliedAt}}</span> ago</p>
 {{- else}}<p class="small pending">Waiting for the captain.</p>{{end}}</li>{{end}}</ol>
 {{- end}}
 </section>{{end}}

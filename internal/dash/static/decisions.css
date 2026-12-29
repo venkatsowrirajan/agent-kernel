@@ -335,12 +335,23 @@ main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
 }
 .msgform .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
 .msgform .waits { margin: 0; }
-.msgs { list-style: none; margin: 12px 0 0; padding: 0; }
-.msgs > li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.msghead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; }
+.msghead h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.msghead .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
+.msgclearsay { margin: 4px 0 0; }
+.msgs { list-style: none; margin: 8px 0 0; padding: 0; }
+/* One exchange per row: your words in a tinted box, the captain's reply
+   below as readable prose, kept to a comfortable line length. */
+.msgs > li { display: grid; gap: 8px; padding: 16px 0; border-top: 1px solid var(--line); max-width: 72ch; }
+.msgs .you { padding: 8px 12px; background: var(--violet-bg); border-radius: 12px; }
 .msgs .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
 .msgs .t { flex: 1; font-weight: 600; }
-.msgs .m { font-size: 13px; color: var(--muted); }
-.msgs .said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msgs .m { margin: 0; font-size: 13px; color: var(--muted); }
+.msgs .said { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+main.deck .msgs blockquote.reply { padding: 12px 16px; line-height: 1.55; }
+.msgs .reply > * { margin: 0; }
+.msgs .reply > * + * { margin-top: 12px; }
+.msgs .reply a { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
 .msgs .pending { margin: 0; color: var(--amber-ink); }
 
 /* Phone and small tablet. Every tap target is at least 44 px tall, and the

@@ -87,6 +87,12 @@ func TestProse(t *testing.T) {
 			`<p>[x](javascript:alert(1)) &lt;a href=&#34;javascript:x&#34;&gt;y&lt;/a&gt;</p>`},
 		{"hostile label", "<img src=x onerror=a>: b", `<p>&lt;img src=x onerror=a&gt;: b</p>`},
 		{"hostile item", "- <i>x</i> [rec]", `<ul class="ql"><li class="bul">&lt;i&gt;x&lt;/i&gt; <span class="rec">[rec]</span></li></ul>`},
+		{"bold", "a **b c** d **e", `<p>a <b>b c</b> d **e</p>`},
+		{"bold item", "- **Yes**, merged", `<ul class="ql"><li class="bul"><b>Yes</b>, merged</li></ul>`},
+		{"link", "see [PR 12](https://example.com/pr/12?a=1&b=2).",
+			`<p>see <a href="https://example.com/pr/12?a=1&amp;b=2" rel="noopener noreferrer nofollow" target="_blank">PR 12</a>.</p>`},
+		{"heading", "## Next\nDo it.", `<p><b class="hd">Next</b></p><p>Do it.</p>`},
+		{"hostile bold", "**<i>x</i>**", `<p><b>&lt;i&gt;x&lt;/i&gt;</b></p>`},
 		{"control characters show", "a\x1b[31mb", "<p>a\u241b[31mb</p>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

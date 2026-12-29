@@ -6,6 +6,10 @@
 // that looks like it holds a secret, shows beside Send and keeps the text.
 // A refetch swaps the box, so the draft, its selection and scroll, focus
 // if the box had it, and the last word are put back.
+//
+// Clear posts to /captain/clear, which hides the answered messages in the
+// kernel, so the list stays cleared in every browser. A message still
+// waiting for the captain stays listed, and the last word says so.
 (function () {
   "use strict";
   var draft = "", sel = null, focused = false, said = "", busy = false;
@@ -30,6 +34,29 @@
     }
     f.querySelector("button").disabled = busy || !secret();
     f.querySelector(".msgsay").textContent = said;
+    var c = main.querySelector(".capmsg .msgclear");
+    if (c) { c.hidden = false; c.disabled = busy || !secret(); }
+    var hint = main.querySelector(".capmsg .msgclearsay");
+    if (hint) hint.hidden = false;
+  }
+
+  function post(path, f, body, ok) {
+    busy = true;
+    setup();
+    var ws = document.getElementById("main").dataset.workspace;
+    if (ws) body.set("workspace", ws);
+    return fetch(path, { method: "POST", credentials: "same-origin", body: body,
+      headers: { "X-Ak-Dash": secret() || "" } }).then(function (r) {
+      return r.text().then(function (msg) {
+        if (r.status === 409) { say(f, msg); return; } // nothing was saved
+        if (!r.ok) throw new Error(msg || "status " + r.status);
+        ok(msg);
+      });
+    }).then(null, function (err) { return err; }).then(function (err) {
+      busy = false;
+      setup();
+      return err;
+    });
   }
 
   function say(f, text) {
@@ -44,29 +71,33 @@
     var t = f.querySelector("textarea"), text = t.value;
     if (busy) return;
     if (!text.trim()) { say(f, "Type a message first."); return; }
-    busy = true;
     say(f, "Sending.");
-    setup();
     var body = new URLSearchParams();
     body.set("text", text);
-    var ws = document.getElementById("main").dataset.workspace;
-    if (ws) body.set("workspace", ws);
-    fetch("/captain/message", { method: "POST", credentials: "same-origin", body: body,
-      headers: { "X-Ak-Dash": secret() || "" } }).then(function (r) {
-      return r.text().then(function (msg) {
-        if (r.status === 409) { say(f, msg); return; } // nothing was saved
-        if (!r.ok) throw new Error(msg || "status " + r.status);
-        draft = "";
-        sel = null;
-        var now = document.querySelector("main.cap form.msgform textarea");
-        if (now) now.value = "";
-        say(document.querySelector("main.cap form.msgform") || f, msg);
-      });
-    }).catch(function (err) {
-      say(f, "Not sure it was sent (" + err.message + "). Check the list below before you send it again.");
-    }).then(function () {
-      busy = false;
-      setup();
+    post("/captain/message", f, body, function (msg) {
+      draft = "";
+      sel = null;
+      var now = document.querySelector("main.cap form.msgform textarea");
+      if (now) now.value = "";
+      say(document.querySelector("main.cap form.msgform") || f, msg);
+    }).then(function (err) {
+      if (err) say(f, "Not sure it was sent (" + err.message + "). Check the list below before you send it again.");
+    });
+  });
+  document.addEventListener("click", function (e) {
+    var c = e.target.closest && e.target.closest("main.cap .capmsg .msgclear");
+    if (!c || busy) return;
+    var f = document.querySelector("main.cap form.msgform");
+    var n = document.querySelectorAll("main.cap .msgs > li.waiting").length;
+    say(f, "Clearing.");
+    post("/captain/clear", f, new URLSearchParams(), function (msg) {
+      if (msg === "Cleared." && n) {
+        msg += n === 1 ? " The message still waiting for the captain stays listed."
+          : " The " + n + " messages still waiting for the captain stay listed.";
+      }
+      say(document.querySelector("main.cap form.msgform") || f, msg);
+    }).then(function (err) {
+      if (err) say(f, "Not cleared (" + err.message + ").");
     });
   });
   function isBox(t) { return t.matches && t.matches("main.cap form.msgform textarea"); }

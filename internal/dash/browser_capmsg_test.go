@@ -10,13 +10,20 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
+// markdownReply is a captain's reply in the Markdown its skill writes,
+// with a script tag that must show as text.
+const markdownReply = "**One thing waits on you:** the loader migration.\n\n" +
+	"- It failed `go vet` on `store.go`, so I retried it.\n" +
+	"- The docs lane merged ([PR 12](https://example.com/pr/12)).\n\n" +
+	"Nothing else is blocked. <script>alert(1)</script>"
+
 // messages adds two messages to the captain: one it answered, and a newer
 // one that waits.
 func (f *fixture) messages() {
 	f.t.Helper()
 	id, err := store.AddCaptainMessage(f.s.DB, "Is anything blocked on me?", now-900)
 	if err == nil {
-		err = store.ReplyCaptainMessage(f.s.DB, id, "Only the loader migration: it failed its checks. I retried it.", now-840)
+		err = store.ReplyCaptainMessage(f.s.DB, id, markdownReply, now-840)
 	}
 	if err == nil {
 		_, err = store.AddCaptainMessage(f.s.DB, "Hold the docs lane until tomorrow.", now-60)
@@ -104,7 +111,7 @@ sw = swapped();
 await step("reply");
 await sw;
 var q = document.querySelector(".msgs > li blockquote.reply");
-out.reply = q ? q.dataset.who + " | " + q.textContent + " | " + q.children.length : "";
+out.reply = q ? q.dataset.who + " | " + q.textContent + " | " + q.querySelectorAll("*").length : "";
 out.alerted = !!document.querySelector(".msgs img");
 done(out);
 `})
@@ -122,7 +129,7 @@ done(out);
 		"cleared":    "",
 		"waiting":    "waiting | How is the docs lane doing? | Waiting for the captain.",
 		"saidAfter":  "Sent.",
-		"reply":      "the captain | " + reply + " | 0",
+		"reply":      "the captain | " + reply + " | 2", // a <p> and its lead label
 		"alerted":    false,
 	}
 	for k, v := range want {
@@ -135,5 +142,82 @@ done(out);
 	}
 	if msgs, err := store.RecentCaptainMessages(r.f.s.DB, 10); err != nil || len(msgs) != 1 {
 		t.Errorf("saved %+v, %v", msgs, err)
+	}
+}
+
+// TestCaptainReplyClearInBrowser opens the box with an answered message
+// whose reply is Markdown and one still waiting. The reply shows as a
+// list with code, bold and a link, its script tag as text. Clear hides the
+// answered one, keeps the waiting one listed and open for the captain,
+// and says so.
+func TestCaptainReplyClearInBrowser(t *testing.T) {
+	chrome(t)
+	r := newActRig(t, true)
+	r.f.messages()
+	r.srv.cfg.Write = func(f func(*sql.Tx) error) error { return r.f.s.Tx(f) }
+	srv, ln := listen(t, r.srv.cfg)
+	srv.cfg.Now = func() time.Time { return time.Unix(now, 0) }
+	t.Cleanup(srv.close)
+	srv.Poll()
+	srv.refresh(t.Context(), true)
+	res, console := browse(t, srv, ln, visit{path: "/", steps: map[string]func(){
+		"bump": func() {
+			srv.refresh(t.Context(), true)
+			srv.mu.Lock()
+			srv.bump()
+			srv.mu.Unlock()
+		},
+	}, drive: `
+function clr() { return document.querySelector("main.cap .capmsg .msgclear"); }
+document.querySelector("#msgbox > summary").click();
+await until(function () { return clr() && !clr().hidden && !clr().disabled; }, 5000);
+var q = document.querySelector(".msgs > li.replied blockquote.reply");
+var out = {
+  rows: Array.from(q.querySelectorAll("ul.ql > li")).map(function (li) { return li.textContent; }).join(" / "),
+  code: Array.from(q.querySelectorAll("code")).map(function (c) { return c.textContent; }).join(","),
+  bold: q.querySelector("b").textContent,
+  link: q.querySelector("a").getAttribute("href") + " " + q.querySelector("a").rel,
+  script: q.querySelectorAll("script").length + " | " + (q.textContent.indexOf("<script>alert(1)</script>") >= 0),
+  order: Array.from(document.querySelectorAll(".msgs > li")).map(function (li) { return li.className; }).join(","),
+  hint: document.querySelector(".capmsg .msgclearsay").checkVisibility()
+};
+var sw = swapped();
+clr().click();
+await until(function () { return document.querySelector("main.cap .msgsay").textContent.indexOf("Cleared") === 0; }, 5000);
+out.said = document.querySelector("main.cap .msgsay").textContent;
+await step("bump");
+await sw;
+out.after = Array.from(document.querySelectorAll(".msgs > li")).map(function (li) {
+  return li.className + ": " + li.querySelector(".said").textContent + " | " + li.querySelector(".pending").textContent;
+}).join(" / ");
+out.clearGone = !clr();
+done(out);
+`})
+	if len(console) > 0 {
+		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+	}
+	want := map[string]any{
+		"rows":      "It failed go vet on store.go, so I retried it. / The docs lane merged (PR 12).",
+		"code":      "go vet,store.go",
+		"bold":      "One thing waits on you:",
+		"link":      "https://example.com/pr/12 noopener noreferrer nofollow",
+		"script":    "0 | true",
+		"order":     "waiting,replied",
+		"hint":      true,
+		"said":      "Cleared. The message still waiting for the captain stays listed.",
+		"after":     "waiting: Hold the docs lane until tomorrow. | Waiting for the captain.",
+		"clearGone": true,
+	}
+	for k, v := range want {
+		if res[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, res[k], v)
+		}
+	}
+	open, err := store.OpenCaptainMessages(r.f.s.DB)
+	if err != nil || len(open) != 1 || open[0].Text != "Hold the docs lane until tomorrow." {
+		t.Errorf("open messages %+v, %v; the waiting one must stay open", open, err)
+	}
+	if all, err := store.RecentCaptainMessages(r.f.s.DB, 10); err != nil || len(all) != 2 {
+		t.Errorf("kept %d messages, %v; want both", len(all), err)
 	}
 }
