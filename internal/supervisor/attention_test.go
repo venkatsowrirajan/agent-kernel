@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -993,6 +994,37 @@ func TestDashMessageAttention(t *testing.T) {
 	}
 	if items, _ := e.fresh(cur); len(items) != 0 {
 		t.Fatalf("new after the reply: %s", kinds(items))
+	}
+}
+
+// An unbound session reads with AnyWorkspace and sees every message,
+// stamped with a workspace or with none. AnyWorkspace is a filter and
+// store.NoWorkspace a stamp: if they were equal again, a filter that compared
+// a stamp with ws would take an unbound session for "no workspace" and hide
+// every stamped message from it.
+func TestAnyWorkspaceIsNotNoWorkspace(t *testing.T) {
+	if AnyWorkspace == store.NoWorkspace {
+		t.Fatalf("AnyWorkspace and store.NoWorkspace are both %d", AnyWorkspace)
+	}
+	e := newEnv(t, hooked, nil)
+	for ws, text := range map[int64]string{store.NoWorkspace: "to all", 0: "to default", 5: "to five"} {
+		if _, err := store.AddCaptainMessageIn(e.sv.S.DB, text, ws, e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, _, err := AttentionIn(e.sv.S, e.clk.Now(), DefaultBusyStale, AnyWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		if it.Message != nil {
+			got = append(got, it.Message.Text)
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"to all", "to default", "to five"}; !slices.Equal(got, want) {
+		t.Errorf("an unbound session sees messages %q, want %q", got, want)
 	}
 }
 

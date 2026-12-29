@@ -21,7 +21,9 @@ type CaptainMessage struct {
 }
 
 // NoWorkspace stamps a message sent with no workspace filter on, which
-// every captain session hears.
+// every captain session hears. The table stores it as NULL. It is a stamp,
+// not a filter: supervisor.AnyWorkspace, the read of every workspace, has a
+// different value so the two can't be taken for each other.
 const NoWorkspace int64 = -1
 
 // ErrReplied refuses a second reply to a message.

@@ -299,8 +299,11 @@ func Attention(s *store.Store, now, busyStale int64) (items []AttentionItem, bus
 	return AttentionIn(s, now, busyStale, AnyWorkspace)
 }
 
-// AnyWorkspace scopes a read to every workspace's lanes.
-const AnyWorkspace int64 = -1
+// AnyWorkspace scopes a read to every workspace's lanes. It is a filter,
+// not a stamp: store.NoWorkspace (-1) stamps a captain message sent with no
+// workspace, and the two differ so a filter compared with a stamp can't take
+// an unbound session for "no workspace" and hide every stamped message.
+const AnyWorkspace int64 = -2
 
 // InWorkspace reports whether a read scoped to workspace ws covers lane l.
 func InWorkspace(l *store.Lane, ws int64) bool {
