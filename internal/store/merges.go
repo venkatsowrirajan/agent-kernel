@@ -33,14 +33,29 @@ type MergeGrant struct {
 	// grant is there and matches it. A row written any other way, or changed
 	// after, isn't, and reads as off.
 	Audited bool `json:"audited"`
+	// Current is whether the repo registered under Repo now has the grant's
+	// Origin and was registered before the grant. A grant for a repo since
+	// removed, renamed away, re-added, or replaced by another checkout under
+	// the same name isn't, and reads as off.
+	Current bool `json:"current"`
 }
 
-// Effective is the mode the kernel acts on: off unless the grant is audited.
+// Effective is the mode the kernel acts on: off unless the grant is audited
+// and current.
 func (g MergeGrant) Effective() string {
-	if !g.Audited {
+	if !g.Audited || !g.Current {
 		return MergeOff
 	}
 	return g.Mode
+}
+
+// RepoKey is the key a grant and merge records name r by, as PRRepoKey
+// gives it for r's lanes.
+func RepoKey(r *Repo) string {
+	if r.Origin == "" {
+		return r.Path
+	}
+	return MemoryOriginKey(r.Origin, r.Path)
 }
 
 // ValidMergeMode reports whether mode is off, shadow or on.
@@ -87,7 +102,8 @@ func AddGrant(q Q, g *MergeGrant) error {
 
 const grantCols = `id, repo, origin, mode, method, set_by, note, at`
 
-// grants reads the grant rows query picks, then checks each one's audit row.
+// grants reads the grant rows query picks, then checks each one's audit row
+// and the repo now registered under its name.
 func grants(q Q, query string, args ...any) ([]MergeGrant, error) {
 	rows, err := q.Query(`SELECT `+grantCols+` FROM merge_grants `+query, args...)
 	if err != nil {
@@ -113,6 +129,11 @@ func grants(q Q, query string, args ...any) ([]MergeGrant, error) {
 		if err != nil {
 			return nil, err
 		}
+		r, err := GetRepo(q, g.Repo)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+		g.Current = r != nil && RepoKey(r) == g.Origin && r.CreatedAt <= g.At
 	}
 	return out, nil
 }

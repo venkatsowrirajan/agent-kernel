@@ -25,12 +25,22 @@ func TestCatchUpMergeGrants(t *testing.T) {
 		}
 		return c.FormatBrief(b)
 	}
+	for _, name := range []string{"web", "ak"} {
+		if err := store.InsertRepo(s.DB, &store.Repo{Name: name, Path: "/src/" + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A grant for a repo no longer registered reads as off and isn't named.
+	if err := store.AddGrant(s.DB, &store.MergeGrant{Repo: "gone", Origin: "/src/gone", Mode: store.MergeOn, SetBy: "cli",
+		At: 5}); err != nil {
+		t.Fatal(err)
+	}
 	if out := header(); strings.Contains(out, "merge grants") {
 		t.Fatalf("no grants, but the header names some:\n%s", out)
 	}
 	for _, g := range []*store.MergeGrant{{Repo: "web", Mode: store.MergeOn}, {Repo: "web", Mode: store.MergeOff},
 		{Repo: "ak", Mode: store.MergeShadow}} {
-		g.SetBy, g.At = "cli", 5
+		g.Origin, g.SetBy, g.At = "/src/"+g.Repo, "cli", 5
 		if err := store.AddGrant(s.DB, g); err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +49,7 @@ func TestCatchUpMergeGrants(t *testing.T) {
 		!strings.Contains(out, "nothing happened since then") {
 		t.Fatalf("header:\n%s", out)
 	}
-	if _, err := s.DB.Exec(`INSERT INTO merge_grants (repo, mode, set_by, at) VALUES ('web', 'on', 'cli', 6)`); err != nil {
+	if _, err := s.DB.Exec(`INSERT INTO merge_grants (repo, origin, mode, set_by, at) VALUES ('web', '/src/web', 'on', 'cli', 6)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.PauseMerges(s.DB, 7, "cli"); err != nil {

@@ -158,6 +158,8 @@ type Merging struct {
 
 // merging reads the header's merge state. A grant written around ak repo
 // merge shows too, so the user sees it, and says the kernel reads it as off.
+// A grant for a repo no longer registered under its name doesn't: it reads
+// as off, and the user can't change it with ak repo merge.
 func merging(q store.Q) (*Merging, error) {
 	gs, err := store.LatestGrants(q)
 	if err != nil {
@@ -165,7 +167,7 @@ func merging(q store.Q) (*Merging, error) {
 	}
 	m := &Merging{}
 	for _, g := range gs {
-		if g.Mode != store.MergeOff {
+		if g.Mode != store.MergeOff && g.Current {
 			m.Grants = append(m.Grants, g)
 		}
 	}

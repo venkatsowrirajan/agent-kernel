@@ -24,6 +24,8 @@ const mergeUsage = `usage: ak merge COMMAND [flags] [args]
 
 The kernel doesn't merge yet: these commands set and read the approval the
 gated merge (issue 205) will act on. ak repo merge sets a repo's grant.
+A grant says how PRs merge while the captain is away. It is not a security
+boundary: a worker can still write ak.db or run gh pr merge.
 `
 
 // repoMergeUsage is ak repo merge's part of repoUsage.
@@ -87,7 +89,7 @@ func repoMerge(args []string) error {
 		}
 		return w.Flush()
 	}
-	g := &store.MergeGrant{Repo: r.Name, Origin: repoKey(r), Mode: *mode, SetBy: "cli", Note: *note, At: now()}
+	g := &store.MergeGrant{Repo: r.Name, Origin: store.RepoKey(r), Mode: *mode, SetBy: "cli", Note: *note, At: now()}
 	if err := s.Tx(func(tx *sql.Tx) error { return store.AddGrant(tx, g) }); err != nil {
 		return err
 	}
@@ -105,19 +107,13 @@ func namedRepo(s *store.Store, name string) (*store.Repo, error) {
 	return r, err
 }
 
-// repoKey is the key merge records name r by, as store.PRRepoKey gives it
-// for r's lanes.
-func repoKey(r *store.Repo) string {
-	if r.Origin == "" {
-		return r.Path
-	}
-	return store.MemoryOriginKey(r.Origin, r.Path)
-}
-
 // grantMode says what the kernel reads from g.
 func grantMode(g store.MergeGrant) string {
-	if !g.Audited {
+	switch {
+	case !g.Audited:
 		return g.Mode + ", but no audit row matches this grant, so the kernel reads it as off"
+	case !g.Current:
+		return g.Mode + ", but the repo under this name was registered after it or is another checkout, so the kernel reads it as off"
 	}
 	return g.Mode
 }
@@ -193,7 +189,7 @@ func listMerges(s *store.Store, repo string) error {
 		if err != nil {
 			return err
 		}
-		key = repoKey(r)
+		key = store.RepoKey(r)
 	}
 	if since, paused, err := store.MergesPaused(s.DB); err != nil {
 		return err

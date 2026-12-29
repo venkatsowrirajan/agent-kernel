@@ -8,6 +8,9 @@ import (
 
 func TestMergeGrants(t *testing.T) {
 	s := open(t)
+	if err := InsertRepo(s.DB, &Repo{Name: "ak", Path: "/src/ak", Origin: "git@github.com:o/ak.git", CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
 	if _, found, err := LatestGrant(s.DB, "ak"); err != nil || found {
 		t.Fatalf("grant before any: found %v, %v", found, err)
 	}
@@ -39,14 +42,19 @@ func TestMergeGrants(t *testing.T) {
 // audit row and reads as off.
 func TestMergeGrantUnaudited(t *testing.T) {
 	s := open(t)
-	if _, err := s.DB.Exec(`INSERT INTO merge_grants (repo, mode, set_by, at) VALUES ('ak', 'on', 'cli', 5)`); err != nil {
+	for _, name := range []string{"ak", "b"} {
+		if err := InsertRepo(s.DB, &Repo{Name: name, Path: "/src/" + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DB.Exec(`INSERT INTO merge_grants (repo, origin, mode, set_by, at) VALUES ('ak', '/src/ak', 'on', 'cli', 5)`); err != nil {
 		t.Fatal(err)
 	}
 	g, _, err := LatestGrant(s.DB, "ak")
-	if err != nil || g.Audited || g.Effective() != MergeOff {
+	if err != nil || g.Audited || !g.Current || g.Effective() != MergeOff {
 		t.Fatalf("inserted row: %+v %v", g, err)
 	}
-	if err := AddGrant(s.DB, &MergeGrant{Repo: "b", Mode: MergeShadow, SetBy: "cli", At: 6}); err != nil {
+	if err := AddGrant(s.DB, &MergeGrant{Repo: "b", Origin: "/src/b", Mode: MergeShadow, SetBy: "cli", At: 6}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB.Exec(`UPDATE merge_grants SET mode = 'on' WHERE repo = 'b'`); err != nil {
@@ -56,6 +64,60 @@ func TestMergeGrantUnaudited(t *testing.T) {
 	if err != nil || len(gs) != 2 || gs[0].Repo != "ak" || gs[1].Repo != "b" || gs[1].Mode != MergeOn ||
 		gs[1].Effective() != MergeOff {
 		t.Fatalf("updated row: %+v %v", gs, err)
+	}
+}
+
+// A grant holds only for the repo it was set on. Removing the repo,
+// renaming it away, or registering another checkout or the same one again
+// under its name turns the grant off.
+func TestMergeGrantStale(t *testing.T) {
+	s := open(t)
+	add := func(name, origin string, at int64) {
+		t.Helper()
+		if err := InsertRepo(s.DB, &Repo{Name: name, Path: "/src/" + name, Origin: origin, CreatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	effective := func(name string) string {
+		t.Helper()
+		g, _, err := LatestGrant(s.DB, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g.Effective()
+	}
+	add("ak", "git@github.com:o/ak.git", 1)
+	if err := AddGrant(s.DB, &MergeGrant{Repo: "ak", Origin: "github.com/o/ak", Mode: MergeOn, SetBy: "cli", At: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if got := effective("ak"); got != MergeOn {
+		t.Fatalf("granted repo reads %s", got)
+	}
+	steps := []struct {
+		name string
+		do   func() error
+	}{
+		{"removed", func() error { return DeleteRepo(s.DB, "ak") }},
+		{"another origin under the name", func() error { add("ak", "git@github.com:x/ak.git", 2); return nil }},
+		{"re-added after the grant", func() error {
+			if err := DeleteRepo(s.DB, "ak"); err != nil {
+				return err
+			}
+			add("ak", "git@github.com:o/ak.git", 7)
+			return nil
+		}},
+		{"renamed away", func() error { return UpdateRepo(s.DB, "ak", "ak2", "", "") }},
+	}
+	for _, st := range steps {
+		if err := st.do(); err != nil {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		if got := effective("ak"); got != MergeOff {
+			t.Fatalf("%s: the old grant reads %s", st.name, got)
+		}
+	}
+	if got := effective("ak2"); got != MergeOff {
+		t.Fatalf("the renamed repo took a grant: %s", got)
 	}
 }
 
