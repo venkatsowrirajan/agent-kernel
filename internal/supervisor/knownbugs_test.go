@@ -37,8 +37,8 @@ func TestKnownCheapFixKeepsEveryBlockingFinding(t *testing.T) {
 	}
 }
 
-// F3: listing a forge class in classes, as judge-lane.md's example does,
-// must not turn off every model tier and review severities.
+// F3: listing a forge class in classes, which judge-lane.md's Configuration
+// leaves out, must not turn off every model tier and review severities.
 func TestKnownForgeClassInClasses(t *testing.T) {
 	knownBug(t, "F3")
 	e := newEnv(t, judgeCaps, nil)

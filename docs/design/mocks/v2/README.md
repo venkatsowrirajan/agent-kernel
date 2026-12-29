@@ -1,6 +1,6 @@
 # Dashboard mocks, v2
 
-The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every tab is built from it, except Metrics, which isn't built yet. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. The page has a violet accent, coloured status chips, an icon per kind of card and a small celebration when a PR lands.
+The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every tab is built from it. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. The page has a violet accent, coloured status chips, an icon per kind of card and a small celebration when a PR lands.
 
 | Mock | Page |
 |---|---|

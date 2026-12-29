@@ -17,7 +17,7 @@ A workspace is the durable home for one body of work. Its repos, worktrees, lane
   data/                    the user's files, never written by the kernel
 ```
 
-`default` has id 0 and its root is `$AK_HOME`, so its paths are today's and nothing moves on upgrade. A root under `$AK_HOME` is stored relative to it. A root picked elsewhere with `-root` is stored absolute and marked `adopted`. On add and move the target must be absent or empty and can't overlap another root, a registered repo or a lane's worktree. Before deleting anything the kernel checks that the root still resolves to the same place and its marker holds this id. Worktrees and run dirs stay under `$AK_HOME` until phase 6.
+`default` has id 0 and its root is `$AK_HOME`, so its paths are today's and nothing moves on upgrade. A root under `$AK_HOME` is stored relative to it. A root picked elsewhere is stored absolute and marked `adopted`. The store takes one (`CheckRoot`), but `ak workspace add` has no `-root` flag yet. On add and move the target must be absent or empty and can't overlap another root, a registered repo or a lane's worktree. Before deleting anything the kernel checks that the root still resolves to the same place and its marker holds this id. Worktrees and run dirs stay under `$AK_HOME` until phase 6.
 
 ## Memory promotion
 
