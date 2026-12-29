@@ -37,7 +37,7 @@ bin/ak repo add -path ~/src/app -delivery local   # register a repo; its dev lan
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
 bin/ak repo remove web
-bin/ak repo merge -name web -mode shadow   # set web's merge grant (you only, never a worker)
+bin/ak repo merge -name web -mode shadow   # set web's merge grant (never from a worker run)
 bin/ak merge list                  # grants, pause and the kernel's merge records
 bin/ak workspace add mai -dirs ~/src -account github.com=octo   # repos under ~/src are homed in mai
 bin/ak workspace list
@@ -79,7 +79,7 @@ With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued r
 
 ## merge
 
-The kernel doesn't merge PRs yet. These commands set and read the approval the gated merge (issue 205) will act on. `ak repo merge -name NAME -mode off|shadow|on` sets a repo's merge grant, and with no `-mode` prints its history. `shadow` will record what the kernel would merge without merging it. Only you set a grant: the captain has no tool for it, and the command refuses in a worker run (`AK_TOKEN` set). Grants are append-only, and each one is written with a `merge_grant` audit row. A grant with no matching audit row reads as off, and so does one set before its repo was removed, re-added, renamed or replaced by another checkout under that name. A grant says how PRs merge while the captain is away. It is not a security boundary: a worker can still write `ak.db` or run `gh pr merge` with your login. Every catch-up's header names each repo whose grant isn't off, flags one with no matching audit row, and says when merges are paused.
+The kernel doesn't merge PRs yet. These commands set and read the approval the gated merge (issue 205) will act on. `ak repo merge -name NAME -mode off|shadow|on` sets a repo's merge grant, and with no `-mode` prints its history. `shadow` will record what the kernel would merge without merging it. You set a grant, or your captain session sets it for you by running this command. The captain has no MCP tool for it, and the command refuses in a worker run (`AK_TOKEN` set), so workers can't set one. Grants are append-only, and each one is written with a `merge_grant` audit row. A grant with no matching audit row reads as off, and so does one set before its repo was removed, re-added, renamed or replaced by another checkout under that name. A grant says how PRs merge while the captain is away. It is not a security boundary: a worker can still write `ak.db` or run `gh pr merge` with your login. Every catch-up's header names each repo whose grant isn't off, flags one with no matching audit row, and says when merges are paused.
 
 `ak merge list [-repo NAME]` shows each repo's grant, whether merges are paused, and the kernel's merge records, newest first. `ak merge show ID` prints one record. `ak merge pause` holds every repo's merges until `ak merge resume`. Anyone can pause, but a worker run can't resume.
 

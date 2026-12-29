@@ -31,19 +31,20 @@ boundary: a worker can still write ak.db or run gh pr merge.
 // repoMergeUsage is ak repo merge's part of repoUsage.
 const repoMergeUsage = `  merge -name NAME [-mode off|shadow|on] [-note TEXT]
                             set the repo's merge grant, or with no -mode print
-                            its history; only you set it, never a worker or
-                            the captain's tools
+                            its history; you or your captain session set it,
+                            a worker run (AK_TOKEN set) can't
 `
 
 // refuseWorker refuses a command that changes what the kernel may merge in
-// a worker run. Only the user sets a grant: the captain has no tool for it,
-// and a worker's ak carries AK_TOKEN.
+// a worker run. The user, or their captain session acting for them, sets a
+// grant through this CLI. The captain has no MCP tool for it, and a
+// worker's ak carries AK_TOKEN.
 func refuseWorker(cmd string) error {
 	if os.Getenv("AK_TOKEN") == "" {
 		return nil
 	}
-	return fmt.Errorf("%s changes what the kernel may merge, which only the user sets, and this is a worker run "+
-		"(AK_TOKEN is set). Ask the user to type it in their own shell", cmd)
+	return fmt.Errorf("%s changes what the kernel may merge, which the user or their captain session sets, and "+
+		"this is a worker run (AK_TOKEN is set). Workers can't set it", cmd)
 }
 
 func repoMerge(args []string) error {
