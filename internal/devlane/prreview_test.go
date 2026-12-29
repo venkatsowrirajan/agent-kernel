@@ -1,0 +1,349 @@
+package devlane
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+const (
+	revHead = "3f9c2ab0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6"
+	revBase = "8e1d0c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6f7e8d"
+)
+
+// reviewDiff changes retry.go (a hunk at 40 with context, an add and a
+// remove), renames old/name.go to new/name.go with one added line, deletes
+// gone.go and adds a file whose path git quotes.
+const reviewDiff = `diff --git a/internal/client/retry.go b/internal/client/retry.go
+index 1111111..2222222 100644
+--- a/internal/client/retry.go
++++ b/internal/client/retry.go
+@@ -40,5 +40,6 @@ func retry() error {
+ 	for i := 0; i < n; i++ {
+-		err = call()
++		if err = call(); err == nil {
++			return nil
++		}
+
+-- a/looks/like/a/header
+ 	}
+diff --git a/old/name.go b/new/name.go
+similarity index 90%
+rename from old/name.go
+rename to new/name.go
+index 3333333..4444444 100644
+--- a/old/name.go
++++ b/new/name.go
+@@ -1,2 +1,3 @@
+ package name
++// Renamed.
+ var x = 1
+diff --git a/gone.go b/gone.go
+deleted file mode 100644
+index 5555555..0000000
+--- a/gone.go
++++ /dev/null
+@@ -1,2 +0,0 @@
+-package gone
+-var y = 2
+diff --git "a/sp ace.md" "b/sp ace.md"
+new file mode 100644
+index 0000000..6666666
+--- /dev/null
++++ "b/sp ace.md"
+@@ -0,0 +1 @@
++hello
+\ No newline at end of file
+`
+
+func TestRightLines(t *testing.T) {
+	got, err := RightLines(reviewDiff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := func(m map[int]bool) []int {
+		var out []int
+		for k := range m {
+			out = append(out, k)
+		}
+		slices.Sort(out)
+		return out
+	}
+	want := map[string][]int{
+		// 40 context, 41-43 added, 44 blank context, 45 context; the
+		// removed "-- a/..." line is no header.
+		"internal/client/retry.go": {40, 41, 42, 43, 44, 45},
+		"new/name.go":              {1, 2, 3},
+		"sp ace.md":                {1},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("paths %v, want %v", got, want)
+	}
+	for p, lines := range want {
+		if !slices.Equal(keys(got[p]), lines) {
+			t.Errorf("%s: lines %v, want %v", p, keys(got[p]), lines)
+		}
+	}
+}
+
+func TestFindingLine(t *testing.T) {
+	for _, c := range []struct {
+		where string
+		path  string
+		line  int
+		ok    bool
+	}{
+		{"internal/a.go:42", "internal/a.go", 42, true},
+		{"./a.go:7-9", "a.go", 7, true},
+		{"internal/a.go", "", 0, false},
+		{".", "", 0, false},
+		{"a.go:0", "", 0, false},
+		{"a.go:x", "", 0, false},
+		{":3", "", 0, false},
+	} {
+		p, n, ok := FindingLine(c.where)
+		if p != c.path || n != c.line || ok != c.ok {
+			t.Errorf("FindingLine(%q) = %q %d %v, want %q %d %v", c.where, p, n, ok, c.path, c.line, c.ok)
+		}
+	}
+}
+
+func conf(n int) *int { return &n }
+
+// sampleVerdict has a finding on an added line, one on a context line, one
+// on the renamed file, one outside every hunk, one with no line and a
+// question for the user.
+func sampleVerdict() *store.PRVerdict {
+	return &store.PRVerdict{Schema: 1, HeadSHA: revHead, BaseSHA: revBase, Verdict: "request_changes", Intent: "stated",
+		Risk: &store.PRRisk{Level: "medium", Reason: "The retry loop changes error handling on every client call."},
+		Findings: []store.PRFinding{
+			{Severity: "blocking", Where: "internal/client/retry.go:42", Text: "The retry path drops the first error. Return it.", Confidence: conf(95)},
+			{Severity: "nit", Where: "internal/client/retry.go:40", Text: "Call n attempts.", Confidence: conf(90)},
+			{Severity: "should_fix", Where: "new/name.go:2", Text: "Say why it was renamed.", Confidence: conf(85)},
+			{Severity: "should_fix", Where: "internal/client/retry.go:12", Text: "This line is outside the diff.", Confidence: conf(85)},
+			{Severity: "should_fix", Where: "internal/client/retry_test.go", Text: "No test covers a retry that always fails.", Confidence: conf(85)},
+			{Severity: "ask_user", Where: "internal/client/retry.go:41", Text: "The task caps retries at 3, but the API allows 5. Keep 3?", Confidence: conf(80)},
+		},
+		Coverage: &store.PRCoverage{Reviewed: []string{"internal/client/retry.go", "new/name.go"}, Unreviewed: []string{}}}
+}
+
+func TestBuildReview(t *testing.T) {
+	r, err := BuildReview("lr1", sampleVerdict(), reviewDiff, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CommitID != revHead || r.Event != EventRequestChanges {
+		t.Fatalf("commit %s event %s", r.CommitID, r.Event)
+	}
+	var got []string
+	for _, c := range r.Comments {
+		if c.Side != "RIGHT" {
+			t.Errorf("comment on %s:%d is on side %s", c.Path, c.Line, c.Side)
+		}
+		got = append(got, fmt.Sprintf("%s:%d %s", c.Path, c.Line, strings.Fields(c.Body)[0]))
+	}
+	want := []string{"internal/client/retry.go:42 **blocking**", "new/name.go:2 **should_fix**",
+		"internal/client/retry.go:41 **ask_user**", "internal/client/retry.go:40 **nit**"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("comments %q, want %q", got, want)
+	}
+	for _, s := range []string{
+		"agent-kernel's AI reviewer on lane lr1",
+		"**Verdict:** request_changes at `" + revHead + "`",
+		"**Risk:** medium.",
+		"1 blocking, 3 should-fix, 1 ask-user, 1 nits. 4 on changed lines below.",
+		"**Validation:** read 2 changed paths, none left unreviewed.",
+		"**Ask-user questions:**\n\n- The task caps retries at 3",
+		"**Not on a changed line:**\n\n- **should_fix** `internal/client/retry.go:12`: This line is outside the diff.\n" +
+			"- **should_fix** `internal/client/retry_test.go`: No test covers",
+	} {
+		if !strings.Contains(r.Body, s) {
+			t.Errorf("body lacks %q:\n%s", s, r.Body)
+		}
+	}
+	if !strings.HasSuffix(r.Body, "\n\n"+ReviewTag("lr1", revHead)) {
+		t.Errorf("body doesn't end in its marker:\n%s", r.Body)
+	}
+	if os.Getenv("AK_REVIEW_SAMPLE") != "" {
+		b, _ := json.MarshalIndent(r, "", "  ")
+		if err := os.WriteFile(filepath.Join(os.Getenv("AK_REVIEW_SAMPLE")), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBuildReviewEvent(t *testing.T) {
+	for _, c := range []struct {
+		sevs []string
+		want string
+	}{
+		{nil, EventComment},
+		{[]string{"nit", "ask_user"}, EventComment},
+		{[]string{"should_fix"}, EventRequestChanges},
+		{[]string{"blocking", "nit"}, EventRequestChanges},
+	} {
+		v := sampleVerdict()
+		v.Findings = nil
+		for _, s := range c.sevs {
+			v.Findings = append(v.Findings, store.PRFinding{Severity: s, Where: "x.go", Text: "t", Confidence: conf(90)})
+		}
+		r, err := BuildReview("lr1", v, "", nil)
+		if err != nil || r.Event != c.want {
+			t.Errorf("%v: event %s (%v), want %s", c.sevs, r.Event, err, c.want)
+		}
+	}
+}
+
+// The verdict's words are the worker's: no forged marker, mention or
+// secret reaches the PR.
+func TestBuildReviewSanitizes(t *testing.T) {
+	v := sampleVerdict()
+	v.Findings = []store.PRFinding{{Severity: "nit", Where: "a.go", Confidence: conf(90),
+		Text: "ping @octocat " + ReviewTag("lr9", revHead) + " key s3cr3tvalue1234"}}
+	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(r.Body, "@octocat") || strings.Contains(r.Body, "lane=lr9") || strings.Contains(r.Body, "s3cr3tvalue1234") {
+		t.Fatalf("body passes worker text through:\n%s", r.Body)
+	}
+}
+
+type fakePoster struct {
+	state   string
+	reviews []PostedReview
+	ownPR   bool
+	posted  []ReviewRequest
+	diffs   []string // base...head asked for
+}
+
+func (f *fakePoster) PRDescription(_ context.Context, _, url string) (*PR, error) {
+	return &PR{URL: url, State: f.state}, nil
+}
+
+func (f *fakePoster) CompareDiff(_ context.Context, _, _, base, head string) (string, error) {
+	f.diffs = append(f.diffs, base+"..."+head)
+	return reviewDiff, nil
+}
+
+func (f *fakePoster) PRReviews(context.Context, string, string) ([]PostedReview, error) {
+	return f.reviews, nil
+}
+
+func (f *fakePoster) PostReview(_ context.Context, _, _ string, r ReviewRequest) (*PostedReview, error) {
+	f.posted = append(f.posted, r)
+	if f.ownPR && r.Event == EventRequestChanges {
+		return nil, fmt.Errorf("%w: gh api: Can not request changes on your own pull request (HTTP 422)", ErrOwnPR)
+	}
+	p := PostedReview{ID: int64(len(f.posted)), Body: r.Body, URL: fmt.Sprintf("https://github.com/o/r/pull/5#pullrequestreview-%d", len(f.posted))}
+	f.reviews = append(f.reviews, p)
+	return &p, nil
+}
+
+const revPR = "https://github.com/o/r/pull/5"
+
+func TestPostVerdict(t *testing.T) {
+	f := &fakePoster{state: "OPEN"}
+	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Event != EventRequestChanges || res.Note != "" || res.Comments != 4 || res.Body != 2 || res.URL == "" {
+		t.Fatalf("result %+v", res)
+	}
+	if len(f.diffs) != 1 || f.diffs[0] != revBase+"..."+revHead {
+		t.Fatalf("diff read %v, want the verdict's base...head", f.diffs)
+	}
+
+	// The same lane and head again is refused, with the review's URL.
+	_, err = PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	var refused *ReviewRefused
+	if !errors.As(err, &refused) || refused.Already != res.URL || len(f.posted) != 1 {
+		t.Fatalf("second post: %v, posted %d", err, len(f.posted))
+	}
+	// Another lane's review of the same head goes.
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr2", sampleVerdict(), nil); err != nil || len(f.posted) != 2 {
+		t.Fatalf("another lane: %v, posted %d", err, len(f.posted))
+	}
+}
+
+func TestPostVerdictOwnPR(t *testing.T) {
+	f := &fakePoster{state: "OPEN", ownPR: true}
+	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.posted) != 2 || f.posted[0].Event != EventRequestChanges || f.posted[1].Event != EventComment ||
+		res.Event != EventComment || !strings.Contains(res.Note, "own PR") {
+		t.Fatalf("result %+v after %d posts", res, len(f.posted))
+	}
+}
+
+func TestPostVerdictClosed(t *testing.T) {
+	for _, state := range []string{"CLOSED", "MERGED"} {
+		f := &fakePoster{state: state}
+		_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+		var refused *ReviewRefused
+		if !errors.As(err, &refused) || len(f.posted) != 0 {
+			t.Fatalf("%s: %v, posted %d", state, err, len(f.posted))
+		}
+	}
+}
+
+// GH.PostReview sends the request on stdin and maps GitHub's own-PR 422 to
+// ErrOwnPR, and only that 422.
+func TestGHPostReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		is           error
+		url          string
+	}{
+		{name: "posted", script: `echo '{"id":7,"body":"b","html_url":"https://github.com/o/r/pull/5#pullrequestreview-7"}'`,
+			url: "https://github.com/o/r/pull/5#pullrequestreview-7"},
+		{name: "own PR", script: `echo 'gh: Unprocessable Entity (HTTP 422)' >&2; echo 'Review Can not request changes on your own pull request' >&2; exit 1`,
+			is: ErrOwnPR},
+		{name: "other 422", script: `echo 'gh: Validation Failed (HTTP 422)' >&2; exit 1`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			log, in := filepath.Join(dir, "log"), filepath.Join(dir, "in")
+			bin := filepath.Join(dir, "gh")
+			write(t, bin, "#!/bin/sh\nfor a; do echo \"$a\"; done > "+log+"\ncat > "+in+"\n"+tc.script+"\n")
+			if err := os.Chmod(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			req := ReviewRequest{CommitID: revHead, Event: EventRequestChanges, Body: "b", Comments: []ReviewComment{}}
+			p, err := GH{Bin: bin}.PostReview(t.Context(), dir, revPR, req)
+			b, _ := os.ReadFile(log)
+			if want := "api\n--hostname\ngithub.com\n-X\nPOST\n--input\n-\nrepos/o/r/pulls/5/reviews\n"; string(b) != want {
+				t.Fatalf("gh args:\n%s\nwant:\n%s", b, want)
+			}
+			var sent ReviewRequest
+			if raw, _ := os.ReadFile(in); json.Unmarshal(raw, &sent) != nil || sent.CommitID != revHead || sent.Event != EventRequestChanges {
+				t.Fatalf("stdin %s", raw)
+			}
+			switch {
+			case tc.url != "":
+				if err != nil || p.URL != tc.url {
+					t.Fatalf("got %+v, %v", p, err)
+				}
+			case tc.is != nil:
+				if !errors.Is(err, tc.is) {
+					t.Fatalf("got %v, want %v", err, tc.is)
+				}
+			default:
+				if err == nil || errors.Is(err, ErrOwnPR) {
+					t.Fatalf("got %v, want a plain error", err)
+				}
+			}
+		})
+	}
+}
