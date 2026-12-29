@@ -888,6 +888,7 @@
     "needs_attention",
     "pause_lane",
     "pin_skills",
+    "post_review",
     "recent_events",
     "record_away_action",
     "redrive_event",
@@ -993,7 +994,7 @@
                 ]
               },
               "where": {
-                "$ref": "#/$defs/text"
+                "$ref": "#/$defs/where"
               },
               "text": {
                 "$ref": "#/$defs/text"
@@ -1061,6 +1062,20 @@
         }
       },
       "$defs": {
+        "where": {
+          "description": "Where a finding is: a path, \".\", path:line or path:start-end. A number-like tail after the last colon, with no slash after it, must be a line from 1 or a range of them. The kernel also refuses a range that ends before it starts, which a pattern can't check.",
+          "$ref": "#/$defs/text",
+          "anyOf": [
+            {
+              "not": {
+                "pattern": ":\\s*[-0-9][^:/]*$"
+              }
+            },
+            {
+              "pattern": "^\\s*\\S(?:.*\\S)?:[1-9][0-9]*(?:-[1-9][0-9]*)?\\s*$"
+            }
+          ]
+        },
         "sha": {
           "description": "A full lowercase hex SHA-1 commit.",
           "type": "string",

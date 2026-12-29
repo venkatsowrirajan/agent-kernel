@@ -118,6 +118,13 @@ func BadAnchor(where string) string {
 	if _, _, ok := FindingLine(w); ok {
 		return ""
 	}
+	if m := whereRE.FindStringSubmatch(w); m != nil && m[3] != "" {
+		start, err1 := strconv.Atoi(m[2])
+		end, err2 := strconv.Atoi(m[3])
+		if err1 == nil && err2 == nil && end < start {
+			return fmt.Sprintf("where %q has a line range that ends before it starts", clipText(w, 80))
+		}
+	}
 	return fmt.Sprintf("where %q names a line that isn't a positive path:line or path:start-end", clipText(w, 80))
 }
 

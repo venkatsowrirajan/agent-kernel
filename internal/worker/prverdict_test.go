@@ -21,6 +21,12 @@ func goodVerdict(verdict, findings string) string {
 
 var goodApprove = goodVerdict("approve", "[]")
 
+// goodWheres are finding wheres ParsePRVerdict accepts. A finding with no
+// line stays valid: the schema allows a bare path and "." for a missing
+// test, a deleted line or a limitation. A range, a path with colons before
+// a slash, a colon in a file name and padding around a line pass too.
+var goodWheres = []string{"a.go", ".", "a.go:3-9", "a.go:3-3", "dir/a.go:12", " a.go:12 ", "x:y/a.go", "dir/a:b.go", "a.go:x"}
+
 // badVerdicts are reports ParsePRVerdict refuses, given head, with an error
 // that holds want.
 var badVerdicts = map[string]struct{ report, head, want string }{
@@ -62,7 +68,7 @@ var badVerdicts = map[string]struct{ report, head, want string }{
 	"line zero": {verdictBlock(goodVerdict("request_changes",
 		`[{"severity":"nit","where":"a.go:0","text":"x","confidence":90}]`)), vHead, "names a line"},
 	"backward range": {verdictBlock(goodVerdict("request_changes",
-		`[{"severity":"nit","where":"a.go:9-3","text":"x","confidence":90}]`)), vHead, "names a line"},
+		`[{"severity":"nit","where":"a.go:9-3","text":"x","confidence":90}]`)), vHead, "ends before it starts"},
 	"space before close": {"```json review-verdict\n" + goodApprove + "\n``` \n", vHead, "never closes"},
 	"bad intent":         {verdictBlock(strings.Replace(goodApprove, `"intent":"stated"`, `"intent":"yes"`, 1)), vHead, "intent"},
 	"no intent":          {verdictBlock(strings.Replace(goodApprove, `"intent":"stated",`, ``, 1)), vHead, "intent"},
@@ -134,10 +140,7 @@ func TestParsePRVerdict(t *testing.T) {
 	if v, err := ParsePRVerdict(crlf, vHead); v == nil || err != nil {
 		t.Fatalf("CRLF report: %v %v", v, err)
 	}
-	// A finding with no line stays valid: the schema allows a bare path
-	// and "." for a missing test, a deleted line or a limitation. A range,
-	// a path with colons before a slash, and a colon in a file name pass too.
-	for _, where := range []string{"a.go", ".", "a.go:3-9", "dir/a.go:12", "x:y/a.go", "dir/a:b.go", "a.go:x"} {
+	for _, where := range goodWheres {
 		f := `[{"severity":"nit","where":"` + where + `","text":"x","confidence":90}]`
 		if v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", f)), vHead); v == nil || err != nil {
 			t.Errorf("where %q: %v %v", where, v, err)

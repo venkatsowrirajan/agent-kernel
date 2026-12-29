@@ -10,8 +10,8 @@ import (
 
 // The published verdict schema judges every block in ParsePRVerdict's tests
 // as the parser does. What the schema can't see stays the parser's: the
-// fences around the block, and whether head_sha is the head the kernel
-// fetched.
+// fences around the block, whether head_sha is the head the kernel fetched,
+// and whether a finding's line range ends before it starts.
 func TestContractPRVerdictSchema(t *testing.T) {
 	for name, body := range map[string]string{
 		"request_changes with ask_user":    goodVerdict("request_changes", askFindings),
@@ -25,6 +25,12 @@ func TestContractPRVerdictSchema(t *testing.T) {
 			t.Errorf("%s: the schema refused a block the parser accepts: %v", name, err)
 		}
 	}
+	for _, where := range goodWheres {
+		body := goodVerdict("request_changes", `[{"severity":"nit","where":"`+where+`","text":"x","confidence":90}]`)
+		if err := skillstest.ValidateJSON(PRVerdictJSONSchema, []byte(body)); err != nil {
+			t.Errorf("where %q: the schema refused a block the parser accepts: %v", where, err)
+		}
+	}
 	var fences []string
 	for name, c := range badVerdicts {
 		blocks, err := verdictBlocks(c.report)
@@ -34,11 +40,12 @@ func TestContractPRVerdictSchema(t *testing.T) {
 		}
 		_, perr := ParsePRVerdict(c.report, c.head)
 		serr := skillstest.ValidateJSON(PRVerdictJSONSchema, []byte(blocks[0]))
-		kernelHead := strings.Contains(perr.Error(), "but the lane reviewed") || strings.Contains(perr.Error(), "no recorded head")
+		parserOnly := strings.Contains(perr.Error(), "but the lane reviewed") || strings.Contains(perr.Error(), "no recorded head") ||
+			strings.Contains(perr.Error(), "ends before it starts")
 		switch {
-		case kernelHead && serr != nil:
+		case parserOnly && serr != nil:
 			t.Errorf("%s: the block is well formed, but the schema refused it: %v", name, serr)
-		case !kernelHead && serr == nil:
+		case !parserOnly && serr == nil:
 			t.Errorf("%s: the schema accepted a block the parser refuses (%v)", name, perr)
 		}
 	}
