@@ -62,6 +62,8 @@ button.ghost:hover { background: var(--hover); color: var(--ink); }
 .newtask select, .newtask textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
   border-radius: 12px; min-height: 44px; padding: 8px 12px; width: 100%; }
 .newtask textarea { min-height: 96px; resize: vertical; }
+.newtask .starts { margin: 0; font-size: 14px; color: var(--ink); }
+.newtask .starts:empty { display: none; }
 @media (max-width: 400px) { .newtask .two { grid-template-columns: 1fr; } }
 
 /* The workspace filter, between the title and the first section. */

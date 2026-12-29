@@ -1,10 +1,13 @@
 package dash
 
 import (
+	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
@@ -60,8 +63,12 @@ func (s *Server) newTask(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "Not submitted: the New task form is off. "+why)
 		return
 	}
-	_, ev, err := s.cfg.Submit(f.Get("nonce"), supervisor.Command{Repo: f.Get("repo"), Kind: f.Get("kind"),
-		Task: f.Get("task"), Workspace: f.Get("workspace")})
+	c := supervisor.Command{Repo: f.Get("repo"), Kind: f.Get("kind"), Task: f.Get("task"), Workspace: f.Get("workspace")}
+	if err := s.review(&c); err != nil {
+		refuse(w, "Not submitted: "+err.Error())
+		return
+	}
+	_, ev, err := s.cfg.Submit(f.Get("nonce"), c)
 	if err != nil {
 		why := err.Error()
 		if rest, ok := strings.CutPrefix(why, "not submitted"); ok {
@@ -71,4 +78,88 @@ func (s *Server) newTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/events/"+strconv.FormatInt(ev, 10), http.StatusSeeOther)
+}
+
+// KindReview is the New task form's "Review a PR" kind. It submits a report
+// lane with Command.PR set, as submit_task does for a review, so the kernel
+// runs the factory-reviewer review of the PR's head.
+const KindReview = "review"
+
+// prRef matches one PR named in a task: its link, "PR 489", "PR #489",
+// "pull request 489" or "#489". static/dash.js keeps a copy for the form's
+// preview line.
+var prRef = regexp.MustCompile(`(?i)https?://[^\s<>]+/pull/\d+/?|\b(?:pr|pull request)\s*#?\d+\b|#\d+\b`)
+
+// reviewAsk matches a task that only asks for a review of one PR, such as
+// "Review PR 489" or "please review <link>". static/dash.js keeps a copy.
+var reviewAsk = regexp.MustCompile(`(?i)^\s*(?:please\s+)?review\s+(?:this\s+pr:?\s+)?(` + prRef.String() + `)\s*[.!]?\s*$`)
+
+// onePR returns the one PR task names, as a number or link for
+// supervisor.ParsePR. ok is false when it names none or several.
+func onePR(task string) (ref string, ok bool) {
+	t := strings.TrimSpace(task)
+	if _, err := strconv.Atoi(t); err == nil {
+		return t, true
+	}
+	refs := prRef.FindAllString(t, 2)
+	if len(refs) != 1 {
+		return "", false
+	}
+	return prArg(refs[0]), true
+}
+
+// prArg turns a matched PR reference into what supervisor.ParsePR reads.
+func prArg(ref string) string {
+	if strings.Contains(ref, "://") {
+		return strings.TrimSuffix(ref, "/")
+	}
+	return prNum.FindString(ref)
+}
+
+var prNum = regexp.MustCompile(`\d+$`)
+
+// review turns a New task submit that reviews a PR into the review
+// submit_task starts: a report lane with Command.PR set. With the Review a
+// PR kind the task must name one PR on the repo's origin. A dev or report
+// task that only asks for a review of one PR on the origin becomes that
+// review too. Any other task, such as one naming two PRs, one on another
+// repo or one with more to do, goes as typed.
+func (s *Server) review(c *supervisor.Command) error {
+	if c.Kind != KindReview {
+		m := reviewAsk.FindStringSubmatch(c.Task)
+		if m == nil {
+			return nil
+		}
+		if n, err := s.parsePR(c.Repo, prArg(m[1])); err == nil {
+			c.Kind, c.PR = lane.KindReport, n
+		}
+		return nil
+	}
+	ref, ok := onePR(c.Task)
+	if !ok {
+		return fmt.Errorf("name the one PR to review, by its number or link")
+	}
+	n, err := s.parsePR(c.Repo, ref)
+	if err != nil {
+		return err
+	}
+	c.Kind, c.PR = lane.KindReport, n
+	// A task that is only the PR still names what the lane does.
+	if t := strings.TrimSpace(c.Task); strings.TrimSpace(prRef.ReplaceAllString(t, "")) == "" || t == strconv.Itoa(n) {
+		c.Task = fmt.Sprintf("Review PR #%d.", n)
+		if strings.Contains(t, "://") {
+			c.Task = "Review " + t
+		}
+	}
+	return nil
+}
+
+// parsePR reads ref as supervisor.ParsePR does for submit_task, against
+// the origin of the checkout repo names.
+func (s *Server) parsePR(repo, ref string) (int, error) {
+	dir := repo
+	if ro, _ := s.reader(); ro != nil {
+		dir = supervisor.RepoDir(ro.DB, repo)
+	}
+	return supervisor.ParsePR(ref, dir)
 }
