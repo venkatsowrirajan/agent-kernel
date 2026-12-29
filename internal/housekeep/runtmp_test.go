@@ -3,6 +3,7 @@ package housekeep
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -11,9 +12,19 @@ import (
 // run tmp dirs to go in it.
 func shortCache(t *testing.T) string {
 	t.Helper()
-	c := shortHome(t)
-	t.Setenv("XDG_CACHE_HOME", c)
-	return c
+	return setCache(t, shortHome(t))
+}
+
+// setCache points os.UserCacheDir under dir and returns it. On macOS that
+// is $HOME/Library/Caches, which ignores XDG_CACHE_HOME.
+func setCache(t *testing.T, dir string) string {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", dir)
+		return filepath.Join(dir, "Library", "Caches")
+	}
+	t.Setenv("XDG_CACHE_HOME", dir)
+	return dir
 }
 
 // A run's tmp dir is a fresh private dir in the user's cache dir, recorded in
@@ -51,7 +62,7 @@ func TestRunTmp(t *testing.T) {
 
 // A cache dir too long for sockets under it moves run tmp dirs to /tmp.
 func TestRunTmpLongCache(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(shortHome(t), strings.Repeat("c", MaxScratch)))
+	setCache(t, filepath.Join(shortHome(t), strings.Repeat("c", MaxScratch)))
 	run := t.TempDir()
 	d, err := MakeRunTmp(run)
 	if err != nil {
