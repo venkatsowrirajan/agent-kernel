@@ -100,6 +100,26 @@ func TestAppToolClash(t *testing.T) {
 	}
 }
 
+// Every kernel tool the server lists, post_review among them, keeps its name
+// from an app.
+func TestAppToolClashEveryKernelTool(t *testing.T) {
+	res, err := connect(t, appService(t)).cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var post bool
+	for _, tl := range res.Tools {
+		post = post || tl.Name == "post_review"
+		_, err := NewServer(appService(t, echoApp("echo", tl.Name)), "test")
+		if err == nil || !strings.Contains(err.Error(), "the kernel's tool "+tl.Name) {
+			t.Errorf("app tool %s: %v", tl.Name, err)
+		}
+	}
+	if !post {
+		t.Fatal("post_review not listed")
+	}
+}
+
 // App tools leave the server's instructions as the kernel writes them.
 func TestInstructionsWithAppTools(t *testing.T) {
 	c := connect(t, appService(t, echoApp("echo", "echo_say")))
