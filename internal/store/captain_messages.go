@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // CaptainMessage is a message the user sent the captain from the
@@ -81,14 +82,23 @@ func ShownCaptainMessages(q Q, limit int) ([]CaptainMessage, error) {
 	return captainMessages(q, `WHERE cleared_at = 0 ORDER BY id DESC LIMIT ?`, limit)
 }
 
-// ClearCaptainMessages hides the replied messages workspace ws's view of
-// the dashboard lists, those stamped ws or none, or every one when ws is
-// NoWorkspace, the view with no workspace filter on. A message still waiting for a reply stays, so clearing never
-// drops a question the captain hasn't answered. The rows stay too: only
-// the list hides them. It returns how many it cleared.
-func ClearCaptainMessages(q Q, ws, now int64) (int64, error) {
+// ClearCaptainMessages hides the messages ids from the dashboard's list,
+// those the page showed with their reply. It skips any still waiting for a
+// reply, so clearing never drops a question the captain hasn't answered,
+// and any outside workspace ws's view: stamped ws or none, or every one
+// when ws is NoWorkspace, the view with no workspace filter on. The rows
+// stay: only the list hides them. It returns how many it cleared.
+func ClearCaptainMessages(q Q, ws int64, ids []int64, now int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	args := []any{now, ws, ws}
+	for _, id := range ids {
+		args = append(args, id)
+	}
 	r, err := q.Exec(`UPDATE captain_messages SET cleared_at = ?
-		WHERE cleared_at = 0 AND replied_at > 0 AND (? = -1 OR workspace_id IS NULL OR workspace_id = ?)`, now, ws, ws)
+		WHERE cleared_at = 0 AND replied_at > 0 AND (? = -1 OR workspace_id IS NULL OR workspace_id = ?)
+		AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	if err != nil {
 		return 0, err
 	}

@@ -7,8 +7,8 @@
 // A refetch swaps the box, so the draft, its selection and scroll, focus
 // if the box had it, and the last word are put back.
 //
-// Clear posts to /captain/clear, which hides the answered messages in the
-// kernel, so the list stays cleared in every browser. A message still
+// Clear posts to /captain/clear the ids of the answered messages the page
+// shows, which the kernel hides, so the list stays cleared in every browser. A message still
 // waiting for the captain stays listed, and the last word says so.
 (function () {
   "use strict";
@@ -90,7 +90,10 @@
     var f = document.querySelector("main.cap form.msgform");
     var n = document.querySelectorAll("main.cap .msgs > li.waiting").length;
     say(f, "Clearing.");
-    post("/captain/clear", f, new URLSearchParams(), function (msg) {
+    // Only the replies this page showed: one that came since stays.
+    var body = new URLSearchParams();
+    body.set("ids", c.dataset.ids);
+    post("/captain/clear", f, body, function (msg) {
       if (msg === "Cleared." && n) {
         msg += n === 1 ? " The message still waiting for the captain stays listed."
           : " The " + n + " messages still waiting for the captain stay listed.";

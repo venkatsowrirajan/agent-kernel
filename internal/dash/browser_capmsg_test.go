@@ -2,6 +2,7 @@ package dash
 
 import (
 	"database/sql"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -149,11 +150,16 @@ done(out);
 // whose reply is Markdown and one still waiting. The reply shows as a
 // list with code, bold and a link, its script tag as text. Clear hides the
 // answered one, keeps the waiting one listed and open for the captain,
-// and says so.
+// and says so. A reply that lands after the page rendered, before Clear,
+// stays listed: the user hasn't seen it.
 func TestCaptainReplyClearInBrowser(t *testing.T) {
 	chrome(t)
 	r := newActRig(t, true)
 	r.f.messages()
+	late, err := store.AddCaptainMessage(r.f.s.DB, "Is the release branch cut?", now-30)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r.srv.cfg.Write = func(f func(*sql.Tx) error) error { return r.f.s.Tx(f) }
 	srv, ln := listen(t, r.srv.cfg)
 	srv.cfg.Now = func() time.Time { return time.Unix(now, 0) }
@@ -166,6 +172,11 @@ func TestCaptainReplyClearInBrowser(t *testing.T) {
 			srv.mu.Lock()
 			srv.bump()
 			srv.mu.Unlock()
+		},
+		"late": func() {
+			if err := store.ReplyCaptainMessage(r.f.s.DB, late, "Yes, this morning.", now); err != nil {
+				t.Error(err)
+			}
 		},
 	}, drive: `
 function clr() { return document.querySelector("main.cap .capmsg .msgclear"); }
@@ -181,6 +192,7 @@ var out = {
   order: Array.from(document.querySelectorAll(".msgs > li")).map(function (li) { return li.className; }).join(","),
   hint: document.querySelector(".capmsg .msgclearsay").checkVisibility()
 };
+await step("late"); // the captain answers after the page rendered
 var sw = swapped();
 clr().click();
 await until(function () { return document.querySelector("main.cap .msgsay").textContent.indexOf("Cleared") === 0; }, 5000);
@@ -188,25 +200,26 @@ out.said = document.querySelector("main.cap .msgsay").textContent;
 await step("bump");
 await sw;
 out.after = Array.from(document.querySelectorAll(".msgs > li")).map(function (li) {
-  return li.className + ": " + li.querySelector(".said").textContent + " | " + li.querySelector(".pending").textContent;
+  return li.className + ": " + li.querySelector(".said").textContent + " | " + li.querySelector(".pending, .reply").textContent;
 }).join(" / ");
-out.clearGone = !clr();
+out.clearIds = clr() ? clr().dataset.ids : "";
 done(out);
 `})
 	if len(console) > 0 {
 		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
 	}
 	want := map[string]any{
-		"rows":      "It failed go vet on store.go, so I retried it. / The docs lane merged (PR 12).",
-		"code":      "go vet,store.go",
-		"bold":      "One thing waits on you:",
-		"link":      "https://example.com/pr/12 noopener noreferrer nofollow",
-		"script":    "0 | true",
-		"order":     "waiting,replied",
-		"hint":      true,
-		"said":      "Cleared. The message still waiting for the captain stays listed.",
-		"after":     "waiting: Hold the docs lane until tomorrow. | Waiting for the captain.",
-		"clearGone": true,
+		"rows":   "It failed go vet on store.go, so I retried it. / The docs lane merged (PR 12).",
+		"code":   "go vet,store.go",
+		"bold":   "One thing waits on you:",
+		"link":   "https://example.com/pr/12 noopener noreferrer nofollow",
+		"script": "0 | true",
+		"order":  "waiting,waiting,replied",
+		"hint":   true,
+		"said":   "Cleared. The 2 messages still waiting for the captain stay listed.",
+		"after": "replied: Is the release branch cut? | Yes, this morning. / " +
+			"waiting: Hold the docs lane until tomorrow. | Waiting for the captain.",
+		"clearIds": strconv.FormatInt(late, 10),
 	}
 	for k, v := range want {
 		if res[k] != v {
@@ -217,7 +230,7 @@ done(out);
 	if err != nil || len(open) != 1 || open[0].Text != "Hold the docs lane until tomorrow." {
 		t.Errorf("open messages %+v, %v; the waiting one must stay open", open, err)
 	}
-	if all, err := store.RecentCaptainMessages(r.f.s.DB, 10); err != nil || len(all) != 2 {
-		t.Errorf("kept %d messages, %v; want both", len(all), err)
+	if all, err := store.RecentCaptainMessages(r.f.s.DB, 10); err != nil || len(all) != 3 {
+		t.Errorf("kept %d messages, %v; want all 3", len(all), err)
 	}
 }

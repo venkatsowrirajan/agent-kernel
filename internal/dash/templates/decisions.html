@@ -246,7 +246,7 @@
 <p class="small nojs">Sending needs JavaScript.</p>
 {{- else}}<p class="small">This ak dash can't send messages.</p>{{end}}
 {{- if .Messages}}
-<div class="msghead"><h3>Your messages · newest first</h3>{{if and .Can .Answered}}<button type="button" class="btn msgclear" hidden>Clear</button>{{end}}</div>
+<div class="msghead"><h3>Your messages · newest first</h3>{{if and .Can .Answered}}<button type="button" class="btn msgclear" data-ids="{{.Answered}}" hidden>Clear</button>{{end}}</div>
 {{- if and .Can .Answered}}<p class="small msgclearsay" hidden>Clear hides the answered messages here. One still waiting for the captain stays until it replies.</p>{{end}}
 <ol class="msgs">{{range .Messages}}<li id="msg-{{.ID}}" class="{{if .RepliedAt}}replied{{else}}waiting{{end}}">
 <div class="you"><p class="line"><span class="t">You</span><span class="m"><span class="age" data-at="{{.CreatedAt}}">{{ago $.Now .CreatedAt}}</span> ago</span></p>

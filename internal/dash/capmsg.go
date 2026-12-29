@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
@@ -102,9 +103,18 @@ func (b MessageBox) Waiting() int {
 	return n
 }
 
-// Answered counts the messages the captain has replied to, which Clear
-// hides.
-func (b MessageBox) Answered() int { return len(b.Messages) - b.Waiting() }
+// Answered is the ids of the listed messages the captain has replied to,
+// comma-separated, "" for none. Clear sends them back, so it hides only
+// the replies this page showed, never one that came after it rendered.
+func (b MessageBox) Answered() string {
+	var ids []string
+	for _, m := range b.Messages {
+		if m.RepliedAt != 0 {
+			ids = append(ids, strconv.FormatInt(m.ID, 10))
+		}
+	}
+	return strings.Join(ids, ",")
+}
 
 // Messages is the message box, nil before the first read.
 func (v View) Messages() *MessageBox {
@@ -175,9 +185,10 @@ func (s *Server) captainMessage(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "Sent.")
 }
 
-// clearMessages hides the answered messages the page's view lists. The
-// kernel keeps their rows, and a message still waiting for the captain
-// stays listed. It answers 200 with what it did, or 409.
+// clearMessages hides the answered messages the page showed, the ids in
+// its form, within its view. The kernel keeps their rows, and a message
+// still waiting for the captain stays listed, as does one whose reply came
+// after the page rendered. It answers 200 with what it did, or 409.
 func (s *Server) clearMessages(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Write == nil {
 		http.Error(w, "this ak dash can't clear messages", http.StatusServiceUnavailable)
@@ -188,10 +199,21 @@ func (s *Server) clearMessages(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
+	var ids []int64
+	if raw := r.PostForm.Get("ids"); raw != "" {
+		for f := range strings.SplitSeq(raw, ",") {
+			id, err := strconv.ParseInt(f, 10, 64)
+			if err != nil || len(ids) == messagesRead {
+				http.Error(w, "bad ids", http.StatusBadRequest)
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
 	name := r.PostForm.Get("workspace")
 	var n int64
 	gone, err := s.inWorkspace(name, func(tx *sql.Tx, ws int64) (err error) {
-		n, err = store.ClearCaptainMessages(tx, ws, s.cfg.Now().Unix())
+		n, err = store.ClearCaptainMessages(tx, ws, ids, s.cfg.Now().Unix())
 		return err
 	})
 	if gone {

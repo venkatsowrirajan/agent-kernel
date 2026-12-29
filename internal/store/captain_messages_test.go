@@ -155,10 +155,11 @@ func TestClearCaptainMessages(t *testing.T) {
 		}
 		return id
 	}
-	add("all, replied", NoWorkspace, true)
-	add("ws 2, replied", 2, true)
-	add("ws 3, replied", 3, true)
+	all := add("all, replied", NoWorkspace, true)
+	ws2 := add("ws 2, replied", 2, true)
+	ws3 := add("ws 3, replied", 3, true)
 	open := add("ws 2, waiting", 2, false)
+	add("all, replied after the page showed it", NoWorkspace, true)
 	shown := func() (texts []string) {
 		t.Helper()
 		ms, err := ShownCaptainMessages(s.DB, 10)
@@ -170,22 +171,27 @@ func TestClearCaptainMessages(t *testing.T) {
 		}
 		return texts
 	}
-	if n, err := ClearCaptainMessages(s.DB, 2, 30); err != nil || n != 2 {
+	if n, err := ClearCaptainMessages(s.DB, 2, nil, 30); err != nil || n != 0 {
+		t.Fatalf("clear nothing = %d, %v; want 0", n, err)
+	}
+	// ws 3's message is outside ws 2's view and the waiting one has no
+	// reply, so only the two the page showed answered go.
+	if n, err := ClearCaptainMessages(s.DB, 2, []int64{all, ws2, ws3, open}, 30); err != nil || n != 2 {
 		t.Fatalf("clear ws 2 = %d, %v; want 2", n, err)
 	}
-	if got := fmt.Sprint(shown()); got != "[ws 2, waiting ws 3, replied]" {
+	if got := fmt.Sprint(shown()); got != "[all, replied after the page showed it ws 2, waiting ws 3, replied]" {
 		t.Fatalf("shown after clearing ws 2 = %s", got)
 	}
-	if n, err := ClearCaptainMessages(s.DB, NoWorkspace, 40); err != nil || n != 1 {
+	if n, err := ClearCaptainMessages(s.DB, NoWorkspace, []int64{ws3}, 40); err != nil || n != 1 {
 		t.Fatalf("clear all = %d, %v; want 1", n, err)
 	}
-	if got := fmt.Sprint(shown()); got != "[ws 2, waiting]" {
+	if got := fmt.Sprint(shown()); got != "[all, replied after the page showed it ws 2, waiting]" {
 		t.Fatalf("shown after clearing all = %s", got)
 	}
 	if o, err := OpenCaptainMessages(s.DB); err != nil || len(o) != 1 || o[0].ID != open {
 		t.Fatalf("open = %+v, %v", o, err)
 	}
-	if r, err := RecentCaptainMessages(s.DB, 10); err != nil || len(r) != 4 {
-		t.Fatalf("recent = %d rows, %v; want all 4 kept", len(r), err)
+	if r, err := RecentCaptainMessages(s.DB, 10); err != nil || len(r) != 5 {
+		t.Fatalf("recent = %d rows, %v; want all 5 kept", len(r), err)
 	}
 }
