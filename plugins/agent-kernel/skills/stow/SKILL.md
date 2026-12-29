@@ -124,6 +124,15 @@ session's evidence, not only the ones a new finding routes to:
   skill: propose `revise_memory` to a one-line pointer. A user note is never
   forgotten as moved. One that isn't a captain note becomes a pointer after its
   own relocation merges.
+- **Landed relocations.** At every digest, check each open relocation todo
+  (`list_todos`) and each lane whose task names note ids and a target path
+  (`list_lanes` with `all: true`, then `show_lane`). When the kernel shows its
+  lane or PR merged and a note id it names is still live in `list_memory` (a
+  revise gives a new id), propose the forget or pointer above without being
+  asked, plus `done_todo` for the todo. Notes moved to the same place may
+  merge into one pointer, one `revise_memory` naming all their ids. Leave
+  unreviewed worker notes out: the doc now holds the fact, so they expire on
+  their own.
 - Perishable with an `until` checkable in this session's evidence or in
   `list_lanes` (a lane id or PR named in the `until`): still open means
   `confirm_memory`, resolved means `forget_memory` naming what resolved it.
@@ -143,12 +152,9 @@ session's evidence, not only the ones a new finding routes to:
 Two review buckets catch what nobody touches. Neither ever forgets a note or
 marks a todo done without the user's yes in a digest.
 
-- **Pinned review.** A pinned note not confirmed in 90 days, at most 2 a
-  digest, the oldest first. `list_memory` doesn't show a pinned note's age
-  yet. Until a later kernel change adds "last confirmed" to every tier, take
-  candidates only from a scope at 80% or more of its budget, and pick pinned
-  notes this session gave no evidence for. Skip a note the user kept in an
-  earlier digest in this conversation.
+- **Pinned review.** A pinned note `list_memory` shows as last confirmed 90
+  or more days ago, at most 2 a digest, the oldest first. Skip a note the user
+  kept in an earlier digest in this conversation.
 - **Todo review.** An open todo idle 14 days, at most 3 a digest, the oldest
   first. `list_todos` shows only when a todo was created, so idle means
   created 14 or more days ago and not touched in this conversation. Recommend
@@ -255,10 +261,11 @@ manufacturing writes.
 
 ## 5. Apply and give an exception-only receipt
 
-After the reply, re-read `list_memory` and `list_todos` for the affected scopes
-whenever `list_lanes` shows a lane still running, since a worker may have
-changed them. If that changes an item materially, show that item again and
-wait. Apply only the approved calls. Never start, steer, clean up or discard
+Right before the first write, re-read `list_memory` for every affected scope
+(user, workspace, repo) and `list_todos` whenever `list_lanes` shows any lane
+not done or closed (running, verifying, following or parked), since its worker
+may have changed them. If that changes an item materially, show that item again
+and wait. Apply only the approved calls. Never start, steer, clean up or discard
 lanes as part of stow.
 
 Check tool results. Report refusals, a scope left over budget and failed writes
@@ -269,8 +276,9 @@ that went as recommended:
 - A line for each write that made a new id or removed one, with the new id and
   its undo:
   - added note #N: undo with `forget_memory` #N
-  - revised #A #B into #N: undo by forgetting #N, then restoring #A and #B
-  - forgot #N: undo by restoring #N
+  - revised #A #B into #N: undo by forgetting #N, then `restore_memory` #A
+    and #B, one call each
+  - forgot #N: undo with `restore_memory` #N
   - pinned #N: undo with `confirm_memory` #N `tier: aging`
   - kept worker note #N: undo with `forget_memory` #N
   - todo #T added: undo with `done_todo` #T
@@ -281,10 +289,9 @@ that went as recommended:
 - Any unreviewed notes the kernel dropped over budget since the last digest,
   if a tool result or `show_lane` named them.
 
-Restoring is the Memory tab of `ak dash` today, or `ak memory restore N` if the
-user prefers the CLI. Later kernel changes add a `restore_memory` tool and a
-`reopen_todo` tool: once this session has them, name them in the undo instead.
-A restore saves the note under a new id. Do not repeat sensitive content.
+A restore saves the note under a new id. A later kernel change adds a
+`reopen_todo` tool: once this session has it, name it in the todo undo instead.
+Do not repeat sensitive content.
 
 At stow, say the session is safe to reset only if all agreed durable knowledge
 and open work are captured. Otherwise name what is still held only in chat.
