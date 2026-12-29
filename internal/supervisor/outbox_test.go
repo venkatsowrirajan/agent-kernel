@@ -261,3 +261,50 @@ func TestNoteIn(t *testing.T) {
 		}
 	}
 }
+
+// A dashboard message stamped with a workspace puts its note in that
+// workspace, so a failed note's item lists only there. An unstamped one's
+// note is default's, which every workspace lists.
+func TestOutboxDashMessageWorkspace(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat > /dev/null" })
+	for _, ws := range []int64{5, store.NoWorkspace} {
+		if _, err := store.AddCaptainMessageIn(e.sv.S.DB, fmt.Sprint("to ", ws), ws, e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.sv.noteAttention(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	rows, err := e.sv.S.DB.Query(`SELECT kind || ' ' || workspace_id FROM outbox ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var s string
+		rows.Scan(&s)
+		got = append(got, s)
+	}
+	rows.Close()
+	if g := strings.Join(got, ","); g != AttnDashMessage+" 5,"+AttnDashMessage+" 0" {
+		t.Fatalf("outbox %s", g)
+	}
+	if _, err := e.sv.S.DB.Exec(`UPDATE outbox SET state = 'failed', attempts = 6, last_error = 'exit status 1'`); err != nil {
+		t.Fatal(err)
+	}
+	for ws, want := range map[int64]int{5: 2, 9: 1, AnyWorkspace: 2} {
+		items, _, err := AttentionIn(e.sv.S, e.clk.Now(), DefaultBusyStale, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, it := range items {
+			if it.Kind == AttnNotifyFailed {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("workspace %d lists %d notify_failed items, want %d", ws, n, want)
+		}
+	}
+}

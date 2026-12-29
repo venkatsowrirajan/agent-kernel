@@ -100,7 +100,8 @@ func (it AttentionItem) Held(mode string) bool {
 }
 
 // Workspace is the workspace whose mode holds the item: its lane's, a
-// workspace memory scope's own, or default's for an item with neither.
+// workspace memory scope's own, a dashboard message's stamp, or default's
+// for an item with none of those.
 func (it AttentionItem) Workspace() int64 {
 	switch {
 	case it.Lane != nil:
@@ -109,6 +110,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.Memory.WorkspaceID
 	case it.News != nil && it.News.WorkspaceID != store.NoWorkspace:
 		return it.News.WorkspaceID
+	case it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace:
+		return it.Message.WorkspaceID
 	case it.Outbox != nil:
 		return it.Outbox.WorkspaceID
 	}
