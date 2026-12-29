@@ -68,10 +68,8 @@ func repoMerge(args []string) error {
 		return err
 	}
 	defer s.Close()
-	r, err := store.GetRepo(s.DB, *name)
-	if errors.Is(err, store.ErrNotFound) {
-		return fmt.Errorf("no repo named %q; ak repo list shows the registered repos", *name)
-	} else if err != nil {
+	r, err := namedRepo(s, *name)
+	if err != nil {
 		return err
 	}
 	if *mode == "" {
@@ -96,6 +94,15 @@ func repoMerge(args []string) error {
 	fmt.Printf("merging is %s for %s (grant %d). The kernel doesn't merge yet, so nothing changes until it does.\n",
 		g.Mode, r.Name, g.ID)
 	return nil
+}
+
+// namedRepo is the registered repo called name.
+func namedRepo(s *store.Store, name string) (*store.Repo, error) {
+	r, err := store.GetRepo(s.DB, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("no repo named %q; ak repo list shows the registered repos", name)
+	}
+	return r, err
 }
 
 // repoKey is the key merge records name r by, as store.PRRepoKey gives it
@@ -182,10 +189,8 @@ func mergeCmd(args []string) error {
 func listMerges(s *store.Store, repo string) error {
 	key := ""
 	if repo != "" {
-		r, err := store.GetRepo(s.DB, repo)
-		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("no repo named %q; ak repo list shows the registered repos", repo)
-		} else if err != nil {
+		r, err := namedRepo(s, repo)
+		if err != nil {
 			return err
 		}
 		key = repoKey(r)
