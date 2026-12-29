@@ -228,16 +228,15 @@ func TestOutboxRunSendsBurst(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ran := make(chan error, 1)
 	go func() { ran <- e.sv.Run(ctx, time.Hour) }() // one tick, then only the waits between ticks
-	waitFor(t, "all three notes", func() bool {
-		b, _ := os.ReadFile(out)
-		return strings.Count(string(b), "\n") == 3
-	})
+	// The command writes the third note a moment before Run records it.
+	want := strings.Repeat(AttnMemory+" sent 1,", 2) + AttnMemory + " sent 1"
+	waitFor(t, "all three notes sent", func() bool { return e.notes() == want })
 	cancel()
 	if err := <-ran; err != nil {
 		t.Fatal(err)
 	}
-	if got := e.notes(); got != strings.Repeat(AttnMemory+" sent 1,", 2)+AttnMemory+" sent 1" {
-		t.Fatalf("outbox %s", got)
+	if raw, _ := os.ReadFile(out); strings.Count(string(raw), "\n") != 3 {
+		t.Fatalf("the command got:\n%s", raw)
 	}
 }
 
