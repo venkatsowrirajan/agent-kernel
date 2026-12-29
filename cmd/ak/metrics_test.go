@@ -83,7 +83,11 @@ func TestMetricsCLI(t *testing.T) {
 	// The same query through the captain's tool.
 	ctx := context.Background()
 	ct, st := mcp.NewInMemoryTransports()
-	ss, err := captain.NewServer(&captain.Service{S: us, Home: h.Dir}, "test").Connect(ctx, st, nil)
+	srv, err := captain.NewServer(&captain.Service{S: us, Home: h.Dir}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -281,7 +281,11 @@ type client struct {
 func connect(t *testing.T, svc *Service) *client {
 	ctx := context.Background()
 	ct, st := mcp.NewInMemoryTransports()
-	ss, err := NewServer(svc, "test").Connect(ctx, st, nil)
+	srv, err := NewServer(svc, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

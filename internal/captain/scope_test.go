@@ -305,7 +305,10 @@ func TestBoundWatchLines(t *testing.T) {
 		}
 	}
 
-	srv := NewServer(bound, "test")
+	srv, err := NewServer(bound, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go pushLogs(ctx, srv, bound, 20*time.Millisecond)

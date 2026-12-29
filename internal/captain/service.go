@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
@@ -84,6 +85,9 @@ type Service struct {
 	Alive func(pid int, start string) bool
 	// Want is the workspace binding Serve asks for as it starts.
 	Want Want
+	// Apps are the tools apps add to the captain MCP server, mounted next
+	// to the kernel's.
+	Apps []app.CaptainExtension
 
 	// submit records a submit event; nil is supervisor.Submit. Tests use it
 	// to record attention while the submit is under way.
