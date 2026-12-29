@@ -237,6 +237,9 @@ type Supervisor struct {
 	// landedChecked, if set, runs in a cleanup's landed check job once the
 	// check is done; tests stall it there.
 	landedChecked func(ctx context.Context, laneID string)
+	// testApps, if set, run lanes ahead of the factory; tests add fake apps
+	// here.
+	testApps []app.App
 	// beforeClone, if set, runs in a skills clone job before it clones; tests
 	// stall it there.
 	beforeClone func(ctx context.Context)
@@ -589,7 +592,6 @@ func (sv *Supervisor) releaseClaims() error {
 // The next supervisor adopts them.
 func (sv *Supervisor) Close() {
 	sv.closeBrokers()
-	sv.stopSkills()
 	sv.stopPreps()
 	for _, a := range sv.apps() {
 		a.Close()

@@ -99,11 +99,13 @@ type Run struct {
 	Unread      []store.Message
 	Memory      string
 	Unblocked   *string // why the lane was blocked, when a resume unblocked it
-	// Skill is the skills pack skill the run starts with, if any.
-	Skill Skill
+	// SkillCall says how the run's harness invokes skill from the plugin
+	// named plugin, or "" when it can't. A plan that loads a plugin dir
+	// names its starting skill in the brief this way.
+	SkillCall func(plugin, skill string) string
 }
 
-// Skill is a pack skill a run's prompt tells the worker to start with: its
+// Skill is a skill a run's prompt tells the worker to start with: its
 // plugin, its name and how the harness invokes it. Call is "" for none.
 type Skill struct {
 	Plugin, Name, Call string
@@ -126,7 +128,27 @@ type LaunchPlan struct {
 	// Fresh starts a new harness session even when the last run's could be
 	// resumed.
 	Fresh bool
+	// Skills is a plugin dir the run loads, inside Run.Dir; "" for none. The
+	// kernel refuses it when the harness can't load one, or its login
+	// doesn't reach the harness home the plugin loads in.
+	Skills string
+	// Record, if set, runs in the transaction that records the run. A
+	// *Relaunch from it abandons the launch, and the lane launches again.
+	Record Change
 }
+
+// Waiting from Acquire or Launch leaves the lane queued without a slot while
+// work it needs runs off the tick, such as a download. Why is what the
+// captain sees meanwhile.
+type Waiting struct{ Why string }
+
+func (w *Waiting) Error() string { return w.Why }
+
+// Relaunch from a LaunchPlan's Record abandons a launch whose plan went
+// stale while it prepared. Why says what changed.
+type Relaunch struct{ Why string }
+
+func (r *Relaunch) Error() string { return r.Why }
 
 // Stopped is what Stop leaves: a note for the captain about what may be left
 // outside, and the change to commit with the stop.

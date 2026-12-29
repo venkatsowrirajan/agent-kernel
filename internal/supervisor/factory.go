@@ -70,7 +70,10 @@ func (f *factory) Acquire(_ context.Context, l *store.Lane) error {
 	// Saved now: a launch that dies before its run is recorded leaves the
 	// worktree, and cleanup must know it is there.
 	l.WorktreeState = "present"
-	return store.SaveLane(sv.S.DB, l, sv.now())
+	if err := store.SaveLane(sv.S.DB, l, sv.now()); err != nil {
+		return err
+	}
+	return f.acquirePack(l)
 }
 
 func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.LaunchPlan, error) {
@@ -93,6 +96,10 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 			return app.LaunchPlan{}, err
 		}
 	}
+	dir, start, record, err := f.launchPack(l, r)
+	if err != nil {
+		return app.LaunchPlan{}, err
+	}
 	prDir := ""
 	if l.PR > 0 {
 		prDir = filepath.Join(r.Dir, devlane.PRPackDir)
@@ -107,7 +114,8 @@ func (f *factory) Launch(_ context.Context, l *store.Lane, r app.Run) (app.Launc
 			checks = &p
 		}
 	}
-	return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, prDir, r.Unblocked, checks, r.Skill)}, nil
+	return app.LaunchPlan{Brief: devlane.BriefPR(l, r.Incarnation, r.Answered, r.Unread, r.Memory, prDir, r.Unblocked, checks, start),
+		Skills: dir, Record: record}, nil
 }
 
 // Finish takes a worker's claim that it finished: deliver the change, or
@@ -275,6 +283,7 @@ func (f *factory) Sources() []app.Source {
 }
 
 func (f *factory) Close() {
+	f.sv.stopSkills()
 	f.sv.stopDeliveries("")
 	f.sv.stopAllChecks()
 	f.sv.stopForge()
