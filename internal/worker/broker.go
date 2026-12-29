@@ -12,8 +12,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Broker answers a run's relayed calls on SocketName in its run dir, with
@@ -28,8 +26,8 @@ type Broker struct {
 // maxRequest bounds a call; a report task's findings ride in one.
 const maxRequest = 8 << 20
 
-// Listen starts the broker for the run token belongs to.
-func Listen(runDir string, s *store.Store, token string, clock func() int64) (*Broker, error) {
+// Listen starts the broker for the run k.Token belongs to, answering with k.
+func Listen(runDir string, k Local) (*Broker, error) {
 	path := filepath.Join(runDir, SocketName)
 	// A supervisor that died leaves its socket, and bind won't replace it. A
 	// run dir reused after a launch failed may hold an ended mark.
@@ -47,7 +45,7 @@ func Listen(runDir string, s *store.Store, token string, clock func() int64) (*B
 	}
 	// Close removes it by its real path; the short one may be gone.
 	l.SetUnlinkOnClose(false)
-	b := &Broker{l: l, runDir: runDir, k: Local{S: s, Token: token, Clock: clock}}
+	b := &Broker{l: l, runDir: runDir, k: k}
 	b.wg.Add(1)
 	go b.accept()
 	return b, nil

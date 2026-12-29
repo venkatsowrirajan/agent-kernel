@@ -30,6 +30,9 @@ func TestSkillCall(t *testing.T) {
 	if got := (Caps{SkillTool: "skill"}).SkillCall("p", "s"); got != `call the skill tool with skill "s"` {
 		t.Error(got)
 	}
+	if got := (Caps{SkillTool: "skill", ServeSkills: true}).SkillCall("p", "s"); got != `call the skill tool with skill "s", or run "$AK_BIN" worker skill s` {
+		t.Error(got)
+	}
 	if got := (Caps{}).SkillCall("p", "s"); got != "" {
 		t.Error(got)
 	}

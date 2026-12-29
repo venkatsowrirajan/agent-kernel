@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -100,6 +101,64 @@ type Ack struct {
 	Next     string `json:"next"`
 }
 
+type SkillIn struct {
+	Skill string `json:"skill,omitempty" jsonschema:"the skill to invoke, by name; empty lists the skills of your role"`
+	Path  string `json:"path,omitempty" jsonschema:"a file the skill names, relative to its dir, such as references/x.md; empty for its SKILL.md"`
+}
+
+// SkillOut is a skill tool's answer: the skills of the run's role, or one of
+// a skill's files with the dir it reads others from.
+type SkillOut struct {
+	Skills []SkillInfo `json:"skills,omitempty"`
+	Dir    string      `json:"dir,omitempty"`
+	Text   string      `json:"text,omitempty"`
+	Next   string      `json:"next"`
+}
+
+// SkillInfo is one skill a run's pack holds.
+type SkillInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// Skill is the tool and command that serve a run its skills pack when its
+// harness can't load it.
+const Skill = "skill"
+
+// Pack is a run's built plugin, with the reads that serve it. The skills
+// package has them (BuiltSkills, BuiltFile), but worker can't import it: its
+// git calls reach the session package, whose tests import worker.
+type Pack struct {
+	Dir  string
+	List func() ([]SkillInfo, error)
+	File func(skill, path string) ([]byte, error)
+}
+
+// ServeSkill answers a skill call from the run's own pack: a list of its
+// skills when in names none, else the file it names.
+func ServeSkill(p Pack, in SkillIn) (SkillOut, error) {
+	if p.List == nil || p.File == nil {
+		return SkillOut{}, errors.New("this run has no skills pack")
+	}
+	if in.Skill == "" {
+		list, err := p.List()
+		if err != nil {
+			return SkillOut{}, err
+		}
+		return SkillOut{Skills: list, Next: "Invoke the skill your task names, or the one that fits it."}, nil
+	}
+	b, err := p.File(in.Skill, in.Path)
+	if err != nil {
+		return SkillOut{}, err
+	}
+	out := SkillOut{Dir: filepath.Join(p.Dir, "skills", in.Skill), Text: string(b)}
+	out.Next = "Follow this skill. A file it names is relative to dir: read it from there, or call skill again with its path."
+	if in.Path != "" {
+		out.Next = "Carry on with the skill."
+	}
+	return out, nil
+}
+
 type NoArgs struct{}
 
 type Message struct {
@@ -114,7 +173,9 @@ type Messages struct {
 
 // NewServer returns the worker MCP server for one run. The token comes from
 // the server's environment, not from the model, so every call carries it.
-func NewServer(k Kernel, version string) (*mcp.Server, error) {
+// The skill tool serves pack when the run's role says the kernel serves its
+// skills.
+func NewServer(k Kernel, version string, pack Pack) (*mcp.Server, error) {
 	// A reviewer gets verdicts in place of complete, and no questions. A
 	// server that can't tell fails rather than offer the wrong tools, but a
 	// stale run's tools each tell the model to stop.
@@ -157,6 +218,14 @@ func NewServer(k Kernel, version string) (*mcp.Server, error) {
 				})
 		}
 		return srv, nil
+	}
+	if role.Skills {
+		mcp.AddTool(srv, &mcp.Tool{Name: Skill, Description: "Invoke a skill from your skills pack: get its instructions, " +
+			"then follow them. With no skill, list the skills of your role. With a path, read one of the skill's files."},
+			func(_ context.Context, _ *mcp.CallToolRequest, in SkillIn) (*mcp.CallToolResult, SkillOut, error) {
+				out, err := ServeSkill(pack, in)
+				return nil, out, err
+			})
 	}
 	review := role.Review
 	mcp.AddTool(srv, &mcp.Tool{Name: Progress, Description: "Report what you are doing now. Use wait_minutes before a long stretch with no tool calls."},
@@ -251,8 +320,8 @@ func NewServer(k Kernel, version string) (*mcp.Server, error) {
 }
 
 // Serve runs the worker MCP server on stdin and stdout.
-func Serve(ctx context.Context, k Kernel, version string) error {
-	srv, err := NewServer(k, version)
+func Serve(ctx context.Context, k Kernel, version string, pack Pack) error {
+	srv, err := NewServer(k, version, pack)
 	if err != nil {
 		return err
 	}

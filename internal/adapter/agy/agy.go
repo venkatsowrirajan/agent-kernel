@@ -62,9 +62,11 @@ func (a *Adapter) term() term.Host { return term.Host{Backend: a.Backend, Others
 func (a *Adapter) Name() string { return Name }
 
 // Caps: no hooks on 1.2.x, and --continue and --conversation were never verified, so
-// every relaunch starts fresh from the brief.
+// every relaunch starts fresh from the brief. agy loads no plugin, so the
+// kernel serves the run's skills pack through its skill tool.
 func (a *Adapter) Caps() adapter.Caps {
-	return adapter.Caps{HookLiveness: false, CanResume: false, CanInterrupt: true, NeedsTrustPrep: true}
+	return adapter.Caps{HookLiveness: false, CanResume: false, CanInterrupt: true, NeedsTrustPrep: true,
+		LoadSkills: true, SkillTool: "skill", ServeSkills: true}
 }
 
 func (a *Adapter) bin() string {

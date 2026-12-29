@@ -18,7 +18,7 @@ A pin resolves the tag to a commit, clones it to `$AK_HOME/skills/<tag>-<sha12>`
 
 Each lane keeps the version it first launched with, as `tag@sha`. A later pin or an unpin changes only lanes that launch after it. A relaunch, retry or follow round of an older lane keeps its version, and if that clone is gone the kernel fetches the commit by its sha, so it works even after the tag is deleted. If the commit can't be fetched, the launch is refused with `skills <tag@sha7> unavailable`. `ak show` prints `skills <tag>@<sha7>` or `skills none`.
 
-Only the Claude Code and Copilot CLI adapters load a pack. A lane on `agy` launches with none.
+Claude Code and Copilot CLI load the pack as a plugin. `agy` loads no plugin, so the kernel serves an `agy` run its built plugin instead, through the worker `skill` tool and its command form, `ak worker skill NAME`. With no name it lists the role's skills, and `-path FILE` (`path` in the tool) reads a file the skill names. It serves only the run's own `<run>/pack`, so a dev run sees the dev role and a review run the review role, and it refuses a path that climbs out of the skill's dir, a symlink and anything but a regular file of up to 256 KiB. Claude Code and Copilot CLI runs don't get the tool.
 
 What a pack must look like, and every kernel tool, file and format it may rely on, is in the [skills pack contract](pack-contract.md). `ak skills contract -json` prints it as data.
 
@@ -30,7 +30,7 @@ A pack lists its roles in `registry.json`, and each role names its skills:
 "roles": {"dev": {"skills": ["implement", "pr-fix", ...]}, "review": {...}, "captain": {...}}
 ```
 
-Each launch copies the role's skill dirs into `<run>/pack/skills/<name>/` and writes a plugin manifest named `factory`, whatever the role. So a Claude Code worker invokes a skill as `factory:implement`, and a Copilot worker as `implement`. Nothing else in the pack comes along: no hooks, agents, commands or `.mcp.json`. A symlink, or anything but a dir or a regular file, refuses the build. A pack with no roles in `registry.json` maps them to its plugins instead: `dev` to `factory-worker`, `review` to `factory-reviewer` and `captain` to `factory-captain`.
+Each launch copies the role's skill dirs into `<run>/pack/skills/<name>/` and writes a plugin manifest named `factory`, whatever the role. So a Claude Code worker invokes a skill as `factory:implement`, and a Copilot or `agy` worker as `implement`. Nothing else in the pack comes along: no hooks, agents, commands or `.mcp.json`. A symlink, or anything but a dir or a regular file, refuses the build. A pack with no roles in `registry.json` maps them to its plugins instead: `dev` to `factory-worker`, `review` to `factory-reviewer` and `captain` to `factory-captain`.
 
 ## The captain's skills
 

@@ -16,7 +16,7 @@ func (sv *Supervisor) listen(token, runDir string) error {
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return err
 	}
-	b, err := worker.Listen(runDir, sv.S, token, sv.now)
+	b, err := worker.Listen(runDir, worker.Local{S: sv.S, Token: token, Clock: sv.now, ServesSkills: sv.servesSkills})
 	if err != nil {
 		return err
 	}
@@ -25,6 +25,13 @@ func (sv *Supervisor) listen(token, runDir string) error {
 	}
 	sv.brokers[token] = b
 	return nil
+}
+
+// servesSkills says whether the kernel serves a run on harness its skills
+// pack through the worker skill tool, since the harness can't load it.
+func (sv *Supervisor) servesSkills(harness string) bool {
+	a, ok := sv.adapterNamed(harness)
+	return ok && a.Caps().ServeSkills
 }
 
 // syncBrokers keeps a broker for each unended run, the ones a supervisor

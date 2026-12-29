@@ -52,7 +52,7 @@ func LaneTools() (map[string][]Tool, error) {
 }
 
 func serverTools(k Kernel) ([]Tool, error) {
-	srv, err := NewServer(k, "contract")
+	srv, err := NewServer(k, "contract", Pack{})
 	if err != nil {
 		return nil, err
 	}

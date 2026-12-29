@@ -33,8 +33,9 @@ type Caps struct {
 	// NoBuiltinTools: a launch can drop every built-in tool, so the session
 	// has only its MCP tools (LaunchSpec.NoTools). A judge lane needs it.
 	NoBuiltinTools bool
-	// LoadSkills: a launch can load a skills pack (LaunchSpec.Skills) in a
-	// harness home of its own, without the user's skills and plugins.
+	// LoadSkills: a launch can take a skills pack (LaunchSpec.Skills). The
+	// harness loads it in a home of its own, without the user's skills and
+	// plugins, or with ServeSkills gets it from the kernel.
 	LoadSkills bool
 	// SkillTool names the tool a worker invokes a pack skill with, and
 	// SkillNamespaced says it takes the skill as plugin:skill rather than
@@ -42,6 +43,10 @@ type Caps struct {
 	// with a skill.
 	SkillTool       string
 	SkillNamespaced bool
+	// ServeSkills: the harness can't load a plugin, so the kernel's worker
+	// tools serve the run's built plugin, as SkillTool and as the ak worker
+	// skill command. LoadSkills is then set too, so the run gets a pack.
+	ServeSkills bool
 }
 
 // SkillCall says how a worker invokes skill from plugin, or "" when the
@@ -52,6 +57,10 @@ func (c Caps) SkillCall(plugin, skill string) string {
 	}
 	if c.SkillNamespaced {
 		skill = plugin + ":" + skill
+	}
+	if c.ServeSkills {
+		// A harness the kernel serves may reach its tools only as commands.
+		return fmt.Sprintf("call the %s tool with skill %q, or run \"$AK_BIN\" worker skill %s", c.SkillTool, skill, skill)
 	}
 	return fmt.Sprintf("call the %s tool with skill %q", c.SkillTool, skill)
 }

@@ -482,3 +482,15 @@ func (b recBackend) Keys(n string, k ...string) error {
 func (b recBackend) Capture(string, int) (string, error) { return "", nil }
 func (b recBackend) Kill(string) error                   { return nil }
 func (b recBackend) Attach(string) string                { return "" }
+
+// agy loads no plugin, so the kernel serves its pack through the skill tool,
+// and a launch with a pack isn't refused.
+func TestAgySkillCaps(t *testing.T) {
+	c := (&Adapter{}).Caps()
+	if !c.LoadSkills || !c.ServeSkills || c.SkillTool != "skill" || c.SkillNamespaced {
+		t.Fatalf("caps %+v", c)
+	}
+	if why := c.Refuses(adapter.LaunchSpec{Skills: "/run/pack"}); why != "" {
+		t.Fatalf("refused a pack: %s", why)
+	}
+}
