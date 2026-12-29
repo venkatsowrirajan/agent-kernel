@@ -346,7 +346,7 @@ main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
 /* Phone and small tablet. Every tap target is at least 44 px tall, and the
    card's action drops to its own row on the right, near the thumb. */
 @media (max-width: 640px) {
-  html:has(main.deck) { scroll-padding-top: 104px; }
+  html:has(main.deck) { scroll-padding-top: 112px; }
   main.deck h1 { font-size: 24px; }
   .capbar { margin-left: 0; width: 100%; }
   .capbar :is(.pop, .newtask) > summary { min-height: 44px; }

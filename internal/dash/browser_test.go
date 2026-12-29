@@ -774,7 +774,7 @@ done({ faces: faces, aside: aside, cards: ids().length, opened: opened, closed: 
 			t.Errorf("a folded face takes %s lines (title+status)", f)
 		}
 	}
-	if res["aside"] != true || res["cards"] != float64(9) || res["opened"] != float64(9) || res["closed"] != float64(0) {
+	if res["aside"] != true || res["cards"] != float64(8) || res["opened"] != float64(8) || res["closed"] != float64(0) {
 		t.Errorf("Expand all and Collapse all: %v", res)
 	}
 	if res["both"] != true {
@@ -981,7 +981,7 @@ done({ lone: lone, before: before, after: ids().filter(function (id) { return fo
 			return d.Group == GroupBlocking && d.Kind == supervisor.AttnDead
 		})
 	})
-	if fmt.Sprint(res) != "map[after:8 before:8 lone:1]" {
+	if fmt.Sprint(res) != "map[after:7 before:7 lone:1]" {
 		t.Errorf("open cards on a phone, at load, after Expand all and after a refetch: %v", res)
 	}
 }
