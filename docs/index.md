@@ -1,10 +1,35 @@
 # agent-kernel
 
-agent-kernel is a small Go binary, `ak`, that you drive from a Claude Code or Copilot CLI chat. Each task becomes a lane: a worker in its own git worktree, checks, an optional review, and a PR that you merge.
+Long-running coding work, without losing control of it.
 
-- **Getting started:** [install](https://github.com/venkatsowrirajan/agent-kernel#install), [setup](setup.md), [usage](usage.md), [worker login](worker-login.md), [known gaps](known-gaps.md), [safety](safety.md)
-- **Concepts:** [architecture](architecture.md), [repos](repos.md), [workspaces](workspaces.md), [memory](memory.md), [attention](attention.md), [dashboard](dashboard.md), [checks and review](checks-and-review.md)
-- **Software factory:** [worker skills](skills.md)
-- **Reference:** [CLI](cli.md), [configuration](configuration.md)
-- **Inside:** [internals](internals.md), [sandbox](sandbox.md), [development](development.md)
-- **Design:** [captain memory](design/captain-memory.md), [dashboard](design/dashboard.md), [workspaces](design/workspaces.md), [kernel app split](design/kernel-app-split.md), [skill pipeline](design/skill-pipeline.md), [judge lane](design/judge-lane.md)
+agent-kernel runs coding tasks in the background while you keep working in Claude Code or Copilot CLI. You ask for a task in your chat, and it becomes a lane: a worker in its own git worktree, the repo's checks, and a PR for you to review. You keep the calls that matter: what merges, what gets deleted and what leaves your machine.
+
+> Using agent-kernel, start a task on ~/src/app to fix the flaky retry test.
+
+## How a task runs
+
+1. Your chat turns the request into a lane, and you keep talking to it.
+2. A worker does the task on its own branch. Its questions come back to your chat.
+3. The kernel runs the repo's tests and lint, and can add a review by a fresh worker.
+4. It opens a PR and follows it, sending review comments and red CI back to the worker.
+5. You merge. The kernel never does.
+
+Many lanes run at once, 20 by default. The kernel itself is plain code on your machine. It calls no model by default, and it keeps going after your chat closes.
+
+## Start here
+
+- [Quickstart](quickstart.md): install the plugin and get your first PR.
+- [Safety](safety.md): what workers can reach before you install.
+
+## Use it
+
+- [Run tasks](usage.md): everything you can ask for in chat.
+- [Dashboard](dashboard.md): every lane and what needs you, on a local page.
+- [Away and notifications](attention.md): step away and hear back.
+- [Repos and workspaces](repos.md): register repos and group them by body of work.
+- [Memory](memory.md): notes every later worker reads.
+- [Reference](cli.md): commands and settings.
+
+## Contributing
+
+[How it works](internals.md) and [Development](development.md) are for people working on agent-kernel itself.
