@@ -83,6 +83,8 @@ func cliCommand(kind string) string {
 		return "lane-checks"
 	case supervisor.CmdApproveReplies:
 		return "approve-replies"
+	case supervisor.CmdPostReview:
+		return "post-review"
 	}
 	return kind
 }

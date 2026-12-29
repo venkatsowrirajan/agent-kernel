@@ -155,3 +155,14 @@ A few lines of prose about the review.
 When the lane ends, the kernel copies the entry into the PR's description between `<!-- ak:reviews:start -->` and `<!-- ak:reviews:end -->` lines at its end, with no model call. The section holds only the latest review, and everything outside it stays byte for byte. A marker counts only on a line of its own. The first line must name the head the lane reviewed, and the entry can be at most 10 lines and 3000 bytes. The kernel escapes HTML and breaks `@` mentions and closing keywords like `Fixes #12`, and refuses an entry with a local path or a token-like string.
 
 It writes only to an open PR a lane delivered, follows or adopted, and only when the new review's head is the PR's head or a descendant of the shown one. Otherwise it writes nothing, and the lane's audit gets a `review_log` row saying why. A worker that rewrites the PR description keeps the section.
+
+## Posting a review
+
+A finished PR review lane's typed verdict can go on the PR as one GitHub review, but only when the captain asks with `post_review` (`ak post-review LANE`). The kernel never posts one on its own. It posts as the repo's GitHub account, the one delivery uses.
+
+The review is on the head the verdict reviewed, not the PR's current head. It requests changes when the verdict has a `blocking` or `should_fix` finding, and is a comment otherwise. It never approves, since GitHub refuses an approval of your own PR and approval stays with you. When GitHub refuses a changes request because the PR is the poster's own, the kernel posts it again as a comment and says so.
+
+Each finding whose `where` is `path:line` (or `path:start-end`) on a changed or context line of the PR's diff at that head becomes a line comment, starting with its severity. A renamed file counts under its new path. The review body has the verdict, the reviewed head, the risk, the counts, the paths left unreviewed and the `ask_user` questions. Findings with no line, or with a line outside the diff, go in the body under "Not on a changed line" with their `where`. The body says agent-kernel's reviewer wrote it and ends with a hidden `<!-- agent-kernel review lane=L head=H -->` marker. The verdict's words get the same escaping and secret redaction as a review-log entry.
+
+The kernel refuses a lane that isn't a done PR review, one without a typed verdict, a PR that is closed or merged, and a PR that already has a review with this lane and head's marker. So a retry after a crash never posts twice. A posted review gets a `pr_review_posted` row in the lane's audit, and `show_lane` prints its URL. While you're away, the captain's `post_review` needs a `mandate` quote, like the other actions in [away mode](attention.md#away-and-quiet). Your own `ak post-review` needs none.
+

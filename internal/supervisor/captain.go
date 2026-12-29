@@ -654,9 +654,10 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 		if c.Mandate != "" && !audited {
 			return errors.New("mandate is supported only for answer, retry, steer, redrive, cleanup and post_review")
 		}
-		// A review goes out under the user's name, so while away it needs
-		// the mandate sentence that covers it.
-		if kind == CmdPostReview && p.Mode == store.Away && strings.TrimSpace(c.Mandate) == "" {
+		// A review goes out under the user's name, so while away the
+		// captain needs the mandate sentence that covers it. The user's own
+		// CLI command needs none.
+		if kind == CmdPostReview && p.Mode == store.Away && c.Session != "" && strings.TrimSpace(c.Mandate) == "" {
 			return errors.New("while away, post_review needs the mandate sentence that covers posting this review; nothing was sent")
 		}
 		if c.Reason != "" && kind != CmdAnswer {

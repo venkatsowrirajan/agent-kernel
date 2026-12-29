@@ -608,6 +608,26 @@ func awayStep(step string, away bool) string {
 		"Post nothing in chat."
 }
 
+// postStep offers post_review for a PR review lane whose typed verdict
+// isn't on the PR yet, or names the review it posted. It is "" for any
+// other lane.
+func (c *Service) postStep(l *store.Lane) string {
+	if l.Pack != lane.KindReport || l.PR <= 0 {
+		return ""
+	}
+	if _, err := store.LanePRVerdict(c.S.DB, l.ID); err != nil {
+		return ""
+	}
+	if url, err := supervisor.PostedReview(c.S.DB, l.ID); err != nil || url != "" {
+		if url == "" {
+			return ""
+		}
+		return "Its review is on the PR: " + url + ". "
+	}
+	return fmt.Sprintf("If the user wants it on PR #%d, post_review posts the verdict as one GitHub review with line "+
+		"comments; use it, not gh pr comment, and only when the user asks. ", l.PR)
+}
+
 // verdictSummary is the one-line typed verdict a terse lane line gives for a
 // PR review in place of the report's first words, or "".
 func (c *Service) verdictSummary(l *store.Lane, detail bool) string {
@@ -783,10 +803,11 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 			// The kernel checked a no-change lane's worktree; a report
 			// worker's is checked only at cleanup.
 			if v.Pack == lane.KindReport {
+				post := c.postStep(&v.Lane)
 				if !detail {
-					return "tell the user the findings; show_lane has them. Nothing was pushed; cleanup_lane removes the worktree."
+					return "tell the user the findings; show_lane has them. " + post + "Nothing was pushed; cleanup_lane removes the worktree."
 				}
-				return "tell the user the findings; show_lane gives them in full. Nothing was pushed. " +
+				return "tell the user the findings; show_lane gives them in full. " + post + "Nothing was pushed. " +
 					"cleanup_lane removes the worktree, unless the worker left changes in it."
 			}
 			return "tell the user the worker's reason that no change is needed; show_lane gives it in full. " +
@@ -1027,7 +1048,7 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 }
 
 var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup", "ak doctor", "ensure_setup", "ak ensure",
-	"adopt_pr", "ak adopt", "approve_pr_replies", "ak approve-replies",
+	"adopt_pr", "ak adopt", "approve_pr_replies", "ak approve-replies", "post_review", "ak post-review",
 	"list_lanes", "ak status", "needs_attention", "ak attention", "wait_attention", "ak attention -wait",
 	"recent_events", "ak events", "redrive_event", "ak redrive", "submit_task", "ak submit",
 	"record_away_action", "ak away-action", "reply_dashboard", "ak reply-dashboard",
@@ -1373,6 +1394,13 @@ func (c *Service) Show(laneID string, detail bool) (string, error) {
 		return "", err
 	} else if line != "" {
 		fmt.Fprintf(&b, "%s\n", line)
+	}
+	if l.Pack == lane.KindReport && l.PR > 0 {
+		if url, err := supervisor.PostedReview(c.S.DB, l.ID); err != nil {
+			return "", err
+		} else if url != "" {
+			fmt.Fprintf(&b, "posted review: %s\n", url)
+		}
 	}
 	if line, err := supervisor.MergedCheckLine(c.S.DB, l); err != nil {
 		return "", err

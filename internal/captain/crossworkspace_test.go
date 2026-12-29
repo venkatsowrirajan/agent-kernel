@@ -77,6 +77,7 @@ func TestCrossWorkspaceWrites(t *testing.T) {
 		{"follow_lane", "follow", nil},
 		{"set_lane_checks", "lane-checks", map[string]any{"skip_checks": true}},
 		{"approve_pr_replies", "approve-replies", map[string]any{"reply_ids": []int{1}}},
+		{"post_review", "post-review", nil},
 	} {
 		args := map[string]any{"lane": "loss"}
 		for k, v := range tt.args {

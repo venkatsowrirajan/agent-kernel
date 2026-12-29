@@ -119,7 +119,7 @@ func TestPostReview(t *testing.T) {
 	if !strings.HasSuffix(f.urls[len(f.urls)-1], "/pull/1") {
 		t.Fatalf("PR URL %q", f.urls[len(f.urls)-1])
 	}
-	if url, err := PostedReview(e.sv.S.DB, id, head); err != nil || url != "https://github.com/o/r/pull/1#pullrequestreview-1" {
+	if url, err := PostedReview(e.sv.S.DB, id); err != nil || url != "https://github.com/o/r/pull/1#pullrequestreview-1" {
 		t.Fatalf("posted review %q %v", url, err)
 	}
 
@@ -160,7 +160,8 @@ func TestPostReviewOwnPRAndClosed(t *testing.T) {
 	}
 }
 
-// While away, post_review needs a mandate quote and records it.
+// While away, the captain's post_review needs a mandate quote and records
+// it. The user's own command needs none.
 func TestPostReviewAway(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
@@ -172,10 +173,10 @@ func TestPostReviewAway(t *testing.T) {
 	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Away, Since: 100, Instructions: words}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.postReview(id, Command{}); err == nil || !strings.Contains(err.Error(), "needs the mandate sentence") {
+	if _, err := e.postReview(id, Command{Session: "s1"}); err == nil || !strings.Contains(err.Error(), "needs the mandate sentence") {
 		t.Fatalf("away without a mandate: %v", err)
 	}
-	got, err := e.postReview(id, Command{Mandate: words})
+	got, err := e.postReview(id, Command{Mandate: words, Session: "s1"})
 	if err != nil || !strings.Contains(got, "done: review posted") || len(f.posted) != 1 || f.posted[0].Event != devlane.EventComment {
 		t.Fatalf("away with a mandate: %q %v", got, err)
 	}
@@ -185,5 +186,10 @@ func TestPostReviewAway(t *testing.T) {
 	}
 	if l := e.lane(id); l.State != string(lane.Done) {
 		t.Fatalf("lane is %s after posting", l.State)
+	}
+	// The user's own command, with no captain session, needs no quote.
+	mine := e.reviewPR(1, e.tick, func(h string) string { return verdictReport(h, "nit") })
+	if got, err := e.postReview(mine, Command{}); err != nil || !strings.Contains(got, "done: review posted") {
+		t.Fatalf("away from the CLI: %q %v", got, err)
 	}
 }

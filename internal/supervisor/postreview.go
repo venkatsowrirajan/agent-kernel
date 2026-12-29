@@ -66,7 +66,7 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 	if errors.As(job.res.err, &refused) {
 		// A post cut short by a restart is on the PR but not in the log.
 		if refused.Already != "" {
-			if at, err := PostedReview(sv.S.DB, l.ID, l.StartAt); err != nil || at == "" {
+			if at, err := PostedReview(sv.S.DB, l.ID); err != nil || at == "" {
 				if err != nil {
 					return outcome{}, err
 				}
@@ -125,12 +125,12 @@ func ReviewPRURL(l *store.Lane) (string, error) {
 	return fmt.Sprintf("https://%s/pull/%d", devlane.GHRepo(u, memory.OriginKey(u, top)), l.PR), nil
 }
 
-// PostedReview is the URL of the review the kernel posted for lane laneID
-// at head, or "".
-func PostedReview(q store.Q, laneID, head string) (string, error) {
+// PostedReview is the URL of the review the kernel posted for lane laneID,
+// or "". A review lane reviews one head, so it posts at most one.
+func PostedReview(q store.Q, laneID string) (string, error) {
 	var detail string
-	err := q.QueryRow(`SELECT detail FROM audit WHERE lane_id = ? AND action = ? AND detail LIKE ? ORDER BY id DESC LIMIT 1`,
-		laneID, AuditReviewPosted, "% (head "+head+",%").Scan(&detail)
+	err := q.QueryRow(`SELECT detail FROM audit WHERE lane_id = ? AND action = ? ORDER BY id DESC LIMIT 1`,
+		laneID, AuditReviewPosted).Scan(&detail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

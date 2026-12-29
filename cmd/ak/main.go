@@ -159,8 +159,12 @@ Captain:
   discard LANE              delete the worktree and branch even if unlanded
                             (queued, parked or finished lanes; cancel a running one)
   redrive EVENT             requeue a dead event
-                            answer, retry, steer, redrive and cleanup take
-                            -mandate TEXT before LANE/EVENT while away
+  post-review [-at-move N] LANE
+                            post a finished PR review lane's typed verdict on
+                            its PR as one GitHub review (never an approval)
+                            answer, retry, steer, redrive, cleanup and
+                            post-review take -mandate TEXT before LANE/EVENT
+                            while away
   reply-dashboard -message ID -text TEXT
                             reply to a message the user sent from the
                             dashboard; the page shows it
@@ -338,6 +342,8 @@ func main() {
 		err = follow(args)
 	case "approve-replies":
 		err = command(supervisor.CmdApproveReplies, args)
+	case "post-review":
+		err = command(supervisor.CmdPostReview, args)
 	case supervisor.CmdAnswer, supervisor.CmdPause, supervisor.CmdResume, supervisor.CmdCancel, supervisor.CmdRetry,
 		supervisor.CmdCleanup, supervisor.CmdDiscard, supervisor.CmdRedrive, supervisor.CmdSteer:
 		err = command(cmd, args)
@@ -923,11 +929,12 @@ func command(kind string, args []string) error {
 	wait := fs.Duration("wait", 60*time.Second, "how long to wait for the result")
 	mandate := fs.String("mandate", "", "optional while away: attribute an assistant action to this mandate quote")
 	workspace := fs.String("workspace", "", "with -mandate on an event with no lane: the workspace whose mandate covers it (default: default)")
+	atMove := fs.Int64("at-move", 0, "the lane's move from ak show; refused if the lane moved since")
 	fs.Parse(args)
 	if fs.NArg() < 1 {
 		return fmt.Errorf("usage: ak %s %s", kind, map[bool]string{true: "EVENT", false: "LANE"}[kind == supervisor.CmdRedrive])
 	}
-	c := supervisor.Command{Mandate: *mandate}
+	c := supervisor.Command{Mandate: *mandate, AtMove: *atMove}
 	laneID := fs.Arg(0)
 	switch kind {
 	case supervisor.CmdApproveReplies:
