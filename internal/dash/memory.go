@@ -23,14 +23,29 @@ const ArchivedShown = 30
 // Notes is the Memory tab: every note as the next curate would leave it,
 // apart from what budgets would archive.
 type Notes struct {
-	Groups        []NoteGroup // unreviewed, then yours, then each repo's
+	Groups        []NoteGroup // unreviewed, then yours, then each workspace's, then each repo's
 	Archived      NoteGroup
 	ArchivedTotal int
+	// DefaultRepo is the repo the picker shows first: the one with the most
+	// notes fresh from workers, else the first.
+	DefaultRepo string
 }
 
-// NoteGroup is one section of the tab. Filter names the chip that shows it.
+// Repos is the repos' groups, which share one fold and a picker.
+func (n *Notes) Repos() []NoteGroup {
+	var out []NoteGroup
+	for _, g := range n.Groups {
+		if g.Repo != "" {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// NoteGroup is one section of the tab. Filter names it for the script.
 type NoteGroup struct {
 	Title, Filter string
+	Repo, Host    string // a repo's key and the host its title leaves out, "" for other groups
 	Budget        string // how much of the scope's budget its notes take, "" for none
 	Meter         int    // that share in 5 percent steps, 0 to 20, for the meter's class
 	Notes         []MemoryRow
@@ -213,7 +228,7 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		names[w.ID] = w.Name
 	}
 	var unrev, user []store.Memory
-	repos := map[string][]store.Memory{}
+	repos, fresh := map[string][]store.Memory{}, map[string]int{}
 	shared := map[int64][]store.Memory{}
 	live := map[int64]*store.Memory{}
 	for i := range ms {
@@ -233,6 +248,9 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 			total++
 		case m.Status == memory.Unreviewed:
 			unrev = append(unrev, m)
+			if m.Scope == memory.Repo {
+				fresh[m.Repo]++
+			}
 		case m.Scope == memory.User:
 			user = append(user, m)
 		case m.Scope == memory.Workspace:
@@ -242,12 +260,11 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		}
 	}
 	n := &Notes{ArchivedTotal: total}
-	group := func(title, filter string, ms []store.Memory, budget int) {
+	group := func(g NoteGroup, ms []store.Memory, budget int) {
 		if len(ms) == 0 {
 			return
 		}
 		memory.Order(ms)
-		g := NoteGroup{Title: title, Filter: filter}
 		if budget > 0 {
 			size := memory.Size(ms)
 			g.Budget = fmt.Sprintf("%d of %d bytes", size, budget)
@@ -262,19 +279,19 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		}
 		n.Groups = append(n.Groups, g)
 	}
-	group("Fresh from workers", "unreviewed", unrev, 0)
+	group(NoteGroup{Title: "Fresh from workers", Filter: "unreviewed"}, unrev, 0)
 	env, err := memory.BudgetsFor(q, "")
 	if err != nil {
 		return nil, err
 	}
-	group("Your notes", "you", user, env.User)
+	group(NoteGroup{Title: "Your notes", Filter: "you"}, user, env.User)
 	ids := make([]int64, 0, len(shared))
 	for id := range shared {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		group("workspace "+names[id], "workspace:"+names[id], shared[id], env.Workspace)
+		group(NoteGroup{Title: "workspace " + names[id], Filter: "workspace:" + names[id]}, shared[id], env.Workspace)
 	}
 	keys := make([]string, 0, len(repos))
 	for k := range repos {
@@ -286,7 +303,11 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 		if err != nil {
 			return nil, err
 		}
-		group(k, "repo:"+k, repos[k], b.Repo)
+		name, host := RepoName(k)
+		group(NoteGroup{Title: name, Filter: "repo:" + k, Repo: k, Host: host}, repos[k], b.Repo)
+		if n.DefaultRepo == "" || fresh[k] > fresh[n.DefaultRepo] {
+			n.DefaultRepo = k
+		}
 	}
 	sort.SliceStable(archived, func(i, j int) bool { return archived[i].ArchivedAt > archived[j].ArchivedAt })
 	n.Archived = NoteGroup{Title: "Archived", Filter: "archived"}
@@ -296,11 +317,23 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 	return n, nil
 }
 
+// RepoName is how the page names a repo key: owner/repo, with the host
+// apart for a tooltip. A key that isn't host/owner/repo, like a checkout's
+// path, stays whole.
+func RepoName(key string) (name, host string) {
+	host, rest, ok := strings.Cut(key, "/")
+	if !ok || !strings.Contains(host, ".") || !strings.Contains(rest, "/") {
+		return key, ""
+	}
+	return rest, host
+}
+
 // noteRow is m as the page shows it. names maps workspace ids to names.
 func noteRow(m *store.Memory, now int64, names map[int64]string) MemoryRow {
 	r := MemoryRow{ID: m.ID, Text: Text{Kernel: m.Text}, Tier: m.Tier, Until: m.Until, Stale: memory.Stale(m, now),
 		Worker: m.Source == memory.FromWorker, Lane: m.LaneID, Corrects: m.Corrects, Saved: daysAgo(now, m.CreatedAt),
-		Confirmed: daysAgo(now, m.ReinforcedAt), Hash: noteHash(m), New: m.Status == memory.Unreviewed, Scope: m.Repo}
+		Confirmed: daysAgo(now, m.ReinforcedAt), Hash: noteHash(m), New: m.Status == memory.Unreviewed}
+	r.Scope, _ = RepoName(m.Repo)
 	switch m.Scope {
 	case memory.User:
 		r.Scope = "yours, in every repo"
@@ -352,6 +385,10 @@ type refusal string
 
 func (e refusal) Error() string { return string(e) }
 
+// UndoHeader carries a forgotten note's hash as archived, for Undo's
+// restore.
+const UndoHeader = "X-Ak-Undo"
+
 // MaxActionBody bounds a memory action's form: a revised note is at most
 // memory.MaxText bytes, escaped.
 const MaxActionBody = 16 << 10
@@ -387,7 +424,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.cfg.Now().Unix()
 	var said []string
-	stale, gone := false, ""
+	stale, gone, undo := false, "", ""
 	err = s.cfg.Write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
@@ -422,8 +459,16 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 			stale = true
 			return refusal(fmt.Sprintf("note %d changed since you looked", id))
 		}
-		said, err = runMemory(tx, now, verb, id, text, curated)
-		return err
+		if said, err = runMemory(tx, now, verb, id, text, curated); err != nil || verb != VerbForget {
+			return err
+		}
+		// The page's Undo restores the note it just archived, behind the
+		// same guard, so it needs that note's hash as archived.
+		if m, err = store.GetMemory(tx, id); err != nil {
+			return err
+		}
+		undo = noteHash(m)
+		return nil
 	})
 	if err == nil && gone != "" {
 		err = refusal(gone)
@@ -442,6 +487,9 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ak dash couldn't change the note: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if undo != "" {
+			w.Header().Set(UndoHeader, undo)
+		}
 		fmt.Fprint(w, strings.Join(said, "\n"))
 	}
 }
@@ -500,7 +548,7 @@ func runMemory(tx *sql.Tx, now int64, verb string, id int64, text string, curate
 		if _, err := memory.Forget(tx, now, []int64{id}, "", memory.ByUser); err != nil {
 			return nil, err
 		}
-		said = append(said, fmt.Sprintf("Archived note %d. Restore brings it back from the Archived filter.", id))
+		said = append(said, fmt.Sprintf("Archived note %d. Restore brings it back from the Archived notes.", id))
 	case VerbRevise:
 		res, err := memory.Revise(tx, now, []int64{id}, text, "", "")
 		if err != nil {

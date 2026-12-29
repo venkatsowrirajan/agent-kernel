@@ -2,23 +2,27 @@
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
 <div class="flashes"><p class="notice" id="memflash" role="status" hidden></p>
+<div class="toasts" id="memtoasts" aria-live="polite"></div>
 <div class="notice" id="memrescued" hidden><p>Drafts kept from notes archived or replaced while you revised them. Copy what you need, then dismiss them.</p><ul></ul><button type="button" class="btn" id="memdismiss">Dismiss</button></div></div>
 <main id="main" data-live class="mem" data-act="{{if and .Write .Snap (not .Err) (not .Schema)}}on{{else}}off{{end}}">
 <div class="head"><h1>Memory</h1>{{with .Snap}}{{with .Notes}}{{with .Hello}}<p class="hello">{{.}}</p>{{end}}{{end}}{{end}}</div>
-{{- with .Snap}}{{with .Notes}}
-<div class="filters-row" role="group" aria-label="Show" hidden><button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
-{{- range .Groups}}<button type="button" class="chip" data-filter="{{.Filter}}" aria-pressed="false">{{.Title}} ({{len .Notes}})</button>{{end -}}
-<button type="button" class="chip" data-filter="archived" aria-pressed="false">Archived ({{.ArchivedTotal}})</button></div>{{end}}{{end}}
 {{template "state" .}}
 {{- if not .Write}}<p class="notice">This ak dash can't change notes, so the page is read-only. ak memory changes them.</p>
 {{- else}}<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>{{end}}
 {{with .Snap}}{{with .Notes}}{{$n := .}}
 {{- if and (not .Groups) (not .Archived.Notes)}}<p class="empty">No notes yet. Workers propose them, and you add yours with ak memory add or in chat.</p>{{end}}
-{{- range .Groups}}{{$g := .}}<section class="{{.Tone}}" data-filter="{{.Filter}}">
-<h2><svg class="i" aria-hidden="true"><use href="#i-{{if eq .Filter "unreviewed"}}bell{{else}}note{{end}}"/></svg>{{.Title}} <span class="count calm">{{len .Notes}}</span>
-{{- with .Budget}}<span class="budget"><span class="meter" aria-hidden="true"><i class="w{{$g.Meter}}"></i></span>{{.}}</span>{{end}}</h2>
+{{- range .Groups}}{{if eq .Filter "unreviewed"}}<section class="{{.Tone}}" data-filter="{{.Filter}}">
+<h2><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>{{.Title}} <span class="count calm">{{len .Notes}}</span></h2>
 <div class="list">{{range .Notes}}{{template "note" .}}{{end}}</div></section>
-{{end}}
+{{else if not .Repo}}<details class="folded" data-filter="{{.Filter}}"><summary>{{template "grouphead" .}}</summary>
+<div class="list">{{range .Notes}}{{template "note" .}}{{end}}</div></details>
+{{end}}{{end}}
+{{- with .Repos}}<details class="folded" data-filter="repos"><summary>Repo notes <span class="count calm">{{len .}} {{if eq (len .) 1}}repo{{else}}repos{{end}}</span></summary>
+<label class="pick" hidden>Repo <select id="memrepo">{{range .}}<option value="{{.Repo}}"{{if .Host}} title="{{.Repo}}"{{end}}{{if eq .Repo $n.DefaultRepo}} selected{{end}}>{{.Title}} ({{len .Notes}})</option>{{end}}</select></label>
+{{- range .}}<section class="{{.Tone}}" data-filter="{{.Filter}}" data-repo="{{.Repo}}">
+<h3{{if .Host}} title="{{.Repo}}"{{end}}>{{.Title}}{{template "budget" .}}</h3>
+<div class="list">{{range .Notes}}{{template "note" .}}{{end}}</div></section>
+{{end}}</details>{{end}}
 {{- with .Archived}}{{if .Notes}}<details class="folded" data-filter="archived"><summary>Archived ({{$n.ArchivedTotal}})</summary>
 <div class="list">{{range .Notes}}{{template "note" .}}{{end}}</div>
 {{- if gt $n.ArchivedTotal (len .Notes)}}<p class="sum-note">The newest {{len .Notes}} of {{$n.ArchivedTotal}} archived notes show here. <code>ak memory list -archived</code> lists them too.</p>{{end}}
@@ -28,6 +32,10 @@
 </main>
 {{template "footer"}}
 </body></html>{{end}}
+
+{{/* grouphead is a folded group's title, count and budget. */}}
+{{define "grouphead"}}{{.Title}} <span class="count calm">{{len .Notes}}</span>{{template "budget" .}}{{end}}
+{{define "budget"}}{{with .Budget}}<span class="budget"><span class="meter" aria-hidden="true"><i class="w{{$.Meter}}"></i></span>{{.}}</span>{{end}}{{end}}
 
 {{/* note is one note's card. Its face is the text, a chip and a status
    line; it opens to the full quote, its facts, each action's risk and the

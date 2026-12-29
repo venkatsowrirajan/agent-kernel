@@ -16,7 +16,10 @@ internal/dash TestMemoryScriptKeepsFocusOnlyIfHeld
 internal/dash TestMemoryScriptDraftKeepsItsGuard
 internal/dash TestMemoryScriptConfirmKeepsDraft
 internal/dash TestMemoryScriptRescuesEveryDraft
-internal/dash TestMemoryScriptFilters
+internal/dash TestMemoryScriptFolds
+internal/dash TestMemoryScriptRepoPicker
+internal/dash TestMemoryScriptRepoPickerRemembers
+internal/dash TestMemoryScriptUndo
 internal/dash TestMemoryScriptCards
 internal/dash TestMemoryScriptsOff
 internal/dash TestPagesInBrowser
