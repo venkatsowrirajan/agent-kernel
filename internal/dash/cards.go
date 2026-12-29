@@ -241,12 +241,14 @@ func (c Card) KindName() string {
 }
 
 // ItemName labels the card as a row in its lane's stack: which PR reply,
-// or else its kind.
+// a stuck reply's question, or else its kind.
 func (c Card) ItemName() string {
 	_, id, _ := strings.Cut(c.Key, ":")
-	switch c.Kind {
-	case "pr_replies":
+	switch {
+	case c.Kind == "pr_replies":
 		return "PR reply " + id
+	case c.Effect != 0:
+		return c.Title()
 	}
 	return c.KindName()
 }
@@ -343,6 +345,8 @@ func (c Card) Chip() string {
 		return "Needs your answer"
 	case supervisor.AttnDead:
 		switch {
+		case c.Effect != 0:
+			return "Reply to GitHub"
 		case c.Group == GroupBlocking:
 			return "Stuck on you"
 		case c.KeepsWorking():
@@ -366,6 +370,9 @@ func (c Card) Chip() string {
 // Status is the face's status line before the age: the kind and what the
 // age counts.
 func (c Card) Status() string {
+	if c.Effect != 0 {
+		return c.PRName() + " ·"
+	}
 	if w := c.AgeWord(); w != "" {
 		return c.KindName() + " · " + w
 	}
@@ -399,6 +406,8 @@ func sentence(s string) string {
 // Title is the card's heading: the lane's title, or what the card is about.
 func (c Card) Title() string {
 	switch {
+	case c.Effect != 0:
+		return "A reply to GitHub may not have posted. Did it?"
 	case c.L != nil && c.L.Title != "":
 		return c.L.Title
 	case c.Ev != nil && c.Lane == "":
@@ -424,9 +433,13 @@ func (c Card) PR() string {
 }
 
 // PRName is "PR #12", or "PR" when the URL doesn't end in a number.
-func (c Card) PRName() string {
-	n := path.Base(c.PR())
-	if n == "" || strings.Trim(n, "0123456789") != "" {
+func (c Card) PRName() string { return prName(c.PR()) }
+
+// prName is "PR #12" for a PR's https:// URL, or "PR" when it doesn't end
+// in a number.
+func prName(url string) string {
+	n := path.Base(url)
+	if !strings.HasPrefix(url, "https://") || n == "" || strings.Trim(n, "0123456789") != "" {
 		return "PR"
 	}
 	return "PR #" + n

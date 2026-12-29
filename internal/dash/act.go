@@ -127,6 +127,10 @@ func (c Card) Form() *ActForm {
 				p.By = "worker's pick"
 			}
 			f.Picks = append(f.Picks, p)
+		case c.Effect != 0 && (k == ActRedrive || k == ActMarkSent):
+			// A stuck reply's answers, in full: the form carries its
+			// event and effect.
+			f.Buttons = append(f.Buttons, Button{Kind: k, Label: sentence(o.Label.Kernel)})
 		case k == ActRedrive:
 			f.Buttons = append(f.Buttons, Button{Kind: k, Label: "Redrive event " + strconv.FormatInt(o.Action.Event, 10),
 				Event: o.Action.Event})

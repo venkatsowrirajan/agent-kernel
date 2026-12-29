@@ -56,6 +56,10 @@ type Decision struct {
 	// RiskReason is the reviewer's own reason for that risk, quoted apart
 	// from the kernel's bar reason.
 	RiskReason string
+	// Effect is the reply to GitHub a dead thread_reply event left at
+	// intent, 0 for none. It may or may not have posted, so its card asks
+	// you, and nothing sends it again until you pick.
+	Effect int64
 }
 
 // Option is one choice on a card.
@@ -69,7 +73,8 @@ type Option struct {
 type Action struct {
 	Kind   string // one of the Act kinds
 	Answer string // what an answer sends
-	Event  int64  // the dead event a redrive sends again
+	Event  int64  // the dead event a redrive or mark_sent names
+	Effect int64  // the effect mark_sent finishes
 	Note   int64  // the memory note
 	URL    string // the merge link's PR
 }
@@ -253,6 +258,9 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Question = Text{Kernel: supervisor.DeadLead(e), Quote: e.LastError, Who: ByError}
 		d.Options = []Option{redrive(e)}
 		head = Bar{Unknown, "nothing says whether a redrive will succeed"}
+		if err := b.stuckSend(&d, e, v); err != nil {
+			return d, err
+		}
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err
@@ -291,7 +299,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Options[i].Confidence = optionBar(d.Options[i].Action.Kind, head, j, d.RecBy == RecJudge && i == d.Rec,
 			i == refused)
 	}
-	if d.DecisionID == 0 && !d.ReadOnly && slices.Contains(buttons(v), ActSteer) {
+	if d.DecisionID == 0 && d.Effect == 0 && !d.ReadOnly && slices.Contains(buttons(v), ActSteer) {
 		d.Input = InputSteer
 	}
 	d.Risk = cardRisk(d)
@@ -480,6 +488,39 @@ func answerKind(answer string) string {
 		return ActMoreRounds
 	}
 	return ActAnswer
+}
+
+// stuckSend turns a dead thread_reply's card into a question for you when
+// its effect is still at intent: the reply may or may not have reached
+// GitHub, and the kernel never sends it again on its own. Its two answers
+// are the redrive and mark_sent the kernel already has. The card holds no
+// lane up, but it waits on you alone, so it goes under Needs you.
+func (b *builder) stuckSend(d *Decision, e *store.Event, v *supervisor.LaneView) error {
+	if e.Type != "kernel.thread_reply" {
+		return nil
+	}
+	err := b.q.QueryRow(`SELECT id FROM effects WHERE idem_key = ? AND kind = 'thread_reply' AND status = 'intent'`,
+		strings.TrimSuffix(e.DedupKey, ":approved")).Scan(&d.Effect)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+	on := "its PR"
+	if v != nil {
+		if n := prName(v.PRURL); n != "PR" {
+			on = n
+		}
+	}
+	d.Group = GroupBlocking
+	d.Question.Kernel = "The factory tried to post a review reply on " + on + " and lost track of the result. " +
+		"Check the PR, then pick one. Nothing sends it again until you do."
+	again := redrive(e)
+	again.Label = kernel("it's not there: send it again")
+	sent := option(kernel("it's there: mark it as sent"), Action{Kind: ActMarkSent, Event: e.ID, Effect: d.Effect})
+	d.Options = []Option{again, sent}
+	return nil
 }
 
 // redriveKinds is the action each event type carries out, whose risk a
