@@ -390,10 +390,11 @@ func scopeName(scope, repo string) string {
 
 // Add records a note. A user's note is active at once; a worker's is
 // unreviewed, and only a workspace or repo note. A stow's is unreviewed, in
-// any scope, and names its stow lane and captain session; one stow saves at
-// most store.MaxStowItems notes and todos. A stow note restating a live one
-// is treated as a worker's, and it never drops a worker's note for a budget. A note whose text matches one already
-// live in its scope stands for that one instead. A worker can't save the
+// any scope, and names its stow lane and captain session. One stow saves at
+// most store.MaxStowItems notes and todos, and a stow note never drops a
+// worker's note for a budget. A note whose text matches one already live in
+// its scope stands for that one instead, and a stow's restating it changes
+// nothing. A worker can't save the
 // text of a note the user forgot or rejected. The user restating a note
 // reinforces it, confirms it if it is a worker's, and applies any tier or
 // until they give. A worker restating one leaves it as it was, unless its

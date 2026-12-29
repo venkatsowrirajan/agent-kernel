@@ -63,8 +63,9 @@ func HasTodoRepo(q Q, repo string) (bool, error) {
 }
 
 // ListTodos returns workspace's todos oldest first, optionally including
-// completed work. A proposed todo isn't work yet, so it is left out until
-// the user keeps it; ListProposedTodos lists those. A negative workspace lists every workspace's.
+// completed work. A negative workspace lists every workspace's. A proposed
+// todo isn't work yet, so it is left out until the user keeps it, drops it or
+// marks it done; ListProposedTodos lists those.
 func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 	repo, err := MemoryRepo(q, repo)
 	if err != nil {
@@ -102,8 +103,7 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 	for rows.Next() {
 		var t Todo
 		if err := rows.Scan(&t.ID, &t.Text, &t.Repo, &t.Blocker, &t.WorkspaceID, &t.Status, &t.CaptainSession,
-			&t.LaneID, &t.Workspace, &t.CreatedAt, &t.DoneAt, &t.Ready,
-			&t.EndedWithoutLanding); err != nil {
+			&t.LaneID, &t.Workspace, &t.CreatedAt, &t.DoneAt, &t.Ready, &t.EndedWithoutLanding); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -167,8 +167,9 @@ const (
 // MaxStowItems is how many notes and todos one stow may save.
 const MaxStowItems = 8
 
-// ProposedDays is how many calendar days a proposed todo, or a stow's
-// unreviewed note, waits for the user before the kernel closes it.
+// ProposedDays is how many calendar days a proposed todo waits for the user
+// before ExpireProposedTodos closes it, as memory.UnreviewedDays is a stow
+// note's.
 const ProposedDays = 14
 
 // ErrStowFull refuses a stow's item past MaxStowItems.
