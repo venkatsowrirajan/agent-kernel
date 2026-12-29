@@ -15,6 +15,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -38,7 +39,6 @@ const (
 	// mineTitle starts the title of every lane Mine submits.
 	mineTitle    = "mine: "
 	unattributed = "unattributed"
-	workerSkills = "plugins/factory-worker/skills"
 )
 
 // Mine turns the dev lanes that went wrong into fix lanes on the skills
@@ -49,7 +49,7 @@ const (
 // each submit records its evidence in the transaction that queues the lane.
 func (c *Service) Mine(o MineOptions) (string, error) {
 	dir := supervisor.RepoDir(c.S.DB, o.Repo)
-	skills, err := listSkills(dir)
+	list, err := workerSkills(dir)
 	if err != nil {
 		return "", err
 	}
@@ -99,7 +99,11 @@ func (c *Service) Mine(o MineOptions) (string, error) {
 			fresh = append(fresh, f)
 		}
 	}
-	groups := groupBySkill(fresh, skills)
+	groups := groupBySkill(fresh, list)
+	rels := map[string]string{}
+	for _, s := range list {
+		rels[s.Name] = filepath.ToSlash(s.Rel)
+	}
 	var b strings.Builder
 	if len(groups) == 0 {
 		b.WriteString("mine: no failures to mine.\n")
@@ -123,7 +127,7 @@ func (c *Service) Mine(o MineOptions) (string, error) {
 			continue
 		}
 		title := fmt.Sprintf("%s%s: %d lanes", mineTitle, name, len(lanes))
-		task := mineBrief(name, lanes)
+		task := mineBrief(name, rels[name], lanes)
 		if o.Dry {
 			fmt.Fprintf(&b, "%s\n\n%s\n\n", title, task)
 			continue
@@ -180,19 +184,15 @@ func (c *Service) mineSubmit(o MineOptions, title, task, skill string, items []s
 	return id, nil
 }
 
-// listSkills lists the worker skills in the skills repo at dir.
-func listSkills(dir string) ([]string, error) {
-	es, err := os.ReadDir(filepath.Join(dir, workerSkills))
+// workerSkills lists the skills of the dev role in the skills repo
+// checkout at dir: the role in its registry.json, or for an older pack with
+// no roles, the skills in its worker plugin.
+func workerSkills(dir string) ([]skills.Skill, error) {
+	list, err := skills.RoleSkills(dir, skills.RoleDev)
 	if err != nil {
-		return nil, fmt.Errorf("%s is not a skills repo checkout (no %s): %w", dir, workerSkills, err)
+		return nil, fmt.Errorf("%s is not a skills repo checkout: %w", dir, err)
 	}
-	var out []string
-	for _, e := range es {
-		if e.IsDir() {
-			out = append(out, e.Name())
-		}
-	}
-	return out, nil
+	return list, nil
 }
 
 // mineItems names each piece of evidence on f the same way every run: the
@@ -253,12 +253,14 @@ func keepItems(f store.LaneFailure, ok func(item string) bool) store.LaneFailure
 }
 
 // groupBySkill files each failure under every skill its evidence names, and
-// under unattributed when it names none.
-func groupBySkill(fs []store.LaneFailure, skills []string) map[string][]store.LaneFailure {
+// under unattributed when it names none. Evidence names a skill as
+// factory:<skill> (factory-worker:<skill> for older lanes), skills/<skill>,
+// or by its bare name in backticks or followed by "skill".
+func groupBySkill(fs []store.LaneFailure, list []skills.Skill) map[string][]store.LaneFailure {
 	res := map[string]*regexp.Regexp{}
-	for _, s := range skills {
-		q := regexp.QuoteMeta(s)
-		res[s] = regexp.MustCompile(`(?i)factory-worker:` + q + `\b|\b` + q + ` skill|` + "`" + q + "`" + `|skills/` + q + `\b`)
+	for _, s := range list {
+		q := regexp.QuoteMeta(s.Name)
+		res[s.Name] = regexp.MustCompile(`(?i)\bfactory(?:-worker)?:` + q + `\b|\b` + q + ` skill|` + "`" + q + "`" + `|skills/` + q + `\b`)
 	}
 	out := map[string][]store.LaneFailure{}
 	for _, f := range fs {
@@ -270,9 +272,9 @@ func groupBySkill(fs []store.LaneFailure, skills []string) map[string][]store.La
 			text.WriteString(r.What + "\n" + r.Why + "\n" + r.Cost + "\n")
 		}
 		named := false
-		for _, s := range skills {
-			if res[s].MatchString(text.String()) {
-				out[s] = append(out[s], f)
+		for _, s := range list {
+			if res[s.Name].MatchString(text.String()) {
+				out[s.Name] = append(out[s.Name], f)
 				named = true
 			}
 		}
@@ -283,13 +285,15 @@ func groupBySkill(fs []store.LaneFailure, skills []string) map[string][]store.La
 	return out
 }
 
-// mineBrief is the task for one skill's fix lane. The evidence is quoted.
-func mineBrief(skill string, fs []store.LaneFailure) string {
+// mineBrief is the task for one skill's fix lane, with rel the skill's dir
+// in the skills repo. The evidence is quoted.
+func mineBrief(skill, rel string, fs []store.LaneFailure) string {
 	var b strings.Builder
 	if skill == unattributed {
-		fmt.Fprintf(&b, "These worker lanes went wrong and the evidence doesn't name a skill. Work out which skill under %s led them there.\n\n", workerSkills)
+		b.WriteString("These worker lanes went wrong and the evidence doesn't name a skill. " +
+			"Work out which skill of the dev role in registry.json led them there.\n\n")
 	} else {
-		fmt.Fprintf(&b, "These worker lanes went wrong in a way that points at the %s skill (%s/%s).\n\n", skill, workerSkills, skill)
+		fmt.Fprintf(&b, "These worker lanes went wrong in a way that points at the %s skill (%s).\n\n", skill, rel)
 	}
 	b.WriteString("Propose the smallest change to the skill that would have stopped this, and add an eval task under evals/tasks " +
 		"that reproduces it (see evals/README.md). The task should fail with the skill as it is and pass with your change. " +

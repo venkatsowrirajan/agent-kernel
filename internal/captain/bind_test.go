@@ -240,10 +240,10 @@ func TestBoundSessionSubmits(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	skills := filepath.Join(elsewhere, "skills")
-	if err := os.MkdirAll(filepath.Join(skills, workerSkills, "implement"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(skills, legacyWorkerSkills, "implement"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(skills, workerSkills, "implement", "SKILL.md"), []byte("implement\n"), 0o644)
+	os.WriteFile(filepath.Join(skills, legacyWorkerSkills, "implement", "SKILL.md"), []byte("implement\n"), 0o644)
 	git(t, skills, "init", "-q", "-b", "main")
 	git(t, skills, "add", ".")
 	git(t, skills, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init")
