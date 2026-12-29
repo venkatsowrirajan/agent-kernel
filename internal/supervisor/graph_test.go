@@ -7,6 +7,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
@@ -58,5 +59,35 @@ func TestGraphStart(t *testing.T) {
 				t.Fatalf("logged %q %d times, want once:\n%s", c.want, n, got)
 			}
 		})
+	}
+}
+
+// ReviewLoopCap is the limit on review's changes move for a lane state,
+// else graph.limit: the undelivered move caps rounds before the PR, and the
+// delivered one caps findings rounds on it.
+func TestReviewLoopCap(t *testing.T) {
+	registry := strings.NewReplacer(
+		`"when": "undelivered", "default": true, "loop": true}`, `"when": "undelivered", "default": true, "loop": true, "limit": 2}`,
+		`"when": "delivered", "default": true, "loop": true}`, `"when": "delivered", "default": true, "loop": true, "limit": 7}`,
+	).Replace(skillstest.Registry)
+	dir := t.TempDir()
+	skillstest.WritePack(t, dir, registry)
+	g, ok, err := skills.ReadGraph(dir)
+	if err != nil || !ok {
+		t.Fatalf("ReadGraph = %v, %v", ok, err)
+	}
+	if n := ReviewLoopCap(g, skills.Undelivered); n != 2 {
+		t.Errorf("undelivered cap %d, want 2", n)
+	}
+	if n := ReviewLoopCap(g, skills.Delivered); n != 7 {
+		t.Errorf("delivered cap %d, want 7", n)
+	}
+	if n := ReviewLoopCap(g, ReviewState(&store.Lane{PRURL: "https://example.invalid/pull/1"})); n != 7 {
+		t.Errorf("a lane with a PR has cap %d, want 7", n)
+	}
+	dir = t.TempDir()
+	skillstest.WritePack(t, dir, skillstest.Registry)
+	if g, _, _ = skills.ReadGraph(dir); ReviewLoopCap(g, skills.Delivered) != 4 {
+		t.Errorf("with no move limit, cap %d, want graph.limit 4", ReviewLoopCap(g, skills.Delivered))
 	}
 }

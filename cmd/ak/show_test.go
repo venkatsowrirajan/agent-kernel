@@ -136,3 +136,29 @@ func TestSkillsNextCommand(t *testing.T) {
 		t.Fatalf("show: %d %s %s", code, out, stderr)
 	}
 }
+
+// ak show reports the cap of the pack's review changes move for the lane's
+// state when the move sets its own limit.
+func TestShowMoveCap(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"AK_HOME=" + home, "AK_TOKEN=", "AK_REVIEW_ROUNDS="}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	url, sha := skillstest.GraphRepo(t, strings.Replace(skillstest.Registry, `"when": "undelivered", "default": true, "loop": true}`,
+		`"when": "undelivered", "default": true, "loop": true, "limit": 2}`, 1))
+	if _, err := skills.PinTag(s.DB, home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	l := &store.Lane{ID: "l1", Pack: lane.KindDev, State: "running", Skills: "graph@" + sha,
+		ReviewCycle: store.ReviewCycle{History: []store.ReviewRound{{Lane: "r1", Verdict: "changes"}}}}
+	if err := store.InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if out, stderr, code := ak(t, env, "", "show", "l1"); code != 0 ||
+		!strings.Contains(out, "\nnext      implement (default) [review round 1 of 2], plan [needs user]\n") {
+		t.Fatalf("show: %d %s %s", code, out, stderr)
+	}
+}

@@ -202,7 +202,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	fmt.Fprintf(&b, "review harness: %s, model: %s, reasoning effort: %s\n", firstOf(rc.ReviewHarness, "worker harness"),
 		firstOf(rc.ReviewModel, "harness default"), firstOf(rc.ReviewReasoningEffort, "harness default"))
 	if len(rc.ReviewModels) > 0 || rc.ReviewRounds > 0 {
-		fmt.Fprintf(&b, "review rotation: %+v; review rounds: %d (0 uses default 4)\n", rc.ReviewModels, rc.ReviewRounds)
+		fmt.Fprintf(&b, "review rotation: %+v; review rounds: %d (0 uses AK_REVIEW_ROUNDS, then the skills pack, else 4)\n", rc.ReviewModels, rc.ReviewRounds)
 	}
 	switch {
 	case rc.NoChecks:

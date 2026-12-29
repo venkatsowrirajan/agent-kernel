@@ -77,7 +77,7 @@ Every push, follow rounds included, waits on checks and review for that exact he
 
 With rotation or a cap set (lane, then repo, then environment), the kernel picks the next reviewer. A failed review gets one retry on the same model, and a verdict with unknown fields or that contradicts itself fails closed. Only blocking findings go back to the worker. The head ships once the latest reviews from the last two distinct models (or the only model) are both non-blocking on the same SHA.
 
-An unclean head at `review_rounds` (4 by default) parks through `review_limit` with a kernel question: `ship anyway`, `give it N more rounds` or `fail`. The same move covers a head over the [diff size limit](checks-and-review.md#diff-size-limit) and a head with [no checks to run](checks-and-review.md#which-checks-run), each with its own question. Without rotation or a cap, the old single-reviewer path stays.
+An unclean head at `review_rounds` (the skills pack's cap, else 4) parks through `review_limit` with a kernel question: `ship anyway`, `give it N more rounds` or `fail`. The same move covers a head over the [diff size limit](checks-and-review.md#diff-size-limit) and a head with [no checks to run](checks-and-review.md#which-checks-run), each with its own question. Without rotation or a cap, the old single-reviewer path stays.
 
 ## The worker protocol
 
