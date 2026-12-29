@@ -1,6 +1,7 @@
 package captain
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -104,6 +105,9 @@ func (s *Setup) containCheck() Check {
 		c.Detail = "unavailable, so lanes run with no process cap: " + err.Error() +
 			". A runaway fork in a lane can load the whole host, and a run's leftovers that cleared their environment outlive it"
 		c.Fix = "allow unprivileged user namespaces for this user (on Ubuntu, sysctl kernel.apparmor_restrict_unprivileged_userns=0), then restart the supervisor"
+		if errors.Is(err, contain.ErrNeedsLinux) {
+			c.Fix = "none here: lanes still run, and when a run ends the kernel ends only its harness's process group"
+		}
 		return c
 	}
 	c.Detail = fmt.Sprintf("each lane run and check runs in a user namespace of its own, killed whole at %d processes and threads (AK_PROC_CAP) "+

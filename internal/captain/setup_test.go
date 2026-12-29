@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
@@ -240,6 +241,15 @@ func TestSetupContainment(t *testing.T) {
 	if c.Status != Warn || c.Scope != ScopeAll || !strings.Contains(c.Detail, "user namespaces are off") ||
 		!strings.Contains(c.Detail, "no process cap") || c.Fix == "" || !c.Optional || !Healthy(cs) {
 		t.Fatalf("unavailable: %+v", c)
+	}
+	// Off Linux there's no namespace to allow, so the fix says lanes run
+	// without a cap rather than naming a sysctl.
+	s.Contain = func() error { return contain.ErrNeedsLinux }
+	cs = s.Run(false)
+	c = status(cs, "containment")
+	if c.Status != Warn || !c.Optional || !Healthy(cs) || !strings.Contains(c.Detail, contain.ErrNeedsLinux.Error()) ||
+		strings.Contains(c.Fix, "sysctl") || !strings.Contains(c.Fix, "process group") {
+		t.Fatalf("needs Linux: %+v", c)
 	}
 	s.ProcCap = 0
 	if c := status(s.Run(false), "containment"); c.Status != Warn || c.Scope != ScopeInfo || !strings.Contains(c.Detail, "AK_PROC_CAP=0") {

@@ -145,7 +145,7 @@ func Contain(s adapter.LaunchSpec) []string {
 		"-reason", filepath.Join(s.RunDir, contain.ReasonFile), "--"}
 }
 
-// EnvPipe is the FIFO in a run dir that a launch script sources its login
+// EnvPipe is the FIFO in a run dir that a launch script reads its login
 // variables from.
 const EnvPipe = "env.pipe"
 
@@ -182,6 +182,13 @@ func Start(b session.Backend, name, dir, runDir string, wrap []string, launchScr
 // supervisor's or a shell's.
 func UnsetScript(patterns []string) string {
 	return fmt.Sprintf(`for v in $(compgen -e); do case $v in %s) unset "$v" ;; esac; done`, strings.Join(patterns, "|"))
+}
+
+// EnvLine is the launch-script line that runs the export script waiting in
+// runDir's EnvPipe, and exits if it can't read it. It reads the pipe with
+// cat, since the bash 3.2 that macOS ships sources a FIFO as empty.
+func EnvLine(runDir string) string {
+	return "ak_env=$(cat " + Shq(filepath.Join(runDir, EnvPipe)) + `) || exit 1; eval "$ak_env"; unset ak_env`
 }
 
 // ExportScript is the shell text a launch script sources from the env pipe.

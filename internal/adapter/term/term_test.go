@@ -18,12 +18,13 @@ import (
 )
 
 func TestSendEnv(t *testing.T) {
-	pipe := filepath.Join(t.TempDir(), EnvPipe)
+	run := t.TempDir()
+	pipe := filepath.Join(run, EnvPipe)
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "out")
-	cmd := exec.Command("bash", "-c", `sleep 0.2; . "$1" || exit 1; printf %s "$ANTHROPIC_API_KEY" > "$2"`, "x", pipe, out)
+	cmd := exec.Command("bash", "-c", "sleep 0.2\n"+EnvLine(run)+"\n"+`printf %s "$ANTHROPIC_API_KEY" > "$1"`, "x", out)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

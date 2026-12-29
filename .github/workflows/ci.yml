@@ -23,11 +23,34 @@ jobs:
           out=$(gofmt -l .)
           if [ -n "$out" ]; then echo "gofmt needed on:"; echo "$out"; exit 1; fi
       - run: CGO_ENABLED=0 go vet ./...
+      # The macos job covers darwin/arm64. This keeps darwin/amd64 building.
+      - run: CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go vet ./...
       # testskips fails the run on a skip not in .github/expected-skips, so a
       # test that stops running (git-lfs missing, an old git) gets noticed.
       - name: go test
         shell: bash
         run: CGO_ENABLED=0 go test -json ./... | go run ./scripts/testskips -allow .github/expected-skips
+
+  # macOS has no procfs and no user namespaces, so process containment is
+  # off there. The packages left out below have tests that assume /proc or
+  # containment, or a google-chrome on PATH. They run only on Linux until
+  # they are fixed or skipped on macOS.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: brew install tmux git-lfs jq
+      - run: CGO_ENABLED=0 go build ./...
+      - run: CGO_ENABLED=0 go vet ./...
+      - name: go test
+        shell: bash
+        run: |
+          set -o pipefail
+          pkgs=$(go list ./... | grep -vE '/(cmd/ak|internal/(captain|supervisor|devlane|dash|adapter/(agy|claude|copilot)))$')
+          CGO_ENABLED=0 go test -json $pkgs | go run ./scripts/testskips -allow .github/expected-skips-darwin
 
   # The race job takes about 25 minutes, so it runs on pushes to main, not on
   # PRs. Race repeat and Soak run -race nightly too. Under -race on a hosted
