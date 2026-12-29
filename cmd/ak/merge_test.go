@@ -71,7 +71,7 @@ func TestRepoMerge(t *testing.T) {
 	}
 	run("the kernel reads it as off", "merge", "list", "-repo", "ak")
 
-	// Anyone may pause; only the user resumes.
+	// Anyone may pause. A worker run can't resume.
 	if _, stderr, code := ak(t, worker, "", "merge", "pause"); code != 0 {
 		t.Fatalf("worker pause: %d %s", code, stderr)
 	}

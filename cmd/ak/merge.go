@@ -144,7 +144,8 @@ func mergeCmd(args []string) error {
 		return fmt.Errorf("bad ak merge command: %s", strings.Join(append([]string{sub}, args...), " "))
 	}
 	if sub == "resume" {
-		// A pause is safe from anyone; ending one is the user's call.
+		// A pause is safe from anyone. Ending one is for the user or their captain
+		// session, never a worker run.
 		if err := refuseWorker("ak merge resume"); err != nil {
 			return err
 		}
