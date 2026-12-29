@@ -93,8 +93,8 @@ func imports(p, body string) []string {
 // listMarker is what starts a list item, heading or quote line.
 var listMarker = regexp.MustCompile(`^(?:[-*+>]|#+|[0-9]+[.)])\s+`)
 
-// sentenceEnd is what may follow a match: a sentence's end, or the block's.
-const sentenceEnd = ".!?"
+// sentencePunct is what may follow a match: a sentence's end, or the block's.
+const sentencePunct = ".!?"
 
 // saysWhole reports whether a paragraph or list item of body holds norm,
 // the Normalize form of a note, as whole sentences: it starts the block or
@@ -110,8 +110,8 @@ func saysWhole(body, norm string) bool {
 			start, end := i+j, i+j+len(norm)
 			before := strings.TrimRight(b[:start], " ")
 			after := b[end:]
-			if (before == "" || strings.ContainsRune(sentenceEnd, rune(before[len(before)-1]))) &&
-				(after == "" || strings.ContainsRune(sentenceEnd, rune(after[0])) && (len(after) == 1 || after[1] == ' ')) {
+			if (before == "" || strings.ContainsRune(sentencePunct, rune(before[len(before)-1]))) &&
+				(after == "" || strings.ContainsRune(sentencePunct, rune(after[0])) && (len(after) == 1 || after[1] == ' ')) {
 				return true
 			}
 			i = start + 1
