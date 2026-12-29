@@ -5,60 +5,103 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
-// A dev lane's run after review asks for changes starts with Starts' skill,
-// and a pack graph whose default move there differs is logged once per
-// pack, as is a graph version the kernel ignores.
-func TestGraphStart(t *testing.T) {
+// A pack whose skills have other names than the built-in map starts every
+// run with the skill its graph names: a dev run by its trigger, a review by
+// the dev skill's default move, a dev run after review asked for changes by
+// the review's changes move, a follow round by its kind's trigger (the
+// review kind's when two disagree, logged once) and a PR review by its
+// trigger.
+func TestGraphStartSkills(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ registry, want string }{
-		"graph agrees": {skillstest.Registry, ""},
-		"graph differs": {strings.Replace(skillstest.Registry, `{"to": "implement", "on": "changes", "when": "undelivered"`,
-			`{"to": "pr-fix", "on": "changes", "when": "undelivered"`, 1),
-			"the skill graph's default move for review changes when undelivered is pr-fix, but the kernel starts the run with implement"},
-		"unknown version": {strings.Replace(skillstest.Registry, `"version": 1`, `"version": 2`, 1),
-			"ignoring skill graph version 2: this kernel reads version 1"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t, hooked, nil)
-			e.ad.Capability.LoadSkills = true
-			var logs syncBuffer
-			e.sv.cfg.Log = log.New(&logs, "", 0)
-			url, _ := skillstest.GraphRepo(t, c.registry)
-			if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "graph"); err != nil {
-				t.Fatal(err)
-			}
-			id := e.submitReviewed("task")
-			e.tick()
-			r := e.launches(1)
-			for i, file := range []string{"a.txt", "b.txt"} {
-				_, rr := e.finish(id, r, file)
-				e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges, Note: "fix " + file})
-				e.tick()
-				e.tick()
-				r = e.launches(3 + 2*i)
-				if r.Spec.LaneID != id {
-					t.Fatalf("launch %d is lane %s's", 3+2*i, r.Spec.LaneID)
-				}
-			}
-			if l := e.lane(id); !strings.Contains(l.SkillsStart, `"dev":"implement"`) {
-				t.Fatalf("lane starts %s", l.SkillsStart)
-			}
-			got := logs.String()
-			if c.want == "" {
-				if strings.Contains(got, "skill graph") {
-					t.Fatalf("logged a note on a graph that agrees:\n%s", got)
-				}
-			} else if n := strings.Count(got, c.want); n != 1 {
-				t.Fatalf("logged %q %d times, want once:\n%s", c.want, n, got)
-			}
-		})
+	caps := skilled
+	caps.SkillTool, caps.SkillNamespaced = "Skill", true
+	var logs syncBuffer
+	e := newEnv(t, caps, func(c *Config) { c.Log = log.New(&logs, "", 0) })
+	registry := strings.NewReplacer(
+		`"pr_review_comments", "pr_ci_failure", "pr_conflict"`, `"pr_review_comments", "pr_conflict"`,
+		`{"name": "check"`, `{"name": "fix-ci", "entry": {"on": ["pr_ci_failure"]}}, {"name": "check"`,
+		`{"to": "build", "on": "changes"`, `{"to": "fix-pr", "on": "changes"`,
+		`"dev": {"skills": ["build", "fix-pr"]}`, `"dev": {"skills": ["build", "fix-pr", "fix-ci"]}`,
+	).Replace(skillstest.Renamed)
+	url, _ := skillstest.GraphRepo(t, registry)
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	names := func(r *stub.Run, skill string) {
+		t.Helper()
+		if call := `call the Skill tool with skill "factory:` + skill + `"`; !strings.Contains(r.Spec.Prompt, call) {
+			t.Fatalf("prompt lacks %q:\n%s", call, r.Spec.Prompt)
+		}
+	}
+	id := e.submitReviewed("task")
+	e.tick()
+	r := e.launches(1)
+	names(r, "build")
+	_, rr := e.finish(id, r, "a.txt")
+	names(rr, "check")
+	e.declare(rr, worker.Declaration{Kind: worker.Complete, Verdict: worker.VerdictChanges, Note: "fix a.txt"})
+	e.tick()
+	e.tick()
+	r = e.launches(3)
+	if r.Spec.LaneID != id {
+		t.Fatalf("launch 3 is lane %s's", r.Spec.LaneID)
+	}
+	names(r, "fix-pr")
+	if l := e.lane(id); l.SkillsStart != `{"dev":"build","dev.changes":"fix-pr","dev.follow":"fix-pr","dev.follow.ci":"fix-ci","dev.follow.conflict":"fix-pr"}` {
+		t.Fatalf("lane starts %s", l.SkillsStart)
+	}
+
+	retry := func(round string) *stub.Run {
+		t.Helper()
+		n := len(e.ad.Launches())
+		e.declare(e.ad.Launches()[n-1], worker.Declaration{Kind: worker.Fail, Note: "broke"})
+		e.tick()
+		l := e.lane(id)
+		l.FollowRound = round
+		if err := store.SaveLane(e.sv.S.DB, l, e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		e.send(CmdRetry, id, Command{})
+		return e.launches(n + 1)
+	}
+	names(retry("ci"), "fix-ci")
+	names(retry("review,ci"), "fix-pr")
+	names(retry("review,ci"), "fix-pr")
+	const note = "a follow round of kinds review,ci starts with fix-pr, the review kind's skill, though the ci kind's trigger names fix-ci"
+	if n := strings.Count(logs.String(), note); n != 1 {
+		t.Fatalf("logged the disagreement %d times, want once:\n%s", n, logs.String())
+	}
+
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/pull/7/head")
+	if _, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "Review it", Repo: e.repo, Kind: lane.KindReport, PR: 7}); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	names(e.launches(len(e.ad.Launches())), "pr-review")
+}
+
+// A pack with a graph version the kernel doesn't read records the built-in
+// start map.
+func TestGraphStartUnknownVersion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, skilled, nil)
+	url, _ := skillstest.GraphRepo(t, strings.Replace(skillstest.Registry, `"version": 1`, `"version": 2`, 1))
+	if _, err := skills.PinTag(e.sv.S.DB, e.cfg.Home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	id := e.submit("task")
+	e.tick()
+	e.launches(1)
+	if l := e.lane(id); l.SkillsStart != `{"dev":"implement","dev.follow":"pr-fix"}` {
+		t.Fatalf("lane starts %s", l.SkillsStart)
 	}
 }
 

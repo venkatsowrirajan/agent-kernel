@@ -78,11 +78,11 @@ func ReviewState(l *store.Lane) skills.LaneState {
 }
 
 // ReviewLoopCap is g's cap on review rounds in lane state st: the limit of
-// review's changes move for st, else graph.limit, else 0. Findings rounds on
+// the review skill's changes move for st, else graph.limit, else 0. Findings rounds on
 // a PR count against the delivered move's cap. follow_rounds still caps CI,
 // conflict and human-comment rounds.
 func ReviewLoopCap(g skills.Graph, st skills.LaneState) int {
-	limit, _, _ := g.LoopCap("review", worker.VerdictChanges, st)
+	limit, _, _ := g.LoopCap(g.ReviewSkill(), worker.VerdictChanges, st)
 	return limit
 }
 
@@ -96,35 +96,5 @@ func (sv *Supervisor) logGraphOnce(version, format string, args ...any) {
 	sv.graphMu.Unlock()
 	if !seen {
 		sv.logf("%s", msg)
-	}
-}
-
-// checkGraphStart compares the skill a dev lane's run after a review starts
-// with, from Starts, with the move pack version's graph takes when review
-// asks for changes: implement before delivery, pr-fix in a follow round. A
-// mismatch is logged once per pack and lane state. The kernel's Starts
-// still picks the skill.
-func (sv *Supervisor) checkGraphStart(version string, l *store.Lane, start string) {
-	var st skills.LaneState
-	switch skills.StartContext(l) {
-	case skills.StartFollow:
-		st = skills.Delivered
-	case skills.StartDev:
-		if len(l.ReviewCycle.History) == 0 {
-			return
-		}
-		st = skills.Undelivered
-	default:
-		return
-	}
-	g, ok := sv.packGraph(version)
-	if !ok {
-		return
-	}
-	for _, m := range g.Next("review", worker.VerdictChanges, st) {
-		if m.Default && m.To != start {
-			sv.logGraphOnce(version, "the skill graph's default move for review changes when %s is %s, but the kernel starts the run with %s",
-				st, m.To, start)
-		}
 	}
 }

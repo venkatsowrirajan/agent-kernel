@@ -2,7 +2,9 @@ package skills
 
 import (
 	_ "embed"
+	"fmt"
 	"maps"
+	"slices"
 )
 
 // ContractVersion is the version of the skills pack contract this kernel
@@ -28,8 +30,8 @@ var GraphSchema []byte
 // stand for it: a skill whose entry.on names one starts runs in that
 // context. dev.follow has one trigger per follow round kind. review has none:
 // a review starts with the default done move of the lane's dev start skill.
-// The kernel picks start skills from Starts today. This is the published
-// map a pack writes its triggers for.
+// PackStarts reads a pack's start skills by these triggers, and Starts is
+// the map for a pack with no graph.
 var StartTriggers = map[string][]string{
 	StartDev:      {"clear_change"},
 	StartFollow:   {"pr_review_comments", "pr_ci_failure", "pr_conflict"},
@@ -42,3 +44,34 @@ const RegistrySchema = 1
 
 // LegacyPlugins maps each role to its plugin in a pack with no roles.
 func LegacyPlugins() map[string]string { return maps.Clone(legacyPlugins) }
+
+// ReadContract is the contract version the pack cloned at dir is written
+// for: its registry's contract, or 1 when it names none or has no
+// registry. A version this kernel doesn't support is an error that names
+// both.
+func ReadContract(dir string) (int, error) {
+	reg, _, err := readRegistry(dir)
+	if err != nil {
+		return 0, err
+	}
+	v := 1
+	if reg.Contract != nil {
+		v = *reg.Contract
+	}
+	if !slices.Contains(ContractSupports, v) {
+		return v, fmt.Errorf("registry.json is written for contract %d, and this kernel supports contract %s",
+			v, joinInts(ContractSupports))
+	}
+	return v, nil
+}
+
+func joinInts(ns []int) string {
+	s := ""
+	for i, n := range ns {
+		if i > 0 {
+			s += " and "
+		}
+		s += fmt.Sprint(n)
+	}
+	return s
+}

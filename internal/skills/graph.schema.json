@@ -5,15 +5,19 @@
   "type": ["object", "null"],
   "propertyNames": {
     "anyOf": [
-      {"enum": ["graph", "skills", "roles"]},
+      {"enum": ["contract", "graph", "skills", "roles"]},
       {
         "not": {
-          "pattern": "^(?:[Gg][Rr][Aa][Pp][Hh]|[Ss\u017f][Kk\u212a][Ii][Ll][Ll][Ss\u017f]|[Rr][Oo][Ll][Ee][Ss\u017f])$"
+          "pattern": "^(?:[Cc][Oo][Nn][Tt][Rr][Aa][Cc][Tt]|[Gg][Rr][Aa][Pp][Hh]|[Ss\u017f][Kk\u212a][Ii][Ll][Ll][Ss\u017f]|[Rr][Oo][Ll][Ee][Ss\u017f])$"
         }
       }
     ]
   },
   "properties": {
+    "contract": {
+      "description": "The contract version the pack is written for. Absent or null is 1. The kernel refuses a pin of any version it doesn't support.",
+      "enum": [1, null]
+    },
     "graph": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/graphV1"}, {"$ref": "#/$defs/graphLater"}]},
     "skills": {"type": ["array", "null"], "items": {"$ref": "#/$defs/skill"}},
     "roles": {"type": ["object", "null"], "additionalProperties": {"$ref": "#/$defs/role"}}
@@ -27,6 +31,7 @@
       "skills": {
         "items": {
           "properties": {
+            "entry": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/entry"}]},
             "next": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/$defs/move"}}]}
           }
         }
@@ -66,11 +71,17 @@
       "type": ["object", "null"],
       "propertyNames": {
         "anyOf": [
-          {"enum": ["name", "plugin", "next"]},
-          {"not": {"pattern": "^(?:[Nn][Aa][Mm][Ee]|[Pp][Ll][Uu][Gg][Ii][Nn]|[Nn][Ee][Xx][Tt])$"}}
+          {"enum": ["name", "plugin", "entry", "next"]},
+          {"not": {"pattern": "^(?:[Nn][Aa][Mm][Ee]|[Pp][Ll][Uu][Gg][Ii][Nn]|[Ee][Nn][Tt][Rr][Yy]|[Nn][Ee][Xx][Tt])$"}}
         ]
       },
       "properties": {"name": {"type": ["string", "null"]}, "plugin": {"type": ["string", "null"]}}
+    },
+    "entry": {
+      "description": "The triggers that start a skill. Each trigger in the contract's start table must start exactly one skill.",
+      "type": "object",
+      "propertyNames": {"anyOf": [{"enum": ["on"]}, {"not": {"pattern": "^(?:[Oo][Nn])$"}}]},
+      "properties": {"on": {"type": ["array", "null"], "items": {"type": ["string", "null"]}}}
     },
     "role": {
       "type": ["object", "null"],

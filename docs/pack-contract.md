@@ -13,7 +13,7 @@ The JSON is built from the code that enforces each part: the tool lists come fro
 
 ## Versioning
 
-The contract has one version, the integer `contract`, and it is 1 today. Within a version the kernel only adds: a new tool, a new field, a new file in the run dir. Renaming or removing anything bumps the version. A kernel supports its own version and the one before it (`supports` in the JSON), so a pack has one kernel release to catch up.
+The contract has one version, the integer `contract`, and it is 1 today. A pack names the version it's written for in `registry.json` `contract`, and no `contract` reads as 1. `ak skills pin` refuses a version the kernel doesn't support and names both. Within a version the kernel only adds: a new tool, a new field, a new file in the run dir. Renaming or removing anything bumps the version. A kernel supports its own version and the one before it (`supports` in the JSON), so a pack has one kernel release to catch up.
 
 The skill graph keeps its own `graph.version` inside contract 1, and the verdict block keeps its own `schema`. Those version the data formats. `contract` versions the whole agreement.
 
@@ -44,18 +44,18 @@ Judge lanes load no pack.
 
 Each run has a start context, and its prompt names the skill to start with. The graph's `entry.on` triggers are how a pack says which skill starts which context:
 
-| Context | Run | Triggers | Skill today |
+| Context | Run | Triggers | Skill with no graph |
 |---|---|---|---|
 | `dev` | a dev lane outside a follow round | `clear_change` | `implement` |
 | `dev.follow` | a dev lane's follow or steer round, or a retry of one | `pr_review_comments`, `pr_ci_failure`, `pr_conflict` (one per round kind) | `pr-fix` |
 | `review` | the kernel's review of a lane's change | none: the default `done` move of the lane's `dev` start skill | `review` |
 | `report.pr` | a report lane on a PR | `pr_review` | `review-pr` |
 
-Today the kernel still picks the skill from its own map (the last column) and logs when the graph disagrees. A pack should write its triggers to match this table now. Reading them instead of the map is planned as an addition within contract 1.
+A skill's `entry` is `{"on": ["clear_change"]}`, the triggers that start it. Each trigger in the table must start exactly one skill, or `ak skills pin` refuses the tag. A follow round takes its kind's trigger: `pr_review_comments` for review comments and steer rounds, `pr_ci_failure` for failed checks, `pr_conflict` for a conflict with the base. A round of several kinds takes the review comments' skill. A dev run after its review asked for changes takes the review skill's default `changes` move before delivery. A pack with no graph, or a graph version the kernel doesn't read, gets the last column. Each lane keeps the map it recorded at its first launch.
 
 ## Skill graph, version 1
 
-`registry.json` can carry a skill graph: a top-level `graph` with its `version`, a loop cap `limit` and `on_limit`, and on each skill a `next` list of moves. The JSON Schema is in `graph.schema` of the JSON. Checked with the two JSON rules in [Review verdict](#review-verdict) (unique keys, integer literals), it accepts every registry the kernel reads and refuses every one that makes `ak skills pin` refuse a tag. The rules are stricter than the kernel only on keys it doesn't read, such as a repeated `job` key.
+`registry.json` can carry a skill graph: a top-level `graph` with its `version`, a loop cap `limit` and `on_limit`, and on each skill a `next` list of moves. The JSON Schema is in `graph.schema` of the JSON. Checked with the two JSON rules in [Review verdict](#review-verdict) (unique keys, integer literals), it accepts every registry the kernel reads and refuses every one that makes `ak skills pin` refuse a tag, except a start trigger that names no skill or more than one, which a JSON Schema can't count. The rules are stricter than the kernel only on keys it doesn't read, such as a repeated `job` key.
 
 - A registry with no graph, a `null` graph, or a graph whose `version` isn't 1 is fine. The kernel ignores it and keeps its own behavior.
 - A move needs `to`: a skill, `end` or `user`. `on` is the outcome that takes it, `done` when absent. `when` is `delivered` or `undelivered`. `guard` is `user`, and a guarded move can't be a `default`. `loop` marks a move that counts against a cap, its own `limit` or else the graph's.

@@ -64,14 +64,15 @@ func TestRecordAndStart(t *testing.T) {
 			c.warn != "" && (len(warnings) != 1 || !strings.Contains(warnings[0], c.warn)) {
 			t.Errorf("%s: record %s, warnings %q, want %s and %q", c.name, rec, warnings, c.record, c.warn)
 		}
-		if got, err := Start(rec, StartContext(&c.l)); err != nil || got != c.want {
+		if got, note, err := Start(rec, &c.l); err != nil || note != "" || got != c.want {
 			t.Errorf("%s: %q (record %s), want %q", c.name, got, rec, c.want)
 		}
 	}
-	if got, err := Start("", StartDev); got != "" || err != nil {
+	dev := &store.Lane{Pack: lane.KindDev}
+	if got, _, err := Start("", dev); got != "" || err != nil {
 		t.Errorf("a lane with no record: %q %v", got, err)
 	}
-	if got, err := Start("{not json", StartDev); got != "" || err == nil {
+	if got, _, err := Start("{not json", dev); got != "" || err == nil {
 		t.Errorf("an unparsable record: %q %v", got, err)
 	}
 }

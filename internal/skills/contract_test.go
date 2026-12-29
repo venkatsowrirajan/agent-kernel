@@ -38,7 +38,7 @@ func TestContractGraphSchema(t *testing.T) {
 		"null default on a guarded move": {`"guard": "user"`, `"guard": "user", "default": null`},
 		"null on, when and loop":         {`"on": "approve"}`, `"on": null, "when": null, "loop": null}`},
 		"null skill":                     {`"skills": [`, `"skills": [null, `},
-		"null role skills":               {`"review": {"skills": ["review"]}`, `"review": {"skills": null}`},
+		"null role skills":               {`"review": {"skills": ["review", "review-pr"]}`, `"review": {"skills": null}`},
 		"unread keys":                    {`"graph":`, `"Graphs": 1, "job": "x", "Job": "y", "graph":`},
 	} {
 		registry := strings.Replace(skillstest.Registry, e.old, e.new, 1)

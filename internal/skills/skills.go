@@ -30,12 +30,6 @@ const DefaultRepo = "https://github.com/venkatsowrirajan/software-factory-skills
 // MetaKey holds the current pin in meta, as JSON.
 const MetaKey = "skills_pin"
 
-// Plugin is the legacy plugin that dev lanes load from a pack with no roles.
-const Plugin = "factory-worker"
-
-// ReviewerPlugin is the legacy plugin that report and review lanes load.
-const ReviewerPlugin = "factory-reviewer"
-
 // Reviewer presence is recorded at pin time. Empty means an older pin did
 // not record it, so the clone must still be inspected.
 const (
@@ -357,13 +351,18 @@ func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 	return nil
 }
 
-// validate requires the dev role, checks the review role when present and
-// checks the shape of a graph whose version the kernel knows.
+// validate requires a contract version the kernel supports and the dev
+// role, checks the review role when present, and checks the shape of a
+// graph whose version the kernel knows and that it names one start skill
+// for each trigger.
 func validate(dir, tag string) error {
+	if _, err := ReadContract(dir); err != nil {
+		return fmt.Errorf("tag %s: %w", tag, err)
+	}
 	if err := validateRole(dir, tag, RoleDev); err != nil {
 		return err
 	}
-	if _, _, err := ReadGraph(dir); err != nil {
+	if _, _, err := PackStarts(dir); err != nil {
 		return fmt.Errorf("tag %s: %w", tag, err)
 	}
 	if has, err := HasRole(dir, RoleReview); err != nil || !has {
