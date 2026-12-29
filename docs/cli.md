@@ -37,13 +37,15 @@ bin/ak repo add -path ~/src/app -delivery local   # register a repo; its dev lan
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
 bin/ak repo remove web
+bin/ak repo merge -name web -mode shadow   # set web's merge grant (you only, never a worker)
+bin/ak merge list                  # grants, pause and the kernel's merge records
 bin/ak workspace add mai -dirs ~/src -account github.com=octo   # repos under ~/src are homed in mai
 bin/ak workspace list
 bin/ak workspace set mai -max-live 4  # cap mai's live lanes under AK_MAX_LIVE
 bin/ak workspace adopt mai          # home repos under mai's dirs there, with their open lanes
 ```
 
-Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo` and `repo` write to the database directly and need no supervisor.
+Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `repo` and `merge` write to the database directly and need no supervisor.
 
 A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@mai, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 
@@ -74,6 +76,12 @@ With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued r
 ## repo
 
 `ak repo add` registers your checkout with `-path` or has the kernel clone one with `-origin`. `-harness`, `-model` and `-effort` set the repo's worker defaults, and an empty value clears one. `-account` names a gh login to push and open PRs as, for a repo gh's active account can't reach (`none` clears it). `-workspace NAME` homes the repo in a workspace. `ak repo remove` deletes a kernel clone but never your checkout, and is refused while one of the repo's lanes is still open. See [repos](repos.md) and [workspaces](workspaces.md).
+
+## merge
+
+The kernel doesn't merge PRs yet. These commands set and read the approval the gated merge (issue 205) will act on. `ak repo merge -name NAME -mode off|shadow|on` sets a repo's merge grant, and with no `-mode` prints its history. `shadow` will record what the kernel would merge without merging it. Only you set a grant: the captain has no tool for it, and the command refuses in a worker run (`AK_TOKEN` set). Grants are append-only, and each one is written with a `merge_grant` audit row. A grant with no matching audit row reads as off.
+
+`ak merge list [-repo NAME]` shows each repo's grant, whether merges are paused, and the kernel's merge records, newest first. `ak merge show ID` prints one record. `ak merge pause` holds every repo's merges until `ak merge resume`. Anyone can pause, but a worker run can't resume.
 
 ## todo
 
