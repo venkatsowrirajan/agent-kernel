@@ -75,6 +75,7 @@ When `list_memory` shows something to fix, add it to the next memory digest with
 
 - Notes that overlap or say the same thing: `revise_memory` with all their ids and one merged text. The merged note keeps the strongest tier among them.
 - A note tagged "check it still holds": a digest item, then `confirm_memory` or `forget_memory`.
+- A note whose move into a repo file or skill has merged: a digest item, then `revise_memory` to a one-line pointer, or `forget_memory` if the file is one of the repo's auto-loaded docs (CLAUDE.md on the default branch and its `@` imports). Notes moved to one place can share one pointer. The agent-kernel-stow skill finds these at each digest.
 - A scope near or over its budget (by default 6000 bytes of user notes, 4000 per workspace, 12000 per repo, and 2000 for a workspace's unreviewed notes and 4000 for a repo's, and `list_memory` shows each one's "N of M bytes"): propose merges with `revise_memory`, or drops with `forget_memory`, and make them only once the user approves. The kernel never archives a note the user wrote or confirmed for the budget. Over it, the note stays, your call's result says by how much and lists the ids, and a `memory_budget` attention item stays open until the scope fits again. Only a workspace's or repo's unreviewed notes are dropped over their own budget, least recently confirmed first, and the lane's audit trail that `show_lane` prints names them.
 
 ## Following the notes yourself
