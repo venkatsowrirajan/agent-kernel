@@ -3,6 +3,7 @@ package captain
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,16 @@ func TestDashAnswerNews(t *testing.T) {
 	for _, id := range []string{dash, own} {
 		c.until("needs_attention", nil, id+"  parked/decision")
 	}
-	c.ok("wait_attention", wait, dash+"  parked/decision", own+"  parked/decision")
+	// A wait returns on the first recorded item, and under load the
+	// supervisor can record the two questions on different ticks.
+	var seen strings.Builder
+	for i := 0; !strings.Contains(seen.String(), dash+"  parked/decision") ||
+		!strings.Contains(seen.String(), own+"  parked/decision"); i++ {
+		if i == 5 {
+			t.Fatalf("the waits never showed both questions:\n%s", seen.String())
+		}
+		seen.WriteString(c.ok("wait_attention", wait))
+	}
 
 	c.ok("answer_question", map[string]any{"lane": own, "answer": "bye"}, "answered")
 	var question int64
@@ -76,7 +86,9 @@ func TestCatchUpMarksOnlyListedNews(t *testing.T) {
 	if err := store.InsertLane(s.DB, &store.Lane{ID: "l0", State: "done"}); err != nil {
 		t.Fatal(err)
 	}
-	for key, doneAt := range map[string]int64{"listed": 150, "later": 250} {
+	// "same" was handled in the brief's own second, which whole-second times
+	// can't order against the brief's read, so it stays news too.
+	for key, doneAt := range map[string]int64{"listed": 150, "same": 200, "later": 250} {
 		id, err := store.InsertDoneEvent(s.DB, 100, store.NewEvent{Source: supervisor.SourceDash,
 			Type: "captain." + supervisor.CmdRetry, LaneID: "l0", DedupKey: key, Payload: supervisor.Command{}}, "applied")
 		if err != nil {
@@ -99,7 +111,8 @@ func TestCatchUpMarksOnlyListedNews(t *testing.T) {
 			open = append(open, it.News.Event.DedupKey)
 		}
 	}
-	if strings.Join(open, ",") != "later" {
-		t.Fatalf("open news after the catch-up: %q, want only the action handled after it", open)
+	slices.Sort(open)
+	if strings.Join(open, ",") != "later,same" {
+		t.Fatalf("open news after the catch-up: %q, want the actions handled in or after the brief's second", open)
 	}
 }

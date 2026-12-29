@@ -1077,14 +1077,16 @@ func (c *Service) dashActions(since, now int64, byID map[string]*supervisor.Lane
 
 // markNewsShown marks shown the dashboard actions in workspace ws that a
 // brief from since to now listed as handled. One handled after now was
-// listed as not handled yet, or not at all, so it stays news.
+// listed as not handled yet, or not at all, so it stays news. Times are
+// whole seconds, so one handled in now's own second may have been read
+// before it finished, and it stays news too.
 func (c *Service) markNewsShown(since, now, ws int64) error {
 	items, _, err := supervisor.FeedIn(c.S, now, supervisor.DefaultBusyStale, ws)
 	if err != nil {
 		return err
 	}
 	return supervisor.MarkShown(c.S, now, slices.DeleteFunc(items, func(it supervisor.AttentionItem) bool {
-		return it.News == nil || it.News.Event.CreatedAt < since || it.News.Event.DoneAt > now
+		return it.News == nil || it.News.Event.CreatedAt < since || it.News.Event.DoneAt >= now
 	}))
 }
 
