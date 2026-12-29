@@ -48,7 +48,7 @@ After that, ask "how are my tasks going?" or "tell me when it's done". [Usage](d
 ## How a task flows
 
 1. **Submit.** Your chat turns the request into a lane, stored in SQLite.
-2. **Worker.** The kernel makes a worktree on branch `ak/<lane>` and starts a Claude Code worker, or Copilot CLI or `agy` if the lane asks. It relaunches a worker that dies and nudges one that goes idle.
+2. **Worker.** The kernel makes a worktree on branch `ak/<lane>` and starts a Claude Code worker, or Copilot CLI, `agy` or Meta Muse (`muse`) if the lane asks. It relaunches a worker that dies and nudges one that goes idle.
 3. **Checks.** When the worker says it's done, the kernel runs the repo's tests and lint itself, and can add a review by a fresh worker ([checks and review](docs/checks-and-review.md)).
 4. **Deliver.** The kernel pushes the branch and opens a PR, or leaves a pushed or local branch. A report lane ("find out why X", "review PR 12") ends with findings and no commit.
 5. **Follow the PR.** Review comments, red CI and conflicts go back to the same worker, up to 5 rounds by default. Once the PR merges, the kernel removes the worktree and branch ([following a PR](docs/internals.md#following-a-pr)).
@@ -59,7 +59,7 @@ After that, ask "how are my tasks going?" or "tell me when it's done". [Usage](d
 - **Workspaces.** Group repos by body of work, each with its own GitHub account, worker defaults, lane cap, notes, away mode and captain session ([workspaces](docs/workspaces.md)). A single repo can also have its own gh account ([repos](docs/repos.md#github-account)).
 - **Away mode.** Tell your chat you're away and questions wait for you, with a catch-up when you're back. The `merge-approved` and `decide` presets let your assistant merge clean, approved PRs or answer questions on its own judgement, logged for you to review ([attention and away mode](docs/attention.md#away-and-quiet)).
 - **Memory.** Notes you confirm reach every later worker's brief ([memory](docs/memory.md)).
-- **Many workers, more than one harness.** 20 lanes run at once by default, on Claude Code or Copilot CLI (or `agy`, experimental), with a model and reasoning effort per lane, per repo or per workspace ([configuration](docs/configuration.md)).
+- **Many workers, more than one harness.** 20 lanes run at once by default, on Claude Code or Copilot CLI (or `agy` or Meta Muse, experimental), with a model and reasoning effort per lane, per repo or per workspace ([configuration](docs/configuration.md)).
 - **Containment.** Each worker run and check runs in a user namespace of its own with a process cap, so a runaway can't fork-bomb the host ([containment](docs/internals.md#process-containment)).
 - **Skills pack.** Pin a version of [software-factory-skills](https://github.com/venkatsowrirajan/software-factory-skills) and dev and review workers load it ([skills](docs/skills.md)).
 - **Metrics.** `ak metrics` reports velocity, time in state, failures and flaky checks from `ak.db` ([the ak CLI](docs/cli.md#metrics)).
