@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -145,12 +146,9 @@ func (g GH) CanBypass(ctx context.Context, dir, prURL, base string) (bool, strin
 			if err := json.Unmarshal(v, &id); err != nil {
 				return err
 			}
-			for _, have := range ids {
-				if have == id {
-					return nil
-				}
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
 			}
-			ids = append(ids, id)
 			return nil
 		}); err != nil {
 		return fail(err)
