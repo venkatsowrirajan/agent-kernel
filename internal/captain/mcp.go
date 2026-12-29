@@ -186,6 +186,15 @@ type ReplyDashboardArg struct {
 	Text    string `json:"text" jsonschema:"your reply, which the dashboard shows under the user's message"`
 }
 
+type RegisterDocArg struct {
+	Path string `json:"path" jsonschema:"the decision doc's markdown file, in the shape the plan and report skills write; prefer an absolute path. Its Appendix line's file is copied in too"`
+	Lane string `json:"lane,omitempty" jsonschema:"the report lane that wrote the doc, if any"`
+}
+
+type DocArg struct {
+	Doc int64 `json:"doc" jsonschema:"the doc's id, from register_doc or its doc_answer attention item"`
+}
+
 type AwayActionArg struct {
 	Action   string `json:"action" jsonschema:"what the assistant did outside the kernel and its actual outcome, including relevant PR, head or other evidence. This records an action, it does not authorize or perform it"`
 	Mandate  string `json:"mandate" jsonschema:"quote the current mandate sentence that covered this action. Away mode only"`
@@ -540,6 +549,21 @@ func NewServer(c *Service, version string) *mcp.Server {
 		Description: "Reply to a message the user sent from the dashboard (a dash_message attention item), after acting on it. The page shows the reply under the message, and the item closes. One reply per message."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in ReplyDashboardArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ReplyDashboard(in.Message, in.Text))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "register_doc", Annotations: change,
+		Description: "Register a decision doc for the user to answer on the dashboard's Decisions tab. The kernel copies the file's text, and its Appendix file, into its store, so later edits don't change what the user answers. Registering the same file name again replaces the open doc with a new revision. A doc that breaks the shape still registers, shown as written with a note box, and the result names each offending line. When the user sends answers, a doc_answer attention item comes; read them with doc_answers."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in RegisterDocArg) (*mcp.CallToolResult, any, error) {
+			return text(c.RegisterDoc(in.Path, in.Lane))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "doc_answers", Annotations: change,
+		Description: "Read the user's latest answers to a decision doc: each decision's question and the picked option by its full text, whether it was the recommended one, and the user's note, quoted. Marks them read, which closes the doc's doc_answer item; a later send raises a new one."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in DocArg) (*mcp.CallToolResult, any, error) {
+			return text(c.DocAnswers(in.Doc, false))
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "close_doc", Annotations: change,
+		Description: "Close a decision doc once nothing more is asked: its card leaves the dashboard, and its answers stay readable with doc_answers."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in DocArg) (*mcp.CallToolResult, any, error) {
+			return text(c.CloseDoc(in.Doc))
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "record_away_action", Annotations: change,
 		Description: "Record an action the assistant already took under the user's away mandate without built-in mandate logging, including outside the kernel, such as a gh merge. Include the quoted mandate sentence and actual outcome. This log grants no approval and bypasses no merge or safety gate. Away mode only."},

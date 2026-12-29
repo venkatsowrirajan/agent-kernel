@@ -489,6 +489,10 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 				Next: c.next(it, false)})
 			continue
 		}
+		if d := it.Doc; d != nil {
+			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, At: d.AnsweredAt, Next: c.next(it, false)})
+			continue
+		}
 		v := it.Lane
 		if j := it.Judge; j != nil {
 			bi := c.briefLane(v)
@@ -827,6 +831,8 @@ func (c *Service) FormatBrief(b *Brief) string {
 				head = "memory"
 			case it.Kind == supervisor.AttnDashMessage:
 				head = "dashboard message"
+			case it.Kind == supervisor.AttnDocAnswer:
+				head = "decision doc"
 			case it.Lane == "":
 				head = fmt.Sprintf("event %d", it.Event)
 			}

@@ -649,3 +649,30 @@ CREATE TABLE IF NOT EXISTS merge_grants (
   at          INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS merge_grants_repo ON merge_grants(repo, id);
+
+-- Decision docs: markdown the captain asks the user through, copied in at
+-- register time so an edit to the file can't change what the user answered.
+-- sha256 covers body and appendix and guards an answer against a newer
+-- revision. Registering a name again closes its open row and adds the next
+-- revision. answers is the latest send as JSON (store.DocAnswers), and the
+-- doc_answer item is open while answered_at > read_at. AUTOINCREMENT, since
+-- that item's key names the id.
+CREATE TABLE IF NOT EXISTS docs (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id     INTEGER,
+  name             TEXT    NOT NULL,
+  path             TEXT    NOT NULL,
+  lane_id          TEXT    NOT NULL DEFAULT '',
+  body             TEXT    NOT NULL,
+  appendix         TEXT    NOT NULL DEFAULT '',
+  appendix_problem TEXT    NOT NULL DEFAULT '',  -- why the appendix wasn't copied, if it wasn't
+  sha256           TEXT    NOT NULL,
+  revision         INTEGER NOT NULL DEFAULT 1,
+  status           TEXT    NOT NULL DEFAULT 'open',  -- open | answered | closed
+  answers          TEXT    NOT NULL DEFAULT '',
+  answered_at      INTEGER NOT NULL DEFAULT 0,
+  read_at          INTEGER NOT NULL DEFAULT 0,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS docs_open ON docs(status, id);

@@ -908,6 +908,10 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		fmt.Fprintf(b, "\ndashboard message %d from the user: %q\n  next: %s\n", m.ID, m.Text, c.next(it, detail))
 		return
 	}
+	if it.Doc != nil {
+		fmt.Fprintf(b, "\n%s\n  next: %s\n", it.Note().Text, c.next(it, detail))
+		return
+	}
 	if it.Memory != nil {
 		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
@@ -944,6 +948,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if m := it.Message; m != nil {
 		return supervisor.DashMessageNext(m.ID)
+	}
+	if d := it.Doc; d != nil {
+		return supervisor.DocAnswerNext(d.ID)
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)
