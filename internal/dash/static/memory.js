@@ -148,6 +148,11 @@
     f.hidden = !text;
   }
 
+  function post(body) {
+    return fetch("/memory/act", { method: "POST", credentials: "same-origin",
+      headers: { "X-Ak-Dash": secret() || "" }, body: body });
+  }
+
   // toast says a forget went through, with Undo for 8 seconds. The toasts
   // live outside <main>, so a refetch leaves them be.
   function toast(id, hash) {
@@ -168,12 +173,7 @@
       clearTimeout(timer);
       b.disabled = true;
       p.textContent = "Restoring note #" + id + ".";
-      var body = new URLSearchParams();
-      body.set("verb", "restore");
-      body.set("note", id);
-      body.set("hash", hash);
-      fetch("/memory/act", { method: "POST", credentials: "same-origin",
-        headers: { "X-Ak-Dash": secret() || "" }, body: body }).then(function (resp) {
+      post(new URLSearchParams({ verb: "restore", note: id, hash: hash })).then(function (resp) {
         return resp.text().then(function (t) {
           var plain = (resp.headers.get("Content-Type") || "").indexOf("text/plain") === 0;
           p.textContent = resp.ok || plain && t.trim() ? t.trim() : "ak dash refused the undo (status " + resp.status + ").";
@@ -196,21 +196,18 @@
     busy[id] = true;
     say(r, "Sending.");
     apply();
-    fetch("/memory/act", { method: "POST", credentials: "same-origin",
-      headers: { "X-Ak-Dash": secret() || "" }, body: body }).then(function (resp) {
+    post(body).then(function (resp) {
       return resp.text().then(function (t) {
         var now = row(id) || r; // a refetch may have replaced the row meanwhile
         if (resp.ok) {
           if (d) delete drafts[id]; // a confirm or forget keeps an open draft
           say(now, "");
-          var lines = t.trim().split("\n"), undo = resp.headers.get("X-Ak-Undo");
-          if (verb === "forget" && undo) {
+          var reply = t.trim(), undo = verb === "forget" && resp.headers.get("X-Ak-Undo");
+          if (undo) {
             toast(id, undo);
-            lines.pop(); // the forget's own line: the toast says it
-            flash(lines.join("\n"));
-            return;
-          }
-          flash(t.trim() || "Done.");
+            reply = reply.split("\n").slice(0, -1).join("\n"); // drop the forget's own line: the toast says it
+          } else reply = reply || "Done.";
+          flash(reply);
           return;
         }
         // Only the action's own refusals are text. A 403 page is HTML.
