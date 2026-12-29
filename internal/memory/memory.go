@@ -474,10 +474,11 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		return res, err
 	}
 	if same == nil && n.Source == FromWorker && !expiredNow {
-		if gone, err := lastArchived(q, k, norm); err != nil || gone != nil && gone.ReplacedBy == 0 {
-			if err != nil {
-				return res, err
-			}
+		gone, err := lastArchived(q, k, norm)
+		if err != nil {
+			return res, err
+		}
+		if gone != nil && gone.ReplacedBy == 0 {
 			return recall(q, now, n, gone)
 		}
 	}
