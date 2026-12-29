@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -62,9 +63,10 @@ func dashCmd(args []string) error {
 // port, so the dashboard's address stays the same across restarts.
 const defaultDashAddr = "127.0.0.1:43781"
 
-// dashAddr is the address runDash tries first when no -addr is given. Tests
-// point it at a port of their own, so they never bind the real one.
-var dashAddr = defaultDashAddr
+// dashAddr is the address runDash tries first when no -addr is given:
+// $AK_DASH_ADDR if set, else defaultDashAddr. Tests set it to a port of
+// their own, so the ak they build never binds the user's.
+func dashAddr() string { return cmp.Or(os.Getenv("AK_DASH_ADDR"), defaultDashAddr) }
 
 // dashStopGrace is how long ak dash stop waits after SIGTERM before SIGKILL.
 var dashStopGrace = 5 * time.Second
@@ -142,8 +144,8 @@ func dashControl(sub string, args []string, d captain.DashStarter, launch func([
 			return err
 		}
 		fmt.Fprintf(out, "ak dash: started on %s (pid %d), in its own process; `ak dash stop` stops it\n", orUnknown(r.Addr), r.PID)
-		if *addr == "" && r.Addr != "" && r.Addr != dashAddr && !strings.HasSuffix(dashAddr, ":0") {
-			fmt.Fprintf(out, "ak dash: %s was taken, so it serves on a free port instead\n", dashAddr)
+		if def := dashAddr(); *addr == "" && r.Addr != "" && r.Addr != def && !strings.HasSuffix(def, ":0") {
+			fmt.Fprintf(out, "ak dash: %s was taken, so it serves on a free port instead\n", def)
 		}
 	} else if sub == "" && *addr != "" && *addr != r.Addr {
 		fmt.Fprintf(out, "ak dash: already serving on %s (pid %d); `ak dash restart -addr %s` moves it\n", orUnknown(r.Addr), r.PID, *addr)
@@ -165,18 +167,19 @@ func dashControl(sub string, args []string, d captain.DashStarter, launch func([
 	return nil
 }
 
-// listenDash listens on addr, or with none given on dashAddr, falling back
+// listenDash listens on addr, or with none given on dashAddr(), falling back
 // to a free port when something else holds that one (another user's dash
 // on a shared host, say). An explicit addr has no fallback.
 func listenDash(addr string, out io.Writer) (net.Listener, error) {
 	if addr != "" {
 		return dash.Listen(addr)
 	}
-	ln, err := dash.Listen(dashAddr)
+	def := dashAddr()
+	ln, err := dash.Listen(def)
 	if err == nil {
 		return ln, nil
 	}
-	fmt.Fprintf(out, "ak dash: can't serve on %s (%v), so serving on a free port instead\n", dashAddr, err)
+	fmt.Fprintf(out, "ak dash: can't serve on %s (%v), so serving on a free port instead\n", def, err)
 	return dash.Listen("127.0.0.1:0")
 }
 

@@ -114,9 +114,8 @@ func TestDashServiceFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	defer func(a string) { dashAddr = a }(dashAddr)
-	dashAddr = held.Addr().String()
-	t.Setenv("AK_TEST_DASH_ADDR", dashAddr) // the dash this starts tries it first
+	dashAddr := held.Addr().String()
+	t.Setenv("AK_DASH_ADDR", dashAddr) // the dash this starts tries it first
 	d := captain.DashStarter{Home: h.Dir, Bin: os.Args[0]}
 	t.Cleanup(func() { d.Stop(time.Second) })
 

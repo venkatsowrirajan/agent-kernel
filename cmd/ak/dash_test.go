@@ -279,7 +279,6 @@ func readPresence(t *testing.T, h string) store.Presence {
 // is used as given, with no fallback.
 func TestDashDefaultAddr(t *testing.T) {
 	t.Setenv("AK_HOME", testenv.NewHome(t).Dir)
-	defer func(a string) { dashAddr = a }(dashAddr)
 	serve := func(args ...string) (string, error) {
 		t.Helper()
 		var out syncBuf
@@ -314,14 +313,16 @@ func TestDashDefaultAddr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dashAddr = free.Addr().String()
+	dashAddr := free.Addr().String()
 	free.Close()
+	t.Setenv("AK_DASH_ADDR", dashAddr)
 	if out, err := serve(); err != nil || !strings.HasPrefix(out, dashAddr+"\n") || strings.Contains(out, "free port") {
 		t.Fatalf("default port %s: %v\n%s", dashAddr, err, out)
 	}
 
 	// The default port, held: a free port instead, and the log says why.
 	dashAddr = held.Addr().String()
+	t.Setenv("AK_DASH_ADDR", dashAddr)
 	out, err := serve()
 	if err != nil || strings.HasPrefix(out, dashAddr+"\n") ||
 		!strings.Contains(out, "can't serve on "+dashAddr) || !strings.Contains(out, "serving on a free port instead") {

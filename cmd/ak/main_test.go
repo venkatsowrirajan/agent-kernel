@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,11 +33,9 @@ func TestMain(m *testing.M) {
 		if w := os.Getenv("AK_TEST_HOOK_WAIT"); w != "" {
 			hookWait, _ = time.ParseDuration(w)
 		}
-		dashAddr = cmp.Or(os.Getenv("AK_TEST_DASH_ADDR"), "127.0.0.1:0")
 		main()
 		os.Exit(0)
 	}
-	dashAddr = "127.0.0.1:0" // never the real default port, which the user's dash may hold
 	testenv.ScrubGit()
 	keep := []string{"AK_SOAK", "AK_CHAOS_SEED", "AK_CHAOS_LANES", "AK_CHAOS_KILLS",
 		"AK_LOAD_SEED", "AK_LOAD_LANES", "AK_LOAD_MAX_LIVE"}
@@ -47,6 +44,9 @@ func TestMain(m *testing.M) {
 	}
 	testenv.ScrubAK(keep...)
 	testenv.UTC()
+	// Never the real default port, which the user's dash may hold. The ak
+	// processes the tests start inherit it, unless their env drops AK_ vars.
+	os.Setenv("AK_DASH_ADDR", "127.0.0.1:0")
 	// The supervisors these tests start would otherwise hold lanes back on
 	// a loaded test host. The gate has tests of its own.
 	for _, s := range supervisor.GateSettings {
