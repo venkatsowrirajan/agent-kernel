@@ -80,7 +80,7 @@ func ReviewTag(laneID, head string) string {
 
 // whereRE is a finding's path:line, or path:start-end, whose first line it
 // anchors to.
-var whereRE = regexp.MustCompile(`^(\S(?:.*\S)?):([1-9][0-9]*)(?:-[1-9][0-9]*)?$`)
+var whereRE = regexp.MustCompile(`^(\S(?:.*\S)?):([1-9][0-9]*)(?:-([1-9][0-9]*))?$`)
 
 // FindingLine splits a finding's where into its path and line. ok is false
 // when it names no line.
@@ -93,7 +93,31 @@ func FindingLine(where string) (path string, line int, ok bool) {
 	if err != nil {
 		return "", 0, false
 	}
+	if m[3] != "" {
+		if end, err := strconv.Atoi(m[3]); err != nil || end < n {
+			return "", 0, false
+		}
+	}
 	return strings.TrimPrefix(m[1], "./"), n, true
+}
+
+// lineTail is what follows a where's last colon when no slash comes after
+// it, so it can only be meant as a line.
+var lineTail = regexp.MustCompile(`:[^:/]*$`)
+
+// BadAnchor says why a finding's where tries to name a line but doesn't
+// name an exact one, or "". A bare path and "." name no line and pass: the
+// verdict schema allows them for a missing test, a deleted line, a
+// whole-file issue or a limitation.
+func BadAnchor(where string) string {
+	w := strings.TrimSpace(where)
+	if !lineTail.MatchString(w) {
+		return ""
+	}
+	if _, _, ok := FindingLine(w); ok {
+		return ""
+	}
+	return fmt.Sprintf("where %q names a line that isn't a positive path:line or path:start-end", clipText(w, 80))
 }
 
 // RightLines maps each path a unified diff leaves at its new side to the

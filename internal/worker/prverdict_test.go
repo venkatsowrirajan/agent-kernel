@@ -55,6 +55,14 @@ var badVerdicts = map[string]struct{ report, head, want string }{
 		`[{"severity":"nit","where":null,"text":"x","confidence":90}]`)), vHead, "no where"},
 	"missing where": {verdictBlock(goodVerdict("request_changes",
 		`[{"severity":"nit","text":"x","confidence":90}]`)), vHead, "no where"},
+	"word for a line": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go:x","text":"x","confidence":90}]`)), vHead, `finding 1: where "a.go:x" names a line`},
+	"line zero": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go:0","text":"x","confidence":90}]`)), vHead, "names a line"},
+	"empty line": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go:","text":"x","confidence":90}]`)), vHead, "names a line"},
+	"backward range": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go:9-3","text":"x","confidence":90}]`)), vHead, "names a line"},
 	"space before close": {"```json review-verdict\n" + goodApprove + "\n``` \n", vHead, "never closes"},
 	"bad intent":         {verdictBlock(strings.Replace(goodApprove, `"intent":"stated"`, `"intent":"yes"`, 1)), vHead, "intent"},
 	"no intent":          {verdictBlock(strings.Replace(goodApprove, `"intent":"stated",`, ``, 1)), vHead, "intent"},
@@ -125,6 +133,15 @@ func TestParsePRVerdict(t *testing.T) {
 	crlf := strings.ReplaceAll(verdictBlock(goodVerdict("approve", "[]")), "\n", "\r\n")
 	if v, err := ParsePRVerdict(crlf, vHead); v == nil || err != nil {
 		t.Fatalf("CRLF report: %v %v", v, err)
+	}
+	// A finding with no line stays valid: the schema allows a bare path
+	// and "." for a missing test, a deleted line or a limitation. A range
+	// and a path with colons before a slash pass too.
+	for _, where := range []string{"a.go", ".", "a.go:3-9", "dir/a.go:12", "x:y/a.go"} {
+		f := `[{"severity":"nit","where":"` + where + `","text":"x","confidence":90}]`
+		if v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", f)), vHead); v == nil || err != nil {
+			t.Errorf("where %q: %v %v", where, v, err)
+		}
 	}
 	// The block can sit anywhere in the report, not only at its end.
 	if v, err := ParsePRVerdict(verdictBlock(goodVerdict("approve", "[]"))+"\nReview log follows.\n", vHead); v == nil || err != nil {

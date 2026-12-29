@@ -108,6 +108,7 @@ func TestFindingLine(t *testing.T) {
 		{"a.go:0", "", 0, false},
 		{"a.go:x", "", 0, false},
 		{":3", "", 0, false},
+		{"a.go:9-3", "", 0, false},
 	} {
 		p, n, ok := FindingLine(c.where)
 		if p != c.path || n != c.line || ok != c.ok {
