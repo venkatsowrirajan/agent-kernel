@@ -192,7 +192,7 @@ Captain:
   mcp-captain [-no-autostart] [-session-backend B] [-workspace W]
                             captain MCP server on stdio, for Claude Code or
                             Copilot CLI; starts a supervisor if none is running
-  dash [-addr 127.0.0.1:0] [-open]
+  dash [-addr 127.0.0.1:43781] [-open]
                             the dashboard on localhost, a headless service in
                             its own process: starts it if none serves this
                             home, then prints a fresh one-use login address

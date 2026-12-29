@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -271,4 +272,68 @@ func readPresence(t *testing.T, h string) store.Presence {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// With no -addr, ak dash serves on its fixed default port, falls back to a
+// free one when something else holds it and says so, and an explicit -addr
+// is used as given, with no fallback.
+func TestDashDefaultAddr(t *testing.T) {
+	t.Setenv("AK_HOME", testenv.NewHome(t).Dir)
+	defer func(a string) { dashAddr = a }(dashAddr)
+	serve := func(args ...string) (string, error) {
+		t.Helper()
+		var out syncBuf
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- runDash(ctx, args, nil, &out) }()
+		login := regexp.MustCompile(`http://(\S+)/login\?t=\w+`)
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if m := login.FindStringSubmatch(out.String()); m != nil {
+				cancel()
+				return m[1] + "\n" + out.String(), <-done
+			}
+			select {
+			case err := <-done:
+				cancel()
+				return out.String(), err
+			default:
+			}
+		}
+		cancel()
+		t.Fatalf("ak dash printed no login URL:\n%s", out.String())
+		return "", nil
+	}
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	// The default port, free: a port of this test's own, freed for it.
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dashAddr = free.Addr().String()
+	free.Close()
+	if out, err := serve(); err != nil || !strings.HasPrefix(out, dashAddr+"\n") || strings.Contains(out, "free port") {
+		t.Fatalf("default port %s: %v\n%s", dashAddr, err, out)
+	}
+
+	// The default port, held: a free port instead, and the log says why.
+	dashAddr = held.Addr().String()
+	out, err := serve()
+	if err != nil || strings.HasPrefix(out, dashAddr+"\n") ||
+		!strings.Contains(out, "can't serve on "+dashAddr) || !strings.Contains(out, "serving on a free port instead") {
+		t.Fatalf("default port held: %v\n%s", err, out)
+	}
+
+	// An explicit -addr that's held fails, with no fallback.
+	if out, err := serve("-addr", held.Addr().String()); err == nil {
+		t.Fatalf("-addr on a held port served:\n%s", out)
+	}
+	// An explicit free -addr is used as given.
+	if out, err := serve("-addr", "127.0.0.1:0"); err != nil || strings.HasPrefix(out, dashAddr+"\n") {
+		t.Fatalf("-addr 127.0.0.1:0: %v\n%s", err, out)
+	}
 }

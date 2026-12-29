@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -99,5 +100,38 @@ func TestDashService(t *testing.T) {
 	}
 	if out := run("stop"); !strings.Contains(out, "not serving") {
 		t.Fatalf("second stop: %s", out)
+	}
+}
+
+// A fresh ak dash whose default port something else holds starts on a free
+// port and says so, rather than failing.
+func TestDashServiceFallsBack(t *testing.T) {
+	h := testenv.NewHome(t)
+	t.Setenv("AK_HOME", h.Dir)
+	t.Setenv("AK_TEST_MAIN", "1")
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	defer func(a string) { dashAddr = a }(dashAddr)
+	dashAddr = held.Addr().String()
+	t.Setenv("AK_TEST_DASH_ADDR", dashAddr) // the dash this starts tries it first
+	d := captain.DashStarter{Home: h.Dir, Bin: os.Args[0]}
+	t.Cleanup(func() { d.Stop(time.Second) })
+
+	var out strings.Builder
+	if err := dashControl("", nil, d, nil, &out); err != nil {
+		t.Fatalf("ak dash: %v\n%s", err, out.String())
+	}
+	r, err := d.Running()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.PID == 0 || r.Addr == dashAddr || !strings.Contains(out.String(), dashAddr+" was taken") {
+		t.Fatalf("started %+v:\n%s", r, out.String())
+	}
+	if log, _ := os.ReadFile(d.LogPath()); !strings.Contains(string(log), "can't serve on "+dashAddr) {
+		t.Fatalf("dash.log doesn't say why:\n%s", log)
 	}
 }
