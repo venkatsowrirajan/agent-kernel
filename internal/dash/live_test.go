@@ -150,10 +150,10 @@ func TestTabs(t *testing.T) {
 	for _, tab := range pages {
 		body := r.page(tab.Path)
 		nav := header.FindString(body)
-		// Lanes and Metrics are the Activity tab's views, behind its switch.
+		// Summary and Lanes are the Activity tab's views, behind its switch.
 		own, view := tab, switcher.FindString(body)
 		if tab.Page == "lanes" || tab.Page == "metrics" {
-			own = Tab{"Activity", "/lanes", "lanes"}
+			own = Tab{"Activity", "/metrics", "metrics"}
 			if !strings.Contains(view, `<a href="`+tab.Path+`" aria-current="page">`+tab.Name+`</a>`) ||
 				strings.Count(view, `aria-current`) != 1 {
 				t.Errorf("%s's switch doesn't mark it alone: %s", tab.Path, view)

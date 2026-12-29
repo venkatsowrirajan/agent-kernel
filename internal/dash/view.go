@@ -15,24 +15,24 @@ import (
 // template.
 type Tab struct{ Name, Path, Page string }
 
-// tabs are dashboard.md's tabs, in order. Activity opens on Lanes, and its
-// switch leads to Metrics.
+// tabs are dashboard.md's tabs, in order. Activity opens on Summary, at
+// /metrics, and its switch leads to the Lanes board.
 var tabs = []Tab{
 	{"Decisions", "/", "decisions"},
 	{"Memory", "/memory", "memory"},
-	{"Activity", "/lanes", "lanes"},
+	{"Activity", "/metrics", "metrics"},
 	{"Admin", "/admin", "admin"},
 }
 
 // activity are the views behind the Activity tab's switch.
-var activity = []Tab{{"Lanes", "/lanes", "lanes"}, {"Metrics", "/metrics", "metrics"}}
+var activity = []Tab{{"Summary", "/metrics", "metrics"}, {"Lanes", "/lanes", "lanes"}}
 
 // pages are every page a path serves: each header tab, with Activity's
 // views in its place.
 var pages = func() []Tab {
 	var out []Tab
 	for _, t := range tabs {
-		if t.Page == "lanes" {
+		if t.Page == "metrics" {
 			out = append(out, activity...)
 		} else {
 			out = append(out, t)
@@ -62,7 +62,7 @@ func (View) Views() []Tab { return activity }
 // Opens says whether header tab t is the open page's: its own page, or
 // for Activity either of its views.
 func (v View) Opens(t Tab) bool {
-	if t.Page == "lanes" {
+	if t.Page == "metrics" {
 		return v.On == "/lanes" || v.On == "/metrics"
 	}
 	return t.Path == v.On

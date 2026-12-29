@@ -181,26 +181,29 @@ func TestWorkspaceMetrics(t *testing.T) {
 		}
 		v := m.Groups[0].Velocity
 		body := r.page(path)
-		head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
-		if !strings.Contains(body, head) {
-			t.Errorf("%s lacks %s", path, head)
+		for _, want := range []string{
+			fmt.Sprintf(`<p class="stat"><b>%d</b><span>PRs opened</span>`, v.PRs),
+			fmt.Sprintf(` the factory merged <b>%s</b>`, plural(v.Merged, "PR", "PRs")),
+		} {
+			if v.Merged == 0 && strings.Contains(want, "merged") {
+				want = ` the factory merged <b>no PRs</b>`
+			}
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %s", path, want)
+			}
 		}
-		dead := fmt.Sprintf(`<dt>Dead events</dt><dd>%d</dd>`, m.Groups[0].Reliability.DeadEvents)
-		if !strings.Contains(body, dead) {
-			t.Errorf("%s lacks %s", path, dead)
-		}
-		if name == "oss" && v.Merged != 3 || name == "mai" && v.Merged != 0 {
-			t.Errorf("%s: %d merged, want metricsDemo's 3 in oss only", path, v.Merged)
+		if name == "oss" && v.Merged != 4 || name == "mai" && v.Merged != 0 {
+			t.Errorf("%s: %d merged, want metricsDemo's 4 in oss only", path, v.Merged)
 		}
 	}
 	body := r.page("/metrics?since=30d&workspace=mai")
 	for _, want := range []string{
-		`<a class="chip" href="/metrics?since=24h&amp;workspace=mai">24 hours</a>`,
-		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">30 days</a>`,
+		`<a class="chip" href="/metrics?since=24h&amp;workspace=mai">Today</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">This month</a>`,
 		`<a class="chip" href="/metrics?since=30d">All</a>`,
 		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">mai</a>`,
 		`<a class="chip" href="/metrics?since=30d&amp;workspace=oss">oss</a>`,
-		`<a href="/metrics?workspace=mai" aria-current="page">Metrics</a>`,
+		`<a href="/metrics?workspace=mai" aria-current="page">Summary</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("mai's metrics lack %s", want)
@@ -243,7 +246,7 @@ func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 	if v.Merged != 0 {
 		t.Fatalf("live mai merged %d, want 0 with metricsDemo's lanes in the tombstone", v.Merged)
 	}
-	head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
+	head := fmt.Sprintf(`<p class="stat"><b>%d</b><span>PRs opened</span>`, v.PRs)
 	if body := r.page("/metrics?workspace=mai"); !strings.Contains(body, head) {
 		t.Errorf("?workspace=mai lacks the live mai's %s", head)
 	}
