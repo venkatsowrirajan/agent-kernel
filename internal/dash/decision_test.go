@@ -1359,18 +1359,18 @@ func TestTickStates(t *testing.T) {
 		text   string
 		dot    string
 	}{
-		{nil, true, "unknown", "Supervisor · last tick unknown", "off"},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Supervisor · last tick ", "off"},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "Supervisor · last tick ", "warn"},
+		{nil, true, "unknown", "Last check-in unknown", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Last check-in ", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "Last check-in ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
-			"Supervisor stuck · last tick ", "warn"},
-		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Supervisor · started ", "off"},
+			"Last check-in ", "warn"},
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Started ", "off"},
 		// A first tick that overruns reads stuck, not just started.
 		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
-			"Supervisor stuck · started ", "warn"},
+			"Started ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 600, Limit: 60, Stuck: true}, false, "none",
-			"No supervisor · last tick ", "warn"},
-		{nil, false, "none", "No supervisor", "warn"},
+			"Last check-in ", "warn"},
+		{nil, false, "none", "No check-in recorded", "warn"},
 	} {
 		v := View{Leader: c.leader, Snap: &Snapshot{Heartbeat: c.hb}}
 		if got := v.Tick(); got.State != c.state || got.Text != c.text {
@@ -1407,7 +1407,7 @@ func TestStuckSendCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := f.adminSnap()
+	snap := f.collected()
 	var c Card
 	for _, g := range snap.Groups() {
 		for _, st := range g.Stacks {
@@ -1440,7 +1440,7 @@ func TestStuckSendCard(t *testing.T) {
 	if err := store.FinishEffect(db, now-10, e.ID, "done", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range f.adminSnap().Decisions {
+	for _, d := range f.collected().Decisions {
 		if d.Kind == supervisor.AttnDead && (d.Effect != 0 || d.Group == GroupBlocking || len(d.Options) != 1) {
 			t.Errorf("a finished reply's dead event still asks: %+v", d)
 		}

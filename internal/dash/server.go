@@ -266,8 +266,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.event(w, r)
 		return
 	}
-	if r.URL.Path == "/captain" {
-		// The Captain tab merged into Decisions. Old links and bookmarks land there.
+	if r.URL.Path == "/captain" || r.URL.Path == "/admin" {
+		// The Captain tab merged into Decisions, and Admin's parts moved to
+		// Decisions and the status panel. Old links and bookmarks land there.
 		to := "/"
 		if r.URL.RawQuery != "" {
 			to += "?" + r.URL.RawQuery

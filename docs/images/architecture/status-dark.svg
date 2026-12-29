@@ -16,7 +16,7 @@
 <rect class="card" x="20" y="54" width="330" height="76" rx="14"/>
 <circle class="d-green" cx="43" cy="76" r="5"/>
 <text class="t" x="56" y="82">Dashboard</text>
-<text class="s" x="38" y="105">ak dash: decisions, lanes, notes, admin</text>
+<text class="s" x="38" y="105">ak dash: decisions, lanes, notes, metrics</text>
 <rect class="card" x="370" y="54" width="330" height="76" rx="14"/>
 <circle class="d-green" cx="393" cy="76" r="5"/>
 <text class="t" x="406" y="82">Workspaces</text>

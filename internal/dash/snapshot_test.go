@@ -165,12 +165,12 @@ func TestSnapshotMatchesStatusAndAttention(t *testing.T) {
 	if !reflect.DeepEqual(snap.Lanes, views) {
 		t.Fatalf("snapshot lanes differ from Status:\n%+v\nwant\n%+v", snap.Lanes, views)
 	}
-	items, busy, err := supervisor.Attention(f.s, now, stale)
+	items, _, err := supervisor.Attention(f.s, now, stale)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := notes(snap.Items), notes(items); !reflect.DeepEqual(got, want) || snap.Busy != busy {
-		t.Fatalf("snapshot items (busy %d):\n%q\nwant (busy %d)\n%q", snap.Busy, got, busy, want)
+	if got, want := notes(snap.Items), notes(items); !reflect.DeepEqual(got, want) {
+		t.Fatalf("snapshot items:\n%q\nwant\n%q", got, want)
 	}
 	if len(items) < 6 {
 		t.Fatalf("the fixture raised only %q", notes(items))

@@ -30,7 +30,7 @@ done({ looks: Object.keys(looks), bare: bare, muted: getComputedStyle(probe).col
 func TestWorkerWordsInBrowser(t *testing.T) {
 	chrome(t)
 	var look string
-	for _, tab := range []struct{ page, path string }{{"decisions", "/"}, {"memory", "/memory"}, {"admin", "/admin"}} {
+	for _, tab := range []struct{ page, path string }{{"decisions", "/"}, {"memory", "/memory"}} {
 		srv, ln := demoServer(t, extra(tab.page)...)
 		res, _ := browse(t, srv, ln, visit{path: tab.path, width: 1280, height: 900, drive: wordsDriver})
 		looks, bare := res["looks"].([]any), res["bare"].([]any)
