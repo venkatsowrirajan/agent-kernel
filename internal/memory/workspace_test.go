@@ -163,8 +163,8 @@ func TestWorkspaceBudgetsAndCurate(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE workspaces SET status = 'archived' WHERE id = ?`, oss); err != nil {
 		t.Fatal(err)
 	}
-	ran(t, s, mai, "", 0, 100+AgingLaneDays*day)
-	ran(t, s, oss, "", 0, 100+AgingLaneDays*day)
+	ran(t, s, mai, "", 1, 100+AgingLaneDays*day)
+	ran(t, s, oss, "", 1, 100+AgingLaneDays*day)
 	if _, err := Curate(s.DB, 100+AgingLaneDays*day); err != nil {
 		t.Fatal(err)
 	}

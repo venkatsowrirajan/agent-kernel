@@ -71,6 +71,26 @@ func TestLaneDaysOpenRuns(t *testing.T) {
 	}
 }
 
+// A run that never started, from a failed or pending launch, counts no
+// lane-days, live or exited, so it can't age a repo's notes out.
+func TestLaneDaysSkipUnstartedRuns(t *testing.T) {
+	s := open(t)
+	m := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "repo", Tier: Aging}).Note
+	ran(t, s, 0, repo, 0, 0)
+	for _, phase := range []string{"exited", "live"} {
+		if _, err := s.DB.Exec(`UPDATE runs SET phase = ?, last_activity_at = ?`, phase, 40*day); err != nil {
+			t.Fatal(err)
+		}
+		c := clockAt(t, s, 40*day, &m)
+		if got := c.LaneDays(&m); got != 0 {
+			t.Fatalf("%s run with no start: %d lane-days, want 0", phase, got)
+		}
+		if why := c.Expired(&m); why != "" {
+			t.Fatalf("%s run with no start archived the note: %q", phase, why)
+		}
+	}
+}
+
 // A lane bound to a repo key at a verified rename counts for that key.
 func TestLaneDaysBoundRepo(t *testing.T) {
 	s := open(t)
@@ -94,7 +114,7 @@ func TestClocksCountLaneDays(t *testing.T) {
 	un := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "unreviewed", Source: FromWorker, LaneID: "l1"}).Note
 	per := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "perishable", Until: "PR 9 lands"}).Note
 	pin := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "pinned", Tier: Pinned}).Note
-	ran(t, s, 0, "github.com/o/other", 0, 400*day) // busy elsewhere
+	ran(t, s, 0, "github.com/o/other", 1, 400*day) // busy elsewhere
 	if _, err := Curate(s.DB, 300*day); err != nil {
 		t.Fatal(err)
 	}

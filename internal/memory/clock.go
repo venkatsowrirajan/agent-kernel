@@ -60,7 +60,8 @@ func countsLaneDays(m *store.Memory) bool {
 
 // load reads every run that was live between since and now. A run counts
 // on each day from its start to its end. One still live counts to now, and
-// one that exited without an end time to its last activity. A lane's repo
+// one that exited without an end time to its last activity. A run with no
+// start time failed to launch or is still launching, so it never counts. A lane's repo
 // is the key bound to it at a verified rename, else its origin's. A lane
 // with neither, from before lanes kept their origin, counts only for user
 // notes and its workspace's.
@@ -68,7 +69,7 @@ func (c *Clock) load(q store.Q, since int64) error {
 	rows, err := q.Query(`SELECT l.workspace_id, l.repo, l.origin_url, COALESCE(b.repo, ''), r.started_at,
 		CASE WHEN r.ended_at != 0 THEN r.ended_at WHEN r.phase != 'exited' THEN ? ELSE MAX(r.started_at, r.last_activity_at) END
 		FROM runs r JOIN lanes l ON l.id = r.lane_id LEFT JOIN memory_lane_repos b ON b.lane_id = l.id
-		WHERE r.started_at <= ? AND (r.ended_at = 0 OR r.ended_at >= ?)`, c.now, c.now, since)
+		WHERE r.started_at != 0 AND r.started_at <= ? AND (r.ended_at = 0 OR r.ended_at >= ?)`, c.now, c.now, since)
 	if err != nil {
 		return err
 	}

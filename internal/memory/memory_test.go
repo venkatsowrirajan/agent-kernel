@@ -657,7 +657,7 @@ func TestConfirmForget(t *testing.T) {
 // naming an unreviewed one as used, leaves it to age out.
 func TestWorkerCannotKeepNotesAlive(t *testing.T) {
 	s := open(t)
-	ran(t, s, 0, repo, 0, 100+80*day)
+	ran(t, s, 0, repo, 1, 100+80*day)
 	u := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Never push to main directly."}).Note
 	w := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker, LaneID: "l1"}).Note
 	for now := int64(100 + day); now < 100+80*day; now += 13 * day {
@@ -702,7 +702,7 @@ func TestWorkerRestatesExpiredNote(t *testing.T) {
 // dropped, but may propose one again that only aged out.
 func TestWorkerCannotRestoreDroppedNote(t *testing.T) {
 	s := open(t)
-	ran(t, s, 0, repo, 0, 20*day+AgingLaneDays*day)
+	ran(t, s, 0, repo, 1, 20*day+AgingLaneDays*day)
 	w := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker}).Note
 	if _, err := Forget(s.DB, day, []int64{w.ID}, "wrong", ByUser); err != nil {
 		t.Fatal(err)
