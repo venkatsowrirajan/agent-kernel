@@ -35,6 +35,7 @@ internal/dash TestLaneActionsInBrowser
 internal/dash TestOutboxInBrowser
 internal/dash TestHomeInBrowser
 internal/dash TestCaptainMessageInBrowser
+internal/dash TestCaptainReplyClearInBrowser
 internal/dash TestWorkspaceCaptainInBrowser
 internal/dash TestModeInBrowser
 
