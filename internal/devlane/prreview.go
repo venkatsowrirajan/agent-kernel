@@ -101,9 +101,10 @@ func FindingLine(where string) (path string, line int, ok bool) {
 	return strings.TrimPrefix(m[1], "./"), n, true
 }
 
-// lineTail is what follows a where's last colon when no slash comes after
-// it, so it can only be meant as a line.
-var lineTail = regexp.MustCompile(`:[^:/]*$`)
+// lineTail is a numeric-looking tail after a where's last colon, with no
+// slash after it, so it can only be meant as a line. Any other tail, as in
+// dir/a:b.go, is part of a file name.
+var lineTail = regexp.MustCompile(`:\s*[-0-9][^:/]*$`)
 
 // BadAnchor says why a finding's where tries to name a line but doesn't
 // name an exact one, or "". A bare path and "." name no line and pass: the
