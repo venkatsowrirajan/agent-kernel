@@ -309,7 +309,8 @@ func InWorkspace(l *store.Lane, ws int64) bool {
 
 // AttentionIn is Attention scoped to workspace ws: items of lanes in ws, ws's
 // memory budget, and every other item with no lane (a dead event without
-// one, the user's or a repo's memory budget).
+// one, the user's or a repo's memory budget). A dashboard message stamped
+// with another workspace is left out.
 func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionItem, busy int, err error) {
 	views, err := Status(s, now, busyStale)
 	if err != nil {
@@ -329,7 +330,8 @@ func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionIte
 	}
 	return slices.DeleteFunc(items, func(it AttentionItem) bool {
 		return it.Lane != nil && !InWorkspace(&it.Lane.Lane, ws) ||
-			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws
+			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws ||
+			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws
 	}), busy, nil
 }
 

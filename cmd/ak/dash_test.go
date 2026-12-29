@@ -234,7 +234,7 @@ func TestDashSetModeStartsNoSupervisor(t *testing.T) {
 	}
 	s.Close()
 	words := "Retry flaky tests once.\n  Hold the rest. "
-	if b, err := dashSetMode(h, "away", words, ""); err != nil || b != nil {
+	if b, err := dashSetMode(h, "away", words, "", ""); err != nil || b != nil {
 		t.Fatalf("away: %v, %v", b, err)
 	}
 	if o := captain.Leader(h); o != nil {
@@ -244,10 +244,10 @@ func TestDashSetModeStartsNoSupervisor(t *testing.T) {
 	if p.Mode != store.Away || p.Instructions != words || p.Session != "dash" {
 		t.Fatalf("presence: %+v", p)
 	}
-	if _, err := dashSetMode(h, "away", "", "18:00"); err == nil || !strings.Contains(err.Error(), "RFC 3339") {
+	if _, err := dashSetMode(h, "away", "", "18:00", ""); err == nil || !strings.Contains(err.Error(), "RFC 3339") {
 		t.Fatalf("bad time: %v", err)
 	}
-	b, err := dashSetMode(h, "present", "", "")
+	b, err := dashSetMode(h, "present", "", "", "")
 	if err != nil || b == nil {
 		t.Fatalf("back: %v, %v", b, err)
 	}

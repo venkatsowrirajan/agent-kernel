@@ -14,14 +14,30 @@ type CaptainMessage struct {
 	CreatedAt int64
 	RepliedAt int64 // 0 while it waits for the captain
 	Reply     string
+	// WorkspaceID is the workspace the page's filter was on when the user
+	// sent it, NoWorkspace for none. Only that workspace's captain, or a
+	// session bound to none, hears a stamped message.
+	WorkspaceID int64
 }
+
+// NoWorkspace stamps a message sent with no workspace filter on, which
+// every captain session hears.
+const NoWorkspace int64 = -1
 
 // ErrReplied refuses a second reply to a message.
 var ErrReplied = errors.New("already replied")
 
-// AddCaptainMessage records a message from the dashboard and returns its id.
+// AddCaptainMessage records a message from the dashboard, stamped with no
+// workspace, and returns its id.
 func AddCaptainMessage(q Q, text string, now int64) (int64, error) {
-	r, err := q.Exec(`INSERT INTO captain_messages (text, created_at) VALUES (?, ?)`, text, now)
+	return AddCaptainMessageIn(q, text, NoWorkspace, now)
+}
+
+// AddCaptainMessageIn is AddCaptainMessage stamped with workspace ws (0 is
+// default), or NoWorkspace.
+func AddCaptainMessageIn(q Q, text string, ws, now int64) (int64, error) {
+	r, err := q.Exec(`INSERT INTO captain_messages (workspace_id, text, created_at) VALUES (NULLIF(?, -1), ?, ?)`,
+		ws, text, now)
 	if err != nil {
 		return 0, err
 	}
@@ -63,7 +79,7 @@ func RecentCaptainMessages(q Q, limit int) ([]CaptainMessage, error) {
 }
 
 func captainMessages(q Q, tail string, args ...any) ([]CaptainMessage, error) {
-	rows, err := q.Query(`SELECT id, text, created_at, replied_at, reply FROM captain_messages `+tail, args...)
+	rows, err := q.Query(`SELECT id, text, created_at, replied_at, reply, COALESCE(workspace_id, -1) FROM captain_messages `+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +87,7 @@ func captainMessages(q Q, tail string, args ...any) ([]CaptainMessage, error) {
 	var out []CaptainMessage
 	for rows.Next() {
 		var m CaptainMessage
-		if err := rows.Scan(&m.ID, &m.Text, &m.CreatedAt, &m.RepliedAt, &m.Reply); err != nil {
+		if err := rows.Scan(&m.ID, &m.Text, &m.CreatedAt, &m.RepliedAt, &m.Reply, &m.WorkspaceID); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

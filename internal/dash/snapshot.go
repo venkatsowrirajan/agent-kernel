@@ -51,9 +51,12 @@ type Snapshot struct {
 	// Guards is why lane buttons are off because of the supervisor, "" when
 	// the leader checks the dashboard's guards.
 	Guards string
-	Cap    captainRead  // Running now, Sent from here and the New task repos
-	Msg    messagesRead // the Message captain box
-	Mode   modeRead     // the presence mode, for the header's control
+	Cap    captainRead // Running now, Sent from here and the New task repos
+	Msg    msgRead     // the Message captain box
+	Mode   modeRead    // the presence mode, for the header's control
+	// Modes are each workspace's own mode by id, for a workspace's view of
+	// the snapshot, nil while default is the only one.
+	Modes map[int64]modeRead
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -138,12 +141,25 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	mode, err := readMode(q, now)
+	mode, err := readMode(q, store.NoWorkspace, now)
 	if err != nil {
 		return nil, err
 	}
+	var modes map[int64]modeRead
+	for _, w := range ws {
+		if w.Status == "removed" {
+			continue
+		}
+		if modes == nil {
+			modes = map[int64]modeRead{}
+		}
+		if modes[w.ID], err = readMode(q, w.ID, now); err != nil {
+			return nil, err
+		}
+	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr, Msg: msg, Mode: mode}, nil
+		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr, Msg: msg, Mode: mode,
+		Modes: modes}, nil
 }
 
 // WorkspaceNames are the names the workspace filter offers: every workspace
@@ -184,9 +200,10 @@ func (s *Snapshot) workspaceID(name string) (int64, bool) {
 }
 
 // In is the snapshot as a view of workspace name: its lanes, and the
-// attention items and decision cards of its lanes and its memory scope,
-// plus those with no lane in the snapshot and no other workspace's scope,
-// which every workspace shows. It shares what it keeps
+// attention items, decision cards and Sent from here rows of its lanes and
+// its memory scope, plus those with no lane in the snapshot and no other
+// workspace's scope, which every workspace shows. Its message box and mode
+// are the workspace's own. It shares what it keeps
 // with s and changes nothing in s. ok is false when no workspace that
 // isn't removed has the name, and s comes back as it is.
 func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
@@ -212,5 +229,8 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
 		return other[d.Lane] || d.MemoryWorkspace != "" && d.MemoryWorkspace != name
 	})
+	cp.Cap.Recent = slices.DeleteFunc(slices.Clone(s.Cap.Recent), func(e store.Event) bool { return other[e.LaneID] })
+	cp.Msg = s.Msg.in(id)
+	cp.Mode = s.Modes[id]
 	return &cp, true
 }

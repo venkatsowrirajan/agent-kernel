@@ -49,6 +49,8 @@
     setup();
     var body = new URLSearchParams();
     body.set("text", text);
+    var ws = document.getElementById("main").dataset.workspace;
+    if (ws) body.set("workspace", ws);
     fetch("/captain/message", { method: "POST", credentials: "same-origin", body: body,
       headers: { "X-Ak-Dash": secret() || "" } }).then(function (r) {
       return r.text().then(function (msg) {

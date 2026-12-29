@@ -14,10 +14,11 @@ import (
 // ModeFunc sets the captain's presence mode as set_mode and ak mode do,
 // through captain.Service.SetModeBrief with the session "dash". words is
 // the away mandate, verbatim, and back the expected return in RFC 3339,
-// both "" to keep what an away mode already has. It returns the brief for
+// both "" to keep what an away mode already has. workspace names the one
+// workspace to set, "" for every active one. It returns the brief for
 // the time away when it leaves away mode, nil otherwise. ak dash wires it
 // to a Service with no Ensure, so setting a mode never starts a supervisor.
-type ModeFunc func(mode, words, back string) (*captain.Brief, error)
+type ModeFunc func(mode, words, back, workspace string) (*captain.Brief, error)
 
 // modeRead is the presence and, while away, what the captain recorded
 // doing under the user's words.
@@ -26,16 +27,18 @@ type modeRead struct {
 	Handled []store.AwayAction
 }
 
-// readMode reads the default workspace's presence. The page sets the mode
-// as the unbound "dash" session, which sets every active workspace, as
-// ak mode does, so the tray lists what the captain did in every workspace
-// since, each named when they span more than one.
-func readMode(q store.Q, now int64) (modeRead, error) {
-	p, err := store.GetPresence(q, 0)
+// readMode reads workspace ws's presence and what the captain did there
+// while away. For store.NoWorkspace, the page with no workspace filter, it
+// reads the default workspace's presence. The page then sets the mode as
+// the unbound "dash" session, which sets every active workspace, as ak mode
+// does, so the tray lists what the captain did in every workspace since,
+// each named when they span more than one.
+func readMode(q store.Q, ws, now int64) (modeRead, error) {
+	p, err := store.GetPresence(q, max(ws, 0))
 	if err != nil || p.Mode != store.Away {
 		return modeRead{P: p}, err
 	}
-	h, err := store.AwayActions(q, -1, p.Since, now, p.AwayID)
+	h, err := store.AwayActions(q, ws, p.Since, now, p.AwayID)
 	if err != nil {
 		return modeRead{P: p}, err
 	}
@@ -64,7 +67,10 @@ type ModeView struct {
 	Back    string // the expected return on the server's clock, "" for none
 	Handled []store.AwayAction
 	On      bool // whether this page can set the mode
-	now     int64
+	// Workspace is the workspace filter on, the one workspace the control
+	// sets, "" for every one.
+	Workspace string
+	now       int64
 }
 
 // Mode is the header's mode control, nil before the first read.
@@ -74,7 +80,7 @@ func (v View) Mode() *ModeView {
 	}
 	p := v.Snap.Mode.P
 	m := &ModeView{Mode: p.Mode, Since: p.Since, Words: p.Instructions, Preset: p.Preset, Handled: v.Snap.Mode.Handled,
-		On: v.SetMode && v.Schema == "", now: v.Now}
+		On: v.SetMode && v.Schema == "", Workspace: v.Workspace, now: v.Now}
 	if t, err := time.Parse(time.RFC3339, p.ExpectedReturn); err == nil {
 		m.Back = clock(v.Now, t.Unix())
 	} else {
@@ -131,7 +137,7 @@ func (s *Server) modeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	mode, words, back := f.Get("mode"), f.Get("words"), f.Get("back")
+	mode, words, back, ws := f.Get("mode"), f.Get("words"), f.Get("back"), f.Get("workspace")
 	switch {
 	case mode != store.Present && mode != store.Away && mode != store.Quiet:
 		http.Error(w, "Not set: the mode is present, away or quiet.", http.StatusBadRequest)
@@ -142,7 +148,7 @@ func (s *Server) modeAction(w http.ResponseWriter, r *http.Request) {
 			"keeps them in briefs and history. Name where the secret lives instead, such as an environment variable.")
 		return
 	}
-	b, err := s.cfg.SetMode(mode, words, back)
+	b, err := s.cfg.SetMode(mode, words, back, ws)
 	if err != nil {
 		refuse(w, "Not set: "+err.Error())
 		return

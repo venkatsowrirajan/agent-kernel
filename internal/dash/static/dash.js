@@ -251,7 +251,7 @@
     var text = ta ? ta.value : "";
     if (f.dataset.post) { // the New task form: its fields as they are
       if (!text.trim()) return say(f, "Say what the worker should do first.");
-      f.querySelectorAll("select, textarea").forEach(function (c) { body.set(c.name, c.value); });
+      f.querySelectorAll("select, textarea, input[type=hidden]").forEach(function (c) { body.set(c.name, c.value); });
       return post(f, f.dataset.post, key, kind, body);
     }
     var pick = f.querySelector("input[type=radio]:checked");

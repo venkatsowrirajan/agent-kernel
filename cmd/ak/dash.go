@@ -197,7 +197,9 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		Submit: func(nonce string, c supervisor.Command) (string, int64, error) {
 			return dashSubmit(h, nonce, c)
 		},
-		SetMode: func(mode, words, back string) (*captain.Brief, error) { return dashSetMode(h, mode, words, back) },
+		SetMode: func(mode, words, back, ws string) (*captain.Brief, error) {
+			return dashSetMode(h, mode, words, back, ws)
+		},
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
 				o.Remove()
@@ -352,15 +354,16 @@ func dashSubmit(h, nonce string, c supervisor.Command) (string, int64, error) {
 // dashSetMode sets the presence mode from the dashboard header through
 // captain.Service.SetModeBrief, as ak mode does, on a write handle opened as
 // dashWrite opens one. The Service has no Ensure, so the page never starts
-// a supervisor, and the session it records is "dash".
-func dashSetMode(h, mode, words, back string) (*captain.Brief, error) {
+// a supervisor, and the session it records is "dash". ws names the one
+// workspace to set, "" for every active one.
+func dashSetMode(h, mode, words, back, ws string) (*captain.Brief, error) {
 	s, err := openDashWrite(supervisor.DBPath(h))
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
 	_, b, err := (&captain.Service{S: s, Home: h}).SetModeBrief(mode, words,
-		captain.AwayOptions{ExpectedReturn: back, Session: "dash"})
+		captain.AwayOptions{ExpectedReturn: back, Session: "dash", Workspace: ws})
 	return b, err
 }
 

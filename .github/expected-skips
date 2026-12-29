@@ -30,6 +30,7 @@ internal/dash TestLongQuestionInBrowser
 internal/dash TestLaneActionsInBrowser
 internal/dash TestHomeInBrowser
 internal/dash TestCaptainMessageInBrowser
+internal/dash TestWorkspaceCaptainInBrowser
 internal/dash TestModeInBrowser
 
 # Writes the dashboard's screenshots for a PR; skips unless AK_DASH_SHOTS is set.

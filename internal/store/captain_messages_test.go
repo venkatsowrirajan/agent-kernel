@@ -112,3 +112,25 @@ func TestCaptainWatch(t *testing.T) {
 		t.Fatalf("watches after it ended = %+v, %v", ws, err)
 	}
 }
+
+func TestCaptainMessageWorkspace(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, ws := range []int64{NoWorkspace, 0, 7} {
+		if _, err := AddCaptainMessageIn(s.DB, "hi", ws, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open, err := OpenCaptainMessages(s.DB)
+	if err != nil || len(open) != 3 {
+		t.Fatalf("open = %+v, %v", open, err)
+	}
+	for i, want := range []int64{NoWorkspace, 0, 7} {
+		if open[i].WorkspaceID != want {
+			t.Errorf("message %d stamped %d, want %d", i, open[i].WorkspaceID, want)
+		}
+	}
+}

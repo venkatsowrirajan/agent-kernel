@@ -120,4 +120,4 @@ A workspace's notes sit between your notes and a repo's, for something like an a
 
 Each workspace has its own mode and mandate, so you can be away from `mai` and present in `oss`. `set_mode` in a bound session sets only its workspace. `ak mode` sets every workspace, and `ak mode -workspace mai` sets one ([away and quiet](attention.md#away-and-quiet)).
 
-Once a named workspace exists, `ak dash` names each card's workspace and adds workspace chips to Decisions and to the Lanes and Metrics views.
+Once a named workspace exists, `ak dash` names each card's workspace and adds workspace chips to Decisions and to the Lanes and Metrics views. With a workspace's chip on, Decisions shows that workspace's cards, lanes and Sent from here, and its header acts on that workspace alone: the mode control shows and sets its mode, New task puts the lane in it, and Message captain goes only to the session bound to it or to an unbound one. With none of those watching, the box says no captain is connected. All shows every workspace and works as it did before.
