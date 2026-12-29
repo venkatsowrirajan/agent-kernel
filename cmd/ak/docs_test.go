@@ -98,11 +98,15 @@ func TestDocsChecksCatch(t *testing.T) {
 			}
 		}
 	}
-	if got := walkedIn(t, true); !slices.Equal(got, []string{".gitignore", "tracked.md"}) {
+	every := []string{".gitignore", "ignored.md", "tracked.md", "untracked.md"}
+	if got := walkedIn(t, "checkout"); !slices.Equal(got, []string{".gitignore", "tracked.md"}) {
 		t.Errorf("walk in a checkout read %v, want only the tracked files", got)
 	}
-	if got := walkedIn(t, false); !slices.Equal(got, []string{".gitignore", "ignored.md", "tracked.md", "untracked.md"}) {
+	if got := walkedIn(t, "plain"); !slices.Equal(got, every) {
 		t.Errorf("walk outside a checkout read %v, want every file", got)
+	}
+	if got := walkedIn(t, "untracked"); !slices.Equal(got, every) {
+		t.Errorf("walk in an untracked dir inside a checkout read %v, want every file", got)
 	}
 	read := codeSettings(t)
 	if s := docSettings("Set `AK_NO_SUCH_SETTING=1` or AK_NOPE_*."); len(s) != 2 || settingRead(s[0], read) || settingRead(s[1], read) {
@@ -114,21 +118,32 @@ func TestDocsChecksCatch(t *testing.T) {
 }
 
 // walkedIn lists what walk reads in a new dir holding a tracked, an
-// untracked and an ignored file, made a git checkout when git is set.
-func walkedIn(t *testing.T, git bool) []string {
+// untracked and an ignored file. The dir is a git checkout with the first
+// staged ("checkout"), a plain dir ("plain"), or an untracked dir inside a
+// checkout ("untracked"), like a git archive tree unpacked in one.
+func walkedIn(t *testing.T, where string) []string {
 	t.Helper()
+	git := func(dir string, args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
 	dir := t.TempDir()
+	if where == "untracked" {
+		git(dir, "init", "-q")
+		dir = filepath.Join(dir, "tree")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, text := range map[string]string{".gitignore": "ignored.md\n", "tracked.md": "docs/nope.md", "untracked.md": "docs/nope.md", "ignored.md": "docs/nope.md"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if git {
-		for _, args := range [][]string{{"init", "-q"}, {"add", ".gitignore", "tracked.md"}} {
-			if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-				t.Fatalf("git %v: %v: %s", args, err, out)
-			}
-		}
+	if where == "checkout" {
+		git(dir, "init", "-q")
+		git(dir, "add", ".gitignore", "tracked.md")
 	}
 	var got []string
 	walk(t, dir, func(rel string, _ []byte) { got = append(got, rel) })
@@ -249,8 +264,9 @@ func repoCites(t *testing.T) []cite {
 
 // walk calls fn on each file git tracks under root, skipping testdata and
 // node_modules. Untracked and ignored files, such as a worktree nested in the
-// checkout, aren't the repo's. Outside a git checkout, such as a tree from
-// git archive, every file counts, since there's nothing untracked.
+// checkout, aren't the repo's. When git tracks nothing under root, as for a
+// tree from git archive, whether or not it sits inside another checkout,
+// every file counts.
 func walk(t *testing.T, root string, fn func(rel string, b []byte)) {
 	t.Helper()
 	cmd := exec.Command("git", "-C", root, "ls-files", "-z")
@@ -259,9 +275,9 @@ func walk(t *testing.T, root string, fn func(rel string, b []byte)) {
 	out, err := cmd.Output()
 	var rels []string
 	switch {
-	case err == nil:
+	case err == nil && len(out) > 0:
 		rels = strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
-	case strings.Contains(stderr.String(), "not a git repository"):
+	case err == nil, strings.Contains(stderr.String(), "not a git repository"):
 		err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 			if err == nil && !e.IsDir() {
 				rel, _ := filepath.Rel(root, p)
