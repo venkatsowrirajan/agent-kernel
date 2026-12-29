@@ -79,20 +79,26 @@ func (k Local) Role() (Role, error) {
 	if err != nil {
 		return Role{}, err
 	}
-	switch l.Pack {
-	case lane.KindReview:
-		return Role{Review: true, Severities: l.Severities}, nil
-	case lane.KindJudge:
+	if l.Pack == lane.KindJudge {
 		spec, err := ParseJudgeSpec(l)
 		if err != nil {
 			return Role{}, err
 		}
 		// Never empty, so a judge never gets a worker's tools.
 		return Role{Judge: spec.Tools()}, nil
-	case lane.KindDev:
-		return Role{Dev: true}, nil
 	}
-	return Role{}, nil
+	return kindRole(l.Pack, l.Severities), nil
+}
+
+// kindRole is the role of a run on a lane of kind, other than a judge.
+func kindRole(kind string, severities bool) Role {
+	switch kind {
+	case lane.KindReview:
+		return Role{Review: true, Severities: severities}
+	case lane.KindDev:
+		return Role{Dev: true}
+	}
+	return Role{}
 }
 
 // SocketName is the broker's socket in a run dir, and EndedName marks a run

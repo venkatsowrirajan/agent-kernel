@@ -16,9 +16,10 @@ func TestPinSkills(t *testing.T) {
 	c := connect(t, &Service{S: s, Home: home})
 	c.ok("pin_skills", nil, "skills: none pinned", "workers launch with no skills pack")
 	url, sha := skillstest.Repo(t)
+	contract := "contract: this kernel publishes skills pack contract 1 (ak skills contract)"
 	c.ok("pin_skills", map[string]any{"tag": "good", "repo": url}, "skills: pinned good@"+sha[:7], url,
-		"Lanes already launched keep the version they started with")
-	c.ok("pin_skills", nil, "skills: good@"+sha[:7], url, skills.Dir(home, skills.Pin{Tag: "good", SHA: sha}))
+		"Lanes already launched keep the version they started with", contract)
+	c.ok("pin_skills", nil, "skills: good@"+sha[:7], url, skills.Dir(home, skills.Pin{Tag: "good", SHA: sha}), contract)
 	if out, isErr := c.call("pin_skills", map[string]any{"tag": "bare", "repo": url}); !isErr {
 		t.Fatalf("pinned a tag with no pack: %s", out)
 	}

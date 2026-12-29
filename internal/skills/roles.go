@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -99,6 +100,9 @@ func readRegistry(dir string) (reg registry, ok bool, err error) {
 	}
 	if err := json.Unmarshal(b, &reg); err != nil {
 		return reg, false, fmt.Errorf("registry.json: %w", err)
+	}
+	if err := exactKeys(b, reflect.TypeFor[registry]()); err != nil {
+		return registry{}, false, fmt.Errorf("registry.json: %w", err)
 	}
 	return reg, reg.Roles != nil, nil
 }

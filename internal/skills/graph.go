@@ -3,6 +3,7 @@ package skills
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -19,6 +20,11 @@ const (
 	Delivered   LaneState = "delivered"   // the lane's change is on a PR
 	Undelivered LaneState = "undelivered" // the lane hasn't delivered yet
 )
+
+// GraphMax is the largest graph version or loop limit a registry may
+// write. A larger one is malformed, so the published schema and the
+// kernel refuse the same numbers.
+const GraphMax = 1000
 
 // GuardUser marks a move that needs the user's yes. Such a move is never a
 // default.
@@ -72,12 +78,14 @@ func ReadGraph(dir string) (g Graph, ok bool, err error) {
 	var version struct {
 		Version int `json:"version"`
 	}
-	if err := json.Unmarshal(reg.Graph, &version); err != nil {
+	if err := strictDecode(reg.Graph, &version); err != nil {
 		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
 	}
 	switch {
 	case version.Version < 1:
 		return Graph{}, false, fmt.Errorf("registry.json graph: version must be a positive integer")
+	case version.Version > GraphMax:
+		return Graph{}, false, fmt.Errorf("registry.json graph: version must be at most %d", GraphMax)
 	case version.Version != GraphVersion:
 		return Graph{Version: version.Version}, false, nil
 	}
@@ -85,11 +93,11 @@ func ReadGraph(dir string) (g Graph, ok bool, err error) {
 		Limit   int    `json:"limit"`
 		OnLimit string `json:"on_limit"`
 	}
-	if err := json.Unmarshal(reg.Graph, &head); err != nil {
+	if err := strictDecode(reg.Graph, &head); err != nil {
 		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
 	}
-	if head.Limit < 0 {
-		return Graph{}, false, fmt.Errorf("registry.json graph: limit must not be negative")
+	if err := checkLimit(head.Limit); err != nil {
+		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
 	}
 	if err := checkOnLimit(head.OnLimit); err != nil {
 		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
@@ -100,7 +108,7 @@ func ReadGraph(dir string) (g Graph, ok bool, err error) {
 			continue
 		}
 		var moves []Move
-		if err := json.Unmarshal(s.Next, &moves); err != nil {
+		if err := strictDecode(s.Next, &moves); err != nil {
 			return Graph{}, false, fmt.Errorf("registry.json skill %s next: %w", s.Name, err)
 		}
 		for i := range moves {
@@ -124,13 +132,32 @@ func checkMove(m *Move) error {
 		return fmt.Errorf("guard %q isn't %s", m.Guard, GuardUser)
 	case m.Guard != "" && m.Default:
 		return fmt.Errorf("a guarded move can't be a default")
-	case m.Limit < 0:
-		return fmt.Errorf("limit must not be negative")
+	}
+	if err := checkLimit(m.Limit); err != nil {
+		return err
 	}
 	if m.On == "" {
 		m.On = OutcomeDone
 	}
 	return checkOnLimit(m.OnLimit)
+}
+
+func checkLimit(n int) error {
+	switch {
+	case n < 0:
+		return fmt.Errorf("limit must not be negative")
+	case n > GraphMax:
+		return fmt.Errorf("limit must be at most %d", GraphMax)
+	}
+	return nil
+}
+
+// strictDecode decodes raw into v and checks its keys with exactKeys.
+func strictDecode[T any](raw []byte, v *T) error {
+	if err := json.Unmarshal(raw, v); err != nil {
+		return err
+	}
+	return exactKeys(raw, reflect.TypeFor[T]())
 }
 
 func checkOnLimit(s string) error {
