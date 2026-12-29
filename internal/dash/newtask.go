@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -137,7 +138,7 @@ func (s *Server) review(c *supervisor.Command) error {
 	}
 	ref, ok := onePR(c.Task)
 	if !ok {
-		return fmt.Errorf("name the one PR to review, by its number or link")
+		return errors.New("name the one PR to review, by its number or link")
 	}
 	n, err := s.parsePR(c.Repo, ref)
 	if err != nil {
@@ -145,7 +146,7 @@ func (s *Server) review(c *supervisor.Command) error {
 	}
 	c.Kind, c.PR = lane.KindReport, n
 	// A task that is only the PR still names what the lane does.
-	if t := strings.TrimSpace(c.Task); strings.TrimSpace(prRef.ReplaceAllString(t, "")) == "" || t == strconv.Itoa(n) {
+	if t := strings.TrimSpace(c.Task); t == ref || strings.TrimSpace(prRef.ReplaceAllString(t, "")) == "" {
 		c.Task = fmt.Sprintf("Review PR #%d.", n)
 		if strings.Contains(t, "://") {
 			c.Task = "Review " + t
