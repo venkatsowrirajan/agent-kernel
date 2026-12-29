@@ -66,8 +66,13 @@ func (c *Service) PinSkills(tag, repo string) (string, error) {
 	}
 	return fmt.Sprintf("skills: pinned %s from %s.\nNew dev lanes load the dev role's skills. Report and review lanes load "+
 		"the review role's skills when present. Judge lanes load no pack. "+
-		"Lanes already launched keep the version they started with.\n",
-		skills.Short(p.Version()), p.Repo), nil
+		"Lanes already launched keep the version they started with.\n%s",
+		skills.Short(p.Version()), p.Repo, contractLine()), nil
+}
+
+// contractLine names the skills pack contract this kernel publishes.
+func contractLine() string {
+	return fmt.Sprintf("contract: this kernel publishes skills pack contract %d (ak skills contract)\n", skills.ContractVersion)
 }
 
 // UnpinSkills clears the pin, so lanes that launch from now on load no pack.
@@ -93,7 +98,7 @@ func (c *Service) SkillsText() (string, error) {
 		return fmt.Sprintf("skills: none pinned. New workers launch with no skills pack.\n"+
 			"next: pin_skills TAG pins a tag of %s.\n", skills.DefaultRepo), nil
 	}
-	return fmt.Sprintf("skills: %s from %s\nclone: %s\n", skills.Short(p.Version()), p.Repo, skills.Dir(c.Home, p)), nil
+	return fmt.Sprintf("skills: %s from %s\nclone: %s\n%s", skills.Short(p.Version()), p.Repo, skills.Dir(c.Home, p), contractLine()), nil
 }
 
 // SkillsNext reports the moves the pinned pack's skill graph takes after

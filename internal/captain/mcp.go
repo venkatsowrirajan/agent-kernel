@@ -769,6 +769,9 @@ func Serve(ctx context.Context, c *Service, version string) error {
 // the session's workspace binding and the user's notes in what room is left.
 func serverInstructions(c *Service) string {
 	out := instructions + c.bindInstructions()
+	if c.S == nil { // ToolNames' server, which only lists its tools
+		return out
+	}
 	return out + userNotes(c.S, c.now(), maxInstructions-len(out), "this server started")
 }
 

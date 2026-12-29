@@ -115,6 +115,10 @@ Captain:
                             needs the user's yes, and a loop's cap
   skills unpin              clear the pin: lanes that launch from now on load
                             no skills pack, and launched lanes keep theirs
+  skills contract [-json]   the skills pack contract this kernel publishes:
+                            layout, roles, start skills, the skill graph and
+                            verdict JSON Schemas, worker and captain tools
+                            (docs/pack-contract.md)
   scorecard [-since T] [-failures] [-json]
                             score the dev lanes by the skills version they
                             loaded: first passes, blocking findings, follow
@@ -1694,11 +1698,21 @@ func board(args []string) error {
 	return nil
 }
 
-const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin"
+const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin | ak skills contract [-json]"
 
 func skillsCmd(args []string) error {
 	if len(args) == 0 {
 		return errors.New(skillsUsage)
+	}
+	if args[0] == "contract" {
+		// It reads no store, so pack tooling can run it anywhere.
+		fs := flag.NewFlagSet("skills contract", flag.ExitOnError)
+		asJSON := fs.Bool("json", false, "print the contract as JSON, with its JSON Schemas")
+		fs.Parse(args[1:])
+		if fs.NArg() > 0 {
+			return errors.New("usage: ak skills contract [-json]")
+		}
+		return skillsContract(os.Stdout, *asJSON)
 	}
 	fs := flag.NewFlagSet("skills "+args[0], flag.ExitOnError)
 	repo := fs.String("repo", "", "the skills repo's git URL (default "+skills.DefaultRepo+")")

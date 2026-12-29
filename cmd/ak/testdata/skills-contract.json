@@ -1,0 +1,906 @@
+{
+  "contract": 1,
+  "supports": [
+    1
+  ],
+  "layout": {
+    "registry": "registry.json",
+    "registry_schema": 1,
+    "skill": "skills/<name>/SKILL.md",
+    "frontmatter": [
+      "name",
+      "description"
+    ],
+    "legacy_skill": "plugins/<plugin>/skills/<name>/SKILL.md",
+    "legacy_plugins": {
+      "captain": "factory-captain",
+      "dev": "factory-worker",
+      "review": "factory-reviewer"
+    },
+    "plugin_name": "factory"
+  },
+  "roles": [
+    {
+      "role": "dev",
+      "lanes": [
+        "dev"
+      ]
+    },
+    {
+      "role": "review",
+      "lanes": [
+        "report",
+        "review"
+      ]
+    },
+    {
+      "role": "review.pr",
+      "note": "a report lane the kernel starts on a followed PR's new head loads it when the pack has it, else review"
+    },
+    {
+      "role": "captain",
+      "note": "the captain's skills; the kernel builds no lane plugin from it"
+    }
+  ],
+  "starts": [
+    {
+      "context": "dev",
+      "lane": "dev",
+      "triggers": [
+        "clear_change"
+      ],
+      "skill": "implement"
+    },
+    {
+      "context": "dev.follow",
+      "lane": "dev",
+      "triggers": [
+        "pr_review_comments",
+        "pr_ci_failure",
+        "pr_conflict"
+      ],
+      "skill": "pr-fix"
+    },
+    {
+      "context": "report.pr",
+      "lane": "report",
+      "triggers": [
+        "pr_review"
+      ],
+      "skill": "review-pr"
+    },
+    {
+      "context": "review",
+      "lane": "review",
+      "triggers": [],
+      "skill": "review"
+    }
+  ],
+  "graph": {
+    "version": 1,
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "registry.json skill graph, version 1",
+      "description": "The parts of a pack's registry.json the kernel reads for its skill graph. A graph with another version is ignored, not refused, and the kernel reads no skill's next without a version 1 graph.",
+      "type": "object",
+      "properties": {
+        "graph": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/graphV1"
+            },
+            {
+              "$ref": "#/$defs/graphLater"
+            }
+          ]
+        },
+        "skills": {
+          "type": "array"
+        }
+      },
+      "if": {
+        "required": [
+          "graph"
+        ],
+        "properties": {
+          "graph": {
+            "type": "object",
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "skills": {
+            "items": {
+              "properties": {
+                "next": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/move"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "$defs": {
+        "graphV1": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": 1
+            },
+            "limit": {
+              "$ref": "#/$defs/limit"
+            },
+            "on_limit": {
+              "$ref": "#/$defs/onLimit"
+            }
+          }
+        },
+        "graphLater": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "minimum": 2
+            }
+          }
+        },
+        "limit": {
+          "description": "A loop cap in rounds. 0 or absent sets none.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "onLimit": {
+          "description": "What a loop does at its cap. The kernel allows only ask_user, so a pack can never pick an action that passes its gates.",
+          "type": "string",
+          "enum": [
+            "",
+            "ask_user"
+          ]
+        },
+        "move": {
+          "type": "object",
+          "required": [
+            "to"
+          ],
+          "properties": {
+            "to": {
+              "description": "A skill, or a terminal: end or user.",
+              "type": "string",
+              "minLength": 1
+            },
+            "on": {
+              "description": "The outcome that takes this move. Empty or absent is done.",
+              "type": "string"
+            },
+            "when": {
+              "type": "string",
+              "enum": [
+                "",
+                "delivered",
+                "undelivered"
+              ]
+            },
+            "guard": {
+              "type": "string",
+              "enum": [
+                "",
+                "user"
+              ]
+            },
+            "default": {
+              "type": "boolean"
+            },
+            "loop": {
+              "type": "boolean"
+            },
+            "limit": {
+              "$ref": "#/$defs/limit"
+            },
+            "on_limit": {
+              "$ref": "#/$defs/onLimit"
+            }
+          },
+          "if": {
+            "required": [
+              "guard"
+            ],
+            "properties": {
+              "guard": {
+                "const": "user"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "default": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "outcomes": [
+      {
+        "word": "done",
+        "when": "a skill ends with no other outcome; a move with no on takes it"
+      },
+      {
+        "word": "approve",
+        "when": "a review lane approves the change (the approve tool)"
+      },
+      {
+        "word": "changes",
+        "when": "a review lane asks for changes (the request_changes tool)"
+      }
+    ],
+    "on_limit": [
+      "ask_user"
+    ],
+    "lane_states": [
+      "delivered",
+      "undelivered"
+    ],
+    "guards": [
+      "user"
+    ],
+    "terminals": [
+      "end",
+      "user"
+    ]
+  },
+  "worker_tools": {
+    "dev": [
+      {
+        "name": "blocked",
+        "fields": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "complete",
+        "fields": [
+          {
+            "name": "memory_used",
+            "type": "array"
+          },
+          {
+            "name": "no_change",
+            "type": "boolean"
+          },
+          {
+            "name": "pr_body",
+            "type": "string"
+          },
+          {
+            "name": "pr_title",
+            "type": "string"
+          },
+          {
+            "name": "seam",
+            "type": "string"
+          },
+          {
+            "name": "side_findings",
+            "type": "array"
+          },
+          {
+            "name": "summary",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "thread_outcomes",
+            "type": "array"
+          }
+        ]
+      },
+      {
+        "name": "fail",
+        "fields": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "needs_decision",
+        "fields": [
+          {
+            "name": "options",
+            "type": "array"
+          },
+          {
+            "name": "question",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "recommendation",
+            "type": "string"
+          },
+          {
+            "name": "thread_outcomes",
+            "type": "array"
+          }
+        ]
+      },
+      {
+        "name": "progress",
+        "fields": [
+          {
+            "name": "note",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "wait_minutes",
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "name": "read_messages",
+        "fields": []
+      },
+      {
+        "name": "remember",
+        "fields": [
+          {
+            "name": "corrects",
+            "type": "integer"
+          },
+          {
+            "name": "note",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "string"
+          },
+          {
+            "name": "until",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "ruling",
+        "fields": [
+          {
+            "name": "cost",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "what",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "why",
+            "type": "string",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "report": [
+      {
+        "name": "blocked",
+        "fields": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "complete",
+        "fields": [
+          {
+            "name": "memory_used",
+            "type": "array"
+          },
+          {
+            "name": "no_change",
+            "type": "boolean"
+          },
+          {
+            "name": "pr_body",
+            "type": "string"
+          },
+          {
+            "name": "pr_title",
+            "type": "string"
+          },
+          {
+            "name": "seam",
+            "type": "string"
+          },
+          {
+            "name": "side_findings",
+            "type": "array"
+          },
+          {
+            "name": "summary",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "thread_outcomes",
+            "type": "array"
+          }
+        ]
+      },
+      {
+        "name": "fail",
+        "fields": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "needs_decision",
+        "fields": [
+          {
+            "name": "options",
+            "type": "array"
+          },
+          {
+            "name": "question",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "recommendation",
+            "type": "string"
+          },
+          {
+            "name": "thread_outcomes",
+            "type": "array"
+          }
+        ]
+      },
+      {
+        "name": "progress",
+        "fields": [
+          {
+            "name": "note",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "wait_minutes",
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "name": "read_messages",
+        "fields": []
+      },
+      {
+        "name": "remember",
+        "fields": [
+          {
+            "name": "corrects",
+            "type": "integer"
+          },
+          {
+            "name": "note",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "type": "string"
+          },
+          {
+            "name": "until",
+            "type": "string"
+          }
+        ]
+      }
+    ],
+    "review": [
+      {
+        "name": "approve",
+        "fields": [
+          {
+            "name": "summary",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "blocked",
+        "fields": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "progress",
+        "fields": [
+          {
+            "name": "note",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "wait_minutes",
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "name": "request_changes",
+        "fields": [
+          {
+            "name": "findings",
+            "type": "string",
+            "required": true
+          }
+        ]
+      }
+    ],
+    "review.severities": [
+      {
+        "name": "approve",
+        "fields": [
+          {
+            "name": "summary",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "blocked",
+        "fields": [
+          {
+            "name": "reason",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "progress",
+        "fields": [
+          {
+            "name": "note",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "wait_minutes",
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "name": "request_changes",
+        "fields": [
+          {
+            "name": "findings",
+            "type": "array",
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  "captain_tools": [
+    "add_memory",
+    "add_repo",
+    "add_todo",
+    "add_workspace",
+    "adopt_pr",
+    "answer_question",
+    "approve_pr_replies",
+    "bearings",
+    "bind_workspace",
+    "cancel_lane",
+    "catch_up",
+    "check_setup",
+    "cleanup_lane",
+    "close_doc",
+    "confirm_memory",
+    "discard_lane",
+    "doc_answers",
+    "done_todo",
+    "ensure_setup",
+    "follow_lane",
+    "forget_memory",
+    "list_lanes",
+    "list_memory",
+    "list_repos",
+    "list_todos",
+    "list_workspaces",
+    "metrics",
+    "needs_attention",
+    "pause_lane",
+    "pin_skills",
+    "recent_events",
+    "record_away_action",
+    "redrive_event",
+    "register_doc",
+    "remove_repo",
+    "reply_dashboard",
+    "repo_checks",
+    "restore_memory",
+    "resume_lane",
+    "retry_lane",
+    "revise_memory",
+    "scorecard",
+    "set_board",
+    "set_lane_checks",
+    "set_mode",
+    "show_lane",
+    "show_workspace",
+    "steer_lane",
+    "submit_task",
+    "undo_ruling",
+    "wait_attention",
+    "whoami"
+  ],
+  "verdict": {
+    "schema": 1,
+    "fence": "json review-verdict",
+    "json_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "PR review verdict, schema 1",
+      "description": "The JSON in a PR review report's one fenced block opened by a line of exactly ```json review-verdict. The kernel also checks that head_sha is the head it fetched for the review.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "head_sha",
+        "base_sha",
+        "verdict",
+        "intent",
+        "risk",
+        "findings",
+        "coverage"
+      ],
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "head_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "base_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "verdict": {
+          "enum": [
+            "approve",
+            "request_changes"
+          ]
+        },
+        "intent": {
+          "enum": [
+            "stated",
+            "missing"
+          ]
+        },
+        "risk": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "level",
+            "reason"
+          ],
+          "properties": {
+            "level": {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "reason": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "severity",
+              "where",
+              "text",
+              "confidence"
+            ],
+            "properties": {
+              "severity": {
+                "enum": [
+                  "blocking",
+                  "should_fix",
+                  "nit",
+                  "ask_user"
+                ]
+              },
+              "where": {
+                "$ref": "#/$defs/text"
+              },
+              "text": {
+                "$ref": "#/$defs/text"
+              },
+              "confidence": {
+                "type": "integer",
+                "minimum": 80,
+                "maximum": 100
+              }
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reviewed",
+            "unreviewed"
+          ],
+          "properties": {
+            "reviewed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "unreviewed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "approve"
+          }
+        }
+      },
+      "then": {
+        "description": "An approve carries only nit findings, reviews at least one path and leaves none unreviewed.",
+        "properties": {
+          "findings": {
+            "items": {
+              "properties": {
+                "severity": {
+                  "const": "nit"
+                }
+              }
+            }
+          },
+          "coverage": {
+            "properties": {
+              "reviewed": {
+                "minItems": 1
+              },
+              "unreviewed": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      },
+      "$defs": {
+        "sha": {
+          "description": "A full lowercase hex SHA-1 commit.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "text": {
+          "description": "A string that isn't blank.",
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "rules": [
+      "A report holds exactly one block: a line of exactly ```json review-verdict, the JSON, and a line of exactly ```. Other fenced blocks are never verdicts.",
+      "The block is one JSON object with unique keys, and every number is an integer literal.",
+      "head_sha is the PR head the kernel fetched for the review."
+    ]
+  },
+  "run_dir": {
+    "dir": "$AK_RUN_DIR, which is $AK_HOME/runs/<lane>/<run>. Read-only and best effort: a file may be missing.",
+    "files": [
+      {
+        "path": "prompt.md",
+        "what": "the run's brief, or a pointer to brief.md"
+      },
+      {
+        "path": "brief.md",
+        "what": "a brief too long for the command line"
+      },
+      {
+        "path": "pack/skills/<name>/SKILL.md",
+        "what": "the skills of the role the run loaded"
+      },
+      {
+        "path": "checks.log",
+        "what": "output of the checks run on the run's work"
+      },
+      {
+        "path": "pr/pr.json",
+        "what": "a PR report lane's PR, from gh pr view"
+      },
+      {
+        "path": "pr/pr.diff",
+        "what": "a PR report lane's PR diff"
+      },
+      {
+        "path": "pr/review-comments.jsonl",
+        "what": "a PR report lane's review comments, one per line"
+      },
+      {
+        "path": "pr/errors.txt",
+        "what": "what the PR pack could not read"
+      }
+    ]
+  },
+  "cli": [
+    "ak skills contract [-json]",
+    "ak skills pin [-repo URL] TAG",
+    "ak skills show",
+    "ak skills next SKILL [OUTCOME]",
+    "ak scorecard [-json] [-failures] [-since T]",
+    "ak supervise [-max-live N]",
+    "ak submit -repo PATH -deliver local [-harness H] TASK",
+    "ak status [-json]",
+    "ak answer LANE TEXT"
+  ]
+}
