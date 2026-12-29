@@ -17,21 +17,29 @@ func pluginUpdate(name, market string) string {
 	return "claude plugin marketplace update " + market + " && claude plugin update " + name + "@" + market + " -s user"
 }
 
+// pluginUninstall is the command line that removes a user-scope plugin.
+func pluginUninstall(key string) string {
+	return "claude plugin uninstall " + key + " -s user"
+}
+
 // installedPlugin is one install of a plugin in installed_plugins.json.
 type installedPlugin struct {
 	Scope       string `json:"scope"`
 	InstallPath string `json:"installPath"`
-	Version     string `json:"version"`
 }
 
-// pluginCheck says whether the captain plugins Claude Code loads from its
-// config dir cfg match their marketplace clones. A session loads the copy
+// optionalCaptain is the factory-captain plugin's key. The captain's skill
+// tool serves the pinned pack's captain skills, so the plugin is optional,
+// and an installed copy only earns a note with its uninstall command.
+const optionalCaptain = "factory-captain@software-factory-skills"
+
+// pluginCheck says whether the agent-kernel plugin Claude Code loads from
+// its config dir cfg matches its marketplace clone. A session loads the copy
 // installed_plugins.json names, which a pull of the clone doesn't change,
 // and the copy's recorded gitCommitSha can move on while its files stay
-// old, so agent-kernel's files are compared byte for byte. factory-captain
-// is compared by version only: content drift needs a release to fix.
-// It returns nil when Claude Code has installed no plugins. It only reads
-// files.
+// old, so its files are compared byte for byte. An installed factory-captain
+// is reported as optional, with the command that removes it, however old it
+// is. It returns nil when neither plugin is installed. It only reads files.
 func pluginCheck(cfg string) *Check {
 	dir := filepath.Join(cfg, "plugins")
 	b, err := os.ReadFile(filepath.Join(dir, "installed_plugins.json"))
@@ -60,53 +68,50 @@ func pluginCheck(cfg string) *Check {
 		return c
 	}
 
-	// stale says how each out-of-date plugin differs, and update holds the
-	// commands that refresh them, so the fix names only installed plugins.
-	var stale, update, ok []string
-	for _, p := range []struct{ name, market string }{{"agent-kernel", "agent-kernel"}, {"factory-captain", "software-factory-skills"}} {
-		key := p.name + "@" + p.market
-		entries := installed.Plugins[key]
-		if len(entries) == 0 {
-			continue
-		}
-		// The user-scope install is the one a captain session loads.
-		e := entries[0]
-		if i := slices.IndexFunc(entries, func(e installedPlugin) bool { return e.Scope == "user" }); i >= 0 {
-			e = entries[i]
-		}
-		clone := markets[p.market].InstallLocation
-		if clone == "" {
-			// An update would fail on the missing marketplace too.
-			stale = append(stale, fmt.Sprintf("%s: no %s marketplace in known_marketplaces.json", key, p.market))
-			continue
-		}
-		src := filepath.Join(clone, "plugins", p.name)
-		var why string
-		if p.name == "agent-kernel" {
-			why = filesDiffer(e, src)
+	var details, fixes []string
+	if d, fix := agentKernelCheck(installed.Plugins["agent-kernel@agent-kernel"], markets["agent-kernel"].InstallLocation); d != "" {
+		details = append(details, d)
+		if fix == "" {
+			c.Status = Pass
 		} else {
-			why = versionDiffers(e, src)
+			fixes = append(fixes, fix)
 		}
-		if why == "" {
-			ok = append(ok, key+" matches "+src)
-			continue
-		}
-		stale = append(stale, key+": "+why)
-		update = append(update, pluginUpdate(p.name, p.market))
 	}
-	switch {
-	case len(stale) > 0:
-		c.Detail = strings.Join(stale, "; ")
-		c.Fix = "reinstall the plugin from its marketplace (`claude plugin install <plugin>@<marketplace> -s user`), then /reload-plugins or start a new session"
-		if len(update) > 0 {
-			c.Fix = "run `" + strings.Join(update, " && ") + "`, then /reload-plugins or start a new session"
-		}
-	case len(ok) > 0:
-		c.Status, c.Detail = Pass, strings.Join(ok, "; ")
-	default:
+	if len(installed.Plugins[optionalCaptain]) > 0 {
+		c.Status = Warn
+		details = append(details, optionalCaptain+" is optional now that the captain's skill tool serves the pinned skills pack")
+		fixes = append(fixes, "to remove "+optionalCaptain+", run `"+pluginUninstall(optionalCaptain)+"`, then /reload-plugins or start a new session")
+	}
+	if len(details) == 0 {
 		return nil
 	}
+	c.Detail, c.Fix = strings.Join(details, "; "), strings.Join(fixes, "; ")
 	return c
+}
+
+// agentKernelCheck compares the agent-kernel installs in entries with the
+// marketplace clone at clone. It returns what it found, "" when the plugin
+// isn't installed, and the fix, "" when the installed copy matches.
+func agentKernelCheck(entries []installedPlugin, clone string) (detail, fix string) {
+	const key = "agent-kernel@agent-kernel"
+	if len(entries) == 0 {
+		return "", ""
+	}
+	if clone == "" {
+		// An update would fail on the missing marketplace too.
+		return key + ": no agent-kernel marketplace in known_marketplaces.json",
+			"reinstall the plugin from its marketplace (`claude plugin install <plugin>@<marketplace> -s user`), then /reload-plugins or start a new session"
+	}
+	// The user-scope install is the one a captain session loads.
+	e := entries[0]
+	if i := slices.IndexFunc(entries, func(e installedPlugin) bool { return e.Scope == "user" }); i >= 0 {
+		e = entries[i]
+	}
+	src := filepath.Join(clone, "plugins", "agent-kernel")
+	if why := filesDiffer(e, src); why != "" {
+		return key + ": " + why, "run `" + pluginUpdate("agent-kernel", "agent-kernel") + "`, then /reload-plugins or start a new session"
+	}
+	return key + " matches " + src, ""
 }
 
 // filesDiffer says how the files of install e differ from the clone's copy
@@ -125,25 +130,6 @@ func filesDiffer(e installedPlugin, src string) string {
 		diff = diff[:3]
 	}
 	return fmt.Sprintf("the installed copy %s differs from %s (%s%s)", e.InstallPath, src, strings.Join(diff, ", "), more)
-}
-
-// versionDiffers says how install e's version differs from the one in the
-// clone's plugin.json at src, "" when it doesn't.
-func versionDiffers(e installedPlugin, src string) string {
-	var m struct {
-		Version string `json:"version"`
-	}
-	b, err := os.ReadFile(filepath.Join(src, ".claude-plugin", "plugin.json"))
-	if err == nil {
-		err = json.Unmarshal(b, &m)
-	}
-	switch {
-	case err != nil:
-		return err.Error()
-	case m.Version != e.Version:
-		return fmt.Sprintf("installed version %s, marketplace clone has %s", e.Version, m.Version)
-	}
-	return ""
 }
 
 // treeDiff lists the paths, relative and sorted, whose contents differ
