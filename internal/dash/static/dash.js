@@ -179,10 +179,15 @@
   var prRef = /https?:\/\/[^\s<>]+\/pull\/\d+\/?|\b(?:pr|pull request)\s*#?\d+\b|#\d+\b/gi;
   var reviewAsk = new RegExp("^\\s*(?:please\\s+)?review\\s+(?:this\\s+pr:?\\s+)?(" + prRef.source + ")\\s*[.!]?\\s*$", "i");
   // prOf reads a PR reference: its number, and whether it's a link to a
-  // repo other than origin.
+  // repo other than origin. It's null for a link supervisor.ParsePR can't
+  // read, one not shaped host/owner/repo/pull/N.
   function prOf(ref, origin) {
-    var u = /^https?:\/\/([^\/]+)\/([^\/]+\/[^\/]+)\/pull\/(\d+)/i.exec(ref);
-    if (!u) return { n: /\d+$/.exec(ref)[0], other: false };
+    ref = ref.replace(/\/$/, "");
+    var u = /^https?:\/\/([^\/]+)\/([^\/]+\/[^\/]+)\/pull\/(\d+)$/i.exec(ref);
+    if (!u) {
+      var n = /:\/\//.test(ref) ? null : /\d+$/.exec(ref);
+      return n ? { n: n[0], other: false } : null;
+    }
     var key = u[1].toLowerCase() + "/" + u[2];
     return { n: u[3], other: !!origin && key.toLowerCase() !== origin.toLowerCase() };
   }

@@ -331,7 +331,9 @@ var out = { empty: starts() };
 [["dev", "Fix the upload test"], ["report", "Why does the upload test flake?"],
  ["dev", "Review https://github.com/acme/app/pull/489"], ["dev", "review PR 489 and fix what you find"],
  ["dev", "Review https://github.com/other/app/pull/489"], ["dev", "Review PR 489 and PR 490"],
- ["review", "PR 489 and PR 490"], ["review", "https://github.com/other/app/pull/7"]].forEach(function (c, i) {
+ ["review", "PR 489 and PR 490"], ["review", "https://github.com/other/app/pull/7"],
+ ["dev", "Review https://github.com/acme/app/pull/489/"], ["review", "https://github.com/acme/app/pull/489/"],
+ ["review", "https://example.com/a/pull/5/"], ["dev", "Review https://example.com/a/pull/5/"]].forEach(function (c, i) {
   kind(c[0]);
   typeIn(ta(), c[1]);
   out["line" + i] = starts();
@@ -354,6 +356,10 @@ done(out);
 		"line5":       "Starts a dev task: the worker makes the change on its own branch.",
 		"line6":       "Name the one PR to review, by its number or link.",
 		"line7":       "That PR isn't on app's origin, so it can't be reviewed here.",
+		"line8":       "Starts a review of PR 489.",
+		"line9":       "Starts a review of PR 489.",
+		"line10":      "Name the one PR to review, by its number or link.",
+		"line11":      "Starts a dev task: the worker makes the change on its own branch.",
 		"review":      "Starts a review of PR 489.",
 		"placeholder": "Which PR? Give its number or link.",
 	}
