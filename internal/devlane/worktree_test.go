@@ -298,6 +298,48 @@ func TestConcurrentWorktreesMovedOrigin(t *testing.T) {
 	}
 }
 
+// A worktree add elsewhere in the repo creates .git/worktrees/<id>/commondir
+// and writes it a moment later. A fetch or add that reads it in that gap dies
+// (the race CI saw in TestConcurrentWorktreesMovedOrigin). Each kernel call
+// here meets that gap held open, and goes on once the add finishes.
+func TestHalfAddedWorktree(t *testing.T) {
+	f := newFixture(t)
+	must(t, f.seed, "push", "-q", "origin", "HEAD:refs/pull/1/head")
+	entry := filepath.Join(f.repo, ".git", "worktrees", "wt-half")
+	if err := os.MkdirAll(entry, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(entry, "gitdir"), filepath.Join(f.tmp, "wt-half", ".git")+"\n")
+	waits := 0
+	defer func(w func(context.Context, int) error) { halfAddedWait = w }(halfAddedWait)
+	halfAddedWait = func(context.Context, int) error {
+		waits++
+		write(t, filepath.Join(entry, "commondir"), "../..\n")
+		return nil
+	}
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		run  func() error
+	}{
+		{"fetch PR", func() error { _, err := FetchPR(ctx, f.repo, "ak/pr", 1); return err }},
+		{"new branch", func() error {
+			return EnsureWorktree(ctx, f.repo, filepath.Join(f.tmp, "wt-new"), "ak/new", "main", "")
+		}},
+		{"from start", func() error {
+			return EnsureWorktree(ctx, f.repo, filepath.Join(f.tmp, "wt-start"), "ak/start", "", "origin/main")
+		}},
+	} {
+		write(t, filepath.Join(entry, "commondir"), "")
+		waits = 0
+		if err := c.run(); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		} else if waits == 0 {
+			t.Errorf("%s: never met the half-made worktree", c.name)
+		}
+	}
+}
+
 // A fetch stopped while it waits for the repo's lock returns at once and
 // leaves the lock to the others, which still run their own fetches.
 func TestFetchingStopped(t *testing.T) {
