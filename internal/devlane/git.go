@@ -248,6 +248,12 @@ func DefaultBranch(repo string) string {
 	return "main"
 }
 
+// FileAt returns the file at path in commit ref of repo, as cat-file reads
+// the blob: no textconv or other filter runs.
+func FileAt(repo, ref, path string) (string, error) {
+	return git(repo, "cat-file", "blob", ref+":"+path)
+}
+
 // ValidBranch reports whether name is a plain branch name. Base branches reach
 // `git fetch origin <base>`, where a leading dash would be read as an option
 // and a refspec could overwrite a local branch.

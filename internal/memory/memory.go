@@ -83,11 +83,15 @@ const (
 var live = []string{Active, Unreviewed}
 
 // Refused is a request the rules turn down; its text says what to do instead.
-type Refused struct{ msg string }
+// dropped is the note the user dropped, when that is why.
+type Refused struct {
+	msg     string
+	dropped int64
+}
 
 func (e *Refused) Error() string { return e.msg }
 
-func refuse(format string, args ...any) error { return &Refused{fmt.Sprintf(format, args...)} }
+func refuse(format string, args ...any) error { return &Refused{msg: fmt.Sprintf(format, args...)} }
 
 // IsRefused reports whether err is a refusal rather than a failure.
 func IsRefused(err error) bool {
@@ -320,6 +324,10 @@ type Note struct {
 	// Corrects names a note a worker found wrong. Confirming this note
 	// archives that one.
 	Corrects int64
+	// RunID and Shown are a worker's run and the notes its brief showed, for
+	// the match log: restating a note it was shown isn't independent.
+	RunID int64
+	Shown []int64
 }
 
 // Result is what a change did.
@@ -337,6 +345,8 @@ type Result struct {
 	// after the change. Nothing confirmed is archived for that: the captain
 	// gets an attention item to propose merges.
 	Over *Overage
+	// Matches are what a worker's note matched, as logged in memory_matches.
+	Matches []store.MemoryMatch
 }
 
 func tierOf(scope, tier, until, source string) (string, error) {
@@ -441,6 +451,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	expiredNow := false
 	if same != nil && n.Source == FromWorker {
 		// Archive a note whose time is up, as the next Curate would, so a
 		// worker's restatement doesn't depend on when something last curated.
@@ -448,7 +459,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 			if err := archive(q, now, same, reason, 0); err != nil {
 				return res, err
 			}
-			same = nil
+			same, expiredNow = nil, true
 		}
 	}
 	if same == nil && n.Source == FromWorker {
@@ -458,7 +469,17 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	}
 	if same != nil && n.Source == FromWorker {
 		// A worker restating a note is not the user's word, so its clock stays.
-		return Result{Note: *same, Existing: true}, nil
+		res = Result{Note: *same, Existing: true}
+		err := corroborate(q, now, n, same, &res)
+		return res, err
+	}
+	if same == nil && n.Source == FromWorker && !expiredNow {
+		if gone, err := lastArchived(q, k, norm); err != nil || gone != nil && gone.ReplacedBy == 0 {
+			if err != nil {
+				return res, err
+			}
+			return recall(q, now, n, gone)
+		}
 	}
 	if same != nil {
 		res.Existing = true
@@ -472,6 +493,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 				return res, err
 			}
 		}
+		same.ConfirmedAt = now
 		if err := store.SaveMemory(q, same); err != nil {
 			return res, err
 		}
@@ -492,6 +514,11 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		return res, err
 	}
 	res.Note = m
+	if n.Source == FromWorker {
+		if err := afterNew(q, now, n, &m, &res); err != nil {
+			return res, err
+		}
+	}
 	res.Dropped, res.Over, err = fit(q, now, k, []int64{m.ID})
 	return res, err
 }
@@ -549,8 +576,8 @@ func dropped(q store.Q, k key, norm string) error {
 	if err != nil || gone == nil || !droppedByUser(gone) {
 		return err
 	}
-	return refuse("the user dropped this note as #%d (%s); don't save it again. If you found it holds, "+
-		"say so in your report.", gone.ID, gone.ArchiveReason)
+	return &Refused{fmt.Sprintf("the user dropped this note as #%d (%s); don't save it again. If you found it "+
+		"holds, say so in your report.", gone.ID, gone.ArchiveReason), gone.ID}
 }
 
 // lastArchived returns the most recently archived note in a scope with
@@ -894,7 +921,7 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 				return nil, err
 			}
 		}
-		m.ReinforcedAt = now
+		m.ReinforcedAt, m.ConfirmedAt = now, now
 		m.Reinforced++
 		if err := store.SaveMemory(q, m); err != nil {
 			return nil, err

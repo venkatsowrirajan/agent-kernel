@@ -25,6 +25,15 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 	if old.Status != Archived {
 		return res, refuse("note #%d isn't archived, so there is nothing to restore", old.ID)
 	}
+	return restore(q, now, old, nil)
+}
+
+// restore saves archived note old again. hit is the worker's note whose
+// text matched it, or nil when the user restores it. A worker's hit isn't
+// the user's word: the note comes back unreviewed and the worker's, even
+// one the user wrote, so it reaches a brief only once the user confirms it.
+func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error) {
+	var res Result
 	text, err := CheckText(old.Text)
 	if err != nil {
 		return res, err
@@ -44,9 +53,12 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 			return res, err
 		}
 	}
-	status, source := Active, FromUser
-	if old.Source == FromWorker {
+	status, source, lane := Active, FromUser, old.LaneID
+	if old.Source == FromWorker || hit != nil {
 		status, source = Unreviewed, FromWorker
+	}
+	if hit != nil && old.Source != FromWorker {
+		lane = hit.LaneID
 	}
 	tier := old.Tier
 	if tier == Pinned && source == FromWorker {
@@ -76,7 +88,7 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 		return res, refuse("that text is already note #%d, so there is nothing to restore", same.ID)
 	}
 	m := store.Memory{Scope: old.Scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: status,
-		Source: source, LaneID: old.LaneID, Corrects: corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: old.WorkspaceID}
+		Source: source, LaneID: lane, Corrects: corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: old.WorkspaceID}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}

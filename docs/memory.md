@@ -18,6 +18,19 @@ Workers add them with `remember`. A worker's note is about its repo unless it pa
 
 A worker can flag a repo note as wrong by passing its id as `corrects`, and confirming the correction archives the old note. It can't do that to a note you wrote or pinned. It says so in its own note instead. Workers can't write user notes or pin anything. That guards against a worker's mistake, not a hostile one, since a worker could write to `AK_HOME` directly.
 
+## When a worker saves a note the kernel already has
+
+Before it adds a worker's note, the kernel checks the text against every note in the same scope, live or archived. A match needs the same words once case, spacing, quotes and trailing punctuation are dropped, and only that kind of match changes anything.
+
+- A live note says it already. No note is added. If the worker's lane didn't write that note and its brief didn't show it, the kernel logs a corroboration: another lane found the same fact on its own, and the kernel saw it happen, with the lane and the time. That's evidence for your digest, not a confirmation. The note's clock doesn't move and it stays unreviewed until you say yes. A worker's `memory_used` never counts as corroboration, since it's only the worker's claim.
+- An archived note says it. The kernel restores it under a new id and logs a recall miss with both ids. A worker's hit is never your word, so the restored note comes back unreviewed, even one you wrote, and a pin is yours to give again. A note another note replaced isn't restored, since its replacement may say it was wrong: the worker's note is saved as new and the miss is still logged.
+- You dropped it. It stays refused, and the refusal is logged as a recall miss so the digest can show a worker found it again.
+- The repo's `AGENTS.md` or `CLAUDE.md` on its default branch, or a file they import with `@path`, already says it. The worker is told so and nothing is saved, because every worker reads those files anyway. The kernel reads the files with git and never runs a command a doc or a note names.
+
+A second matcher runs in shadow. It scores how many distinctive words a new note shares with each note in its scope and logs its best match at 0.4 or above, with both ids, the score, the lane and the time. It changes nothing, so its log can show how precise it would be before anyone decides to let it act. All of these records live in the `memory_matches` table in `ak.db`. A record that turns out wrong is set aside through its `undone_at` column, never deleted. No command lists or sets them yet. The memory digest will.
+
+`revise_memory` is never a confirmation. It archives the old notes and saves a new one, so a worker's note you only revised doesn't count as one you confirmed. Only `confirm_memory`, or saving a note's text yourself, records that you confirmed it.
+
 ## How notes age
 
 | tier | default for | archived after |
