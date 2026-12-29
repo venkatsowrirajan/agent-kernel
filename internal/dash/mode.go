@@ -28,8 +28,8 @@ type modeRead struct {
 }
 
 // readMode reads workspace ws's presence and what the captain did there
-// while away. For store.NoWorkspace, the page with no workspace filter, it
-// reads the default workspace's presence. The page then sets the mode as
+// while away. For supervisor.AnyWorkspace, the page with no workspace
+// filter, it reads the default workspace's presence. The page then sets the mode as
 // the unbound "dash" session, which sets every active workspace, as ak mode
 // does, so the tray lists what the captain did in every workspace since,
 // each named when they span more than one.

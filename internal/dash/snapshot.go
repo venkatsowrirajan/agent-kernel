@@ -141,7 +141,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	mode, err := readMode(q, store.NoWorkspace, now)
+	mode, err := readMode(q, supervisor.AnyWorkspace, now)
 	if err != nil {
 		return nil, err
 	}
