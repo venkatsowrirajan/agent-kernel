@@ -289,6 +289,9 @@ func ReadSkill(dir string, s Skill) (body []byte, description string, err error)
 		return nil, "", err
 	} else if info.Mode()&fs.ModeSymlink != 0 {
 		return nil, "", fmt.Errorf("%s is a symlink", filepath.ToSlash(rel))
+	} else if !info.Mode().IsRegular() {
+		// A FIFO would block the read below.
+		return nil, "", fmt.Errorf("%s is not a regular file", filepath.ToSlash(rel))
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {

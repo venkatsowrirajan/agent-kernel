@@ -134,6 +134,14 @@ func TestServeRefusesBadSkill(t *testing.T) {
 			func(t *testing.T, impl string) error { return os.Symlink("references", filepath.Join(impl, "refs")) }},
 		{"FIFO", "pipe", "skills/implement/pipe is not a regular file",
 			func(t *testing.T, impl string) error { return syscall.Mkfifo(filepath.Join(impl, "pipe"), 0o644) }},
+		{"FIFO SKILL.md", "references/tdd.md", "skills/implement/SKILL.md is not a regular file",
+			func(t *testing.T, impl string) error {
+				md := filepath.Join(impl, "SKILL.md")
+				if err := os.Remove(md); err != nil {
+					return err
+				}
+				return syscall.Mkfifo(md, 0o644)
+			}},
 		{"no frontmatter", "references/tdd.md", "skills/implement/SKILL.md has no frontmatter with a name and a description",
 			func(t *testing.T, impl string) error {
 				return os.WriteFile(filepath.Join(impl, "SKILL.md"), []byte("no frontmatter\n"), 0o644)
