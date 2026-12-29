@@ -351,7 +351,8 @@ main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
 main.deck .msgs blockquote.reply { padding: 12px 16px; line-height: 1.55; }
 .msgs .reply > * { margin: 0; }
 .msgs .reply > * + * { margin-top: 12px; }
-.msgs .reply a { color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
+/* Inline padding grows the tap area to 44 px without moving the line. */
+.msgs .reply a { padding-block: 12px; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
 .msgs .pending { margin: 0; color: var(--amber-ink); }
 
 /* Phone and small tablet. Every tap target is at least 44 px tall, and the
