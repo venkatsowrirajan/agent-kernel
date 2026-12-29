@@ -278,3 +278,43 @@ func TestSaveWhereWeWere(t *testing.T) {
 		t.Fatalf("GetStowState = %+v, %v", st, err)
 	}
 }
+
+func TestRevisedUserStowNoteIsPinned(t *testing.T) {
+	s := open(t)
+	user := add(t, s, 100, stowNote(User, "Plans fit one screen.", "ls1")).Note
+	repoNote := add(t, s, 100, stowNote(Repo, "Bump SchemaGen.", "ls1")).Note
+	named := add(t, s, 100, stowNote(User, "Use rg.", "ls1")).Note
+	for _, tc := range []struct {
+		id         int64
+		text, tier string
+		want       string
+	}{
+		{user.ID, "Plans fit on one screen.", "", Pinned},
+		{repoNote.ID, "Bump store.SchemaGen.", "", Aging},
+		{named.ID, "Use rg, not grep.", Aging, Aging},
+	} {
+		res, err := Revise(s.DB, 200, []int64{tc.id}, tc.text, tc.tier, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Note.Status != Active || res.Note.Tier != tc.want {
+			t.Fatalf("revising #%d gave %s %s; want active %s", tc.id, res.Note.Status, res.Note.Tier, tc.want)
+		}
+	}
+}
+
+// Only keeping a pending stow note pins it: one the user kept as aging stays
+// aging when confirmed again.
+func TestReconfirmedStowNoteKeepsTier(t *testing.T) {
+	s := open(t)
+	m := add(t, s, 100, stowNote(User, "Plans fit one screen.", "ls1")).Note
+	if _, err := Confirm(s.DB, 200, []int64{m.ID}, Aging); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Confirm(s.DB, 300, []int64{m.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, s, m.ID); got.Status != Active || got.Tier != Aging {
+		t.Fatalf("reconfirmed note is %s %s; want active aging", got.Status, got.Tier)
+	}
+}

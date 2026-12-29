@@ -962,10 +962,14 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 // pinKept gives a user-scope stow note the user keeps without naming a tier
 // the default of any user note, pinned. It was saved aging only because a
 // stow can't pin.
-func pinKept(m *store.Memory) {
+func pinKept(m *store.Memory) { m.Tier = keptTier(m) }
+
+// keptTier is the tier m takes when the user keeps it without naming one.
+func keptTier(m *store.Memory) string {
 	if m.Scope == User && m.Source == FromStow && m.Status == Unreviewed && m.Tier == Aging {
-		m.Tier = Pinned
+		return Pinned
 	}
+	return m.Tier
 }
 
 // activate makes a worker's note active, archiving the note it says is
@@ -1103,8 +1107,9 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 	}
 	if tier == "" && until == "" {
 		for _, m := range olds {
-			if tier == "" || tierRank[m.Tier] > tierRank[tier] {
-				tier = m.Tier
+			// Revising a pending stow note keeps it, as Confirm does.
+			if t := keptTier(m); tier == "" || tierRank[t] > tierRank[tier] {
+				tier = t
 			}
 		}
 		for _, m := range olds {
