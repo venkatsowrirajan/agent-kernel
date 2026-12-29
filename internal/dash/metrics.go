@@ -157,8 +157,12 @@ type Wrong struct {
 	Label, Delta string
 }
 
-// Stuck is a lane that has sat in one step for over a day, by name.
-type Stuck struct{ ID, Title, Why string }
+// Stuck is a lane that has sat in one step for over a day, by name, since
+// when.
+type Stuck struct {
+	ID, Title, Why string
+	since          int64
+}
 
 // stuckAfter is how long a lane sits in one step, or a followed PR goes
 // without a good GitHub read, before the Summary calls it stuck. It matches
@@ -199,10 +203,9 @@ func summary(read metricsRead, w Window, snap *Snapshot) *Summary {
 	v, bv := g.Velocity, b.Velocity
 	p := &Summary{Before: w.Before, ReadAt: read.at.Unix()}
 
-	p.Hello = Hello{Pre: w.Name + " the factory merged ", Bold: plural(v.Merged, "PR", "PRs"),
-		Post: ", " + trend(v.Merged, bv.Merged, w) + "."}
-	if v.Merged == 0 && bv.Merged == 0 {
-		p.Hello = Hello{Pre: w.Name + " the factory merged ", Bold: "no PRs", Post: "."}
+	p.Hello = Hello{Pre: w.Name + " the factory merged ", Bold: "no PRs", Post: "."}
+	if v.Merged+bv.Merged > 0 {
+		p.Hello.Bold, p.Hello.Post = plural(v.Merged, "PR", "PRs"), ", "+trend(v.Merged, bv.Merged, w)+"."
 	}
 
 	p.Stuck = stuckLanes(snap)
@@ -301,11 +304,7 @@ func causeWords(cause string, n int) string {
 // stuckAfter, or follow a PR with no good GitHub read for that long, oldest
 // first. A paused lane waits on purpose, so it isn't stuck.
 func stuckLanes(snap *Snapshot) []Stuck {
-	type aged struct {
-		Stuck
-		since int64
-	}
-	var out []aged
+	var out []Stuck
 	for i := range snap.Lanes {
 		v := &snap.Lanes[i]
 		since, why := v.UpdatedAt, ""
@@ -336,15 +335,11 @@ func stuckLanes(snap *Snapshot) []Stuck {
 			continue
 		}
 		if m := float64(snap.Now-since) / 60; snap.Now-since > stuckAfter {
-			out = append(out, aged{Stuck{ID: v.ID, Title: v.Title, Why: why + took(&m)}, since})
+			out = append(out, Stuck{ID: v.ID, Title: v.Title, Why: why + took(&m), since: since})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].since < out[j].since })
-	stuck := make([]Stuck, len(out))
-	for i, a := range out {
-		stuck[i] = a.Stuck
-	}
-	return stuck
+	return out
 }
 
 func plural(n int, one, many string) string {
