@@ -82,7 +82,7 @@ func TestPrepareSkillsHome(t *testing.T) {
 	}
 
 	script := read(t, spec.RunDir, "launch.sh")
-	pipe := strings.Index(script, ". "+term.Shq(filepath.Join(spec.RunDir, term.EnvPipe)))
+	pipe := strings.Index(script, term.EnvLine(spec.RunDir))
 	export := strings.Index(script, "export COPILOT_HOME="+term.Shq(home)+"\n")
 	if pipe < 0 || export < pipe {
 		t.Fatalf("COPILOT_HOME isn't set after the login variables:\n%s", script)
