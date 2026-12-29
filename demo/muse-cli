@@ -6,6 +6,7 @@ Speaks the Claude Code CLI surface agent-kernel's claude adapter drives
 so agent-kernel drives it as the muse harness: AK_HARNESS=muse, or
 -harness muse per lane, with AK_MUSE naming this binary.
 
+Bridge protocol v1 is documented in docs/muse-cli.md.
 The model work itself is bridged: the prompt + worktree are written to
 $MUSE_BRIDGE_DIR/inbox/<lane>.json and the CLI waits for
 $MUSE_BRIDGE_DIR/outbox/<lane>.json ({summary, pr_title, pr_body} or
@@ -35,7 +36,7 @@ def main():
     inbox, outbox = os.path.join(bridge, "inbox"), os.path.join(bridge, "outbox")
     os.makedirs(inbox, exist_ok=True); os.makedirs(outbox, exist_ok=True)
     hook("UserPromptSubmit")
-    req = {"lane": lane, "cwd": os.getcwd(), "prompt": prompt,
+    req = {"protocol": 1, "lane": lane, "cwd": os.getcwd(), "prompt": prompt,
            "run_dir": os.environ.get("AK_RUN_DIR", ""), "ts": time.time()}
     with open(os.path.join(inbox, lane + ".json"), "w") as f:
         json.dump(req, f, indent=1)

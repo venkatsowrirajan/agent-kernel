@@ -59,7 +59,7 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 
 `-deliver` picks what happens to a dev lane's branch: `pr` (the default) pushes it and opens a PR, `push` pushes it, and `local` leaves the branch in your repo for you to merge (`ak show` prints the `git merge`). `-follow on|off` says whether the kernel follows the PR until it merges ([following a PR](internals.md#following-a-pr)), and defaults to the repo's setting, which defaults to on.
 
-`-harness copilot` or `-harness agy` runs the worker on Copilot CLI or Google Antigravity's `agy`. The supervisor must have found that binary when it started, or the submit is refused. `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's. `-workspace NAME` puts the lane in a [workspace](workspaces.md#which-workspace-a-lane-is-in) other than its repo's. [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.
+`-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse ([muse-cli](muse-cli.md)). The supervisor must have found that binary when it started, or the submit is refused. `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's. `-workspace NAME` puts the lane in a [workspace](workspaces.md#which-workspace-a-lane-is-in) other than its repo's. [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.
 
 ## checks and lane-checks
 

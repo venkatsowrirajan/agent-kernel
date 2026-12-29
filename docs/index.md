@@ -5,6 +5,6 @@ agent-kernel is a small Go binary, `ak`, that you drive from a Claude Code or Co
 - **Getting started:** [install](https://github.com/venkatsowrirajan/agent-kernel#install), [setup](setup.md), [usage](usage.md), [worker login](worker-login.md), [known gaps](known-gaps.md), [safety](safety.md)
 - **Concepts:** [architecture](architecture.md), [repos](repos.md), [workspaces](workspaces.md), [memory](memory.md), [attention](attention.md), [dashboard](dashboard.md), [checks and review](checks-and-review.md)
 - **Software factory:** [worker skills](skills.md)
-- **Reference:** [CLI](cli.md), [configuration](configuration.md)
+- **Reference:** [CLI](cli.md), [configuration](configuration.md), [muse-cli](muse-cli.md)
 - **Inside:** [internals](internals.md), [sandbox](sandbox.md), [development](development.md)
 - **Design:** [captain memory](design/captain-memory.md), [dashboard](design/dashboard.md), [workspaces](design/workspaces.md), [kernel app split](design/kernel-app-split.md), [skill pipeline](design/skill-pipeline.md), [judge lane](design/judge-lane.md)
