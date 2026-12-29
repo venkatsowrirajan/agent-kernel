@@ -38,23 +38,30 @@ const NewsWindow = 24 * 60 * 60
 // DashNews is a dash_action item's action.
 type DashNews struct {
 	Event store.Event
-	// Mark is the workspace whose shown mark covers it: its lane's, a
+	// WorkspaceID is the workspace whose captain hears of it: its lane's, a
 	// workspace note's, or store.NoWorkspace for one with neither.
-	Mark int64
+	WorkspaceID int64
 }
 
-// newsMark is the meta key holding the id of the newest dashboard action a
-// captain read showed for workspace ws.
-func newsMark(ws int64) string { return "dash_news_shown:" + strconv.FormatInt(ws, 10) }
+// shownPrefix starts the meta key that marks one dashboard action shown,
+// followed by its event id. Each action has its own key because actions
+// finish out of order: a high-water mark would drop an earlier action that
+// finished after a later one was shown.
+const shownPrefix = "dash_news_shown:"
 
-// shownUpTo is workspace ws's mark: the id of the newest action shown, or 0.
-func shownUpTo(q store.Q, ws int64) (int64, error) {
-	val, _, err := store.MetaValue(q, newsMark(ws))
+// shownNews is the set of dashboard action event ids a captain read showed.
+func shownNews(q store.Q) (map[int64]bool, error) {
+	keys, err := store.MetaKeys(q, shownPrefix)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	id, _ := strconv.ParseInt(val, 10, 64)
-	return id, nil
+	shown := map[int64]bool{}
+	for _, k := range keys {
+		if id, err := strconv.ParseInt(strings.TrimPrefix(k, shownPrefix), 10, 64); err == nil {
+			shown[id] = true
+		}
+	}
+	return shown, nil
 }
 
 // newsItems are the dashboard's handled actions of the last NewsWindow that
@@ -70,32 +77,25 @@ func newsItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error) 
 	for i := range views {
 		byID[views[i].ID] = &views[i]
 	}
-	marks := map[int64]int64{}
+	shown, err := shownNews(q)
+	if err != nil {
+		return nil, err
+	}
 	var items []AttentionItem
 	for _, e := range evs {
-		if e.Status != "done" {
+		if e.Status != "done" || shown[e.ID] {
 			continue
 		}
-		laneID, mark, err := newsScope(q, &e)
+		laneID, ws, err := newsScope(q, &e)
 		if err != nil {
 			return nil, err
 		}
 		v := byID[laneID]
 		if v != nil {
-			mark = v.WorkspaceID
-		}
-		shown, ok := marks[mark]
-		if !ok {
-			if shown, err = shownUpTo(q, mark); err != nil {
-				return nil, err
-			}
-			marks[mark] = shown
-		}
-		if e.ID <= shown {
-			continue
+			ws = v.WorkspaceID
 		}
 		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d", AttnDashAction, e.ID), Kind: AttnDashAction,
-			Lane: v, News: &DashNews{Event: e, Mark: mark}})
+			Lane: v, News: &DashNews{Event: e, WorkspaceID: ws}})
 	}
 	return items, nil
 }
@@ -147,34 +147,44 @@ func FeedIn(s *store.Store, now, busyStale, ws int64) (items []AttentionItem, bu
 		return nil, 0, err
 	}
 	news = slices.DeleteFunc(news, func(it AttentionItem) bool {
-		return ws != AnyWorkspace && it.News.Mark != store.NoWorkspace && it.News.Mark != ws
+		return ws != AnyWorkspace && it.News.WorkspaceID != store.NoWorkspace && it.News.WorkspaceID != ws
 	})
 	return append(items, news...), busy, nil
 }
 
 // MarkShown records that a captain read showed the news among items, so
-// the feed drops it. Each workspace's mark only moves forward.
-func MarkShown(s *store.Store, items []AttentionItem) error {
-	top := map[int64]int64{}
+// the feed drops it. It also clears the marks of actions now older than
+// NewsWindow, which the feed no longer reads.
+func MarkShown(s *store.Store, now int64, items []AttentionItem) error {
+	var ids []int64
 	for _, it := range items {
-		if n := it.News; n != nil && n.Event.ID > top[n.Mark] {
-			top[n.Mark] = n.Event.ID
+		if it.News != nil {
+			ids = append(ids, it.News.Event.ID)
 		}
 	}
-	if len(top) == 0 {
+	if len(ids) == 0 {
 		return nil
 	}
 	return s.Tx(func(tx *sql.Tx) error {
-		for ws, id := range top {
-			old, err := shownUpTo(tx, ws)
-			if err != nil {
+		for _, id := range ids {
+			if err := store.SetMeta(tx, shownPrefix+strconv.FormatInt(id, 10), "1"); err != nil {
 				return err
 			}
-			if old >= id {
-				continue
-			}
-			if err := store.SetMeta(tx, newsMark(ws), strconv.FormatInt(id, 10)); err != nil {
-				return err
+		}
+		var floor sql.NullInt64
+		if err := tx.QueryRow(`SELECT MIN(id) FROM events WHERE source = ? AND created_at >= ?`, SourceDash,
+			now-NewsWindow).Scan(&floor); err != nil {
+			return err
+		}
+		shown, err := shownNews(tx)
+		if err != nil {
+			return err
+		}
+		for id := range shown {
+			if !floor.Valid || id < floor.Int64 {
+				if err := store.ClearMeta(tx, shownPrefix+strconv.FormatInt(id, 10)); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

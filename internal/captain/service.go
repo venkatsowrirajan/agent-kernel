@@ -893,7 +893,7 @@ func (c *Service) attention(note string, detail bool, sc scope) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	if err := supervisor.MarkShown(c.S, items); err != nil {
+	if err := supervisor.MarkShown(c.S, c.now(), items); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -1134,7 +1134,7 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	if err != nil {
 		return "", err
 	}
-	if err := supervisor.MarkShown(c.S, items); err != nil {
+	if err := supervisor.MarkShown(c.S, c.now(), items); err != nil {
 		return "", err
 	}
 	var b strings.Builder

@@ -1444,7 +1444,7 @@ func attention(args []string) error {
 		}
 	}
 	if *asJSON {
-		if err := supervisor.MarkShown(s, items); err != nil {
+		if err := supervisor.MarkShown(s, now(), items); err != nil {
 			return err
 		}
 		out := struct {

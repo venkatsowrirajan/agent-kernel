@@ -311,7 +311,7 @@ func (c *Service) CatchUp(since string, keep bool, workspace string) (*Brief, er
 		b.MarkMoved = true
 		// The brief lists the dashboard's actions, so the watch needn't
 		// show them again.
-		if err := c.markNewsShown(b.Since, sc.id); err != nil {
+		if err := c.markNewsShown(b.Since, b.Now, sc.id); err != nil {
 			return nil, err
 		}
 	}
@@ -1075,15 +1075,16 @@ func (c *Service) dashActions(since, now int64, byID map[string]*supervisor.Lane
 	return out, nil
 }
 
-// markNewsShown marks shown the dashboard actions in workspace ws a brief
-// from since listed.
-func (c *Service) markNewsShown(since, ws int64) error {
-	items, _, err := supervisor.FeedIn(c.S, c.now(), supervisor.DefaultBusyStale, ws)
+// markNewsShown marks shown the dashboard actions in workspace ws that a
+// brief from since to now listed as handled. One handled after now was
+// listed as not handled yet, or not at all, so it stays news.
+func (c *Service) markNewsShown(since, now, ws int64) error {
+	items, _, err := supervisor.FeedIn(c.S, now, supervisor.DefaultBusyStale, ws)
 	if err != nil {
 		return err
 	}
-	return supervisor.MarkShown(c.S, slices.DeleteFunc(items, func(it supervisor.AttentionItem) bool {
-		return it.News == nil || it.News.Event.CreatedAt < since
+	return supervisor.MarkShown(c.S, now, slices.DeleteFunc(items, func(it supervisor.AttentionItem) bool {
+		return it.News == nil || it.News.Event.CreatedAt < since || it.News.Event.DoneAt > now
 	}))
 }
 

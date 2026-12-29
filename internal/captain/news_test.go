@@ -2,6 +2,7 @@ package captain
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -60,5 +61,45 @@ func TestDashAnswerNews(t *testing.T) {
 	}
 	if out := c.ok("wait_attention", map[string]any{"timeout_seconds": 1}); strings.Contains(out, "From the dashboard") {
 		t.Fatalf("a later wait lists shown news:\n%s", out)
+	}
+}
+
+// A catch-up marks shown only the actions its brief listed as handled: one
+// handled after the brief was built stays news.
+func TestCatchUpMarksOnlyListedNews(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := &Service{S: s, Home: t.TempDir()}
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "l0", State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	for key, doneAt := range map[string]int64{"listed": 150, "later": 250} {
+		id, err := store.InsertDoneEvent(s.DB, 100, store.NewEvent{Source: supervisor.SourceDash,
+			Type: "captain." + supervisor.CmdRetry, LaneID: "l0", DedupKey: key, Payload: supervisor.Command{}}, "applied")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`UPDATE events SET done_at = ? WHERE id = ?`, doneAt, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.markNewsShown(0, 200, supervisor.AnyWorkspace); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := supervisor.FeedIn(s, 300, supervisor.DefaultBusyStale, supervisor.AnyWorkspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var open []string
+	for _, it := range items {
+		if it.News != nil {
+			open = append(open, it.News.Event.DedupKey)
+		}
+	}
+	if strings.Join(open, ",") != "later" {
+		t.Fatalf("open news after the catch-up: %q, want only the action handled after it", open)
 	}
 }

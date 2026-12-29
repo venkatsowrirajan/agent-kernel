@@ -100,8 +100,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.Lane.WorkspaceID
 	case it.Memory != nil && it.Memory.Scope == memory.Workspace:
 		return it.Memory.WorkspaceID
-	case it.News != nil && it.News.Mark != store.NoWorkspace:
-		return it.News.Mark
+	case it.News != nil && it.News.WorkspaceID != store.NoWorkspace:
+		return it.News.WorkspaceID
 	}
 	return 0
 }

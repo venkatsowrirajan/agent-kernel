@@ -3,6 +3,7 @@ package supervisor
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestDashActionNews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := MarkShown(e.sv.S, shown); err != nil {
+	if err := MarkShown(e.sv.S, now, shown); err != nil {
 		t.Fatal(err)
 	}
 	if got := feed(0); got != "" {
@@ -89,5 +90,60 @@ func TestDashActionNews(t *testing.T) {
 	}
 	if got := feed(5); got != l5 {
 		t.Fatalf("workspace 5's feed after workspace 0's read: %s", got)
+	}
+}
+
+// Actions finish out of order: one still pending when a later one is shown
+// is news once it finishes. A shown mark is cleared once its action is older
+// than NewsWindow.
+func TestDashActionNewsOutOfOrder(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	db, now := e.sv.S.DB, e.clk.Now()
+	if err := store.InsertLane(db, &store.Lane{ID: "l0", State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	old, err := store.InsertDoneEvent(db, now-NewsWindow-1, store.NewEvent{Source: SourceDash,
+		Type: "captain." + CmdPause, LaneID: "l0", DedupKey: "old", Payload: Command{}}, "applied")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMeta(db, shownPrefix+strconv.FormatInt(old, 10), "1"); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := store.InsertEvent(db, now, store.NewEvent{Source: SourceDash, Type: "captain." + CmdRetry,
+		LaneID: "l0", DedupKey: "first", Payload: Command{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InsertDoneEvent(db, now, store.NewEvent{Source: SourceDash, Type: "captain." + CmdCancel,
+		LaneID: "l0", DedupKey: "second", Payload: Command{}}, "applied"); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		t.Helper()
+		items, _, err := FeedIn(e.sv.S, now, DefaultBusyStale, AnyWorkspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := MarkShown(e.sv.S, now, items); err != nil {
+			t.Fatal(err)
+		}
+		return kinds(items)
+	}
+	if got := read(); !strings.Contains(got, "cancelled the lane") || strings.Contains(got, "retried") {
+		t.Fatalf("first read: %s", got)
+	}
+	if _, err := db.Exec(`UPDATE events SET status = 'done', result = 'applied', done_at = ? WHERE id = ?`, now,
+		first); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !strings.Contains(got, "retried the lane") || strings.Contains(got, "cancelled") {
+		t.Fatalf("the earlier action that finished later: %s", got)
+	}
+	if got := read(); got != "" {
+		t.Fatalf("shown twice: %s", got)
+	}
+	if on, err := store.Meta(db, shownPrefix+strconv.FormatInt(old, 10)); err != nil || on {
+		t.Fatalf("an action older than the window keeps its mark: %v %v", on, err)
 	}
 }
