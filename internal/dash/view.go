@@ -220,6 +220,7 @@ var funcs = template.FuncMap{
 	"vis":         visible,
 	"sentence":    sentence,
 	"prose":       prose,
+	"markdown":    markdown,
 	"presetwords": func(name string) string { return store.Presets[name] },
 	"spans":       func(s string) []Span { return spans(visible(s)) },
 }

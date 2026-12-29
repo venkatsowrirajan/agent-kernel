@@ -60,15 +60,23 @@ type Span struct {
 	Href                string
 }
 
-// prose lays out s: blank lines split paragraphs, list lines become rows, a
-// short lead label or a "## " heading goes bold, `code` spans become code,
-// **bold** goes bold, http links become links and [rec] marks are
-// highlighted. Past foldAt runes, all but the first block fold.
-func prose(s string) Prose {
+// prose lays out a worker's s: blank lines split paragraphs, list lines
+// become rows, a short lead label goes bold, `code` spans become code and
+// [rec] marks are highlighted. Past foldAt runes, all but the first block
+// fold. Any other markup a worker writes shows as text.
+func prose(s string) Prose { return layout(s, false) }
+
+// markdown is prose for the captain's own reply, which also lays out
+// Markdown: a "## " heading goes bold, **bold** goes bold and an http link
+// becomes a link. Worker text never gets these, so a worker can't plant a
+// link or styled text on a card.
+func markdown(s string) Prose { return layout(s, true) }
+
+func layout(s string, md bool) Prose {
 	s = visible(strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")))
 	var blocks []Block
 	for _, para := range blankLine.Split(s, -1) {
-		blocks = append(blocks, parse(para)...)
+		blocks = append(blocks, parse(para, md)...)
 	}
 	if len(blocks) < 2 || utf8.RuneCountInString(s) <= foldAt {
 		return Prose{Open: blocks}
@@ -82,13 +90,14 @@ func prose(s string) Prose {
 	return p
 }
 
-// parse splits one paragraph into its text and list blocks.
-func parse(para string) []Block {
+// parse splits one paragraph into its text and list blocks, with md as in
+// layout.
+func parse(para string, md bool) []Block {
 	var out []Block
 	var lines []string // the current text block's lines
 	flush := func() {
 		if lines != nil {
-			out[len(out)-1].Spans = spans(strings.Join(lines, "\n"))
+			out[len(out)-1].Spans = spansOf(strings.Join(lines, "\n"), md)
 			lines = nil
 		}
 	}
@@ -97,7 +106,7 @@ func parse(para string) []Block {
 		if line == "" {
 			continue
 		}
-		if h := heading.FindString(line); h != "" {
+		if h := heading.FindString(line); md && h != "" {
 			flush()
 			out = append(out, Block{Label: line[len(h):]})
 			continue
@@ -105,7 +114,7 @@ func parse(para string) []Block {
 		list := len(out) > 0 && out[len(out)-1].Items != nil
 		if text, dot, ok := listLine(line); ok {
 			flush()
-			it := Item{Spans: spans(text), Bullet: dot}
+			it := Item{Spans: spansOf(text, md), Bullet: dot}
 			if list {
 				out[len(out)-1].Items = append(out[len(out)-1].Items, it)
 			} else {
@@ -117,7 +126,7 @@ func parse(para string) []Block {
 			// An indented line under a row continues it.
 			last := &out[len(out)-1].Items[len(out[len(out)-1].Items)-1]
 			last.Spans = append(last.Spans, Span{BR: true})
-			last.Spans = append(last.Spans, spans(line)...)
+			last.Spans = append(last.Spans, spansOf(line, md)...)
 			continue
 		}
 		if lines == nil {
@@ -158,9 +167,12 @@ func lead(line string) string {
 	return ""
 }
 
-// spans splits text into its plain runs, `code` spans, bold runs, links,
-// [rec] marks and line breaks. An unpaired backtick stays as it is.
-func spans(s string) []Span {
+// spans splits a worker's text into its plain runs, `code` spans, [rec]
+// marks and line breaks. An unpaired backtick stays as it is.
+func spans(s string) []Span { return spansOf(s, false) }
+
+// spansOf is spans, with **bold** runs and links too when md is set.
+func spansOf(s string, md bool) []Span {
 	var out []Span
 	parts := strings.Split(s, "`")
 	for i, p := range parts {
@@ -179,7 +191,12 @@ func spans(s string) []Span {
 				if k > 0 {
 					out = append(out, Span{Text: "[rec]", Rec: true})
 				}
-				out = append(out, marked(run)...)
+				switch {
+				case md:
+					out = append(out, marked(run)...)
+				case run != "":
+					out = append(out, Span{Text: run})
+				}
 			}
 		}
 	}
