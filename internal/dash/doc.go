@@ -125,12 +125,13 @@ func (c *DocCard) RecRest() []docmd.Block {
 // sentence's spans, and the rest of that block as a paragraph, if any. A
 // first block that isn't a paragraph comes back whole as the rest.
 func (c *DocCard) cut(name string) (docmd.Spans, []docmd.Block) {
-	b := c.first(name)
-	switch {
-	case b == nil:
+	s := c.Doc.Section(name)
+	if s == nil || len(s.Blocks) == 0 {
 		return nil, nil
-	case b.Kind != docmd.Para:
-		return nil, []docmd.Block{*b}
+	}
+	b := s.Blocks[0]
+	if b.Kind != docmd.Para {
+		return nil, []docmd.Block{b}
 	}
 	head, rest := firstSentence(b.Spans)
 	if len(rest) == 0 {
@@ -165,13 +166,6 @@ func firstSentence(s docmd.Spans) (head, rest docmd.Spans) {
 		return head, rest
 	}
 	return s, nil
-}
-
-func (c *DocCard) first(name string) *docmd.Block {
-	if s := c.Doc.Section(name); s != nil && len(s.Blocks) > 0 {
-		return &s.Blocks[0]
-	}
-	return nil
 }
 
 // Warning is the line a broken doc shows above its text.
