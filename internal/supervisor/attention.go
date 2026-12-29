@@ -112,6 +112,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.News.WorkspaceID
 	case it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace:
 		return it.Message.WorkspaceID
+	case it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace:
+		return it.Doc.WorkspaceID
 	case it.Outbox != nil:
 		return it.Outbox.WorkspaceID
 	}

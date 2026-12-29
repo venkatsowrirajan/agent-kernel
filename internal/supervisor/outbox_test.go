@@ -262,15 +262,24 @@ func TestNoteIn(t *testing.T) {
 	}
 }
 
-// A dashboard message stamped with a workspace puts its note in that
-// workspace, so a failed note's item lists only there. An unstamped one's
-// note is default's, which every workspace lists.
+// A dashboard message or an answered doc stamped with a workspace puts its
+// note in that workspace, so a failed note's item lists only there. An
+// unstamped one's note is default's, which every workspace lists.
 func TestOutboxDashMessageWorkspace(t *testing.T) {
 	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat > /dev/null" })
 	for _, ws := range []int64{5, store.NoWorkspace} {
 		if _, err := store.AddCaptainMessageIn(e.sv.S.DB, fmt.Sprint("to ", ws), ws, e.clk.Now()); err != nil {
 			t.Fatal(err)
 		}
+	}
+	d, err := store.AddDoc(e.sv.S.DB, store.Doc{WorkspaceID: 5, Name: "plan.md", Path: "/p/plan.md", Body: "# P\n"},
+		e.clk.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AnswerDoc(e.sv.S.DB, d.ID, store.DocAnswers{Sha: d.Sha256, Picks: map[int]int{1: 1}},
+		e.clk.Now()); err != nil {
+		t.Fatal(err)
 	}
 	if err := e.sv.noteAttention(); err != nil {
 		t.Fatal(err)
@@ -286,13 +295,13 @@ func TestOutboxDashMessageWorkspace(t *testing.T) {
 		got = append(got, s)
 	}
 	rows.Close()
-	if g := strings.Join(got, ","); g != AttnDashMessage+" 5,"+AttnDashMessage+" 0" {
+	if g := strings.Join(got, ","); g != AttnDashMessage+" 5,"+AttnDashMessage+" 0,"+AttnDocAnswer+" 5" {
 		t.Fatalf("outbox %s", g)
 	}
 	if _, err := e.sv.S.DB.Exec(`UPDATE outbox SET state = 'failed', attempts = 6, last_error = 'exit status 1'`); err != nil {
 		t.Fatal(err)
 	}
-	for ws, want := range map[int64]int{5: 2, 9: 1, AnyWorkspace: 2} {
+	for ws, want := range map[int64]int{5: 3, 9: 1, AnyWorkspace: 3} {
 		items, _, err := AttentionIn(e.sv.S, e.clk.Now(), DefaultBusyStale, ws)
 		if err != nil {
 			t.Fatal(err)
