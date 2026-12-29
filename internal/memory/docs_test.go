@@ -40,7 +40,7 @@ func TestInDocs(t *testing.T) {
 	dir := t.TempDir()
 	src, bare, clone := filepath.Join(dir, "src"), filepath.Join(dir, "o.git"), filepath.Join(dir, "c")
 	gitRun(t, dir, "init", "-q", src)
-	write(t, filepath.Join(src, "AGENTS.md"), "# Rules\n\n- Run `go vet ./...`\n  before you push.\n")
+	write(t, filepath.Join(src, "AGENTS.md"), "# Rules\n\n- Run `go vet ./...`\n  before you push.\n- Use rgb colors. Use rg only in tests.\n\nPrefer rg. Never grep.\n")
 	write(t, filepath.Join(src, "CLAUDE.md"), "@AGENTS.md\nSee @docs/dev.md.\n```\n@docs/fenced.md\n```\n@../up.md @/etc/x.md\n")
 	write(t, filepath.Join(src, "docs/dev.md"), "Tests: @more.md\n")
 	write(t, filepath.Join(src, "docs/more.md"), "The store's schema gen must be bumped on every schema change.\n")
@@ -62,7 +62,16 @@ func TestInDocs(t *testing.T) {
 		"Only on a side branch.":                                       "",
 		"Only in the checkout.":                                        "",
 		"Run go vet ./... before merge.":                               "",
-		"":                                                             "",
+		// Whole sentences only: not a prefix of a word, a claim broader
+		// than the doc's sentence, or text across two list items.
+		"Use rg":                          "",
+		"Use rg.":                         "",
+		"Prefer rg.":                      "AGENTS.md",
+		"Never grep":                      "AGENTS.md",
+		"Prefer rg. Never grep.":          "AGENTS.md",
+		"rg. Never grep":                  "",
+		"before you push. Use rgb colors": "",
+		"":                                "",
 	} {
 		if got := InDocs(clone, text); got != want {
 			t.Errorf("InDocs(%q) = %q, want %q", text, got, want)

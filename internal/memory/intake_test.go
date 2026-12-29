@@ -235,3 +235,50 @@ func TestOverlapScore(t *testing.T) {
 		t.Fatalf("unlike: %v", s)
 	}
 }
+
+// A worker's until and corrects outrank the archived note's on a restore:
+// they are what the worker found now.
+func TestRememberRestoreTakesWorkersUntilAndCorrects(t *testing.T) {
+	s := open(t)
+	old := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Until: "PR 9", Source: FromWorker,
+		LaneID: "l1"}).Note
+	plain := add(t, s, 0, worker("Docs build slowly.", "l1", 1)).Note
+	if _, err := Forget(s.DB, day, []int64{old.ID, plain.ID}, "", ByCaptain); err != nil {
+		t.Fatal(err)
+	}
+	wrong := learned(t, s, day, "Lint takes a minute.")
+	n := worker("lint is slow", "l2", 2)
+	n.Until, n.Corrects = "https://github.com/o/r/pull/12", wrong.ID
+	back := add(t, s, 2*day, n)
+	if back.Existing || back.Note.ID == old.ID || back.Note.Until != n.Until || back.Note.Tier != Perishable ||
+		back.Note.Corrects != wrong.ID {
+		t.Fatalf("restored with the worker's until and corrects: %+v", back.Note)
+	}
+	if got := matches(t, s, RecallMiss); len(got) != 1 || got[0].NoteID != old.ID || got[0].SavedID != back.Note.ID {
+		t.Fatalf("recall misses: %+v", got)
+	}
+	// An until on a note that had none makes it perishable.
+	m := worker("Docs build slowly.", "l2", 2)
+	m.Until = "lane l9"
+	if b := add(t, s, 2*day, m).Note; b.Until != "lane l9" || b.Tier != Perishable {
+		t.Fatalf("aging note restored with an until: %+v", b)
+	}
+}
+
+// A live note whose time is up when a worker restates it is archived and
+// the worker's note is new. It isn't a recall miss: the note was live.
+func TestRememberExpiredNoteIsNotRestored(t *testing.T) {
+	s := open(t)
+	old := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "CI is red.", Until: "PR 42", Source: FromWorker,
+		LaneID: "l1"}).Note
+	again := add(t, s, PerishableDays*day, worker("CI is red.", "l2", 2)).Note
+	if again.ID == old.ID || again.LaneID != "l2" || again.Until != "" || again.Tier != Aging {
+		t.Fatalf("restated expired note: %+v", again)
+	}
+	if m := get(t, s, old.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: perishable, not reinforced in 7 days" {
+		t.Fatalf("expired note: %+v", m)
+	}
+	if got := matches(t, s, RecallMiss); len(got) != 0 {
+		t.Fatalf("logged a recall miss: %+v", got)
+	}
+}

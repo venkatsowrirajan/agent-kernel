@@ -32,6 +32,7 @@ func Restore(q store.Q, now int64, id int64) (Result, error) {
 // text matched it, or nil when the user restores it. A worker's hit isn't
 // the user's word: the note comes back unreviewed and the worker's, even
 // one the user wrote, so it reaches a brief only once the user confirms it.
+// The worker's until and corrects, when it gives them, replace the old ones.
 func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error) {
 	var res Result
 	text, err := CheckText(old.Text)
@@ -64,6 +65,10 @@ func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error)
 	if tier == Pinned && source == FromWorker {
 		tier = Aging // the user pinned it once confirmed, and pinning is theirs to do again
 	}
+	if hit != nil && hit.Until != "" {
+		// The worker says when it stops holding now, which outranks the old label.
+		tier, until = Perishable, hit.Until
+	}
 	tier, err = tierOf(old.Scope, tier, until, source)
 	if err != nil {
 		return res, err
@@ -77,6 +82,9 @@ func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error)
 		if err == nil && c.Status != Archived && keyOf(c) == (key{old.Scope, repo, old.WorkspaceID}) && !Protected(c) {
 			corrects = c.ID
 		}
+	}
+	if hit != nil && hit.Corrects != 0 {
+		corrects = hit.Corrects // Add checked it names a note the worker may correct
 	}
 	norm := Normalize(text)
 	k := key{old.Scope, repo, old.WorkspaceID}
