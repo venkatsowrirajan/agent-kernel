@@ -33,7 +33,7 @@ Once the full tool set is there, `ensure_setup` and `check_setup` cover these to
 
 Install a missing tool with the user's package manager once they say yes.
 
-If `check_setup` says the Claude Code version is outside the verified range, workers are refused at launch. Offer two ways out: install the verified version that `check_setup` names, or have the user add `export AK_ALLOW_UNVERIFIED=1` to the shell profile that starts the front end and restart it. A supervisor that is already running keeps its old setting until it is restarted.
+If `check_setup` warns that the harness is a newer patch of a verified version, workers run it. Relay the warning, and nothing needs fixing. If it says the version is outside the verified range, workers are refused at launch. Offer two ways out: install the verified version that `check_setup` names, or have the user add `export AK_ALLOW_UNVERIFIED=1` to the shell profile that starts the front end and restart it. A supervisor that is already running keeps its old setting until it is restarted.
 
 A submit that would start the supervisor is refused while a check it needs fails; nothing is queued. Fix the listed problems and submit again.
 

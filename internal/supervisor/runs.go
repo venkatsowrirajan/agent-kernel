@@ -807,8 +807,12 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot read the %s version: %v", a.Name(), err))
 	}
-	if !a.Verified(ver) && !sv.cfg.AllowUnverified {
-		return refuse(fmt.Sprintf("%s %s is outside the verified range; allow unverified versions to run it anyway",
+	if newest, ok := adapter.NewerPatchOf(a, ver); ok {
+		sv.logf("lane %s: warning: %s %s is a newer patch of verified %s, not itself verified; launching it",
+			l.ID, a.Name(), ver, newest)
+	} else if !a.Verified(ver) && !sv.cfg.AllowUnverified {
+		return refuse(fmt.Sprintf("%s %s is outside the verified range, and only a newer patch of the newest verified "+
+			"version runs without AK_ALLOW_UNVERIFIED=1. Set it where the supervisor starts to run this one anyway",
 			a.Name(), ver))
 	}
 	login, ok := pf.checkLogin(a)

@@ -30,12 +30,12 @@ Then add these to the shell profile that starts your assistant, and start it aga
 # Only if you use Copilot CLI and not Claude Code. Workers default to Claude Code.
 export AK_HARNESS=copilot
 
-# Workers run only on the Claude Code and Copilot CLI versions agent-kernel was
-# verified on. Both update themselves, so yours is probably newer.
+# Only if your Claude Code or Copilot CLI is older than the version agent-kernel
+# was verified on, or a newer minor or major.
 export AK_ALLOW_UNVERIFIED=1
 ```
 
-Without `AK_ALLOW_UNVERIFIED=1` on a newer version, setup fails and every task is refused.
+Both assistants update themselves, so yours is probably newer than the verified version. A newer patch of it runs with a warning in setup and in each task's status. Without `AK_ALLOW_UNVERIFIED=1`, an older version or a newer minor or major fails setup, and every task is refused.
 
 To update later, run the pair for your assistant, then start a new session:
 

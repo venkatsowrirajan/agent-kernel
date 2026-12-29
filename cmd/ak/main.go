@@ -3227,7 +3227,9 @@ func versionCmd() error {
 		return nil
 	}
 	verified := "verified"
-	if !a.Verified(v) {
+	if newest, ok := a.NewerPatch(v); ok {
+		verified = fmt.Sprintf("NOT verified, but a newer patch of verified %s, so it runs with a warning", newest)
+	} else if !a.Verified(v) {
 		verified = fmt.Sprintf("NOT verified (verified: %s)", strings.Join(claude.VerifiedVersions, ", "))
 	}
 	fmt.Printf("claude-code %s, %s\n", v, verified)

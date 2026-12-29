@@ -24,7 +24,7 @@ copilot plugin marketplace add venkatsowrirajan/agent-kernel
 copilot plugin install agent-kernel@agent-kernel
 ```
 
-With only Copilot CLI, add `export AK_HARNESS=copilot` to the shell profile that starts your assistant. If your Claude Code or Copilot CLI is newer than the version agent-kernel was verified on, which is likely, add `export AK_ALLOW_UNVERIFIED=1` too. [Quickstart](docs/quickstart.md) has the details.
+With only Copilot CLI, add `export AK_HARNESS=copilot` to the shell profile that starts your assistant. If your Claude Code or Copilot CLI is a newer patch of the version agent-kernel was verified on, it runs with a warning. An older version or a newer minor or major needs `export AK_ALLOW_UNVERIFIED=1` too. [Quickstart](docs/quickstart.md) has the details.
 
 ## Start
 

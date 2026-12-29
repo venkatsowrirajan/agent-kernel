@@ -5,7 +5,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | Variable | What it does |
 |---|---|
 | `AK_HOME` | state directory |
-| `AK_ALLOW_UNVERIFIED` | `1` launches Claude Code versions other than 2.1.332, 2.1.349 and 2.1.351, agy versions other than 1.2.0 and 1.2.1, and Copilot CLI versions other than 1.0.123-2 |
+| `AK_ALLOW_UNVERIFIED` | `1` launches Claude Code versions other than 2.1.332, 2.1.349 and 2.1.351, agy versions other than 1.2.0 and 1.2.1, and Copilot CLI versions other than 1.0.123-2. A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning |
 | `AK_CLAUDE` | the `claude` binary, or a launcher like `maigent-claude` ([worker login](worker-login.md)) |
 | `AK_COPILOT`, `AK_AGY`, `AK_GH` | the `copilot`, `agy` and `gh` binaries |
 | `AK_HARNESS` | default harness for new lanes: `claude-code` (the default), `copilot` or `agy`. `ak supervise -harness` overrides it |

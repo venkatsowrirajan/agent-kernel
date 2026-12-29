@@ -26,7 +26,8 @@ import (
 const Name = "copilot"
 
 // VerifiedVersions are the Copilot CLI versions the operating facts were
-// verified on. Others need AK_ALLOW_UNVERIFIED=1.
+// verified on. A newer patch of the newest runs with a warning. Others need
+// AK_ALLOW_UNVERIFIED=1.
 var VerifiedVersions = []string{"1.0.123-2"}
 
 // DefaultPassEnv names the variables workers get from the supervisor.
@@ -120,6 +121,12 @@ func (a *Adapter) Verified(v string) bool {
 		}
 	}
 	return false
+}
+
+// NewerPatch reports the newest verified version when v is a newer patch of
+// it, which runs with a warning.
+func (a *Adapter) NewerPatch(v string) (string, bool) {
+	return adapter.NewerPatch(v, VerifiedVersions)
 }
 
 // HookKind maps a Copilot hook event name to a kernel hook kind. Copilot also
