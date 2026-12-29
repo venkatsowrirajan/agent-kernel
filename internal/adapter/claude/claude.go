@@ -38,6 +38,14 @@ type Adapter struct {
 	// Others host runs an earlier supervisor started on another backend.
 	Others []session.Backend
 	Bin    string // defaults to "claude"
+	// HarnessName overrides Name, for a harness that speaks this
+	// adapter's surface under another name (muse). Empty is claude-code.
+	HarnessName string
+	// Versions overrides VerifiedVersions for such a harness.
+	Versions []string
+	// Bridge marks a harness with no trust store, skills pack, model or
+	// effort selection: Caps shrink and Prepare skips trust prep.
+	Bridge bool
 	// Pass names the login variables workers get from the supervisor's
 	// environment; nil means DefaultPassEnv.
 	Pass []string
@@ -53,11 +61,19 @@ type Adapter struct {
 
 func (a *Adapter) term() term.Host { return term.Host{Backend: a.Backend, Others: a.Others} }
 
-func (a *Adapter) Name() string { return "claude-code" }
+func (a *Adapter) Name() string {
+	if a.HarnessName != "" {
+		return a.HarnessName
+	}
+	return "claude-code"
+}
 
 // Caps: a skills pack loads with --plugin-dir in WorkerHome, and the Skill
 // tool takes its skills as plugin:skill.
 func (a *Adapter) Caps() adapter.Caps {
+	if a.Bridge {
+		return adapter.Caps{HookLiveness: true, CanInterrupt: true}
+	}
 	return adapter.Caps{HookLiveness: true, CanResume: true, CanInterrupt: true, NeedsTrustPrep: true, PickModel: true,
 		NoBuiltinTools: true, LoadSkills: true, PickReasoningEffort: true, SkillTool: "Skill", SkillNamespaced: true}
 }
@@ -118,7 +134,11 @@ func ParseVersion(out []byte) string {
 }
 
 func (a *Adapter) Verified(v string) bool {
-	for _, ok := range VerifiedVersions {
+	versions := a.Versions
+	if versions == nil {
+		versions = VerifiedVersions
+	}
+	for _, ok := range versions {
 		if v == ok {
 			return true
 		}
@@ -244,6 +264,9 @@ func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 		if err := os.WriteFile(filepath.Join(s.RunDir, name), data, 0o600); err != nil {
 			return err
 		}
+	}
+	if a.Bridge {
+		return nil
 	}
 	p, err := a.Profile(os.Environ())
 	if err != nil {
