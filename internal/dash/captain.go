@@ -13,8 +13,8 @@ import (
 )
 
 // What the Captain tab brought to Decisions: the Captain-style answer
-// form and Running now with a note for each live lane. It reads the same snapshot as the other tabs and acts only through POST
-// /lanes/act.
+// form and Running now with a note for each live lane. It reads the same
+// snapshot as the other tabs and acts only through POST /lanes/act.
 
 // QuietNote is how long a running worker can go without a progress note
 // before Running now suggests asking where it is.
