@@ -320,8 +320,9 @@ func (e *ReviewRefused) Error() string { return e.Msg }
 
 // PostVerdict posts lane laneID's verdict v on the PR at prURL as one review
 // at v's head. It refuses a closed or merged PR and a PR that already holds
-// a review with this lane and head's marker, so a retry after a crash never
-// posts twice. A changes request GitHub refuses on the poster's own PR goes
+// a review with this lane and head's marker, so a retry after a crash posts
+// nothing once GitHub lists the first review. Two calls side by side would
+// both miss it: the caller runs one per lane at a time. A changes request GitHub refuses on the poster's own PR goes
 // again as a comment, and the result says so.
 func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID string, v *store.PRVerdict, env []string) (*ReviewPost, error) {
 	pr, err := f.PRDescription(ctx, dir, prURL)

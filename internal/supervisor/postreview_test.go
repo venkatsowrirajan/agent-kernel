@@ -22,6 +22,10 @@ type reviewForge struct {
 	posted  []devlane.ReviewRequest
 	reviews []devlane.PostedReview
 	urls    []string
+	// gate, when set, holds each PostReview until it closes. entered
+	// counts the calls that reached it.
+	gate    chan struct{}
+	entered int
 }
 
 func (f *reviewForge) PRDescription(_ context.Context, _, url string) (*devlane.PR, error) {
@@ -42,6 +46,13 @@ func (f *reviewForge) PRReviews(context.Context, string, string) ([]devlane.Post
 }
 
 func (f *reviewForge) PostReview(_ context.Context, _, _ string, r devlane.ReviewRequest) (*devlane.PostedReview, error) {
+	f.mu.Lock()
+	f.entered++
+	gate := f.gate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.posted = append(f.posted, r)
@@ -191,5 +202,67 @@ func TestPostReviewAway(t *testing.T) {
 	mine := e.reviewPR(1, e.tick, func(h string) string { return verdictReport(h, "nit") })
 	if got, err := e.postReview(mine, Command{}); err != nil || !strings.Contains(got, "done: review posted") {
 		t.Fatalf("away from the CLI: %q %v", got, err)
+	}
+}
+
+// Two post_review commands for one lane never post twice: the second waits
+// while the first is in flight, then finds its marker on the PR.
+func TestPostReviewConcurrent(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.devPR()
+	f := &reviewForge{forge: e.fg, state: "OPEN", gate: make(chan struct{})}
+	var once sync.Once
+	release := func() { once.Do(func() { close(f.gate) }) }
+	t.Cleanup(release) // so a failure never leaves a post held
+	e.sv.cfg.Forge = f
+	id := e.reviewPR(1, e.tick, func(h string) string { return verdictReport(h, "nit") })
+	var evs []int64
+	for range 2 {
+		ev, err := Send(e.sv.S, e.clk.Now(), CmdPostReview, id, Command{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs = append(evs, ev)
+	}
+	entered := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.entered }
+	// e.tick waits for every job to end, so while a post is held the
+	// test ticks once at a time. Both events get their turns meanwhile.
+	for i := 0; i < 200 && entered() == 0; i++ {
+		e.tickOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	for range 20 {
+		e.clk.Add(2)
+		e.tickOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := entered(); n != 1 {
+		t.Fatalf("%d posts in flight at once, want 1", n)
+	}
+	release()
+	results := map[string]int{}
+	for i := 0; i < 500 && len(results) < 2; i++ {
+		e.clk.Add(2)
+		e.tick()
+		results = map[string]int{}
+		for _, ev := range evs {
+			got, err := store.GetEvent(e.sv.S.DB, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status == "done" || got.Status == "rejected" {
+				results[got.Status+": "+got.Result]++
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(f.posted) != 1 || len(results) != 2 {
+		t.Fatalf("%d posts, results %v", len(f.posted), results)
+	}
+	for r := range results {
+		if !strings.HasPrefix(r, "done: review posted") && !strings.Contains(r, "already has this lane's review") {
+			t.Fatalf("result %q", r)
+		}
 	}
 }

@@ -333,6 +333,8 @@ type deliverJob struct {
 	res    deliverResult // set before done closes
 	// prURL is the PR the job may edit. Two on one PR never run at once.
 	prURL string
+	// postReview marks a post_review job. A lane has one at a time.
+	postReview bool
 }
 
 // A deliverJob's phase. It moves from deciding to pushing in the job, or to

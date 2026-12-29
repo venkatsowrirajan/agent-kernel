@@ -35,14 +35,16 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		if !ok {
 			return outcome{}, reject("this kernel's forge cannot post PR reviews")
 		}
-		if sv.now() < sv.forgeHold || sv.forgeBusy() >= forgeParallel {
+		// A second post of the lane waits until the first is acked, then
+		// finds its marker on the PR. Run side by side, both would miss it.
+		if sv.now() < sv.forgeHold || sv.forgeBusy() >= forgeParallel || sv.postingReview(l.ID) {
 			if err := store.Defer(sv.S.DB, ev.ID, sv.owner, max(sv.now()+1, sv.forgeHold)); err != nil {
 				return outcome{}, err
 			}
 			return outcome{}, errDelivering
 		}
 		ctx, cancel := context.WithTimeout(sv.runCtx(), forgeTimeout)
-		job = &deliverJob{lane: l.ID, forgeWrite: true, cancel: cancel, done: make(chan struct{})}
+		job = &deliverJob{lane: l.ID, forgeWrite: true, postReview: true, cancel: cancel, done: make(chan struct{})}
 		job.phase.Store(jobPushing)
 		sv.deliveries[ev.ID] = job
 		go func() {
@@ -93,6 +95,17 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 	return outcome{result, func(tx *sql.Tx) error {
 		return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, detail)
 	}}, nil
+}
+
+// postingReview reports whether lane laneID has a post_review job that
+// hasn't been acked, ended or not.
+func (sv *Supervisor) postingReview(laneID string) bool {
+	for _, j := range sv.deliveries {
+		if j.postReview && j.lane == laneID {
+			return true
+		}
+	}
+	return false
 }
 
 // reviewToPost is lane l's stored verdict, or why the kernel refuses to post
