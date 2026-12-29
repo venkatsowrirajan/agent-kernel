@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -298,5 +299,124 @@ func TestTodoBlockerTodo(t *testing.T) {
 		if it.BlockerTodo != want[it.Blocker] {
 			t.Errorf("blocker %q carries %q, want %q", it.Blocker, it.BlockerTodo, want[it.Blocker])
 		}
+	}
+}
+
+func TestProposedTodos(t *testing.T) {
+	s := open(t)
+	open1, err := AddTodo(s.DB, "Ship the docs", "", "", 0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stow := ProposedTodo{Text: "Check the macOS job", CaptainSession: 3, LaneID: "lstow"}
+	id, existing, err := AddProposedTodo(s.DB, stow, 10)
+	if err != nil || existing {
+		t.Fatalf("AddProposedTodo = %d, %v, %v", id, existing, err)
+	}
+	// A proposed todo isn't open work, in either listing.
+	for _, all := range []bool{false, true} {
+		items, err := ListTodos(s.DB, "", -1, all)
+		if err != nil || len(items) != 1 || items[0].ID != open1 || items[0].Status != TodoOpen {
+			t.Fatalf("ListTodos(all %v) = %+v, %v; want only the open todo", all, items, err)
+		}
+	}
+	got, err := ListProposedTodos(s.DB, 3, -1)
+	if err != nil || len(got) != 1 || got[0].ID != id || got[0].CaptainSession != 3 || got[0].LaneID != "lstow" ||
+		got[0].Status != TodoProposed {
+		t.Fatalf("ListProposedTodos(3) = %+v, %v", got, err)
+	}
+	if other, err := ListProposedTodos(s.DB, 4, -1); err != nil || len(other) != 0 {
+		t.Fatalf("ListProposedTodos(4) = %+v, %v; want none", other, err)
+	}
+
+	// The same text, spaced or cased differently, saves nothing new: an open
+	// todo's or a proposed one's.
+	for _, text := range []string{"ship  the DOCS", "check the macos job"} {
+		again, existing, err := AddProposedTodo(s.DB, ProposedTodo{Text: text, CaptainSession: 3, LaneID: "lstow"}, 11)
+		if err != nil || !existing || again != open1 && again != id {
+			t.Fatalf("AddProposedTodo(%q) = %d, %v, %v; want an existing todo", text, again, existing, err)
+		}
+	}
+
+	if err := KeepTodo(s.DB, id); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ListTodos(s.DB, "", -1, false)
+	if err != nil || len(items) != 2 || items[1].ID != id || items[1].Status != TodoOpen {
+		t.Fatalf("after keep, ListTodos = %+v, %v; want it open", items, err)
+	}
+	if err := KeepTodo(s.DB, id); !errors.Is(err, ErrNotProposed) {
+		t.Fatalf("KeepTodo of an open todo = %v; want ErrNotProposed", err)
+	}
+	if err := DropTodo(s.DB, 99, 12); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("DropTodo(99) = %v; want ErrNotFound", err)
+	}
+
+	drop, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "Rename the flag", CaptainSession: 3, LaneID: "lstow"}, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := DropTodo(s.DB, drop, 13); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := ListTodos(s.DB, "", -1, false); err != nil || len(open) != 2 {
+		t.Fatalf("after drop, open todos = %+v, %v; want 2", open, err)
+	}
+	all, err := ListTodos(s.DB, "", -1, true)
+	if err != nil || len(all) != 3 || all[2].ID != drop || all[2].Status != TodoDropped || all[2].DoneAt != 13 {
+		t.Fatalf("after drop, ListTodos(all) = %+v, %v; want it closed as dropped", all, err)
+	}
+	if left, err := ListProposedTodos(s.DB, 0, -1); err != nil || len(left) != 0 {
+		t.Fatalf("ListProposedTodos = %+v, %v; want none left", left, err)
+	}
+	if _, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "No session", LaneID: "lstow"}, 14); err == nil {
+		t.Fatal("a proposed todo with no captain session was saved")
+	}
+}
+
+func TestProposedTodoStowCap(t *testing.T) {
+	s := open(t)
+	for i := range MaxStowItems {
+		if _, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: fmt.Sprintf("todo %d", i), CaptainSession: 1,
+			LaneID: "lstow"}, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "one too many", CaptainSession: 1, LaneID: "lstow"},
+		10); !errors.Is(err, ErrStowFull) {
+		t.Fatalf("item %d of one stow = %v; want ErrStowFull", MaxStowItems+1, err)
+	}
+	// An item that is already saved isn't a new one, and another stow has
+	// its own count.
+	if _, existing, err := AddProposedTodo(s.DB, ProposedTodo{Text: "todo 0", CaptainSession: 1, LaneID: "lstow"},
+		10); err != nil || !existing {
+		t.Fatalf("a repeated item = %v, %v; want the existing todo", existing, err)
+	}
+	if _, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "next stow", CaptainSession: 1, LaneID: "lnext"},
+		10); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExpireProposedTodos(t *testing.T) {
+	s := open(t)
+	const day = 86400
+	old, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "old", CaptainSession: 1, LaneID: "l1"}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "new", CaptainSession: 1, LaneID: "l1"}, 100+day); err != nil {
+		t.Fatal(err)
+	}
+	now := int64(100 + ProposedDays*day)
+	if n, err := ExpireProposedTodos(s.DB, now); err != nil || n != 1 {
+		t.Fatalf("ExpireProposedTodos = %d, %v; want 1", n, err)
+	}
+	all, err := ListTodos(s.DB, "", -1, true)
+	if err != nil || len(all) != 1 || all[0].ID != old || all[0].Status != TodoExpired || all[0].DoneAt != now {
+		t.Fatalf("ListTodos(all) = %+v, %v; want the old one expired", all, err)
+	}
+	if left, err := ListProposedTodos(s.DB, 1, -1); err != nil || len(left) != 1 || left[0].Text != "new" {
+		t.Fatalf("ListProposedTodos = %+v, %v; want the new one", left, err)
 	}
 }

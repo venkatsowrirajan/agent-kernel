@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 // MaxCaptainSessions is how many captain sessions the store keeps.
@@ -217,4 +218,58 @@ func CaptainWatches(q Q, now int64) ([]CaptainWatch, error) {
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// MaxWhereWeWere is the most bytes of a captain session's where-we-were
+// record.
+const MaxWhereWeWere = 1536
+
+// ErrWhereWeWereSize refuses a where-we-were record over MaxWhereWeWere.
+var ErrWhereWeWereSize = fmt.Errorf("a where-we-were record holds at most %d bytes", MaxWhereWeWere)
+
+// StowState is what the last stow of a captain session left: a short
+// where-we-were record, when it was saved, and the stow mark, the transcript
+// offset where that stow stopped reading. The next stow reads from the mark.
+type StowState struct {
+	WhereWeWere string `json:"where_we_were,omitempty"`
+	SavedAt     int64  `json:"saved_at,omitempty"`
+	Mark        int64  `json:"mark"`
+}
+
+// SetWhereWeWere replaces captain_sessions row session's where-we-were record
+// with text, saved at now. It refuses text over MaxWhereWeWere, and
+// ErrNotFound when the row is gone.
+func SetWhereWeWere(q Q, session int64, text string, now int64) error {
+	if len(text) > MaxWhereWeWere {
+		return ErrWhereWeWereSize
+	}
+	return updateSession(q, session, `where_we_were = ?, where_we_were_at = ?`, text, now)
+}
+
+// SetStowMark records where in its transcript session's last stow stopped.
+func SetStowMark(q Q, session, mark int64) error {
+	return updateSession(q, session, `stow_mark = ?`, mark)
+}
+
+func updateSession(q Q, session int64, set string, args ...any) error {
+	r, err := q.Exec(`UPDATE captain_sessions SET `+set+` WHERE id = ?`, append(args, session)...)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	return ErrNotFound
+}
+
+// GetStowState is row session's stow state, or ErrNotFound when the row is
+// gone.
+func GetStowState(q Q, session int64) (StowState, error) {
+	var st StowState
+	err := q.QueryRow(`SELECT where_we_were, where_we_were_at, stow_mark FROM captain_sessions WHERE id = ?`, session).
+		Scan(&st.WhereWeWere, &st.SavedAt, &st.Mark)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, ErrNotFound
+	}
+	return st, err
 }

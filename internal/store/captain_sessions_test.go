@@ -2,8 +2,10 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -124,5 +126,47 @@ func TestBindCaptainSession(t *testing.T) {
 	var null int
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM captain_sessions WHERE workspace_id IS NULL`).Scan(&null); err != nil || null != 2 {
 		t.Fatalf("unbound rows %d, want NULL workspace_id on both: %v", null, err)
+	}
+}
+
+func TestStowState(t *testing.T) {
+	s := open(t)
+	cs := CaptainSession{Harness: "claude", SessionID: "c1", Cwd: "/w", PID: 10, PIDStart: "1"}
+	if err := TouchCaptainSession(s.DB, cs, 100); err != nil {
+		t.Fatal(err)
+	}
+	row, err := CaptainSessionRow(s.DB, cs)
+	if err != nil || row == 0 {
+		t.Fatalf("CaptainSessionRow = %d, %v", row, err)
+	}
+	if st, err := GetStowState(s.DB, row); err != nil || st != (StowState{}) {
+		t.Fatalf("fresh session: %+v, %v; want no stow state", st, err)
+	}
+	if err := SetWhereWeWere(s.DB, row, "Reviewing PR 497; the user wants the store first.", 200); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetStowMark(s.DB, row, 4096); err != nil {
+		t.Fatal(err)
+	}
+	// One record per session: the next stow replaces it.
+	full := strings.Repeat("x", MaxWhereWeWere)
+	if err := SetWhereWeWere(s.DB, row, full, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetWhereWeWere(s.DB, row, full+"x", 400); !errors.Is(err, ErrWhereWeWereSize) {
+		t.Fatalf("a record over %d bytes = %v; want ErrWhereWeWereSize", MaxWhereWeWere, err)
+	}
+	// A later touch of the session leaves its stow state alone.
+	if err := TouchCaptainSession(s.DB, cs, 500); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := GetStowState(s.DB, row); err != nil || st != (StowState{WhereWeWere: full, SavedAt: 300, Mark: 4096}) {
+		t.Fatalf("GetStowState = %+v, %v", st, err)
+	}
+	if err := SetStowMark(s.DB, 999, 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetStowMark of a gone row = %v; want ErrNotFound", err)
+	}
+	if _, err := GetStowState(s.DB, 999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetStowState of a gone row = %v; want ErrNotFound", err)
 	}
 }

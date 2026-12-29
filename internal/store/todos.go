@@ -3,8 +3,10 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // Todo is captain work kept outside lanes until the user chooses to act.
@@ -25,6 +27,14 @@ type Todo struct {
 	DoneAt              int64  `json:"done_at,omitempty"`
 	Ready               bool   `json:"ready"`
 	EndedWithoutLanding bool   `json:"ended_without_landing,omitempty"`
+	// Status is TodoOpen, or TodoProposed for one a stow saved that the
+	// user hasn't kept yet, or TodoDropped or TodoExpired for a proposed one
+	// closed without being kept.
+	Status string `json:"status"`
+	// CaptainSession and LaneID are the captain_sessions row and stow lane
+	// a proposed todo came from, 0 and "" for any other todo.
+	CaptainSession int64  `json:"captain_session,omitempty"`
+	LaneID         string `json:"lane_id,omitempty"`
 }
 
 // AddTodo saves a todo in workspace, 0 for default.
@@ -53,7 +63,8 @@ func HasTodoRepo(q Q, repo string) (bool, error) {
 }
 
 // ListTodos returns workspace's todos oldest first, optionally including
-// completed work. A negative workspace lists every workspace's.
+// completed work. A proposed todo isn't work yet, so it is left out until
+// the user keeps it; ListProposedTodos lists those. A negative workspace lists every workspace's.
 func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 	repo, err := MemoryRepo(q, repo)
 	if err != nil {
@@ -72,7 +83,7 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 					AND a.before = 'done' AND a.after = 'closed') THEN 1
 			ELSE 0 END AS lane_landed
 		FROM captain_todos t LEFT JOIN lanes l ON l.id = t.blocker)
-		SELECT t.id, t.text, t.repo, t.blocker, t.workspace_id,
+		SELECT t.id, t.text, t.repo, t.blocker, t.workspace_id, t.status, t.captain_session, t.lane_id,
 		CASE WHEN t.workspace_id = 0 THEN '' ELSE COALESCE(w.name, '') END, t.created_at, t.done_at,
 		(t.blocker = '' OR t.lane_landed OR EXISTS (
 			SELECT 1 FROM forge_prs f WHERE f.pr_url = COALESCE(p.pr_url, t.blocker_url) AND f.read_at > 0
@@ -81,6 +92,7 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 		FROM blockers t LEFT JOIN pr_url_aliases p ON p.old_url = t.blocker_url
 		LEFT JOIN workspaces w ON w.id = t.workspace_id
 		WHERE (? = '' OR t.repo = ?) AND (? < 0 OR t.workspace_id = ?) AND (? OR t.done_at = 0)
+			AND NOT (t.status = 'proposed' AND t.done_at = 0)
 		ORDER BY t.created_at, t.id`, repo, repo, workspace, workspace, all)
 	if err != nil {
 		return nil, err
@@ -89,7 +101,8 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 	out := []Todo{}
 	for rows.Next() {
 		var t Todo
-		if err := rows.Scan(&t.ID, &t.Text, &t.Repo, &t.Blocker, &t.WorkspaceID, &t.Workspace, &t.CreatedAt, &t.DoneAt, &t.Ready,
+		if err := rows.Scan(&t.ID, &t.Text, &t.Repo, &t.Blocker, &t.WorkspaceID, &t.Status, &t.CaptainSession,
+			&t.LaneID, &t.Workspace, &t.CreatedAt, &t.DoneAt, &t.Ready,
 			&t.EndedWithoutLanding); err != nil {
 			return nil, err
 		}
@@ -141,4 +154,157 @@ func GetTodo(q Q, id int64) (int64, string, error) {
 		return 0, "", ErrNotFound
 	}
 	return ws, text, err
+}
+
+// Todo statuses. Only an open todo that isn't done is work.
+const (
+	TodoOpen     = "open"
+	TodoProposed = "proposed"
+	TodoDropped  = "dropped"
+	TodoExpired  = "expired"
+)
+
+// MaxStowItems is how many notes and todos one stow may save.
+const MaxStowItems = 8
+
+// ProposedDays is how many calendar days a proposed todo, or a stow's
+// unreviewed note, waits for the user before the kernel closes it.
+const ProposedDays = 14
+
+// ErrStowFull refuses a stow's item past MaxStowItems.
+var ErrStowFull = fmt.Errorf("one stow saves at most %d items", MaxStowItems)
+
+// ErrNotProposed refuses keeping or dropping a todo that isn't proposed.
+var ErrNotProposed = errors.New("the todo isn't a proposed one")
+
+// StowItems counts the notes and todos stow lane laneID saved, whatever
+// became of them since.
+func StowItems(q Q, laneID string) (int, error) {
+	var n int
+	err := q.QueryRow(`SELECT (SELECT COUNT(*) FROM memory WHERE source = 'stow' AND lane_id = ?)
+		+ (SELECT COUNT(*) FROM captain_todos WHERE lane_id = ?)`, laneID, laneID).Scan(&n)
+	return n, err
+}
+
+// ProposedTodo is a todo a stow saves for the user to keep or drop.
+type ProposedTodo struct {
+	Text, Repo  string
+	WorkspaceID int64
+	// CaptainSession is the captain_sessions row the stow ran for, and
+	// LaneID the stow lane. Both are required.
+	CaptainSession int64
+	LaneID         string
+}
+
+// AddProposedTodo saves t as a proposed todo and returns its id. When its
+// text matches an open or proposed todo of its workspace, ignoring case and
+// spacing, it saves nothing and returns that todo's id with existing set. It
+// refuses with ErrStowFull once t's stow saved MaxStowItems items.
+func AddProposedTodo(q Q, t ProposedTodo, now int64) (id int64, existing bool, err error) {
+	if t.CaptainSession == 0 || t.LaneID == "" {
+		return 0, false, errors.New("a proposed todo needs its captain session and stow lane")
+	}
+	if t.Repo, err = MemoryRepo(q, t.Repo); err != nil {
+		return 0, false, err
+	}
+	rows, err := q.Query(`SELECT id, text FROM captain_todos WHERE workspace_id = ? AND done_at = 0
+		AND status IN ('open', 'proposed') ORDER BY id`, t.WorkspaceID)
+	if err != nil {
+		return 0, false, err
+	}
+	defer rows.Close()
+	want := sameText(t.Text)
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&id, &text); err != nil {
+			return 0, false, err
+		}
+		if sameText(text) == want {
+			return id, true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	rows.Close()
+	n, err := StowItems(q, t.LaneID)
+	if err != nil {
+		return 0, false, err
+	}
+	if n >= MaxStowItems {
+		return 0, false, ErrStowFull
+	}
+	r, err := q.Exec(`INSERT INTO captain_todos (text, repo, workspace_id, created_at, status, captain_session, lane_id)
+		VALUES (?,?,?,?,'proposed',?,?)`, t.Text, t.Repo, t.WorkspaceID, now, t.CaptainSession, t.LaneID)
+	if err != nil {
+		return 0, false, err
+	}
+	id, err = r.LastInsertId()
+	return id, false, err
+}
+
+func sameText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+
+// ListProposedTodos returns the proposed todos not yet kept, dropped or done,
+// oldest first: captain session session's, or every session's for 0, in
+// workspace, or every workspace's for a negative one.
+func ListProposedTodos(q Q, session, workspace int64) ([]Todo, error) {
+	rows, err := q.Query(`SELECT t.id, t.text, t.repo, t.workspace_id,
+		CASE WHEN t.workspace_id = 0 THEN '' ELSE COALESCE(w.name, '') END, t.created_at, t.captain_session, t.lane_id
+		FROM captain_todos t LEFT JOIN workspaces w ON w.id = t.workspace_id
+		WHERE t.status = 'proposed' AND t.done_at = 0 AND (? = 0 OR t.captain_session = ?)
+			AND (? < 0 OR t.workspace_id = ?)
+		ORDER BY t.created_at, t.id`, session, session, workspace, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Todo{}
+	for rows.Next() {
+		t := Todo{Status: TodoProposed}
+		if err := rows.Scan(&t.ID, &t.Text, &t.Repo, &t.WorkspaceID, &t.Workspace, &t.CreatedAt, &t.CaptainSession,
+			&t.LaneID); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// KeepTodo makes proposed todo id an ordinary open one.
+func KeepTodo(q Q, id int64) error {
+	return closeProposed(q, id, `status = 'open'`)
+}
+
+// DropTodo closes proposed todo id at now without keeping it.
+func DropTodo(q Q, id, now int64) error {
+	return closeProposed(q, id, `status = 'dropped', done_at = ?`, now)
+}
+
+// closeProposed applies set to proposed todo id, which must be one not yet
+// done.
+func closeProposed(q Q, id int64, set string, args ...any) error {
+	r, err := q.Exec(`UPDATE captain_todos SET `+set+` WHERE id = ? AND status = 'proposed' AND done_at = 0`,
+		append(args, id)...)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	if _, _, err := GetTodo(q, id); err != nil {
+		return err
+	}
+	return ErrNotProposed
+}
+
+// ExpireProposedTodos closes, as expired, every proposed todo still waiting
+// ProposedDays after it was saved, and returns how many it closed.
+func ExpireProposedTodos(q Q, now int64) (int64, error) {
+	r, err := q.Exec(`UPDATE captain_todos SET status = 'expired', done_at = ?
+		WHERE status = 'proposed' AND done_at = 0 AND created_at <= ?`, now, now-ProposedDays*86400)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
 }
