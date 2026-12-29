@@ -104,7 +104,7 @@ func TestHomeInBrowser(t *testing.T) {
 
 // The page leads with the longest-waiting question open: its first line,
 // labelled "The worker asks", set at 20 px. Every other card starts
-// folded, and Running now, Tidy-up and Sent from here start folded too.
+// folded, and Running now and Tidy-up start folded too.
 func homeFirstOpen(t *testing.T) {
 	_, res := capVisit(t, visit{drive: `
 await until(function () { return !btn("l1", "answer").disabled; }, 5000);
@@ -117,7 +117,7 @@ done({ needs: needs(), opened: opened(), ask: ask.textContent, who: getComputedS
 		res["ask"] != "Which API?" || res["who"] != `"The worker asks"` || res["size"] != "20px" || res["visible"] != true {
 		t.Errorf("the first card: %v", res)
 	}
-	if fmt.Sprint(res["folds"]) != "[fold-running:false fold-housekeeping:false recent:false]" {
+	if fmt.Sprint(res["folds"]) != "[fold-running:false fold-housekeeping:false]" {
 		t.Errorf("the folds: %v", res["folds"])
 	}
 }

@@ -32,7 +32,6 @@
 {{- end}}
 {{- if not $tidy}}{{template "running" $cap}}{{end}}
 {{- with .Snap.NotesWaiting}}<p class="small notes-link"><a href="/memory">{{if eq . 1}}1 worker's note waits{{else}}{{.}} workers' notes wait{{end}} for you on the Memory tab</a></p>{{end}}
-{{- template "sent" $cap}}
 {{- end}}
 </main>
 {{template "footer"}}
@@ -45,15 +44,9 @@
 </div>{{end}}
 
 {{/* running is Running now: each live lane, folded, with its last note
-     and a note to send it when one can reach it. sent is Sent from here,
-     the page's own recent actions. Both start folded. */}}
+     and a note to send it when one can reach it. It starts folded. */}}
 {{define "running"}}{{with .}}{{if .Running}}<details class="fold blue" id="fold-running"><summary><h2 id="g-running"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Running now <span class="count calm">{{len .Running}}<span class="sr"> lanes</span></span></h2></summary>
 <div class="list">{{range .Running}}{{template "flight" .}}{{end}}</div></details>{{end}}{{end}}{{end}}
-{{define "sent"}}{{with .}}<details class="fold recent" id="recent"><summary><h2 id="g-sent"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Sent from here <span class="count calm">{{len .Recent}}</span></h2></summary>
-{{- if .Recent}}
-<ul class="rows">{{range .Recent}}<li class="{{.Ev.State}}"><div class="line"><span class="t">{{.What}}</span><span class="m">{{.Ev.State}} · <span class="age" data-at="{{.At}}">{{.Ago}}</span> ago</span></div>
-{{- if .Ev.Text.Quote}}{{template "quote" .Ev.Text}}{{end}}</li>{{end}}</ul>
-{{- else}}<p class="small">Nothing sent from the dashboard yet.</p>{{end}}</details>{{end}}{{end}}
 
 {{/* A card is an <article> whose <details> folds it: the face is the
      summary, with one action beside it. */}}

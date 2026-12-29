@@ -135,14 +135,14 @@ func TestDecisionsPage(t *testing.T) {
 	r, _ := demoRig(t, true)
 	body := r.page("/")
 
-	// The three groups, with Running now before Tidy-up and Sent from here
-	// last, in order, each with its cards.
+	// The three groups, with Running now before Tidy-up, in order, each
+	// with its cards.
 	groups := regexp.MustCompile(`<h2 id="g-(\w+)">`).FindAllStringSubmatch(body, -1)
 	var order []string
 	for _, g := range groups {
 		order = append(order, g[1])
 	}
-	if strings.Join(order, " ") != "blocking ready running housekeeping sent" {
+	if strings.Join(order, " ") != "blocking ready running housekeeping" {
 		t.Fatalf("groups %v", order)
 	}
 	section := func(id string) string {

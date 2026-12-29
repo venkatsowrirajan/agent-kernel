@@ -305,21 +305,13 @@ button.quiet {
 button.quiet:hover { color: var(--ink); background: none; }
 button.quiet:disabled { color: var(--line); cursor: not-allowed; }
 
-/* Running now, Tidy-up and Sent from here: a heading that folds its list. */
+/* Running now and Tidy-up: a heading that folds its list. */
 main.deck > .fold { margin-top: 32px; }
 main.deck > .fold > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 main.deck > .fold > summary::-webkit-details-marker { display: none; }
 main.deck > .fold > summary h2 { margin: 0; }
 main.deck > .fold > summary::after { content: "›"; content: "›" / ""; margin-left: 8px; font-size: 20px; color: var(--muted); }
 main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
-
-/* Sent from here: plain rows. */
-.recent .rows > li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
-.recent .rows > li:first-child { border-top: 0; }
-.recent .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
-.recent .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.recent .m { font-size: 13px; color: var(--muted); white-space: nowrap; }
-.recent .refused .m, .recent .ignored .m, .recent .failed .m { color: var(--amber-ink); }
 
 /* The message box: a text box to the terminal captain, then each message
    with the captain's reply, quoted. */

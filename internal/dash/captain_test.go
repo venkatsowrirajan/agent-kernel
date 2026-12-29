@@ -48,7 +48,7 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cv := snap.Captain(true)
+	cv := snap.Captain()
 	if len(cv.Running) != 1 {
 		t.Fatalf("%d Running now cards, want l1's", len(cv.Running))
 	}
@@ -61,14 +61,13 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 	if snap, err = Collect(context.Background(), f.reader(), now, stale); err != nil {
 		t.Fatal(err)
 	}
-	if c := snap.Captain(true).Running[0]; c.Last == nil || c.Last.Note != "the new run's note" {
+	if c := snap.Captain().Running[0]; c.Last == nil || c.Last.Note != "the new run's note" {
 		t.Errorf("the current run's note: %+v", c.Last)
 	}
 }
 
-// captain adds what Decisions' Running now and Sent from here show beyond the demo: a running lane
-// whose last progress note is hostile, and a steer from the page that the
-// supervisor refused with a hostile reason.
+// captain adds what Decisions' Running now shows beyond the demo: a
+// running lane whose last progress note is hostile.
 func (f *fixture) captain() {
 	f.t.Helper()
 	for _, name := range []string{"agent-kernel", "corpus-lens", "yolo"} {
@@ -82,13 +81,6 @@ func (f *fixture) captain() {
 	f.moved(l.ID, "queued", "running", now-1440)
 	f.run(l, "busy", now-1440)
 	f.progress(l.ID, "Rerunning the upload test "+hostile, now-840)
-	id, _, err := supervisor.SendDash(f.s, now-30, supervisor.CmdSteer, l.ID, "0123456789abcdef", supervisor.Command{
-		Text: "stop after 20 runs " + hostile, AtMove: 1})
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	f.exec(`UPDATE events SET status = 'done', result = ?, done_at = ? WHERE id = ?`,
-		"rejected: lane l7a11c0 moved since you looked "+hostile, now-20, id)
 }
 
 // captainRig serves Decisions over the demo store with captain's lanes.
@@ -116,7 +108,7 @@ var (
 	keyCard    = regexp.MustCompile(`(?s)<article class="card[^"]*" id="([^"]+)".*?</article>`)
 )
 
-// Worker text in a question, a progress note and a refused steer renders
+// Worker text in a question and a progress note renders
 // escaped inside blockquote.untrusted, its options escaped as the labels
 // of a fieldset whose legend names them the worker's, and never in a
 // kernel line, another choice or an attribute.
@@ -129,8 +121,7 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 	}
 	esc := html.EscapeString("<script>alert(1)</script>")
 	quotes := untrustedBlock.FindAllString(main, -1)
-	for _, want := range []string{"Upstream changed the policy. ", "Rerunning the upload test ",
-		"lane l7a11c0 moved since you looked "} {
+	for _, want := range []string{"Upstream changed the policy. ", "Rerunning the upload test "} {
 		if !slices.ContainsFunc(quotes, func(q string) bool { return strings.Contains(q, html.EscapeString(want)+esc) }) {
 			t.Errorf("%q isn't quoted escaped in a blockquote.untrusted", want)
 		}
@@ -290,13 +281,13 @@ func TestCaptainButtonsFollowLaneTable(t *testing.T) {
 }
 
 // The page's sections come in the plan's order: Needs you, Ready for
-// you, Running now, Tidy-up and Sent from here. Needs you takes the
+// you, Running now and Tidy-up. Needs you takes the
 // Decision model's order, and only its first card starts open.
 func TestCaptainNeedsOrder(t *testing.T) {
 	r, _ := captainRig(t)
 	page := r.page("/")
 	var at []int
-	for _, id := range []string{`id="g-blocking"`, `id="g-ready"`, `id="g-running"`, `id="g-housekeeping"`, `id="g-sent"`} {
+	for _, id := range []string{`id="g-blocking"`, `id="g-ready"`, `id="g-running"`, `id="g-housekeeping"`} {
 		at = append(at, strings.Index(page, id))
 	}
 	if !slices.IsSorted(at) || at[0] < 0 {
@@ -314,29 +305,22 @@ func TestCaptainNeedsOrder(t *testing.T) {
 	if n := strings.Count(page, "<details open>"); n != 1 || !strings.HasPrefix(keyCard.FindString(needs)[strings.Index(keyCard.FindString(needs), ">")+1:], "\n<details open>") {
 		t.Errorf("%d cards start open, want only Needs you's first", n)
 	}
-	for _, fold := range []string{`<details class="fold blue" id="fold-running">`, `<details class="fold" id="fold-housekeeping">`,
-		`<details class="fold recent" id="recent">`} {
+	if strings.Contains(page, "Sent from here") {
+		t.Error("Decisions still shows Sent from here")
+	}
+	for _, fold := range []string{`<details class="fold blue" id="fold-running">`, `<details class="fold" id="fold-housekeeping">`} {
 		if !strings.Contains(page, fold) {
 			t.Errorf("%s isn't a folded section", fold)
 		}
 	}
 }
 
-// Sent from here lists the page's own events, newest first, with the
-// status and the kernel's reason for a refusal. The status line says when
-// no captain is connected, and when one was last seen.
-func TestCaptainRecentAndStatus(t *testing.T) {
+// The status line says when no captain is connected, and when one was
+// last seen.
+func TestCaptainStatus(t *testing.T) {
 	r, f := captainRig(t)
-	page := r.page("/")
-	for _, want := range []string{
-		`Sent from here <span class="count calm">1</span>`,
-		`<li class="refused"><div class="line"><span class="t">Sent a note to l7a11c0</span><span class="m">refused · `,
-		`<p class="lead">Not done. The supervisor refused event `,
-		`<span class="dot off"></span>No captain connected</p>`,
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the tab lacks %q", want)
-		}
+	if page := r.page("/"); !strings.Contains(page, `<span class="dot off"></span>No captain connected</p>`) {
+		t.Error("the status line doesn't say no captain is connected")
 	}
 	if err := store.TouchCaptainSession(f.s.DB, store.CaptainSession{Harness: "claude", SessionID: "s1", PID: 1},
 		now-180); err != nil {

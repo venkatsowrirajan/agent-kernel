@@ -638,27 +638,3 @@ func TestOpenAddsMissingColumns(t *testing.T) {
 		t.Fatalf("verdict: %+v %v", got, err)
 	}
 }
-
-// EventsKeyed finds only the events under its prefix, newest first, and
-// stops at its limit.
-func TestEventsKeyed(t *testing.T) {
-	s := open(t)
-	for _, k := range []string{"dash:a", "dashx", "dash:b", "dash;", "dasg:", "dash:c"} {
-		if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "dash", Type: "t", DedupKey: k}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	evs, err := EventsKeyed(s.DB, "dash:", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(evs) != 2 || evs[0].DedupKey != "dash:c" || evs[1].DedupKey != "dash:b" {
-		t.Fatalf("got %+v, want dash:c then dash:b", evs)
-	}
-	if evs, _ = EventsKeyed(s.DB, "dash:", 10); len(evs) != 3 {
-		t.Fatalf("got %d events, want the 3 under dash:", len(evs))
-	}
-	if _, err := EventsKeyed(s.DB, "", 10); err == nil {
-		t.Fatal("an empty prefix bounds nothing, want an error")
-	}
-}

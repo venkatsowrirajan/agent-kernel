@@ -84,7 +84,7 @@ The dash's browser tests drive headless Chrome through `browse` in `internal/das
 
 `AK_DASH_SHOTS=<dir> go test ./internal/dash -run TestScreenshots` writes the screenshots for a PR.
 
-- **Visibility.** A closed `<details>` child still has a nonzero rect, so check `el.checkVisibility()`, not its size. Decisions folds Tidy-up, Running now, Sent from here, Message captain and New task in closed `<details>`, so a test that acts on something inside one opens it first, like `reveal()` in `internal/dash/browser_act_test.go`.
+- **Visibility.** A closed `<details>` child still has a nonzero rect, so check `el.checkVisibility()`, not its size. Decisions folds Tidy-up, Running now, Message captain and New task in closed `<details>`, so a test that acts on something inside one opens it first, like `reveal()` in `internal/dash/browser_act_test.go`.
 - **Refetches.** `demoServer` refuses writes. `decisionsVisit` takes edit funcs for the snapshot it serves, and its `"bump"` step moves the generation, so the page refetches and swaps. To change what the refetch brings, for example to test that a `<details open>` card stays open, patch `DOMParser.prototype.parseFromString` in the driver before `step("bump")`, or serve a real `ak.db` the way `modeVisit` does, whose bump refreshes the snapshot first.
 - **An ad hoc page.** Serve a `dash.Server` from a throwaway test on `New`'s `127.0.0.1` port, with a handler that adds the read cookie (`srv.CookieName()`) before it calls `ServeHTTP`. For a scripts-off view, curl the page, strip `dash.js`, point the CSS at the server and screenshot the file.
 - **Chrome flags.** `--enable-logging=stderr --v=0 --dump-dom` prints console errors, so grep the output for `CONSOLE`. `--virtual-time-budget=4000` gives the fonts time to load.

@@ -95,9 +95,6 @@ func TestNewTaskSubmitsOnce(t *testing.T) {
 	if ev := r.page(loc); !strings.Contains(ev, `data-state="applied"`) || !strings.Contains(ev, "queued lane "+e.LaneID) {
 		t.Errorf("event page: %s", ev)
 	}
-	if page := r.captain(); !strings.Contains(page, "Started lane "+e.LaneID) {
-		t.Errorf("Recent from here has no submit:\n%s", page)
-	}
 }
 
 // The kernel's refusals reach the page in its words, and nothing is queued.
