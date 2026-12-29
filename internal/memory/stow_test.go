@@ -180,3 +180,52 @@ func TestStowNoteExpires(t *testing.T) {
 		t.Fatalf("reason %q", got.ArchiveReason)
 	}
 }
+
+func TestKeptUserStowNoteIsPinned(t *testing.T) {
+	s := open(t)
+	confirmed := add(t, s, 100, stowNote(User, "Plans fit one screen.", "ls1")).Note
+	restated := add(t, s, 100, stowNote(User, "Ask before rebasing.", "ls1")).Note
+	tiered := add(t, s, 100, stowNote(User, "Use rg.", "ls1")).Note
+	repoNote := add(t, s, 100, stowNote(Repo, "Bump SchemaGen.", "ls1")).Note
+
+	// Keeping a user stow note with no tier pins it, as any user note is.
+	if _, err := Confirm(s.DB, 200, []int64{confirmed.ID, repoNote.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	// So does the user saving its text.
+	if res := add(t, s, 200, Note{Scope: User, Text: "ask before rebasing"}); !res.Existing || res.Note.ID != restated.ID {
+		t.Fatalf("user restating #%d = %+v", restated.ID, res)
+	}
+	// A tier the user names wins.
+	if _, err := Confirm(s.DB, 200, []int64{tiered.ID}, Aging); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id   int64
+		tier string
+	}{{confirmed.ID, Pinned}, {restated.ID, Pinned}, {tiered.ID, Aging}, {repoNote.ID, Aging}} {
+		if got := get(t, s, tc.id); got.Status != Active || got.Tier != tc.tier {
+			t.Fatalf("#%d is %s %s; want active %s", tc.id, got.Status, got.Tier, tc.tier)
+		}
+	}
+}
+
+func TestCurateTrimsUserStowNotes(t *testing.T) {
+	s := open(t)
+	t.Setenv(EnvUnreviewedBudget, fmt.Sprint(5000))
+	var ids []int64
+	for i, c := range []string{"a", "b", "c"} {
+		ids = append(ids, add(t, s, int64(100+i), stowNote(User, strings.Repeat(c, 600), "ls1")).Note.ID)
+	}
+	t.Setenv(EnvUnreviewedBudget, fmt.Sprint(MinBudget))
+	out, err := Curate(s.DB, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 2 || out[0].ID != ids[0] || out[1].ID != ids[1] {
+		t.Fatalf("Curate archived %+v; want the two oldest, #%d and #%d", out, ids[0], ids[1])
+	}
+	if got := get(t, s, ids[2]); got.Status != Unreviewed {
+		t.Fatalf("newest stow note is %s; want it kept", got.Status)
+	}
+}

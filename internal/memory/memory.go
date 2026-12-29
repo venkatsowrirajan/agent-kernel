@@ -517,6 +517,8 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		same.Reinforced++
 		if n.Tier != "" || n.Until != "" {
 			same.Tier, same.Until = tier, n.Until
+		} else {
+			pinKept(same)
 		}
 		if same.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, same); err != nil {
@@ -928,6 +930,8 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 				return nil, err
 			}
 			m.Tier, m.Until = t, untilFor(t, m.Until)
+		} else {
+			pinKept(m)
 		}
 		if m.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, m); err != nil {
@@ -953,6 +957,15 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 		}
 	}
 	return out, nil
+}
+
+// pinKept gives a user-scope stow note the user keeps without naming a tier
+// the default of any user note, pinned. It was saved aging only because a
+// stow can't pin.
+func pinKept(m *store.Memory) {
+	if m.Scope == User && m.Source == FromStow && m.Status == Unreviewed && m.Tier == Aging {
+		m.Tier = Pinned
+	}
 }
 
 // activate makes a worker's note active, archiving the note it says is
