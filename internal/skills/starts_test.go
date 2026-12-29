@@ -214,3 +214,26 @@ func TestContractSchemaEntry(t *testing.T) {
 		}
 	}
 }
+
+// The triggers PackStarts checks are the published ones, each under its
+// context.
+func TestStartTriggersPublished(t *testing.T) {
+	n := 0
+	for ctx, triggers := range StartTriggers {
+		for _, tr := range triggers {
+			n++
+			found := false
+			for _, st := range startTrigger {
+				if st.trigger == tr && (st.key == ctx || strings.HasPrefix(st.key, ctx+".")) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("published trigger %s of %s isn't checked", tr, ctx)
+			}
+		}
+	}
+	if n != len(startTrigger) {
+		t.Errorf("%d published triggers, %d checked", n, len(startTrigger))
+	}
+}
