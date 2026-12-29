@@ -1,0 +1,182 @@
+package memory
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// stowNote is a note stow lane lane saves for captain session 7.
+func stowNote(scope, text, lane string) Note {
+	n := Note{Scope: scope, Text: text, Source: FromStow, LaneID: lane, CaptainSession: 7}
+	if scope == Repo {
+		n.Repo = repo
+	}
+	return n
+}
+
+func TestStowNoteIsUnreviewed(t *testing.T) {
+	s := open(t)
+	ws := workspace(t, s, "mai")
+	for _, n := range []Note{
+		stowNote(User, "The user wants plans to fit one screen.", "ls1"),
+		stowNote(Repo, "Run go test with -timeout 40m.", "ls1"),
+		{Scope: Workspace, WorkspaceID: ws, Text: "MAI repos use the work account.", Source: FromStow, LaneID: "ls1",
+			CaptainSession: 7},
+	} {
+		m := add(t, s, 100, n).Note
+		if m.Status != Unreviewed || m.Source != FromStow || m.CaptainSession != 7 || m.LaneID != "ls1" ||
+			m.Tier != Aging {
+			t.Fatalf("%s stow note saved as %+v; want unreviewed, aging, tagged with session 7", n.Scope, m)
+		}
+		if got := get(t, s, m.ID); got.CaptainSession != 7 {
+			t.Fatalf("stored captain session %d; want 7", got.CaptainSession)
+		}
+	}
+	// No worker brief shows it until the user keeps it.
+	set, err := Load(s.DB, repo, 0)
+	if err != nil || len(set.User) != 0 || len(set.Approved) != 0 {
+		t.Fatalf("Load = %+v, %v; want no confirmed notes", set, err)
+	}
+
+	_, err = Add(s.DB, 100, Note{Scope: User, Text: "x", Source: FromStow, LaneID: "ls1"})
+	refused(t, err, "captain session")
+	_, err = Add(s.DB, 100, Note{Scope: User, Text: "x", Source: FromStow, CaptainSession: 7})
+	refused(t, err, "stow lane")
+	_, err = Add(s.DB, 100, Note{Scope: User, Text: "x", Tier: Pinned, Source: FromStow, LaneID: "ls1", CaptainSession: 7})
+	refused(t, err, "only the user pins")
+
+	// The user keeping it makes it active, and briefs show it.
+	if _, err := Confirm(s.DB, 200, []int64{1}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := Load(s.DB, repo, 0); len(set.User) != 1 || set.User[0].Text != "The user wants plans to fit one screen." {
+		t.Fatalf("after confirm, user notes = %+v", set.User)
+	}
+}
+
+func TestStowNoteRestatesLiveNote(t *testing.T) {
+	s := open(t)
+	user := add(t, s, 100, Note{Scope: User, Text: "Use rg, not grep."}).Note
+	worker := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Bump SchemaGen.", Source: FromWorker, LaneID: "lw"}).Note
+	for _, tc := range []struct {
+		n    Note
+		want store.Memory
+	}{
+		{stowNote(User, "use rg, not grep", "ls1"), user},
+		{stowNote(Repo, "Bump `SchemaGen`.", "ls1"), worker},
+	} {
+		res := add(t, s, 200, tc.n)
+		if !res.Existing || res.Note.ID != tc.want.ID {
+			t.Fatalf("stow restating #%d = %+v; want that note", tc.want.ID, res)
+		}
+		// Nothing about the note changes: a stow isn't the user's word.
+		if got := get(t, s, tc.want.ID); *got != tc.want {
+			t.Fatalf("note changed: %+v; want %+v", *got, tc.want)
+		}
+	}
+	if n, err := store.StowItems(s.DB, "ls1"); err != nil || n != 0 {
+		t.Fatalf("StowItems = %d, %v; want 0, since nothing new was saved", n, err)
+	}
+
+	// A note the user dropped isn't saved again.
+	gone := add(t, s, 300, stowNote(User, "Prefer tabs.", "ls1")).Note
+	if _, err := Forget(s.DB, 310, []int64{gone.ID}, "", ByUser); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Add(s.DB, 320, stowNote(User, "Prefer tabs.", "ls2"))
+	refused(t, err, "the user dropped this note")
+}
+
+func TestStowCap(t *testing.T) {
+	s := open(t)
+	if _, _, err := store.AddProposedTodo(s.DB, store.ProposedTodo{Text: "a todo", CaptainSession: 7, LaneID: "ls1"},
+		100); err != nil {
+		t.Fatal(err)
+	}
+	for i := range store.MaxStowItems - 1 {
+		add(t, s, 100, stowNote(User, fmt.Sprintf("Note %d.", i), "ls1"))
+	}
+	_, err := Add(s.DB, 100, stowNote(User, "The ninth item.", "ls1"))
+	refused(t, err, "already saved 8 items")
+	// Another stow counts its own.
+	add(t, s, 100, stowNote(User, "The ninth item.", "ls2"))
+}
+
+func TestStowNeverDropsWorkerNote(t *testing.T) {
+	s := open(t)
+	t.Setenv(EnvUnreviewedBudget, fmt.Sprint(MinBudget))
+	text := func(c string) string { return strings.Repeat(c, 300) }
+	w := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: text("w"), Source: FromWorker, LaneID: "lw"}).Note
+	st := add(t, s, 110, stowNote(Repo, text("a"), "ls1")).Note
+	// Over the budget a stow note drops an older stow note, never the
+	// worker's, even when the worker's is the older.
+	res := add(t, s, 120, stowNote(Repo, text("b"), "ls1"))
+	if len(res.Dropped) != 1 || res.Dropped[0].ID != st.ID {
+		t.Fatalf("dropped %+v; want only stow note #%d", res.Dropped, st.ID)
+	}
+	if got := get(t, s, w.ID); got.Status != Unreviewed {
+		t.Fatalf("worker note is %s; want it kept", got.Status)
+	}
+	// With no stow note left to drop, the stow note is refused.
+	if _, err := Confirm(s.DB, 130, []int64{res.Note.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	w2 := add(t, s, 140, Note{Scope: Repo, Repo: repo, Text: text("x"), Source: FromWorker, LaneID: "lw"}).Note
+	_, err := Add(s.DB, 150, stowNote(Repo, text("c"), "ls2"))
+	refused(t, err, "over their")
+	for _, id := range []int64{w.ID, w2.ID} {
+		if got := get(t, s, id); got.Status != Unreviewed {
+			t.Fatalf("worker note #%d is %s; want it kept", id, got.Status)
+		}
+	}
+}
+
+func TestWorkerNoteDropsStowNote(t *testing.T) {
+	s := open(t)
+	t.Setenv(EnvUnreviewedBudget, fmt.Sprint(MinBudget))
+	text := func(c string) string { return strings.Repeat(c, 300) }
+	st := add(t, s, 100, stowNote(Repo, text("a"), "ls1")).Note
+	add(t, s, 110, Note{Scope: Repo, Repo: repo, Text: text("w"), Source: FromWorker, LaneID: "lw"})
+	// The budget is shared: the oldest unreviewed note goes, a stow's or not.
+	res := add(t, s, 120, Note{Scope: Repo, Repo: repo, Text: text("x"), Source: FromWorker, LaneID: "lw"})
+	if len(res.Dropped) != 1 || res.Dropped[0].ID != st.ID {
+		t.Fatalf("dropped %+v; want stow note #%d", res.Dropped, st.ID)
+	}
+}
+
+func TestStowNoteBudgetUser(t *testing.T) {
+	s := open(t)
+	t.Setenv(EnvUnreviewedBudget, fmt.Sprint(MinBudget))
+	first := add(t, s, 100, stowNote(User, strings.Repeat("a", 600), "ls1")).Note
+	res := add(t, s, 110, stowNote(User, strings.Repeat("b", 600), "ls1"))
+	if len(res.Dropped) != 1 || res.Dropped[0].ID != first.ID {
+		t.Fatalf("dropped %+v; want the older stow note #%d", res.Dropped, first.ID)
+	}
+}
+
+func TestStowNoteExpires(t *testing.T) {
+	s := open(t)
+	m := add(t, s, 100, stowNote(User, "Ask before rebasing.", "ls1")).Note
+	r := add(t, s, 100, stowNote(Repo, "The macOS job flakes.", "ls1")).Note
+	w := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Worker note.", Source: FromWorker, LaneID: "lw"}).Note
+	if out, err := Curate(s.DB, 100+(UnreviewedDays*day)-1); err != nil || len(out) != 0 {
+		t.Fatalf("Curate a second early = %+v, %v; want nothing archived", out, err)
+	}
+	out, err := Curate(s.DB, 100+UnreviewedDays*day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, a := range out {
+		ids = append(ids, a.ID)
+	}
+	if len(ids) != 3 || !has(ids, m.ID) || !has(ids, r.ID) || !has(ids, w.ID) {
+		t.Fatalf("archived %v; want #%d, #%d and #%d", ids, m.ID, r.ID, w.ID)
+	}
+	if got := get(t, s, m.ID); got.ArchiveReason != byKernel+"unreviewed for 14 days" {
+		t.Fatalf("reason %q", got.ArchiveReason)
+	}
+}
