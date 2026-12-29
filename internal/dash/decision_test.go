@@ -69,7 +69,9 @@ func TestEveryAttentionKindIsACard(t *testing.T) {
 	cards := build(t, items...)
 	for _, it := range items {
 		d, ok := cards[it.Key]
-		if ok != (it.Kind != supervisor.AttnPaused) || ok && (d.Kind != it.Kind || d.Question == (Text{})) {
+		// A paused lane is the user's own, and a merged PR's lane the kernel cleans up.
+		want := it.Kind != supervisor.AttnPaused && it.Kind != supervisor.AttnMerged
+		if ok != want || ok && (d.Kind != it.Kind || d.Question == (Text{})) {
 			t.Errorf("%s: card %+v", it.Kind, d)
 		}
 	}
@@ -276,36 +278,28 @@ func TestKernelQuestionsTakeNoText(t *testing.T) {
 	}
 }
 
-func TestNotesAndSideFindings(t *testing.T) {
+// Workers' notes wait on the Memory tab and side findings on Activity, a
+// memory scope over budget shows on the Memory tab, and the kernel cleans
+// up after a merge itself, so none of them gets a Decisions card.
+func TestNoCardsShownElsewhere(t *testing.T) {
 	f := newFixture(t)
 	m := &store.Memory{Scope: memory.Repo, Repo: "/r", Text: "run make", Norm: "run make", Tier: memory.Aging,
 		Status: memory.Unreviewed, Source: memory.FromWorker, LaneID: "l", CreatedAt: 5}
 	if err := store.InsertMemory(f.s.DB, m); err != nil {
 		t.Fatal(err)
 	}
-	for i, st := range []string{store.SideOpen, store.SideIgnored} {
-		sf := &store.SideFinding{LaneID: "l", RunID: 1, Idx: i, Text: "flaky " + st, CreatedAt: 6}
-		if err := store.InsertSideFinding(f.s.DB, sf); err != nil {
-			t.Fatal(err)
-		}
-		f.exec(`UPDATE side_findings SET status = ? WHERE id = ?`, st, sf.ID)
+	if err := store.InsertSideFinding(f.s.DB, &store.SideFinding{LaneID: "l", RunID: 1, Text: "flaky", CreatedAt: 6}); err != nil {
+		t.Fatal(err)
 	}
-	ds, err := decisions(f.s.DB, nil, now)
+	merged := view("l", lane.Done, func(v *supervisor.LaneView) { v.FollowEnd = "merged" })
+	items := []supervisor.AttentionItem{{Key: "merged:l:1", Kind: supervisor.AttnMerged, Lane: merged},
+		{Key: "memory_budget:user::9000", Kind: supervisor.AttnMemory}}
+	ds, err := decisions(f.s.DB, items, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both are housekeeping, the longest waiting first.
-	if len(ds) != 2 || ds[0].Kind != KindMemory || ds[1].Kind != KindSideFinding ||
-		ds[0].Group != GroupHousekeeping || ds[1].Group != GroupHousekeeping {
+	if len(ds) != 0 {
 		t.Fatalf("cards %+v", ds)
-	}
-	if sf := ds[1]; !sf.ReadOnly || sf.Question.Quote != "flaky open" || sf.Input != "" {
-		t.Errorf("side finding %+v", sf)
-	}
-	n := ds[0]
-	if n.Question.Quote != "run make" || n.NoteHash == "" || n.Input != "" || n.Risk.Level != Medium ||
-		n.Confidence.Level != Unknown || n.Options[0].Action != (Action{Kind: ActConfirmWorkerNote, Note: m.ID}) {
-		t.Errorf("note card %+v", n)
 	}
 }
 
@@ -1400,34 +1394,3 @@ func TestStreamPingsEveryTwoSeconds(t *testing.T) {
 	}
 }
 
-// A worker's correction card names the note it says is wrong with that
-// note's one-line summary, unless that note is a worker's unreviewed text.
-func TestNoteCardNamesCorrected(t *testing.T) {
-	f := newFixture(t)
-	add := func(text, source, status string, corrects int64) int64 {
-		m := &store.Memory{Scope: memory.Repo, Repo: "/r", Text: text, Norm: text, Tier: memory.Aging, Status: status,
-			Source: source, LaneID: "l", Corrects: corrects, CreatedAt: 5}
-		if err := store.InsertMemory(f.s.DB, m); err != nil {
-			t.Fatal(err)
-		}
-		return m.ID
-	}
-	user := add("Tests use npm. Always.", memory.FromUser, memory.Active, 0)
-	worker := add("Tests use yarn.", memory.FromWorker, memory.Unreviewed, 0)
-	add("Tests use pnpm.", memory.FromWorker, memory.Unreviewed, user)
-	add("Tests use bun.", memory.FromWorker, memory.Unreviewed, worker)
-	ds, err := decisions(f.s.DB, nil, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, d := range ds {
-		got[d.Question.Quote] = d.Question.Kernel
-	}
-	if want := fmt.Sprintf("archives note %d, which it says is wrong (“Tests use npm.”)", user); !strings.HasSuffix(got["Tests use pnpm."], want) {
-		t.Errorf("correction of the user's note: %q, want it to end %q", got["Tests use pnpm."], want)
-	}
-	if want := fmt.Sprintf("archives note %d, which it says is wrong", worker); !strings.HasSuffix(got["Tests use bun."], want) {
-		t.Errorf("correction of a worker's note: %q, want it to end %q", got["Tests use bun."], want)
-	}
-}

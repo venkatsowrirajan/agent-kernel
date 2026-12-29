@@ -11,16 +11,12 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
-	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// Card kinds beside the attention kinds, and who wrote a quote.
+// Who wrote a quote.
 const (
-	KindMemory      = "memory"
-	KindSideFinding = "side_finding"
-
 	ByWorker   = "worker"
 	ByReviewer = "reviewer"
 	ByJudge    = "judge"
@@ -34,7 +30,7 @@ const (
 // which is just a question row.
 type Decision struct {
 	Key      string // the attention key: one occurrence of one thing
-	Kind     string // an attention kind, KindMemory or KindSideFinding
+	Kind     string // an attention kind
 	Group    string // GroupBlocking, GroupReady or GroupHousekeeping
 	Lane     string
 	Since    int64 // when it started blocking, for the order
@@ -54,12 +50,6 @@ type Decision struct {
 	// Guards, sent back with every action.
 	DecisionID int64  // the open question's id
 	AtMove     int64  // store.LastMove when the snapshot was taken
-	NoteHash   string // a memory card's note text, status and tier, hashed
-	// MemoryRepo is the repo key a memory_budget card is about, "" for the
-	// user's or a workspace's notes. MemoryWorkspace names the workspace for
-	// a workspace's.
-	MemoryRepo      string
-	MemoryWorkspace string
 	// ChangeRisk marks Risk as the PR change's risk, from its factory-reviewer
 	// verdict, rather than the riskiest option's.
 	ChangeRisk bool
@@ -140,9 +130,9 @@ type builder struct {
 	now int64
 }
 
-// decisions turns the snapshot's attention items, the unreviewed memory
-// notes and the open side findings into cards, by group and longest blocked
-// first inside each.
+// decisions turns the snapshot's attention items into cards, by group and
+// longest blocked first inside each. Workers' notes wait on the Memory tab
+// and side findings on Activity, so neither gets a card here.
 func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decision, error) {
 	b := &builder{q: q, now: now}
 	merging := map[string]bool{}
@@ -152,7 +142,6 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		}
 	}
 	var out []Decision
-	judgedFinding := map[int64]bool{}
 	for _, it := range items {
 		if it.Kind == supervisor.AttnPaused {
 			continue // the user paused it
@@ -163,42 +152,17 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		if it.Kind == supervisor.AttnReview && it.Lane != nil && merging[it.Lane.ID] {
 			continue // the merge_ready card says the same and more
 		}
+		if it.Kind == supervisor.AttnMemory {
+			continue // the Memory tab shows each scope's budget
+		}
+		if it.Kind == supervisor.AttnMerged {
+			continue // the kernel cleans up after a merge itself, and a refusal has its own card
+		}
 		d, err := b.card(it)
 		if err != nil {
 			return nil, err
 		}
-		if it.Judge != nil && it.Judge.Verdict.ID != 0 {
-			judgedFinding[it.Judge.Verdict.ID] = true
-		}
 		out = append(out, d)
-	}
-	notes, err := store.ListMemory(q, store.MemoryFilter{Statuses: []string{memory.Unreviewed}})
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range notes {
-		ws := ""
-		if m.Scope == memory.Workspace {
-			if w, err := store.GetWorkspace(q, m.WorkspaceID); err == nil {
-				ws = w.Name
-			}
-		}
-		out = append(out, noteCard(m, ws, corrected(q, m.Corrects)))
-	}
-	fs, err := store.OpenSideFindings(q)
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range fs {
-		if f.VerdictID != 0 && judgedFinding[f.VerdictID] {
-			continue // the judge's item shows it
-		}
-		out = append(out, Decision{Key: fmt.Sprintf("side_finding:%d", f.ID), Kind: KindSideFinding,
-			Group: GroupHousekeeping, Lane: f.LaneID,
-			Since:    f.CreatedAt,
-			Question: Text{Kernel: "a worker saw a problem outside its task", Quote: f.Text, Who: ByWorker},
-			Rec:      -1, Confidence: Bar{Unknown, "nothing checks a side finding"}, Risk: highest(nil),
-			ReadOnly: true})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if gi, gj := groupOrder[out[i].Group], groupOrder[out[j].Group]; gi != gj {
@@ -289,10 +253,6 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Question = Text{Kernel: supervisor.DeadLead(e), Quote: e.LastError, Who: ByError}
 		d.Options = []Option{redrive(e)}
 		head = Bar{Unknown, "nothing says whether a redrive will succeed"}
-	case it.Memory != nil:
-		// Merging notes takes the user's approval in chat, so the card only reports.
-		d.Question = kernel(it.Note().Text)
-		d.MemoryRepo, d.MemoryWorkspace, d.ReadOnly = it.Memory.Repo, it.Memory.Workspace, true
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err
@@ -654,52 +614,6 @@ func textOf(it supervisor.AttentionItem) Text {
 	}
 	// An unsplit reason can embed a reviewer's, judge's or check's words.
 	return Text{Kernel: "the lane's reason", Quote: v.OutcomeReason, Who: ByUnknown}
-}
-
-// corrected is the one-line summary of the note id a worker's note says is
-// wrong, or "" when there is none or it is a worker's unreviewed text, which
-// the kernel's own words on a card never carry.
-func corrected(q store.Q, id int64) string {
-	if id == 0 {
-		return ""
-	}
-	old, err := store.GetMemory(q, id)
-	if err != nil || old.Source == memory.FromWorker && old.Status != memory.Active {
-		return ""
-	}
-	return memory.Summary(old.Text)
-}
-
-// noteCard is a worker's note waiting for the user to confirm it. workspace
-// names a workspace note's workspace, and old summarizes the note it says is
-// wrong.
-func noteCard(m store.Memory, workspace, old string) Decision {
-	about := m.Repo
-	if m.Scope == memory.Workspace {
-		about = "workspace " + workspace
-	}
-	what := "a worker saved this note for " + about + ". It reaches a brief only once you confirm it"
-	if m.Corrects != 0 {
-		what += fmt.Sprintf(", and confirming it archives note %d, which it says is wrong", m.Corrects)
-		if old != "" {
-			what += " (“" + old + "”)"
-		}
-	}
-	clean := m
-	memory.Clean(&clean) // as the Memory tab and the next curate see it
-	d := Decision{Key: fmt.Sprintf("memory:%d", m.ID), Kind: KindMemory, Group: GroupHousekeeping, Lane: m.LaneID,
-		Since:    m.CreatedAt,
-		Question: Text{Kernel: what, Quote: m.Text, Who: ByWorker}, Rec: -1,
-		Confidence: Bar{Unknown, "nothing checks a note's text"}, NoteHash: noteHash(&clean)}
-	for _, o := range []struct{ kind, label string }{
-		{ActConfirmWorkerNote, "confirm"}, {ActReviseWorkerNote, "revise"}, {ActForget, "forget"},
-	} {
-		opt := option(kernel(o.label), Action{Kind: o.kind, Note: m.ID})
-		opt.Confidence = d.Confidence
-		d.Options = append(d.Options, opt)
-	}
-	d.Risk = highest(d.Options)
-	return d
 }
 
 // prRead is what the forge's last read of a lane's PR says of its head.

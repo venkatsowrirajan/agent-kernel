@@ -135,7 +135,6 @@ func TestWorkspaceDecisions(t *testing.T) {
 		{all, `id="lane:l2bfefd"`, true},
 		{mai, `id="question:`, true},
 		{mai, `id="failed:l2d6e7f`, true},
-		{mai, `id="memory:`, true},
 		{mai, `id="lane:l2bfefd"`, false},
 		{mai, `id="merge_ready:`, false},
 		{mai, `id="review:l6b2d18`, false},
@@ -392,14 +391,13 @@ func (f *fixture) ossOverBudget() {
 }
 
 // A workspace's memory_budget item has no lane but belongs to that
-// workspace, so another workspace's view leaves out its item and its card,
-// as ak attention -workspace does.
+// workspace, so another workspace's view leaves out its item, as ak
+// attention -workspace does. Decisions shows no card for it on any view.
 func TestWorkspaceMemoryBudget(t *testing.T) {
 	r := workspaceRig(t, (*fixture).ossOverBudget)
-	const kind = `Memory over budget · <span class="age"`
-	for path, want := range map[string]int{"/": 1, "/?workspace=oss": 1, "/?workspace=mai": 0} {
-		if n := strings.Count(r.page(path), kind); n != want {
-			t.Errorf("%s shows %d memory_budget cards, want %d", path, n, want)
+	for _, path := range []string{"/", "/?workspace=oss", "/?workspace=mai"} {
+		if strings.Contains(r.page(path), `id="memory_budget:`) {
+			t.Errorf("%s shows a memory_budget card", path)
 		}
 	}
 	snap := r.srv.live.snap

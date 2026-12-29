@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
-	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -168,6 +167,21 @@ func (s *Snapshot) Groups() []Group {
 	return out
 }
 
+// NotesWaiting is how many workers' notes wait for you on the Memory tab.
+func (s *Snapshot) NotesWaiting() int {
+	n := 0
+	if s.Notes != nil {
+		for _, g := range s.Notes.Groups {
+			for _, r := range g.Notes {
+				if r.New {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
 // Counts are the Decisions tab's two counts: cards blocking a lane, and the rest.
 type Counts struct{ Blocking, Rest int }
 
@@ -190,8 +204,6 @@ var kindNames = map[string]string{
 	"pr_reminder": "PR reminder", "pr_replies": "PR replies to approve", supervisor.AttnMerged: "PR merged",
 	supervisor.AttnPRClosed: "PR closed", supervisor.AttnCleanupRefused: "Cleanup refused",
 	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane",
-	KindMemory: "Memory note from a worker", KindSideFinding: "Side finding",
-	supervisor.AttnMemory: "Memory over budget",
 }
 
 // KindName is what the card's kind line calls it. A merge_ready card reads
@@ -228,16 +240,13 @@ func (c Card) KindName() string {
 	return c.Kind
 }
 
-// ItemName labels the card as a row in its lane's stack: which PR reply
-// or note, or else its kind.
+// ItemName labels the card as a row in its lane's stack: which PR reply,
+// or else its kind.
 func (c Card) ItemName() string {
 	_, id, _ := strings.Cut(c.Key, ":")
 	switch c.Kind {
 	case "pr_replies":
 		return "PR reply " + id
-	case KindMemory:
-		// The summary is a worker's words, so it stays in quotes.
-		return "Memory note #" + id + ": “" + memory.Summary(c.Question.Quote) + "”"
 	}
 	return c.KindName()
 }
@@ -268,7 +277,7 @@ func (c Card) AgeWord() string {
 	switch {
 	case c.Group == GroupBlocking:
 		return "blocked"
-	case c.L == nil || c.Kind == KindMemory || c.Kind == KindSideFinding:
+	case c.L == nil:
 		return ""
 	}
 	return c.AgeWordState()
@@ -281,16 +290,14 @@ func (c Card) KeepsWorking() bool {
 
 // Tone colours the card's icon tile and chip. Red means only that the card
 // blocks a lane, and amber a PR read that's stale or failing on a card about
-// the PR. A worker's note or finding is purple, anything else ready for you
-// green, and the rest of Tidy-up grey.
+// the PR. Anything else ready for you is green, and the rest of Tidy-up
+// grey.
 func (c Card) Tone() string {
 	switch {
 	case c.Group == GroupBlocking:
 		return "red"
 	case c.staleRead():
 		return "amber"
-	case c.Kind == KindMemory || c.Kind == KindSideFinding:
-		return "purple"
 	case c.Group == GroupReady:
 		return "green"
 	}
@@ -301,8 +308,7 @@ func (c Card) Tone() string {
 // "alert".
 var icons = map[string]string{
 	supervisor.AttnQuestion: "help", supervisor.AttnDead: "bolt", supervisor.AttnMergeReady: "merge",
-	supervisor.AttnReview: "eye", supervisor.AttnFailed: "x", KindMemory: "note", KindSideFinding: "note",
-	supervisor.AttnMemory: "note", supervisor.AttnReport: "note", supervisor.AttnJudge: "shield",
+	supervisor.AttnReview: "eye", supervisor.AttnFailed: "x", supervisor.AttnReport: "note", supervisor.AttnJudge: "shield",
 	supervisor.AttnUnread: "chat", supervisor.AttnBlocked: "pause", supervisor.AttnStale: "clock",
 	supervisor.AttnSilent: "clock", supervisor.AttnFollow: "pr", "pr_reminder": "pr", "pr_replies": "pr",
 	supervisor.AttnBaseRed: "pr", supervisor.AttnMerged: "merge", supervisor.AttnPRClosed: "pr",
@@ -348,8 +354,6 @@ func (c Card) Chip() string {
 			return "Ready to merge"
 		}
 		return "PR green"
-	case KindMemory:
-		return "New note"
 	case supervisor.AttnFailed:
 		return "Failed"
 	}
@@ -394,18 +398,7 @@ func sentence(s string) string {
 
 // Title is the card's heading: the lane's title, or what the card is about.
 func (c Card) Title() string {
-	_, id, _ := strings.Cut(c.Key, ":")
 	switch {
-	case c.Kind == KindMemory:
-		return "Note #" + id + ", unreviewed"
-	case c.Kind == KindSideFinding:
-		return "Side finding #" + id
-	case c.Kind == supervisor.AttnMemory && c.MemoryWorkspace != "":
-		return "Workspace " + c.MemoryWorkspace
-	case c.Kind == supervisor.AttnMemory && c.MemoryRepo == "":
-		return "Your notes"
-	case c.Kind == supervisor.AttnMemory:
-		return c.MemoryRepo
 	case c.L != nil && c.L.Title != "":
 		return c.L.Title
 	case c.Ev != nil && c.Lane == "":

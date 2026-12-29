@@ -15,7 +15,6 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
-	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -157,7 +156,7 @@ func TestDecisionsPage(t *testing.T) {
 	for id, keys := range map[string][]string{
 		GroupBlocking:     {`id="question:`, `id="dead:`},
 		GroupReady:        {`id="merge_ready:`, `id="review:l6b2d18`, `id="dead:`}, // l2bfefd's dead event stacks with its PR
-		GroupHousekeeping: {`id="failed:l2d6e7f`, `id="memory:`},
+		GroupHousekeeping: {`id="failed:l2d6e7f`},
 	} {
 		for _, k := range keys {
 			if !strings.Contains(section(id), k) {
@@ -175,7 +174,7 @@ func TestDecisionsPage(t *testing.T) {
 	}
 	// Red only for blocking: the tab's red count is the first group's size.
 	if !strings.Contains(body, `<span class="count">2<span class="sr"> blocking a lane`) ||
-		!strings.Contains(body, `<span class="count calm">6<span class="sr"> more waiting`) {
+		!strings.Contains(body, `<span class="count calm">5<span class="sr"> more waiting`) {
 		t.Errorf("tab counts:\n%s", body[:strings.Index(body, "</nav>")])
 	}
 	if n := strings.Count(body, `<article class="card red"`); n != 2 {
@@ -186,7 +185,8 @@ func TestDecisionsPage(t *testing.T) {
 	for _, want := range []string{`<section class="red" aria-labelledby="g-blocking">`,
 		`<section class="green" aria-labelledby="g-ready">`, `<details class="fold" id="fold-housekeeping"><summary><h2 id="g-housekeeping">`,
 		`Needs you <span class="count">2<span class="sr"> cards</span>`, `Ready for you <span class="count calm">3`,
-		`Tidy-up <span class="count calm">2`,
+		`Tidy-up <span class="count calm">1`,
+		`<p class="small notes-link"><a href="/memory">1 worker's note waits for you on the Memory tab</a></p>`,
 		`<p class="hello">Two cards hold a lane up. Clear those and the rest can wait.</p>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -288,8 +288,6 @@ func TestDecisionsPage(t *testing.T) {
 		`<span class="chip-s">Lane keeps working</span><b>Dead event</b> <span class="small">following <span class="age"`,
 		`<dl class="kv"><dt>What changed</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd><dt>PR</dt>`,
 		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" rel="noreferrer">Open PR #418</a></div>`,
-		`<dt>Lane</dt><dd>from <a href="/lanes#lec22aa" class="id">lec22aa</a></dd>`,
-		`<article class="card purple" id="memory:`, `<span class="chip-s">New note</span>Memory note from a worker · <span`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
 		// Each option's risk, and its confidence when known, in words: in
 		// the fold for a card with the Captain-style form.
@@ -517,7 +515,7 @@ func TestBarWords(t *testing.T) {
 }
 
 // Each card takes its group's tone, amber for a stale or failing PR read
-// on a card that blocks nothing, and purple for a worker's note. Each kind
+// on a card that blocks nothing. Each kind
 // has its chip and icon.
 func TestCardToneChipIcon(t *testing.T) {
 	following := &supervisor.LaneView{}
@@ -549,8 +547,6 @@ func TestCardToneChipIcon(t *testing.T) {
 		{"question, failing read", Decision{Kind: supervisor.AttnQuestion, Group: GroupBlocking, Read: &Read{Failures: 2}},
 			nil, "red", "Needs your answer", "help"},
 		{"failed lane", Decision{Kind: supervisor.AttnFailed, Group: GroupHousekeeping}, nil, "grey", "Failed", "x"},
-		{"worker note", Decision{Kind: KindMemory, Group: GroupHousekeeping}, nil, "purple", "New note", "note"},
-		{"side finding", Decision{Kind: KindSideFinding, Group: GroupHousekeeping}, nil, "purple", "Side finding", "note"},
 		{"something new", Decision{Kind: "brand_new", Group: GroupHousekeeping}, nil, "grey", "brand_new", "alert"},
 	} {
 		c := Card{Decision: tc.d, L: tc.l, now: now}
@@ -669,50 +665,6 @@ func TestLoneBlockingStackStartsOpen(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
-	}
-}
-
-// A memory scope over budget has no lane: its card names the kind and the
-// scope, never "Lane " with nothing after it.
-func TestMemoryBudgetCard(t *testing.T) {
-	f := newFixture(t)
-	for i := 0; i < 8; i++ {
-		if _, err := memory.Add(f.s.DB, now, memory.Note{Scope: memory.User,
-			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for i := 0; i < 15; i++ {
-		if _, err := memory.Add(f.s.DB, now, memory.Note{Scope: memory.Repo, Repo: "github.com/o/r",
-			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r := newRig(t)
-	r.leader.Store(true)
-	r.srv.Poll()
-	snap, err := Collect(context.Background(), f.reader(), now, stale)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.srv.live.snap = snap
-	body := r.page("/")
-	title := regexp.MustCompile(`<span class="t" id="t-\d+">([^<]*)<`)
-	var titles []string
-	for _, m := range title.FindAllStringSubmatch(body, -1) {
-		titles = append(titles, m[1])
-	}
-	if strings.Join(titles, "|") != "Your notes|github.com/o/r" && strings.Join(titles, "|") != "github.com/o/r|Your notes" {
-		t.Fatalf("card titles %q", titles)
-	}
-	if n := strings.Count(body, `Memory over budget · <span class="age"`); n != 2 {
-		t.Fatalf("%d memory_budget kind lines:\n%s", n, body)
-	}
-	if strings.Contains(body, "memory_budget ·") {
-		t.Fatal("a card shows the raw kind")
-	}
-	if n := strings.Count(body, `<p class="small">Its actions stay in chat.</p>`); n != 2 {
-		t.Errorf("%d cards say their actions stay in chat, want 2", n)
 	}
 }
 
@@ -955,8 +907,9 @@ func TestStacksByLane(t *testing.T) {
 			{Key: "pr_replies:1029", Lane: "a", Group: GroupReady, Since: 2},
 			{Key: "memory:7", Lane: "a-p3", Group: GroupHousekeeping, Since: 3},
 			{Key: "memory:8", Lane: "a-p9", Group: GroupHousekeeping, Since: 4}, // a closed review lane, no view
-			{Key: "memory_budget:x", Kind: supervisor.AttnMemory, Group: GroupHousekeeping, Since: 4},
+			{Key: "dead:9", Group: GroupHousekeeping, Since: 4},
 		},
+		Items: []supervisor.AttentionItem{{Key: "dead:9", Event: &store.Event{ID: 9}}},
 	}
 	var got []string
 	for _, g := range s.Groups() {
@@ -971,7 +924,7 @@ func TestStacksByLane(t *testing.T) {
 	want := []string{
 		"blocking lane:a Lane A: question:1 pr_replies:993 pr_replies:1029 memory:7 memory:8",
 		"blocking lane:b Lane b: question:2",
-		"housekeeping memory_budget:x Your notes: memory_budget:x",
+		"housekeeping dead:9 Event 9: dead:9",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("stacks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -994,8 +947,6 @@ func TestItemName(t *testing.T) {
 		want string
 	}{
 		{Decision{Key: "pr_replies:993", Kind: "pr_replies"}, "PR reply 993"},
-		{Decision{Key: "memory:7", Kind: KindMemory, Question: Text{Quote: "Run gen first. Then test."}},
-			"Memory note #7: “Run gen first.”"},
 		{Decision{Key: "follow:a:3", Kind: supervisor.AttnFollow}, "Follow round stopped"},
 	} {
 		if got := (Card{Decision: tc.d}).ItemName(); got != tc.want {

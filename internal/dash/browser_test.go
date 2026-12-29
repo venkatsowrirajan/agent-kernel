@@ -707,11 +707,37 @@ func decisionsVisit(t *testing.T, path string, width int, noScript bool, drive s
 	return res
 }
 
+// Tidy-up holds the failed lane and no worker's note, which waits on the
+// Memory tab behind a link. With nothing to tidy, the section is gone.
+func decisionsTidyUp(t *testing.T) {
+	const drive = `
+var tidy = document.getElementById("fold-housekeeping"), link = document.querySelector(".notes-link a");
+if (tidy) tidy.open = true;
+done({ fold: !!tidy, cards: tidy ? Array.prototype.map.call(tidy.querySelectorAll("article[id]"), function (a) { return a.id; }) : [],
+  memory: document.querySelectorAll('[id^="memory:"]').length,
+  link: link && link.checkVisibility() ? link.getAttribute("href") + " " + link.textContent : "" });
+`
+	res := decisionsVisit(t, "/", 0, false, drive)
+	if res["fold"] != true || fmt.Sprint(res["cards"]) != "[failed:l2d6e7f:5]" || res["memory"] != 0.0 {
+		t.Errorf("Tidy-up: %v", res)
+	}
+	if res["link"] != "/memory 1 worker's note waits for you on the Memory tab" {
+		t.Errorf("the Memory link reads %q", res["link"])
+	}
+	empty := decisionsVisit(t, "/", 390, false, drive, func(s *Snapshot) {
+		s.Decisions = slices.DeleteFunc(s.Decisions, func(d Decision) bool { return d.Group == GroupHousekeeping })
+	})
+	if empty["fold"] != false || strings.Contains(fmt.Sprint(empty), "Tidy-up") {
+		t.Errorf("an empty Tidy-up still shows: %v", empty)
+	}
+}
+
 // TestDecisionsInBrowser runs the Decisions tab's cards in headless Chrome,
 // one subtest per behaviour below.
 func TestDecisionsInBrowser(t *testing.T) {
 	chrome(t) // skips here, as one allowlisted test, rather than in each case
 	t.Run("faces", decisionsFaces)
+	t.Run("tidy-up", decisionsTidyUp)
 	t.Run("anchor", decisionsAnchor)
 	t.Run("anchor clears the header", decisionsAnchorClearsHeader)
 	t.Run("phone folds others", decisionsPhoneFoldsOthers)

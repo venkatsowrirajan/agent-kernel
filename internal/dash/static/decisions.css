@@ -359,3 +359,7 @@ main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
   .head .aside { margin-left: 0; }
   main.deck blockquote.ask { font-size: 18px; }
 }
+
+/* The link to workers' notes waiting on the Memory tab. */
+main.deck > .notes-link { margin-top: 24px; }
+main.deck > .notes-link a { display: inline-flex; align-items: center; min-height: 44px; }

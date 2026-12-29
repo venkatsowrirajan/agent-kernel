@@ -20,7 +20,7 @@
 {{template "state" .}}
 {{- if .Snap}}
 {{- if not $groups}}
-<div class="empty-page"><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span><p><b>All clear!</b> Nothing needs you right now.</p><p class="small">Worker questions, failed lanes, PRs ready for you and notes to review land here as they come.</p></div>
+<div class="empty-page"><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span><p><b>All clear!</b> Nothing needs you right now.</p><p class="small">Worker questions, PRs ready for you, failed lanes and reports to read land here as they come.</p></div>
 {{- end}}
 {{- $tidy := false}}
 {{- range $groups}}
@@ -31,6 +31,7 @@
 {{- end}}
 {{- end}}
 {{- if not $tidy}}{{template "running" $cap}}{{end}}
+{{- with .Snap.NotesWaiting}}<p class="small notes-link"><a href="/memory">{{if eq . 1}}1 worker's note waits{{else}}{{.}} workers' notes wait{{end}} for you on the Memory tab</a></p>{{end}}
 {{- template "sent" $cap}}
 {{- end}}
 </main>
