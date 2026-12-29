@@ -418,6 +418,15 @@ func InWorkspace(l *store.Lane, ws int64) bool {
 	return ws == AnyWorkspace || l.WorkspaceID == ws
 }
 
+// NoteIn reports whether note r's notify_failed item belongs in workspace
+// ws: its lane's workspace, or a workspace memory scope's own. A note with
+// neither lane nor workspace is for an item with no lane (a dead event
+// without one, the user's or a repo's memory budget), which every workspace
+// lists, so every workspace lists the note too.
+func NoteIn(r *store.OutboxRow, ws int64) bool {
+	return ws == AnyWorkspace || r.WorkspaceID == ws || r.LaneID == "" && r.WorkspaceID == 0
+}
+
 // AttentionIn is Attention scoped to workspace ws: items of lanes in ws, ws's
 // memory budget, and every other item with no lane (a dead event without
 // one, the user's or a repo's memory budget). A dashboard message or doc stamped
@@ -444,7 +453,7 @@ func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionIte
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws ||
 			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws ||
 			it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace && it.Doc.WorkspaceID != ws ||
-			it.Outbox != nil && it.Outbox.WorkspaceID != ws
+			it.Outbox != nil && !NoteIn(it.Outbox, ws)
 	}), busy, nil
 }
 

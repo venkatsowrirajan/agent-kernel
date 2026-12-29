@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -213,5 +214,51 @@ func TestNotifyFailedItem(t *testing.T) {
 	e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, AttnNotifyFailed).Scan(&recorded)
 	if recorded != 1 {
 		t.Fatalf("recorded %d notify_failed items, want 1", recorded)
+	}
+}
+
+// Run sends a burst of notes back to back between ticks, not one per tick.
+func TestOutboxRunSendsBurst(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "notes")
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+	// Three items at once, with no tick in between to send any of them.
+	for _, ws := range []string{"w1", "w2", "w3"} {
+		e.overBudget(e.addWorkspace(ws))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	ran := make(chan error, 1)
+	go func() { ran <- e.sv.Run(ctx, time.Hour) }() // one tick, then only the waits between ticks
+	waitFor(t, "all three notes", func() bool {
+		b, _ := os.ReadFile(out)
+		return strings.Count(string(b), "\n") == 3
+	})
+	cancel()
+	if err := <-ran; err != nil {
+		t.Fatal(err)
+	}
+	if got := e.notes(); got != strings.Repeat(AttnMemory+" sent 1,", 2)+AttnMemory+" sent 1" {
+		t.Fatalf("outbox %s", got)
+	}
+}
+
+// A note's notify_failed item belongs to its lane's or memory scope's
+// workspace, and one with neither to every workspace.
+func TestNoteIn(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		r    store.OutboxRow
+		ws   int64
+		want bool
+	}{
+		{store.OutboxRow{LaneID: "l1", WorkspaceID: 2}, 2, true},
+		{store.OutboxRow{LaneID: "l1", WorkspaceID: 2}, 0, false},
+		{store.OutboxRow{LaneID: "l1", WorkspaceID: 2}, AnyWorkspace, true},
+		{store.OutboxRow{LaneID: "l1"}, 3, false},
+		{store.OutboxRow{WorkspaceID: 2}, 3, false},
+		{store.OutboxRow{}, 3, true},
+	} {
+		if got := NoteIn(&c.r, c.ws); got != c.want {
+			t.Errorf("NoteIn(%+v, %d) = %v, want %v", c.r, c.ws, got, c.want)
+		}
 	}
 }

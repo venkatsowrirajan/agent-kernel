@@ -416,3 +416,55 @@ func TestWorkspaceMemoryBudget(t *testing.T) {
 		t.Errorf("memory_budget items: all %d, oss %d, mai %d, want 1, 1, 0", count(snap), count(oss), count(mai))
 	}
 }
+
+// notifyFailed adds a failed note for one of mai's lanes and one for an
+// item with no lane or workspace.
+func (f *fixture) notifyFailed() {
+	f.t.Helper()
+	var lane string
+	var ws int64
+	if err := f.s.DB.QueryRow(`SELECT id, workspace_id FROM lanes WHERE repo = '/src/mai-data-pipelines' LIMIT 1`).
+		Scan(&lane, &ws); err != nil {
+		f.t.Fatal(err)
+	}
+	for _, r := range []store.OutboxRow{
+		{Key: "mai-note", LaneID: lane, WorkspaceID: ws, Kind: "question", Body: "{}", State: store.NotePending},
+		{Key: "laneless-note", Kind: "dead", Body: "{}", State: store.NotePending},
+	} {
+		if _, _, err := store.EnqueueNote(f.s.DB, now, r); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	f.exec(`UPDATE outbox SET state = 'failed', attempts = 6, last_error = 'exit status 1'`)
+}
+
+// A notify_failed card shows in its note's workspace, and a laneless
+// note's card in every workspace, as its item does.
+func TestWorkspaceNotifyFailed(t *testing.T) {
+	r := workspaceRig(t, (*fixture).notifyFailed)
+	snap := r.srv.live.snap
+	count := func(s *Snapshot) (items, cards int) {
+		for _, it := range s.Items {
+			if it.Outbox != nil {
+				items++
+			}
+		}
+		for _, d := range s.Decisions {
+			if d.Note != nil {
+				cards++
+			}
+		}
+		return items, cards
+	}
+	mai, _ := snap.In("mai")
+	oss, _ := snap.In("oss")
+	for _, c := range []struct {
+		name string
+		s    *Snapshot
+		want int
+	}{{"all", snap, 2}, {"mai", mai, 2}, {"oss", oss, 1}} {
+		if items, cards := count(c.s); items != c.want || cards != c.want {
+			t.Errorf("%s: %d notify_failed items and %d cards, want %d of each", c.name, items, cards, c.want)
+		}
+	}
+}
