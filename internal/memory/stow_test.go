@@ -229,3 +229,52 @@ func TestCurateTrimsUserStowNotes(t *testing.T) {
 		t.Fatalf("newest stow note is %s; want it kept", got.Status)
 	}
 }
+
+func TestProposeTodoChecksText(t *testing.T) {
+	s := open(t)
+	todo := func(text string) store.ProposedTodo {
+		return store.ProposedTodo{Text: text, CaptainSession: 7, LaneID: "ls1"}
+	}
+	_, _, err := ProposeTodo(s.DB, todo(" \u200b "), 100)
+	refused(t, err, "empty")
+	_, _, err = ProposeTodo(s.DB, todo(strings.Repeat("x", MaxText+1)), 100)
+	refused(t, err, "bytes")
+	_, _, err = ProposeTodo(s.DB, todo("Rotate ghp_"+strings.Repeat("a", 36)), 100)
+	refused(t, err, "secret")
+	id, _, err := ProposeTodo(s.DB, todo("  Check the\x07 macOS job  "), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.ListProposedTodos(s.DB, 7, -1); err != nil || len(got) != 1 || got[0].ID != id ||
+		got[0].Text != "Check the macOS job" {
+		t.Fatalf("ListProposedTodos = %+v, %v; want the cleaned text", got, err)
+	}
+	for i := 1; i < store.MaxStowItems; i++ {
+		if _, _, err := ProposeTodo(s.DB, todo(fmt.Sprintf("todo %d", i)), 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err = ProposeTodo(s.DB, todo("one too many"), 100)
+	refused(t, err, "already saved 8 items")
+}
+
+func TestSaveWhereWeWere(t *testing.T) {
+	s := open(t)
+	cs := store.CaptainSession{Harness: "claude", SessionID: "c1", Cwd: "/w", PID: 1, PIDStart: "1"}
+	if err := store.TouchCaptainSession(s.DB, cs, 100); err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.CaptainSessionRow(s.DB, cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(t, SaveWhereWeWere(s.DB, row, "\n\t ", 200), "empty")
+	refused(t, SaveWhereWeWere(s.DB, row, strings.Repeat("x", store.MaxWhereWeWere+1), 200), "bytes")
+	refused(t, SaveWhereWeWere(s.DB, row, "token ghp_"+strings.Repeat("a", 36), 200), "secret")
+	if err := SaveWhereWeWere(s.DB, row, "  Reviewing PR 513.\x1b  ", 200); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := store.GetStowState(s.DB, row); err != nil || st.WhereWeWere != "Reviewing PR 513." || st.SavedAt != 200 {
+		t.Fatalf("GetStowState = %+v, %v", st, err)
+	}
+}

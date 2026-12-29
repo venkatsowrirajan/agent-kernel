@@ -238,7 +238,8 @@ type StowState struct {
 
 // SetWhereWeWere replaces captain_sessions row session's where-we-were record
 // with text, saved at now. It refuses text over MaxWhereWeWere, and
-// ErrNotFound when the row is gone.
+// ErrNotFound when the row is gone. It doesn't check the text:
+// memory.SaveWhereWeWere does, for text from a model.
 func SetWhereWeWere(q Q, session int64, text string, now int64) error {
 	if len(text) > MaxWhereWeWere {
 		return ErrWhereWeWereSize

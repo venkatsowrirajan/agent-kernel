@@ -362,9 +362,24 @@ func TestProposedTodos(t *testing.T) {
 	if open, err := ListTodos(s.DB, "", -1, false); err != nil || len(open) != 2 {
 		t.Fatalf("after drop, open todos = %+v, %v; want 2", open, err)
 	}
+	// A dropped proposal was never work, so no listing shows it.
+	if all, err := ListTodos(s.DB, "", -1, true); err != nil || len(all) != 2 {
+		t.Fatalf("after drop, ListTodos(all) = %+v, %v; want only the 2 kept todos", all, err)
+	}
+	if st, done := todoStatus(t, s, drop); st != TodoDropped || done != 13 {
+		t.Fatalf("dropped todo is %s, done at %d; want dropped at 13", st, done)
+	}
+	// A proposal marked done counts as kept, then done.
+	done, _, err := AddProposedTodo(s.DB, ProposedTodo{Text: "Already did it", CaptainSession: 3, LaneID: "lstow"}, 14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := DoneTodo(s.DB, done, 15); err != nil {
+		t.Fatal(err)
+	}
 	all, err := ListTodos(s.DB, "", -1, true)
-	if err != nil || len(all) != 3 || all[2].ID != drop || all[2].Status != TodoDropped || all[2].DoneAt != 13 {
-		t.Fatalf("after drop, ListTodos(all) = %+v, %v; want it closed as dropped", all, err)
+	if err != nil || len(all) != 3 || all[2].ID != done || all[2].Status != TodoOpen || all[2].DoneAt != 15 {
+		t.Fatalf("after done, ListTodos(all) = %+v, %v; want it done", all, err)
 	}
 	if left, err := ListProposedTodos(s.DB, 0, -1); err != nil || len(left) != 0 {
 		t.Fatalf("ListProposedTodos = %+v, %v; want none left", left, err)
@@ -412,11 +427,23 @@ func TestExpireProposedTodos(t *testing.T) {
 	if n, err := ExpireProposedTodos(s.DB, now); err != nil || n != 1 {
 		t.Fatalf("ExpireProposedTodos = %d, %v; want 1", n, err)
 	}
-	all, err := ListTodos(s.DB, "", -1, true)
-	if err != nil || len(all) != 1 || all[0].ID != old || all[0].Status != TodoExpired || all[0].DoneAt != now {
-		t.Fatalf("ListTodos(all) = %+v, %v; want the old one expired", all, err)
+	if st, done := todoStatus(t, s, old); st != TodoExpired || done != now {
+		t.Fatalf("old todo is %s, done at %d; want expired at %d", st, done, now)
+	}
+	if all, err := ListTodos(s.DB, "", -1, true); err != nil || len(all) != 0 {
+		t.Fatalf("ListTodos(all) = %+v, %v; want no expired or proposed todo", all, err)
 	}
 	if left, err := ListProposedTodos(s.DB, 1, -1); err != nil || len(left) != 1 || left[0].Text != "new" {
 		t.Fatalf("ListProposedTodos = %+v, %v; want the new one", left, err)
 	}
+}
+
+func todoStatus(t *testing.T, s *Store, id int64) (string, int64) {
+	t.Helper()
+	var st string
+	var done int64
+	if err := s.DB.QueryRow(`SELECT status, done_at FROM captain_todos WHERE id = ?`, id).Scan(&st, &done); err != nil {
+		t.Fatal(err)
+	}
+	return st, done
 }

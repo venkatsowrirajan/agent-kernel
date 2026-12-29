@@ -64,8 +64,9 @@ func HasTodoRepo(q Q, repo string) (bool, error) {
 
 // ListTodos returns workspace's todos oldest first, optionally including
 // completed work. A negative workspace lists every workspace's. A proposed
-// todo isn't work yet, so it is left out until the user keeps it, drops it or
-// marks it done; ListProposedTodos lists those.
+// todo isn't work, so it is left out until the user keeps it or marks it
+// done, and one dropped or expired never shows; ListProposedTodos lists the
+// proposed ones.
 func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 	repo, err := MemoryRepo(q, repo)
 	if err != nil {
@@ -93,7 +94,7 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 		FROM blockers t LEFT JOIN pr_url_aliases p ON p.old_url = t.blocker_url
 		LEFT JOIN workspaces w ON w.id = t.workspace_id
 		WHERE (? = '' OR t.repo = ?) AND (? < 0 OR t.workspace_id = ?) AND (? OR t.done_at = 0)
-			AND NOT (t.status = 'proposed' AND t.done_at = 0)
+			AND t.status = 'open'
 		ORDER BY t.created_at, t.id`, repo, repo, workspace, workspace, all)
 	if err != nil {
 		return nil, err
@@ -131,10 +132,11 @@ func ListTodos(q Q, repo string, workspace int64, all bool) ([]Todo, error) {
 // issue or PR, so it names no todo.
 var todoRef = regexp.MustCompile(`^(?i:(?:captain )?todo #?)([1-9][0-9]*)$`)
 
-// DoneTodo keeps the first completion time on retries.
+// DoneTodo keeps the first completion time on retries. A proposed todo
+// marked done counts as kept, then done.
 func DoneTodo(q Q, id, now int64) error {
-	r, err := q.Exec(`UPDATE captain_todos SET done_at = CASE WHEN done_at = 0 THEN ? ELSE done_at END WHERE id = ?`,
-		now, id)
+	r, err := q.Exec(`UPDATE captain_todos SET done_at = CASE WHEN done_at = 0 THEN ? ELSE done_at END,
+		status = CASE WHEN status = 'proposed' AND done_at = 0 THEN 'open' ELSE status END WHERE id = ?`, now, id)
 	if err != nil {
 		return err
 	}
@@ -200,7 +202,8 @@ type ProposedTodo struct {
 // AddProposedTodo saves t as a proposed todo and returns its id. When its
 // text matches an open or proposed todo of its workspace, ignoring case and
 // spacing, it saves nothing and returns that todo's id with existing set. It
-// refuses with ErrStowFull once t's stow saved MaxStowItems items.
+// refuses with ErrStowFull once t's stow saved MaxStowItems items. It doesn't
+// check the text: memory.ProposeTodo does, for text from a model.
 func AddProposedTodo(q Q, t ProposedTodo, now int64) (id int64, existing bool, err error) {
 	if t.CaptainSession == 0 || t.LaneID == "" {
 		return 0, false, errors.New("a proposed todo needs its captain session and stow lane")
