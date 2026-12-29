@@ -59,6 +59,7 @@ type RepoTask struct {
 	ReviewModel           string   `json:"review_model,omitempty" jsonschema:"reviewer model ID passed unchanged. Pick a different model from the worker for adversarial review. Default: repo review_model, then AK_REVIEW_MODEL, then review harness model environment"`
 	ReviewReasoningEffort string   `json:"review_reasoning_effort,omitempty" jsonschema:"isolated reviewer reasoning effort. Default: repo review_reasoning_effort, then AK_REVIEW_REASONING_EFFORT, then reviewer harness effort environment. Does not inherit the worker's explicit effort"`
 	PR                    string   `json:"pr,omitempty" jsonschema:"report lanes only; a PR on the repo's origin to review, by number or URL. The worktree starts at its head, and the kernel gives the worker its description, diff and review comments, so the worker needs no gh"`
+	Skill                 string   `json:"skill,omitempty" jsonschema:"report lanes only; a skill of the pinned skills pack for the worker to start with, such as clarify, plan, to-tickets or investigate. The lane loads the first of the review, dev and captain roles that carries it. Default: the review role"`
 	Follow                string   `json:"follow,omitempty" jsonschema:"pr delivery only; on or off: whether the kernel follows the PR after opening it, sending the worker back for review comments, failing checks and conflicts and cleaning up once it merges; default: the repo's setting (repo_checks), else on"`
 }
 
@@ -391,7 +392,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 				return text("", err)
 			}
 			return text(c.Submit(supervisor.Command{Repo: in.Repo, Task: in.Task, Title: in.Title, Base: in.Base, Kind: in.Kind,
-				Delivery: in.Delivery, Checks: in.Checks, NoChecks: in.SkipChecks, Review: in.Review, Harness: in.Harness, PR: pr,
+				Delivery: in.Delivery, Checks: in.Checks, NoChecks: in.SkipChecks, Review: in.Review, Harness: in.Harness, PR: pr, Skill: in.Skill,
 				Follow: in.Follow, Model: in.Model, ReviewHarness: in.ReviewHarness, ReviewModel: in.ReviewModel,
 				ReasoningEffort: in.ReasoningEffort, ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds, Workspace: in.Workspace}))
@@ -587,7 +588,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.SetBoard(in.Board, in.Target))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "pin_skills", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false)},
-		Description: "Pin a version of the skills pack workers load, or report the pin. Off by default: with no pin, workers launch with no pack. Pinning clones the tag into the kernel's home once and checks the roles in its registry.json (an older pack with no roles needs valid worker skills in its factory-worker plugin). Each launch builds a plugin named factory from the lane's role: dev lanes load the dev role, report lanes the review role when present, otherwise none. A review lane needs the review role and refuses to launch without it. Judge lanes load no pack. Each lane keeps the version it first launched with, so a new pin or an unpin changes only lanes that launch after it. With unpin it clears the pin, and new lanes go back to no pack. Pin, change or unpin only when the user asks. With next (and outcome) it changes nothing and reports the moves the pinned pack's skill graph takes after that skill ends that way: defaults first, moves that need the user's yes marked [needs user], and a loop's cap. Use next after a captain skill such as clarify or plan to see where the work goes."},
+		Description: "Pin a version of the skills pack workers load, or report the pin. Off by default: with no pin, workers launch with no pack. Pinning clones the tag into the kernel's home once and checks the roles in its registry.json (an older pack with no roles needs valid worker skills in its factory-worker plugin). Each launch builds a plugin named factory from the lane's role: dev lanes load the dev role, report lanes the review role when present, otherwise none, or the role that carries the skill they were submitted with. A review lane needs the review role and refuses to launch without it. Judge lanes load no pack. Each lane keeps the version it first launched with, so a new pin or an unpin changes only lanes that launch after it. With unpin it clears the pin, and new lanes go back to no pack. Pin, change or unpin only when the user asks. With next (and outcome) it changes nothing and reports the moves the pinned pack's skill graph takes after that skill ends that way: defaults first, moves that need the user's yes marked [needs user], and a loop's cap. Use next after a captain skill such as clarify or plan to see where the work goes."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SkillsArg) (*mcp.CallToolResult, any, error) {
 			switch {
 			case in.Next != "" && (in.Tag != "" || in.Repo != "" || in.Unpin):

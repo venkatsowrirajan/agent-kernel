@@ -15,7 +15,8 @@ import (
 
 // submitSkills checks only the setup's adapter here. The supervisor checks
 // every adapter at launch, including a reviewer pack that needs cloning again.
-func (c *Service) submitSkills(kind, harness string) (bool, error) {
+// A report submitted with a skill loads the pack whenever one is pinned.
+func (c *Service) submitSkills(kind, harness, skill string) (bool, error) {
 	if skills.KindRole(kind) == "" || harness != "" && (c.Setup == nil || harness != c.Setup.Harness.Name()) {
 		return false, nil
 	}
@@ -23,8 +24,8 @@ func (c *Service) submitSkills(kind, harness string) (bool, error) {
 		return true, nil
 	}
 	p, pinned, err := skills.Current(c.S.DB)
-	if err != nil || !pinned {
-		return false, err
+	if err != nil || !pinned || skill != "" {
+		return pinned, err
 	}
 	switch p.Reviewer {
 	case skills.ReviewerAbsent:
@@ -65,7 +66,7 @@ func (c *Service) PinSkills(tag, repo string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("skills: pinned %s from %s.\nNew dev lanes load the dev role's skills. Report and review lanes load "+
-		"the review role's skills when present. Judge lanes load no pack. "+
+		"the review role's skills when present, and a report submitted with a skill loads the role that carries it. Judge lanes load no pack. "+
 		"Lanes already launched keep the version they started with.\n%s",
 		skills.Short(p.Version()), p.Repo, contractLine()), nil
 }

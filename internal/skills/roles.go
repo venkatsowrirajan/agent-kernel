@@ -72,14 +72,19 @@ type Skill struct {
 // a version the kernel doesn't know can't break a launch.
 type registry struct {
 	Graph  json.RawMessage `json:"graph"`
-	Skills []struct {
-		Name   string          `json:"name"`
-		Plugin string          `json:"plugin"`
-		Next   json.RawMessage `json:"next"`
-	} `json:"skills"`
-	Roles map[string]struct {
+	Skills []registrySkill `json:"skills"`
+	Roles  map[string]struct {
 		Skills []string `json:"skills"`
 	} `json:"roles"`
+}
+
+// registrySkill is one skill's entry in registry.json. Its moves and entry
+// triggers stay raw, like the graph.
+type registrySkill struct {
+	Name   string          `json:"name"`
+	Plugin string          `json:"plugin"`
+	Next   json.RawMessage `json:"next"`
+	Entry  json.RawMessage `json:"entry"`
 }
 
 // readRegistry reads the clone's registry.json. ok is false for a legacy

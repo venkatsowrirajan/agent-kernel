@@ -834,6 +834,7 @@ func submit(args []string) error {
 	reviewModel := fs.String("review-model", "", "reviewer model ID (default: repo, then AK_REVIEW_MODEL, then harness model environment)")
 	reviewEffort := fs.String("review-effort", "", "reviewer reasoning effort (default: repo, then AK_REVIEW_REASONING_EFFORT, then harness effort environment)")
 	pr := fs.String("pr", "", "report lanes: a PR on the repo's origin to review, by number or URL; the kernel fetches its head and context for the worker")
+	skill := fs.String("skill", "", "report lanes: the pinned pack's skill to start with, such as clarify; it picks the role the lane loads (default: the review role)")
 	follow := fs.String("follow", "", "pr delivery: on or off, whether the kernel follows the PR until it merges (default: the repo's setting, else on)")
 	workspace := fs.String("workspace", "", "the workspace the lane goes in (ak workspace list), or default (default: the one the repo is homed in, else default)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for the supervisor to accept it")
@@ -877,7 +878,7 @@ func submit(args []string) error {
 		return err
 	}
 	cmd := supervisor.Command{Title: *title, Task: task, Repo: *repo, Base: *base, Kind: *kind, Delivery: *deliver,
-		Checks: checks, NoChecks: *noChecks, Review: rv, Harness: *harness, PR: n, Follow: *follow,
+		Checks: checks, NoChecks: *noChecks, Review: rv, Harness: *harness, PR: n, Skill: *skill, Follow: *follow,
 		Model: *model, ReviewHarness: *reviewHarness, ReviewModel: *reviewModel,
 		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort, Workspace: *workspace}
 	gh := envOr("AK_GH", "gh")

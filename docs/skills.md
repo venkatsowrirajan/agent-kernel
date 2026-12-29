@@ -48,6 +48,9 @@ Workers rarely pick a skill nobody named, so the prompt names one. A lane with a
 | dev lane, a follow or steer round, or a retry of one | `pr-fix` |
 | the kernel's review of a lane's change | `review` |
 | report lane on a PR | `review-pr` |
+| report lane submitted with a skill | that skill |
+
+A report lane can name its own start skill at submit: `submit_task` with `skill`, or `ak submit -kind report -skill clarify`. The kernel checks it against the pin before it queues the lane. The skill must be in the `review`, `dev` or `captain` role and be an entry in the skill graph or a skill the model can invoke. With no pin, a skill is refused. The lane loads the first of those roles that carries the skill, so a lane that names `clarify` loads the `captain` role and one that names `review-pr` keeps the `review` role. It keeps that role on a retry. A report lane with no skill loads the `review` role as before.
 
 The section says the skill sets how to do the work, and the prompt still wins on the workspace, on what is data rather than instructions, and on how the worker reports. A review lane is told to run its skill at thorough depth and to report blocked rather than review without it. A review lane with no pack, or with a pack that lacks the `review` skill, doesn't launch at all ([checks and review](checks-and-review.md)).
 

@@ -58,7 +58,7 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 
 ## submit
 
-`-repo` takes a registered name or a path, and a registered repo's base and enforced delivery apply ([repos](repos.md)). `-kind report` asks a question instead of a change, and `-pr N` (or a URL) makes the report about a PR: the lane starts at the PR's head with its `gh pr view` JSON, diff and review comments in the run dir's `pr/`. A task or title that looks like it holds a token or private key is refused.
+`-repo` takes a registered name or a path, and a registered repo's base and enforced delivery apply ([repos](repos.md)). `-kind report` asks a question instead of a change, and `-pr N` (or a URL) makes the report about a PR: the lane starts at the PR's head with its `gh pr view` JSON, diff and review comments in the run dir's `pr/`. `-skill NAME` starts a report with a skill of the pinned pack and loads the role that carries it ([skills](skills.md)). A task or title that looks like it holds a token or private key is refused.
 
 `-deliver` picks what happens to a dev lane's branch: `pr` (the default) pushes it and opens a PR, `push` pushes it, and `local` leaves the branch in your repo for you to merge (`ak show` prints the `git merge`). `-follow on|off` says whether the kernel follows the PR until it merges ([following a PR](internals.md#following-a-pr)), and defaults to the repo's setting, which defaults to on.
 

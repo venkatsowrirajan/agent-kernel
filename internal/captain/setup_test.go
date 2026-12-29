@@ -733,3 +733,36 @@ func TestSetupHeartbeat(t *testing.T) {
 		t.Fatalf("no heartbeat: %+v", c)
 	}
 }
+
+// A report submitted with a skill is checked against the pin before it
+// queues, and loads the pack, so its login is checked, even when the pack
+// has no reviewer.
+func TestSubmitReportSkill(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	h := &skillsHarness{harness: harness{ver: "2.1.332", login: loggedIn}, skills: noLogin}
+	c := connect(t, &Service{S: s, Home: home, Setup: &Setup{Home: home, Harness: h, Pinned: func() bool { return true }},
+		Ensure: func() (int, error) { return 0, nil }})
+	url, _ := skillstest.Repo(t)
+	repo := strings.TrimPrefix(url, "file://")
+	task := func(skill string) map[string]any {
+		return map[string]any{"repo": repo, "task": "x", "kind": "report", "skill": skill}
+	}
+	if out, isErr := c.call("submit_task", task("implement")); !isErr || !strings.Contains(out, "pin_skills") {
+		t.Fatalf("no pin: %v %s", isErr, out)
+	}
+	p, err := skills.PinTag(s.DB, home, url, "good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, isErr := c.call("submit_task", task("nope")); !isErr || !strings.Contains(out, skills.Short(p.Version())) || h.skillsCalls != 0 {
+		t.Fatalf("unknown skill: %v %s, skills checks %d", isErr, out, h.skillsCalls)
+	}
+	if out, isErr := c.call("submit_task", task("implement")); !isErr || !strings.Contains(out, "worker not logged in") || h.skillsCalls != 1 {
+		t.Fatalf("implement: %v %s, skills checks %d", isErr, out, h.skillsCalls)
+	}
+}

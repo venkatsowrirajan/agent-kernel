@@ -8,6 +8,7 @@ package supervisor
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -72,6 +73,8 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 	if pack.version != "" {
 		if l.PRReviewOf != "" {
 			dir, err = skills.PRReviewDir(sv.cfg.Home, pack.pin, l.Skills != "", r.Dir)
+		} else if skill := skills.ReportSkill(l); skill != "" {
+			dir, err = skills.ReportDir(sv.cfg.Home, pack.pin, skill, r.Dir)
 		} else {
 			dir, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", r.Dir)
 		}
@@ -131,6 +134,30 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 	return dir, start, record, nil
 }
 
+// CheckReportSkill checks a report lane's start skill against the pinned
+// pack: it must be in a role the kernel builds for a report lane, as
+// skills.ReportRole says. The refusal names the pinned version, or
+// pin_skills when none is pinned. A pin whose clone is gone passes: the
+// launch clones it again and refuses the skill then if it must.
+func CheckReportSkill(q store.Q, home, skill string) error {
+	p, pinned, err := skills.Current(q)
+	if err != nil {
+		return err
+	}
+	if !pinned {
+		return fmt.Errorf("skill %s needs a skills pack, and none is pinned; pin one with pin_skills "+
+			"(ak skills pin TAG), or submit without skill", skill)
+	}
+	dir := skills.Dir(home, p)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
+	}
+	if _, err := skills.ReportRole(dir, skill); err != nil {
+		return fmt.Errorf("skills pack %s can't start a report with skill %s: %w", skills.Short(p.Version()), skill, err)
+	}
+	return nil
+}
+
 // lanePack is the skills pack a launch loads; version "" is none.
 type lanePack struct {
 	version string
@@ -157,7 +184,8 @@ func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, in
 	if err != nil || !pinned {
 		return lanePack{}, err
 	}
-	if skills.KindRole(l.Pack) == skills.RoleReview && cur.Reviewer == skills.ReviewerAbsent {
+	// A report skill picks its own role, which may not be review.
+	if skills.KindRole(l.Pack) == skills.RoleReview && cur.Reviewer == skills.ReviewerAbsent && skills.ReportSkill(l) == "" {
 		return lanePack{}, nil
 	}
 	return lanePack{cur.Version(), cur}, nil
