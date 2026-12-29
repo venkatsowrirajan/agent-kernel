@@ -127,11 +127,12 @@ session's evidence, not only the ones a new finding routes to:
 - **Landed relocations.** At every digest, check each open relocation todo
   (`list_todos`) and each lane whose task names note ids and a target path
   (`list_lanes` with `all: true`, then `show_lane`). When the kernel shows its
-  lane or PR merged after the note was last saved, propose the forget or
-  pointer above without being asked, plus `done_todo` for the todo. Notes moved
-  to the same place may merge into one pointer, one `revise_memory` naming all
-  their ids. Leave unreviewed worker notes out: the doc now holds the fact, so
-  they expire on their own.
+  lane or PR merged and a note id it names is still live in `list_memory` (a
+  revise gives a new id), propose the forget or pointer above without being
+  asked, plus `done_todo` for the todo. Notes moved to the same place may
+  merge into one pointer, one `revise_memory` naming all their ids. Leave
+  unreviewed worker notes out: the doc now holds the fact, so they expire on
+  their own.
 - Perishable with an `until` checkable in this session's evidence or in
   `list_lanes` (a lane id or PR named in the `until`): still open means
   `confirm_memory`, resolved means `forget_memory` naming what resolved it.
