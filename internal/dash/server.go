@@ -262,6 +262,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.stream(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/docs/") {
+		s.docPage(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/events/") {
 		s.event(w, r)
 		return

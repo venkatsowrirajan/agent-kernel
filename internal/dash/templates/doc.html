@@ -1,0 +1,29 @@
+{{/* doc is /docs/<id>: one decision doc in full, read-only, then its
+     appendix with the same renderer. Every word is the captain's, so the
+     page says so and renders it escaped. A doc that breaks the shape
+     shows as written under the warning that names the line. */}}
+{{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/doc.css">{{end}}
+{{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
+{{template "shell" .}}
+{{- $d := .Doc}}
+<main id="main" class="deck docpage">
+<div class="head pagehead"><h1>{{$d.Title}}</h1></div>
+<p class="small docmeta">The captain's doc, in its words · {{$d.Name}} · revision {{$d.Revision}}{{if eq $d.Status "closed"}} · closed{{else if eq $d.Status "answered"}} · answered{{end}}{{with $d.LaneID}} · from lane <a href="/lanes#{{.}}" class="id">{{.}}</a>{{end}}</p>
+{{- if $d.Broken}}
+<p class="docwarn" role="note">{{$d.Warning}}</p>
+<pre class="docraw" tabindex="0" aria-label="The captain's doc, as written">{{vis $d.Doc.Raw}}</pre>
+{{- else}}
+{{- with $d.Soft}}<ul class="docsoft small">{{range .}}<li>Not quite the shape: {{.}}</li>{{end}}</ul>{{end}}
+<article class="docmd docbody" aria-label="The doc">{{template "ddoc" $d.Doc}}</article>
+{{- end}}
+{{- if .App}}
+<section class="docapp" aria-labelledby="app-h"><h2 id="app-h" class="eyebrow">Appendix</h2>
+{{- if .AppRaw}}<p class="docwarn" role="note">Part of the appendix didn't parse, so it shows as written.</p>
+<pre class="docraw" tabindex="0" aria-label="The appendix, as written">{{vis .App.Raw}}</pre>
+{{- else}}<article class="docmd docbody" aria-label="The appendix">{{with .App.Title}}<h3 class="dtitle">{{template "dspans" .}}</h3>{{end}}{{template "ddoc" .App}}</article>{{end}}
+</section>
+{{- end}}
+<p class="small"><a href="/">Back to Decisions</a> to answer it.</p>
+</main>
+{{template "footer"}}
+</body></html>{{end}}

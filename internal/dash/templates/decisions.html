@@ -1,4 +1,4 @@
-{{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/mode.css">
+{{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/mode.css"><link rel="stylesheet" href="/static/doc.css">
 <script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script><script src="/static/mode.js" defer></script>{{end}}
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
@@ -50,7 +50,7 @@
 
 {{/* A card is an <article> whose <details> folds it: the face is the
      summary, with one action beside it. */}}
-{{define "card"}}<article class="card {{.Tone}}" id="{{.Key}}" data-version="{{.Version}}" aria-labelledby="t-{{.N}}">
+{{define "card"}}{{if .Doc}}{{template "doccard" .}}{{else}}<article class="card {{.Tone}}" id="{{.Key}}" data-version="{{.Version}}" aria-labelledby="t-{{.N}}">
 {{- $read := .ReadLine}}
 <details{{if .StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
 <span class="t" id="t-{{.N}}">{{.Title}}</span>
@@ -58,6 +58,44 @@
 {{template "cbody" .}}</details>
 {{- with .PR}}
 <div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" target="_blank" rel="noopener noreferrer">Open {{$.PRName}}</a></div>{{end}}
+</article>
+{{end}}{{end}}
+
+{{/* doccard is a decision doc the captain registered: the problem as the
+     lead, the recommendation's first paragraph, then one form with each
+     decision's options by their full text, the recommended one marked, a
+     note and one Send. The rest of the recommendation and the PR table
+     sit folded, and Open doc shows the whole doc and its appendix. A doc
+     that breaks the shape shows as written under a warning naming the
+     line, with the note and Send still there. The form's contract is in
+     docs/design/dashboard.md "Decision docs": Send ships off until
+     POST /docs/answer takes it. */}}
+{{define "doccard"}}{{$d := .Doc}}<article class="card doc {{.Tone}}" id="{{.Key}}" data-version="{{$d.Revision}}" aria-labelledby="t-{{.N}}">
+<details{{if .StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
+<span class="t" id="t-{{.N}}">{{.Title}}</span>
+<span class="s"><span class="chip-s">{{.Chip}}</span>{{.Status}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
+<div class="body">
+{{- if $d.Broken}}<p class="docwarn" role="note">{{$d.Warning}}</p>
+<pre class="docraw" tabindex="0" aria-label="The captain's doc, as written">{{vis $d.Doc.Raw}}</pre>
+{{- else}}
+{{- with $d.Lead}}<blockquote class="untrusted prose ask docmd" data-who="The captain asks"><p>{{template "dspans" .}}</p>{{with $d.LeadRest}}<p class="more">{{template "dspans" .}}</p>{{end}}</blockquote>{{end}}
+{{- with $d.Rec}}<blockquote class="untrusted prose docmd" data-who="The captain recommends"><p>{{template "dspans" .}}</p></blockquote>{{end}}
+{{- end}}
+<form class="docform" data-doc="{{$d.ID}}" data-sha="{{$d.Sha}}" data-post="/docs/answer" aria-label="Your answer to {{.Title}}">
+{{- range $d.Decisions}}{{$num := .Num}}<fieldset class="choices docq"><legend><b>{{.Num}}</b> {{template "dspans" .Question}}</legend>
+{{- range $i, $o := .Options}}<label class="pick{{if $o.Rec}} rec{{end}}"><input type="radio" name="pick.{{$num}}" value="{{inc $i}}"{{if $d.Picked $num $i}} checked{{end}}><span>{{template "dspans" $o.Label}}{{if $o.Rec}}<small><em>Recommended</em>{{with $o.Why}} · {{template "dspans" .}}{{end}}</small>{{end}}</span></label>{{end}}</fieldset>{{end}}
+<label class="say"><span>{{if or $d.Decisions $d.Broken}}A note for the captain (optional){{else}}A note for the captain, if you have one{{end}}</span><textarea name="note" rows="2">{{$d.Note}}</textarea></label>
+<div class="row-actions"><button type="button" class="btn primary big" data-kind="doc_answer" disabled>{{if or $d.Decisions $d.Broken}}Send{{else}}Got it{{end}}</button>
+{{- if $d.AnsweredAt}}<span class="small">You sent an answer <span class="age" data-at="{{$d.AnsweredAt}}">{{.Ago $d.AnsweredAt}}</span> ago.</span>{{end}}</div>
+<div class="actmsg" role="status"></div>
+</form>
+{{- if not $d.Broken}}{{if or $d.RecRest $d.Doc.PRs $d.Soft}}
+<details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>
+{{- with $d.RecRest}}<blockquote class="untrusted prose docmd" data-who="The rest of the recommendation">{{template "dblocks" .}}</blockquote>{{end}}
+{{- with $d.Doc.PRs}}<blockquote class="untrusted prose docmd" data-who="The PRs, sizes estimated">{{template "dtable" .}}</blockquote>{{end}}
+{{- with $d.Soft}}<ul class="docsoft small">{{range .}}<li>Not quite the shape: {{.}}</li>{{end}}</ul>{{end}}</details>{{end}}{{end}}
+</div></details>
+<div class="act"><a class="btn" href="{{$d.Href}}" target="_blank" rel="noopener noreferrer">Open doc</a></div>
 </article>
 {{end}}
 

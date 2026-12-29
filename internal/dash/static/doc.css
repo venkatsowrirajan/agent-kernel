@@ -1,0 +1,79 @@
+/* ak dash: decision docs, on their Decisions card and on /docs/<id>. A
+   doc's text is the captain's markdown laid out as prose: 16 px body, 15 px
+   tables and code, 13 px labels and reasons, the same 8, 12, 16 and 24 px
+   steps as decisions.css. Each decision is a fieldset of big choices, the
+   recommended one on a violet tint with its reason under it. */
+
+/* Prose rendered from the doc's parse. */
+.docmd { white-space: normal; overflow-wrap: anywhere; }
+.docmd > * + *, .docmd .dsec > * + *, .docmd li > * + * { margin-top: 8px; }
+.docmd p { white-space: pre-line; }
+.docmd .dl { display: grid; gap: 4px; padding-left: 24px; }
+main.deck .docmd ul.dl { list-style: disc; }
+main.deck .docmd ol.dl { list-style: decimal; }
+.docmd .dh { margin: 0; font-size: 16px; }
+.docmd .dq { margin: 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.docmd hr { border: 0; border-top: 1px solid var(--line); }
+.dcode pre { margin: 4px 0 0; padding: 8px 12px; overflow-x: auto; background: var(--hover); border-radius: 8px; font-size: 13px; }
+.dtable { max-width: 100%; overflow-x: auto; }
+.dtable table { border-collapse: collapse; font-size: 15px; }
+.dtable :is(th, td) {
+  padding: 4px 12px 4px 0; text-align: left; vertical-align: top; overflow-wrap: break-word;
+  border-bottom: 1px solid var(--line);
+}
+.dtable th { white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* The card: the problem set large, then the recommendation. */
+main.deck blockquote.ask.docmd { white-space: normal; }
+main.deck blockquote.ask.docmd p { font-size: 18px; line-height: 1.4; }
+main.deck blockquote.ask.docmd p.more { font-size: 16px; font-weight: 400; color: var(--muted); }
+
+/* The form: one fieldset per decision, its question as the legend. */
+.docform { display: grid; gap: 16px; }
+.cap .docform .docq legend { padding: 0; margin-bottom: 8px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.docq legend b { margin-right: 4px; color: var(--muted); }
+.docq .pick { display: flex; align-items: center; cursor: pointer; }
+.cap .docq .pick.rec { color: var(--ink); font-weight: 400; }
+.docq .pick input { margin: 0; accent-color: var(--accent-fill); }
+.docq .pick > span { display: block; }
+.docq .pick small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.docq .pick.rec small { color: var(--violet-ink); }
+.docq .pick small em { font-style: normal; font-weight: 600; }
+.docform .say { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.docform textarea {
+  width: 100%; min-height: 72px; padding: 12px; resize: vertical;
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--mark); border-radius: 12px;
+}
+.docform .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.docform .btn.primary { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); }
+.docform .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
+.docsoft { display: grid; gap: 4px; color: var(--muted); }
+
+/* A doc that breaks the shape: the warning, then the text as written. */
+.docwarn { padding: 8px 12px; border-radius: 12px; color: var(--amber-ink); background: var(--amber-bg); font-weight: 600; }
+.docraw {
+  max-height: 60vh; overflow: auto; margin: 0; padding: 12px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 13px/1.5 var(--mono); color: var(--ink); background: var(--bg); border-radius: 12px;
+}
+
+/* The page: the whole doc, then its appendix. */
+.docpage .docmeta { margin-top: -16px; margin-bottom: 24px; color: var(--muted); }
+.docpage .docmeta a { color: inherit; }
+.docpage > * + * { margin-top: 24px; }
+.docbody { padding: 24px; background: var(--surface); border-radius: 16px; }
+.docbody .dsec h2 { font-size: 20px; }
+.docbody .dsec + .dsec { margin-top: 24px; }
+.docbody .dtitle { margin: 0 0 16px; font-size: 22px; }
+.ddecs { display: grid; gap: 16px; }
+.ddecs .dqn { font-weight: 600; }
+.ddecs ul { display: grid; gap: 4px; margin-top: 8px; }
+.ddecs ul li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.ddecs ul li.rec { background: var(--violet-bg); }
+.ddecs em { margin-left: 4px; font-style: normal; font-size: 13px; font-weight: 600; color: var(--violet-ink); }
+.ddecs .dwhy { display: block; font-size: 13px; color: var(--violet-ink); }
+@media (max-width: 860px) {
+  .docbody { padding: 16px; }
+  main.deck blockquote.ask.docmd p:not(.more) { font-size: 17px; }
+}

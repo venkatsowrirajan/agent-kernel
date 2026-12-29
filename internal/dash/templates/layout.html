@@ -99,3 +99,28 @@ a named workspace exists. Picking one drops the page's other filters. */}}
 {{define "block"}}{{if .Items}}<ul class="ql">{{range .Items}}<li{{if .Bullet}} class="bul"{{end}}>{{template "spans" .Spans}}</li>{{end}}</ul>{{else}}<p>{{with .Label}}<b class="hd">{{.}}</b>{{if $.Spans}} {{end}}{{end}}{{template "spans" .Spans}}</p>{{end}}{{end}}
 {{define "spans"}}{{range .}}{{if .BR}}<br>{{else if .Code}}<code>{{.Text}}</code>{{else if .Rec}}<span class="rec">{{.Text}}</span>{{else if .Href}}<a href="{{.Href}}" rel="noopener noreferrer nofollow" target="_blank">{{.Text}}</a>{{else if .Bold}}<b>{{.Text}}</b>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 {{define "quote"}}{{if .Kernel}}<p class="lead">{{.Kernel}}</p>{{end}}{{if .Quote}}{{if eq .Who "worker"}}<blockquote class="untrusted prose words" data-who="{{who .Who}}">{{template "prose" prose .Quote}}</blockquote>{{else}}<blockquote class="untrusted" data-who="{{who .Who}}">{{vis .Quote}}</blockquote>{{end}}{{end}}{{end}}
+
+{{/* The decision doc renderers, for the Decisions card and /docs/<id>.
+     They walk docmd's parse, so every word of a doc that keeps the shape
+     shows, escaped: links and raw HTML arrive as plain text and stay that
+     way. dspans is inline text, dblock one block, ddoc a whole doc and
+     ddecs its decisions, read-only. */}}
+{{define "dspans"}}{{range .}}{{if .Code}}<code>{{vis .Text}}</code>{{else if .Strong}}<b>{{if .Em}}<em>{{vis .Text}}</em>{{else}}{{vis .Text}}{{end}}</b>{{else if .Em}}<em>{{vis .Text}}</em>{{else}}{{vis .Text}}{{end}}{{end}}{{end}}
+{{define "dblocks"}}{{range .}}{{template "dblock" .}}{{end}}{{end}}
+{{define "dblock"}}{{$k := bkind .}}
+{{- if eq $k "para"}}<p>{{template "dspans" .Spans}}</p>
+{{- else if eq $k "heading"}}<h4 class="dh">{{template "dspans" .Spans}}</h4>
+{{- else if eq $k "list"}}{{if .Ordered}}<ol class="dl" start="{{.Start}}">{{range .Items}}<li>{{template "dblocks" .}}</li>{{end}}</ol>{{else}}<ul class="dl">{{range .Items}}<li>{{template "dblocks" .}}</li>{{end}}</ul>{{end}}
+{{- else if eq $k "code"}}<div class="dcode">{{with .Lang}}<span class="small">{{vis .}}</span>{{end}}<pre><code>{{vis .Text}}</code></pre></div>
+{{- else if eq $k "html"}}<div class="dcode"><pre><code>{{vis .Text}}</code></pre></div>
+{{- else if eq $k "quote"}}<blockquote class="dq">{{template "dblocks" .Blocks}}</blockquote>
+{{- else if eq $k "table"}}{{template "dtable" .Table}}
+{{- else if eq $k "rule"}}<hr>
+{{- end}}{{end}}
+{{define "dtable"}}<div class="dtable" tabindex="0"><table><thead><tr>{{range .Header}}<th>{{template "dspans" .}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr>{{range .}}<td>{{template "dspans" .}}</td>{{end}}</tr>{{end}}</tbody></table></div>{{end}}
+{{define "ddecs"}}<ol class="ddecs">{{range .}}<li><p class="dqn"><b>{{.Num}}.</b> {{template "dspans" .Question}}</p>
+<ul>{{range .Options}}<li{{if .Rec}} class="rec"{{end}}><span>{{template "dspans" .Label}}</span>{{if .Rec}} <em>recommended</em>{{with .Why}}<span class="dwhy">{{template "dspans" .}}</span>{{end}}{{end}}</li>{{end}}</ul></li>{{end}}</ol>{{end}}
+{{define "ddoc"}}{{template "dblocks" .Preamble}}
+{{- range .Sections}}<section class="dsec"><h2>{{vis .Name}}</h2>{{if eq .Name "Decisions"}}{{template "ddecs" $.Decisions}}{{else}}{{template "dblocks" .Blocks}}{{end}}</section>{{end}}
+{{- with .Appendix}}<p class="small">Appendix: <code>{{vis .}}</code></p>{{end}}{{end}}

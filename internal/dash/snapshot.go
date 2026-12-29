@@ -208,12 +208,12 @@ func (s *Snapshot) workspaceID(name string) (int64, bool) {
 }
 
 // In is the snapshot as a view of workspace name: its lanes, and the
-// attention items and decision cards of its lanes and its memory scope,
-// plus those with no lane in the snapshot and no other workspace's scope,
-// which every workspace shows. Its message box and mode are the
-// workspace's own. It shares what it keeps with s and changes nothing in s.
-// ok is false when no workspace that isn't removed has the name, and s
-// comes back as it is.
+// attention items and decision cards of its lanes, its memory scope and its
+// decision docs, plus those with no lane in the snapshot and no other
+// workspace's scope, which every workspace shows. Its message box and mode
+// are the workspace's own. It shares what it keeps with s and changes
+// nothing in s. ok is false when no workspace that isn't removed has the
+// name, and s comes back as it is.
 func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 	id, ok := s.workspaceID(name)
 	if !ok {
@@ -235,7 +235,7 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id
 	})
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
-		return other[d.Lane]
+		return other[d.Lane] || d.Doc != nil && d.Doc.WorkspaceID != store.NoWorkspace && d.Doc.WorkspaceID != id
 	})
 	cp.Msg = s.Msg.in(id)
 	cp.Mode = s.Modes[id]

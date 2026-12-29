@@ -233,6 +233,7 @@ var funcs = template.FuncMap{
 	"markdown":    markdown,
 	"presetwords": func(name string) string { return store.Presets[name] },
 	"spans":       func(s string) []Span { return spans(visible(s)) },
+	"bkind":       blockKind,
 }
 
 // visible shows control characters in quoted text as their Unicode

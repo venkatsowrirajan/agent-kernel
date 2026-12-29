@@ -60,6 +60,8 @@ type Decision struct {
 	// intent, 0 for none. It may or may not have posted, so its card asks
 	// you, and nothing sends it again until you pick.
 	Effect int64
+	// Doc is a decision doc's card, nil for any other kind.
+	Doc *DocCard
 }
 
 // Option is one choice on a card.
@@ -135,8 +137,8 @@ type builder struct {
 	now int64
 }
 
-// decisions turns the snapshot's attention items into cards, by group and
-// longest blocked first inside each. Workers' notes wait on the Memory tab
+// decisions turns the snapshot's attention items and open decision docs
+// into cards, by group and longest blocked first inside each. Workers' notes wait on the Memory tab
 // and side findings on Activity, so neither gets a card here.
 func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decision, error) {
 	b := &builder{q: q, now: now}
@@ -169,6 +171,11 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		}
 		out = append(out, d)
 	}
+	docs, err := docDecisions(q)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, docs...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if gi, gj := groupOrder[out[i].Group], groupOrder[out[j].Group]; gi != gj {
 			return gi < gj

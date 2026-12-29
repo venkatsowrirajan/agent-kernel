@@ -40,6 +40,8 @@ internal/dash TestCaptainMessageInBrowser
 internal/dash TestCaptainReplyClearInBrowser
 internal/dash TestWorkspaceCaptainInBrowser
 internal/dash TestModeInBrowser
+internal/dash TestDocCardInBrowser
+internal/dash TestDocPageInBrowser
 
 # Writes the dashboard's screenshots for a PR; skips unless AK_DASH_SHOTS is set.
 internal/dash TestScreenshots
