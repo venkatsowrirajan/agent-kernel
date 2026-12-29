@@ -22,6 +22,8 @@ internal/dash TestMemoryScriptRepoPickerRemembers
 internal/dash TestMemoryScriptUndo
 internal/dash TestMemoryScriptCards
 internal/dash TestMemoryScriptsOff
+internal/dash TestMemoryNotesFromDecisions
+internal/dash TestWorkerWordsInBrowser
 internal/dash TestPagesInBrowser
 internal/dash TestDotInBrowser
 internal/dash TestBrandInBrowser
