@@ -129,7 +129,9 @@ code { font: 12.5px var(--mono); }
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; margin-right: 4px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px; min-width: 0; }
+.brand .name { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.brand .tagline { font-size: 12px; color: var(--muted); }
 .logo {
   display: inline-grid; place-items: center; width: 26px; height: 26px;
   border-radius: 8px; background: var(--accent-fill); color: var(--on-accent);
@@ -248,6 +250,10 @@ main.wide + footer { max-width: 1440px; }
   .sub { width: 100%; } .sub a { flex: 1; justify-content: center; min-height: 44px; }
   .count { min-width: 18px; padding: 0 5px; }
   .live { margin-left: auto; }
+  /* The tag line wraps here, so the brand keeps tight lines and the
+     header stays under the 112 px Decisions pads anchors by. */
+  .brand { flex: 1; padding: 4px 0; }
+  .brand .name { line-height: 1.2; }
   .panel { left: auto; right: 0; width: min(300px, calc(100vw - 24px)); }
   main { padding-top: 20px; padding-bottom: 88px; }
   h1 { font-size: 22px; }

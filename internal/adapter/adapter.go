@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -324,4 +325,69 @@ type ScreenLiveness interface {
 	// worker does something: without the status row, spinners or timers.
 	// A busy run whose content changes records activity.
 	ScreenContent(screen string) string
+}
+
+// Patcher is implemented by adapters that run a newer patch of their newest
+// verified major.minor, with a warning, instead of refusing it.
+type Patcher interface {
+	// NewerPatch reports the newest verified version when version is a
+	// newer patch of it.
+	NewerPatch(version string) (verified string, ok bool)
+}
+
+// NewerPatchOf asks a, when it is a Patcher, whether v is a newer patch of
+// its newest verified version.
+func NewerPatchOf(a any, v string) (string, bool) {
+	if p, ok := a.(Patcher); ok {
+		return p.NewerPatch(v)
+	}
+	return "", false
+}
+
+// NewerPatch reports whether v has the same major.minor as the newest of
+// verified and is newer than it, and names that newest one. A suffix such as
+// Copilot CLI's "-2" counts as part of the patch. A version that doesn't
+// parse is never a newer patch.
+func NewerPatch(v string, verified []string) (string, bool) {
+	cur, ok := parseVersion(v)
+	if !ok {
+		return "", false
+	}
+	var top []int
+	newest := ""
+	for _, s := range verified {
+		if p, ok := parseVersion(s); ok && (top == nil || compareVersion(p, top) > 0) {
+			top, newest = p, s
+		}
+	}
+	if top == nil || cur[0] != top[0] || cur[1] != top[1] || compareVersion(cur, top) <= 0 {
+		return "", false
+	}
+	return newest, true
+}
+
+// parseVersion reads "2.1.351" or "1.0.123-2" into its numbers.
+func parseVersion(v string) ([]int, bool) {
+	parts := strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '-' })
+	if len(parts) < 3 || strings.Count(v, ".") != 2 {
+		return nil, false
+	}
+	out := make([]int, len(parts))
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return nil, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+func compareVersion(a, b []int) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return a[i] - b[i]
+		}
+	}
+	return len(a) - len(b)
 }

@@ -163,6 +163,8 @@ func TestDashNonceMakesOneEvent(t *testing.T) {
 		{CmdSteer, "0123456789abcdef1", Command{Text: "x"}},
 		{CmdAnswer, "0123456789abcdef2", Command{Answer: "x", AtMove: at}},
 		{CmdSteer, "0123456789abcdef3", Command{Text: " ", AtMove: at}},
+		{CmdMarkSent, "0123456789abcdef4", Command{Event: 7}},
+		{CmdMarkSent, "0123456789abcdef5", Command{Effect: 7}},
 	} {
 		if _, _, err := SendDash(e.sv.S, e.clk.Now(), bad.kind, id, bad.nonce, bad.c); err == nil {
 			t.Errorf("%s %+v sent", bad.kind, bad.c)

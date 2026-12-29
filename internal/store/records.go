@@ -512,6 +512,24 @@ func FinishEffect(q Q, now, id int64, status, externalID, detail string) error {
 	return err
 }
 
+// GetEffect reads effect id.
+func GetEffect(q Q, id int64) (*Effect, error) {
+	return scanEffect(q.QueryRow(`SELECT `+effectCols+` FROM effects WHERE id = ?`, id))
+}
+
+// MarkEffectSent finishes effect id as done, keeping its result, only while
+// it is still at intent.
+func MarkEffectSent(q Q, now, id int64) error {
+	res, err := q.Exec(`UPDATE effects SET status = 'done', updated_at = ? WHERE id = ? AND status = 'intent'`, now, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return fmt.Errorf("effect %d is no longer at intent", id)
+	}
+	return nil
+}
+
 func LaneEffects(q Q, laneID string) ([]Effect, error) {
 	rows, err := q.Query(`SELECT `+effectCols+` FROM effects WHERE lane_id = ? ORDER BY id`, laneID)
 	if err != nil {

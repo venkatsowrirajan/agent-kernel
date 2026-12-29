@@ -20,7 +20,7 @@
 {{template "state" .}}
 {{- if .Snap}}
 {{- if not $groups}}
-<div class="empty-page"><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span><p><b>All clear!</b> Nothing needs you right now.</p><p class="small">Worker questions, failed lanes, PRs ready for you and notes to review land here as they come.</p></div>
+<div class="empty-page"><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span><p><b>All clear!</b> Nothing needs you right now.</p><p class="small">Worker questions, PRs ready for you, failed lanes and reports to read land here as they come.</p></div>
 {{- end}}
 {{- $tidy := false}}
 {{- range $groups}}
@@ -31,6 +31,7 @@
 {{- end}}
 {{- end}}
 {{- if not $tidy}}{{template "running" $cap}}{{end}}
+{{- with .Snap.NotesWaiting}}<p class="small notes-link"><a href="/memory">{{if eq . 1}}1 worker's note waits{{else}}{{.}} workers' notes wait{{end}} for you on the Memory tab</a></p>{{end}}
 {{- template "sent" $cap}}
 {{- end}}
 </main>
@@ -162,7 +163,7 @@
 
 {{/* confirm is the Discard step: what discarding deletes, and the lane's
      id typed to confirm it. */}}
-{{define "confirm"}}<div class="confirm" hidden><p>This deletes the local branch <code>{{.Branch}}</code>{{with .Worktree}} and the worktree <code>{{.}}</code>{{end}}. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on the forge.</p>
+{{define "confirm"}}<div class="confirm" hidden><p>This deletes the local branch <code>{{.Branch}}</code>{{with .Worktree}} and the worktree <code>{{.}}</code>{{end}}. Commits on that branch that were never pushed are lost. A pushed branch or open PR stays on GitHub.</p>
 <label class="say"><span>Type <code>{{.Lane}}</code> to discard it</span><input name="confirm" autocomplete="off" spellcheck="false" disabled></label>
 <div class="row-actions"><button type="button" class="btn danger" data-kind="discard" disabled>Discard {{.Lane}}</button><button type="button" class="btn" data-ask="keep" disabled>Keep it</button></div></div>{{end}}
 

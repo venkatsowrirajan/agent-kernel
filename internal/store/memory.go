@@ -28,15 +28,20 @@ type Memory struct {
 	// WorkspaceID is a workspace note's workspace, and 0 for user and repo
 	// notes.
 	WorkspaceID int64
+	// ConfirmedAt is when the user last confirmed a worker's note: with
+	// confirm_memory, or by saving its text themselves. 0 if never. A
+	// revise is not a confirmation: it archives the note and saves a new
+	// one, so it never sets this.
+	ConfirmedAt int64
 }
 
 const memoryCols = `id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects, created_at,
-	reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id`
+	reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at`
 
 func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 	var m Memory
 	err := sc.Scan(&m.ID, &m.Scope, &m.Repo, &m.Text, &m.Norm, &m.Tier, &m.Until, &m.Status, &m.Source, &m.LaneID,
-		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy, &m.WorkspaceID)
+		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy, &m.WorkspaceID, &m.ConfirmedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -47,21 +52,21 @@ func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 func InsertMemory(q Q, m *Memory) error {
 	// SQLite must not reuse a deduplicated id that an old brief still names.
 	return q.QueryRow(`INSERT INTO memory (id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects,
-		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id)
+		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at)
 		VALUES (MAX(COALESCE((SELECT MAX(id) FROM memory), 0),
 			COALESCE((SELECT MAX(old_id) FROM memory_note_aliases), 0)) + 1,
-			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
 		m.Scope, m.Repo, m.Text, m.Norm, m.Tier, m.Until, m.Status, m.Source, m.LaneID, m.Corrects, m.CreatedAt,
-		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID).Scan(&m.ID)
+		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID, m.ConfirmedAt).Scan(&m.ID)
 }
 
 // SaveMemory writes every mutable column. A note's text never changes, beyond
 // CleanMemory's cleaning: a correction is a new note that replaces it.
 func SaveMemory(q Q, m *Memory) error {
 	_, err := q.Exec(`UPDATE memory SET tier = ?, until_cond = ?, status = ?, corrects = ?, reinforced_at = ?,
-		reinforced = ?, archived_at = ?, archive_reason = ?, replaced_by = ? WHERE id = ?`,
+		reinforced = ?, archived_at = ?, archive_reason = ?, replaced_by = ?, confirmed_at = ? WHERE id = ?`,
 		m.Tier, m.Until, m.Status, m.Corrects, m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason,
-		m.ReplacedBy, m.ID)
+		m.ReplacedBy, m.ConfirmedAt, m.ID)
 	return err
 }
 

@@ -1,8 +1,11 @@
 package muse
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 )
 
@@ -21,7 +24,32 @@ func TestMuseHarness(t *testing.T) {
 		t.Errorf("ParseVersion = %q, want 0.1.0", v)
 	}
 	caps := a.Caps()
-	if !caps.HookLiveness || caps.CanResume || caps.PickModel || caps.LoadSkills || caps.NeedsTrustPrep {
+	if !caps.HookLiveness || caps.CanResume || caps.CanInterrupt || caps.PickModel || caps.LoadSkills || caps.NeedsTrustPrep {
 		t.Errorf("Caps = %+v, want hook liveness only", caps)
+	}
+}
+
+// Bridge Prepare writes the run files and skips the trust store: no
+// profile is read and no trust is recorded for the worktree.
+func TestMusePrepareSkipsTrust(t *testing.T) {
+	a := New(nil, nil, "", nil)
+	run := t.TempDir()
+	home := t.TempDir()
+	spec := adapter.LaunchSpec{LaneID: "ltest", RunDir: run, AKHome: home,
+		Worktree: t.TempDir(), Prompt: "task", AKBin: "/bin/ak"}
+	if err := a.Prepare(spec); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	for _, name := range []string{"settings.json", "mcp.json", "launch.sh"} {
+		if _, err := os.Stat(filepath.Join(run, name)); err != nil {
+			t.Errorf("Prepare did not write %s: %v", name, err)
+		}
+	}
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("bridge Prepare touched AK_HOME: %v", entries)
 	}
 }

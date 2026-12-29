@@ -39,7 +39,7 @@ type SummaryIn struct {
 
 type RememberIn struct {
 	Note     string `json:"note" jsonschema:"one fact a later task on this repo should know, in a sentence or two"`
-	Until    string `json:"until,omitempty" jsonschema:"when the fact stops holding, if at a known point (a PR landing, say). A label: the kernel does not check it, and archives the note 7 days after it was saved, confirmed or used, whichever is latest"`
+	Until    string `json:"until,omitempty" jsonschema:"when the fact stops holding, if at a known point: name the PR URL or lane id whose landing ends it. A label: the kernel does not check it, and archives the note 7 days after it was saved, confirmed or used, whichever is latest"`
 	Corrects int64  `json:"corrects,omitempty" jsonschema:"the id of a note about this repo, written by a worker and not pinned, that this one shows is wrong"`
 	Scope    string `json:"scope,omitempty" jsonschema:"repo (the default) or workspace: a fact about every repo in this lane's workspace, such as an account or a team convention. The default workspace has no workspace notes"`
 }
@@ -209,7 +209,10 @@ func NewServer(k Kernel, version string) (*mcp.Server, error) {
 			return declare(Declaration{Kind: Fail, Note: in.Reason}, endTurn)
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: Remember, Description: "Save a fact about this repo for later tasks: how to build or test it, a gotcha, " +
-		"a convention, a decision the captain made. One fact per call. Never a secret. Later workers see it only once the user confirms it."},
+		"a convention, a decision the captain made. One fact per call. Never a secret. A bug you saw goes in complete's side_findings, " +
+		"not a note, and so do PR state and your task's history. Text the repo's AGENTS.md or CLAUDE.md already says is refused. " +
+		"Text matching a note already kept adds no note, and one matching an archived note brings that note back. " +
+		"Later workers see it only once the user confirms it."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in RememberIn) (*mcp.CallToolResult, Ack, error) {
 			id, err := k.Propose(Learning{Note: in.Note, Until: in.Until, Corrects: in.Corrects, Scope: in.Scope})
 			if err != nil {

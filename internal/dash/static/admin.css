@@ -125,12 +125,38 @@
 .adm a.btn:hover { background: var(--hover); text-decoration: none; }
 .adm .btn.calm { color: var(--muted); }
 
+/* A stuck effect's two actions, under its face. The form ships hidden, and
+   dash.js shows it. Finished effects fold behind Show finished. */
+.adm .card > .acts { grid-column: 1 / -1; display: grid; gap: 10px; padding: 0 0 4px 46px; }
+.adm .acts .lead { font-size: 14px; }
+.adm .acts .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.adm .acts .btn {
+  min-height: 40px; padding: 0 16px; border-radius: 10px;
+  font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--mark); cursor: pointer;
+}
+.adm .acts .btn:hover { background: var(--hover); }
+.adm .acts .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
+.adm .actmsg:empty { display: none; }
+.adm .evt { padding: 8px 12px; border-radius: 10px; font-size: 14px; background: var(--grey-bg); color: var(--grey-ink); }
+.adm .evt.queued, .adm .evt.refused, .adm .evt.ignored { background: var(--amber-bg); color: var(--amber-ink); }
+.adm .evt.applied { background: var(--green-bg); color: var(--green-ink); }
+.adm .evt.failed { background: var(--red-bg); color: var(--red-ink); }
+.adm .fold { margin-top: 10px; }
+.adm .fold > summary {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px;
+  font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.adm .fold > .list { margin-top: 6px; }
+
 /* Phone and small tablet. Every tap target is at least 44 px tall, and the
    card's action drops to its own row on the right, near the thumb. */
 @media (max-width: 640px) {
   .adm .card { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
   .adm .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
   .adm .body { padding-left: 0; padding-right: 0; }
+  .adm .card > .acts { padding-left: 0; }
+  .adm .acts .btn { min-height: 44px; flex: 1; }
   .adm .kv a { display: inline-flex; align-items: center; min-height: 44px; }
   .adm a.btn, .adm .chip { min-height: 44px; }
   .adm .rows li { grid-template-columns: minmax(0, 1fr); }

@@ -158,7 +158,7 @@
   }
   window.addEventListener("resize", headerPad);
 
-  // ---- Lane actions (Decisions) ----
+  // ---- Lane actions (Decisions, and the Admin outbox) ----
   var nonces = {}; // card key and kind -> {body, nonce}: what a retry of the same action reuses
   var acts = {};   // card key -> {node, final, id}: the status row and its event
   var drafts = {}, picks = {}; // card key -> typed text, and {decision, n}
@@ -168,7 +168,7 @@
   function actSecret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
   }
-  function actForms() { return Array.prototype.slice.call(document.querySelectorAll("main.deck form.acts")); }
+  function actForms() { return Array.prototype.slice.call(document.querySelectorAll("main[data-act] form.acts")); }
   function nonce() {
     var b = new Uint8Array(16);
     crypto.getRandomValues(b);
@@ -176,7 +176,7 @@
   }
   // setupActs shows each card's form and puts back what a refetch reset.
   function setupActs() {
-    var main = document.querySelector("main.deck");
+    var main = document.querySelector("main[data-act]");
     if (!main) return;
     var on = main.dataset.act === "on" && !!actSecret() && !offline;
     main.querySelectorAll(".nojs").forEach(function (e) { e.hidden = true; });
@@ -228,7 +228,7 @@
       if (ev.dataset.state === "applied") {
         delete drafts[key];
         delete confirms[key];
-        var ta = document.querySelector('main.deck form.acts[data-post][data-key="' + key + '"] textarea');
+        var ta = document.querySelector('main[data-act] form.acts[data-post][data-key="' + key + '"] textarea');
         if (ta) ta.value = ""; // a started task's form is ready for the next one
       }
     } else {
@@ -259,8 +259,9 @@
     // the checked choice decides, and a fixed note sends its own text.
     if (f.querySelector('input[type=radio][value=""]') && pick && pick.value !== "") text = pick.dataset.note || "";
     body.set("kind", kind);
-    body.set("lane", f.dataset.lane);
-    body.set("at_move", f.dataset.atMove);
+    // An outbox form has no lane: its event names it.
+    if (f.dataset.lane !== undefined) body.set("lane", f.dataset.lane);
+    if (f.dataset.atMove !== undefined) body.set("at_move", f.dataset.atMove);
     if (kind === "answer") {
       body.set("decision", f.dataset.decision);
       if (text.trim()) body.set("text", text);
@@ -269,8 +270,9 @@
     } else if (kind === "steer") {
       if (!text.trim()) return say(f, "Type a note for the worker first.");
       body.set("text", text);
-    } else if (kind === "redrive") {
+    } else if (kind === "redrive" || kind === "mark_sent") {
       body.set("event", f.dataset.event || "");
+      if (kind === "mark_sent") body.set("effect", f.dataset.effect || "");
     } else if (kind === "discard") {
       body.set("confirm", f.querySelector("input[name=confirm]").value);
     }
@@ -311,7 +313,7 @@
     });
   }
   document.addEventListener("click", function (e) {
-    var b = e.target.closest("main.deck form.acts button");
+    var b = e.target.closest("main[data-act] form.acts button");
     if (!b || b.disabled || b.hasAttribute("data-later")) return;
     var f = b.closest("form.acts"), ask = b.dataset.ask;
     if (ask) {
@@ -325,13 +327,13 @@
     act(f, b.dataset.kind);
   });
   document.addEventListener("input", function (e) {
-    var f = e.target.closest && e.target.closest("main.deck form.acts");
+    var f = e.target.closest && e.target.closest("main[data-act] form.acts");
     if (!f) return;
     if (e.target.matches("textarea")) drafts[f.dataset.key] = e.target.value;
     if (e.target.matches("input[name=confirm]")) confirms[f.dataset.key] = { open: true, text: e.target.value };
   });
   document.addEventListener("change", function (e) {
-    var f = e.target.closest && e.target.closest("main.deck form.acts");
+    var f = e.target.closest && e.target.closest("main[data-act] form.acts");
     if (f && e.target.matches("input[type=radio]")) picks[f.dataset.key] = { decision: f.dataset.decision, n: e.target.value };
     if (f && e.target.matches("select")) (chosen[f.dataset.key] = chosen[f.dataset.key] || {})[e.target.name] = e.target.value;
   });

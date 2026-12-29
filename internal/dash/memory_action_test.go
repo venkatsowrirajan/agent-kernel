@@ -184,9 +184,6 @@ func TestReviseWorkerNoteIsMedium(t *testing.T) {
 			}
 		}
 	}
-	if d := noteCard(*m.note(w.ID), "", ""); d.Options[1].Risk.Level != Medium {
-		t.Errorf("the Decisions card rates revising a worker's note %s", d.Options[1].Risk.Level)
-	}
 	for _, k := range []string{ActConfirmNote, ActRestoreNote, ActRestoreWorkerNote, ActReviseWorkerNote} {
 		if RiskOf(k).Level == Unknown {
 			t.Errorf("%s has no risk row", k)
@@ -274,21 +271,6 @@ func TestMemoryCorrectionOfProtectedNote(t *testing.T) {
 	want = fmt.Sprintf("Note %d says note %d is wrong, and note %d still stands. Forget it if you agree.", fix3.ID, wrong.ID, wrong.ID)
 	if code != http.StatusOK || !strings.HasSuffix(body, want) || m.note(wrong.ID).Status != memory.Active {
 		t.Errorf("revise: %d %q, want it to end %q", code, body, want)
-	}
-}
-
-// The Decisions card hashes a note's text as cleaned, as the Memory tab
-// does, so the same guard holds on both.
-func TestNoteCardHashesCleanedText(t *testing.T) {
-	m := newMemRig(t)
-	n := store.Memory{Scope: memory.Repo, Repo: memRepo, Text: "use\u200b -p 1", Norm: "use -p 1", Tier: memory.Aging,
-		Status: memory.Unreviewed, Source: memory.FromWorker, CreatedAt: m.now(), ReinforcedAt: m.now()}
-	if err := store.InsertMemory(m.w.DB, &n); err != nil {
-		t.Fatal(err)
-	}
-	page := m.memPage()
-	if got := noteCard(*m.note(n.ID), "", "").NoteHash; got != hashOf(t, page, n.ID) {
-		t.Errorf("the card hashes %s, the tab %s", got, hashOf(t, page, n.ID))
 	}
 }
 

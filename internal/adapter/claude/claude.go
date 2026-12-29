@@ -20,7 +20,8 @@ import (
 )
 
 // VerifiedVersions are the Claude Code versions this adapter was run against
-// (flags, hook names, trust store layout). Others need AK_ALLOW_UNVERIFIED=1.
+// (flags, hook names, trust store layout). A newer patch of the newest runs
+// with a warning. Others need AK_ALLOW_UNVERIFIED=1.
 var VerifiedVersions = []string{"2.1.332", "2.1.349", "2.1.351"}
 
 // The supervisor finds the optional interfaces by type assertion, and its
@@ -72,7 +73,9 @@ func (a *Adapter) Name() string {
 // tool takes its skills as plugin:skill.
 func (a *Adapter) Caps() adapter.Caps {
 	if a.Bridge {
-		return adapter.Caps{HookLiveness: true, CanInterrupt: true}
+		// The bridge shim never reads its terminal, so a turn can't be
+		// interrupted and steering typed at it is lost.
+		return adapter.Caps{HookLiveness: true}
 	}
 	return adapter.Caps{HookLiveness: true, CanResume: true, CanInterrupt: true, NeedsTrustPrep: true, PickModel: true,
 		NoBuiltinTools: true, LoadSkills: true, PickReasoningEffort: true, SkillTool: "Skill", SkillNamespaced: true}
@@ -144,6 +147,12 @@ func (a *Adapter) Verified(v string) bool {
 		}
 	}
 	return false
+}
+
+// NewerPatch reports the newest verified version when v is a newer patch of
+// it, which runs with a warning.
+func (a *Adapter) NewerPatch(v string) (string, bool) {
+	return adapter.NewerPatch(v, VerifiedVersions)
 }
 
 // HookKind maps a Claude Code hook event name to a kernel hook kind.

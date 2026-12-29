@@ -61,7 +61,7 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 		return outcome{}, reject("%v", err)
 	}
 	note := memory.Note{Scope: memory.Repo, Text: n.Note, Until: n.Until, Source: memory.FromWorker, LaneID: l.ID,
-		Corrects: n.Corrects}
+		Corrects: n.Corrects, RunID: r.ID, Shown: r.MemoryIDs}
 	if n.Scope == memory.Workspace {
 		// Add refuses default, inside the savepoint, so the refusal is audited.
 		note.Scope, note.WorkspaceID = memory.Workspace, l.WorkspaceID
@@ -83,6 +83,9 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 			if _, rerr := tx.Exec("ROLLBACK TO remember"); rerr != nil {
 				return rerr
 			}
+			if lerr := memory.LogRefused(tx, sv.now(), note, err); lerr != nil {
+				return lerr
+			}
 			return sv.audit(tx, l, r.ID, ev.ID, "memory_refused", err.Error())
 		}
 		if err != nil {
@@ -93,6 +96,16 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 		detail := fmt.Sprintf("#%d", res.Note.ID)
 		if res.Existing {
 			detail = fmt.Sprintf("#%d restated, left as it was", res.Note.ID)
+		}
+		for _, m := range res.Matches {
+			switch {
+			case m.Kind == memory.Corroboration:
+				detail += ", corroborated: this lane wasn't shown it"
+			case m.Kind == memory.RecallMiss && m.Outcome == memory.OutcomeRestored:
+				detail = fmt.Sprintf("#%d restored from archived #%d, a recall miss", res.Note.ID, m.NoteID)
+			case m.Kind == memory.RecallMiss:
+				detail += fmt.Sprintf(", a recall miss of #%d, which another note replaced", m.NoteID)
+			}
 		}
 		if len(res.Dropped) > 0 {
 			ids := make([]int64, len(res.Dropped))

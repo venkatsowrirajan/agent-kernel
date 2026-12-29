@@ -14,7 +14,6 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
-	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
@@ -133,16 +132,17 @@ func TestMemoryTabRenders(t *testing.T) {
 	quote := `&lt;img src=x onerror=alert(3)&gt; [x](javascript:y)`
 	for _, want := range []string{`name="viewport"`, `href="/static/memory.css"`, `src="/static/memory.js"`,
 		`<section class="purple" data-filter="unreviewed">`, `use href="#i-bell"/></svg>Fresh from workers <span class="count calm">1</span></h2>`,
-		`Your notes <span class="count calm">1</span><span class="budget"><span class="meter" aria-hidden="true"><i class="w`,
-		`github.com/o/r <span class="count calm">1</span><span class="budget">`,
+		`<details class="folded" data-filter="you"><summary>Your notes <span class="count calm">1</span><span class="budget"><span class="meter" aria-hidden="true"><i class="w`,
+		`<details class="folded" data-filter="repos"><summary>Repo notes <span class="count calm">1 repo</span></summary>`,
+		`<select id="memrepo"><option value="github.com/o/r" title="github.com/o/r" selected>o/r (1)</option></select>`,
+		`<h3 title="github.com/o/r">o/r<span class="budget">`,
 		`<details class="folded" data-filter="archived"><summary>Archived (1)</summary>`,
-		`data-filter="archived" aria-pressed="false">Archived (1)`,
 		`<span class="t note quoted untrusted" data-who="a worker's words">` + quote + `</span>`,
 		`<blockquote class="q untrusted" data-who="a worker's words">` + quote + `</blockquote>`,
 		`<span class="t note">&lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(2)</span>`, `lane <span class="id">lw1</span>`,
 		`<span class="chip-s">New</span>#` + strconv.FormatInt(worker.ID, 10) + ` · from lw1 · saved today · a worker&#39;s words</span>`,
 		`<span class="chip-s">Archived</span>#` + strconv.FormatInt(gone.ID, 10) + ` · archived: forgotten by the user, today · your words`,
-		"<dt>Scope</dt><dd>yours, in every repo</dd>", "<dt>Scope</dt><dd>github.com/o/r</dd>", "<dt>Tier</dt><dd>aging</dd>",
+		"<dt>Scope</dt><dd>yours, in every repo</dd>", "<dt>Scope</dt><dd>o/r</dd>", "<dt>Tier</dt><dd>aging</dd>",
 		"Actions need JavaScript", `data-act="on"`, "Briefs draw on 2 notes. 1 fresh from a worker waits for you.",
 		"<dt>Restore</dt><dd>Risk low, reversible: brings your own note back, and forget archives it again.</dd>",
 		"<dt>Confirm</dt><dd>Risk medium, puts a worker&#39;s words in every later brief in that repo.</dd>",
@@ -186,11 +186,6 @@ func TestMemoryTabRenders(t *testing.T) {
 	if tone := regexp.MustCompile(`<article class="card (\w+)" id="note-` + strconv.FormatInt(repoNote.ID, 10)).FindStringSubmatch(body); tone == nil || tone[1] != "grey" {
 		t.Errorf("a fresh repo note's tone: %v", tone)
 	}
-	// The Decisions card for a worker's note carries the same guard.
-	if d := noteCard(*m.note(worker.ID), "", ""); d.NoteHash != hashOf(t, body, worker.ID) {
-		t.Errorf("the Decisions card's hash %s differs from the Memory tab's", d.NoteHash)
-	}
-
 	// An aging note due a check offers Confirm.
 	m.clock = m.clock.Add(memory.StaleDays * 86400e9)
 	body = m.memPage()
@@ -199,7 +194,7 @@ func TestMemoryTabRenders(t *testing.T) {
 		t.Errorf("a stale note: %q", verbs(repoNote.ID))
 	}
 	// A stale note turns its card and its repo's section amber.
-	for _, want := range []string{`<section class="amber" data-filter="repo:github.com/o/r">`,
+	for _, want := range []string{`<section class="amber" data-filter="repo:github.com/o/r" data-repo="github.com/o/r">`,
 		`<article class="card amber" id="note-` + strconv.FormatInt(repoNote.ID, 10) + `"`,
 		`<span class="chip-s">Check it still holds</span>`} {
 		if !strings.Contains(body, want) {
@@ -223,11 +218,16 @@ func TestMemoryActions(t *testing.T) {
 	m := newMemRig(t)
 	n := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "use -p 1"})
 	page := m.memPage()
-	code, _ := m.act(VerbForget, n.ID, hashOf(t, page, n.ID), "")
-	if code != http.StatusOK || m.note(n.ID).Status != memory.Archived {
-		t.Fatalf("forget: %d, status %s", code, m.note(n.ID).Status)
+	fw := m.do(req{method: "POST", path: "/memory/act", form: url.Values{"verb": {VerbForget},
+		"note": {strconv.FormatInt(n.ID, 10)}, "hash": {hashOf(t, page, n.ID)}}})
+	if fw.Code != http.StatusOK || m.note(n.ID).Status != memory.Archived {
+		t.Fatalf("forget: %d, status %s", fw.Code, m.note(n.ID).Status)
 	}
 	page = m.memPage()
+	// The forget's reply carries the hash Undo restores with.
+	if got := fw.Header().Get(UndoHeader); got != hashOf(t, page, n.ID) {
+		t.Errorf("the forget's undo hash is %q, want the archived note's %q", got, hashOf(t, page, n.ID))
+	}
 	w := m.do(req{method: "POST", path: "/memory/act", form: url.Values{"verb": {VerbRestore},
 		"note": {strconv.FormatInt(n.ID, 10)}, "hash": {hashOf(t, page, n.ID)}}})
 	if w.Code != http.StatusOK {
@@ -397,7 +397,7 @@ func TestMemoryActionSecurity(t *testing.T) {
 	}
 }
 
-// The small-screen rules on this page: every button and chip is at least
+// The small-screen rules on this page: every button and the repo menu is at least
 // 44 px tall at phone width, a card's face is 44 px everywhere, long words
 // wrap rather than scroll sideways, the meter has a class for every 5
 // percent step, and no :hover shows or hides anything.
@@ -411,8 +411,8 @@ func TestMemoryCSSSmallScreens(t *testing.T) {
 	if !ok {
 		t.Fatal("memory.css has no phone query")
 	}
-	if !strings.Contains(phone, ".mem .btn, .flashes .btn, .mem .chip { min-height: 44px; }") {
-		t.Error("memory.css's phone rules don't make buttons and chips 44 px tall")
+	if !strings.Contains(phone, ".mem .btn, .flashes .btn, .mem select { min-height: 44px; }") {
+		t.Error("memory.css's phone rules don't make buttons and the repo menu 44 px tall")
 	}
 	for _, want := range []string{"min-height: 44px; padding: 0 20px 0 46px;", "min-height: 88px", "overflow-wrap: anywhere",
 		".mem .folded > summary { cursor: pointer; min-height: 44px;"} {
@@ -544,51 +544,49 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 	}
 }
 
-// A workspace's memory_budget card and a worker's workspace note name the
-// workspace, not the user's notes or an empty repo, as decisions builds them
-// from the store.
-func TestWorkspaceMemoryCards(t *testing.T) {
+// A repo shows as owner/repo with its host apart. A key that isn't
+// host/owner/repo stays whole.
+func TestRepoName(t *testing.T) {
+	for _, c := range []struct{ key, name, host string }{
+		{"github.com/venkatsowrirajan/agent-kernel", "venkatsowrirajan/agent-kernel", "github.com"},
+		{"gitlab.example.com/group/sub/repo", "group/sub/repo", "gitlab.example.com"},
+		{"/src/agent-kernel", "/src/agent-kernel", ""},
+		{"local/repo", "local/repo", ""},
+		{"github.com/solo", "github.com/solo", ""},
+	} {
+		if name, host := RepoName(c.key); name != c.name || host != c.host {
+			t.Errorf("RepoName(%q) = %q, %q, want %q, %q", c.key, name, host, c.name, c.host)
+		}
+	}
+}
+
+// The repo picker starts on the repo with the most notes fresh from
+// workers, else the first repo.
+func TestNotesDefaultRepo(t *testing.T) {
 	s, err := store.Open(t.TempDir() + "/ak.db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	w := &store.Workspace{Name: "mai", CreatedAt: 1}
-	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 5; i++ {
-		if _, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID,
-			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+	add := func(repo, text, source string) {
+		if _, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Repo, Repo: repo, Text: text, Source: source}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	note, err := memory.Add(s.DB, 100, memory.Note{Scope: memory.Workspace, WorkspaceID: w.ID, Text: "A worker's idea.",
-		Source: memory.FromWorker, LaneID: "l1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	items, _, err := supervisor.AttentionFrom(s.DB, nil, 100, -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ds, err := decisions(s.DB, items, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var budget, worker *Decision
-	for i := range ds {
-		switch {
-		case ds[i].Kind == supervisor.AttnMemory:
-			budget = &ds[i]
-		case ds[i].Key == fmt.Sprintf("memory:%d", note.Note.ID):
-			worker = &ds[i]
+	pick := func() string {
+		n, err := notesOf(s.DB, 100)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return n.DefaultRepo
 	}
-	if budget == nil || (Card{Decision: *budget}).Title() != "Workspace mai" {
-		t.Fatalf("budget card %+v", budget)
+	add("github.com/a/one", "a fact about one", memory.FromUser)
+	add("github.com/b/two", "a fact about two", memory.FromUser)
+	if got := pick(); got != "github.com/a/one" {
+		t.Errorf("with nothing fresh the picker starts on %q, want the first repo", got)
 	}
-	if worker == nil || !strings.Contains(worker.Question.Kernel, "saved this note for workspace mai.") {
-		t.Fatalf("note card %+v", worker)
+	add("github.com/b/two", "a worker's fact about two", memory.FromWorker)
+	if got := pick(); got != "github.com/b/two" {
+		t.Errorf("the picker starts on %q, want the repo with a fresh note", got)
 	}
 }

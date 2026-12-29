@@ -17,17 +17,6 @@
 .mem p { margin: 0 0 10px; }
 .mem .empty { padding: 14px 16px; color: var(--muted); }
 
-/* Memory's filter chips: buttons with aria-pressed, as the script filters
-   in place. */
-.mem .filters-row { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 24px; }
-.mem .chip {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px;
-  font: inherit; font-weight: 600; color: var(--muted); cursor: pointer;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
-}
-.mem .chip:hover { background: var(--hover); }
-.mem .chip[aria-pressed="true"] { color: var(--violet-ink); background: var(--violet-bg); border-color: transparent; }
-
 /* The budget: a meter in 5 percent steps, w0 to w20, and the bytes. */
 .mem .budget { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; font-size: 13px; font-weight: 400; color: var(--muted); }
 .mem .meter { width: 96px; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
@@ -133,9 +122,29 @@
 .mem .btn.primary { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); }
 .mem .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
 
-/* Archived notes fold away under the groups. */
+/* Every group but the notes fresh from workers folds away under them:
+   one quiet line each until you open it. */
 .mem .folded { margin-top: 32px; }
-.mem .folded > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 600; }
+.mem .folded + .folded { margin-top: 4px; }
+.mem .folded > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-weight: 600; }
+.mem .folded > summary::-webkit-details-marker { display: none; }
+.mem .folded > summary::before { content: "›"; width: 12px; font-size: 18px; line-height: 1; }
+.mem .folded[open] > summary::before { transform: rotate(90deg); }
+.mem .folded[open] > summary { color: var(--ink); }
+.mem .folded > .list, .mem .folded > section { margin-top: 6px; }
+
+/* The repos' fold: a menu of repos, then the picked repo's notes. */
+.mem .pick { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; font-size: 13px; color: var(--muted); }
+.mem select {
+  flex: 0 1 auto; min-width: 0; min-height: 36px; padding: 0 10px;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--mark); border-radius: 10px;
+}
+.mem h3 {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  margin: 0 0 8px; padding: 0 2px; font-size: 14px; font-weight: 700;
+}
+.mem .folded > section + section { margin-top: 20px; }
 .mem .sum-note { margin-top: 10px; padding: 0 2px; font-size: 13px; color: var(--muted); }
 
 /* What an action did and the rescued drafts, above the notes. */
@@ -145,10 +154,27 @@
 #memrescued ul { padding-left: 18px; }
 #memrescued .draft { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Undo after a forget: toasts stacked at the foot of the window, outside
+   <main> so a refetch keeps them. */
+.toasts {
+  position: fixed; right: 24px; bottom: 24px; z-index: 20;
+  display: flex; flex-direction: column; gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+}
+.toast {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px 10px 16px;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--mark); border-radius: 12px;
+  box-shadow: 0 6px 20px rgb(20 10 60 / 0.16);
+}
+.toast p { flex: 1; margin: 0; }
+
 @media (max-width: 640px) {
+  .toasts { right: 16px; bottom: 16px; }
   .mem .card { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
   .mem .card > .act { grid-column: 1; grid-row: 2; justify-content: flex-end; padding: 0; }
   .mem .body { padding-left: 0; padding-right: 0; }
-  .mem .btn, .flashes .btn, .mem .chip { min-height: 44px; }
+  .mem .btn, .flashes .btn, .mem select { min-height: 44px; }
   .mem .budget { margin-left: 0; width: 100%; }
 }

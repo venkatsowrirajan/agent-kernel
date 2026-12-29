@@ -1,5 +1,32 @@
 # Safety
 
-There's no credential boundary yet. Workers run as your OS user with all your credentials: git and SSH keys, the `gh` login, registry tokens and Claude Code's own login. Claude Code and `agy` workers launch with `--dangerously-skip-permissions`, and Copilot CLI workers with `--yolo`. Nothing stops a worker from reading those, pushing somewhere else or writing to `ak.db`. [Containment](internals.md#process-containment) caps how many processes a run can have, not what it can reach. The kernel never merges. Your assistant can merge for you while you're away, but only under an [away preset](attention.md#away-presets). [Sandbox](sandbox.md) has the plan.
+This page says what agent-kernel's workers can reach, and which calls always stay with you.
 
-The captain's chat runs as you too. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) (`claude --agent agent-kernel:captain`) takes away its Edit, Write and Bash and its integrations' write tools, but Read can still open files like `~/.ssh` and `~/.config/gh`. Don't put the captain's process in an OS box, or turn on Copilot CLI's sandbox in a captain. The supervisor it starts would be boxed too and couldn't push or open PRs. Claude Code's own sandbox covers only Bash, PowerShell and Monitor commands, so it leaves the ak server alone. Keep the captain safe with its tool list instead.
+## Workers run as you
+
+There's no credential boundary yet.
+
+- A worker runs as your OS user, with all your credentials: git and SSH keys, the `gh` login, registry tokens and your assistant's own login.
+- Claude Code and `agy` workers start with `--dangerously-skip-permissions`, and Copilot CLI workers with `--yolo`.
+- Nothing stops a worker from reading those credentials, pushing somewhere else or changing the kernel's own state.
+- [Containment](internals.md#process-containment) caps how many processes a run can have, not what it can reach.
+- Every worker runs on your machine.
+
+The [sandbox design](sandbox.md) has the plan for a real boundary.
+
+## What stays with you
+
+The kernel never merges. You do.
+
+While you're away, the `merge-approved` and `decide` [away presets](attention.md#away-presets) let your assistant merge for you. It merges only a PR whose exact head has a clean factory-reviewer verdict and green CI, in a repo where you've allowed it. Each such merge is logged with the words of yours that allowed it.
+
+Discarding work, closing PRs and deleting branches stay with you, away or not.
+
+## Keep the captain safe
+
+The captain's chat runs as you too. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) (`claude --agent agent-kernel:captain`) takes away its Edit, Write and Bash and its integrations' write tools. Read can still open files like `~/.ssh` and `~/.config/gh`.
+
+Keep the captain safe with its tool list, not an OS box:
+
+- Don't run the captain's process in a sandbox, and don't turn on Copilot CLI's sandbox in a captain. The kernel it starts would be boxed too, and couldn't push or open PRs.
+- Claude Code's own sandbox covers only Bash, PowerShell and Monitor commands, so it leaves agent-kernel alone.

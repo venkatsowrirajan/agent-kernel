@@ -173,8 +173,11 @@ Captain:
   lane-checks LANE [-set CMD]... [-auto] [-off] [-review on|off|repo]
          [-review-harness H] [-review-model ID] [-review-effort LEVEL]
                             change one lane's checks or review
-  repo list|add|remove [flags] [NAME]
+  repo list|add|remove|merge [flags] [NAME]
                             the repos submit -repo can name; ak repo -h says more
+  merge list|show|pause|resume [flags] [ID]
+                            each repo's merge grant and the kernel's merge
+                            records; ak merge -h says more
   workspace list|show|add|set|adopt [flags] [NAME]
                             workspaces and the checkout dirs their repos live
                             in; ak workspace -h says more
@@ -284,7 +287,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "merge":
 		flush = cleanStdout()
 	}
 	var err error
@@ -342,6 +345,8 @@ func main() {
 		err = todoCmd(args)
 	case "repo":
 		err = repoCmd(args)
+	case "merge":
+		err = mergeCmd(args)
 	case "workspace":
 		err = workspaceCmd(args)
 	case "worker":
@@ -2066,7 +2071,7 @@ const repoUsage = `usage: ak repo COMMAND [flags] [args]
   remove NAME               unregister a repo and its checks; deletes the clone
                             if the kernel made it, never your checkout; refused
                             while a lane of it isn't closed
-
+` + repoMergeUsage + `
 -delivery (pr, push, local) is enforced for every dev lane of the
 repo; any stops enforcing one. -account names a gh login (gh auth login) the
 kernel pushes, opens and follows PRs as for the repo; none goes back to gh's
@@ -2087,6 +2092,9 @@ func repoCmd(args []string) error {
 	if sub == "-h" || sub == "-help" || sub == "--help" || sub == "help" {
 		fmt.Print(repoUsage)
 		return nil
+	}
+	if sub == "merge" {
+		return repoMerge(args)
 	}
 	fs := flag.NewFlagSet("repo "+sub, flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, repoUsage) }
@@ -3245,7 +3253,9 @@ func versionCmd() error {
 		return nil
 	}
 	verified := "verified"
-	if !a.Verified(v) {
+	if newest, ok := a.NewerPatch(v); ok {
+		verified = fmt.Sprintf("NOT verified, but a newer patch of verified %s, so it runs with a warning", newest)
+	} else if !a.Verified(v) {
 		verified = fmt.Sprintf("NOT verified (verified: %s)", strings.Join(claude.VerifiedVersions, ", "))
 	}
 	fmt.Printf("claude-code %s, %s\n", v, verified)

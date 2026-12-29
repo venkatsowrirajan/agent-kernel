@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -238,6 +239,65 @@ func TestRememberRejectedNote(t *testing.T) {
 	}
 	if live, _ := store.ListMemory(e.sv.S.DB, store.MemoryFilter{Statuses: []string{memory.Unreviewed}}); len(live) != 0 {
 		t.Fatalf("restated note saved: %+v", live)
+	}
+	// Both refusals are logged as recall misses, for the digest.
+	l, _ := store.GetLane(e.sv.S.DB, id)
+	ms, err := store.MemoryMatches(e.sv.S.DB, 0, memory.RecallMiss)
+	if err != nil || len(ms) != 2 || ms[0].NoteID != 1 || ms[1].NoteID != w || ms[1].LaneID != id ||
+		ms[1].RunID != l.CurrentRunID || ms[1].Outcome != memory.OutcomeRefused {
+		t.Fatalf("recall misses %+v, %v", ms, err)
+	}
+}
+
+// A worker's remember that matches a note logs the match in the lane's
+// audit: a live note it wasn't shown is corroborated, a live note its brief
+// showed isn't, and an archived note is restored.
+func TestRememberMatches(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	key, _ := memory.RepoKey(e.repo)
+	add := func(n memory.Note) int64 {
+		t.Helper()
+		n.Scope, n.Repo = memory.Repo, key
+		res, err := memory.Add(e.sv.S.DB, e.clk.Now(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Note.ID
+	}
+	unseen := add(memory.Note{Text: "Lint is slow.", Source: memory.FromWorker, LaneID: "l0"})
+	shown := add(memory.Note{Text: "Use make."})
+	gone := add(memory.Note{Text: "Tests need Docker.", Source: memory.FromWorker, LaneID: "l0"})
+	if _, err := memory.Forget(e.sv.S.DB, e.clk.Now(), []int64{gone}, "", memory.ByCaptain); err != nil {
+		t.Fatal(err)
+	}
+	id := e.submit("x")
+	e.tick()
+	r := e.launches(1)
+	remember := func(text string) string {
+		t.Helper()
+		if _, err := worker.Propose(e.sv.S, e.clk.Now(), r.Spec.Token, worker.Learning{Note: text}); err != nil {
+			t.Fatal(err)
+		}
+		e.tick()
+		audit, _ := store.AuditLog(e.sv.S.DB, id, 100)
+		return audit[0].Action + " " + audit[0].Detail
+	}
+	if got := remember("lint is slow"); got != fmt.Sprintf("memory_noted #%d restated, left as it was, corroborated: "+
+		"this lane wasn't shown it", unseen) {
+		t.Fatalf("audit %q", got)
+	}
+	if got := remember("use make"); got != fmt.Sprintf("memory_noted #%d restated, left as it was", shown) {
+		t.Fatalf("audit %q", got)
+	}
+	if got := remember("tests need docker"); got != fmt.Sprintf("memory_noted #%d restored from archived #%d, a recall miss",
+		gone+1, gone) {
+		t.Fatalf("audit %q", got)
+	}
+	ms, err := store.MemoryMatches(e.sv.S.DB, 0)
+	if err != nil || len(ms) != 2 || ms[0].Kind != memory.Corroboration || ms[0].NoteID != unseen ||
+		ms[1].Kind != memory.RecallMiss || ms[1].NoteID != gone || ms[1].LaneID != id {
+		t.Fatalf("matches %+v, %v", ms, err)
 	}
 }
 

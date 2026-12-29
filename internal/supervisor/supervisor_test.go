@@ -1756,7 +1756,8 @@ func TestLaunchRefused(t *testing.T) {
 	e.ad.Ver = "9.9.9"
 	id := e.submit("task")
 	e.tick()
-	if l := e.want(id, "failed"); !strings.Contains(l.OutcomeReason, "outside the verified range") {
+	if l := e.want(id, "failed"); !strings.Contains(l.OutcomeReason, "outside the verified range") ||
+		!strings.Contains(l.OutcomeReason, "AK_ALLOW_UNVERIFIED=1") {
 		t.Fatalf("reason %q", l.OutcomeReason)
 	}
 	e.launches(0)
@@ -1781,6 +1782,16 @@ func TestLaunchRefused(t *testing.T) {
 	e2.tick()
 	e2.want(id2, "running")
 	if r := e2.run(e2.lane(id2).CurrentRunID); r.AdapterVersion != "9.9.9" {
+		t.Fatalf("recorded version %q", r.AdapterVersion)
+	}
+
+	// A newer patch of the newest verified version runs without the setting.
+	e3 := newEnv(t, hooked, nil)
+	e3.ad.Ver = "1.0.7"
+	id3 := e3.submit("task")
+	e3.tick()
+	e3.want(id3, "running")
+	if r := e3.run(e3.lane(id3).CurrentRunID); r.AdapterVersion != "1.0.7" {
 		t.Fatalf("recorded version %q", r.AdapterVersion)
 	}
 }

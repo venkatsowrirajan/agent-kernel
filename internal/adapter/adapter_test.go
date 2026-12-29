@@ -37,3 +37,38 @@ func TestSkillCall(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Only a newer patch of the newest verified major.minor counts. Older,
+// equal, in-between, newer-minor and newer-major versions don't.
+func TestNewerPatch(t *testing.T) {
+	claude := []string{"2.1.332", "2.1.349", "2.1.351"}
+	copilot := []string{"1.0.123-2"}
+	for _, c := range []struct {
+		v        string
+		verified []string
+		want     string
+	}{
+		{"2.1.300", claude, ""},
+		{"2.1.340", claude, ""},
+		{"2.1.351", claude, ""},
+		{"2.1.358", claude, "2.1.351"},
+		{"2.2.0", claude, ""},
+		{"3.1.358", claude, ""},
+		{"2.0.999", claude, ""},
+		{"1.0.123-1", copilot, ""},
+		{"1.0.123-2", copilot, ""},
+		{"1.0.123-3", copilot, "1.0.123-2"},
+		{"1.0.130-9", copilot, "1.0.123-2"},
+		{"1.1.0-1", copilot, ""},
+		{"2.0.0-1", copilot, ""},
+		{"2.1.358-beta", claude, ""},
+		{"2.1", claude, ""},
+		{"", claude, ""},
+		{"2.1.358", nil, ""},
+	} {
+		got, ok := NewerPatch(c.v, c.verified)
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("NewerPatch(%q, %v) = %q, %v, want %q", c.v, c.verified, got, ok, c.want)
+		}
+	}
+}

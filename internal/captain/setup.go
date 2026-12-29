@@ -346,7 +346,8 @@ func WorkerLogin(home string, own func() adapter.Login) (adapter.Login, string) 
 }
 
 // harnessCheck checks the harness version workers would launch, and reports
-// whether there is one. It judges whether an unverified version runs by the
+// whether there is one. A newer patch of the newest verified version runs
+// with a warning. It judges whether another unverified version runs by the
 // running supervisor's recorded setting, or with no supervisor by this
 // environment's, which a supervisor started from here would inherit. When
 // the supervisor launches another binary than this environment finds, its
@@ -381,6 +382,12 @@ func (s *Setup) harnessCheck(add, info func(name, status, detail, fix string)) b
 			v += " via " + s.HarnessBin
 		}
 		add(name, Pass, v+from, "")
+		return true
+	}
+	if newest, ok := adapter.NewerPatchOf(s.Harness, v); ok {
+		// Info: it runs, and each lane's status repeats the warning.
+		info(name, Warn, fmt.Sprintf("%s%s is a newer patch of verified %s, not itself verified. Workers run it, "+
+			"and each lane's status says so", v, from, newest), "")
 		return true
 	}
 	out := v + " is outside the verified range" + from

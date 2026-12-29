@@ -1,4 +1,5 @@
-// Package muse is the Meta Muse adapter. muse-cli speaks the Claude Code
+// Package muse is the Meta Muse adapter, experimental until a native
+// muse-cli exists. muse-cli speaks the Claude Code
 // CLI surface (--version, auth status, prompt as last arg, hooks through
 // ak hook claude), so it reuses the claude adapter with bridge caps: no
 // trust store, skills pack, model or effort selection, and no resume.
