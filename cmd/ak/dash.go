@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -58,6 +59,15 @@ func dashCmd(args []string) error {
 	return dashControl(sub, args, captain.DashStarter{Home: home(), Bin: bin}, launch, os.Stdout)
 }
 
+// defaultDashAddr is where a dash serves when no -addr is given: a fixed
+// port, so the dashboard's address stays the same across restarts.
+const defaultDashAddr = "127.0.0.1:43781"
+
+// dashAddr is the address runDash tries first when no -addr is given:
+// $AK_DASH_ADDR if set, else defaultDashAddr. Tests set it to a port of
+// their own, so the ak they build never binds the user's.
+func dashAddr() string { return cmp.Or(os.Getenv("AK_DASH_ADDR"), defaultDashAddr) }
+
 // dashStopGrace is how long ak dash stop waits after SIGTERM before SIGKILL.
 var dashStopGrace = 5 * time.Second
 
@@ -68,7 +78,7 @@ func dashControl(sub string, args []string, d captain.DashStarter, launch func([
 	var addr *string
 	if sub == "" || sub == "restart" {
 		addr = fs.String("addr", "", "loopback address to serve on, for a dash this starts "+
-			"(default: the address the running one has, else 127.0.0.1:0, a free port)")
+			"(default: the address the running one has, else "+defaultDashAddr+", or a free port if that one is taken)")
 	}
 	var open *bool
 	if sub != "stop" && sub != "status" {
@@ -134,6 +144,9 @@ func dashControl(sub string, args []string, d captain.DashStarter, launch func([
 			return err
 		}
 		fmt.Fprintf(out, "ak dash: started on %s (pid %d), in its own process; `ak dash stop` stops it\n", orUnknown(r.Addr), r.PID)
+		if def := dashAddr(); *addr == "" && r.Addr != "" && r.Addr != def && !strings.HasSuffix(def, ":0") {
+			fmt.Fprintf(out, "ak dash: %s was taken, so it serves on a free port instead\n", def)
+		}
 	} else if sub == "" && *addr != "" && *addr != r.Addr {
 		fmt.Fprintf(out, "ak dash: already serving on %s (pid %d); `ak dash restart -addr %s` moves it\n", orUnknown(r.Addr), r.PID, *addr)
 	}
@@ -154,6 +167,22 @@ func dashControl(sub string, args []string, d captain.DashStarter, launch func([
 	return nil
 }
 
+// listenDash listens on addr, or with none given on dashAddr(), falling back
+// to a free port when something else holds that one (another user's dash
+// on a shared host, say). An explicit addr has no fallback.
+func listenDash(addr string, out io.Writer) (net.Listener, error) {
+	if addr != "" {
+		return dash.Listen(addr)
+	}
+	def := dashAddr()
+	ln, err := dash.Listen(def)
+	if err == nil {
+		return ln, nil
+	}
+	fmt.Fprintf(out, "ak dash: can't serve on %s (%v), so serving on a free port instead\n", def, err)
+	return dash.Listen("127.0.0.1:0")
+}
+
 func orUnknown(addr string) string {
 	if addr == "" {
 		return "an unknown address"
@@ -166,7 +195,8 @@ func orUnknown(addr string) string {
 // launcher and output are passed in for tests.
 func runDash(ctx context.Context, args []string, launch func([]string) error, out io.Writer) error {
 	fs := flag.NewFlagSet("dash", flag.ContinueOnError)
-	addr := fs.String("addr", "127.0.0.1:0", "loopback address to serve on (port 0 picks a free one)")
+	addr := fs.String("addr", "", "loopback address to serve on (default "+defaultDashAddr+
+		", or a free port if that one is taken; port 0 picks a free one)")
 	open := fs.Bool("open", false, "open the dashboard in your browser")
 	fs.Bool("foreground", true, "serve in this process (always, here)")
 	if err := fs.Parse(args); err != nil {
@@ -176,7 +206,7 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 		return fmt.Errorf("dash takes no arguments, got %q", fs.Args())
 	}
 	h := home()
-	ln, err := dash.Listen(*addr)
+	ln, err := listenDash(*addr, out)
 	if err != nil {
 		return err
 	}

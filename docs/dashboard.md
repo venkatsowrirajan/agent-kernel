@@ -9,7 +9,7 @@ ak dash status     # whether one serves, and where
 ak dash stop       # stop it (ak dash restart starts a new one)
 ```
 
-The dashboard is a headless service, one per `AK_HOME`, in its own process, so it outlives the shell or chat that started it. `ak ensure` (or `ensure_setup` from chat) starts it too if none is serving. Each login address works once, within 2 minutes. [The ak CLI](cli.md#dash) covers the flags, login and what the page refuses.
+The dashboard is a headless service, one per `AK_HOME`, in its own process, so it outlives the shell or chat that started it. `ak ensure` (or `ensure_setup` from chat) starts it too if none is serving. It serves on `127.0.0.1:43781`, or a free port when something else holds that one. Each login address works once, within 2 minutes. [The ak CLI](cli.md#dash) covers the flags, login and what the page refuses.
 
 ## Tabs
 

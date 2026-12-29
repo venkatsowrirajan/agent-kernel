@@ -77,7 +77,7 @@ cp "$FAKE_GO_BIN" "$3"
 		}
 	}
 	e.env = append(e.env, "PATH="+strings.Join(path, string(os.PathListSeparator)), "HOME="+filepath.Join(dir, "home"),
-		"AK_HOME="+e.akHome, "AK_GO="+filepath.Join(goBin, "go"), "FAKE_GO_BIN="+bin, "FAKE_GO_LOG="+filepath.Join(dir, "go.log"),
+		"AK_HOME="+e.akHome, "AK_DASH_ADDR=127.0.0.1:0", "AK_GO="+filepath.Join(goBin, "go"), "FAKE_GO_BIN="+bin, "FAKE_GO_LOG="+filepath.Join(dir, "go.log"),
 		"AK_CLAUDE="+fakes+"/fake-claude", "AK_GH="+fakes+"/fake-gh", "FAKE_GH_DIR="+filepath.Join(dir, "gh"))
 	return e
 }
