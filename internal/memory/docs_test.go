@@ -40,7 +40,7 @@ func TestInDocs(t *testing.T) {
 	dir := t.TempDir()
 	src, bare, clone := filepath.Join(dir, "src"), filepath.Join(dir, "o.git"), filepath.Join(dir, "c")
 	gitRun(t, dir, "init", "-q", src)
-	write(t, filepath.Join(src, "AGENTS.md"), "# Rules\n\n- Run `go vet ./...`\n  before you push.\n- Use rgb colors. Use rg only in tests.\n\nPrefer rg. Never grep.\n")
+	write(t, filepath.Join(src, "AGENTS.md"), "# Rules\n\n- Run `go vet ./...`\n  before you push.\n- Use rgb colors. Use rg only in tests.\n\nPrefer rg. Never grep.\n\nUse go.mod's version.\n")
 	write(t, filepath.Join(src, "CLAUDE.md"), "@AGENTS.md\nSee @docs/dev.md.\n```\n@docs/fenced.md\n```\n@../up.md @/etc/x.md\n")
 	write(t, filepath.Join(src, "docs/dev.md"), "Tests: @more.md\n")
 	write(t, filepath.Join(src, "docs/more.md"), "The store's schema gen must be bumped on every schema change.\n")
@@ -70,6 +70,8 @@ func TestInDocs(t *testing.T) {
 		"Never grep":                      "AGENTS.md",
 		"Prefer rg. Never grep.":          "AGENTS.md",
 		"rg. Never grep":                  "",
+		"Use go":                          "",
+		"Use go.mod's version":            "AGENTS.md",
 		"before you push. Use rgb colors": "",
 		"":                                "",
 	} {
