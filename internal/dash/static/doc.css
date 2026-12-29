@@ -5,7 +5,10 @@
    recommended one on a violet tint with its reason under it. */
 
 /* Prose rendered from the doc's parse. */
-.docmd { white-space: normal; overflow-wrap: anywhere; }
+.docmd { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* Grid items keep their content's width unless told otherwise, so a wide
+   table or code block would push the card sideways on a phone. */
+.card.doc .body > *, .card.doc details.why > * { min-width: 0; }
 .docmd > * + *, .docmd .dsec > * + *, .docmd li > * + * { margin-top: 8px; }
 .docmd p { white-space: pre-line; }
 .docmd .dl { display: grid; gap: 4px; padding-left: 24px; }
