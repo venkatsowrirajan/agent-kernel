@@ -153,7 +153,8 @@ func checkCite(root string, c cite) string {
 // them, skipping lines in code blocks.
 func headingSlugs(md string) []string {
 	var slugs []string
-	for _, line := range proseLines(md) {
+	prose, _ := splitFences(md)
+	for _, line := range prose {
 		if h, ok := strings.CutPrefix(line, "#"); ok {
 			slugs = append(slugs, slugify(strings.TrimLeft(h, "#")))
 		}
@@ -258,32 +259,9 @@ func userDocs(t *testing.T) []doc {
 	return ds
 }
 
-// proseLines returns a page's lines outside fenced code blocks.
-func proseLines(md string) []string {
-	var out []string
-	fence := ""
-	for _, line := range strings.Split(md, "\n") {
-		trim := strings.TrimSpace(line)
-		switch {
-		case fence != "":
-			if strings.HasPrefix(trim, fence) {
-				fence = ""
-			}
-		case strings.HasPrefix(trim, "```"), strings.HasPrefix(trim, "~~~"):
-			fence = trim[:3]
-		default:
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-var spanRe = regexp.MustCompile("`+[^`]+`+")
-
-// codeIn returns a page's code: each code span, and each line of each
-// fenced block.
-func codeIn(md string) []string {
-	var code []string
+// splitFences splits a page's lines into those outside fenced code blocks
+// and those inside them.
+func splitFences(md string) (prose, fenced []string) {
 	fence := ""
 	for _, line := range strings.Split(md, "\n") {
 		trim := strings.TrimSpace(line)
@@ -292,14 +270,26 @@ func codeIn(md string) []string {
 			if strings.HasPrefix(trim, fence) {
 				fence = ""
 			} else {
-				code = append(code, line)
+				fenced = append(fenced, line)
 			}
 		case strings.HasPrefix(trim, "```"), strings.HasPrefix(trim, "~~~"):
 			fence = trim[:3]
 		default:
-			for _, s := range spanRe.FindAllString(line, -1) {
-				code = append(code, strings.Trim(s, "`"))
-			}
+			prose = append(prose, line)
+		}
+	}
+	return prose, fenced
+}
+
+var spanRe = regexp.MustCompile("`+[^`]+`+")
+
+// codeIn returns a page's code: each line of each fenced block, and each
+// code span.
+func codeIn(md string) []string {
+	prose, code := splitFences(md)
+	for _, line := range prose {
+		for _, s := range spanRe.FindAllString(line, -1) {
+			code = append(code, strings.Trim(s, "`"))
 		}
 	}
 	return code
@@ -385,27 +375,22 @@ func akFlags(t *testing.T) map[string][]string {
 	decls := map[string]ast.Node{} // "main.f" or "contain.Main" -> its declaration
 	var mainFn *ast.FuncDecl
 	for _, dir := range []string{".", filepath.Join(repoRoot, "internal/contain")} {
-		pkgs, err := parser.ParseDir(token.NewFileSet(), dir, func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for name, p := range pkgs {
-			for _, f := range p.Files {
-				for _, d := range f.Decls {
-					switch d := d.(type) {
-					case *ast.FuncDecl:
-						if d.Recv == nil {
-							decls[name+"."+d.Name.Name] = d
-						}
-						if name == "main" && d.Name.Name == "main" {
-							mainFn = d
-						}
-					case *ast.GenDecl:
-						for _, s := range d.Specs {
-							if v, ok := s.(*ast.ValueSpec); ok {
-								for _, n := range v.Names {
-									decls[name+"."+n.Name] = v
-								}
+		for _, f := range parseDir(t, dir) {
+			name := f.Name.Name
+			for _, d := range f.Decls {
+				switch d := d.(type) {
+				case *ast.FuncDecl:
+					if d.Recv == nil {
+						decls[name+"."+d.Name.Name] = d
+					}
+					if name == "main" && d.Name.Name == "main" {
+						mainFn = d
+					}
+				case *ast.GenDecl:
+					for _, s := range d.Specs {
+						if v, ok := s.(*ast.ValueSpec); ok {
+							for _, n := range v.Names {
+								decls[name+"."+n.Name] = v
 							}
 						}
 					}
@@ -505,13 +490,9 @@ func reachFlags(n ast.Node, decls map[string]ast.Node, seen map[string]bool) []s
 // their values, for main's cases that switch on them.
 func supervisorCmds(t *testing.T) map[string]string {
 	t.Helper()
-	pkgs, err := parser.ParseDir(token.NewFileSet(), filepath.Join(repoRoot, "internal/supervisor"), func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	m := map[string]string{}
-	for _, p := range pkgs {
-		ast.Inspect(p, func(n ast.Node) bool {
+	for _, f := range parseDir(t, filepath.Join(repoRoot, "internal/supervisor")) {
+		ast.Inspect(f, func(n ast.Node) bool {
 			if v, ok := n.(*ast.ValueSpec); ok {
 				for i, name := range v.Names {
 					if strings.HasPrefix(name.Name, "Cmd") && i < len(v.Values) {
@@ -525,6 +506,27 @@ func supervisorCmds(t *testing.T) map[string]string {
 		})
 	}
 	return m
+}
+
+// parseDir parses the non-test Go files in dir.
+func parseDir(t *testing.T, dir string) []*ast.File {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []*ast.File
+	for _, p := range paths {
+		if strings.HasSuffix(p, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	return files
 }
 
 var settingRe = regexp.MustCompile(`\bAK_[A-Z0-9_]*[A-Z0-9](_\*|\*)?`)
