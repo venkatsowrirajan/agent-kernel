@@ -131,17 +131,17 @@ func TestCaptainQuotesWorkerText(t *testing.T) {
 		t.Errorf("hostile text outside a quote: %s", rest[max(0, i-300):i+len(esc)])
 	}
 	// A worker's question leads with its first line, labelled as the worker's.
-	if !strings.Contains(main, `<blockquote class="untrusted ask" data-who="The worker asks">Upstream changed the policy. `+esc) {
+	if !strings.Contains(main, `<blockquote class="untrusted ask words" data-who="The worker asks">Upstream changed the policy. `+esc) {
 		t.Error("the worker's question doesn't lead with its first line under The worker asks")
 	}
 	// The choices are the options' own words, and the numbered list in the
 	// quote is only for a page with scripts off, where the form stays hidden.
 	if !slices.ContainsFunc(workerOpts.FindAllString(main, -1), func(f string) bool {
-		return strings.Contains(f, `value="2" disabled><span>Take upstream&#39;s timestamp policy `+esc)
+		return strings.Contains(f, `value="2" disabled><span class="words">Take upstream&#39;s timestamp policy `+esc)
 	}) {
 		t.Error("the question's choices aren't its options' escaped text under the worker's legend")
 	}
-	if strings.Contains(main, "Option 2") || !strings.Contains(main, `<blockquote class="untrusted prose nojs" data-who="The worker's options"><ol class="wopts">`) {
+	if strings.Contains(main, "Option 2") || !strings.Contains(main, `<blockquote class="untrusted prose words nojs" data-who="The worker's options"><ol class="wopts">`) {
 		t.Error("the choices still number the options, or the numbered list shows with scripts on")
 	}
 }
@@ -221,7 +221,7 @@ func TestCaptainCardsOnePrimary(t *testing.T) {
 	if choices < 4 {
 		t.Errorf("%d cards with the Captain-style form, want the questions' and the live lanes'", choices)
 	}
-	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" disabled><span>Keep your ruling: exact submitter equality</span><em>worker&#39;s pick</em>`) {
+	if !strings.Contains(page, `<label class="pick rec"><input type="radio" name="pick-question:1" value="1" disabled><span class="words">Keep your ruling: exact submitter equality</span><em>worker&#39;s pick</em>`) {
 		t.Error("the worker's pick isn't labelled")
 	}
 	if !strings.Contains(page, `data-note="Say where you are, then keep going." disabled><span>Say where you are, then keep going.</span><em>suggested</em>`) {
@@ -429,14 +429,14 @@ func TestCaptainBehind(t *testing.T) {
 		fmt.Sprintf(`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
 		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · mai-data-pipelines · claude · parked</dd>`,
 		`<dt>Change risk</dt><dd>Medium.`,
-		`<blockquote class="untrusted prose" data-who="the worker's full question"><p>Which ownership rule should the rebase follow?</p><p>Upstream changed the policy.`,
+		`<blockquote class="untrusted prose words" data-who="the worker's full question"><p>Which ownership rule should the rebase follow?</p><p>Upstream changed the policy.`,
 		html.EscapeString("<script>alert(1)</script>") + " [x](javascript:alert(1)) ␛[31mred</p></blockquote>",
 	} {
 		if !strings.Contains(q, want) {
 			t.Errorf("question:1's fold lacks %q:\n%s", want, q)
 		}
 	}
-	if !strings.Contains(page, `<blockquote class="untrusted ask" data-who="The worker asks">Which ownership rule should the rebase follow?</blockquote>`) {
+	if !strings.Contains(page, `<blockquote class="untrusted ask words" data-who="The worker asks">Which ownership rule should the rebase follow?</blockquote>`) {
 		t.Error("the card doesn't lead with the question's first line")
 	}
 	if got := folds["merge_ready:1"]; !strings.Contains(got, " · CI is green on 3f9c1e2 · ") {

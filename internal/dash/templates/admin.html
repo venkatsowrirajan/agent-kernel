@@ -55,7 +55,7 @@
 <dt>Run</dt><dd>{{template "age" .Age}} · phase {{.Phase}} · {{if .Idle}}<span class="warn">{{.Busy}}{{template "age" .Hook}} ago</span>{{else}}{{.Busy}}{{if .Hook}}{{template "age" .Hook}} ago{{end}}{{end}}</dd>
 <dt>Activity</dt><dd>{{if .Activity}}{{.Activity}}{{else}}no activity yet{{end}}</dd>
 <dt>Next move</dt><dd>{{.Owe.Who}} · {{.Owe.Why}}</dd></dl>
-{{- if .Note}}<blockquote class="q untrusted" data-who="worker's words">{{.Note}}</blockquote>{{end}}
+{{- if .Note}}<blockquote class="q untrusted words" data-who="worker's words">{{.Note}}</blockquote>{{end}}
 </div></details>
 </article>
 {{- else}}<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No live runs.</p>{{end}}
@@ -71,7 +71,7 @@
 <dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span> · {{.Repo}}</dd>
 <dt>Reason</dt><dd>{{with .Reason.Kernel}}{{.}}{{else}}none recorded{{end}}</dd>
 <dt>When</dt><dd>{{template "age" .Ago}} ago</dd></dl>
-{{- if .Reason.Quote}}<blockquote class="q untrusted" data-who="{{.Label}}">{{.Reason.Quote}}</blockquote>{{end}}
+{{- if .Reason.Quote}}<blockquote class="q untrusted{{if eq .Reason.Who "worker"}} words{{end}}" data-who="{{.Label}}">{{.Reason.Quote}}</blockquote>{{end}}
 </div></details>
 {{- with .Card}}<div class="act"><a class="btn calm" href="/#{{.}}">Its card</a></div>{{end}}
 </article>

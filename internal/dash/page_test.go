@@ -206,10 +206,10 @@ func TestDecisionsPage(t *testing.T) {
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
 	}
-	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose nojs" data-who="The worker's options"><ol class="wopts">`) {
+	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose words nojs" data-who="The worker's options"><ol class="wopts">`) {
 		t.Error("the worker's options aren't the form's labels, or their numbered list shows with scripts on")
 	}
-	if !strings.Contains(body, `<blockquote class="untrusted ask" data-who="The worker asks">`) {
+	if !strings.Contains(body, `<blockquote class="untrusted ask words" data-who="The worker asks">`) {
 		t.Error("the worker question isn't labelled")
 	}
 	// The worker's pick shows, never pre-selected.
@@ -837,7 +837,7 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 	body := r.page("/")
 	for _, want := range []string{
 		`<li><b>2</b> <span>two &lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) ␛[31mred</span> <span class="rec">· recommended by the judge&#39;s draft</span></li>`,
-		`<blockquote class="untrusted prose" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
+		`<blockquote class="untrusted prose words" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
 		`<p class="lead">the judge drafted an answer</p><blockquote class="untrusted" data-who="judge's draft">take two &lt;script&gt;`,
 		// The lone blocking card starts open, and options whose read differs
 		// show it under each one.

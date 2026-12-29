@@ -7,8 +7,9 @@
    recommended one on a violet tint, and one primary button.
 
    Type: 13 px meta (status lines, labels, times), 15 px secondary
-   (section heads, folds, buttons), 16 px card text and choices, 20 px the
-   worker's ask (18 px on a phone), 26 px the page title. Spacing steps are
+   (section heads, folds, buttons), 16 px card text and choices, 26 px
+   the page title. A worker's words, its ask included, take dash.css's
+   .words size. Spacing steps are
    8, 12, 16 and 24 px, with 32 px between sections. The rest of the dash
    keeps dash.css's 14 px base. */
 main.deck { max-width: 760px; font-size: 16px; line-height: 1.5; }
@@ -148,7 +149,7 @@ details[open] > summary .s { white-space: normal; }
 main.deck blockquote.untrusted {
   display: block; padding: 8px 12px;
   background: var(--bg); border-radius: 12px;
-  border-left: 3px solid var(--mark);
+  border-left: 3px solid var(--words-rule, var(--mark));
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 main.deck blockquote.untrusted::before {
@@ -272,12 +273,8 @@ a.btn.primary:hover { filter: brightness(1.08); }
 .item > summary .small { color: var(--muted); }
 .item > .body { padding: 0 16px 16px; }
 
-/* The worker's ask: one line, set large, still quoted and labelled. */
-main.deck blockquote.ask {
-  padding: 12px 16px; border-left-color: var(--violet-ink);
-  font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; color: var(--ink);
-}
-main.deck blockquote.ask::before { font-size: 13px; line-height: 1.5; letter-spacing: 0; }
+/* The worker's ask: one line in bold, set as a worker's words. */
+main.deck blockquote.ask { padding: 12px 16px; font-weight: 600; }
 
 /* Choices: big rows, the recommended one on a violet tint with who picked it. */
 .cap .acts { margin-top: 0; gap: 16px; }
@@ -363,7 +360,6 @@ main.deck .msgs blockquote.reply { padding: 12px 16px; line-height: 1.55; }
   .kv a, .lead a, .facts a { display: inline-flex; align-items: center; min-height: 44px; }
   a.btn, button.ghost, .acts .btn { min-height: 44px; }
   .head .aside { margin-left: 0; }
-  main.deck blockquote.ask { font-size: 18px; }
 }
 
 /* The link to workers' notes waiting on the Memory tab. */
