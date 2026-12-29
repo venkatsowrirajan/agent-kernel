@@ -695,6 +695,7 @@ func TestDecisionsInBrowser(t *testing.T) {
 	t.Run("phone folds others", decisionsPhoneFoldsOthers)
 	t.Run("refetch keeps open", decisionsRefetchKeepsOpen)
 	t.Run("refetch keeps a quote's fold open", decisionsRefetchKeepsFold)
+	t.Run("quote's fold in Tidy-up", decisionsTidyFold)
 	t.Run("phone refetch with a lone blocking card", decisionsPhoneRefetchLoneBlocking)
 	t.Run("scripts off", decisionsScriptsOff)
 }
@@ -878,6 +879,41 @@ done({ folds: more().length, swapped: more().indexOf(lone) < 0,
 	})
 	if fmt.Sprint(res) != "map[folds:3 open:card item swapped:true]" {
 		t.Errorf("open folds after a refetch: %v", res)
+	}
+}
+
+// A long worker quote on a Tidy-up card opens its "Read the rest" fold
+// from inside the closed Tidy-up fold, and the bullet rows it folds read
+// as text across the quote, one line each, at 1280 and on a phone. They
+// once took the status dot's 9 px circle, so their words ran down it a
+// letter a line.
+func decisionsTidyFold(t *testing.T) {
+	long := "Done: the change is on the branch.\n\nSummary: " + strings.Repeat("word ", 90) +
+		"\n\n- first row\n- second row"
+	for _, w := range []int{1280, 390} {
+		res := decisionsVisit(t, "/", w, false, `
+var tidy = document.getElementById("fold-housekeeping");
+tidy.open = true;
+tidy.querySelectorAll("article.card > details").forEach(function (d) { d.open = true; });
+var more = Array.from(tidy.querySelectorAll("details.more"));
+more.forEach(function (d) { d.querySelector("summary").click(); });
+await wait(100);
+var rows = more.flatMap(function (d) { return Array.from(d.querySelectorAll("ul.ql > li")); });
+done({ folds: more.length, open: more.filter(function (d) { return d.open; }).length,
+  rows: rows.length, bad: rows.filter(function (li) {
+    var ul = li.parentElement.getBoundingClientRect(), r = li.getBoundingClientRect();
+    return !li.checkVisibility() || r.width < ul.width - 1 || lines(li) !== 1;
+  }).map(function (li) { return li.textContent; }) });
+`, func(s *Snapshot) {
+			for i := range s.Decisions {
+				if d := &s.Decisions[i]; d.Group == GroupHousekeeping {
+					d.Question = Text{Quote: long, Who: ByWorker}
+				}
+			}
+		})
+		if fmt.Sprint(res) != "map[bad:[] folds:2 open:2 rows:4]" {
+			t.Errorf("at %d px, Tidy-up's Read the rest folds: %v", w, res)
+		}
 	}
 }
 

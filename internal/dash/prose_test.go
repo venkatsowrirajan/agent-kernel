@@ -62,9 +62,9 @@ func TestProse(t *testing.T) {
 		{"paragraphs", "First.\n\nSecond\nline two.", `<p>First.</p><p>Second<br>line two.</p>`},
 		{"blank line with spaces", "a\n  \nb", `<p>a</p><p>b</p>`},
 		{"crlf", "a\r\n\r\nb", `<p>a</p><p>b</p>`},
-		{"bullets", "Pick one:\n- keep\n* drop", `<p><b class="hd">Pick one:</b></p><ul class="ql"><li class="dot">keep</li><li class="dot">drop</li></ul>`},
+		{"bullets", "Pick one:\n- keep\n* drop", `<p><b class="hd">Pick one:</b></p><ul class="ql"><li class="bul">keep</li><li class="bul">drop</li></ul>`},
 		{"numbers", "1. a\n2) b\n(3) c", `<ul class="ql"><li>1. a</li><li>2) b</li><li>(3) c</li></ul>`},
-		{"indented item continues", "- a\n  more\nafter", `<ul class="ql"><li class="dot">a<br>more</li></ul><p>after</p>`},
+		{"indented item continues", "- a\n  more\nafter", `<ul class="ql"><li class="bul">a<br>more</li></ul><p>after</p>`},
 		{"colon label", "Summary: three layers.", `<p><b class="hd">Summary:</b> three layers.</p>`},
 		{"stop label", "Build order. K1 first.", `<p><b class="hd">Build order.</b> K1 first.</p>`},
 		{"four word label", "Findings to know us: x", `<p><b class="hd">Findings to know us:</b> x</p>`},
@@ -80,13 +80,13 @@ func TestProse(t *testing.T) {
 			`<ul class="ql"><li>D1 where: (a) here <span class="rec">[rec]</span> / (b) there</li>` +
 				`<li>D2 how: (a) x / (b) y <span class="rec">[rec]</span></li></ul>`},
 		{"dashed decision rows", "  - D1 a [rec]\n  - D2 b",
-			`<ul class="ql"><li class="dot">D1 a <span class="rec">[rec]</span></li><li class="dot">D2 b</li></ul>`},
+			`<ul class="ql"><li class="bul">D1 a <span class="rec">[rec]</span></li><li class="bul">D2 b</li></ul>`},
 		{"Dx in a sentence stays text", "Did it?", `<p>Did it?</p>`},
 		{"script", "<script>alert(1)</script>", `<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>`},
 		{"javascript link text", "[x](javascript:alert(1)) <a href=\"javascript:x\">y</a>",
 			`<p>[x](javascript:alert(1)) &lt;a href=&#34;javascript:x&#34;&gt;y&lt;/a&gt;</p>`},
 		{"hostile label", "<img src=x onerror=a>: b", `<p>&lt;img src=x onerror=a&gt;: b</p>`},
-		{"hostile item", "- <i>x</i> [rec]", `<ul class="ql"><li class="dot">&lt;i&gt;x&lt;/i&gt; <span class="rec">[rec]</span></li></ul>`},
+		{"hostile item", "- <i>x</i> [rec]", `<ul class="ql"><li class="bul">&lt;i&gt;x&lt;/i&gt; <span class="rec">[rec]</span></li></ul>`},
 		{"control characters show", "a\x1b[31mb", "<p>a\u241b[31mb</p>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

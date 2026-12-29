@@ -39,11 +39,12 @@ type Block struct {
 	Items []Item // a list's items, nil for a paragraph
 }
 
-// Item is one list row. Dot marks a "- " or "* " row, drawn with a bullet
-// in place of its marker.
+// Item is one list row. Bullet marks a "- " or "* " row, drawn with a bullet
+// in place of its marker. Its class is "bul", not "dot", which is the status
+// dot in dash.css.
 type Item struct {
-	Spans []Span
-	Dot   bool
+	Spans  []Span
+	Bullet bool
 }
 
 // Span is a run of text: plain, a `code` span, a [rec] mark, or a line
@@ -92,7 +93,7 @@ func parse(para string) []Block {
 		list := len(out) > 0 && out[len(out)-1].Items != nil
 		if text, dot, ok := listLine(line); ok {
 			flush()
-			it := Item{Spans: spans(text), Dot: dot}
+			it := Item{Spans: spans(text), Bullet: dot}
 			if list {
 				out[len(out)-1].Items = append(out[len(out)-1].Items, it)
 			} else {
