@@ -50,7 +50,7 @@ func TestBuiltFile(t *testing.T) {
 		t.Fatalf("reference: %q, %v", b, err)
 	}
 	big := filepath.Join(dir, "skills", "review", "big")
-	if err := os.WriteFile(big, make([]byte, MaxBuiltFile+1), 0o644); err != nil {
+	if err := os.WriteFile(big, make([]byte, MaxServeFile+1), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(dir, "secret"), filepath.Join(dir, "skills", "review", "link")); err != nil {
