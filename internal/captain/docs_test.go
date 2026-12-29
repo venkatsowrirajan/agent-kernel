@@ -86,4 +86,20 @@ func TestDocTools(t *testing.T) {
 	if out, err := svc.ListDocs(); err != nil || out != fmt.Sprintf("2  plan.md  revision 2  open  %s", path) {
 		t.Fatalf("list = %q, %v", out, err)
 	}
+
+	// A new revision closes a row whose answers the captain hasn't read, so
+	// the result says so and doc_answers still reads them.
+	d2, err := store.GetDoc(s.DB, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AnswerDoc(s.DB, 2, store.DocAnswers{Sha: d2.Sha256, Note: "later"}, svc.now()); err != nil {
+		t.Fatal(err)
+	}
+	c.ok("register_doc", map[string]any{"path": path}, "registered doc 4 (plan.md, revision 3)",
+		"doc 2 (revision 2) has answers you haven't read; read them with doc_answers 2")
+	c.ok("doc_answers", map[string]any{"doc": 2}, `Note: "later"`)
+	if out := c.ok("register_doc", map[string]any{"path": path}); strings.Contains(out, "haven't read") {
+		t.Fatalf("a read revision is reported unread:\n%s", out)
+	}
 }

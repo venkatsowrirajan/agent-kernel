@@ -57,7 +57,19 @@ func (c *Service) RegisterDoc(path, lane string) (string, error) {
 		}
 		d.Appendix = string(text)
 	}
+	// A new revision closes the open row, and a closed row raises no
+	// doc_answer item, so answers the captain hasn't read are named below.
+	var unread []store.Doc
 	err = c.S.Tx(func(tx *sql.Tx) error {
+		open, err := store.OpenDocs(tx)
+		if err != nil {
+			return err
+		}
+		for _, o := range open {
+			if o.Name == d.Name && o.WorkspaceID == d.WorkspaceID && o.Unread() {
+				unread = append(unread, o)
+			}
+		}
 		d, err = store.AddDoc(tx, d, c.now())
 		return err
 	})
@@ -70,6 +82,10 @@ func (c *Service) RegisterDoc(path, lane string) (string, error) {
 		b.WriteString("; it replaces the earlier revision, whose answers stay readable")
 	}
 	b.WriteString(".\n")
+	for _, o := range unread {
+		fmt.Fprintf(&b, "doc %d (revision %d) has answers you haven't read; read them with doc_answers %d.\n", o.ID,
+			o.Revision, o.ID)
+	}
 	if parsed.Broken() || d.AppendixProblem != "" {
 		b.WriteString("It breaks the shape, so the dashboard shows it as written, with a note box. Fix the file and register it again to show it as a form.\n")
 	}
