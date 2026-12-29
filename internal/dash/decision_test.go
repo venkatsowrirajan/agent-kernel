@@ -555,6 +555,7 @@ func TestRedriveTakesItsEventsRisk(t *testing.T) {
 		{"captain.steer", `{"text":"x"}`, Medium},
 		{"captain.retry", `{}`, Medium},
 		{"captain.approve_replies", `{}`, High},
+		{"captain.post_review", `{}`, High},
 		{"captain.cleanup", `{}`, High},
 		{"captain.set_checks", `{"no_checks":true}`, High},
 		{"captain.set_checks", `{"checks":["true"]}`, High},
