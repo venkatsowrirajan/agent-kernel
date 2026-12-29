@@ -135,6 +135,15 @@
       folds().forEach(function (d) { d.open = open; });
       return;
     }
+    // The no-supervisor banner's link opens the status panel.
+    var op = e.target.closest("a[data-open]");
+    var panel = op && document.getElementById(op.dataset.open);
+    if (panel) {
+      e.preventDefault();
+      panel.open = true;
+      panel.querySelector("summary").focus();
+      return;
+    }
     var sum = e.target.closest("main.deck article.card > details > summary");
     if (sum) { userOpens(sum.parentNode); return; }
     // An in-page link to a card opens it, even when the address already names it.
@@ -158,7 +167,7 @@
   }
   window.addEventListener("resize", headerPad);
 
-  // ---- Lane actions (Decisions, and the Admin outbox) ----
+  // ---- Lane actions (Decisions, its stuck replies to GitHub among them) ----
   var nonces = {}; // card key and kind -> {body, nonce}: what a retry of the same action reuses
   var acts = {};   // card key -> {node, final, id}: the status row and its event
   var drafts = {}, picks = {}; // card key -> typed text, and {decision, n}
@@ -507,7 +516,7 @@
         tick.className = "";
         var dot = document.createElement("span");
         dot.className = "dot off";
-        tick.replaceChildren(dot, "Supervisor · tick age not judged while offline");
+        tick.replaceChildren(dot, "The factory's check-in isn't judged while offline");
       }
     }
     if (wasOffline && !off) refetch(); // brings back the tick and everything else

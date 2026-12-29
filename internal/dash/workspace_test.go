@@ -255,7 +255,7 @@ func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 // With default the only workspace, no page shows a workspace.
 func TestWorkspaceHiddenWithoutNamed(t *testing.T) {
 	r, _ := demoRig(t, true)
-	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/metrics", "/memory", "/admin"} {
+	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/metrics", "/memory"} {
 		body := r.page(path)
 		if strings.Contains(body, `class="ws"`) || strings.Contains(body, `id="f-ws"`) ||
 			strings.Contains(body, "workspace=") || strings.Contains(body, "Workspace") {
@@ -361,20 +361,18 @@ func (f *fixture) closedLanes() {
 	}
 }
 
-// Memory and Admin show the whole kernel and offer no workspace chips, so
-// they ignore ?workspace= and the tab links to them never carry it.
-func TestWorkspaceFilterOffMemoryAndAdmin(t *testing.T) {
+// Memory shows the whole kernel and offers no workspace chips, so it
+// ignores ?workspace= and the tab link to it never carries it.
+func TestWorkspaceFilterOffMemory(t *testing.T) {
 	r := workspaceRig(t)
 	lanes := r.page("/lanes?workspace=mai")
-	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/admin">Admin`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
+	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
 		if !strings.Contains(lanes, want) {
 			t.Errorf("mai's board lacks the tab link %s", want)
 		}
 	}
-	for _, path := range []string{"/memory", "/admin"} {
-		if got, want := r.page(path+"?workspace=mai"), r.page(path); got != want {
-			t.Errorf("%s changes with ?workspace=mai", path)
-		}
+	if got, want := r.page("/memory?workspace=mai"), r.page("/memory"); got != want {
+		t.Error("/memory changes with ?workspace=mai")
 	}
 }
 

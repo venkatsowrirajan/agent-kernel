@@ -9,10 +9,11 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// outboxDriver finds an Outbox effect's card, its action form and buttons.
+// outboxDriver finds a stuck reply's action form on Decisions by its
+// effect, and the form's buttons.
 const outboxDriver = `
-function card(id) { return document.getElementById("effect-" + id); }
-function oform(id) { return card(id).querySelector("form.acts"); }
+function oform(id) { return document.querySelector('form.acts[data-effect="' + id + '"]'); }
+function card(id) { return oform(id).closest("details.item, article"); }
 function obtn(id, kind) { return oform(id).querySelector('button[data-kind="' + kind + '"]'); }
 function omsg(id) { return oform(id).querySelector(".actmsg").textContent.trim(); }
 `
@@ -42,33 +43,37 @@ func outboxRig(t *testing.T) (r *actRig, stuck, done, dead int64) {
 	return r, e.ID, p.ID, dead
 }
 
-// TestOutboxInBrowser runs the Admin outbox in headless Chrome, one subtest
-// per behaviour below.
+// TestOutboxInBrowser runs a stuck reply's Decisions card in headless
+// Chrome, one subtest per behaviour below.
 func TestOutboxInBrowser(t *testing.T) {
 	chrome(t)
-	t.Run("finished fold", outboxFinishedFold)
+	t.Run("the card", outboxCard)
 	t.Run("nothing sends without a click", outboxNoSendUnasked)
 	t.Run("send again", outboxSendAgain)
 	t.Run("mark as sent", outboxMarkSent)
 }
 
-// A finished effect starts hidden under Show finished, which counts it,
-// and a click shows it. The stuck reply shows, its two actions on.
-func outboxFinishedFold(t *testing.T) {
-	r, stuck, done, _ := outboxRig(t)
-	res := r.visit(t, visit{path: "/admin", drive: outboxDriver + fmt.Sprintf(`
+// The stuck reply is one open card, or a row of its lane's, under Needs you: its question as the
+// headline, both answers written out in full and on, and an Open PR link.
+// The finished push has no card.
+func outboxCard(t *testing.T) {
+	r, stuck, _, _ := outboxRig(t)
+	res := r.visit(t, visit{path: "/", drive: outboxDriver + fmt.Sprintf(`
 await until(function () { return !obtn(%[1]d, "redrive").disabled; }, 5000);
-var fold = document.getElementById("outbox-done"), before = card(%[2]d).checkVisibility();
-fold.querySelector("summary").click();
-done({ label: fold.querySelector("summary").textContent, before: before, after: card(%[2]d).checkVisibility(),
-  stuck: card(%[1]d).checkVisibility(), acts: Array.prototype.map.call(oform(%[1]d).querySelectorAll("button"),
-    function (b) { return b.textContent + (b.disabled ? " off" : ""); }), forms: document.querySelectorAll("#outbox form.acts").length });
-`, stuck, done)})
-	if res["label"] != "Show finished · 1" || res["before"] != false || res["after"] != true || res["stuck"] != true {
-		t.Errorf("the finished fold: %v", res)
+var c = card(%[1]d);
+var d = c.matches("details") ? c : c.querySelector("details");
+done({ head: d.querySelector("summary .t, summary b").textContent, open: d.open,
+  group: c.closest("section").querySelector("h2").textContent,
+  acts: Array.prototype.map.call(oform(%[1]d).querySelectorAll("button:not([data-later])"),
+    function (b) { return b.textContent + (b.disabled ? " off" : ""); }),
+  forms: document.querySelectorAll("form.acts[data-effect]").length });
+`, stuck)})
+	if res["head"] != "A reply to GitHub may not have posted. Did it?" || res["open"] != true ||
+		!strings.HasPrefix(fmt.Sprint(res["group"]), "Needs you") {
+		t.Errorf("the card: %v", res)
 	}
-	if fmt.Sprint(res["acts"]) != "[Send again Mark as sent]" || res["forms"] != 1.0 {
-		t.Errorf("the stuck reply offers %v in %v forms, want Send again and Mark as sent in 1", res["acts"], res["forms"])
+	if fmt.Sprint(res["acts"]) != "[It's not there: send it again It's there: mark it as sent]" || res["forms"] != 1.0 {
+		t.Errorf("the stuck reply offers %v in %v forms, want both answers in 1", res["acts"], res["forms"])
 	}
 }
 
@@ -76,7 +81,7 @@ done({ label: fold.querySelector("summary").textContent, before: before, after: 
 // effect whose outcome is unknown waits for your click.
 func outboxNoSendUnasked(t *testing.T) {
 	r, stuck, _, _ := outboxRig(t)
-	r.visit(t, visit{path: "/admin", drive: outboxDriver + fmt.Sprintf(`
+	r.visit(t, visit{path: "/", drive: outboxDriver + fmt.Sprintf(`
 await until(function () { return !obtn(%[1]d, "redrive").disabled; }, 5000);
 card(%[1]d).querySelector("details").open = true;
 await step("bump"); await wait(1500);
@@ -90,7 +95,7 @@ done({});
 // Send again redrives the effect's dead event, once, and nothing else.
 func outboxSendAgain(t *testing.T) {
 	r, stuck, _, dead := outboxRig(t)
-	res := r.visit(t, visit{path: "/admin", drive: outboxDriver + fmt.Sprintf(`
+	res := r.visit(t, visit{path: "/", drive: outboxDriver + fmt.Sprintf(`
 await until(function () { return !obtn(%[1]d, "redrive").disabled; }, 5000);
 obtn(%[1]d, "redrive").click();
 await until(function () { return /Queued as event/.test(omsg(%[1]d)); }, 3000);
@@ -110,7 +115,7 @@ done({ said: omsg(%[1]d), off: obtn(%[1]d, "mark_sent").disabled });
 // event, and no redrive.
 func outboxMarkSent(t *testing.T) {
 	r, stuck, _, dead := outboxRig(t)
-	r.visit(t, visit{path: "/admin", drive: outboxDriver + fmt.Sprintf(`
+	r.visit(t, visit{path: "/", drive: outboxDriver + fmt.Sprintf(`
 await until(function () { return !obtn(%[1]d, "mark_sent").disabled; }, 5000);
 obtn(%[1]d, "mark_sent").click();
 await until(function () { return /Queued as event/.test(omsg(%[1]d)); }, 3000);

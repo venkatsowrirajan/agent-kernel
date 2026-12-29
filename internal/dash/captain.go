@@ -135,7 +135,8 @@ func (s *Snapshot) Captain() CaptainView {
 // Cap is the card's answer form in the Captain tab's shape, or nil when
 // the card keeps the Decisions form: a PR ready to merge, whose action is
 // the Open PR button, notes to review, items whose actions stay in chat,
-// and a dead event, whose redrive has its own confirm step.
+// and a dead event, whose redrive has its own confirm step, unless it is a
+// stuck reply to GitHub, which asks you whether it posted.
 func (c Card) Cap() *CapCard {
 	cc, ok := needsCard(c)
 	if !ok {
@@ -150,7 +151,7 @@ func (c Card) Cap() *CapCard {
 func needsCard(c Card) (CapCard, bool) {
 	cc := CapCard{Card: c, Later: true}
 	f := c.Form()
-	if f == nil || c.Kind == supervisor.AttnDead || c.Kind == supervisor.AttnMergeReady {
+	if f == nil || c.Kind == supervisor.AttnDead && c.Effect == 0 || c.Kind == supervisor.AttnMergeReady {
 		return cc, false
 	}
 	for _, p := range f.Picks {

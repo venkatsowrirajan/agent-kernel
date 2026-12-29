@@ -1359,18 +1359,18 @@ func TestTickStates(t *testing.T) {
 		text   string
 		dot    string
 	}{
-		{nil, true, "unknown", "Supervisor · last tick unknown", "off"},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Supervisor · last tick ", "off"},
-		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "Supervisor · last tick ", "warn"},
+		{nil, true, "unknown", "Last check-in unknown", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 2, Limit: 60}, true, "", "Last check-in ", "off"},
+		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 31, Limit: 60}, true, "late", "Last check-in ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
-			"Supervisor stuck · last tick ", "warn"},
-		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Supervisor · started ", "off"},
+			"Last check-in ", "warn"},
+		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 8, Limit: 60}, true, "", "Started ", "off"},
 		// A first tick that overruns reads stuck, not just started.
 		{&supervisor.Heartbeat{LastTick: 1, AgeSeconds: 61, Limit: 60, Stuck: true}, true, "stuck",
-			"Supervisor stuck · started ", "warn"},
+			"Started ", "warn"},
 		{&supervisor.Heartbeat{LastTick: 1, Ticked: true, AgeSeconds: 600, Limit: 60, Stuck: true}, false, "none",
-			"No supervisor · last tick ", "warn"},
-		{nil, false, "none", "No supervisor", "warn"},
+			"Last check-in ", "warn"},
+		{nil, false, "none", "No check-in recorded", "warn"},
 	} {
 		v := View{Leader: c.leader, Snap: &Snapshot{Heartbeat: c.hb}}
 		if got := v.Tick(); got.State != c.state || got.Text != c.text {
@@ -1391,5 +1391,58 @@ func TestTickStates(t *testing.T) {
 func TestStreamPingsEveryTwoSeconds(t *testing.T) {
 	if StreamPing != 2*time.Second {
 		t.Fatalf("StreamPing = %v, want 2s", StreamPing)
+	}
+}
+
+// A dead thread reply whose effect is still at intent may or may not have
+// reached GitHub. Its card asks you under Needs you, with the kernel's
+// redrive and mark_sent written out in full. Once the effect finishes it
+// is a plain dead event again.
+func TestStuckSendCard(t *testing.T) {
+	f := newFixture(t)
+	db := f.s.DB
+	f.lane(db, "l3", string(lane.Following), func(l *store.Lane) { l.PRURL = "https://github.com/o/r/pull/452" })
+	f.dead("l3", 0, "kernel.thread_reply")
+	e, err := store.EnsureEffect(db, now-100, "l3", "thread_reply", "dead:l3:kernel.thread_reply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := f.collected()
+	var c Card
+	for _, g := range snap.Groups() {
+		for _, st := range g.Stacks {
+			for _, card := range st.Cards {
+				if card.Kind == supervisor.AttnDead {
+					c = card
+				}
+			}
+		}
+	}
+	if c.Effect != e.ID || c.Group != GroupBlocking || c.Tone() != "red" || c.Chip() != "Reply to GitHub" {
+		t.Fatalf("card = effect %d group %s tone %s chip %s, want effect %d under Needs you", c.Effect, c.Group,
+			c.Tone(), c.Chip(), e.ID)
+	}
+	if c.Title() != "A reply to GitHub may not have posted. Did it?" || c.Status() != "PR #452 ·" {
+		t.Errorf("face = %q, %q", c.Title(), c.Status())
+	}
+	if !strings.Contains(c.Question.Kernel, "a review reply on PR #452 and lost track") || c.Question.Quote != "boom" {
+		t.Errorf("question = %+v", c.Question)
+	}
+	cc := c.Cap()
+	if cc == nil || cc.Primary != ActRedrive || cc.Label != "It's not there: send it again" || len(cc.Buttons) != 1 ||
+		cc.Buttons[0] != (Button{Kind: ActMarkSent, Label: "It's there: mark it as sent"}) {
+		t.Fatalf("form = %+v", cc)
+	}
+	if a := c.Options[1].Action; a.Event != c.Ev.ID || a.Effect != e.ID {
+		t.Errorf("mark_sent sends event %d effect %d, want %d and %d", a.Event, a.Effect, c.Ev.ID, e.ID)
+	}
+
+	if err := store.FinishEffect(db, now-10, e.ID, "done", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.collected().Decisions {
+		if d.Kind == supervisor.AttnDead && (d.Effect != 0 || d.Group == GroupBlocking || len(d.Options) != 1) {
+			t.Errorf("a finished reply's dead event still asks: %+v", d)
+		}
 	}
 }

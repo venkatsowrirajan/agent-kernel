@@ -434,7 +434,7 @@ textarea {
 .rows li { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 2px 12px; padding: 10px 16px; }
 .rows .small { grid-column: 2; }
 
-/* Memory and Admin. */
+/* Memory. */
 .budget { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .meter { width: 96px; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
 .meter i { display: block; width: 61%; height: 100%; background: var(--accent-fill); }

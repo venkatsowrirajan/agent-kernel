@@ -7,9 +7,9 @@
   <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
   <details class="live"><summary><span class="dot pulse"></span><span class="sr">Status. Open for details</span></summary>
     <ul class="panel">
-      <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li><li class="plain">Workers run unsandboxed, as your OS user</li>
+      <li><span class="dot"></span><b>The factory is running.</b> Last check-in 2s ago, up for 3h.</li><li><span class="dot"></span>Live · page updated 3s ago</li><li class="plain">6 workers running, 2 of them busy right now</li><li class="plain">Workers run unsandboxed, as your OS user</li><li class="plain">If it stops checking in, restart it from a terminal with <code>ak supervise -restart</code>.</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a></nav>
   <span class="sr" role="status"></span>
 </header>
 
@@ -18,15 +18,15 @@
 
 <section aria-labelledby="s-live">
 <h2 id="s-live"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg>Live, with the status panel open</h2>
-<p class="blurb">Tap the dot to see the stream, the supervisor's tick and how many lanes move. The dot takes the worst of the first two, and pulses gently while all is well.</p>
+<p class="blurb">Tap the dot to see the supervisor's check-in and uptime, the stream, how many workers run and how to restart the supervisor. The dot takes the worst of the first two, and pulses gently while all is well.</p>
 <div class="frame tall">
 <header class="top">
   <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
   <details class="live" open><summary><span class="dot pulse"></span><span class="sr">Status. Open for details</span></summary>
     <ul class="panel">
-      <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li><li class="plain">Workers run unsandboxed, as your OS user</li>
+      <li><span class="dot"></span><b>The factory is running.</b> Last check-in 2s ago, up for 3h.</li><li><span class="dot"></span>Live · page updated 3s ago</li><li class="plain">6 workers running, 2 of them busy right now</li><li class="plain">Workers run unsandboxed, as your OS user</li><li class="plain">If it stops checking in, restart it from a terminal with <code>ak supervise -restart</code>.</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a></nav>
   <span class="sr" role="status"></span>
 </header>
 </div>
@@ -42,7 +42,7 @@
     <ul class="panel">
       <li><span class="dot off"></span><b>Offline</b> · updated 2m ago</li><li><span class="dot off"></span>Supervisor · tick age not judged while offline</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a></nav>
   <span class="sr" role="status"></span>
 </header>
 <div class="banner off"><div class="wrap"><b>Offline.</b> The page lost the dashboard 2 minutes ago, and every button is off until it reconnects. If <code>ak dash</code> restarted, open its new URL.</div></div>
@@ -68,7 +68,7 @@
     <ul class="panel">
       <li class="warn"><span class="dot warn"></span>Reconnecting… · updated 9s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a></nav>
   <span class="sr" role="status"></span>
 </header>
 </div>
@@ -84,10 +84,10 @@
     <ul class="panel">
       <li><span class="dot"></span>Live · updated 1s ago</li><li class="warn"><span class="dot warn"></span>No supervisor · last tick 9m ago</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html">Decisions <span class="count">2<span class="sr"> blocking a lane</span></span><span class="count calm">5<span class="sr"> more waiting</span></span></a><a href="lanes.html" aria-current="page">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a></nav>
   <span class="sr" role="status"></span>
 </header>
-<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> You see the state it left 9 minutes ago. Lane actions queue until one starts. <a href="admin.html#supervisor">Supervisor</a></div></div>
+<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> You see the state it left 9 minutes ago. Lane actions queue until one starts. <a href="#s-live">How to restart it</a></div></div>
 <div class="list frame-list"><article class="card blue prog p2">
   <details open><summary><span class="tile blue"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></span>
     <span class="t">Show cost from Claude transcripts</span>
@@ -120,9 +120,9 @@
   <span class="brand"><span class="logo" aria-hidden="true">ak</span>agent-kernel</span>
   <details class="live"><summary><span class="dot pulse"></span><span class="sr">Status. Open for details</span></summary>
     <ul class="panel">
-      <li><span class="dot"></span>Live · updated 3s ago</li><li><span class="dot"></span>Supervisor · last tick 2s ago</li><li class="plain">3 lanes moving</li><li class="plain">Workers run unsandboxed, as your OS user</li>
+      <li><span class="dot"></span><b>The factory is running.</b> Last check-in 2s ago, up for 3h.</li><li><span class="dot"></span>Live · page updated 3s ago</li><li class="plain">6 workers running, 2 of them busy right now</li><li class="plain">Workers run unsandboxed, as your OS user</li><li class="plain">If it stops checking in, restart it from a terminal with <code>ak supervise -restart</code>.</li>
     </ul></details>
-  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions</a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a><a href="admin.html">Admin</a></nav>
+  <nav class="tabs" aria-label="Tabs"><a href="decisions.html" aria-current="page">Decisions</a><a href="lanes.html">Lanes</a><a href="metrics.html">Metrics</a><a href="memory.html">Memory</a></nav>
   <span class="sr" role="status"></span>
 </header>
 <div class="empty-page"><span class="tile green"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span><p><b>All clear!</b> Nothing needs you right now.</p><p class="small">Worker questions, PRs ready for you and notes to review land here as they come. Time for a coffee.</p></div>
@@ -196,17 +196,6 @@
 <div class="state warn"><p>Drafts kept from notes archived or replaced while you revised them. Copy what you need, then dismiss them.</p><blockquote class="q" data-who="your draft of note #62">In a Copilot CLI worker, TMPDIR is long, so tmux tests fail. Use a short private dir.</blockquote><div class="row-actions"><button type="button" class="btn">Dismiss</button></div></div>
 </div></div>
 <div class="frame"><div class="empty-page"><span class="tile purple"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></span><p><b>No notes yet.</b></p><p class="small">Workers propose them, and you add yours with <code>ak memory add</code> or in chat.</p></div></div>
-</section>
-
-<section aria-labelledby="s-adm">
-<h2 id="s-adm"><svg class="i" aria-hidden="true"><use href="#i-cpu"/></svg>Admin when there's nothing to show</h2>
-<div class="frame"><div class="frame-list">
-<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No live runs.</p>
-<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No failed lanes.</p>
-<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No dead events.</p>
-<p class="empty"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No effects recorded.</p>
-<p class="sum-note">Showing 50 of 212 effects, unfinished ones first.</p>
-</div></div>
 </section>
 
 <section aria-labelledby="s-cap">
