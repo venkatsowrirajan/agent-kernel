@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // GraphVersion is the version of the pack's skill graph the kernel reads.
@@ -25,6 +26,11 @@ const GuardUser = "user"
 
 // OnLimitAskUser is what a loop does at its cap: ask the user.
 const OnLimitAskUser = "ask_user"
+
+// OnLimitValues lists the on_limit values the kernel takes. The kernel owns
+// what each does, so a pack can only pick from them: a pin with any other
+// value is refused.
+var OnLimitValues = []string{OnLimitAskUser}
 
 // OutcomeDone is a move's outcome when it names none.
 const OutcomeDone = "done"
@@ -128,8 +134,8 @@ func checkMove(m *Move) error {
 }
 
 func checkOnLimit(s string) error {
-	if s != "" && s != OnLimitAskUser {
-		return fmt.Errorf("on_limit %q isn't %s", s, OnLimitAskUser)
+	if s != "" && !slices.Contains(OnLimitValues, s) {
+		return fmt.Errorf("on_limit %q isn't one of: %s", s, strings.Join(OnLimitValues, ", "))
 	}
 	return nil
 }
@@ -166,4 +172,28 @@ func (g Graph) Cap() (limit int, onLimit string, ok bool) {
 		return g.limit, OnLimitAskUser, true
 	}
 	return g.limit, g.onLimit, true
+}
+
+// LoopCap is the cap on the loop move skill takes when it ends with outcome
+// on a lane in state st, and what the loop does at it: the move's own limit
+// and on_limit when it sets them, else the graph's. With no loop move there,
+// it's the graph's cap. ok is false when neither sets a limit.
+func (g Graph) LoopCap(skill, outcome string, st LaneState) (limit int, onLimit string, ok bool) {
+	limit, onLimit, ok = g.Cap()
+	for _, m := range g.Next(skill, outcome, st) {
+		if !m.Loop {
+			continue
+		}
+		if m.Limit > 0 {
+			limit, ok = m.Limit, true
+		}
+		if m.OnLimit != "" {
+			onLimit = m.OnLimit
+		}
+		break
+	}
+	if ok && onLimit == "" {
+		onLimit = OnLimitAskUser
+	}
+	return limit, onLimit, ok
 }

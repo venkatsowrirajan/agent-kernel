@@ -161,7 +161,8 @@ func TestOldSupervisorRefusesRotationResets(t *testing.T) {
 }
 
 // The review round cap is the lane's, else the repo's, else
-// AK_REVIEW_ROUNDS, else the cap in the graph of the lane's pinned pack,
+// AK_REVIEW_ROUNDS, else the limit of the review changes move for the
+// lane's state in the graph of its pinned pack, else the graph's limit,
 // else 4. Only the first three turn a rotation on.
 func TestReviewRoundLimitPrecedence(t *testing.T) {
 	t.Parallel()
@@ -177,6 +178,8 @@ func TestReviewRoundLimitPrecedence(t *testing.T) {
 	six := pin(strings.Replace(skillstest.Registry, `"limit": 4`, `"limit": 6`, 1))
 	v2 := pin(strings.NewReplacer(`"version": 1`, `"version": 2`, `"limit": 4`, `"limit": 6`).Replace(skillstest.Registry))
 	noCap := pin(strings.Replace(skillstest.Registry, `"limit": 4, `, ``, 1))
+	moveCap := pin(strings.Replace(skillstest.Registry, `"when": "undelivered", "default": true, "loop": true}`,
+		`"when": "undelivered", "default": true, "loop": true, "limit": 2}`, 1))
 	for _, c := range []struct {
 		name         string
 		lane, repo   int
@@ -191,6 +194,10 @@ func TestReviewRoundLimitPrecedence(t *testing.T) {
 		{"no pack", 0, 0, "", "", 4, false},
 		{"pack with no cap", 0, 0, "", noCap, 4, false},
 		{"unknown graph version", 0, 0, "", v2, 4, false},
+		{"move limit", 0, 0, "", moveCap, 2, false},
+		{"env over move limit", 0, 0, "5", moveCap, 5, true},
+		{"repo over move limit", 0, 3, "", moveCap, 3, true},
+		{"lane over move limit", 1, 3, "5", moveCap, 1, true},
 	} {
 		d := e.sv.defaults
 		d.Env = map[string]string{"AK_REVIEW_ROUNDS": c.env}

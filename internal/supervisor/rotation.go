@@ -270,8 +270,8 @@ func (d launchDefaults) reviewSources(l *store.Lane, rc devlane.RepoConfig, work
 
 // reviewRoundLimit is l's review round cap, with the rounds the captain
 // added: the lane's own, else the repo's review_rounds, else
-// AK_REVIEW_ROUNDS, else the cap in the graph of the lane's pinned pack,
-// else 4. explicit is true when one of the first three set it.
+// AK_REVIEW_ROUNDS, else the cap in the graph of the lane's pinned pack
+// for the lane's state (ReviewLoopCap), else 4. explicit is true when one of the first three set it.
 func (d launchDefaults) reviewRoundLimit(l *store.Lane, rc devlane.RepoConfig) (int, bool, error) {
 	rounds := l.ReviewCycle.Rounds
 	if rounds == 0 {

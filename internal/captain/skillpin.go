@@ -180,10 +180,7 @@ func NextMoves(q store.Q, home string, l *store.Lane) (string, error) {
 	if err != nil || !ok {
 		return "", nil
 	}
-	st := skills.Undelivered
-	if l.PRURL != "" {
-		st = skills.Delivered
-	}
+	st := supervisor.ReviewState(l)
 	var parts []string
 	limit := 0
 	for _, m := range g.Next("review", h[len(h)-1].Verdict, st) {

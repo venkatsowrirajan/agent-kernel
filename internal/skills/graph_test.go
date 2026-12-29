@@ -113,7 +113,8 @@ func TestGraphMalformed(t *testing.T) {
 		"version a string":    {`"version": 1`, `"version": "1"`, "graph"},
 		"negative limit":      {`"limit": 4`, `"limit": -1`, "limit must not be negative"},
 		"limit an object":     {`"limit": 4`, `"limit": {"review": 4}`, "graph"},
-		"unknown on_limit":    {`"on_limit": "ask_user"}`, `"on_limit": "stop"}`, `on_limit "stop"`},
+		"unknown on_limit":    {`"on_limit": "ask_user"}`, `"on_limit": "stop"}`, `on_limit "stop" isn't one of: ask_user`},
+		"move on_limit ship":  {`"loop": true}`, `"loop": true, "on_limit": "ship"}`, `on_limit "ship" isn't one of: ask_user`},
 		"next not a list":     {`"next": [{"to": "end", "default": true}]},`, `"next": {"to": "end"}},`, "skill implement next"},
 		"move with no to":     {`{"to": "end", "on": "approve"}`, `{"on": "approve"}`, "skill review next[0]: a move needs to"},
 		"unknown when":        {`"when": "delivered"`, `"when": "merged"`, `when "merged"`},
@@ -134,5 +135,42 @@ func TestGraphMalformed(t *testing.T) {
 				t.Fatalf("pinning accepted it: %v", err)
 			}
 		})
+	}
+}
+
+// LoopCap is the cap of the loop move a skill takes on an outcome in a lane
+// state: the move's own limit, else the graph's.
+func TestGraphLoopCap(t *testing.T) {
+	registry := strings.Replace(skillstest.Registry, `"when": "undelivered", "default": true, "loop": true}`,
+		`"when": "undelivered", "default": true, "loop": true, "limit": 2}`, 1)
+	g, ok, err := ReadGraph(graphPack(t, registry))
+	if err != nil || !ok {
+		t.Fatalf("ReadGraph = %v, %v", ok, err)
+	}
+	for _, c := range []struct {
+		skill, outcome string
+		st             LaneState
+		want           int
+		wantOK         bool
+	}{
+		{"review", "changes", Undelivered, 2, true},
+		{"review", "changes", Delivered, 4, true},
+		{"review", "approve", Delivered, 4, true},
+		{"plan", "done", "", 4, true},
+	} {
+		limit, onLimit, ok := g.LoopCap(c.skill, c.outcome, c.st)
+		if limit != c.want || ok != c.wantOK || onLimit != OnLimitAskUser {
+			t.Errorf("LoopCap(%s, %s, %q) = %d, %q, %v, want %d, ask_user, %v", c.skill, c.outcome, c.st, limit, onLimit, ok, c.want, c.wantOK)
+		}
+	}
+	noGraphCap, ok, err := ReadGraph(graphPack(t, strings.Replace(registry, `, "limit": 4, "on_limit": "ask_user"`, "", 1)))
+	if err != nil || !ok {
+		t.Fatalf("ReadGraph = %v, %v", ok, err)
+	}
+	if limit, _, ok := noGraphCap.LoopCap("review", "changes", Undelivered); limit != 2 || !ok {
+		t.Errorf("move cap with no graph cap = %d, %v, want 2, true", limit, ok)
+	}
+	if limit, _, ok := noGraphCap.LoopCap("review", "changes", Delivered); ok {
+		t.Errorf("a move with no limit in a graph with none has cap %d", limit)
 	}
 }

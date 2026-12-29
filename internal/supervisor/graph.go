@@ -52,21 +52,37 @@ func ReviewRoundCap(q store.Q, home string, l *store.Lane) (int, error) {
 		if !ok {
 			return 0
 		}
-		limit, _, _ := g.Cap()
-		return limit
+		return ReviewLoopCap(g, ReviewState(l))
 	}
 	n, _, err := d.reviewRoundLimit(l, rc)
 	return n, err
 }
 
-// packCap is the loop cap in the graph of the pack l recorded at its first
-// launch, or 0.
+// packCap is the review round cap in the graph of the pack l recorded at
+// its first launch, for l's state, or 0.
 func (sv *Supervisor) packCap(l *store.Lane) int {
 	g, ok := sv.packGraph(l.Skills)
 	if !ok {
 		return 0
 	}
-	limit, _, _ := g.Cap()
+	return ReviewLoopCap(g, ReviewState(l))
+}
+
+// ReviewState is the lane state l's review rounds count against: delivered
+// once l has a PR, else undelivered.
+func ReviewState(l *store.Lane) skills.LaneState {
+	if l.PRURL != "" {
+		return skills.Delivered
+	}
+	return skills.Undelivered
+}
+
+// ReviewLoopCap is g's cap on review rounds in lane state st: the limit of
+// review's changes move for st, else graph.limit, else 0. Findings rounds on
+// a PR count against the delivered move's cap. follow_rounds still caps CI,
+// conflict and human-comment rounds.
+func ReviewLoopCap(g skills.Graph, st skills.LaneState) int {
+	limit, _, _ := g.LoopCap("review", worker.VerdictChanges, st)
 	return limit
 }
 

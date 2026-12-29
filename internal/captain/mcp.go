@@ -38,7 +38,7 @@ Memory: the kernel keeps notes between tasks; every worker's brief carries the u
 
 type RepoTask struct {
 	ReviewModels []store.ReviewModel `json:"review_models,omitempty" jsonschema:"ordered adversarial reviewer rotation; each entry has model and optional harness and effort. Lane overrides repo and AK_REVIEW_MODELS"`
-	ReviewRounds int                 `json:"review_rounds,omitempty" jsonschema:"total review round cap per delivery, including bounces; default 4 with rotation. At the cap ask the captain, never automatically ship or fail"`
+	ReviewRounds int                 `json:"review_rounds,omitempty" jsonschema:"total review round cap per delivery, including bounces. Unset, it comes from the repo, AK_REVIEW_ROUNDS, then the pinned skills pack, else 4. At the cap ask the captain, never automatically ship or fail"`
 	Repo         string              `json:"repo" jsonschema:"a registered repo's name (list_repos), or the path of a local git checkout with an origin remote; prefer an absolute path (a relative one resolves against the assistant's working directory)"`
 	Task         string              `json:"task" jsonschema:"the full task for the worker, as you would brief a colleague: goal, constraints, how to verify"`
 	Title        string              `json:"title,omitempty" jsonschema:"lane title; default is the task's first line. The worker writes the PR title"`
