@@ -1,4 +1,5 @@
-// The Memory tab's script: the filter chips and the note actions.
+// The Memory tab's script: the folds, the repo picker and the note
+// actions.
 //
 // Each action posts the note's id and the hash of its text, status and
 // tier, and the server refuses it when the note changed since. Confirm,
@@ -19,11 +20,22 @@
 // Each note is a card whose <details> opens on a click, with scripts off
 // too. A refetch keeps every card the user opened open, and a card with a
 // draft open. Confirm on a card's face opens the card and focuses its
-// Confirm button, so the risk shows before the click that acts. The
-// archived notes fold, and the Archived chip opens them.
+// Confirm button, so the risk shows before the click that acts.
+//
+// Only the notes fresh from workers show open. Your notes, each
+// workspace's, the repos' and the archived ones fold, and a refetch keeps
+// a fold you opened open. The repos' fold lists one repo's notes at a
+// time, picked from a menu. The pick is remembered in this browser, and
+// the page starts on the repo with the most notes fresh from workers.
+// With scripts off every repo's notes show, one after another.
+//
+// A forget puts a toast with Undo at the foot of the page for 8 seconds.
+// Undo restores the note behind the hash the forget's reply carries, so it
+// works after a refetch too, and the toast then says the note's new id.
 (function () {
   "use strict";
-  var filter = "all", said = {}, drafts = {}, busy = {}, focused = null, rescued = [], opened = {};
+  var said = {}, drafts = {}, busy = {}, focused = null, rescued = [], opened = {}, repo = null;
+  var repoKey = "ak_dash_memrepo", toastMs = 8000;
 
   function secret() {
     try { return localStorage.getItem("ak_dash_secret"); } catch (e) { return null; }
@@ -33,22 +45,30 @@
     return document.querySelector('#main article[data-note="' + id + '"]');
   }
 
+  // pickRepo shows the chosen repo's notes only: the one picked in this
+  // browser if it still has notes, else the page's default.
+  function pickRepo(main) {
+    var sel = main.querySelector("#memrepo");
+    if (!sel) return;
+    if (repo === null) {
+      try { repo = localStorage.getItem(repoKey); } catch (e) { repo = null; }
+    }
+    var has = Array.prototype.some.call(sel.options, function (o) { return o.value === repo; });
+    if (has) sel.value = repo;
+    sel.closest(".pick").hidden = false;
+    main.querySelectorAll("section[data-repo]").forEach(function (s) { s.hidden = s.dataset.repo !== sel.value; });
+  }
+
   function apply() {
     var main = document.getElementById("main");
     if (!main || !main.classList.contains("mem")) return;
     var on = main.dataset.act === "on" && !!secret();
     main.querySelectorAll(".nojs").forEach(function (e) { e.hidden = true; });
-    var chips = main.querySelector(".filters-row");
-    if (chips) chips.hidden = false;
-    main.querySelectorAll("button.chip").forEach(function (b) {
-      b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
-    });
-    main.querySelectorAll("section[data-filter], details[data-filter]").forEach(function (s) {
-      s.hidden = filter !== "all" && s.dataset.filter !== filter;
-    });
     main.querySelectorAll("details[data-filter]").forEach(function (d) {
-      if ("archived" in opened) d.open = opened.archived;
+      var k = "f:" + d.dataset.filter;
+      if (k in opened) d.open = opened[k];
     });
+    pickRepo(main);
     main.querySelectorAll("article[data-note] > details").forEach(function (d) {
       var id = d.parentNode.dataset.note;
       if (drafts[id]) d.open = true;
@@ -128,6 +148,45 @@
     f.hidden = !text;
   }
 
+  // toast says a forget went through, with Undo for 8 seconds. The toasts
+  // live outside <main>, so a refetch leaves them be.
+  function toast(id, hash) {
+    var box = document.getElementById("memtoasts");
+    if (!box) return;
+    var el = document.createElement("div"), p = document.createElement("p"), b = document.createElement("button");
+    el.className = "toast";
+    el.dataset.note = id;
+    p.textContent = "Forgot note #" + id + ".";
+    b.type = "button";
+    b.className = "btn";
+    b.textContent = "Undo";
+    el.appendChild(p);
+    el.appendChild(b);
+    box.appendChild(el);
+    var gone = function () { el.remove(); }, timer = setTimeout(gone, toastMs);
+    b.addEventListener("click", function () {
+      clearTimeout(timer);
+      b.disabled = true;
+      p.textContent = "Restoring note #" + id + ".";
+      var body = new URLSearchParams();
+      body.set("verb", "restore");
+      body.set("note", id);
+      body.set("hash", hash);
+      fetch("/memory/act", { method: "POST", credentials: "same-origin",
+        headers: { "X-Ak-Dash": secret() || "" }, body: body }).then(function (resp) {
+        return resp.text().then(function (t) {
+          var plain = (resp.headers.get("Content-Type") || "").indexOf("text/plain") === 0;
+          p.textContent = resp.ok || plain && t.trim() ? t.trim() : "ak dash refused the undo (status " + resp.status + ").";
+        });
+      }).catch(function () {
+        p.textContent = "ak dash couldn't be reached, so note #" + id + " stays archived.";
+      }).then(function () {
+        b.remove();
+        timer = setTimeout(gone, toastMs);
+      });
+    });
+  }
+
   function send(r, verb) {
     var id = r.dataset.note, body = new URLSearchParams(), d = verb === "revise" && drafts[id];
     body.set("verb", verb);
@@ -144,6 +203,13 @@
         if (resp.ok) {
           if (d) delete drafts[id]; // a confirm or forget keeps an open draft
           say(now, "");
+          var lines = t.trim().split("\n"), undo = resp.headers.get("X-Ak-Undo");
+          if (verb === "forget" && undo) {
+            toast(id, undo);
+            lines.pop(); // the forget's own line: the toast says it
+            flash(lines.join("\n"));
+            return;
+          }
           flash(t.trim() || "Done.");
           return;
         }
@@ -174,12 +240,6 @@
       return;
     }
     if (!b || b.disabled || !main || !main.contains(b)) return;
-    if (b.classList.contains("chip")) {
-      filter = b.dataset.filter;
-      if (filter === "archived") opened.archived = true;
-      apply();
-      return;
-    }
     var r = b.closest("article[data-note]"), verb = b.dataset.verb;
     if (r && b.hasAttribute("data-open")) {
       var d = r.querySelector("details"), c = r.querySelector('button[data-verb="confirm"]');
@@ -237,9 +297,15 @@
   document.addEventListener("toggle", function (ev) {
     var d = ev.target;
     if (d.tagName !== "DETAILS" || !d.closest("#main")) return;
-    if (d.dataset.filter === "archived") opened.archived = d.open;
+    if (d.dataset.filter) opened["f:" + d.dataset.filter] = d.open;
     else if (d.parentNode.dataset && d.parentNode.dataset.note) opened[d.parentNode.dataset.note] = d.open;
   }, true);
+  document.addEventListener("change", function (ev) {
+    if (ev.target.id !== "memrepo") return;
+    repo = ev.target.value;
+    try { localStorage.setItem(repoKey, repo); } catch (e) {}
+    apply();
+  });
   document.addEventListener("ak:swapped", apply);
   apply();
 })();

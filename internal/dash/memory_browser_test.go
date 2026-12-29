@@ -24,9 +24,21 @@ func inBrowser(t *testing.T, m *memRig, drive string, steps map[string]func()) m
 	ran := make(chan struct{})
 	go func() { srv.Run(ctx); close(ran) }()
 	defer func() { cancel(); <-ran }()
-	res, _ := browse(t, srv, ln, visit{path: "/memory", drive: drive, steps: steps})
+	res, _ := browse(t, srv, ln, visit{path: "/memory", drive: memDriverLib + drive, steps: steps})
 	return res
 }
+
+// memDriverLib is what a Memory driver adds to driverLib. unfold opens
+// every folded group, as a user would to reach a note in one. groups lists
+// the groups you can see, and which of them are open.
+const memDriverLib = `
+function unfold() { document.querySelectorAll("#main details.folded").forEach(function (d) { d.open = true; }); }
+function groups() {
+  return Array.from(document.querySelectorAll("#main [data-filter]")).filter(function (s) {
+    return s.checkVisibility();
+  }).map(function (s) { return s.dataset.filter + (s.open ? " open" : ""); }).join(", ");
+}
+`
 
 // A background refresh brings back an open Revise box. It gets focus back
 // only if it had focus, with its caret where it was. A box the user left
@@ -41,6 +53,7 @@ func TestMemoryScriptKeepsFocusOnlyIfHeld(t *testing.T) {
 		m.add(memory.Note{Scope: memory.User, Text: "a note added in the background, number " + strconv.Itoa(n)})
 	}
 	v := inBrowser(t, m, `
+unfold();
 var r = row(`+itoa(a.ID)+`);
 r.querySelector('button[data-verb="revise"]').click();
 var ta = r.querySelector("textarea");
@@ -98,6 +111,7 @@ async function save() {
   }, 10000);
   return said;
 }
+unfold();
 btn("revise").click();
 type(" ");
 var empty = await save();
@@ -189,7 +203,9 @@ function draft(id, text) {
   ta.value = text;
   ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
+unfold();
 var box = document.getElementById("memrescued"), flash = document.getElementById("memflash");
+var toasts = document.getElementById("memtoasts");
 function kept() { return Array.from(box.querySelectorAll("li")).map(function (li) { return li.textContent; }); }
 draft(`+itoa(a.ID)+`, "draft for a");
 draft(`+itoa(b.ID)+`, "draft for b");
@@ -198,7 +214,7 @@ var sw = swapped(); await step("forget"); await sw; await wait(100);
 var both = kept();
 row(`+itoa(c.ID)+`).querySelector('button[data-verb="forget"]').click();
 await until(function () { return kept().length === 3; }, 10000);
-var after = { kept: kept(), flash: flash.textContent, shown: !box.hidden };
+var after = { kept: kept(), flash: flash.textContent, toast: toasts.textContent, shown: !box.hidden };
 document.getElementById("memdismiss").click();
 done({ both: both, after: after, dismissed: { kept: kept(), shown: !box.hidden, visible: box.offsetParent !== null } });
 `, map[string]func(){"forget": forget})
@@ -211,8 +227,8 @@ done({ both: both, after: after, dismissed: { kept: kept(), shown: !box.hidden, 
 	if got := fmt.Sprint(after["kept"]); got != fmt.Sprint(want) || after["shown"] != true {
 		t.Errorf("rescued after forgetting note %d from the page: %v, want %v", c.ID, after, want)
 	}
-	if f, _ := after["flash"].(string); !strings.HasPrefix(f, "Archived note "+itoa(c.ID)+". Restore brings it back") {
-		t.Errorf("the forget's reply was replaced: %q", f)
+	if f, _ := after["toast"].(string); f != "Forgot note #"+itoa(c.ID)+".Undo" || after["flash"] != "" {
+		t.Errorf("the forget's toast %q and flash %q", f, after["flash"])
 	}
 	if d := v["dismissed"].(map[string]any); fmt.Sprint(d["kept"]) != "[]" || d["shown"] != false || d["visible"] != false {
 		t.Errorf("after Dismiss: %v", d)
@@ -221,10 +237,11 @@ done({ both: both, after: after, dismissed: { kept: kept(), shown: !box.hidden, 
 
 // demoNotes adds a note of each kind the Memory tab draws, beside the
 // demo's worker note: your pinned note, a repo's fresh, stale and
-// perishable notes, a worker's confirmed note, and two archived ones.
+// perishable notes, a worker's confirmed note, a second repo's note, and
+// two archived ones.
 func (f *fixture) demoNotes() {
 	f.t.Helper()
-	const repo = "/src/agent-kernel"
+	const repo = "github.com/venkatsowrirajan/agent-kernel"
 	add := func(at int64, n memory.Note) int64 {
 		res, err := memory.Add(f.s.DB, at, n)
 		if err != nil {
@@ -244,6 +261,8 @@ func (f *fixture) demoNotes() {
 	if _, err := memory.Confirm(f.s.DB, now-3*86400, []int64{w}, ""); err != nil {
 		f.t.Fatal(err)
 	}
+	add(now-5*86400, memory.Note{Scope: memory.Repo, Repo: "github.com/venkatsowrirajan/software-factory-skills",
+		Text: "Bump the factory-captain version in every skills PR."})
 	gone := []int64{
 		add(now-9*86400, memory.Note{Scope: memory.Repo, Repo: repo, Source: memory.FromWorker, LaneID: "l2bfefd",
 			Text: "The flaky upload test passes when GOMAXPROCS=1, so run it that way in CI."}),
@@ -254,47 +273,123 @@ func (f *fixture) demoNotes() {
 	}
 }
 
-// Each filter chip shows only its own group, and the Archived chip opens
-// the archived fold. All shows every group with the archived ones folded.
-func TestMemoryScriptFilters(t *testing.T) {
-	srv, ln := demoServer(t)
-	res, console := browse(t, srv, ln, visit{path: "/memory", drive: `
-function shown() {
-  return Array.from(document.querySelectorAll("#main [data-filter]:not(button)")).filter(function (s) {
-    return s.checkVisibility();
-  }).map(function (s) { return s.dataset.filter; }).join(" ");
+// Only the notes fresh from workers show open. Every other group folds,
+// and a fold the user opened stays open across a refetch.
+func TestMemoryScriptFolds(t *testing.T) {
+	m := newMemRig(t)
+	m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Source: memory.FromWorker, LaneID: "lw1", Text: "a worker's fact"})
+	m.add(memory.Note{Scope: memory.User, Text: "my note"})
+	m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a repo fact"})
+	gone := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "an old fact"})
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{gone.ID}, "", memory.ByUser); err != nil {
+		t.Fatal(err)
+	}
+	m.memPage()
+	write := func() { m.add(memory.Note{Scope: memory.User, Text: "a note added in the background"}) }
+	v := inBrowser(t, m, `
+var first = groups();
+document.querySelector('#main details[data-filter="you"] > summary').click();
+await wait(50);
+var sw = swapped(); await step("write"); await sw; await wait(100);
+done({ first: first, after: groups() });
+`, map[string]func(){"write": write})
+	if v["first"] != "unreviewed, you, repos, archived" {
+		t.Errorf("groups shown at load: %v", v["first"])
+	}
+	if v["after"] != "unreviewed, you open, repos, archived" {
+		t.Errorf("groups shown after opening yours and a refetch: %v", v["after"])
+	}
 }
-var out = { chips: !document.querySelector(".filters-row").hidden, views: {} };
-document.querySelectorAll("button.chip").forEach(function (b) {
-  b.click();
-  var fold = document.querySelector("details.folded");
-  out.views[b.dataset.filter] = shown() + (fold.open ? " open" : "") + " " +
-    document.querySelectorAll('button.chip[aria-pressed="true"]').length;
-});
-document.querySelector('button.chip[data-filter="all"]').click();
-out.all = shown() + (document.querySelector("details.folded").open ? " open" : "");
-done(out);
-`})
-	if res["chips"] != true {
-		t.Error("the filter chips stay hidden with the script on")
+
+// The repos' fold shows one repo's notes, picked from a menu that names
+// each repo owner/repo. It starts on the repo with the most notes fresh
+// from workers, and a pick holds across a refetch and is saved for the
+// next visit.
+func TestMemoryScriptRepoPicker(t *testing.T) {
+	m := newMemRig(t)
+	m.add(memory.Note{Scope: memory.Repo, Repo: "github.com/a/one", Text: "a fact about one"})
+	m.add(memory.Note{Scope: memory.Repo, Repo: "github.com/b/two", Text: "a fact about two"})
+	m.add(memory.Note{Scope: memory.Repo, Repo: "github.com/b/two", Source: memory.FromWorker, LaneID: "lw1",
+		Text: "a worker's fact about two"})
+	m.memPage()
+	write := func() { m.add(memory.Note{Scope: memory.User, Text: "a note added in the background"}) }
+	v := inBrowser(t, m, `
+document.querySelector('#main details[data-filter="repos"]').open = true;
+function repos() {
+  var sel = document.getElementById("memrepo");
+  return { picked: sel.value, visible: sel.checkVisibility(), shows: Array.from(document.querySelectorAll("#main section[data-repo]")).filter(function (s) {
+    return s.checkVisibility();
+  }).map(function (s) { return s.dataset.repo; }).join(" ") };
+}
+var first = repos();
+var names = Array.from(document.getElementById("memrepo").options).map(function (o) { return o.textContent + " " + o.title; });
+var sel = document.getElementById("memrepo");
+sel.value = "github.com/a/one";
+sel.dispatchEvent(new Event("change", { bubbles: true }));
+var picked = repos();
+var sw = swapped(); await step("write"); await sw; await wait(100);
+var saved = null;
+try { saved = localStorage.getItem("ak_dash_memrepo"); } catch (e) {}
+done({ first: first, names: names, picked: picked, after: repos(), saved: saved });
+`, map[string]func(){"write": write})
+	if got := fmt.Sprint(v["first"]); got != "map[picked:github.com/b/two shows:github.com/b/two visible:true]" {
+		t.Errorf("the picker at load: %s", got)
 	}
-	const repo = "repo:/src/agent-kernel"
-	want := map[string]any{
-		"all":        "unreviewed you " + repo + " archived 1",
-		"unreviewed": "unreviewed 1",
-		"you":        "you 1",
-		repo:         repo + " 1",
-		"archived":   "archived open 1",
+	if got := fmt.Sprint(v["names"]); got != "[a/one (1) github.com/a/one b/two (1) github.com/b/two]" {
+		t.Errorf("the picker's repos: %s", got)
 	}
-	if got := fmt.Sprint(res["views"]); got != fmt.Sprint(want) {
-		t.Errorf("what each chip shows:\n got %s\nwant %v", got, want)
+	want := "map[picked:github.com/a/one shows:github.com/a/one visible:true]"
+	if got := fmt.Sprint(v["picked"]); got != want {
+		t.Errorf("after picking a/one: %s", got)
 	}
-	// Once opened from its chip, the fold stays open under All.
-	if res["all"] != "unreviewed you "+repo+" archived open" {
-		t.Errorf("back on All: %v", res["all"])
+	if got := fmt.Sprint(v["after"]); got != want || v["saved"] != "github.com/a/one" {
+		t.Errorf("after a refetch: %s, saved %v", got, v["saved"])
 	}
-	if len(console) > 0 {
-		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+}
+
+// Forget puts a toast with Undo up, one per forget. Undo still works after
+// a refetch swapped the notes, restores the note and says its new id.
+func TestMemoryScriptUndo(t *testing.T) {
+	m := newMemRig(t)
+	a := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "fact a"})
+	b := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "fact b"})
+	m.memPage()
+	write := func() { m.add(memory.Note{Scope: memory.User, Text: "a note added in the background"}) }
+	v := inBrowser(t, m, `
+unfold();
+var toasts = document.getElementById("memtoasts");
+function said() { return Array.from(toasts.querySelectorAll(".toast")).map(function (e) { return e.textContent; }); }
+row(`+itoa(a.ID)+`).querySelector('button[data-verb="forget"]').click();
+await until(function () { return said().length === 1; }, 10000);
+row(`+itoa(b.ID)+`).querySelector('button[data-verb="forget"]').click();
+await until(function () { return said().length === 2; }, 10000);
+var both = said();
+await until(function () { return !row(`+itoa(a.ID)+`).querySelector('button[data-verb="forget"]'); }, 10000);
+var sw = swapped(); await step("write"); await sw; await wait(100);
+var kept = said();
+toasts.querySelector('.toast[data-note="`+itoa(a.ID)+`"] button').click();
+await until(function () { return said()[0].indexOf("Restored") === 0; }, 10000);
+done({ both: both, kept: kept, undone: said() });
+`, map[string]func(){"write": write})
+	fa, fb := "Forgot note #"+itoa(a.ID)+".Undo", "Forgot note #"+itoa(b.ID)+".Undo"
+	if got := fmt.Sprint(v["both"]); got != fmt.Sprint([]string{fa, fb}) {
+		t.Errorf("toasts after two forgets: %s", got)
+	}
+	if got := fmt.Sprint(v["kept"]); got != fmt.Sprint([]string{fa, fb}) {
+		t.Errorf("toasts after a refetch: %s", got)
+	}
+	var back int64
+	for _, n := range m.rows() {
+		if n.Text == "fact a" && n.Status == memory.Active {
+			back = n.ID
+		}
+	}
+	if back == 0 || m.note(a.ID).Status != memory.Archived || m.note(b.ID).Status != memory.Archived {
+		t.Fatalf("after Undo on note %d: %+v", a.ID, m.rows())
+	}
+	want := []string{"Restored note " + itoa(a.ID) + " as note " + itoa(back) + ".", fb}
+	if got := fmt.Sprint(v["undone"]); got != fmt.Sprint(want) {
+		t.Errorf("toasts after Undo: %s, want %v", got, want)
 	}
 }
 
@@ -310,6 +405,7 @@ func TestMemoryScriptCards(t *testing.T) {
 	m.memPage()
 	write := func() { m.add(memory.Note{Scope: memory.User, Text: "a note added in the background"}) }
 	v := inBrowser(t, m, `
+unfold();
 function lines(el) { return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)); }
 var face = row(`+itoa(w.ID)+`).querySelector("summary");
 var folded = { t: lines(face.querySelector(".t")), s: lines(face.querySelector(".s")) };
@@ -347,7 +443,7 @@ card.querySelector("summary").click();
 fold.querySelector("summary").click();
 done({ memjs: !!mj, open: card.open && fold.open, nojs: document.querySelector(".nojs").checkVisibility(),
   visible: Array.from(document.querySelectorAll("#main button")).filter(function (b) { return b.checkVisibility() && !b.disabled; }).length,
-  chips: document.querySelector(".filters-row").checkVisibility() });
+  pick: document.querySelector(".pick").checkVisibility() });
 `})
 	if res["memjs"] != false {
 		t.Fatal("the page still loads memory.js")
@@ -355,7 +451,7 @@ done({ memjs: !!mj, open: card.open && fold.open, nojs: document.querySelector("
 	if res["open"] != true {
 		t.Error("a card or the archived fold doesn't open without the script")
 	}
-	if res["nojs"] != true || res["visible"] != float64(0) || res["chips"] != false {
+	if res["nojs"] != true || res["visible"] != float64(0) || res["pick"] != false {
 		t.Errorf("scripts off: %v", res)
 	}
 	if len(console) > 0 {

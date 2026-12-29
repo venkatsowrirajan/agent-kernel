@@ -1035,6 +1035,16 @@ func TestScreenshots(t *testing.T) {
 await wait(500); done({ h: document.documentElement.scrollHeight });`})
 		}
 	}
+	// Memory with its folds open and an Undo toast up.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			srv, ln := demoServer(t, extra("memory")...)
+			browse(t, srv, ln, visit{path: "/memory", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("memory-open-%d-%s.png", w, th.name)),
+				drive: memoryShotDriver})
+		}
+	}
 	// The Decisions cards' lane actions: a worker question's answer form,
 	// and a failed lane's discard confirm step, with the buttons on.
 	for _, w := range []int{1280, 390} {
@@ -1070,6 +1080,16 @@ await wait(500); done({ h: document.documentElement.scrollHeight });`})
 		}
 	}
 }
+
+// memoryShotDriver opens every fold and puts up the toast a forget
+// would. demoServer refuses writes, so the toast is drawn here.
+const memoryShotDriver = `
+await document.fonts.ready;
+document.querySelectorAll("#main details.folded").forEach(function (d) { d.open = true; });
+document.getElementById("memtoasts").innerHTML = '<div class="toast"><p>Forgot note #12.</p><button type="button" class="btn">Undo</button></div>';
+await wait(500);
+done({ h: document.documentElement.scrollHeight });
+`
 
 // msgShotDriver opens the Message captain box.
 const msgShotDriver = `
