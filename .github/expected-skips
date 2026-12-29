@@ -40,6 +40,8 @@ internal/dash TestCaptainMessageInBrowser
 internal/dash TestCaptainReplyClearInBrowser
 internal/dash TestWorkspaceCaptainInBrowser
 internal/dash TestModeInBrowser
+internal/dash TestDocAnswerInBrowser
+internal/dash TestDocAnswerNoScript
 internal/dash TestDocCardInBrowser
 internal/dash TestDocPageInBrowser
 

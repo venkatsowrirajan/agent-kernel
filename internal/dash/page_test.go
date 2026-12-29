@@ -268,7 +268,7 @@ func TestDecisionsPage(t *testing.T) {
 	for _, want := range []string{
 		`<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>`,
 		// This server has no Send, so the lane buttons are off and say why.
-		`<main id="main" data-live class="deck cap" data-act="off">`,
+		`<main id="main" data-live class="deck cap" data-act="off" data-docs="off">`,
 		`<p class="small acts-off">Lane buttons are off. This ak dash can&#39;t act on lanes.</p>`,
 		`<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>`,
 		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,

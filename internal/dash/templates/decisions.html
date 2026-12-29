@@ -1,8 +1,8 @@
 {{define "more"}}<link rel="stylesheet" href="/static/decisions.css"><link rel="stylesheet" href="/static/mode.css"><link rel="stylesheet" href="/static/doc.css">
-<script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script><script src="/static/mode.js" defer></script>{{end}}
+<script src="/static/captain.js" defer></script><script src="/static/capmsg.js" defer></script><script src="/static/mode.js" defer></script><script src="/static/doc.js" defer></script>{{end}}
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
-<main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}"{{with .Workspace}} data-workspace="{{.}}"{{end}}>
+<main id="main" data-live class="deck cap" data-act="{{if .ActOff}}off{{else}}on{{end}}" data-docs="{{if .DocsOn}}on{{else}}off{{end}}"{{with .Workspace}} data-workspace="{{.}}"{{end}}>
 {{- $groups := ""}}{{with .Snap}}{{$groups = .Groups}}{{end}}{{$cap := .Captain}}{{$away := false}}{{with .Mode}}{{$away = .Away}}{{end}}
 <div class="head pagehead"><h1>Decisions</h1>
 <div class="capbar">{{template "modectl" .}}
@@ -67,9 +67,8 @@
      note and one Send. The rest of the recommendation and the PR table
      sit folded, and Open doc shows the whole doc and its appendix. A doc
      that breaks the shape shows as written under a warning naming the
-     line, with the note and Send still there. The form's contract is in
-     docs/design/dashboard.md "Decision docs": Send ships off until
-     POST /docs/answer takes it. */}}
+     line, with the note and Send still there. Send ships off, and
+     static/doc.js turns it on and posts the form to /docs/answer. */}}
 {{define "doccard"}}{{$d := .Doc}}<article class="card doc {{.Tone}}" id="{{.Key}}" data-version="{{$d.Revision}}" aria-labelledby="t-{{.N}}">
 <details{{if .StartOpen}} open{{end}}><summary><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
 <span class="t" id="t-{{.N}}">{{.Title}}</span>
