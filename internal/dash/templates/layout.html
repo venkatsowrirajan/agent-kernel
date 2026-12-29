@@ -104,7 +104,8 @@ a named workspace exists. Picking one drops the page's other filters. */}}
      They walk docmd's parse, so every word of a doc that keeps the shape
      shows, escaped: links and raw HTML arrive as plain text and stay that
      way. dspans is inline text, dblock one block, ddoc a whole doc and
-     ddecs its decisions, read-only. */}}
+     ddecs its decisions, read-only. dprose is a doc read as prose, such
+     as an appendix: every section from its blocks. */}}
 {{define "dspans"}}{{range .}}{{if .Code}}<code>{{vis .Text}}</code>{{else if .Strong}}<b>{{if .Em}}<em>{{vis .Text}}</em>{{else}}{{vis .Text}}{{end}}</b>{{else if .Em}}<em>{{vis .Text}}</em>{{else}}{{vis .Text}}{{end}}{{end}}{{end}}
 {{define "dblocks"}}{{range .}}{{template "dblock" .}}{{end}}{{end}}
 {{define "dblock"}}{{$k := bkind .}}
@@ -121,6 +122,9 @@ a named workspace exists. Picking one drops the page's other filters. */}}
 <tbody>{{range .Rows}}<tr>{{range .}}<td>{{template "dspans" .}}</td>{{end}}</tr>{{end}}</tbody></table></div>{{end}}
 {{define "ddecs"}}<ol class="ddecs">{{range .}}<li><p class="dqn"><b>{{.Num}}.</b> {{template "dspans" .Question}}</p>
 <ul>{{range .Options}}<li{{if .Rec}} class="rec"{{end}}><span>{{template "dspans" .Label}}</span>{{if .Rec}} <em>recommended</em>{{with .Why}}<span class="dwhy">{{template "dspans" .}}</span>{{end}}{{end}}</li>{{end}}</ul></li>{{end}}</ol>{{end}}
+{{define "dprose"}}{{template "dblocks" .Preamble}}
+{{- range .Sections}}<section class="dsec"><h2>{{vis .Name}}</h2>{{template "dblocks" .Blocks}}</section>{{end}}
+{{- with .Appendix}}<p class="small">Appendix: <code>{{vis .}}</code></p>{{end}}{{end}}
 {{define "ddoc"}}{{template "dblocks" .Preamble}}
 {{- range .Sections}}<section class="dsec"><h2>{{vis .Name}}</h2>{{if eq .Name "Decisions"}}{{template "ddecs" $.Decisions}}{{else}}{{template "dblocks" .Blocks}}{{end}}</section>{{end}}
 {{- with .Appendix}}<p class="small">Appendix: <code>{{vis .}}</code></p>{{end}}{{end}}

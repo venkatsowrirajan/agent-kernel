@@ -370,3 +370,68 @@ func TestDocCardWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// An appendix is prose, so breaking the doc shape doesn't send it raw:
+// one with no title, a second Problem and a paragraph in Decisions shows
+// every word as parsed, with no warning.
+func TestDocPageAppendixShape(t *testing.T) {
+	app := "Evidence first, no title.\n\n## Problem\n\nOne.\n\n## Problem\n\nTwo.\n\n## Decisions\n\n" +
+		"A paragraph, not a list.\n\n- Arrow [rec] columnar\n"
+	r, f := docRig(t)
+	id := f.addDoc("untitled.md", readDoc, app, now)
+	snapRig(t, r, f)
+	body := r.page(fmt.Sprintf("/docs/%d", id))
+	if strings.Contains(body, `class="docwarn"`) || strings.Contains(body, `aria-label="The appendix, as written"`) {
+		t.Errorf("the appendix shows raw:\n%s", body)
+	}
+	for _, s := range []string{
+		`<article class="docmd docbody" aria-label="The appendix"><p>Evidence first, no title.</p>`,
+		`<h2>Decisions</h2><p>A paragraph, not a list.</p><ul class="dl"><li><p>Arrow [rec] columnar</p></li></ul>`,
+		`<h2>Problem</h2><p>Two.</p>`,
+	} {
+		if !strings.Contains(body, s) {
+			t.Errorf("the appendix lacks %s", s)
+		}
+	}
+
+	// Text the parse loses still sends it raw, with the line named.
+	lost := "# Lost\n\n| a | b |\n|---|---|\n| 1 | 2 | stray |\n"
+	id = f.addDoc("lost.md", readDoc, lost, now)
+	body = r.page(fmt.Sprintf("/docs/%d", id))
+	if !strings.Contains(body, `<p class="docwarn" role="note">The appendix can&#39;t show as parsed: line 5, text on this line is missing from the parse. It shows as written.</p>`) ||
+		!strings.Contains(body, "| 1 | 2 | stray |") {
+		t.Errorf("the lost appendix:\n%s", body)
+	}
+}
+
+// A Problem or Recommendation that opens with a list, not a paragraph,
+// still leads the card: the block shows whole.
+func TestDocCardLeadNotParagraph(t *testing.T) {
+	doc := "# Pick a loader\n\n## Problem\n\n- The loader is slow.\n- It drops rows.\n\n## Recommendation\n\n" +
+		"- Use Arrow.\n- Keep CSV for exports.\n\n## Decisions\n\n1. Which loader?\n   - Arrow [rec]\n   - CSV\n"
+	r, f := docRig(t)
+	id := f.addDoc("list.md", doc, "", now)
+	snapRig(t, r, f)
+	card := cardHTML(t, r.page("/"), fmt.Sprintf("doc:%d:1", id))
+	for _, s := range []string{
+		`data-who="The captain asks"><ul class="dl"><li><p>The loader is slow.</p></li><li><p>It drops rows.</p></li></ul></blockquote>`,
+		`data-who="The captain recommends"><ul class="dl"><li><p>Use Arrow.</p></li><li><p>Keep CSV for exports.</p></li></ul></blockquote>`,
+	} {
+		if !strings.Contains(card, s) {
+			t.Errorf("the card lacks %s\n%s", s, card)
+		}
+	}
+	if strings.Contains(card, "The rest of the recommendation") {
+		t.Error("the recommendation shows twice")
+	}
+}
+
+// snapRig takes a new snapshot for r after f changed.
+func snapRig(t *testing.T, r *rig, f *fixture) {
+	t.Helper()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv.live.snap = snap
+}

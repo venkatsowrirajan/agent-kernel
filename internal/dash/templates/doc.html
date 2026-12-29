@@ -18,9 +18,9 @@
 {{- end}}
 {{- if .App}}
 <section class="docapp" aria-labelledby="app-h"><h2 id="app-h" class="eyebrow">Appendix</h2>
-{{- if .AppRaw}}<p class="docwarn" role="note">Part of the appendix didn't parse, so it shows as written.</p>
-<pre class="docraw" tabindex="0" aria-label="The appendix, as written">{{vis .App.Raw}}</pre>
-{{- else}}<article class="docmd docbody" aria-label="The appendix">{{with .App.Title}}<h3 class="dtitle">{{template "dspans" .}}</h3>{{end}}{{template "ddoc" .App}}</article>{{end}}
+{{- with .AppWarning}}<p class="docwarn" role="note">{{.}}</p>
+<pre class="docraw" tabindex="0" aria-label="The appendix, as written">{{vis $.App.Raw}}</pre>
+{{- else}}<article class="docmd docbody" aria-label="The appendix">{{with .App.Title}}<h3 class="dtitle">{{template "dspans" .}}</h3>{{end}}{{template "dprose" .App}}</article>{{end}}
 </section>
 {{- end}}
 <p class="small"><a href="/">Back to Decisions</a> to answer it.</p>

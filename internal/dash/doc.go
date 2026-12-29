@@ -92,52 +92,62 @@ func (c *DocCard) Open() int {
 func (c *DocCard) Picked(num, i int) bool { return c.Picks[num] == i+1 }
 
 // Lead is the Problem's first sentence, which the card leads with, and
-// LeadRest the rest of its first block.
+// LeadRest the rest of that paragraph. LeadBlock is the Problem's first
+// block when it isn't a paragraph, which the card then leads with whole.
 func (c *DocCard) Lead() docmd.Spans {
-	head, _ := c.cut(docmd.SecProblem)
+	head, _, _ := c.cut(docmd.SecProblem)
 	return head
+}
+
+func (c *DocCard) LeadBlock() *docmd.Block {
+	_, whole, _ := c.cut(docmd.SecProblem)
+	return whole
 }
 
 func (c *DocCard) LeadRest() docmd.Spans {
-	_, rest := c.cut(docmd.SecProblem)
-	if len(rest) == 0 {
-		return nil
-	}
-	return rest[0].Spans
+	_, _, rest := c.cut(docmd.SecProblem)
+	return rest
 }
 
-// Rec is the Recommendation's first sentence, which the card shows open.
+// Rec is the Recommendation's first sentence, which the card shows open,
+// and RecBlock its first block when that isn't a paragraph.
 func (c *DocCard) Rec() docmd.Spans {
-	head, _ := c.cut(docmd.SecRecommendation)
+	head, _, _ := c.cut(docmd.SecRecommendation)
 	return head
+}
+
+func (c *DocCard) RecBlock() *docmd.Block {
+	_, whole, _ := c.cut(docmd.SecRecommendation)
+	return whole
 }
 
 // RecRest is the rest of the Recommendation, which the card folds.
 func (c *DocCard) RecRest() []docmd.Block {
-	_, rest := c.cut(docmd.SecRecommendation)
-	if s := c.Doc.Section(docmd.SecRecommendation); s != nil && len(s.Blocks) > 1 {
-		rest = append(rest, s.Blocks[1:]...)
+	_, _, rest := c.cut(docmd.SecRecommendation)
+	var out []docmd.Block
+	if len(rest) > 0 {
+		out = append(out, docmd.Block{Kind: docmd.Para, Spans: rest})
 	}
-	return rest
+	if s := c.Doc.Section(docmd.SecRecommendation); s != nil && len(s.Blocks) > 1 {
+		out = append(out, s.Blocks[1:]...)
+	}
+	return out
 }
 
 // cut splits section name's first block after its first sentence: the
-// sentence's spans, and the rest of that block as a paragraph, if any. A
-// first block that isn't a paragraph comes back whole as the rest.
-func (c *DocCard) cut(name string) (docmd.Spans, []docmd.Block) {
+// sentence's spans and the rest of that paragraph. A first block that isn't
+// a paragraph has no sentence to cut, so it comes back whole.
+func (c *DocCard) cut(name string) (head docmd.Spans, whole *docmd.Block, rest docmd.Spans) {
 	s := c.Doc.Section(name)
 	if s == nil || len(s.Blocks) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	b := s.Blocks[0]
 	if b.Kind != docmd.Para {
-		return nil, []docmd.Block{b}
+		return nil, &b, nil
 	}
-	head, rest := firstSentence(b.Spans)
-	if len(rest) == 0 {
-		return head, nil
-	}
-	return head, []docmd.Block{{Kind: docmd.Para, Line: b.Line, Spans: rest}}
+	head, rest = firstSentence(b.Spans)
+	return head, nil, rest
 }
 
 // sentenceEnd is a full stop, question or exclamation mark and the space
@@ -219,13 +229,20 @@ func blockKind(b docmd.Block) string {
 type DocPage struct {
 	View
 	Doc *DocCard
-	// App is the appendix parsed with the same grammar. Its shape doesn't
-	// matter, only that its text all made it into the parse.
+	// App is the appendix parsed as prose. Its shape doesn't matter, only
+	// that its text all made it into the parse.
 	App *docmd.Doc
 }
 
-// AppRaw reports whether the appendix shows raw: its parse lost text.
-func (p DocPage) AppRaw() bool { return p.App != nil && p.App.Broken() }
+// AppWarning is the line a raw appendix shows above its text, "" when it
+// renders. The appendix is prose, so only a parse that can't show it all
+// (not UTF-8, too big, or text missing from the tree) sends it raw.
+func (p DocPage) AppWarning() string {
+	if p.App == nil || !p.App.Broken() {
+		return ""
+	}
+	return fmt.Sprintf("The appendix can't show as parsed: %s. It shows as written.", p.App.Problems[0])
+}
 
 // docPage serves GET /docs/<id>, read-only. A closed doc still shows, so
 // an old link keeps working.
@@ -252,7 +269,7 @@ func (s *Server) docPage(w http.ResponseWriter, r *http.Request) {
 	p := DocPage{View: s.view(&Tab{Name: "Doc", Path: "/", Page: "doc"}, r), Doc: docCard(d)}
 	p.Title = p.Doc.Title()
 	if d.Appendix != "" {
-		app := docmd.Parse([]byte(d.Appendix))
+		app := docmd.ParseProse([]byte(d.Appendix))
 		p.App = &app
 	}
 	s.render(w, "doc", p)

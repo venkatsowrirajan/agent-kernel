@@ -78,8 +78,8 @@
 {{- if $d.Broken}}<p class="docwarn" role="note">{{$d.Warning}}</p>
 <pre class="docraw" tabindex="0" aria-label="The captain's doc, as written">{{vis $d.Doc.Raw}}</pre>
 {{- else}}
-{{- with $d.Lead}}<blockquote class="untrusted prose ask docmd" data-who="The captain asks"><p>{{template "dspans" .}}</p>{{with $d.LeadRest}}<p class="more">{{template "dspans" .}}</p>{{end}}</blockquote>{{end}}
-{{- with $d.Rec}}<blockquote class="untrusted prose docmd" data-who="The captain recommends"><p>{{template "dspans" .}}</p></blockquote>{{end}}
+{{- if or $d.Lead $d.LeadBlock}}<blockquote class="untrusted prose ask docmd" data-who="The captain asks">{{with $d.Lead}}<p>{{template "dspans" .}}</p>{{end}}{{with $d.LeadBlock}}{{template "dblock" .}}{{end}}{{with $d.LeadRest}}<p class="more">{{template "dspans" .}}</p>{{end}}</blockquote>{{end}}
+{{- if or $d.Rec $d.RecBlock}}<blockquote class="untrusted prose docmd" data-who="The captain recommends">{{with $d.Rec}}<p>{{template "dspans" .}}</p>{{end}}{{with $d.RecBlock}}{{template "dblock" .}}{{end}}</blockquote>{{end}}
 {{- end}}
 <form class="docform" data-doc="{{$d.ID}}" data-sha="{{$d.Sha}}" data-post="/docs/answer" aria-label="Your answer to {{.Title}}">
 {{- range $d.Decisions}}{{$num := .Num}}<fieldset class="choices docq"><legend><b>{{.Num}}</b> {{template "dspans" .Question}}</legend>
