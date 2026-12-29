@@ -1,11 +1,11 @@
 # A local dashboard: `ak dash`
 
-**Status:** Mostly built. The Decisions (with what the Captain tab held), Memory, Activity (Lanes and Metrics) and Admin tabs, the status layer, live updates and lane and memory actions shipped. [The dashboard](../dashboard.md) page says how it works today, and the code wins where the two disagree. [What's left](#whats-left) lists the rest.
+**Status:** Mostly built. The Decisions (with what the Captain tab held), Memory, Activity (Summary and Lanes) and Admin tabs, the status layer, live updates and lane and memory actions shipped. [The dashboard](../dashboard.md) page says how it works today, and the code wins where the two disagree. [What's left](#whats-left) lists the rest.
 **Author:** vsowrirajan
 
 ## What and why
 
-`ak dash` is a web page the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision is a card with its options, a recommendation that names who made it, a box for your own answer, and its risk and confidence in words. The tabs are Decisions (home), Memory, Activity and Admin, in that order. Activity holds Lanes and Metrics behind a two-way switch, and `/lanes` and `/metrics` open it on that view (user decision, 28 Dec 2026), so the tabs fit at 320 px. The Captain tab merged into Decisions. There's no Map tab, since the user dropped it. Every tab follows a [v2 mock](mocks/v2/README.md), and it has to work on a phone-sized screen.
+`ak dash` is a web page the `ak` binary serves on localhost. Its home page answers one question: what's waiting on me right now? Every pending decision is a card with its options, a recommendation that names who made it, a box for your own answer, and its risk and confidence in words. The tabs are Decisions (home), Memory, Activity and Admin, in that order. Activity holds Summary and Lanes behind a two-way switch and opens on Summary (user decision, 29 Dec 2026). `/metrics` opens Summary and `/lanes` opens Lanes (user decision, 28 Dec 2026), so the tabs fit at 320 px. The Captain tab merged into Decisions. There's no Map tab, since the user dropped it. Every tab follows a [v2 mock](mocks/v2/README.md), and it has to work on a phone-sized screen.
 
 Chat stays the main interface, but with 20 live lanes it's slow for this. Decisions end up scattered across the model's replies with nothing saying how much is at stake. VISION.md asks for "a second place to see the same state and act on it, answering questions and discarding lanes included".
 
@@ -148,28 +148,27 @@ A board with one section per stage, in the same order on every screen, what need
 
 A full timeline could come later for wide screens, on the `events_lane` index.
 
-## Metrics
+## Summary
 
-A read-only view with the numbers `ak metrics` prints, for a window and a workspace you pick, at `/metrics`. It's the second view of the Activity tab, after Lanes. It follows the [mock](mocks/v2/metrics.html), which the user approved on 28 Dec 2026.
+Activity's first view, at `/metrics`: how the factory did in a window, in plain sentences, compared with the window before. It replaced the Metrics view, which listed what `ak metrics` prints, after the user approved the Summary mock on 29 Dec 2026. Raw numbers left the page: time in state, p50 and p90, run counts and cause codes stay in `ak metrics`.
 
-**Where the numbers come from.** Only `store.LaneMetricsIn(q, now, since, by, ws)`, a new sibling of `store.LaneMetrics` that adds a workspace filter. `LaneMetrics` calls it with `ws = -1`, so `ak metrics`, its `-json` output and the MCP `metrics` tool don't change, and the page and the CLI can't disagree. Durations print as the CLI prints them, through a local copy, since `internal/dash` doesn't import `internal/captain`.
+**Where the numbers come from.** Only `store.LaneMetricsIn(q, now, since, by, ws)`, the call behind `ak metrics`, its `-json` output and the MCP `metrics` tool, so the page and the CLI can't disagree. The trend is a second read of the window before, `LaneMetricsIn(q, now-w, now-2w, "", ws)`, in the same transaction. Only its counts are used, since its staleness is as of a window ago.
 
-**Reading it.** `LaneMetrics` costs about 60 to 190 ms on the live ak.db, so it never runs in `Collect`. The view has its own handler, `Server.metricsTab`, which reads in a deferred transaction with `store.CheckSchemaGen`, outside `Server.mu`, and caches each result for 60 seconds per window and workspace, once the transaction commits. A read error shows its own notice line under the `state` line, in place of the numbers, and isn't cached.
+**Reading it.** `LaneMetricsIn` costs about 60 to 190 ms on the live ak.db, so it never runs in `Collect`. `Server.metricsTab` reads both windows in a deferred transaction with `store.CheckSchemaGen`, outside `Server.mu`, and caches the pair for 60 seconds per window and workspace, once the transaction commits. A read error shows its own notice line under the `state` line, in place of the numbers, and isn't cached.
 
-**Window and workspace.** Chips for 24 hours, 7 days and 30 days link to `?since=24h`, `?since=7d` and `?since=30d`. Anything else means 7 days, matching `captain.DefaultMetricsSince`. A line says what the numbers cover and how old the read is, aged from the read's own time, so a cached read never looks fresher than it is. The workspace chips show once a named workspace exists. `metrics.html` draws its own rather than the shared `workspaces` template, since the shared ones drop a page's other filters and these keep `since`, as the window chips keep `workspace`. A lane counts in the workspace its `lanes.workspace_id` names, and a dead event with no lane counts in every workspace, as attention does. The filter applies where rows join a group, since concurrency and the percentiles are per group.
+**Window and workspace.** Chips for Today, This week and This month link to `?since=24h`, `?since=7d` and `?since=30d`, which are rolling windows. Anything else means 7 days, matching `captain.DefaultMetricsSince`. The footer says what the trend compares with and how old the read is, aged from the read's own time. The workspace chips show once a named workspace exists and keep `since`, as the window chips keep `workspace`. A lane counts in the workspace its `lanes.workspace_id` names, and a dead event with no lane counts in every workspace, as attention does.
 
-**Layout.** One column up to 960 px, a hello line ("Last 7 days: 148 PRs opened, 149 merged, 7 lanes failed."), the chips, and six folding cards:
+**Layout.** The title, the view switch and the window chips share one row. Then a headline ("This week the factory merged 177 PRs, up from 27 the week before.") with a green "Nothing is stuck" chip beside it, and a 2x2 grid that fits a 1280x800 screen without scrolling (one column on a phone). Each number shows once.
 
-- **Velocity**, violet. PRs opened and merged with p50 and p90 from lane creation, and follow-up rounds per merged PR.
-- **Time in state**, blue. Per live state, its total, visits, p50 and a share meter in 5% steps (`w0` to `w20`, since the CSP allows no `style` attribute).
-- **Stale now**, amber or green. Lanes over 24h in one state, and followed PRs with no good forge read, as of now whatever the window.
-- **Failures**, amber or grey, never red. Failed lanes by cause, retries, lost runs and dead events.
-- **Checks**, teal, chip "Proxy". Failed check runs that looked flaky, with the CLI's caveat.
-- **Runs**, blue. Peak and average concurrent runs.
+- **Stuck**, amber, only when something is. It names up to five lanes, oldest first, from the snapshot, not the store's counts, with a link to each on the board: a lane in a live state whose `updated_at` is over 24h old, or a followed PR with no good GitHub read for 24h. A paused lane waits on purpose, so it isn't stuck.
+- **Shipped**, violet. PRs opened with its trend, fix rounds per merged PR, and the slowest tenth to merge (p90).
+- **Where the time goes**, blue. The typical task from start to merge (p50), and a bar split into writing (p50 to the PR) and review and fixes (the difference, labelled "about", since it isn't a per-lane median). Writing's width is in 5% steps, since the CSP allows no `style` attribute.
+- **Waiting on you**, teal. How many times a task parked, with its trend, and the typical wait (p50). Total parked time is left out, since it sums lanes waiting side by side and can exceed the window.
+- **What went wrong**, amber or green. Failed lanes by cause in words (`verify_reject_final` reads "still failed their checks after the last fix attempt", `launch_refused` "couldn't start a worker"), worker runs that died and restarted, events the factory gave up on, and flaky check failures with their trend.
 
-When `RunsWithoutStart` is above 0, an amber line says how many runs in the whole database are left out of Runs. The page has no form and no button.
+The page has no form and no button.
 
-**Drill-down** comes in its own PR: each count opens a folded list of the lanes behind it, from a `Behind` field the accumulator fills, so a list's length always equals its count. **Left for later,** roughly in order: deltas against the previous window, decision wait times (#269), compare by harness, model, effort or pack, daily sparklines, `-workspace` on `ak metrics` and the MCP tool, #271's outcome numbers, and links to the lane page.
+**Left for later:** daily sparklines (they need a store read that buckets by day), drill-down from each count to its lanes, decision wait times (#269), comparing by harness, model, effort or pack, and `-workspace` on `ak metrics` and the MCP tool.
 
 ## Admin
 
@@ -221,7 +220,7 @@ A panel returns data and a template and the kernel renders it, so an app can't s
 - The lane page, with its action bar and Recent block.
 - The merge recommendation and its record (`merge_recs`), which this page calls 7b, and its prerequisites: review findings stored per PR head (R1), a PR review on each new head whose findings go back to the dev lane (R2), and a record of which skill each run used, `run_skills` (R3). The [skill pipeline](skill-pipeline.md) designs these.
 - App panels (the `panel` package and factory PR health) and cost (`runs.transcript`, a reader and a price table).
-- The Metrics view's drill-down from each count to its lanes.
+- The Summary's drill-down from each count to its lanes, and daily sparklines.
 
 Out of scope: a map view, remote access, more than one user, a phone channel, editing repo settings, presence mode outside Decisions' header, and a dismiss button for cards (a card leaves when its cause clears).
 

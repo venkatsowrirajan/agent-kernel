@@ -428,7 +428,7 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Admin a worker, an effect and a
 // notification of each kind, Decisions a running lane, a long worker
-// question and two messages to the captain, and Metrics a week of lane
+// question and two messages to the captain, and Summary two weeks of lane
 // history.
 func extra(page string) []func(*fixture) {
 	switch page {
@@ -541,7 +541,8 @@ func TestPagesInBrowser(t *testing.T) {
 					}
 					// Every tab's demo has cards, and at 1280 px no folded
 					// face is more than three lines: the head two, the status one.
-					if f := res["faces"].(float64); res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3 {
+					// Activity's Summary has short open cards that don't fold.
+					if f := res["faces"].(float64); tab.Page != "metrics" && (res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3) {
 						t.Errorf("%v cards, and a folded face takes %v lines: %v", res["cards"], f, res["worst"])
 					}
 					// Decisions' What's behind this folds with a 44 px summary.
@@ -1024,15 +1025,17 @@ func TestScreenshots(t *testing.T) {
 			}
 		}
 	}
-	// Every Metrics card open: the state meters, causes and caveats.
+	// Activity's Summary with nothing stuck: the green chip in place of
+	// the stuck card.
 	for _, w := range []int{1280, 390} {
 		for _, th := range themes {
-			srv, ln := demoServer(t, (*fixture).metricsDemo)
+			srv, ln := demoServer(t, (*fixture).metricsDemo, func(f *fixture) {
+				f.exec(`UPDATE lanes SET updated_at = ?`, now-3600)
+			})
 			browse(t, srv, ln, visit{path: "/metrics", width: w, height: heights[w],
 				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
-				shot:  filepath.Join(dir, fmt.Sprintf("metrics-open-%d-%s.png", w, th.name)),
-				drive: `await document.fonts.ready; document.querySelectorAll("main details").forEach(function (d) { d.open = true; });
-await wait(500); done({ h: document.documentElement.scrollHeight });`})
+				shot:  filepath.Join(dir, fmt.Sprintf("metrics-calm-%d-%s.png", w, th.name)),
+				drive: `await document.fonts.ready; await wait(500); done({ h: document.documentElement.scrollHeight });`})
 		}
 	}
 	// Memory with its folds open and an Undo toast up.
