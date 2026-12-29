@@ -763,6 +763,9 @@ func (c *Service) laneMemory(laneID string) ([]store.Memory, error) {
 		return nil, err
 	}
 	clock, err := memory.NewClock(c.S.DB, c.now(), ms)
+	if err != nil {
+		return nil, err
+	}
 	for i := range ms {
 		memory.Clean(&ms[i])
 		if m := &ms[i]; m.Status != memory.Archived {
@@ -771,7 +774,7 @@ func (c *Service) laneMemory(laneID string) ([]store.Memory, error) {
 			}
 		}
 	}
-	return ms, err
+	return ms, nil
 }
 
 // unreviewed is a lane's worker notes still awaiting the user.

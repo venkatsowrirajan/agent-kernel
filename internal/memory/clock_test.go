@@ -174,3 +174,41 @@ func TestUnreviewedOverflowRestores(t *testing.T) {
 		t.Fatalf("restore: %+v %v", back.Note, err)
 	}
 }
+
+// A lane's origin resolves through a repo alias, and two lanes with the same
+// relative origin in different checkouts are different repos.
+func TestLaneDaysResolveOrigins(t *testing.T) {
+	s := open(t)
+	m := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "repo"}).Note
+	local := add(t, s, 0, Note{Scope: Repo, Repo: "/src/r", Text: "local"}).Note
+	if _, err := s.DB.Exec(`INSERT INTO memory_repo_aliases (old_key, repo) VALUES (?, ?)`, "github.com/o/old", repo); err != nil {
+		t.Fatal(err)
+	}
+	lane := func(id, origin, path string, d int64) {
+		t.Helper()
+		l := store.Lane{ID: id, Pack: "p", Title: "t", Task: "t", Repo: path, BaseBranch: "main", Branch: "b",
+			State: "done", OriginURL: origin, CreatedAt: d * day, UpdatedAt: d * day}
+		if err := store.InsertLane(s.DB, &l); err != nil {
+			t.Fatal(err)
+		}
+		r := store.Run{LaneID: id, Incarnation: 1, Token: id, Adapter: "fake", Phase: "exited", StartedAt: d * day}
+		if err := store.InsertRun(s.DB, &r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`UPDATE runs SET ended_at = ? WHERE id = ?`, d*day+60, r.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lane("la", "https://github.com/o/old.git", "/src/old", 1)
+	lane("lb", "git@github.com:o/old.git", "/src/old2", 2)
+	lane("lc", "../r.git", "/src/a", 3)
+	lane("ld", "../r.git", "/x/b", 4)
+	lane("le", "../r.git", "/src/b", 5)
+	c := clockAt(t, s, 10*day, &m, &local)
+	if got := c.LaneDays(&m); got != 2 {
+		t.Fatalf("aliased origin: %d lane-days, want 2 (days 1 and 2)", got)
+	}
+	if got := c.LaneDays(&local); got != 2 {
+		t.Fatalf("relative origin: %d lane-days, want 2 (days 3 and 5, not 4)", got)
+	}
+}
