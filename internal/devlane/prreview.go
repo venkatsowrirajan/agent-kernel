@@ -130,6 +130,14 @@ func RightLines(diff string) (map[string]map[int]bool, error) {
 	var oldLeft, newLeft, line int
 	sc := bufio.NewScanner(strings.NewReader(diff))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	// mark records a right-side line. A deleted file's hunks have no path
+	// and no right side.
+	mark := func() {
+		if path != "" {
+			out[path][line] = true
+		}
+		line++
+	}
 	for sc.Scan() {
 		s := strings.TrimSuffix(sc.Text(), "\r")
 		if oldLeft > 0 || newLeft > 0 {
@@ -137,14 +145,12 @@ func RightLines(diff string) (map[string]map[int]bool, error) {
 			case strings.HasPrefix(s, "\\"):
 				// "\ No newline at end of file"
 			case strings.HasPrefix(s, "+"):
-				out[path][line] = true
-				line++
+				mark()
 				newLeft--
 			case strings.HasPrefix(s, "-"):
 				oldLeft--
 			case s == "" || strings.HasPrefix(s, " "):
-				out[path][line] = true
-				line++
+				mark()
 				oldLeft--
 				newLeft--
 			default:
@@ -169,17 +175,9 @@ func RightLines(diff string) (map[string]map[int]bool, error) {
 			if err != nil {
 				return nil, err
 			}
-			if path == "" {
-				// A deleted file: its hunks have no right side worth keeping.
-				path = "/dev/null"
-			}
-			if out[path] == nil {
-				out[path] = map[int]bool{}
-			}
 			oldLeft, newLeft, line = o, n, start
 		}
 	}
-	delete(out, "/dev/null")
 	return out, sc.Err()
 }
 

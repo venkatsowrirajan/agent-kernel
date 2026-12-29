@@ -64,19 +64,21 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 	sv.forgeResult(job.res.err)
 	var refused *devlane.ReviewRefused
 	if errors.As(job.res.err, &refused) {
-		// A post cut short by a restart is on the PR but not in the log.
-		if refused.Already != "" {
-			if at, err := PostedReview(sv.S.DB, l.ID); err != nil || at == "" {
-				if err != nil {
-					return outcome{}, err
-				}
-				return outcome{"review already on the PR: " + refused.Already, func(tx *sql.Tx) error {
-					return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, fmt.Sprintf("%s (head %s, found on the PR after a restart)",
-						refused.Already, l.StartAt))
-				}}, nil
-			}
+		if refused.Already == "" {
+			return outcome{}, reject("%s", refused.Msg)
 		}
-		return outcome{}, reject("%s", refused.Msg)
+		logged, err := PostedReview(sv.S.DB, l.ID)
+		if err != nil {
+			return outcome{}, err
+		}
+		if logged != "" {
+			return outcome{}, reject("%s", refused.Msg)
+		}
+		// A post cut short by a restart is on the PR but not in the log.
+		return outcome{"review already on the PR: " + refused.Already, func(tx *sql.Tx) error {
+			return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, fmt.Sprintf("%s (head %s, found on the PR after a restart)",
+				refused.Already, l.StartAt))
+		}}, nil
 	}
 	if job.res.err != nil {
 		return outcome{}, job.res.err

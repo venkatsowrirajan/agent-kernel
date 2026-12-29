@@ -618,10 +618,11 @@ func (c *Service) postStep(l *store.Lane) string {
 	if _, err := store.LanePRVerdict(c.S.DB, l.ID); err != nil {
 		return ""
 	}
-	if url, err := supervisor.PostedReview(c.S.DB, l.ID); err != nil || url != "" {
-		if url == "" {
-			return ""
-		}
+	url, err := supervisor.PostedReview(c.S.DB, l.ID)
+	if err != nil {
+		return ""
+	}
+	if url != "" {
 		return "Its review is on the PR: " + url + ". "
 	}
 	return fmt.Sprintf("If the user wants it on PR #%d, post_review posts the verdict as one GitHub review with line "+
