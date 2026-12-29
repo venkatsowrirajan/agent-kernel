@@ -248,9 +248,9 @@ done({ both: both, after: after, dismissed: { kept: kept(), shown: !box.hidden, 
 }
 
 // demoNotes adds a note of each kind the Memory tab draws, beside the
-// demo's worker note: your pinned note, a repo's fresh, stale and
-// perishable notes, a worker's confirmed note, a second repo's note, and
-// two archived ones.
+// demo's worker note: your pinned note, a repo's fresh note, pinned note
+// due a review and perishable note, a worker's confirmed note, a second
+// repo's note, and two archived ones.
 func (f *fixture) demoNotes() {
 	f.t.Helper()
 	const repo = "github.com/venkatsowrirajan/agent-kernel"
@@ -265,7 +265,7 @@ func (f *fixture) demoNotes() {
 		"and threads are resolved."})
 	add(now-12*86400, memory.Note{Scope: memory.Repo, Repo: repo, Text: "Inside an ak worker, run Go tests with the " +
 		"worker env cleared: env -u AK_LANE -u AK_RUN_DIR -u AK_TOKEN go test ./..."})
-	add(now-(memory.StaleDays+2)*86400, memory.Note{Scope: memory.Repo, Repo: repo,
+	add(now-(memory.PinnedReviewDays+2)*86400, memory.Note{Scope: memory.Repo, Repo: repo, Tier: memory.Pinned,
 		Text: "Busy and activity hooks are best-effort and may be lost. Accepted terminal hooks always land."})
 	add(now-86400, memory.Note{Scope: memory.Repo, Repo: repo, Text: "main is frozen for the release.", Until: "PR 12 lands"})
 	w := add(now-3*86400, memory.Note{Scope: memory.Repo, Repo: repo, Source: memory.FromWorker, LaneID: "l1b7c35",

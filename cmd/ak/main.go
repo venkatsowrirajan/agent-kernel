@@ -1024,7 +1024,7 @@ func repoChecks(args []string) error {
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
 	diffLimit := fs.Int("diff-limit", 0, "added lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
-	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are dropped over it (default 4000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
+	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are archived over it, restorably (default 16000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
 	var docsPaths, testChecks multi
@@ -1933,12 +1933,15 @@ save repo and workspace notes as unreviewed until the user confirms them.
   restore ID                save an archived note again under a new id; a
                             worker's comes back unreviewed
 
-Tiers: pinned never ages (the default for user notes); aging is archived after
-90 days unconfirmed (the default for repo notes); perishable is for a fact that
-stops holding at a known point, given with -until, and is archived 7 days after
-it was saved, confirmed or used. The kernel doesn't check -until: it's a label.
+Tiers: pinned is never archived, and is due a review 90 days after it was last
+confirmed or used (the default for user notes); aging is archived after 30
+lane-days unconfirmed and unused, counting only days on which a lane ran in its
+scope (the default for repo notes); perishable is for a fact that stops holding
+at a known point, given with -until, and is archived 7 days after it was saved,
+confirmed or used. The kernel doesn't check -until: it's a label. A worker's
+note nobody confirms is archived after 14 lane-days.
 
-Budgets: 6000 bytes of user notes, 12000 of each repo's and 4000 of each repo's
+Budgets: 6000 bytes of user notes, 12000 of each repo's and 16000 of each repo's
 unreviewed notes, unless AK_MEMORY_*_BUDGET or ak checks -memory-budget says
 otherwise, and 4000 of each workspace's and 2000 of its unreviewed notes. Over budget, a note the user wrote or confirmed is kept, the command
 says so, and an attention item stays open until revise merges notes back

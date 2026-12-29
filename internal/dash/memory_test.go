@@ -186,19 +186,22 @@ func TestMemoryTabRenders(t *testing.T) {
 	if tone := regexp.MustCompile(`<article class="card (\w+)" id="note-` + strconv.FormatInt(repoNote.ID, 10)).FindStringSubmatch(body); tone == nil || tone[1] != "grey" {
 		t.Errorf("a fresh repo note's tone: %v", tone)
 	}
-	// An aging note due a check offers Confirm.
-	m.clock = m.clock.Add(memory.StaleDays * 86400e9)
-	body = m.memPage()
-	if !strings.Contains(body, "check it still holds") || verbs(repoNote.ID) != "confirm revise forget save cancel" ||
-		!strings.Contains(card(repoNote.ID), "data-open") {
-		t.Errorf("a stale note: %q", verbs(repoNote.ID))
+	// A pinned note due a review offers Confirm.
+	if _, err := memory.Confirm(m.w.DB, m.now(), []int64{repoNote.ID}, memory.Pinned); err != nil {
+		t.Fatal(err)
 	}
-	// A stale note turns its card and its repo's section amber.
+	m.clock = m.clock.Add(memory.PinnedReviewDays * 86400e9)
+	body = m.memPage()
+	if !strings.Contains(body, "due a review") || verbs(repoNote.ID) != "confirm revise forget save cancel" ||
+		!strings.Contains(card(repoNote.ID), "data-open") {
+		t.Errorf("a pinned note due a review: %q", verbs(repoNote.ID))
+	}
+	// It turns its card and its repo's section amber.
 	for _, want := range []string{`<section class="amber" data-filter="repo:github.com/o/r" data-repo="github.com/o/r">`,
 		`<article class="card amber" id="note-` + strconv.FormatInt(repoNote.ID, 10) + `"`,
-		`<span class="chip-s">Check it still holds</span>`} {
+		`<span class="chip-s">Due a review</span>`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the stale note's page lacks %q", want)
+			t.Errorf("the page of a note due a review lacks %q", want)
 		}
 	}
 
@@ -463,8 +466,8 @@ func TestMemoryFaces(t *testing.T) {
 	}{
 		{"unreviewed", MemoryRow{ID: 65, New: true, Worker: true, Lane: "lec22aa", Tier: memory.Aging, Saved: "today"},
 			"purple", "New", "#65 · from lec22aa · saved today · a worker's words"},
-		{"stale", MemoryRow{ID: 51, Stale: true, Tier: memory.Aging, Confirmed: "32 days ago"},
-			"amber", "Check it still holds", "#51 · confirmed 32 days ago · your words"},
+		{"review", MemoryRow{ID: 51, Review: true, Tier: memory.Pinned, Confirmed: "92 days ago"},
+			"amber", "Due a review", "#51 · confirmed 92 days ago · your words"},
 		{"pinned", MemoryRow{ID: 12, Tier: memory.Pinned, Confirmed: "today"}, "violet", "Pinned", "#12 · confirmed today · your words"},
 		{"aging", MemoryRow{ID: 7, Tier: memory.Aging, Confirmed: "yesterday", Worker: true}, "grey", "Aging",
 			"#7 · confirmed yesterday · a worker's words"},
@@ -483,7 +486,7 @@ func TestMemoryFaces(t *testing.T) {
 		{NoteGroup{Filter: "unreviewed"}, "purple"},
 		{NoteGroup{Filter: "you"}, "violet"},
 		{NoteGroup{Filter: "repo:r", Notes: []MemoryRow{{}}}, "grey"},
-		{NoteGroup{Filter: "repo:r", Notes: []MemoryRow{{}, {Stale: true}}}, "amber"},
+		{NoteGroup{Filter: "repo:r", Notes: []MemoryRow{{}, {Review: true}}}, "amber"},
 		{NoteGroup{Filter: "archived"}, "grey"},
 	} {
 		if got := c.g.Tone(); got != c.tone {
@@ -538,7 +541,7 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace mai" || n.Groups[0].Budget != "76 of 4000 bytes" ||
+	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace mai" || n.Groups[0].Budget != "27 of 4000 bytes" ||
 		n.Groups[0].Notes[0].Scope != "workspace mai" {
 		t.Fatalf("groups %+v", n.Groups)
 	}

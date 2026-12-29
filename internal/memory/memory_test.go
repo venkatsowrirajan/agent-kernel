@@ -24,6 +24,31 @@ func open(t *testing.T) *store.Store {
 	return s
 }
 
+// ran records a lane in workspace ws, on the repo with key repoKey ("" for
+// none), whose run went from start to end: one lane-day for each day of it.
+func ran(t *testing.T, s *store.Store, ws int64, repoKey string, start, end int64) {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM lanes`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	l := store.Lane{ID: fmt.Sprintf("lran%d", n), Pack: "p", Title: "t", Task: "t", Repo: "/src/r", BaseBranch: "main",
+		Branch: "b", State: "done", CreatedAt: start, UpdatedAt: start, WorkspaceID: ws}
+	if repoKey != "" {
+		l.OriginURL = "https://" + repoKey + ".git"
+	}
+	r := store.Run{LaneID: l.ID, Incarnation: 1, Token: l.ID, Adapter: "fake", Phase: "exited", StartedAt: start}
+	if err := store.InsertLane(s.DB, &l); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertRun(s.DB, &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE runs SET ended_at = ? WHERE id = ?`, end, r.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func add(t *testing.T, s *store.Store, now int64, n Note) Result {
 	t.Helper()
 	r, err := Add(s.DB, now, n)
@@ -42,6 +67,15 @@ func learned(t *testing.T, s *store.Store, now int64, text string) store.Memory 
 		t.Fatal(err)
 	}
 	return *get(t, s, m.ID)
+}
+
+func expiredAt(t *testing.T, s *store.Store, m *store.Memory, now int64) string {
+	t.Helper()
+	why, err := Expired(s.DB, m, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return why
 }
 
 func get(t *testing.T, s *store.Store, id int64) *store.Memory {
@@ -288,6 +322,7 @@ func TestAddDedupReinforces(t *testing.T) {
 // result says by how much; a repo's unreviewed notes still drop the least
 // recently reinforced to fit their own budget, and the result names them.
 func TestBudgetKeepsConfirmedDropsUnreviewed(t *testing.T) {
+	t.Setenv(EnvUnreviewedBudget, "4000")
 	s := open(t)
 	big := func(c string) string { return strings.Repeat(c, 900) }
 	var ids []int64
@@ -310,7 +345,7 @@ func TestBudgetKeepsConfirmedDropsUnreviewed(t *testing.T) {
 	}
 	un, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Unreviewed}})
 	act, _ = store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
-	if Size(un) > DefaultBudgets.Unreviewed || len(un)+len(dropped) != 5 || len(dropped) == 0 || len(act) != 15 {
+	if Size(un) > 4000 || len(un)+len(dropped) != 5 || len(dropped) == 0 || len(act) != 15 {
 		t.Fatalf("unreviewed %d notes %d bytes, dropped %d, active %d", len(un), Size(un), len(dropped), len(act))
 	}
 	for _, m := range dropped {
@@ -373,39 +408,45 @@ func TestConfirmOverBudgetKeepsEveryNote(t *testing.T) {
 func TestCurateAgesOut(t *testing.T) {
 	s := open(t)
 	const t0 = 1_000_000
+	ran(t, s, 0, repo, t0, t0+1000*day)
 	pin := add(t, s, t0, Note{Scope: User, Text: "pinned"}).Note
 	aging := add(t, s, t0, Note{Scope: Repo, Repo: repo, Text: "aging"}).Note
 	fresh := add(t, s, t0, Note{Scope: Repo, Repo: repo, Text: "fresh"}).Note
 	per := add(t, s, t0, Note{Scope: Repo, Repo: repo, Text: "perishable", Until: "the PR lands"}).Note
 	un := add(t, s, t0, Note{Scope: Repo, Repo: repo, Text: "unreviewed", Source: FromWorker}).Note
 
-	if _, err := Reinforce(s.DB, t0+80*day, []int64{fresh.ID}, repo, 0); err != nil {
+	if _, err := Reinforce(s.DB, t0+20*day, []int64{fresh.ID}, repo, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := Curate(s.DB, t0+6*day); err != nil || len(got) != 0 {
 		t.Fatalf("archived early: %+v %v", got, err)
 	}
-	if m := get(t, s, aging.ID); !Stale(m, t0+StaleDays*day) || Stale(m, t0+StaleDays*day-1) {
-		t.Fatal("stale flag")
-	}
-	got, err := Curate(s.DB, t0+UnreviewedDays*day)
+	got, err := Curate(s.DB, t0+UnreviewedLaneDays*day)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("curate at 14 days: %+v %v", got, err)
 	}
 	if m := get(t, s, per.ID); m.Status != Archived || !strings.Contains(m.ArchiveReason, "perishable") {
 		t.Fatalf("perishable: %+v", m)
 	}
-	if m := get(t, s, un.ID); m.Status != Archived || !strings.Contains(m.ArchiveReason, "unreviewed for 14") {
+	if m := get(t, s, un.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: unreviewed for 14 lane-days" {
 		t.Fatalf("unreviewed: %+v", m)
 	}
-	if _, err := Curate(s.DB, t0+AgingDays*day); err != nil {
+	// Lane-days are UTC days after the one it was saved on: the 30th starts at midnight.
+	due := int64(t0/day+AgingLaneDays) * day
+	if _, err := Curate(s.DB, due-1); err != nil || get(t, s, aging.ID).Status != Active {
+		t.Fatalf("aging archived early: %+v %v", get(t, s, aging.ID), err)
+	}
+	if _, err := Curate(s.DB, due); err != nil {
 		t.Fatal(err)
 	}
-	if m := get(t, s, aging.ID); m.Status != Archived || !strings.Contains(m.ArchiveReason, "90 days") {
+	if m := get(t, s, aging.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: not confirmed or used in 30 lane-days" {
 		t.Fatalf("aging: %+v", m)
 	}
 	if get(t, s, fresh.ID).Status != Active || get(t, s, pin.ID).Status != Active {
 		t.Fatal("a reinforced or pinned note aged out")
+	}
+	if Review(get(t, s, pin.ID), t0+PinnedReviewDays*day-1) || !Review(get(t, s, pin.ID), t0+PinnedReviewDays*day) {
+		t.Fatal("pinned review flag")
 	}
 	if _, err := Curate(s.DB, t0+1000*day); err != nil || get(t, s, pin.ID).Status != Active {
 		t.Fatal("a pinned note aged out")
@@ -534,7 +575,7 @@ func TestReinforceSkipsExpired(t *testing.T) {
 	if err != nil || !slices.Equal(done, []int64{aging.ID}) {
 		t.Fatalf("reinforced %v %v", done, err)
 	}
-	if m := get(t, s, per.ID); m.ReinforcedAt != 0 || Expired(m, now) == "" {
+	if m := get(t, s, per.ID); m.ReinforcedAt != 0 || expiredAt(t, s, m, now) == "" {
 		t.Fatalf("expired note revived: %+v", m)
 	}
 }
@@ -616,6 +657,7 @@ func TestConfirmForget(t *testing.T) {
 // naming an unreviewed one as used, leaves it to age out.
 func TestWorkerCannotKeepNotesAlive(t *testing.T) {
 	s := open(t)
+	ran(t, s, 0, repo, 1, 100+80*day)
 	u := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Never push to main directly."}).Note
 	w := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker, LaneID: "l1"}).Note
 	for now := int64(100 + day); now < 100+80*day; now += 13 * day {
@@ -660,6 +702,7 @@ func TestWorkerRestatesExpiredNote(t *testing.T) {
 // dropped, but may propose one again that only aged out.
 func TestWorkerCannotRestoreDroppedNote(t *testing.T) {
 	s := open(t)
+	ran(t, s, 0, repo, 1, 20*day+AgingLaneDays*day)
 	w := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker}).Note
 	if _, err := Forget(s.DB, day, []int64{w.ID}, "wrong", ByUser); err != nil {
 		t.Fatal(err)
@@ -679,35 +722,35 @@ func TestWorkerCannotRestoreDroppedNote(t *testing.T) {
 	if back.Status != Active || back.ID == w.ID {
 		t.Fatalf("user re-add: %+v", back)
 	}
-	if _, err := Curate(s.DB, 4*day+AgingDays*day); err != nil {
+	if _, err := Curate(s.DB, 4*day+AgingLaneDays*day); err != nil {
 		t.Fatal(err)
 	}
-	again := add(t, s, 5*day+AgingDays*day, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker}).Note
+	again := add(t, s, 5*day+AgingLaneDays*day, Note{Scope: Repo, Repo: repo, Text: "Tests need Docker.", Source: FromWorker}).Note
 	if again.Status != Unreviewed || again.ID == back.ID {
 		t.Fatalf("re-proposed after aging out: %+v", again)
 	}
 	aged := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Source: FromWorker}).Note
-	if _, err := Curate(s.DB, 6*day+AgingDays*day); err != nil {
+	if _, err := Curate(s.DB, 6*day+AgingLaneDays*day); err != nil {
 		t.Fatal(err)
 	}
-	if m := get(t, s, aged.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: unreviewed for 14 days" {
+	if m := get(t, s, aged.ID); m.Status != Archived || m.ArchiveReason != "by the kernel: unreviewed for 14 lane-days" {
 		t.Fatalf("%+v", m)
 	}
-	add(t, s, 7*day+AgingDays*day, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Source: FromWorker})
+	add(t, s, 7*day+AgingLaneDays*day, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Source: FromWorker})
 
 	// Only the user's no sticks: a note the captain dropped on its own may
 	// be proposed again.
 	for _, n := range []Note{{Scope: Repo, Repo: repo, Text: "Docs build with mkdocs.", Source: FromWorker},
 		{Scope: Repo, Repo: repo, Text: "Use go 1.27."}} {
 		text := n.Text
-		m := add(t, s, 8*day+AgingDays*day, n).Note
-		if _, err := Forget(s.DB, 9*day+AgingDays*day, []int64{m.ID}, "", ByCaptain); err != nil {
+		m := add(t, s, 8*day+AgingLaneDays*day, n).Note
+		if _, err := Forget(s.DB, 9*day+AgingLaneDays*day, []int64{m.ID}, "", ByCaptain); err != nil {
 			t.Fatal(err)
 		}
 		if err := Dropped(s.DB, Note{Scope: Repo, Repo: repo, Text: text}); err != nil {
 			t.Fatalf("Dropped refuses %q the captain forgot: %v", text, err)
 		}
-		if r := add(t, s, 10*day+AgingDays*day, Note{Scope: Repo, Repo: repo, Text: text, Source: FromWorker}).Note; r.Status != Unreviewed {
+		if r := add(t, s, 10*day+AgingLaneDays*day, Note{Scope: Repo, Repo: repo, Text: text, Source: FromWorker}).Note; r.Status != Unreviewed {
 			t.Fatalf("re-proposed after the captain dropped it: %+v", r)
 		}
 	}
@@ -783,7 +826,7 @@ func TestSection(t *testing.T) {
 		"### From the user\n",
 		"- #1 Commit subjects in the imperative.\n",
 		"### About this repo (github.com/o/r)\n",
-		"- #3 (holds until: PR 9 lands) CI is red.\n- #2 (not confirmed in 40 days: check it still holds) Run make gen first.\n",
+		"- #3 (holds until: PR 9 lands) CI is red.\n- #2 Run make gen first.\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("section lacks %q:\n%s", want, got)
@@ -841,8 +884,8 @@ func TestSectionCap(t *testing.T) {
 	}
 }
 
-// A note's size doesn't grow as it ages, so a full scope loses nothing to
-// the stale tag at day 30.
+// A note's size doesn't grow as it ages, so a full scope still fits its
+// budget months later.
 func TestBudgetsDontGrowWithAge(t *testing.T) {
 	s := open(t)
 	// Fill the scope to its budget: the note that goes over is forgotten.
@@ -863,13 +906,13 @@ func TestBudgetsDontGrowWithAge(t *testing.T) {
 		return len(ms)
 	}
 	before := live()
-	if before > 100 {
+	if before > 120 {
 		t.Fatalf("%d notes fit the budget; the test means to fill it", before)
 	}
 	if arch, err := Curate(s.DB, 1000+31*day); err != nil || len(arch) != 0 || live() != before {
 		t.Fatalf("day 31 archived %d of %d: %v", len(arch), before, err)
 	}
-	// And the size counted the stale tag all along, so they still fit.
+	// And a brief's lines for them still fit.
 	ms, _ := store.ListMemory(s.DB, store.MemoryFilter{Scope: Repo, Repo: repo, Statuses: []string{Active}})
 	n := 0
 	for i := range ms {
@@ -950,6 +993,8 @@ func TestFullBudgetsFitSection(t *testing.T) {
 // CheckSize never passes a note Add then refuses for its size, with every
 // tag Add keeps and a 10-digit id.
 func TestCheckSizeBeforeAdd(t *testing.T) {
+	// A smaller budget than the default, so it binds before MaxText does.
+	t.Setenv(EnvUnreviewedBudget, "4000")
 	largest := 0
 	for nl := 760; nl < 800; nl++ {
 		s := open(t)
@@ -960,7 +1005,7 @@ func TestCheckSizeBeforeAdd(t *testing.T) {
 		}
 		n := Note{Scope: Repo, Repo: repo, Text: "a" + strings.Repeat("\n", nl) + "b", Until: "PR 9 lands",
 			Source: FromWorker, LaneID: "l1", Corrects: big}
-		if err := CheckSize(n, DefaultBudgets.Unreviewed); err != nil {
+		if err := CheckSize(n, 4000); err != nil {
 			continue
 		}
 		r, err := Add(s.DB, 0, n)

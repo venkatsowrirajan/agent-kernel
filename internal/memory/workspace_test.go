@@ -56,7 +56,7 @@ func TestWorkspaceSection(t *testing.T) {
 	}
 	got, shown, _ := set.Section(100 + 40*day)
 	wantMai := fmt.Sprintf("### About this workspace (mai)\n\n- #%d", m.ID) +
-		" (not confirmed in 40 days: check it still holds) Use the work gh account.\n\n### About this repo"
+		" Use the work gh account.\n\n### About this repo"
 	if !strings.Contains(got, wantMai) || strings.Contains(got, "Sign off") || strings.Contains(got, "worker's idea") {
 		t.Fatalf("mai section:\n%s", got)
 	}
@@ -163,7 +163,9 @@ func TestWorkspaceBudgetsAndCurate(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE workspaces SET status = 'archived' WHERE id = ?`, oss); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Curate(s.DB, 100+AgingDays*day); err != nil {
+	ran(t, s, mai, "", 1, 100+AgingLaneDays*day)
+	ran(t, s, oss, "", 1, 100+AgingLaneDays*day)
+	if _, err := Curate(s.DB, 100+AgingLaneDays*day); err != nil {
 		t.Fatal(err)
 	}
 	if get(t, s, asleep.ID).Status != Active || get(t, s, awake.ID).Status != Archived {

@@ -40,7 +40,7 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		}
 	}
 	t.Run("confirm", func(t *testing.T) {
-		t.Setenv(memory.EnvRepoBudget, "5000")
+		t.Setenv(memory.EnvRepoBudget, "4500")
 		m := newMemRig(t)
 		notes := m.fill(4, memory.FromUser)
 		w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: big(9), Source: memory.FromWorker})
@@ -52,7 +52,7 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		over(t, m, "confirm", body, notes[0].ID)
 	})
 	t.Run("revise", func(t *testing.T) {
-		t.Setenv(memory.EnvRepoBudget, "5000")
+		t.Setenv(memory.EnvRepoBudget, "4500")
 		m := newMemRig(t)
 		notes := m.fill(4, memory.FromUser)
 		short := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "short"})
@@ -67,6 +67,7 @@ func TestMemoryActionsSayWhatTheyArchived(t *testing.T) {
 		}
 	})
 	t.Run("restore", func(t *testing.T) {
+		t.Setenv(memory.EnvUnreviewedBudget, "4000")
 		m := newMemRig(t)
 		notes := m.fill(3, memory.FromWorker)
 		if _, err := memory.Forget(m.w.DB, m.now(), []int64{notes[2].ID}, "", memory.ByUser); err != nil {
@@ -192,11 +193,21 @@ func TestReviseWorkerNoteIsMedium(t *testing.T) {
 }
 
 // An action curates before its guard, as the page's view does: a worker's
-// note whose 14 days ran out shows as archived, and restoring it works.
+// note whose 14 lane-days ran out shows as archived, and restoring it works.
 func TestMemoryActionCuratesFirst(t *testing.T) {
 	m := newMemRig(t)
 	n := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "an old guess", Source: memory.FromWorker})
-	m.clock = m.clock.Add((memory.UnreviewedDays + 1) * 24 * time.Hour)
+	// A lane on the repo runs throughout, so every day is a lane-day.
+	l := store.Lane{ID: "l1", Pack: "p", Title: "t", Task: "t", Repo: "/src/r", BaseBranch: "main", Branch: "b",
+		State: "running", OriginURL: "https://" + memRepo, CreatedAt: m.now(), UpdatedAt: m.now()}
+	if err := store.InsertLane(m.w.DB, &l); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertRun(m.w.DB, &store.Run{LaneID: "l1", Incarnation: 1, Token: "t1", Adapter: "fake",
+		Phase: "live", StartedAt: m.now()}); err != nil {
+		t.Fatal(err)
+	}
+	m.clock = m.clock.Add((memory.UnreviewedLaneDays + 1) * 24 * time.Hour)
 	page := m.memPage()
 	notes := m.srv.snapshot().Notes
 	if len(notes.Groups) != 0 || len(notes.Archived.Notes) != 1 || notes.Archived.Notes[0].ID != n.ID ||

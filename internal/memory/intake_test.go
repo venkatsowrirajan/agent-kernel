@@ -70,13 +70,13 @@ func TestRememberArchivedMatchRestores(t *testing.T) {
 	w := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Lint is slow.", Until: "PR 9", Source: FromWorker,
 		LaneID: "l1"}).Note
 	u := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "Use go 1.27.", Tier: Pinned}).Note
-	if _, err := Curate(s.DB, UnreviewedDays*day); err != nil {
+	if _, err := Curate(s.DB, UnreviewedLaneDays*day); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Forget(s.DB, UnreviewedDays*day, []int64{u.ID}, "", ByCaptain); err != nil {
+	if _, err := Forget(s.DB, UnreviewedLaneDays*day, []int64{u.ID}, "", ByCaptain); err != nil {
 		t.Fatal(err)
 	}
-	now := int64(UnreviewedDays*day + 1)
+	now := int64(UnreviewedLaneDays*day + 1)
 	back := add(t, s, now, worker("lint is slow", "l2", 7))
 	if back.Existing || back.Note.ID == w.ID || back.Note.Status != Unreviewed || back.Note.Source != FromWorker ||
 		back.Note.LaneID != "l1" || back.Note.Until != "PR 9" || back.Note.Text != "Lint is slow." {

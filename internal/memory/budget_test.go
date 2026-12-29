@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultBudgets(t *testing.T) {
-	if got := EnvBudgets(); got != (Budgets{User: 6000, Repo: 12000, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
+	if got := EnvBudgets(); got != (Budgets{User: 6000, Repo: 12000, Unreviewed: 16000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("defaults %+v", got)
 	}
 	// The brief has room for the largest user, workspace and repo budgets.
@@ -23,7 +23,7 @@ func TestEnvBudgets(t *testing.T) {
 	t.Setenv(EnvUserBudget, "8000")
 	t.Setenv(EnvRepoBudget, "99999")
 	t.Setenv(EnvUnreviewedBudget, "lots")
-	if got := EnvBudgets(); got != (Budgets{User: 8000, Repo: MaxRepoBudget, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
+	if got := EnvBudgets(); got != (Budgets{User: 8000, Repo: MaxRepoBudget, Unreviewed: 16000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("env %+v", got)
 	}
 	t.Setenv(EnvRepoBudget, "10")
@@ -52,17 +52,17 @@ func TestBudgetsForRepoSettings(t *testing.T) {
 	if err != nil || b != (Budgets{User: 7000, Repo: 15000, Unreviewed: 3000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("budgets for %s: %+v %v", repo, b, err)
 	}
-	if b, err := BudgetsFor(s.DB, "github.com/o/none"); err != nil || b != (Budgets{User: 7000, Repo: 9000, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
+	if b, err := BudgetsFor(s.DB, "github.com/o/none"); err != nil || b != (Budgets{User: 7000, Repo: 9000, Unreviewed: 16000, Workspace: 4000, WorkspaceUnreviewed: 2000}) {
 		t.Fatalf("budgets for an unregistered repo: %+v %v", b, err)
 	}
 	// The repo's budget is what Add measures against.
 	big := strings.Repeat("a", 900)
 	var r Result
-	for i := 0; i < 15; i++ {
+	for i := 0; i < 16; i++ {
 		r = add(t, s, int64(i), Note{Scope: Repo, Repo: repo, Text: big + string(rune('a'+i))})
 	}
 	if r.Over != nil {
-		t.Fatalf("15 notes are within a 15000-byte budget? over %+v", r.Over)
+		t.Fatalf("16 notes are within a 15000-byte budget? over %+v", r.Over)
 	}
 	r = add(t, s, 20, Note{Scope: Repo, Repo: repo, Text: big + "!"})
 	if r.Over == nil || r.Over.Budget != 15000 {
