@@ -16,7 +16,14 @@
 # FAKE_GH_REPO=owner/repo they are https://github.com/owner/repo/pull/N, and
 # the `api` reads of PR status on that repo answer as an open PR at the
 # branch's head on origin with no comments, runs, checks, reviews or review
-# threads, and `api --jq .login user` prints fake-gh.
+# threads, and `api --jq .login user` prints fake-gh. For the gated merge, the
+# GraphQL merge state read answers with the status in $FAKE_GH_DIR/merge-state/N
+# (CLEAN when absent; DIRTY reads as CONFLICTING and UNKNOWN as UNKNOWN), and
+# the bypass read finds one ruleset per file in $FAKE_GH_DIR/rulesets, named
+# by its id and holding its current_user_can_bypass. `api -X PUT
+# .../pulls/N/merge` refuses a sha other than the branch's head on origin with
+# a 409, a PR that isn't open or whose merge state isn't CLEAN with a 405, and
+# otherwise records the PR as MERGED.
 set -euo pipefail
 dir=${FAKE_GH_DIR:?FAKE_GH_DIR must be set}
 mkdir -p "$dir/prs"
@@ -51,23 +58,63 @@ if [ "$*" = "api user --jq .login" ]; then
   done
   echo fake-gh; exit 0
 fi
+# pr_record N sets key to PR N's record file and reads its state.
+pr_record() {
+  for f in "$dir"/prs/*.head; do
+    [ -f "$f" ] || continue
+    key=${f%.head}
+    read -r num state < "$key"
+    [ "$num" = "$1" ] && return 0
+  done
+  return 1
+}
 if [ -n "${FAKE_GH_REPO:-}" ] && [ "${1:-} ${2:-}" = "api --hostname" ]; then
   path=${!#}
+  arg() { for a in "$@"; do case $a in "$want"=*) echo "${a#*=}"; return ;; esac; done; }
+  if [ "$path" = .data.repository.pullRequest ]; then
+    n=$(want=number arg "$@")
+    pr_record "$n" || { echo "gh: Could not resolve to a PullRequest with the number of $n." >&2; exit 1; }
+    oid=$(git ls-remote origin "refs/heads/$(cat "$key.head")" | cut -f1)
+    status=CLEAN
+    [ ! -f "$dir/merge-state/$n" ] || status=$(cat "$dir/merge-state/$n")
+    mergeable=MERGEABLE
+    case $status in DIRTY) mergeable=CONFLICTING ;; UNKNOWN) mergeable=UNKNOWN ;; esac
+    printf '{"state":"%s","headRefOid":"%s","baseRefName":"%s","isDraft":false,"mergeable":"%s","mergeStateStatus":"%s",' \
+      "$state" "$oid" "$(cat "$key.base")" "$mergeable" "$status"
+    echo '"reviewDecision":null,"isMergeQueueEnabled":false,"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}'
+    exit 0
+  fi
   [ "$path" != user ] || { echo fake-gh; exit 0; }
   # A followed PR's review threads: none.
   [ "$path" != .data.repository.pullRequest.reviewThreads ] || { echo '{"pageInfo":{"hasNextPage":false},"nodes":[]}'; exit 0; }
   r=repos/$FAKE_GH_REPO
   case $path in
     "$r"/pulls/*/reviews\?*|"$r"/pulls/*/comments\?*|"$r"/issues/*/comments\?*|"$r"/actions/runs\?*|\
-    "$r"/commits/*/check-runs\?*|"$r"/commits/*/statuses\?*|"$r"/rules/branches/*) exit 0 ;;
+    "$r"/commits/*/check-runs\?*|"$r"/commits/*/statuses\?*) exit 0 ;;
+    "$r"/rules/branches/*)
+      # Only the bypass read asks for ruleset ids.
+      case "$*" in *" --jq .[] | .ruleset_id "*) ;; *) exit 0 ;; esac
+      for f in "$dir"/rulesets/*; do [ -f "$f" ] && basename "$f"; done
+      exit 0 ;;
+    "$r"/rulesets/*\?includes_parents=true)
+      id=${path#"$r"/rulesets/}; id=${id%%\?*}
+      [ -f "$dir/rulesets/$id" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+      printf '{"can":"%s"}\n' "$(cat "$dir/rulesets/$id")"; exit 0 ;;
+    "$r"/pulls/*/merge)
+      n=${path#"$r"/pulls/}; n=${n%/merge}
+      pr_record "$n" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+      oid=$(git ls-remote origin "refs/heads/$(cat "$key.head")" | cut -f1)
+      [ "$(want=sha arg "$@")" = "$oid" ] || { echo "gh: Head branch was modified. Review and try the merge again. (HTTP 409)" >&2; exit 1; }
+      status=CLEAN
+      [ ! -f "$dir/merge-state/$n" ] || status=$(cat "$dir/merge-state/$n")
+      { [ "$state" = OPEN ] && [ "$status" = CLEAN ]; } || { echo "gh: Pull Request is not mergeable (HTTP 405)" >&2; exit 1; }
+      echo "$n MERGED" > "$key"
+      printf '{"sha":"%s","merged":true,"message":"Pull Request successfully merged"}\n' "$(printf 'merge %s' "$oid" | git hash-object --stdin)"
+      exit 0 ;;
     "$r"/branches/*) echo '{"protected":false,"listed":false,"checks":[],"contexts":[]}'; exit 0 ;;
     "$r"/pulls/*)
       n=${path#"$r"/pulls/}
-      for f in "$dir"/prs/*.head; do
-        [ -f "$f" ] || continue
-        key=${f%.head}
-        read -r num state < "$key"
-        [ "$num" = "$n" ] || continue
+      if pr_record "$n"; then
         head=$(cat "$key.head") base=$(cat "$key.base")
         oid=$(git ls-remote origin "refs/heads/$head" | cut -f1)
         base_oid=$(git ls-remote origin "refs/heads/$base" | cut -f1)
@@ -77,7 +124,7 @@ if [ -n "${FAKE_GH_REPO:-}" ] && [ "${1:-} ${2:-}" = "api --hostname" ]; then
         printf '{"url":"%s/%s","state":"%s","merged":%s,"author":"fake-gh","head":"%s","branch":"%s","base":"%s","base_sha":"%s","mergeable":null}\n' \
           "$prs" "$n" "$open" "$merged" "$oid" "$head" "$base" "$base_oid"
         exit 0
-      done
+      fi
       echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   esac
   echo "fake-gh: unsupported: $*" >&2; exit 2
