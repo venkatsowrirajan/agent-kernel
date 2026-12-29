@@ -47,6 +47,16 @@ type DashNews struct {
 // captain read showed for workspace ws.
 func newsMark(ws int64) string { return "dash_news_shown:" + strconv.FormatInt(ws, 10) }
 
+// shownUpTo is workspace ws's mark: the id of the newest action shown, or 0.
+func shownUpTo(q store.Q, ws int64) (int64, error) {
+	val, _, err := store.MetaValue(q, newsMark(ws))
+	if err != nil {
+		return 0, err
+	}
+	id, _ := strconv.ParseInt(val, 10, 64)
+	return id, nil
+}
+
 // newsItems are the dashboard's handled actions of the last NewsWindow that
 // no captain read has shown yet. The captain's own commands have source
 // captain, so they never come back to it as news. A dead one is already a
@@ -66,26 +76,9 @@ func newsItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error) 
 		if e.Status != "done" {
 			continue
 		}
-		laneID, mark := e.LaneID, store.NoWorkspace
-		if e.Type == DashMemoryType {
-			var m DashMemory
-			if json.Unmarshal(e.Payload, &m) == nil {
-				if n, err := store.GetMemory(q, m.Note); err == nil && n.WorkspaceID != 0 {
-					mark = n.WorkspaceID
-				}
-			}
-		} else if laneID == "" {
-			// A redrive's or mark_sent's event names its lane.
-			var c Command
-			if json.Unmarshal(e.Payload, &c) == nil && c.Event != 0 {
-				t, err := store.GetEvent(q, c.Event)
-				if err != nil && !errors.Is(err, store.ErrNotFound) {
-					return nil, err
-				}
-				if t != nil {
-					laneID = t.LaneID
-				}
-			}
+		laneID, mark, err := newsScope(q, &e)
+		if err != nil {
+			return nil, err
 		}
 		v := byID[laneID]
 		if v != nil {
@@ -93,11 +86,9 @@ func newsItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error) 
 		}
 		shown, ok := marks[mark]
 		if !ok {
-			val, _, err := store.MetaValue(q, newsMark(mark))
-			if err != nil {
+			if shown, err = shownUpTo(q, mark); err != nil {
 				return nil, err
 			}
-			shown, _ = strconv.ParseInt(val, 10, 64)
 			marks[mark] = shown
 		}
 		if e.ID <= shown {
@@ -107,6 +98,35 @@ func newsItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error) 
 			Lane: v, News: &DashNews{Event: e, Mark: mark}})
 	}
 	return items, nil
+}
+
+// newsScope is the lane an action was on, if any, and the workspace of a
+// workspace note it changed, else store.NoWorkspace. A redrive's or
+// mark_sent's event names its lane.
+func newsScope(q store.Q, e *store.Event) (laneID string, ws int64, err error) {
+	laneID, ws = e.LaneID, store.NoWorkspace
+	switch {
+	case e.Type == DashMemoryType:
+		var m DashMemory
+		if json.Unmarshal(e.Payload, &m) == nil {
+			if n, err := store.GetMemory(q, m.Note); err == nil && n.WorkspaceID != 0 {
+				ws = n.WorkspaceID
+			}
+		}
+	case laneID == "":
+		var c Command
+		if json.Unmarshal(e.Payload, &c) != nil || c.Event == 0 {
+			break
+		}
+		t, err := store.GetEvent(q, c.Event)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", 0, err
+		}
+		if t != nil {
+			laneID = t.LaneID
+		}
+	}
+	return laneID, ws, nil
 }
 
 // FeedIn is what a captain's watch and needs_attention read for workspace
@@ -146,11 +166,11 @@ func MarkShown(s *store.Store, items []AttentionItem) error {
 	}
 	return s.Tx(func(tx *sql.Tx) error {
 		for ws, id := range top {
-			val, _, err := store.MetaValue(tx, newsMark(ws))
+			old, err := shownUpTo(tx, ws)
 			if err != nil {
 				return err
 			}
-			if old, _ := strconv.ParseInt(val, 10, 64); old >= id {
+			if old >= id {
 				continue
 			}
 			if err := store.SetMeta(tx, newsMark(ws), strconv.FormatInt(id, 10)); err != nil {
