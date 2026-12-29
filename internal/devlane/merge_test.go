@@ -69,17 +69,17 @@ func TestCanBypass(t *testing.T) {
 		{name: "no rules", answers: map[string]string{r + "/rules/branches/main?per_page=100": "", r + "/branches/main": unprotected},
 			why: "0 ruleset(s)"},
 		{name: "rulesets bind the token", answers: map[string]string{
-			r + "/rules/branches/main?per_page=100":   "7\n7\n9",
+			r + "/rules/branches/main?per_page=100": "7\n7\n9",
 			r + "/rulesets/7?includes_parents=true": `"never"`,
 			r + "/rulesets/9?includes_parents=true": `"never"`,
 			r + "/branches/main":                    unprotected,
 		}, why: "2 ruleset(s)"},
 		{name: "ruleset bypass", answers: map[string]string{
-			r + "/rules/branches/main?per_page=100":   "7",
+			r + "/rules/branches/main?per_page=100": "7",
 			r + "/rulesets/7?includes_parents=true": `"always"`,
 		}, can: true, why: `ruleset 7 on main reads current_user_can_bypass "always"`},
 		{name: "ruleset bypass unset", answers: map[string]string{
-			r + "/rules/branches/main?per_page=100":   "7",
+			r + "/rules/branches/main?per_page=100": "7",
 			r + "/rulesets/7?includes_parents=true": `null`,
 		}, can: true, why: "current_user_can_bypass nothing"},
 		{name: "ruleset unreadable", answers: map[string]string{r + "/rules/branches/main?per_page=100": "7"},
@@ -87,22 +87,22 @@ func TestCanBypass(t *testing.T) {
 		{name: "rules unreadable", answers: map[string]string{}, can: true, why: "the bypass read failed", err: true},
 		{name: "protection binds admins", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                  `{"protected":true}`,
-			r + "/branches/main/protection":       `{"enforce_admins":true,"allowed":0}`,
+			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main/protection":         `{"enforce_admins":true,"allowed":0}`,
 		}, why: "0 ruleset(s)"},
 		{name: "protection spares admins", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                  `{"protected":true}`,
-			r + "/branches/main/protection":       `{"enforce_admins":false,"allowed":0}`,
+			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main/protection":         `{"enforce_admins":false,"allowed":0}`,
 		}, can: true, why: "doesn't enforce its rules for admins"},
 		{name: "protection allows skipping", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                  `{"protected":true}`,
-			r + "/branches/main/protection":       `{"enforce_admins":true,"allowed":1}`,
+			r + "/branches/main":                    `{"protected":true}`,
+			r + "/branches/main/protection":         `{"enforce_admins":true,"allowed":1}`,
 		}, can: true, why: "skip its pull request rules"},
 		{name: "protection unreadable", answers: map[string]string{
 			r + "/rules/branches/main?per_page=100": "",
-			r + "/branches/main":                  `{"protected":true}`,
+			r + "/branches/main":                    `{"protected":true}`,
 		}, can: true, why: "the bypass read failed", err: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
