@@ -135,14 +135,14 @@ func TestDecisionsPage(t *testing.T) {
 	r, _ := demoRig(t, true)
 	body := r.page("/")
 
-	// The three groups, with Running now before Tidy-up and Sent from here
-	// last, in order, each with its cards.
+	// The three groups, with Running now before Tidy-up, in order, each
+	// with its cards.
 	groups := regexp.MustCompile(`<h2 id="g-(\w+)">`).FindAllStringSubmatch(body, -1)
 	var order []string
 	for _, g := range groups {
 		order = append(order, g[1])
 	}
-	if strings.Join(order, " ") != "blocking ready running housekeeping sent" {
+	if strings.Join(order, " ") != "blocking ready running housekeeping" {
 		t.Fatalf("groups %v", order)
 	}
 	section := func(id string) string {
@@ -206,10 +206,10 @@ func TestDecisionsPage(t *testing.T) {
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
 	}
-	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose nojs" data-who="The worker's options"><ol class="wopts">`) {
+	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose words nojs" data-who="The worker's options"><ol class="wopts">`) {
 		t.Error("the worker's options aren't the form's labels, or their numbered list shows with scripts on")
 	}
-	if !strings.Contains(body, `<blockquote class="untrusted ask" data-who="The worker asks">`) {
+	if !strings.Contains(body, `<blockquote class="untrusted ask words" data-who="The worker asks">`) {
 		t.Error("the worker question isn't labelled")
 	}
 	// The worker's pick shows, never pre-selected.
@@ -224,7 +224,7 @@ func TestDecisionsPage(t *testing.T) {
 		"<b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.",
 		"<dt>Risk</dt><dd>You merge on GitHub · outward-facing.</dd>",
 		`<span class="chip-s">PR green</span>PR green, no PR review on this head · done <span class="age"`,
-		`<a class="btn primary" href="https://github.com/o/r/pull/279" rel="noreferrer">Open PR #279</a>`} {
+		`<a class="btn primary" href="https://github.com/o/r/pull/279" target="_blank" rel="noopener noreferrer">Open PR #279</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("merge card lacks %q", want)
 		}
@@ -247,9 +247,9 @@ func TestDecisionsPage(t *testing.T) {
 	// PR read ages: a failing read is amber, with a dot on the face and in
 	// the PR row, and caps confidence at unknown.
 	for _, want := range []string{
-		fmt.Sprintf(`<a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
+		fmt.Sprintf(`<a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
 		`<span class="chip-s">PR read failing</span><b>Ready for review</b> <span class="small">following <span class="age"`,
-		`<a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a> · <span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
+		`<a href="https://github.com/o/r/pull/418" target="_blank" rel="noopener noreferrer">PR #418</a> · <span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
 		"<dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -283,11 +283,11 @@ func TestDecisionsPage(t *testing.T) {
 		`<article class="card stack amber" id="lane:l2bfefd" data-version="4" aria-labelledby="t-3">`,
 		`<span class="t" id="t-3">Fix the flaky upload test</span>
 <span class="s"><span class="chip-s">PR read failing</span>2 items: Ready for review, Dead event</span></summary>`,
-		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
+		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" target="_blank" rel="noopener noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
 		`<details class="item grey" id="dead:2:`,
 		`<span class="chip-s">Lane keeps working</span><b>Dead event</b> <span class="small">following <span class="age"`,
 		`<dl class="kv"><dt>What changed</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd><dt>PR</dt>`,
-		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" rel="noreferrer">Open PR #418</a></div>`,
+		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" target="_blank" rel="noopener noreferrer">Open PR #418</a></div>`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
 		// Each option's risk, and its confidence when known, in words: in
 		// the fold for a card with the Captain-style form.
@@ -837,7 +837,7 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 	body := r.page("/")
 	for _, want := range []string{
 		`<li><b>2</b> <span>two &lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) ␛[31mred</span> <span class="rec">· recommended by the judge&#39;s draft</span></li>`,
-		`<blockquote class="untrusted prose" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
+		`<blockquote class="untrusted prose words" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
 		`<p class="lead">the judge drafted an answer</p><blockquote class="untrusted" data-who="judge's draft">take two &lt;script&gt;`,
 		// The lone blocking card starts open, and options whose read differs
 		// show it under each one.

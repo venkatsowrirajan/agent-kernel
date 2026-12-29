@@ -247,17 +247,6 @@ func TestWorkspaceAwayTray(t *testing.T) {
 	}
 }
 
-// Sent from here on a workspace's page keeps the rows of its own lanes.
-func TestWorkspaceSentFromHere(t *testing.T) {
-	r := workspaceRig(t, (*fixture).captain) // the captain's lanes stay in default
-	const row = "Sent a note to l7a11c0"
-	for path, want := range map[string]bool{"/": true, "/?workspace=default": true, "/?workspace=mai": false} {
-		if got := strings.Contains(r.page(path), row); got != want {
-			t.Errorf("%s shows %q: %v, want %v", path, row, got, want)
-		}
-	}
-}
-
 // TestWorkspaceCaptainInBrowser drives mai's Decisions page in headless
 // Chrome: the message, the Quiet button and a New task each go to mai.
 func TestWorkspaceCaptainInBrowser(t *testing.T) {

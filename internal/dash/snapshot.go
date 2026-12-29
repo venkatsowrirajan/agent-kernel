@@ -51,7 +51,7 @@ type Snapshot struct {
 	// Guards is why lane buttons are off because of the supervisor, "" when
 	// the leader checks the dashboard's guards.
 	Guards string
-	Cap    captainRead // Running now, Sent from here and the New task repos
+	Cap    captainRead // Running now and the New task repos
 	Msg    msgRead     // the Message captain box
 	Mode   modeRead    // the presence mode, for the header's control
 	// Modes are each workspace's own mode by id, for a workspace's view of
@@ -200,12 +200,12 @@ func (s *Snapshot) workspaceID(name string) (int64, bool) {
 }
 
 // In is the snapshot as a view of workspace name: its lanes, and the
-// attention items, decision cards and Sent from here rows of its lanes and
-// its memory scope, plus those with no lane in the snapshot and no other
-// workspace's scope, which every workspace shows. Its message box and mode
-// are the workspace's own. It shares what it keeps
-// with s and changes nothing in s. ok is false when no workspace that
-// isn't removed has the name, and s comes back as it is.
+// attention items and decision cards of its lanes and its memory scope,
+// plus those with no lane in the snapshot and no other workspace's scope,
+// which every workspace shows. Its message box and mode are the
+// workspace's own. It shares what it keeps with s and changes nothing in s.
+// ok is false when no workspace that isn't removed has the name, and s
+// comes back as it is.
 func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 	id, ok := s.workspaceID(name)
 	if !ok {
@@ -229,7 +229,6 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
 		return other[d.Lane]
 	})
-	cp.Cap.Recent = slices.DeleteFunc(slices.Clone(s.Cap.Recent), func(e store.Event) bool { return other[e.LaneID] })
 	cp.Msg = s.Msg.in(id)
 	cp.Mode = s.Modes[id]
 	return &cp, true

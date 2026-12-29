@@ -111,6 +111,11 @@ code { font: 12.5px var(--mono); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .small { font-size: 13px; color: var(--muted); }
 .warn { color: var(--amber-ink); }
+/* A worker's words, on every tab: a step smaller than the kernel's own
+   text, in the muted ink behind a muted rule, where other quotes take the
+   lighter mark. Each tab's quote rule draws the block and takes its rule
+   colour from --words-rule. */
+.words { --words-rule: var(--muted); font-size: 0.85rem; line-height: 1.55; color: var(--muted); }
 /* The icon sprite at the top of each page draws nothing itself. */
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

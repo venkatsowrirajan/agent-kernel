@@ -64,9 +64,9 @@
    is never more than three lines. Open, both show in full. */
 .mem .t {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-  font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap;
+  line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap;
 }
-.mem .t.quoted { padding-left: 10px; border-left: 3px solid var(--mark); }
+.mem .t.quoted { padding-left: 10px; border-left: 3px solid var(--words-rule, var(--mark)); }
 .mem .s {
   display: block; margin-top: 3px;
   font-size: 13px; color: var(--muted);
@@ -92,7 +92,7 @@
   display: block; margin: 0;
   padding: 8px 12px;
   background: var(--bg); border-radius: 10px;
-  border-left: 3px solid var(--mark);
+  border-left: 3px solid var(--words-rule, var(--mark));
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .mem .q::before {

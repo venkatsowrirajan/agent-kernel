@@ -397,9 +397,9 @@ func TestAdminQuotesHostileText(t *testing.T) {
 		t.Fatalf("hostile text renders raw:\n%s", page)
 	}
 	esc := "&lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) \u241b[31mred\u240d"
-	for _, who := range []string{"worker's words", "error"} {
-		if !strings.Contains(page, `<blockquote class="q untrusted" data-who="`+who+`">`) {
-			t.Errorf("no %s quote", who)
+	for _, quote := range []string{`class="q untrusted words" data-who="worker's words"`, `class="q untrusted" data-who="error"`} {
+		if !strings.Contains(page, `<blockquote `+quote+`>`) {
+			t.Errorf("no %s quote", quote)
 		}
 	}
 	if n := strings.Count(page, esc); n != 3 {
@@ -753,7 +753,7 @@ func TestAdminPageFacts(t *testing.T) {
 	has("a review lane's open card", open, `<span class="id">l7f22e8</span> · serves <span class="id">l493cdf</span>`)
 	face, open = card("run-l61c3aa")
 	has("a declared wait", face+open, `<article class="card blue"`, `#i-clock`, `declared wait, 18m left</span>`,
-		`<blockquote class="q untrusted" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</blockquote>`)
+		`<blockquote class="q untrusted words" data-who="worker's words">Backfill job 88213 running, checking back in 20 minutes</blockquote>`)
 	face, open = card("run-l9e0b2d")
 	has("an idle worker", face+open, `<article class="card amber"`, `<span class="tile amber">`, `#i-pause`,
 		`<span class="chip-s">kernel</span>idle · hook `+age(now-720, "12m")+` ago · nudge or park as stale next</span>`,

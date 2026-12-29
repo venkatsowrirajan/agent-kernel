@@ -42,10 +42,10 @@
    buttons. A worker's words stay quoted and labelled, face included. */}}
 {{define "note"}}<article class="card {{.Tone}}" id="note-{{.ID}}" data-note="{{.ID}}" data-hash="{{.Hash}}">
 <details><summary><span class="tile {{.Tone}}"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></span>
-{{if .Text.Quote}}<span class="t note quoted untrusted" data-who="a worker's words">{{.Text.Quote}}</span>{{else}}<span class="t note">{{.Text.Kernel}}</span>{{end}}
+{{if .Text.Quote}}<span class="t note quoted untrusted words" data-who="a worker's words">{{.Text.Quote}}</span>{{else}}<span class="t note">{{.Text.Kernel}}</span>{{end}}
 <span class="s"><span class="chip-s">{{.Chip}}</span>{{.Status}}</span></summary>
 <div class="body">
-{{- if .Text.Quote}}<blockquote class="q untrusted" data-who="a worker's words">{{.Text.Quote}}</blockquote>{{end}}
+{{- if .Text.Quote}}<blockquote class="q untrusted words" data-who="a worker's words">{{.Text.Quote}}</blockquote>{{end}}
 <dl class="kv"><dt>Scope</dt><dd>{{.Scope}}</dd>
 <dt>Tier</dt><dd>{{.Tier}}{{with .Until}}, until {{.}}{{end}}{{if .Stale}}, <span class="warn">check it still holds</span>{{end}}</dd>
 <dt>Source</dt><dd>{{if .Worker}}a worker's words{{with .Lane}}, lane <span class="id">{{.}}</span>{{end}}{{else}}your words{{end}}{{if .Corrects}}, says note {{.Corrects}} is wrong{{if .ArchivesCorrected}}, and confirming archives note {{.Corrects}}{{end}}{{end}}, saved {{.Saved}}</dd>

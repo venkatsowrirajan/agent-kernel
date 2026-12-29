@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // inBrowser serves the Memory tab from m's ak.db with drive injected, runs
@@ -19,7 +20,8 @@ func inBrowser(t *testing.T, m *memRig, drive string, steps map[string]func()) m
 	return memVisit(t, m, visit{drive: drive, steps: steps})
 }
 
-// memVisit is inBrowser for any visit, such as one with an early script.
+// memVisit is inBrowser for any visit, such as one with an early script
+// or on another tab. The path defaults to the Memory tab.
 func memVisit(t *testing.T, m *memRig, v visit) map[string]any {
 	t.Helper()
 	chrome(t)
@@ -30,7 +32,10 @@ func memVisit(t *testing.T, m *memRig, v visit) map[string]any {
 	ran := make(chan struct{})
 	go func() { srv.Run(ctx); close(ran) }()
 	defer func() { cancel(); <-ran }()
-	v.path, v.drive = "/memory", memDriverLib+v.drive
+	if v.path == "" {
+		v.path = "/memory"
+	}
+	v.drive = memDriverLib + v.drive
 	res, _ := browse(t, srv, ln, v)
 	return res
 }
@@ -486,5 +491,63 @@ done({ memjs: !!mj, open: card.open && fold.open, nojs: document.querySelector("
 	}
 	if len(console) > 0 {
 		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+	}
+}
+
+// Decisions shows workers' notes only as a link to the Memory tab, with no
+// Confirm, Revise or Forget of its own that could do nothing. On the Memory
+// tab, each of the three buttons changes its note in ak.db.
+func TestMemoryNotesFromDecisions(t *testing.T) {
+	m := newMemRig(t)
+	worker := func(text string) store.Memory {
+		return m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: text, Source: memory.FromWorker, LaneID: "lw1"})
+	}
+	a, b, c := worker("fact to confirm"), worker("fact to revise"), worker("fact to forget")
+	m.memPage()
+	d := memVisit(t, m, visit{path: "/", drive: `
+var link = document.querySelector("main .notes-link a");
+document.querySelectorAll("main details").forEach(function (d) { d.open = true; });
+var verbs = Array.from(document.querySelectorAll("main button, main [data-verb]")).filter(function (b) {
+  return b.dataset.verb || /^(Confirm|Revise|Forget)/.test(b.textContent.trim());
+}).map(function (b) { return b.outerHTML; });
+var opts = Array.from(document.querySelectorAll("main .opt b")).filter(function (b) {
+  return /^(Confirm|Revise|Forget)/.test(b.textContent);
+}).length;
+done({ link: link ? link.getAttribute("href") + " " + link.textContent : "", verbs: verbs, opts: opts,
+  cards: document.querySelectorAll('main [id^="memory:"]').length, text: /fact to/.test(document.querySelector("main").textContent) });
+`})
+	if d["link"] != "/memory 3 workers' notes wait for you on the Memory tab" || len(d["verbs"].([]any)) != 0 ||
+		d["opts"] != 0.0 || d["cards"] != 0.0 || d["text"] != false {
+		t.Errorf("Decisions: %v", d)
+	}
+	v := memVisit(t, m, visit{drive: `
+var flash = document.getElementById("memflash"), toasts = document.getElementById("memtoasts");
+async function act(id, verb, text) {
+  flash.textContent = "";
+  row(id).querySelector('button[data-verb="' + verb + '"]').click();
+  if (text !== undefined) {
+    var ta = row(id).querySelector("textarea");
+    ta.value = text;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    row(id).querySelector('button[data-verb="save"]').click();
+  }
+  await until(function () { return flash.textContent !== "" || toasts.textContent !== ""; }, 10000);
+  return (flash.textContent + toasts.textContent).trim();
+}
+var said = [];
+said.push(await act(` + itoa(a.ID) + `, "confirm"));
+said.push(await act(` + itoa(b.ID) + `, "revise", "fact, revised by you"));
+said.push(await act(` + itoa(c.ID) + `, "forget"));
+done({ said: said });
+`})
+	t.Logf("the Memory tab said %v", v["said"])
+	if n := m.note(a.ID); n.Status != memory.Active {
+		t.Errorf("Confirm left note %d %s", a.ID, n.Status)
+	}
+	if n := m.note(b.ID); n.Status != memory.Archived || n.ReplacedBy == 0 || m.note(n.ReplacedBy).Text != "fact, revised by you" {
+		t.Errorf("Revise left note %d %+v", b.ID, n)
+	}
+	if n := m.note(c.ID); n.Status != memory.Archived {
+		t.Errorf("Forget left note %d %s", c.ID, n.Status)
 	}
 }

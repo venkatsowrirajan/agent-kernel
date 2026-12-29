@@ -32,7 +32,6 @@
 {{- end}}
 {{- if not $tidy}}{{template "running" $cap}}{{end}}
 {{- with .Snap.NotesWaiting}}<p class="small notes-link"><a href="/memory">{{if eq . 1}}1 worker's note waits{{else}}{{.}} workers' notes wait{{end}} for you on the Memory tab</a></p>{{end}}
-{{- template "sent" $cap}}
 {{- end}}
 </main>
 {{template "footer"}}
@@ -45,15 +44,9 @@
 </div>{{end}}
 
 {{/* running is Running now: each live lane, folded, with its last note
-     and a note to send it when one can reach it. sent is Sent from here,
-     the page's own recent actions. Both start folded. */}}
+     and a note to send it when one can reach it. It starts folded. */}}
 {{define "running"}}{{with .}}{{if .Running}}<details class="fold blue" id="fold-running"><summary><h2 id="g-running"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Running now <span class="count calm">{{len .Running}}<span class="sr"> lanes</span></span></h2></summary>
 <div class="list">{{range .Running}}{{template "flight" .}}{{end}}</div></details>{{end}}{{end}}{{end}}
-{{define "sent"}}{{with .}}<details class="fold recent" id="recent"><summary><h2 id="g-sent"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Sent from here <span class="count calm">{{len .Recent}}</span></h2></summary>
-{{- if .Recent}}
-<ul class="rows">{{range .Recent}}<li class="{{.Ev.State}}"><div class="line"><span class="t">{{.What}}</span><span class="m">{{.Ev.State}} · <span class="age" data-at="{{.At}}">{{.Ago}}</span> ago</span></div>
-{{- if .Ev.Text.Quote}}{{template "quote" .Ev.Text}}{{end}}</li>{{end}}</ul>
-{{- else}}<p class="small">Nothing sent from the dashboard yet.</p>{{end}}</details>{{end}}{{end}}
 
 {{/* A card is an <article> whose <details> folds it: the face is the
      summary, with one action beside it. */}}
@@ -64,7 +57,7 @@
 <span class="s">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{.Chip}}</span>{{if $read.Stale}}<span class="dot warn"></span>{{template "read" $}} · {{end}}{{.Status}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
 {{template "cbody" .}}</details>
 {{- with .PR}}
-<div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.PRName}}</a></div>{{end}}
+<div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" target="_blank" rel="noopener noreferrer">Open {{$.PRName}}</a></div>{{end}}
 </article>
 {{end}}
 
@@ -87,16 +80,16 @@
      all of it. */}}
 {{define "capbody"}}<div class="body">
 {{- if .Ask.Line}}
-<blockquote class="untrusted ask" data-who="The worker asks">{{template "spans" spans .Ask.Line}}</blockquote>
-{{- if .Options}}<blockquote class="untrusted prose{{if .Choices}} nojs{{end}}" data-who="The worker's options"><ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span></li>{{end}}</ol></blockquote>{{end}}
-{{- with .WorkerRec.Quote}}<blockquote class="untrusted prose" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
+<blockquote class="untrusted ask words" data-who="The worker asks">{{template "spans" spans .Ask.Line}}</blockquote>
+{{- if .Options}}<blockquote class="untrusted prose words{{if .Choices}} nojs{{end}}" data-who="The worker's options"><ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span></li>{{end}}</ol></blockquote>{{end}}
+{{- with .WorkerRec.Quote}}<blockquote class="untrusted prose words" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
 {{- else}}{{template "quote" .Question}}
-{{- range $i, $o := .Options}}{{if $o.Label.Quote}}<blockquote class="untrusted" data-who="option {{inc $i}}, {{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{end}}{{end}}
+{{- range $i, $o := .Options}}{{if $o.Label.Quote}}<blockquote class="untrusted{{if eq $o.Label.Who "worker"}} words{{end}}" data-who="option {{inc $i}}, {{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{end}}{{end}}
 {{- end}}
 {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
 {{- template "capacts" .}}
 <details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>{{template "behind" .}}{{template "optrisk" .}}
-{{- if .Ask.More}}{{with prose .Question.Quote}}<blockquote class="untrusted prose" data-who="the worker's full question">{{range .Open}}{{template "block" .}}{{end}}{{range .Rest}}{{template "block" .}}{{end}}</blockquote>{{end}}{{end}}</details>
+{{- if .Ask.More}}{{with prose .Question.Quote}}<blockquote class="untrusted prose words" data-who="the worker's full question">{{range .Open}}{{template "block" .}}{{end}}{{range .Rest}}{{template "block" .}}{{end}}</blockquote>{{end}}{{end}}</details>
 </div>{{end}}
 
 {{/* stack is one lane's several cards as one card: the face takes its
@@ -108,20 +101,20 @@
 <span class="s">{{with .Lane.Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
 <div class="body">
 {{- with .Lane}}
-<dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>
+<dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" target="_blank" rel="noopener noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>
 {{- with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.Lane.StateLine}}</dd>{{end}}</dl>{{end}}
 <ul class="items">{{range .Cards}}<li><details class="item {{.Tone}}" id="{{.Key}}"{{if .StartOpen}} open{{end}}><summary><span class="chip-s">{{.Chip}}</span><b>{{.ItemName}}</b> <span class="small">{{with .AgeWord}}{{.}} {{end}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
 {{template "cbody" .}}</details></li>{{end}}</ul>
 </div></details>
 {{- with .Lane.PR}}
-<div class="act"><a class="btn{{if $.Merging}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.Lane.PRName}}</a></div>{{end}}
+<div class="act"><a class="btn{{if $.Merging}} primary{{end}}" href="{{.}}" target="_blank" rel="noopener noreferrer">Open {{$.Lane.PRName}}</a></div>{{end}}
 </article>
 {{end}}
 
 {{define "question"}}
  {{- if eq .Question.Who "worker"}}
- <blockquote class="untrusted prose" data-who="worker's question and options">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts{{if $.Form}} nojs{{end}}">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span>{{if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
- {{- with .WorkerRec.Quote}}<blockquote class="untrusted prose" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
+ <blockquote class="untrusted prose words" data-who="worker's question and options">{{template "prose" prose .Question.Quote}}{{if .Options}}<ol class="wopts{{if $.Form}} nojs{{end}}">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span>{{if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}</li>{{end}}</ol>{{end}}</blockquote>
+ {{- with .WorkerRec.Quote}}<blockquote class="untrusted prose words" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
  {{- if .SameBars}}{{with index .Options 0}}<div class="every"><p class="small">The kernel's read, the same for every option{{with $.WorkerPick}} · <span class="rec">worker's pick: {{.}}, not pre-selected</span>{{end}}</p>
  <dl class="kv"><dt>Risk</dt><dd>{{.Risk.Words}}</dd><dt>Confidence</dt><dd>{{.Confidence.Words}}</dd></dl></div>{{end}}
  {{- else}}{{with .WorkerPick}}<p class="small"><span class="rec">worker's pick: {{.}}, not pre-selected</span></p>{{end}}{{end}}
@@ -130,11 +123,11 @@
 
 {{define "options"}}{{if .Options}}
  <ul class="opts">{{range $i, $o := .Options}}
-  <li><div class="row"><div class="opt">{{if $o.Label.Quote}}<blockquote class="untrusted" data-who="{{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{else}}<b>{{sentence $o.Label.Kernel}}</b>{{end}}
+  <li><div class="row"><div class="opt">{{if $o.Label.Quote}}<blockquote class="untrusted{{if eq $o.Label.Who "worker"}} words{{end}}" data-who="{{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{else}}<b>{{sentence $o.Label.Kernel}}</b>{{end}}
    {{- if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}
    {{- if eq $o.Action.Kind "merge_link"}}{{template "facts" $}}{{end}}
    <span class="why">Risk: {{$o.Risk.Words}}</span>{{if ne $o.Confidence.Level "unknown"}}<span class="why">Confidence: {{$o.Confidence.Words}}</span>{{end}}</div>
-   {{- if and (eq $o.Action.Kind "merge_link") $.PR}}<a class="btn" href="{{$.PR}}" rel="noreferrer">Open {{$.PRName}}</a>{{end}}</div></li>{{end}}
+   {{- if and (eq $o.Action.Kind "merge_link") $.PR}}<a class="btn" href="{{$.PR}}" target="_blank" rel="noopener noreferrer">Open {{$.PRName}}</a>{{end}}</div></li>{{end}}
  </ul>{{end}}{{end}}
 
 {{define "facts"}}<ul class="facts" aria-label="The merge rule's facts">
@@ -145,7 +138,7 @@
 {{/* acts is a card's action form. It ships hidden, and the page's script
      shows it and turns its buttons on when lane actions can send. */}}
 {{define "acts"}}{{with .Form}}<form class="acts" data-key="{{$.Key}}" data-lane="{{$.Lane}}" data-at-move="{{$.AtMove}}" data-decision="{{$.DecisionID}}" hidden>
-{{- if .Picks}}{{$worker := .Worker}}<fieldset class="picks"><legend>{{if .Worker}}The worker's options{{else}}Your answer{{end}}</legend>{{range .Picks}}<label class="pick"><input type="radio" name="pick-{{$.N}}" value="{{.N}}"{{if .Checked}} checked{{end}} disabled><span>{{if $worker}}{{template "spans" spans .Label}}{{else}}{{.Label}}{{end}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}</fieldset>{{end}}
+{{- if .Picks}}{{$worker := .Worker}}<fieldset class="picks"><legend>{{if .Worker}}The worker's options{{else}}Your answer{{end}}</legend>{{range .Picks}}<label class="pick"><input type="radio" name="pick-{{$.N}}" value="{{.N}}"{{if .Checked}} checked{{end}} disabled>{{if $worker}}<span class="words">{{template "spans" spans .Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}</fieldset>{{end}}
 {{- if .Input}}<label class="say"><span>{{if eq .Input "answer"}}{{if .Picks}}Or type{{else}}Type{{end}} your answer{{else}}A note for the worker{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}
 <div class="row-actions">{{if .Primary}}<button type="button" class="btn primary" data-kind="{{.Primary}}" disabled>{{.Label}}</button>{{end}}
 {{- range .Buttons}}<button type="button" class="btn" data-kind="{{.Kind}}"{{with .Event}} data-event="{{.}}"{{end}} disabled>{{.Label}}</button>{{end}}
@@ -174,7 +167,7 @@
      since it sends nothing. */}}
 {{define "capacts"}}{{if .Primary}}<form class="acts" data-key="{{.Key}}" data-lane="{{.Lane}}" data-at-move="{{.AtMove}}" data-decision="{{.DecisionID}}" hidden>
 {{- if or .Choices .Own}}<fieldset class="choices"><legend{{if not .Worker}} class="sr"{{end}}>{{if .Worker}}The worker's options{{else if eq .Input "steer"}}Your note{{else}}Your answer{{end}}</legend>
-{{- range .Choices}}<label class="pick{{if .By}} rec{{end}}"><input type="radio" name="pick-{{$.Key}}" value="{{.N}}"{{with .Note}} data-note="{{.}}"{{end}} disabled><span>{{if $.Worker}}{{template "spans" spans .Label}}{{else}}{{.Label}}{{end}}</span>{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}
+{{- range .Choices}}<label class="pick{{if .By}} rec{{end}}"><input type="radio" name="pick-{{$.Key}}" value="{{.N}}"{{with .Note}} data-note="{{.}}"{{end}} disabled>{{if $.Worker}}<span class="words">{{template "spans" spans .Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}{{with .By}}<em>{{.}}</em>{{end}}</label>{{end}}
 {{- if .Own}}<label class="pick own"><input type="radio" name="pick-{{.Key}}" value="" disabled><span>Write your own</span></label>
 <label class="say"><span class="sr">{{if eq .Input "steer"}}Your note for the worker{{else}}Your answer{{end}}</span><textarea name="text" rows="2" disabled></textarea></label>{{end}}</fieldset>{{end}}
 <div class="row-actions"><button type="button" class="btn primary big" data-kind="{{.Primary}}" disabled>{{.Label}}</button>
@@ -191,7 +184,7 @@
 <span class="t" id="ft-{{.Lane}}">{{.Title}}</span>
 <span class="s">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{.ChipName}}</span>{{.StateLine}} · <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span>{{with .Last}} · last note <span class="age" data-at="{{.At}}">{{$.Ago .At}}</span> ago{{end}}</span></summary>
 <div class="body">
-{{- with .Last}}<blockquote class="untrusted note" data-who="the worker's last note">{{vis .Note}}</blockquote>{{else}}<p class="small">No progress note yet.</p>{{end}}
+{{- with .Last}}<blockquote class="untrusted note words" data-who="the worker's last note">{{vis .Note}}</blockquote>{{else}}<p class="small">No progress note yet.</p>{{end}}
 {{- with .Reach}}<p class="small">{{sentence .}}</p>{{end}}
 {{- template "capacts" .}}
 <details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>{{template "behind" .}}</details>
@@ -283,8 +276,8 @@
 {{/* bitem is one item of the brief: the lane, then the kernel's full text
      and whatever else the brief keeps on it, all quoted, laid out by the
      prose template without changing a word. */}}
-{{define "bitem"}}<li><b>{{.Head}}</b>{{if or .Sub .When .PRURL}}<small>{{.Sub}}{{if and .Sub .When}} · {{end}}{{.When}}{{with .PRURL}} · <a href="{{.}}" rel="noreferrer">PR</a>{{end}}</small>{{end}}
-<blockquote class="untrusted prose" data-who="{{if .WorkerWords}}may quote a worker{{else}}the kernel's brief{{end}}">
+{{define "bitem"}}<li><b>{{.Head}}</b>{{if or .Sub .When .PRURL}}<small>{{.Sub}}{{if and .Sub .When}} · {{end}}{{.When}}{{with .PRURL}} · <a href="{{.}}" target="_blank" rel="noopener noreferrer">PR</a>{{end}}</small>{{end}}
+<blockquote class="untrusted prose{{if .WorkerWords}} words{{end}}" data-who="{{if .WorkerWords}}may quote a worker{{else}}the kernel's brief{{end}}">
 {{- with .KernelNote}}<p class="small">{{vis .}}</p>{{end}}{{template "prose" prose .Text}}
 {{- with .Options}}<ol class="wopts">{{range .}}<li>{{template "spans" spans .}}</li>{{end}}</ol>{{end}}
 {{- with .Recommendation}}<p><b class="hd">Recommended</b> {{template "spans" spans .}}</p>{{end}}

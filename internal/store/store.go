@@ -909,32 +909,6 @@ func scanEvents(rows *sql.Rows, err error) ([]Event, error) {
 	return out, rows.Err()
 }
 
-// EventsKeyed returns the newest events whose dedup key starts with prefix,
-// newest first. The dedup key's unique index finds them, so it reads no
-// other event.
-func EventsKeyed(q Q, prefix string, limit int) ([]Event, error) {
-	if prefix == "" || prefix[len(prefix)-1] == 0xff {
-		return nil, fmt.Errorf("EventsKeyed can't bound prefix %q", prefix)
-	}
-	end := []byte(prefix)
-	end[len(end)-1]++
-	rows, err := q.Query(`SELECT `+eventCols+` FROM events WHERE dedup_key >= ? AND dedup_key < ?
-		ORDER BY id DESC LIMIT ?`, prefix, string(end), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Event
-	for rows.Next() {
-		e, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *e)
-	}
-	return out, rows.Err()
-}
-
 // ---- timers ----
 
 type NewTimer struct {

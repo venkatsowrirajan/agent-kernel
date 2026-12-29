@@ -137,8 +137,8 @@ func TestMemoryTabRenders(t *testing.T) {
 		`<select id="memrepo"><option value="github.com/o/r" title="github.com/o/r" selected>o/r (1)</option></select>`,
 		`<h3 title="github.com/o/r">o/r<span class="budget">`,
 		`<details class="folded" data-filter="archived"><summary>Archived (1)</summary>`,
-		`<span class="t note quoted untrusted" data-who="a worker's words">` + quote + `</span>`,
-		`<blockquote class="q untrusted" data-who="a worker's words">` + quote + `</blockquote>`,
+		`<span class="t note quoted untrusted words" data-who="a worker's words">` + quote + `</span>`,
+		`<blockquote class="q untrusted words" data-who="a worker's words">` + quote + `</blockquote>`,
 		`<span class="t note">&lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(2)</span>`, `lane <span class="id">lw1</span>`,
 		`<span class="chip-s">New</span>#` + strconv.FormatInt(worker.ID, 10) + ` · from lw1 · saved today · a worker&#39;s words</span>`,
 		`<span class="chip-s">Archived</span>#` + strconv.FormatInt(gone.ID, 10) + ` · archived: forgotten by the user, today · your words`,
@@ -350,7 +350,7 @@ func TestRestoreWorkerNote(t *testing.T) {
 		t.Fatal("the next brief carries the restored note before it is confirmed")
 	}
 	page = m.memPage()
-	quoted := `<blockquote class="q untrusted" data-who="a worker's words">` + n.Text + `</blockquote>`
+	quoted := `<blockquote class="q untrusted words" data-who="a worker's words">` + n.Text + `</blockquote>`
 	if !strings.Contains(page, `id="note-`+strconv.FormatInt(back.ID, 10)+`"`) || strings.Count(page, quoted) != 2 {
 		t.Error("the restored note doesn't render quoted beside its archived copy")
 	}

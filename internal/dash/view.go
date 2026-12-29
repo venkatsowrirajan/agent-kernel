@@ -91,13 +91,13 @@ type View struct {
 	SetMode bool
 }
 
-// Captain is what Decisions shows beside the cards: Running now, Sent
-// from here and the New task repos. Nil before the first read.
+// Captain is what Decisions shows beside the cards: Running now and the
+// New task repos. Nil before the first read.
 func (v View) Captain() *CaptainView {
 	if v.Snap == nil {
 		return nil
 	}
-	c := v.Snap.Captain(v.Leader)
+	c := v.Snap.Captain()
 	c.Workspace = v.Workspace
 	return &c
 }
