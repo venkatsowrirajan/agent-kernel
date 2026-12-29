@@ -1,0 +1,16 @@
+{"type":"session.start","data":{"sessionId":"00000000-0000-4000-8000-000000000002","copilotVersion":"1.0.130-9"},"id":"e1","timestamp":"2026-12-29T10:00:00.000Z","parentId":null}
+{"type":"user.message","data":{"content":"","transformedContent":"<memories>MEMORY-INJECTION</memories>","source":"memory"},"id":"e2","parentId":"e1"}
+{"type":"user.message","data":{"content":"Use the cheap model for stow lanes.","transformedContent":"<current_datetime>2026-12-29</current_datetime>TRANSFORMED-TEXT Use the cheap model for stow lanes.","messageId":"m1","delivery":"idle","turnId":"0"},"id":"e3","parentId":"e2"}
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"e4","parentId":"e3"}
+{"type":"assistant.message","data":{"messageId":"m2","content":"","reasoningText":"REASONING-SECRET","toolRequests":[{"toolCallId":"call_1","name":"bash","arguments":{"command":"TOOL-INPUT-SECRET cat .env"}}],"turnId":"0"},"id":"e5","parentId":"e4"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_1","toolName":"bash","arguments":{"command":"TOOL-INPUT-SECRET cat .env"}},"id":"e6","parentId":"e5"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_1","success":true,"result":{"content":"TOOL-OUTPUT-SECRET API_KEY=FAKEFAKE"}},"id":"e7","parentId":"e6"}
+{"type":"assistant.message","data":{"messageId":"m3","content":"Noted, stow lanes use the cheap model.","toolRequests":[],"turnId":"1"},"id":"e8","parentId":"e7"}
+{"type":"user.message","agentId":"agent-1","data":{"content":"SUBAGENT-PROMPT review this","source":"agent-00000000"},"id":"e9","parentId":"e8"}
+{"type":"assistant.message","agentId":"agent-1","data":{"messageId":"m4","content":"SUBAGENT-TEXT looks fine"},"id":"e10","parentId":"e9"}
+{"type":"system.notification","data":{"kind":"task","content":"NOTIFICATION-TEXT"},"id":"e11","parentId":"e10"}
+{"type":"user.message","data":{"content":"SCHEDULED-PROMPT check CI","source":"schedule-1"},"id":"e12","parentId":"e11"}
+{"type":"session.compaction_start","data":{"trigger":"manual","currentTokens":12000},"id":"e13","parentId":"e12"}
+{"type":"session.compaction_complete","data":{"success":true,"preCompactionMessagesLength":9,"messagesRemoved":7,"preCompactionTokens":12000,"summaryContent":"<overview>SUMMARY-TEXT</overview>"},"id":"e14","parentId":"e13"}
+{"type":"user.message","data":{"content":"Carry on after the compaction.","transformedContent":"<current_datetime>2026-12-29</current_datetime>Carry on after the compaction.","turnId":"2"},"id":"e15","parentId":"e14"}
+{"type":"assistant.message","data":{"messageId":"m5","content":"Carrying on with the stow lane.","toolRequests":[],"turnId":"2"},"id":"e16","parentId":"e15"}
