@@ -59,11 +59,13 @@ type Result struct {
 
 // Text renders the messages as plain text, one block per message, with a
 // line saying what the size cap cut. It is not quoted: the caller marks it
-// as data before it goes into a brief.
+// as data before it goes into a brief. It fits in the max that Read was
+// given, the cut notice included, unless max is too small for the notice
+// alone, and then it is just the notice.
 func (r *Result) Text() string {
 	var b strings.Builder
 	if r.Cut {
-		fmt.Fprintf(&b, "[earlier text cut to fit the size cap: %d older messages left out]\n\n", r.Dropped)
+		b.WriteString(cutNotice(r.Dropped))
 	}
 	for i, m := range r.Messages {
 		if i > 0 {
@@ -75,6 +77,10 @@ func (r *Result) Text() string {
 }
 
 func block(m Message) string { return m.Role + ":\n" + m.Text }
+
+func cutNotice(dropped int) string {
+	return fmt.Sprintf("[earlier text cut to fit the size cap: %d older messages left out]\n\n", dropped)
+}
 
 // Read returns the user and assistant prose in the transcript at path that
 // comes after the byte offset since (0 for the whole file), with at most
@@ -136,34 +142,43 @@ func atLineStart(file *os.File, since int64) error {
 	return nil
 }
 
-// fit keeps the newest messages whose rendered blocks fit in max bytes,
-// cutting the head off the oldest one kept when only part of it fits.
+// fit keeps the newest messages that fit in max bytes of Text, cutting the
+// head off the oldest one kept when only part of it fits.
 func (r *Result) fit(max int) {
-	if max <= 0 {
+	if max <= 0 || len(r.Text()) <= max {
 		return
 	}
-	size := 0
-	for i := len(r.Messages) - 1; i >= 0; i-- {
-		m := r.Messages[i]
-		n := len(block(m))
-		if i < len(r.Messages)-1 {
-			n += 2 // the blank line between blocks
+	r.Cut = true
+	// Leave room for the cut notice at its longest, with every message
+	// dropped, so Text fits whatever the count turns out to be.
+	room := max - len(cutNotice(len(r.Messages)))
+	start, size := len(r.Messages), 0
+	sep := func() int { // the blank line before a block already kept
+		if start < len(r.Messages) {
+			return 2
 		}
-		if size+n <= max {
-			size += n
-			continue
-		}
-		r.Cut = true
-		keep := r.Messages[i+1:]
-		room := max - size - (n - len(m.Text))
-		if room > 0 {
-			m.Text = tail(m.Text, room)
-			keep = append([]Message{m}, keep...)
-		}
-		r.Dropped = len(r.Messages) - len(keep)
-		r.Messages = keep
-		return
+		return 0
 	}
+	for start > 0 {
+		n := len(block(r.Messages[start-1])) + sep()
+		if size+n > room {
+			break
+		}
+		size += n
+		start--
+	}
+	keep := r.Messages[start:]
+	if start > 0 {
+		m := r.Messages[start-1]
+		left := room - size - sep() - (len(block(m)) - len(m.Text))
+		if left > 0 {
+			if m.Text = tail(m.Text, left); m.Text != "" {
+				keep = append([]Message{m}, keep...)
+			}
+		}
+	}
+	r.Dropped = len(r.Messages) - len(keep)
+	r.Messages = keep
 }
 
 // tail is the last n or fewer bytes of s, starting on a rune boundary.
@@ -238,7 +253,14 @@ func claudeLine(line []byte) []Message {
 	var out []Message
 	for _, t := range texts {
 		t = strings.TrimSpace(t)
-		if t == "" || (rec.Type == User && injected(t)) {
+		if rec.Type == User {
+			if c, ok := slashCommand(t); ok {
+				t = c
+			} else if injected(t) {
+				continue
+			}
+		}
+		if t == "" {
 			continue
 		}
 		out = append(out, Message{Role: rec.Type, Text: t})
@@ -246,13 +268,34 @@ func claudeLine(line []byte) []Message {
 	return out
 }
 
+// slashCommand turns Claude Code's record of a typed slash command, its
+// <command-name>, <command-message> and <command-args> tags, back into what
+// the user typed: the command and its args.
+func slashCommand(t string) (string, bool) {
+	if !strings.HasPrefix(t, "<command-name>") && !strings.HasPrefix(t, "<command-message>") {
+		return "", false
+	}
+	name := between(t, "<command-name>", "</command-name>")
+	args := between(t, "<command-args>", "</command-args>")
+	return strings.TrimSpace(name + " " + args), true
+}
+
+// between is the trimmed text from open to the next close in s, or "".
+func between(s, open, close string) string {
+	_, rest, ok := strings.Cut(s, open)
+	if !ok {
+		return ""
+	}
+	in, _, _ := strings.Cut(rest, close)
+	return strings.TrimSpace(in)
+}
+
 // injectedPrefixes start user-role text that Claude Code wrote, not the
-// user: shell commands run with "!" and their output, slash command echoes
-// and their output, background task notices, hook and system reminders.
+// user: shell commands run with "!" and their output, slash command output,
+// background task notices, hook and system reminders.
 var injectedPrefixes = []string{
 	"<bash-input>", "<bash-stdout>", "<bash-stderr>",
 	"<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>",
-	"<command-name>", "<command-message>",
 	"<task-notification>", "<system-reminder>", "<user-prompt-submit-hook>",
 	"[Request interrupted by user",
 }

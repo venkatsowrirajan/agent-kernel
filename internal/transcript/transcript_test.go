@@ -21,6 +21,8 @@ var fixtures = []struct {
 		{User, "Keep PR descriptions short, please."},
 		{Assistant, "I'll check the open PRs first."},
 		{User, "Ship it on Friday."},
+		{User, "/review-pr 515 check the tests"},
+		{User, "/compact"},
 		{Assistant, "Noted: short PR descriptions, ship Friday."},
 		{User, "What's next after the compaction?"},
 		{Assistant, "Next is the stow lane."},
@@ -38,7 +40,8 @@ var fixtures = []struct {
 var dropped = []string{
 	"SECRET", "FAKE", "META-SKILL", "SIDECHAIN", "SUBAGENT", "REMINDER",
 	"SYNTHETIC", "SUMMARY", "MEMORY-INJECTION", "TRANSFORMED", "NOTIFICATION",
-	"SCHEDULED", "bash-", "task-notification",
+	"SCHEDULED", "bash-", "task-notification", "HOOK-PROMPT", "LOCAL-",
+	"SUBMIT-HOOK", "interrupted", "command-",
 }
 
 func TestReadFixtures(t *testing.T) {
@@ -100,6 +103,22 @@ func TestReadSinceMark(t *testing.T) {
 	}
 }
 
+// TestReadUnterminatedLine leaves a last line with no newline for the next
+// read even when it is already whole JSON, since the writer may not be done.
+func TestReadUnterminatedLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	first := `{"type":"user.message","data":{"content":"one"}}` + "\n"
+	last := `{"type":"assistant.message","data":{"content":"two"}}`
+	appendFile(t, path, []byte(first+last))
+	r, err := Read(path, Copilot, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Message{{User, "one"}}; !reflect.DeepEqual(r.Messages, want) || r.Mark != int64(len(first)) {
+		t.Fatalf("got %q mark %d, want %q mark %d", r.Messages, r.Mark, want, len(first))
+	}
+}
+
 // TestReadPartialLine leaves a line still being written for the next read.
 func TestReadPartialLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
@@ -130,6 +149,7 @@ func TestReadCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	full := all.Text()
+	notice := len(cutNotice(len(all.Messages)))
 	cases := []struct {
 		name    string
 		max     int
@@ -137,12 +157,12 @@ func TestReadCap(t *testing.T) {
 		dropped int
 	}{
 		{"fits", len(full), all.Messages, 0},
-		{"whole messages", len("user:\nWhat's next after the compaction?\n\nassistant:\nNext is the stow lane."),
-			all.Messages[4:], 4},
-		{"head cut", len("user:\ncompaction?\n\nassistant:\nNext is the stow lane."),
-			[]Message{{User, "compaction?"}, {Assistant, "Next is the stow lane."}}, 4},
-		{"newest cut", len("assistant:\nstow lane."), []Message{{Assistant, "stow lane."}}, 5},
-		{"no room for text", len("assistant:\n"), []Message{}, 6},
+		{"whole messages", notice + len("user:\nWhat's next after the compaction?\n\nassistant:\nNext is the stow lane."),
+			all.Messages[6:], 6},
+		{"head cut", notice + len("user:\ncompaction?\n\nassistant:\nNext is the stow lane."),
+			[]Message{{User, "compaction?"}, {Assistant, "Next is the stow lane."}}, 6},
+		{"newest cut", notice + len("assistant:\nstow lane."), []Message{{Assistant, "stow lane."}}, 7},
+		{"no room for text", notice + len("assistant:\n"), []Message{}, 8},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -160,19 +180,21 @@ func TestReadCap(t *testing.T) {
 			if r.Cut && !strings.HasPrefix(text, "[earlier text cut to fit the size cap") {
 				t.Errorf("cut text doesn't say so:\n%s", text)
 			}
-			if body := len(text) - len(cutLine(r)); body > c.max {
-				t.Errorf("text body %d bytes, over the cap %d", body, c.max)
+			if len(text) > c.max {
+				t.Errorf("text %d bytes, over the cap %d", len(text), c.max)
 			}
 		})
 	}
 }
 
-// cutLine is the line Text puts first when the cap cut the text.
-func cutLine(r *Result) string {
-	if !r.Cut {
-		return ""
+// TestFitDropsEmptyTail drops a message whose kept tail would start inside
+// a multibyte rune and so be empty.
+func TestFitDropsEmptyTail(t *testing.T) {
+	r := &Result{Messages: []Message{{User, strings.Repeat("a", 100) + "ñ"}}}
+	r.fit(len(cutNotice(1)) + len("user:\n") + 1)
+	if len(r.Messages) != 0 || r.Dropped != 1 || !r.Cut {
+		t.Fatalf("got %q dropped %d cut %v, want nothing kept and 1 dropped", r.Messages, r.Dropped, r.Cut)
 	}
-	return (&Result{Cut: true, Dropped: r.Dropped}).Text()
 }
 
 func TestTailRuneBoundary(t *testing.T) {
