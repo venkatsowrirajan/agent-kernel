@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "registry.json skill graph, version 1",
+  "description": "The parts of a pack's registry.json the kernel reads for its skill graph. A graph with another version is ignored, not refused, and the kernel reads no skill's next without a version 1 graph.",
+  "type": "object",
+  "properties": {
+    "graph": {
+      "anyOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/graphV1"},
+        {"$ref": "#/$defs/graphLater"}
+      ]
+    },
+    "skills": {"type": "array"}
+  },
+  "if": {
+    "required": ["graph"],
+    "properties": {"graph": {"type": "object", "required": ["version"], "properties": {"version": {"const": 1}}}}
+  },
+  "then": {
+    "properties": {
+      "skills": {
+        "items": {
+          "properties": {
+            "next": {
+              "anyOf": [
+                {"type": "null"},
+                {"type": "array", "items": {"$ref": "#/$defs/move"}}
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "graphV1": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {
+        "version": {"const": 1},
+        "limit": {"$ref": "#/$defs/limit"},
+        "on_limit": {"$ref": "#/$defs/onLimit"}
+      }
+    },
+    "graphLater": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {"version": {"type": "integer", "minimum": 2}}
+    },
+    "limit": {
+      "description": "A loop cap in rounds. 0 or absent sets none.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "onLimit": {
+      "description": "What a loop does at its cap. The kernel allows only ask_user, so a pack can never pick an action that passes its gates.",
+      "type": "string",
+      "enum": ["", "ask_user"]
+    },
+    "move": {
+      "type": "object",
+      "required": ["to"],
+      "properties": {
+        "to": {"description": "A skill, or a terminal: end or user.", "type": "string", "minLength": 1},
+        "on": {"description": "The outcome that takes this move. Empty or absent is done.", "type": "string"},
+        "when": {"type": "string", "enum": ["", "delivered", "undelivered"]},
+        "guard": {"type": "string", "enum": ["", "user"]},
+        "default": {"type": "boolean"},
+        "loop": {"type": "boolean"},
+        "limit": {"$ref": "#/$defs/limit"},
+        "on_limit": {"$ref": "#/$defs/onLimit"}
+      },
+      "if": {"required": ["guard"], "properties": {"guard": {"const": "user"}}},
+      "then": {"properties": {"default": {"const": false}}}
+    }
+  }
+}

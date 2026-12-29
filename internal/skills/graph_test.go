@@ -61,20 +61,24 @@ func TestGraphNext(t *testing.T) {
 	}
 }
 
+// unreadGraphs are registries whose graph ReadGraph leaves unread, with no
+// error, and the graph version it reports.
+var unreadGraphs = map[string]struct {
+	registry string
+	version  int
+}{
+	"no graph":   {strings.Replace(skillstest.Registry, `"graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},`, "", 1), 0},
+	"null graph": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`, "null", 1), 0},
+	// A later version may change the moves' shape too.
+	"version 2": {strings.NewReplacer(`"version": 1`, `"version": 2`, `"default": true`, `"default": "yes"`).Replace(skillstest.Registry), 2},
+	"version 2 with a new graph shape": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`,
+		`{"version": 2, "limit": {"review": 4}, "on_limit": ["ask_user"]}`, 1), 2},
+}
+
 // A graph the kernel can't read leaves the kernel's own behaviour: no graph,
 // or a version it doesn't know, is ok false and no error.
 func TestGraphAbsentOrUnknown(t *testing.T) {
-	for name, c := range map[string]struct {
-		registry string
-		version  int
-	}{
-		"no graph":   {strings.Replace(skillstest.Registry, `"graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},`, "", 1), 0},
-		"null graph": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`, "null", 1), 0},
-		// A later version may change the moves' shape too.
-		"version 2": {strings.NewReplacer(`"version": 1`, `"version": 2`, `"default": true`, `"default": "yes"`).Replace(skillstest.Registry), 2},
-		"version 2 with a new graph shape": {strings.Replace(skillstest.Registry, `{"version": 1, "limit": 4, "on_limit": "ask_user"}`,
-			`{"version": 2, "limit": {"review": 4}, "on_limit": ["ask_user"]}`, 1), 2},
-	} {
+	for name, c := range unreadGraphs {
 		t.Run(name, func(t *testing.T) {
 			dir := graphPack(t, c.registry)
 			g, ok, err := ReadGraph(dir)
@@ -105,23 +109,28 @@ func TestGraphNoCap(t *testing.T) {
 	}
 }
 
+// malformedGraphs are edits to skillstest.Registry that make its version 1
+// graph one ReadGraph refuses: old is replaced by new, and the error holds
+// want.
+var malformedGraphs = map[string]struct{ old, new, want string }{
+	"graph not an object": {`{"version": 1, "limit": 4, "on_limit": "ask_user"}`, `[1]`, "graph"},
+	"no version":          {`"version": 1, `, ``, "version must be a positive integer"},
+	"version a string":    {`"version": 1`, `"version": "1"`, "graph"},
+	"negative limit":      {`"limit": 4`, `"limit": -1`, "limit must not be negative"},
+	"limit an object":     {`"limit": 4`, `"limit": {"review": 4}`, "graph"},
+	"unknown on_limit":    {`"on_limit": "ask_user"}`, `"on_limit": "stop"}`, `on_limit "stop" isn't one of: ask_user`},
+	"move on_limit ship":  {`"loop": true}`, `"loop": true, "on_limit": "ship"}`, `on_limit "ship" isn't one of: ask_user`},
+	"next not a list":     {`"next": [{"to": "end", "default": true}]},`, `"next": {"to": "end"}},`, "skill implement next"},
+	"move with no to":     {`{"to": "end", "on": "approve"}`, `{"on": "approve"}`, "skill review next[0]: a move needs to"},
+	"unknown when":        {`"when": "delivered"`, `"when": "merged"`, `when "merged"`},
+	"unknown guard":       {`"guard": "user"`, `"guard": "captain"`, `guard "captain"`},
+	"guarded default":     {`"guard": "user"`, `"guard": "user", "default": true`, "a guarded move can't be a default"},
+	"negative move limit": {`"loop": true}`, `"loop": true, "limit": -2}`, "limit must not be negative"},
+}
+
 // A malformed graph of a known version is an error, and pinning refuses it.
 func TestGraphMalformed(t *testing.T) {
-	for name, c := range map[string]struct{ old, new, want string }{
-		"graph not an object": {`{"version": 1, "limit": 4, "on_limit": "ask_user"}`, `[1]`, "graph"},
-		"no version":          {`"version": 1, `, ``, "version must be a positive integer"},
-		"version a string":    {`"version": 1`, `"version": "1"`, "graph"},
-		"negative limit":      {`"limit": 4`, `"limit": -1`, "limit must not be negative"},
-		"limit an object":     {`"limit": 4`, `"limit": {"review": 4}`, "graph"},
-		"unknown on_limit":    {`"on_limit": "ask_user"}`, `"on_limit": "stop"}`, `on_limit "stop" isn't one of: ask_user`},
-		"move on_limit ship":  {`"loop": true}`, `"loop": true, "on_limit": "ship"}`, `on_limit "ship" isn't one of: ask_user`},
-		"next not a list":     {`"next": [{"to": "end", "default": true}]},`, `"next": {"to": "end"}},`, "skill implement next"},
-		"move with no to":     {`{"to": "end", "on": "approve"}`, `{"on": "approve"}`, "skill review next[0]: a move needs to"},
-		"unknown when":        {`"when": "delivered"`, `"when": "merged"`, `when "merged"`},
-		"unknown guard":       {`"guard": "user"`, `"guard": "captain"`, `guard "captain"`},
-		"guarded default":     {`"guard": "user"`, `"guard": "user", "default": true`, "a guarded move can't be a default"},
-		"negative move limit": {`"loop": true}`, `"loop": true, "limit": -2}`, "limit must not be negative"},
-	} {
+	for name, c := range malformedGraphs {
 		t.Run(name, func(t *testing.T) {
 			registry := strings.Replace(skillstest.Registry, c.old, c.new, 1)
 			if registry == skillstest.Registry {

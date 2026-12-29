@@ -2,6 +2,7 @@ package worker
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,3 +218,11 @@ func keysIn(name string, m map[string]json.RawMessage, keys []string) error {
 	}
 	return nil
 }
+
+// PRVerdictJSONSchema is the JSON Schema of a schema 1 verdict block, as the
+// pack contract publishes it. A block it accepts, with unique keys and
+// integer literals, ParsePRVerdict accepts too when its head_sha is the
+// reviewed head.
+//
+//go:embed prverdict.schema.json
+var PRVerdictJSONSchema []byte

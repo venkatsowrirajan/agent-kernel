@@ -19,10 +19,75 @@ func goodVerdict(verdict, findings string) string {
 		`","intent":"stated","risk":{"level":"low","reason":"small"},"findings":` + findings + `,"coverage":{"reviewed":["a.go"],"unreviewed":[]}}`
 }
 
+var goodApprove = goodVerdict("approve", "[]")
+
+// badVerdicts are reports ParsePRVerdict refuses, given head, with an error
+// that holds want.
+var badVerdicts = map[string]struct{ report, head, want string }{
+	"wrong head":      {verdictBlock(goodApprove), vBase, "but the lane reviewed"},
+	"short head":      {verdictBlock(strings.Replace(goodApprove, vHead, vHead[:12], 1)), vHead, "full lowercase hex"},
+	"no kernel head":  {verdictBlock(goodApprove), "", "no recorded head"},
+	"two blocks":      {verdictBlock(goodApprove) + verdictBlock(goodApprove), vHead, "2 verdict blocks; it must hold exactly one"},
+	"malformed":       {verdictBlock(`{"schema":1,"head_sha":`), vHead, "malformed"},
+	"unclosed fence":  {"```json review-verdict\n" + goodApprove, vHead, "never closes"},
+	"four-tick close": {"```json review-verdict\n" + goodApprove + "\n````\n", vHead, "never closes"},
+	"unknown schema":  {verdictBlock(strings.Replace(goodApprove, `"schema":1`, `"schema":2`, 1)), vHead, "unknown verdict schema 2"},
+	"schema string":   {verdictBlock(strings.Replace(goodApprove, `"schema":1`, `"schema":"1"`, 1)), vHead, "unknown verdict schema"},
+	"extra field":     {verdictBlock(strings.Replace(goodApprove, `"risk":`, `"extra":true,"risk":`, 1)), vHead, "unknown key"},
+	"extra in finding": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go","text":"x","confidence":90,"fix":"y"}]`)), vHead, "unknown key"},
+	"duplicate key":      {verdictBlock(strings.Replace(goodApprove, `"level":"low"`, `"level":"low","level":"high"`, 1)), vHead, "duplicate"},
+	"bad verdict":        {verdictBlock(goodVerdict("lgtm", "[]")), vHead, "isn't approve or request_changes"},
+	"bad risk":           {verdictBlock(strings.Replace(goodApprove, `"level":"low"`, `"level":"none"`, 1)), vHead, "risk needs a level"},
+	"risk string":        {verdictBlock(strings.Replace(goodApprove, `{"level":"low","reason":"small"}`, `"low"`, 1)), vHead, "malformed"},
+	"no reason":          {verdictBlock(strings.Replace(goodApprove, `"reason":"small"`, `"reason":""`, 1)), vHead, "risk needs a reason"},
+	"unreviewed approve": {verdictBlock(strings.Replace(goodApprove, `"unreviewed":[]`, `"unreviewed":["b.go"]`, 1)), vHead, "unreviewed"},
+	"sha256 head":        {verdictBlock(strings.Replace(goodApprove, vHead, vHead+vHead[:24], 1)), vHead + vHead[:24], "head_sha"},
+	"case variant":       {verdictBlock(strings.Replace(goodApprove, `"verdict":"approve"`, `"verdict":"request_changes","Verdict":"approve"`, 1)), vHead, `unknown key "Verdict"`},
+	"upper head key":     {verdictBlock(strings.Replace(goodApprove, `"head_sha"`, `"HEAD_SHA"`, 1)), vHead, `unknown key "HEAD_SHA"`},
+	"case in risk":       {verdictBlock(strings.Replace(goodApprove, `"level"`, `"Level"`, 1)), vHead, `risk has unknown key "Level"`},
+	"case in coverage":   {verdictBlock(strings.Replace(goodApprove, `"unreviewed"`, `"Unreviewed"`, 1)), vHead, `coverage has unknown key`},
+	"case in finding": {verdictBlock(goodVerdict("request_changes",
+		`[{"Severity":"nit","where":"a.go","text":"x","confidence":90}]`)), vHead, `finding 1 has unknown key "Severity"`},
+	"empty where": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":" ","text":"x","confidence":90}]`)), vHead, "no where"},
+	"null where": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":null,"text":"x","confidence":90}]`)), vHead, "no where"},
+	"missing where": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","text":"x","confidence":90}]`)), vHead, "no where"},
+	"space before close": {"```json review-verdict\n" + goodApprove + "\n``` \n", vHead, "never closes"},
+	"bad intent":         {verdictBlock(strings.Replace(goodApprove, `"intent":"stated"`, `"intent":"yes"`, 1)), vHead, "intent"},
+	"no intent":          {verdictBlock(strings.Replace(goodApprove, `"intent":"stated",`, ``, 1)), vHead, "intent"},
+	"short base":         {verdictBlock(strings.Replace(goodApprove, vBase, vBase[:12], 1)), vHead, "base_sha"},
+	"labelled not json":  {"```json review-verdict\nverdict: approve\n```", vHead, "malformed"},
+	"bad severity": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"critical","where":"a.go","text":"x","confidence":90}]`)), vHead, "severity"},
+	"bad confidence": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go","text":"x","confidence":101}]`)), vHead, "confidence"},
+	"no findings":        {verdictBlock(strings.Replace(goodApprove, `"findings":[],`, ``, 1)), vHead, "findings is missing"},
+	"blank reviewed":     {verdictBlock(strings.Replace(goodApprove, `"reviewed":["a.go"]`, `"reviewed":["a.go"," "]`, 1)), vHead, "coverage reviewed entry 2 is blank"},
+	"null unreviewed":    {verdictBlock(strings.Replace(goodVerdict("request_changes", "[]"), `"unreviewed":[]`, `"unreviewed":[null]`, 1)), vHead, "coverage unreviewed entry 1 is blank"},
+	"approve unreviewed": {verdictBlock(strings.Replace(goodApprove, `"reviewed":["a.go"]`, `"reviewed":[]`, 1)), vHead, "approve needs at least one reviewed path"},
+	"no coverage":        {verdictBlock(strings.Replace(goodApprove, `,"coverage":{"reviewed":["a.go"],"unreviewed":[]}`, ``, 1)), vHead, "coverage"},
+	"approve should_fix": {verdictBlock(goodVerdict("approve",
+		`[{"severity":"should_fix","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
+	"approve ask_user": {verdictBlock(goodVerdict("approve",
+		`[{"severity":"ask_user","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
+	"low confidence": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go","text":"x","confidence":79}]`)), vHead, "confidence"},
+	"decimal confidence": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go","text":"x","confidence":90.0}]`)), vHead, "malformed"},
+	"approve blocks": {verdictBlock(goodVerdict("approve",
+		`[{"severity":"blocking","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
+	"two objects": {verdictBlock(goodApprove + goodApprove), vHead, "malformed"},
+}
+
+// askFindings are an ask_user finding and a nit.
+const askFindings = `[{"severity":"ask_user","where":"a.go:3","text":"is this on purpose?","confidence":85},` +
+	`{"severity":"nit","where":"a.go:9","text":"name","confidence":90}]`
+
 func TestParsePRVerdict(t *testing.T) {
-	ask := `[{"severity":"ask_user","where":"a.go:3","text":"is this on purpose?","confidence":85},` +
-		`{"severity":"nit","where":"a.go:9","text":"name","confidence":90}]`
-	v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", ask)), strings.ToUpper(vHead))
+	v, err := ParsePRVerdict(verdictBlock(goodVerdict("request_changes", askFindings)), strings.ToUpper(vHead))
 	if err != nil || v == nil {
 		t.Fatalf("good block: %v %v", v, err)
 	}
@@ -64,65 +129,7 @@ func TestParsePRVerdict(t *testing.T) {
 		t.Fatalf("no block: %v %v", none, err)
 	}
 
-	good := goodVerdict("approve", "[]")
-	for name, c := range map[string]struct{ report, head, want string }{
-		"wrong head":      {verdictBlock(good), vBase, "but the lane reviewed"},
-		"short head":      {verdictBlock(strings.Replace(good, vHead, vHead[:12], 1)), vHead, "full lowercase hex"},
-		"no kernel head":  {verdictBlock(good), "", "no recorded head"},
-		"two blocks":      {verdictBlock(good) + verdictBlock(good), vHead, "2 verdict blocks; it must hold exactly one"},
-		"malformed":       {verdictBlock(`{"schema":1,"head_sha":`), vHead, "malformed"},
-		"unclosed fence":  {"```json review-verdict\n" + good, vHead, "never closes"},
-		"four-tick close": {"```json review-verdict\n" + good + "\n````\n", vHead, "never closes"},
-		"unknown schema":  {verdictBlock(strings.Replace(good, `"schema":1`, `"schema":2`, 1)), vHead, "unknown verdict schema 2"},
-		"schema string":   {verdictBlock(strings.Replace(good, `"schema":1`, `"schema":"1"`, 1)), vHead, "unknown verdict schema"},
-		"extra field":     {verdictBlock(strings.Replace(good, `"risk":`, `"extra":true,"risk":`, 1)), vHead, "unknown key"},
-		"extra in finding": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","where":"a.go","text":"x","confidence":90,"fix":"y"}]`)), vHead, "unknown key"},
-		"duplicate key":      {verdictBlock(strings.Replace(good, `"level":"low"`, `"level":"low","level":"high"`, 1)), vHead, "duplicate"},
-		"bad verdict":        {verdictBlock(goodVerdict("lgtm", "[]")), vHead, "isn't approve or request_changes"},
-		"bad risk":           {verdictBlock(strings.Replace(good, `"level":"low"`, `"level":"none"`, 1)), vHead, "risk needs a level"},
-		"risk string":        {verdictBlock(strings.Replace(good, `{"level":"low","reason":"small"}`, `"low"`, 1)), vHead, "malformed"},
-		"no reason":          {verdictBlock(strings.Replace(good, `"reason":"small"`, `"reason":""`, 1)), vHead, "risk needs a reason"},
-		"unreviewed approve": {verdictBlock(strings.Replace(good, `"unreviewed":[]`, `"unreviewed":["b.go"]`, 1)), vHead, "unreviewed"},
-		"sha256 head":        {verdictBlock(strings.Replace(good, vHead, vHead+vHead[:24], 1)), vHead + vHead[:24], "head_sha"},
-		"case variant":       {verdictBlock(strings.Replace(good, `"verdict":"approve"`, `"verdict":"request_changes","Verdict":"approve"`, 1)), vHead, `unknown key "Verdict"`},
-		"upper head key":     {verdictBlock(strings.Replace(good, `"head_sha"`, `"HEAD_SHA"`, 1)), vHead, `unknown key "HEAD_SHA"`},
-		"case in risk":       {verdictBlock(strings.Replace(good, `"level"`, `"Level"`, 1)), vHead, `risk has unknown key "Level"`},
-		"case in coverage":   {verdictBlock(strings.Replace(good, `"unreviewed"`, `"Unreviewed"`, 1)), vHead, `coverage has unknown key`},
-		"case in finding": {verdictBlock(goodVerdict("request_changes",
-			`[{"Severity":"nit","where":"a.go","text":"x","confidence":90}]`)), vHead, `finding 1 has unknown key "Severity"`},
-		"empty where": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","where":" ","text":"x","confidence":90}]`)), vHead, "no where"},
-		"null where": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","where":null,"text":"x","confidence":90}]`)), vHead, "no where"},
-		"missing where": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","text":"x","confidence":90}]`)), vHead, "no where"},
-		"space before close": {"```json review-verdict\n" + good + "\n``` \n", vHead, "never closes"},
-		"bad intent":         {verdictBlock(strings.Replace(good, `"intent":"stated"`, `"intent":"yes"`, 1)), vHead, "intent"},
-		"no intent":          {verdictBlock(strings.Replace(good, `"intent":"stated",`, ``, 1)), vHead, "intent"},
-		"short base":         {verdictBlock(strings.Replace(good, vBase, vBase[:12], 1)), vHead, "base_sha"},
-		"labelled not json":  {"```json review-verdict\nverdict: approve\n```", vHead, "malformed"},
-		"bad severity": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"critical","where":"a.go","text":"x","confidence":90}]`)), vHead, "severity"},
-		"bad confidence": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","where":"a.go","text":"x","confidence":101}]`)), vHead, "confidence"},
-		"no findings":        {verdictBlock(strings.Replace(good, `"findings":[],`, ``, 1)), vHead, "findings is missing"},
-		"blank reviewed":     {verdictBlock(strings.Replace(good, `"reviewed":["a.go"]`, `"reviewed":["a.go"," "]`, 1)), vHead, "coverage reviewed entry 2 is blank"},
-		"null unreviewed":    {verdictBlock(strings.Replace(goodVerdict("request_changes", "[]"), `"unreviewed":[]`, `"unreviewed":[null]`, 1)), vHead, "coverage unreviewed entry 1 is blank"},
-		"approve unreviewed": {verdictBlock(strings.Replace(good, `"reviewed":["a.go"]`, `"reviewed":[]`, 1)), vHead, "approve needs at least one reviewed path"},
-		"no coverage":        {verdictBlock(strings.Replace(good, `,"coverage":{"reviewed":["a.go"],"unreviewed":[]}`, ``, 1)), vHead, "coverage"},
-		"approve should_fix": {verdictBlock(goodVerdict("approve",
-			`[{"severity":"should_fix","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
-		"approve ask_user": {verdictBlock(goodVerdict("approve",
-			`[{"severity":"ask_user","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
-		"low confidence": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","where":"a.go","text":"x","confidence":79}]`)), vHead, "confidence"},
-		"decimal confidence": {verdictBlock(goodVerdict("request_changes",
-			`[{"severity":"nit","where":"a.go","text":"x","confidence":90.0}]`)), vHead, "malformed"},
-		"approve blocks": {verdictBlock(goodVerdict("approve",
-			`[{"severity":"blocking","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
-		"two objects": {verdictBlock(good + good), vHead, "malformed"},
-	} {
+	for name, c := range badVerdicts {
 		v, err := ParsePRVerdict(c.report, c.head)
 		if v != nil || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v %v, want an error with %q", name, v, err, c.want)
