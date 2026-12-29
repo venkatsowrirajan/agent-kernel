@@ -65,32 +65,32 @@ exclude_docs: |
 not_in_nav: |
   /design/mocks/**
 
+# "Use" is what a user needs and "Contributing" is for people working on the
+# kernel. Pages not rewritten for the new layout yet wait under "More".
 nav:
-  - Home: index.md
-  - Getting started:
+  - Use:
+      - Home: index.md
+      - Quickstart: quickstart.md
+      - Run tasks: usage.md
+      - Dashboard: dashboard.md
+      - Away and notifications: attention.md
+      - Repos and workspaces: repos.md
+      - Memory: memory.md
+      - Safety: safety.md
+      - Reference: cli.md
+  - Contributing:
+      - How it works: internals.md
+      - Development: development.md
+  - More:
       - setup.md
-      - usage.md
       - worker-login.md
       - known-gaps.md
-      - safety.md
-  - Concepts:
-      - architecture.md
-      - repos.md
       - workspaces.md
-      - memory.md
-      - attention.md
-      - dashboard.md
       - checks-and-review.md
-  - Software factory:
       - skills.md
-  - Reference:
-      - cli.md
       - configuration.md
-  - Inside:
-      - internals.md
+      - architecture.md
       - sandbox.md
-      - development.md
-  - Design:
       - design/captain-memory.md
       - design/dashboard.md
       - design/workspaces.md
