@@ -73,37 +73,34 @@ func (c *Clock) load(q store.Q, since int64) error {
 		return err
 	}
 	type span struct {
-		ws         int64
-		key        string
-		start, end int64
+		ws                int64
+		key, origin, path string
+		start, end        int64
 	}
 	var spans []span
-	var origins [][2]string // each span's origin and path, when it has no bound key
 	for rows.Next() {
 		var s span
-		var path, origin string
-		if err := rows.Scan(&s.ws, &path, &origin, &s.key, &s.start, &s.end); err != nil {
+		if err := rows.Scan(&s.ws, &s.path, &s.origin, &s.key, &s.start, &s.end); err != nil {
 			rows.Close()
 			return err
 		}
 		spans = append(spans, s)
-		origins = append(origins, [2]string{origin, path})
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return err
 	}
-	keys := map[[2]string]string{}
+	keys := map[[2]string]string{} // repo keys by origin and path
 	anySet, wsSet, repoSet := map[int64]bool{}, map[int64]map[int64]bool{}, map[string]map[int64]bool{}
-	for i, s := range spans {
-		if s.key == "" && origins[i][0] != "" {
-			k, ok := keys[origins[i]]
+	for _, s := range spans {
+		if s.key == "" && s.origin != "" {
+			k, ok := keys[[2]string{s.origin, s.path}]
 			if !ok {
-				if k, err = store.MemoryRepo(q, OriginKey(origins[i][0], origins[i][1])); err != nil {
+				if k, err = store.MemoryRepo(q, OriginKey(s.origin, s.path)); err != nil {
 					return err
 				}
-				keys[origins[i]] = k
+				keys[[2]string{s.origin, s.path}] = k
 			}
 			s.key = k
 		}
