@@ -27,6 +27,8 @@ env $(env | grep -oE '^(AK_|ANTHROPIC_|CLAUDE_CONFIG_DIR)[A-Z_]*' | sed 's/^/-u 
 
 Leave `$D` for the kernel to remove. Claude Code's guard blocks an `rm` of a path built from a shell variable even with permissions skipped, so an unattended worker running `rm -rf "$D/x"` stalls until the prompt times out. If something must go, use its literal path.
 
+For slow packages, load flakes and race runs, see [Temp dirs, timeouts and flakes](#temp-dirs-timeouts-and-flakes).
+
 ## Slow and optional tests
 
 - **Chaos and load.** `TestChaosSupervisorKill` SIGKILLs `ak supervise` at random points and restarts it. `TestLoadLanes` runs many lanes under a `-max-live` cap while the captain answers, steers, pauses and cancels them. Both then check every lane ended where it should, with one push and one PR per delivered lane and nothing stuck, duplicated or left over. `go test ./...` runs short versions. `scripts/soak [COUNT]` runs the long ones under `-race` (`AK_SOAK=1`), and the Soak workflow runs it nightly. A failure logs its seed and how to replay it with `AK_CHAOS_SEED` or `AK_LOAD_SEED`. The seed fixes the schedule, not the timing, so a replay isn't exact.
@@ -41,6 +43,43 @@ A test that runs the `ak` binary or a supervisor gets its own kernel home from `
 Wait until the supervisor is ready, not only until it holds the leader lock. The lock comes before the store exists, so reading the leader or meta right after it fails with "no such table". `Home.Supervise` returns once the supervisor has printed its supervising line and `ak.db` names it the leader.
 
 The `TestMain` of each package whose tests run git calls `testenv.ScrubGit`. It drops `GIT_DIR`, git's other repo-local variables and config passed through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` or `GIT_CONFIG_PARAMETERS`, so a hook or agent harness that sets them can't change what the tests' git does. A new package that runs git should do the same.
+
+### Temp dirs, timeouts and flakes
+
+`t.TempDir` makes its dirs under `GOTMPDIR` when that's set, and only falls back to `TMPDIR`. So a test that steers `TMPDIR` sets both, as `internal/testenv/home_test.go` does. Give `go test` a clean absolute dir either way.
+
+A Unix socket path holds about 104 bytes, so a long `TMPDIR`, such as Copilot CLI's, breaks tests that make sockets under it. Packages whose `TestMain` calls `testenv.WithTmux` put their tmux sockets under `/tmp` when `TMPDIR` is long. Other sockets don't move: `internal/captain` tests like `TestLoginReachesCaptain` and `TestCaptainStaleAnswerRefused` fail under a `TMPDIR` of about 110 bytes, because the stub worker can't bind its `.../d/ak.sock` ("bind: invalid argument"). That's why `MakeRunTmp` in `internal/housekeep/runtmp.go` puts each run's `TMPDIR` in an `ak-run-*` dir under the user cache dir (`~/.cache`), or under `/tmp` when that path is too long, and never in the kernel home, where `testenv.NewHome` refuses to make a test home. Clean up only inside your own run's dir, never `/tmp`, `~/.akt.*` or `~/.agent-kernel` as a whole.
+
+On a loaded host, run the slow packages alone and give them room: `-timeout 45m` for `internal/supervisor` and `internal/devlane`, `-timeout 30m` for `cmd/ak` and `internal/captain`. A package that exits with -1 and no FAIL or panic was killed, so rerun it. These tests flake under load: `TestDeliverRestartMidDelivery`, `TestCheckLogin`, `TestReviewTools`, `TestShowLaneJudge`, `TestConcurrentWorktreesMovedOrigin`, `TestDiscardStopsCleanupOriginRead`, `TestLoadLanes` and `TestMainTopKilled`. If one fails, rerun it alone with `-run '^Name$' -count=5` before you go after a bug.
+
+CI runs `-race` only on pushes to main, so a PR's new tests get no race run before they merge. Run them yourself with `CGO_ENABLED=1 go test -race -count=10 -run ...`.
+
+In a worker session, `gofmt` may not be on `PATH`, so call `"$(go env GOROOT)/bin/gofmt"`. And `rg` is a shell function there, not a binary, so a bash script uses `grep`.
+
+### Fakes, shims and fixtures
+
+- **Git shims.** A git shim must never find its real git through an env var or a `PATH` lookup made after another shim went on `PATH`, or a second shim calls itself and forks without end (one PR's test forked about 216k processes). Resolve git once at package load, as `internal/devlane/prep_test.go` does with `var realGit, realGitErr = exec.LookPath("git")`, bake that path into the script, and start the script with `[ "$REAL_GIT" -ef "$0" ] && exit 97` (see `cutShortGit`).
+- **Time zone.** Never assign `time.Local` in a test, since that races every ticker reading it. Call `testenv.UTC()` in `TestMain` before `m.Run`.
+- **Workspace ids.** `bindKit` in `internal/captain/bind_test.go` adds the workspaces `mai` and `oss` from a Go map, so their ids change from run to run. Look them up by name.
+- **Copilot and gh fakes.** A `cmd/ak` test that starts a real supervisor sets `AK_COPILOT` to `demo/fake-copilot`, as `newDemo` does. Without it, Copilot unpacks into the test's `HOME` and the `t.TempDir` cleanup fails with "directory not empty". `demo/fake-gh` hands out `https://example.invalid/pull/N` PR URLs, which the kernel can't parse, unless `FAKE_GH_REPO=owner/repo` is set. `newFleet` sets `ak-test/fleet`.
+- **PR lanes.** A pr lane stays `following`, not `done`, until its PR merges or closes, so a test waits for the state that matches.
+
+### The store
+
+- **Schema generations.** When two PRs each bump `store.SchemaGen` to the same number, git merges `const SchemaGen` without a conflict. Only `schemaHashes` in `internal/store/readonly_test.go` conflicts. Keep main's hash for that generation, then bump to the next one with the merged schema's hash. `TestSchemaGenHash` checks it.
+- **Pruning.** No table in the store uses `AUTOINCREMENT`, so each prune in `internal/store/prune.go` keeps its table's `MAX(id)` row. Otherwise the next insert reuses the id. A reused timer id turns its `timer:<id>` event into a dedup no-op in `Store.FireDueTimers`, and that timer never fires. A reused event or outbox id rebinds rows that point at it.
+- **Removed workspaces.** A workspace name is unique only among workspaces that aren't removed. A removed one stays as a tombstone, and `store.ListWorkspaces` and the dash's `Snapshot.Workspaces` both list it, ordered by id, so the older one comes first. A name-to-id lookup has to skip `Status == "removed"`, as `Snapshot.In` does.
+
+### Dashboard browser tests
+
+The dash's browser tests drive headless Chrome through `browse` in `internal/dash/browser_test.go`, which can open any tab. `chrome()` takes Chrome from `AK_TEST_CHROME`, else from `PATH`. It fails without one on GitHub Actions and skips anywhere else, so list each new browser test in `.github/expected-skips`. When no Chrome is on `PATH` (as on the kernel host, where a headless shell is under `~/.cache/puppeteer/chrome-headless-shell/`), export `AK_TEST_CHROME` with its path, or `-race` runs skip them without a word.
+
+`AK_DASH_SHOTS=<dir> go test ./internal/dash -run TestScreenshots` writes the screenshots for a PR.
+
+- **Visibility.** A closed `<details>` child still has a nonzero rect, so check `el.checkVisibility()`, not its size. Decisions folds Tidy-up, Running now, Sent from here, Message captain and New task in closed `<details>`, so a test that acts on something inside one opens it first, like `reveal()` in `internal/dash/browser_act_test.go`.
+- **Refetches.** `demoServer` refuses writes. `decisionsVisit` takes edit funcs for the snapshot it serves, and its `"bump"` step moves the generation, so the page refetches and swaps. To change what the refetch brings, for example to test that a `<details open>` card stays open, patch `DOMParser.prototype.parseFromString` in the driver before `step("bump")`, or serve a real `ak.db` the way `modeVisit` does, whose bump refreshes the snapshot first.
+- **An ad hoc page.** Serve a `dash.Server` from a throwaway test on `New`'s `127.0.0.1` port, with a handler that adds the read cookie (`srv.CookieName()`) before it calls `ServeHTTP`. For a scripts-off view, curl the page, strip `dash.js`, point the CSS at the server and screenshot the file.
+- **Chrome flags.** `--enable-logging=stderr --v=0 --dump-dom` prints console errors, so grep the output for `CONSOLE`. `--virtual-time-budget=4000` gives the fonts time to load.
 
 ## Trying real Claude Code
 
