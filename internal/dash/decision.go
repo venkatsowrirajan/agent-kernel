@@ -146,8 +146,8 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		if it.Kind == supervisor.AttnPaused {
 			continue // the user paused it
 		}
-		if it.Kind == supervisor.AttnDashMessage {
-			continue // the Message captain box shows it
+		if it.Kind == supervisor.AttnDashMessage || it.Kind == supervisor.AttnDocAnswer {
+			continue // the Message captain box shows a message, and a doc's card its answers
 		}
 		if it.Kind == supervisor.AttnReview && it.Lane != nil && merging[it.Lane.ID] {
 			continue // the merge_ready card says the same and more

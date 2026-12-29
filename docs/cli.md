@@ -33,6 +33,7 @@ bin/ak memory add "Write commit subjects in the imperative"
 bin/ak todo add -repo ~/src/app -blocker o/app#12 "Follow up after the PR merges"
 bin/ak todo ls                     # open captain work and blocker readiness
 bin/ak todo done 1                 # keep the todo with its completion time
+bin/ak doc add -file ~/.cache/ak-briefs/plan.md   # ask the user through a decision doc
 bin/ak repo add -path ~/src/app -delivery local   # register a repo; its dev lanes stay local
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
@@ -45,7 +46,7 @@ bin/ak workspace set mai -max-live 4  # cap mai's live lanes under AK_MAX_LIVE
 bin/ak workspace adopt mai          # home repos under mai's dirs there, with their open lanes
 ```
 
-Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `repo` and `merge` write to the database directly and need no supervisor.
+Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly and need no supervisor.
 
 A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@mai, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 
@@ -88,6 +89,10 @@ The kernel doesn't merge PRs yet. These commands set and read the approval the g
 `ak todo add [-repo R] [-blocker LANE|PR_URL|TEXT] TEXT...` saves captain work without starting a lane. Put flags before the text. `ak todo ls` lists open todos, oldest first (`-all` adds done ones), and `ak todo done ID` marks one done.
 
 A todo is ready when it has no blocker, when its blocker lane's PR merged, when its non-PR blocker lane was cleaned up after delivery, or when a stored forge read says its blocker PR merged. A blocker lane that ended without landing shows that, and unknown or free-text blockers stay waiting. Reading todos never polls a PR or starts work. `owner/repo#N` is turned into a GitHub PR URL.
+
+## doc
+
+`ak doc add -file PATH [-lane LANE]` registers a decision doc, as the captain's `register_doc` tool does (see [decision docs](attention.md#decision-docs)). `ak doc list` lists open docs, `ak doc show ID` prints the user's answers without marking them read, and `ak doc close ID` closes one. A worker can't add or close a doc.
 
 ## attention and catchup
 

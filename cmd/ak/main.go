@@ -158,6 +158,9 @@ Captain:
   reply-dashboard -message ID -text TEXT
                             reply to a message the user sent from the
                             dashboard; the page shows it
+  doc add|list|show|close [flags] [args]
+                            decision docs the user answers on the dashboard;
+                            ak doc -h
   away-action -mandate TEXT -action TEXT [-question TEXT -reason TEXT]
                             log an action taken outside the kernel while away
   checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off]
@@ -286,7 +289,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "merge":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "merge", "doc":
 		flush = cleanStdout()
 	}
 	var err error
@@ -342,6 +345,8 @@ func main() {
 		err = memoryCmd(args)
 	case "todo":
 		err = todoCmd(args)
+	case "doc":
+		err = docCmd(args)
 	case "repo":
 		err = repoCmd(args)
 	case "merge":

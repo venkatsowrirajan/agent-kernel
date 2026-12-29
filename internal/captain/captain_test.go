@@ -390,8 +390,8 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	want := "add_memory,add_repo,add_todo,add_workspace,adopt_pr,answer_question,approve_pr_replies,bearings,bind_workspace,cancel_lane,catch_up,check_setup,cleanup_lane,confirm_memory,discard_lane,done_todo,ensure_setup," +
-		"follow_lane,forget_memory,list_lanes,list_memory,list_repos,list_todos,list_workspaces,metrics,needs_attention,pause_lane,pin_skills,recent_events,record_away_action,redrive_event," +
+	want := "add_memory,add_repo,add_todo,add_workspace,adopt_pr,answer_question,approve_pr_replies,bearings,bind_workspace,cancel_lane,catch_up,check_setup,cleanup_lane,close_doc,confirm_memory,discard_lane,doc_answers,done_todo,ensure_setup," +
+		"follow_lane,forget_memory,list_lanes,list_memory,list_repos,list_todos,list_workspaces,metrics,needs_attention,pause_lane,pin_skills,recent_events,record_away_action,redrive_event,register_doc," +
 		"remove_repo,reply_dashboard,repo_checks,restore_memory,resume_lane,retry_lane,revise_memory,scorecard,set_board,set_lane_checks,set_mode,show_lane,show_workspace,steer_lane," +
 		"submit_task,undo_ruling,wait_attention,whoami"
 	if got := strings.Join(names, ","); got != want {

@@ -47,6 +47,9 @@ const (
 	// The user sent the captain a message from the dashboard. It is open
 	// until the captain replies with reply_dashboard.
 	AttnDashMessage = "dash_message"
+	// The user sent answers to a decision doc from the dashboard. It is
+	// open until doc_answers reads them or close_doc closes the doc.
+	AttnDocAnswer = "doc_answer"
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -68,6 +71,8 @@ type AttentionItem struct {
 	Memory *memory.Overage
 	// Message is a dash_message item's message. Such an item has no lane.
 	Message *store.CaptainMessage
+	// Doc is a doc_answer item's doc. Such an item has no lane.
+	Doc *store.Doc
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -113,6 +118,8 @@ type Note struct {
 	KernelNote string `json:"kernel_note,omitempty"`
 	// Message is a dash_message item's message id, for reply_dashboard.
 	Message int64 `json:"message,omitempty"`
+	// Doc is a doc_answer item's doc id, for doc_answers.
+	Doc int64 `json:"doc,omitempty"`
 	// UnreviewedMemory is notes the lane's workers saved that await the user.
 	UnreviewedMemory []MemoryNote `json:"unreviewed_memory,omitempty"`
 }
@@ -134,6 +141,10 @@ func (it AttentionItem) Note() Note {
 	}
 	if m := it.Message; m != nil {
 		n.Message, n.Text = m.ID, m.Text
+		return n
+	}
+	if d := it.Doc; d != nil {
+		n.Doc, n.Text = d.ID, DocAnswerText(d)
 		return n
 	}
 	if e := it.Event; e != nil {
@@ -225,6 +236,36 @@ func DashMessageNext(id int64) string {
 		"While away, an action that needs a mandate quote still needs one: the message doesn't stand in for it.", id)
 }
 
+// DocAnswerText says which doc the user answered. The name is the file's
+// base name the captain registered, not the user's words.
+func DocAnswerText(d *store.Doc) string {
+	return fmt.Sprintf("the user answered doc %d (%s, revision %d) from the dashboard", d.ID, d.Name, d.Revision)
+}
+
+// DocAnswerNext is what the captain does about a doc_answer item.
+func DocAnswerNext(id int64) string {
+	return fmt.Sprintf("read it with doc_answers %d, act on it, then close_doc %d when nothing more is asked. "+
+		"While away, an action that needs a mandate quote still needs one: the answers don't stand in for it.", id, id)
+}
+
+// docItems are the docs with answers the captain hasn't read. The key has
+// the send's time, so a send after a read is news again. Like a dashboard
+// message, the user sent it, so away and quiet never hold one back.
+func docItems(q store.Q) ([]AttentionItem, error) {
+	open, err := store.OpenDocs(q)
+	if err != nil {
+		return nil, err
+	}
+	var items []AttentionItem
+	for i := range open {
+		if d := &open[i]; d.Unread() {
+			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d:%d", AttnDocAnswer, d.ID, d.AnsweredAt),
+				Kind: AttnDocAnswer, Doc: d})
+		}
+	}
+	return items, nil
+}
+
 // messageItems are the dashboard's messages that wait for a reply. Away and
 // quiet never hold one back, since the user is the one who sent it.
 func messageItems(q store.Q) ([]AttentionItem, error) {
@@ -312,7 +353,7 @@ func InWorkspace(l *store.Lane, ws int64) bool {
 
 // AttentionIn is Attention scoped to workspace ws: items of lanes in ws, ws's
 // memory budget, and every other item with no lane (a dead event without
-// one, the user's or a repo's memory budget). A dashboard message stamped
+// one, the user's or a repo's memory budget). A dashboard message or doc stamped
 // with another workspace is left out.
 func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionItem, busy int, err error) {
 	views, err := Status(s, now, busyStale)
@@ -334,7 +375,8 @@ func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionIte
 	return slices.DeleteFunc(items, func(it AttentionItem) bool {
 		return it.Lane != nil && !InWorkspace(&it.Lane.Lane, ws) ||
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws ||
-			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws
+			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws ||
+			it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace && it.Doc.WorkspaceID != ws
 	}), busy, nil
 }
 
@@ -476,6 +518,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = messageItems(q); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = docItems(q); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)
