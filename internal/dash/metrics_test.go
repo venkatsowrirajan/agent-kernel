@@ -134,7 +134,7 @@ func TestMetricsPage(t *testing.T) {
 		fmt.Sprintf(`<dt>PRs merged</dt><dd><span class="good">%d</span> · lane created to merge p50 %s, p90 %s</dd>`,
 			v.Merged, dur(v.ToMergeP50), dur(v.ToMergeP90)),
 		fmt.Sprintf(`<dt>Follow-up rounds</dt><dd>%.1f per merged PR (%d/%d)</dd>`, *v.RoundsPerMerge, v.Rounds, v.Merged),
-		fmt.Sprintf(`<dt>Lanes over 24h in one state</dt><dd>running 1</dd><dt>Followed PRs with no good forge read</dt><dd>%d</dd>`,
+		fmt.Sprintf(`<dt>Lanes over 24h in one state</dt><dd>running 1</dd><dt>Followed PRs with no good GitHub read</dt><dd>%d</dd>`,
 			g.Stale.PRsUnread),
 		`<span class="t">1 lane stale over 24h</span>`,
 		fmt.Sprintf(`<span class="t">%d lanes failed</span>

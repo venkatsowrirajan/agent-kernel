@@ -227,7 +227,7 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id
 	})
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
-		return other[d.Lane] || d.MemoryWorkspace != "" && d.MemoryWorkspace != name
+		return other[d.Lane]
 	})
 	cp.Cap.Recent = slices.DeleteFunc(slices.Clone(s.Cap.Recent), func(e store.Event) bool { return other[e.LaneID] })
 	cp.Msg = s.Msg.in(id)

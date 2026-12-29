@@ -703,6 +703,64 @@ func TestThreadPostFailureIsDeadEvent(t *testing.T) {
 	}
 }
 
+// A reply whose post went dead may or may not be on the thread. Marking it
+// sent, on the user's word, finishes its effect and settles the dead event
+// without posting, so nothing can send it again. A second mark, or a
+// redrive of the settled event, is refused.
+func TestMarkSentSettlesDeadReply(t *testing.T) {
+	parallelForgeTest(t)
+	e, f, l, _ := newThreadEnv(t)
+	r := e.launches(2)
+	f.postErr = errors.New("posting unavailable")
+	e.hook(r, adapter.HookBusy)
+	e.declare(r, worker.Declaration{Kind: worker.Complete, NoChange: true, Note: "Already handled",
+		ThreadOutcomes: []store.ThreadOutcome{{Thread: "thread-1", Action: "no_change", Reply: "The guard is already present."}}})
+	e.tick()
+	e.want(l.ID, "following")
+	for range 10 {
+		e.clk.Add(1000)
+		e.tick()
+	}
+	var dead, effect int64
+	if err := e.sv.S.DB.QueryRow(`SELECT id FROM events WHERE type = 'kernel.thread_reply' AND status = 'dead'`).Scan(&dead); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sv.S.DB.QueryRow(`SELECT id FROM effects WHERE kind = 'thread_reply' AND status = 'intent'`).Scan(&effect); err != nil {
+		t.Fatal(err)
+	}
+	f.postErr = nil
+	if res := e.send(CmdMarkSent, "", Command{Event: dead + 1000, Effect: effect}); !strings.HasPrefix(res, "rejected:") {
+		t.Fatalf("mark_sent with another event: %q", res)
+	}
+	if res := e.send(CmdMarkSent, "", Command{Event: dead, Effect: effect}); res != fmt.Sprintf("effect %d marked sent", effect) {
+		t.Fatalf("mark_sent: %q", res)
+	}
+	var status, evStatus string
+	if err := e.sv.S.DB.QueryRow(`SELECT status FROM effects WHERE id = ?`, effect).Scan(&status); err != nil || status != "done" {
+		t.Fatalf("effect status %q: %v", status, err)
+	}
+	if err := e.sv.S.DB.QueryRow(`SELECT status FROM events WHERE id = ?`, dead).Scan(&evStatus); err != nil || evStatus != "done" {
+		t.Fatalf("dead event status %q: %v", evStatus, err)
+	}
+	if res := e.send(CmdMarkSent, "", Command{Event: dead, Effect: effect}); !strings.HasPrefix(res, "rejected:") {
+		t.Fatalf("a second mark_sent: %q", res)
+	}
+	if res := e.send(CmdRedrive, "", Command{Event: dead}); !strings.HasPrefix(res, "rejected:") {
+		t.Fatalf("redrive after mark_sent: %q", res)
+	}
+	for range 3 {
+		e.clk.Add(1000)
+		e.tick()
+	}
+	if len(f.posts()) != 0 {
+		t.Fatalf("marked sent, yet posted %q", f.posts())
+	}
+	audits, err := store.AuditSince(e.sv.S.DB, 0, "effect_marked_sent")
+	if err != nil || len(audits) != 1 || audits[0].LaneID != l.ID {
+		t.Fatalf("audit %+v: %v", audits, err)
+	}
+}
+
 func TestThreadDecisionPostsNothing(t *testing.T) {
 	parallelForgeTest(t)
 	e, f, l, _ := newThreadEnv(t)

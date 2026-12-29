@@ -57,7 +57,8 @@ func TestButtonsFollowLaneTable(t *testing.T) {
 		}
 	}
 	for k := range pageKinds {
-		if k != ActRedrive && !seen[k] {
+		// Redrive and mark_sent name an event, not a lane.
+		if k != ActRedrive && k != ActMarkSent && !seen[k] {
 			t.Errorf("no lane ever shows %s", k)
 		}
 	}

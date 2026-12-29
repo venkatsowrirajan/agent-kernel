@@ -578,7 +578,7 @@ func TestLanesPage(t *testing.T) {
 		"l1b7c35": {`class="card red prog p3"`, `<use href="#i-bolt"/>`,
 			`<dt>Next move</dt><dd>you: dead event: the check result can&#39;t be applied</dd>`, `<dt>PR</dt><dd>none</dd>`},
 		"l2bfefd": {`class="card violet prog p5"`, `<a class="btn calm" href="/#review%3al2bfefd%3a`, `>2 decisions</a>`},
-		"l8a31f0": {`class="card amber prog p5"`, `<span class="dot warn"></span><span class="chip-s">forge</span>PR read failed 25m ago</span>`,
+		"l8a31f0": {`class="card amber prog p5"`, `<span class="dot warn"></span><span class="chip-s">GitHub</span>PR read failed 25m ago</span>`,
 			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/283">PR #283</a> · <span class="warn"><span class="dot warn"></span>read failed 25m ago</span></dd>`},
 		"l493cdf": {`class="card green prog p5"`, `<use href="#i-merge"/>`, `<span class="chip-s">you</span>`},
 		"l9e0b2d": {`class="card amber prog p2"`, `<use href="#i-pause"/>`, `<span class="dot warn"></span><span class="chip-s">kernel</span>`,

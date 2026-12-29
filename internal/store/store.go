@@ -850,6 +850,20 @@ func Redrive(q Q, id, now int64) error {
 	return nil
 }
 
+// Settle closes a dead event without running it again, with result as its
+// outcome, so no redrive can send it.
+func Settle(q Q, id, now int64, result string) error {
+	res, err := q.Exec(`UPDATE events SET status = 'done', result = ?, done_at = ? WHERE id = ? AND status = 'dead'`,
+		result, now, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return fmt.Errorf("event %d is not dead", id)
+	}
+	return nil
+}
+
 func GetEvent(q Q, id int64) (*Event, error) {
 	e, err := scanEvent(q.QueryRow(`SELECT `+eventCols+` FROM events WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {

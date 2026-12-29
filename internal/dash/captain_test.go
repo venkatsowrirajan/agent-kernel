@@ -408,9 +408,6 @@ func TestCaptainWorkspaceAndVersion(t *testing.T) {
 	r.srv.live.snap = snap
 	page := r.page("/")
 	for _, c := range keyCard.FindAllStringSubmatch(page, -1) {
-		if strings.HasPrefix(c[1], "memory:") {
-			continue // a memory note has no lane
-		}
 		if !strings.Contains(c[0], `<span class="s"><span class="ws">`) {
 			t.Errorf("%s: no workspace chip", c[1])
 		}

@@ -566,6 +566,28 @@ func TestPagesInBrowser(t *testing.T) {
 	}
 }
 
+// The header names the dashboard Software Factory with its tag line, on a
+// desktop and on a phone, and the footer says it runs on agent-kernel.
+func TestBrandInBrowser(t *testing.T) {
+	chrome(t)
+	for _, w := range []int{1280, 390} {
+		srv, ln := demoServer(t)
+		res, _ := browse(t, srv, ln, visit{path: "/", width: w, height: heights[w], drive: `
+var tag = document.querySelector("header .brand .tagline"), r = tag.getBoundingClientRect();
+done({ title: document.title, name: document.querySelector("header .brand b").textContent,
+  tag: tag.textContent, shown: tag.checkVisibility(), inside: r.right <= innerWidth,
+  foot: document.querySelector("footer").textContent });
+`})
+		if res["title"] != "Software Factory · Decisions" || res["name"] != "Software Factory" ||
+			res["tag"] != "Long-running coding work, without losing control of it." || res["shown"] != true || res["inside"] != true {
+			t.Errorf("at %d px the header reads %v", w, res)
+		}
+		if foot, _ := res["foot"].(string); !strings.Contains(foot, "Software Factory runs on agent-kernel.") {
+			t.Errorf("at %d px the footer reads %q", w, foot)
+		}
+	}
+}
+
 // With reduced motion the live dot doesn't pulse. Without dash.js the dot
 // panel is a plain <details> that opens on a click and shows what the
 // server rendered.
@@ -685,11 +707,37 @@ func decisionsVisit(t *testing.T, path string, width int, noScript bool, drive s
 	return res
 }
 
+// Tidy-up holds the failed lane and no worker's note, which waits on the
+// Memory tab behind a link. With nothing to tidy, the section is gone.
+func decisionsTidyUp(t *testing.T) {
+	const drive = `
+var tidy = document.getElementById("fold-housekeeping"), link = document.querySelector(".notes-link a");
+if (tidy) tidy.open = true;
+done({ fold: !!tidy, cards: tidy ? Array.prototype.map.call(tidy.querySelectorAll("article[id]"), function (a) { return a.id; }) : [],
+  memory: document.querySelectorAll('[id^="memory:"]').length,
+  link: link && link.checkVisibility() ? link.getAttribute("href") + " " + link.textContent : "" });
+`
+	res := decisionsVisit(t, "/", 0, false, drive)
+	if res["fold"] != true || fmt.Sprint(res["cards"]) != "[failed:l2d6e7f:5]" || res["memory"] != 0.0 {
+		t.Errorf("Tidy-up: %v", res)
+	}
+	if res["link"] != "/memory 1 worker's note waits for you on the Memory tab" {
+		t.Errorf("the Memory link reads %q", res["link"])
+	}
+	empty := decisionsVisit(t, "/", 390, false, drive, func(s *Snapshot) {
+		s.Decisions = slices.DeleteFunc(s.Decisions, func(d Decision) bool { return d.Group == GroupHousekeeping })
+	})
+	if empty["fold"] != false || strings.Contains(fmt.Sprint(empty), "Tidy-up") {
+		t.Errorf("an empty Tidy-up still shows: %v", empty)
+	}
+}
+
 // TestDecisionsInBrowser runs the Decisions tab's cards in headless Chrome,
 // one subtest per behaviour below.
 func TestDecisionsInBrowser(t *testing.T) {
 	chrome(t) // skips here, as one allowlisted test, rather than in each case
 	t.Run("faces", decisionsFaces)
+	t.Run("tidy-up", decisionsTidyUp)
 	t.Run("anchor", decisionsAnchor)
 	t.Run("anchor clears the header", decisionsAnchorClearsHeader)
 	t.Run("phone folds others", decisionsPhoneFoldsOthers)
@@ -726,7 +774,7 @@ done({ faces: faces, aside: aside, cards: ids().length, opened: opened, closed: 
 			t.Errorf("a folded face takes %s lines (title+status)", f)
 		}
 	}
-	if res["aside"] != true || res["cards"] != float64(9) || res["opened"] != float64(9) || res["closed"] != float64(0) {
+	if res["aside"] != true || res["cards"] != float64(8) || res["opened"] != float64(8) || res["closed"] != float64(0) {
 		t.Errorf("Expand all and Collapse all: %v", res)
 	}
 	if res["both"] != true {
@@ -911,7 +959,9 @@ done({ folds: more.length, open: more.filter(function (d) { return d.open; }).le
 				}
 			}
 		})
-		if fmt.Sprint(res) != "map[bad:[] folds:2 open:2 rows:4]" {
+		// The demo's Tidy-up holds one card, the failed lane, since workers'
+		// notes moved to the Memory tab.
+		if fmt.Sprint(res) != "map[bad:[] folds:1 open:1 rows:2]" {
 			t.Errorf("at %d px, Tidy-up's Read the rest folds: %v", w, res)
 		}
 	}
@@ -933,7 +983,7 @@ done({ lone: lone, before: before, after: ids().filter(function (id) { return fo
 			return d.Group == GroupBlocking && d.Kind == supervisor.AttnDead
 		})
 	})
-	if fmt.Sprint(res) != "map[after:8 before:8 lone:1]" {
+	if fmt.Sprint(res) != "map[after:7 before:7 lone:1]" {
 		t.Errorf("open cards on a phone, at load, after Expand all and after a refetch: %v", res)
 	}
 }

@@ -31,8 +31,11 @@ type adminRead struct {
 	ReplyFailed map[int64]string
 }
 
-// unfinished are the effect statuses that leave work outstanding.
+// unfinished are the effect statuses that leave work outstanding, and
+// openStatus the same as a set.
 const unfinished = `status IN ('intent', 'posted', 'approval', 'approved')`
+
+var openStatus = map[string]bool{"intent": true, "posted": true, "approval": true, "approved": true}
 
 func readAdmin(q store.Q, items []supervisor.AttentionItem) (adminRead, error) {
 	a := adminRead{ReplyFailed: map[int64]string{}}
@@ -172,8 +175,12 @@ type EffectRow struct {
 	Ago           *Ago   // an age after State, nil for none
 	After         string // after the age
 	Dead          int64  // the dead event a thread_reply shares its key with
-	Error         string // that event's error when no pr_reply_failed row says more, quoted
-	External      string // an id or URL the forge gave back, quoted
+	// Finished is an effect with nothing left to do. Stuck is one left at
+	// intent whose event went dead: it may or may not have happened, and
+	// nothing sends it again until you pick Send again or Mark as sent.
+	Finished, Stuck bool
+	Error           string // that event's error when no pr_reply_failed row says more, quoted
+	External        string // an id or URL the forge gave back, quoted
 	Face
 }
 
@@ -193,6 +200,21 @@ type Admin struct {
 	Open       int // effects not finished, past the outbox's limit too
 	Total      int // effects recorded, of which Outbox shows the first
 	Notes      []NoteRow
+}
+
+// OutboxOpen are the Outbox's unfinished effects, and OutboxDone its
+// finished ones, which the tab folds behind Show finished.
+func (a *Admin) OutboxOpen() []EffectRow { return a.outbox(false) }
+func (a *Admin) OutboxDone() []EffectRow { return a.outbox(true) }
+
+func (a *Admin) outbox(finished bool) []EffectRow {
+	var out []EffectRow
+	for _, r := range a.Outbox {
+		if r.Finished == finished {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Admin builds the Admin tab from the snapshot and the leader poll.
@@ -257,6 +279,7 @@ func (v View) Admin() *Admin {
 				}
 			}
 		}
+		r.Stuck = e.Status == "intent" && r.Dead != 0
 		if r.Warn {
 			r.Tone = "amber"
 		}
@@ -443,7 +466,7 @@ var effectChips = map[string]string{
 }
 
 func effectRow(s *Snapshot, e store.Effect) EffectRow {
-	r := EffectRow{ID: e.ID, Kind: e.Kind, Lane: e.LaneID}
+	r := EffectRow{ID: e.ID, Kind: e.Kind, Lane: e.LaneID, Finished: !openStatus[e.Status]}
 	r.Face = Face{Tone: "grey", Icon: "out", Head: e.Kind + " · " + e.LaneID, Chip: effectChips[e.Status]}
 	if r.Chip == "" {
 		r.Chip = e.Status

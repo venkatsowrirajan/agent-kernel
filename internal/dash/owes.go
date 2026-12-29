@@ -15,7 +15,7 @@ const (
 	OwesYou      = "you"
 	OwesWorker   = "worker"
 	OwesKernel   = "kernel"
-	OwesForge    = "forge"
+	OwesForge    = "GitHub"
 	OwesNobody   = "nobody"
 	NoSupervisor = "nobody until a supervisor runs"
 )
