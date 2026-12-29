@@ -174,6 +174,46 @@
     crypto.getRandomValues(b);
     return Array.prototype.map.call(b, function (x) { return (x < 16 ? "0" : "") + x.toString(16); }).join("");
   }
+  // prRef and reviewAsk copy newtask.go's: a PR named in a task, and a task
+  // that only asks for a review of one PR.
+  var prRef = /https?:\/\/[^\s<>]+\/pull\/\d+\/?|\b(?:pr|pull request)\s*#?\d+\b|#\d+\b/gi;
+  var reviewAsk = new RegExp("^\\s*(?:please\\s+)?review\\s+(?:this\\s+pr:?\\s+)?(" + prRef.source + ")\\s*[.!]?\\s*$", "i");
+  // prOf reads a PR reference: its number, and whether it's a link to a
+  // repo other than origin. It's null for a link supervisor.ParsePR can't
+  // read, one not shaped host/owner/repo/pull/N.
+  function prOf(ref, origin) {
+    ref = ref.replace(/\/$/, "");
+    var u = /^https?:\/\/([^\/]+)\/([^\/]+\/[^\/]+)\/pull\/(\d+)$/i.exec(ref);
+    if (!u) {
+      var n = /:\/\//.test(ref) ? null : /\d+$/.exec(ref);
+      return n ? { n: n[0], other: false } : null;
+    }
+    var key = u[1].toLowerCase() + "/" + u[2];
+    return { n: u[3], other: !!origin && key.toLowerCase() !== origin.toLowerCase() };
+  }
+  // startsLine says under the New task form's text what Start will start,
+  // as newtask.go's review decides it.
+  function startsLine(f) {
+    var line = f.querySelector(".starts"), kind = f.querySelector("select[name=kind]");
+    if (!line || !kind) return;
+    var ta = f.querySelector("textarea"), text = ta.value.trim(), repo = f.querySelector("select[name=repo]");
+    var opt = repo.options[repo.selectedIndex], origin = opt ? opt.dataset.origin : "", say = "";
+    ta.placeholder = kind.value === "review" ? "Which PR? Give its number or link." : "What should the worker do?";
+    if (kind.value === "review") {
+      var refs = /^\d+$/.test(text) ? [text] : text.match(prRef) || [];
+      var pr = refs.length === 1 ? prOf(refs[0], origin) : null;
+      if (!text) say = "";
+      else if (!pr) say = "Name the one PR to review, by its number or link.";
+      else if (pr.other) say = "That PR isn't on " + repo.value + "'s origin, so it can't be reviewed here.";
+      else say = "Starts a review of PR " + pr.n + ".";
+    } else if (text) {
+      var m = reviewAsk.exec(text), asked = m && prOf(m[1], origin);
+      if (asked && !asked.other) say = "Starts a review of PR " + asked.n + ".";
+      else if (kind.value === "report") say = "Starts a report: the worker looks into it and changes nothing.";
+      else say = "Starts a dev task: the worker makes the change on its own branch.";
+    }
+    line.textContent = say;
+  }
   // setupActs shows each card's form and puts back what a refetch reset.
   function setupActs() {
     var main = document.querySelector("main[data-act]");
@@ -189,6 +229,7 @@
         var s = f.querySelector('select[name="' + n + '"]');
         if (s && s.querySelector('option[value="' + CSS.escape(chosen[key][n]) + '"]')) s.value = chosen[key][n];
       });
+      if (f.dataset.post) startsLine(f);
       var c = confirms[key], box = f.querySelector(".confirm");
       if (c && box) {
         box.hidden = !c.open;
@@ -331,11 +372,13 @@
     if (!f) return;
     if (e.target.matches("textarea")) drafts[f.dataset.key] = e.target.value;
     if (e.target.matches("input[name=confirm]")) confirms[f.dataset.key] = { open: true, text: e.target.value };
+    if (f.dataset.post) startsLine(f);
   });
   document.addEventListener("change", function (e) {
     var f = e.target.closest && e.target.closest("main[data-act] form.acts");
     if (f && e.target.matches("input[type=radio]")) picks[f.dataset.key] = { decision: f.dataset.decision, n: e.target.value };
     if (f && e.target.matches("select")) (chosen[f.dataset.key] = chosen[f.dataset.key] || {})[e.target.name] = e.target.value;
+    if (f && f.dataset.post) startsLine(f);
   });
   document.addEventListener("submit", function (e) {
     if (e.target.matches("form.acts")) e.preventDefault(); // Enter in the confirm box

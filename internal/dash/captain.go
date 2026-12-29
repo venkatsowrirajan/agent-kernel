@@ -36,8 +36,13 @@ type captainRead struct {
 	Progress map[string]Progress // each live lane's newest progress note in its current run
 	Moved    map[string][2]int64 // each live lane's last move and when it entered its state
 	Recent   []store.Event       // the dashboard's own events, newest first
-	Repos    []string            // the registered repos' names, for the New task form
+	Repos    []TaskRepo          // the registered repos, for the New task form
 }
+
+// TaskRepo is a repo the New task form offers. Origin is its origin's key,
+// such as github.com/acme/app, which the form's preview line checks a PR
+// link against.
+type TaskRepo struct{ Name, Origin string }
 
 // Progress is a worker's newest progress note and when it sent it.
 type Progress struct {
@@ -84,7 +89,7 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 	}
 	repos, err := store.ListRepos(q)
 	for _, r := range repos {
-		c.Repos = append(c.Repos, r.Name)
+		c.Repos = append(c.Repos, TaskRepo{r.Name, store.MemoryOriginKey(r.Origin, r.Path)})
 	}
 	return c, err
 }
@@ -93,7 +98,7 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 type CaptainView struct {
 	Running []CapCard // the live lanes, a Tell form on those a note can reach
 	Recent  []RecentRow
-	Repos   []string // the New task form's repos, by registered name
+	Repos   []TaskRepo // the New task form's repos
 	// Workspace is the workspace filter on, the one a New task goes in,
 	// "" for the repo's home.
 	Workspace string
