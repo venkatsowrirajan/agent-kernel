@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -279,7 +280,40 @@ func fetching(ctx context.Context, repo string, fetch func() error) error {
 		return ctx.Err()
 	}
 	defer func() { <-lock }()
-	return fetch()
+	return retryHalfAdded(ctx, fetch)
+}
+
+// halfAdded matches git dying on a linked worktree that a git worktree add,
+// another lane's or anyone's, has made but not finished. The add creates its
+// commondir file and writes it a moment later. A git command that reads every
+// worktree's refs in that gap, as a fetch and a worktree add do, finds it
+// empty and exits with "fatal: failed to read .git/worktrees/<id>/commondir".
+// The kernel's lock can't cover adds it doesn't run, and holding it across a
+// checkout would make lanes of one repo start one at a time.
+var halfAdded = regexp.MustCompile(`failed to read \S*worktrees/[^/\s]+/commondir`)
+
+// halfAddedWait waits before retry try. Tests replace it to finish the add.
+var halfAddedWait = func(ctx context.Context, try int) error {
+	select {
+	case <-time.After(time.Duration(try) * 50 * time.Millisecond):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// retryHalfAdded runs run, again while it fails on a half-made worktree. The
+// gap lasts one write, so a few short waits are plenty.
+func retryHalfAdded(ctx context.Context, run func() error) error {
+	for try := 1; ; try++ {
+		err := run()
+		if err == nil || try == 5 || !halfAdded.MatchString(err.Error()) {
+			return err
+		}
+		if werr := halfAddedWait(ctx, try); werr != nil {
+			return err
+		}
+	}
 }
 
 // hasBranch reports whether repo has branch. A ctx that ends first is an
@@ -295,7 +329,7 @@ func hasBranch(ctx context.Context, repo, branch string) (bool, error) {
 // CreateWorktree creates path on branch, starting a new branch from
 // origin/<base>, or reusing the branch if it already exists.
 func CreateWorktree(ctx context.Context, repo, path, branch, base string) error {
-	return createWorktree(ctx, repo, path, branch, base, nil)
+	return retryHalfAdded(ctx, func() error { return createWorktree(ctx, repo, path, branch, base, nil) })
 }
 
 func createWorktree(ctx context.Context, repo, path, branch, base string, step Step) error {
@@ -463,6 +497,12 @@ func EnsureWorktree(ctx context.Context, repo, path, branch, base, start string)
 }
 
 func ensureWorktree(ctx context.Context, repo, path, branch, base, start string, step Step) error {
+	// A whole retry, not just the add: an add that fails this way may have
+	// made the branch, and the next try must check it out, not make it again.
+	return retryHalfAdded(ctx, func() error { return ensureWorktreeOnce(ctx, repo, path, branch, base, start, step) })
+}
+
+func ensureWorktreeOnce(ctx context.Context, repo, path, branch, base, start string, step Step) error {
 	// A prep cut short before addWorktree could clean up, by a crash say.
 	if err := clearPartial(repo, path); err != nil {
 		return err
