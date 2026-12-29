@@ -28,8 +28,9 @@ Run the digest at whichever comes first:
   review item (section 2), or something you'd propose saving from chat.
 - **Before a loss.** A repo's or workspace's unreviewed notes reach 80% of
   their own budget (`list_memory` prints "N of M bytes" for them). Over it,
-  the kernel drops the least recently confirmed ones before the user sees
-  them. This fires less once a later kernel change raises that budget.
+  the kernel archives the least recently confirmed ones before the user
+  sees them. They stay restorable, and the default budget of 16000 bytes for
+  a repo holds about a day of notes.
 
 The kernel doesn't tell you when a day has passed yet. Until a later kernel
 change raises a `memory_digest` attention item, check at a natural break, like
@@ -78,7 +79,7 @@ and every worker.
 **Before the digest**, call `list_memory` without a repo, then with each
 relevant repo to see its full notes, including unreviewed ones, and each
 scope's "N of M bytes" budget (by default 6000 for user notes, 12000 per repo,
-4000 for a repo's unreviewed notes). The no-repo listing only summarizes repo
+16000 for a repo's unreviewed notes). The no-repo listing only summarizes repo
 notes and is not a deduplication check. Call `list_todos` and `list_lanes`,
 both with `all: true`, to check open work against existing todos, completed
 work and lanes. Use `show_lane` if a lane's summary doesn't settle whether it
@@ -152,9 +153,10 @@ session's evidence, not only the ones a new finding routes to:
 Two review buckets catch what nobody touches. Neither ever forgets a note or
 marks a todo done without the user's yes in a digest.
 
-- **Pinned review.** A pinned note `list_memory` shows as last confirmed 90
-  or more days ago, at most 2 a digest, the oldest first. Skip a note the user
-  kept in an earlier digest in this conversation.
+- **Pinned review.** A pinned note `list_memory` tags "due a review", which
+  it does once the note goes 90 days without being confirmed or used. At most
+  2 a digest, the oldest first. Skip a note the user kept in an earlier digest
+  in this conversation. The kernel never archives a pinned note.
 - **Todo review.** An open todo idle 14 days, at most 3 a digest, the oldest
   first. `list_todos` shows only when a todo was created, so idle means
   created 14 or more days ago and not touched in this conversation. Recommend
@@ -199,7 +201,8 @@ asked (2026-12-28): ..." or "Addendum to todo 60: ...".
 
 Use the kernel's tiers, not file markers, an archive file or a second decay
 scheme. User notes default pinned. Repo notes default aging and are archived
-after 90 days without confirmation or use. Use perishable (pass `until`) only
+after 30 lane-days without confirmation or use. A lane-day is a day on which
+a lane ran on that repo, so notes don't age while nobody works there. Use perishable (pass `until`) only
 for a fact with a checkable end soon: a PR, a version or a date. Name the PR
 URL or lane id in `until` when there is one, so it can be checked. `until` is
 a label the kernel doesn't watch. A perishable note is archived 7 days after it

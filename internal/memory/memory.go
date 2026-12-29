@@ -41,9 +41,10 @@ func (k key) filter(statuses ...string) store.MemoryFilter {
 	return store.MemoryFilter{Scope: k.scope, Repo: k.repo, WorkspaceID: k.ws, Statuses: statuses}
 }
 
-// Tiers: a pinned note never ages; an aging one is archived when nothing
-// reinforces it for AgingDays; a perishable one names when it stops holding
-// and is archived after PerishableDays.
+// Tiers: a pinned note is never archived but comes up for review; an aging
+// one is archived when nothing confirms or uses it for AgingLaneDays; a
+// perishable one names when it stops holding and is archived after
+// PerishableDays. clock.go has the clocks.
 const (
 	Pinned     = "pinned"
 	Aging      = "aging"
@@ -68,16 +69,6 @@ const (
 const (
 	MaxText  = 1000
 	MaxUntil = 200
-)
-
-// Days without reinforcement after which a note goes stale (flagged) or is
-// archived.
-const (
-	StaleDays      = 30
-	AgingDays      = 90
-	PerishableDays = 7
-	UnreviewedDays = 14
-	day            = 86400
 )
 
 var live = []string{Active, Unreviewed}
@@ -455,7 +446,11 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	if same != nil && n.Source == FromWorker {
 		// Archive a note whose time is up, as the next Curate would, so a
 		// worker's restatement doesn't depend on when something last curated.
-		if reason := Expired(same, now); reason != "" {
+		reason, err := Expired(q, same, now)
+		if err != nil {
+			return res, err
+		}
+		if reason != "" {
 			if err := archive(q, now, same, reason, 0); err != nil {
 				return res, err
 			}
@@ -720,6 +715,10 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 	if err != nil {
 		return nil, err
 	}
+	clock, err := NewClock(q, now, ms)
+	if err != nil {
+		return nil, err
+	}
 	var out []store.Memory
 	keys := map[key]bool{}
 	for i := range ms {
@@ -737,7 +736,7 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 		if m.Scope != User {
 			keys[keyOf(m)] = true
 		}
-		if reason := Expired(m, now); reason != "" {
+		if reason := clock.Expired(m); reason != "" {
 			if err := archive(q, now, m, reason, 0); err != nil {
 				return nil, err
 			}
@@ -792,46 +791,12 @@ func sortedKeys(set map[key]bool) []key {
 	return keys
 }
 
-// Expired says why the kernel should archive a live note now, or "".
-func Expired(m *store.Memory, now int64) string {
-	if why := expired(m, now); why != "" {
-		return byKernel + why
-	}
-	return ""
-}
-
-func expired(m *store.Memory, now int64) string {
-	idle := now - m.ReinforcedAt
-	switch {
-	case strings.TrimSpace(m.Text) == "":
-		// Saved before invisible characters were dropped, it held only those.
-		return "holds no visible text"
-	case HasSecret(m.Text) || HasSecret(m.Until):
-		// Saved before the check knew its format. Pinned or not, it would
-		// go into every brief.
-		return "holds a secret (a token or private key)"
-	case m.Tier == Perishable && idle >= PerishableDays*day:
-		return fmt.Sprintf("perishable, not reinforced in %d days", PerishableDays)
-	case m.Status == Unreviewed && idle >= UnreviewedDays*day:
-		return fmt.Sprintf("unreviewed for %d days", UnreviewedDays)
-	case m.Tier == Aging && idle >= AgingDays*day:
-		return fmt.Sprintf("not reinforced in %d days", AgingDays)
-	}
-	return ""
-}
-
-// Stale reports whether an aging note has gone StaleDays without
-// reinforcement: still loaded, but worth checking.
-func Stale(m *store.Memory, now int64) bool {
-	return m.Status == Active && m.Tier == Aging && now-m.ReinforcedAt >= StaleDays*day
-}
-
 // Reinforce records that a worker on repo, in workspace ws, relied on these
 // notes and they held. Ids that are unreviewed, archived, expired, unknown,
 // or about another repo or workspace are skipped: memory_used is worker
 // input, so a worker can't keep another workspace's notes alive. Only the
 // user's word keeps an unreviewed note past
-// UnreviewedDays, and an expired note is archived as soon as anything
+// UnreviewedLaneDays, and an expired note is archived as soon as anything
 // curates, so whether it came back would depend on when a lane last
 // launched. It returns those it reinforced.
 func Reinforce(q store.Q, now int64, ids []int64, repo string, ws int64) ([]int64, error) {
@@ -848,8 +813,13 @@ func Reinforce(q store.Q, now int64, ids []int64, repo string, ws int64) ([]int6
 		if err != nil {
 			return nil, err
 		}
-		if m.Status != Active || m.Scope == Repo && m.Repo != repo || m.Scope == Workspace && m.WorkspaceID != ws ||
-			Expired(m, now) != "" {
+		if m.Status != Active || m.Scope == Repo && m.Repo != repo || m.Scope == Workspace && m.WorkspaceID != ws {
+			continue
+		}
+		if why, err := Expired(q, m, now); err != nil || why != "" {
+			if err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if !has(reinforced, m.ID) {

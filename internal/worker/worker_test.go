@@ -530,7 +530,9 @@ func TestPropose(t *testing.T) {
 		}
 	}
 	// A note too big for the budget of unreviewed notes is refused here, not
-	// only when the supervisor saves it.
+	// only when the supervisor saves it. One note can't fill the default
+	// budget, so this sets a smaller one.
+	t.Setenv(memory.EnvUnreviewedBudget, "4000")
 	if _, err := Propose(s, 3, r.Token, Learning{Note: "a" + strings.Repeat("\n", 900) + "b"}); err == nil ||
 		!strings.Contains(err.Error(), "over the 4000-byte budget of memory for this repo. Shorten it.") {
 		t.Fatalf("oversized note: %v", err)

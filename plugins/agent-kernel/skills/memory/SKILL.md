@@ -48,9 +48,9 @@ Whenever you ask the user to keep, drop, confirm, forget, revise or pin a note, 
 
 Tiers decide how long a note lasts:
 
-- `pinned` never ages. User notes start pinned.
-- `aging` is flagged "check it still holds" after 30 days without being confirmed or used, and archived after 90. Repo notes start aging.
-- `perishable` is archived after 7 days without being confirmed or used.
+- `pinned` is never archived. After 90 days without being confirmed or used, `list_memory` tags it "due a review". User notes start pinned.
+- `aging` is archived after 30 lane-days without being confirmed or used. A lane-day is a day on which a lane ran in the note's scope: on its repo, in its workspace, or anywhere for a user note. So a note doesn't age while nobody works there. Repo notes start aging.
+- `perishable` is archived after 7 days without being confirmed or used, lanes or not.
 
 A worker that relied on a note from its brief and found it true reports it as used when it completes, which counts like a confirmation. That doesn't apply to unreviewed notes, and a worker saving a note's text again doesn't count. Nothing is deleted. Forgotten, replaced and aged-out notes are archived with the reason, and `list_memory` with `archived: true` shows the last 30.
 
@@ -67,16 +67,16 @@ Show it with the lane's result, with a one-line summary next to its id, and say 
 
 If the user answers about a note on their own before the digest ("keep that one"), do what they say at once. The one time to ask between digests is when a task you're about to submit needs an unreviewed note: ask about that one note, with its summary.
 
-Don't confirm a worker's note without the user's yes. Never pass an unreviewed note's id to `revise_memory` except on the user's yes to that item in a digest: a revise saves the result as the user's own note. One nobody confirms is archived after 14 days, or 7 if it has an `until`.
+Don't confirm a worker's note without the user's yes. Never pass an unreviewed note's id to `revise_memory` except on the user's yes to that item in a digest: a revise saves the result as the user's own note. One nobody confirms is archived after 14 lane-days, or 7 days if it has an `until`.
 
 ## Tidying
 
 When `list_memory` shows something to fix, add it to the next memory digest with a recommendation, and do what the user says there:
 
 - Notes that overlap or say the same thing: `revise_memory` with all their ids and one merged text. The merged note keeps the strongest tier among them.
-- A note tagged "check it still holds": a digest item, then `confirm_memory` or `forget_memory`.
+- A pinned note tagged "due a review": a digest item, then `confirm_memory` or `forget_memory`.
 - A note whose move into a repo file or skill has merged: a digest item, then `revise_memory` to a one-line pointer, or `forget_memory` if the file is one of the repo's auto-loaded docs (CLAUDE.md on the default branch and its `@` imports). Notes moved to one place can share one pointer. The agent-kernel-stow skill finds these at each digest.
-- A scope near or over its budget (by default 6000 bytes of user notes, 4000 per workspace, 12000 per repo, and 2000 for a workspace's unreviewed notes and 4000 for a repo's, and `list_memory` shows each one's "N of M bytes"): propose merges with `revise_memory`, or drops with `forget_memory`, and make them only once the user approves. The kernel never archives a note the user wrote or confirmed for the budget. Over it, the note stays, your call's result says by how much and lists the ids, and a `memory_budget` attention item stays open until the scope fits again. Only a workspace's or repo's unreviewed notes are dropped over their own budget, least recently confirmed first, and the lane's audit trail that `show_lane` prints names them.
+- A scope near or over its budget (by default 6000 bytes of user notes, 4000 per workspace, 12000 per repo, and 2000 for a workspace's unreviewed notes and 16000 for a repo's, and `list_memory` shows each one's "N of M bytes"): propose merges with `revise_memory`, or drops with `forget_memory`, and make them only once the user approves. The kernel never archives a note the user wrote or confirmed for the budget. Over it, the note stays, your call's result says by how much and lists the ids, and a `memory_budget` attention item stays open until the scope fits again. Only a workspace's or repo's unreviewed notes are archived over their own budget, least recently confirmed first, and the lane's audit trail that `show_lane` prints names them. `restore_memory` brings one back.
 
 ## Following the notes yourself
 

@@ -287,7 +287,7 @@ type MemoryListArg struct {
 	Archived  bool   `json:"archived,omitempty" jsonschema:"also list archived notes, newest first, with why each was archived"`
 }
 
-const tierDoc = "pinned never ages (the default for user notes); aging is archived after 90 days no worker or user confirms it (the default for repo notes); perishable is for a fact that stops holding at a known point, named in until, and is archived 7 days after it was saved, confirmed or used, whichever is latest; the kernel doesn't check until"
+const tierDoc = "pinned is never archived, and is due a review 90 days after it was last confirmed or used (the default for user notes); aging is archived after 30 lane-days, days on which a lane ran in its scope, that no worker or user confirms or uses it (the default for repo notes); perishable is for a fact that stops holding at a known point, named in until, and is archived 7 days after it was saved, confirmed or used, whichever is latest; the kernel doesn't check until"
 
 type MemoryAddArg struct {
 	Text string `json:"text" jsonschema:"the note: one fact or rule, in a sentence or two, worded for a reader who knows nothing of this conversation"`
@@ -655,7 +655,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.AddMemory(in.Repo, in.Workspace, in.Text, in.Tier, in.Until))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "confirm_memory", Annotations: change,
-		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes one of its scope's notes: the repo's, or for a workspace note the workspace's, which reaches every repo there (unconfirmed ones are archived after 14 days, 7 for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned. Confirming never archives a note for the scope's budget: over it, the result says by how much and lists the ids, and a memory_budget attention item stays open until notes are merged back within it."},
+		Description: "Record the user's word that notes hold. A worker's unreviewed note becomes one of its scope's notes: the repo's, or for a workspace note the workspace's, which reaches every repo there (unconfirmed ones are archived after 14 lane-days, or 7 days for one with an until), and a note it says is wrong is archived. Any note counts as confirmed today, which keeps an aging note from aging out. tier sets each one's tier, such as pinned. Confirming never archives a note for the scope's budget: over it, the result says by how much and lists the ids, and a memory_budget attention item stays open until notes are merged back within it."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryConfirmArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ConfirmMemory(in.IDs, in.Tier))
 		})

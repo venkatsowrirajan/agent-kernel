@@ -155,8 +155,8 @@ func noteTags(m *store.Memory, now int64, old *store.Memory) string {
 	case m.Tier == memory.Perishable:
 		t = append(t, "perishable, holds until: "+m.Until)
 	case m.Status == memory.Unreviewed:
-	case memory.Stale(m, now):
-		t = append(t, fmt.Sprintf("aging, %s: check it still holds", confirmed))
+	case memory.Review(m, now):
+		t = append(t, fmt.Sprintf("pinned, %s: due a review", confirmed))
 	case m.Status == memory.Active:
 		t = append(t, m.Tier+", "+confirmed)
 	default:
@@ -335,7 +335,10 @@ func liveNote(q store.Q, id, now int64) *store.Memory {
 	if err == nil {
 		memory.Clean(m) // it reads without curating, as laneMemory does
 	}
-	if err != nil || m.Status == memory.Archived || memory.Expired(m, now) != "" {
+	if err != nil || m.Status == memory.Archived {
+		return nil
+	}
+	if why, err := memory.Expired(q, m, now); err != nil || why != "" {
 		return nil
 	}
 	return m
@@ -417,9 +420,9 @@ func (c *Service) ListMemory(repo, workspace string, archived bool) (string, err
 		}
 		writeNotes(&b, fmt.Sprintf("memory for workspace %s, for every repo in it (%s)", set.Workspace,
 			ofBudget(set.Shared, budgets.Workspace)), set.Shared, now, lookup)
-		writeNotes(&b, fmt.Sprintf("unreviewed notes from workers in workspace %s (%d of %d bytes; archived after %d days "+
-			"(%d for a note with an until) unless confirmed)", set.Workspace, memory.Size(set.Proposed),
-			budgets.WorkspaceUnreviewed, memory.UnreviewedDays, memory.PerishableDays), set.Proposed, now, lookup)
+		writeNotes(&b, fmt.Sprintf("unreviewed notes from workers in workspace %s (%d of %d bytes; archived after %d lane-days "+
+			"(%d days for a note with an until) unless confirmed)", set.Workspace, memory.Size(set.Proposed),
+			budgets.WorkspaceUnreviewed, memory.UnreviewedLaneDays, memory.PerishableDays), set.Proposed, now, lookup)
 	} else {
 		c.writeWorkspaces(&b, shared)
 	}
@@ -429,9 +432,9 @@ func (c *Service) ListMemory(repo, workspace string, archived bool) (string, err
 		}
 		writeNotes(&b, fmt.Sprintf("memory for %s (%s)", key, ofBudget(set.Approved, budgets.Repo)),
 			set.Approved, now, lookup)
-		writeNotes(&b, fmt.Sprintf("unreviewed notes from workers on %s (%d of %d bytes; archived after %d days (%d for "+
+		writeNotes(&b, fmt.Sprintf("unreviewed notes from workers on %s (%d of %d bytes; archived after %d lane-days (%d days for "+
 			"a note with an until) unless confirmed, and the least recently confirmed first when they're over budget)",
-			key, memory.Size(set.Unreviewed), budgets.Unreviewed, memory.UnreviewedDays, memory.PerishableDays),
+			key, memory.Size(set.Unreviewed), budgets.Unreviewed, memory.UnreviewedLaneDays, memory.PerishableDays),
 			set.Unreviewed, now, lookup)
 		if len(set.User)+len(set.Approved) > 0 {
 			except := ""
@@ -756,11 +759,14 @@ func (c *Service) RestoreMemory(id int64) (string, error) {
 // have aged out shown as archived, as the next memory call would leave them.
 func (c *Service) laneMemory(laneID string) ([]store.Memory, error) {
 	ms, err := store.ListMemory(c.S.DB, store.MemoryFilter{LaneID: laneID})
-	now := c.now()
+	if err != nil {
+		return nil, err
+	}
+	clock, err := memory.NewClock(c.S.DB, c.now(), ms)
 	for i := range ms {
 		memory.Clean(&ms[i])
 		if m := &ms[i]; m.Status != memory.Archived {
-			if why := memory.Expired(m, now); why != "" {
+			if why := clock.Expired(m); why != "" {
 				m.Status, m.ArchiveReason = memory.Archived, why
 			}
 		}

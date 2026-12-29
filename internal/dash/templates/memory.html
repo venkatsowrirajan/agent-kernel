@@ -47,7 +47,7 @@
 <div class="body">
 {{- if .Text.Quote}}<blockquote class="q untrusted" data-who="a worker's words">{{.Text.Quote}}</blockquote>{{end}}
 <dl class="kv"><dt>Scope</dt><dd>{{.Scope}}</dd>
-<dt>Tier</dt><dd>{{.Tier}}{{with .Until}}, until {{.}}{{end}}{{if .Stale}}, <span class="warn">check it still holds</span>{{end}}</dd>
+<dt>Tier</dt><dd>{{.Tier}}{{with .Until}}, until {{.}}{{end}}{{if .Review}}, <span class="warn">due a review</span>{{end}}</dd>
 <dt>Source</dt><dd>{{if .Worker}}a worker's words{{with .Lane}}, lane <span class="id">{{.}}</span>{{end}}{{else}}your words{{end}}{{if .Corrects}}, says note {{.Corrects}} is wrong{{if .ArchivesCorrected}}, and confirming archives note {{.Corrects}}{{end}}{{end}}, saved {{.Saved}}</dd>
 {{- with .Archived}}<dt>Archived</dt><dd>{{.}}</dd>{{else}}<dt>Confirmed</dt><dd>{{.Confirmed}}</dd>{{end}}
 {{- range .Actions}}<dt>{{.Label}}</dt><dd>Risk {{.Risk.Level}}, {{.Risk.Why}}.</dd>{{end}}</dl>
@@ -55,6 +55,6 @@
 {{- if .Revise}}<div class="revise" hidden><label>New text, saved as your note<textarea name="text" maxlength="1000">{{if .Text.Quote}}{{.Text.Quote}}{{else}}{{.Text.Kernel}}{{end}}</textarea></label>
 <div class="row-actions"><button type="button" data-verb="save" class="btn primary" disabled>Save</button><button type="button" data-verb="cancel" class="btn" disabled>Cancel</button></div></div>{{end}}
 <p class="small msg" role="status"></p></div></details>
-{{- if or .New .Stale}}<div class="act"><button type="button" class="btn" data-open hidden>Confirm…</button></div>{{end}}
+{{- if or .New .Review}}<div class="act"><button type="button" class="btn" data-open hidden>Confirm…</button></div>{{end}}
 </article>
 {{end}}
