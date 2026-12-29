@@ -144,6 +144,58 @@ type Brief struct {
 
 	Todos   []store.Todo      `json:"todos"`
 	Captain *bearings.Captain `json:"captain_session,omitempty"`
+	// Merging is the merge grants that aren't off, and the pause, for the
+	// header; nil when every repo's merging is off and nothing is paused.
+	Merging *Merging `json:"merging,omitempty"`
+}
+
+// Merging is the gated merge's state across every repo: each grant that
+// isn't off, audited or not, and when ak merge pause held every merge.
+type Merging struct {
+	Grants      []store.MergeGrant `json:"grants,omitempty"`
+	PausedSince int64              `json:"paused_since,omitempty"`
+}
+
+// merging reads the header's merge state. A grant written around ak repo
+// merge shows too, so the user sees it, and says the kernel reads it as off.
+func merging(q store.Q) (*Merging, error) {
+	gs, err := store.LatestGrants(q)
+	if err != nil {
+		return nil, err
+	}
+	m := &Merging{}
+	for _, g := range gs {
+		if g.Mode != store.MergeOff {
+			m.Grants = append(m.Grants, g)
+		}
+	}
+	if m.PausedSince, _, err = store.MergesPaused(q); err != nil {
+		return nil, err
+	}
+	if len(m.Grants) == 0 && m.PausedSince == 0 {
+		return nil, nil
+	}
+	return m, nil
+}
+
+// mergingLine is the header line for m, which the kernel doesn't act on yet.
+func mergingLine(m *Merging, now int64) string {
+	var parts []string
+	for _, g := range m.Grants {
+		p := g.Repo + " " + g.Mode
+		if !g.Audited {
+			p += " (no matching audit row, so read as off)"
+		}
+		parts = append(parts, p)
+	}
+	line := "merge grants: " + strings.Join(parts, ", ")
+	if len(parts) == 0 {
+		line = "merge grants: none"
+	}
+	if m.PausedSince > 0 {
+		line += "; every merge paused since " + clock(m.PausedSince, now)
+	}
+	return line + ". The kernel doesn't merge yet.\n"
 }
 
 // sections is every item list in the brief, for rewording each Next.
@@ -301,6 +353,9 @@ func (c *Service) awayFrom(p store.Presence, seen store.Seen, now int64) (since,
 // one of includeWindow.
 func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error {
 	var err error
+	if b.Merging, err = merging(c.S.DB); err != nil {
+		return err
+	}
 	if b.Mandates, err = store.AwayMandates(c.S.DB, ws, b.Since, b.Now, includeWindow...); err != nil {
 		return err
 	}
@@ -750,6 +805,9 @@ var sideStatus = map[string]string{
 func (c *Service) FormatBrief(b *Brief) string {
 	var w strings.Builder
 	fmt.Fprintf(&w, "catch-up since %s (%s ago, %s).\n", clock(b.Since, b.Now), ago(b.Now-b.Since), b.SinceReason)
+	if b.Merging != nil {
+		w.WriteString(mergingLine(b.Merging, b.Now))
+	}
 	if b.Empty() {
 		w.WriteString("\nnothing happened since then, nothing needs the user, and no lane is running.\n" +
 			"next: tell the user so in one sentence; submit_task starts new work.\n")
