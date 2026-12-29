@@ -606,3 +606,46 @@ CREATE TABLE IF NOT EXISTS merged_checks (
   started_at INTEGER NOT NULL,
   ended_at   INTEGER NOT NULL DEFAULT 0
 );
+
+-- The kernel's merges of followed PRs (gated merging, issue 205), one row per
+-- lane and head, never pruned. state is intent until the call's outcome is
+-- known, then merged, held, shadow (would have merged, no call made) or
+-- failed. gates is every gate the kernel checked, as JSON.
+CREATE TABLE IF NOT EXISTS merges (
+  id          INTEGER PRIMARY KEY,
+  lane_id     TEXT    NOT NULL,
+  repo        TEXT    NOT NULL,              -- PRRepoKey
+  pr          INTEGER NOT NULL,
+  pr_url      TEXT    NOT NULL,
+  head        TEXT    NOT NULL,              -- the head merged, passed as sha
+  base_branch TEXT    NOT NULL,
+  base_sha    TEXT    NOT NULL DEFAULT '',   -- the base tip read before the call
+  merge_sha   TEXT    NOT NULL DEFAULT '',
+  method      TEXT    NOT NULL,
+  grant_id    INTEGER NOT NULL,
+  state       TEXT    NOT NULL,
+  gate        TEXT    NOT NULL DEFAULT '',   -- the gate that held it
+  gates       TEXT    NOT NULL DEFAULT '[]',
+  detail      TEXT    NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  ended_at    INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS merges_key ON merges(lane_id, head);
+
+-- The user's standing approval for the kernel to merge a repo's PRs. Append
+-- only: a change adds a row, and a repo's newest row is its grant. Only ak
+-- repo merge writes one, with a merge_grant audit row in the same
+-- transaction, and a grant without that audit row reads as off.
+CREATE TABLE IF NOT EXISTS merge_grants (
+  id          INTEGER PRIMARY KEY,
+  repo        TEXT    NOT NULL,              -- the registry name
+  origin      TEXT    NOT NULL DEFAULT '',   -- MemoryOriginKey
+  mode        TEXT    NOT NULL CHECK (mode IN ('off', 'shadow', 'on')),
+  method      TEXT    NOT NULL DEFAULT 'squash',
+  hold_paths  TEXT    NOT NULL DEFAULT '[]',
+  after_merge TEXT    NOT NULL DEFAULT '[]',
+  set_by      TEXT    NOT NULL,              -- cli
+  note        TEXT    NOT NULL DEFAULT '',
+  at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS merge_grants_repo ON merge_grants(repo, id);
