@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // pluginPack is a clone in the v0.4.1 layout: roles in registry.json, and
@@ -94,14 +96,7 @@ func TestServeFile(t *testing.T) {
 func TestServeRefuses(t *testing.T) {
 	home, p := rolesPack(t)
 	dir := Dir(home, p)
-	impl := filepath.Join(dir, "skills", "implement")
-	if err := os.Symlink("/etc/passwd", filepath.Join(impl, "references", "passwd.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("references", filepath.Join(impl, "refs")); err != nil {
-		t.Fatal(err)
-	}
-	put(t, filepath.Join(impl, "big.md"), strings.Repeat("x", MaxServeFile+1), 0o644)
+	put(t, filepath.Join(dir, "skills", "implement", "big.md"), strings.Repeat("x", MaxServeFile+1), 0o644)
 	put(t, filepath.Join(dir, "skills", "secret.md"), "outside\n", 0o644)
 	dev := []string{RoleDev}
 	for _, c := range []struct{ skill, path, want string }{
@@ -109,8 +104,6 @@ func TestServeRefuses(t *testing.T) {
 		{"implement", "references/../../secret.md", `path "references/../../secret.md" climbs out of skill implement`},
 		{"implement", "./references//tdd.md", `path "./references//tdd.md" isn't a clean path in skill implement`},
 		{"implement", "/etc/passwd", `path "/etc/passwd" is absolute: give it relative to skill implement's dir`},
-		{"implement", "references/passwd.md", "skills/implement/references/passwd.md is a symlink"},
-		{"implement", "refs/tdd.md", "skills/implement/refs is a symlink"},
 		{"implement", "big.md", "skills/implement/big.md is over the 262144 byte cap"},
 		{"implement", "references", "skills/implement/references is not a regular file"},
 		{"implement", "nope.md", "skills/implement/nope.md does not exist"},
@@ -123,11 +116,51 @@ func TestServeRefuses(t *testing.T) {
 			t.Errorf("%s %q: got %v, want %q", c.skill, c.path, err, c.want)
 		}
 	}
-	// The listing refuses a role whose skill holds a symlink, as a build does.
-	if _, err := ServeList(home, p, dev); err == nil || !strings.Contains(err.Error(), "is a symlink") {
-		t.Fatalf("listed a skill with a symlink: %v", err)
-	}
-	if _, err := ServeList(home, p, []string{RoleCaptain, RoleReview}); err != nil {
-		t.Fatalf("other roles: %v", err)
+}
+
+// TestServeRefusesBadSkill checks that a skill the role build would refuse
+// is refused whole, by the listing and for every file in it, including a
+// FIFO, which would block a read forever.
+func TestServeRefusesBadSkill(t *testing.T) {
+	for _, c := range []struct {
+		name, path, want string
+		plant            func(t *testing.T, impl string) error
+	}{
+		{"symlinked file", "references/passwd.md", "skills/implement/references/passwd.md is a symlink",
+			func(t *testing.T, impl string) error {
+				return os.Symlink("/etc/passwd", filepath.Join(impl, "references", "passwd.md"))
+			}},
+		{"symlinked dir", "refs/tdd.md", "skills/implement/refs is a symlink",
+			func(t *testing.T, impl string) error { return os.Symlink("references", filepath.Join(impl, "refs")) }},
+		{"FIFO", "pipe", "skills/implement/pipe is not a regular file",
+			func(t *testing.T, impl string) error { return syscall.Mkfifo(filepath.Join(impl, "pipe"), 0o644) }},
+		{"no frontmatter", "references/tdd.md", "skills/implement/SKILL.md has no frontmatter with a name and a description",
+			func(t *testing.T, impl string) error {
+				return os.WriteFile(filepath.Join(impl, "SKILL.md"), []byte("no frontmatter\n"), 0o644)
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, p := rolesPack(t)
+			if err := c.plant(t, filepath.Join(Dir(home, p), "skills", "implement")); err != nil {
+				t.Fatal(err)
+			}
+			dev := []string{RoleDev}
+			done := make(chan error, 1)
+			go func() { _, err := ServeFile(home, p, dev, "implement", c.path); done <- err }()
+			select {
+			case err := <-done:
+				if err == nil || !strings.HasSuffix(err.Error(), c.want) {
+					t.Errorf("ServeFile %q: got %v, want %q", c.path, err, c.want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("ServeFile %q still blocked after 10s", c.path)
+			}
+			if _, err := ServeFile(home, p, dev, "pr-fix", ""); err != nil {
+				t.Errorf("pr-fix: %v", err)
+			}
+			if _, err := ServeList(home, p, dev); err == nil || !strings.HasSuffix(err.Error(), c.want) {
+				t.Errorf("ServeList: got %v, want %q", err, c.want)
+			}
+		})
 	}
 }

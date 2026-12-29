@@ -34,10 +34,7 @@ func ServeList(home string, p Pin, roles []string) ([]ServedSkill, error) {
 	}
 	dir := Dir(home, p)
 	for i, s := range list {
-		_, desc, err := ReadSkill(dir, Skill{s.Name, s.rel})
-		if err == nil {
-			err = plainTree(dir, s.rel)
-		}
+		desc, err := checkSkill(dir, s)
 		if err != nil {
 			return nil, unavailable(p, err)
 		}
@@ -46,12 +43,24 @@ func ServeList(home string, p Pin, roles []string) ([]ServedSkill, error) {
 	return list, nil
 }
 
+// checkSkill holds s to a role build's rules: a SKILL.md with a name and a
+// description, and only dirs and regular files under its dir. It returns
+// the description.
+func checkSkill(dir string, s ServedSkill) (string, error) {
+	_, desc, err := ReadSkill(dir, Skill{s.Name, s.rel})
+	if err != nil {
+		return "", err
+	}
+	return desc, plainTree(dir, s.rel)
+}
+
 // ServeFile returns the file at path in skill's dir in p's clone under home,
-// or its SKILL.md when path is empty. The skill must be one roles carry. path
-// is slash-separated and relative to the skill's dir, and may not climb out
-// of it. Every element of the path is checked with Lstat, so a symlink
-// anywhere on it is refused, and the file must be a regular file of at most
-// MaxServeFile bytes.
+// or its SKILL.md when path is empty. The skill must be one roles carry, and
+// it is held to the same rules as in ServeList. path is slash-separated and
+// relative to the skill's dir, and may not climb out of it. Every element of
+// the path is checked with Lstat, so a symlink anywhere on it is refused, and
+// the file must be a regular file of at most MaxServeFile bytes. The mode is
+// checked before the file is opened, since opening a FIFO blocks.
 func ServeFile(home string, p Pin, roles []string, skill, path string) ([]byte, error) {
 	if path == "" {
 		path = "SKILL.md"
@@ -74,6 +83,9 @@ func ServeFile(home string, p Pin, roles []string, skill, path string) ([]byte, 
 		return nil, fmt.Errorf("skill %s isn't in role %s", skill, strings.Join(roles, " or "))
 	}
 	dir := Dir(home, p)
+	if _, err := checkSkill(dir, list[i]); err != nil {
+		return nil, unavailable(p, err)
+	}
 	rel := filepath.Join(list[i].rel, filepath.FromSlash(path))
 	shown := filepath.ToSlash(rel)
 	if err := noLinks(dir, rel); errors.Is(err, fs.ErrNotExist) {
@@ -81,24 +93,33 @@ func ServeFile(home string, p Pin, roles []string, skill, path string) ([]byte, 
 	} else if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(filepath.Join(dir, rel))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
+	full := filepath.Join(dir, rel)
+	info, err := os.Lstat(full)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", shown)
 	}
-	// Read one byte past the cap, so a file that grew since Stat is refused too.
+	if info.Size() > MaxServeFile {
+		return nil, fmt.Errorf("%s is over the %d byte cap", shown, MaxServeFile)
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if opened, err := f.Stat(); err != nil {
+		return nil, err
+	} else if !os.SameFile(info, opened) {
+		return nil, fmt.Errorf("%s changed while it was read", shown)
+	}
+	// Read one byte past the cap, so a file that grew since Lstat is refused too.
 	b, err := io.ReadAll(io.LimitReader(f, MaxServeFile+1))
 	if err != nil {
 		return nil, err
 	}
-	if info.Size() > MaxServeFile || len(b) > MaxServeFile {
+	if len(b) > MaxServeFile {
 		return nil, fmt.Errorf("%s is over the %d byte cap", shown, MaxServeFile)
 	}
 	return b, nil
