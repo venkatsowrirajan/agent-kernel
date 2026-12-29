@@ -1,22 +1,26 @@
 package main
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode"
 )
 
 // These tests keep docs/ in line with the code. They read the repo's source
-// and Markdown and run nothing, so they are cheap enough for every go test.
+// and Markdown, running only git ls-files, so they are cheap enough for every
+// go test.
 
 const repoRoot = "../.."
 
@@ -94,6 +98,12 @@ func TestDocsChecksCatch(t *testing.T) {
 			}
 		}
 	}
+	if got := walkedIn(t, true); !slices.Equal(got, []string{".gitignore", "tracked.md"}) {
+		t.Errorf("walk in a checkout read %v, want only the tracked files", got)
+	}
+	if got := walkedIn(t, false); !slices.Equal(got, []string{".gitignore", "ignored.md", "tracked.md", "untracked.md"}) {
+		t.Errorf("walk outside a checkout read %v, want every file", got)
+	}
 	read := codeSettings(t)
 	if s := docSettings("Set `AK_NO_SUCH_SETTING=1` or AK_NOPE_*."); len(s) != 2 || settingRead(s[0], read) || settingRead(s[1], read) {
 		t.Errorf("planted settings passed: %v", s)
@@ -101,6 +111,29 @@ func TestDocsChecksCatch(t *testing.T) {
 	if !settingRead("AK_HOME", read) || !settingRead("AK_LAUNCH_*", read) {
 		t.Error("AK_HOME or AK_LAUNCH_* reads as unread")
 	}
+}
+
+// walkedIn lists what walk reads in a new dir holding a tracked, an
+// untracked and an ignored file, made a git checkout when git is set.
+func walkedIn(t *testing.T, git bool) []string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{".gitignore": "ignored.md\n", "tracked.md": "docs/nope.md", "untracked.md": "docs/nope.md", "ignored.md": "docs/nope.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if git {
+		for _, args := range [][]string{{"init", "-q"}, {"add", ".gitignore", "tracked.md"}} {
+			if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v: %s", args, err, out)
+			}
+		}
+	}
+	var got []string
+	walk(t, dir, func(rel string, _ []byte) { got = append(got, rel) })
+	slices.Sort(got)
+	return got
 }
 
 // A cite is a docs/ path named somewhere, with the anchor or quoted section
@@ -214,29 +247,46 @@ func repoCites(t *testing.T) []cite {
 	return cs
 }
 
-// walk calls fn on each file in the repo, skipping .git and testdata.
+// walk calls fn on each file git tracks under root, skipping testdata and
+// node_modules. Untracked and ignored files, such as a worktree nested in the
+// checkout, aren't the repo's. Outside a git checkout, such as a tree from
+// git archive, every file counts, since there's nothing untracked.
 func walk(t *testing.T, root string, fn func(rel string, b []byte)) {
 	t.Helper()
-	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if e.IsDir() {
-			if n := e.Name(); n == ".git" || n == "testdata" || n == "node_modules" {
-				return filepath.SkipDir
+	cmd := exec.Command("git", "-C", root, "ls-files", "-z")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	var rels []string
+	switch {
+	case err == nil:
+		rels = strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	case strings.Contains(stderr.String(), "not a git repository"):
+		err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+			if err == nil && !e.IsDir() {
+				rel, _ := filepath.Rel(root, p)
+				rels = append(rels, filepath.ToSlash(rel))
 			}
-			return nil
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
 			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		rel, _ := filepath.Rel(root, p)
-		fn(filepath.ToSlash(rel), b)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	default:
+		t.Fatalf("git ls-files in %s: %v: %s", root, err, stderr.String())
+	}
+	for _, rel := range rels {
+		if rel == "" || slices.ContainsFunc(strings.Split(rel, "/"), func(d string) bool { return d == "testdata" || d == "node_modules" }) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		if errors.Is(err, fs.ErrNotExist) || err != nil && errors.Is(err, syscall.EISDIR) {
+			continue // deleted but not yet staged, or a submodule
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		fn(rel, b)
 	}
 }
 
