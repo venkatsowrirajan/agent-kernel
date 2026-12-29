@@ -370,6 +370,7 @@ type deliverResult struct {
 	// prEnd is MERGED or CLOSED for a lane with a PR, whose PR ended while
 	// it ran: nothing was pushed.
 	prEnd   string
+	posted  *devlane.ReviewPost // a posted PR review (postreview.go)
 	err     error
 	command *outcome
 	origin  *originResult

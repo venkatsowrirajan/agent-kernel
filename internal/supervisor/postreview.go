@@ -1,0 +1,139 @@
+package supervisor
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// CmdPostReview posts a finished PR review lane's typed verdict on its PR
+// as one GitHub review. Only the captain sends it; the kernel never posts a
+// review on its own (docs/checks-and-review.md, "Posting a review").
+const CmdPostReview = "post_review"
+
+// AuditReviewPosted records a posted review. Its detail starts with the
+// review's URL.
+const AuditReviewPosted = "pr_review_posted"
+
+// postReview posts lane l's verdict off the tick, in the forge's slots.
+func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error) {
+	job := sv.deliveries[ev.ID]
+	if job == nil {
+		v, err := reviewToPost(sv.S.DB, l)
+		if err != nil {
+			return outcome{}, err
+		}
+		f, ok := sv.cfg.Forge.(devlane.PRReviewPoster)
+		if !ok {
+			return outcome{}, reject("this kernel's forge cannot post PR reviews")
+		}
+		if sv.now() < sv.forgeHold || sv.forgeBusy() >= forgeParallel {
+			if err := store.Defer(sv.S.DB, ev.ID, sv.owner, max(sv.now()+1, sv.forgeHold)); err != nil {
+				return outcome{}, err
+			}
+			return outcome{}, errDelivering
+		}
+		ctx, cancel := context.WithTimeout(sv.runCtx(), forgeTimeout)
+		job = &deliverJob{lane: l.ID, forgeWrite: true, cancel: cancel, done: make(chan struct{})}
+		job.phase.Store(jobPushing)
+		sv.deliveries[ev.ID] = job
+		go func() {
+			defer close(job.done)
+			defer cancel()
+			url, err := ReviewPRURL(l)
+			if err != nil {
+				job.res.err = err
+				return
+			}
+			job.res.posted, job.res.err = devlane.PostVerdict(ctx, f, l.Repo, url, l.ID, &v.Verdict, os.Environ())
+		}()
+		return outcome{}, errDelivering
+	}
+	if !job.ended() {
+		return outcome{}, errDelivering
+	}
+	delete(sv.deliveries, ev.ID)
+	sv.forgeResult(job.res.err)
+	var refused *devlane.ReviewRefused
+	if errors.As(job.res.err, &refused) {
+		// A post cut short by a restart is on the PR but not in the log.
+		if refused.Already != "" {
+			if at, err := PostedReview(sv.S.DB, l.ID, l.StartAt); err != nil || at == "" {
+				if err != nil {
+					return outcome{}, err
+				}
+				return outcome{"review already on the PR: " + refused.Already, func(tx *sql.Tx) error {
+					return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, fmt.Sprintf("%s (head %s, found on the PR after a restart)",
+						refused.Already, l.StartAt))
+				}}, nil
+			}
+		}
+		return outcome{}, reject("%s", refused.Msg)
+	}
+	if job.res.err != nil {
+		return outcome{}, job.res.err
+	}
+	p := job.res.posted
+	detail := fmt.Sprintf("%s (head %s, %s, %d on changed lines, %d in the body)", p.URL, l.StartAt, p.Event, p.Comments, p.Body)
+	result := "review posted: " + detail
+	if p.Note != "" {
+		result += ". " + p.Note
+		detail += "; " + p.Note
+	}
+	return outcome{result, func(tx *sql.Tx) error {
+		return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, detail)
+	}}, nil
+}
+
+// reviewToPost is lane l's stored verdict, or why the kernel refuses to post
+// it: l must be a finished PR review lane with a typed verdict.
+func reviewToPost(q store.Q, l *store.Lane) (*store.StoredPRVerdict, error) {
+	if l.Pack != lane.KindReport || l.PR <= 0 {
+		return nil, reject("lane %s isn't a PR review; post_review posts a report lane's typed verdict on its PR", l.ID)
+	}
+	if l.State != string(lane.Done) {
+		return nil, reject("lane %s is %s; post_review posts only a finished review", l.ID, l.State)
+	}
+	v, err := store.LanePRVerdict(q, l.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, reject("lane %s has no typed verdict to post (the audit's pr_verdict_rejected or pr_verdict_missing says why)", l.ID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if v.Head != l.StartAt || v.Verdict.HeadSHA != l.StartAt {
+		return nil, reject("lane %s's verdict is for %s, not the head it reviewed, %s", l.ID, short(v.Head), short(l.StartAt))
+	}
+	return v, nil
+}
+
+// ReviewPRURL is the URL of the PR report lane l reviews, on its repo's
+// origin.
+func ReviewPRURL(l *store.Lane) (string, error) {
+	top, u, err := devlane.Origin(l.Repo)
+	if err != nil {
+		return "", fmt.Errorf("read the repo's origin: %w", err)
+	}
+	return fmt.Sprintf("https://%s/pull/%d", devlane.GHRepo(u, memory.OriginKey(u, top)), l.PR), nil
+}
+
+// PostedReview is the URL of the review the kernel posted for lane laneID
+// at head, or "".
+func PostedReview(q store.Q, laneID, head string) (string, error) {
+	var detail string
+	err := q.QueryRow(`SELECT detail FROM audit WHERE lane_id = ? AND action = ? AND detail LIKE ? ORDER BY id DESC LIMIT 1`,
+		laneID, AuditReviewPosted, "% (head "+head+",%").Scan(&detail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	url, _, _ := strings.Cut(detail, " ")
+	return url, err
+}
