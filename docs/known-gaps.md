@@ -50,7 +50,6 @@
 - A failure skipped because the base failed too stays skipped for that head. If the base goes green later, no round starts for it.
 - The base comparison matches by check or job name, not by test, so a new break in a job already red on the base stays hidden.
 - A steer to a following lane starts a round outside the round limit.
-- A supervisor killed just after it sees a merge may not send the `merged` notification, though `needs_attention` and catch-up still list it.
 
 ## Everything else
 
@@ -60,7 +59,7 @@
 - Kernel git calls turn off filters and merge drivers from your config, since a worker can plant the code they load. So git-crypt, transcrypt and nbstripout don't apply in lane worktrees, and the landed check can see a conflict that a merge driver would have merged. The standard git-lfs filter still runs.
 - The kernel fetches and pushes a lane's LFS objects in your checkout, under your config, so an `lfs.url` a worker commits is ignored, and an object only that URL has fails the checkout.
 - The kernel runs no git in a lane worktree whose git pointer files or `config.worktree` were changed, since a worker could aim git at a config that runs its code. Checks, delivery and cleanup fail with `the worktree's git pointers changed` until you fix or remove the worktree. `gh` still reads the pointers unchecked.
-- No notification outbox, attention budget, phone channel or remote access yet. The [dashboard](dashboard.md) serves only localhost, and its Captain panel is a placeholder.
+- Notes for `AK_NOTIFY_CMD` go through an outbox ([notifications](attention.md#notifications)), but a failed or unknown note can't be resent yet, and `silent` and `memory_budget` items held in away or quiet mode are never sent, not even as a digest when you're back. No attention budget, phone channel or remote access yet. The [dashboard](dashboard.md) serves only localhost, and its Captain panel is a placeholder.
 - The race detector needs cgo, so it isn't part of the default `go test ./...`. Run it by hand ([development](development.md)).
 
 The hc backend and memory have gaps of their own, in [setup](setup.md#herdr-core-backend) and [memory](memory.md#gaps).

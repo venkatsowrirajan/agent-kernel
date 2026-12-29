@@ -1,0 +1,217 @@
+package supervisor
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
+)
+
+// notes lists the outbox as "kind state attempts", oldest first.
+func (e *env) notes() string {
+	e.t.Helper()
+	var got []string
+	q, err := e.sv.S.DB.Query(`SELECT kind || ' ' || state || ' ' || attempts FROM outbox ORDER BY id`)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer q.Close()
+	for q.Next() {
+		var s string
+		q.Scan(&s)
+		got = append(got, s)
+	}
+	return strings.Join(got, ",")
+}
+
+// overBudget puts workspace ws's memory over its budget, which opens a
+// memory_budget item with no lane.
+func (e *env) overBudget(ws int64) {
+	e.t.Helper()
+	for i := 0; i < 5; i++ {
+		if _, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: ws,
+			Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+// question has a new lane ask a question and handles it, without the
+// tick's noteAttention.
+func (e *env) question(task, q string) {
+	e.t.Helper()
+	e.submit(task)
+	e.tick()
+	r := e.ad.Launches()[len(e.ad.Launches())-1]
+	e.declare(r, worker.Declaration{Kind: worker.NeedsDecision, Question: q})
+	if err := e.sv.drain(10); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// A new item is recorded with its note in one step, so a supervisor that
+// dies right after sends it on the next start, once. A held item's note
+// waits as held.
+func TestOutboxEnqueue(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "notes")
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+	mai := e.addWorkspace("mai")
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Workspace: mai, Mode: store.Away,
+		Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	e.overBudget(mai)
+	e.question("a", "Which API?")
+	if err := e.sv.noteAttention(); err != nil { // then death before dispatchNotes
+		t.Fatal(err)
+	}
+	if got := e.notes(); got != AttnMemory+" held 0,"+AttnQuestion+" pending 0" {
+		t.Fatalf("outbox %s", got)
+	}
+	e.reopen()
+	e.tick()
+	e.sendNotes()
+	e.tick()
+	if got := e.notes(); got != AttnMemory+" held 0,"+AttnQuestion+" sent 1" {
+		t.Fatalf("outbox %s", got)
+	}
+	if raw, _ := os.ReadFile(out); strings.Count(string(raw), "Which API?") != 1 || strings.Count(string(raw), "\n") != 1 {
+		t.Fatalf("sent:\n%s", raw)
+	}
+}
+
+// Without a notify command nothing goes in the outbox.
+func TestOutboxWithoutCommand(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	e.question("a", "Which API?")
+	e.tick()
+	if n, _ := store.MaxAttention(e.sv.S.DB); n == 0 {
+		t.Fatal("question not recorded")
+	}
+	if got := e.notes(); got != "" {
+		t.Fatalf("outbox %s", got)
+	}
+}
+
+// More notes than the old 64-slot queue held all go out, in order.
+func TestOutboxOrder(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "notes")
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+	e.tick()
+	for i := 0; i < 100; i++ {
+		key := fmt.Sprintf("k%d", i)
+		if _, _, err := store.EnqueueNote(e.sv.S.DB, e.clk.Now(), store.OutboxRow{Key: key, Kind: "test",
+			Body: fmt.Sprint(i), State: store.NotePending}); err != nil {
+			t.Fatal(err)
+		}
+		e.sv.openKeys[key] = true
+	}
+	if err := e.sv.dispatchNotes(); err != nil {
+		t.Fatal(err)
+	}
+	e.sendNotes()
+	raw, _ := os.ReadFile(out)
+	lines := strings.Fields(string(raw))
+	if len(lines) != 100 {
+		t.Fatalf("sent %d notes, want 100", len(lines))
+	}
+	for i, l := range lines {
+		if l != fmt.Sprint(i) {
+			t.Fatalf("note %d is %s:\n%s", i, l, raw)
+		}
+	}
+}
+
+// A note whose item closed before its turn isn't news: it is expired, not
+// sent.
+func TestOutboxExpire(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "notes")
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+	e.question("a", "Which API?")
+	if err := e.sv.noteAttention(); err != nil {
+		t.Fatal(err)
+	}
+	e.sv.openKeys = map[string]bool{} // as if answered by the next tick
+	if err := e.sv.dispatchNotes(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.notes(); got != AttnQuestion+" expired 0" {
+		t.Fatalf("outbox %s", got)
+	}
+	if raw, _ := os.ReadFile(out); len(raw) != 0 {
+		t.Fatalf("sent %s", raw)
+	}
+}
+
+// A send cut off by a stop, or left sending by a crash, may have reached the
+// user, so it isn't run again on its own: it is unknown.
+func TestOutboxCrashMidSend(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	e := newEnv(t, hooked, func(c *Config) {
+		c.NotifyCmd, c.NotifyTimeout = "echo >> "+ran+"; sleep 30", time.Second
+	})
+	e.question("a", "Which API?")
+	e.tick()
+	waitFor(t, "the command to start", func() bool { b, _ := os.ReadFile(ran); return len(b) > 0 })
+	e.reopen()
+	if got := e.notes(); got != AttnQuestion+" unknown 1" {
+		t.Fatalf("after a stop mid-send: %s", got)
+	}
+	// A leader that died mid-send leaves the note sending.
+	if _, err := e.sv.S.DB.Exec(`UPDATE outbox SET state = 'sending'`); err != nil {
+		t.Fatal(err)
+	}
+	e.reopen()
+	e.tick()
+	e.sendNotes()
+	r, err := store.GetNote(e.sv.S.DB, 1)
+	if err != nil || r.State != store.NoteUnknown || !strings.Contains(r.LastError, "stopped during the send") {
+		t.Fatalf("after a crash mid-send: %+v %v", r, err)
+	}
+	if b, _ := os.ReadFile(ran); strings.Count(string(b), "\n") != 1 {
+		t.Fatalf("the command ran %d times", strings.Count(string(b), "\n"))
+	}
+}
+
+// A note out of attempts is a notify_failed item for the captain, which
+// never goes to the notify command itself.
+func TestNotifyFailedItem(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "echo no route; exit 1" })
+	e.question("a", "Which API?")
+	for i := 0; i < 6; i++ {
+		e.tick()
+		e.sendNotes()
+		e.clk.Add(15 * 60)
+	}
+	e.tick()
+	if got := e.notes(); got != AttnQuestion+" failed 6" {
+		t.Fatalf("outbox %s", got)
+	}
+	items, _, err := Attention(e.sv.S, e.clk.Now(), DefaultBusyStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failed []Note
+	for _, it := range items {
+		if it.Kind == AttnNotifyFailed {
+			failed = append(failed, it.Note())
+		}
+	}
+	if len(failed) != 1 || !failed[0].WorkerWords ||
+		!strings.Contains(failed[0].Text, "failed 6 time(s) to send note 1, the question item") ||
+		!strings.HasSuffix(failed[0].Text, "exit status 1: no route") {
+		t.Fatalf("notify_failed items %+v", failed)
+	}
+	var recorded int
+	e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, AttnNotifyFailed).Scan(&recorded)
+	if recorded != 1 {
+		t.Fatalf("recorded %d notify_failed items, want 1", recorded)
+	}
+}

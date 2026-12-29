@@ -2,7 +2,6 @@ package supervisor
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -116,15 +115,21 @@ func waitWithin(t *testing.T, d time.Duration, what string, cond func() bool) {
 	}
 }
 
+// Notes go out off the tick, one at a time. A hung command's note has an
+// unknown outcome and isn't run again, and one that exits non-zero is run
+// again after a backoff.
 func TestNotifyCommand(t *testing.T) {
 	dir := t.TempDir()
-	out, slow := filepath.Join(dir, "notes"), filepath.Join(dir, "slow")
+	out, slow, fails := filepath.Join(dir, "notes"), filepath.Join(dir, "slow"), filepath.Join(dir, "fails")
 	os.WriteFile(slow, nil, 0o644)
+	os.WriteFile(fails, nil, 0o644)
 	logs := &syncBuf{}
-	// The first item hangs past the timeout; the rest append to out and fail.
-	cmd := `if [ -e ` + slow + ` ]; then rm ` + slow + `; sleep 30; fi; cat >> ` + out + `; exit 3`
+	// The first note hangs past the timeout. The next fails once, then
+	// appends to out.
+	cmd := `if [ -e ` + slow + ` ]; then rm ` + slow + `; sleep 30; fi; cat >> ` + out +
+		`; if [ -e ` + fails + ` ]; then rm ` + fails + `; exit 3; fi`
 	e := newEnv(t, hooked, func(c *Config) {
-		c.NotifyCmd, c.NotifyTimeout, c.Log = cmd, 3*time.Second, log.New(logs, "", 0)
+		c.NotifyCmd, c.NotifyTimeout, c.Log = cmd, 2*time.Second, log.New(logs, "", 0)
 	})
 	e.submit("a")
 	e.submit("b")
@@ -135,42 +140,51 @@ func TestNotifyCommand(t *testing.T) {
 	e.declare(rb, worker.Declaration{Kind: worker.Blocked, Note: "no creds"})
 	start := time.Now()
 	e.tick()
-	// The hung command would hold a synchronous notify for the whole 3s
+	// The hung command would hold a synchronous notify for the whole 2s
 	// timeout. A loaded machine can make the tick itself take a second.
-	if d := time.Since(start); d > 2500*time.Millisecond {
+	if d := time.Since(start); d > 1500*time.Millisecond {
 		t.Fatalf("tick waited %s on the notify command", d)
 	}
 	e.declare(ra, worker.Declaration{Kind: worker.NeedsDecision, Question: "Which API?"})
 	e.tick()
+	e.sendNotes()
+	states := func() string {
+		var got []string
+		rows, _ := e.sv.S.DB.Query(`SELECT lane_id || ' ' || state || ' ' || attempts FROM outbox ORDER BY id`)
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			rows.Scan(&s)
+			got = append(got, s)
+		}
+		return strings.Join(got, ",")
+	}
+	if got := states(); got != b+" unknown 1,"+a+" pending 1" {
+		t.Fatalf("after the first sends: %s", got)
+	}
+	e.tick() // not due yet
+	if got := states(); got != b+" unknown 1,"+a+" pending 1" {
+		t.Fatalf("sent before its backoff: %s", got)
+	}
+	e.clk.Add(store.NoteBackoff)
 	e.tick()
-
-	// The second note waits out the first one's 3s timeout, and a loaded
-	// machine can add seconds to that.
-	waitWithin(t, 20*time.Second, "the second note", func() bool { b, _ := os.ReadFile(out); return len(b) > 0 })
-	waitFor(t, "the failure logs", func() bool { return strings.Count(logs.String(), "notify: attention item") == 2 })
+	e.sendNotes()
+	if got := states(); got != b+" unknown 1,"+a+" sent 2" {
+		t.Fatalf("after the retry: %s", got)
+	}
 	raw, _ := os.ReadFile(out)
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 1 {
-		t.Fatalf("want one note after the timed-out one, got %q", raw)
+	if len(lines) != 2 || lines[0] != lines[1] {
+		t.Fatalf("want the question twice, got %q", raw)
 	}
 	var n Note
 	if err := json.Unmarshal([]byte(lines[0]), &n); err != nil || n.Kind != AttnQuestion || n.Lane != a ||
 		n.Text != "Which API?" || !n.WorkerWords || n.ID == 0 {
 		t.Fatalf("note %+v (%v)", n, err)
 	}
-	if !strings.Contains(logs.String(), "signal: killed") || !strings.Contains(logs.String(), "exit status 3") {
+	if !strings.Contains(logs.String(), "outcome unknown: timed out after 2s") ||
+		!strings.Contains(logs.String(), "exit status 3") {
 		t.Fatalf("logs:\n%s", logs)
-	}
-	var recorded []string
-	rows, _ := e.sv.S.DB.Query(`SELECT lane_id || ' ' || kind FROM attention ORDER BY id`)
-	for rows.Next() {
-		var s string
-		rows.Scan(&s)
-		recorded = append(recorded, s)
-	}
-	rows.Close()
-	if got := strings.Join(recorded, ","); got != b+" blocked,"+a+" question" {
-		t.Fatalf("recorded %s", got)
 	}
 }
 
@@ -675,129 +689,82 @@ func exited(pid string) bool {
 func TestNotifyStopBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		logs := &syncBuf{}
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		n := &notifier{timeout: 500 * time.Millisecond, logf: log.New(logs, "", 0).Printf,
-			queue: make(chan Note, 64), done: make(chan struct{}), ctx: ctx, cancel: cancel}
-		var ran []int64
-		go n.serve(func(note Note) {
-			ran = append(ran, note.ID)
+		n := newNotifier(500*time.Millisecond, log.New(logs, "", 0).Printf)
+		n.run = func(store.OutboxRow) store.NoteResult {
 			<-n.ctx.Done()
-		})
-		for i := int64(1); i <= 4; i++ {
-			n.send(Note{ID: i})
+			return store.NoteResult{Unknown: true, Err: "stopped"}
 		}
+		go n.serve()
+		n.send(store.OutboxRow{ID: 7})
 		synctest.Wait()
 		start := time.Now()
 		n.stop()
 		if d := time.Since(start); d != n.timeout {
 			t.Fatalf("stop took %s, want exactly %s", d, n.timeout)
 		}
-		if len(ran) != 1 || ran[0] != 1 {
-			t.Fatalf("ran %v, want only the first note", ran)
+		if d := n.result(false); d == nil || d.id != 7 || !d.res.Unknown {
+			t.Fatalf("result %+v", d)
 		}
-		if !strings.Contains(logs.String(), "3 attention item(s) not sent") {
+		if !strings.Contains(logs.String(), "stopped the send of note 7") {
 			t.Fatalf("logs %q", logs.String())
-		}
-		select {
-		case <-n.done:
-		default:
-			t.Fatal("stop returned before the notifier finished")
 		}
 	})
 }
 
-// Keep real process cleanup separate from the virtual-time stop budget.
-func TestNotifyTimeoutKillsGroup(t *testing.T) {
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	logs := &syncBuf{}
-	logf := log.New(logs, "", 0).Printf
-	n := startNotifier("sleep 30 & echo $! > "+pidFile+"; sleep 30", 500*time.Millisecond, func(format string, args ...any) {
-		if strings.Contains(format, "attention item %d:") {
-			// A slow log write must not count against the stop budget assertion.
-			time.Sleep(1200 * time.Millisecond)
+// A command that exits 0 sent its note. One that exits non-zero failed and
+// says why, with its output clipped.
+func TestNotifyResults(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ cmd, want string }{
+		{"cat >/dev/null", ""},
+		{"cat; exit 3", `exit status 3: {"id":1}`},
+		{"printf %0600d 0; exit 1", "exit status 1: " + strings.Repeat("0", noteOutput)},
+	} {
+		n := startNotifier(c.cmd, 5*time.Second, t.Logf)
+		n.send(store.OutboxRow{ID: 1, Body: `{"id":1}`})
+		d := n.result(true)
+		n.stop()
+		if d.res.Sent != (c.want == "") || d.res.Unknown || d.res.Err != c.want {
+			t.Fatalf("%s: %+v", c.cmd, d.res)
 		}
-		logf(format, args...)
-	})
-	for i := int64(1); i <= 4; i++ {
-		n.send(Note{ID: i})
 	}
-	waitFor(t, "the first command's child", func() bool { b, _ := os.ReadFile(pidFile); return len(b) > 0 })
+}
+
+// A timed-out command may have delivered, so its outcome is unknown, and
+// its whole process group dies.
+func TestNotifyTimeoutKillsGroup(t *testing.T) {
+	t.Parallel()
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	n := startNotifier("sleep 30 & echo $! > "+pidFile+"; sleep 30", 500*time.Millisecond, t.Logf)
+	defer n.stop()
+	n.send(store.OutboxRow{ID: 1})
+	d := n.result(true)
+	if !d.res.Unknown || d.res.Err != "outcome unknown: timed out after 500ms" {
+		t.Fatalf("result %+v", d.res)
+	}
 	b, _ := os.ReadFile(pidFile)
 	child := strings.TrimSpace(string(b))
-	stopped := make(chan struct{})
-	go func() {
-		n.stop()
-		close(stopped)
-	}()
-	waitFor(t, "the notifier to stop after logging", func() bool {
-		select {
-		case <-stopped:
-			return true
-		default:
-			return false
-		}
-	})
-	if !strings.Contains(logs.String(), "not sent") {
-		t.Fatalf("logs %q", logs.String())
-	}
 	waitFor(t, "the child of the timed-out command to die", func() bool { return exited(child) })
 }
 
 // No notify command outlives stop: the supervisor exits right after it, and
-// nothing would then kill a command at its timeout.
+// nothing would then kill a command at its timeout. The killed send's
+// outcome is unknown.
 func TestNotifyStopKillsRunning(t *testing.T) {
-	dir := t.TempDir()
-	pids, release := filepath.Join(dir, "pids"), filepath.Join(dir, "release")
-	// The first command waits for the test's release, given once stop has
-	// begun, so the second starts during stop's wait and its own timeout
-	// falls after stop's: only stop can end it in time. Fixed sleeps here
-	// raced the 2s wait on a loaded machine.
-	logs := &syncBuf{}
-	n := startNotifier("echo $$ >> "+pids+`; if [ "$(wc -l < `+pids+`)" -eq 1 ]; then `+
-		`while [ ! -e `+release+` ]; do sleep 0.02; done; else sleep 30; fi`,
-		3*time.Second, func(f string, a ...any) { fmt.Fprintf(logs, f+"\n", a...) })
-	for i := int64(1); i <= 4; i++ {
-		n.send(Note{ID: i})
+	t.Parallel()
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	n := startNotifier("echo $$ > "+pidFile+"; sleep 30", time.Second, t.Logf)
+	n.send(store.OutboxRow{ID: 1})
+	waitFor(t, "the command to start", func() bool { b, _ := os.ReadFile(pidFile); return len(b) > 0 })
+	n.stop()
+	d := n.result(false)
+	// The command's own timeout can end it a moment before stop does.
+	if d == nil || !d.res.Unknown || !strings.HasPrefix(d.res.Err, "outcome unknown: ") {
+		t.Fatalf("result %+v", d)
 	}
-	waitFor(t, "the first command to start", func() bool {
-		b, _ := os.ReadFile(pids)
-		return len(strings.Fields(string(b))) == 1
-	})
-	stopped := make(chan struct{})
-	go func() {
-		n.stop()
-		close(stopped)
-	}()
-	time.Sleep(100 * time.Millisecond) // let stop close the queue and start its wait
-	if err := os.WriteFile(release, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the second command to start", func() bool {
-		b, _ := os.ReadFile(pids)
-		return len(strings.Fields(string(b))) == 2
-	})
-	select {
-	case <-stopped:
-	case <-time.After(10 * time.Second):
-		t.Fatal("stop never returned")
-	}
-	select {
-	case <-n.done:
-	default:
-		t.Fatal("stop returned before the running command was reaped")
-	}
-	if !strings.Contains(logs.String(), "not sent") {
-		t.Fatalf("stop didn't end its wait by killing the command: %q", logs.String())
-	}
-	b, _ := os.ReadFile(pids)
-	if len(strings.Fields(string(b))) != 2 {
-		t.Fatalf("ran %q, want 2 commands", b)
-	}
-	for _, pid := range strings.Fields(string(b)) {
-		if !exited(pid) {
-			t.Fatalf("command %s still runs after stop (ran %q)", pid, b)
-		}
+	b, _ := os.ReadFile(pidFile)
+	if pid := strings.TrimSpace(string(b)); !exited(pid) {
+		t.Fatalf("command %s still runs after stop", pid)
 	}
 }
 
@@ -931,6 +898,7 @@ func TestNotifyHoldsMemoryPerWorkspace(t *testing.T) {
 				return strings.Count(string(b), `"kind":"`+AttnMemory+`"`)
 			}
 			want := map[string]int{"mai": 1, "default": 2}[away]
+			e.sendNotes()
 			waitFor(t, "the memory items", func() bool { return sent() >= want })
 			var recorded int
 			e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM attention WHERE kind = ?`, AttnMemory).Scan(&recorded)
@@ -1112,5 +1080,19 @@ func TestDocAnswerAttention(t *testing.T) {
 	send()
 	if items, _ := e.fresh(cur); kinds(items) != want {
 		t.Fatalf("a send after the read: %s", kinds(items))
+	}
+}
+
+// sendNotes sends every due note as the Run loop would between ticks:
+// record each finished send and start the next, until none is in flight.
+func (e *env) sendNotes() {
+	e.t.Helper()
+	for e.sv.notify != nil && e.sv.notify.busy() {
+		if err := e.sv.recordSend(true); err != nil {
+			e.t.Fatal(err)
+		}
+		if err := e.sv.dispatchNotes(); err != nil {
+			e.t.Fatal(err)
+		}
 	}
 }

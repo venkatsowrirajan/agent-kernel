@@ -50,6 +50,10 @@ const (
 	// The user sent answers to a decision doc from the dashboard. It is
 	// open until doc_answers reads them or close_doc closes the doc.
 	AttnDocAnswer = "doc_answer"
+	// The notify command didn't deliver a note: it failed every attempt, or
+	// it timed out or was cut off and may or may not have delivered. Such an
+	// item never goes to the notify command itself.
+	AttnNotifyFailed = "notify_failed"
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -76,6 +80,9 @@ type AttentionItem struct {
 	// News is a dash_action item's action. Its Lane is the lane it acted
 	// on, nil for none.
 	News *DashNews
+	// Outbox is the note a notify_failed item is about. Such an item has no
+	// lane view.
+	Outbox *store.OutboxRow
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -102,6 +109,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.Memory.WorkspaceID
 	case it.News != nil && it.News.WorkspaceID != store.NoWorkspace:
 		return it.News.WorkspaceID
+	case it.Outbox != nil:
+		return it.Outbox.WorkspaceID
 	}
 	return 0
 }
@@ -163,6 +172,11 @@ func (it AttentionItem) Note() Note {
 		if v := it.Lane; v != nil {
 			n.Lane, n.Title, n.Repo = v.ID, v.Title, v.Repo
 		}
+		return n
+	}
+	if r := it.Outbox; r != nil {
+		// The error can carry the command's output.
+		n.Lane, n.Text, n.WorkerWords = r.LaneID, NotifyFailedText(r), true
 		return n
 	}
 	if e := it.Event; e != nil {
@@ -233,6 +247,41 @@ func (it AttentionItem) Note() Note {
 	}
 	return n
 }
+
+// NotifyFailedText names the note the notify command didn't deliver and
+// its last error.
+func NotifyFailedText(r *store.OutboxRow) string {
+	var sent Note
+	json.Unmarshal([]byte(r.Body), &sent)
+	what := fmt.Sprintf("the %s item %d", r.Kind, r.AttentionID)
+	if sent.Title != "" {
+		what += fmt.Sprintf(" (%q)", sent.Title)
+	}
+	lead := fmt.Sprintf("the notify command failed %d time(s) to send note %d, %s", r.Attempts, r.ID, what)
+	if r.State == store.NoteUnknown {
+		lead = fmt.Sprintf("nobody knows whether the notify command sent note %d, %s, so the kernel won't send it again "+
+			"on its own", r.ID, what)
+	}
+	return lead + ": " + r.LastError
+}
+
+// notifyFailedItems are the notes the notify command didn't deliver. The
+// key has the time the note failed, so a note sent again that fails again
+// is news again.
+func notifyFailedItems(q store.Q) ([]AttentionItem, error) {
+	rows, err := store.NotifyProblems(q)
+	var out []AttentionItem
+	for i := range rows {
+		r := &rows[i]
+		out = append(out, AttentionItem{Key: fmt.Sprintf("notify:%d:%d", r.ID, r.UpdatedAt), Kind: AttnNotifyFailed,
+			Outbox: r})
+	}
+	return out, err
+}
+
+// NotifyFailedNext is what the captain does about a notify_failed item.
+const NotifyFailedNext = "tell the user in chat what the note said, since it may not have reached them, and check " +
+	"AK_NOTIFY_CMD if it keeps failing."
 
 // MemoryText says which memory scope is over budget, by how much, and which
 // notes it holds, each with its one-line summary. They are all notes the user
@@ -394,7 +443,8 @@ func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionIte
 		return it.Lane != nil && !InWorkspace(&it.Lane.Lane, ws) ||
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws ||
 			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws ||
-			it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace && it.Doc.WorkspaceID != ws
+			it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace && it.Doc.WorkspaceID != ws ||
+			it.Outbox != nil && it.Outbox.WorkspaceID != ws
 	}), busy, nil
 }
 
@@ -543,6 +593,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 		return nil, 0, err
 	}
 	items = append(items, judged...)
+	if judged, err = notifyFailedItems(q); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
 	dead, err := store.ListEvents(q, "dead", "", deadLimit)
 	if err != nil {
 		return nil, 0, err
@@ -650,42 +704,27 @@ func NewAttention(s *store.Store, now, busyStale, cursor, ws int64) ([]Attention
 	return out, max, nil
 }
 
-// noteAttention records items that are new since the last tick and hands
-// each one to the notify command once.
+// noteAttention records items that are new since the last tick, with an
+// outbox note for each one the notify command should send.
 func (sv *Supervisor) noteAttention() error {
 	items, _, err := FeedIn(sv.S, sv.now(), sv.cfg.BusyStale, AnyWorkspace)
 	if err != nil {
 		return err
 	}
-	// Read before anything is recorded: an item recorded but not sent on an
-	// error here would never be sent.
 	modes, err := store.Presences(sv.S.DB)
 	if err != nil {
 		return err
 	}
+	open := make(map[string]bool, len(items))
 	for _, it := range items {
+		open[it.Key] = true
 		if !it.Pushed() {
 			continue
 		}
-		laneID := ""
-		if it.Lane != nil {
-			laneID = it.Lane.ID
-		}
-		id, added, err := store.RecordAttention(sv.S.DB, sv.now(), it.Key, laneID, it.Kind)
-		if err != nil {
+		if err := sv.recordAttention(it, modes); err != nil {
 			return err
 		}
-		// The user took a dashboard action themselves, so it's news only
-		// to the captain.
-		if !added || sv.notify == nil || it.News != nil {
-			continue
-		}
-		// A held item is recorded all the same, so it is never sent later:
-		// the catch-up lists it instead.
-		if !it.Held(store.ModeIn(modes, it.Workspace())) {
-			it.ID = id
-			sv.notify.send(it.Note())
-		}
 	}
+	sv.openKeys = open
 	return nil
 }

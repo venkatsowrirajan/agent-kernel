@@ -94,11 +94,17 @@ type Config struct {
 	// about as soon as the leader lock is.
 	Opened func(q store.Q, epoch int64) error
 
-	// NotifyCmd, when set, runs through /bin/sh at most once per new
-	// attention item with the item as JSON on stdin, for at most
-	// NotifyTimeout. Items still queued when the process dies are not sent.
-	NotifyCmd     string
-	NotifyTimeout time.Duration
+	// NotifyCmd, when set, runs through /bin/sh for each new attention item
+	// with the item as JSON on stdin, for at most NotifyTimeout. Each item
+	// waits in the outbox until it is sent, so it survives a restart. A
+	// command that exits non-zero is run again after a backoff that doubles
+	// up to NotifyBackoffMax seconds, at most NotifyAttempts times. One that
+	// times out or is cut off by a stop may have delivered, so it isn't run
+	// again: it becomes a notify_failed item, as a note out of attempts does.
+	NotifyCmd        string
+	NotifyTimeout    time.Duration
+	NotifyAttempts   int
+	NotifyBackoffMax int64
 
 	// ForgeEvery is seconds between reads of a delivered lane's PR, in repos
 	// that turn the forge poller on.
@@ -175,6 +181,12 @@ func (c *Config) defaults() {
 	if c.NotifyTimeout == 0 {
 		c.NotifyTimeout = 10 * time.Second
 	}
+	if c.NotifyAttempts == 0 {
+		c.NotifyAttempts = 6
+	}
+	if c.NotifyBackoffMax == 0 {
+		c.NotifyBackoffMax = 15 * 60
+	}
 	if c.Clock == nil {
 		c.Clock = func() int64 { return time.Now().Unix() }
 	}
@@ -197,6 +209,10 @@ type Supervisor struct {
 	epoch    int64
 	owner    string
 	notify   *notifier
+	// openKeys is the keys of the attention items open at the last
+	// noteAttention, nil before the first. A pending note whose key isn't
+	// there is expired.
+	openKeys map[string]bool
 	// ctx is Run's: when it ends (Ctrl-C on a foreground supervisor), a
 	// delivery's git and gh calls stop rather than wait out their deadline.
 	// Those run in their own process group, so the terminal's signal misses them.
@@ -523,6 +539,15 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, fmt.Errorf("board: %w", err)
 	}
 	if cfg.NotifyCmd != "" {
+		// A note still sending was cut off when the last leader stopped. It
+		// may have reached the user, so it isn't sent again on its own.
+		if n, err := store.UnknownSending(s.DB, sv.now()); err != nil {
+			dropFingerprint(cfg)
+			sv.Close()
+			return nil, fmt.Errorf("outbox: %w", err)
+		} else if n > 0 {
+			sv.logf("notify: %d note(s) cut off mid-send have an unknown outcome", n)
+		}
 		sv.notify = startNotifier(cfg.NotifyCmd, cfg.NotifyTimeout, sv.logf)
 	}
 	return sv, nil
@@ -603,7 +628,7 @@ func (sv *Supervisor) Close() {
 		a.Close()
 	}
 	if sv.notify != nil {
-		sv.notify.stop()
+		sv.stopNotify()
 	}
 	// The board's windows stay: the sessions they show outlive this
 	// process, and the next supervisor reconciles them.
@@ -687,10 +712,33 @@ func (sv *Supervisor) Run(ctx context.Context, interval time.Duration) error {
 			}
 			sv.logf("tick: %v", err)
 		}
+		if err := sv.waitTick(ctx, t.C); err != nil || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+// waitTick waits for the next tick. A send that finishes meanwhile is
+// recorded and the next note sent at once, so a burst of notes doesn't go
+// out one per tick.
+func (sv *Supervisor) waitTick(ctx context.Context, tick <-chan time.Time) error {
+	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
+		case <-tick:
+			return nil
+		case d := <-sv.notifyDone():
+			sv.notify.got = &d
+		}
+		err := sv.checkLeader()
+		if err == nil {
+			err = sv.dispatchNotes()
+		}
+		if errors.Is(err, ErrNotLeader) {
+			return err
+		} else if err != nil {
+			sv.logf("notify: %v", err)
 		}
 	}
 }
@@ -737,6 +785,9 @@ func (sv *Supervisor) Tick() error {
 		return err
 	}
 	if err := sv.noteAttention(); err != nil {
+		return err
+	}
+	if err := sv.dispatchNotes(); err != nil {
 		return err
 	}
 	if err := sv.housekeep(); err != nil {

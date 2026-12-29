@@ -14,7 +14,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | `AK_REVIEW_HARNESS`, `AK_REVIEW_MODEL`, `AK_REVIEW_REASONING_EFFORT` | review defaults, below a repo's and a workspace's review settings |
 | `AK_REVIEW_MODELS`, `AK_REVIEW_ROUNDS` | default reviewer rotation (a comma list such as `gpt-6.3-astra:high,claude-opus-5.5`) and review round cap, below a repo's settings and above the cap in the lane's skills pack ([reviewer rotation](checks-and-review.md#reviewer-rotation)) |
 | `AK_PASS_ENV` | extra variable names to pass to workers, comma separated. A name ending in `*` matches a prefix |
-| `AK_NOTIFY_CMD` | a command to run for each new attention item ([notifications](attention.md#notifications)) |
+| `AK_NOTIFY_CMD` | a command to run for each new attention item, retried when it fails ([notifications](attention.md#notifications)) |
 | `AK_MAX_LIVE` | how many lanes run at once, default 20. A review lane takes one. `ak supervise -max-live` overrides it |
 | `AK_MAX_CHECKS` | how many lanes' checks run at once, default 3. The rest wait their turn |
 | `AK_GO_P` | `-p` for the go commands of workers and checks, default 6, 0 for none. A `-p` already in the worker's `GOFLAGS` wins. In a cgroup with a CPU quota, a worker with no `GOMAXPROCS` also gets the quota |

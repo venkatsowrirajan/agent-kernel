@@ -268,6 +268,11 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		if err := b.stuckSend(&d, e, v); err != nil {
 			return d, err
 		}
+	case it.Outbox != nil:
+		// Resending a note is for the captain, so the card only reports.
+		r := it.Outbox
+		d.Since, d.ReadOnly = r.UpdatedAt, true
+		d.Question = Text{Kernel: "the notify command didn't deliver a note", Quote: it.Note().Text, Who: ByError}
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
 			return d, err

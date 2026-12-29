@@ -46,7 +46,7 @@ Three things work differently from the RFC:
 - The RFC's manager session isn't on the list. Your own chat does that job, so there won't be one.
 - Workspaces are built in phases, and [their design](design/workspaces.md#phases) says which are in.
 - The scheduler holds only per-run liveness timers and judge deadlines. The forge poller keeps its own schedule, and it's the only source that reads the outside world. It's on by default through [following a PR](internals.md#following-a-pr).
-- There's no message outbox or pacing yet, and no credential proxy: workers run as you, with your credentials ([safety](safety.md)).
+- The only outbox for messages carries notes for `AK_NOTIFY_CMD`, with no pacing yet, and there's no credential proxy: workers run as you, with your credentials ([safety](safety.md)).
 
 ## Apps
 
