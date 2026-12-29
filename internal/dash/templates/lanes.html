@@ -1,7 +1,7 @@
 {{define "icon"}}<svg class="i" aria-hidden="true"><use href="#i-{{.}}"/></svg>{{end}}
 
-{{define "pr"}}{{with .PR}}{{if $.PRLink}}<a href="{{$.PRLink}}">{{$.PRName}}</a>{{else}}{{$.PRName}}{{end}}{{if .Failed}} · <span class="warn"><span class="dot warn"></span>read failed {{.Age}} ago</span>{{else}} {{if .State}}{{.State}}{{else}}not read{{end}} · read {{.Age}} ago{{end}}
-{{- else}}{{if .PRLink}}<a href="{{.PRLink}}">{{.PRName}}</a>, no read yet{{else if .V.PRURL}}{{.PRName}}, no read yet{{else}}none{{end}}{{end}}{{end}}
+{{define "pr"}}{{with .PR}}{{if $.PRLink}}<a href="{{$.PRLink}}" target="_blank" rel="noopener noreferrer">{{$.PRName}}</a>{{else}}{{$.PRName}}{{end}}{{if .Failed}} · <span class="warn"><span class="dot warn"></span>read failed {{.Age}} ago</span>{{else}} {{if .State}}{{.State}}{{else}}not read{{end}} · read {{.Age}} ago{{end}}
+{{- else}}{{if .PRLink}}<a href="{{.PRLink}}" target="_blank" rel="noopener noreferrer">{{.PRName}}</a>, no read yet{{else if .V.PRURL}}{{.PRName}}, no read yet{{else}}none{{end}}{{end}}{{end}}
 
 {{/* lanecard is one lane: the face says who owes its next move and why, and
 the open part holds the rest. The lane id stays in the Lane row, where the

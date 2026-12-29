@@ -80,7 +80,7 @@ a named workspace exists. Picking one drops the page's other filters. */}}
      shows once. */}}
 {{define "behind"}}{{$read := .ReadLine}}<dl class="kv">
 {{- with .EventLine}}<dt>What changed</dt><dd>{{.}}</dd>{{end}}
-{{- if .PR}}<dt>PR</dt><dd><a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{with .CI}} · {{.}}{{end}}{{if $read.Text}} · {{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" .}}{{end}}</dd>{{end}}
+{{- if .PR}}<dt>PR</dt><dd><a href="{{.PR}}" target="_blank" rel="noopener noreferrer">{{.PRName}}</a>{{with .CI}} · {{.}}{{end}}{{if $read.Text}} · {{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" .}}{{end}}</dd>{{end}}
 {{- if and .Lane (ne .Lane .In)}}<dt>Lane</dt><dd>{{if eq .Kind "memory"}}from {{end}}<a href="/lanes#{{.Lane}}" class="id">{{.Lane}}</a>{{with .Repo}} · {{.}}{{end}}{{with .L}}{{with .Harness}} · {{.}}{{end}} · {{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}{{end}}</dd>{{end}}
 {{- if and .Risk.Level (or .ChangeRisk (not .SameBars))}}<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>{{end}}
 {{- if .Confidence.Level}}<dt>Confidence</dt><dd>{{.Confidence.Words}}</dd>{{end}}

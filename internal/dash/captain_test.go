@@ -426,7 +426,7 @@ func TestCaptainBehind(t *testing.T) {
 	}
 	q := folds["question:1"]
 	for _, want := range []string{
-		fmt.Sprintf(`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
+		fmt.Sprintf(`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
 		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · mai-data-pipelines · claude · parked</dd>`,
 		`<dt>Change risk</dt><dd>Medium.`,
 		`<blockquote class="untrusted prose" data-who="the worker's full question"><p>Which ownership rule should the rebase follow?</p><p>Upstream changed the policy.`,

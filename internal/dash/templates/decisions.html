@@ -57,7 +57,7 @@
 <span class="s">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{.Chip}}</span>{{if $read.Stale}}<span class="dot warn"></span>{{template "read" $}} · {{end}}{{.Status}} <span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
 {{template "cbody" .}}</details>
 {{- with .PR}}
-<div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.PRName}}</a></div>{{end}}
+<div class="act"><a class="btn{{if eq $.Kind "merge_ready"}} primary{{end}}" href="{{.}}" target="_blank" rel="noopener noreferrer">Open {{$.PRName}}</a></div>{{end}}
 </article>
 {{end}}
 
@@ -101,13 +101,13 @@
 <span class="s">{{with .Lane.Workspace}}<span class="ws">{{.}}</span>{{end}}<span class="chip-s">{{$top.Chip}}</span>{{len .Cards}} items: {{.Kinds}}</span></summary>
 <div class="body">
 {{- with .Lane}}
-<dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>
+<dl class="kv"><dt>Lane</dt><dd><span class="id">{{.Lane}}</span>{{with .Repo}} · {{.}}{{end}}{{if .PR}} · <a href="{{.PR}}" target="_blank" rel="noopener noreferrer">{{.PRName}}</a>{{else if .L}} · no PR{{end}}</dd>
 {{- with .L}}<dt>Worker</dt><dd>{{with .Harness}}{{.}} · {{end}}{{$.Lane.StateLine}}</dd>{{end}}</dl>{{end}}
 <ul class="items">{{range .Cards}}<li><details class="item {{.Tone}}" id="{{.Key}}"{{if .StartOpen}} open{{end}}><summary><span class="chip-s">{{.Chip}}</span><b>{{.ItemName}}</b> <span class="small">{{with .AgeWord}}{{.}} {{end}}<span class="age" data-at="{{.Since}}">{{.Ago .Since}}</span></span></summary>
 {{template "cbody" .}}</details></li>{{end}}</ul>
 </div></details>
 {{- with .Lane.PR}}
-<div class="act"><a class="btn{{if $.Merging}} primary{{end}}" href="{{.}}" rel="noreferrer">Open {{$.Lane.PRName}}</a></div>{{end}}
+<div class="act"><a class="btn{{if $.Merging}} primary{{end}}" href="{{.}}" target="_blank" rel="noopener noreferrer">Open {{$.Lane.PRName}}</a></div>{{end}}
 </article>
 {{end}}
 
@@ -127,7 +127,7 @@
    {{- if $.Recommended $i}} <span class="rec">· recommended by the {{$.RecSource}}</span>{{end}}
    {{- if eq $o.Action.Kind "merge_link"}}{{template "facts" $}}{{end}}
    <span class="why">Risk: {{$o.Risk.Words}}</span>{{if ne $o.Confidence.Level "unknown"}}<span class="why">Confidence: {{$o.Confidence.Words}}</span>{{end}}</div>
-   {{- if and (eq $o.Action.Kind "merge_link") $.PR}}<a class="btn" href="{{$.PR}}" rel="noreferrer">Open {{$.PRName}}</a>{{end}}</div></li>{{end}}
+   {{- if and (eq $o.Action.Kind "merge_link") $.PR}}<a class="btn" href="{{$.PR}}" target="_blank" rel="noopener noreferrer">Open {{$.PRName}}</a>{{end}}</div></li>{{end}}
  </ul>{{end}}{{end}}
 
 {{define "facts"}}<ul class="facts" aria-label="The merge rule's facts">
@@ -276,7 +276,7 @@
 {{/* bitem is one item of the brief: the lane, then the kernel's full text
      and whatever else the brief keeps on it, all quoted, laid out by the
      prose template without changing a word. */}}
-{{define "bitem"}}<li><b>{{.Head}}</b>{{if or .Sub .When .PRURL}}<small>{{.Sub}}{{if and .Sub .When}} · {{end}}{{.When}}{{with .PRURL}} · <a href="{{.}}" rel="noreferrer">PR</a>{{end}}</small>{{end}}
+{{define "bitem"}}<li><b>{{.Head}}</b>{{if or .Sub .When .PRURL}}<small>{{.Sub}}{{if and .Sub .When}} · {{end}}{{.When}}{{with .PRURL}} · <a href="{{.}}" target="_blank" rel="noopener noreferrer">PR</a>{{end}}</small>{{end}}
 <blockquote class="untrusted prose" data-who="{{if .WorkerWords}}may quote a worker{{else}}the kernel's brief{{end}}">
 {{- with .KernelNote}}<p class="small">{{vis .}}</p>{{end}}{{template "prose" prose .Text}}
 {{- with .Options}}<ol class="wopts">{{range .}}<li>{{template "spans" spans .}}</li>{{end}}</ol>{{end}}
