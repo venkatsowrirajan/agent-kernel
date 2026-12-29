@@ -355,7 +355,7 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 		return 0, errors.New("you are judging, and a judge saves no notes")
 	}
 	note := memory.Note{Scope: memory.Repo, Text: text, Until: n.Until, Source: memory.FromWorker, LaneID: l.ID,
-		Corrects: n.Corrects}
+		Corrects: n.Corrects, RunID: r.ID}
 	budgets := memory.EnvBudgets()
 	var keyErr error
 	if n.Scope == memory.Workspace {
@@ -381,7 +381,17 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 	}
 	if keyErr == nil {
 		if err := memory.Dropped(s.DB, note); err != nil {
+			// Still refused, but logged: the digest shows a dropped note found again.
+			if lerr := memory.LogRefused(s.DB, now, note, err); lerr != nil {
+				return 0, lerr
+			}
 			return 0, err
+		}
+	}
+	if note.Scope == memory.Repo {
+		if doc := memory.InDocs(l.Repo, text); doc != "" {
+			return 0, fmt.Errorf("%s on the repo's default branch already says this, and every worker reads it. "+
+				"Leave it out of memory", doc)
 		}
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s", memory.Normalize(text), n.Corrects, n.Until, n.Scope))

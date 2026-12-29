@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -548,6 +549,11 @@ func TestPropose(t *testing.T) {
 	if _, err := Propose(s, 3, or.Token, Learning{Note: "Tests need Docker"}); err == nil ||
 		!strings.Contains(err.Error(), "the user dropped this note") {
 		t.Fatalf("dropped note: %v", err)
+	}
+	// The refusal is logged, so the digest can show the note was found again.
+	if ms, err := store.MemoryMatches(s.DB, gone.ID); err != nil || len(ms) != 1 || ms[0].Kind != memory.RecallMiss ||
+		ms[0].Outcome != memory.OutcomeRefused || ms[0].LaneID != "l2" || ms[0].RunID != or.ID {
+		t.Fatalf("logged %+v, %v", ms, err)
 	}
 	newRun(t, s, l, 2)
 	if _, err := Propose(s, 4, r.Token, Learning{Note: "late"}); !errors.Is(err, ErrStale) {
