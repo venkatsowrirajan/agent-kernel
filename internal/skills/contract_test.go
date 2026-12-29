@@ -1,8 +1,10 @@
 package skills
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -71,5 +73,28 @@ func TestContractStartTriggers(t *testing.T) {
 		if _, ok := StartTriggers[ctx]; !ok {
 			t.Errorf("context %s has no triggers entry", ctx)
 		}
+	}
+}
+
+// The schema's on_limit values are the kernel's own list, plus the empty
+// and null values that mean none.
+func TestContractOnLimitValues(t *testing.T) {
+	var s struct {
+		Defs struct {
+			OnLimit struct {
+				Enum []any `json:"enum"`
+			} `json:"onLimit"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(GraphSchema, &s); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{""}
+	for _, v := range OnLimitValues {
+		want = append(want, v)
+	}
+	want = append(want, nil)
+	if !reflect.DeepEqual(s.Defs.OnLimit.Enum, want) {
+		t.Fatalf("schema on_limit enum = %q, want %q", s.Defs.OnLimit.Enum, want)
 	}
 }

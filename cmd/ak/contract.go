@@ -130,7 +130,7 @@ func buildContract() (packContract, error) {
 				{worker.VerdictApprove, "a review lane approves the change (the approve tool)"},
 				{worker.VerdictChanges, "a review lane asks for changes (the request_changes tool)"},
 			},
-			OnLimit:    []string{skills.OnLimitAskUser},
+			OnLimit:    skills.OnLimitValues,
 			LaneStates: []string{string(skills.Delivered), string(skills.Undelivered)},
 			Guards:     []string{skills.GuardUser},
 			Terminals:  []string{"end", "user"},
