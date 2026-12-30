@@ -18,6 +18,7 @@ internal/dash TestMemoryScriptConfirmKeepsDraft
 internal/dash TestMemoryScriptConfirmShowsUntilSwap
 internal/dash TestMemoryScriptOfflineFreesConfirmed
 internal/dash TestMemoryScriptRestoreFreesUnmovedCard
+internal/dash TestMemoryScriptSecondActionStaysBusy
 internal/dash TestMemoryScriptRescuesEveryDraft
 internal/dash TestMemoryScriptFolds
 internal/dash TestMemoryScriptRepoPicker

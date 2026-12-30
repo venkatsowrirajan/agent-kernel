@@ -247,6 +247,52 @@ done({ replied: replied, after: card() });
 	}
 }
 
+// A card freed at once can be pressed again before a refetch comes. A
+// refetch that lands while that second action is out leaves it busy.
+func TestMemoryScriptSecondActionStaysBusy(t *testing.T) {
+	m := newMemRig(t)
+	n := m.add(memory.Note{Scope: memory.User, Text: "a fact"})
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{n.ID}, "", memory.ByUser); err != nil {
+		t.Fatal(err)
+	}
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(n.ID)+`, holdPage = true, holdAct = false, pages = [], acts = [], real = window.fetch;
+window.fetch = function (url, opts) {
+  var q = holdPage && url === location.pathname + location.search ? pages : holdAct && url === "/memory/act" ? acts : null;
+  if (q) return new Promise(function (r) { q.push(r); }).then(function () { return real(url, opts); });
+  return real(url, opts);
+};
+function card() {
+  var r = row(id);
+  return { msg: r.querySelector(".msg").textContent,
+    off: Array.from(r.querySelectorAll("button[data-verb]")).some(function (b) { return b.disabled; }) };
+}
+unfold();
+row(id).querySelector('button[data-verb="restore"]').click();
+await until(function () { return card().msg === "Restored." && !card().off; }, 10000);
+await until(function () { return pages.length > 0; }, 10000);
+holdAct = true;
+row(id).querySelector('button[data-verb="restore"]').click();
+await until(function () { return acts.length > 0; }, 10000);
+holdPage = false;
+var sw = swapped(); pages.forEach(function (r) { r(); }); await sw; await wait(100);
+var out = card();
+holdAct = false;
+acts.forEach(function (r) { r(); });
+await until(function () { return card().msg !== "Sending."; }, 10000);
+done({ out: out, after: card() });
+`, nil)
+	if o := v["out"].(map[string]any); o["msg"] != "Sending." || o["off"] != true {
+		t.Errorf("the card while its second action is out, after a refetch: %v", o)
+	}
+	// The second restore is refused, since the first one already made the
+	// note. The card says so and frees its buttons.
+	if a := v["after"].(map[string]any); a["msg"] == "" || a["off"] != false {
+		t.Errorf("the card once its second action replied: %v", a)
+	}
+}
+
 // A page that goes offline gets no refetch, so it frees a confirmed card
 // rather than leave its buttons off for good.
 func TestMemoryScriptOfflineFreesConfirmed(t *testing.T) {

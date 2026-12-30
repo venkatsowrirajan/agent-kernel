@@ -202,6 +202,7 @@
     body.set("note", id);
     body.set("hash", hash);
     if (d) body.set("text", d.text);
+    delete done[id]; // a refetch mid-action mustn't free the card a past action freed
     busy[id] = true;
     say(r, "Sending.");
     apply();
