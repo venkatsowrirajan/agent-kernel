@@ -83,8 +83,12 @@ type Config struct {
 	// DeliverTimeout bounds one delivery's git and gh calls, and a cleanup's
 	// landed check. Open refuses one at or above Visibility, so a claim outlives
 	// its handler.
-	DeliverTimeout  time.Duration
-	AllowUnverified bool // launch harness versions outside the verified range
+	DeliverTimeout time.Duration
+	// BaseRerunTimeout caps a rerun, on a lane's base, of the Go tests its
+	// checks failed (see rerunOnBase), and the lane's checks' own limit caps
+	// it too.
+	BaseRerunTimeout time.Duration
+	AllowUnverified  bool // launch harness versions outside the verified range
 	// Fingerprint is what this supervisor was started with, recorded in
 	// AK_HOME so check_setup can tell when it is out of date. nil records none.
 	Fingerprint *Fingerprint
@@ -173,6 +177,9 @@ func (c *Config) defaults() {
 	}
 	if c.DeliverTimeout == 0 {
 		c.DeliverTimeout = 5 * time.Minute
+	}
+	if c.BaseRerunTimeout == 0 {
+		c.BaseRerunTimeout = devlane.DefaultBaseRerunTimeout
 	}
 	c.Keep = c.Keep.WithDefaults()
 	if c.CheckAccount == nil {

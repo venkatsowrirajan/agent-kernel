@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
@@ -670,6 +671,9 @@ func (sv *Supervisor) checked(ev *store.Event, l *store.Lane) (app.Step, app.Cha
 			return nil
 		}, nil
 	}
+	if p.Result.Base.PreExisting() {
+		return sv.baseRedPark(ev, l, p)
+	}
 	if !p.Result.Passed {
 		st, _, err := sv.verifyReject(l, p.Result.Feedback(), p.Result.Summary())
 		return st, func(*sql.Tx) error { first(); return nil }, err
@@ -843,6 +847,9 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 			cmds, skipped, note := laneCmds(ctx, l, head, p)
 			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, cmds, note, logPath, p.Timeout, sv.cfg.Go)
 			out.Result.Skipped = skipped
+			if err == nil && !out.Result.Passed {
+				out.Result.Base = sv.rerunOnBase(ctx, l, head, out.Result, p.Timeout)
+			}
 		}
 		if ctx.Err() != nil {
 			return // stopped: the lane moved on, or the supervisor is closing
@@ -861,6 +868,34 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 			sv.checksMu.Unlock()
 		}
 	}()
+}
+
+// rerunOnBase runs the Go tests that failed in res, l's checks on head,
+// again on l's base, as devlane.BaseRerun says when, and notes at the end of
+// the checks' log how that went. It holds the checks' slot meanwhile.
+func (sv *Supervisor) rerunOnBase(ctx context.Context, l *store.Lane, head string, res devlane.CheckResult,
+	limit time.Duration) *devlane.BaseTests {
+	b, why := devlane.BaseRerun{Lane: l, Head: head, Result: res, Tree: filepath.Join(sv.cfg.Home, "runs", l.ID, "base"),
+		Log: filepath.Join(filepath.Dir(res.Log), devlane.BaseCheckLog), Timeout: min(sv.cfg.BaseRerunTimeout, limit),
+		Go: sv.cfg.Go}.Run(ctx)
+	var note string
+	switch {
+	case ctx.Err() != nil:
+		return nil
+	case b != nil:
+		note = fmt.Sprintf("[the failed tests, run again on %s at %s: %s; log %s]\n", l.BaseBranch, b.SHA,
+			b.Text(), b.Log)
+	case why != "":
+		note = "[the failed tests were not run again on the lane's base: " + why + "]\n"
+	default:
+		return nil
+	}
+	sv.logf("lane %s: %s", l.ID, strings.TrimSpace(note))
+	if f, err := os.OpenFile(res.Log, os.O_APPEND|os.O_WRONLY, 0); err == nil {
+		f.WriteString("\n" + note)
+		f.Close()
+	}
+	return b
 }
 
 // awaitCheckSlot waits until slot holds a check slot, and reports false if

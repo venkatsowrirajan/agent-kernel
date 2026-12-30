@@ -69,7 +69,7 @@ var riskTable = []struct {
 }{
 	{High, "irreversible, deletes your data, outward-facing, or loosens a gate", map[string]string{
 		ActDiscard:        "deletes the lane's branch and its worktree",
-		ActDeliverAnyway:  "delivers a change over the repo's diff limit",
+		ActDeliverAnyway:  "delivers a change over the repo's diff limit, or with checks that fail on its base too",
 		ActDeliverNoCheck: "delivers this head unchecked and turns checks off for the lane",
 		ActShipAnyway:     "delivers past open blocking review findings",
 		ActMergeLink:      "merging on GitHub lands the change",
@@ -135,10 +135,10 @@ func delivers(kind string) bool {
 // evidence is what the kernel has stored about a lane's current head.
 type evidence struct {
 	head         string
-	checked      bool // local checks passed on head, with the commands the lane runs now
-	checksFailed bool // the lane's last checks failed on head
-	approved     bool // the kernel's reviewer approved head and no blocking finding is open
-	blocking     bool // an open blocking finding on head
+	checked      bool   // local checks passed on head, with the commands the lane runs now
+	checksFailed string // why the lane's last checks failed on head, "" if they didn't
+	approved     bool   // the kernel's reviewer approved head and no blocking finding is open
+	blocking     bool   // an open blocking finding on head
 	// prReviewClean is the stored factory-reviewer verdict on head coming
 	// back clean (store.PRVerdict.Clean). A verdict on an older head doesn't
 	// count.
@@ -187,8 +187,8 @@ func (e evidence) bar() Bar {
 		return Bar{Unknown, "no head to judge yet"}
 	case e.blocking:
 		return Bar{Low, "a blocking review finding is open on " + h}
-	case e.checksFailed:
-		return Bar{Low, "checks failed on " + h}
+	case e.checksFailed != "":
+		return Bar{Low, e.checksFailed}
 	case e.forge.Failing:
 		return Bar{Low, "checks fail on the PR"}
 	case e.forge.ChangesAsked:

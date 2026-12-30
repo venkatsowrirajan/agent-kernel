@@ -18,6 +18,14 @@ At most 3 lanes' checks run at once (`AK_MAX_CHECKS`), since checks side by side
 
 A repo can skip its test checks for a change that only touches docs. Set `docs_paths` (globs, matched like [`diff_exclude`](#diff-size-limit)) and `test_checks` (the saved commands to skip) with `ak checks -docs-path GLOB -test-check CMD`. When every path a lane changes is a docs path, the kernel skips those commands and still runs the rest, and `checks.log` says what it skipped. A rename counts both paths, so code moved into `docs/` still runs the tests. For agent-kernel itself the docs paths are `docs/**/*.md` and `/*.md`.
 
+### Tests that fail on the base too
+
+When a `go test` check fails, the kernel names the failed tests from its output, either `go test -json` events or the `--- FAIL` and `FAIL` lines go test prints. If every one is in a package the lane's change doesn't touch, it runs just those tests again, as `go test -count=1 -json -run '^(TestA|TestB)$'` on their packages, in a clean checkout of the commit the lane's branch starts from on its base. The rerun gets at most 10 minutes, and never more than the checks' own limit. Its output goes to `checks-base.log` next to `checks.log`, and a line at the end of `checks.log` says how it went.
+
+If every failed test fails on the base too, the worker isn't sent back, so no fix round is spent. The checks result reads as failed-pre-existing, naming the tests and the base commit, and the lane parks with one question: `checks fail on base too: <tests>`. Answer `deliver anyway` to deliver that head as it is, or `retry checks` to run its checks again. If some failed tests pass on the base, the worker gets the failure as usual, and its feedback names those tests as passing on the base.
+
+Everything else goes to the worker as before: a failed test in a touched package, output the kernel can't name tests from (a package that doesn't build, say), a change to `go.mod`, `go.sum` or `go.work`, a rerun that hits its time limit, and any check that isn't `go test`. The rerun runs with the plain `go` command, so it doesn't carry over flags or variables the check sets, such as `CGO_ENABLED=0`.
+
 A dev worker's brief lists the commands the kernel will run after `complete`, so the worker can skip what they cover. The checks run the worker's own tree, so a worker could weaken the check it's meant to pass. A review is more likely to catch that.
 
 ## The quality floor

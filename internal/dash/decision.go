@@ -484,7 +484,7 @@ func answerKind(answer string) string {
 		return ActSplit
 	case answer == supervisor.ChecksWithout:
 		return ActDeliverNoCheck
-	case answer == supervisor.ChecksAgain:
+	case answer == supervisor.ChecksAgain || answer == supervisor.BaseRedRetry:
 		return ActVerifyAgain
 	case answer == "ship anyway":
 		return ActShipAnyway
@@ -736,12 +736,12 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 	// checks off does. Events and effects share no sequence, so this orders
 	// by their times in seconds, and a delivery in the same second as the
 	// failure supersedes it.
-	failedOn, failedAt, err := failedCheck(b.q, l.ID)
+	failedOn, failedAt, failedWhy, err := failedCheck(b.q, l.ID)
 	if err != nil {
 		return Bar{}, pr, err
 	}
 	if l.PRURL == "" && failedOn != "" && head == delivered && failedAt > deliveredAt {
-		return Bar{Low, "checks failed on " + short(failedOn)}, pr, nil
+		return Bar{Low, failedWhy}, pr, nil
 	}
 	if head == "" {
 		return evidence{}.bar(), pr, nil
@@ -762,7 +762,9 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		}
 	}
 	e.prReviewClean = pr.review != nil && pr.review.Clean()
-	e.checksFailed = !e.checked && !e.pr && failedOn == head
+	if !e.checked && !e.pr && failedOn == head {
+		e.checksFailed = failedWhy
+	}
 	e.unread = e.pr && (pr.read == nil || pr.read.At == 0)
 	bar := e.bar()
 	if e.pr && pr.read != nil && pr.read.Stale && !e.blocking {
@@ -810,32 +812,37 @@ func delivery(q store.Q, laneID string) (string, int64, error) {
 	return head, at, nil
 }
 
-// failedCheck is the head the lane's last checks result failed on and
-// when, or "" when it passed, ran no command or missed its tool.
-func failedCheck(q store.Q, laneID string) (string, int64, error) {
+// failedCheck is the head the lane's last checks result failed on, when,
+// and the bar's reason for it, or "" when it passed, ran no command or
+// missed its tool.
+func failedCheck(q store.Q, laneID string) (head string, at int64, why string, err error) {
 	var payload string
-	var at int64
-	err := q.QueryRow(`SELECT payload, created_at FROM events WHERE lane_id = ? AND type = 'kernel.checked'
+	err = q.QueryRow(`SELECT payload, created_at FROM events WHERE lane_id = ? AND type = 'kernel.checked'
 		AND status = 'done' ORDER BY id DESC LIMIT 1`, laneID).Scan(&payload, &at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, nil
+		return "", 0, "", nil
 	}
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", err
 	}
 	var p struct {
 		Head   string `json:"head"`
 		Result struct {
-			Command string `json:"command"`
-			Passed  bool   `json:"passed"`
-			Missing string `json:"missing"`
+			Command string             `json:"command"`
+			Passed  bool               `json:"passed"`
+			Missing string             `json:"missing"`
+			Base    *devlane.BaseTests `json:"base"`
 		} `json:"result"`
 	}
 	if json.Unmarshal([]byte(payload), &p) != nil || p.Result.Command == "" || p.Result.Missing != "" ||
 		p.Result.Passed {
-		return "", 0, nil
+		return "", 0, "", nil
 	}
-	return p.Head, at, nil
+	why = "checks failed on " + short(p.Head)
+	if b := p.Result.Base; b.PreExisting() {
+		why += ", and on base " + short(b.SHA) + " too"
+	}
+	return p.Head, at, why, nil
 }
 
 func (b *builder) judged(laneID, class, occurrence string) (judged, error) {

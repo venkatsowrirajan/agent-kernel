@@ -457,6 +457,9 @@ type CheckResult struct {
 	Seconds int    `json:"seconds,omitempty"`
 	// Skipped are the test checks a docs-only change didn't run.
 	Skipped []string `json:"skipped,omitempty"`
+	// Base is how the failed Go tests went when run again on the lane's
+	// base, nil when they weren't (see BaseRerun).
+	Base *BaseTests `json:"base,omitempty"`
 }
 
 // Summary says in one line how the checks went and where the log is.
@@ -473,6 +476,9 @@ func (r CheckResult) Summary() string {
 		return fmt.Sprintf("checks timed out after %ds in `%s`; log %s", r.Seconds, r.Command, r.Log)
 	case r.Missing != "":
 		return fmt.Sprintf("check `%s` could not run: %s is not on the supervisor's PATH; log %s", r.Command, r.Missing, r.Log)
+	case r.Base.PreExisting():
+		return fmt.Sprintf("check `%s` failed-pre-existing: %s fail on base %s too; log %s", r.Command,
+			strings.Join(r.Base.Failed, ", "), short7(r.Base.SHA), r.Log)
 	}
 	return fmt.Sprintf("check `%s` failed with exit %d; log %s", r.Command, r.Exit, r.Log)
 }
@@ -488,6 +494,10 @@ func (r CheckResult) Feedback() string {
 		what = fmt.Sprintf("`%s` was still running when the checks' time limit ran out", r.Command)
 	case r.Missing != "":
 		what = fmt.Sprintf("`%s` could not run, since %s is not on the supervisor's PATH", r.Command, r.Missing)
+	}
+	if b := r.Base; b != nil && len(b.Passed) > 0 {
+		what += fmt.Sprintf(". These failed tests pass on the lane's base at %s, so look in your change first: %s",
+			short7(b.SHA), strings.Join(b.Passed, ", "))
 	}
 	return fmt.Sprintf("The kernel ran the repo's checks on your commits, and %s. The end of its output:\n\n%s\n\n"+
 		"The full log is %s. Fix the cause, commit, and make sure the check passes before you report complete.",

@@ -873,7 +873,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("answer the diff size question: %s", strings.Join(sizeOptions(l), " or "))
 	}
 	if l.State == string(lane.Parked) && l.ChecksGate.Pending && (kind == CmdResume || kind == CmdSteer) {
-		return outcome{}, reject("answer the no-checks question: %s or %s", ChecksAgain, ChecksWithout)
+		return outcome{}, reject("%s", checksQuestion(l))
 	}
 	if l.State == string(lane.Parked) && l.ReviewCycle.RefusedHead != "" && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the reviewer question: %s or fail", ReviewerAgain)
@@ -903,6 +903,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		}
 		if l.State == string(lane.Parked) && l.SizeGate.Pending {
 			return sv.answerSizeGate(ev, l, c.Answer)
+		}
+		if l.State == string(lane.Parked) && l.ChecksGate.Pending && l.ChecksGate.Base != "" {
+			return sv.answerBaseRed(ev, l, c.Answer)
 		}
 		if l.State == string(lane.Parked) && l.ChecksGate.Pending {
 			return sv.answerChecksGate(ev, l, c.Answer)
