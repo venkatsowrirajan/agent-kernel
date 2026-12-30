@@ -1,7 +1,6 @@
 package devlane
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -84,7 +83,6 @@ var (
 func parseGoTests(out string) goTestOut {
 	var o goTestOut
 	pkgFailed := map[string]bool{}
-	named := map[string]bool{}
 	add := func(list *[]goTest, pkg, test string) {
 		test, _, _ = strings.Cut(test, "/")
 		t := goTest{pkg, test}
@@ -93,12 +91,8 @@ func parseGoTests(out string) goTestOut {
 		}
 	}
 	var events bool
-	sc := bufio.NewScanner(strings.NewReader(out))
-	sc.Buffer(make([]byte, 1<<20), 64<<20)
-	var pending []string
-	var texts []string
-	for sc.Scan() {
-		line := sc.Text()
+	var pending, texts []string
+	for _, line := range strings.Split(out, "\n") {
 		var e testEvent
 		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &e) == nil && e.Action != "" {
 			events = true
@@ -107,7 +101,6 @@ func parseGoTests(out string) goTestOut {
 				pkgFailed[e.Package] = true
 			case e.Action == "fail":
 				add(&o.failed, e.Package, e.Test)
-				named[e.Package] = true
 			case e.Action == "pass" && e.Test != "" && !strings.Contains(e.Test, "/"):
 				add(&o.passed, e.Package, e.Test)
 			}
@@ -123,7 +116,6 @@ func parseGoTests(out string) goTestOut {
 				pkgFailed[m[1]] = true
 				for _, t := range pending {
 					add(&o.failed, m[1], t)
-					named[m[1]] = true
 				}
 				pending = nil
 			}
@@ -131,7 +123,7 @@ func parseGoTests(out string) goTestOut {
 	}
 	o.named = len(o.failed) > 0 && len(pending) == 0
 	for p := range pkgFailed {
-		o.named = o.named && named[p]
+		o.named = o.named && slices.ContainsFunc(o.failed, func(t goTest) bool { return t.pkg == p })
 	}
 	for _, t := range o.failed {
 		o.named = o.named && testName.MatchString(t.name) && importPath.MatchString(t.pkg) &&
