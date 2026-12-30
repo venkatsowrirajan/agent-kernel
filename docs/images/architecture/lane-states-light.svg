@@ -59,7 +59,7 @@
 <text class="l m" x="445" y="91" text-anchor="middle">answer_question, resume</text>
 <text class="l" x="445" y="119" text-anchor="middle">or the judge answers</text>
 <path class="ar" d="M160 318 L160 408" marker-end="url(#h)"/>
-<text class="l" x="170" y="367.0" text-anchor="start">lost a third time</text>
+<text class="l" x="150" y="367.0" text-anchor="end">lost a third time</text>
 <path class="ar" d="M60 451 L30 451 L30 99 L60 99" marker-end="url(#h)"/>
 <rect class="bgf" x="-9.5" y="263.0" width="87.0" height="16" transform="rotate(-90 34 275.0)"/>
 <text class="l m" x="34" y="275.0" text-anchor="middle" transform="rotate(-90 34 275.0)">retry_lane</text>
