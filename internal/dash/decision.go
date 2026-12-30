@@ -554,8 +554,8 @@ var redriveKinds = map[string]string{
 	"captain." + supervisor.CmdResume: ActResume, "captain." + supervisor.CmdCancel: ActCancel,
 	"captain." + supervisor.CmdRetry: ActRetry, "captain." + supervisor.CmdCleanup: ActCleanup,
 	"captain." + supervisor.CmdDiscard: ActDiscard, "captain." + supervisor.CmdRedrive: ActRedrivePush,
-	"captain." + supervisor.CmdMarkSent: ActMarkSent,
-	"captain." + supervisor.CmdSteer:    ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
+	"captain." + supervisor.CmdMarkSent: ActMarkSent, "captain." + supervisor.CmdResendNote: ActRedrivePush,
+	"captain." + supervisor.CmdSteer: ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
 	"captain." + supervisor.CmdFollow: ActFollow, "captain." + supervisor.CmdApproveReplies: ActApproveReplies,
 	"captain." + supervisor.CmdPostReview: ActRedrivePush, // it posts a review on the PR
 }
