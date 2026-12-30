@@ -858,6 +858,11 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("lane %s is the kernel's judge for lane %s and closes when it is over, "+
 			"at its deadline at the latest", l.ID, l.JudgeOf)
 	}
+	// A post_review whose post has started passed guard then, and the review
+	// may be on the PR now, so its result is recorded however the lane moved.
+	if kind == CmdPostReview && sv.deliveries[ev.ID] != nil {
+		return sv.postReview(ev, l)
+	}
 	if err := sv.guard(l, kind, c); err != nil {
 		return outcome{}, err
 	}
