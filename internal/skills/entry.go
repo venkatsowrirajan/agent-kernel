@@ -97,8 +97,9 @@ func StartContext(l *store.Lane) string {
 // cloned at dir. A pack whose registry has a skill graph the kernel reads
 // names each skill by its entry trigger: each trigger in the contract's
 // table must start exactly one skill, or it's an error. A review starts
-// with the default done move of the dev start skill, and a dev run after a
-// review asked for changes with that review skill's default changes move.
+// with the default done move of the dev start skill, which must go to a
+// skill, and a dev run after a review asked for changes with that review
+// skill's default changes move.
 // graph is false for a pack with no graph, or a graph version the kernel
 // doesn't read, which takes the built-in Starts.
 func PackStarts(dir string) (starts map[string]string, graph bool, err error) {
@@ -118,11 +119,14 @@ func PackStarts(dir string) (starts map[string]string, graph bool, err error) {
 				t.trigger, t.key, len(skills), strings.Join(skills, ", "))
 		}
 	}
-	if s := defaultMove(g, starts[StartDev], OutcomeDone); s != "" {
-		starts[StartReview] = s
-		if s := defaultMove(g, s, OutcomeChanges); s != "" {
-			starts[startChanges] = s
-		}
+	review := defaultMove(g, starts[StartDev], OutcomeDone)
+	if review == "" {
+		return nil, true, fmt.Errorf("registry.json graph: the dev start skill %s has no default %s move to a skill, "+
+			"which names the skill review runs start with", starts[StartDev], OutcomeDone)
+	}
+	starts[StartReview] = review
+	if s := defaultMove(g, review, OutcomeChanges); s != "" {
+		starts[startChanges] = s
 	}
 	return starts, true, nil
 }

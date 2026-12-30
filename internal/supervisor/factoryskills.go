@@ -120,7 +120,15 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 	if l.Pack == lane.KindReview {
 		// Every review runs factory-reviewer's review skill, never a review
 		// without it.
-		if why := reviewPackMissing(a, pack, dir, start.Name, starts == "", l.Skills == "" && r.Incarnation > 1); why != "" {
+		var graphWhy string
+		if dir != "" && start.Name == "" {
+			// A pin from before pinning checked the graph can name no
+			// review skill: say which move is missing.
+			if _, graph, err := skills.PackStarts(skills.Dir(sv.cfg.Home, pack.pin)); graph && err != nil {
+				graphWhy = err.Error()
+			}
+		}
+		if why := reviewPackMissing(a, pack, dir, start.Name, graphWhy, starts == "", l.Skills == "" && r.Incarnation > 1); why != "" {
 			return "", start, nil, app.Refuse("%s", why)
 		}
 	}
@@ -239,11 +247,12 @@ const reviewPackLead = "review lanes run the factory-reviewer skills, but "
 
 // reviewPackMissing says why a review lane launching with plugin dir (""
 // for none) and start skill start has no factory-reviewer review skill to
-// run, and how to give it one, or "" when it has one. unrecorded is a lane
+// run, and how to give it one, or "" when it has one. graphWhy is why the
+// pack's skill graph names no review skill, when it says. unrecorded is a lane
 // that loaded its pack before lanes recorded start skills, which needs the
 // plugin's review skill. packless is a relaunch of a lane whose first run
 // loaded no pack, which keeps none.
-func reviewPackMissing(a adapter.Adapter, pack lanePack, dir, start string, unrecorded, packless bool) string {
+func reviewPackMissing(a adapter.Adapter, pack lanePack, dir, start, graphWhy string, unrecorded, packless bool) string {
 	switch {
 	case dir != "":
 		if start != "" {
@@ -251,6 +260,10 @@ func reviewPackMissing(a adapter.Adapter, pack lanePack, dir, start string, unre
 		}
 		if _, err := os.Stat(filepath.Join(dir, "skills", "review", "SKILL.md")); err == nil && unrecorded {
 			return ""
+		}
+		if graphWhy != "" {
+			return reviewPackLead + "the skill graph of the skills pack " + skills.Short(pack.version) + " names no review skill (" +
+				graphWhy + "); pin a version whose graph does with ak skills pin TAG, then retry the review"
 		}
 		return reviewPackLead + "the skills pack " + skills.Short(pack.version) + " has no review skill in its " +
 			"review role; pin a version that has one with ak skills pin TAG, then retry the review"

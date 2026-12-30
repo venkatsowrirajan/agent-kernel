@@ -39,14 +39,11 @@ func TestPackStarts(t *testing.T) {
 			t.Errorf("%s: PackStarts = %v, %v, %v, want %v, %v", name, got, graph, err, c.want, c.graph)
 		}
 	}
-	// A dev skill whose default done move ends names no review skill, and
-	// so no changes skill either.
+	// A review skill whose changes move ends names no changes skill.
 	got, _, err := PackStarts(graphPack(t, strings.Replace(skillstest.Renamed,
-		`"next": [{"to": "check", "default": true}, {"to": "end"}]},
-    {"name": "fix-pr"`, `"next": [{"to": "end", "default": true}]},
-    {"name": "fix-pr"`, 1)))
-	if err != nil || got[StartReview] != "" || got[startChanges] != "" || got[StartDev] != "build" {
-		t.Fatalf("a dev skill that ends: %v, %v", got, err)
+		`{"to": "build", "on": "changes", "when": "undelivered", "default": true, "loop": true},`, ``, 1)))
+	if err != nil || got[StartReview] != "check" || got[startChanges] != "" {
+		t.Fatalf("a review with no changes move: %v, %v", got, err)
 	}
 	// A legacy pack with no registry takes the built-in map.
 	home, p := legacyPack(t, Plugin)
@@ -68,6 +65,12 @@ func TestPinRefusesStartsAndContract(t *testing.T) {
 		"no clear_change": {`"entry": {"on": ["clear_change"]}, `, ``, "the trigger clear_change"},
 		"two skills on pr_ci_failure": {`"entry": {"on": ["pr_review"]}`, `"entry": {"on": ["pr_review", "pr_ci_failure"]}`,
 			"the trigger pr_ci_failure starts dev.follow.ci runs, but 2 skills name it in their entry: fix-pr, pr-review"},
+		"dev skill done move ends": {`"next": [{"to": "check", "default": true}, {"to": "end"}]},
+    {"name": "fix-pr"`, `"next": [{"to": "end", "default": true}, {"to": "check"}]},
+    {"name": "fix-pr"`, "the dev start skill build has no default done move to a skill"},
+		"dev skill has no done move": {`"next": [{"to": "check", "default": true}, {"to": "end"}]},
+    {"name": "fix-pr"`, `"next": [{"to": "check", "on": "split", "default": true}]},
+    {"name": "fix-pr"`, "the dev start skill build has no default done move to a skill"},
 		"entry not an object": {`"entry": {"on": ["pr_review"]}`, `"entry": ["pr_review"]`, "skill pr-review entry"},
 		"Entry":               {`"entry": {"on": ["pr_review"]}`, `"Entry": {"on": ["pr_review"]}`, `key "Entry" must be spelled "entry"`},
 		"entry On":            {`"entry": {"on": ["pr_review"]}`, `"entry": {"On": ["pr_review"]}`, `key "On" must be spelled "on"`},

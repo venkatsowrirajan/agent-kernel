@@ -109,26 +109,35 @@ func TestGraphStartUnknownVersion(t *testing.T) {
 // else graph.limit: the undelivered move caps rounds before the PR, and the
 // delivered one caps findings rounds on it.
 func TestReviewLoopCap(t *testing.T) {
-	registry := strings.NewReplacer(
+	limits := strings.NewReplacer(
 		`"when": "undelivered", "default": true, "loop": true}`, `"when": "undelivered", "default": true, "loop": true, "limit": 2}`,
 		`"when": "delivered", "default": true, "loop": true}`, `"when": "delivered", "default": true, "loop": true, "limit": 7}`,
-	).Replace(skillstest.Registry)
+	)
+	// Renamed's review skill is check, so its caps come from check's moves,
+	// not from a skill named review.
+	for name, base := range map[string]string{"fixture": skillstest.Registry, "renamed": skillstest.Renamed} {
+		registry := limits.Replace(base)
+		if registry == base {
+			t.Fatalf("%s: no move limits set", name)
+		}
+		dir := t.TempDir()
+		skillstest.WritePack(t, dir, registry)
+		g, ok, err := skills.ReadGraph(dir)
+		if err != nil || !ok {
+			t.Fatalf("%s: ReadGraph = %v, %v", name, ok, err)
+		}
+		if n := ReviewLoopCap(g, skills.Undelivered); n != 2 {
+			t.Errorf("%s: undelivered cap %d, want 2", name, n)
+		}
+		if n := ReviewLoopCap(g, skills.Delivered); n != 7 {
+			t.Errorf("%s: delivered cap %d, want 7", name, n)
+		}
+		if n := ReviewLoopCap(g, ReviewState(&store.Lane{PRURL: "https://example.invalid/pull/1"})); n != 7 {
+			t.Errorf("%s: a lane with a PR has cap %d, want 7", name, n)
+		}
+	}
+	var g skills.Graph
 	dir := t.TempDir()
-	skillstest.WritePack(t, dir, registry)
-	g, ok, err := skills.ReadGraph(dir)
-	if err != nil || !ok {
-		t.Fatalf("ReadGraph = %v, %v", ok, err)
-	}
-	if n := ReviewLoopCap(g, skills.Undelivered); n != 2 {
-		t.Errorf("undelivered cap %d, want 2", n)
-	}
-	if n := ReviewLoopCap(g, skills.Delivered); n != 7 {
-		t.Errorf("delivered cap %d, want 7", n)
-	}
-	if n := ReviewLoopCap(g, ReviewState(&store.Lane{PRURL: "https://example.invalid/pull/1"})); n != 7 {
-		t.Errorf("a lane with a PR has cap %d, want 7", n)
-	}
-	dir = t.TempDir()
 	skillstest.WritePack(t, dir, skillstest.Registry)
 	if g, _, _ = skills.ReadGraph(dir); ReviewLoopCap(g, skills.Delivered) != 4 {
 		t.Errorf("with no move limit, cap %d, want graph.limit 4", ReviewLoopCap(g, skills.Delivered))
