@@ -23,9 +23,10 @@ nothing in the kernel changes when it does.
   worker's fallback, is refused when it is submitted with review on (or
   on for its repo) and when `set_lane_checks` turns review on. If review
   starts on muse anyway, say because the repo turned review on later, the
-  lane parks with that reason: change its review with `set_lane_checks`,
-  then resume it. A muse worker lane with review on needs an explicit
-  `-review-harness copilot` or `claude-code`, or review off.
+  lane parks with a question: change its review with `set_lane_checks`
+  and answer `verify again`, or answer `fail`. A muse worker lane with
+  review on needs an explicit `-review-harness copilot` or `claude-code`,
+  or review off.
 - **Captain.** A Muse session drives the factory through the same `ak`
   CLI and MCP tools as any captain: submit, steer, approve replies, read
   bearings. `ak doctor` and captain setup probe `AK_MUSE` for version and

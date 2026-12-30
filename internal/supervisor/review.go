@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
@@ -39,11 +40,7 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 	// Review settings can change after submit, as when a muse lane's repo
 	// turns review on. No retry fixes that, so the lane parks for the captain.
 	if err := validateReviewers(models); err != nil {
-		why := fmt.Sprintf("%v; change the lane's review with set_lane_checks, then resume it", err)
-		return app.Step{Kind: app.Ask, Result: why, Detail: why}, func(*sql.Tx) error {
-			l.VerifyStep, l.OutcomeReason = "", why
-			return nil
-		}, nil
+		return sv.reviewerPark(ev, l, head, err)
 	}
 	if rotating && len(l.ReviewCycle.History)-l.ReviewCycle.Since >= limit {
 		return sv.reviewLimit(l, head, limit, nil)
@@ -318,4 +315,98 @@ func then(a, b func(tx *sql.Tx) error) func(tx *sql.Tx) error {
 		}
 		return b(tx)
 	}
+}
+
+// ReviewerAgain verifies a lane parked on a reviewer that can't review once
+// the captain has changed its review settings.
+const ReviewerAgain = "verify again"
+
+// reviewerPark parks l with the captain's question about head, whose
+// resolved reviewer can't review (why).
+func (sv *Supervisor) reviewerPark(ev *store.Event, l *store.Lane, head string, why error) (app.Step, app.Change, error) {
+	reason := fmt.Sprintf("the reviewer can't review: %v", why)
+	return app.Step{Kind: app.Ask, Result: reason + "; captain decision required", Detail: reason},
+		func(tx *sql.Tx) error {
+			l.VerifyStep = ""
+			l.ReviewCycle.RefusedHead = head
+			l.OutcomeReason = reason
+			if err := sv.audit(tx, l, ev.RunID, ev.ID, "reviewer_refused", fmt.Sprintf("head %s: %s: parked", short(head), reason)); err != nil {
+				return err
+			}
+			return store.InsertDecision(tx, &store.Decision{LaneID: l.ID, RunID: l.CurrentRunID, CreatedAt: sv.now(),
+				Asker: store.AskerKernel,
+				Question: fmt.Sprintf("Head %s is ready for review, but %v. Change the lane's review with set_lane_checks "+
+					"(a review harness of copilot or claude-code, or review off) and answer %s, or answer fail.",
+					short(head), why, ReviewerAgain),
+				Options:        []string{ReviewerAgain, "fail"},
+				Recommendation: ReviewerAgain})
+		}, nil
+}
+
+// answerReviewerGate takes the captain's answer to the reviewer question.
+// Verifying again refuses while the lane's review would still start on a
+// reviewer that can't review.
+func (sv *Supervisor) answerReviewerGate(ev *store.Event, l *store.Lane, answer string) (outcome, error) {
+	answer = strings.TrimSpace(answer)
+	action := lane.ReviewContinue
+	switch answer {
+	case ReviewerAgain:
+		p, err := sv.plan(l)
+		if err != nil {
+			return outcome{}, err
+		}
+		if p.Review {
+			if err := sv.checkReviewers(l); err != nil {
+				return outcome{}, reject("lane %s's review still can't start: %v; change it with set_lane_checks first, "+
+					"or answer fail", l.ID, err)
+			}
+		}
+	case "fail":
+		action = lane.ReviewAbort
+	default:
+		return outcome{}, reject("answer the reviewer question with %s or fail", ReviewerAgain)
+	}
+	head := l.ReviewCycle.RefusedHead
+	return outcome{"reviewer question answered: " + answer, func(tx *sql.Tx) error {
+		l.OutcomeReason = ""
+		if action == lane.ReviewAbort {
+			l.OutcomeReason = "captain failed the lane: its reviewer can't review"
+		}
+		if err := sv.closeQuestions(tx, l, answer); err != nil {
+			return err
+		}
+		if err := sv.audit(tx, l, ev.RunID, ev.ID, "reviewer_refused", fmt.Sprintf("head %s: captain answered %s",
+			short(head), answer)); err != nil {
+			return err
+		}
+		if err := sv.move(tx, l, action, lane.Captain, ev.ID, l.CurrentRunID, "reviewer: "+answer+" at "+head); err != nil {
+			return err
+		}
+		if action == lane.ReviewAbort {
+			return nil
+		}
+		l.VerifyRound++
+		if err := store.SaveLane(tx, l, sv.now()); err != nil {
+			return err
+		}
+		return sv.queueDeliver(tx, l)
+	}}, nil
+}
+
+// checkReviewers refuses l's resolved review rotation when a reviewer in it
+// can't review.
+func (sv *Supervisor) checkReviewers(l *store.Lane) error {
+	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
+	if err != nil {
+		return err
+	}
+	d, err := sv.defaults.inWorkspace(sv.S.DB, l.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	models, _, _, _, err := d.reviewSources(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+	if err != nil {
+		return err
+	}
+	return validateReviewers(models)
 }

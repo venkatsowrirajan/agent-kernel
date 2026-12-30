@@ -18,10 +18,13 @@ type ReviewCycle struct {
 	Extra        int           `json:"extra,omitempty"`
 	Pending      bool          `json:"pending,omitempty"`
 	QuestionHead string        `json:"question_head,omitempty"`
-	Retry        bool          `json:"retry,omitempty"`
-	Next         int           `json:"next,omitempty"`
-	Started      int           `json:"started,omitempty"`
-	Optional     []Finding     `json:"optional,omitempty"`
+	// RefusedHead is set while the captain's question about a reviewer that
+	// can't review Head is open.
+	RefusedHead string    `json:"refused_head,omitempty"`
+	Retry       bool      `json:"retry,omitempty"`
+	Next        int       `json:"next,omitempty"`
+	Started     int       `json:"started,omitempty"`
+	Optional    []Finding `json:"optional,omitempty"`
 }
 
 type ReviewRound struct {
