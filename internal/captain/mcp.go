@@ -184,6 +184,12 @@ type EventArg struct {
 	Mandate string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence covering this action. Refused outside away mode"`
 }
 
+type ResendArg struct {
+	Notes   []int64 `json:"notes,omitempty" jsonschema:"ids of notes the notify command failed to send, from a notify_failed item's text"`
+	All     bool    `json:"all,omitempty" jsonschema:"resend every failed or unknown note in this session's workspace instead"`
+	Mandate string  `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence covering this action. Refused outside away mode"`
+}
+
 type ReplyDashboardArg struct {
 	Message int64  `json:"message" jsonschema:"the dashboard message's id, from its dash_message attention item"`
 	Text    string `json:"text" jsonschema:"your reply, which the dashboard shows under the user's message"`
@@ -644,6 +650,11 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 		Description: "Requeue a dead event (one the supervisor gave up on after repeated errors) once its cause is fixed."},
 		func(_ context.Context, req *mcp.CallToolRequest, in EventArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdRedrive, "", supervisor.Command{Event: in.Event, Mandate: in.Mandate, Session: sessionID(req)}))
+		})
+	addTool(srv, kernelTools, &mcp.Tool{Name: "resend_notifications", Annotations: change,
+		Description: "Send again notes the notify command (AK_NOTIFY_CMD) failed to send, or whose outcome is unknown: the ids from notify_failed items, or all. The supervisor sends each on a later tick, with a fresh set of attempts. A note with an unknown outcome may have reached the user, so resend it only once the user says it didn't. Any other note is refused."},
+		func(_ context.Context, req *mcp.CallToolRequest, in ResendArg) (*mcp.CallToolResult, any, error) {
+			return text(c.ResendNotes(in.Notes, in.All, supervisor.Command{Mandate: in.Mandate, Session: sessionID(req)}))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "recent_events", Annotations: readOnly,
 		Description: "Raw kernel event log, newest first: captain commands, worker reports, hooks and timers with their results. For debugging; needs_attention and show_lane are better summaries."},

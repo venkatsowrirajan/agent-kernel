@@ -383,9 +383,58 @@ func (c *Service) EnsureSetup(noDash bool) (string, error) {
 	return FormatSteps(steps) + next, nil
 }
 
-// Command sends a captain command for a lane (or, for redrive, an event).
+// ResendNotes sends a resend_note command for each of ids, or with all for
+// each failed or unknown note in the session's workspace, and returns each
+// note's result on its own line.
+func (c *Service) ResendNotes(ids []int64, all bool, cmd supervisor.Command) (string, error) {
+	switch {
+	case all && len(ids) > 0:
+		return "", errors.New("name the notes to resend or pass all, not both")
+	case all:
+		sc, err := c.scope("")
+		if err != nil {
+			return "", err
+		}
+		rows, err := store.NotifyProblems(c.S.DB)
+		if err != nil {
+			return "", err
+		}
+		for i := range rows {
+			if supervisor.NoteIn(&rows[i], sc.id) {
+				ids = append(ids, rows[i].ID)
+			}
+		}
+		if len(ids) == 0 {
+			return "no note is failed or unknown, so there is nothing to resend.", nil
+		}
+	case len(ids) == 0:
+		return "", errors.New("name the notes to resend (the ids in notify_failed items), or pass all")
+	}
+	var b strings.Builder
+	for _, id := range ids {
+		cmd.Note = id
+		res, err := c.Command(supervisor.CmdResendNote, "", cmd)
+		if err != nil {
+			// What stops one note, such as a missing mandate, stops the rest.
+			return "", fmt.Errorf("%snote %d: %w", b.String(), id, err)
+		}
+		fmt.Fprintf(&b, "note %d: %s\n", id, res)
+	}
+	return b.String(), nil
+}
+
+// Command sends a captain command for a lane (or, for redrive, an event, and
+// for resend_note, an outbox note).
 func (c *Service) Command(kind, laneID string, cmd supervisor.Command) (string, error) {
-	if kind != supervisor.CmdRedrive {
+	if kind == supervisor.CmdResendNote {
+		// A lane's note belongs to the lane's workspace.
+		if r, err := store.GetNote(c.S.DB, cmd.Note); err == nil && (r.LaneID != "" || r.WorkspaceID != 0) {
+			if err := c.actsIn(r.WorkspaceID, fmt.Sprintf("note %d", r.ID),
+				fmt.Sprintf("notify resend %d", r.ID)); err != nil {
+				return "", err
+			}
+		}
+	} else if kind != supervisor.CmdRedrive {
 		l, err := store.GetLane(c.S.DB, laneID)
 		if err != nil {
 			return "", fmt.Errorf("no lane %q; list_lanes shows the lane ids", laneID)
@@ -1008,7 +1057,7 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 		return supervisor.NewsNext
 	}
 	if it.Outbox != nil {
-		return supervisor.NotifyFailedNext
+		return supervisor.NotifyFailedNext(it.Outbox)
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)
@@ -1058,7 +1107,7 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup", "ak doctor", "ensure_setup", "ak ensure",
 	"adopt_pr", "ak adopt", "approve_pr_replies", "ak approve-replies", "post_review", "ak post-review",
 	"list_lanes", "ak status", "needs_attention", "ak attention", "wait_attention", "ak attention -wait",
-	"recent_events", "ak events", "redrive_event", "ak redrive", "submit_task", "ak submit",
+	"recent_events", "ak events", "redrive_event", "ak redrive", "resend_notifications", "ak notify resend", "submit_task", "ak submit",
 	"record_away_action", "ak away-action", "reply_dashboard", "ak reply-dashboard",
 	"cancel_lane", "ak cancel", "cleanup_lane", "ak cleanup", "discard_lane", "ak discard",
 	"pause_lane", "ak pause", "resume_lane", "ak resume", "retry_lane", "ak retry",
