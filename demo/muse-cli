@@ -13,7 +13,9 @@ and the CLI waits for $MUSE_BRIDGE_DIR/outbox/<lane>-<run>.json
 ({summary, pr_title, pr_body} or {no_change: true, summary}), written by a
 Muse agent that did the work in the worktree and committed it. Files are
 keyed by run, stale ones cleared at start, the outbox deleted once read,
-so a relaunch never replays an old result. The bridge dir defaults to
+so a relaunch never replays an old result; the outbox is deleted only
+after complete succeeds, and writers should rename a temp file into place.
+The bridge dir defaults to
 $AK_HOME/muse-bridge (per kernel, mode 0700). Heartbeat hooks keep the
 lane live. The shim never reads its terminal, so steering and nudges
 typed at it are lost; the lane brief is the whole input.
@@ -50,8 +52,8 @@ def main():
         os.makedirs(d, mode=0o700, exist_ok=True)
         os.chmod(d, 0o700)
     # Clear this lane's stale bridge files so no earlier run replays.
-    for stale in glob.glob(os.path.join(inbox, lane + "*.json")) + \
-            glob.glob(os.path.join(outbox, lane + "*.json")):
+    for stale in glob.glob(os.path.join(inbox, lane + "-[0-9]*.json")) + \
+            glob.glob(os.path.join(outbox, lane + "-[0-9]*.json")):
         try:
             os.unlink(stale)
         except OSError:
@@ -72,9 +74,12 @@ def main():
     else:
         print("muse-cli: timed out waiting for Muse worker", file=sys.stderr)
         hook("StopFailure"); return 1
-    with open(result_path) as f:
-        r = json.load(f)
-    os.unlink(result_path)
+    try:
+        with open(result_path) as f:
+            r = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"muse-cli: unreadable outbox {result_path}: {e}", file=sys.stderr)
+        hook("StopFailure"); return 1
     hook("PostToolUse")
     ak = os.environ["AK_BIN"]
     def complete(with_pr):
@@ -94,6 +99,10 @@ def main():
         print(res.stdout + res.stderr, file=sys.stderr, flush=True)
         print("muse-cli: worker complete failed", file=sys.stderr)
         hook("StopFailure"); return 1
+    try:
+        os.unlink(result_path)
+    except OSError:
+        pass
     hook("Stop")
     time.sleep(3600)  # kernel ends the session, same as fake-claude
     return 0

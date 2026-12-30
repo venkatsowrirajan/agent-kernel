@@ -258,6 +258,9 @@ func (d launchDefaults) reviewSources(l *store.Lane, rc devlane.RepoConfig, work
 		}
 	}
 	for _, model := range models {
+		if err := ValidateReviewHarness(model.Harness); err != nil {
+			return nil, nil, 0, false, err
+		}
 		if err := ValidateHarnessModel(model.Harness, model.Model); err != nil {
 			return nil, nil, 0, false, err
 		}
@@ -323,6 +326,9 @@ func ValidateReviewOptions(models []store.ReviewModel, rounds int) error {
 	for _, m := range models {
 		if strings.TrimSpace(m.Model) == "" {
 			return fmt.Errorf("review_models needs a nonempty model in every entry")
+		}
+		if err := ValidateReviewHarness(m.Harness); err != nil {
+			return err
 		}
 		if err := ValidateHarnessModel(m.Harness, m.Model); err != nil {
 			return err

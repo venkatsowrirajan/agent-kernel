@@ -1,7 +1,7 @@
 # Meta Muse (`muse` harness, experimental)
 
-`muse` is an experimental harness, first-class for workers and reviewers, and the captain
-can drive the factory from a Muse session. The transport is still a bridge:
+`muse` is an experimental harness, first-class for workers, and the captain
+can drive the factory from a Muse session. It cannot review yet. The transport is still a bridge:
 `demo/muse-cli` speaks the Claude Code CLI surface the kernel's claude
 adapter drives, and hands the model work to a Muse agent through files.
 A native muse-cli can replace the shim by implementing the contract below;
@@ -14,11 +14,12 @@ nothing in the kernel changes when it does.
   binary (default `muse-cli`, skipped at supervisor start if not on PATH
   unless it is the default harness). Model and effort cannot be selected:
   defaults are ignored and a lane that sets one is refused, like `agy`.
-- **Reviewer.** `-review-harness muse`, `AK_REVIEW_HARNESS=muse`, or a repo
-  `review_harness` of `muse` runs review lanes on Muse. The verdict comes
-  back through the same worker report path as every harness. Review-model
-  rotation needs named models, so a muse reviewer is a single reviewer,
-  not a rotation entry.
+- **Reviewer.** Muse cannot review yet: the harness cannot load the factory
+  skills pack, so a review lane on it would be refused at launch.
+  `review_harness: muse` (lane, repo, workspace, env, or a rotation entry)
+  is refused up front with a clear error, the way `judge.harness: muse`
+  is. A muse worker lane with review on needs an explicit
+  `-review-harness copilot` or `claude-code`, or review off.
 - **Captain.** A Muse session drives the factory through the same `ak`
   CLI and MCP tools as any captain: submit, steer, approve replies, read
   bearings. `ak doctor` and captain setup probe `AK_MUSE` for version and
@@ -41,7 +42,10 @@ heartbeats while waiting, `Stop` after reporting.
 Work crosses through `$MUSE_BRIDGE_DIR` (default `$AK_HOME/muse-bridge`,
 scoped to one kernel, directories mode 0700). Files are keyed by lane and
 run, so a relaunch never replays an earlier result: the shim clears the
-lane's stale bridge files at start and deletes the outbox once read.
+lane's stale bridge files at start and deletes the outbox only after
+`ak worker complete` succeeds. Write the outbox to a temp file in the same
+directory and rename it into place, so the shim never reads a half-written
+file; malformed JSON fails the run with `StopFailure`, no traceback.
 
 - `inbox/<lane>-<run>.json`, written by the shim:
   `{"protocol": 1, "lane", "run", "cwd", "prompt", "run_dir", "ts"}`.

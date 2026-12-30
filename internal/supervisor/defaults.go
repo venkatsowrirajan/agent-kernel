@@ -202,6 +202,11 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 		return nil, err
 	}
 	c.ReviewHarness, c.ReviewModel, _ = d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
+	if checkReview {
+		if err := ValidateReviewHarness(c.ReviewHarness); err != nil {
+			return nil, err
+		}
+	}
 	c.ReviewReasoningEffort, _ = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, c.ReviewHarness)
 	models, _, _, err := d.reviewRotation(&store.Lane{ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReviewReasoningEffort: c.ReviewReasoningEffort,
@@ -236,6 +241,15 @@ func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConf
 	model, source := pick(layer{rc.ReviewModel, store.SourceRepo}, layer{d.WS.ReviewModel, store.SourceWorkspace},
 		layer{d.Env["AK_REVIEW_MODEL"], store.SourceEnv}, layer{env, envSource})
 	return harness, model, source
+}
+
+// ValidateReviewHarness refuses a reviewer harness that cannot load the
+// factory skills pack, so review lanes are not refused later at launch.
+func ValidateReviewHarness(harness string) error {
+	if harness == "muse" {
+		return fmt.Errorf("review_harness muse can't review yet (the muse harness can't load the factory skills pack); use copilot or claude-code, or turn review off")
+	}
+	return nil
 }
 
 // ValidateHarnessModel checks public harness settings without rewriting model IDs.

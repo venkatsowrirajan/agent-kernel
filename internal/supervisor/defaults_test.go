@@ -465,6 +465,18 @@ func TestReviewDefaults(t *testing.T) {
 	check("", "", "copilot", "global-model", "env")
 	t.Setenv("AK_MODEL", "")
 	check("", "", "copilot", "", "default")
+	// Muse cannot review yet: refused up front, not at review launch.
+	if err := ValidateReviewHarness("muse"); err == nil {
+		t.Fatal("muse accepted as review harness")
+	}
+	for _, h := range []string{"", "copilot", "claude-code", "agy"} {
+		if err := ValidateReviewHarness(h); err != nil {
+			t.Fatalf("review harness %q refused: %v", h, err)
+		}
+	}
+	if err := ValidateReviewOptions([]store.ReviewModel{{Harness: "muse", Model: "m"}}, 0); err == nil {
+		t.Fatal("muse accepted in review rotation")
+	}
 	// A muse reviewer inherits no model from repo or env defaults.
 	t.Setenv("AK_MODEL", "global-model")
 	t.Setenv("AK_REVIEW_MODEL", "global-review")
