@@ -194,7 +194,7 @@ It reconciles like the tmux board, and is careful in your core the same way. It 
 
 ## Git guards in lane worktrees
 
-A worker could plant config that makes the kernel's own `git` calls run its code. So every kernel `git` call turns off fsmonitor, hooks, submodule recursion and auto maintenance, and makes filters and merge drivers pass content through, all but git-lfs's own filter (`safeFlags`, `internal/devlane/git.go`). It also drops relative and empty `PATH` entries, and a lane worktree pins `lfs.url` to a dead endpoint. Before each call it checks that the worktree's `.git` file, `gitdir` and `commondir` point where they should, and that `config.worktree` sets only sparse-checkout keys (`Worktree.check`, `internal/devlane/worktree.go`). If they don't, checks, delivery and cleanup fail with `the worktree's git pointers changed`.
+A worker could plant config that makes the kernel's own `git` calls run its code. So every kernel `git` call turns off fsmonitor, hooks, submodule recursion and auto maintenance (`safeFlags`, `internal/devlane/git.go`). It makes filters and merge drivers pass content through, all but git-lfs's own filter (`configOff`, same file). It also drops relative and empty `PATH` entries, and a lane worktree pins `lfs.url` to a dead endpoint. Before each call it checks that the worktree's `.git` file, `gitdir` and `commondir` point where they should, and that `config.worktree` sets only sparse-checkout keys (`Worktree.check`, `internal/devlane/worktree.go`). If they don't, checks, delivery and cleanup fail with `the worktree's git pointers changed`.
 
 ## The ak.sock broker
 

@@ -74,36 +74,69 @@ func TestDocsSettingsRead(t *testing.T) {
 }
 
 // TestDocsSiteLinksShipped checks that no page built for the site links a
-// page mkdocs.yml leaves out of it: the design docs, the sandbox design and
-// the known-gaps list. MkDocs logs such a link only at INFO, so a strict
-// build doesn't catch it.
+// page mkdocs.yml's exclude_docs leaves out of it, like the design docs, the
+// sandbox design and the known-gaps list. MkDocs logs such a link only at
+// INFO, so a strict build doesn't catch it.
 func TestDocsSiteLinksShipped(t *testing.T) {
+	excluded := siteExcluded(t)
 	for _, d := range userDocs(t) {
-		if d.path == "docs/known-gaps.md" {
+		if offSite(strings.TrimPrefix(d.path, "docs/"), excluded) {
 			continue
 		}
-		for _, l := range offSiteLinks(d.path, d.text) {
+		for _, l := range offSiteLinks(d.path, d.text, excluded) {
 			t.Errorf("%s links %s, which isn't built for the site", d.path, l)
 		}
 	}
 }
 
-// linkTarget matches a Markdown link's or an HTML attribute's target.
-var linkTarget = regexp.MustCompile(`\]\(([^)\s]+)|(?:href|src|srcset)="([^"]+)"`)
+// siteExcluded reads the docs/-relative paths mkdocs.yml's exclude_docs
+// lists. A path ending in / stands for everything under it.
+func siteExcluded(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repoRoot, "mkdocs.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, block, ok := strings.Cut(string(b), "\nexclude_docs: |\n")
+	if !ok {
+		t.Fatal("mkdocs.yml has no exclude_docs block")
+	}
+	var paths []string
+	for _, line := range strings.Split(block, "\n") {
+		if !strings.HasPrefix(line, "  ") {
+			break
+		}
+		paths = append(paths, strings.TrimPrefix(strings.TrimSpace(line), "/"))
+	}
+	if !slices.Contains(paths, "design/") {
+		t.Fatalf("exclude_docs read as %v, want design/ among them", paths)
+	}
+	return paths
+}
+
+// offSite says whether the docs/-relative path rel is left out of the site.
+func offSite(rel string, excluded []string) bool {
+	return slices.ContainsFunc(excluded, func(e string) bool {
+		return rel == e || strings.HasSuffix(e, "/") && strings.HasPrefix(rel, e)
+	})
+}
+
+// linkTarget matches the target of an inline Markdown link (bare or in angle
+// brackets), a reference-style link definition, or an HTML attribute.
+var linkTarget = regexp.MustCompile(`(?m)\]\(<?([^)\s>]+)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)|(?:href|src|srcset)="([^"]+)"`)
 
 // offSiteLinks lists the links in the prose of the page at path (a
 // repo-relative docs/ path) that point at a page left out of the site.
-func offSiteLinks(page, md string) []string {
+func offSiteLinks(page, md string, excluded []string) []string {
 	prose, _ := splitFences(md)
 	var off []string
 	for _, m := range linkTarget.FindAllStringSubmatch(strings.Join(prose, "\n"), -1) {
-		target := m[1] + m[2]
+		target := m[1] + m[2] + m[3]
 		if strings.Contains(target, "://") {
 			continue
 		}
 		file, _, _ := strings.Cut(target, "#")
-		rel := filepath.ToSlash(filepath.Join(filepath.Dir(strings.TrimPrefix(page, "docs/")), file))
-		if strings.HasPrefix(rel, "design/") || rel == "sandbox.md" || rel == "known-gaps.md" {
+		if offSite(filepath.ToSlash(filepath.Join(filepath.Dir(strings.TrimPrefix(page, "docs/")), file)), excluded) {
 			off = append(off, target)
 		}
 	}
@@ -121,9 +154,9 @@ func TestDocsChecksCatch(t *testing.T) {
 	if c := citesIn("x.go", `docs/internals.md, "Following a PR"`); len(c) != 1 || checkCite(repoRoot, c[0]) != "" {
 		t.Errorf("a real section cite failed: %+v", c)
 	}
-	planted := "[a](design/judge-lane.md#hard-rules), [b](./sandbox.md), <a href=\"known-gaps.md\">c</a>, [d](safety.md)"
-	if off := offSiteLinks("docs/safety.md", planted); len(off) != 3 {
-		t.Errorf("planted off-site links found as %v, want the first three", off)
+	planted := "[a](design/judge-lane.md#hard-rules), [b](<./sandbox.md>), <a href=\"known-gaps.md\">c</a>, [d](safety.md)\n[e]: design/mocks/x.html\n[f]: memory.md"
+	if off := offSiteLinks("docs/safety.md", planted, siteExcluded(t)); len(off) != 4 {
+		t.Errorf("planted off-site links found as %v, want a, b, c and e", off)
 	}
 	cmds, flags := akCommands(), akFlags(t)
 	for _, md := range []string{"Run `ak frobnicate`.", "Run `ak submit -no-such-flag -repo .`.", "```sh\nbin/ak status -bogus\n```"} {
