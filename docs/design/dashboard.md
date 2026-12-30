@@ -251,7 +251,7 @@ The user decided these, taking the recommendation each time. They keep their let
 - **(b)** Dropped with (f).
 - **(e)** Closed as not applicable. A failed lane never gets a `merge_ready` item. Its card offers Retry, with a note box that queues a steer for the next run.
 - **(f) How a followed lane gets `merge_ready`.** The supervisor raises it on a followed lane when the merge rule holds and keeps following. `Owes` already says "you" for it there.
-- **(h) `recommend_merge` on green CI alone.** Settled for the dashboard on 2026-12-26: "ready to merge" shows only with the recommendation, and the merge card, `Owes` and the Lanes card otherwise use the card's kind line, such as "PR green, no PR review on this head". Chat and `show_lane` text is still open.
+- **(h) `recommend_merge` on green CI alone.** Settled for the dashboard on 2026-12-26: "ready to merge" shows only with the recommendation, and the merge card, `Owes` and the Lanes card otherwise use the card's kind line, such as "PR green, no PR review on this head". Chat, `show_lane` and bearings now say the same: the forge rule records `recommend_merge` only with a clean typed review verdict on the exact head, and the `merge_ready` item leads with the same kind line otherwise (`supervisor.ReviewHold`).
 - **(i) A dead event that doesn't stall its lane** stays in Tidy-up. `Owes` names the lane's usual party, and only a dead event that stalls the lane makes it yours.
 
 ## Open questions

@@ -1038,7 +1038,7 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 	}
 	if j := it.Judge; j != nil {
 		v := it.Lane
-		fmt.Fprintf(b, "\n%s  %s  %q  (%s)\n  %s", v.ID, stateOf(&v.Lane), v.Title, filepath.Base(v.Repo), j.Lead)
+		fmt.Fprintf(b, "\n%s  %s  %q  (%s)\n  %s", v.ID, stateOf(&v.Lane), v.Title, filepath.Base(v.Repo), j.Text())
 		if j.Words != "" {
 			fmt.Fprintf(b, ", %s", forgeText(j.Words, "    "))
 		}
@@ -1097,7 +1097,15 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 			" for its report, then submit_task with kind report and pr set to review the head again."
 	}
 	if kind == supervisor.AttnMergeReady {
-		return "merge the PR yourself if you agree; the kernel never merges. cleanup_lane after it lands."
+		switch j.Hold {
+		case "":
+			return "merge the PR yourself if you agree; the kernel never merges. cleanup_lane after it lands."
+		case supervisor.GreenNoReview:
+			return "the kernel recommends merging only after a clean PR review of this exact head. submit_task with " +
+				"kind report and pr set reviews it."
+		}
+		return "the PR review of this head isn't clean, so the kernel doesn't recommend merging it. show_lane has " +
+			"the review verdict; act on its findings first."
 	}
 	if kind == supervisor.AttnUnreviewedHead {
 		return "submit_task with kind report and pr set to review the PR's current head. The kernel launches no review itself."

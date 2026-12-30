@@ -1,6 +1,7 @@
 package bearings
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -259,5 +260,63 @@ func TestPRReadMergedCheck(t *testing.T) {
 	}
 	if got := read().MergedCheck; got != nil {
 		t.Fatalf("a check of an older head shows: %+v", got)
+	}
+}
+
+// Your call says a green PR is ready to merge only with a clean typed review
+// verdict on its exact head. Without one it says what the dashboard's merge
+// card says.
+func TestMergeReadyNeedsReview(t *testing.T) {
+	for _, c := range []struct {
+		name, head, want string
+	}{
+		{"no review", "", "PR green, no PR review on this head at the last forge read"},
+		{"clean review of an older head", "old", "PR green, no PR review on this head at the last forge read"},
+		{"clean review of this head", "this", "PR ready to merge at the last forge read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := fixture(t)
+			l, err := store.GetLane(s.DB, "l07")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, n, err := devlane.ParsePRURL(l.PRURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := store.GetForgePR(s.DB, l.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var st devlane.PRStatus
+			if err := json.Unmarshal([]byte(f.Status), &st); err != nil {
+				t.Fatal(err)
+			}
+			head := map[string]string{"old": "an-older-head", "this": st.Head}[c.head]
+			if head != "" {
+				r := &store.Lane{ID: "l90", Pack: "report", State: "done", Repo: l.Repo, OriginURL: l.OriginURL,
+					PR: n, StartAt: head}
+				if err := store.InsertLane(s.DB, r); err != nil {
+					t.Fatal(err)
+				}
+				v := store.PRVerdict{Schema: 1, HeadSHA: head, Verdict: "approve", Risk: &store.PRRisk{Level: "low"}}
+				if err := store.SavePRVerdict(s.DB, r.ID, store.PRRepoKey(r), n, head, v, clock); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b, err := Snapshot(s, Options{Now: clock})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, it := range b.YourCall {
+				if it.Lane == l.ID && it.Kind == "merge_ready" {
+					got = append(got, it.Text)
+				}
+			}
+			if len(got) != 1 || got[0] != c.want {
+				t.Fatalf("merge_ready texts %q, want %q", got, c.want)
+			}
+		})
 	}
 }

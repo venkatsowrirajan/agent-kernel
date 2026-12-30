@@ -1,6 +1,8 @@
 package supervisor
 
 import (
+	"slices"
+
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -42,4 +44,37 @@ func CachedPRSummary(l *store.Lane, st *devlane.PRStatus, deliveredHead string, 
 func MergeAdvisable(l *store.Lane) bool {
 	s := lane.State(l.State)
 	return s == lane.Done || s == lane.Following
+}
+
+// What a green PR's merge item leads with when the kernel doesn't recommend
+// merging it. The dashboard's merge card reads the same words (dash's
+// KindName), so chat and the dashboard never disagree.
+const (
+	GreenNoReview  = "PR green, no PR review on this head"
+	GreenUnclean   = "PR green, review not clean"
+	GreenNoVerdict = "PR green, " + NoVerdictWords
+)
+
+// ReviewHold says why the kernel doesn't recommend merging lane l's green
+// PR, from the review gate of MergeGates on the PR's current head. It is ""
+// when a clean typed review verdict on that exact head holds the gate,
+// GreenNoVerdict when a review ran on it and recorded no verdict,
+// GreenNoReview when no verdict is stored on it, and GreenUnclean otherwise.
+func ReviewHold(q store.Q, l *store.Lane, now int64) (string, error) {
+	gs, err := MergeGates(q, MergeInput{Lane: l, Now: now})
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(gs, func(g MergeGate) bool { return g.Name == GateReview })
+	switch {
+	case i < 0:
+		return GreenNoReview, nil
+	case gs[i].Holds:
+		return "", nil
+	case gs[i].NoVerdict:
+		return GreenNoVerdict, nil
+	case gs[i].Missing:
+		return GreenNoReview, nil
+	}
+	return GreenUnclean, nil
 }

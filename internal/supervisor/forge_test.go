@@ -165,12 +165,14 @@ func TestForgePoller(t *testing.T) {
 		t.Fatalf("reads %d decides %d, was %d", pf.count(), e.decides(), n)
 	}
 
-	// A re-run passes: the red item goes and a merge_ready item shows.
+	// A re-run passes: the red item goes and a merge_ready item shows, with
+	// no merge recommendation, since no PR review covers the head.
 	pf.set(l.PRURL, green(l, head))
 	e.clk.Add(e.sv.cfg.ForgeEvery)
 	e.forgeTick()
 	items := e.forgeItems()
-	if len(items) != 1 || items[0].Kind != AttnMergeReady || items[0].Judge.Verdict.Action != "recommend_merge" ||
+	if len(items) != 1 || items[0].Kind != AttnMergeReady || items[0].Judge.Verdict.Action != "escalate" ||
+		items[0].Judge.Hold != GreenNoReview ||
 		items[0].Judge.Verdict.Status != store.VerdictApplied || items[0].Note().PRURL != l.PRURL {
 		t.Fatalf("items %q", itemText(items))
 	}

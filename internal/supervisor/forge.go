@@ -699,23 +699,32 @@ func (sv *Supervisor) raiseForge(q store.Q, l *store.Lane, st *devlane.PRStatus)
 func (sv *Supervisor) forgeRule(d decision) (store.Verdict, error) {
 	p := d.p
 	v := store.Verdict{Action: "escalate", Confidence: "high", Status: store.VerdictApplied}
-	sentOn := false
-	if p.Class == ClassCIGreen && d.l.ProceedVerdict != 0 {
-		pv, err := store.GetVerdict(sv.S.DB, d.l.ProceedVerdict)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+	sentOn, hold := false, ""
+	if p.Class == ClassCIGreen {
+		var err error
+		if hold, err = ReviewHold(sv.S.DB, d.l, sv.now()); err != nil {
 			return v, err
 		}
-		sentOn = err == nil && pv.SubjectHead == p.Head
+		if d.l.ProceedVerdict != 0 {
+			pv, err := store.GetVerdict(sv.S.DB, d.l.ProceedVerdict)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return v, err
+			}
+			sentOn = err == nil && pv.SubjectHead == p.Head
+		}
 	}
 	switch {
 	case sentOn:
 		v.Status = store.VerdictEscalated
 		v.Reason = fmt.Sprintf("a judge sent this head on over a blocking finding (verdict %d), so the rule tier "+
 			"doesn't recommend merging it", d.l.ProceedVerdict)
+	case p.Class == ClassCIGreen && hold != "":
+		v.Reason = hold + ": CI is green on the delivered head, but the kernel recommends merging only with a clean " +
+			"typed PR review of this exact head; the captain decides"
 	case p.Class == ClassCIGreen:
 		v.Action = "recommend_merge"
-		v.Reason = "CI is green on the delivered head, the PR merges cleanly and no changes request is outstanding; " +
-			"the captain merges"
+		v.Reason = "CI is green on the delivered head, the PR merges cleanly, no changes request is outstanding and " +
+			"a clean PR review covers this head; the captain merges"
 	case strings.HasPrefix(p.Occurrence, "r10:"):
 		v.Reason = "rule 10: the PR doesn't match the kernel's delivery, or the failing check isn't a push run on " +
 			"the delivered head"
@@ -729,7 +738,9 @@ func (sv *Supervisor) forgeRule(d decision) (store.Verdict, error) {
 }
 
 // JudgeItem is an attention item from a verdict: Lead is the kernel's words,
-// Words text from the forge (check names, a review), which is data.
+// Words text from the forge (check names, a review), which is data. Hold is
+// set on a merge_ready item the kernel doesn't recommend merging, and says
+// why (ReviewHold).
 type JudgeItem struct {
 	Verdict store.Verdict
 	Lead    string
@@ -737,6 +748,17 @@ type JudgeItem struct {
 	// NoVerdict marks a merge_ready item whose head a review ran on and
 	// recorded no typed verdict, so nothing may recommend its merge.
 	NoVerdict *NoVerdict
+	Hold      string
+}
+
+// Text is the item's lead as chat shows it: a merge_ready item the kernel
+// doesn't recommend merging leads with why. The dashboard's merge card shows
+// Hold as its kind line, so it uses Lead alone.
+func (j *JudgeItem) Text() string {
+	if j.Hold != "" {
+		return j.Hold + ": " + j.Lead
+	}
+	return j.Lead
 }
 
 // forgeItems works out the poller's attention items from its verdicts and
@@ -785,6 +807,9 @@ func forgeItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error)
 		if it, kind, ok := judgeItem(v, &lv.Lane, r.st, r.head); ok {
 			if kind == AttnMergeReady {
 				if err := withVerdict(q, &lv.Lane, r.head, it); err != nil {
+					return nil, err
+				}
+				if it.Hold, err = ReviewHold(q, &lv.Lane, now); err != nil {
 					return nil, err
 				}
 			}

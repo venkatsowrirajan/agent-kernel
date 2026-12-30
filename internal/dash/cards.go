@@ -219,11 +219,11 @@ func (c Card) KindName() string {
 		}
 		switch f, failed := c.failing("PR review"); {
 		case failed && f.NoVerdict:
-			return "PR green, " + supervisor.NoVerdictWords
+			return supervisor.GreenNoVerdict
 		case failed && !f.Missing:
-			return "PR green, review not clean"
+			return supervisor.GreenUnclean
 		case failed || len(c.Facts) == 0:
-			return "PR green, no PR review on this head"
+			return supervisor.GreenNoReview
 		}
 		for _, name := range []string{"forge read", ""} {
 			if f, ok := c.failing(name); ok {

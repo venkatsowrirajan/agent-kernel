@@ -204,9 +204,9 @@ func (it AttentionItem) Note() Note {
 	v := it.Lane
 	n.Lane, n.Title, n.Repo, n.PRURL = v.ID, v.Title, v.Repo, v.PRURL
 	if j := it.Judge; j != nil {
-		n.Text = j.Lead
+		n.Text = j.Text()
 		if j.Words != "" {
-			n.Text, n.WorkerWords = j.Lead+": "+j.Words, true
+			n.Text, n.WorkerWords = j.Text()+": "+j.Words, true
 		}
 		return n
 	}

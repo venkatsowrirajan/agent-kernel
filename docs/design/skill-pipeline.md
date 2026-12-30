@@ -142,7 +142,7 @@ Every span in which a recommendation held on one head is recorded with an outcom
 Each has the recommended option first. The user decides.
 
 - **P1. Pre-delivery review on `pr` lanes with the PR loop on.** (c) Skip it, open the PR as a draft and mark it ready on the first clean head (K17). (a) Skip it. (b) Keep both.
-- **P2. `recommend_merge` without a PR review.** (b) Unfollowed green PRs get the card with no recommendation and "no pack review on this head". (a) Keep today's green-CI recommendation, which conflicts with D9.
+- **P2. `recommend_merge` without a PR review.** Decided (b) on 2026-12-26: unfollowed green PRs get the card with no recommendation and "PR green, no PR review on this head", on the dashboard and in chat, `show_lane` and bearings alike. (a) was to keep the green-CI recommendation, which conflicts with D9.
 - **P4. Clean bar for pre-delivery.** (a) The same 0/0 bar with severities always on. (b) Keep "no blocking". Follows from P18.
 - **P5. Gates beyond D3.** (b) Also require pr-fix to invoke validate and gate review lanes on their entry skill, in shadow first. (a) Only D3's skills and `pr-fix`.
 - **P6. Windows and `fixes_pr`.** (a) Take the 15-minute fresh read, the 14-day window and `fixes_pr`. (b) Drop `fixes_pr`.

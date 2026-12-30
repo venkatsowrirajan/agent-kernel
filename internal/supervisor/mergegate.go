@@ -43,6 +43,9 @@ type MergeGate struct {
 	// NoVerdict marks a held review gate whose head a review ran on and
 	// recorded no typed verdict.
 	NoVerdict bool `json:"no_verdict,omitempty"`
+	// Missing marks a held review gate with no typed verdict stored on the
+	// head, whether or not a review ran on it.
+	Missing bool `json:"-"`
 }
 
 // Bypass is a read of whether the token the kernel merges with could merge
@@ -342,14 +345,17 @@ func (g *gater) ci() (MergeGate, error) {
 func (g *gater) review() (MergeGate, error) {
 	v := g.verdict
 	if v == nil {
+		out := MergeGate{Name: GateReview, Value: "no PR review of " + g.short() + " yet", Missing: true}
 		if g.h == "" {
-			return gateHeld(GateReview, "no read of the PR's head to review"), nil
+			out.Value = "no read of the PR's head to review"
+			return out, nil
 		}
 		n, err := HeadNoVerdict(g.q, g.l, g.prNum, g.h)
 		if err != nil || n == nil {
-			return gateHeld(GateReview, "no PR review of "+g.short()+" yet"), err
+			return out, err
 		}
-		return MergeGate{Name: GateReview, Value: n.Text(), NoVerdict: true}, nil
+		out.Value, out.NoVerdict = n.Text(), true
+		return out, nil
 	}
 	ev := fmt.Sprintf("verdict of lane %s at %s", v.Lane, time.Unix(v.At, 0).UTC().Format(time.RFC3339))
 	by, err := store.GetLane(g.q, v.Lane)

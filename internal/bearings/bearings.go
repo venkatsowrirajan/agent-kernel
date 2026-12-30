@@ -334,6 +334,17 @@ func projectLane(q store.Q, b *Report, v *supervisor.LaneView, views []superviso
 		n.Kind, n.Text = "merge_ready", "PR ready to merge at the last forge read"
 		n.Options = []string{"merge", "wait"}
 		n.Recommendation = "Review the cached read's age and confirm the exact head before deciding to merge."
+		// Merge advice needs a clean typed PR review of the exact head, as on
+		// the dashboard's merge card.
+		hold, err := supervisor.ReviewHold(q, l, b.Now)
+		if err != nil {
+			return false, err
+		}
+		if hold != "" {
+			n.Text = hold + " at the last forge read"
+			n.Options = []string{"review the PR's head", "wait"}
+			n.Recommendation = "Get a clean PR review of this exact head before deciding to merge."
+		}
 		b.YourCall = append(b.YourCall, n)
 	}
 	// Cancellation is the user's own action, so it is not an attention-feed
