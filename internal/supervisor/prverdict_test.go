@@ -108,7 +108,7 @@ func TestMergeReadyNoVerdict(t *testing.T) {
 	words := "review ran, no verdict recorded for " + short(head) + " (lane rpt: " + why + ")"
 	items := e.forgeItems()
 	if len(items) != 1 || items[0].Kind != AttnMergeReady || !strings.HasSuffix(items[0].Note().Text, "; "+words) ||
-		items[0].Judge.NoVerdict == nil {
+		items[0].Judge.NoVerdict == nil || items[0].Judge.Hold != GreenNoVerdict {
 		t.Fatalf("items %q, want a merge_ready lead ending %q", itemText(items), words)
 	}
 	if got, err := PRVerdictLine(e.sv.S.DB, l); err != nil || got != "review verdict: "+words {
