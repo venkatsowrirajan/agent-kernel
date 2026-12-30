@@ -1,0 +1,57 @@
+package devlane
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestHeadCI(t *testing.T) {
+	const head = revHead
+	open := func(runs []CIRun, checks []CICheck, req ...RequiredCheck) *PRStatus {
+		return &PRStatus{State: "OPEN", Head: head, Runs: runs, Checks: checks, Required: req, RequiredKnown: true}
+	}
+	for _, c := range []struct {
+		name    string
+		st      *PRStatus
+		want    string
+		failing []string
+	}{
+		{"no checks is green", open(nil, nil), CIPass, nil},
+		{"passing run and status", open([]CIRun{{Name: "ci", Event: "pull_request", Result: CIPass}},
+			[]CICheck{{Name: "lint", Result: CIPass}}), CIPass, nil},
+		// GitHub may list no PR on a fork's run: it still counts.
+		{"fork run with no PR listed fails", open([]CIRun{{Name: "ci", Event: "pull_request", Result: CIFail}}, nil),
+			CIFail, []string{"ci"}},
+		{"push run counts too", open([]CIRun{{Name: "build", Event: "push", Branch: "x", Result: CIPending}}, nil),
+			CIPending, nil},
+		{"pending status", open(nil, []CICheck{{Name: "ext", Result: CIPending}}), CIPending, nil},
+		{"skipped and cancelled say nothing", open([]CIRun{{Name: "docs", Result: CIOther}},
+			[]CICheck{{Name: "opt", App: "x", Result: CIOther}}), CIPass, nil},
+		// An Actions job's check run is its workflow run's: the run decides.
+		{"actions job check run left to its run", open([]CIRun{{Name: "ci", Result: CIPass}},
+			[]CICheck{{Name: "test", App: ActionsApp, Result: CIFail}}), CIPass, nil},
+		{"failure beats pending, names sorted once", open(
+			[]CIRun{{Name: "zeta", Result: CIFail}, {Name: "ci", Result: CIPending}, {Name: "zeta", Result: CIFail}},
+			[]CICheck{{Name: "alpha", Result: CIFail}}), CIFail, []string{"alpha", "zeta"}},
+		{"required check not yet reported", open(nil, nil, RequiredCheck{Context: "build"}), CIPending, nil},
+		{"required check from the wrong app", open(nil, []CICheck{{Name: "build", AppID: 9, App: "x", Result: CIPass}},
+			RequiredCheck{Context: "build", AppID: 7}), CIPending, nil},
+		{"required check passed", open(nil, []CICheck{{Name: "build", AppID: 7, App: "x", Result: CIPass}},
+			RequiredCheck{Context: "build", AppID: 7}), CIPass, nil},
+		{"another head says nothing yet", &PRStatus{State: "OPEN", Head: revBase}, CIPending, nil},
+		{"a closed PR says nothing yet", &PRStatus{State: "CLOSED", Head: head}, CIPending, nil},
+	} {
+		got := HeadCI(c.st, head)
+		if got.State != c.want || !slices.Equal(got.Failing, c.failing) {
+			t.Errorf("%s: %+v, want %s %v", c.name, got, c.want, c.failing)
+		}
+	}
+}
+
+// A fork run waiting for a maintainer's approval stays pending, so the
+// Approve it gates waits.
+func TestRunResultActionRequired(t *testing.T) {
+	if got := runResult("completed", "action_required"); got != CIPending {
+		t.Fatalf("action_required reads %s, want %s", got, CIPending)
+	}
+}

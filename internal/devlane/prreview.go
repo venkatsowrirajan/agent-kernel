@@ -61,11 +61,13 @@ type PostedReview struct {
 	Mine   bool   `json:"-"`
 }
 
-// Review events. The kernel never approves: GitHub refuses an approval of
-// your own PR, and approval stays with the user.
+// Review events. A lane's own verdict, posted by hand, never approves:
+// GitHub refuses an approval of your own PR. Only ForeignReview, for
+// someone else's PR, gives EventApprove.
 const (
 	EventRequestChanges = "REQUEST_CHANGES"
 	EventComment        = "COMMENT"
+	EventApprove        = "APPROVE"
 )
 
 const (
@@ -243,12 +245,67 @@ func ReviewEvent(v *store.PRVerdict) string {
 	return EventComment
 }
 
+// ForeignPost is how a verdict goes out on a PR the kernel reviews for the
+// user: its event, a note for the review's body, and whether it waits.
+type ForeignPost struct {
+	Event string
+	// Note names the failing checks when CI turned an Approve into a
+	// comment, else "".
+	Note string
+	// WaitCI: the Approve waits until CI at the head settles.
+	WaitCI bool
+	// Hold: the review waits for the user whatever the repo's review_post
+	// says, for an ask_user finding or the user's own PR.
+	Hold bool
+}
+
+// ForeignReview maps verdict v and CI at its head to the review it posts.
+// own is set when the PR is the user's own. A verdict with no blocking,
+// should_fix or ask_user finding approves once CI is green, with any nits
+// inline: it waits while CI is pending and comments, naming the failing
+// checks, when CI fails. Anything else comments. It never requests
+// changes, and it never approves the user's own PR.
+func ForeignReview(v *store.PRVerdict, ci HeadChecks, own bool) ForeignPost {
+	hold := own || v.Count("ask_user") > 0
+	if hold || v.Count("blocking")+v.Count("should_fix") > 0 {
+		return ForeignPost{Event: EventComment, Hold: hold}
+	}
+	switch ci.State {
+	case CIPass:
+		return ForeignPost{Event: EventApprove}
+	case CIFail:
+		return ForeignPost{Event: EventComment, Note: fmt.Sprintf("No findings to fix, but CI fails at %s: %s.",
+			short7(v.HeadSHA), strings.Join(ci.Failing, ", "))}
+	}
+	return ForeignPost{Event: EventApprove, WaitCI: true}
+}
+
+// PostOptions change how PostVerdict posts. The zero value posts the
+// event ReviewEvent gives, on any head.
+type PostOptions struct {
+	Event string // "" for ReviewEvent(v)
+	// Note is a line the body leads with, such as ForeignPost's. It is
+	// sanitized like the verdict's words.
+	Note string
+	// RequireHead refuses the post, as stale, when the PR's head is no
+	// longer the verdict's.
+	RequireHead bool
+}
+
 // BuildReview turns lane laneID's verdict v into one review at v's head.
 // Each finding whose path:line falls on a RIGHT-side line of diff becomes
 // a comment there; the rest are listed in the body. The verdict's words are
 // the worker's, so they are sanitized and what looks like a secret in env is
 // redacted.
-func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (ReviewRequest, error) {
+func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string, opts PostOptions) (ReviewRequest, error) {
+	event := opts.Event
+	switch event {
+	case "":
+		event = ReviewEvent(v)
+	case EventComment, EventApprove, EventRequestChanges:
+	default:
+		return ReviewRequest{}, fmt.Errorf("unknown review event %q", event)
+	}
 	lines, err := RightLines(diff)
 	if err != nil {
 		return ReviewRequest{}, fmt.Errorf("read the PR diff at %s: %w", short7(v.HeadSHA), err)
@@ -276,7 +333,7 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 		}
 		return codeSpan(oneLine(clipText(raw, maxFindingText)))
 	}
-	r := ReviewRequest{CommitID: v.HeadSHA, Event: ReviewEvent(v), Comments: []ReviewComment{}}
+	r := ReviewRequest{CommitID: v.HeadSHA, Event: event, Comments: []ReviewComment{}}
 	var off []string
 	for _, sev := range []string{"blocking", "should_fix", "ask_user", "nit"} {
 		for _, f := range v.Findings {
@@ -298,6 +355,9 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	var b strings.Builder
 	fmt.Fprintf(&b, reviewAttributed+"\n\n", laneID)
 	fmt.Fprintf(&b, "**Verdict:** %s at `%s`\n\n", v.Verdict, v.HeadSHA)
+	if opts.Note != "" {
+		b.WriteString(oneLine(words(opts.Note)) + "\n\n")
+	}
 	if v.Risk != nil {
 		fmt.Fprintf(&b, "**Risk:** %s. %s\n\n", v.Risk.Level, oneLine(words(v.Risk.Reason)))
 	}
@@ -366,6 +426,8 @@ func endsWithTag(body, tag string) bool {
 type ReviewRefused struct {
 	Msg     string
 	Already string
+	// Stale: the PR's head moved past the verdict's.
+	Stale bool
 }
 
 func (e *ReviewRefused) Error() string { return e.Msg }
@@ -378,8 +440,9 @@ func (e *ReviewRefused) Error() string { return e.Msg }
 // side would both miss it: the caller runs one per lane at a time. The
 // diff runs from the PR's own base, not the one the worker named. A
 // changes request GitHub refuses on the poster's own PR goes again as a
-// comment, and the result says so.
-func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID string, v *store.PRVerdict, env []string) (*ReviewPost, error) {
+// comment, and the result says so. An approval GitHub refuses is an error.
+func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID string, v *store.PRVerdict, env []string,
+	opts PostOptions) (*ReviewPost, error) {
 	pr, err := f.PRDescription(ctx, dir, prURL)
 	if err != nil {
 		return nil, err
@@ -389,6 +452,10 @@ func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID strin
 	}
 	if pr.BaseRefOid == "" {
 		return nil, fmt.Errorf("%s: gh gave no base commit", prURL)
+	}
+	if opts.RequireHead && pr.HeadRefOid != v.HeadSHA {
+		return nil, &ReviewRefused{Msg: fmt.Sprintf("%s's head moved to %s after the review of %s; the review isn't posted",
+			prURL, short7(pr.HeadRefOid), short7(v.HeadSHA)), Stale: true}
 	}
 	posted, err := f.PRReviews(ctx, dir, prURL)
 	if err != nil {
@@ -405,7 +472,7 @@ func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID strin
 	if err != nil {
 		return nil, err
 	}
-	r, err := BuildReview(laneID, v, diff, env)
+	r, err := BuildReview(laneID, v, diff, env, opts)
 	if err != nil {
 		return nil, err
 	}

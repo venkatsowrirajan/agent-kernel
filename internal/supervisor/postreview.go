@@ -54,7 +54,7 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		go func() {
 			defer close(job.done)
 			defer cancel()
-			job.res.posted, job.res.err = devlane.PostVerdict(ctx, f, l.Repo, url, l.ID, &v.Verdict, os.Environ())
+			job.res.posted, job.res.err = devlane.PostVerdict(ctx, f, l.Repo, url, l.ID, &v.Verdict, os.Environ(), devlane.PostOptions{})
 		}()
 		return outcome{}, errDelivering
 	}

@@ -533,7 +533,8 @@ func runResult(status, conclusion string) string {
 		return CIPass
 	case "failure", "timed_out", "startup_failure":
 		return CIFail
-	case "":
+	case "", "action_required":
+		// A fork's run waiting for a maintainer's approval hasn't run yet.
 		return CIPending
 	}
 	return CIOther
