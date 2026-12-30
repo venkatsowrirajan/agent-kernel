@@ -215,3 +215,30 @@ func TestForgeReadSettlesHead(t *testing.T) {
 		}
 	}
 }
+
+// Lanes share a repo by checkout or by origin, whether cloned over ssh or
+// https.
+func TestSameRepo(t *testing.T) {
+	ssh := &store.Lane{Repo: "/a", OriginURL: "git@github.com:o/r.git"}
+	for _, c := range []struct {
+		name string
+		b    store.Lane
+		want bool
+	}{
+		{"https clone", store.Lane{Repo: "/b", OriginURL: "https://github.com/o/r"}, true},
+		{"ssh clone", store.Lane{Repo: "/b", OriginURL: "ssh://git@github.com/o/r.git"}, true},
+		{"same checkout", store.Lane{Repo: "/a"}, true},
+		{"another repo", store.Lane{Repo: "/b", OriginURL: "https://github.com/o/s"}, false},
+		{"no origin", store.Lane{Repo: "/b"}, false},
+	} {
+		if got := sameRepo(ssh, &c.b); got != c.want {
+			t.Errorf("%s: sameRepo %v, want %v", c.name, got, c.want)
+		}
+		if got := sameRepo(&c.b, ssh); got != c.want {
+			t.Errorf("%s, swapped: sameRepo %v, want %v", c.name, got, c.want)
+		}
+	}
+	if sameRepo(&store.Lane{Repo: "/a"}, &store.Lane{Repo: "/b"}) {
+		t.Error("two checkouts with no origin match")
+	}
+}
