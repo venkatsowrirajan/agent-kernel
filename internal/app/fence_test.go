@@ -16,8 +16,10 @@ import (
 // pack (decision D1, agent-kernel#429), so only the files below import it.
 const skillsPkg = "github.com/venkatsowrirajan/agent-kernel/internal/skills"
 
-// fenceAllowed are the factory app's files, paths from the repo root.
+// fenceAllowed are the factory app's files, paths from the repo root. An
+// entry ending in "/" allows every file under that directory.
 var fenceAllowed = []string{
+	"internal/apps/factory/",               // the factory app
 	"internal/supervisor/factoryskills.go", // the factory app's pack glue
 	"cmd/ak/skills.go",                     // the ak skills command
 	"cmd/ak/contract.go",                   // ak skills contract
@@ -49,7 +51,7 @@ func TestImportFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range importers {
-		if !slices.Contains(fenceAllowed, f) && fenceExceptions[f] == "" {
+		if !fenceAllows(f) && fenceExceptions[f] == "" {
 			t.Errorf("%s imports %s: only the factory app's files may (decision D1)", f, skillsPkg)
 		}
 	}
@@ -63,6 +65,13 @@ func TestImportFence(t *testing.T) {
 			t.Errorf("%s no longer imports %s: drop its exception (%s)", f, skillsPkg, ticket)
 		}
 	}
+}
+
+// fenceAllows says whether f is one of the factory app's files.
+func fenceAllows(f string) bool {
+	return slices.ContainsFunc(fenceAllowed, func(a string) bool {
+		return a == f || strings.HasSuffix(a, "/") && strings.HasPrefix(f, a)
+	})
 }
 
 // packImporters lists the non-test Go files outside the skills package that
