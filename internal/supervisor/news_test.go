@@ -75,6 +75,10 @@ func TestDashActionNews(t *testing.T) {
 	if b, _ := os.ReadFile(out); strings.Contains(string(b), AttnDashAction) {
 		t.Fatalf("news reached the notify command:\n%s", b)
 	}
+	var notes int
+	if err := db.QueryRow(`SELECT count(*) FROM outbox WHERE kind = ?`, AttnDashAction).Scan(&notes); err != nil || notes != 0 {
+		t.Fatalf("news has %d outbox note(s) %v", notes, err)
+	}
 
 	// Workspace 0's read shows its news and the laneless one, and only
 	// workspace 5's own news stays open.
