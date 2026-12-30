@@ -154,6 +154,9 @@ func (sv *Supervisor) setChecks(ev *store.Event, l *store.Lane, c Command) (outc
 			return outcome{}, err
 		}
 		models, _, _, err := d.reviewRotation(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+		if err == nil {
+			err = validateReviewers(models)
+		}
 		if err != nil {
 			return outcome{}, reject("%v", err)
 		}

@@ -5,10 +5,10 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | Variable | What it does |
 |---|---|
 | `AK_HOME` | state directory |
-| `AK_ALLOW_UNVERIFIED` | `1` launches Claude Code versions other than 2.1.332, 2.1.349 and 2.1.351, agy versions other than 1.2.0 and 1.2.1, and Copilot CLI versions other than 1.0.123-2. A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning |
+| `AK_ALLOW_UNVERIFIED` | `1` launches Claude Code versions other than 2.1.332, 2.1.349 and 2.1.351, agy versions other than 1.2.0 and 1.2.1, Copilot CLI versions other than 1.0.123-2, and muse-cli versions other than 0.1.0 (the `muse` harness is experimental). A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning |
 | `AK_CLAUDE` | the `claude` binary, or a launcher like `maigent-claude` ([worker login](worker-login.md)) |
-| `AK_COPILOT`, `AK_AGY`, `AK_GH` | the `copilot`, `agy` and `gh` binaries |
-| `AK_HARNESS` | default harness for new lanes: `claude-code` (the default), `copilot` or `agy`. `ak supervise -harness` overrides it |
+| `AK_COPILOT`, `AK_AGY`, `AK_MUSE`, `AK_GH` | the `copilot`, `agy`, `muse-cli` and `gh` binaries |
+| `AK_HARNESS` | default harness for new lanes: `claude-code` (the default), `copilot`, `agy` or `muse`. `ak supervise -harness` overrides it |
 | `AK_MODEL`, `AK_COPILOT_MODEL`, `AK_CLAUDE_MODEL` | default model for new worker and review lanes. The per-harness one wins over `AK_MODEL` |
 | `AK_REASONING_EFFORT`, `AK_COPILOT_REASONING_EFFORT`, `AK_CLAUDE_REASONING_EFFORT` | default reasoning effort, the same way |
 | `AK_REVIEW_HARNESS`, `AK_REVIEW_MODEL`, `AK_REVIEW_REASONING_EFFORT` | review defaults, below a repo's and a workspace's review settings |
@@ -47,7 +47,7 @@ Each of harness, model and reasoning effort comes from the first of these that s
 
 The environment defaults are the supervisor's, from when it started. A front end talking to a running supervisor sends only lane and repo settings. With no model or effort set, the harness picks its own. The resolved values are saved on the lane, so relaunches, retries and follow rounds keep them, and `show_lane` shows them.
 
-Model IDs and efforts pass through unchanged. For example, `AK_HARNESS=copilot AK_COPILOT_MODEL=gemini-4-neon AK_COPILOT_REASONING_EFFORT=high` gives Copilot `--reasoning-effort high`, and Copilot checks it against the model. Claude Code gets `--effort LEVEL`. `agy` can't select a model or effort, so it ignores the defaults and refuses a lane that sets one.
+Model IDs and efforts pass through unchanged. For example, `AK_HARNESS=copilot AK_COPILOT_MODEL=gemini-4-neon AK_COPILOT_REASONING_EFFORT=high` gives Copilot `--reasoning-effort high`, and Copilot checks it against the model. Claude Code gets `--effort LEVEL`. `agy` and `muse` can't select a model or effort, so they ignore the defaults and refuse a lane that sets one. `muse` is Meta Muse through the `demo/muse-cli` bridge shim, which hands the prompt and worktree to a Muse agent through files in `$MUSE_BRIDGE_DIR` and reports its result back. It has no skills pack, resume or model selection, so it can't review yet. [muse-cli](muse-cli.md) has its roles (worker and captain) and the bridge protocol.
 
 Reviewers resolve separately, through `-review-harness`, `-review-model` and `-review-effort` on `ak submit`, `ak lane-checks` and `ak checks`, then the repo, the workspace and the `AK_REVIEW_*` variables, then the review harness's own effort variable and `AK_REASONING_EFFORT`. Without any of them, a review runs on the reviewed lane's harness with that harness's defaults, not the worker's explicit model or effort. See [review by a fresh worker](checks-and-review.md#review-by-a-fresh-worker).
 

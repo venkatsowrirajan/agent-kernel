@@ -140,6 +140,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			if ch.ReviewReasoningEffort != nil {
 				rc.ReviewReasoningEffort = *ch.ReviewReasoningEffort
 			}
+			if err := supervisor.ValidateReviewHarness(rc.ReviewHarness); err != nil {
+				return err
+			}
 			if err := supervisor.ValidateHarnessModel(rc.ReviewHarness, rc.ReviewModel); err != nil {
 				return err
 			}

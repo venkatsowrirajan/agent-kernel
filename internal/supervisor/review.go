@@ -33,6 +33,9 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 		return app.Step{}, nil, err
 	}
 	models, sources, limit, rotating, err := d.reviewSources(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
+	if err == nil {
+		err = validateReviewers(models)
+	}
 	if err != nil {
 		return app.Step{}, nil, err
 	}

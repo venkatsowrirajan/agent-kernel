@@ -90,6 +90,7 @@ nav:
       - skills.md
       - pack-contract.md
       - configuration.md
+      - muse-cli.md
       - architecture.md
       - sandbox.md
       - design/captain-memory.md

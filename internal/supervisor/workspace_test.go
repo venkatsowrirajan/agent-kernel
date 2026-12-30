@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -644,5 +645,22 @@ func TestAttentionWorkspace(t *testing.T) {
 	}
 	if more, _, _ := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, next, mai); len(more) != 0 {
 		t.Fatalf("a mai wait came back with %s", kinds(more))
+	}
+}
+
+// Turning review on for a muse lane is refused: its reviewer falls back to
+// the muse harness, which can't review yet.
+func TestMuseLaneReviewOnRefused(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, func(c *Config) {
+		c.Harnesses = []adapter.Adapter{&screenStub{Adapter: &stub.Adapter{}, name: "muse"}}
+	})
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Harness: "muse", Review: ReviewOff, NoChecks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if res := e.send(CmdSetChecks, id, Command{Review: ReviewOn}); !strings.Contains(res, "muse can't review yet") {
+		t.Fatalf("review on for a muse lane: %s", res)
 	}
 }

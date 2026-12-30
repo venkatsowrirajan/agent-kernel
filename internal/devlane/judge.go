@@ -18,9 +18,10 @@ type JudgeConfig struct {
 	// PR for CI, conflicts and reviews, and tells the captain. Its decisions
 	// get the rule tier only.
 	Forge bool `json:"forge,omitempty"`
-	// Harness runs the model tiers. Empty prefers the supervisor's default
-	// when capable, then Claude Code, then Copilot. It also picks the default
-	// models, which each harness names its own way.
+	// Harness runs the model tiers: claude-code or copilot, the harnesses
+	// that can pick a model and run tool-less. Empty prefers the
+	// supervisor's default when capable, then Claude Code, then Copilot.
+	// It also picks the default models, which each harness names its own way.
 	Harness string      `json:"harness,omitempty"`
 	Models  JudgeModels `json:"models,omitzero"`
 	// Classes maps a decision class to its tiers. A class missing here uses
@@ -69,6 +70,9 @@ var tierOrder = []string{TierRule, TierCheap, TierStrong}
 // Validate checks that every class is known and lists its tiers once each,
 // in order.
 func (j *JudgeConfig) Validate() error {
+	if j.Harness == "agy" || j.Harness == "muse" {
+		return fmt.Errorf("judge: harness %s can't run model tiers (no model selection, no tool-less mode); use claude-code or copilot", j.Harness)
+	}
 	for class, c := range j.Classes {
 		if !slices.Contains(JudgeClasses, class) {
 			return fmt.Errorf("judge: unknown class %q; known: %s", class, strings.Join(JudgeClasses, ", "))
