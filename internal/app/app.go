@@ -99,6 +99,10 @@ type Run struct {
 	Unread      []store.Message
 	Memory      string
 	Unblocked   *string // why the lane was blocked, when a resume unblocked it
+	// DeadEnd, when set, is the error the last run's conversation ended on
+	// that a resume would meet again, so this run starts a fresh one. Its
+	// brief must hand the work over, since the worker remembers nothing.
+	DeadEnd string
 	// SkillCall says how the run's harness invokes skill from the plugin
 	// named plugin, or "" when it can't. A plan that loads a plugin dir
 	// names its starting skill in the brief this way.

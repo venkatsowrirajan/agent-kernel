@@ -40,7 +40,7 @@ const tmpRule = "- If TMPDIR and GOTMPDIR are set, they name a private tmp dir o
 // captain's messages no worker has acknowledged, mem the memory section (or
 // ""), and the lane's Feedback the reason the kernel returned the last attempt.
 func Brief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, mem string) string {
-	return BriefPR(l, incarnation, answered, messages, mem, "", nil, nil, app.Skill{})
+	return BriefPR(l, incarnation, answered, messages, mem, "", nil, "", nil, app.Skill{})
 }
 
 // BriefPR is Brief for a lane that reviews a PR, with prDir the run's PR
@@ -49,7 +49,7 @@ func Brief(l *store.Lane, incarnation int, answered []store.Decision, messages [
 // what the kernel's checks will run, which a dev lane's brief lists. skill is
 // the pack skill the worker starts with, if any.
 func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, mem, prDir string,
-	unblocked *string, checks *Plan, skill app.Skill) string {
+	unblocked *string, handoff string, checks *Plan, skill app.Skill) string {
 	switch l.Pack {
 	case lane.KindReview:
 		// For a review lane, answered and messages are the reviewed lane's.
@@ -153,6 +153,7 @@ Pass both fields with complete for an initial PR delivery. On a follow-up that c
 		}
 		fmt.Fprintf(&b, "## Resumed by the captain\n\n%s\n\nThe captain has since resumed the lane, so check whether that is fixed, then go on with the task.\n\n", why)
 	}
+	b.WriteString(handoff)
 	if l.FollowRound != "" && !report {
 		b.WriteString(followBrief(l))
 	}
@@ -202,6 +203,39 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 ` + paused + `
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `)
+	return b.String()
+}
+
+// Handoff is the brief's section for a run that starts a fresh conversation
+// because the last one ended on deadEnd, an error every resume meets again.
+// The worker remembers nothing, so it gets where the branch stands and the
+// last progress note and status summary it reported.
+func Handoff(l *store.Lane, deadEnd, progress string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Fresh session\n\nYour last session ended on an error that every resume of it would meet again (%s), "+
+		"so this run starts a new conversation and remembers nothing of it. Don't repeat what caused it: "+
+		"if it was an image, don't read that image again.\n\n", deadEnd)
+	if l.Pack != lane.KindReport && l.Branch != "" {
+		fmt.Fprintf(&b, "Your earlier work is still in the worktree, on branch %s.", l.Branch)
+		start := l.StartAt
+		if start == "" {
+			start = ResolveBase(l.BaseBranch).Ref
+		}
+		if log, err := git(l.Worktree, "log", "--oneline", "-n", "20", start+"..HEAD"); err != nil {
+			b.WriteString("\n\n")
+		} else if log == "" {
+			b.WriteString(" It has no commits of its own yet.\n\n")
+		} else {
+			fmt.Fprintf(&b, " Its commits, newest first:\n\n%s\n\n", quote(log))
+		}
+	}
+	if p := strings.TrimSpace(progress); p != "" {
+		fmt.Fprintf(&b, "Your last progress note:\n\n%s\n\n", quote(p))
+	}
+	if s := strings.TrimSpace(l.Summary); s != "" {
+		fmt.Fprintf(&b, "Your last status summary:\n\n%s\n\n", quote(s))
+	}
+	b.WriteString("Check where the work stands with git status and git log, then go on with the task from there.\n\n")
 	return b.String()
 }
 

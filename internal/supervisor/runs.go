@@ -391,6 +391,27 @@ func (sv *Supervisor) resumeFrom(laneID string, prev *store.Run) (*store.Run, er
 	return nil, nil
 }
 
+// deadEnd is why the conversation of run from can't go on, read from the
+// screen the kernel saved when it ended, or "" when nothing says so.
+func (sv *Supervisor) deadEnd(a adapter.Adapter, from *store.Run) string {
+	de, ok := a.(adapter.DeadEndScreen)
+	if !ok {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(sv.runDir(from.LaneID, from.Incarnation), ExitCapture))
+	if err != nil {
+		return ""
+	}
+	// The error is the last thing the harness said; one higher up was
+	// followed by more work.
+	why, _ := de.DeadEndScreen(ScreenTail(string(b), deadEndLines))
+	return why
+}
+
+// deadEndLines is how much of a saved screen's end deadEnd reads: the error,
+// Claude Code's hint below it and its input box.
+const deadEndLines = 12
+
 // launchQueued starts queued lanes, oldest first, into free slots.
 func (sv *Supervisor) launchQueued() error {
 	runs, err := store.UnendedRuns(sv.S.DB)
@@ -881,8 +902,23 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	} else if ok {
 		unblocked = &why
 	}
+	// Resume only a conversation the harness is known to hold: the last run
+	// took a prompt. One that saw only an exiting hook (a resume that found no
+	// conversation, say) starts fresh, or every relaunch fails the same way.
+	// Launches cut short never took a prompt, so look past them.
+	from, err := sv.resumeFrom(l.ID, prev)
+	if err != nil {
+		return false, err
+	}
+	resume := a.Caps().CanResume && from != nil && from.HarnessSessionID != "" && from.LastActivityAt > 0
+	// So does one that ended on an API error every later turn meets again.
+	deadEnd := ""
+	if resume {
+		deadEnd = sv.deadEnd(a, from)
+		resume = deadEnd == ""
+	}
 	plan, err := ap.Launch(sv.runCtx(), l, app.Run{Incarnation: inc, Dir: spec.RunDir, Answered: answered,
-		Unread: unread, Memory: mem, Unblocked: unblocked, SkillCall: a.Caps().SkillCall})
+		Unread: unread, Memory: mem, Unblocked: unblocked, DeadEnd: deadEnd, SkillCall: a.Caps().SkillCall})
 	if errors.As(err, &waiting) {
 		pf.wait(l.ID, waiting.Why)
 		return false, nil
@@ -924,13 +960,7 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			return false, err
 		}
 	}
-	// Resume only a conversation the harness is known to hold: the last run
-	// took a prompt. One that saw only an exiting hook (a resume that found no
-	// conversation, say) starts fresh, or every relaunch fails the same way.
-	// Launches cut short never took a prompt, so look past them.
-	if from, err := sv.resumeFrom(l.ID, prev); err != nil {
-		return false, err
-	} else if a.Caps().CanResume && !plan.Fresh && from != nil && from.HarnessSessionID != "" && from.LastActivityAt > 0 {
+	if resume && !plan.Fresh {
 		spec.HarnessSessionID, spec.Resume = from.HarnessSessionID, true
 	}
 	if spec.GHShim, err = sv.ghShim(l, spec.RunDir); errors.As(err, &refused) {
@@ -958,6 +988,13 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		}
 		if err := store.InsertRun(tx, r); err != nil {
 			return err
+		}
+		if deadEnd != "" && !plan.Fresh {
+			if err := sv.audit(tx, l, r.ID, 0, "fresh_session", fmt.Sprintf(
+				"not resuming run %d's conversation, which ended on an error every resume meets again: %s",
+				from.Incarnation, deadEnd)); err != nil {
+				return err
+			}
 		}
 		l.CurrentRunID, l.NotBefore = r.ID, 0
 		detail := fmt.Sprintf("run %d (incarnation %d, %s %s), model %s, effort %s", r.ID, inc, a.Name(), ver,
