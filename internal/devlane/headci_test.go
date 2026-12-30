@@ -44,6 +44,12 @@ func TestHeadCI(t *testing.T) {
 			[]CICheck{{Name: "cla", Result: CIPass}}), CIPending, nil},
 		{"cancelled run then a passing rerun of it", open(
 			[]CIRun{{ID: 1, Name: "ci", Result: CIOther, Cancelled: true}, {ID: 2, Name: "ci", Result: CIPass}}, nil), CIPass, nil},
+		// The same holds for a check run from another CI app.
+		{"cancelled check run with an unrelated pass", open([]CIRun{{Name: "Docs", Result: CIPass}},
+			[]CICheck{{Name: "buildkite/tests", App: "buildkite", Result: CIOther, Cancelled: true}}), CIPending, nil},
+		{"cancelled check run then a passing one", open([]CIRun{{Name: "Docs", Result: CIPass}},
+			[]CICheck{{Name: "buildkite/tests", App: "buildkite", Result: CIOther, Cancelled: true},
+				{Name: "buildkite/tests", App: "buildkite", Result: CIPass}}), CIPass, nil},
 		{"required check not yet reported", open(nil, nil, RequiredCheck{Context: "build"}), CIPending, nil},
 		{"required check from the wrong app", open(nil, []CICheck{{Name: "build", AppID: 9, App: "x", Result: CIPass}},
 			RequiredCheck{Context: "build", AppID: 7}), CIPending, nil},
@@ -80,5 +86,10 @@ func TestActionRequired(t *testing.T) {
 	if err := checkRuns(each(`{"name":"vendor","status":"completed","conclusion":"action_required","app":"x"}`), "repos/o/r", revHead,
 		func(c CICheck) { checks = append(checks, c) }); err != nil || len(checks) != 1 || checks[0].Result != CIOther {
 		t.Fatalf("check run: %+v %v, want other", checks, err)
+	}
+	checks = nil
+	if err := checkRuns(each(`{"name":"buildkite/tests","status":"completed","conclusion":"cancelled","app":"buildkite"}`), "repos/o/r", revHead,
+		func(c CICheck) { checks = append(checks, c) }); err != nil || len(checks) != 1 || !checks[0].Cancelled || checks[0].Result != CIOther {
+		t.Fatalf("cancelled check run: %+v %v", checks, err)
 	}
 }

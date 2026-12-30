@@ -125,6 +125,9 @@ type CICheck struct {
 	AppID  int64  `json:"app_id,omitempty"`
 	App    string `json:"app,omitempty"` // "" for a commit status
 	Result string `json:"result"`
+	// Cancelled: the check run was cancelled before it finished. Result is
+	// CIOther then.
+	Cancelled bool `json:"cancelled,omitempty"`
 	// SuiteID is a check run's check suite: a workflow job's is its run's.
 	SuiteID int64 `json:"suite_id,omitempty"`
 }
@@ -317,7 +320,8 @@ func checkRuns(each func(path, jq string, add func(json.RawMessage) error) error
 			if err := json.Unmarshal(v, &c); err != nil {
 				return err
 			}
-			add(CICheck{Name: c.Name, AppID: c.AppID, App: c.App, Result: runResult(c.Status, c.Conclusion), SuiteID: c.SuiteID})
+			add(CICheck{Name: c.Name, AppID: c.AppID, App: c.App, Result: runResult(c.Status, c.Conclusion),
+				Cancelled: c.Status == "completed" && c.Conclusion == "cancelled", SuiteID: c.SuiteID})
 			return nil
 		})
 }
