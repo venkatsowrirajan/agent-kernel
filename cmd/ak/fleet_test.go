@@ -320,6 +320,9 @@ func census(ls map[string]store.Lane) string {
 // settle waits until no lane can move without the captain: each is done,
 // failed, cancelled or closed, or parked for something other than an open
 // question or a pause (answer and resume, the caller's job, settle those).
+// It also waits for the supervisor to handle every event that is ready: a
+// lane that starts following queues its PR review at once, and a supervisor
+// stopped before it claims that would leave it pending.
 func (f *fleet) settle(ids []string, timeout time.Duration) map[string]store.Lane {
 	f.t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -337,15 +340,27 @@ func (f *fleet) settle(ids []string, timeout time.Duration) map[string]store.Lan
 				moving++
 			}
 		}
-		if moving == 0 {
+		ready := f.readyEvents()
+		if moving == 0 && ready == 0 {
 			return ls
 		}
 		if time.Now().After(deadline) {
-			f.violate("lanes still moving after %v: %s", timeout, census(ls))
+			f.violate("lanes still moving after %v: %s; %d events ready or claimed", timeout, census(ls), ready)
 			return ls
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// readyEvents counts the events the supervisor has claimed or could claim
+// now.
+func (f *fleet) readyEvents() int {
+	var n int
+	if err := f.s.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE status = 'claimed' OR
+		(status = 'pending' AND available_at <= ?)`, time.Now().Unix()).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
 }
 
 // want is what a lane must end as.
