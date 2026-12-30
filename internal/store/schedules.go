@@ -161,13 +161,7 @@ func AdvanceSchedule(q Q, now, id, slot int64, lane string) (Advanced, error) {
 		last_at = CASE WHEN ? != '' THEN ? ELSE last_at END, last_lane = CASE WHEN ? != '' THEN ? ELSE last_lane END
 		WHERE id = ? AND state = 'active' AND next_at = ?`,
 		state, a.NextAt, now, lane, now, lane, lane, id, slot)
-	if err != nil {
-		return Advanced{}, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if err == nil {
-			err = ErrScheduleStale
-		}
+	if err := changedOne(res, err); err != nil {
 		return Advanced{}, err
 	}
 	return a, armSchedule(q, now, id, a.NextAt)
@@ -210,16 +204,20 @@ func SetScheduleState(q Q, now, id int64, to string) error {
 	res, err := q.Exec(`UPDATE schedules SET state = ?, next_at = ?, updated_at = ?,
 		refusals = CASE WHEN ? = 'paused' THEN 0 ELSE refusals END WHERE id = ? AND state = ?`,
 		to, next, now, from, id, from)
+	return changedOne(res, err)
+}
+
+// changedOne is ErrScheduleStale when a compare-and-set update changed no
+// row.
+func changedOne(res sql.Result, err error) error {
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if err == nil {
-			err = ErrScheduleStale
-		}
-		return err
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		err = ErrScheduleStale
 	}
-	return nil
+	return err
 }
 
 // armSchedule arms the timer of schedule id's slot, if it has one. A timer

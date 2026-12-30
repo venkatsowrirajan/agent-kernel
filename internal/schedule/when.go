@@ -72,7 +72,7 @@ func Parse(spec, tz string, anchor int64) (When, error) {
 			return When{}, unreadable(spec)
 		}
 		if d < MinEvery {
-			return When{}, fmt.Errorf("every %s is too often: the shortest is every %s", d, "30m")
+			return When{}, fmt.Errorf("every %s is too often: the shortest is every 30m", d)
 		}
 		w.kind, w.every = "every", int64(d/time.Second)
 	case head == "at":
