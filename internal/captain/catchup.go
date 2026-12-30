@@ -488,7 +488,7 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			b.Open = append(b.Open, bi)
 			continue
 		}
-		if it.Memory != nil {
+		if it.Memory != nil || it.Moves != nil {
 			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, Next: c.next(it, false)})
 			continue
 		}
@@ -857,7 +857,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 		for _, it := range items {
 			head := it.Lane
 			switch {
-			case it.Kind == supervisor.AttnMemory:
+			case it.Kind == supervisor.AttnMemory || it.Kind == supervisor.AttnMoves:
 				head = "memory"
 			case it.Kind == supervisor.AttnBudget:
 				head = "attention budget"

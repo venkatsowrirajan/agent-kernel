@@ -18,6 +18,8 @@ type Set struct {
 	Proposed   []store.Memory // the workspace's unreviewed notes
 	Approved   []store.Memory
 	Unreviewed []store.Memory
+	// Moving is the repo's notes pending a docs move. No brief shows them.
+	Moving []store.Memory
 }
 
 // Load returns the live notes for a worker on repo in workspace ws, each
@@ -57,7 +59,10 @@ func Load(q store.Q, repo string, ws int64) (Set, error) {
 	if s.Approved, err = status(q, k, Active); err != nil {
 		return s, err
 	}
-	s.Unreviewed, err = status(q, k, Unreviewed)
+	if s.Unreviewed, err = status(q, k, Unreviewed); err != nil {
+		return s, err
+	}
+	s.Moving, err = status(q, k, Moving)
 	return s, err
 }
 

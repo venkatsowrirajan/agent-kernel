@@ -18,6 +18,16 @@ Workers add them with `remember`. A worker's note is about its repo unless it pa
 
 A worker can flag a repo note as wrong by passing its id as `corrects`, and confirming the correction archives the old note. It can't do that to a note you wrote or pinned. It says so in its own note instead. Workers can't write user notes or pin anything. That guards against a worker's mistake, not a hostile one, since a worker could write to `AK_HOME` directly.
 
+## Test notes go to the docs
+
+A note like "TestX flakes under load" or "the browser tests need Chrome on PATH" belongs in the repo's docs, not in every brief. So a worker marks it: `remember` with `category` `test` (`ak worker remember -category test` from a shell) says the note is about a test flake or a test gotcha. Only a repo note takes a category.
+
+You confirm a test note like any other. Once confirmed, it doesn't join the repo's notes. It waits as pending a docs move: no brief shows it, and it doesn't count toward the repo's budget. `list_memory` with the repo lists those notes in their own section, and the repo's line in a plain `list_memory` says how many are pending. Workers read the repo's docs anyway, so a lane that needs the fact finds it there once it's moved. The docs lane itself gets the notes it moves in its task, which the captain writes.
+
+The kernel batches them. Once a repo has 5 notes pending a docs move, or the oldest was confirmed 3 lane-days ago, the captain gets one `memory_docs` item for the repo. It lists every pending note and offers one docs lane for all of them: `submit_task` with `moves_memory` and the note ids. That lane must be a dev lane that opens a PR. Its notes leave the item, and notes confirmed later start the next batch. When the lane's PR merges, the kernel archives each note it took with the reason "moved to docs by lane L, whose PR merged". There's no step per note. If the lane ends without its PR merging, its notes go back into the batch and the item comes back.
+
+A moved note stays restorable like any archived note. A worker's note comes back unreviewed and still marked `test`, so confirming it again queues it for the next docs move. Notes without a category, and notes confirmed before categories existed, work as before.
+
 ## When a worker saves a note the kernel already has
 
 Before it adds a worker's note, the kernel checks the text against every note in the same scope, live or archived. A match needs the same words once case, spacing, quotes and trailing punctuation are dropped, and only that kind of match changes anything.
@@ -47,9 +57,9 @@ Each scope has a byte budget: 6000 for your notes, 4000 per workspace and 12000 
 
 `AK_MEMORY_USER_BUDGET`, `AK_MEMORY_REPO_BUDGET` and `AK_MEMORY_UNREVIEWED_BUDGET` change the budgets everywhere ([configuration](configuration.md)), and a repo can set its own with `ak checks -memory-budget N -memory-unreviewed-budget N`. A worker's brief keeps its memory section to about 35 KB, so notes within their budgets always fit.
 
-Nothing is deleted. Forgotten, replaced and aged-out notes are archived with the reason, and `restore_memory` (or `ak memory restore ID`) brings one back under a new id. A worker's note comes back unreviewed.
+Nothing is deleted. Forgotten, replaced, aged-out and moved notes are archived with the reason, and `restore_memory` (or `ak memory restore ID`) brings one back under a new id. A worker's note comes back unreviewed.
 
-The reason says who archived the note. "forgotten by the user" or "rejected by the user" means you said so. "forgotten by the captain" means your assistant did it on its own, as a stow sweep may, by passing `by` `captain` to `forget_memory`. A reason that starts "by the kernel" means the note aged out, went over the unreviewed budget, or held no text or a secret. Only your own forget keeps a worker from saving the same text again. Your assistant's forget and the kernel's don't. Saving text that matches a live note in the same scope confirms that note rather than copying it. Matching ignores case, spacing, quotes and trailing punctuation, and merging notes that say the same thing in other words is the assistant's job.
+The reason says who archived the note. "forgotten by the user" or "rejected by the user" means you said so. "forgotten by the captain" means your assistant did it on its own, as a stow sweep may, by passing `by` `captain` to `forget_memory`. A reason that starts "by the kernel" means the note aged out, went over the unreviewed budget, held no text or a secret, or moved to the docs. Only your own forget keeps a worker from saving the same text again. Your assistant's forget and the kernel's don't. Saving text that matches a live note in the same scope confirms that note rather than copying it. Matching ignores case, spacing, quotes and trailing punctuation, and merging notes that say the same thing in other words is the assistant's job.
 
 The kernel refuses a note that looks like it holds a token or private key, since every later brief would carry it. The check knows common formats, not every secret. `submit_task`, `steer_lane` and `answer_question` run the same check on what you send.
 

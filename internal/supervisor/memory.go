@@ -61,7 +61,7 @@ func (sv *Supervisor) handleRemember(ev *store.Event, l *store.Lane, r *store.Ru
 		return outcome{}, reject("%v", err)
 	}
 	note := memory.Note{Scope: memory.Repo, Text: n.Note, Until: n.Until, Source: memory.FromWorker, LaneID: l.ID,
-		Corrects: n.Corrects, RunID: r.ID, Shown: r.MemoryIDs}
+		Corrects: n.Corrects, RunID: r.ID, Shown: r.MemoryIDs, Category: n.Category}
 	if n.Scope == memory.Workspace {
 		// Add refuses default, inside the savepoint, so the refusal is audited.
 		note.Scope, note.WorkspaceID = memory.Workspace, l.WorkspaceID

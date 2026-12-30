@@ -105,7 +105,8 @@ func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error)
 		return res, refuse("that text is already note #%d, so there is nothing to restore", same.ID)
 	}
 	m := store.Memory{Scope: old.Scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: status,
-		Source: source, LaneID: lane, Corrects: corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: old.WorkspaceID}
+		Source: source, LaneID: lane, Corrects: corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: old.WorkspaceID,
+		Category: old.Category}
 	if undo {
 		m.ConfirmedAt = old.ConfirmedAt
 	}

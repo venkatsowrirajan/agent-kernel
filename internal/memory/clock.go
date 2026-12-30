@@ -43,7 +43,7 @@ func NewClock(q store.Q, now int64, ms []store.Memory) (*Clock, error) {
 	c := &Clock{now: now, ws: map[int64][]int64{}, repo: map[string][]int64{}}
 	since, need := now, false
 	for i := range ms {
-		if countsLaneDays(&ms[i]) {
+		if countsLaneDays(&ms[i]) || ms[i].Status == Moving {
 			since, need = min(since, ms[i].ReinforcedAt), true
 		}
 	}

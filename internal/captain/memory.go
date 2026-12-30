@@ -155,12 +155,17 @@ func noteTags(m *store.Memory, now int64, old *store.Memory) string {
 	case m.Tier == memory.Perishable:
 		t = append(t, "perishable, holds until: "+m.Until)
 	case m.Status == memory.Unreviewed:
+	case m.Status == memory.Moving:
+		t = append(t, "confirmed "+daysAgo(now-m.ConfirmedAt))
 	case memory.Review(m, now):
 		t = append(t, fmt.Sprintf("pinned, %s: due a review", confirmed))
 	case m.Status == memory.Active:
 		t = append(t, m.Tier+", "+confirmed)
 	default:
 		t = append(t, m.Tier)
+	}
+	if m.Status == memory.Moving && m.MoveLane != "" {
+		t = append(t, "lane "+m.MoveLane+" moves it")
 	}
 	if m.Status == memory.Unreviewed {
 		if says := correction(m.Corrects, old); says != "" {
@@ -222,7 +227,7 @@ func gist(m *store.Memory, indent string) string {
 // unvetted says whether a note is a worker's text that isn't live and
 // confirmed. An archived note is quoted even if it was once confirmed.
 func unvetted(m *store.Memory) bool {
-	return m.Source == memory.FromWorker && m.Status != memory.Active
+	return m.Source == memory.FromWorker && m.Status != memory.Active && m.Status != memory.Moving
 }
 
 // quoted labels a worker's text as data and puts every line of it behind
@@ -390,7 +395,7 @@ func (c *Service) ListMemory(repo, workspace string, archived bool) (string, err
 		}
 		if key == "" {
 			if all, err = store.ListMemory(tx, store.MemoryFilter{Scope: memory.Repo,
-				Statuses: []string{memory.Active, memory.Unreviewed}}); err != nil {
+				Statuses: []string{memory.Active, memory.Unreviewed, memory.Moving}}); err != nil {
 				return err
 			}
 			for _, m := range all {
@@ -427,11 +432,13 @@ func (c *Service) ListMemory(repo, workspace string, archived bool) (string, err
 		c.writeWorkspaces(&b, shared)
 	}
 	if key != "" {
-		if len(set.Approved)+len(set.Unreviewed) == 0 {
+		if len(set.Approved)+len(set.Unreviewed)+len(set.Moving) == 0 {
 			fmt.Fprintf(&b, "\nno notes for %s yet.\n", key)
 		}
 		writeNotes(&b, fmt.Sprintf("memory for %s (%s)", key, ofBudget(set.Approved, budgets.Repo)),
 			set.Approved, now, lookup)
+		writeNotes(&b, fmt.Sprintf("pending a docs move: confirmed test notes on %s, kept out of briefs and the %d-byte "+
+			"budget until a docs lane moves them into the repo's docs and its PR merges", key, budgets.Repo), set.Moving, now, lookup)
 		writeNotes(&b, fmt.Sprintf("unreviewed notes from workers on %s (%d of %d bytes; archived after %d lane-days (%d days for "+
 			"a note with an until) unless confirmed, and the least recently confirmed first when they're over budget)",
 			key, memory.Size(set.Unreviewed), budgets.Unreviewed, memory.UnreviewedLaneDays, memory.PerishableDays),
@@ -526,9 +533,9 @@ func (c *Service) writeWorkspaces(b *strings.Builder, ms []store.Memory) {
 // writeRepos gives a line for each repo with live notes.
 func writeRepos(b *strings.Builder, ms []store.Memory, budgets map[string]int) {
 	type tally struct {
-		notes      int
-		ms         []store.Memory
-		unreviewed []string
+		notes, moving int
+		ms            []store.Memory
+		unreviewed    []string
 	}
 	var keys []string
 	by := map[string]*tally{}
@@ -539,8 +546,12 @@ func writeRepos(b *strings.Builder, ms []store.Memory, budgets map[string]int) {
 			by[m.Repo] = t
 			keys = append(keys, m.Repo)
 		}
-		if m.Status == memory.Unreviewed {
+		switch m.Status {
+		case memory.Unreviewed:
 			t.unreviewed = append(t.unreviewed, fmt.Sprintf("#%d", m.ID))
+			continue
+		case memory.Moving:
+			t.moving++
 			continue
 		}
 		t.notes++
@@ -554,6 +565,9 @@ func writeRepos(b *strings.Builder, ms []store.Memory, budgets map[string]int) {
 	for _, k := range keys {
 		t := by[k]
 		fmt.Fprintf(b, "- %s: %s (%s)", k, plural(t.notes, "note"), ofBudget(t.ms, budgets[k]))
+		if t.moving > 0 {
+			fmt.Fprintf(b, ", %d pending a docs move", t.moving)
+		}
 		if len(t.unreviewed) > 0 {
 			fmt.Fprintf(b, ", %d unreviewed (%s)", len(t.unreviewed), strings.Join(t.unreviewed, " "))
 		}
