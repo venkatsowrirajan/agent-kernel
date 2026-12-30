@@ -119,8 +119,8 @@ func (a *Adapter) version(ctx context.Context) (string, error) {
 	return v, nil
 }
 
-// ParseVersion reads "2.1.332 (Claude Code)". A launcher such as
-// a proxy launcher may print its own lines first.
+// ParseVersion reads "2.1.332 (Claude Code)". A launcher may print its own
+// lines first.
 func ParseVersion(out []byte) string {
 	var last string
 	for _, line := range strings.Split(string(out), "\n") {
