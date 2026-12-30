@@ -332,18 +332,19 @@ func hasBranch(ctx context.Context, repo, branch string) (bool, error) {
 	return err == nil, nil
 }
 
-// CreateWorktree creates path on branch, starting a new branch from
-// origin/<base>, or reusing the branch if it already exists.
+// CreateWorktree creates path on branch, starting a new branch from the
+// tip of base (see ResolveBase), or reusing the branch if it already exists.
 func CreateWorktree(ctx context.Context, repo, path, branch, base string) error {
 	return retryHalfAdded(ctx, func() error { return createWorktree(ctx, repo, path, branch, base, nil) })
 }
 
 func createWorktree(ctx context.Context, repo, path, branch, base string, step Step) error {
+	b := ResolveBase(base)
 	if err := fetching(ctx, repo, func() error {
 		// Timed inside the lock, so a wait for another lane's fetch isn't
 		// counted as this one's.
-		return step.Run("fetch origin "+base, func() error {
-			_, err := gitCtx(ctx, repo, "fetch", "origin", base)
+		return step.Run("fetch "+cmp.Or(b.Remote, "origin")+" "+base, func() error {
+			_, err := gitCtx(ctx, repo, b.fetchArgs("origin")...)
 			return err
 		})
 	}); err != nil {
@@ -354,7 +355,7 @@ func createWorktree(ctx context.Context, repo, path, branch, base string, step S
 	} else if ok {
 		return addWorktree(ctx, repo, path, branch, step, path, branch)
 	}
-	return addWorktree(ctx, repo, path, "origin/"+base, step, "-b", branch, path, "origin/"+base)
+	return addWorktree(ctx, repo, path, b.Ref, step, "-b", branch, path, b.Ref)
 }
 
 // addWorktree runs git worktree add with args in repo, which checks out
@@ -769,9 +770,10 @@ func dirtyCount(dirty string) string {
 
 func Head(w Worktree) (string, error) { return w.git("rev-parse", "HEAD") }
 
-// Ahead counts commits on HEAD that origin/<base> does not have.
+// Ahead counts commits on HEAD that base's tip (see ResolveBase) does not
+// have.
 func Ahead(w Worktree, base string) (int, error) {
-	out, err := w.git("rev-list", "--count", "origin/"+base+"..HEAD")
+	out, err := w.git("rev-list", "--count", ResolveBase(base).Ref+"..HEAD")
 	if err != nil {
 		return 0, err
 	}
@@ -863,6 +865,12 @@ var ErrInconclusive = errors.New("landed check inconclusive")
 // A local lane was never pushed, so after step 1 it is landed only when the
 // local <base> or origin/<base> holds HEAD's work, by ancestry or content.
 //
+// A base that isn't a branch on origin (see ResolveBase) is fetched again
+// into its kernel ref, which takes origin/<base>'s place above. For
+// pull/N/head that's the PR's head as it is now: once HEAD's work is pushed
+// to the PR's branch, on a fork or not, or the PR merged with it, the lane
+// is landed. For <remote>/<branch> it's that branch on the remote.
+//
 // remote is where to fetch origin from: the lane's recorded URL, or "origin".
 // Git resolves a relative origin URL against the worktree, not the repo.
 func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode string, forge Forge) (Landed, error) {
@@ -887,26 +895,37 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 	if cur != branch {
 		return Landed{false, "the worktree has " + offBranch(cur, branch)}, nil
 	}
+	b := ResolveBase(base)
+	fetchBase := func() error {
+		return fetching(ctx, w.Repo, func() error {
+			_, err := w.gitCtx(ctx, b.fetchArgs(remote)...)
+			return err
+		})
+	}
 	if mode == DeliverLocal {
 		// origin/<base> may hold HEAD by plain ancestry even when the
-		// local <base> needs a merge-tree this git can't run.
-		ok, localErr := contains(w, "refs/heads/"+base)
-		if ok {
-			return Landed{true, "HEAD's work is on " + base}, nil
+		// local <base> needs a merge-tree this git can't run. A base
+		// that isn't origin's has no local branch to look at.
+		var ok bool
+		var localErr error
+		if !b.External() {
+			if ok, localErr = contains(w, "refs/heads/"+base); ok {
+				return Landed{true, "HEAD's work is on " + base}, nil
+			}
 		}
-		if err := fetching(ctx, w.Repo, func() error {
-			_, err := w.gitCtx(ctx, "fetch", remote, "+refs/heads/"+base+":refs/remotes/origin/"+base)
-			return err
-		}); err != nil {
+		if err := fetchBase(); err != nil {
 			return Landed{}, fmt.Errorf("%w: %v", ErrInconclusive, err)
 		}
-		if ok, err := contains(w, "origin/"+base); err != nil {
+		if ok, err := contains(w, b.Ref); err != nil {
 			return Landed{}, err
 		} else if ok {
-			return Landed{true, "HEAD's work is on origin/" + base}, nil
+			return Landed{true, "HEAD's work is on " + b.Name()}, nil
 		}
 		if localErr != nil {
 			return Landed{}, localErr
+		}
+		if b.External() {
+			return Landed{false, fmt.Sprintf("branch %s is not on %s yet; push it to the branch behind %s", branch, b.Name(), base)}, nil
 		}
 		return Landed{false, fmt.Sprintf("branch %s is not in %s yet; merge it into %s", branch, base, base)}, nil
 	}
@@ -915,6 +934,11 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 		return err
 	}); err != nil {
 		return Landed{}, fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	if b.External() {
+		if err := fetchBase(); err != nil {
+			return Landed{}, fmt.Errorf("%w: %v", ErrInconclusive, err)
+		}
 	}
 	head, err := Head(w)
 	if err != nil {
@@ -946,10 +970,10 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 			}
 		}
 	}
-	if ok, err := contains(w, "origin/"+base); err != nil {
+	if ok, err := contains(w, b.Ref); err != nil {
 		return Landed{}, err
 	} else if ok {
-		return Landed{true, "HEAD's changes are already on origin/" + base}, nil
+		return Landed{true, "HEAD's changes are already on " + b.Name()}, nil
 	}
 	return Landed{false, fmt.Sprintf("%d commit(s) not on origin and not merged", len(strings.Fields(unpushed)))}, nil
 }

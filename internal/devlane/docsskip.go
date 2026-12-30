@@ -92,11 +92,11 @@ func DocsSkipNote(files, skip []string) string {
 	return b.String()
 }
 
-// ChangedPaths lists the paths head changes since its merge base with
-// origin/<base>, with both sides of a rename.
+// ChangedPaths lists the paths head changes since its merge base with the
+// base's tip, with both sides of a rename.
 func ChangedPaths(ctx context.Context, l *store.Lane, head string) ([]string, error) {
 	out, err := LaneWorktree(l).gitCtx(ctx, "diff", "--no-ext-diff", "--name-only", "--no-renames", "-z",
-		"origin/"+l.BaseBranch+"..."+head, "--")
+		ResolveBase(l.BaseBranch).Ref+"..."+head, "--")
 	if err != nil {
 		return nil, err
 	}

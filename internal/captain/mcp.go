@@ -45,7 +45,7 @@ type RepoTask struct {
 	Task         string              `json:"task" jsonschema:"the full task for the worker, as you would brief a colleague: goal, constraints, how to verify"`
 	Title        string              `json:"title,omitempty" jsonschema:"lane title; default is the task's first line. The worker writes the PR title"`
 	Kind         string              `json:"kind,omitempty" jsonschema:"dev (default) to change the code; report to answer a question or investigate, with findings and no commit, push or PR"`
-	Base         string              `json:"base,omitempty" jsonschema:"base branch; default is the registered repo's base, else origin's default branch"`
+	Base         string              `json:"base,omitempty" jsonschema:"base branch; default is the registered repo's base, else origin's default branch. pull/N/head starts from PR N's head and <remote>/<branch> from another remote's branch; a dev lane on either delivers local or push"`
 	Workspace    string              `json:"workspace,omitempty" jsonschema:"the workspace the lane goes in (list_workspaces), or default. Default: the one the repo is homed in, else the one this session serves (whoami), else default"`
 	// Delivery is checked by Service.Submit, which refuses anything else.
 	Delivery              string   `json:"delivery,omitempty" jsonschema:"dev lanes only; how the finished branch is delivered: pr (default) pushes it and opens a PR; push pushes it with no PR; local pushes nothing and leaves the branch in the repo for the user to merge; a registered repo may allow only one, and then it's the default"`

@@ -14,6 +14,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // ArchivedShown is how many archived notes the Memory tab lists, newest
@@ -469,6 +470,16 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 			return refusal(fmt.Sprintf("note %d changed since you looked", id))
 		}
 		if said, err = runMemory(tx, now, verb, id, text, curated); err != nil {
+			return err
+		}
+		// The captain's watch hears of it as news.
+		did := supervisor.DashMemory{Verb: verb, Note: id, Text: m.Text}
+		if verb == VerbRevise {
+			did.Text = text
+		}
+		if _, err := store.InsertDoneEvent(tx, now, store.NewEvent{Source: supervisor.SourceDash,
+			Type: supervisor.DashMemoryType, LaneID: m.LaneID, DedupKey: fmt.Sprintf("dashmem:%s:%d:%s", verb, id, hash),
+			Payload: did}, "applied"); err != nil {
 			return err
 		}
 		if m, err = store.GetMemory(tx, id); err != nil {

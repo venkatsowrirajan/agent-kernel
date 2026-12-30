@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -57,8 +58,10 @@ func dirPack(dir string) Pack {
 func agyOnly(h string) bool { return h == "agy" }
 
 // The kernel serves a run its skills only when its lane recorded a pack and
-// its harness can't load one, so a Claude Code or Copilot CLI run keeps its
-// tools.
+// the harness that started the run can't load one, so a Claude Code or
+// Copilot CLI run keeps its tools. It goes by the run's adapter, not the
+// lane's harness: a lane on the default harness ("") keeps the adapter its
+// run started on when a supervisor restarts with another default.
 func TestRoleSkills(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
 	if err != nil {
@@ -66,15 +69,17 @@ func TestRoleSkills(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 	for i, c := range []struct {
-		l    store.Lane
-		want Role
+		l       store.Lane
+		adapter string
+		want    Role
 	}{
-		{store.Lane{Pack: "dev", Harness: "agy", Skills: "v1@abc"}, Role{Dev: true, Skills: true}},
-		{store.Lane{Pack: "review", Harness: "agy", Skills: "v1@abc"}, Role{Review: true, Skills: true}},
-		{store.Lane{Pack: "report", Harness: "agy", Skills: "v1@abc"}, Role{Skills: true}},
-		{store.Lane{Pack: "dev", Harness: "agy"}, Role{Dev: true}},
-		{store.Lane{Pack: "dev", Harness: "claude", Skills: "v1@abc"}, Role{Dev: true}},
-		{store.Lane{Pack: "dev", Skills: "v1@abc"}, Role{Dev: true}},
+		{store.Lane{Pack: "dev", Harness: "agy", Skills: "v1@abc"}, "agy", Role{Dev: true, Skills: true}},
+		{store.Lane{Pack: "review", Harness: "agy", Skills: "v1@abc"}, "agy", Role{Review: true, Skills: true}},
+		{store.Lane{Pack: "report", Harness: "agy", Skills: "v1@abc"}, "agy", Role{Skills: true}},
+		{store.Lane{Pack: "dev", Harness: "agy"}, "agy", Role{Dev: true}},
+		{store.Lane{Pack: "dev", Harness: "claude", Skills: "v1@abc"}, "claude", Role{Dev: true}},
+		{store.Lane{Pack: "dev", Skills: "v1@abc"}, "claude", Role{Dev: true}},
+		{store.Lane{Pack: "dev", Skills: "v1@abc"}, "agy", Role{Dev: true, Skills: true}},
 	} {
 		l := c.l
 		l.ID, l.State = "l"+string(rune('a'+i)), "running"
@@ -82,9 +87,12 @@ func TestRoleSkills(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := newRun(t, s, &l, i+1)
+		if _, err := s.DB.Exec(`UPDATE runs SET adapter = ? WHERE id = ?`, c.adapter, r.ID); err != nil {
+			t.Fatal(err)
+		}
 		got, err := Local{S: s, Token: r.Token, ServesSkills: agyOnly}.Role()
 		if err != nil || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%+v: %+v, %v", c.l, got, err)
+			t.Errorf("%+v on %s: %+v, %v", c.l, c.adapter, got, err)
 		}
 		if got, _ := (Local{S: s, Token: r.Token}).Role(); got.Skills {
 			t.Errorf("%+v: served with no ServesSkills", c.l)
@@ -97,6 +105,9 @@ func TestRoleSkills(t *testing.T) {
 func TestSkillTool(t *testing.T) {
 	s, l, r := setup(t)
 	if _, err := s.DB.Exec(`UPDATE lanes SET harness = 'agy', skills = 'v1@abc' WHERE id = ?`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE runs SET adapter = 'agy' WHERE id = ?`, r.ID); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -165,6 +176,10 @@ func TestSkillTool(t *testing.T) {
 	}
 	if out, res := call(map[string]any{"skill": "implement", "path": "references/tdd.md"}); res.IsError || out.Text != "red, green" {
 		t.Fatalf("reference: %+v %+v", out, res)
+	}
+	if out, res := call(map[string]any{"path": "references/tdd.md"}); !res.IsError || len(out.Skills) != 0 ||
+		!strings.Contains(fmt.Sprint(res.Content[0]), "needs a skill") {
+		t.Fatalf("a path with no skill: %+v %+v", out, res)
 	}
 	if _, res := call(map[string]any{"skill": "review"}); !res.IsError {
 		t.Error("a skill the pack lacks was served")

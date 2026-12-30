@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -894,8 +895,11 @@ func (c *Service) Attention(detail bool, workspace string) (string, error) {
 }
 
 func (c *Service) attention(note string, detail bool, sc scope) (string, error) {
-	items, busy, err := supervisor.AttentionIn(c.S, c.now(), supervisor.DefaultBusyStale, sc.id)
+	items, busy, err := supervisor.FeedIn(c.S, c.now(), supervisor.DefaultBusyStale, sc.id)
 	if err != nil {
+		return "", err
+	}
+	if err := supervisor.MarkShown(c.S, c.now(), items); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -920,6 +924,18 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 	}
 	if it.Doc != nil {
 		fmt.Fprintf(b, "\n%s\n  next: %s\n", it.Note().Text, c.next(it, detail))
+		return
+	}
+	if it.News != nil {
+		n := it.Note()
+		if n.WorkerWords {
+			n.Text = toolOutput(n.Text, "  ")
+		}
+		fmt.Fprintf(b, "\nnews, nothing to do: %s\n", n.Text)
+		if v := it.Lane; v != nil {
+			fmt.Fprintf(b, "  lane %s  %s  %q  (%s)\n", v.ID, stateOf(&v.Lane), v.Title, filepath.Base(v.Repo))
+		}
+		fmt.Fprintf(b, "  next: %s\n", c.next(it, detail))
 		return
 	}
 	if it.Memory != nil {
@@ -961,6 +977,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if d := it.Doc; d != nil {
 		return supervisor.DocAnswerNext(d.ID)
+	}
+	if it.News != nil {
+		return supervisor.NewsNext
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)
@@ -1121,6 +1140,9 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	if err != nil {
 		return "", err
 	}
+	if err := supervisor.MarkShown(c.S, c.now(), items); err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	b.WriteString(c.modeLine(ws))
 	away := false
@@ -1138,6 +1160,10 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 				break
 			}
 		}
+		return b.String(), nil
+	}
+	if len(items) > 0 && !slices.ContainsFunc(items, func(it supervisor.AttentionItem) bool { return it.News == nil }) {
+		b.WriteString("\nnext: nothing to act on: the user did this from the dashboard. Update what you track, then wait again to keep watching.\n")
 		return b.String(), nil
 	}
 	if len(items) > 0 {

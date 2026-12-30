@@ -1304,34 +1304,52 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if !devlane.ValidBranch(base) {
 		return outcome{}, reject("bad base branch %q", base)
 	}
-	l := &store.Lane{ID: ev.LaneID, Pack: kind, Title: c.Title, Task: c.Task, Repo: root, BaseBranch: base,
-		Branch: "ak/" + ev.LaneID, Worktree: filepath.Join(sv.cfg.Home, "worktrees", ev.LaneID),
-		WorktreeState: "none", Delivery: delivery, CreatedAt: sv.now(), Checks: c.Checks, NoChecks: c.NoChecks,
-		Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, Harness: c.Harness, PR: c.PR,
-		Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
-		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
-		ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID,
-		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
-	if c.Skill != "" {
-		// Kept in the lane's start map, which its first launch fills in.
-		l.SkillsStart = reportStart(c.Skill)
+	// Pinned here, so a remote added or removed later can't move the lane.
+	// The pin and the base PR lookup can ask the forge, so they run off the
+	// tick.
+	pinned := func(ctx context.Context) (outcome, error) {
+		base, err := devlane.PinBase(ctx, root, fetchURL, base)
+		if err != nil {
+			return outcome{}, reject("%v", err)
+		}
+		if kind == lane.KindDev && delivery == devlane.DeliverPR && devlane.ResolveBase(base).External() {
+			return outcome{}, reject("base %s isn't a branch on origin, so a PR can't target it; "+
+				"submit with delivery local or push instead", base)
+		}
+		l := &store.Lane{ID: ev.LaneID, Pack: kind, Title: c.Title, Task: c.Task, Repo: root, BaseBranch: base,
+			Branch: "ak/" + ev.LaneID, Worktree: filepath.Join(sv.cfg.Home, "worktrees", ev.LaneID),
+			WorktreeState: "none", Delivery: delivery, CreatedAt: sv.now(), Checks: c.Checks, NoChecks: c.NoChecks,
+			Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, Harness: c.Harness, PR: c.PR,
+			Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
+			ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
+			ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID,
+			ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
+		if c.Skill != "" {
+			// Kept in the lane's start map, which its first launch fills in.
+			l.SkillsStart = reportStart(c.Skill)
+		}
+		if kind != lane.KindDev || delivery != devlane.DeliverPR {
+			return sv.recordSubmit(ev, c, l, "")
+		}
+		warning := ""
+		pr, err := sv.cfg.Forge.FindPR(ctx, root, base)
+		if err != nil {
+			warning = ". Base PR lookup failed, so its follow status is unknown: " + clipLine(err.Error(), 400)
+			sv.logf("lane %s: %s", l.ID, warning)
+		} else if pr != nil && pr.State == "OPEN" {
+			seen := devlane.DecodeFollowSeen(l.FollowSeen)
+			seen.BasePRURL = pr.URL
+			l.FollowSeen = seen.Encode()
+		}
+		return sv.recordSubmit(ev, c, l, warning)
 	}
-	if kind == lane.KindDev && delivery == devlane.DeliverPR {
-		return sv.commandIO(ev, func(ctx context.Context) (outcome, error) {
-			warning := ""
-			pr, err := sv.cfg.Forge.FindPR(ctx, root, base)
-			if err != nil {
-				warning = ". Base PR lookup failed, so its follow status is unknown: " + clipLine(err.Error(), 400)
-				sv.logf("lane %s: %s", l.ID, warning)
-			} else if pr != nil && pr.State == "OPEN" {
-				seen := devlane.DecodeFollowSeen(l.FollowSeen)
-				seen.BasePRURL = pr.URL
-				l.FollowSeen = seen.Encode()
-			}
-			return sv.recordSubmit(ev, c, l, warning)
-		})
+	if kind == lane.KindDev && delivery == devlane.DeliverPR || devlane.PinAsksOrigin(root, base) {
+		return sv.commandIO(ev, pinned)
 	}
-	return sv.recordSubmit(ev, c, l, "")
+	// No network here, though a timeout covers a remote added meanwhile.
+	ctx, cancel := context.WithTimeout(sv.runCtx(), forgeTimeout)
+	defer cancel()
+	return pinned(ctx)
 }
 
 func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, warning string) (outcome, error) {

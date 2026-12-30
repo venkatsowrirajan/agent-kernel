@@ -817,7 +817,7 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 func submit(args []string) error {
 	fs := flag.NewFlagSet("submit", flag.ExitOnError)
 	repo := fs.String("repo", ".", "a registered repo's name (ak repo list), or a checkout's path")
-	base := fs.String("base", "", "base branch (default: origin's default)")
+	base := fs.String("base", "", "base branch (default: origin's default); pull/N/head or <remote>/<branch> start from a PR's head or another remote's branch")
 	title := fs.String("title", "", "lane title (default: first line of the task)")
 	kind := fs.String("kind", "dev", "dev: change the code and deliver it; report: investigate or answer, ending with findings and no commit")
 	deliver := fs.String("deliver", "", "dev lanes: pr (default): push and open a PR; push: push, no PR; local: push nothing, leave the branch to merge")
@@ -1442,11 +1442,14 @@ func attention(args []string) error {
 		if cursor, err = store.MaxAttention(s.DB); err != nil {
 			return err
 		}
-		if items, _, err = supervisor.AttentionIn(s, now(), supervisor.DefaultBusyStale, ws); err != nil {
+		if items, _, err = supervisor.FeedIn(s, now(), supervisor.DefaultBusyStale, ws); err != nil {
 			return err
 		}
 	}
 	if *asJSON {
+		if err := supervisor.MarkShown(s, now(), items); err != nil {
+			return err
+		}
 		out := struct {
 			Cursor int64             `json:"cursor"`
 			Items  []supervisor.Note `json:"items"`
@@ -2404,7 +2407,11 @@ func skillCmd(args []string) error {
 		name, args = args[0], args[1:]
 	}
 	fs.Parse(args)
-	if fs.NArg() > 0 {
+	// The flag parser stops at the first name, so a name after the flags is
+	// what's left.
+	if name == "" && fs.NArg() == 1 {
+		name = fs.Arg(0)
+	} else if fs.NArg() > 0 {
 		return fmt.Errorf("ak worker skill takes one skill name, and got %s too", strings.Join(fs.Args(), " "))
 	}
 	k, err := relay(relayWait)

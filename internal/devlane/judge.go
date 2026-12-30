@@ -141,7 +141,7 @@ func (j *JudgeConfig) Severities() bool {
 func ChangeDiff(repo, base, head string, max int) (stat, diff string, cut int, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	rng := "origin/" + base + "..." + head
+	rng := ResolveBase(base).Ref + "..." + head
 	// A repo's config could name an external diff or a textconv filter.
 	if stat, err = gitCtx(ctx, repo, "diff", "--no-ext-diff", "--no-textconv", "--stat", rng, "--"); err != nil {
 		return "", "", 0, err

@@ -300,7 +300,7 @@ func adoptedBranch(s *store.Store, l *store.Lane) (bool, error) {
 }
 
 // Precheck checks that a lane's worktree is ready to verify and deliver:
-// nothing uncommitted, and commits beyond origin/<base>. It returns the HEAD
+// nothing uncommitted, and commits beyond the base's tip. It returns the HEAD
 // commit, or in reject what the worker must fix.
 func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, err error) {
 	w := LaneWorktree(l)
@@ -317,13 +317,13 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 		lead := "the worktree has uncommitted changes; commit or remove them"
 		return "", Reject{lead + ":\n" + dirty, lead + " (" + dirtyCount(dirty) + ")"}, nil
 	}
-	// A local lane counts commits against origin/<base> as last fetched, so it
-	// needs no network.
+	// A local lane counts commits against the base's tip as last fetched, so
+	// it needs no network.
+	b := ResolveBase(l.BaseBranch)
 	if modeOf(l) != DeliverLocal {
 		fetchURL, _ := remotes(l)
-		ref := "refs/heads/" + l.BaseBranch
 		if err := fetching(ctx, w.Repo, func() error {
-			_, err := w.gitCtx(ctx, "fetch", fetchURL, "+"+ref+":refs/remotes/origin/"+l.BaseBranch)
+			_, err := w.gitCtx(ctx, b.fetchArgs(fetchURL)...)
 			return err
 		}); err != nil {
 			return "", Reject{}, err
@@ -334,8 +334,8 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 		return "", Reject{}, err
 	}
 	if ahead == 0 {
-		return "", plainReject(fmt.Sprintf("branch %s has no commits beyond origin/%s; commit your change, "+
-			"or if the task needs none, report complete with no_change and say why", l.Branch, l.BaseBranch)), nil
+		return "", plainReject(fmt.Sprintf("branch %s has no commits beyond %s; commit your change, "+
+			"or if the task needs none, report complete with no_change and say why", l.Branch, b.Name())), nil
 	}
 	head, err = Head(w)
 	return head, Reject{}, err
@@ -343,12 +343,12 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 
 // Changes describes what in worktree w would be lost if it were removed
 // with its branch: a git operation stopped part way, uncommitted or
-// untracked files, HEAD off branch, or commits beyond origin/<base> as last
+// untracked files, HEAD off branch, or commits beyond the base's tip as last
 // fetched. It returns "" when there is nothing. It counts files rather than
 // naming them, since the worker chose the names. It does not fetch, so it
 // needs no network.
 func Changes(w Worktree, branch, base string) (string, error) {
-	from := "origin/" + base
+	from := ResolveBase(base).Name()
 	// Before the dirty check: a conflicted rebase is more than its files.
 	cur, p, err := HeadState(context.Background(), w)
 	if err != nil {
@@ -543,8 +543,15 @@ func Ready(l *store.Lane) string {
 }
 
 // LandLocal says how to land a local lane's branch. The kernel never runs it,
-// but the captain pastes it into a shell.
+// but the captain pastes it into a shell. A lane on a base that isn't on
+// origin lands by a push to the branch behind that base.
 func LandLocal(l *store.Lane) string {
+	if b := ResolveBase(l.BaseBranch); b.Remote != "" {
+		return fmt.Sprintf("run git -C %s push %s %s:%s", ShellQuote(l.Repo), ShellQuote(b.Remote), ShellQuote(l.Branch),
+			ShellQuote(strings.TrimPrefix(b.Src, "refs/heads/")))
+	} else if b.External() {
+		return fmt.Sprintf("push %s to the branch of PR #%s", l.Branch, strings.Split(l.BaseBranch, "/")[1])
+	}
 	return fmt.Sprintf("with %s checked out in %s, run git -C %s merge %s", l.BaseBranch, l.Repo, ShellQuote(l.Repo), ShellQuote(l.Branch))
 }
 
