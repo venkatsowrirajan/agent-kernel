@@ -107,8 +107,17 @@ func checkPRVerdict(v *store.PRVerdict) error {
 		return errors.New("risk needs a reason")
 	case v.Findings == nil:
 		return errors.New("findings is missing; pass [] for none")
-	case v.Coverage == nil || v.Coverage.Reviewed == nil || v.Coverage.Unreviewed == nil:
-		return errors.New("coverage needs reviewed and unreviewed lists")
+	case v.Coverage == nil:
+		return errors.New("coverage is missing; it needs reviewed and unreviewed lists")
+	}
+	// The contract asks for both lists even when empty, but a reviewer that
+	// leaves an empty one out still meant it empty. exactKeys refuses an
+	// explicit null.
+	if v.Coverage.Reviewed == nil {
+		v.Coverage.Reviewed = []string{}
+	}
+	if v.Coverage.Unreviewed == nil {
+		v.Coverage.Unreviewed = []string{}
 	}
 	for name, paths := range map[string][]string{"reviewed": v.Coverage.Reviewed, "unreviewed": v.Coverage.Unreviewed} {
 		for i, p := range paths {
@@ -186,6 +195,16 @@ func exactKeys(raw []byte) error {
 	for name, keys := range map[string][]string{"risk": riskKeys, "coverage": coverageKeys} {
 		if err := objectKeys(name, top[name], keys); err != nil {
 			return err
+		}
+	}
+	// checkPRVerdict reads a coverage list left out as empty, and a null
+	// decodes the same, so refuse the null here.
+	var coverage map[string]json.RawMessage
+	if c := top["coverage"]; c != nil && json.Unmarshal(c, &coverage) == nil {
+		for _, k := range coverageKeys {
+			if string(coverage[k]) == "null" {
+				return fmt.Errorf("coverage %s is null; pass [] for none", k)
+			}
 		}
 	}
 	var findings []json.RawMessage

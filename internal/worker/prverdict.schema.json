@@ -35,6 +35,7 @@
       }
     },
     "coverage": {
+      "description": "Both lists are always present, even when one is empty: write [] for none.",
       "type": "object",
       "additionalProperties": false,
       "required": ["reviewed", "unreviewed"],
