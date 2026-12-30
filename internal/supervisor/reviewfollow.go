@@ -42,6 +42,11 @@ func (sv *Supervisor) followReview(tx *sql.Tx, l *store.Lane, st *devlane.PRStat
 			return err
 		}
 	}
+	if st.Head != "" {
+		if err := sv.settleDrafts(tx, l, st); err != nil {
+			return err
+		}
+	}
 	head, err := DeliveredHead(tx, l.ID)
 	if err != nil || st.Head == "" || st.Head == head {
 		return err

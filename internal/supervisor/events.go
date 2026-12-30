@@ -207,6 +207,9 @@ func (sv *Supervisor) handleWorker(ev *store.Event) (outcome, error) {
 					if err := sv.recordPRVerdict(tx, l, r.ID, ev.ID, d.Note); err != nil {
 						return err
 					}
+					if err := sv.draftReview(tx, l); err != nil {
+						return err
+					}
 				}
 				break
 			}

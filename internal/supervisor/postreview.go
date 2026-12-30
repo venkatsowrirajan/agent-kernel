@@ -43,6 +43,16 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		if err != nil {
 			return outcome{}, err
 		}
+		draft, err := draftOf(sv.S.DB, l)
+		if err != nil {
+			return outcome{}, err
+		}
+		if draft != nil {
+			if err := draft.postable(ev.Source == "kernel"); err != nil {
+				return outcome{}, err
+			}
+			opts = draft.options()
+		}
 		// A second post of the lane waits until the first is acked, then
 		// finds its marker on the PR. Run side by side, both would miss it.
 		if sv.now() < sv.forgeHold || sv.forgeBusy() >= forgeParallel || sv.postingReview(l.ID) {
@@ -67,6 +77,13 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 	}
 	delete(sv.deliveries, ev.ID)
 	sv.forgeResult(job.res.err)
+	draft, err := draftOf(sv.S.DB, l)
+	if err != nil {
+		return outcome{}, err
+	}
+	if draft != nil {
+		return sv.draftPosted(ev, l, draft, job.res)
+	}
 	var refused *devlane.ReviewRefused
 	if errors.As(job.res.err, &refused) {
 		if refused.Already == "" {
@@ -97,6 +114,47 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 	}
 	return outcome{result, func(tx *sql.Tx) error {
 		return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, detail)
+	}}, nil
+}
+
+// draftPosted records how the post of review lane l's draft went. Each
+// approval gets one attempt: a refusal holds the draft for the user again
+// with GitHub's error, and a moved head retires it.
+func (sv *Supervisor) draftPosted(ev *store.Event, l *store.Lane, p *postDraft, res deliverResult) (outcome, error) {
+	var refused *devlane.ReviewRefused
+	switch {
+	case res.err == nil:
+		posted := res.posted
+		detail := fmt.Sprintf("%s (head %s, %s, %d on changed lines, %d in the body)", posted.URL, l.StartAt, posted.Event,
+			posted.Comments, posted.Body)
+		p.d.Error = ""
+		return outcome{"review posted: " + detail, func(tx *sql.Tx) error {
+			if err := sv.finishDraft(tx, p.of, p.e.ID, "posted", posted.URL, p.d); err != nil {
+				return err
+			}
+			return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, detail)
+		}}, nil
+	case errors.As(res.err, &refused) && refused.Already != "":
+		p.d.Error = ""
+		return outcome{"review already on the PR: " + refused.Already, func(tx *sql.Tx) error {
+			if err := sv.finishDraft(tx, p.of, p.e.ID, "posted", refused.Already, p.d); err != nil {
+				return err
+			}
+			if logged, err := PostedReview(tx, l.ID); err != nil || logged != "" {
+				return err
+			}
+			return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, fmt.Sprintf("%s (head %s, found on the PR)",
+				refused.Already, l.StartAt))
+		}}, nil
+	case errors.As(res.err, &refused) && refused.Stale:
+		p.d.Why = refused.Msg
+		return outcome{"review not posted: " + refused.Msg + "; the draft is retired", func(tx *sql.Tx) error {
+			return sv.finishDraft(tx, p.of, p.e.ID, "stale", "", p.d)
+		}}, nil
+	}
+	p.d.Error, p.d.Why = res.err.Error(), "the post failed"
+	return outcome{"review not posted: " + p.d.Error + "; the draft is held for you again", func(tx *sql.Tx) error {
+		return sv.finishDraft(tx, p.of, p.e.ID, "approval", "", p.d)
 	}}, nil
 }
 

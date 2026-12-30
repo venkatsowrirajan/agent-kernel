@@ -1110,6 +1110,10 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 	if kind == "pr_replies" {
 		return "show_lane has the queued replies and reply_ids. Ask which IDs the user approves, then pass only those reply_ids to approve_pr_replies."
 	}
+	if kind == supervisor.AttnReviewDraft {
+		return "show_lane has the draft review. If it waits for CI, there is nothing to do yet. Otherwise show the user the " +
+			"draft and, only on their OK, send post_review on the review lane it names. Nothing posts until then."
+	}
 	if kind == "pr_reminder" {
 		return "the review threads still await a scope or authority choice. Ask the user, then pass their answer to answer_question."
 	}
