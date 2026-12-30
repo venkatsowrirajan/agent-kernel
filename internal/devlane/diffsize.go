@@ -67,12 +67,12 @@ type DiffStat struct {
 }
 
 // DiffSize counts the lines head adds and the files it changes since its
-// merge base with origin/<base>, leaving out paths that match a glob in
+// merge base with the base's tip, leaving out paths that match a glob in
 // exclude (see ExcludedPath). A .gitattributes or info/attributes can make git show any
 // file as binary, so those files have their lines counted as text, except
 // the changed lines that hold a NUL byte, which are binary content.
 func DiffSize(ctx context.Context, l *store.Lane, head string, exclude []string) (DiffStat, error) {
-	w, rng := LaneWorktree(l), "origin/"+l.BaseBranch+"..."+head
+	w, rng := LaneWorktree(l), ResolveBase(l.Repo, l.BaseBranch).Ref+"..."+head
 	out, err := w.gitCtx(ctx, "diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "-M", rng, "--")
 	if err != nil {
 		return DiffStat{}, err

@@ -1304,6 +1304,10 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if !devlane.ValidBranch(base) {
 		return outcome{}, reject("bad base branch %q", base)
 	}
+	if kind == lane.KindDev && delivery == devlane.DeliverPR && devlane.ResolveBase(root, base).External() {
+		return outcome{}, reject("base %s isn't a branch on origin, so a PR can't target it; "+
+			"submit with delivery local or push instead", base)
+	}
 	l := &store.Lane{ID: ev.LaneID, Pack: kind, Title: c.Title, Task: c.Task, Repo: root, BaseBranch: base,
 		Branch: "ak/" + ev.LaneID, Worktree: filepath.Join(sv.cfg.Home, "worktrees", ev.LaneID),
 		WorktreeState: "none", Delivery: delivery, CreatedAt: sv.now(), Checks: c.Checks, NoChecks: c.NoChecks,

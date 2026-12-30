@@ -2560,6 +2560,40 @@ func TestNoChangeRejectFeedback(t *testing.T) {
 	}
 }
 
+// A PR can't target a PR's head or a fork's branch, so a dev lane on one
+// must deliver locally or by push.
+func TestSubmitExternalBaseDelivery(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	if out, err := exec.Command("git", "-C", e.repo, "remote", "add", "fork", e.repo).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for i, c := range []struct {
+		base, delivery string
+		kind           string
+		refused        bool
+	}{
+		{"pull/3/head", "", "", true},
+		{"fork/topic", devlane.DeliverPR, "", true},
+		{"pull/3/head", devlane.DeliverLocal, "", false},
+		{"fork/topic", devlane.DeliverPush, "", false},
+		{"pull/3/head", "", lane.KindReport, false},
+	} {
+		id := fmt.Sprintf("lx%d", i)
+		evID, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "captain", Type: "captain.submit",
+			LaneID: id, DedupKey: "submit:" + id,
+			Payload: Command{Task: "x", Repo: e.repo, Base: c.base, Delivery: c.delivery, Kind: c.kind}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.tick()
+		ev, _ := store.GetEvent(e.sv.S.DB, evID)
+		if refused := strings.Contains(ev.Result, "isn't a branch on origin"); refused != c.refused {
+			t.Fatalf("%s by %q: result %q", c.base, c.delivery, ev.Result)
+		}
+	}
+}
+
 // A base branch reaches `git fetch`, so one that git would read as an option
 // or a refspec is refused before any git runs.
 func TestSubmitRejectsBadBase(t *testing.T) {

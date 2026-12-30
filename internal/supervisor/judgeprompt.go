@@ -66,7 +66,8 @@ func (sv *Supervisor) judgeInput(d decision) (judgeInput, error) {
 			section(&b, "The change: its diff couldn't be read", err.Error(), capText)
 			break
 		}
-		section(&b, fmt.Sprintf("The change, git diff --stat origin/%s...%s", d.l.BaseBranch, d.p.Head), stat, capText)
+		section(&b, fmt.Sprintf("The change, git diff --stat %s...%s",
+			devlane.ResolveBase(d.l.Repo, d.l.BaseBranch).Name(), d.p.Head), stat, capText)
 		title := "The diff"
 		if cut > 0 {
 			title = fmt.Sprintf("The diff, cut to its first %d of %d bytes", len(diff), cut)
