@@ -491,7 +491,8 @@ type prFacts struct {
 	// branch into its base.
 	matches bool
 	// pushFails are the failed push runs of the lane's branch on the head,
-	// otherRuns every other failing workflow run, and otherChecks the names
+	// otherRuns every other failing workflow run (neither holds a NotRun
+	// run, which counts as pending), and otherChecks the names
 	// of the failing check runs and statuses. A pull_request run counts only
 	// if GitHub lists this PR, into the lane's base, among the open PRs at
 	// its head.
@@ -553,6 +554,10 @@ func factsOf(st *devlane.PRStatus, l *store.Lane, head string) prFacts {
 		mine := pr && len(r.PRs) == 1
 		switch {
 		case r.Event == "pull_request" && !pr: // another PR's or base's run says nothing of this one
+		case r.Result == devlane.CIFail && r.NotRun:
+			// GitHub failed it only for jobs no runner took: that says
+			// nothing of the code, so it's pending a rerun, not failed.
+			pending = true
 		case r.Result == devlane.CIFail && push:
 			f.pushFails = append(f.pushFails, r)
 		case r.Result == devlane.CIFail:

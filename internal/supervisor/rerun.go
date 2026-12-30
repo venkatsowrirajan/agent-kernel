@@ -267,8 +267,9 @@ func (sv *Supervisor) planReruns(tx *sql.Tx, l *store.Lane, seen *devlane.Follow
 		})
 		if again {
 			spent[key] = true
-			if r.Result != devlane.CIFail {
-				// No fix round reports a cancelled run, so the audit says it.
+			if r.Result != devlane.CIFail || r.NotRun {
+				// No fix round reports a cancelled or not-run run, so the
+				// audit says it.
 				detail := fmt.Sprintf("workflow run %d (%q) on %s lost its runner again after the kernel's rerun; the "+
 					"kernel doesn't rerun it a second time", r.ID, r.Name, short(head))
 				if err := sv.audit(tx, l, 0, 0, AuditCIRerun, detail); err != nil {

@@ -462,3 +462,88 @@ func TestFollowRerunIntentMakesPRDue(t *testing.T) {
 		t.Fatalf("due %v %v with a rerun to make", due, err)
 	}
 }
+
+// A run GitHub marks failed only because its macOS job got no runner (0
+// steps) reads as not run: the kernel reruns that job once, and when the
+// rerun gets no runner either, the audit says so and no fix round starts.
+func TestFollowNotRunStartsNoRound(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	notRun := func(attempt int) devlane.CIRun {
+		r := ciRun(l, 20, attempt, devlane.CIFail)
+		r.NotRun = true
+		return r
+	}
+	unrun := func(attempt int) []devlane.CIJob {
+		return []devlane.CIJob{
+			{ID: 201, Name: "test", Attempt: attempt, Conclusion: "success", Steps: []string{"success"}},
+			{ID: int64(210 + attempt), Name: "macos", Attempt: attempt, Conclusion: "cancelled", Steps: []string{}},
+		}
+	}
+	st := green(l, head)
+	st.Runs = append(st.Runs, notRun(1))
+	ff.jobs = map[int64][]devlane.CIJob{20: unrun(1)}
+	ff.set(l.PRURL, st)
+	attn := e.attnKeys()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/211"}) {
+		t.Fatalf("reruns %q", got)
+	}
+	st.Runs[1] = notRun(2)
+	ff.mu.Lock()
+	ff.jobs[20] = unrun(2)
+	ff.mu.Unlock()
+	ff.set(l.PRURL, st)
+	for range 3 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+	}
+	e.launches(1)
+	if v := e.want(l.ID, "following"); v.FollowRounds != 0 || v.FollowTotal != 0 {
+		t.Fatalf("rounds %d/%d", v.FollowRounds, v.FollowTotal)
+	}
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reran again: %q", got)
+	}
+	if rows := e.rerunRows(l.ID); len(rows) != 2 || !strings.Contains(rows[1], "lost its runner again") {
+		t.Fatalf("audit %q", rows)
+	}
+	if got := e.attnKeys(); !reflect.DeepEqual(got, attn) {
+		t.Fatalf("attention %q, was %q", got, attn)
+	}
+	if ci, _, _ := CachedPRSummary(e.lane(l.ID), &st, head, false); ci != "pending" {
+		t.Fatalf("summary ci %q", ci)
+	}
+}
+
+// A real failure beside a run that wasn't run still starts a fix round, for
+// the failure alone.
+func TestFollowNotRunBesideFailure(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	unrun := ciRun(l, 20, 1, devlane.CIFail)
+	unrun.NotRun = true
+	failed := ciRun(l, 30, 1, devlane.CIFail)
+	failed.Name = "lint"
+	st.Runs = append(st.Runs, unrun, failed)
+	ff.jobs = map[int64][]devlane.CIJob{
+		20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled", Steps: []string{}}},
+		30: {{ID: 302, Name: "vet", Attempt: 1, Conclusion: "failure", Steps: []string{"failure"}}},
+	}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	r := e.launches(2)
+	if !strings.Contains(r.Spec.Prompt, "Workflow run 30, > lint") || strings.Contains(r.Spec.Prompt, "Workflow run 20") {
+		t.Fatalf("prompt:\n%s", r.Spec.Prompt)
+	}
+	if ci, _, _ := CachedPRSummary(e.lane(l.ID), &st, head, false); ci != "red" {
+		t.Fatalf("summary ci %q", ci)
+	}
+}
