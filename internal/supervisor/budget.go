@@ -140,34 +140,43 @@ func budgetItems(q store.Q) ([]AttentionItem, error) {
 	return items, nil
 }
 
-// budgetHolds reads the attention budget of every workspace when one has a
-// cap, and returns why new work waits in each workspace at or over a cap.
-// It keeps each workspace's episode in meta, so the attention_budget item
-// outlives a restart: one starts when the workspace goes over and ends once
-// it is under every cap or its caps are gone. An ended episode keeps its
-// time, so the next one starts at least a second later and is a new item.
-// With no cap set it reads no budget.
-func (sv *Supervisor) budgetHolds() (map[int64]string, error) {
-	q := sv.S.DB
-	all, err := store.ListWorkspaces(q)
+// overBudget says what is over in each workspace at or over a cap (see
+// Budget.Over), by workspace id. With no cap set it reads no budget.
+func overBudget(s *store.Store, now, busyStale int64) (map[int64]string, error) {
+	all, err := store.ListWorkspaces(s.DB)
 	if err != nil {
 		return nil, err
 	}
 	over := map[int64]string{}
-	if slices.ContainsFunc(all, func(w store.Workspace) bool { return w.MaxOpenPRs > 0 || w.MaxWait > 0 }) {
-		items, _, err := Attention(sv.S, sv.now(), sv.cfg.BusyStale)
-		if err != nil {
-			return nil, err
+	if !slices.ContainsFunc(all, func(w store.Workspace) bool { return w.MaxOpenPRs > 0 || w.MaxWait > 0 }) {
+		return over, nil
+	}
+	items, _, err := Attention(s, now, busyStale)
+	if err != nil {
+		return nil, err
+	}
+	bs, err := Budgets(s.DB, items, AnyWorkspace, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bs {
+		if why := b.Over(); why != "" {
+			over[b.WorkspaceID] = why
 		}
-		bs, err := Budgets(q, items, AnyWorkspace, sv.now())
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range bs {
-			if why := b.Over(); why != "" {
-				over[b.WorkspaceID] = why
-			}
-		}
+	}
+	return over, nil
+}
+
+// budgetHolds returns why new work waits in each workspace at or over a
+// cap. It keeps each workspace's episode in meta, so the attention_budget
+// item outlives a restart: one starts when the workspace goes over and ends
+// once it is under every cap or its caps are gone. An ended episode keeps its
+// time, so the next one starts at least a second later and is a new item.
+func (sv *Supervisor) budgetHolds() (map[int64]string, error) {
+	q := sv.S.DB
+	over, err := overBudget(sv.S, sv.now(), sv.cfg.BusyStale)
+	if err != nil {
+		return nil, err
 	}
 	eps, err := budgetEpisodes(q)
 	if err != nil {
@@ -208,24 +217,11 @@ func BudgetHold(s *store.Store, l *store.Lane, now, busyStale int64) (string, er
 	if l.State != string(lane.Queued) || l.CurrentRunID != 0 || !(&factory{}).Profile(l).Intake {
 		return "", nil
 	}
-	w, err := store.GetWorkspace(s.DB, l.WorkspaceID)
-	if err != nil || w.MaxOpenPRs == 0 && w.MaxWait == 0 {
+	over, err := overBudget(s, now, busyStale)
+	if err != nil || over[l.WorkspaceID] == "" {
 		return "", err
 	}
-	items, _, err := Attention(s, now, busyStale)
-	if err != nil {
-		return "", err
-	}
-	bs, err := Budgets(s.DB, items, l.WorkspaceID, now)
-	if err != nil {
-		return "", err
-	}
-	for _, b := range bs {
-		if why := b.Over(); why != "" {
-			return BudgetWait + why, nil
-		}
-	}
-	return "", nil
+	return BudgetWait + over[l.WorkspaceID], nil
 }
 
 func plural(n int, what string) string {
