@@ -1,8 +1,10 @@
 package supervisor
 
 import (
+	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -347,4 +349,116 @@ func TestFollowNoRerunForRealFailure(t *testing.T) {
 			t.Fatalf("job reads %v, reruns %q", ff.jobReads, ff.reruns)
 		}
 	})
+}
+
+// Only the lane's own runs are read for a lost runner: not a push run of
+// another branch, nor a pull_request run for another PR at the same head.
+func TestFollowRerunOnlyOwnRuns(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	other := ciRun(l, 22, 1, devlane.CIOther)
+	other.PRs = []devlane.RunPR{{Number: 9999, Base: l.BaseBranch}}
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther),
+		devlane.CIRun{ID: 21, Attempt: 1, Name: "CI", Event: "push", Branch: "someone-else", Result: devlane.CIOther},
+		other)
+	cancelled := func(id int64) []devlane.CIJob {
+		return []devlane.CIJob{{ID: id, Name: "macos", Attempt: 1, Conclusion: "cancelled"}}
+	}
+	ff.jobs = map[int64][]devlane.CIJob{20: cancelled(202), 21: cancelled(212), 22: cancelled(222)}
+	ff.set(l.PRURL, st)
+	e.findLoss()
+	e.forgeTick()
+	ff.mu.Lock()
+	reads := slices.Clone(ff.jobReads)
+	ff.mu.Unlock()
+	if !reflect.DeepEqual(reads, []int64{20}) {
+		t.Fatalf("job reads %v", reads)
+	}
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/202"}) {
+		t.Fatalf("reruns %q", got)
+	}
+}
+
+// A rerun recorded for a head is skipped, with no call, once the PR moved
+// to another head or closed before the next read.
+func TestFollowRerunSkippedAfterHeadMovesOrPRCloses(t *testing.T) {
+	for _, mode := range []string{"moved", "closed"} {
+		t.Run(mode, func(t *testing.T) {
+			parallelForgeTest(t)
+			e, ff := newFollowEnv(t)
+			l, head, _ := e.following(ff)
+			st := green(l, head)
+			st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther))
+			ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled"}}}
+			ff.set(l.PRURL, st)
+			e.findLoss()
+			if mode == "moved" {
+				st.Head = "0123456789abcdef0123456789abcdef01234567"
+			} else {
+				st.State = "CLOSED"
+			}
+			ff.set(l.PRURL, st)
+			e.forgeTick()
+			if got := ff.rerunCalls(); len(got) != 0 {
+				t.Fatalf("reran %q", got)
+			}
+			if got := e.rerunEffects(l.ID); !reflect.DeepEqual(got, []string{"skipped"}) {
+				t.Fatalf("rerun effects %q", got)
+			}
+			if rows := e.rerunRows(l.ID); len(rows) != 0 {
+				t.Fatalf("audit %q", rows)
+			}
+		})
+	}
+}
+
+// Jobs read at another attempt than the run's say nothing of that attempt,
+// so no rerun is recorded from them.
+func TestFollowRerunIgnoresJobsOfAnotherAttempt(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther))
+	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 203, Name: "macos", Attempt: 2, Conclusion: "cancelled"}}}
+	ff.set(l.PRURL, st)
+	e.findLoss()
+	e.forgeTick()
+	if got := e.rerunEffects(l.ID); len(got) != 0 {
+		t.Fatalf("rerun effects %q", got)
+	}
+	if got := ff.rerunCalls(); len(got) != 0 {
+		t.Fatalf("reruns %q", got)
+	}
+}
+
+// notifyFollowForge is the follow forge with a notifications feed, so a
+// followed PR is read when notificationDue says so, not on every pass.
+type notifyFollowForge struct{ *followForge }
+
+func (f notifyFollowForge) Notifications(ctx context.Context, dir, host, etag, since string) (devlane.PRNotifications, error) {
+	return devlane.PRNotifications{ETag: etag}, nil
+}
+
+// On a forge with notifications, a recorded rerun makes the PR due at once,
+// though nothing else about it changed.
+func TestFollowRerunIntentMakesPRDue(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, _, _ := e.following(ff)
+	nf := notifyFollowForge{ff}
+	e.sv.cfg.Forge, e.cfg.Forge = nf, nf
+	v := e.lane(l.ID)
+	due, err := e.sv.notificationDue(v, e.clk.Now())
+	if err != nil || due {
+		t.Fatalf("due %v %v before any rerun", due, err)
+	}
+	if _, err := store.EnsureEffect(e.sv.S.DB, e.clk.Now(), l.ID, "rerun", "rerun:"+l.ID+":h:CI:macos"); err != nil {
+		t.Fatal(err)
+	}
+	if due, err = e.sv.notificationDue(v, e.clk.Now()); err != nil || !due {
+		t.Fatalf("due %v %v with a rerun to make", due, err)
+	}
 }
