@@ -98,7 +98,7 @@ func TestRecordReportSkill(t *testing.T) {
 		t.Fatalf("Record = %s, %v", rec, warn)
 	}
 	l.SkillsStart = rec
-	if got, err := Start(rec, StartContext(&l)); got != "clarify" || err != nil {
+	if got, _, err := Start(rec, &l); got != "clarify" || err != nil {
 		t.Fatalf("Start = %q, %v", got, err)
 	}
 	// The lane keeps its skill even if the plugin lost it, so a retry
