@@ -72,8 +72,8 @@ func GetRunUsage(q Q, id int64) (*RunUsage, error) {
 }
 
 // Harvest is a run whose usage is still to be read, and From, when the run
-// before it on the same transcript ended (0 for none). Its window in the
-// file is from From to its own EndedAt.
+// before it on the same transcript or harness session ended (0 for none).
+// Its window in the file is from From to its own EndedAt.
 type Harvest struct {
 	Run  Run
 	From int64
@@ -91,7 +91,11 @@ func NextHarvest(q Q) (*Harvest, error) {
 		return nil, err
 	}
 	h := &Harvest{Run: *r}
-	err = q.QueryRow(`SELECT COALESCE(MAX(ended_at), 0) FROM runs WHERE transcript = ? AND id < ? AND started_at != 0`,
-		r.Transcript, r.ID).Scan(&h.From)
+	// An earlier run of the same harness session wrote the same file even
+	// when it ran before transcripts were recorded, so it is matched by
+	// session too.
+	err = q.QueryRow(`SELECT COALESCE(MAX(ended_at), 0) FROM runs WHERE id < ? AND started_at != 0
+		AND (transcript = ? OR (lane_id = ? AND harness_session_id != '' AND harness_session_id = ?))`,
+		r.ID, r.Transcript, r.LaneID, r.HarnessSessionID).Scan(&h.From)
 	return h, err
 }

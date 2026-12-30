@@ -156,6 +156,47 @@ func TestHarvestResumedSession(t *testing.T) {
 	}
 }
 
+// A run that resumes a session whose earlier run was launched before
+// transcripts were recorded counts only its own window, and the earlier
+// run's model change raises nothing.
+func TestHarvestResumedFromUnrecorded(t *testing.T) {
+	t.Parallel()
+	e, dir := newTranscriptEnv(t, nil)
+	path := fixture(t, dir, "claude-usage.jsonl", "s.jsonl")
+	e.doneLane("l1")
+	for i, r := range []*store.Run{
+		{StartedAt: fixtureStart, Model: "claude-opus-5-6"},
+		{StartedAt: fixtureResumed, Model: "claude-opus-5-6", Transcript: path},
+	} {
+		r.LaneID, r.Incarnation, r.Token, r.Adapter = "l1", i+1, randHex(8), e.sv.cfg.Adapter.Name()
+		r.Phase, r.HarnessSessionID = store.PhaseExited, "s"
+		if err := store.InsertRun(e.sv.S.DB, r); err != nil {
+			t.Fatal(err)
+		}
+		r.EndedAt = []int64{fixtureFirst, fixtureSecond}[i]
+		if err := store.SaveRun(e.sv.S.DB, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := e.harvested(2)
+	if u.OutputTokens != 70 || u.CostEstUSD != 0.5 {
+		t.Errorf("resumed run counted %d output tokens and $%v, want 70 and $0.5", u.OutputTokens, u.CostEstUSD)
+	}
+	// The resumed run's own change, 5-5 to 5-6, is its only one.
+	if len(u.ModelChanges) != 1 || u.ModelChanges[0] != "claude-opus-5-5 -> claude-opus-5-6 (observed)" {
+		t.Errorf("model changes %q", u.ModelChanges)
+	}
+	rows, err := store.AuditSince(e.sv.S.DB, 0, AuditModelMismatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the resumed run's own change: none from the earlier run's window.
+	if len(rows) != 1 || rows[0].RunID != 2 ||
+		rows[0].Detail != "the model changed: claude-opus-5-5 -> claude-opus-5-6 (observed)" {
+		t.Errorf("mismatch rows %+v", rows)
+	}
+}
+
 // A file that's gone, cut off or not JSON gives a missing or partial row,
 // and the tick goes on.
 func TestHarvestBadFiles(t *testing.T) {
