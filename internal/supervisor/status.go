@@ -256,6 +256,10 @@ func Unread(l *store.Lane, ms []store.Message) []store.Message {
 // kernel can't kill.
 const ActivityStuckLaunch = "session survives a failed launch"
 
+// ActivityChild is Activity for a worker whose turn ended while a command
+// it started still uses CPU (see pollChild).
+const ActivityChild = "busy: a command it started is still running"
+
 // Activity describes what a run is doing. A worker busy for longer than
 // busyStale with no hook and no declared wait shows as busy-stale; v0 only
 // reports it.
@@ -273,6 +277,8 @@ func Activity(r *store.Run, now, busyStale int64) string {
 		return fmt.Sprintf("waiting %dm: %s", (r.WaitUntil-now+59)/60, r.WaitReason)
 	case r.Busy == adapter.HookBusy && now-r.LastActivityAt > busyStale:
 		return fmt.Sprintf("busy-stale: no activity for %dm", (now-r.LastActivityAt)/60)
+	case r.Busy == adapter.HookBusy && r.LastHook == ChildHook:
+		return ActivityChild
 	case r.Busy == adapter.HookIdle:
 		s := fmt.Sprintf("idle %ds", now-r.LastHookAt)
 		if r.Nudges > 0 {

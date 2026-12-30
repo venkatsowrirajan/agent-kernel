@@ -227,6 +227,10 @@ type Supervisor struct {
 	fellBack map[int64]bool
 	// busyRaised is the last activity pollBusy raised worker_stuck for, by run.
 	busyRaised map[int64]int64
+	// children is what pollChild last saw below each run, and tree how it
+	// reads a process tree (treeCache's; tests fake it).
+	children map[int64]*childRead
+	tree     func(pid int) ([]proc.Usage, bool)
 
 	// unmergedNext is when housekeep next looks for closed-unmerged lanes.
 	unmergedNext int64
@@ -478,7 +482,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		checks: map[string]*checkJob{}, checkSlots: newCheckSlots(cfg.MaxChecks),
 		mergeJobs: map[string]*mergeJob{}, mergeNext: map[string]int64{}, deliveries: map[int64]*deliverJob{}, forgeJobs: map[string]*forgeJob{},
 		skillsJobs: map[skills.Pin]*skillsJob{}, preps: map[string]*prepJob{}, forgeSkip: map[string]int64{}, forgeLogins: map[string]string{},
-		graphLogged: map[string]bool{}}
+		graphLogged: map[string]bool{}, tree: (&treeCache{}).tree}
 	sv.defaults.packCap = sv.packCap
 	if sv.cfg.Resources == nil {
 		sv.cfg.Resources = NewProcResources(filepath.Join(cfg.Home, "worktrees"))

@@ -1080,6 +1080,9 @@ func (sv *Supervisor) poll() error {
 		if err := sv.pollRing(r, now); err != nil {
 			return err
 		}
+		if err := sv.pollChild(r, now); err != nil {
+			return err
+		}
 		if err := sv.pollBusy(r, now); err != nil {
 			return err
 		}
@@ -1087,6 +1090,11 @@ func (sv *Supervisor) poll() error {
 	for id := range sv.busyRaised {
 		if !slices.ContainsFunc(runs, func(r store.Run) bool { return r.ID == id }) {
 			delete(sv.busyRaised, id)
+		}
+	}
+	for id := range sv.children {
+		if !slices.ContainsFunc(runs, func(r store.Run) bool { return r.ID == id }) {
+			delete(sv.children, id)
 		}
 	}
 	for id := range sv.screens {
