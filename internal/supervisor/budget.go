@@ -60,14 +60,16 @@ func plural(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-// age writes seconds as 3h12m, 45m or 30s.
+// age writes seconds as 3h12m, 45m, 30s or 0s.
 func age(sec int64) string {
 	d := time.Duration(sec) * time.Second
 	if d >= time.Minute {
 		d = d.Round(time.Minute)
 	}
 	s := d.String()
-	s = strings.TrimSuffix(s, "0s")
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
 	if strings.HasSuffix(s, "h0m") {
 		s = strings.TrimSuffix(s, "0m")
 	}

@@ -3,6 +3,7 @@ package supervisor
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -98,6 +99,27 @@ func TestBudget(t *testing.T) {
 	if err != nil || empty[0].Line() != "attention budget, workspace default: 0 questions, 0 blocking, 0 ready, "+
 		"2 open PRs, oldest wait none" {
 		t.Fatalf("nothing waiting: %+v %v", empty, err)
+	}
+	// A wait under a minute shows in seconds, a fresh one as 0s.
+	for _, c := range []struct {
+		waited, cap int64
+		want        string
+	}{{0, 30, "oldest wait 0s/30s"}, {30, 45, "oldest wait 30s/45s"}, {45, 0, "oldest wait 45s"}} {
+		b := Budget{Workspace: "default", Oldest: now - c.waited, Now: now, MaxWait: c.cap}
+		if got := b.Line(); !strings.HasSuffix(got, c.want) {
+			t.Errorf("waited %ds, cap %ds: %s, want it to end %q", c.waited, c.cap, got, c.want)
+		}
+	}
+}
+
+// age writes seconds the way the budget line shows them: minutes and hours
+// rounded to the minute, and anything under a minute in seconds.
+func TestBudgetAge(t *testing.T) {
+	for sec, want := range map[int64]string{0: "0s", 30: "30s", 45: "45s", 60: "1m", 600: "10m", 3600: "1h",
+		7290: "2h2m", 86400: "24h"} {
+		if got := age(sec); got != want {
+			t.Errorf("age(%d) = %q, want %q", sec, got, want)
+		}
 	}
 }
 
