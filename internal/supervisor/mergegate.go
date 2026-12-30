@@ -140,10 +140,8 @@ func (g *gater) load() error {
 	if g.delivered, err = DeliveredHead(g.q, g.l.ID); err != nil {
 		return err
 	}
-	if g.verdict, err = HeadVerdict(g.q, g.l, g.prNum, g.h); err != nil {
-		return err
-	}
-	return nil
+	g.verdict, err = HeadVerdict(g.q, g.l, g.prNum, g.h)
+	return err
 }
 
 func (g *gater) short() string { return short(g.h) }
