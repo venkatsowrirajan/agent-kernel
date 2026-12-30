@@ -178,12 +178,86 @@ func TestLandedReadWaitsForItsJob(t *testing.T) {
 }
 
 // A landed check's result is about the run and HEAD it checked. If the lane
-// ran again and committed after the check but before the tick took its
+// ran again or committed after the check but before the tick took its
 // result, the cleanup checks again rather than taking the old result and
-// deleting the new commit.
+// deleting the new commit. Either change alone is enough.
 func TestStaleLandedCheckRetries(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		commit, run bool
+	}{
+		{"run and HEAD", true, true},
+		{"HEAD only", true, false},
+		{"run only", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, l, ev, release := heldLandedCheck(t)
+			// As a retry that ran and failed back to done would leave it: a
+			// new run, a commit nothing has pushed, or both.
+			if c.commit {
+				os.WriteFile(filepath.Join(l.Worktree, "later.txt"), []byte("later\n"), 0o644)
+				git(t, l.Worktree, "add", ".")
+				git(t, l.Worktree, "commit", "-qm", "add later.txt")
+			}
+			head := git(t, l.Worktree, "rev-parse", "HEAD")
+			if c.run {
+				cur := e.lane(l.ID)
+				run := &store.Run{LaneID: l.ID, Incarnation: 2, Token: "later", Adapter: "stub", Phase: store.PhaseExited,
+					StartedAt: e.clk.Now()}
+				if err := store.InsertRun(e.sv.S.DB, run); err != nil {
+					t.Fatal(err)
+				}
+				cur.CurrentRunID = run.ID
+				if err := store.SaveLane(e.sv.S.DB, cur, e.clk.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			release()
+			got, err := store.GetEvent(e.sv.S.DB, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != "pending" || got.LastError != errLandedStale.Error() {
+				t.Fatalf("cleanup after the lane changed: %+v", got)
+			}
+			if !c.commit {
+				return // nothing unpushed, so the retry may clean up
+			}
+			e.clk.Add(3600)
+			if got := cleanedEvent(t, e, ev); !strings.Contains(got.Result, "not landed") {
+				t.Fatalf("retried cleanup: %+v", got)
+			}
+			if !exists(l.Worktree) || git(t, l.Worktree, "rev-parse", "HEAD") != head {
+				t.Fatal("the new commit is gone")
+			}
+		})
+	}
+}
+
+// A HEAD that can't be read once the landed check ends fails the cleanup
+// with git's error, not as a stale check.
+func TestLandedCheckHeadFails(t *testing.T) {
+	e, l, ev, release := heldLandedCheck(t)
+	if err := os.WriteFile(filepath.Join(l.Worktree, ".git"), []byte("gitdir: /nonexistent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	got, err := store.GetEvent(e.sv.S.DB, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "pending" || got.LastError == errLandedStale.Error() || got.LastError == "" {
+		t.Fatalf("cleanup with an unreadable HEAD: %+v", got)
+	}
+}
+
+// heldLandedCheck queues the cleanup of a done lane and holds its landed
+// check once the check has run. release lets it end and ticks to take its
+// result.
+func heldLandedCheck(t *testing.T) (e *env, l *store.Lane, ev int64, release func()) {
 	e, ff := newFollowEnv(t)
-	l, _, _ := e.following(ff)
+	l, _, _ = e.following(ff)
 	l.State, l.Follow = "done", devlane.FollowOff
 	if err := store.SaveLane(e.sv.S.DB, l, e.clk.Now()); err != nil {
 		t.Fatal(err)
@@ -206,39 +280,9 @@ func TestStaleLandedCheckRetries(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the landed check never ended")
 	}
-
-	// As a retry that ran and failed back to done would leave it: a new run
-	// and a commit nothing has pushed.
-	os.WriteFile(filepath.Join(l.Worktree, "later.txt"), []byte("later\n"), 0o644)
-	git(t, l.Worktree, "add", ".")
-	git(t, l.Worktree, "commit", "-qm", "add later.txt")
-	head := git(t, l.Worktree, "rev-parse", "HEAD")
-	cur := e.lane(l.ID)
-	run := &store.Run{LaneID: l.ID, Incarnation: 2, Token: "later", Adapter: "stub", Phase: store.PhaseExited,
-		StartedAt: e.clk.Now()}
-	if err := store.InsertRun(e.sv.S.DB, run); err != nil {
-		t.Fatal(err)
-	}
-	cur.CurrentRunID = run.ID
-	if err := store.SaveLane(e.sv.S.DB, cur, e.clk.Now()); err != nil {
-		t.Fatal(err)
-	}
-
-	close(hold)
-	e.tick()
-	got, err := store.GetEvent(e.sv.S.DB, ev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Status != "pending" || got.LastError != errLandedStale.Error() {
-		t.Fatalf("cleanup after the lane changed: %+v", got)
-	}
-	e.sv.landedChecked = nil
-	e.clk.Add(3600)
-	if got := cleanedEvent(t, e, ev); !strings.Contains(got.Result, "not landed") {
-		t.Fatalf("retried cleanup: %+v", got)
-	}
-	if !exists(l.Worktree) || git(t, l.Worktree, "rev-parse", "HEAD") != head {
-		t.Fatal("the new commit is gone")
+	return e, l, ev, func() {
+		close(hold)
+		e.tick()
+		e.sv.landedChecked = nil
 	}
 }
