@@ -967,14 +967,15 @@ func TestGroups(t *testing.T) {
 		}{supervisor.AttentionItem{Kind: supervisor.AttnUnread, Lane: view("a", s, nil)}, want})
 	}
 	for _, c := range cases {
-		if got := groupOf(c.it); got != c.want {
+		if got := supervisor.GroupOf(c.it); got != c.want {
 			t.Errorf("%s on %v: %s, want %s", c.it.Kind, c.it.Lane != nil, got, c.want)
 		}
 	}
 }
 
-// Cards sort by group, then longest blocked first. A plain lane-state item
-// waits from when its lane entered its state, not its last write.
+// Cards sort by group, then longest blocked first, by the date
+// supervisor.SinceOf gives. A plain lane-state item waits from when its lane
+// entered its state, not its last write.
 func TestOrderAndSince(t *testing.T) {
 	f := newFixture(t)
 	for _, id := range []string{"old", "new"} {
@@ -982,12 +983,20 @@ func TestOrderAndSince(t *testing.T) {
 	}
 	f.moved("old", "verifying", "done", now-500)
 	f.moved("new", "verifying", "done", now-100)
-	ds, err := decisions(f.s.DB, []supervisor.AttentionItem{
+	items := []supervisor.AttentionItem{
 		{Key: "f", Kind: supervisor.AttnFailed, Lane: view("x", lane.Failed, func(v *supervisor.LaneView) { v.UpdatedAt = 1 })},
 		{Key: "new", Kind: supervisor.AttnReview, Lane: view("new", lane.Done, nil)},
 		{Key: "old", Kind: supervisor.AttnReview, Lane: view("old", lane.Done, nil)},
 		{Key: "b", Kind: supervisor.AttnBlocked, Lane: view("y", lane.Parked, func(v *supervisor.LaneView) { v.UpdatedAt = 50 })},
-	}, now)
+	}
+	// The supervisor dates each item. The cards keep its date and order.
+	for i := range items {
+		var err error
+		if items[i].Since, err = supervisor.SinceOf(f.s.DB, items[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ds, err := decisions(f.s.DB, items, now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -83,6 +83,8 @@ type AttentionItem struct {
 	// Outbox is the note a notify_failed item is about. Such an item has no
 	// lane view.
 	Outbox *store.OutboxRow
+	// Since is when it started waiting on you (see SinceOf), for the order.
+	Since int64
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -424,8 +426,8 @@ func firstNonEmpty(a, b string) string {
 	return b
 }
 
-// Attention lists what needs the captain now, lanes in submit order then dead
-// events newest first, and counts lanes that will move without the captain.
+// Attention lists what needs the captain now, ranked (see Rank), and counts
+// lanes that will move without the captain.
 func Attention(s *store.Store, now, busyStale int64) (items []AttentionItem, busy int, err error) {
 	return AttentionIn(s, now, busyStale, AnyWorkspace)
 }
@@ -487,7 +489,7 @@ func working(v *LaneView) bool {
 }
 
 // AttentionFrom classifies captured lane views using the same rules as
-// Attention, within the caller's transaction. A negative deadLimit includes
+// Attention, within the caller's transaction, and ranks the items. A negative deadLimit includes
 // every dead event rather than the attention feed's bounded recent list.
 func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items []AttentionItem, busy int, err error) {
 	for i := range views {
@@ -649,12 +651,19 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 			}
 		}
 	}
-	sort.SliceStable(dead, func(i, j int) bool { return dead[i].ID > dead[j].ID })
+	// Oldest first, so two that died in the same second rank in that order.
+	sort.SliceStable(dead, func(i, j int) bool { return dead[i].ID < dead[j].ID })
 	for i := range dead {
 		e := &dead[i]
 		items = append(items, AttentionItem{Key: fmt.Sprintf("dead:%d:%d", e.ID, e.DoneAt), Kind: AttnDead, Event: e,
 			Lane: byID[e.LaneID]})
 	}
+	for i := range items {
+		if items[i].Since, err = SinceOf(q, items[i]); err != nil {
+			return nil, 0, err
+		}
+	}
+	Rank(items)
 	return items, busy, nil
 }
 
@@ -709,7 +718,7 @@ func unreadKey(v *LaneView) string {
 }
 
 // NewAttention returns the open items in workspace ws (see FeedIn)
-// recorded after cursor, oldest first, and the cursor to pass next time.
+// recorded after cursor, ranked, and the cursor to pass next time.
 // Items recorded after cursor that are no longer open, or are in another
 // workspace, are skipped for good.
 func NewAttention(s *store.Store, now, busyStale, cursor, ws int64) ([]AttentionItem, int64, error) {
@@ -732,7 +741,6 @@ func NewAttention(s *store.Store, now, busyStale, cursor, ws int64) ([]Attention
 			out = append(out, it)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, max, nil
 }
 
