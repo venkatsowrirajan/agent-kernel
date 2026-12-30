@@ -89,11 +89,7 @@ Every arrow is an event the supervisor handles, or a step it takes on its tick.
   <img alt="Lane states. A queued lane launches into a running run. A lost run goes back to queued, at most twice, and the third loss fails the lane until retry_lane. needs_decision or a stale worker parks the lane, and answer_question, resume or the judge's answer queues it again. complete moves it to verifying. If ak supervise stops, workers keep running, and the next supervisor adopts live runs and keeps their timers." src="images/architecture/lane-states-light.svg">
 </picture>
 
-The full table is in [lane states](internals.md#lane-states). This is the part that restarts and parks a lane.
-
-- A run whose process dies, or that sends no hook in its launch grace, is lost. The lane goes back to queued with a backoff, at most twice.
-- An idle worker gets two nudges from its idle-check timer, then goes stale and parks.
-- A worker question parks the lane with a row in `decisions`. Answering it queues the lane, and the next run's brief carries the answer.
+This is the part of the [lane states](internals.md#lane-states) table that restarts and parks a lane. When a run counts as lost or stale is under "No leases" above. A worker question parks the lane with a row in `decisions`. Answering it queues the lane, and the next run's brief carries the answer.
 
 ## Data flow
 
