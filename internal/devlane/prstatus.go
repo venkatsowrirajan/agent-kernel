@@ -99,6 +99,9 @@ type CIRun struct {
 	Event   string `json:"event"`  // push, pull_request, ...
 	Branch  string `json:"branch"` // the run's head branch
 	Result  string `json:"result"`
+	// Cancelled: the run was cancelled, so its jobs never finished. Result
+	// is CIOther then.
+	Cancelled bool `json:"cancelled,omitempty"`
 	// SuiteID is the run's check suite, which its jobs' check runs share.
 	SuiteID int64 `json:"suite_id,omitempty"`
 	// PRs are the open PRs whose head matches the run now, with their
@@ -266,7 +269,7 @@ func workflowRuns(each func(path, jq string, add func(json.RawMessage) error) er
 				res = CIPending
 			}
 			add(CIRun{ID: w.ID, Attempt: w.Attempt, Name: w.Name, Event: w.Event, Branch: w.Branch,
-				Result: res, PRs: w.PRs, SuiteID: w.SuiteID})
+				Result: res, Cancelled: w.Status == "completed" && w.Conclusion == "cancelled", PRs: w.PRs, SuiteID: w.SuiteID})
 			return nil
 		})
 }

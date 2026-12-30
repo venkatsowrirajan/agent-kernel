@@ -15,9 +15,11 @@ type HeadChecks struct {
 // still running, or a required check that hasn't passed, makes it
 // CIPending. Else it is CIPass, which a head with no checks at all is too.
 // Skipped, cancelled and neutral results say nothing either way, except
-// that a head where they are all that reported is CIPending: its tests
-// never ran, so it is never approved. When st
-// couldn't read the base's required checks, only what reported counts. A
+// that a head where they are all that reported is CIPending, and so is one
+// with a cancelled workflow run unless a run of the same workflow passed on
+// it. Either way its tests never ran, and an unrelated pass, such as a docs
+// workflow or a CLA status, can't stand for them. When st couldn't read
+// the base's required checks, only what reported counts. A
 // read of another head or of a PR that isn't open says nothing yet, so it
 // is CIPending.
 //
@@ -41,8 +43,17 @@ func HeadCI(st *PRStatus, head string) HeadChecks {
 			other = true
 		}
 	}
+	ranOK := map[string]bool{}
 	for _, r := range st.Runs {
 		note(r.Name, r.Result)
+		if r.Result == CIPass {
+			ranOK[r.Name] = true
+		}
+	}
+	for _, r := range st.Runs {
+		if r.Cancelled && !ranOK[r.Name] {
+			pending = true
+		}
 	}
 	passes := map[string][]CICheck{}
 	for _, c := range st.Checks {

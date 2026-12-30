@@ -37,6 +37,13 @@ func TestHeadCI(t *testing.T) {
 		{"failure beats pending, names sorted once", open(
 			[]CIRun{{Name: "zeta", Result: CIFail}, {Name: "ci", Result: CIPending}, {Name: "zeta", Result: CIFail}},
 			[]CICheck{{Name: "alpha", Result: CIFail}}), CIFail, []string{"alpha", "zeta"}},
+		// A cancelled test run holds the head whatever else passed, so a
+		// docs workflow or a CLA status can't stand for the tests.
+		{"cancelled run with an unrelated pass", open(
+			[]CIRun{{Name: "ci", Result: CIOther, Cancelled: true}, {Name: "docs", Result: CIPass}},
+			[]CICheck{{Name: "cla", Result: CIPass}}), CIPending, nil},
+		{"cancelled run then a passing rerun of it", open(
+			[]CIRun{{ID: 1, Name: "ci", Result: CIOther, Cancelled: true}, {ID: 2, Name: "ci", Result: CIPass}}, nil), CIPass, nil},
 		{"required check not yet reported", open(nil, nil, RequiredCheck{Context: "build"}), CIPending, nil},
 		{"required check from the wrong app", open(nil, []CICheck{{Name: "build", AppID: 9, App: "x", Result: CIPass}},
 			RequiredCheck{Context: "build", AppID: 7}), CIPending, nil},
@@ -63,6 +70,11 @@ func TestActionRequired(t *testing.T) {
 	if err := workflowRuns(each(`{"id":1,"name":"ci","status":"completed","conclusion":"action_required"}`), "repos/o/r", revHead,
 		func(r CIRun) { runs = append(runs, r) }); err != nil || len(runs) != 1 || runs[0].Result != CIPending {
 		t.Fatalf("workflow run: %+v %v, want pending", runs, err)
+	}
+	runs = nil
+	if err := workflowRuns(each(`{"id":2,"name":"ci","status":"completed","conclusion":"cancelled"}`), "repos/o/r", revHead,
+		func(r CIRun) { runs = append(runs, r) }); err != nil || len(runs) != 1 || !runs[0].Cancelled || runs[0].Result != CIOther {
+		t.Fatalf("cancelled workflow run: %+v %v", runs, err)
 	}
 	var checks []CICheck
 	if err := checkRuns(each(`{"name":"vendor","status":"completed","conclusion":"action_required","app":"x"}`), "repos/o/r", revHead,
