@@ -7,8 +7,9 @@
    recommended one on a violet tint, and one primary button.
 
    Type: 13 px meta (status lines, labels, times), 15 px secondary
-   (section heads, folds, buttons), 16 px card text and choices, 20 px the
-   worker's ask (18 px on a phone), 26 px the page title. Spacing steps are
+   (section heads, folds, buttons), 16 px card text and choices, 26 px
+   the page title. A worker's words, its ask included, take dash.css's
+   .words size. Spacing steps are
    8, 12, 16 and 24 px, with 32 px between sections. The rest of the dash
    keeps dash.css's 14 px base. */
 main.deck { max-width: 760px; font-size: 16px; line-height: 1.5; }
@@ -62,6 +63,8 @@ button.ghost:hover { background: var(--hover); color: var(--ink); }
 .newtask select, .newtask textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
   border-radius: 12px; min-height: 44px; padding: 8px 12px; width: 100%; }
 .newtask textarea { min-height: 96px; resize: vertical; }
+.newtask .starts { margin: 0; font-size: 14px; color: var(--ink); }
+.newtask .starts:empty { display: none; }
 @media (max-width: 400px) { .newtask .two { grid-template-columns: 1fr; } }
 
 /* The workspace filter, between the title and the first section. */
@@ -146,7 +149,7 @@ details[open] > summary .s { white-space: normal; }
 main.deck blockquote.untrusted {
   display: block; padding: 8px 12px;
   background: var(--bg); border-radius: 12px;
-  border-left: 3px solid var(--mark);
+  border-left: 3px solid var(--words-rule, var(--mark));
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 main.deck blockquote.untrusted::before {
@@ -270,12 +273,8 @@ a.btn.primary:hover { filter: brightness(1.08); }
 .item > summary .small { color: var(--muted); }
 .item > .body { padding: 0 16px 16px; }
 
-/* The worker's ask: one line, set large, still quoted and labelled. */
-main.deck blockquote.ask {
-  padding: 12px 16px; border-left-color: var(--violet-ink);
-  font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; color: var(--ink);
-}
-main.deck blockquote.ask::before { font-size: 13px; line-height: 1.5; letter-spacing: 0; }
+/* The worker's ask: one line in bold, set as a worker's words. */
+main.deck blockquote.ask { padding: 12px 16px; font-weight: 600; }
 
 /* Choices: big rows, the recommended one on a violet tint with who picked it. */
 .cap .acts { margin-top: 0; gap: 16px; }
@@ -303,21 +302,13 @@ button.quiet {
 button.quiet:hover { color: var(--ink); background: none; }
 button.quiet:disabled { color: var(--line); cursor: not-allowed; }
 
-/* Running now, Tidy-up and Sent from here: a heading that folds its list. */
+/* Running now and Tidy-up: a heading that folds its list. */
 main.deck > .fold { margin-top: 32px; }
 main.deck > .fold > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 main.deck > .fold > summary::-webkit-details-marker { display: none; }
 main.deck > .fold > summary h2 { margin: 0; }
 main.deck > .fold > summary::after { content: "›"; content: "›" / ""; margin-left: 8px; font-size: 20px; color: var(--muted); }
 main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
-
-/* Sent from here: plain rows. */
-.recent .rows > li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
-.recent .rows > li:first-child { border-top: 0; }
-.recent .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
-.recent .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.recent .m { font-size: 13px; color: var(--muted); white-space: nowrap; }
-.recent .refused .m, .recent .ignored .m, .recent .failed .m { color: var(--amber-ink); }
 
 /* The message box: a text box to the terminal captain, then each message
    with the captain's reply, quoted. */
@@ -335,12 +326,24 @@ main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
 }
 .msgform .btn:disabled { color: var(--muted); background: var(--hover); border-color: var(--line); cursor: not-allowed; }
 .msgform .waits { margin: 0; }
-.msgs { list-style: none; margin: 12px 0 0; padding: 0; }
-.msgs > li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.msghead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; }
+.msghead h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.msghead .btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
+.msgclearsay { margin: 4px 0 0; }
+.msgs { list-style: none; margin: 8px 0 0; padding: 0; }
+/* One exchange per row: your words in a tinted box, the captain's reply
+   below as readable prose, kept to a comfortable line length. */
+.msgs > li { display: grid; gap: 8px; padding: 16px 0; border-top: 1px solid var(--line); max-width: 72ch; }
+.msgs .you { padding: 8px 12px; background: var(--violet-bg); border-radius: 12px; }
 .msgs .line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
 .msgs .t { flex: 1; font-weight: 600; }
-.msgs .m { font-size: 13px; color: var(--muted); }
-.msgs .said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msgs .m { margin: 0; font-size: 13px; color: var(--muted); }
+.msgs .said { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+main.deck .msgs blockquote.reply { padding: 12px 16px; line-height: 1.55; }
+.msgs .reply > * { margin: 0; }
+.msgs .reply > * + * { margin-top: 12px; }
+/* Inline padding grows the tap area to 44 px without moving the line. */
+.msgs .reply a { padding-block: 12px; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
 .msgs .pending { margin: 0; color: var(--amber-ink); }
 
 /* Phone and small tablet. Every tap target is at least 44 px tall, and the
@@ -357,7 +360,6 @@ main.deck > .fold[open] > summary::after { transform: rotate(90deg); }
   .kv a, .lead a, .facts a { display: inline-flex; align-items: center; min-height: 44px; }
   a.btn, button.ghost, .acts .btn { min-height: 44px; }
   .head .aside { margin-left: 0; }
-  main.deck blockquote.ask { font-size: 18px; }
 }
 
 /* The link to workers' notes waiting on the Memory tab. */

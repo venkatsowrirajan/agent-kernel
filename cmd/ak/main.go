@@ -30,6 +30,8 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/muse"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
+	"github.com/venkatsowrirajan/agent-kernel/internal/apps/factory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
@@ -116,6 +118,10 @@ Captain:
                             needs the user's yes, and a loop's cap
   skills unpin              clear the pin: lanes that launch from now on load
                             no skills pack, and launched lanes keep theirs
+  skills contract [-json]   the skills pack contract this kernel publishes:
+                            layout, roles, start skills, the skill graph and
+                            verdict JSON Schemas, worker and captain tools
+                            (docs/pack-contract.md)
   scorecard [-since T] [-failures] [-json]
                             score the dev lanes by the skills version they
                             loaded: first passes, blocking findings, follow
@@ -159,6 +165,9 @@ Captain:
   reply-dashboard -message ID -text TEXT
                             reply to a message the user sent from the
                             dashboard; the page shows it
+  doc add|list|show|close [flags] [args]
+                            decision docs the user answers on the dashboard;
+                            ak doc -h
   away-action -mandate TEXT -action TEXT [-question TEXT -reason TEXT]
                             log an action taken outside the kernel while away
   checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off]
@@ -190,7 +199,7 @@ Captain:
   mcp-captain [-no-autostart] [-session-backend B] [-workspace W]
                             captain MCP server on stdio, for Claude Code or
                             Copilot CLI; starts a supervisor if none is running
-  dash [-addr 127.0.0.1:0] [-open]
+  dash [-addr 127.0.0.1:43781] [-open]
                             the dashboard on localhost, a headless service in
                             its own process: starts it if none serves this
                             home, then prints a fresh one-use login address
@@ -287,7 +296,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "merge":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "merge", "doc":
 		flush = cleanStdout()
 	}
 	var err error
@@ -343,6 +352,8 @@ func main() {
 		err = memoryCmd(args)
 	case "todo":
 		err = todoCmd(args)
+	case "doc":
+		err = docCmd(args)
 	case "repo":
 		err = repoCmd(args)
 	case "merge":
@@ -837,6 +848,7 @@ func submit(args []string) error {
 	reviewModel := fs.String("review-model", "", "reviewer model ID (default: repo, then AK_REVIEW_MODEL, then harness model environment)")
 	reviewEffort := fs.String("review-effort", "", "reviewer reasoning effort (default: repo, then AK_REVIEW_REASONING_EFFORT, then harness effort environment)")
 	pr := fs.String("pr", "", "report lanes: a PR on the repo's origin to review, by number or URL; the kernel fetches its head and context for the worker")
+	skill := fs.String("skill", "", "report lanes: the pinned pack's skill to start with, such as clarify; it picks the role the lane loads (default: the review role)")
 	follow := fs.String("follow", "", "pr delivery: on or off, whether the kernel follows the PR until it merges (default: the repo's setting, else on)")
 	workspace := fs.String("workspace", "", "the workspace the lane goes in (ak workspace list), or default (default: the one the repo is homed in, else default)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for the supervisor to accept it")
@@ -880,7 +892,7 @@ func submit(args []string) error {
 		return err
 	}
 	cmd := supervisor.Command{Title: *title, Task: task, Repo: *repo, Base: *base, Kind: *kind, Delivery: *deliver,
-		Checks: checks, NoChecks: *noChecks, Review: rv, Harness: *harness, PR: n, Follow: *follow,
+		Checks: checks, NoChecks: *noChecks, Review: rv, Harness: *harness, PR: n, Skill: *skill, Follow: *follow,
 		Model: *model, ReviewHarness: *reviewHarness, ReviewModel: *reviewModel,
 		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort, Workspace: *workspace}
 	gh := envOr("AK_GH", "gh")
@@ -1029,7 +1041,7 @@ func repoChecks(args []string) error {
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
 	diffLimit := fs.Int("diff-limit", 0, "added lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
-	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are dropped over it (default 4000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
+	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are archived over it, restorably (default 16000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
 	var docsPaths, testChecks multi
@@ -1703,59 +1715,6 @@ func board(args []string) error {
 	return nil
 }
 
-const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin"
-
-func skillsCmd(args []string) error {
-	if len(args) == 0 {
-		return errors.New(skillsUsage)
-	}
-	fs := flag.NewFlagSet("skills "+args[0], flag.ExitOnError)
-	repo := fs.String("repo", "", "the skills repo's git URL (default "+skills.DefaultRepo+")")
-	sub, rest := args[0], args[1:]
-	// The tag may come before or after -repo.
-	var tag string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		tag, rest = rest[0], rest[1:]
-	}
-	fs.Parse(rest)
-	if tag == "" && fs.NArg() > 0 {
-		tag, rest = fs.Arg(0), fs.Args()[1:]
-	} else {
-		rest = fs.Args()
-	}
-	switch {
-	case sub == "show" && tag == "" && *repo == "":
-	case sub == "next" && tag != "" && *repo == "" && len(rest) <= 1:
-	case (sub == "pin" && tag != "" || sub == "unpin" && tag == "" && *repo == "") && len(rest) == 0:
-		if os.Getenv("AK_TOKEN") != "" {
-			return errors.New("ak skills " + sub + " changes the skills every new worker loads, at the user's word, " +
-				"and this is a worker run (AK_TOKEN is set)")
-		}
-	default:
-		return errors.New(skillsUsage)
-	}
-	s, err := openStore()
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	c := &captain.Service{S: s, Home: home()}
-	var text string
-	switch sub {
-	case "unpin":
-		text, err = c.UnpinSkills()
-	case "next":
-		text, err = c.SkillsNext(tag, strings.Join(rest, ""))
-	default:
-		text, err = c.PinSkills(tag, *repo)
-	}
-	if err != nil {
-		return err
-	}
-	fmt.Print(captain.ForCLI(text))
-	return nil
-}
-
 func scorecard(args []string) error {
 	fs := flag.NewFlagSet("scorecard", flag.ExitOnError)
 	since := fs.String("since", "", "score only lanes created since: 3h, 2d, 09:00, 2026-11-28, 2026-11-28 09:00 or RFC 3339 (default: all time)")
@@ -1928,12 +1887,15 @@ save repo and workspace notes as unreviewed until the user confirms them.
   restore ID                save an archived note again under a new id; a
                             worker's comes back unreviewed
 
-Tiers: pinned never ages (the default for user notes); aging is archived after
-90 days unconfirmed (the default for repo notes); perishable is for a fact that
-stops holding at a known point, given with -until, and is archived 7 days after
-it was saved, confirmed or used. The kernel doesn't check -until: it's a label.
+Tiers: pinned is never archived, and is due a review 90 days after it was last
+confirmed or used (the default for user notes); aging is archived after 30
+lane-days unconfirmed and unused, counting only days on which a lane ran in its
+scope (the default for repo notes); perishable is for a fact that stops holding
+at a known point, given with -until, and is archived 7 days after it was saved,
+confirmed or used. The kernel doesn't check -until: it's a label. A worker's
+note nobody confirms is archived after 14 lane-days.
 
-Budgets: 6000 bytes of user notes, 12000 of each repo's and 4000 of each repo's
+Budgets: 6000 bytes of user notes, 12000 of each repo's and 16000 of each repo's
 unreviewed notes, unless AK_MEMORY_*_BUDGET or ak checks -memory-budget says
 otherwise, and 4000 of each workspace's and 2000 of its unreviewed notes. Over budget, a note the user wrote or confirmed is kept, the command
 says so, and an attention item stays open until revise merges notes back
@@ -2282,8 +2244,10 @@ The worker MCP tools as commands, for this run ($AK_TOKEN):
   ruling -what TEXT -why TEXT -cost TEXT
                             a call you made on your own when the task was unclear
   read                      read_messages: print and acknowledge the captain's messages
+  skill [NAME] [-path FILE] print a skill from your skills pack, or with no NAME
+                            list them; only on a harness that can't load the pack
 
-A reviewer has only progress, blocked and these:
+A reviewer has only progress, blocked, skill (on such a harness) and these:
   approve [-summary TEXT]
   request_changes -findings TEXT
   request_changes -finding SEVERITY:TEXT...   when the brief asks for severities
@@ -2302,6 +2266,9 @@ func workerCmd(args []string) error {
 	}
 	if kind == worker.Read {
 		return readMessages()
+	}
+	if kind == worker.Skill {
+		return skillCmd(args[1:])
 	}
 	fs := flag.NewFlagSet("worker "+kind, flag.ExitOnError)
 	note := fs.String("note", "", "progress: what you are doing now")
@@ -2441,6 +2408,46 @@ func parseIDs(s string) ([]int64, error) {
 	return ids, nil
 }
 
+// skillCmd is the skill tool as a command: it prints a skill's file from the
+// run's own built plugin, or lists its skills.
+func skillCmd(args []string) error {
+	fs := flag.NewFlagSet("worker skill", flag.ExitOnError)
+	path := fs.String("path", "", "a file the skill names, relative to its dir; default its SKILL.md")
+	var name string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		return fmt.Errorf("ak worker skill takes one skill name, and got %s too", strings.Join(fs.Args(), " "))
+	}
+	k, err := relay(relayWait)
+	if err != nil {
+		return err
+	}
+	role, err := k.Role()
+	if err != nil {
+		return err
+	}
+	if !role.Skills {
+		return errors.New("the kernel serves no skills pack to this run: its harness loads the pack itself, or it has none")
+	}
+	out, err := worker.ServeSkill(runPack(k.RunDir), worker.SkillIn{Skill: name, Path: *path})
+	if err != nil {
+		return err
+	}
+	for _, s := range out.Skills {
+		fmt.Printf("%s: %s\n", s.Name, s.Description)
+	}
+	if out.Text != "" {
+		fmt.Printf("Base directory for this skill: %s\n\n%s", out.Dir, out.Text)
+		if !strings.HasSuffix(out.Text, "\n") {
+			fmt.Println()
+		}
+	}
+	return nil
+}
+
 func readMessages() error {
 	k, err := relay(relayWait)
 	if err != nil {
@@ -2466,7 +2473,7 @@ func mcpCmd() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return worker.Serve(ctx, k, version)
+	return worker.Serve(ctx, k, version, runPack(k.RunDir))
 }
 
 // mcpCaptain serves the captain tools to a chat assistant. It needs no token:
@@ -2518,7 +2525,8 @@ func mcpCaptain(args []string) error {
 		Attach:  func(r *store.Run) (string, string) { return attach(h, r) },
 		Setup:   setup,
 		Ensurer: newEnsurer(setup, self, svArgs, *noStart, 4*time.Minute),
-		Want:    captain.WantFrom(*workspace, os.Getenv)}
+		Want:    captain.WantFrom(*workspace, os.Getenv),
+		Apps:    []app.CaptainExtension{factory.Captain(s.DB, h)}}
 	if !*noStart {
 		svc.Ensure = st.Ensure
 	}
@@ -2975,10 +2983,12 @@ func newSetup(h, backend, self string) *captain.Setup {
 	harnessName := supervisor.DefaultHarness()
 	if captain.Leader(h) != nil {
 		// Read-only, so a check never upgrades ak.db under the supervisor.
+		// A supervisor that holds the lock may not have created ak.db yet,
+		// which leaves the default harness, as an empty store does.
 		s, err := store.OpenPeek(supervisor.DBPath(h))
-		if err != nil {
+		if err != nil && !errors.Is(err, store.ErrNoDatabase) {
 			cfg = errors.Join(cfg, err)
-		} else {
+		} else if err == nil {
 			// An error here is most likely a supervisor that holds the lock
 			// but hasn't created its tables yet. It has no leader row to
 			// name a harness, so the default stands, as it would on an

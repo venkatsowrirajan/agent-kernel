@@ -23,7 +23,6 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
-	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
@@ -840,8 +839,12 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	}
 	ap := sv.appOf(l)
 	var refused *rejectErr
+	var waiting *app.Waiting
 	if err := ap.Acquire(sv.runCtx(), l); errors.Is(err, errPreparing) {
 		return true, nil
+	} else if errors.As(err, &waiting) {
+		pf.wait(l.ID, waiting.Why)
+		return false, nil
 	} else if errors.As(err, &refused) {
 		return refuse(refused.Msg)
 	} else if err != nil {
@@ -856,69 +859,6 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	spec := adapter.LaunchSpec{LaneID: l.ID, Incarnation: inc, Token: randHex(16), Worktree: l.Worktree,
 		RunDir: sv.runDir(l.ID, inc), SessionName: fmt.Sprintf("ak-%s-%d", l.ID, inc), HarnessSessionID: newUUID(),
 		AKBin: sv.cfg.AKBin, AKHome: sv.cfg.Home, Go: sv.cfg.Go}
-	pack, err := sv.laneSkills(sv.S.DB, l, a, inc)
-	if err != nil {
-		return false, err
-	}
-	var entry app.Skill
-	var starts string
-	if pack.version != "" {
-		wait, err := sv.skillsReady(l, pack.pin)
-		if err != nil {
-			return refuse(err.Error())
-		}
-		if wait {
-			pf.wait(l.ID, skillsWait+pack.version+" to clone")
-			return false, nil
-		}
-		if l.PRReviewOf != "" {
-			spec.Skills, err = skills.PRReviewDir(sv.cfg.Home, pack.pin, l.Skills != "", spec.RunDir)
-		} else {
-			spec.Skills, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", spec.RunDir)
-		}
-		if err != nil {
-			return refuse(err.Error())
-		}
-		if spec.Skills != "" {
-			if login, ok := pf.checkSkillsLogin(a); ok && login.State == adapter.LoginMissing {
-				return refuse("worker not logged in: " + login.Detail)
-			}
-			// The first launch with a pack records the lane's starting
-			// skills, and later ones reuse them, so a kernel whose map has
-			// changed since doesn't change a lane's. A lane that loaded the
-			// pack before they were recorded keeps its old prompt.
-			starts = l.SkillsStart
-			if l.Skills == "" {
-				var warnings []string
-				m := sv.cfg.StartSkills
-				if m == nil {
-					m = skills.Starts
-				}
-				starts, warnings = skills.Record(spec.Skills, l, m)
-				for _, w := range warnings {
-					sv.logf("lane %s: skills %s: %s", l.ID, skills.Short(pack.version), w)
-				}
-			}
-			name, err := skills.Start(starts, skills.StartContext(l))
-			if err != nil {
-				sv.logf("lane %s: no starting skill: %v", l.ID, err)
-			}
-			sv.checkGraphStart(pack.version, l, name)
-			plugin := skills.PluginName(spec.Skills)
-			entry = app.Skill{Plugin: plugin, Name: name, Call: a.Caps().SkillCall(plugin, name)}
-		}
-	}
-	if l.PRReviewOf != "" && spec.Skills == "" {
-		return refuse("the kernel's PR reviews run the factory-reviewer skills, but this run has no skills pack; " +
-			"pin one with ak skills pin TAG, then retry the review")
-	}
-	if l.Pack == lane.KindReview {
-		// Every review runs factory-reviewer's review skill, never a review
-		// without it.
-		if why := reviewPackMissing(a, pack, spec.Skills, l.Skills == "" && inc > 1); why != "" {
-			return refuse(why)
-		}
-	}
 	answered, err := answeredDecisions(sv.S.DB, l.ID)
 	if err != nil {
 		return false, err
@@ -942,13 +882,17 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		unblocked = &why
 	}
 	plan, err := ap.Launch(sv.runCtx(), l, app.Run{Incarnation: inc, Dir: spec.RunDir, Answered: answered,
-		Unread: unread, Memory: mem, Unblocked: unblocked, Skill: entry})
-	if errors.As(err, &refused) {
+		Unread: unread, Memory: mem, Unblocked: unblocked, SkillCall: a.Caps().SkillCall})
+	if errors.As(err, &waiting) {
+		pf.wait(l.ID, waiting.Why)
+		return false, nil
+	} else if errors.As(err, &refused) {
 		return refuse(refused.Msg)
 	} else if err != nil {
 		return false, err
 	}
 	spec.Prompt, spec.Model, spec.NoTools, spec.Tools = plan.Brief, plan.Model, plan.NoTools, plan.Tools
+	spec.Skills = plan.Skills
 	if l.JudgeOf == "" {
 		spec.Model = l.Model
 	}
@@ -958,6 +902,11 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 	}
 	if why := a.Caps().Refuses(spec); why != "" {
 		return refuse(why)
+	}
+	if spec.Skills != "" {
+		if login, ok := pf.checkSkillsLogin(a); ok && login.State == adapter.LoginMissing {
+			return refuse("worker not logged in: " + login.Detail)
+		}
 	}
 	if spec.Scratch, err = housekeep.MakeRunTmp(spec.RunDir); err != nil {
 		// The worker keeps the supervisor's TMPDIR.
@@ -1000,21 +949,17 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		Backend: sv.cfg.Backend, SessionName: spec.SessionName, HarnessSessionID: spec.HarnessSessionID,
 		Phase: store.PhaseLaunching, MemoryIDs: memIDs, Model: spec.Model, Effort: spec.ReasoningEffort,
 		ModelSource: runSource(spec.Model, l.ModelSource), EffortSource: runSource(spec.ReasoningEffort, l.EffortSource)}
+	var stale *app.Relaunch
 	if err := sv.S.Tx(func(tx *sql.Tx) error {
-		// The pin may have changed while the launch prepared (a login check
-		// can take seconds), and the version a lane takes is fixed here.
-		if now, err := sv.laneSkills(tx, l, a, inc); err != nil {
-			return err
-		} else if now != pack {
-			return errPinMoved
+		if plan.Record != nil {
+			if err := plan.Record(tx); err != nil {
+				return err
+			}
 		}
 		if err := store.InsertRun(tx, r); err != nil {
 			return err
 		}
 		l.CurrentRunID, l.NotBefore = r.ID, 0
-		if spec.Skills != "" {
-			l.Skills, l.SkillsRepo, l.SkillsStart = pack.version, pack.pin.Repo, starts
-		}
 		detail := fmt.Sprintf("run %d (incarnation %d, %s %s), model %s, effort %s", r.ID, inc, a.Name(), ver,
 			LaunchValue(r.Model, r.ModelSource), LaunchValue(r.Effort, r.EffortSource))
 		if spec.Resume {
@@ -1027,10 +972,10 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 			detail += fmt.Sprintf(", %d notes did not fit in the brief: %s", len(memDropped), noteIDs(memDropped))
 		}
 		return sv.move(tx, l, lane.Launch, lane.Kernel, 0, r.ID, detail)
-	}); errors.Is(err, errPinMoved) {
+	}); errors.As(err, &stale) {
 		// Nothing was recorded: the lane stays queued, and its next launch
-		// takes the pin as it is then.
-		sv.logf("lane %s: the skills pin changed during the launch; launching again", l.ID)
+		// makes a new plan.
+		sv.logf("lane %s: %s; launching again", l.ID, stale.Why)
 		sv.unlisten(spec.Token)
 		// Before the run dir goes with the record in it, which the deferred
 		// drop would need.
@@ -1092,202 +1037,6 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		}
 		return sv.audit(tx, l, r.ID, 0, "live", fmt.Sprintf("pid %d, session %s", h.PID, h.SessionName))
 	})
-}
-
-// errPinMoved abandons a first launch whose skills pin changed while it
-// prepared.
-var errPinMoved = errors.New("the skills pin changed during the launch")
-
-// lanePack is the skills pack a launch loads; version "" is none.
-type lanePack struct {
-	version string
-	pin     skills.Pin
-}
-
-// laneSkills is the pack a lane's launch loads: the version the lane recorded
-// at its first run, or else the pin if its kind and harness can load a pack.
-// The launch selects the plugin once the clone is ready and records a version
-// only if that plugin exists. A refused launch takes the pin again next try.
-func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, inc int) (lanePack, error) {
-	if tag, sha, ok := skills.ParseVersion(l.Skills); ok {
-		repo := l.SkillsRepo
-		if repo == "" {
-			repo = skills.DefaultRepo
-		}
-		p := skills.Pin{Repo: repo, Tag: tag, SHA: sha}
-		return lanePack{l.Skills, p}, nil
-	}
-	if inc != 1 || l.Skills != "" || skills.KindRole(l.Pack) == "" || !a.Caps().LoadSkills {
-		return lanePack{}, nil
-	}
-	cur, pinned, err := skills.Current(q)
-	if err != nil || !pinned {
-		return lanePack{}, err
-	}
-	if skills.KindRole(l.Pack) == skills.RoleReview && cur.Reviewer == skills.ReviewerAbsent {
-		return lanePack{}, nil
-	}
-	return lanePack{cur.Version(), cur}, nil
-}
-
-// reviewPackLead starts every refusal of a review lane that has no
-// factory-reviewer review skill to run.
-const reviewPackLead = "review lanes run the factory-reviewer skills, but "
-
-// reviewPackMissing says why a review lane launching with plugin dir (""
-// for none) has no factory-reviewer review skill to run, and how to give it
-// one, or "" when it has one. packless is a relaunch of a lane whose first
-// run loaded no pack, which keeps none.
-func reviewPackMissing(a adapter.Adapter, pack lanePack, dir string, packless bool) string {
-	switch {
-	case dir != "":
-		if _, err := os.Stat(filepath.Join(dir, "skills", "review", "SKILL.md")); err == nil {
-			return ""
-		}
-		return reviewPackLead + "the skills pack " + skills.Short(pack.version) + " has no review skill in its " +
-			"review role; pin a version that has one with ak skills pin TAG, then retry the review"
-	case packless:
-		return reviewPackLead + "this review lane first ran without a skills pack and keeps none; " +
-			"it needs a fresh review, so retry the reviewed lane"
-	case pack.version != "":
-		return reviewPackLead + "the skills pack " + skills.Short(pack.version) + " has no valid " + skills.ReviewerPlugin +
-			" review role; pin a version that has one with ak skills pin TAG, then retry the review"
-	case !a.Caps().LoadSkills:
-		return reviewPackLead + "harness " + a.Name() + " can't load a skills pack; review with a harness that can " +
-			"(review_harness), then retry the review"
-	}
-	return reviewPackLead + "no skills pack with " + skills.ReviewerPlugin + " is pinned; pin one with ak skills pin TAG, " +
-		"then retry the review"
-}
-
-// skillsJob clones a lost skills pack off the tick, for every queued lane
-// waiting on that version.
-type skillsJob struct {
-	pin    skills.Pin
-	lanes  map[string]bool // the queued lanes waiting on it
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error
-}
-
-// skillsReady checks the clone of p, and clones it again if it is gone. A
-// clone can take minutes, so it runs in the background and wait is true until
-// it ends: the lane stays queued, and other lanes launch meanwhile. A clone's
-// result counts only for the lanes that waited on it.
-func (sv *Supervisor) skillsReady(l *store.Lane, p skills.Pin) (wait bool, err error) {
-	// Clone jobs share one key even if a lane predates presence metadata.
-	p.Reviewer = ""
-	// A supervisor shutting down stopped its clones: the lane waits for the
-	// next one.
-	if sv.runCtx().Err() != nil {
-		return true, nil
-	}
-	// A lane waits on one version: the one it needs now.
-	for q, job := range sv.skillsJobs {
-		if q != p {
-			delete(job.lanes, l.ID)
-		}
-	}
-	if job, ok := sv.skillsJobs[p]; ok {
-		select {
-		case <-job.done:
-			if job.lanes[l.ID] {
-				delete(job.lanes, l.ID)
-				if len(job.lanes) == 0 {
-					delete(sv.skillsJobs, p)
-				}
-				if job.err != nil {
-					return false, job.err
-				}
-			}
-		default:
-			job.lanes[l.ID] = true
-			return true, nil
-		}
-	}
-	missing, err := skills.Check(sv.cfg.Home, p)
-	if !missing {
-		return false, err
-	}
-	ctx, cancel := context.WithCancel(sv.runCtx())
-	job := &skillsJob{pin: p, lanes: map[string]bool{l.ID: true}, cancel: cancel, done: make(chan struct{})}
-	sv.skillsJobs[p] = job
-	sv.logf("lane %s: cloning skills %s again", l.ID, skills.Short(p.Version()))
-	home, hook := sv.cfg.Home, sv.beforeClone
-	go func() {
-		defer close(job.done)
-		defer cancel()
-		if hook != nil {
-			hook(ctx)
-		}
-		// A stopped clone has no result.
-		if err := skills.Ensure(ctx, home, p); ctx.Err() == nil {
-			job.err = err
-		}
-	}()
-	return true, nil
-}
-
-// cloning reports whether a skills clone lane id waits on still runs.
-func (sv *Supervisor) cloning(id string) bool {
-	for _, job := range sv.skillsJobs {
-		if !job.lanes[id] {
-			continue
-		}
-		select {
-		case <-job.done:
-		default:
-			return true
-		}
-	}
-	return false
-}
-
-// sweepSkills drops the lanes that left the queue from the clones they
-// waited on. A clone no lane waits on is forgotten at once, and stopped if it
-// still runs, so its result never reaches a later launch.
-func (sv *Supervisor) sweepSkills(queued []store.Lane) {
-	in := map[string]bool{}
-	for i := range queued {
-		in[queued[i].ID] = true
-	}
-	for p, job := range sv.skillsJobs {
-		for id := range job.lanes {
-			if !in[id] {
-				delete(job.lanes, id)
-			}
-		}
-		if len(job.lanes) > 0 {
-			continue
-		}
-		delete(sv.skillsJobs, p)
-		select {
-		case <-job.done:
-		default:
-			job.cancel()
-			sv.skillsStopping = append(sv.skillsStopping, job)
-		}
-	}
-	running := sv.skillsStopping[:0]
-	for _, job := range sv.skillsStopping {
-		select {
-		case <-job.done:
-		default:
-			running = append(running, job)
-		}
-	}
-	sv.skillsStopping = running
-}
-
-// stopSkills stops the clones and waits for them to end.
-func (sv *Supervisor) stopSkills() {
-	for _, job := range sv.skillsJobs {
-		job.cancel()
-		<-job.done
-	}
-	for _, job := range sv.skillsStopping {
-		<-job.done
-	}
 }
 
 func newUUID() string {

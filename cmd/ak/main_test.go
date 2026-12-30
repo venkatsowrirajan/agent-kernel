@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
@@ -44,6 +46,9 @@ func TestMain(m *testing.M) {
 	}
 	testenv.ScrubAK(keep...)
 	testenv.UTC()
+	// Never the real default port, which the user's dash may hold. The ak
+	// processes the tests start inherit it, unless their env drops AK_ vars.
+	os.Setenv("AK_DASH_ADDR", "127.0.0.1:0")
 	// The supervisors these tests start would otherwise hold lanes back on
 	// a loaded test host. The gate has tests of its own.
 	for _, s := range supervisor.GateSettings {
@@ -229,7 +234,7 @@ func runStore(t *testing.T) *store.Store {
 func broker(t *testing.T, s *store.Store, token string) string {
 	t.Helper()
 	dir := t.TempDir()
-	b, err := worker.Listen(dir, s, token, nil)
+	b, err := worker.Listen(dir, worker.Local{S: s, Token: token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +256,45 @@ func TestHookKeepsStopError(t *testing.T) {
 	}
 	if typ != "hook.idle" || got != `{"detail":"cloud_credential_error","event":"StopFailure"}` {
 		t.Fatalf("event %s %s", typ, got)
+	}
+}
+
+// ak worker skill serves a run on a harness that loads no plugin its pack's
+// skills, from the run's own built plugin, and refuses any other run.
+func TestWorkerSkill(t *testing.T) {
+	s := runStore(t)
+	runDir := t.TempDir()
+	var served atomic.Bool // the broker reads it on its own goroutine
+	b, err := worker.Listen(runDir, worker.Local{S: s, Token: testenv.Token(t), ServesSkills: func(string) bool { return served.Load() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	if _, err := s.DB.Exec(`UPDATE lanes SET skills = 'v1@abc'`); err != nil {
+		t.Fatal(err)
+	}
+	doc := filepath.Join(runDir, skills.PackDir, "skills", "implement", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(doc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(doc, []byte("---\nname: implement\ndescription: build it\n---\nWrite the code.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"AK_RUN_DIR=" + runDir, "AK_TOKEN=" + testenv.Token(t)}
+	if _, stderr, code := ak(t, env, "", "worker", "skill", "implement"); code == 0 || !strings.Contains(stderr, "serves no skills pack") {
+		t.Fatalf("a harness that loads its pack: code %d, stderr %q", code, stderr)
+	}
+	served.Store(true)
+	if out, stderr, code := ak(t, env, "", "worker", "skill"); code != 0 || out != "implement: build it\n" {
+		t.Fatalf("list: code %d, out %q, stderr %q", code, out, stderr)
+	}
+	out, stderr, code := ak(t, env, "", "worker", "skill", "implement")
+	if code != 0 || !strings.Contains(out, "Base directory for this skill: "+filepath.Dir(doc)) || !strings.HasSuffix(out, "Write the code.\n") {
+		t.Fatalf("implement: code %d, out %q, stderr %q", code, out, stderr)
+	}
+	if _, stderr, code := ak(t, env, "", "worker", "skill", "implement", "-path", "../../../ak.sock"); code == 0 ||
+		!strings.Contains(stderr, "climbs out") {
+		t.Fatalf("climbing path: code %d, stderr %q", code, stderr)
 	}
 }
 
@@ -291,7 +335,7 @@ func TestHookWaitsForSupervisor(t *testing.T) {
 				t.Fatalf("hook gave up before the supervisor came back: %v", err)
 			case <-time.After(time.Second):
 			}
-			b, err := worker.Listen(runDir, s, testenv.Token(t), nil)
+			b, err := worker.Listen(runDir, worker.Local{S: s, Token: testenv.Token(t)})
 			if err != nil {
 				t.Fatal(err)
 			}

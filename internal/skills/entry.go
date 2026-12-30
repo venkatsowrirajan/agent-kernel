@@ -24,6 +24,7 @@ const (
 	StartFollow   = "dev.follow" // a dev lane's follow or steer round, or a retry of one
 	StartReview   = "review"     // the kernel's review of a lane's change
 	StartPRReport = "report.pr"  // a report lane on a PR
+	StartReport   = "report"     // a report lane the captain gave a skill to start with
 )
 
 // Starts maps each start context to the skill a run in it starts with, in the plugin
@@ -47,6 +48,9 @@ func laneContexts(l *store.Lane) []string {
 	case lane.KindReview:
 		return []string{StartReview}
 	case lane.KindReport:
+		if ReportSkill(l) != "" {
+			return []string{StartReport}
+		}
 		if l.PR > 0 {
 			return []string{StartPRReport}
 		}
@@ -82,6 +86,9 @@ func Record(pluginDir string, l *store.Lane, starts map[string]string) (rec stri
 	m := map[string]string{}
 	for _, ctx := range laneContexts(l) {
 		skill := starts[ctx]
+		if ctx == StartReport {
+			skill = ReportSkill(l)
+		}
 		if skill == "" {
 			continue
 		}
@@ -89,12 +96,35 @@ func Record(pluginDir string, l *store.Lane, starts map[string]string) (rec stri
 		if warn != "" {
 			warnings = append(warnings, warn)
 		}
-		if ok {
+		// The captain's report skill picked the lane's role, so the lane
+		// keeps it, and a retry loads that role again. ReportDir refused
+		// the launch already if the model can't invoke it.
+		if ok || ctx == StartReport {
 			m[ctx] = skill
 		}
 	}
 	b, _ := json.Marshal(m) // a map of strings always encodes
 	return string(b), warnings
+}
+
+// ReportStart is the skills_start a report lane submitted with skill
+// records until its first launch, which keeps it in the lane's full map.
+func ReportStart(skill string) string {
+	b, _ := json.Marshal(map[string]string{StartReport: skill})
+	return string(b)
+}
+
+// ReportSkill is the skill report lane l was submitted to start with, or ""
+// for none: the report entry in its skills_start.
+func ReportSkill(l *store.Lane) string {
+	if l.Pack != lane.KindReport || l.SkillsStart == "" {
+		return ""
+	}
+	var m map[string]string
+	if json.Unmarshal([]byte(l.SkillsStart), &m) != nil {
+		return ""
+	}
+	return m[StartReport]
 }
 
 // Start is the skill a lane that recorded starts runs in context ctx with,
@@ -114,7 +144,12 @@ func Start(recorded, ctx string) (string, error) {
 // that name as the harnesses expect, that the model can invoke. warn says
 // why a skill that is there in some form counts as absent.
 func hasSkill(pluginDir, name string) (ok bool, warn string) {
-	p := filepath.Join(pluginDir, "skills", name, "SKILL.md")
+	return invocable(filepath.Join(pluginDir, "skills", name, "SKILL.md"), name)
+}
+
+// invocable says whether the SKILL.md at p names skill name and lets the
+// model invoke it. warn says why one that is there counts as absent.
+func invocable(p, name string) (ok bool, warn string) {
 	b, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, ""

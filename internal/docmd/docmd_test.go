@@ -182,3 +182,33 @@ func TestParseUntrusted(t *testing.T) {
 		t.Errorf("kinds: %+v %+v", rec[0], d.Decisions[0].Options[0].Label)
 	}
 }
+
+// ParseProse holds a doc to none of the shape's rules: an appendix with no
+// title, a second Problem or prose inside Decisions parses whole, with
+// every line's text in the tree. Lost text, bad UTF-8 and size still make
+// it raw.
+func TestParseProse(t *testing.T) {
+	for name, src := range map[string]string{
+		"no title":                "Evidence first.\n\n## Evidence\n\n- one\n- two\n",
+		"second problem":          "# A\n\n## Problem\n\nOne.\n\n## Problem\n\nTwo.\n",
+		"prose in decisions":      "# A\n\n## Decisions\n\nA paragraph, not a list.\n\n- Arrow [rec] columnar\n",
+		"plan with extra section": strings.Replace(plan(t), "## Decisions", "## Notes\n\nKept.\n\n## Decisions", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := ParseProse([]byte(src))
+			if d.Broken() || len(d.Problems) > 0 {
+				t.Fatalf("problems %v", d.Problems)
+			}
+			if Parse([]byte(src)).Problems == nil {
+				t.Fatal("Parse finds nothing wrong either, so the case tests nothing")
+			}
+		})
+	}
+	lost := strings.Replace(plan(t), "| ~450 lines | none |", "| ~450 lines | none | stray |", 1)
+	if d := ParseProse([]byte(lost)); !d.Broken() || d.Problems[0].Rule != "text on this line is missing from the parse" {
+		t.Errorf("lost text: %v", d.Problems)
+	}
+	if d := ParseProse([]byte("# A\n\xff\n")); !d.Broken() || d.Problems[0].Rule != "the doc is not UTF-8" {
+		t.Errorf("bad UTF-8: %v", d.Problems)
+	}
+}

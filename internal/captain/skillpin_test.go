@@ -16,9 +16,10 @@ func TestPinSkills(t *testing.T) {
 	c := connect(t, &Service{S: s, Home: home})
 	c.ok("pin_skills", nil, "skills: none pinned", "workers launch with no skills pack")
 	url, sha := skillstest.Repo(t)
+	contract := "contract: this kernel publishes skills pack contract 1 (ak skills contract)"
 	c.ok("pin_skills", map[string]any{"tag": "good", "repo": url}, "skills: pinned good@"+sha[:7], url,
-		"Lanes already launched keep the version they started with")
-	c.ok("pin_skills", nil, "skills: good@"+sha[:7], url, skills.Dir(home, skills.Pin{Tag: "good", SHA: sha}))
+		"Lanes already launched keep the version they started with", contract)
+	c.ok("pin_skills", nil, "skills: good@"+sha[:7], url, skills.Dir(home, skills.Pin{Tag: "good", SHA: sha}), contract)
 	if out, isErr := c.call("pin_skills", map[string]any{"tag": "bare", "repo": url}); !isErr {
 		t.Fatalf("pinned a tag with no pack: %s", out)
 	}
@@ -166,4 +167,29 @@ func TestShowLaneNext(t *testing.T) {
 	if out := c.ok("show_lane", map[string]any{"lane": "unreviewed"}); strings.Contains(out, "next skill:") {
 		t.Fatalf("a lane with no review shows a next skill:\n%s", out)
 	}
+}
+
+// A pack whose review changes move before delivery sets its own limit caps
+// a lane with no lane, repo or env setting at that limit, and after
+// delivery the graph's limit still holds.
+func TestShowLaneMoveCap(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	url, sha := skillstest.GraphRepo(t, strings.Replace(skillstest.Registry, `"when": "undelivered", "default": true, "loop": true}`,
+		`"when": "undelivered", "default": true, "loop": true, "limit": 2}`, 1))
+	if _, err := skills.PinTag(s.DB, home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []store.Lane{{ID: "before"}, {ID: "after", PRURL: "https://example.invalid/pull/1"}} {
+		l.Title, l.State, l.Pack, l.Skills = "t", "running", "dev", "graph@"+sha
+		l.ReviewCycle.History = []store.ReviewRound{{Lane: "r", Verdict: "changes"}}
+		if err := store.InsertLane(s.DB, &l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ok("show_lane", map[string]any{"lane": "before"}, "\nnext skill: implement (default) [review round 1 of 2], plan [needs user]\n")
+	c.ok("show_lane", map[string]any{"lane": "after"}, "\nnext skill: pr-fix (default) [review round 1 of 4], plan [needs user]\n")
+	c.ok("pin_skills", map[string]any{"next": "review", "outcome": "changes"},
+		"  implement (default) [when undelivered] [loop: cap 2, then ask_user]\n"+
+			"  pr-fix (default) [when delivered] [loop: cap 4, then ask_user]\n")
 }

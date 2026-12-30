@@ -116,6 +116,7 @@ func TestRestoreRefusesWhatAddWould(t *testing.T) {
 // and never drops the note it just restored for it. Confirmed notes over
 // their budget all stay, and the result says by how much.
 func TestRestoreKeepsBudget(t *testing.T) {
+	t.Setenv(EnvUnreviewedBudget, "4000")
 	s := open(t)
 	big := func(i int) string { return strings.Repeat("x", 980) + " fact " + strconv.Itoa(i) }
 	var ids []int64

@@ -356,7 +356,7 @@ func TestPageFollowsLeader(t *testing.T) {
 	}
 	r.leader.Store(true)
 	r.srv.Poll()
-	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "Supervisor · last tick unknown") ||
+	if body := r.do(req{method: "GET", path: "/"}).Body.String(); !strings.Contains(body, "<b>The factory is running.</b> Last check-in unknown") ||
 		strings.Contains(body, "no supervisor") || strings.Contains(body, "No supervisor") {
 		t.Fatalf("page with a leader:\n%s", body)
 	}

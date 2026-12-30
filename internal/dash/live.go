@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"regexp"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -119,7 +120,7 @@ func (s *Server) refresh(ctx context.Context, slow bool) {
 // pages. It skips what moves every second, like an idle worker's age. A
 // page that starts showing more of the snapshot must compare it here.
 func sameView(a, b *Snapshot) bool {
-	if a.Busy != b.Busy || a.Guards != b.Guards || len(a.Items) != len(b.Items) || !sameBeat(a.Heartbeat, b.Heartbeat) {
+	if a.Workers != b.Workers || a.Guards != b.Guards || len(a.Items) != len(b.Items) || !sameBeat(a.Heartbeat, b.Heartbeat) {
 		return false
 	}
 	for i := range a.Items {
@@ -127,9 +128,30 @@ func sameView(a, b *Snapshot) bool {
 			return false
 		}
 	}
-	return sameAdmin(a, b) && reflect.DeepEqual(a.Decisions, b.Decisions) && reflect.DeepEqual(a.Admin, b.Admin) &&
-		reflect.DeepEqual(a.Notes, b.Notes) && reflect.DeepEqual(a.Msg, b.Msg)
+	return sameRuns(a, b) && reflect.DeepEqual(a.Leader, b.Leader) &&
+		reflect.DeepEqual(a.Decisions, b.Decisions) && reflect.DeepEqual(a.Notes, b.Notes) && reflect.DeepEqual(a.Msg, b.Msg)
 }
+
+// sameRuns compares what the pages show of each run that moves with the
+// clock and commits nothing: its activity, with its counters left out, so
+// an idle worker's seconds don't refresh every page.
+func sameRuns(a, b *Snapshot) bool {
+	if len(a.Lanes) != len(b.Lanes) {
+		return false
+	}
+	for i := range a.Lanes {
+		if a.Lanes[i].ID != b.Lanes[i].ID || uncounted(a.Lanes[i].Activity) != uncounted(b.Lanes[i].Activity) {
+			return false
+		}
+	}
+	return true
+}
+
+var counters = regexp.MustCompile(`[0-9]+`)
+
+// uncounted is an activity with its numbers left out: "idle 12s, nudged 1"
+// reads "idle #s, nudged #".
+func uncounted(activity string) string { return counters.ReplaceAllString(activity, "#") }
 
 // sameBeat compares what the status strip shows of two heartbeats: the
 // tick's time and whether its age reads in time, late or stuck. A

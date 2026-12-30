@@ -53,7 +53,7 @@ type NoteGroup struct {
 
 // Tone is the section's colour: purple for workers' notes waiting on you,
 // violet for yours, and grey for a repo's, or amber when one of its notes
-// is due a check.
+// is due a review.
 func (g NoteGroup) Tone() string {
 	switch g.Filter {
 	case "unreviewed":
@@ -62,7 +62,7 @@ func (g NoteGroup) Tone() string {
 		return "violet"
 	}
 	for _, r := range g.Notes {
-		if r.Stale {
+		if r.Review {
 			return "amber"
 		}
 	}
@@ -111,7 +111,7 @@ type MemoryRow struct {
 	ID               int64
 	Text             Text
 	Tier, Until      string
-	Stale            bool // aging, and due a check that it still holds
+	Review           bool // pinned, and due your review
 	New              bool // unreviewed: a worker's note waiting for you
 	Scope            string
 	Worker           bool
@@ -128,14 +128,14 @@ type MemoryRow struct {
 }
 
 // Tone is the card's colour: purple for a worker's note waiting on you,
-// amber when due a check, violet when pinned, and grey otherwise.
+// amber when due a review, violet when pinned, and grey otherwise.
 func (r MemoryRow) Tone() string {
 	switch {
 	case r.Archived != "":
 		return "grey"
 	case r.New:
 		return "purple"
-	case r.Stale:
+	case r.Review:
 		return "amber"
 	case r.Tier == memory.Pinned:
 		return "violet"
@@ -150,8 +150,8 @@ func (r MemoryRow) Chip() string {
 		return "Archived"
 	case r.New:
 		return "New"
-	case r.Stale:
-		return "Check it still holds"
+	case r.Review:
+		return "Due a review"
 	case r.Tier == memory.Pinned:
 		return "Pinned"
 	case r.Tier == memory.Perishable:
@@ -230,12 +230,16 @@ func notesOf(q store.Q, now int64) (*Notes, error) {
 	var unrev, user []store.Memory
 	repos, fresh := map[string][]store.Memory{}, map[string]int{}
 	shared := map[int64][]store.Memory{}
+	clock, err := memory.NewClock(q, now, ms)
+	if err != nil {
+		return nil, err
+	}
 	live := map[int64]*store.Memory{}
 	for i := range ms {
 		m := ms[i]
 		memory.Clean(&m)
 		if m.Status != memory.Archived {
-			if why := memory.Expired(&m, now); why != "" {
+			if why := clock.Expired(&m); why != "" {
 				m.Status, m.ArchiveReason, m.ArchivedAt = memory.Archived, why, now
 			}
 		}
@@ -330,7 +334,7 @@ func RepoName(key string) (name, host string) {
 
 // noteRow is m as the page shows it. names maps workspace ids to names.
 func noteRow(m *store.Memory, now int64, names map[int64]string) MemoryRow {
-	r := MemoryRow{ID: m.ID, Text: Text{Kernel: m.Text}, Tier: m.Tier, Until: m.Until, Stale: memory.Stale(m, now),
+	r := MemoryRow{ID: m.ID, Text: Text{Kernel: m.Text}, Tier: m.Tier, Until: m.Until, Review: memory.Review(m, now),
 		Worker: m.Source == memory.FromWorker, Lane: m.LaneID, Corrects: m.Corrects, Saved: daysAgo(now, m.CreatedAt),
 		Confirmed: daysAgo(now, m.ReinforcedAt), Hash: noteHash(m), New: m.Status == memory.Unreviewed}
 	r.Scope, _ = RepoName(m.Repo)
@@ -358,7 +362,7 @@ func noteRow(m *store.Memory, now int64, names map[int64]string) MemoryRow {
 		act(VerbForget, "Forget", ActForget)
 		r.Revise = true
 	default:
-		if r.Stale {
+		if r.Review {
 			act(VerbConfirm, "Confirm", ActConfirmNote)
 		}
 		act(VerbRevise, "Revise", ActRevise)

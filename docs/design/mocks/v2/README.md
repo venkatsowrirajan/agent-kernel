@@ -1,6 +1,6 @@
 # Dashboard mocks, v2
 
-The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every tab is built from it, except Metrics, which isn't built yet. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. The page has a violet accent, coloured status chips, an icon per kind of card and a small celebration when a PR lands.
+The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every tab is built from it. Each card's face shows only its title, one status line and one action, and the rest opens in place on a click or tap. The page has a violet accent, coloured status chips, an icon per kind of card and a small celebration when a PR lands.
 
 | Mock | Page |
 |---|---|
@@ -8,8 +8,7 @@ The user-approved design for the [`ak dash`](../../dashboard.md) pages. Every ta
 | [lanes.html](lanes.html) | Lanes: 17 lanes across the eight columns, a "Landed!" celebration for the newest merge, and the folded list of older closed ones |
 | [metrics.html](metrics.html) | Metrics, approved on 28 Dec 2026: the last 7 days of `ak metrics` from the live ak.db, with window and workspace chips, the read's age, a card each for velocity, time in state, stale lanes, failures, flaky checks and concurrent runs, and the data-quality line |
 | [memory.html](memory.html) | Memory: filter chips, an unreviewed worker note that corrects another, three repo notes (one to check again), a pinned captain note, and the newest two of nine archived notes |
-| [admin.html](admin.html) | Admin: supervisor, workers, failures, outbox and notifications |
-| [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act, Memory's notices, Admin's empty states and a sketch of the captain panel |
+| [states.html](states.html) | Mock only: the status panel, offline, reconnecting, no supervisor, schema and guards banners, the empty Decisions page, the celebration, a card after you act, Memory's notices and a sketch of the captain panel |
 | [fonts.html](fonts.html) | Mock only: the two font pairings side by side, to pick one |
 
 Every page links [v2.css](v2.css) and [mock.js](mock.js) and opens from `file://`, with no inline style or script. Icons come from an SVG sprite at the top of each page. The mocks load fonts from Google Fonts, while the real page serves them from `/static`.
@@ -30,7 +29,7 @@ Pairing A shipped: Plus Jakarta Sans with JetBrains Mono. [fonts.html](fonts.htm
 - Friendlier words where they don't cost a fact: "Needs you now", "Ready for you", "Tidy-up", "All clear!".
 - When a PR lands, a green "Landed!" note pops in at the top of Lanes with a short burst of confetti, once. With reduced motion it just appears.
 - Risk and confidence are one line of words each in the open card. Only a high-risk action keeps a tag on its face button.
-- The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. The dot's panel has the stream's age, the supervisor's last tick, how many lanes are moving and that workers run unsandboxed.
+- The header is the brand, a live dot and the tabs. The Decisions tab shows a red count of blocking cards and a grey count of the rest, each only when it isn't zero. The dot's panel says whether the supervisor runs, its last check-in and uptime, the stream's age, how many workers run and how many are busy, that workers run unsandboxed, and to restart the supervisor with `ak supervise -restart`. There's no Admin tab: the user removed it on 29 Dec 2026, and its facts moved as the table below says.
 - The footer holds only the shared-host warning.
 - Decisions and Memory are one centred column up to 960 px. Lanes is four columns across from 1000 px, two from 641 px and one on a phone.
 - These mocks keep room for a captain panel: a slim dashed rail on the right on a wide screen, a dashed pill on a phone. The built dashboard dropped it, since Decisions holds what the Captain tab did and its header holds Message captain, New task and the mode.
@@ -49,7 +48,9 @@ Every fact the current templates (`internal/dash/templates/*.html`) show is stil
 |---|---|
 | Stream live or not, updated age | Header dot. Tap it for the words and age |
 | Supervisor tick state and age | Header dot (amber when late or stuck). Tap it for the words and age |
-| Lanes moving | Header dot's panel |
+| Supervisor running or not, uptime | Header dot's panel, on the tick's line |
+| Workers running and busy | Header dot's panel, "6 workers running, 2 of them busy right now" |
+| How to restart the supervisor | Header dot's panel, `ak supervise -restart` from a terminal. No Restart button |
 | Decisions blocking count, other count | Decisions tab, each only when it isn't zero |
 | Boundary line, shared-host warning | Footer of every page |
 | Offline, couldn't-refresh, schema and no-supervisor banners | Under the header, as now (see `states.html`) |
@@ -82,22 +83,11 @@ Every fact the current templates (`internal/dash/templates/*.html`) show is stil
 | Review or judge lane serving this one | Open card, Served by row |
 | Decision count, link to its card | Face action ("1 decision"), red when it blocks |
 | Other closed and done lanes, `ak show` hint | Folded list under the board |
-| Admin jump links with counts | Chips under the Admin title |
-| Supervisor running, last tick, epoch, schema, dash guards | Supervisor row: the face has the tick, epoch and schema state, the open row has all five |
-| Workers count and busy count | Section heading |
-| Worker title, lane, agent, repo, age, phase | Face has the title. The open row has the rest |
-| Busy and last hook, idle warning | Face, status line. An idle worker's chip and icon turn amber |
-| Activity and the worker's note | Open row, quoted |
-| Next move | Face, status line |
-| Failed lane title, lane, repo, reason, when | Face has the title, reason and age. The open row has the rest and the quote |
-| Dead event id, type, lead, attempts, age, lane, error | Face has the id, type, lane title, attempts and age. The open row has the rest |
-| Dead event's card, "the lane keeps working" | Row action, "Its card". The face's chip reads "Lane keeps working" for a dead event that doesn't stall its lane (16588), and the open row says it in full |
-| An effect's dead event | Outbox row's State, "its event went dead: see 16588 under Failures", linking to that row |
-| Outbox effect kind, id, lane, state and age, error, result | Face has the kind, lane and state. The open row has the rest |
-| "Showing N of M effects, unfinished ones first" | Under the outbox list when it's cut (see `states.html`) |
-| Admin empty states (no live runs, no failed lanes, no dead events, no effects recorded) | `states.html`, one line each |
-| Notifications and "delivery unknown" | One list, with "attention recorded, delivery unknown" said once in its heading |
-| The intent note | Under the outbox list |
+| A reply to GitHub left at intent behind a dead event, Send again and Mark as sent | Decisions, a Needs you card: "A reply to GitHub may not have posted. Did it?", one line of context, "It's not there: send it again", "It's there: mark it as sent" and Open PR, with the error folded under What's behind this |
+| Each live run, its busy state, activity and next move | Decisions' Running now and the Lanes board, which already show them |
+| Failed lanes and dead events, with a link to their cards | Their own Decisions cards |
+| Supervisor epoch, schema and dash guards rows | Dropped. The schema and guards banners say when either matters |
+| Finished outbox effects, "Showing N of M", notifications with "delivery unknown" | Dropped, since nobody acts on them |
 | Metrics window and workspace chips | Chips under the Metrics title, links with `aria-current` |
 | Metrics numbers, the window and the read's age | One card per section, its headline on the face and its rows open, with the window and read age on a line under the chips |
 | Memory filter chips with counts | Chips under the Memory title |

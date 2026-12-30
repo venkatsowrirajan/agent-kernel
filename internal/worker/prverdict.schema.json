@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PR review verdict, schema 1",
+  "description": "The JSON in a PR review report's one fenced block opened by a line of exactly ```json review-verdict. The kernel also checks that head_sha is the head it fetched for the review.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "head_sha", "base_sha", "verdict", "intent", "risk", "findings", "coverage"],
+  "properties": {
+    "schema": {"const": 1},
+    "head_sha": {"$ref": "#/$defs/sha"},
+    "base_sha": {"$ref": "#/$defs/sha"},
+    "verdict": {"enum": ["approve", "request_changes"]},
+    "intent": {"enum": ["stated", "missing"]},
+    "risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "reason"],
+      "properties": {
+        "level": {"enum": ["low", "medium", "high"]},
+        "reason": {"$ref": "#/$defs/text"}
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "where", "text", "confidence"],
+        "properties": {
+          "severity": {"enum": ["blocking", "should_fix", "nit", "ask_user"]},
+          "where": {"$ref": "#/$defs/text"},
+          "text": {"$ref": "#/$defs/text"},
+          "confidence": {"type": "integer", "minimum": 80, "maximum": 100}
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewed", "unreviewed"],
+      "properties": {
+        "reviewed": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "unreviewed": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    }
+  },
+  "if": {"properties": {"verdict": {"const": "approve"}}},
+  "then": {
+    "description": "An approve carries only nit findings, reviews at least one path and leaves none unreviewed.",
+    "properties": {
+      "findings": {"items": {"properties": {"severity": {"const": "nit"}}}},
+      "coverage": {
+        "properties": {
+          "reviewed": {"minItems": 1},
+          "unreviewed": {"maxItems": 0}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha": {"description": "A full lowercase hex SHA-1 commit.", "type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "text": {"description": "A string that isn't blank: it has a character Go's unicode.IsSpace doesn't report.", "type": "string", "pattern": "[^\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"}
+  }
+}

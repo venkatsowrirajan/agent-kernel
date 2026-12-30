@@ -169,4 +169,4 @@ Each item is one lane of about 1,000 changed lines or less, with the test that f
 - **C1** pin v0.3.0. **C2** agent-kernel: `review` off, `pr_review` on, `require_stages` in shadow. **C3** enforce once P9's bar is met.
 - Getting worktrees from treehouse's pool, the open phase of the old toolchain design, has no lane yet. `WorktreeProvider` (`internal/devlane/provider.go`) is the seam it would plug into.
 
-Order: MCP inputs are strict, so the pack can't send a field until the kernel takes it. K3, K6 and K8 come before F2 and F3, since the pack's evals run a real `ak`. K6 and K8 come before C1. Then K9a, K9b, K10, K11, K12, with K13 and K14 last. Every lane that changes `schema.sql` bumps `store.SchemaGen` by one and adds its hash to `schemaHashes`.
+Order: MCP inputs are strict, so the pack can't send a field until the kernel takes it. K3, K6 and K8 come before F2 and F3, since the pack's evals run a real `ak`. K6 and K8 come before C1. Then K9a, K9b, K10, K11, K12, with K13 and K14 last. Every lane that changes `schema.sql` bumps `store.SchemaGen` by one and adds its hash to `schemaHashes` in `internal/store/readonly_test.go`.

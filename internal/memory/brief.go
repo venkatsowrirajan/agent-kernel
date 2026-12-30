@@ -129,28 +129,18 @@ func (s Set) Section(now int64) (text string, shown, dropped []int64) {
 // line is m as a list item in a brief at now. Continuation lines are indented
 // so a note's own lines read as part of the item, not as a section of the brief.
 func line(m *store.Memory, now int64) string {
-	stale := int64(-1)
-	if m.Scope != User && Stale(m, now) {
-		stale = (now - m.ReinforcedAt) / day
-	}
-	return render(m, ago(now-m.CreatedAt), stale)
+	return render(m, ago(now-m.CreatedAt))
 }
 
-// widest is m's line with its longest tags, so budgets don't change as notes
-// age: an aging note is archived before 100 days unconfirmed, and an
-// unreviewed one 14 days after it was saved, well inside 4 digits of age.
+// widest is m's line with its longest age tag, so budgets don't change as
+// notes age: an unreviewed note is archived well inside 4 digits of days.
 func widest(m *store.Memory) string {
-	stale := int64(-1)
-	if m.Scope != User && m.Status == Active && m.Tier == Aging {
-		stale = 99
-	}
-	return render(m, ago(9999*day), stale)
+	return render(m, ago(9999*day))
 }
 
-// render is m's line with age as its age and, unless stale is negative, a
-// note that it went stale days ago. An unreviewed note is quoted, every line
-// behind "| ", which text inside it can't close.
-func render(m *store.Memory, age string, stale int64) string {
+// render is m's line with age as its age. An unreviewed note is quoted,
+// every line behind "| ", which text inside it can't close.
+func render(m *store.Memory, age string) string {
 	tag := ""
 	switch {
 	case m.Status == Unreviewed:
@@ -163,8 +153,6 @@ func render(m *store.Memory, age string, stale int64) string {
 		}
 	case m.Tier == Perishable:
 		tag = "holds until: " + m.Until
-	case stale >= 0:
-		tag = fmt.Sprintf("not confirmed in %d days: check it still holds", stale)
 	}
 	if tag != "" {
 		tag = "(" + tag + ") "

@@ -32,14 +32,17 @@
 {{define "shell"}}{{template "sprite"}}
 <header class="top">
 <span class="brand"><span class="logo" aria-hidden="true">SF</span><span class="name"><b>Software Factory</b><span class="tagline">Long-running coding work, without losing control of it.</span></span></span>
-<details class="live"><summary><span class="dot {{.DotState}}" id="dot"></span><span class="sr">Status. Open for details</span></summary>
-<ul class="panel">
-<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span></li>
-{{- with .Tick}}<li id="tick" data-live data-state="{{.State}}"{{if eq .State "late" "stuck" "none"}} class="warn"{{end}}><span class="dot{{if eq .State "unknown"}} off{{else if eq .State "late" "stuck" "none"}} warn{{end}}"></span><span>{{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}</span></li>{{end}}
-{{- /* busy always renders, so a refetch has an element to swap */}}<li class="plain" id="busy" data-live>{{with .Snap}}{{if eq .Busy 1}}1 lane moving{{else}}{{.Busy}} lanes moving{{end}}{{end}}</li>
+<details class="live" id="status"><summary><span class="dot {{.DotState}}" id="dot"></span><span class="sr">Status. Open for details</span></summary>
+<div class="panel">
+<ul>
+{{- with .Tick}}<li id="tick" data-live data-state="{{.State}}"{{if eq .State "late" "stuck" "none"}} class="warn"{{end}}><span class="dot{{if eq .State "unknown"}} off{{else if eq .State "late" "stuck" "none"}} warn{{end}}"></span><span><b>{{.Head}}</b> {{.Text}}{{if .At}}<span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span>{{.After}}{{end}}{{if .Up}}, up for <span class="age" data-at="{{.Up}}">{{ago $.Now .Up}}</span>{{end}}.</span></li>{{end}}
+<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · page updated <span class="age" data-at="{{.Now}}">{{ago .Now .Now}}</span> ago</span></li>
+{{- /* workers always renders, so a refetch has an element to swap */}}<li class="plain" id="workers" data-live>{{with .Snap}}{{.Workers.Line}}{{end}}</li>
 {{- /* the unsandboxed fact, a status line beside the tick, not a warning (docs/safety.md). VISION.md:63 puts it in lane status and the setup check, which don't carry it yet (#206) */}}
 <li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>
-</ul></details>
+</ul>
+<p class="restart">If it stops checking in, restart it from a terminal with <code>ak supervise -restart</code>.</p>
+</div></details>
 <nav class="tabs" aria-label="Tabs" id="tabs" data-live>{{range .Tabs}}<a href="{{.Path}}{{if and $.Workspace .ByWorkspace}}?workspace={{$.Workspace}}{{end}}"{{if $.Opens .}} aria-current="page"{{end}}>{{.Name}}
 {{- if and (eq .Page "decisions") $.Snap}}{{with $.Snap.Counts}}{{if or .Blocking .Rest}} {{end}}{{if .Blocking}}<span class="count">{{.Blocking}}<span class="sr"> blocking a lane</span></span>{{end}}{{if .Rest}}<span class="count calm">{{.Rest}}<span class="sr"> more waiting</span></span>{{end}}{{end}}{{end}}</a>{{end}}</nav>
 <span class="sr" role="status" id="announce"></span>
@@ -49,7 +52,7 @@
 <div id="banners" data-live>
 {{- if .Schema}}<div class="banner off"><div class="wrap"><b>Lane and memory buttons are off.</b> {{.Schema}}</div></div>
 {{- else}}{{with .Snap}}{{with .Guards}}<div class="banner off" id="guards"><div class="wrap"><b>Lane buttons are off.</b> {{.}}</div></div>{{end}}{{end}}{{end}}
-{{- if not .Leader}}<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> {{with .Tick}}{{if .At}}You see the state it left <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago.{{else}}You see the last state it committed.{{end}}{{end}} Lane actions queue until one starts. <a href="/admin#supervisor">Supervisor</a></div></div>{{end}}
+{{- if not .Leader}}<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> {{with .Tick}}{{if .At}}You see the state it left <span class="age" data-at="{{.At}}">{{ago $.Now .At}}</span> ago.{{else}}You see the last state it committed.{{end}}{{end}} Lane actions queue until one starts. <a href="#status" data-open="status">How to restart it</a></div></div>{{end}}
 </div>{{end}}
 
 {{define "state"}}{{if .Err}}<p class="notice">{{.Err}}</p>{{end}}
@@ -80,7 +83,7 @@ a named workspace exists. Picking one drops the page's other filters. */}}
      shows once. */}}
 {{define "behind"}}{{$read := .ReadLine}}<dl class="kv">
 {{- with .EventLine}}<dt>What changed</dt><dd>{{.}}</dd>{{end}}
-{{- if .PR}}<dt>PR</dt><dd><a href="{{.PR}}" rel="noreferrer">{{.PRName}}</a>{{with .CI}} · {{.}}{{end}}{{if $read.Text}} · {{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" .}}{{end}}</dd>{{end}}
+{{- if .PR}}<dt>PR</dt><dd><a href="{{.PR}}" target="_blank" rel="noopener noreferrer">{{.PRName}}</a>{{with .CI}} · {{.}}{{end}}{{if $read.Text}} · {{if $read.Stale}}<span class="dot warn"></span>{{end}}{{template "read" .}}{{end}}</dd>{{end}}
 {{- if and .Lane (ne .Lane .In)}}<dt>Lane</dt><dd>{{if eq .Kind "memory"}}from {{end}}<a href="/lanes#{{.Lane}}" class="id">{{.Lane}}</a>{{with .Repo}} · {{.}}{{end}}{{with .L}}{{with .Harness}} · {{.}}{{end}} · {{$.StateLine}}{{if $.KeepsWorking}} · the lane keeps working{{end}}{{end}}</dd>{{end}}
 {{- if and .Risk.Level (or .ChangeRisk (not .SameBars))}}<dt>{{.RiskName}}</dt><dd>{{.Risk.Words}}</dd>{{end}}
 {{- if .Confidence.Level}}<dt>Confidence</dt><dd>{{.Confidence.Words}}</dd>{{end}}
@@ -94,5 +97,34 @@ a named workspace exists. Picking one drops the page's other filters. */}}
      words, escaped here, in paragraphs and list rows, the rest folded. */}}
 {{define "prose"}}{{range .Open}}{{template "block" .}}{{end}}{{if .Rest}}<details class="more"><summary><span>Read the rest{{range $i, $l := .Labels}}{{if $i}} · {{else}}: {{end}}<b>{{$l}}</b>{{end}}</span></summary>{{range .Rest}}{{template "block" .}}{{end}}</details>{{end}}{{end}}
 {{define "block"}}{{if .Items}}<ul class="ql">{{range .Items}}<li{{if .Bullet}} class="bul"{{end}}>{{template "spans" .Spans}}</li>{{end}}</ul>{{else}}<p>{{with .Label}}<b class="hd">{{.}}</b>{{if $.Spans}} {{end}}{{end}}{{template "spans" .Spans}}</p>{{end}}{{end}}
-{{define "spans"}}{{range .}}{{if .BR}}<br>{{else if .Code}}<code>{{.Text}}</code>{{else if .Rec}}<span class="rec">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
-{{define "quote"}}{{if .Kernel}}<p class="lead">{{.Kernel}}</p>{{end}}{{if .Quote}}{{if eq .Who "worker"}}<blockquote class="untrusted prose" data-who="{{who .Who}}">{{template "prose" prose .Quote}}</blockquote>{{else}}<blockquote class="untrusted" data-who="{{who .Who}}">{{vis .Quote}}</blockquote>{{end}}{{end}}{{end}}
+{{define "spans"}}{{range .}}{{if .BR}}<br>{{else if .Code}}<code>{{.Text}}</code>{{else if .Rec}}<span class="rec">{{.Text}}</span>{{else if .Href}}<a href="{{.Href}}" rel="noopener noreferrer nofollow" target="_blank">{{.Text}}</a>{{else if .Bold}}<b>{{.Text}}</b>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "quote"}}{{if .Kernel}}<p class="lead">{{.Kernel}}</p>{{end}}{{if .Quote}}{{if eq .Who "worker"}}<blockquote class="untrusted prose words" data-who="{{who .Who}}">{{template "prose" prose .Quote}}</blockquote>{{else}}<blockquote class="untrusted" data-who="{{who .Who}}">{{vis .Quote}}</blockquote>{{end}}{{end}}{{end}}
+
+{{/* The decision doc renderers, for the Decisions card and /docs/<id>.
+     They walk docmd's parse, so every word of a doc that keeps the shape
+     shows, escaped: links and raw HTML arrive as plain text and stay that
+     way. dspans is inline text, dblock one block, ddoc a whole doc and
+     ddecs its decisions, read-only. dprose is a doc read as prose, such
+     as an appendix: every section from its blocks. */}}
+{{define "dspans"}}{{range .}}{{if .Code}}<code>{{vis .Text}}</code>{{else if .Strong}}<b>{{if .Em}}<em>{{vis .Text}}</em>{{else}}{{vis .Text}}{{end}}</b>{{else if .Em}}<em>{{vis .Text}}</em>{{else}}{{vis .Text}}{{end}}{{end}}{{end}}
+{{define "dblocks"}}{{range .}}{{template "dblock" .}}{{end}}{{end}}
+{{define "dblock"}}{{$k := bkind .}}
+{{- if eq $k "para"}}<p>{{template "dspans" .Spans}}</p>
+{{- else if eq $k "heading"}}<h4 class="dh">{{template "dspans" .Spans}}</h4>
+{{- else if eq $k "list"}}{{if .Ordered}}<ol class="dl" start="{{.Start}}">{{range .Items}}<li>{{template "dblocks" .}}</li>{{end}}</ol>{{else}}<ul class="dl">{{range .Items}}<li>{{template "dblocks" .}}</li>{{end}}</ul>{{end}}
+{{- else if eq $k "code"}}<div class="dcode">{{with .Lang}}<span class="small">{{vis .}}</span>{{end}}<pre><code>{{vis .Text}}</code></pre></div>
+{{- else if eq $k "html"}}<div class="dcode"><pre><code>{{vis .Text}}</code></pre></div>
+{{- else if eq $k "quote"}}<blockquote class="dq">{{template "dblocks" .Blocks}}</blockquote>
+{{- else if eq $k "table"}}{{template "dtable" .Table}}
+{{- else if eq $k "rule"}}<hr>
+{{- end}}{{end}}
+{{define "dtable"}}<div class="dtable" tabindex="0"><table><thead><tr>{{range .Header}}<th>{{template "dspans" .}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr>{{range .}}<td>{{template "dspans" .}}</td>{{end}}</tr>{{end}}</tbody></table></div>{{end}}
+{{define "ddecs"}}<ol class="ddecs">{{range .}}<li><p class="dqn"><b>{{.Num}}.</b> {{template "dspans" .Question}}</p>
+<ul>{{range .Options}}<li{{if .Rec}} class="rec"{{end}}><span>{{template "dspans" .Label}}</span>{{if .Rec}} <em>recommended</em>{{with .Why}}<span class="dwhy">{{template "dspans" .}}</span>{{end}}{{end}}</li>{{end}}</ul></li>{{end}}</ol>{{end}}
+{{define "dprose"}}{{template "dblocks" .Preamble}}
+{{- range .Sections}}<section class="dsec"><h2>{{vis .Name}}</h2>{{template "dblocks" .Blocks}}</section>{{end}}
+{{- with .Appendix}}<p class="small">Appendix: <code>{{vis .}}</code></p>{{end}}{{end}}
+{{define "ddoc"}}{{template "dblocks" .Preamble}}
+{{- range .Sections}}<section class="dsec"><h2>{{vis .Name}}</h2>{{if eq .Name "Decisions"}}{{template "ddecs" $.Decisions}}{{else}}{{template "dblocks" .Blocks}}{{end}}</section>{{end}}
+{{- with .Appendix}}<p class="small">Appendix: <code>{{vis .}}</code></p>{{end}}{{end}}

@@ -8,9 +8,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
@@ -184,5 +186,19 @@ func TestRepoDefaultsCLIClearAndOmit(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("clear %v: got %+v, want %+v (%v)", clear, got, want, err)
 		}
+	}
+}
+
+// A supervisor holds the leader lock before it creates ak.db, so a check in
+// that window takes the default harness and isn't a config error.
+func TestSetupLeaderBeforeDB(t *testing.T) {
+	home := t.TempDir()
+	l, err := lock.Acquire(supervisor.LockPath(home), time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	if s := newSetup(home, "tmux", "/bin/true"); s.Config != nil {
+		t.Fatalf("config: %v", s.Config)
 	}
 }

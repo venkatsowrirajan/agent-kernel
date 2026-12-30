@@ -125,7 +125,7 @@ The set is fixed in code. A class allows a subset, and the judge's tools are gen
 
 ## Storage and audit
 
-Every verdict is a row in the `verdicts` table, written before it's applied, with what was decided and by which judge lane, the class, tier, adapter and model, the subject head and occurrence, the verdict as given, the hard rule that refused it, and timing. Its `status` is `applied`, `shadow` (stored but not acted on, rollout steps 1 and 2), `passed_up` (sent to the next tier), `refused`, `stale`, `late`, `escalated` or `overridden`.
+Every verdict is a row in the `verdicts` table, written before it's applied, with what was decided and by which judge lane, the class, tier, adapter and model, the subject head and occurrence, the verdict as given, the hard rule that refused it, and timing. Its `status` is `applied`, `shadow` (stored but not acted on, rollout steps 1 and 2), `passed_up` (sent to the next tier), `refused`, `stale`, `late` or `escalated`.
 
 The lane's `audit` rows get `judge_verdict` and `judge_refused`, so `show_lane` and the catch-up list verdicts. Lanes keep the id of the verdict whose `proceed` sent the current head on. Not built: an `override_verdict` tool for the captain to mark a verdict wrong, stored as a second row with `status = overridden`. It wouldn't undo anything, but it would feed the outcome check and give a labelled set to tune against.
 
@@ -181,23 +181,20 @@ Per repo, next to `checks` and `review` in the repo registry in `ak.db` (`RepoCo
 ```json
 {
   "judge": {
+    "forge": true,
+    "harness": "claude-code",
     "models": {"cheap": "claude-haiku-5-5", "strong": "claude-opus-5-5"},
     "classes": {
       "review_done":     {"tiers": ["rule", "cheap", "strong"]},
-      "ci_red":          {"tiers": ["rule", "cheap", "strong"], "flakes": ["TestRetryRace"]},
-      "ci_green":        {"tiers": ["rule", "strong"]},
-      "merge_conflict":  {"tiers": ["rule"]},
       "worker_stuck":    {"tiers": ["rule", "cheap"]},
       "worker_question": {"tiers": ["rule", "cheap", "strong"]},
       "side_finding":    {"tiers": ["rule", "cheap"]}
-    },
-    "audit_sample": 0.1,
-    "merge": false
+    }
   }
 }
 ```
 
-A class missing from `classes` uses the rule tier only, and a repo with no `judge` block behaves as before. The numbers are placeholders. There's no `budget` key, since run caps aren't enforced. A captain tool (`repo_judge`, `ak judge`) is meant to set the block, as `repo_checks` does for checks.
+`forge` turns on the forge poller. Its classes (`ci_red`, `ci_green`, `merge_conflict`) get the rule tier only, so they stay out of `classes`. `harness` picks the harness the model tiers run on, and a class can set its own `models`. A class missing from `classes` uses the rule tier only, and a repo with no `judge` block behaves as before. There's no `budget` key, since run caps aren't enforced, and no `audit_sample` or `merge` key until rollout steps 4 and 5 are built. A captain tool (`repo_judge`, `ak judge`) is meant to set the block, as `repo_checks` does for checks.
 
 ### Catching a wrong cheap verdict
 

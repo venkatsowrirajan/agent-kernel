@@ -2,10 +2,12 @@ package dash
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,7 +66,7 @@ func TestNewTaskSubmitsOnce(t *testing.T) {
 	r := newTaskRig(t, true)
 	page := r.captain()
 	for _, want := range []string{`<details class="newtask" id="newtask">`, `data-post="/tasks/new"`,
-		`<select name="repo" disabled><option value="app">app</option><option value="web">web</option></select>`, `data-kind="task"`} {
+		`<option value="app" data-origin="`, `data-kind="task"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("no %s in:\n%s", want, page)
 		}
@@ -92,9 +94,6 @@ func TestNewTaskSubmitsOnce(t *testing.T) {
 	r.f.exec(`UPDATE events SET status = 'done', result = ? WHERE id = ?`, "lane "+e.LaneID+" queued", e.ID)
 	if ev := r.page(loc); !strings.Contains(ev, `data-state="applied"`) || !strings.Contains(ev, "queued lane "+e.LaneID) {
 		t.Errorf("event page: %s", ev)
-	}
-	if page := r.captain(); !strings.Contains(page, "Started lane "+e.LaneID) {
-		t.Errorf("Recent from here has no submit:\n%s", page)
 	}
 }
 
@@ -197,5 +196,97 @@ func TestNewTaskRetryFindsEvent(t *testing.T) {
 	}
 	if es := r.events(); len(es) != 1 || r.sends != 1 {
 		t.Fatalf("%d sends, events %+v", r.sends, es)
+	}
+}
+
+// originRepo points repo app at a git checkout whose origin is
+// github.com/acme/app, so a PR link can be checked against it.
+func originRepo(t *testing.T, r *actRig) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/acme/app.git"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	r.f.exec(`UPDATE repos SET path = ?, origin = ? WHERE name = 'app'`, dir, "https://github.com/acme/app.git")
+}
+
+// submitted posts the form and returns the command it queued, or "" and
+// the refusal.
+func (r *actRig) submitted(form ...string) (supervisor.Command, string) {
+	r.t.Helper()
+	r.f.exec(`DELETE FROM events`)
+	resp := r.submit(nonce, form...)
+	if resp.StatusCode != http.StatusSeeOther {
+		return supervisor.Command{}, readBody(r.t, resp)
+	}
+	es := r.events()
+	if len(es) != 1 {
+		r.t.Fatalf("events %+v", es)
+	}
+	var c supervisor.Command
+	if err := json.Unmarshal(es[0].Payload, &c); err != nil {
+		r.t.Fatal(err)
+	}
+	return c, ""
+}
+
+// The Review a PR kind submits a report lane on the PR, as submit_task
+// does for a review. The task must name one PR on the repo's origin.
+func TestNewTaskReviewKind(t *testing.T) {
+	r := newTaskRig(t, true)
+	originRepo(t, r)
+	r.captain()
+	link := "https://github.com/acme/app/pull/489"
+	for _, c := range []struct{ task, want string }{
+		{"489", "Review PR #489."},
+		{"#489", "Review PR #489."},
+		{link, "Review " + link},
+		{"PR 489, mostly the retry loop", "PR 489, mostly the retry loop"},
+		{"Look at " + link + "/files closely", "Look at " + link + "/files closely"},
+	} {
+		got, refused := r.submitted("kind", KindReview, "task", c.task)
+		if refused != "" || got.Kind != "report" || got.PR != 489 || got.Task != c.want {
+			t.Errorf("%q: %+v %s", c.task, got, refused)
+		}
+	}
+	for task, want := range map[string]string{
+		"the flaky test":                "name the one PR to review",
+		"PR 489 and PR 490":             "name the one PR to review",
+		"https://github.com/o/x/pull/7": "not on the repo's origin",
+	} {
+		if got, refused := r.submitted("kind", KindReview, "task", task); !strings.Contains(refused, want) {
+			t.Errorf("%q: %+v, refusal %q", task, got, refused)
+		}
+	}
+}
+
+// A dev or report task that only asks for a review of one PR on the
+// repo's origin goes as that review. Anything else goes as typed.
+func TestNewTaskReviewDetected(t *testing.T) {
+	r := newTaskRig(t, true)
+	originRepo(t, r)
+	r.captain()
+	for _, task := range []string{"Review https://github.com/acme/app/pull/489", "review PR 489",
+		"Please review PR #489.", "Review #489", "review this PR: https://github.com/acme/app/pull/489/"} {
+		for _, kind := range []string{"dev", "report"} {
+			got, refused := r.submitted("kind", kind, "task", task)
+			if refused != "" || got.Kind != "report" || got.PR != 489 || got.Task != task {
+				t.Errorf("%s %q: %+v %s", kind, task, got, refused)
+			}
+		}
+	}
+	for _, task := range []string{
+		"Review PR 489 and PR 490",
+		"Review https://github.com/other/app/pull/489",
+		"Review PR 489 and fix what you find",
+		"Fix the bug PR 489 found",
+		"review the retry loop",
+	} {
+		got, refused := r.submitted("kind", "dev", "task", task)
+		if refused != "" || got.Kind != "dev" || got.PR != 0 || got.Task != task {
+			t.Errorf("%q: %+v %s", task, got, refused)
+		}
 	}
 }

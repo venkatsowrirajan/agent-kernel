@@ -203,7 +203,7 @@ var kindNames = map[string]string{
 	supervisor.AttnJudge: "Judge verdict", supervisor.AttnUnread: "Unread message", supervisor.AttnReview: "Ready for review",
 	"pr_reminder": "PR reminder", "pr_replies": "PR replies to approve", supervisor.AttnMerged: "PR merged",
 	supervisor.AttnPRClosed: "PR closed", supervisor.AttnCleanupRefused: "Cleanup refused",
-	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane",
+	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane", KindDoc: "Decision doc",
 }
 
 // KindName is what the card's kind line calls it. A merge_ready card reads
@@ -241,12 +241,14 @@ func (c Card) KindName() string {
 }
 
 // ItemName labels the card as a row in its lane's stack: which PR reply,
-// or else its kind.
+// a stuck reply's question, or else its kind.
 func (c Card) ItemName() string {
 	_, id, _ := strings.Cut(c.Key, ":")
-	switch c.Kind {
-	case "pr_replies":
+	switch {
+	case c.Kind == "pr_replies":
 		return "PR reply " + id
+	case c.Effect != 0:
+		return c.Title()
 	}
 	return c.KindName()
 }
@@ -275,6 +277,8 @@ func (c Card) recommends() bool {
 // lane's state.
 func (c Card) AgeWord() string {
 	switch {
+	case c.Doc != nil:
+		return "sent" // a doc blocks no lane, so its age counts from when the captain sent it
 	case c.Group == GroupBlocking:
 		return "blocked"
 	case c.L == nil:
@@ -312,7 +316,7 @@ var icons = map[string]string{
 	supervisor.AttnUnread: "chat", supervisor.AttnBlocked: "pause", supervisor.AttnStale: "clock",
 	supervisor.AttnSilent: "clock", supervisor.AttnFollow: "pr", "pr_reminder": "pr", "pr_replies": "pr",
 	supervisor.AttnBaseRed: "pr", supervisor.AttnMerged: "merge", supervisor.AttnPRClosed: "pr",
-	supervisor.AttnPRNotFound: "pr", supervisor.AttnCleanupRefused: "alert",
+	supervisor.AttnPRNotFound: "pr", supervisor.AttnCleanupRefused: "alert", KindDoc: "note",
 }
 
 // Icon is the sprite icon on the card's tile, by kind.
@@ -343,6 +347,8 @@ func (c Card) Chip() string {
 		return "Needs your answer"
 	case supervisor.AttnDead:
 		switch {
+		case c.Effect != 0:
+			return "Reply to GitHub"
 		case c.Group == GroupBlocking:
 			return "Stuck on you"
 		case c.KeepsWorking():
@@ -356,6 +362,8 @@ func (c Card) Chip() string {
 		return "PR green"
 	case supervisor.AttnFailed:
 		return "Failed"
+	case KindDoc:
+		return c.docChip()
 	}
 	if c.Group == GroupBlocking {
 		return "Stuck on you"
@@ -363,9 +371,29 @@ func (c Card) Chip() string {
 	return c.KindName()
 }
 
+// docChip is a doc card's chip: how many picks it waits on, or that it's
+// answered or only to read.
+func (c Card) docChip() string {
+	d := c.Doc
+	switch n := d.Open(); {
+	case n == 1:
+		return "1 pick waits"
+	case n > 1:
+		return fmt.Sprintf("%d picks wait", n)
+	case d.AnsweredAt > 0:
+		return "Answered"
+	case len(d.Decisions()) == 0 && d.Broken == nil:
+		return "To read"
+	}
+	return "Needs your note"
+}
+
 // Status is the face's status line before the age: the kind and what the
 // age counts.
 func (c Card) Status() string {
+	if c.Effect != 0 {
+		return c.PRName() + " ·"
+	}
 	if w := c.AgeWord(); w != "" {
 		return c.KindName() + " · " + w
 	}
@@ -399,6 +427,10 @@ func sentence(s string) string {
 // Title is the card's heading: the lane's title, or what the card is about.
 func (c Card) Title() string {
 	switch {
+	case c.Effect != 0:
+		return "A reply to GitHub may not have posted. Did it?"
+	case c.Doc != nil:
+		return c.Doc.Title()
 	case c.L != nil && c.L.Title != "":
 		return c.L.Title
 	case c.Ev != nil && c.Lane == "":
@@ -424,9 +456,13 @@ func (c Card) PR() string {
 }
 
 // PRName is "PR #12", or "PR" when the URL doesn't end in a number.
-func (c Card) PRName() string {
-	n := path.Base(c.PR())
-	if n == "" || strings.Trim(n, "0123456789") != "" {
+func (c Card) PRName() string { return prName(c.PR()) }
+
+// prName is "PR #12" for a PR's https:// URL, or "PR" when it doesn't end
+// in a number.
+func prName(url string) string {
+	n := path.Base(url)
+	if !strings.HasPrefix(url, "https://") || n == "" || strings.Trim(n, "0123456789") != "" {
 		return "PR"
 	}
 	return "PR #" + n

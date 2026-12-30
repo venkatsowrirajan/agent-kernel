@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
@@ -84,6 +85,9 @@ type Service struct {
 	Alive func(pid int, start string) bool
 	// Want is the workspace binding Serve asks for as it starts.
 	Want Want
+	// Apps are the tools apps add to the captain MCP server, mounted next
+	// to the kernel's.
+	Apps []app.CaptainExtension
 
 	// submit records a submit event; nil is supervisor.Submit. Tests use it
 	// to record attention while the submit is under way.
@@ -196,9 +200,15 @@ func (c *Service) checkSubmit(cmd *supervisor.Command, preflight bool) (warn str
 	if err := supervisor.VerifyOptions(cmd, false); err != nil {
 		return "", err
 	}
+	// Checked here too, so a submit with no supervisor running hears now.
+	if cmd.Skill = strings.TrimSpace(cmd.Skill); cmd.Skill != "" && k == lane.KindReport {
+		if err := supervisor.CheckReportSkill(c.S.DB, c.Home, cmd.Skill); err != nil {
+			return "", err
+		}
+	}
 	if preflight {
 		pr := k == lane.KindDev && d == devlane.DeliverPR || k == lane.KindReport && cmd.PR > 0
-		pack, err := c.submitSkills(k, cmd.Harness)
+		pack, err := c.submitSkills(k, cmd.Harness, cmd.Skill)
 		if err != nil {
 			return "", err
 		}
@@ -908,6 +918,10 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		fmt.Fprintf(b, "\ndashboard message %d from the user: %q\n  next: %s\n", m.ID, m.Text, c.next(it, detail))
 		return
 	}
+	if it.Doc != nil {
+		fmt.Fprintf(b, "\n%s\n  next: %s\n", it.Note().Text, c.next(it, detail))
+		return
+	}
 	if it.Memory != nil {
 		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
@@ -944,6 +958,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if m := it.Message; m != nil {
 		return supervisor.DashMessageNext(m.ID)
+	}
+	if d := it.Doc; d != nil {
+		return supervisor.DocAnswerNext(d.ID)
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)
@@ -1004,6 +1021,7 @@ var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup"
 	"list_workspaces", "ak workspace list", "show_workspace", "ak workspace show", "add_workspace", "ak workspace add",
 	"list_memory", "ak memory list", "add_memory", "ak memory add",
 	"add_todo", "ak todo add", "list_todos", "ak todo ls", "done_todo", "ak todo done",
+	"register_doc", "ak doc add -file", "doc_answers", "ak doc show", "close_doc", "ak doc close",
 	"forget_memory", "ak memory forget", "confirm_memory", "ak memory confirm", "revise_memory", "ak memory revise",
 	"restore_memory", "ak memory restore")
 

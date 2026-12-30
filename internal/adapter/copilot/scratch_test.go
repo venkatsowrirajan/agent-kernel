@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 )
 
@@ -14,7 +15,7 @@ func TestLaunchScriptScratch(t *testing.T) {
 	a := &Adapter{}
 	s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Scratch: "/h/tmp/l1"})
 	line := "export TMPDIR='/h/tmp/l1' GOTMPDIR='/h/tmp/l1'\n"
-	i, pipe := strings.Index(s, line), strings.Index(s, ". '/r/")
+	i, pipe := strings.Index(s, line), strings.Index(s, term.EnvLine("/r"))
 	if i < 0 || pipe < 0 || i < pipe {
 		t.Fatalf("script:\n%s", s)
 	}
@@ -29,7 +30,7 @@ func TestLaunchScriptGo(t *testing.T) {
 	a := &Adapter{}
 	g := goenv.Settings{P: 4, Procs: 15}
 	s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Go: g})
-	i, pipe, cd := strings.Index(s, g.Script()), strings.Index(s, ". '/r/"), strings.Index(s, "cd '/w'")
+	i, pipe, cd := strings.Index(s, g.Script()), strings.Index(s, term.EnvLine("/r")), strings.Index(s, "cd '/w'")
 	if g.Script() == "" || i < 0 || pipe < 0 || i < pipe || cd < i {
 		t.Fatalf("script:\n%s", s)
 	}
@@ -45,7 +46,7 @@ func TestLaunchScriptGHShim(t *testing.T) {
 	a := &Adapter{}
 	s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", GHShim: "/r/gh-shim"})
 	line := "export PATH='/r/gh-shim'${PATH:+:$PATH}\n"
-	i, pipe, cd := strings.Index(s, line), strings.Index(s, ". '/r/"), strings.Index(s, "cd '/w'")
+	i, pipe, cd := strings.Index(s, line), strings.Index(s, term.EnvLine("/r")), strings.Index(s, "cd '/w'")
 	if i < 0 || pipe < 0 || i < pipe || cd < i || strings.Contains(s, "GH_TOKEN") {
 		t.Fatalf("script:\n%s", s)
 	}

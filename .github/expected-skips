@@ -22,6 +22,8 @@ internal/dash TestMemoryScriptRepoPickerRemembers
 internal/dash TestMemoryScriptUndo
 internal/dash TestMemoryScriptCards
 internal/dash TestMemoryScriptsOff
+internal/dash TestMemoryNotesFromDecisions
+internal/dash TestWorkerWordsInBrowser
 internal/dash TestPagesInBrowser
 internal/dash TestDotInBrowser
 internal/dash TestBrandInBrowser
@@ -35,8 +37,13 @@ internal/dash TestLaneActionsInBrowser
 internal/dash TestOutboxInBrowser
 internal/dash TestHomeInBrowser
 internal/dash TestCaptainMessageInBrowser
+internal/dash TestCaptainReplyClearInBrowser
 internal/dash TestWorkspaceCaptainInBrowser
 internal/dash TestModeInBrowser
+internal/dash TestDocAnswerInBrowser
+internal/dash TestDocAnswerNoScript
+internal/dash TestDocCardInBrowser
+internal/dash TestDocPageInBrowser
 
 # Writes the dashboard's screenshots for a PR; skips unless AK_DASH_SHOTS is set.
 internal/dash TestScreenshots

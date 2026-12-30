@@ -249,6 +249,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.newTask(w, r)
 		case "/captain/message":
 			s.captainMessage(w, r)
+		case "/captain/clear":
+			s.clearMessages(w, r)
+		case "/docs/answer":
+			s.docAnswer(w, r)
 		case "/mode":
 			s.modeAction(w, r)
 		default:
@@ -260,12 +264,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.stream(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/docs/") {
+		s.docPage(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/events/") {
 		s.event(w, r)
 		return
 	}
-	if r.URL.Path == "/captain" {
-		// The Captain tab merged into Decisions. Old links and bookmarks land there.
+	if r.URL.Path == "/captain" || r.URL.Path == "/admin" {
+		// The Captain tab merged into Decisions, and Admin's parts moved to
+		// Decisions and the status panel. Old links and bookmarks land there.
 		to := "/"
 		if r.URL.RawQuery != "" {
 			to += "?" + r.URL.RawQuery

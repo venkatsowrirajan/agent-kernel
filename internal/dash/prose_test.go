@@ -97,6 +97,45 @@ func TestProse(t *testing.T) {
 	}
 }
 
+// TestMarkdown checks the captain's reply gets bold, links and headings,
+// and that a worker's quote with the same text shows it literally: only
+// the captain's own words get markup.
+func TestMarkdown(t *testing.T) {
+	for _, tc := range []struct {
+		name, in, md, worker string
+	}{
+		{"bold", "a **b c** d **e", `<p>a <b>b c</b> d **e</p>`, `<p>a **b c** d **e</p>`},
+		{"bold item", "- **Yes**, merged", `<ul class="ql"><li class="bul"><b>Yes</b>, merged</li></ul>`,
+			`<ul class="ql"><li class="bul">**Yes**, merged</li></ul>`},
+		{"link", "see [PR 12](https://example.com/pr/12?a=1&b=2).",
+			`<p>see <a href="https://example.com/pr/12?a=1&amp;b=2" rel="noopener noreferrer nofollow" target="_blank">PR 12</a>.</p>`,
+			`<p>see [PR 12](https://example.com/pr/12?a=1&amp;b=2).</p>`},
+		{"heading", "## Next\nDo it.", `<p><b class="hd">Next</b></p><p>Do it.</p>`, `<p>## Next<br>Do it.</p>`},
+		{"hostile bold", "**<i>x</i>**", `<p><b>&lt;i&gt;x&lt;/i&gt;</b></p>`, `<p>**&lt;i&gt;x&lt;/i&gt;**</p>`},
+		{"other schemes stay text", "[x](javascript:alert(1))", `<p>[x](javascript:alert(1))</p>`, `<p>[x](javascript:alert(1))</p>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := render(t, "prose", markdown(tc.in)); got != tc.md {
+				t.Errorf("markdown(%q)\n got %s\nwant %s", tc.in, got, tc.md)
+			}
+			if got := render(t, "prose", prose(tc.in)); got != tc.worker {
+				t.Errorf("prose(%q)\n got %s\nwant %s", tc.in, got, tc.worker)
+			}
+		})
+	}
+	// A worker's quote on a card, as the "quote" template draws it.
+	card := render(t, "quote", Text{Quote: "Merged, see **PR 12** at https://example.com/pr/12 or [it](https://example.com/pr/12)", Who: "worker"})
+	if !strings.Contains(card, "Merged, see **PR 12** at https://example.com/pr/12 or [it](https://example.com/pr/12)") ||
+		strings.Contains(card, "<a ") || strings.Contains(card, "<b>") {
+		t.Errorf("a worker's quote got markup: %s", card)
+	}
+	// A worker's option label goes through the spans template alone.
+	in := "**keep** it, see [PR 12](https://example.com/pr/12)"
+	if got := render(t, "spans", spans(in)); got != "**keep** it, see [PR 12](https://example.com/pr/12)" {
+		t.Errorf("a worker's option label got markup: %s", got)
+	}
+}
+
 // TestProseFolds checks that long text keeps its first paragraph open and
 // folds the rest behind a <details> that names the section labels.
 func TestProseFolds(t *testing.T) {

@@ -99,7 +99,7 @@ func TestDeclare(t *testing.T) {
 
 func server(t *testing.T, k Kernel) *mcp.Server {
 	t.Helper()
-	srv, err := NewServer(k, "test")
+	srv, err := NewServer(k, "test", Pack{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func server(t *testing.T, k Kernel) *mcp.Server {
 // A server that can't learn whether its run reviews a change doesn't start,
 // so a reviewer never gets a worker's tools.
 func TestMCPServerNeedsKind(t *testing.T) {
-	if _, err := NewServer(Relay{RunDir: t.TempDir(), Token: "tok"}, "test"); err == nil {
+	if _, err := NewServer(Relay{RunDir: t.TempDir(), Token: "tok"}, "test", Pack{}); err == nil {
 		t.Fatal("started without reaching the supervisor")
 	}
 }
@@ -120,7 +120,7 @@ func TestMCPServer(t *testing.T) {
 	call := func(token, tool string, args map[string]any) *mcp.CallToolResult {
 		t.Helper()
 		ct, st := mcp.NewInMemoryTransports()
-		ss, err := server(t, Local{s, token, func() int64 { return 10 }}).Connect(ctx, st, nil)
+		ss, err := server(t, Local{S: s, Token: token, Clock: func() int64 { return 10 }}).Connect(ctx, st, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +258,7 @@ func TestCompleteSummaries(t *testing.T) {
 	}
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	ss, err := server(t, Local{s, r.Token, func() int64 { return 2 }}).Connect(ctx, st, nil)
+	ss, err := server(t, Local{S: s, Token: r.Token, Clock: func() int64 { return 2 }}).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestReviewVerdicts(t *testing.T) {
 
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	ss, err := server(t, Local{s, rr.Token, func() int64 { return 3 }}).Connect(ctx, st, nil)
+	ss, err := server(t, Local{S: s, Token: rr.Token, Clock: func() int64 { return 3 }}).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestMCPReportHasNoRuling(t *testing.T) {
 	}
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	ss, err := server(t, Local{s, newRun(t, s, rp, 2).Token, nil}).Connect(ctx, st, nil)
+	ss, err := server(t, Local{S: s, Token: newRun(t, s, rp, 2).Token}).Connect(ctx, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +530,9 @@ func TestPropose(t *testing.T) {
 		}
 	}
 	// A note too big for the budget of unreviewed notes is refused here, not
-	// only when the supervisor saves it.
+	// only when the supervisor saves it. One note can't fill the default
+	// budget, so this sets a smaller one.
+	t.Setenv(memory.EnvUnreviewedBudget, "4000")
 	if _, err := Propose(s, 3, r.Token, Learning{Note: "a" + strings.Repeat("\n", 900) + "b"}); err == nil ||
 		!strings.Contains(err.Error(), "over the 4000-byte budget of memory for this repo. Shorten it.") {
 		t.Fatalf("oversized note: %v", err)

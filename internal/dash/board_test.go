@@ -573,13 +573,13 @@ func TestLanesPage(t *testing.T) {
 		"l532ed4": {`class="card red prog p2"`, `<use href="#i-help"/>`, `<span class="chip-s">you</span>open question</span>`,
 			`<dt>Lane</dt><dd><span class="id">l532ed4</span></dd><dt>Repo</dt><dd>/src/mai-data-pipelines</dd><dt>Agent</dt><dd>claude</dd>`,
 			`<dt>State</dt><dd>parked `, `<dt>Next move</dt><dd>you: open question</dd>`,
-			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119">PR #12119</a> OPEN · read 1m ago</dd>`,
+			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> OPEN · read 1m ago</dd>`,
 			`<div class="act"><a class="btn you" href="/#question%3a`},
 		"l1b7c35": {`class="card red prog p3"`, `<use href="#i-bolt"/>`,
 			`<dt>Next move</dt><dd>you: dead event: the check result can&#39;t be applied</dd>`, `<dt>PR</dt><dd>none</dd>`},
 		"l2bfefd": {`class="card violet prog p5"`, `<a class="btn calm" href="/#review%3al2bfefd%3a`, `>2 decisions</a>`},
 		"l8a31f0": {`class="card amber prog p5"`, `<span class="dot warn"></span><span class="chip-s">GitHub</span>PR read failed 25m ago</span>`,
-			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/283">PR #283</a> · <span class="warn"><span class="dot warn"></span>read failed 25m ago</span></dd>`},
+			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/283" target="_blank" rel="noopener noreferrer">PR #283</a> · <span class="warn"><span class="dot warn"></span>read failed 25m ago</span></dd>`},
 		"l493cdf": {`class="card green prog p5"`, `<use href="#i-merge"/>`, `<span class="chip-s">you</span>`},
 		"l9e0b2d": {`class="card amber prog p2"`, `<use href="#i-pause"/>`, `<span class="dot warn"></span><span class="chip-s">kernel</span>`,
 			`<dt>State</dt><dd>running 52m · <span class="warn">idle 720s, nudged 1</span></dd>`},
@@ -591,7 +591,7 @@ func TestLanesPage(t *testing.T) {
 		"l2d6e7f": {`class="card grey prog p2"`, `<use href="#i-x"/>`},
 		"l6b2d18": {`class="card grey prog p4"`, `<use href="#i-check"/>`, `you: done, worktree still present`},
 		"l3e7c02": {`class="card green prog p6"`, `<use href="#i-spark"/>`, `<span class="chip-s">nobody</span>closed after the merge`,
-			`<a href="https://github.com/o/r/pull/281">PR #281</a>, no read yet`},
+			`<a href="https://github.com/o/r/pull/281" target="_blank" rel="noopener noreferrer">PR #281</a>, no read yet`},
 	} {
 		c := cards[id]
 		if c == "" {

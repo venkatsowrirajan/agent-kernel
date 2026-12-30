@@ -135,14 +135,14 @@ func TestDecisionsPage(t *testing.T) {
 	r, _ := demoRig(t, true)
 	body := r.page("/")
 
-	// The three groups, with Running now before Tidy-up and Sent from here
-	// last, in order, each with its cards.
+	// The three groups, with Running now before Tidy-up, in order, each
+	// with its cards.
 	groups := regexp.MustCompile(`<h2 id="g-(\w+)">`).FindAllStringSubmatch(body, -1)
 	var order []string
 	for _, g := range groups {
 		order = append(order, g[1])
 	}
-	if strings.Join(order, " ") != "blocking ready running housekeeping sent" {
+	if strings.Join(order, " ") != "blocking ready running housekeeping" {
 		t.Fatalf("groups %v", order)
 	}
 	section := func(id string) string {
@@ -206,10 +206,10 @@ func TestDecisionsPage(t *testing.T) {
 	if strings.Contains(outside, esc) || !strings.Contains(body, esc) {
 		t.Errorf("hostile text outside a quote, or missing:\n%s", outside)
 	}
-	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose nojs" data-who="The worker's options"><ol class="wopts">`) {
+	if !workerOpts.MatchString(body) || !strings.Contains(body, `<blockquote class="untrusted prose words nojs" data-who="The worker's options"><ol class="wopts">`) {
 		t.Error("the worker's options aren't the form's labels, or their numbered list shows with scripts on")
 	}
-	if !strings.Contains(body, `<blockquote class="untrusted ask" data-who="The worker asks">`) {
+	if !strings.Contains(body, `<blockquote class="untrusted ask words" data-who="The worker asks">`) {
 		t.Error("the worker question isn't labelled")
 	}
 	// The worker's pick shows, never pre-selected.
@@ -224,7 +224,7 @@ func TestDecisionsPage(t *testing.T) {
 		"<b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.",
 		"<dt>Risk</dt><dd>You merge on GitHub · outward-facing.</dd>",
 		`<span class="chip-s">PR green</span>PR green, no PR review on this head · done <span class="age"`,
-		`<a class="btn primary" href="https://github.com/o/r/pull/279" rel="noreferrer">Open PR #279</a>`} {
+		`<a class="btn primary" href="https://github.com/o/r/pull/279" target="_blank" rel="noopener noreferrer">Open PR #279</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("merge card lacks %q", want)
 		}
@@ -247,9 +247,9 @@ func TestDecisionsPage(t *testing.T) {
 	// PR read ages: a failing read is amber, with a dot on the face and in
 	// the PR row, and caps confidence at unknown.
 	for _, want := range []string{
-		fmt.Sprintf(`<a href="https://github.com/o/r/pull/12119" rel="noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
+		fmt.Sprintf(`<a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
 		`<span class="chip-s">PR read failing</span><b>Ready for review</b> <span class="small">following <span class="age"`,
-		`<a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a> · <span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
+		`<a href="https://github.com/o/r/pull/418" target="_blank" rel="noopener noreferrer">PR #418</a> · <span class="dot warn"></span><span class="read">last 3 PR reads failed</span></dd>`,
 		"<dt>Confidence</dt><dd>Unknown. The last 3 PR reads failed.</dd>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -268,7 +268,7 @@ func TestDecisionsPage(t *testing.T) {
 	for _, want := range []string{
 		`<p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>`,
 		// This server has no Send, so the lane buttons are off and say why.
-		`<main id="main" data-live class="deck cap" data-act="off">`,
+		`<main id="main" data-live class="deck cap" data-act="off" data-docs="off">`,
 		`<p class="small acts-off">Lane buttons are off. This ak dash can&#39;t act on lanes.</p>`,
 		`<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>`,
 		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,
@@ -283,11 +283,11 @@ func TestDecisionsPage(t *testing.T) {
 		`<article class="card stack amber" id="lane:l2bfefd" data-version="4" aria-labelledby="t-3">`,
 		`<span class="t" id="t-3">Fix the flaky upload test</span>
 <span class="s"><span class="chip-s">PR read failing</span>2 items: Ready for review, Dead event</span></summary>`,
-		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" rel="noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
+		`<dl class="kv"><dt>Lane</dt><dd><span class="id">l2bfefd</span> · yolo · <a href="https://github.com/o/r/pull/418" target="_blank" rel="noopener noreferrer">PR #418</a></dd><dt>Worker</dt><dd>claude · following</dd></dl>`,
 		`<details class="item grey" id="dead:2:`,
 		`<span class="chip-s">Lane keeps working</span><b>Dead event</b> <span class="small">following <span class="age"`,
 		`<dl class="kv"><dt>What changed</dt><dd>event 2, kernel.thread_reply, failed 5 times</dd><dt>PR</dt>`,
-		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" rel="noreferrer">Open PR #418</a></div>`,
+		`<div class="act"><a class="btn" href="https://github.com/o/r/pull/418" target="_blank" rel="noopener noreferrer">Open PR #418</a></div>`,
 		`<span class="chip-s">Failed</span>Failed lane · failed <span`,
 		// Each option's risk, and its confidence when known, in words: in
 		// the fold for a card with the Captain-style form.
@@ -317,7 +317,7 @@ func TestDecisionsPage(t *testing.T) {
 		}
 	}
 	for _, want := range []string{`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>`,
-		`id="offline" hidden`, "Supervisor · last tick unknown"} {
+		`id="offline" hidden`, "<b>The factory is running.</b> Last check-in unknown"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -422,8 +422,8 @@ func TestDecisionsBanners(t *testing.T) {
 	r.srv.live.snap = snap
 	body := r.page("/")
 	for _, want := range []string{`<div class="banner warn"><div class="wrap"><b>No supervisor runs.</b> You see the state it left`,
-		`Lane actions queue until one starts. <a href="/admin#supervisor">Supervisor</a>`,
-		`<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span>No supervisor · last tick <span`,
+		`Lane actions queue until one starts. <a href="#status" data-open="status">How to restart it</a>`,
+		`<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span><b>The factory isn&#39;t running.</b> Last check-in <span`,
 		`<span class="dot warn" id="dot">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no supervisor: lacks %q", want)
@@ -474,17 +474,17 @@ func TestOnlyBlockingCardStartsOpen(t *testing.T) {
 	}
 }
 
-// The status panel's busy count is live even before the first snapshot, so
-// a refetch has an element to swap it into.
-func TestBusyBeforeFirstSnapshot(t *testing.T) {
+// The status panel's workers line is live even before the first snapshot,
+// so a refetch has an element to swap it into.
+func TestWorkersBeforeFirstSnapshot(t *testing.T) {
 	r := newRig(t)
 	body := r.page("/")
-	if !strings.Contains(body, `<li class="plain" id="busy" data-live></li>`) {
-		t.Errorf("no empty busy element before the first snapshot:\n%s", body)
+	if !strings.Contains(body, `<li class="plain" id="workers" data-live></li>`) {
+		t.Errorf("no empty workers element before the first snapshot:\n%s", body)
 	}
-	r.srv.live.snap = &Snapshot{Now: now, Busy: 2}
-	if body := r.page("/"); !strings.Contains(body, `id="busy" data-live>2 lanes moving</li>`) {
-		t.Errorf("busy count:\n%s", body)
+	r.srv.live.snap = &Snapshot{Now: now, Workers: Workers{Live: 2, Busy: 1}}
+	if body := r.page("/"); !strings.Contains(body, `id="workers" data-live>2 workers running, 1 of them busy right now</li>`) {
+		t.Errorf("workers count:\n%s", body)
 	}
 }
 
@@ -711,11 +711,11 @@ func closeAt(s, name string) int {
 }
 
 // Every tab carries the v2 shell: the brand, the live dot whose panel holds
-// the stream, the tick, the lanes moving and the unsandboxed line, the tabs,
-// and the footer with the host warning. The Captain rail is gone, since
-// Decisions holds what the Captain tab did. The unsandboxed line sits in
-// the panel, and on Admin in its Supervisor card too. No footer repeats
-// the boundary line.
+// the supervisor's check-in, the stream, the workers, the unsandboxed line
+// and how to restart the supervisor, the tabs, and the footer with the host
+// warning. The Captain rail and the Admin tab are gone, since Decisions and
+// the panel hold what they did. The unsandboxed line sits in the panel
+// only. No footer repeats the boundary line.
 func TestShellOnEveryTab(t *testing.T) {
 	r := pageRig(t, snapOf(boardCases()))
 	r.leader.Store(true)
@@ -725,10 +725,12 @@ func TestShellOnEveryTab(t *testing.T) {
 		for _, want := range []string{"<title>Software Factory · ", `<body data-gen=`, `<svg class="sprite" aria-hidden="true"`, `<symbol id="i-chat"`,
 			`<header class="top">`,
 			`<span class="brand"><span class="logo" aria-hidden="true">SF</span><span class="name"><b>Software Factory</b><span class="tagline">Long-running coding work, without losing control of it.</span></span></span>`,
-			`<details class="live"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
-			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · updated `,
-			`<li id="tick" data-live`, `<li class="plain" id="busy" data-live>`,
-			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul></details>",
+			`<details class="live" id="status"><summary><span class="dot off" id="dot"></span><span class="sr">Status. Open for details</span></summary>`,
+			`<li id="stream"><span class="dot off"></span><span><span id="stream-w">Not live</span> · page updated `,
+			`<li id="tick" data-live`, `<li class="plain" id="workers" data-live>`,
+			`<li class="plain" id="sandbox">Workers run unsandboxed, as your OS user</li>` + "\n</ul>\n" +
+				`<p class="restart">If it stops checking in, restart it from a terminal with <code>ak supervise -restart</code>.</p>` +
+				"\n</div></details>",
 			`<nav class="tabs" aria-label="Tabs" id="tabs" data-live>`,
 			"<footer>\n<p>Serves only this machine. Don't run it on a shared host.</p>\n<p>Software Factory runs on agent-kernel.</p>\n</footer>",
 		} {
@@ -736,13 +738,11 @@ func TestShellOnEveryTab(t *testing.T) {
 				t.Errorf("%s lacks %q", tab.Path, want)
 			}
 		}
-		// Admin says it once more, as a row of its Supervisor card.
-		want := 1
-		if tab.Page == "admin" {
-			want = 2
+		if n := strings.Count(body, "Workers run unsandboxed"); n != 1 {
+			t.Errorf("%s says workers run unsandboxed %d times, want 1", tab.Path, n)
 		}
-		if n := strings.Count(body, "Workers run unsandboxed"); n != want {
-			t.Errorf("%s says workers run unsandboxed %d times, want %d", tab.Path, n, want)
+		if strings.Contains(body, `href="/admin`) || strings.Contains(body, ">Restart<") {
+			t.Errorf("%s still links Admin or offers a Restart button", tab.Path)
 		}
 		if strings.Contains(body, "never merges") {
 			t.Errorf("%s still has the boundary line", tab.Path)
@@ -759,13 +759,15 @@ func TestShellOnEveryTab(t *testing.T) {
 	}
 }
 
-// The dot panel says the supervisor's state in each tick state, and the
+// The dot panel says the supervisor's state in each tick state, with its
+// uptime while it runs and checks in, and the workers running and busy. The
 // server renders the header dot amber for late, stuck and no supervisor,
 // and hollow otherwise, since the stream isn't live until dash.js hears it.
 func TestDotPanel(t *testing.T) {
 	hb := func(age int64, ticked, stuck bool) *supervisor.Heartbeat {
 		return &supervisor.Heartbeat{LastTick: now - age, Ticked: ticked, AgeSeconds: age, Limit: 60, Stuck: stuck}
 	}
+	const up = `, up for <span class="age" data-at="88800">3h</span>.`
 	for _, c := range []struct {
 		name   string
 		leader bool
@@ -773,22 +775,38 @@ func TestDotPanel(t *testing.T) {
 		tick   string
 		dot    string
 	}{
-		{"in time", true, hb(2, true, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · last tick <span class="age" data-at="99998">2s</span> ago</span></li>`, "off"},
-		{"late", true, hb(31, true, false), `<li id="tick" data-live data-state="late" class="warn"><span class="dot warn"></span><span>Supervisor · last tick <span class="age" data-at="99969">31s</span> ago</span></li>`, "warn"},
-		{"stuck", true, hb(180, true, true), `<li id="tick" data-live data-state="stuck" class="warn"><span class="dot warn"></span><span>Supervisor stuck · last tick <span class="age" data-at="99820">3m</span> ago</span></li>`, "warn"},
-		{"first tick", true, hb(8, false, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span>Supervisor · started <span class="age" data-at="99992">8s</span> ago, no tick yet</span></li>`, "off"},
-		{"no heartbeat", true, nil, `<li id="tick" data-live data-state="unknown"><span class="dot off"></span><span>Supervisor · last tick unknown</span></li>`, "off"},
-		{"no supervisor", false, hb(540, true, true), `<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span>No supervisor · last tick <span class="age" data-at="99460">9m</span> ago</span></li>`, "warn"},
+		{"in time", true, hb(2, true, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span><b>The factory is running.</b> Last check-in <span class="age" data-at="99998">2s</span> ago` + up + `</span></li>`, "off"},
+		{"late", true, hb(31, true, false), `<li id="tick" data-live data-state="late" class="warn"><span class="dot warn"></span><span><b>The factory is running.</b> Last check-in <span class="age" data-at="99969">31s</span> ago` + up + `</span></li>`, "warn"},
+		{"stuck", true, hb(180, true, true), `<li id="tick" data-live data-state="stuck" class="warn"><span class="dot warn"></span><span><b>The factory is stuck.</b> Last check-in <span class="age" data-at="99820">3m</span> ago` + up + `</span></li>`, "warn"},
+		{"first tick", true, hb(8, false, false), `<li id="tick" data-live data-state=""><span class="dot"></span><span><b>The factory is starting.</b> Started <span class="age" data-at="99992">8s</span> ago, no check-in yet.</span></li>`, "off"},
+		{"no heartbeat", true, nil, `<li id="tick" data-live data-state="unknown"><span class="dot off"></span><span><b>The factory is running.</b> Last check-in unknown` + up + `</span></li>`, "off"},
+		{"no supervisor", false, hb(540, true, true), `<li id="tick" data-live data-state="none" class="warn"><span class="dot warn"></span><span><b>The factory isn&#39;t running.</b> Last check-in <span class="age" data-at="99460">9m</span> ago.</span></li>`, "warn"},
 	} {
-		r := pageRig(t, &Snapshot{Now: now, Heartbeat: c.hb, Busy: 3})
+		r := pageRig(t, &Snapshot{Now: now, Heartbeat: c.hb, Leader: &store.Leader{Epoch: 4, AcquiredAt: now - 3*3600 - 400},
+			Workers: Workers{Live: 6, Busy: 2}})
 		r.clock = time.Unix(now, 0)
 		r.leader.Store(c.leader)
 		r.srv.Poll()
 		body := r.page("/")
-		for _, want := range []string{c.tick, `<span class="dot ` + c.dot + `" id="dot">`, `<li class="plain" id="busy" data-live>3 lanes moving</li>`} {
+		for _, want := range []string{c.tick, `<span class="dot ` + c.dot + `" id="dot">`,
+			`<li class="plain" id="workers" data-live>6 workers running, 2 of them busy right now</li>`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: the panel lacks %s", c.name, want)
 			}
+		}
+	}
+	for _, c := range []struct {
+		w    Workers
+		want string
+	}{
+		{Workers{}, "No workers running"}, {Workers{Live: 1}, "1 worker running, not busy right now"},
+		{Workers{Live: 1, Busy: 1}, "1 worker running, busy right now"},
+		{Workers{Live: 3, Busy: 3}, "3 workers running, all busy right now"},
+		{Workers{Live: 3}, "3 workers running, none busy right now"},
+	} {
+		r := pageRig(t, &Snapshot{Now: now, Workers: c.w})
+		if body := r.page("/"); !strings.Contains(body, `id="workers" data-live>`+c.want+`</li>`) {
+			t.Errorf("%+v: the panel lacks %q", c.w, c.want)
 		}
 	}
 }
@@ -837,7 +855,7 @@ func TestCardQuotesAndRecommendation(t *testing.T) {
 	body := r.page("/")
 	for _, want := range []string{
 		`<li><b>2</b> <span>two &lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1)) ␛[31mred</span> <span class="rec">· recommended by the judge&#39;s draft</span></li>`,
-		`<blockquote class="untrusted prose" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
+		`<blockquote class="untrusted prose words" data-who="worker's recommendation, not an option"><p>neither &lt;script&gt;`,
 		`<p class="lead">the judge drafted an answer</p><blockquote class="untrusted" data-who="judge's draft">take two &lt;script&gt;`,
 		// The lone blocking card starts open, and options whose read differs
 		// show it under each one.

@@ -18,7 +18,9 @@ A pin resolves the tag to a commit, clones it to `$AK_HOME/skills/<tag>-<sha12>`
 
 Each lane keeps the version it first launched with, as `tag@sha`. A later pin or an unpin changes only lanes that launch after it. A relaunch, retry or follow round of an older lane keeps its version, and if that clone is gone the kernel fetches the commit by its sha, so it works even after the tag is deleted. If the commit can't be fetched, the launch is refused with `skills <tag@sha7> unavailable`. `ak show` prints `skills <tag>@<sha7>` or `skills none`.
 
-Only the Claude Code and Copilot CLI adapters load a pack. A lane on `agy` launches with none.
+Claude Code and Copilot CLI load the pack as a plugin. `agy` loads no plugin, so the kernel serves an `agy` run its built plugin instead, through the worker `skill` tool and its command form, `ak worker skill NAME`. With no name it lists the role's skills, and `-path FILE` (`path` in the tool) reads a file the skill names. It serves only the run's own `<run>/pack`, so a dev run sees the dev role and a review run the review role, and it refuses a path that climbs out of the skill's dir, a symlink and anything but a regular file of up to 256 KiB. Claude Code and Copilot CLI runs don't get the tool.
+
+What a pack must look like, and every kernel tool, file and format it may rely on, is in the [skills pack contract](pack-contract.md). `ak skills contract -json` prints it as data.
 
 ## The built plugin
 
@@ -28,7 +30,13 @@ A pack lists its roles in `registry.json`, and each role names its skills:
 "roles": {"dev": {"skills": ["implement", "pr-fix", ...]}, "review": {...}, "captain": {...}}
 ```
 
-Each launch copies the role's skill dirs into `<run>/pack/skills/<name>/` and writes a plugin manifest named `factory`, whatever the role. So a Claude Code worker invokes a skill as `factory:implement`, and a Copilot worker as `implement`. Nothing else in the pack comes along: no hooks, agents, commands or `.mcp.json`. A symlink, or anything but a dir or a regular file, refuses the build. A pack with no roles in `registry.json` maps them to its plugins instead: `dev` to `factory-worker`, `review` to `factory-reviewer` and `captain` to `factory-captain`.
+Each launch copies the role's skill dirs into `<run>/pack/skills/<name>/` and writes a plugin manifest named `factory`, whatever the role. So a Claude Code worker invokes a skill as `factory:implement`, and a Copilot or `agy` worker as `implement`. Nothing else in the pack comes along: no hooks, agents, commands or `.mcp.json`. A symlink, or anything but a dir or a regular file, refuses the build. A pack with no roles in `registry.json` maps them to its plugins instead: `dev` to `factory-worker`, `review` to `factory-reviewer` and `captain` to `factory-captain`.
+
+## The captain's skills
+
+The captain doesn't get a built plugin. Its MCP server has a `skill` tool instead, which serves the pin's `captain` and `review` skills from the verified clone. With no name it lists them with their descriptions. A name loads the skill's `SKILL.md`, and `path` loads a file under the skill's dir, such as `references/questions.md`. Each result names the pack version it came from. With no pin, the tool says so and points at `pin_skills`. Skills served this way don't trigger from their descriptions, so the captain's own skill says when to call it.
+
+The tool reads only the clone under `$AK_HOME/skills/`, never a worktree, so a worker can't plant a skill the captain then loads. It refuses an absolute path, a path that climbs out of the skill, a symlink, anything but a regular file, and a file over 256 KiB.
 
 ## What the worker is told to run
 
@@ -40,6 +48,9 @@ Workers rarely pick a skill nobody named, so the prompt names one. A lane with a
 | dev lane, a follow or steer round, or a retry of one | `pr-fix` |
 | the kernel's review of a lane's change | `review` |
 | report lane on a PR | `review-pr` |
+| report lane submitted with a skill | that skill |
+
+A report lane can name its own start skill at submit: `submit_task` with `skill`, or `ak submit -kind report -skill clarify`. The kernel checks it against the pin before it queues the lane. The skill must be in the `review`, `dev` or `captain` role, and the model must be able to invoke it, since the worker is told to. With no pin, a skill is refused, and a lane whose pin is gone by launch refuses to launch rather than run without its skill. The lane loads the first of those roles that carries the skill, so a lane that names `clarify` loads the `captain` role and one that names `review-pr` keeps the `review` role. It keeps that role on a retry. A report lane with no skill loads the `review` role as before.
 
 The section says the skill sets how to do the work, and the prompt still wins on the workspace, on what is data rather than instructions, and on how the worker reports. A review lane is told to run its skill at thorough depth and to report blocked rather than review without it. A review lane with no pack, or with a pack that lacks the `review` skill, doesn't launch at all ([checks and review](checks-and-review.md)).
 

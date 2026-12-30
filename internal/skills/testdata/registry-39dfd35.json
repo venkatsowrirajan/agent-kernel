@@ -1,0 +1,275 @@
+{
+  "schema": 1,
+  "graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},
+  "skills": [
+    {
+      "name": "implement",
+      "plugin": "factory-worker",
+      "job": "write the code and tests for a plan, one green slice at a time",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["clear_change"]},
+      "calls": ["diagnosing-bugs", "simplify", "validate", "write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "review", "default": true, "carries": "diff"},
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "simplify",
+      "plugin": "factory-worker",
+      "job": "cut complexity from changed code without changing behavior",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["cleanup"]},
+      "calls": ["validate", "write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "review", "default": true, "carries": "diff"},
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "validate",
+      "plugin": "factory-worker",
+      "job": "check a change against its success criteria and the repo's gates",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "calls": ["write-like-me"]
+    },
+    {
+      "name": "pr-fix",
+      "plugin": "factory-worker",
+      "job": "fix the CI failures and review comments the kernel hands back for an open PR",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["pr_ci_failure", "pr_conflict", "pr_review_comments"]},
+      "calls": ["diagnosing-bugs", "simplify", "validate", "write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "review", "default": true, "carries": "diff"},
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "diagnosing-bugs",
+      "plugin": "factory-worker",
+      "job": "find the root cause of a hard bug or performance regression",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["main_ci_failure"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "diagnostic-reasoning", "default": true, "carries": "report"},
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "gather-evidence",
+      "plugin": "factory-worker",
+      "job": "answer a non-bug question with evidence cited from code, logs, metrics and CI runs",
+      "load": "auto",
+      "source": null,
+      "writes_prose": true,
+      "calls": ["write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "investigate", "default": true, "carries": "report"},
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "clarify",
+      "plugin": "factory-captain",
+      "job": "turn a vague task into requirements and success criteria",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["feature_request"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done", "open", "ask_user"],
+      "next": [
+        {"to": "plan", "default": true, "carries": "requirements"},
+        {"to": "grill-me", "on": "open"},
+        {"to": "user", "on": "ask_user"}
+      ]
+    },
+    {
+      "name": "plan",
+      "plugin": "factory-captain",
+      "job": "turn clarified requirements into an implementation plan",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["requirements"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done", "split", "gap", "open"],
+      "next": [
+        {"to": "implement", "default": true, "carries": "plan"},
+        {"to": "end"},
+        {"to": "to-tickets", "on": "split", "carries": "plan"},
+        {"to": "clarify", "on": "gap"},
+        {"to": "grill-me", "on": "open"}
+      ]
+    },
+    {
+      "name": "review-pr",
+      "plugin": "factory-reviewer",
+      "job": "review a PR the user did not write as drafts for the user to post",
+      "load": "auto",
+      "source": null,
+      "writes_prose": true,
+      "entry": {"on": ["pr_review"]},
+      "calls": ["review-core", "write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "review-core",
+      "plugin": "factory-reviewer",
+      "job": "supply the shared review method and neutral findings contract to audience wrappers",
+      "load": "internal",
+      "source": null,
+      "forked": true,
+      "calls": ["review-intent", "simplify"],
+      "lenses": [
+        {"name": "simplification", "ref": "references/simplification.md", "when": "requested"}
+      ]
+    },
+    {
+      "name": "review-intent",
+      "plugin": "factory-reviewer",
+      "job": "check a change against its stated intent and record ask-user findings, coverage and risk for review-core",
+      "load": "internal",
+      "source": null
+    },
+    {
+      "name": "review",
+      "plugin": "factory-reviewer",
+      "job": "review a local code change for the author and report findings without posting",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "calls": ["review-core", "write-like-me"],
+      "outcomes": ["approve", "changes", "ask_user"],
+      "next": [
+        {"to": "end", "on": "approve"},
+        {"to": "implement", "on": "changes", "when": "undelivered", "default": true, "loop": true, "carries": "verdict"},
+        {"to": "pr-fix", "on": "changes", "when": "delivered", "default": true, "loop": true, "carries": "verdict"},
+        {"to": "plan", "on": "changes", "guard": "user", "carries": "verdict"},
+        {"to": "user", "on": "ask_user", "carries": "verdict"}
+      ]
+    },
+    {
+      "name": "grill-me",
+      "plugin": "factory-captain",
+      "job": "stress-test the user's plan or idea by interview",
+      "load": "typed",
+      "source": null,
+      "forked": true,
+      "entry": {"on": ["idea"]},
+      "outcomes": ["done", "gap"],
+      "next": [
+        {"to": "plan", "default": true},
+        {"to": "end"},
+        {"to": "clarify", "on": "gap", "guard": "user"}
+      ]
+    },
+    {
+      "name": "to-tickets",
+      "plugin": "factory-captain",
+      "job": "split a multi-PR plan into tickets with blocking edges, filed locally or in a chosen tracker",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "writes_prose": true,
+      "entry": {"on": ["multi_pr_plan"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "implement", "default": true, "carries": "tickets"},
+        {"to": "end"}
+      ]
+    },
+    {
+      "name": "diagnostic-reasoning",
+      "plugin": "factory-captain",
+      "job": "brief a bug investigation and judge its diagnostic report",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "entry": {"on": ["bug"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done", "gap"],
+      "next": [
+        {"to": "user", "default": true, "carries": "report"},
+        {"to": "implement", "guard": "user", "carries": "report"},
+        {"to": "plan", "guard": "user", "carries": "report"},
+        {"to": "end"},
+        {"to": "diagnosing-bugs", "on": "gap"}
+      ]
+    },
+    {
+      "name": "investigate",
+      "plugin": "factory-captain",
+      "job": "brief a report-only investigation that is not a bug and judge its report",
+      "load": "auto",
+      "source": null,
+      "writes_prose": true,
+      "entry": {"on": ["question"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "end", "default": true},
+        {"to": "gather-evidence"},
+        {"to": "clarify", "guard": "user", "carries": "report"},
+        {"to": "plan", "guard": "user", "carries": "report"},
+        {"to": "implement", "guard": "user", "carries": "report"}
+      ]
+    },
+    {
+      "name": "write-like-me",
+      "plugin": "factory-reviewer",
+      "mirrors": ["factory-worker", "factory-captain"],
+      "job": "write or check prose in the user's own voice, from their voice profile",
+      "load": "auto",
+      "source": null,
+      "utility": true
+    },
+    {
+      "name": "build-write-like-me",
+      "plugin": "factory-captain",
+      "job": "build a user's voice profile from their real writing",
+      "load": "auto",
+      "source": null,
+      "forked": true,
+      "entry": {"on": ["voice_profile"]},
+      "calls": ["write-like-me"],
+      "outcomes": ["done"],
+      "next": [
+        {"to": "end"}
+      ]
+    }
+  ],
+  "roles": {
+    "dev": {"skills": ["implement", "simplify", "validate", "pr-fix", "diagnosing-bugs", "gather-evidence", "write-like-me"]},
+    "review": {"skills": ["review", "review-core", "review-intent", "review-pr", "simplify", "validate", "gather-evidence", "write-like-me"]},
+    "captain": {"skills": ["clarify", "plan", "grill-me", "to-tickets", "diagnostic-reasoning", "investigate", "build-write-like-me", "write-like-me"]}
+  }
+}

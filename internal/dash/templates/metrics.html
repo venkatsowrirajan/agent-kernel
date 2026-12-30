@@ -1,45 +1,47 @@
 {{define "more"}}<link rel="stylesheet" href="/static/metrics.css">{{end}}
 {{define "page"}}{{template "head" .}}<body data-gen="{{.Gen}}" data-now="{{.Now}}">
 {{template "shell" .}}
-<main id="main" data-live class="mtx">
-<div class="head"><h1>Activity</h1>{{with .Page}}<p class="hello">{{.Hello}}</p>{{end}}</div>
-{{template "activity" .}}
-{{template "state" .}}
-{{- with .ReadErr}}<p class="notice">{{.}}</p>{{end}}
-<div class="flt">
-<div class="fl" role="group" aria-labelledby="f-win"><span class="small" id="f-win">Window</span>
-{{- range .Windows}}<a class="chip" href="{{$.On}}?since={{.Key}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if eq .Key $.Window.Key}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>
+<main id="main" data-live class="sum">
+<div class="head"><h1>Activity</h1>{{template "activity" .}}
+<div class="fl win" role="group" aria-label="Window">
+{{- range .Windows}}<a class="chip" href="{{$.On}}?since={{.Key}}{{with $.Workspace}}&amp;workspace={{.}}{{end}}"{{if eq .Key $.Window.Key}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div></div>
 {{- /* The workspace chips keep the window, unlike the shared ones. */}}
 {{- with .Snap}}{{with .WorkspaceNames}}
 <div class="fl" role="group" aria-labelledby="f-ws"><span class="small" id="f-ws">Workspace</span>
 <a class="chip" href="{{$.On}}?since={{$.Window.Key}}"{{if not $.Workspace}} aria-current="true"{{end}}>All</a>
 {{- range .}}<a class="chip" href="{{$.On}}?since={{$.Window.Key}}&amp;workspace={{.}}"{{if eq . $.Workspace}} aria-current="true"{{end}}>{{.}}</a>{{end}}</div>{{end}}{{end}}
-</div>
+{{template "state" .}}
+{{- with .ReadErr}}<p class="notice">{{.}}</p>{{end}}
 {{with .Page}}
-<p class="readline">From {{.From}} to {{.To}} · read <span class="age" data-at="{{.ReadAt}}">{{ago $.Now .ReadAt}}</span> ago</p>
-<nav class="jumps" aria-label="On this page"><a class="chip" href="#velocity">Velocity</a><a class="chip" href="#states">Time in state</a><a class="chip" href="#stale">Stale {{.Stale}}</a><a class="chip" href="#failures">Failures {{.Failed}}</a><a class="chip" href="#checks">Checks</a><a class="chip" href="#runs">Runs</a></nav>
-
-<div class="list">
-{{- range .Cards}}
-<article class="card {{.Tone}}" id="{{.ID}}">
-<details{{if .Open}} open{{end}}><summary><span class="tile {{.Tone}}"><svg class="i" aria-hidden="true"><use href="#i-{{.Icon}}"/></svg></span>
-<span class="t">{{.Head}}</span>
-<span class="s"><span class="chip-s">{{.Chip}}</span>{{.Status}}</span></summary>
-<div class="body">
-<dl class="kv{{if .Meters}} st{{end}}">{{range .Rows}}<dt>{{.Name}}</dt><dd>
-{{- if .Codes}}{{range $i, $c := .Codes}}{{if $i}} · {{end}}<code>{{$c.Cause}}</code> {{$c.Lanes}}{{end}}
-{{- else if .Good}}<span class="good">{{.Value}}</span>{{.After}}
-{{- else}}{{.Value}}{{end}}
-{{- if .Meter}}<span class="meter {{.Meter}}"><i class="w{{.Step}}"></i></span>{{end}}</dd>{{end}}</dl>
-{{- with .Note}}
-<p class="small">{{.}}</p>{{end}}
-</div></details>
-</article>
-{{- end}}
+<div class="lead"><p class="hello">{{.Hello.Pre}}<b>{{.Hello.Bold}}</b>{{.Hello.Post}}</p>
+{{- if not .Stuck}}<span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Nothing is stuck</span>{{end}}</div>
+{{- with .Stuck}}
+<section class="card amber stuck" id="stuck"><h2><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></span>{{$.Page.StuckHead}}</h2>
+<ul class="rows">{{range .}}<li><a href="/lanes#{{.ID}}">{{.Title}}</a><span>{{.Why}}</span></li>{{end}}
+{{- with $.Page.StuckMore}}<li><a href="/lanes">and {{.}} more on the Lanes board</a></li>{{end}}</ul></section>{{end}}
+<div class="grid">
+<section class="card violet" id="shipped"><h2><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-pr"/></svg></span>Shipped</h2>
+{{template "stats" .Shipped}}</section>
+<section class="card blue" id="time"><h2><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></span>Where the time goes</h2>
+{{- with .Time}}
+<p class="big"><b>{{.Typical}}</b><span>typical task, start to merge</span></p>
+{{- if .Writing}}
+<div class="flow"><span class="a w{{.Step}}">Writing {{.Writing}}</span><span class="b">Review and fixes {{.Review}}</span></div>
+<p class="legend"><span>Task starts</span><span>PR merged</span></p>{{end}}
+{{- else}}
+<p class="none">No PR merged in this window.</p>{{end}}</section>
+<section class="card teal" id="waits"><h2><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>Waiting on you</h2>
+{{template "stats" .Waits}}</section>
+<section class="card {{if .Wrong}}amber{{else}}green{{end}}" id="wrong"><h2><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-{{if .Wrong}}alert{{else}}check{{end}}"/></svg></span>What went wrong</h2>
+{{- with .Wrong}}
+<ul class="rows wrong">{{range .}}<li><b>{{.N}}</b><span>{{.Label}}{{with .Delta}}<em>{{.}}</em>{{end}}</span></li>{{end}}</ul>
+{{- else}}
+<p class="none">Nothing went wrong.</p>{{end}}</section>
 </div>
-{{- with .RunsWithoutStart}}
-<p class="sum-note warn">{{.}}</p>{{end}}
+<p class="foot small">Compared with {{.Before}}. Read <span class="age" data-at="{{.ReadAt}}">{{ago $.Now .ReadAt}}</span> ago. Full numbers: <code>ak metrics</code></p>
 {{end}}
 </main>
 {{template "footer"}}
 </body></html>{{end}}
+
+{{define "stats"}}<div class="stats">{{range .}}<p class="stat"><b>{{.Value}}</b><span>{{.Label}}</span>{{with .Delta}}<em>{{.}}</em>{{end}}</p>{{end}}</div>{{end}}

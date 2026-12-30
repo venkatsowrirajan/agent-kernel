@@ -148,6 +148,12 @@ func TestRememberBudget(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	key, _ := memory.RepoKey(e.repo)
+	// A budget for four notes, smaller than the default, set on a checkout
+	// of the same repo.
+	if err := store.InsertRepo(e.sv.S.DB, &store.Repo{Name: "budget", Path: t.TempDir(), Origin: "https://" + key,
+		Config: `{"memory_unreviewed_budget":4000}`}); err != nil {
+		t.Fatal(err)
+	}
 	big := func(c string) string { return strings.Repeat(c, 900) }
 	for _, c := range []string{"a", "b", "c", "d"} {
 		if _, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Repo, Repo: key, Text: big(c),

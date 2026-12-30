@@ -5,9 +5,11 @@ package dash
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -29,14 +31,17 @@ type Snapshot struct {
 	Now   int64
 	Lanes []supervisor.LaneView
 	Items []supervisor.AttentionItem // Lane points into Lanes
-	Busy  int                        // lanes that will move without the captain
 	// Decisions are the cards of the Decisions page, by group, longest blocked first inside each.
 	Decisions []Decision
 	// Heartbeat is the recorded leader's last finished tick, nil when it
 	// recorded none. Whether that leader still runs is the leader poll's.
 	Heartbeat *supervisor.Heartbeat
-	// Admin is the leader row, the outbox and dead thread replies' leads.
-	Admin adminRead
+	// Leader is the leader row, nil when no supervisor ever ran. The status
+	// panel counts the supervisor's uptime from it.
+	Leader *store.Leader
+	// Workers counts the live runs, and Busy those busy right now, for the
+	// status panel.
+	Workers Workers
 	// PRs are the lanes' PR records, finished or not, by lane. The board
 	// places a lane by its latest PR read.
 	PRs map[string]*store.ForgePR
@@ -51,7 +56,7 @@ type Snapshot struct {
 	// Guards is why lane buttons are off because of the supervisor, "" when
 	// the leader checks the dashboard's guards.
 	Guards string
-	Cap    captainRead // Running now, Sent from here and the New task repos
+	Cap    captainRead // Running now and the New task repos
 	Msg    msgRead     // the Message captain box
 	Mode   modeRead    // the presence mode, for the header's control
 	// Modes are each workspace's own mode by id, for a workspace's view of
@@ -85,7 +90,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, busy, err := supervisor.AttentionFrom(q, views, now, deadLimit)
+	items, _, err := supervisor.AttentionFrom(q, views, now, deadLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -97,8 +102,11 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	ad, err := readAdmin(q, items)
-	if err != nil {
+	ld, err := store.CurrentLeader(q)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		ld = nil
+	case err != nil:
 		return nil, err
 	}
 	ids := make([]string, len(views))
@@ -157,9 +165,9 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 			return nil, err
 		}
 	}
-	return &Snapshot{Now: now, Lanes: views, Items: items, Busy: busy, Decisions: ds, Heartbeat: hb, Admin: ad,
-		PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr, Msg: msg, Mode: mode,
-		Modes: modes}, nil
+	return &Snapshot{Now: now, Lanes: views, Items: items, Decisions: ds, Heartbeat: hb, Leader: ld,
+		Workers: workersOf(views), PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr,
+		Msg: msg, Mode: mode, Modes: modes}, nil
 }
 
 // WorkspaceNames are the names the workspace filter offers: every workspace
@@ -200,12 +208,12 @@ func (s *Snapshot) workspaceID(name string) (int64, bool) {
 }
 
 // In is the snapshot as a view of workspace name: its lanes, and the
-// attention items, decision cards and Sent from here rows of its lanes and
-// its memory scope, plus those with no lane in the snapshot and no other
+// attention items and decision cards of its lanes, its memory scope and its
+// decision docs, plus those with no lane in the snapshot and no other
 // workspace's scope, which every workspace shows. Its message box and mode
-// are the workspace's own. It shares what it keeps
-// with s and changes nothing in s. ok is false when no workspace that
-// isn't removed has the name, and s comes back as it is.
+// are the workspace's own. It shares what it keeps with s and changes
+// nothing in s. ok is false when no workspace that isn't removed has the
+// name, and s comes back as it is.
 func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 	id, ok := s.workspaceID(name)
 	if !ok {
@@ -227,10 +235,42 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id
 	})
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
-		return other[d.Lane]
+		return other[d.Lane] || d.Doc != nil && d.Doc.WorkspaceID != store.NoWorkspace && d.Doc.WorkspaceID != id
 	})
-	cp.Cap.Recent = slices.DeleteFunc(slices.Clone(s.Cap.Recent), func(e store.Event) bool { return other[e.LaneID] })
 	cp.Msg = s.Msg.in(id)
 	cp.Mode = s.Modes[id]
 	return &cp, true
+}
+
+// Workers counts live runs for the status panel.
+type Workers struct{ Live, Busy int }
+
+// Line says it in the panel: "6 workers running, 2 of them busy right now".
+func (w Workers) Line() string {
+	switch {
+	case w.Live == 0:
+		return "No workers running"
+	case w.Live == 1 && w.Busy == 1:
+		return "1 worker running, busy right now"
+	case w.Live == 1:
+		return "1 worker running, not busy right now"
+	case w.Busy == w.Live:
+		return fmt.Sprintf("%d workers running, all busy right now", w.Live)
+	case w.Busy == 0:
+		return fmt.Sprintf("%d workers running, none busy right now", w.Live)
+	}
+	return fmt.Sprintf("%d workers running, %d of them busy right now", w.Live, w.Busy)
+}
+
+func workersOf(views []supervisor.LaneView) Workers {
+	var w Workers
+	for i := range views {
+		if r := views[i].Run; r != nil && r.EndedAt == 0 {
+			w.Live++
+			if r.Busy == adapter.HookBusy || r.Busy == adapter.HookActivity {
+				w.Busy++
+			}
+		}
+	}
+	return w
 }

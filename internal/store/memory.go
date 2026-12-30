@@ -33,15 +33,20 @@ type Memory struct {
 	// revise is not a confirmation: it archives the note and saves a new
 	// one, so it never sets this.
 	ConfirmedAt int64
+	// CaptainSession is the captain_sessions row a stow note came from, 0
+	// for any other note.
+	CaptainSession int64
 }
 
 const memoryCols = `id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects, created_at,
-	reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at`
+	reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at,
+	captain_session`
 
 func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 	var m Memory
 	err := sc.Scan(&m.ID, &m.Scope, &m.Repo, &m.Text, &m.Norm, &m.Tier, &m.Until, &m.Status, &m.Source, &m.LaneID,
-		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy, &m.WorkspaceID, &m.ConfirmedAt)
+		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy, &m.WorkspaceID, &m.ConfirmedAt,
+		&m.CaptainSession)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -52,12 +57,12 @@ func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 func InsertMemory(q Q, m *Memory) error {
 	// SQLite must not reuse a deduplicated id that an old brief still names.
 	return q.QueryRow(`INSERT INTO memory (id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects,
-		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at)
+		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at, captain_session)
 		VALUES (MAX(COALESCE((SELECT MAX(id) FROM memory), 0),
 			COALESCE((SELECT MAX(old_id) FROM memory_note_aliases), 0)) + 1,
-			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
 		m.Scope, m.Repo, m.Text, m.Norm, m.Tier, m.Until, m.Status, m.Source, m.LaneID, m.Corrects, m.CreatedAt,
-		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID, m.ConfirmedAt).Scan(&m.ID)
+		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID, m.ConfirmedAt, m.CaptainSession).Scan(&m.ID)
 }
 
 // SaveMemory writes every mutable column. A note's text never changes, beyond

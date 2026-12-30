@@ -122,6 +122,36 @@ func GraphRepo(t testing.TB, registry string) (url, sha string) {
 	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
 }
 
+// RolesRegistry is a roles pack's registry.json with the dev, review and
+// captain roles, in the shape of v0.4.1: clarify only in the captain role.
+const RolesRegistry = `{"schema": 1,
+  "skills": [{"name": "implement"}, {"name": "pr-fix"}, {"name": "review"}, {"name": "review-pr"}, {"name": "clarify"}],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review", "review-pr"]},
+    "captain": {"skills": ["clarify"], "entry": {}}}}`
+
+// NoReviewRegistry is RolesRegistry with no review role, as a pack whose
+// report lanes load no reviewer.
+const NoReviewRegistry = `{"schema": 1,
+  "skills": [{"name": "implement"}, {"name": "pr-fix"}, {"name": "clarify"}],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "captain": {"skills": ["clarify"], "entry": {}}}}`
+
+// RolesRepo makes a skills pack repo whose tag roles holds registry, such
+// as RolesRegistry, and a SKILL.md for each of RolesRegistry's skills. It
+// returns the repo's file URL and the tag's commit.
+func RolesRepo(t testing.TB, registry string) (url, sha string) {
+	t.Helper()
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "registry.json"), registry)
+	for _, name := range []string{"implement", "pr-fix", "review", "review-pr", "clarify"} {
+		write(t, filepath.Join(repo, "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+name+" it\n---\nDo it.\n")
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "roles pack")
+	git(t, repo, "tag", "roles")
+	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
+}
+
 func git(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -142,4 +172,25 @@ func write(t testing.TB, path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// CaptainRepo makes a skills pack repo whose tag captain has a dev, a
+// review and a captain role. The captain role's skill clarify has a
+// references/questions.md. It returns the repo's file URL and the tag's
+// commit.
+func CaptainRepo(t testing.TB) (url, sha string) {
+	t.Helper()
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	WritePack(t, repo, `{"schema": 1,
+  "skills": [{"name": "implement"}, {"name": "pr-fix"}, {"name": "review"}, {"name": "clarify"}],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review"]},
+    "captain": {"skills": ["clarify"]}}}`)
+	write(t, filepath.Join(repo, "skills", "clarify", "SKILL.md"),
+		"---\nname: clarify\ndescription: pin down what the user wants\n---\nAsk one question at a time.\n")
+	write(t, filepath.Join(repo, "skills", "clarify", "references", "questions.md"), "Ask what done looks like.\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "captain pack")
+	git(t, repo, "tag", "captain")
+	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
 }

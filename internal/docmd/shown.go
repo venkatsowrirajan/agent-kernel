@@ -21,8 +21,9 @@ func words(s string) []string {
 
 // treeWords returns the words the doc's tree holds, in the order a reader
 // sees them. A span is cut on its own, so text next to code or emphasis
-// stays a separate word.
-func (d *Doc) treeWords() []string {
+// stays a separate word. With prose, Decisions counts its blocks, as
+// ParseProse's reader shows them.
+func (d *Doc) treeWords(prose bool) []string {
 	var out []string
 	add := func(s string) { out = append(out, words(s)...) }
 	addSpans := func(s Spans) {
@@ -53,7 +54,7 @@ func (d *Doc) treeWords() []string {
 	blocks(d.Preamble)
 	for _, s := range d.Sections {
 		add(s.Name)
-		if s.Name != SecDecisions {
+		if prose || s.Name != SecDecisions {
 			blocks(s.Blocks)
 			continue
 		}
@@ -72,7 +73,7 @@ func (d *Doc) treeWords() []string {
 }
 
 func (p *parse) checkShown() {
-	out := p.doc.treeWords()
+	out := p.doc.treeWords(p.prose)
 	at := 0
 	// match finds want in out from at, in order, and moves at past it.
 	match := func(want []string) bool {

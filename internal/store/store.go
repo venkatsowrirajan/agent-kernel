@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 23
+const SchemaGen = 26
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -107,6 +107,10 @@ const RotationMeta = "review_rotation"
 
 // RotationOverridesMeta is the epoch of a leader that can clear rotation overrides.
 const RotationOverridesMeta = "review_rotation_overrides"
+
+// ReportSkillMeta is the epoch of a supervisor that starts a report lane
+// with the skill it was submitted with.
+const ReportSkillMeta = "report_skill"
 
 // EffortMeta is the epoch of a supervisor that honors reasoning effort.
 const EffortMeta = "lane_reasoning_effort"
@@ -355,6 +359,19 @@ var added = []struct{ table, column, def string }{
 	{"away_actions", "question", "TEXT NOT NULL DEFAULT ''"},
 	{"away_actions", "reason", "TEXT NOT NULL DEFAULT ''"},
 	{"memory", "confirmed_at", "INTEGER NOT NULL DEFAULT 0"},
+	// When the user cleared a message from the dashboard's list; see
+	// ClearCaptainMessages.
+	{"captain_messages", "cleared_at", "INTEGER NOT NULL DEFAULT 0"},
+	// Auto-stow: what a stow saves is tagged with its captain session and
+	// stow lane, and waits for the user. See AddProposedTodo and
+	// SetWhereWeWere.
+	{"memory", "captain_session", "INTEGER NOT NULL DEFAULT 0"},
+	{"captain_todos", "status", "TEXT NOT NULL DEFAULT 'open'"},
+	{"captain_todos", "captain_session", "INTEGER NOT NULL DEFAULT 0"},
+	{"captain_todos", "lane_id", "TEXT NOT NULL DEFAULT ''"},
+	{"captain_sessions", "where_we_were", "TEXT NOT NULL DEFAULT ''"},
+	{"captain_sessions", "where_we_were_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"captain_sessions", "stow_mark", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
@@ -891,32 +908,6 @@ func SourceEvents(q Q, source string, from, to int64) ([]Event, error) {
 
 // scanEvents reads the events a query returned, or passes on its error.
 func scanEvents(rows *sql.Rows, err error) ([]Event, error) {
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Event
-	for rows.Next() {
-		e, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *e)
-	}
-	return out, rows.Err()
-}
-
-// EventsKeyed returns the newest events whose dedup key starts with prefix,
-// newest first. The dedup key's unique index finds them, so it reads no
-// other event.
-func EventsKeyed(q Q, prefix string, limit int) ([]Event, error) {
-	if prefix == "" || prefix[len(prefix)-1] == 0xff {
-		return nil, fmt.Errorf("EventsKeyed can't bound prefix %q", prefix)
-	}
-	end := []byte(prefix)
-	end[len(end)-1]++
-	rows, err := q.Query(`SELECT `+eventCols+` FROM events WHERE dedup_key >= ? AND dedup_key < ?
-		ORDER BY id DESC LIMIT ?`, prefix, string(end), limit)
 	if err != nil {
 		return nil, err
 	}

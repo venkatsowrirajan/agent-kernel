@@ -2,26 +2,19 @@ package dash
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // What the Captain tab brought to Decisions: the Captain-style answer
-// form, Running now with a note for each live lane, and Sent from here. It
-// reads the same snapshot as the other tabs and acts only through POST
-// /lanes/act.
-
-// RecentFromHere is how many of the dashboard's own events Sent from here
-// lists.
-const RecentFromHere = 20
+// form and Running now with a note for each live lane. It reads the same
+// snapshot as the other tabs and acts only through POST /lanes/act.
 
 // QuietNote is how long a running worker can go without a progress note
 // before Running now suggests asking where it is.
@@ -30,14 +23,18 @@ const QuietNote = 14 * 60 // seconds
 // tellStates are the states of the lanes Running now lists, in its order.
 var tellStates = []lane.State{lane.Running, lane.Verifying, lane.Following}
 
-// captainRead is what Decisions reads for Running now, Sent from here and
-// the header beside the cards' snapshot.
+// captainRead is what Decisions reads for Running now and the header
+// beside the cards' snapshot.
 type captainRead struct {
 	Progress map[string]Progress // each live lane's newest progress note in its current run
 	Moved    map[string][2]int64 // each live lane's last move and when it entered its state
-	Recent   []store.Event       // the dashboard's own events, newest first
-	Repos    []string            // the registered repos' names, for the New task form
+	Repos    []TaskRepo          // the registered repos, for the New task form
 }
+
+// TaskRepo is a repo the New task form offers. Origin is its origin's key,
+// such as github.com/acme/app, which the form's preview line checks a PR
+// link against.
+type TaskRepo struct{ Name, Origin string }
 
 // Progress is a worker's newest progress note and when it sent it.
 type Progress struct {
@@ -73,27 +70,17 @@ func readCaptain(q store.Q, views []supervisor.LaneView) (captainRead, error) {
 			c.Progress[v.ID] = p
 		}
 	}
-	evs, err := store.EventsKeyed(q, supervisor.SourceDash+":", RecentFromHere)
-	if err != nil {
-		return c, err
-	}
-	for _, e := range evs {
-		if e.Source == supervisor.SourceDash {
-			c.Recent = append(c.Recent, e)
-		}
-	}
 	repos, err := store.ListRepos(q)
 	for _, r := range repos {
-		c.Repos = append(c.Repos, r.Name)
+		c.Repos = append(c.Repos, TaskRepo{r.Name, store.MemoryOriginKey(r.Origin, r.Path)})
 	}
 	return c, err
 }
 
 // CaptainView is what Decisions shows beside its cards.
 type CaptainView struct {
-	Running []CapCard // the live lanes, a Tell form on those a note can reach
-	Recent  []RecentRow
-	Repos   []string // the New task form's repos, by registered name
+	Running []CapCard  // the live lanes, a Tell form on those a note can reach
+	Repos   []TaskRepo // the New task form's repos
 	// Workspace is the workspace filter on, the one a New task goes in,
 	// "" for the repo's home.
 	Workspace string
@@ -126,9 +113,8 @@ type Choice struct {
 	By    string
 }
 
-// Captain builds Running now and Sent from here from the snapshot. leader
-// says whether a supervisor runs, for the status of the page's own events.
-func (s *Snapshot) Captain(leader bool) CaptainView {
+// Captain builds Running now from the snapshot.
+func (s *Snapshot) Captain() CaptainView {
 	cv := CaptainView{Repos: s.Cap.Repos}
 	for _, st := range tellStates {
 		for i := range s.Lanes {
@@ -143,16 +129,14 @@ func (s *Snapshot) Captain(leader bool) CaptainView {
 			cv.Running = append(cv.Running, c)
 		}
 	}
-	for i := range s.Cap.Recent {
-		cv.Recent = append(cv.Recent, recentRow(&s.Cap.Recent[i], s.Now, leader))
-	}
 	return cv
 }
 
 // Cap is the card's answer form in the Captain tab's shape, or nil when
 // the card keeps the Decisions form: a PR ready to merge, whose action is
 // the Open PR button, notes to review, items whose actions stay in chat,
-// and a dead event, whose redrive has its own confirm step.
+// and a dead event, whose redrive has its own confirm step, unless it is a
+// stuck reply to GitHub, which asks you whether it posted.
 func (c Card) Cap() *CapCard {
 	cc, ok := needsCard(c)
 	if !ok {
@@ -167,7 +151,7 @@ func (c Card) Cap() *CapCard {
 func needsCard(c Card) (CapCard, bool) {
 	cc := CapCard{Card: c, Later: true}
 	f := c.Form()
-	if f == nil || c.Kind == supervisor.AttnDead || c.Kind == supervisor.AttnMergeReady {
+	if f == nil || c.Kind == supervisor.AttnDead && c.Effect == 0 || c.Kind == supervisor.AttnMergeReady {
 		return cc, false
 	}
 	for _, p := range f.Picks {
@@ -304,45 +288,6 @@ func (c CapCard) Reach() string {
 
 // sentenceCase capitalises s with no full stop, for a button.
 func sentenceCase(s string) string { return strings.TrimSuffix(sentence(s), ".") }
-
-// RecentRow is one of the dashboard's own events: what it asked, and its
-// status as the event page shows it.
-type RecentRow struct {
-	What string
-	At   int64
-	Ev   EventView
-	now  int64
-}
-
-// Ago is how long ago the event was sent.
-func (r RecentRow) Ago() string { return ago(r.now, r.At) }
-
-// verbs say what each dashboard command asked, before the lane's id.
-var verbs = map[string]string{
-	supervisor.CmdAnswer: "Answered", supervisor.CmdSteer: "Sent a note to", supervisor.CmdPause: "Paused",
-	supervisor.CmdResume: "Resumed", supervisor.CmdCancel: "Cancelled", supervisor.CmdRetry: "Retried",
-	supervisor.CmdDiscard: "Discarded", supervisor.CmdRedrive: "Redrove event", supervisor.CmdSubmit: "Started lane",
-}
-
-func recentRow(e *store.Event, now int64, leader bool) RecentRow {
-	kind := strings.TrimPrefix(e.Type, "captain.")
-	var c supervisor.Command
-	_ = json.Unmarshal(e.Payload, &c) // a bad payload reads as an empty command
-	what, ok := verbs[kind]
-	switch {
-	case kind == supervisor.CmdFollow && c.Follow == devlane.FollowOff:
-		what = "Stopped following the PR of"
-	case kind == supervisor.CmdFollow:
-		what = "Followed the PR of"
-	case !ok:
-		what = "Sent " + kind + " to"
-	}
-	subject := e.LaneID
-	if kind == supervisor.CmdRedrive {
-		subject = strconv.FormatInt(c.Event, 10)
-	}
-	return RecentRow{What: what + " " + subject, At: e.CreatedAt, Ev: eventView(e, leader), now: now}
-}
 
 // FlightIcon is a Running now card's icon: play running, shield checks, the
 // PR mark following.

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -35,8 +36,8 @@ const PackName = "factory"
 // PackDir is the dir under a run dir that holds the run's built plugin.
 const PackDir = "pack"
 
-// CaptainPlugin is the legacy captain plugin for a pack with no roles. A
-// follow-up change serves the captain role through a skill tool.
+// CaptainPlugin is the legacy captain plugin for a pack with no roles. The
+// factory app's captain skill tool serves the captain role.
 const CaptainPlugin = "factory-captain"
 
 // legacyPlugins maps each role to its plugin in a pack with no roles.
@@ -71,14 +72,18 @@ type Skill struct {
 // a version the kernel doesn't know can't break a launch.
 type registry struct {
 	Graph  json.RawMessage `json:"graph"`
-	Skills []struct {
-		Name   string          `json:"name"`
-		Plugin string          `json:"plugin"`
-		Next   json.RawMessage `json:"next"`
-	} `json:"skills"`
-	Roles map[string]struct {
+	Skills []registrySkill `json:"skills"`
+	Roles  map[string]struct {
 		Skills []string `json:"skills"`
 	} `json:"roles"`
+}
+
+// registrySkill is one skill's entry in registry.json. Its moves stay raw,
+// like the graph.
+type registrySkill struct {
+	Name   string          `json:"name"`
+	Plugin string          `json:"plugin"`
+	Next   json.RawMessage `json:"next"`
 }
 
 // readRegistry reads the clone's registry.json. ok is false for a legacy
@@ -99,6 +104,9 @@ func readRegistry(dir string) (reg registry, ok bool, err error) {
 	}
 	if err := json.Unmarshal(b, &reg); err != nil {
 		return reg, false, fmt.Errorf("registry.json: %w", err)
+	}
+	if err := exactKeys(b, reflect.TypeFor[registry]()); err != nil {
+		return registry{}, false, fmt.Errorf("registry.json: %w", err)
 	}
 	return reg, reg.Roles != nil, nil
 }
@@ -289,6 +297,9 @@ func ReadSkill(dir string, s Skill) (body []byte, description string, err error)
 		return nil, "", err
 	} else if info.Mode()&fs.ModeSymlink != 0 {
 		return nil, "", fmt.Errorf("%s is a symlink", filepath.ToSlash(rel))
+	} else if !info.Mode().IsRegular() {
+		// A FIFO would block the read below.
+		return nil, "", fmt.Errorf("%s is not a regular file", filepath.ToSlash(rel))
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {

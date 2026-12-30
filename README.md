@@ -12,7 +12,7 @@ The kernel never merges. You do. It runs on your machine, with your tools and lo
 
 ## Install
 
-You need a Unix system (it doesn't build on Windows), `git` 2.38 or newer, `tmux`, Claude Code or Copilot CLI, Go 1.26 or newer (the plugin builds agent-kernel from source) and, for PRs, a logged-in `gh`.
+You need Linux or macOS (it doesn't build on Windows), `git` 2.38 or newer, `tmux`, Claude Code or Copilot CLI, Go 1.26 or newer (the plugin builds agent-kernel from source) and, for PRs, a logged-in `gh`. On macOS, lanes run with no process cap, since [process containment](docs/internals.md#process-containment) needs Linux, and `ak doctor` says so.
 
 ```sh
 # Claude Code

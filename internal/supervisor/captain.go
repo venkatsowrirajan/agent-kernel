@@ -95,6 +95,9 @@ type Command struct {
 	// PR is the number of a PR on the repo's origin for a report lane to
 	// review; see store.Lane.PR.
 	PR int `json:"pr,omitempty"`
+	// Skill is the pack skill a report lane starts with, such as clarify.
+	// It picks the role the lane loads; see CheckReportSkill.
+	Skill string `json:"skill,omitempty"`
 	// Follow is on or off: whether the kernel follows the lane's PR once it
 	// delivers it, or (follow) from now on. Empty takes the repo's setting.
 	Follow string `json:"follow,omitempty"`
@@ -212,6 +215,16 @@ func oldLeader(s *store.Store, c Command) error {
 		if v != fmt.Sprint(l.Epoch) {
 			return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which can't clear reviewer "+
 				"overrides, ask the user before restarting it with this ak, then try again", l.PID)
+		}
+	}
+	if c.Skill != "" {
+		v, _, err := store.MetaValue(s.DB, store.ReportSkillMeta)
+		if err != nil {
+			return err
+		}
+		if v != fmt.Sprint(l.Epoch) {
+			return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which ignores a report's "+
+				"skill; ask the user before restarting it with this ak, then try again", l.PID)
 		}
 	}
 	rotation := len(c.ReviewModels) > 0 || c.ReviewRounds > 0
@@ -413,6 +426,9 @@ func submit(s *store.Store, now int64, gh string, c Command, nonce string, recor
 		return "", 0, false, err
 	}
 	if err := submitChecks(&c, c.Kind); err != nil {
+		return "", 0, false, err
+	}
+	if err := submitSkill(&c, c.Kind); err != nil {
 		return "", 0, false, err
 	}
 	if err := oldLeader(s, c); err != nil {
@@ -1229,6 +1245,14 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if err := submitChecks(&c, kind); err != nil {
 		return outcome{}, reject("%v", err)
 	}
+	if err := submitSkill(&c, kind); err != nil {
+		return outcome{}, reject("%v", err)
+	}
+	if c.Skill != "" {
+		if err := CheckReportSkill(sv.S.DB, sv.cfg.Home, c.Skill); err != nil {
+			return outcome{}, reject("%v", err)
+		}
+	}
 	if err := ResolveWorkspace(sv.S.DB, &c); err != nil {
 		return outcome{}, reject("%v", err)
 	}
@@ -1252,6 +1276,9 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 			strings.Join(sv.HarnessNames(), ", "))
 	} else if why := a.Caps().Refuses(adapter.LaunchSpec{Model: c.Model, ReasoningEffort: c.ReasoningEffort}); why != "" {
 		return outcome{}, reject("%s", why)
+	} else if c.Skill != "" && !a.Caps().LoadSkills {
+		return outcome{}, reject("harness %s can't load a skills pack, so it can't start with skill %s; "+
+			"submit with a harness that can, or without skill", c.Harness, c.Skill)
 	}
 	for _, reviewer := range reviewers {
 		if a, ok := sv.adapterNamed(reviewer.Harness); !ok {
@@ -1285,6 +1312,10 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID,
 		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
+	if c.Skill != "" {
+		// Kept in the lane's start map, which its first launch fills in.
+		l.SkillsStart = reportStart(c.Skill)
+	}
 	if kind == lane.KindDev && delivery == devlane.DeliverPR {
 		return sv.commandIO(ev, func(ctx context.Context) (outcome, error) {
 			warning := ""
@@ -1310,6 +1341,9 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 	}
 	if c.Harness != "" {
 		detail += ", harness " + c.Harness
+	}
+	if c.Skill != "" {
+		detail += ", skill " + c.Skill
 	}
 	if c.Follow != "" {
 		detail += ", follow " + c.Follow

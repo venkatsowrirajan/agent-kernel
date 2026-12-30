@@ -426,18 +426,15 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 }
 
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
-// board gets a lane in each column, Admin a worker, an effect and a
-// notification of each kind, Decisions a running lane, a long worker
-// question and two messages to the captain, and Metrics a week of lane
-// history.
+// board gets a lane in each column, Decisions a running lane, a long worker
+// question, two messages to the captain and three decision docs, and
+// Summary two weeks of lane history.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
 		return []func(*fixture){(*fixture).board}
-	case "admin":
-		return []func(*fixture){(*fixture).admin}
 	case "decisions":
-		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages}
+		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages, (*fixture).docs}
 	case "metrics":
 		return []func(*fixture){(*fixture).metricsDemo}
 	}
@@ -541,7 +538,8 @@ func TestPagesInBrowser(t *testing.T) {
 					}
 					// Every tab's demo has cards, and at 1280 px no folded
 					// face is more than three lines: the head two, the status one.
-					if f := res["faces"].(float64); res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3 {
+					// Activity's Summary has short open cards that don't fold.
+					if f := res["faces"].(float64); tab.Page != "metrics" && (res["cards"] == 0.0 || f < 2 || w == 1280 && f > 3) {
 						t.Errorf("%v cards, and a folded face takes %v lines: %v", res["cards"], f, res["worst"])
 					}
 					// Decisions' What's behind this folds with a 44 px summary.
@@ -614,7 +612,8 @@ done({ before: before, open: live.open, after: panel.checkVisibility(), text: pa
 	}
 	text, _ := res["text"].(string)
 	if res["before"] != false || res["open"] != true || res["after"] != true ||
-		!strings.Contains(text, "Not live · updated 0s ago") || !strings.Contains(text, "Supervisor · last tick unknown") {
+		!strings.Contains(text, "Not live · page updated 0s ago") || !strings.Contains(text, "The factory is running. Last check-in unknown") ||
+		!strings.Contains(text, "ak supervise -restart") {
 		t.Errorf("the dot panel without dash.js: %v", res)
 	}
 	if len(console) > 0 {
@@ -1024,15 +1023,17 @@ func TestScreenshots(t *testing.T) {
 			}
 		}
 	}
-	// Every Metrics card open: the state meters, causes and caveats.
+	// Activity's Summary with nothing stuck: the green chip in place of
+	// the stuck card.
 	for _, w := range []int{1280, 390} {
 		for _, th := range themes {
-			srv, ln := demoServer(t, (*fixture).metricsDemo)
+			srv, ln := demoServer(t, (*fixture).metricsDemo, func(f *fixture) {
+				f.exec(`UPDATE lanes SET updated_at = ?`, now-3600)
+			})
 			browse(t, srv, ln, visit{path: "/metrics", width: w, height: heights[w],
 				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
-				shot:  filepath.Join(dir, fmt.Sprintf("metrics-open-%d-%s.png", w, th.name)),
-				drive: `await document.fonts.ready; document.querySelectorAll("main details").forEach(function (d) { d.open = true; });
-await wait(500); done({ h: document.documentElement.scrollHeight });`})
+				shot:  filepath.Join(dir, fmt.Sprintf("metrics-calm-%d-%s.png", w, th.name)),
+				drive: `await document.fonts.ready; await wait(500); done({ h: document.documentElement.scrollHeight });`})
 		}
 	}
 	// Memory with its folds open and an Undo toast up.
@@ -1054,6 +1055,34 @@ await wait(500); done({ h: document.documentElement.scrollHeight });`})
 				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
 				shot:  filepath.Join(dir, fmt.Sprintf("decisions-acts-%d-%s.png", w, th.name)),
 				drive: actShotDriver})
+		}
+	}
+	// Decisions with a stuck reply to GitHub, its card open, and the
+	// status panel open with live workers.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			for name, drive := range map[string]string{"stuck": stuckShotDriver, "status": statusShotDriver} {
+				srv, ln := demoServer(t, append(extra("decisions"), (*fixture).workers, (*fixture).stuckReply)...)
+				browse(t, srv, ln, visit{path: "/", width: w, height: heights[w],
+					flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+					shot:  filepath.Join(dir, fmt.Sprintf("decisions-%s-%d-%s.png", name, w, th.name)),
+					drive: drive})
+			}
+		}
+	}
+	// The decision doc cards, opened, and the plan's page with its appendix.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			srv, ln := demoServer(t, (*fixture).docs)
+			browse(t, srv, ln, visit{path: "/", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("decisions-doc-%d-%s.png", w, th.name)),
+				drive: docShotDriver})
+			srv, ln = demoServer(t, (*fixture).docs, func(f *fixture) { f.serveRO = true })
+			browse(t, srv, ln, visit{path: "/docs/1", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("doc-%d-%s.png", w, th.name)),
+				drive: `await document.fonts.ready; await wait(500); done({ h: document.documentElement.scrollHeight });`})
 		}
 	}
 	// The header's New task form, opened with a task typed.
@@ -1081,12 +1110,36 @@ await wait(500); done({ h: document.documentElement.scrollHeight });`})
 	}
 }
 
+// stuckShotDriver waits for the stuck reply's buttons to turn on and
+// opens its card and the stack around it. statusShotDriver opens the status panel.
+const stuckShotDriver = `
+await document.fonts.ready;
+await until(function () { var b = document.querySelector('form.acts[data-effect] button[data-kind="redrive"]'); return b && !b.disabled; }, 5000);
+var d = document.querySelector("form.acts[data-effect]").closest("details");
+for (; d; d = d.parentElement.closest("details")) d.open = true;
+await wait(300); done({ h: document.documentElement.scrollHeight });
+`
+
+const statusShotDriver = `
+await document.fonts.ready;
+document.getElementById("status").open = true;
+await wait(500); done({ h: Math.max(document.documentElement.scrollHeight, 900) });
+`
+
 // memoryShotDriver opens every fold and puts up the toast a forget
 // would. demoServer refuses writes, so the toast is drawn here.
 const memoryShotDriver = `
 await document.fonts.ready;
 document.querySelectorAll("#main details.folded").forEach(function (d) { d.open = true; });
 document.getElementById("memtoasts").innerHTML = '<div class="toast"><p>Forgot note #12.</p><button type="button" class="btn">Undo</button></div>';
+await wait(500);
+done({ h: document.documentElement.scrollHeight });
+`
+
+// docShotDriver folds every card but the decision docs, and opens those.
+const docShotDriver = `
+await document.fonts.ready;
+document.querySelectorAll("main article.card > details").forEach(function (d) { d.open = d.parentNode.classList.contains("doc"); });
 await wait(500);
 done({ h: document.documentElement.scrollHeight });
 `

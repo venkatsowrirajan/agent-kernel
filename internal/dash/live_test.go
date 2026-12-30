@@ -150,10 +150,10 @@ func TestTabs(t *testing.T) {
 	for _, tab := range pages {
 		body := r.page(tab.Path)
 		nav := header.FindString(body)
-		// Lanes and Metrics are the Activity tab's views, behind its switch.
+		// Summary and Lanes are the Activity tab's views, behind its switch.
 		own, view := tab, switcher.FindString(body)
 		if tab.Page == "lanes" || tab.Page == "metrics" {
-			own = Tab{"Activity", "/lanes", "lanes"}
+			own = Tab{"Activity", "/metrics", "metrics"}
 			if !strings.Contains(view, `<a href="`+tab.Path+`" aria-current="page">`+tab.Name+`</a>`) ||
 				strings.Count(view, `aria-current`) != 1 {
 				t.Errorf("%s's switch doesn't mark it alone: %s", tab.Path, view)
@@ -417,11 +417,11 @@ func TestStreamEndsOnDisconnect(t *testing.T) {
 	}
 }
 
-// sameView tells apart any two snapshots whose pages differ: in the busy
-// count, an item's key or kind at the same count, or a decision.
+// sameView tells apart any two snapshots whose pages differ: in the
+// workers' counts, an item's key or kind at the same count, or a decision.
 func TestSameView(t *testing.T) {
 	base := func() *Snapshot {
-		return &Snapshot{Now: 1, Busy: 2,
+		return &Snapshot{Now: 1, Workers: Workers{Live: 3, Busy: 2},
 			Items:     []supervisor.AttentionItem{{Key: "a", Kind: supervisor.AttnSilent}, {Key: "b", Kind: supervisor.AttnFailed}},
 			Decisions: []Decision{{Key: "a", Kind: supervisor.AttnSilent}, {Key: "b", Kind: supervisor.AttnFailed}}}
 	}
@@ -431,7 +431,7 @@ func TestSameView(t *testing.T) {
 		t.Fatal("snapshots that differ only in their time count as different")
 	}
 	for name, change := range map[string]func(*Snapshot){
-		"busy":         func(s *Snapshot) { s.Busy++ },
+		"busy":         func(s *Snapshot) { s.Workers.Busy++ },
 		"item key":     func(s *Snapshot) { s.Items[1].Key = "c" },
 		"item kind":    func(s *Snapshot) { s.Items[1].Kind = supervisor.AttnBlocked },
 		"item count":   func(s *Snapshot) { s.Items = s.Items[:1] },

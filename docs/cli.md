@@ -33,6 +33,7 @@ bin/ak memory add "Write commit subjects in the imperative"
 bin/ak todo add -repo ~/src/app -blocker o/app#12 "Follow up after the PR merges"
 bin/ak todo ls                     # open captain work and blocker readiness
 bin/ak todo done 1                 # keep the todo with its completion time
+bin/ak doc add -file ~/.cache/ak-briefs/plan.md   # ask the user through a decision doc
 bin/ak repo add -path ~/src/app -delivery local   # register a repo; its dev lanes stay local
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
@@ -45,19 +46,19 @@ bin/ak workspace set mai -max-live 4  # cap mai's live lanes under AK_MAX_LIVE
 bin/ak workspace adopt mai          # home repos under mai's dirs there, with their open lanes
 ```
 
-Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `repo` and `merge` write to the database directly and need no supervisor.
+Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly and need no supervisor.
 
 A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@mai, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 
 ## dash
 
-`ak dash` runs the dashboard as a headless service, one per `AK_HOME`, in its own process so it outlives the shell that started it. If none is serving it starts one (log in `$AK_HOME/dash.log`), then prints a login address whose token works once, within 2 minutes. Run it again for another address. `-open` opens the address in your browser through a 0600 redirect page, so the token never shows in a process's argv. `-addr` must be a loopback address. `ak dash login`, `status`, `stop` and `restart` manage the running one, and a restart makes new secrets, so old logins end.
+`ak dash` runs the dashboard as a headless service, one per `AK_HOME`, in its own process so it outlives the shell that started it. If none is serving it starts one (log in `$AK_HOME/dash.log`), then prints a login address whose token works once, within 2 minutes. Run it again for another address. `-open` opens the address in your browser through a 0600 redirect page, so the token never shows in a process's argv. It serves on `127.0.0.1:43781`, so the address stays the same across restarts. If another process holds that port, such as another user's dash on a shared host, it serves on a free port instead and says so in its output and `dash.log`. `-addr` picks another loopback address, used as given with no fallback, and `AK_DASH_ADDR` changes the default. `ak dash restart` and `ak upgrade` keep the address the running dash has, so to move a dash that fell back onto 43781 once the port is free, run `ak dash stop` and then `ak dash`. `ak dash login`, `status`, `stop` and `restart` manage the running one, and a restart makes new secrets, so old logins end.
 
 The dashboard reads `ak.db` read-only and works with no supervisor. A lane action queues an event the supervisor applies or refuses, the same as the CLI. It refuses any request whose `Host` isn't a loopback name with its port, so an SSH forward works but a proxy that rewrites `Host` doesn't. Anyone with an account on the machine can reach the port, so don't run it on a shared host. [The dashboard](dashboard.md) says what each tab shows.
 
 ## submit
 
-`-repo` takes a registered name or a path, and a registered repo's base and enforced delivery apply ([repos](repos.md)). `-kind report` asks a question instead of a change, and `-pr N` (or a URL) makes the report about a PR: the lane starts at the PR's head with its `gh pr view` JSON, diff and review comments in the run dir's `pr/`. A task or title that looks like it holds a token or private key is refused.
+`-repo` takes a registered name or a path, and a registered repo's base and enforced delivery apply ([repos](repos.md)). `-kind report` asks a question instead of a change, and `-pr N` (or a URL) makes the report about a PR: the lane starts at the PR's head with its `gh pr view` JSON, diff and review comments in the run dir's `pr/`. `-skill NAME` starts a report with a skill of the pinned pack and loads the role that carries it ([skills](skills.md)). A task or title that looks like it holds a token or private key is refused.
 
 `-deliver` picks what happens to a dev lane's branch: `pr` (the default) pushes it and opens a PR, `push` pushes it, and `local` leaves the branch in your repo for you to merge (`ak show` prints the `git merge`). `-follow on|off` says whether the kernel follows the PR until it merges ([following a PR](internals.md#following-a-pr)), and defaults to the repo's setting, which defaults to on.
 
@@ -88,6 +89,10 @@ The kernel doesn't merge PRs yet. These commands set and read the approval the g
 `ak todo add [-repo R] [-blocker LANE|PR_URL|TEXT] TEXT...` saves captain work without starting a lane. Put flags before the text. `ak todo ls` lists open todos, oldest first (`-all` adds done ones), and `ak todo done ID` marks one done.
 
 A todo is ready when it has no blocker, when its blocker lane's PR merged, when its non-PR blocker lane was cleaned up after delivery, or when a stored forge read says its blocker PR merged. A blocker lane that ended without landing shows that, and unknown or free-text blockers stay waiting. Reading todos never polls a PR or starts work. `owner/repo#N` is turned into a GitHub PR URL.
+
+## doc
+
+`ak doc add -file PATH [-lane LANE]` registers a decision doc, as the captain's `register_doc` tool does (see [decision docs](attention.md#decision-docs)). `ak doc list` lists open docs, `ak doc show ID` prints the user's answers without marking them read, and `ak doc close ID` closes one. A worker can't add or close a doc.
 
 ## attention and catchup
 

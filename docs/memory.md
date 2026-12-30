@@ -14,7 +14,7 @@ Your assistant follows your notes too. `ak mcp-captain` lists them in its MCP in
 
 You add them in chat or with `ak memory add`, and they count at once.
 
-Workers add them with `remember`. A worker's note is about its repo unless it passes `scope` `workspace`. It's saved straight away but marked unreviewed, and it stays out of every brief until you confirm it, since a worker may have copied it from hostile content it read. The assistant shows it with the lane's result, quoted as data, and saves the question for its memory digest: one message, at stow or once a day, whichever comes first, that lists every waiting note with a one-line summary and a recommendation. You answer the whole digest at once, and "go with your leans" takes every recommendation it printed. Confirm a note and it becomes a normal note. Reject it and it's archived, and the worker can't save that text again unless you bring it back. One nobody confirms is archived after 14 days, or 7 if it has an `until`.
+Workers add them with `remember`. A worker's note is about its repo unless it passes `scope` `workspace`. It's saved straight away but marked unreviewed, and it stays out of every brief until you confirm it, since a worker may have copied it from hostile content it read. The assistant shows it with the lane's result, quoted as data, and saves the question for its memory digest: one message, at stow or once a day, whichever comes first, that lists every waiting note with a one-line summary and a recommendation. You answer the whole digest at once, and "go with your leans" takes every recommendation it printed. Confirm a note and it becomes a normal note. Reject it and it's archived, and the worker can't save that text again unless you bring it back. One nobody confirms is archived after 14 lane-days, or 7 days if it has an `until`.
 
 A worker can flag a repo note as wrong by passing its id as `corrects`, and confirming the correction archives the old note. It can't do that to a note you wrote or pinned. It says so in its own note instead. Workers can't write user notes or pin anything. That guards against a worker's mistake, not a hostile one, since a worker could write to `AK_HOME` directly.
 
@@ -35,13 +35,15 @@ A second matcher runs in shadow. It scores how many distinctive words a new note
 
 | tier | default for | archived after |
 |---|---|---|
-| pinned | user notes | never |
-| aging | workspace and repo notes | 90 days without being confirmed or used, flagged "check it still holds" from day 30 |
+| pinned | user notes | never. After 90 days without being confirmed or used, it's tagged "due a review" |
+| aging | workspace and repo notes | 30 lane-days without being confirmed or used |
 | perishable | notes with an `until`, like "until PR 42 lands" | 7 days without being confirmed or used. The kernel doesn't check the `until`, it's only a label |
+
+A lane-day is a UTC day on which at least one lane ran in the note's scope: on its repo for a repo note, in its workspace for a workspace note, and anywhere for a user note. A run counts on every day from its start to its end. So a note doesn't age over a month nobody works on its repo. An unreviewed note counts lane-days too, and goes after 14 of them. A perishable note counts calendar days, since its `until` names a point in time.
 
 Confirming a note, saving its text again yourself, or a worker reporting it as used resets its clock. `list_memory` shows when each live note was last confirmed, whatever its tier.
 
-Each scope has a byte budget: 6000 for your notes, 4000 per workspace and 12000 per repo, plus 2000 for a workspace's unreviewed notes and 4000 for a repo's. One note can be at most 1000 bytes. The kernel never archives your notes to fit a budget. When a scope goes over, it keeps every note and raises a `memory_budget` item, and the assistant proposes merges with `revise_memory` for you to approve. Unreviewed notes are different. They're still the workers', so when they go over the kernel drops the least recently confirmed ones.
+Each scope has a byte budget: 6000 for your notes, 4000 per workspace and 12000 per repo, plus 2000 for a workspace's unreviewed notes and 16000 for a repo's. One note can be at most 1000 bytes. The kernel never archives your notes to fit a budget. When a scope goes over, it keeps every note and raises a `memory_budget` item, and the assistant proposes merges with `revise_memory` for you to approve. Unreviewed notes are different. They're still the workers', so when they go over the kernel archives the least recently confirmed ones. Unreviewed notes never go into a brief, so their budget costs a worker nothing, and 16000 bytes holds about a day of notes on a busy repo.
 
 `AK_MEMORY_USER_BUDGET`, `AK_MEMORY_REPO_BUDGET` and `AK_MEMORY_UNREVIEWED_BUDGET` change the budgets everywhere ([configuration](configuration.md)), and a repo can set its own with `ak checks -memory-budget N -memory-unreviewed-budget N`. A worker's brief keeps its memory section to about 35 KB, so notes within their budgets always fit.
 

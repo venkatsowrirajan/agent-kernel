@@ -27,7 +27,7 @@ type Budgets struct {
 
 // DefaultBudgets apply when nothing sets a budget. The user's, workspace's
 // and repo's are all in a brief, so their maximums bound MaxSection.
-var DefaultBudgets = Budgets{User: 6000, Repo: 12000, Unreviewed: 4000, Workspace: 4000, WorkspaceUnreviewed: 2000}
+var DefaultBudgets = Budgets{User: 6000, Repo: 12000, Unreviewed: 16000, Workspace: 4000, WorkspaceUnreviewed: 2000}
 
 // MinBudget and the maximums bound a budget set in the environment or a
 // repo's settings. MinBudget is MaxText: one note's text.
@@ -76,6 +76,9 @@ func CheckRepoBudget(name string, n, most int) error {
 // Of is the budget of a scope's notes in status.
 func (b Budgets) Of(scope, status string) int {
 	switch {
+	case scope == User && status == Unreviewed:
+		// Only stow notes: the unreviewed budget, as a repo's.
+		return b.Unreviewed
 	case scope == User:
 		return b.User
 	case scope == Workspace && status == Unreviewed:
@@ -187,10 +190,14 @@ func overage(q store.Q, now int64, k key) (*Overage, error) {
 	if err != nil {
 		return nil, err
 	}
+	clock, err := NewClock(q, now, ms)
+	if err != nil {
+		return nil, err
+	}
 	var keep []store.Memory
 	for i := range ms {
 		Clean(&ms[i])
-		if Expired(&ms[i], now) == "" {
+		if clock.Expired(&ms[i]) == "" {
 			keep = append(keep, ms[i])
 		}
 	}

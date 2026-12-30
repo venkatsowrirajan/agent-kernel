@@ -111,6 +111,11 @@ code { font: 12.5px var(--mono); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .small { font-size: 13px; color: var(--muted); }
 .warn { color: var(--amber-ink); }
+/* A worker's words, on every tab: a step smaller than the kernel's own
+   text, in the muted ink behind a muted rule, where other quotes take the
+   lighter mark. Each tab's quote rule draws the block and takes its rule
+   colour from --words-rule. */
+.words { --words-rule: var(--muted); font-size: 0.85rem; line-height: 1.55; color: var(--muted); }
 /* The icon sprite at the top of each page draws nothing itself. */
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -153,8 +158,9 @@ code { font: 12.5px var(--mono); }
 }
 .count.calm { color: var(--grey-ink); background: var(--grey-bg); }
 
-/* The live dot opens a small panel with the stream, the supervisor's tick
-   and the lanes moving. It's a <details>, so it opens with scripts off. */
+/* The live dot opens a small panel with the supervisor's check-in, the
+   stream, the workers and how to restart the supervisor. It's a <details>,
+   so it opens with scripts off. */
 .live { position: relative; }
 .live summary {
   display: inline-flex; align-items: center; justify-content: center;
@@ -165,12 +171,15 @@ code { font: 12.5px var(--mono); }
 .live summary:hover { background: var(--hover); }
 .panel {
   position: absolute; left: 0; top: 48px; z-index: 20;
-  width: 280px; margin: 0; padding: 8px 0; list-style: none;
+  width: 320px; margin: 0; padding: 8px 0;
   background: var(--surface);
   border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 10px 30px rgb(20 10 60 / 0.14);
 }
-.panel li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; padding: 6px 14px; }
+.panel ul { margin: 0; padding: 0; list-style: none; }
+.panel li { display: flex; align-items: baseline; gap: 0 8px; padding: 6px 14px; }
+.panel li > span:last-child { flex: 1; min-width: 0; }
+.panel .restart { margin: 6px 14px 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .panel li.off { font-weight: 700; }
 .panel .plain { padding-left: 30px; }
 .panel .plain:empty { display: none; }

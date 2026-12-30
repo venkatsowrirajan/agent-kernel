@@ -181,26 +181,29 @@ func TestWorkspaceMetrics(t *testing.T) {
 		}
 		v := m.Groups[0].Velocity
 		body := r.page(path)
-		head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
-		if !strings.Contains(body, head) {
-			t.Errorf("%s lacks %s", path, head)
+		for _, want := range []string{
+			fmt.Sprintf(`<p class="stat"><b>%d</b><span>PRs opened</span>`, v.PRs),
+			fmt.Sprintf(` the factory merged <b>%s</b>`, plural(v.Merged, "PR", "PRs")),
+		} {
+			if v.Merged == 0 && strings.Contains(want, "merged") {
+				want = ` the factory merged <b>no PRs</b>`
+			}
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %s", path, want)
+			}
 		}
-		dead := fmt.Sprintf(`<dt>Dead events</dt><dd>%d</dd>`, m.Groups[0].Reliability.DeadEvents)
-		if !strings.Contains(body, dead) {
-			t.Errorf("%s lacks %s", path, dead)
-		}
-		if name == "oss" && v.Merged != 3 || name == "mai" && v.Merged != 0 {
-			t.Errorf("%s: %d merged, want metricsDemo's 3 in oss only", path, v.Merged)
+		if name == "oss" && v.Merged != 4 || name == "mai" && v.Merged != 0 {
+			t.Errorf("%s: %d merged, want metricsDemo's 4 in oss only", path, v.Merged)
 		}
 	}
 	body := r.page("/metrics?since=30d&workspace=mai")
 	for _, want := range []string{
-		`<a class="chip" href="/metrics?since=24h&amp;workspace=mai">24 hours</a>`,
-		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">30 days</a>`,
+		`<a class="chip" href="/metrics?since=24h&amp;workspace=mai">Today</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">This month</a>`,
 		`<a class="chip" href="/metrics?since=30d">All</a>`,
 		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">mai</a>`,
 		`<a class="chip" href="/metrics?since=30d&amp;workspace=oss">oss</a>`,
-		`<a href="/metrics?workspace=mai" aria-current="page">Metrics</a>`,
+		`<a href="/metrics?workspace=mai" aria-current="page">Summary</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("mai's metrics lack %s", want)
@@ -243,7 +246,7 @@ func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 	if v.Merged != 0 {
 		t.Fatalf("live mai merged %d, want 0 with metricsDemo's lanes in the tombstone", v.Merged)
 	}
-	head := fmt.Sprintf(`<span class="t">%s opened · %d merged</span>`, plural(v.PRs, "PR", "PRs"), v.Merged)
+	head := fmt.Sprintf(`<p class="stat"><b>%d</b><span>PRs opened</span>`, v.PRs)
 	if body := r.page("/metrics?workspace=mai"); !strings.Contains(body, head) {
 		t.Errorf("?workspace=mai lacks the live mai's %s", head)
 	}
@@ -252,7 +255,7 @@ func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 // With default the only workspace, no page shows a workspace.
 func TestWorkspaceHiddenWithoutNamed(t *testing.T) {
 	r, _ := demoRig(t, true)
-	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/metrics", "/memory", "/admin"} {
+	for _, path := range []string{"/", "/lanes", "/lanes?workspace=default", "/metrics", "/memory"} {
 		body := r.page(path)
 		if strings.Contains(body, `class="ws"`) || strings.Contains(body, `id="f-ws"`) ||
 			strings.Contains(body, "workspace=") || strings.Contains(body, "Workspace") {
@@ -358,20 +361,18 @@ func (f *fixture) closedLanes() {
 	}
 }
 
-// Memory and Admin show the whole kernel and offer no workspace chips, so
-// they ignore ?workspace= and the tab links to them never carry it.
-func TestWorkspaceFilterOffMemoryAndAdmin(t *testing.T) {
+// Memory shows the whole kernel and offers no workspace chips, so it
+// ignores ?workspace= and the tab link to it never carries it.
+func TestWorkspaceFilterOffMemory(t *testing.T) {
 	r := workspaceRig(t)
 	lanes := r.page("/lanes?workspace=mai")
-	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/admin">Admin`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
+	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
 		if !strings.Contains(lanes, want) {
 			t.Errorf("mai's board lacks the tab link %s", want)
 		}
 	}
-	for _, path := range []string{"/memory", "/admin"} {
-		if got, want := r.page(path+"?workspace=mai"), r.page(path); got != want {
-			t.Errorf("%s changes with ?workspace=mai", path)
-		}
+	if got, want := r.page("/memory?workspace=mai"), r.page("/memory"); got != want {
+		t.Error("/memory changes with ?workspace=mai")
 	}
 }
 

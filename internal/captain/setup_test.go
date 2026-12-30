@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
@@ -240,6 +241,15 @@ func TestSetupContainment(t *testing.T) {
 	if c.Status != Warn || c.Scope != ScopeAll || !strings.Contains(c.Detail, "user namespaces are off") ||
 		!strings.Contains(c.Detail, "no process cap") || c.Fix == "" || !c.Optional || !Healthy(cs) {
 		t.Fatalf("unavailable: %+v", c)
+	}
+	// Off Linux there's no namespace to allow, so the fix says lanes run
+	// without a cap rather than naming a sysctl.
+	s.Contain = func() error { return contain.ErrNeedsLinux }
+	cs = s.Run(false)
+	c = status(cs, "containment")
+	if c.Status != Warn || !c.Optional || !Healthy(cs) || !strings.Contains(c.Detail, contain.ErrNeedsLinux.Error()) ||
+		strings.Contains(c.Fix, "sysctl") || !strings.Contains(c.Fix, "process group") {
+		t.Fatalf("needs Linux: %+v", c)
 	}
 	s.ProcCap = 0
 	if c := status(s.Run(false), "containment"); c.Status != Warn || c.Scope != ScopeInfo || !strings.Contains(c.Detail, "AK_PROC_CAP=0") {
@@ -721,5 +731,38 @@ func TestSetupHeartbeat(t *testing.T) {
 	c := heartbeatCheck(old.Dir, pid, time.Now().Unix())
 	if c.Status != Pass || c.Detail != fmt.Sprintf("running (pid %d), no heartbeat recorded", pid) {
 		t.Fatalf("no heartbeat: %+v", c)
+	}
+}
+
+// A report submitted with a skill is checked against the pin before it
+// queues, and loads the pack, so its login is checked, even when the pack
+// has no reviewer.
+func TestSubmitReportSkill(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	h := &skillsHarness{harness: harness{ver: "2.1.332", login: loggedIn}, skills: noLogin}
+	c := connect(t, &Service{S: s, Home: home, Setup: &Setup{Home: home, Harness: h, Pinned: func() bool { return true }},
+		Ensure: func() (int, error) { return 0, nil }})
+	url, _ := skillstest.Repo(t)
+	repo := strings.TrimPrefix(url, "file://")
+	task := func(skill string) map[string]any {
+		return map[string]any{"repo": repo, "task": "x", "kind": "report", "skill": skill}
+	}
+	if out, isErr := c.call("submit_task", task("implement")); !isErr || !strings.Contains(out, "pin_skills") {
+		t.Fatalf("no pin: %v %s", isErr, out)
+	}
+	p, err := skills.PinTag(s.DB, home, url, "good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, isErr := c.call("submit_task", task("nope")); !isErr || !strings.Contains(out, skills.Short(p.Version())) || h.skillsCalls != 0 {
+		t.Fatalf("unknown skill: %v %s, skills checks %d", isErr, out, h.skillsCalls)
+	}
+	if out, isErr := c.call("submit_task", task("implement")); !isErr || !strings.Contains(out, "worker not logged in") || h.skillsCalls != 1 {
+		t.Fatalf("implement: %v %s, skills checks %d", isErr, out, h.skillsCalls)
 	}
 }

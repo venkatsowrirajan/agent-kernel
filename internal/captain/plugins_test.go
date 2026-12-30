@@ -8,7 +8,8 @@ import (
 )
 
 // pluginCheck compares the installed agent-kernel copy with its clone byte
-// for byte, and factory-captain by version, and only warns.
+// for byte and only warns. An installed factory-captain, old or current, is
+// reported as optional with its uninstall command, and its absence passes.
 func TestPluginCheck(t *testing.T) {
 	type tree map[string]string
 	ak := tree{".claude-plugin/plugin.json": `{"name":"agent-kernel"}`, "agents/captain.md": "captain", "hooks/hooks.json": "{}"}
@@ -33,6 +34,10 @@ func TestPluginCheck(t *testing.T) {
 		"agent-kernel@agent-kernel":[{"scope":"project","installPath":"INSTALL/other","version":"0.5.0"},{"scope":"user","installPath":"INSTALL/ak","version":"0.5.0"}],
 		"factory-captain@software-factory-skills":[{"scope":"user","installPath":"INSTALL/fc","version":"0.4.0"}]}}`
 	const markets = `{"agent-kernel":{"installLocation":"MKT/ak"},"software-factory-skills":{"installLocation":"MKT/sfs"}}`
+	// akOnly has no factory-captain, which is how a captain runs now.
+	const akOnly = `{"plugins":{"agent-kernel@agent-kernel":[{"scope":"project","installPath":"INSTALL/other"},{"scope":"user","installPath":"INSTALL/ak"}]}}`
+	const optional = "factory-captain@software-factory-skills is optional now that the captain's skill tool serves the pinned skills pack"
+	const uninstall = "`claude plugin uninstall factory-captain@software-factory-skills -s user`"
 	for _, tc := range []struct {
 		name               string
 		records, markets   string
@@ -41,35 +46,35 @@ func TestPluginCheck(t *testing.T) {
 		status             string // "" means no check
 		want, not          []string
 	}{
-		{name: "identical", installed: ak, clone: ak, installFC: fc("0.4.0"), cloneFC: fc("0.4.0"), status: Pass,
-			want: []string{"agent-kernel@agent-kernel matches", "factory-captain@software-factory-skills matches"}},
-		{name: "one file differs", installed: ak, clone: with(ak, "hooks/hooks.json", `{"PreCompact":[]}`), installFC: fc("0.4.0"), cloneFC: fc("0.4.0"),
+		{name: "identical", records: akOnly, installed: ak, clone: ak, status: Pass,
+			want: []string{"agent-kernel@agent-kernel matches"}, not: []string{"factory-captain"}},
+		{name: "one file differs", records: akOnly, installed: ak, clone: with(ak, "hooks/hooks.json", `{"PreCompact":[]}`),
 			status: Warn, want: []string{"(hooks/hooks.json)", "install/ak differs", "claude plugin update agent-kernel@agent-kernel -s user", "/reload-plugins"},
 			not: []string{"software-factory-skills"}},
-		{name: "bookkeeping only", installed: with(ak, ".in_use/123", "x", ".orphaned_at", "1798226557620"), clone: ak, installFC: fc("0.4.0"), cloneFC: fc("0.4.0"), status: Pass},
-		{name: "many differ", installed: with(ak, "agents/captain.md", "", "a", "1", "b", "2"), clone: with(ak, "c", "3"), installFC: fc("0.4.0"), cloneFC: fc("0.4.0"),
+		{name: "bookkeeping only", records: akOnly, installed: with(ak, ".in_use/123", "x", ".orphaned_at", "1798226557620"), clone: ak, status: Pass},
+		{name: "many differ", records: akOnly, installed: with(ak, "agents/captain.md", "", "a", "1", "b", "2"), clone: with(ak, "c", "3"),
 			status: Warn, want: []string{"(a, agents/captain.md, b and 1 more)"}, not: []string{"(a, agents/captain.md, b, c"}},
-		{name: "factory-captain behind", installed: ak, clone: ak, installFC: fc("0.4.0"), cloneFC: fc("0.4.1"),
-			status: Warn, want: []string{"factory-captain@software-factory-skills: installed version 0.4.0, marketplace clone has 0.4.1",
-				"`claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user`"},
-			not: []string{"agent-kernel@agent-kernel"}},
+		// factory-captain is optional whatever its version, so an old copy
+		// gets the uninstall command, not an update.
+		{name: "factory-captain current", installed: ak, clone: ak, installFC: fc("0.4.0"), cloneFC: fc("0.4.0"), status: Warn,
+			want: []string{"agent-kernel@agent-kernel matches", optional, uninstall}, not: []string{"claude plugin update"}},
+		{name: "factory-captain old", installed: ak, clone: ak, installFC: fc("0.4.0"), cloneFC: fc("0.4.1"), status: Warn,
+			want: []string{optional, uninstall}, not: []string{"0.4.1", "claude plugin update", "marketplace update"}},
+		{name: "factory-captain without its marketplace", markets: `{"agent-kernel":{"installLocation":"MKT/ak"}}`, installed: ak, clone: ak,
+			installFC: fc("0.4.0"), status: Warn, want: []string{optional, uninstall}, not: []string{"no software-factory-skills marketplace"}},
+		{name: "only factory-captain installed", records: `{"plugins":{"factory-captain@software-factory-skills":[{"scope":"user","installPath":"INSTALL/fc"}]}}`,
+			installFC: fc("0.4.0"), status: Warn, want: []string{optional, uninstall}, not: []string{"agent-kernel@agent-kernel"}},
 		{name: "both behind", installed: ak, clone: with(ak, "x", "1"), installFC: fc("0.4.0"), cloneFC: fc("0.4.1"), status: Warn,
-			want: []string{"`claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user && " +
-				"claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user`"}},
-		// A user without software-factory-skills gets no command for it,
-		// which would fail on the missing marketplace.
-		{name: "only agent-kernel installed", records: `{"plugins":{"agent-kernel@agent-kernel":[{"scope":"user","installPath":"INSTALL/ak"}]}}`,
-			markets: `{"agent-kernel":{"installLocation":"MKT/ak"}}`, installed: ak, clone: with(ak, "x", "1"), status: Warn,
-			want: []string{"agent-kernel@agent-kernel: the installed copy", "`claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user`"},
-			not:  []string{"software-factory-skills", "factory-captain"}},
-		{name: "marketplace missing", markets: `{"software-factory-skills":{"installLocation":"MKT/sfs"}}`, installed: ak, clone: ak,
-			installFC: fc("0.4.0"), cloneFC: fc("0.4.0"), status: Warn,
-			want: []string{"agent-kernel@agent-kernel: no agent-kernel marketplace", "claude plugin install"}, not: []string{"claude plugin update"}},
+			want: []string{"agent-kernel@agent-kernel: the installed copy", optional,
+				"`claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user`", uninstall},
+			not: []string{"claude plugin update factory-captain"}},
+		{name: "marketplace missing", markets: `{"software-factory-skills":{"installLocation":"MKT/sfs"}}`, records: akOnly, installed: ak, clone: ak,
+			status: Warn, want: []string{"agent-kernel@agent-kernel: no agent-kernel marketplace", "claude plugin install"}, not: []string{"claude plugin update"}},
 		{name: "no records", records: "-", installed: ak, clone: with(ak, "x", "1")},
 		{name: "neither plugin installed", records: `{"version":2,"plugins":{}}`},
 		{name: "malformed records", records: `{"plugins":`, status: Warn, want: []string{"can't read Claude Code's plugin records: unexpected end of JSON input"}},
 		{name: "malformed marketplaces", markets: `[`, status: Warn, want: []string{"can't read Claude Code's plugin records"}},
-		{name: "clone missing", installed: ak, installFC: fc("0.4.0"), cloneFC: fc("0.4.0"), status: Warn, want: []string{"agent-kernel@agent-kernel: ", "no such file"}},
+		{name: "clone missing", records: akOnly, installed: ak, status: Warn, want: []string{"agent-kernel@agent-kernel: ", "no such file"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

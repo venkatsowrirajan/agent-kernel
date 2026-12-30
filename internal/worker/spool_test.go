@@ -3,6 +3,7 @@ package worker
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,6 +272,31 @@ func TestDrainSpoolStale(t *testing.T) {
 	}
 }
 
+// makeSocket puts a socket file at p. macOS lets only root mknod one, so
+// there it binds one through a short link to p's dir, since a socket path
+// holds only about 104 bytes.
+func makeSocket(p string) error {
+	err := syscall.Mknod(p, syscall.S_IFSOCK|0o600, 0)
+	if !errors.Is(err, syscall.EPERM) {
+		return err
+	}
+	d, err := os.MkdirTemp("/tmp", "aks")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(d)
+	link := filepath.Join(d, "d")
+	if err := os.Symlink(filepath.Dir(p), link); err != nil {
+		return err
+	}
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(link, filepath.Base(p)), Net: "unix"})
+	if err != nil {
+		return err
+	}
+	l.SetUnlinkOnClose(false)
+	return l.Close()
+}
+
 // The worker can put anything at the spool's names. A FIFO must not block the
 // drain and a directory must not fail every drain after it: each is noted in
 // hook-errors.log and removed, and the next spool drains as usual.
@@ -283,7 +309,7 @@ func TestDrainSpoolNotRegular(t *testing.T) {
 		{"fifo", notRegular, func(p string) error { return syscall.Mkfifo(p, 0o600) }},
 		{"dir", notRegular, func(p string) error { return os.MkdirAll(filepath.Join(p, "x"), 0o700) }},
 		{"symlink", notRegular, func(p string) error { return os.Symlink("/dev/zero", p) }},
-		{"socket", notRegular, func(p string) error { return syscall.Mknod(p, syscall.S_IFSOCK|0o600, 0) }},
+		{"socket", notRegular, makeSocket},
 		{"dir-readonly", notRegular, func(p string) error {
 			// RemoveAll can't empty the read-only dir inside.
 			ro := filepath.Join(p, "ro")

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
@@ -40,7 +41,7 @@ type msgRead struct {
 func readMessages(q store.Q, now int64) (msgRead, error) {
 	var m msgRead
 	var err error
-	if m.Messages, err = store.RecentCaptainMessages(q, messagesRead); err != nil {
+	if m.Messages, err = store.ShownCaptainMessages(q, messagesRead); err != nil {
 		return m, err
 	}
 	if m.Sessions, err = store.CaptainSessions(q); err != nil {
@@ -102,6 +103,19 @@ func (b MessageBox) Waiting() int {
 	return n
 }
 
+// Answered is the ids of the listed messages the captain has replied to,
+// comma-separated, "" for none. Clear sends them back, so it hides only
+// the replies this page showed, never one that came after it rendered.
+func (b MessageBox) Answered() string {
+	var ids []string
+	for _, m := range b.Messages {
+		if m.RepliedAt != 0 {
+			ids = append(ids, strconv.FormatInt(m.ID, 10))
+		}
+	}
+	return strings.Join(ids, ",")
+}
+
 // Messages is the message box, nil before the first read.
 func (v View) Messages() *MessageBox {
 	if v.Snap == nil {
@@ -155,8 +169,74 @@ func (s *Server) captainMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PostForm.Get("workspace")
-	gone := false
-	err := s.cfg.Write(func(tx *sql.Tx) error {
+	gone, err := s.inWorkspace(name, func(tx *sql.Tx, ws int64) error {
+		_, err := store.AddCaptainMessageIn(tx, text, ws, s.cfg.Now().Unix())
+		return err
+	})
+	if gone {
+		refuse(w, "Not sent: workspace "+name+" doesn't exist any more. Pick another workspace, or All.")
+		return
+	}
+	if err != nil {
+		http.Error(w, "ak dash couldn't save the message: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprint(w, "Sent.")
+}
+
+// clearMessages hides the answered messages the page showed, the ids in
+// its form, within its view. The kernel keeps their rows, and a message
+// still waiting for the captain stays listed, as does one whose reply came
+// after the page rendered. It answers 200 with what it did, or 409.
+func (s *Server) clearMessages(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Write == nil {
+		http.Error(w, "this ak dash can't clear messages", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxActionBody)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	var ids []int64
+	if raw := r.PostForm.Get("ids"); raw != "" {
+		for f := range strings.SplitSeq(raw, ",") {
+			id, err := strconv.ParseInt(f, 10, 64)
+			if err != nil || len(ids) == messagesRead {
+				http.Error(w, "bad ids", http.StatusBadRequest)
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
+	name := r.PostForm.Get("workspace")
+	var n int64
+	gone, err := s.inWorkspace(name, func(tx *sql.Tx, ws int64) (err error) {
+		n, err = store.ClearCaptainMessages(tx, ws, ids, s.cfg.Now().Unix())
+		return err
+	})
+	if gone {
+		refuse(w, "Not cleared: workspace "+name+" doesn't exist any more.")
+		return
+	}
+	if err != nil {
+		http.Error(w, "ak dash couldn't clear the messages: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if n == 0 {
+		fmt.Fprint(w, "Nothing answered to clear.")
+		return
+	}
+	fmt.Fprint(w, "Cleared.")
+}
+
+// inWorkspace runs f in one write transaction with the id of workspace
+// name: store.NoWorkspace for "", 0 for the default. gone reports a
+// workspace that no longer exists, and then f doesn't run.
+func (s *Server) inWorkspace(name string, f func(tx *sql.Tx, ws int64) error) (gone bool, err error) {
+	err = s.cfg.Write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
 		}
@@ -176,17 +256,7 @@ func (s *Server) captainMessage(w http.ResponseWriter, r *http.Request) {
 			}
 			ws = wk.ID
 		}
-		_, err := store.AddCaptainMessageIn(tx, text, ws, s.cfg.Now().Unix())
-		return err
+		return f(tx, ws)
 	})
-	if gone {
-		refuse(w, "Not sent: workspace "+name+" doesn't exist any more. Pick another workspace, or All.")
-		return
-	}
-	if err != nil {
-		http.Error(w, "ak dash couldn't save the message: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprint(w, "Sent.")
+	return gone, err
 }

@@ -1056,3 +1056,61 @@ func TestDashMessageWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// Answers to a doc raise one item per send, pushed in away mode, that a
+// read closes. A send after the read is news again, and a doc stamped with
+// another workspace stays out of that workspace's watch.
+func TestDocAnswerAttention(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "notes")
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Away, Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.AddDoc(e.sv.S.DB, store.Doc{WorkspaceID: 5, Name: "plan.md", Path: "/p/plan.md", Body: "# P\n"},
+		e.clk.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if items, _ := e.fresh(0); len(items) != 0 {
+		t.Fatalf("unanswered doc: %s", kinds(items))
+	}
+	send := func() {
+		t.Helper()
+		if err := store.AnswerDoc(e.sv.S.DB, d.ID, store.DocAnswers{Sha: d.Sha256, Picks: map[int]int{1: 1}},
+			e.clk.Now()); err != nil {
+			t.Fatal(err)
+		}
+		e.tick()
+	}
+	send()
+	items, cur := e.fresh(0)
+	want := "doc_answer:the user answered doc 1 (plan.md, revision 1) from the dashboard"
+	if kinds(items) != want || items[0].Doc.ID != d.ID || items[0].Lane != nil {
+		t.Fatalf("after the send: %s", kinds(items))
+	}
+	if n := items[0].Note(); n.Doc != d.ID || n.WorkerWords {
+		t.Fatalf("note = %+v", n)
+	}
+	waitFor(t, "the doc answer in away mode", func() bool {
+		b, _ := os.ReadFile(out)
+		return strings.Contains(string(b), `"kind":"doc_answer"`)
+	})
+	for ws, n := range map[int64]int{AnyWorkspace: 1, 5: 1, 0: 0} {
+		if got, _, _ := AttentionIn(e.sv.S, e.clk.Now(), DefaultBusyStale, ws); len(got) != n {
+			t.Errorf("workspace %d sees %s, want %d item(s)", ws, kinds(got), n)
+		}
+	}
+	got, _ := store.GetDoc(e.sv.S.DB, d.ID)
+	if err := store.MarkDocRead(e.sv.S.DB, d.ID, got.AnsweredAt); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if items, _ := e.fresh(0); len(items) != 0 {
+		t.Fatalf("still open after the read: %s", kinds(items))
+	}
+	send()
+	if items, _ := e.fresh(cur); kinds(items) != want {
+		t.Fatalf("a send after the read: %s", kinds(items))
+	}
+}

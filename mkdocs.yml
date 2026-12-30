@@ -88,6 +88,7 @@ nav:
       - workspaces.md
       - checks-and-review.md
       - skills.md
+      - pack-contract.md
       - configuration.md
       - architecture.md
       - sandbox.md

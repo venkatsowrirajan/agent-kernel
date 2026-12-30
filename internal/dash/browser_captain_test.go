@@ -28,7 +28,8 @@ window.fetch = function (u, o) { if (u === "/lanes/act") posts++; return realFet
 // drive on Decisions. Its New task form submits to repo app through
 // supervisor.SubmitDash. The driver's steps: "newq" answers l1's question
 // and asks another, "apply" marks every pending event
-// applied, and "bump" refreshes the snapshot and moves the generation.
+// applied, "bump" refreshes the snapshot and moves the generation, and
+// "origin" gives repo app the origin github.com/acme/app.
 func capVisit(t *testing.T, v visit) (*actRig, map[string]any) {
 	t.Helper()
 	r := newTaskRig(t, true)
@@ -72,6 +73,10 @@ func capVisit(t *testing.T, v visit) (*actRig, map[string]any) {
 			refresh()
 		},
 		"bump": refresh,
+		"origin": func() {
+			r.f.exec(`UPDATE repos SET origin = 'https://github.com/acme/app.git' WHERE name = 'app'`)
+			refresh()
+		},
 	}
 	res, console := browse(t, srv, ln, v)
 	if len(console) > 0 {
@@ -94,11 +99,12 @@ func TestHomeInBrowser(t *testing.T) {
 	t.Run("refetch keeps the caret", capKeepCaret)
 	t.Run("keyboard and details", homeKeyboard)
 	t.Run("new task", capNewTask)
+	t.Run("new task reviews a PR", capNewTaskReview)
 }
 
 // The page leads with the longest-waiting question open: its first line,
-// labelled "The worker asks", set at 20 px. Every other card starts
-// folded, and Running now, Tidy-up and Sent from here start folded too.
+// labelled "The worker asks", set as a worker's words. Every other card starts
+// folded, and Running now and Tidy-up start folded too.
 func homeFirstOpen(t *testing.T) {
 	_, res := capVisit(t, visit{drive: `
 await until(function () { return !btn("l1", "answer").disabled; }, 5000);
@@ -108,10 +114,10 @@ done({ needs: needs(), opened: opened(), ask: ask.textContent, who: getComputedS
   folds: Array.from(document.querySelectorAll("main > details.fold")).map(function (d) { return d.id + ":" + d.open; }) });
 `})
 	if fmt.Sprint(res["needs"]) != "[question:1 question:2]" || fmt.Sprint(res["opened"]) != "[question:1]" ||
-		res["ask"] != "Which API?" || res["who"] != `"The worker asks"` || res["size"] != "20px" || res["visible"] != true {
+		res["ask"] != "Which API?" || res["who"] != `"The worker asks"` || res["size"] != "13.6px" || res["visible"] != true {
 		t.Errorf("the first card: %v", res)
 	}
-	if fmt.Sprint(res["folds"]) != "[fold-running:false fold-housekeeping:false recent:false]" {
+	if fmt.Sprint(res["folds"]) != "[fold-running:false fold-housekeeping:false]" {
 		t.Errorf("the folds: %v", res["folds"])
 	}
 }
@@ -300,6 +306,71 @@ done(out);
 	es := r.events()
 	if len(es) != 1 || es[0].Type != "captain.submit" || es[0].Source != "dash" ||
 		!strings.Contains(string(es[0].Payload), `"kind":"report"`) || !strings.Contains(string(es[0].Payload), `/web"`) {
+		t.Errorf("events: %+v", es)
+	}
+}
+
+// The New task form says under the task what Start will start: a review
+// for the Review a PR kind or a task that only asks for one, and a dev task
+// or report for anything else. Review a PR submits a report lane on the PR.
+func capNewTaskReview(t *testing.T) {
+	r, res := capVisit(t, visit{drive: `
+function tile() { return document.getElementById("newtask"); }
+function f() { return tile().querySelector("form.acts"); }
+function ta() { return f().querySelector("textarea"); }
+function starts() { return f().querySelector(".starts").textContent; }
+function kind(k) {
+  var s = f().querySelector('select[name="kind"]');
+  s.value = k;
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+}
+var sw = swapped(); await step("origin"); await sw;
+tile().querySelector("summary").click();
+await until(function () { return !f().querySelector('button[data-kind="task"]').disabled; }, 5000);
+var out = { empty: starts() };
+[["dev", "Fix the upload test"], ["report", "Why does the upload test flake?"],
+ ["dev", "Review https://github.com/acme/app/pull/489"], ["dev", "review PR 489 and fix what you find"],
+ ["dev", "Review https://github.com/other/app/pull/489"], ["dev", "Review PR 489 and PR 490"],
+ ["review", "PR 489 and PR 490"], ["review", "https://github.com/other/app/pull/7"],
+ ["dev", "Review https://github.com/acme/app/pull/489/"], ["review", "https://github.com/acme/app/pull/489/"],
+ ["review", "https://example.com/a/pull/5/"], ["dev", "Review https://example.com/a/pull/5/"]].forEach(function (c, i) {
+  kind(c[0]);
+  typeIn(ta(), c[1]);
+  out["line" + i] = starts();
+});
+kind("review");
+typeIn(ta(), "489");
+out.review = starts();
+out.placeholder = ta().placeholder;
+f().querySelector('button[data-kind="task"]').click();
+await until(function () { return /Queued as event/.test(f().querySelector(".actmsg").textContent); }, 5000);
+done(out);
+`})
+	want := map[string]string{
+		"empty":       "",
+		"line0":       "Starts a dev task: the worker makes the change on its own branch.",
+		"line1":       "Starts a report: the worker looks into it and changes nothing.",
+		"line2":       "Starts a review of PR 489.",
+		"line3":       "Starts a dev task: the worker makes the change on its own branch.",
+		"line4":       "Starts a dev task: the worker makes the change on its own branch.",
+		"line5":       "Starts a dev task: the worker makes the change on its own branch.",
+		"line6":       "Name the one PR to review, by its number or link.",
+		"line7":       "That PR isn't on app's origin, so it can't be reviewed here.",
+		"line8":       "Starts a review of PR 489.",
+		"line9":       "Starts a review of PR 489.",
+		"line10":      "Name the one PR to review, by its number or link.",
+		"line11":      "Starts a dev task: the worker makes the change on its own branch.",
+		"review":      "Starts a review of PR 489.",
+		"placeholder": "Which PR? Give its number or link.",
+	}
+	for k, w := range want {
+		if res[k] != w {
+			t.Errorf("%s: %q, want %q", k, res[k], w)
+		}
+	}
+	es := r.events()
+	if len(es) != 1 || !strings.Contains(string(es[0].Payload), `"kind":"report"`) ||
+		!strings.Contains(string(es[0].Payload), `"pr":489`) || !strings.Contains(string(es[0].Payload), `"task":"Review PR #489."`) {
 		t.Errorf("events: %+v", es)
 	}
 }

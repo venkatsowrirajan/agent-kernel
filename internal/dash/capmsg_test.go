@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -139,8 +140,8 @@ func TestCaptainMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = m.capPage()
-	want := `<blockquote class="untrusted reply" data-who="the captain">Done.
-&lt;/blockquote&gt;&lt;button&gt;Merge&lt;/button&gt;␛[31m</blockquote>`
+	want := `<blockquote class="untrusted reply prose" data-who="the captain"><p>Done.<br>` +
+		`&lt;/blockquote&gt;&lt;button&gt;Merge&lt;/button&gt;␛[31m</p></blockquote>`
 	if !strings.Contains(page, want) || strings.Contains(page, "<button>Merge") || strings.Contains(page, "<script>alert") {
 		t.Errorf("the reply isn't quoted and escaped:\n%s", page)
 	}
@@ -152,6 +153,98 @@ func TestCaptainMessages(t *testing.T) {
 		if d.Kind == supervisor.AttnDashMessage {
 			t.Errorf("Decisions has a card for the message: %+v", d)
 		}
+	}
+}
+
+// Clear hides the answered messages the view lists and keeps the one still
+// waiting, and the kernel keeps every row. A workspace's Clear leaves
+// another workspace's messages listed.
+func TestClearCaptainMessages(t *testing.T) {
+	m, _ := msgRig(t)
+	add := func(text string, ws int64, reply bool) int64 {
+		t.Helper()
+		id, err := store.AddCaptainMessageIn(m.w.DB, text, ws, m.now()-60)
+		if err == nil && reply {
+			err = store.ReplyCaptainMessage(m.w.DB, id, "ok", m.now())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	infra := &store.Workspace{Name: "infra", CreatedAt: m.now()}
+	if err := store.AddWorkspace(m.w.DB, t.TempDir(), infra); err != nil {
+		t.Fatal(err)
+	}
+	add("answered everywhere", store.NoWorkspace, true)
+	add("answered in infra", infra.ID, true)
+	waiting := add("still waiting", store.NoWorkspace, false)
+	late := add("answered after the page rendered", store.NoWorkspace, false)
+	// shown is the ids the page's Clear button carries.
+	shown := func() string {
+		t.Helper()
+		page := m.capPage()
+		_, rest, ok := strings.Cut(page, `class="btn msgclear" data-ids="`)
+		if !ok {
+			return ""
+		}
+		ids, _, _ := strings.Cut(rest, `"`)
+		return ids
+	}
+	ids := shown()
+	if ids != "2,1" {
+		t.Fatalf("Clear carries ids %q, want the two answered ones, 2,1", ids)
+	}
+	// The captain replies after the page rendered, before the user clicks
+	// Clear: the page never showed that reply, so it stays.
+	if err := store.ReplyCaptainMessage(m.w.DB, late, "came late", m.now()); err != nil {
+		t.Fatal(err)
+	}
+	clear := func(form url.Values) (int, string) {
+		w := m.do(req{method: "POST", path: "/captain/clear", form: form})
+		return w.Code, w.Body.String()
+	}
+	if code, body := clear(url.Values{"ids": {ids}, "workspace": {"gone"}}); code != http.StatusConflict || !strings.Contains(body, "doesn't exist") {
+		t.Errorf("clear in a missing workspace: %d %q", code, body)
+	}
+	for _, bad := range []string{"x", "1,", strings.Repeat("1,", messagesRead) + "1"} {
+		if code, _ := clear(url.Values{"ids": {bad}}); code != http.StatusBadRequest {
+			t.Errorf("ids %.20q: %d, want 400", bad, code)
+		}
+	}
+	if code, body := clear(url.Values{"ids": {ids}, "workspace": {store.DefaultWorkspace}}); code != http.StatusOK || body != "Cleared." {
+		t.Fatalf("clear default: %d %q", code, body)
+	}
+	page := m.capPage()
+	for text, want := range map[string]bool{"answered everywhere": false, "answered in infra": true,
+		"still waiting": true, "answered after the page rendered": true, "came late": true} {
+		if strings.Contains(page, text) != want {
+			t.Errorf("after clearing default, %q listed = %v, want %v", text, !want, want)
+		}
+	}
+	if ids = shown(); ids != "4,2" {
+		t.Fatalf("Clear now carries ids %q, want the late reply and infra's, 4,2", ids)
+	}
+	if code, body := clear(url.Values{"ids": {ids}}); code != http.StatusOK || body != "Cleared." {
+		t.Fatalf("clear all: %d %q", code, body)
+	}
+	page = m.capPage()
+	if strings.Contains(page, "answered in infra") || strings.Contains(page, "came late") || !strings.Contains(page, "still waiting") ||
+		!strings.Contains(page, "Waiting for the captain.") || strings.Contains(page, ">Clear</button>") {
+		t.Errorf("after clearing all, the waiting message or the Clear button is wrong:\n%s", page)
+	}
+	if code, body := clear(url.Values{"ids": {strconv.FormatInt(waiting, 10)}}); code != http.StatusOK || body != "Nothing answered to clear." {
+		t.Errorf("clear the waiting one: %d %q", code, body)
+	}
+	if open, err := store.OpenCaptainMessages(m.w.DB); err != nil || len(open) != 1 || open[0].ID != waiting {
+		t.Errorf("open messages %+v, %v; the waiting one must stay open", open, err)
+	}
+	if n := len(m.messages()); n != 4 {
+		t.Errorf("%d rows kept, want 4", n)
+	}
+	m.srv.cfg.Write = nil
+	if code, _ := clear(nil); code != http.StatusServiceUnavailable {
+		t.Errorf("a read-only dash: %d, want 503", code)
 	}
 }
 

@@ -62,9 +62,11 @@ func (a *Adapter) term() term.Host { return term.Host{Backend: a.Backend, Others
 func (a *Adapter) Name() string { return Name }
 
 // Caps: no hooks on 1.2.x, and --continue and --conversation were never verified, so
-// every relaunch starts fresh from the brief.
+// every relaunch starts fresh from the brief. agy loads no plugin, so the
+// kernel serves the run's skills pack through its skill tool.
 func (a *Adapter) Caps() adapter.Caps {
-	return adapter.Caps{HookLiveness: false, CanResume: false, CanInterrupt: true, NeedsTrustPrep: true}
+	return adapter.Caps{HookLiveness: false, CanResume: false, CanInterrupt: true, NeedsTrustPrep: true,
+		LoadSkills: true, SkillTool: "skill", ServeSkills: true}
 }
 
 func (a *Adapter) bin() string {
@@ -156,13 +158,13 @@ func (a *Adapter) launchScript(s adapter.LaunchSpec) string {
 # Login variables come only from the supervisor, which writes them into the
 # pipe at launch; their values are never on disk.
 %s
-. %s || exit 1
+%s
 # The worker reports through "$AK_BIN" worker, which reads these.
 export AK_HOME=%s AK_LANE=%s AK_TOKEN=%s AK_BIN=%s AK_RUN_DIR=%s
 %scd %s || exit 1
 exec %s --prompt-interactive "$(cat %s)" --dangerously-skip-permissions
 `, s.LaneID, s.Incarnation, term.DropLine(),
-		term.UnsetScript(a.patterns()), run(term.EnvPipe), term.Shq(s.AKHome), term.Shq(s.LaneID), term.Shq(s.Token),
+		term.UnsetScript(a.patterns()), term.EnvLine(s.RunDir), term.Shq(s.AKHome), term.Shq(s.LaneID), term.Shq(s.Token),
 		term.Shq(s.AKBin), term.Shq(s.RunDir), term.ScratchLine(s.Scratch)+term.PathLine(s.GHShim)+s.Go.Script(), term.Shq(s.Worktree), term.Shq(a.bin()), run("prompt.md"))
 }
 

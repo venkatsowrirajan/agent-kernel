@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
@@ -719,9 +720,10 @@ func TestSkillsCloneStoppedByShutdown(t *testing.T) {
 
 // A lane that loads a pack plugin is told to start with its entry skill, as
 // its harness names it. With no pin, a dev or report lane's prompt names no
-// skill.
+// skill. Only a run on agy, which loads no plugin, gets the pack from the
+// kernel's skill tool.
 func TestEntrySkillPrompts(t *testing.T) {
-	harnesses := map[string]adapter.Adapter{"claude": &claude.Adapter{}, "copilot": &copilot.Adapter{}}
+	harnesses := map[string]adapter.Adapter{"claude": &claude.Adapter{}, "copilot": &copilot.Adapter{}, "agy": &agy.Adapter{}}
 	want := map[string]map[string]string{
 		"claude": {"dev": `call the Skill tool with skill "factory:implement"`,
 			"review": `call the Skill tool with skill "factory:review"`,
@@ -729,7 +731,11 @@ func TestEntrySkillPrompts(t *testing.T) {
 		"copilot": {"dev": `call the skill tool with skill "implement"`,
 			"review": `call the skill tool with skill "review"`,
 			"report": `call the skill tool with skill "review-pr"`},
+		"agy": {"dev": `run "$AK_BIN" worker skill implement`,
+			"review": `run "$AK_BIN" worker skill review`,
+			"report": `run "$AK_BIN" worker skill review-pr`},
 	}
+	start := map[string]string{"dev": "implement", "review": "review", "report": "review-pr"}
 	for harness, real := range harnesses {
 		for _, kind := range []string{"dev", "review", "report"} {
 			for _, pinned := range []bool{true, false} {
@@ -742,7 +748,8 @@ func TestEntrySkillPrompts(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%s/pinned=%v", harness, kind, pinned), func(t *testing.T) {
 					t.Parallel()
 					caps := skilled
-					caps.SkillTool, caps.SkillNamespaced = real.Caps().SkillTool, real.Caps().SkillNamespaced
+					rc := real.Caps()
+					caps.SkillTool, caps.SkillNamespaced, caps.ServeSkills = rc.SkillTool, rc.SkillNamespaced, rc.ServeSkills
 					e := newEnv(t, caps, nil)
 					if pinned {
 						url, _ := skillstest.ReviewerRepo(t)
@@ -785,6 +792,19 @@ func TestEntrySkillPrompts(t *testing.T) {
 					}
 					if thorough := strings.Contains(r.Spec.Prompt, "thorough depth"); thorough != (pinned && kind == "review") {
 						t.Fatalf("thorough %v:\n%s", thorough, r.Spec.Prompt)
+					}
+					if l := e.lane(r.Spec.LaneID); (l.Skills != "") != pinned || builtWith(r.Spec, start[kind]) != pinned {
+						t.Fatalf("lane skills %q, spec skills %q", l.Skills, r.Spec.Skills)
+					}
+					role, err := (worker.Relay{RunDir: r.Spec.RunDir, Token: r.Spec.Token}).Role()
+					if err != nil || role.Skills != (pinned && rc.ServeSkills) {
+						t.Fatalf("role %+v, %v", role, err)
+					}
+					if role.Skills {
+						b, err := skills.BuiltFile(r.Spec.Skills, start[kind], "")
+						if err != nil || !strings.Contains(string(b), "name: "+start[kind]) {
+							t.Fatalf("served %q, %v", b, err)
+						}
 					}
 				})
 			}
