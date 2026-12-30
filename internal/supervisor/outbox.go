@@ -1,0 +1,115 @@
+package supervisor
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// recordAttention records a new item and, when the supervisor has a notify
+// command, its outbox note in the same transaction, so a crash can't leave
+// an item recorded and never sent. A held item's note waits as held. A
+// notify_failed item gets no note: it would go out through the command that
+// just failed. Nor does a dash_action item: the user took that action
+// themselves, so it's news only to the captain.
+func (sv *Supervisor) recordAttention(it AttentionItem, modes map[int64]store.Presence) error {
+	laneID := ""
+	if it.Lane != nil {
+		laneID = it.Lane.ID
+	} else if it.Outbox != nil {
+		laneID = it.Outbox.LaneID
+	}
+	return sv.S.Tx(func(tx *sql.Tx) error {
+		id, added, err := store.RecordAttention(tx, sv.now(), it.Key, laneID, it.Kind)
+		// On the first start of an old database the notifier isn't running
+		// yet, so what's open then is recorded without a note.
+		if err != nil || !added || sv.notify == nil || it.Kind == AttnNotifyFailed || it.News != nil {
+			return err
+		}
+		it.ID = id
+		body, err := json.Marshal(it.Note())
+		if err != nil {
+			return err
+		}
+		state := store.NotePending
+		if it.Held(store.ModeIn(modes, it.Workspace())) {
+			state = store.NoteHeld
+		}
+		_, _, err = store.EnqueueNote(tx, sv.now(), store.OutboxRow{Key: it.Key, AttentionID: id,
+			WorkspaceID: it.Workspace(), LaneID: laneID, Kind: it.Kind, Body: string(body), State: state})
+		return err
+	})
+}
+
+// dispatchNotes records the result of a finished send, then hands the next
+// due note to the notifier. A note whose attention item closed before its
+// turn is expired instead: an answered question isn't news any more. open
+// is the keys of the items open at the last noteAttention.
+func (sv *Supervisor) dispatchNotes() error {
+	n := sv.notify
+	if n == nil {
+		return nil
+	}
+	if err := sv.recordSend(false); err != nil || n.busy() || sv.openKeys == nil {
+		return err
+	}
+	for {
+		r, err := store.NextDueNote(sv.S.DB, sv.now())
+		if err != nil || r == nil {
+			return err
+		}
+		if !sv.openKeys[r.Key] {
+			if err := store.ExpireNote(sv.S.DB, r.ID, sv.now()); err != nil {
+				return err
+			}
+			continue
+		}
+		// Durable before the command starts, so a crash mid-send leaves it
+		// sending, and the next start marks it unknown instead of sending it
+		// again.
+		if err := store.StartNote(sv.S.DB, r.ID, sv.now()); err != nil {
+			return err
+		}
+		r.State, r.Attempts = store.NoteSending, r.Attempts+1
+		n.send(*r)
+		return nil
+	}
+}
+
+// recordSend records the result of the send in flight, if it finished, or
+// waits for it when wait is set.
+func (sv *Supervisor) recordSend(wait bool) error {
+	n := sv.notify
+	d := n.result(wait)
+	if d == nil {
+		return nil
+	}
+	state, err := store.FinishNote(sv.S.DB, d.id, sv.now(), d.res, sv.cfg.NotifyAttempts, sv.cfg.NotifyBackoffMax)
+	if err != nil {
+		return fmt.Errorf("note %d: %w", d.id, err)
+	}
+	if state != store.NoteSent {
+		sv.logf("notify: note %d is %s: %s", d.id, state, d.res.Err)
+	}
+	n.recorded()
+	return nil
+}
+
+// stopNotify stops the notifier and records how its last send ended.
+func (sv *Supervisor) stopNotify() {
+	sv.notify.stop()
+	if err := sv.recordSend(true); err != nil {
+		sv.logf("notify: %v", err)
+	}
+}
+
+// notifyDone is the channel a finished send's result arrives on, or nil
+// when there is no notifier or nothing is in flight.
+func (sv *Supervisor) notifyDone() <-chan noteDone {
+	if n := sv.notify; n != nil && n.busy() && n.got == nil {
+		return n.results
+	}
+	return nil
+}
