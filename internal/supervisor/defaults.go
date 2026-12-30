@@ -202,16 +202,14 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 		return nil, err
 	}
 	c.ReviewHarness, c.ReviewModel, _ = d.resolveReview(c.ReviewHarness, c.ReviewModel, rc, c.Harness)
-	if checkReview {
-		if err := ValidateReviewHarness(c.ReviewHarness); err != nil {
-			return nil, err
-		}
-	}
 	c.ReviewReasoningEffort, _ = d.resolveReviewEffort(c.ReviewReasoningEffort, rc, c.ReviewHarness)
 	models, _, _, err := d.reviewRotation(&store.Lane{ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 		ReviewReasoningEffort: c.ReviewReasoningEffort,
 		ReviewCycle:           store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}, rc, c.Harness)
 	if err != nil || !checkReview {
+		return nil, err
+	}
+	if err := validateReviewers(models); err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -248,6 +246,19 @@ func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConf
 func ValidateReviewHarness(harness string) error {
 	if harness == "muse" {
 		return fmt.Errorf("review_harness muse can't review yet (the muse harness can't load the factory skills pack); use copilot or claude-code, or turn review off")
+	}
+	return nil
+}
+
+// validateReviewers refuses a resolved rotation with a reviewer that can't
+// review. Callers run it only where a review will actually start, because the
+// reviewer falls back to the worker harness and a muse worker with review off
+// must still launch.
+func validateReviewers(models []store.ReviewModel) error {
+	for _, m := range models {
+		if err := ValidateReviewHarness(m.Harness); err != nil {
+			return err
+		}
 	}
 	return nil
 }

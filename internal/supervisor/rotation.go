@@ -258,9 +258,6 @@ func (d launchDefaults) reviewSources(l *store.Lane, rc devlane.RepoConfig, work
 		}
 	}
 	for _, model := range models {
-		if err := ValidateReviewHarness(model.Harness); err != nil {
-			return nil, nil, 0, false, err
-		}
 		if err := ValidateHarnessModel(model.Harness, model.Model); err != nil {
 			return nil, nil, 0, false, err
 		}

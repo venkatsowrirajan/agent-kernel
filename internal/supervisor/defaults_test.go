@@ -908,3 +908,36 @@ func TestAgyIgnoresModelDefaults(t *testing.T) {
 		})
 	}
 }
+
+// TestMuseLaneWithoutReview pins that the muse review refusal applies only
+// where a review will run. The reviewer falls back to the worker harness, so
+// a muse dev lane with review off, or a muse report lane, must still resolve.
+func TestMuseLaneWithoutReview(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, hooked, nil)
+	d := e.sv.defaults
+	resolve := func(c Command) error {
+		c.Task, c.Repo = "task", e.repo
+		_, err := d.resolveCommand(e.sv.S.DB, &c)
+		return err
+	}
+	if err := resolve(Command{Harness: "muse", Review: ReviewOff}); err != nil {
+		t.Fatalf("muse dev lane with review off refused: %v", err)
+	}
+	if err := resolve(Command{Harness: "muse", Kind: "report"}); err != nil {
+		t.Fatalf("muse report lane refused: %v", err)
+	}
+	if err := resolve(Command{Harness: "muse", Review: ReviewOn}); err == nil {
+		t.Fatal("muse dev lane with review on and a muse reviewer accepted")
+	}
+	if err := resolve(Command{Harness: "muse", Review: ReviewOn, ReviewHarness: "claude-code"}); err != nil {
+		t.Fatalf("muse dev lane with a claude-code reviewer refused: %v", err)
+	}
+	d.Env = map[string]string{"AK_REVIEW_HARNESS": "muse"}
+	if err := resolve(Command{Harness: "claude-code", Review: ReviewOff}); err != nil {
+		t.Fatalf("AK_REVIEW_HARNESS=muse refused a review-off lane: %v", err)
+	}
+	if err := resolve(Command{Harness: "claude-code", Review: ReviewOn}); err == nil {
+		t.Fatal("AK_REVIEW_HARNESS=muse accepted for a review-on lane")
+	}
+}
