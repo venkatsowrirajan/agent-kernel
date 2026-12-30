@@ -372,20 +372,23 @@ func TestPRStatusRecordedRulesets(t *testing.T) {
 }
 
 // FindPR's --json fields are ones gh knows. The older recordings need
-// title and body supplied by the script.
+// title, body and mergeCommit supplied by the script. PR 203's merge commit
+// is the merge_commit_sha in pull-merged.json.
 func TestFindPRRecorded(t *testing.T) {
 	gh, log, script := scriptedGH(t, "agent-kernel")
 	script.edit("pr list --head fm/ak-captain-mode --state all", "pr-list-open.json",
-		`map(. + {title: "Add captain mode", body: "Let the captain submit work."})`)
+		`map(. + {title: "Add captain mode", body: "Let the captain submit work.", mergeCommit: null})`)
 	script.edit("pr list --head fm/ak-judge-tripwire --state all", "pr-list-merged.json",
-		`map(. + {title: "Add a judge", body: "Check decisions before acting."})`)
+		`map(. + {title: "Add a judge", body: "Check decisions before acting.",
+			mergeCommit: {oid: "abff2826f69b7e75d55e823431321208ab69a86e"}})`)
 	pr, err := gh.FindPR(t.Context(), t.TempDir(), "fm/ak-captain-mode")
 	if err != nil || pr == nil || *pr != (PR{Number: 211, URL: "https://github.com/venkatsowrirajan/agent-kernel/pull/211", State: "OPEN",
 		HeadRefOid: "7d2e0b10e5c7f7d0fdc22aa8a8ee3e2922aa4ee3", Title: "Add captain mode", Body: "Let the captain submit work."}) {
 		t.Fatalf("open: %+v %v", pr, err)
 	}
 	pr, err = gh.FindPR(t.Context(), t.TempDir(), "fm/ak-judge-tripwire")
-	if err != nil || pr == nil || pr.Number != 203 || pr.State != "MERGED" || pr.HeadRefOid != "001d1d1a3408fe4299f8df4357f276500b66bfa5" {
+	if err != nil || pr == nil || pr.Number != 203 || pr.State != "MERGED" || pr.HeadRefOid != "001d1d1a3408fe4299f8df4357f276500b66bfa5" ||
+		pr.MergeCommit == nil || pr.MergeCommit.Oid != "abff2826f69b7e75d55e823431321208ab69a86e" {
 		t.Fatalf("merged: %+v %v", pr, err)
 	}
 	if pr, err := gh.FindPR(t.Context(), t.TempDir(), "no-such-branch"); err == nil {
@@ -397,7 +400,7 @@ func TestFindPRRecorded(t *testing.T) {
 
 	// Every PR whose head is trunk in cli/cli comes from a fork.
 	gh, _, script = scriptedGH(t, "cli")
-	script.edit("pr list --head trunk --state all", "pr-list-forks.json", `map(. + {title: "A fork PR", body: "From a fork."})`)
+	script.edit("pr list --head trunk --state all", "pr-list-forks.json", `map(. + {title: "A fork PR", body: "From a fork.", mergeCommit: null})`)
 	if pr, err := gh.FindPR(t.Context(), t.TempDir(), "trunk"); err != nil || pr != nil {
 		t.Fatalf("forks: %+v %v", pr, err)
 	}

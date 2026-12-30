@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 # FindPR's --json fields (forge.go). The replay gh fails a request for a
 # field not recorded here.
-pr_list_fields=number,url,state,headRefOid,isCrossRepository
+pr_list_fields=number,url,state,headRefOid,isCrossRepository,mergeCommit
 
 # gh lists a command's valid --json fields when given none.
 fields() {
