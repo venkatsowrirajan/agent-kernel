@@ -127,3 +127,19 @@ func TestPRReviewSetting(t *testing.T) {
 	c.ok("repo_checks", map[string]any{"repo": repo}, "pr_review: off;")
 	c.ok("repo_checks", map[string]any{"repo": repo, "pr_review": "on"}, "pr_review: on;", "saved.")
 }
+
+// review_post is ask by default, takes auto and ask, and refuses anything
+// else.
+func TestReviewPostSetting(t *testing.T) {
+	home, repo, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second})
+
+	c.ok("repo_checks", map[string]any{"repo": repo}, "review_post: ask;")
+	if out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "review_post": "off"}); !isErr ||
+		!strings.Contains(out, "review_post is ask or auto") {
+		t.Fatalf("bad value: %s", out)
+	}
+	c.ok("repo_checks", map[string]any{"repo": repo, "review_post": "auto"}, "review_post: auto;", "saved.")
+	c.ok("repo_checks", map[string]any{"repo": repo}, "review_post: auto;")
+	c.ok("repo_checks", map[string]any{"repo": repo, "review_post": "ask"}, "review_post: ask;", "saved.")
+}

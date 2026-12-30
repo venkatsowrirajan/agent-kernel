@@ -652,3 +652,13 @@ func TestPlanNoChecksAndMissingTool(t *testing.T) {
 		t.Fatalf("log %q: %v", b, err)
 	}
 }
+
+func TestReviewPosting(t *testing.T) {
+	if got := (RepoConfig{}).ReviewPosting(); got != ReviewPostAsk {
+		t.Fatalf("no setting reads %q, want ask", got)
+	}
+	c := RepoConfig{ReviewPost: ReviewPostAuto}
+	if c.ReviewPosting() != ReviewPostAuto || c.IsZero() {
+		t.Fatalf("auto reads %q, zero %v", c.ReviewPosting(), c.IsZero())
+	}
+}

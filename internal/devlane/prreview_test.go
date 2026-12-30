@@ -302,7 +302,7 @@ type fakePoster struct {
 	reviews []PostedReview
 	ownPR   bool   // GitHub refuses a changes request or an approval
 	head    string // the PR's head
-	noBase  bool // PRDescription gives no baseRefOid
+	noBase  bool   // PRDescription gives no baseRefOid
 	posted  []ReviewRequest
 	diffs   []string // base...head asked for
 }

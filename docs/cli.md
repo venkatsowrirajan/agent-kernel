@@ -73,6 +73,8 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 
 With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued replies you approve, using the IDs `ak show` lists.
 
+`-review-post ask|auto` says whether a review the kernel drafts on someone else's PR waits for you (`ask`, the default) or posts on its own (`auto`), except one with an `ask_user` finding ([posting a review](checks-and-review.md#posting-a-review)).
+
 `ak post-review LANE` posts a finished PR review lane's typed verdict on its PR as one GitHub review, with line comments on the changed lines ([posting a review](checks-and-review.md#posting-a-review)). `-at-move N` refuses it if the lane moved since `ak show` printed that move.
 
 ## worker complete
