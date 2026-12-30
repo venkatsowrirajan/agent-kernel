@@ -24,8 +24,10 @@ var goodApprove = goodVerdict("approve", "[]")
 // goodWheres are finding wheres ParsePRVerdict accepts. A finding with no
 // line stays valid: the schema allows a bare path and "." for a missing
 // test, a deleted line or a limitation. A range, a path with colons before
-// a slash, a colon in a file name and padding around a line pass too.
-var goodWheres = []string{"a.go", ".", "a.go:3-9", "a.go:3-3", "dir/a.go:12", " a.go:12 ", "x:y/a.go", "dir/a:b.go", "a.go:x"}
+// a slash, a colon in a file name and padding around a line pass too,
+// Unicode space included, as strings.TrimSpace trims it.
+var goodWheres = []string{"a.go", ".", "a.go:3-9", "a.go:3-3", "dir/a.go:12", " a.go:12 ", "x:y/a.go", "dir/a:b.go", "a.go:x",
+	"a.go:12\u00a0", "\u3000a.go:12", "a.go:999999999", "a.go:1-999999999", "a.go:\u00a0"}
 
 // badVerdicts are reports ParsePRVerdict refuses, given head, with an error
 // that holds want.
@@ -63,6 +65,12 @@ var badVerdicts = map[string]struct{ report, head, want string }{
 		`[{"severity":"nit","text":"x","confidence":90}]`)), vHead, "no where"},
 	"junk after a line": {verdictBlock(goodVerdict("request_changes",
 		`[{"severity":"nit","where":"a.go:12x","text":"x","confidence":90}]`)), vHead, `finding 1: where "a.go:12x" names a line`},
+	"ten-digit line": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go:1234567890","text":"x","confidence":90}]`)), vHead, "names a line"},
+	"overflowing line": {verdictBlock(goodVerdict("request_changes",
+		`[{"severity":"nit","where":"a.go:99999999999999999999","text":"x","confidence":90}]`)), vHead, "names a line"},
+	"space for a path": {verdictBlock(goodVerdict("request_changes",
+		"[{\"severity\":\"nit\",\"where\":\"\u00a0:12\",\"text\":\"x\",\"confidence\":90}]")), vHead, "names a line"},
 	"negative line": {verdictBlock(goodVerdict("request_changes",
 		`[{"severity":"nit","where":"a.go:-3","text":"x","confidence":90}]`)), vHead, "names a line"},
 	"line zero": {verdictBlock(goodVerdict("request_changes",

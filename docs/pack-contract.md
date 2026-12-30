@@ -87,7 +87,7 @@ A PR review ends its report with one typed verdict block. The kernel stores it, 
 - The report holds exactly one block, anywhere in it: a line of exactly three backticks and `json review-verdict`, the JSON, and a line of exactly three backticks. Other fenced blocks are never verdicts.
 - The block is one JSON object with unique keys, and every number in it is an integer literal (`90`, never `90.0`). A JSON Schema can't say either, so pack tooling checks them itself.
 - The object matches schema 1, in `verdict.json_schema` of the JSON. An `approve` carries only `nit` findings, reviews at least one path and leaves none unreviewed. `coverage.unreviewed` is required even when it's empty.
-- A finding's `where` is a path, `.`, `path:line` or `path:start-end`. A number-like tail after the last colon, with no slash after it, must be a line from 1 or a range of them, so `a.go:0` and `a.go:12x` are refused and `dir/a:b.go` is a path. The schema can't check that a range doesn't end before it starts, so the kernel does.
+- A finding's `where` is a path, `.`, `path:line` or `path:start-end`. A number-like tail after the last colon, with no slash after it, must be a line from 1 to 999999999 or a range of them, so `a.go:0`, `a.go:12x` and a ten-digit line are refused and `dir/a:b.go` is a path. White space around the whole `where` is ignored, Unicode spaces included. The schema can't check that a range doesn't end before it starts, so the kernel does.
 - `head_sha` is the PR head the kernel fetched for the review. Only the kernel can check that one.
 
 The kernel's tests run every case of its verdict parser through the schema, and the two agree on each. A text made only of white space is blank, and that includes Unicode spaces such as U+00A0.

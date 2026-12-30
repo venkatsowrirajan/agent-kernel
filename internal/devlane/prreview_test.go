@@ -106,6 +106,8 @@ func TestFindingLine(t *testing.T) {
 		{"internal/a.go", "", 0, false},
 		{".", "", 0, false},
 		{"a.go:0", "", 0, false},
+		{"a.go:999999999", "a.go", 999999999, true},
+		{"a.go:1234567890", "", 0, false},
 		{"a.go:x", "", 0, false},
 		{":3", "", 0, false},
 		{"a.go:9-3", "", 0, false},

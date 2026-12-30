@@ -1063,16 +1063,16 @@
       },
       "$defs": {
         "where": {
-          "description": "Where a finding is: a path, \".\", path:line or path:start-end. A number-like tail after the last colon, with no slash after it, must be a line from 1 or a range of them. The kernel also refuses a range that ends before it starts, which a pattern can't check.",
+          "description": "Where a finding is: a path, \".\", path:line or path:start-end. A number-like tail after the last colon, with no slash after it, must be a line from 1 to 999999999 or a range of them. Space around the whole where is ignored. The classes are spelled out so the pattern means the same in any regex dialect. The kernel also refuses a range that ends before it starts, which a pattern can't check.",
           "$ref": "#/$defs/text",
           "anyOf": [
             {
               "not": {
-                "pattern": ":\\s*[-0-9][^:/]*$"
+                "pattern": ":[\t\n\f\r ]*[-0-9][^:/]*$"
               }
             },
             {
-              "pattern": "^\\s*\\S(?:.*\\S)?:[1-9][0-9]*(?:-[1-9][0-9]*)?\\s*$"
+              "pattern": "^[\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000](?:[^\n]*[^\t\n\f\r ])?:[1-9][0-9]{0,8}(?:-[1-9][0-9]{0,8})?[\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$"
             }
           ]
         },

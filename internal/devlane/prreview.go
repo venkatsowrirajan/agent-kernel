@@ -79,8 +79,10 @@ func ReviewTag(laneID, head string) string {
 }
 
 // whereRE is a finding's path:line, or path:start-end, whose first line it
-// anchors to.
-var whereRE = regexp.MustCompile(`^(\S(?:.*\S)?):([1-9][0-9]*)(?:-([1-9][0-9]*))?$`)
+// anchors to. A line has at most nine digits, so it always fits an int.
+// The classes are spelled out, as in the verdict schema's where, so they
+// mean the same in any regex dialect.
+var whereRE = regexp.MustCompile(`^([^\t\n\f\r ](?:[^\n]*[^\t\n\f\r ])?):([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?$`)
 
 // FindingLine splits a finding's where into its path and line. ok is false
 // when it names no line.
@@ -104,7 +106,7 @@ func FindingLine(where string) (path string, line int, ok bool) {
 // lineTail is a numeric-looking tail after a where's last colon, with no
 // slash after it, so it can only be meant as a line. Any other tail, as in
 // dir/a:b.go, is part of a file name.
-var lineTail = regexp.MustCompile(`:\s*[-0-9][^:/]*$`)
+var lineTail = regexp.MustCompile(`:[\t\n\f\r ]*[-0-9][^:/]*$`)
 
 // BadAnchor says why a finding's where tries to name a line but doesn't
 // name an exact one, or "". A bare path and "." name no line and pass: the
@@ -125,7 +127,7 @@ func BadAnchor(where string) string {
 			return fmt.Sprintf("where %q has a line range that ends before it starts", clipText(w, 80))
 		}
 	}
-	return fmt.Sprintf("where %q names a line that isn't a positive path:line or path:start-end", clipText(w, 80))
+	return fmt.Sprintf("where %q names a line that isn't a path:line or path:start-end with lines from 1 to 999999999", clipText(w, 80))
 }
 
 // RightLines maps each path a unified diff leaves at its new side to the
