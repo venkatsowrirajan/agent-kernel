@@ -3,8 +3,10 @@
 package testenv
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -79,9 +81,14 @@ func Token(t testing.TB) string {
 func WithCache(run func() int) int {
 	real, err := os.UserCacheDir()
 	// go test doesn't pass GOCACHE on, and the go builds the tests run would
-	// otherwise start from an empty build cache in the fresh dir.
+	// otherwise start from an empty build cache in the fresh dir. Ask the go
+	// command, so a cache set with `go env -w` is kept too.
 	if err == nil && os.Getenv("GOCACHE") == "" {
-		os.Setenv("GOCACHE", filepath.Join(real, "go-build"))
+		c := filepath.Join(real, "go-build")
+		if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && len(bytes.TrimSpace(out)) > 0 {
+			c = string(bytes.TrimSpace(out))
+		}
+		os.Setenv("GOCACHE", c)
 	}
 	base := real
 	// MkdirTemp adds "/akc" and up to 10 digits.
@@ -95,7 +102,7 @@ func WithCache(run func() int) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
+	defer removeCache(dir)
 	pid := os.Getpid()
 	if err := os.WriteFile(filepath.Join(dir, cacheOwner), []byte(fmt.Sprintf("%d %s", pid, proc.StartTime(pid))), 0o600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -121,7 +128,15 @@ func sweepCaches(base string) {
 		}
 		p, start, _ := strings.Cut(string(b), " ")
 		if pid, err := strconv.Atoi(p); err == nil && start != "" && !proc.Alive(pid, start) {
-			os.RemoveAll(d)
+			removeCache(d)
 		}
+	}
+}
+
+// removeCache removes a WithCache dir, read-only trees in it too, and says
+// on stderr when it can't.
+func removeCache(d string) {
+	if err := housekeep.RemoveTree(d); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 	}
 }

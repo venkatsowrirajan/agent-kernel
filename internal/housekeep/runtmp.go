@@ -43,7 +43,7 @@ func MakeRunTmp(runDir string) (string, error) {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(runDir, RunTmp), []byte(d+"\n"), 0o600); err != nil {
-			removeTree(d)
+			RemoveTree(d)
 			return "", err
 		}
 		return d, nil
@@ -51,40 +51,38 @@ func MakeRunTmp(runDir string) (string, error) {
 	return "", err
 }
 
-// RemoveRunTmp removes the TMPDIR recorded in runDir, then the record, and
-// returns the dir's size in bytes. No record is no error. It removes only a
+// RemoveRunTmp removes the TMPDIR recorded in runDir, then the record. No
+// record is no error. It removes only a
 // dir named as MakeRunTmp names them, directly in a dir it makes them in,
 // that only this user can write, so a bad record can't reach anything else.
 // The worker can write its run dir, though, so a record it rewrites can
 // still name another run's tmp dir. A refused record is dropped, and the dir
 // it once named stays.
-func RemoveRunTmp(runDir string) (int64, error) {
+func RemoveRunTmp(runDir string) error {
 	rec := filepath.Join(runDir, RunTmp)
 	b, err := os.ReadFile(rec)
 	if os.IsNotExist(err) {
-		return 0, nil
+		return nil
 	}
 	if err != nil {
-		return 0, err
+		return err
 	}
 	d := strings.TrimSpace(string(b))
 	if !filepath.IsAbs(d) || d != filepath.Clean(d) || !strings.HasPrefix(filepath.Base(d), runTmpPrefix) ||
 		!slices.Contains(runTmpBases(), filepath.Dir(d)) {
 		os.Remove(rec)
-		return 0, fmt.Errorf("%s names %q, which is not a run's tmp dir", rec, d)
+		return fmt.Errorf("%s names %q, which is not a run's tmp dir", rec, d)
 	}
-	var n int64
 	if _, err := os.Lstat(d); err == nil {
 		if err := ownDir(d); err != nil {
 			os.Remove(rec)
-			return 0, err
+			return err
 		}
-		n = Size(d)
-		if err := removeTree(d); err != nil {
-			return n, err
+		if err := RemoveTree(d); err != nil {
+			return err
 		}
 	} else if !os.IsNotExist(err) {
-		return 0, err
+		return err
 	}
-	return n, os.Remove(rec)
+	return os.Remove(rec)
 }

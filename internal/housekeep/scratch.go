@@ -77,7 +77,7 @@ func RemoveScratch(home, id string) (int64, error) {
 		return 0, fmt.Errorf("%s is not a dir", d)
 	}
 	n := Size(d)
-	return n, removeTree(d)
+	return n, RemoveTree(d)
 }
 
 // plainName is a name that is one path element of its own.
@@ -100,9 +100,9 @@ func Size(p string) int64 {
 	return n
 }
 
-// removeTree removes p, making its dirs writable first if a plain remove
+// RemoveTree removes p, making its dirs writable first if a plain remove
 // fails, as it does on a Go module cache a test made read-only.
-func removeTree(p string) error {
+func RemoveTree(p string) error {
 	if os.RemoveAll(p) == nil {
 		return nil
 	}
