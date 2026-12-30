@@ -98,14 +98,28 @@ func baseFixture(t *testing.T) (f *fixture, wt string) {
 // on the base.
 func rerun(t *testing.T, f *fixture, wt, cmd string, timeout time.Duration) (*BaseTests, string, CheckResult) {
 	t.Helper()
-	head := must(t, wt, "rev-parse", "HEAD")
+	return rerunCmds(t, f, wt, []string{cmd}, timeout)
+}
+
+// rerunCmds is rerun with checks cmds.
+func rerunCmds(t *testing.T, f *fixture, wt string, cmds []string, timeout time.Duration) (*BaseTests, string, CheckResult) {
+	t.Helper()
 	dir := t.TempDir()
-	res, err := RunChecks(context.Background(), wt, []string{cmd}, filepath.Join(dir, CheckLog), time.Minute)
+	res, err := RunChecks(context.Background(), wt, cmds, filepath.Join(dir, CheckLog), time.Minute)
 	if err != nil || res.Passed {
 		t.Fatalf("checks %+v, %v", res, err)
 	}
+	return rerunResult(t, f, wt, dir, cmds, res, timeout)
+}
+
+// rerunResult reruns what failed in res, checks cmds whose log is in dir,
+// on the base.
+func rerunResult(t *testing.T, f *fixture, wt, dir string, cmds []string, res CheckResult,
+	timeout time.Duration) (*BaseTests, string, CheckResult) {
+	t.Helper()
+	head := must(t, wt, "rev-parse", "HEAD")
 	l := &store.Lane{ID: "l1", Repo: f.repo, Worktree: wt, BaseBranch: "main"}
-	b, why := BaseRerun{Lane: l, Head: head, Result: res, Tree: filepath.Join(dir, "base"),
+	b, why := BaseRerun{Lane: l, Head: head, Result: res, Cmds: cmds, Tree: filepath.Join(dir, "base"),
 		Log: filepath.Join(dir, "checks-base.log"), Timeout: timeout}.Run(context.Background())
 	if _, err := os.Stat(filepath.Join(dir, "base")); err == nil {
 		t.Fatal("the base's worktree was left")
@@ -151,9 +165,40 @@ func TestBaseRerunFallsBack(t *testing.T) {
 	if b, why, _ := rerun(t, f, wt, "echo FAIL; false", time.Minute); b != nil || why != "" {
 		t.Fatalf("not go test: %+v, %q", b, why)
 	}
+	// Deliver anyway would count the check after it as passed, though it
+	// never ran.
+	if b, why, _ := rerunCmds(t, f, wt, []string{"go test -json ./...", "true"}, time.Minute); b != nil ||
+		!strings.Contains(why, "isn't the last check") {
+		t.Fatalf("not last: %+v, %q", b, why)
+	}
 	commit(t, wt, "b/b2.go", "package b\n")
 	if b, why, _ := rerun(t, f, wt, "go test -json ./...", time.Minute); b != nil ||
 		!strings.Contains(why, "TestB fails in b, which the change touches") {
 		t.Fatalf("touched: %+v, %q", b, why)
+	}
+}
+
+// A failed test that doesn't finish on the base, here one the base doesn't
+// have, is named as missed, and the failures aren't pre-existing.
+func TestBaseRerunMissed(t *testing.T) {
+	f, wt := baseFixture(t)
+	commit(t, wt, "docs/x.md", "docs\n")
+	dir := t.TempDir()
+	cmd := "go test -json ./..."
+	log := filepath.Join(dir, CheckLog)
+	write(t, log, "$ "+cmd+"\n"+strings.Join([]string{
+		`{"Action":"fail","Package":"m/b","Test":"TestB"}`,
+		`{"Action":"fail","Package":"m/b"}`,
+		`{"Action":"fail","Package":"m/a","Test":"TestGone"}`,
+		`{"Action":"fail","Package":"m/a"}`,
+	}, "\n")+"\n\n[exit 1]\n")
+	res := CheckResult{Command: cmd, Exit: 1, Log: log}
+	b, why, _ := rerunResult(t, f, wt, dir, []string{cmd}, res, time.Minute)
+	if b == nil || b.PreExisting() || !slices.Equal(b.Failed, []string{"b TestB"}) ||
+		!slices.Equal(b.Missed, []string{"a TestGone"}) || len(b.Passed) != 0 {
+		t.Fatalf("rerun %+v, %q", b, why)
+	}
+	if !strings.Contains(b.Text(), "didn't finish there: a TestGone") {
+		t.Fatalf("text %q", b.Text())
 	}
 }

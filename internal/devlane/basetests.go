@@ -25,12 +25,13 @@ const DefaultBaseRerunTimeout = 10 * time.Minute
 
 // BaseTests is how a lane's failed Go tests went when the kernel ran them
 // again on the lane's base at SHA. Each test is "<package> <Test>", the
-// package relative to its module. A test in neither list didn't finish
-// there, as when its package didn't build.
+// package relative to its module. Missed are the ones that didn't finish
+// there, as when their package didn't build.
 type BaseTests struct {
 	SHA    string   `json:"sha"`
 	Failed []string `json:"failed,omitempty"`
 	Passed []string `json:"passed,omitempty"`
+	Missed []string `json:"missed,omitempty"`
 	Log    string   `json:"log,omitempty"`
 }
 
@@ -47,14 +48,16 @@ func (b *BaseTests) Text() string {
 	if len(b.Passed) > 0 {
 		parts = append(parts, "passed there: "+strings.Join(b.Passed, ", "))
 	}
-	if len(parts) == 0 {
-		return "none of them finished there"
+	if len(b.Missed) > 0 {
+		parts = append(parts, "didn't finish there: "+strings.Join(b.Missed, ", "))
 	}
 	return strings.Join(parts, "; ")
 }
 
 // PreExisting reports whether every failed test fails on the base too.
-func (b *BaseTests) PreExisting() bool { return b != nil && len(b.Failed) > 0 && len(b.Passed) == 0 }
+func (b *BaseTests) PreExisting() bool {
+	return b != nil && len(b.Failed) > 0 && len(b.Passed) == 0 && len(b.Missed) == 0
+}
 
 // goTest is a top-level test by its package's import path.
 type goTest struct{ pkg, name string }
@@ -182,6 +185,7 @@ type BaseRerun struct {
 	Lane    *store.Lane
 	Head    string        // the commit the checks failed on
 	Result  CheckResult   // the failed checks
+	Cmds    []string      // the commands the checks ran, in order
 	Tree    string        // where the base's worktree goes; removed after
 	Log     string        // the rerun's own log
 	Timeout time.Duration // the rerun's cap
@@ -190,12 +194,17 @@ type BaseRerun struct {
 
 // Run reruns the failed tests on the base, when the failed check is a go
 // test whose failed tests it can name and none is in a package the lane's
-// change touches. It returns nil and why not when it ran no rerun, or the
+// change touches. It must be the last of the checks' commands: the checks
+// stop at the first failure, so a result on the base can't speak for
+// commands after it, which never ran. It returns nil and why not when it ran no rerun, or the
 // rerun didn't finish, as when it hit its time limit.
 func (r BaseRerun) Run(ctx context.Context) (*BaseTests, string) {
 	res := r.Result
 	if res.Passed || !strings.Contains(res.Command, "go test") || res.TimedOut || res.ProcCap > 0 || res.Missing != "" {
 		return nil, ""
+	}
+	if len(r.Cmds) == 0 || r.Cmds[len(r.Cmds)-1] != res.Command {
+		return nil, "it isn't the last check, and the checks after it didn't run"
 	}
 	out, err := commandOutput(res.Log, res.Command)
 	if err != nil {
@@ -267,6 +276,8 @@ func (r BaseRerun) Run(ctx context.Context) (*BaseTests, string) {
 			b.Failed = append(b.Failed, testLabel(mod, t))
 		case slices.Contains(on.passed, t):
 			b.Passed = append(b.Passed, testLabel(mod, t))
+		default:
+			b.Missed = append(b.Missed, testLabel(mod, t))
 		}
 	}
 	return b, ""

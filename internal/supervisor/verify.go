@@ -848,7 +848,7 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 			out.Result, err = devlane.RunLaneChecks(ctx, devlane.LaneWorktree(l), head, cmds, note, logPath, p.Timeout, sv.cfg.Go)
 			out.Result.Skipped = skipped
 			if err == nil && !out.Result.Passed {
-				out.Result.Base = sv.rerunOnBase(ctx, l, head, out.Result, p.Timeout)
+				out.Result.Base = sv.rerunOnBase(ctx, l, head, cmds, out.Result, p.Timeout)
 			}
 		}
 		if ctx.Err() != nil {
@@ -870,12 +870,12 @@ func (sv *Supervisor) runChecks(l *store.Lane, logPath string) {
 	}()
 }
 
-// rerunOnBase runs the Go tests that failed in res, l's checks on head,
+// rerunOnBase runs the Go tests that failed in res, l's checks cmds on head,
 // again on l's base, as devlane.BaseRerun says when, and notes at the end of
 // the checks' log how that went. It holds the checks' slot meanwhile.
-func (sv *Supervisor) rerunOnBase(ctx context.Context, l *store.Lane, head string, res devlane.CheckResult,
+func (sv *Supervisor) rerunOnBase(ctx context.Context, l *store.Lane, head string, cmds []string, res devlane.CheckResult,
 	limit time.Duration) *devlane.BaseTests {
-	b, why := devlane.BaseRerun{Lane: l, Head: head, Result: res, Tree: filepath.Join(sv.cfg.Home, "runs", l.ID, "base"),
+	b, why := devlane.BaseRerun{Lane: l, Head: head, Result: res, Cmds: cmds, Tree: filepath.Join(sv.cfg.Home, "runs", l.ID, "base"),
 		Log: filepath.Join(filepath.Dir(res.Log), devlane.BaseCheckLog), Timeout: min(sv.cfg.BaseRerunTimeout, limit),
 		Go: sv.cfg.Go}.Run(ctx)
 	var note string

@@ -139,16 +139,22 @@ func TestChecksFailNotOnBase(t *testing.T) {
 	for _, c := range []struct {
 		name, file string
 		timeout    time.Duration
+		after      string // a check after go test
 		feedback   string // in the worker's feedback, "" for none about the base
 	}{
-		{"passes on base", "docs/marker", 0, "These failed tests pass on the lane's base at %s, so look in your change first: c TestC"},
-		{"touched package", "b/x.txt", 0, ""},
-		{"rerun timed out", "docs/x.md", time.Nanosecond, ""},
+		{"passes on base", "docs/marker", 0, "", "These failed tests pass on the lane's base at %s, so look in your change first: c TestC"},
+		{"touched package", "b/x.txt", 0, "", ""},
+		{"rerun timed out", "docs/x.md", time.Nanosecond, "", ""},
+		// The check after it never ran, so delivering anyway would skip it.
+		{"not the last check", "docs/x.md", 0, "true", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			parallelForgeTest(t)
 			e := newEnv(t, hooked, func(cfg *Config) { cfg.BaseRerunTimeout = c.timeout })
 			sha := e.goModule()
+			if c.after != "" {
+				e.repoChecks(devlane.RepoConfig{Checks: []string{"go test -json ./...", c.after}})
+			}
 			id := e.submit("x")
 			e.tick()
 			e.checkedWith(e.launches(1), c.file)
