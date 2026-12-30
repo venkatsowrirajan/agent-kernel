@@ -433,6 +433,12 @@ func Open(cfg Config) (*Supervisor, error) {
 		lk.Release()
 		return nil, err
 	}
+	if err = store.SetMeta(s.DB, store.ReportSkillMeta, fmt.Sprint(epoch)); err != nil {
+		dropFingerprint(cfg)
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
 	// This leader handles the dashboard's guarded commands, version 1.
 	if err = store.SetMeta(s.DB, store.DashGuardsMeta, fmt.Sprintf("%d:%d", epoch, DashGuardsVersion)); err != nil {
 		dropFingerprint(cfg)

@@ -200,9 +200,15 @@ func (c *Service) checkSubmit(cmd *supervisor.Command, preflight bool) (warn str
 	if err := supervisor.VerifyOptions(cmd, false); err != nil {
 		return "", err
 	}
+	// Checked here too, so a submit with no supervisor running hears now.
+	if cmd.Skill = strings.TrimSpace(cmd.Skill); cmd.Skill != "" && k == lane.KindReport {
+		if err := supervisor.CheckReportSkill(c.S.DB, c.Home, cmd.Skill); err != nil {
+			return "", err
+		}
+	}
 	if preflight {
 		pr := k == lane.KindDev && d == devlane.DeliverPR || k == lane.KindReport && cmd.PR > 0
-		pack, err := c.submitSkills(k, cmd.Harness)
+		pack, err := c.submitSkills(k, cmd.Harness, cmd.Skill)
 		if err != nil {
 			return "", err
 		}

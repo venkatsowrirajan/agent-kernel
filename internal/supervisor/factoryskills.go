@@ -8,8 +8,11 @@ package supervisor
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
@@ -72,6 +75,8 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 	if pack.version != "" {
 		if l.PRReviewOf != "" {
 			dir, err = skills.PRReviewDir(sv.cfg.Home, pack.pin, l.Skills != "", r.Dir)
+		} else if skill := skills.ReportSkill(l); skill != "" {
+			dir, err = skills.ReportDir(sv.cfg.Home, pack.pin, skill, r.Dir)
 		} else {
 			dir, err = skills.LaneDir(sv.cfg.Home, pack.pin, l.Pack, l.Skills != "", r.Dir)
 		}
@@ -108,6 +113,12 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 		return "", start, nil, app.Refuse("the kernel's PR reviews run the factory-reviewer skills, but this run has no skills pack; " +
 			"pin one with ak skills pin TAG, then retry the review")
 	}
+	if skill := skills.ReportSkill(l); skill != "" && dir == "" {
+		// The pin went away after the submit checked the skill. Launching
+		// with no pack would drop the skill without a word.
+		return "", start, nil, app.Refuse("this report starts with skill %s, but no skills pack is pinned to load it from; "+
+			"pin one with pin_skills (ak skills pin TAG), then retry the lane", skill)
+	}
 	if l.Pack == lane.KindReview {
 		// Every review runs factory-reviewer's review skill, never a review
 		// without it.
@@ -129,6 +140,49 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 		return nil
 	}
 	return dir, start, record, nil
+}
+
+// submitSkill checks a submit's start skill's shape: only a report lane
+// takes one. CheckReportSkill checks it against the pinned pack.
+func submitSkill(c *Command, kind string) error {
+	c.Skill = strings.TrimSpace(c.Skill)
+	switch {
+	case c.Skill == "":
+		return nil
+	case kind != lane.KindReport:
+		return errors.New("only a report lane takes a start skill; a dev lane starts with the dev role's implement")
+	case !skills.ValidName(c.Skill):
+		return fmt.Errorf("bad skill %q: name a pack skill, such as clarify", c.Skill)
+	}
+	return nil
+}
+
+// reportStart is the skills_start a report lane submitted with skill keeps
+// until its first launch.
+func reportStart(skill string) string { return skills.ReportStart(skill) }
+
+// CheckReportSkill checks a report lane's start skill against the pinned
+// pack: it must be in a role the kernel builds for a report lane, as
+// skills.ReportRole says. The refusal names the pinned version, or
+// pin_skills when none is pinned. A pin whose clone is gone passes: the
+// launch clones it again and refuses the skill then if it must.
+func CheckReportSkill(q store.Q, home, skill string) error {
+	p, pinned, err := skills.Current(q)
+	if err != nil {
+		return err
+	}
+	if !pinned {
+		return fmt.Errorf("skill %s needs a skills pack, and none is pinned; pin one with pin_skills "+
+			"(ak skills pin TAG), or submit without skill", skill)
+	}
+	dir := skills.Dir(home, p)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
+	}
+	if _, err := skills.ReportRole(dir, skill); err != nil {
+		return fmt.Errorf("skills pack %s can't start a report with skill %s: %w", skills.Short(p.Version()), skill, err)
+	}
+	return nil
 }
 
 // lanePack is the skills pack a launch loads; version "" is none.
@@ -157,7 +211,8 @@ func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, in
 	if err != nil || !pinned {
 		return lanePack{}, err
 	}
-	if skills.KindRole(l.Pack) == skills.RoleReview && cur.Reviewer == skills.ReviewerAbsent {
+	// A report skill picks its own role, which may not be review.
+	if skills.KindRole(l.Pack) == skills.RoleReview && cur.Reviewer == skills.ReviewerAbsent && skills.ReportSkill(l) == "" {
 		return lanePack{}, nil
 	}
 	return lanePack{cur.Version(), cur}, nil

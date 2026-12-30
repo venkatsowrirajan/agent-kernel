@@ -108,6 +108,10 @@ const RotationMeta = "review_rotation"
 // RotationOverridesMeta is the epoch of a leader that can clear rotation overrides.
 const RotationOverridesMeta = "review_rotation_overrides"
 
+// ReportSkillMeta is the epoch of a supervisor that starts a report lane
+// with the skill it was submitted with.
+const ReportSkillMeta = "report_skill"
+
 // EffortMeta is the epoch of a supervisor that honors reasoning effort.
 const EffortMeta = "lane_reasoning_effort"
 
