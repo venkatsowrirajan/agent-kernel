@@ -363,6 +363,9 @@ type dashStore struct {
 	shut bool
 }
 
+// errDashStopping refuses an action that comes after Close.
+var errDashStopping = errors.New("ak dash is stopping")
+
 // do runs f on the shared handle once the schema generation checks out.
 func (d *dashStore) do(f func(s *store.Store) error) error {
 	s, err := d.handle()
@@ -372,7 +375,7 @@ func (d *dashStore) do(f func(s *store.Store) error) error {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	if d.shut {
-		return errors.New("ak dash is stopping")
+		return errDashStopping
 	}
 	if err := store.CheckSchemaGen(s.DB); err != nil {
 		return err
@@ -385,7 +388,7 @@ func (d *dashStore) handle() (*store.Store, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.shut {
-		return nil, errors.New("ak dash is stopping")
+		return nil, errDashStopping
 	}
 	if d.s == nil {
 		s, err := openDashWrite(d.path)
