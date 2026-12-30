@@ -316,16 +316,17 @@ func (b *builder) draft(d *Decision, it supervisor.AttentionItem) error {
 // PR and head.
 func draftLead(dv *supervisor.DraftView, pr string) string {
 	at := pr + " at " + short(dv.Head)
-	switch {
-	case dv.CI:
+	if dv.CI {
 		return "Approve " + at + " once CI there finishes. Nothing to do yet."
-	case dv.Refused:
-		at += "? GitHub refused the last post, so it's held again"
 	}
+	ask := "Post a comment review on " + at + "?"
 	if dv.Event == devlane.EventApprove {
-		return "Approve " + at + "?"
+		ask = "Approve " + at + "?"
 	}
-	return "Post a comment review on " + at + "?"
+	if dv.Refused {
+		ask += " GitHub refused the last post, so it's held again."
+	}
+	return ask
 }
 
 // mergeFacts are the gated merge's gates on v's PR, as the evaluator the

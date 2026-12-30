@@ -1632,6 +1632,10 @@ func TestDecisionReviewDraftCard(t *testing.T) {
 		"Post a comment review on PR #12 at abc1234?" {
 		t.Errorf("comment lead %q", got)
 	}
+	if got := draftLead(&supervisor.DraftView{Head: "abc1234def", Event: devlane.EventApprove, Refused: true}, "PR #12"); got !=
+		"Approve PR #12 at abc1234? GitHub refused the last post, so it's held again." {
+		t.Errorf("refused lead %q", got)
+	}
 	for _, typ := range []string{"kernel.review_post", "captain." + supervisor.CmdPostReview} {
 		if k := redriveKinds[typ]; k != ActPostReview {
 			t.Errorf("redriving %s takes %s's risk, want %s", typ, k, ActPostReview)
