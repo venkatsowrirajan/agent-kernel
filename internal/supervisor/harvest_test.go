@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -319,5 +320,53 @@ func TestModelMismatch(t *testing.T) {
 	}
 	if l := e.lane("l3"); l.State != "done" {
 		t.Errorf("lane l3 is %s", l.State)
+	}
+}
+
+// The harvest stores the skills each run's window used, and reading a run
+// again, even after its usage row is gone, adds no row.
+func TestHarvestSkills(t *testing.T) {
+	t.Parallel()
+	e, dir := newTranscriptEnv(t, nil)
+	path := fixture(t, dir, "claude-skills.jsonl", "s.jsonl")
+	e.doneLane("l1")
+	first := e.endedRun("l1", 1, path, "", fixtureStart, fixtureFirst)
+	second := e.endedRun("l1", 2, path, "", fixtureResumed, fixtureSecond)
+	e.harvested(first)
+	e.harvested(second)
+	skills := func(id int64) string {
+		rows, err := store.RunSkills(e.sv.S.DB, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range rows {
+			ok := "-"
+			if r.OK != nil {
+				ok = map[bool]string{true: "1", false: "0"}[*r.OK]
+			}
+			out = append(out, fmt.Sprintf("%s/%d %s:%s %s ok=%s", r.Source, r.Seq, r.Plugin, r.Skill, r.How, ok))
+		}
+		return strings.Join(out, ", ")
+	}
+	want := "transcript/0 factory:implement invoked ok=1, transcript/1 factory:nope invoked ok=0, " +
+		"transcript/2 :review-core read ok=1"
+	if got := skills(first); got != want {
+		t.Errorf("first run:\n got %s\nwant %s", got, want)
+	}
+	want2 := "transcript/0 :review-core read ok=1, transcript/1 :write-like-me invoked ok=-"
+	if got := skills(second); got != want2 {
+		t.Errorf("second run:\n got %s\nwant %s", got, want2)
+	}
+	if _, err := e.sv.S.DB.Exec(`DELETE FROM run_usage WHERE run_id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	e.harvested(first)
+	r := e.run(first)
+	if err := e.sv.saveUsage(r, transcript.ReadUsage(context.Background(), path, transcript.Claude, 0, fixtureFirst)); err != nil {
+		t.Fatal(err)
+	}
+	if got := skills(first); got != want {
+		t.Errorf("read again:\n got %s\nwant %s", got, want)
 	}
 }

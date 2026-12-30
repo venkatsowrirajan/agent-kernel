@@ -96,8 +96,8 @@ func (sv *Supervisor) stopHarvest() {
 	}
 }
 
-// saveUsage stores run r's usage and, the first time, a model_mismatch
-// audit row when the transcript shows one.
+// saveUsage stores run r's usage and the skills it used, and the first
+// time, a model_mismatch audit row when the transcript shows one.
 func (sv *Supervisor) saveUsage(r *store.Run, u *transcript.Usage) error {
 	row := &store.RunUsage{RunID: r.ID, Status: u.Status, Detail: u.Detail, Model: u.Model, Effort: u.Effort,
 		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CacheReadTokens: u.CacheReadTokens,
@@ -109,6 +109,14 @@ func (sv *Supervisor) saveUsage(r *store.Run, u *transcript.Usage) error {
 	return sv.S.Tx(func(tx *sql.Tx) error {
 		saved, err := store.SaveRunUsage(tx, row)
 		if err != nil || !saved {
+			return err
+		}
+		skills := make([]store.RunSkill, len(u.Skills))
+		for i, s := range u.Skills {
+			skills[i] = store.RunSkill{RunID: r.ID, Source: store.SkillsFromTranscript, Seq: i, Skill: s.Skill,
+				Plugin: s.Plugin, How: s.How, OK: s.OK, At: s.At}
+		}
+		if err := store.SaveRunSkills(tx, skills); err != nil {
 			return err
 		}
 		why := modelMismatch(r.Model, u)
