@@ -389,6 +389,16 @@ func TestPostVerdictForeignTag(t *testing.T) {
 	}
 }
 
+// Someone else's review that copies this lane's marker doesn't count: only
+// the kernel's own account's reviews say the lane already posted.
+func TestPostVerdictCopiedTag(t *testing.T) {
+	f := &fakePoster{state: "OPEN", reviews: []PostedReview{{ID: 97, Author: "someone", Mine: false,
+		Body: "copied\n\n" + ReviewTag("lr1", revHead), URL: "https://github.com/o/r/pull/5#pullrequestreview-97"}}}
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil); err != nil || len(f.posted) != 1 {
+		t.Fatalf("%v, posted %d", err, len(f.posted))
+	}
+}
+
 func TestPostVerdictOwnPR(t *testing.T) {
 	f := &fakePoster{state: "OPEN", ownPR: true}
 	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)

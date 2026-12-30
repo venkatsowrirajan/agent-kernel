@@ -290,3 +290,61 @@ func TestPostReviewOriginMoved(t *testing.T) {
 		t.Fatalf("sent %d reviews, read %v", len(f.posted), f.urls)
 	}
 }
+
+// A lane that moves while its post is in flight, as a cleanup moves it, still
+// records the post: the review is on the PR by then, and guard's "moved
+// since you looked" held when the post started, not after.
+func TestPostReviewLaneMovedMidPost(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.devPR()
+	f := &reviewForge{forge: e.fg, state: "OPEN", gate: make(chan struct{})}
+	var once sync.Once
+	release := func() { once.Do(func() { close(f.gate) }) }
+	t.Cleanup(release)
+	e.sv.cfg.Forge = f
+	id := e.reviewPR(1, e.tick, func(h string) string { return verdictReport(h, "nit") })
+	at, err := store.LastMove(e.sv.S.DB, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := Send(e.sv.S, e.clk.Now(), CmdPostReview, id, Command{AtMove: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.entered }
+	for i := 0; i < 200 && entered() == 0; i++ {
+		e.tickOnce()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if entered() != 1 {
+		t.Fatal("the post never started")
+	}
+	if _, err := Send(e.sv.S, e.clk.Now(), CmdCleanup, id, Command{}); err != nil {
+		t.Fatal(err)
+	}
+	// The cleanup waits for the post to end, so the post ends inside the
+	// cleanup's tick, and its result is taken after the lane moved.
+	go func() { time.Sleep(50 * time.Millisecond); release() }()
+	e.tickOnce()
+	if s := e.lane(id).State; s != string(lane.Closed) {
+		t.Fatalf("lane is %s, want closed", s)
+	}
+	for range 500 {
+		e.tick()
+		got, err := store.GetEvent(e.sv.S.DB, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status == "done" || got.Status == "rejected" {
+			if !strings.HasPrefix(got.Result, "review posted: ") || got.Status != "done" {
+				t.Fatalf("post after the lane moved: %s: %s", got.Status, got.Result)
+			}
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if url, err := PostedReview(e.sv.S.DB, id); err != nil || url != "https://github.com/o/r/pull/1#pullrequestreview-1" {
+		t.Fatalf("posted review %q %v, %d posts", url, err, len(f.posted))
+	}
+}
