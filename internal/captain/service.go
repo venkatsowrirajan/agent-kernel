@@ -1106,6 +1106,10 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 	if kind == supervisor.AttnMergeReady {
 		return "merge the PR yourself if you agree; the kernel never merges. cleanup_lane after it lands."
 	}
+	if kind == supervisor.AttnModelMismatch {
+		return "nothing to undo: the kernel let the run go on. Tell the user, since a harness setting, the provider or " +
+			"a managed setting chose the model. ak metrics -by model shows what each model used."
+	}
 	if kind == supervisor.AttnUnreviewedHead {
 		return "submit_task with kind report and pr set to review the PR's current head. The kernel launches no review itself."
 	}
