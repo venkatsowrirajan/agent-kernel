@@ -605,6 +605,10 @@
         "name": "remember",
         "fields": [
           {
+            "name": "category",
+            "type": "string"
+          },
+          {
             "name": "corrects",
             "type": "integer"
           },
@@ -746,6 +750,10 @@
       {
         "name": "remember",
         "fields": [
+          {
+            "name": "category",
+            "type": "string"
+          },
           {
             "name": "corrects",
             "type": "integer"
