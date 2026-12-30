@@ -106,6 +106,9 @@ type Command struct {
 	// Follow is on or off: whether the kernel follows the lane's PR once it
 	// delivers it, or (follow) from now on. Empty takes the repo's setting.
 	Follow string `json:"follow,omitempty"`
+	// ReviewOnly (adopt only) follows the PR, a fork's too, only to review
+	// each new head: no worktree, no worker, nothing pushed.
+	ReviewOnly bool `json:"review_only,omitempty"`
 	// ModelSource and EffortSource are where resolveLaunch found Model and
 	// ReasoningEffort. The supervisor sets them, so they never travel.
 	ModelSource  string `json:"-"`

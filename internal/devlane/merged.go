@@ -51,6 +51,28 @@ func HaveCommit(ctx context.Context, l *store.Lane, sha string, n int) error {
 	return err
 }
 
+// HavePRHead makes sure l's repo has sha, the head of PR n, which a
+// review lane starts at. When it's missing, as a fork PR's head always is
+// at first, it fetches GitHub's refs/pull/N/head into the kernel's ref for
+// it (see ResolveBase), which also keeps it from git's gc. A head still
+// missing after that is one the PR has moved past.
+func HavePRHead(ctx context.Context, l *store.Lane, n int, sha string) error {
+	if _, err := gitCtx(ctx, l.Repo, "cat-file", "-e", sha+"^{commit}"); err == nil {
+		return nil
+	}
+	b := ResolveBase(fmt.Sprintf("pull/%d/head", n))
+	if err := fetching(ctx, l.Repo, func() error {
+		_, err := gitCtx(ctx, l.Repo, append(b.fetchArgs(FetchURL(l)), "--no-tags")...)
+		return err
+	}); err != nil {
+		return err
+	}
+	if _, err := gitCtx(ctx, l.Repo, "cat-file", "-e", sha+"^{commit}"); err != nil {
+		return fmt.Errorf("PR #%d's head is no longer %s", n, short7(sha))
+	}
+	return nil
+}
+
 // mergedIdent signs the merge commit MergedTree makes, which never leaves
 // the repo.
 var mergedIdent = []string{"GIT_AUTHOR_NAME=agent-kernel", "GIT_AUTHOR_EMAIL=agent-kernel@localhost",

@@ -22,7 +22,19 @@ const (
 	DeliverPush  = "push"  // push the branch, open no PR
 	DeliverLocal = "local" // push nothing; the branch waits in the repo
 	DeliverNone  = "none"  // a report lane: nothing is delivered
+	// DeliverReview is a lane that follows someone else's PR, a fork's too,
+	// only to review each head. It has no worktree and runs no worker, so it
+	// delivers nothing. Only adopt makes one.
+	DeliverReview = "review"
 )
+
+// ReviewOnly reports whether l follows a PR only to review it.
+func ReviewOnly(l *store.Lane) bool { return l.Delivery == DeliverReview }
+
+// errReviewOnly refuses to deliver a review-only lane.
+func errReviewOnly(l *store.Lane) error {
+	return fmt.Errorf("lane %s is review-only: it follows %s to review it and never pushes", l.ID, l.PRURL)
+}
 
 // ParseDelivery checks a delivery mode. Empty means DeliverPR.
 func ParseDelivery(s string) (string, error) {
@@ -31,6 +43,8 @@ func ParseDelivery(s string) (string, error) {
 		return DeliverPR, nil
 	case DeliverPR, DeliverPush, DeliverLocal:
 		return s, nil
+	case DeliverReview:
+		return "", fmt.Errorf("delivery %s is only for a PR adopted to review; use pr, push or local, or adopt the PR with -review", s)
 	case removedDelivery:
 		return "", fmt.Errorf("delivery %s was removed from ak; use pr, push or local", s)
 	}
@@ -72,6 +86,9 @@ func plainReject(s string) Reject { return Reject{s, s} }
 // push or a PR. A local lane has no external step. PR metadata comes from the
 // completion stored on the lane, separately from the worker's status summary.
 func Deliver(ctx context.Context, s *store.Store, now int64, l *store.Lane, forge Forge, summary string) (Delivery, error) {
+	if ReviewOnly(l) {
+		return Delivery{}, errReviewOnly(l)
+	}
 	head, reject, err := Precheck(ctx, l)
 	if err != nil || reject.Feedback != "" {
 		return Delivery{Reject: reject}, err
@@ -83,6 +100,9 @@ func Deliver(ctx context.Context, s *store.Store, now int64, l *store.Lane, forg
 // not fetch again. It refuses if HEAD has moved since: that commit was not
 // the one checked.
 func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, forge Forge, summary, head string) (Delivery, error) {
+	if ReviewOnly(l) {
+		return Delivery{}, errReviewOnly(l)
+	}
 	w := LaneWorktree(l)
 	wt := w.Dir
 	if got, err := Head(w); err != nil {
@@ -219,6 +239,9 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 // pushOnce pushes head to the lane's branch on remote, recorded as an effect
 // so a retry pushes only what is not there yet.
 func pushOnce(ctx context.Context, s *store.Store, now int64, l *store.Lane, kind, remote, head string) error {
+	if ReviewOnly(l) {
+		return errReviewOnly(l)
+	}
 	w := LaneWorktree(l)
 	var got string
 	_, err := app.RunEffect(ctx, s.DB, now, l.ID, app.Effect{Kind: kind, Key: pushKey(kind, l.ID, head),

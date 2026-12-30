@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -83,6 +84,9 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	}
 	if pr == nil || pr.State != "OPEN" {
 		return outcome{}, reject("adopt only enrolls an open PR")
+	}
+	if c.ReviewOnly {
+		return sv.adoptForReview(ctx, ev, c, root, pr)
 	}
 	if pr.CrossRepo {
 		return outcome{}, reject("cannot adopt a fork PR yet. Adopt supports a head branch in the same repository only")
@@ -213,5 +217,72 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 			return err
 		}
 		return sv.audit(tx, l, 0, ev.ID, "diff_size", sizeAudit(pr.HeadRefOid, size, sizeResult))
+	}}, nil
+}
+
+// adoptForReview enrolls pr, a fork's too, in review-only mode: a following
+// lane with delivery review and no worktree or branch, whose every new head
+// gets one review. The kernel never pushes to it. The branch stays empty, so
+// no cleanup can delete a local branch the PR's head happens to share a
+// name with, such as a fork's main.
+func (sv *Supervisor) adoptForReview(ctx context.Context, ev *store.Event, c Command, root string,
+	pr *devlane.ExistingPR) (outcome, error) {
+	if !devlane.ValidBranch(pr.Base) || pr.HeadRefOid == "" {
+		return outcome{}, reject("PR has no head commit or valid base branch")
+	}
+	owner, err := activePROwner(sv.S.DB, pr.URL)
+	if err != nil {
+		return outcome{}, err
+	}
+	if owner != nil {
+		return outcome{}, reject("%s already belongs to lane %s. Use follow_lane or steer_lane on it", pr.URL, owner.ID)
+	}
+	host, _, _, err := devlane.ParsePRURL(pr.URL)
+	if err != nil {
+		return outcome{}, reject("PR URL %q: %v", pr.URL, err)
+	}
+	login, err := sv.cfg.Forge.(devlane.PRFollower).Login(ctx, root, host)
+	if err != nil {
+		return outcome{}, fmt.Errorf("reading who the kernel posts as: %w", err)
+	}
+	fetch, push, err := devlane.Remotes(root)
+	if err != nil {
+		return outcome{}, err
+	}
+	own := login != "" && strings.EqualFold(login, pr.Author.Login)
+	l := &store.Lane{ID: ev.LaneID, Pack: lane.KindDev, Title: pr.Title, Task: pr.Body, Repo: root,
+		BaseBranch: pr.Base, PRURL: pr.URL, Delivery: devlane.DeliverReview, Follow: devlane.FollowOn,
+		State: string(lane.Following), WorktreeState: "none", StartAt: pr.HeadRefOid,
+		OriginURL: fetch, PushURL: push, CreatedAt: sv.now(), Harness: c.Harness,
+		Model: c.Model, ReasoningEffort: c.ReasoningEffort, ModelSource: c.ModelSource, EffortSource: c.EffortSource,
+		FollowSeen: (devlane.FollowSeen{Own: own}).Encode(), WorkspaceID: c.WorkspaceID}
+	where, err := workspaceNote(sv.S.DB, l.WorkspaceID)
+	if err != nil {
+		return outcome{}, err
+	}
+	whose := "someone else's PR"
+	if own {
+		whose = "your own PR"
+	}
+	return outcome{fmt.Sprintf("lane %s%s follows %s (%s) to review each new head. It never pushes",
+		l.ID, where, l.PRURL, whose), func(tx *sql.Tx) error {
+		if err := store.InsertLane(tx, l); err != nil {
+			return err
+		}
+		if err := store.Audit(tx, store.AuditRow{At: sv.now(), Actor: string(lane.Captain), LaneID: l.ID, EventID: ev.ID,
+			Action: CmdAdopt, Before: string(lane.None), After: l.State, Detail: l.PRURL}); err != nil {
+			return err
+		}
+		e, err := store.EnsureEffect(tx, sv.now(), l.ID, "adopt", "adopt:"+l.ID)
+		if err != nil {
+			return err
+		}
+		if err := store.FinishEffect(tx, sv.now(), e.ID, "done", pr.HeadRefOid, pr.URL); err != nil {
+			return err
+		}
+		if err := sv.queuePRReview(tx, l); err != nil {
+			return err
+		}
+		return sv.audit(tx, l, 0, ev.ID, "pr_adopted", fmt.Sprintf("%s, review-only at %s", l.PRURL, short(pr.HeadRefOid)))
 	}}, nil
 }

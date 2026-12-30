@@ -66,7 +66,9 @@ func (sv *Supervisor) prReview(ev *store.Event) (outcome, error) {
 	if err != nil {
 		return outcome{}, err
 	}
-	if !rc.PRReviewOn() {
+	// Enrolling a PR in review-only mode asks for its reviews, whatever the
+	// repo says.
+	if !rc.PRReviewOn() && !devlane.ReviewOnly(l) {
 		return skip("PR review is off for the repo")
 	}
 	if !followed(l) && (l.FollowRound == "" || lane.Terminal(lane.State(l.State))) {

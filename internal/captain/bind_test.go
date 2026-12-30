@@ -219,7 +219,7 @@ func TestBoundSessionSubmits(t *testing.T) {
 		if _, err := svc.Submit(supervisor.Command{Repo: src, Task: "t"}); !errors.Is(err, stop) {
 			t.Fatalf("submit: %v", err)
 		}
-		if _, err := svc.Adopt(src, 1); !errors.Is(err, stop) {
+		if _, err := svc.Adopt(src, 1, false); !errors.Is(err, stop) {
 			t.Fatalf("adopt: %v", err)
 		}
 	}

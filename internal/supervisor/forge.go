@@ -471,15 +471,15 @@ func DeliveredHead(q store.Q, id string) (string, error) {
 	return head, err
 }
 
-// Delivery is the head the kernel last pushed or adopted for lane id and
-// when the kernel delivered it, or "" and 0 when it delivered nothing.
+// Delivery is the head the kernel last pushed or adopted for lane id, or a
+// review-only lane last saw, and when, or "" and 0 when it has none.
 func Delivery(q store.Q, id string) (string, int64, error) {
 	effs, err := store.LaneEffects(q, id)
 	if err != nil {
 		return "", 0, err
 	}
 	for i := len(effs) - 1; i >= 0; i-- {
-		if e := effs[i]; (e.Kind == "push" || e.Kind == "adopt") && e.Status == "done" {
+		if e := effs[i]; (e.Kind == "push" || e.Kind == "adopt" || e.Kind == "review_head") && e.Status == "done" {
 			return e.ExternalID, e.UpdatedAt, nil
 		}
 	}
@@ -1080,7 +1080,9 @@ func (sv *Supervisor) follows(l *store.Lane) bool {
 // startFollow starts a followed lane's PR read, with the replies it owes
 // the PR and what it needs to read new failures' logs.
 func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
-	if _, ok := w.(devlane.PRFollower); !ok {
+	// A review-only lane posts no reply, reruns no job and reads no log: it
+	// needs the PR read alone.
+	if _, ok := w.(devlane.PRFollower); !ok || devlane.ReviewOnly(l) {
 		sv.startForge(w, l)
 		return nil
 	}
@@ -1237,6 +1239,9 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 		// again.
 		return nil
 	}
+	if devlane.ReviewOnly(l) {
+		return sv.followReview(tx, l, st)
+	}
 	if st.State == "MERGED" || st.State == "CLOSED" {
 		step, ch := sv.prEnded(l, st.State, "")
 		if err := ch(tx); err != nil {
@@ -1376,6 +1381,10 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 // CLOSED), and the change that comes before it: a merge cleans up through
 // the guards, a close keeps the worktree. note adds to the lane's reason.
 func (sv *Supervisor) prEnded(l *store.Lane, state, note string) (app.Step, app.Change) {
+	if devlane.ReviewOnly(l) {
+		// No worktree or branch to clean up or keep.
+		return sv.reviewOnlyEnded(l, state)
+	}
 	if state == "MERGED" {
 		return app.Step{Kind: app.Landed, Detail: l.PRURL + " merged"}, func(tx *sql.Tx) error {
 			if err := sv.retirePRReplies(tx, l); err != nil {

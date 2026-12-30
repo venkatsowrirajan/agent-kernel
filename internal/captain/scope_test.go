@@ -275,7 +275,7 @@ func TestBoundWatchLines(t *testing.T) {
 		want := svc == bound
 		for tool, out := range map[string]string{
 			"submit_task": must(svc.Submit(supervisor.Command{Repo: elsewhere, Task: "t"})),
-			"adopt_pr":    must(svc.Adopt(elsewhere, 1)),
+			"adopt_pr":    must(svc.Adopt(elsewhere, 1, false)),
 			"retry_lane":  must(svc.Command(supervisor.CmdRetry, "lfail", supervisor.Command{})),
 		} {
 			if strings.Contains(out, "-workspace work -since") != want || !strings.Contains(out, "attention -wait -captain") {

@@ -14,6 +14,9 @@ type ExistingPR struct {
 	Body   string `json:"body"`
 	Branch string `json:"headRefName"`
 	Base   string `json:"baseRefName"`
+	Author struct {
+		Login string `json:"login"`
+	} `json:"author"`
 }
 
 type PRAdopter interface {
@@ -22,7 +25,7 @@ type PRAdopter interface {
 
 func (g GH) ReadPR(ctx context.Context, dir string, n int) (*ExistingPR, error) {
 	out, err := g.run(ctx, dir, "pr", "view", strconv.Itoa(n), "--json",
-		"number,url,state,headRefOid,isCrossRepository,title,body,headRefName,baseRefName")
+		"number,url,state,headRefOid,isCrossRepository,title,body,headRefName,baseRefName,author")
 	if err != nil {
 		return nil, err
 	}

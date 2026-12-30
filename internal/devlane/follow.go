@@ -97,6 +97,9 @@ type FollowSeen struct {
 	// won't rerun again and no fix round reports. Each lasts until the run
 	// passes or the head moves.
 	GivenUp []GivenUp `json:"given_up,omitempty"`
+	// Own: a review-only lane's PR is by the account the kernel posts as,
+	// so its review log may go in the PR's description.
+	Own bool `json:"own,omitempty"`
 }
 
 // GivenUp is a workflow run on Head whose jobs lost their runner and need a

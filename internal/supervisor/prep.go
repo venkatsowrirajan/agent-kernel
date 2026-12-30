@@ -237,6 +237,16 @@ func (sv *Supervisor) startPrep(l *store.Lane) *prepJob {
 				return
 			}
 			job.head, req.Start = head, head
+		} else if pr > 0 {
+			// A review lane's head, a fork's say, may be only on GitHub's
+			// refs/pull/N/head.
+			err := step.Run(fmt.Sprintf("fetch PR #%d's head", pr), func() error {
+				return devlane.HavePRHead(ctx, &read, pr, req.Start)
+			})
+			if err != nil {
+				job.why = err.Error()
+				return
+			}
 		}
 		if _, err := provider.Acquire(ctx, req); err != nil {
 			job.why = "worktree: " + err.Error()
