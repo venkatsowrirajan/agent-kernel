@@ -43,6 +43,12 @@ queue wait by what held the lane (over holds that ended in the window)
   held by  holds  p50  p90
   cap      1      1m   1m
 
+usage of runs that ended (reported by the agent's transcript, estimate)
+  runs: 1 read (0 partial), 0 not recorded
+  tokens: output 1500, input 12, cache read 40000, cache write 300
+  cost: $0.42 (Claude Code), 0 nano-AIU and 0 premium requests (Copilot)
+  model mismatches: 0
+
 supervisor starts
   planned restarts 1, crashes 0, reboots 0, no leader for 2m
   starts and queue holds not recorded before 2026-12-01 00:01
@@ -88,6 +94,10 @@ func seedMetrics(t *testing.T, s *store.Store, since int64) {
 		VALUES ('m1', 1, 'k1', 'fake', ?, ?), ('m2', 1, 'k2', 'fake', 0, 0)`, at+30, at+30+3600); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.SaveRunUsage(s.DB, &store.RunUsage{RunID: 1, Status: store.UsageOK, InputTokens: 12,
+		OutputTokens: 1500, CacheReadTokens: 40000, CacheWriteTokens: 300, CostEstUSD: 0.42}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMetricsTool(t *testing.T) {
@@ -124,7 +134,7 @@ func TestMetricsTool(t *testing.T) {
 		Groups []map[string]json.RawMessage `json:"groups"`
 	}
 	json.Unmarshal([]byte(out), &shape)
-	for _, k := range []string{"key", "velocity", "time_in_state", "staleness", "reliability", "flake", "concurrency", "queue_wait"} {
+	for _, k := range []string{"key", "velocity", "time_in_state", "staleness", "reliability", "flake", "concurrency", "queue_wait", "usage"} {
 		if _, ok := shape.Groups[0][k]; !ok {
 			t.Errorf("group has no %s: %s", k, out)
 		}

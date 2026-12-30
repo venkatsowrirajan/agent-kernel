@@ -22,7 +22,7 @@ bin/ak cleanup <lane>              # after the work has landed
 bin/ak follow <lane>               # follow a done lane's PR until it merges, or again once a closed PR is reopened (-off stops)
 bin/ak post-review <lane>          # post a finished PR review's typed verdict on the PR as one GitHub review
 bin/ak catchup                     # what happened since your last catch-up
-bin/ak metrics -since 7d -by harness  # velocity, time in state, staleness, failures, flaky checks, concurrency, queue wait
+bin/ak metrics -since 7d -by harness  # velocity, time in state, staleness, failures, flaky checks, concurrency, queue wait, usage
 bin/ak mode away -note "retry flaky lanes once" -expected-return 2026-12-19T10:00:00Z
 bin/ak mode present                # back, with the catch-up for the time away
 bin/ak board on                    # a read-only window per live worker in tmux session ak
@@ -122,10 +122,11 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 - Concurrent runs: the peak and the average.
 - Queue wait: p50 and p90 minutes a queued lane waited, by what held it: `backoff` (waiting out a relaunch backoff), `cap` (the live lane cap), `workspace` (its workspace's own cap), `host` (the host gate), `run` (its last run hasn't ended), `skills` (its skills pack is cloning) or `prep` (its worktree is being made).
 - Supervisor starts: planned restarts (a restart in place or a clean stop), crashes and reboots, plus how long no supervisor ran.
+- Usage, "reported by the agent's transcript, estimate": tokens (output, input, cache read and cache write), Claude Code's own cost estimate, Copilot's nano-AIU and premium requests, and model mismatches, for runs that ended in the window. Runs with no usage row count as not recorded: runs launched before the kernel kept usage, runs on agy or muse, and runs not read yet.
 
 Queue wait and supervisor starts are recorded from the first start of a supervisor that records them. That start counts as neither planned nor a crash, and a window that reaches back before it says "not recorded". A supervisor that fails to start doesn't count as a clean stop, so the start after it counts as a crash.
 
-It has no cost or token numbers yet.
+After a Claude Code or Copilot run ends, the kernel reads its transcript off the tick and keeps one usage row per run. A session resumed across runs is split by time, so each message counts once. A missing, cut or malformed file, or one over 64 MiB, gives a row marked missing or partial. The worker can write its transcript, so these numbers are the harness's word, not proof. The kernel keeps no price table.
 
 ## cleanup
 

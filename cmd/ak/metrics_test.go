@@ -67,8 +67,12 @@ func TestMetricsCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := us.DB.Exec(`INSERT INTO runs (lane_id, incarnation, token, adapter, started_at, ended_at)
-		VALUES ('l1', 1, 'k1', 'fake', ?, ?), ('l1', 2, 'k2', 'fake', 0, 0)`, at+60, at+660); err != nil {
+	if _, err := us.DB.Exec(`INSERT INTO runs (lane_id, incarnation, token, adapter, started_at, ended_at, model)
+		VALUES ('l1', 1, 'k1', 'fake', ?, ?, 'claude-opus-5-6'), ('l1', 2, 'k2', 'fake', 0, 0, '')`, at+60, at+660); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveRunUsage(us.DB, &store.RunUsage{RunID: 1, Status: store.UsageOK, InputTokens: 3,
+		OutputTokens: 4200, CacheReadTokens: 9000, CacheWriteTokens: 800, CostEstUSD: 1.25, ReadAt: at + 700}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,6 +88,41 @@ func TestMetricsCLI(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text lacks %q:\n%s", want, text)
 		}
+	}
+	// By model, each group shows what its runs used, labelled as the
+	// harness's estimate, in the text and the JSON.
+	text, stderr, code = ak(t, user, "", "metrics", "-since", since, "-by", "model")
+	if code != 0 {
+		t.Fatalf("by model: code %d %s", code, stderr)
+	}
+	for _, want := range []string{"\nmodel claude-opus-5-6\n",
+		"usage of runs that ended (reported by the agent's transcript, estimate)\n",
+		"runs: 1 read (0 partial), 0 not recorded\n", "tokens: output 4200, input 3, cache read 9000, cache write 800\n",
+		"cost: $1.25 (Claude Code)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("by model text lacks %q:\n%s", want, text)
+		}
+	}
+	byModel, stderr, code := ak(t, user, "", "metrics", "-since", since, "-by", "model", "-json")
+	if code != 0 {
+		t.Fatalf("by model json: code %d %s", code, stderr)
+	}
+	var bm store.Metrics
+	if err := json.Unmarshal([]byte(byModel), &bm); err != nil {
+		t.Fatalf("%v: %s", err, byModel)
+	}
+	if len(bm.Groups) != 1 || bm.Groups[0].Key != "claude-opus-5-6" || !reflect.DeepEqual(bm.Groups[0].Usage, store.Usage{
+		Source: store.UsageSource, Runs: 1, InputTokens: 3, OutputTokens: 4200, CacheReadTokens: 9000,
+		CacheWriteTokens: 800, CostEstUSD: 1.25}) {
+		t.Fatalf("by model json: %s", byModel)
+	}
+	if !strings.Contains(byModel, `"cost_est_usd": 1.25`) || !strings.Contains(byModel, `"output_tokens": 4200`) {
+		t.Fatalf("by model json fields: %s", byModel)
+	}
+
+	text, stderr, code = ak(t, user, "", "metrics", "-since", since, "-by", "harness")
+	if code != 0 {
+		t.Fatalf("text: code %d %s", code, stderr)
 	}
 	js, stderr, code := ak(t, user, "", "metrics", "-since", since, "-by", "harness", "-json")
 	if code != 0 {
