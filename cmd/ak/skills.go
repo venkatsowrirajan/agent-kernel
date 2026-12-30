@@ -1,0 +1,75 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+)
+
+const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin | ak skills contract [-json]"
+
+func skillsCmd(args []string) error {
+	if len(args) == 0 {
+		return errors.New(skillsUsage)
+	}
+	if args[0] == "contract" {
+		// It reads no store, so pack tooling can run it anywhere.
+		fs := flag.NewFlagSet("skills contract", flag.ExitOnError)
+		asJSON := fs.Bool("json", false, "print the contract as JSON, with its JSON Schemas")
+		fs.Parse(args[1:])
+		if fs.NArg() > 0 {
+			return errors.New("usage: ak skills contract [-json]")
+		}
+		return skillsContract(os.Stdout, *asJSON)
+	}
+	fs := flag.NewFlagSet("skills "+args[0], flag.ExitOnError)
+	repo := fs.String("repo", "", "the skills repo's git URL (default "+skills.DefaultRepo+")")
+	sub, rest := args[0], args[1:]
+	// The tag may come before or after -repo.
+	var tag string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		tag, rest = rest[0], rest[1:]
+	}
+	fs.Parse(rest)
+	if tag == "" && fs.NArg() > 0 {
+		tag, rest = fs.Arg(0), fs.Args()[1:]
+	} else {
+		rest = fs.Args()
+	}
+	switch {
+	case sub == "show" && tag == "" && *repo == "":
+	case sub == "next" && tag != "" && *repo == "" && len(rest) <= 1:
+	case (sub == "pin" && tag != "" || sub == "unpin" && tag == "" && *repo == "") && len(rest) == 0:
+		if os.Getenv("AK_TOKEN") != "" {
+			return errors.New("ak skills " + sub + " changes the skills every new worker loads, at the user's word, " +
+				"and this is a worker run (AK_TOKEN is set)")
+		}
+	default:
+		return errors.New(skillsUsage)
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	c := &captain.Service{S: s, Home: home()}
+	var text string
+	switch sub {
+	case "unpin":
+		text, err = c.UnpinSkills()
+	case "next":
+		text, err = c.SkillsNext(tag, strings.Join(rest, ""))
+	default:
+		text, err = c.PinSkills(tag, *repo)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Print(captain.ForCLI(text))
+	return nil
+}
