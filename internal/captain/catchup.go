@@ -1571,10 +1571,10 @@ func (c *Service) quietText() string {
 		"reports), not routine progress; set_mode present ends it.\n"
 }
 
-// notifyProblemsLine says how many of workspace ws's notes the notify
+// notifyProblemLines say how many of workspace ws's notes the notify
 // command failed to send or may not have sent, and how to send them again,
 // or "" when there are none.
-func notifyProblemsLine(q store.Q, ws int64) string {
+func notifyProblemLines(q store.Q, ws int64) string {
 	rows, err := store.NotifyProblems(q)
 	if err != nil {
 		return fmt.Sprintf("- Couldn't read the notes the notify command failed to send (%v).\n", err)
@@ -1696,7 +1696,7 @@ func (c *Service) awayText(ws int64) string {
 		b.WriteString("- The supervisor has no notify command (AK_NOTIFY_CMD), and away mode posts nothing in this " +
 			"chat, so nothing reaches the user until they return; say so plainly.\n")
 	}
-	b.WriteString(notifyProblemsLine(c.S.DB, ws))
+	b.WriteString(notifyProblemLines(c.S.DB, ws))
 	if st != notifyNoLeader {
 		b.WriteString("- Lanes keep running and delivering as before.\n")
 	}
