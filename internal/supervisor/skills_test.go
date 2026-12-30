@@ -731,9 +731,9 @@ func TestEntrySkillPrompts(t *testing.T) {
 		"copilot": {"dev": `call the skill tool with skill "implement"`,
 			"review": `call the skill tool with skill "review"`,
 			"report": `call the skill tool with skill "review-pr"`},
-		"agy": {"dev": `call the skill tool with skill "implement", or run "$AK_BIN" worker skill implement`,
-			"review": `call the skill tool with skill "review", or run "$AK_BIN" worker skill review`,
-			"report": `call the skill tool with skill "review-pr", or run "$AK_BIN" worker skill review-pr`},
+		"agy": {"dev": `run "$AK_BIN" worker skill implement`,
+			"review": `run "$AK_BIN" worker skill review`,
+			"report": `run "$AK_BIN" worker skill review-pr`},
 	}
 	start := map[string]string{"dev": "implement", "review": "review", "report": "review-pr"}
 	for harness, real := range harnesses {

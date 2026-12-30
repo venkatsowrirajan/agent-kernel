@@ -2232,7 +2232,7 @@ The worker MCP tools as commands, for this run ($AK_TOKEN):
   skill [NAME] [-path FILE] print a skill from your skills pack, or with no NAME
                             list them; only on a harness that can't load the pack
 
-A reviewer has only progress, blocked and these:
+A reviewer has only progress, blocked, skill (on such a harness) and these:
   approve [-summary TEXT]
   request_changes -findings TEXT
   request_changes -finding SEVERITY:TEXT...   when the brief asks for severities

@@ -43,9 +43,10 @@ type Caps struct {
 	// with a skill.
 	SkillTool       string
 	SkillNamespaced bool
-	// ServeSkills: the harness can't load a plugin, so the kernel's worker
-	// tools serve the run's built plugin, as SkillTool and as the ak worker
-	// skill command. LoadSkills is then set too, so the run gets a pack.
+	// ServeSkills: the harness can't load a plugin, so the kernel serves the
+	// run's built plugin through its worker skill tool, which SkillCall
+	// names in its command form, ak worker skill. LoadSkills is then set
+	// too, so the run gets a pack.
 	ServeSkills bool
 }
 
@@ -59,8 +60,9 @@ func (c Caps) SkillCall(plugin, skill string) string {
 		skill = plugin + ":" + skill
 	}
 	if c.ServeSkills {
-		// A harness the kernel serves may reach its tools only as commands.
-		return fmt.Sprintf("call the %s tool with skill %q, or run \"$AK_BIN\" worker skill %s", c.SkillTool, skill, skill)
+		// A harness the kernel serves has no worker MCP server, so it
+		// reaches the skill tool only as a command.
+		return fmt.Sprintf("run \"$AK_BIN\" worker skill %s", skill)
 	}
 	return fmt.Sprintf("call the %s tool with skill %q", c.SkillTool, skill)
 }
