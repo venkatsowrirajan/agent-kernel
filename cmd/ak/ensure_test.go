@@ -136,6 +136,18 @@ func TestEnsure(t *testing.T) {
 		if exe, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(leader.PID), "exe")); exe != "" && exe != build {
 			t.Fatalf("supervisor runs %s, want %s", exe, build)
 		}
+		// The supervisor takes the lock before it opens the store and writes
+		// its fingerprint. Until then ensure can't read its database or tell
+		// from the fingerprint whether it is out of date, so wait for that.
+		for i := 0; ; i++ {
+			if fp, err := supervisor.ReadFingerprint(e.akHome); err == nil && fp.PID == leader.PID && fp.PIDStart == leader.PIDStart {
+				break
+			}
+			if i == 600 {
+				t.Fatal("the supervisor never recorded its fingerprint")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 
 		steps, ready, code = run(t, e)
 		if !ready || code != 0 {

@@ -206,7 +206,10 @@ func TestMainCap(t *testing.T) {
 func TestMainTopKilled(t *testing.T) {
 	containtest.Need(t)
 	shim := containtest.Shim(t)
-	cmd := mainCmd(t, shim, "tok-killed", "-cap", "100000", "--",
+	// Its own token: the sweep below would also kill a run of this test in
+	// another test binary at the same time.
+	tok := "tok-killed-" + strconv.Itoa(os.Getpid())
+	cmd := mainCmd(t, shim, tok, "-cap", "100000", "--",
 		"/bin/sh", "-c", "(setsid git status </dev/null >/dev/null 2>&1 &); setsid sleep 300 & exec sleep 60")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -222,7 +225,7 @@ func TestMainTopKilled(t *testing.T) {
 	if containtest.Survivors(shim) == 0 {
 		t.Fatal("nothing outlived the top, so this test proves nothing")
 	}
-	left := proc.Kill(func() []proc.P { return proc.WithEnvNS("AK_TOKEN", "tok-killed") }, time.Second)
+	left := proc.Kill(func() []proc.P { return proc.WithEnvNS("AK_TOKEN", tok) }, time.Second)
 	if len(left) != 0 {
 		t.Fatalf("still alive: %v", left)
 	}
