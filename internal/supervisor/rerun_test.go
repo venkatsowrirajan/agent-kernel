@@ -1,0 +1,350 @@
+package supervisor
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+const lostNote = "The hosted runner: GitHub Actions 3 lost communication with the server."
+
+// ciRun is a pull_request run for l's PR.
+func ciRun(l *store.Lane, id int64, attempt int, result string) devlane.CIRun {
+	_, _, n, _ := devlane.ParsePRURL(l.PRURL)
+	return devlane.CIRun{ID: id, Attempt: attempt, Name: "CI", Event: "pull_request", Branch: l.Branch, Result: result,
+		PRs: []devlane.RunPR{{Number: n, Base: l.BaseBranch}}}
+}
+
+// rerunRows is the lane's ci_rerun audit rows' details.
+func (e *env) rerunRows(id string) []string {
+	e.t.Helper()
+	rows, err := store.AuditSince(e.sv.S.DB, 0, AuditCIRerun)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, r := range rows {
+		if r.LaneID == id {
+			out = append(out, r.Detail)
+		}
+	}
+	return out
+}
+
+// rerunEffects is the lane's rerun effects' statuses.
+func (e *env) rerunEffects(id string) []string {
+	e.t.Helper()
+	effs, err := store.LaneEffects(e.sv.S.DB, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, x := range effs {
+		if x.Kind == "rerun" {
+			out = append(out, x.Status)
+		}
+	}
+	return out
+}
+
+// findLoss runs the read that finds a lost runner and records its rerun,
+// and starts nothing more.
+func (e *env) findLoss() {
+	e.t.Helper()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.tickOnce()
+	e.waitForge()
+	for id, job := range e.sv.forgeJobs {
+		delete(e.sv.forgeJobs, id)
+		if err := e.sv.forgeRead(id, job); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+// attnKeys is the keys of the kernel's attention items.
+func (e *env) attnKeys() []string {
+	e.t.Helper()
+	items, _, err := Attention(e.sv.S, e.clk.Now(), DefaultBusyStale)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, it := range items {
+		out = append(out, it.Key)
+	}
+	return out
+}
+
+// A job cancelled before any step ran gets one rerun of that job alone,
+// with no worker, no fix round and no attention item: one audit row says it.
+func TestFollowRerunCancelledJob(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther))
+	ff.jobs = map[int64][]devlane.CIJob{20: {
+		{ID: 201, Name: "test", Attempt: 1, Conclusion: "success", Steps: []string{"success"}},
+		{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled", Steps: []string{}},
+	}}
+	ff.set(l.PRURL, st)
+	attn := e.attnKeys()
+	e.findLoss()
+	if got := ff.rerunCalls(); len(got) != 0 {
+		t.Fatalf("reran %q in the read that found the loss", got)
+	}
+	if got := e.rerunEffects(l.ID); !reflect.DeepEqual(got, []string{"intent"}) {
+		t.Fatalf("rerun effects %q", got)
+	}
+	e.forgeTick() // the next read is due at once and makes it
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/202"}) {
+		t.Fatalf("reruns %q", got)
+	}
+	for range 3 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+	}
+	e.launches(1)
+	v := e.want(l.ID, "following")
+	if v.FollowRounds != 0 || v.FollowTotal != 0 {
+		t.Fatalf("rounds %d/%d", v.FollowRounds, v.FollowTotal)
+	}
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reruns %q", got)
+	}
+	if got := e.rerunEffects(l.ID); !reflect.DeepEqual(got, []string{"done"}) {
+		t.Fatalf("rerun effects %q", got)
+	}
+	rows := e.rerunRows(l.ID)
+	if len(rows) != 1 || !strings.Contains(rows[0], `reran job "macos" of workflow run 20`) ||
+		!strings.Contains(rows[0], "cancelled before any step ran") {
+		t.Fatalf("audit %q", rows)
+	}
+	if got := e.attnKeys(); !reflect.DeepEqual(got, attn) {
+		t.Fatalf("attention %q, was %q", got, attn)
+	}
+}
+
+// A job whose runner was lost is rerun once on a head. Lost again, the run
+// is a failure like any other: a fix round, whose brief says the kernel
+// already reran it.
+func TestFollowRerunOncePerHead(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIFail))
+	lost := func(attempt int) []devlane.CIJob {
+		return []devlane.CIJob{{ID: int64(300 + attempt), Name: "race", Attempt: attempt, Conclusion: "failure",
+			Steps: []string{"success", ""}, Notes: []string{lostNote}}}
+	}
+	ff.jobs = map[int64][]devlane.CIJob{20: lost(1)}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/301"}) {
+		t.Fatalf("reruns %q", got)
+	}
+	e.launches(1)
+
+	// The rerun's attempt loses its runner too.
+	st.Runs[1] = ciRun(l, 20, 2, devlane.CIFail)
+	ff.mu.Lock()
+	ff.jobs[20] = lost(2)
+	ff.mu.Unlock()
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	r2 := e.launches(2)
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reran again: %q", got)
+	}
+	for _, w := range []string{"Workflow run 20, > CI", "already reran a job of this run once after its runner was lost"} {
+		if !strings.Contains(r2.Spec.Prompt, w) {
+			t.Errorf("prompt lacks %q:\n%s", w, r2.Spec.Prompt)
+		}
+	}
+	if v := e.lane(l.ID); v.FollowRounds != 1 {
+		t.Fatalf("rounds %d", v.FollowRounds)
+	}
+}
+
+// A cancelled run that loses its runner again after the rerun isn't rerun a
+// second time, and the audit says so once.
+func TestFollowRerunCancelledAgain(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther))
+	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled"}}}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	st.Runs[1] = ciRun(l, 20, 2, devlane.CIOther)
+	ff.mu.Lock()
+	ff.jobs[20] = []devlane.CIJob{{ID: 203, Name: "macos", Attempt: 2, Conclusion: "cancelled"}}
+	ff.mu.Unlock()
+	ff.set(l.PRURL, st)
+	for range 3 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+	}
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/202"}) {
+		t.Fatalf("reruns %q", got)
+	}
+	rows := e.rerunRows(l.ID)
+	if len(rows) != 2 || !strings.Contains(rows[1], "lost its runner again") {
+		t.Fatalf("audit %q", rows)
+	}
+	e.launches(1)
+}
+
+// A supervisor killed in the middle of the rerun call never makes it again,
+// whether or not the run shows the new attempt.
+func TestFollowRerunCrashMidCall(t *testing.T) {
+	for _, moved := range []bool{true, false} {
+		name := map[bool]string{true: "moved", false: "not moved"}[moved]
+		t.Run(name, func(t *testing.T) {
+			e, ff := newFollowEnv(t)
+			ff.rerunKeep = !moved
+			l, head, _ := e.following(ff)
+			st := green(l, head)
+			st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther))
+			ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled"}}}
+			ff.set(l.PRURL, st)
+			e.findLoss()
+			e.tickOnce() // starts the read that calls
+			e.waitForge()
+			if got := ff.rerunCalls(); len(got) != 1 {
+				t.Fatalf("reruns %q", got)
+			}
+			e.reopen() // the call's outcome dies with the supervisor
+			for range 3 {
+				e.clk.Add(e.sv.cfg.FollowEvery)
+				e.forgeTick()
+			}
+			if got := ff.rerunCalls(); len(got) != 1 {
+				t.Fatalf("reran again after the restart: %q", got)
+			}
+			want := map[bool]string{true: "done", false: "unknown"}[moved]
+			if got := e.rerunEffects(l.ID); !reflect.DeepEqual(got, []string{want}) {
+				t.Fatalf("rerun effects %q", got)
+			}
+			e.launches(1)
+		})
+	}
+}
+
+// A read that fails before the call puts the rerun back, and the next read
+// makes it.
+func TestFollowRerunAfterFailedRead(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIOther))
+	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled"}}}
+	ff.set(l.PRURL, st)
+	e.findLoss()
+	ff.mu.Lock()
+	ff.err = errors.New("HTTP 502")
+	ff.mu.Unlock()
+	e.forgeTick()
+	if got := e.rerunEffects(l.ID); !reflect.DeepEqual(got, []string{"intent"}) {
+		t.Fatalf("rerun effects %q", got)
+	}
+	ff.mu.Lock()
+	ff.err = nil
+	ff.mu.Unlock()
+	for range 2 {
+		e.clk.Add(30 * 60)
+		e.forgeTick()
+	}
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/202"}) {
+		t.Fatalf("reruns %q", got)
+	}
+}
+
+// A rerun gh refuses hands the failure back: the lane's usual fix round,
+// noted as tried.
+func TestFollowRerunRefused(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ff.rerunErr = errors.New("HTTP 403: Resource not accessible by integration")
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIFail))
+	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 301, Name: "race", Attempt: 1, Conclusion: "failure",
+		Notes: []string{lostNote}}}}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.launches(2)
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reruns %q", got)
+	}
+	if rows := e.rerunRows(l.ID); len(rows) != 1 || !strings.Contains(rows[0], "HTTP 403") {
+		t.Fatalf("audit %q", rows)
+	}
+}
+
+// A real failure is never rerun: a step that failed, no runner-loss note,
+// or a lost job next to a real failure in the same run. Nor is a check
+// another app posts.
+func TestFollowNoRerunForRealFailure(t *testing.T) {
+	for name, jobs := range map[string][]devlane.CIJob{
+		"step failed": {{ID: 301, Name: "race", Attempt: 1, Conclusion: "failure", Steps: []string{"success", "failure"},
+			Notes: []string{lostNote}}},
+		"no note": {{ID: 301, Name: "race", Attempt: 1, Conclusion: "failure", Steps: []string{"success", ""},
+			Notes: []string{"Process completed with exit code 1."}}},
+		"lost next to real": {{ID: 301, Name: "race", Attempt: 1, Conclusion: "cancelled"},
+			{ID: 302, Name: "vet", Attempt: 1, Conclusion: "failure", Steps: []string{"failure"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parallelForgeTest(t)
+			e, ff := newFollowEnv(t)
+			l, head, _ := e.following(ff)
+			st := green(l, head)
+			st.Runs = append(st.Runs, ciRun(l, 20, 1, devlane.CIFail))
+			ff.jobs = map[int64][]devlane.CIJob{20: jobs}
+			ff.set(l.PRURL, st)
+			e.clk.Add(e.sv.cfg.FollowEvery)
+			e.forgeTick()
+			e.forgeTick()
+			e.launches(2)
+			if got := ff.rerunCalls(); len(got) != 0 {
+				t.Fatalf("reruns %q", got)
+			}
+			if got := e.rerunEffects(l.ID); len(got) != 0 {
+				t.Fatalf("rerun effects %q", got)
+			}
+		})
+	}
+	t.Run("other app", func(t *testing.T) {
+		parallelForgeTest(t)
+		e, ff := newFollowEnv(t)
+		l, head, _ := e.following(ff)
+		st := green(l, head)
+		st.Checks = []devlane.CICheck{{Name: "buildkite", AppID: 99, App: "buildkite", Result: devlane.CIFail}}
+		ff.set(l.PRURL, st)
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+		e.launches(2)
+		ff.mu.Lock()
+		defer ff.mu.Unlock()
+		if len(ff.jobReads)+len(ff.reruns) != 0 {
+			t.Fatalf("job reads %v, reruns %q", ff.jobReads, ff.reruns)
+		}
+	})
+}
