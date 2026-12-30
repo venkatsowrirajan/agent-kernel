@@ -48,7 +48,7 @@ func (sv *Supervisor) pruneRows(now int64) error {
 	days := sv.cfg.Keep.EventRetentionDays
 	p, err := sv.S.PruneRows(now-int64(days)*24*60*60, store.PruneBatch)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (pruned %d hook events, %d timers and %d finished notes first)", err, p.Events, p.Timers, p.Notes)
 	}
 	sv.logf("pruned %d hook events, %d timers and %d finished notes older than %d days", p.Events, p.Timers, p.Notes, days)
 	return nil

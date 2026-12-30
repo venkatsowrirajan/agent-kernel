@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -193,6 +194,27 @@ func TestPruneRowsBatches(t *testing.T) {
 	}
 	if got := f.ids(t, "events"); !slices.Equal(got, []int64{last}) {
 		t.Fatalf("events left %v, want only %d", got, last)
+	}
+}
+
+// A batch that fails names its table, and PruneRows still returns the rows
+// the batches before it deleted.
+func TestPruneRowsFailure(t *testing.T) {
+	f := newPruneFixture(t)
+	var ids []int64
+	for range 6 {
+		ids = append(ids, f.event(t, day, "hook.activity", f.exited, "done"))
+	}
+	if _, err := f.s.DB.Exec(fmt.Sprintf(`CREATE TRIGGER no_prune BEFORE DELETE ON events WHEN OLD.id > %d
+		BEGIN SELECT RAISE(ABORT, 'disk on fire'); END`, ids[1])); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.s.PruneRows(10*day, 2)
+	if err == nil || !strings.Contains(err.Error(), "pruning events: ") || !strings.Contains(err.Error(), "disk on fire") {
+		t.Fatalf("error %v, want it to name the events table", err)
+	}
+	if p.Events != 2 {
+		t.Fatalf("pruned %+v, want the first batch's 2 events", p)
 	}
 }
 

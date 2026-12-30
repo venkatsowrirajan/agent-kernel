@@ -98,7 +98,7 @@ func (s *Store) pruneTable(table, pick string, cutoff int64, batch int) (int, er
 			return err
 		})
 		if err != nil {
-			return n, err
+			return n, fmt.Errorf("pruning %s: %w", table, err)
 		}
 		n += len(ids)
 		if len(ids) < batch {

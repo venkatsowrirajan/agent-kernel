@@ -559,7 +559,8 @@ func TestHousekeepPruneFailure(t *testing.T) {
 	if e.sv.beatAt != e.clk.Now() {
 		t.Fatalf("the heartbeat is at %d, want %d", e.sv.beatAt, e.clk.Now())
 	}
-	if !strings.Contains(logs.String(), "disk on fire") {
+	if !strings.Contains(logs.String(), "pruning events: ") ||
+		!strings.Contains(logs.String(), "pruned 0 hook events, 0 timers and 0 finished notes first") {
 		t.Fatalf("the failure wasn't logged:\n%s", logs.String())
 	}
 	if e.sv.pruneNext != e.clk.Now()+PruneRetry {
