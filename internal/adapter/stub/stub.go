@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -268,6 +269,14 @@ func (a *Adapter) LoginScreen(screen string) (string, bool) {
 func (a *Adapter) StallScreen(screen, stopError string) (string, bool) {
 	if stopError == "credentials" && strings.Contains(screen, "NO CREDENTIALS") {
 		return adapter.CredentialsNotLoaded + ": credentials error on screen", true
+	}
+	return "", false
+}
+
+// DeadEndScreen matches a screen with a line "DEAD END".
+func (a *Adapter) DeadEndScreen(screen string) (string, bool) {
+	if slices.Contains(strings.Split(screen, "\n"), "DEAD END") {
+		return "dead end on screen", true
 	}
 	return "", false
 }

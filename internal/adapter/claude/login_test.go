@@ -422,6 +422,28 @@ func TestStallScreen(t *testing.T) {
 	}
 }
 
+func TestDeadEndScreen(t *testing.T) {
+	a := &Adapter{}
+	want := `the API rejects an image in the conversation: the screen says "API Error: 400 image processing failed"`
+	for _, c := range []struct{ screen, want string }{
+		// As the hc backend captured it from Claude Code 2.1.358.
+		{"❯ agent-kernel: you are idle without reporting.\n\n∷ API Error: 400 image processing failed\n\n  If other sessions work and this one keeps failing, start a new session (/clear).\n\n────\n❯\n────\n", want},
+		{"● API Error: 400 image processing failed\n", want},
+		// The worker's own words, a prompt quoting it, or tool output.
+		{"API Error: 400 image processing failed\n", ""},
+		{"❯ Your last session died on \"API Error: 400 image processing failed\"\n", ""},
+		{"  ⎿  API Error: 400 image processing failed\n", ""},
+		{"∷ API Error: 400 image processing failed for x.png\n", ""},
+		{"∷ API Error: 429 rate limited\n", ""},
+		{"∷ API Error: 500 Internal server error\n", ""},
+	} {
+		got, ok := a.DeadEndScreen(c.screen)
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("DeadEndScreen(%q) = %q %v, want %q", c.screen, got, ok, c.want)
+		}
+	}
+}
+
 func TestStopError(t *testing.T) {
 	for _, c := range []struct{ event, payload, want string }{
 		{"StopFailure", `{"error":"cloud_credential_error","last_assistant_message":"API Error: Could not load AWS credentials"}`, cloudCredentialError},

@@ -33,7 +33,7 @@ func TestBriefEntrySkill(t *testing.T) {
 		} {
 			want := map[string]string{"claude": c.claude, "copilot": c.copilt}[harness]
 			skill := app.Skill{Plugin: c.plugin, Name: c.skill, Call: caps.SkillCall(c.plugin, c.skill)}
-			b := BriefPR(&c.l, 1, nil, nil, "", "", nil, nil, skill)
+			b := BriefPR(&c.l, 1, nil, nil, "", "", nil, "", nil, skill)
 			// A review lane's one start instruction opens How to review.
 			// Other lanes get a section of their own.
 			heading := "## Skill"
@@ -55,7 +55,7 @@ func TestBriefEntrySkill(t *testing.T) {
 			if thorough := strings.Contains(b, "thorough depth"); thorough != (c.l.Pack == lane.KindReview) {
 				t.Errorf("%s %s: thorough %v", harness, c.skill, thorough)
 			}
-			if b := BriefPR(&c.l, 1, nil, nil, "", "", nil, nil, app.Skill{}); strings.Contains(b, "## Skill") || strings.Contains(b, "skill tool") ||
+			if b := BriefPR(&c.l, 1, nil, nil, "", "", nil, "", nil, app.Skill{}); strings.Contains(b, "## Skill") || strings.Contains(b, "skill tool") ||
 				strings.Contains(b, "Start by invoking") {
 				t.Errorf("%s %s: no skill, but:\n%s", harness, c.skill, b)
 			}

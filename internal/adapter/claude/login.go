@@ -218,14 +218,42 @@ func (a *Adapter) StallScreen(screen, stopError string) (string, bool) {
 		return "", false
 	}
 	for _, line := range strings.Split(screen, "\n") {
-		t := strings.Trim(line, screenEdge)
-		if r, n := utf8.DecodeRuneInString(t); unicode.IsSymbol(r) {
-			t = strings.TrimLeft(t[n:], screenEdge)
-		}
+		t, _ := messageText(line)
 		for _, p := range cloudProviders {
 			if strings.HasPrefix(t, "API Error: Could not load "+p+" credentials · ") {
 				return adapter.CredentialsNotLoaded + ": the screen says " + strconv.Quote("Could not load "+p+" credentials"), true
 			}
+		}
+	}
+	return "", false
+}
+
+// messageText is a screen line without its edges and the message bullet
+// Claude Code draws before its own messages, and whether it had one.
+func messageText(line string) (string, bool) {
+	t := strings.Trim(line, screenEdge)
+	if r, n := utf8.DecodeRuneInString(t); unicode.IsSymbol(r) {
+		return strings.TrimLeft(t[n:], screenEdge), true
+	}
+	return t, false
+}
+
+// deadEndErrors are the API errors Claude Code 2.1.358 shows that a resumed
+// conversation meets again on every turn, so only a fresh one gets past
+// them. "image processing failed" comes from an image block the API can't
+// decode (often a tiny PNG), which stays in the conversation's history.
+var deadEndErrors = map[string]string{
+	"API Error: 400 image processing failed": "the API rejects an image in the conversation",
+}
+
+// DeadEndScreen recognizes one of deadEndErrors as a message line of its
+// own, with the bullet Claude Code draws, so the worker quoting it in a
+// prompt or a tool's output doesn't count.
+func (a *Adapter) DeadEndScreen(screen string) (string, bool) {
+	for _, line := range strings.Split(screen, "\n") {
+		t, bullet := messageText(line)
+		if why, ok := deadEndErrors[t]; ok && bullet {
+			return why + ": the screen says " + strconv.Quote(t), true
 		}
 	}
 	return "", false

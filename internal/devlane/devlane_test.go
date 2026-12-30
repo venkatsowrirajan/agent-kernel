@@ -1192,7 +1192,7 @@ func TestBriefVoiceRule(t *testing.T) {
 	implement := app.Skill{Plugin: "factory", Name: "implement", Call: `call the Skill tool with skill "factory:implement"`}
 	for _, skill := range []app.Skill{{}, implement} {
 		for name, c := range cases {
-			b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked, nil, skill)
+			b := BriefPR(c.l, 1, nil, nil, "## Memory\n\n- a note\n\n", "", c.unblocked, "", nil, skill)
 			if (skill.Call != "") != strings.Contains(b, "Start by invoking the implement skill") {
 				t.Errorf("%s brief with skill %q:\n%s", name, skill.Call, b)
 			}

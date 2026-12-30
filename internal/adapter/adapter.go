@@ -305,6 +305,14 @@ type StallScreen interface {
 	StallScreen(screen, stopError string) (reason string, ok bool)
 }
 
+// DeadEndScreen is implemented by adapters that can tell from the screen a
+// run ended on that its harness conversation can't go on: the API refuses it
+// on every turn, so a resume would fail the same way. The next run starts a
+// fresh conversation instead. reason names the error.
+type DeadEndScreen interface {
+	DeadEndScreen(screen string) (reason string, ok bool)
+}
+
 // TrustPrompt is implemented by adapters whose harness can still show its
 // trust dialog after Prepare recorded trust, because another process
 // rewrote the trust store before the harness read it.

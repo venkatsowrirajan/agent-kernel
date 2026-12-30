@@ -27,11 +27,12 @@ var VerifiedVersions = []string{"2.1.332", "2.1.349", "2.1.351"}
 // The supervisor finds the optional interfaces by type assertion, and its
 // tests run on the stub, so only these catch a changed signature.
 var (
-	_ adapter.Adapter      = (*Adapter)(nil)
-	_ adapter.LoginChecker = (*Adapter)(nil)
-	_ adapter.LoginScreen  = (*Adapter)(nil)
-	_ adapter.StallScreen  = (*Adapter)(nil)
-	_ adapter.TrustPrompt  = (*Adapter)(nil)
+	_ adapter.Adapter       = (*Adapter)(nil)
+	_ adapter.LoginChecker  = (*Adapter)(nil)
+	_ adapter.LoginScreen   = (*Adapter)(nil)
+	_ adapter.StallScreen   = (*Adapter)(nil)
+	_ adapter.DeadEndScreen = (*Adapter)(nil)
+	_ adapter.TrustPrompt   = (*Adapter)(nil)
 )
 
 type Adapter struct {
