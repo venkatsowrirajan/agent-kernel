@@ -13,6 +13,8 @@ The dashboard is a headless service, one per `AK_HOME`, in its own process, so i
 
 ## Tabs
 
+With a named [workspace](workspaces.md), each card names its workspace, and Decisions, Lanes and Summary get a chip per workspace to filter by.
+
 ### Decisions
 
 - The home page: a card for each thing that needs you, from a worker's question to a PR ready for you.
@@ -27,8 +29,6 @@ The notes workers' briefs carry, grouped by scope, with their budgets. You can c
 ### Activity
 
 Summary says in plain words how the factory did today, this week or this month, from the same numbers as `ak metrics`. Its switch leads to Lanes, a board with a card per lane in a section per stage. `/metrics` opens Summary and `/lanes` opens Lanes.
-
-Once you add a named [workspace](workspaces.md), every lane and decision card names its workspace, and Decisions, Lanes and Summary get a chip per workspace to filter by.
 
 ## Acting from the page
 
