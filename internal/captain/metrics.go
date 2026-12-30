@@ -60,13 +60,28 @@ func FormatMetrics(m *store.Metrics) string {
 	if len(m.Groups) == 0 {
 		b.WriteString("\nnone: no lane did anything in this window.\n")
 	}
+	// Leader starts and queue holds are recorded from the first leader start
+	// of a build that records them, and the window may reach back past it.
+	c := m.Continuity
+	recorded := c.RecordedSince != 0 && c.RecordedSince <= m.Until
 	for _, g := range m.Groups {
 		indent := ""
 		if m.By != "" {
 			fmt.Fprintf(&b, "\n%s %s\n", m.By, g.Key)
 			indent = "  "
 		}
-		writeGroup(&b, indent, g)
+		writeGroup(&b, indent, g, recorded)
+	}
+	b.WriteString("\nsupervisor starts\n")
+	if !recorded {
+		b.WriteString("  not recorded\n")
+	} else {
+		down := c.DownMinutes
+		fmt.Fprintf(&b, "  planned restarts %d, crashes %d, reboots %d, no leader for %s\n", c.PlannedRestarts, c.Crashes,
+			c.Reboots, dur(&down))
+		if c.RecordedSince > m.Since {
+			fmt.Fprintf(&b, "  starts and queue holds not recorded before %s\n", stamp(c.RecordedSince))
+		}
 	}
 	if m.RunsWithoutStart > 0 {
 		fmt.Fprintf(&b, "\ndata quality: %d run(s) in the database have started_at=0 and are left out of concurrency.\n", m.RunsWithoutStart)
@@ -74,7 +89,7 @@ func FormatMetrics(m *store.Metrics) string {
 	return b.String()
 }
 
-func writeGroup(b *strings.Builder, in string, g store.MetricsGroup) {
+func writeGroup(b *strings.Builder, in string, g store.MetricsGroup, recorded bool) {
 	v := g.Velocity
 	fmt.Fprintf(b, "\n%svelocity\n", in)
 	fmt.Fprintf(b, "%s  PRs opened: %d, lane created to PR p50 %s, p90 %s\n", in, v.PRs, dur(v.ToPRP50), dur(v.ToPRP90))
@@ -124,6 +139,21 @@ func writeGroup(b *strings.Builder, in string, g store.MetricsGroup) {
 	fmt.Fprintf(b, "%s  %d of %d failed check runs, on %d lane(s)\n", in, f.Flaky, f.FailedChecks, f.Lanes)
 
 	fmt.Fprintf(b, "\n%sconcurrent runs: peak %d, avg %.2f\n", in, g.Concurrency.Peak, g.Concurrency.Avg)
+
+	fmt.Fprintf(b, "\n%squeue wait by what held the lane (over holds that ended in the window)\n", in)
+	switch {
+	case !recorded:
+		fmt.Fprintf(b, "%s  not recorded\n", in)
+	case len(g.QueueWait) == 0:
+		fmt.Fprintf(b, "%s  none\n", in)
+	default:
+		w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(w, "%s  held by\tholds\tp50\tp90\n", in)
+		for _, h := range g.QueueWait {
+			fmt.Fprintf(w, "%s  %s\t%d\t%s\t%s\n", in, h.Class, h.Holds, dur(h.P50), dur(h.P90))
+		}
+		w.Flush()
+	}
 }
 
 // dur writes minutes as 45m, 3h05m or 2d04h, and nil as none.

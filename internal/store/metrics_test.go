@@ -152,6 +152,7 @@ func TestLaneMetrics(t *testing.T) {
 			DeadEvents: 1},
 		Flake:       Flake{FailedChecks: 2, Flaky: 1, Lanes: 1},
 		Concurrency: Concurrency{Peak: 3, Avg: 0.86}, // 519000s of runs over 604800s
+		QueueWait:   []HoldWait{},
 	}}}
 	if !reflect.DeepEqual(m, want) {
 		g, _ := json.MarshalIndent(m, "", " ")
@@ -213,7 +214,7 @@ func TestLaneMetricsEmpty(t *testing.T) {
 	}
 	want := &Metrics{Since: mT0, Until: mNow, Groups: []MetricsGroup{{Key: "all",
 		States: states([5]float64{}, [5]int{}, [5]*float64{}), Stale: Staleness{Lanes: stale([5]int{})},
-		Reliability: Reliability{FailedBy: []CauseCount{}}}}}
+		Reliability: Reliability{FailedBy: []CauseCount{}}, QueueWait: []HoldWait{}}}}
 	if !reflect.DeepEqual(m, want) {
 		t.Fatalf("empty: %+v", m)
 	}
@@ -388,5 +389,76 @@ func TestLaneMetricsWorkspace(t *testing.T) {
 	}
 	if empty := in(3); empty.Velocity.PRs != 0 || empty.Concurrency.Peak != 0 || empty.Reliability.DeadEvents != 1 {
 		t.Errorf("workspace with no lanes: %+v", empty)
+	}
+}
+
+// TestLaneMetricsContinuity counts leader starts by cause and times queue
+// holds by class, and launch_held rows leave time in state alone.
+func TestLaneMetricsContinuity(t *testing.T) {
+	s := open(t)
+	for _, id := range []string{"q", "r", "s"} {
+		if err := InsertLane(s.DB, &Lane{ID: id, Pack: "dev", Title: id, Repo: "/r", State: "queued", CreatedAt: mT0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	audit := func(id string, at int64, action, before, after, detail string) {
+		t.Helper()
+		if err := Audit(s.DB, AuditRow{At: at, Actor: "kernel", LaneID: id, Action: action, Before: before, After: after,
+			Detail: detail}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := func(id string, at int64, class string) { audit(id, at, ActionLaunchHeld, class, class, "") }
+	leader := func(at int64, before, after int, detail string) {
+		audit("", at, ActionLeaderAcquired, fmt.Sprint(before), fmt.Sprint(after), detail)
+	}
+	t1 := mT0 + mDay
+	// q: the cap holds it 10m, then the host 20m, then it launches.
+	audit("q", t1, "submit", "", "queued", "")
+	held("q", t1+mMin, "cap")
+	held("q", t1+11*mMin, "host")
+	audit("q", t1+31*mMin, "launch", "queued", "running", "")
+	// r: the cap holds it 30m, until a cancel.
+	audit("r", t1, "submit", "", "queued", "")
+	held("r", t1, "cap")
+	audit("r", t1+30*mMin, "cancel", "queued", "cancelled", "")
+	// s: a backoff still holding it, and a hold that ended before the window.
+	held("s", mT0-mDay, "prep")
+	audit("s", mT0-mDay+mMin, "launch", "queued", "running", "")
+	held("s", mNow-mMin, "backoff")
+
+	leader(mT0-2*mDay, 0, 1, "first: down 0s, adopted 0, lost 0, orphaned 0")
+	leader(mT0-mDay, 1, 2, "crash: down 60s, adopted 0, lost 0, orphaned 0") // before the window
+	leader(t1, 2, 3, "restart: down 2s, adopted 1, lost 0, orphaned 0")
+	leader(t1+mDay, 3, 4, "stop: down 600s, adopted 0, lost 0, orphaned 0")
+	leader(t1+2*mDay, 4, 5, "crash: down 120s, adopted 0, lost 1, orphaned 0")
+	leader(t1+3*mDay, 5, 6, "reboot: down 3600s, adopted 0, lost 2, orphaned 1")
+
+	m, err := LaneMetrics(s.DB, mNow, mT0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Continuity{RecordedSince: mT0 - 2*mDay, PlannedRestarts: 2, Crashes: 1, Reboots: 1, DownMinutes: 72}
+	if m.Continuity != want {
+		t.Errorf("continuity %+v, want %+v", m.Continuity, want)
+	}
+	g := m.Groups[0]
+	wantWait := []HoldWait{{Class: "cap", Holds: 2, P50: f(10), P90: f(30)}, {Class: "host", Holds: 1, P50: f(20), P90: f(20)}}
+	if !reflect.DeepEqual(g.QueueWait, wantWait) {
+		gw, _ := json.Marshal(g.QueueWait)
+		t.Errorf("queue wait %s", gw)
+	}
+	if q := g.States[0]; q.Visits != 2 || q.TotalMinutes != 61 {
+		t.Errorf("queued %+v, want q's 31m and r's 30m as one visit each", q)
+	}
+
+	// Before any leader start was recorded, nothing was.
+	empty := open(t)
+	m, err = LaneMetrics(empty.DB, mNow, mT0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Continuity != (Continuity{}) || m.Groups[0].QueueWait == nil || len(m.Groups[0].QueueWait) != 0 {
+		t.Errorf("empty db: %+v, %+v", m.Continuity, m.Groups[0].QueueWait)
 	}
 }

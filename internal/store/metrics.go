@@ -31,6 +31,30 @@ type Metrics struct {
 	// RunsWithoutStart counts the runs in the whole database with started_at
 	// 0. No window or group can place them, so concurrency leaves them out.
 	RunsWithoutStart int `json:"runs_without_start"`
+	// Continuity is the whole kernel's, whatever the group or workspace.
+	Continuity Continuity `json:"continuity"`
+}
+
+// Continuity counts the leader starts in the window by why the last leader
+// went away. A restart in place and a clean stop are planned. RecordedSince
+// is the first leader start recorded, 0 for none: before it, neither leader
+// starts nor queue holds were recorded, so a window reaching back past it
+// counts only part of them.
+type Continuity struct {
+	RecordedSince   int64   `json:"recorded_since"`
+	PlannedRestarts int     `json:"planned_restarts"`
+	Crashes         int     `json:"crashes"`
+	Reboots         int     `json:"reboots"`
+	DownMinutes     float64 `json:"down_minutes"` // no leader running, over those starts
+}
+
+// HoldWait times the holds of one class (see ActionLaunchHeld) that ended
+// in the window, at their full length.
+type HoldWait struct {
+	Class string   `json:"class"`
+	Holds int      `json:"holds_ended"`
+	P50   *float64 `json:"p50_minutes"`
+	P90   *float64 `json:"p90_minutes"`
 }
 
 // MetricsGroup is one group's numbers. Key is "all" when Metrics doesn't
@@ -43,6 +67,7 @@ type MetricsGroup struct {
 	Reliability Reliability `json:"reliability"`
 	Flake       Flake       `json:"flake"`
 	Concurrency Concurrency `json:"concurrency"`
+	QueueWait   []HoldWait  `json:"queue_wait"`
 }
 
 // Velocity times lanes from creation to their PR opening (the first follow)
@@ -132,7 +157,8 @@ func LaneMetricsIn(q Q, now, since int64, by string, ws int64) (*Metrics, error)
 			return nil, err
 		}
 	}
-	for _, f := range []func(Q, *Metrics, *metricsAcc) error{velocity, statesAndStaleness, unreadPRs, reliability, flake, concurrency} {
+	for _, f := range []func(Q, *Metrics, *metricsAcc) error{velocity, statesAndStaleness, unreadPRs, reliability, flake, concurrency, queueWait,
+		continuity} {
 		if err := f(q, m, acc); err != nil {
 			return nil, err
 		}
@@ -190,6 +216,7 @@ type groupAcc struct {
 	flakeLanes    map[string]bool
 	intervals     [][2]int64
 	concurrency   Concurrency
+	holds         map[string][]float64
 }
 
 type metricsAcc struct {
@@ -240,7 +267,7 @@ func (a *metricsAcc) lane(id string) *groupAcc {
 	g := a.g[k]
 	if g == nil {
 		g = &groupAcc{stateTotal: map[string]int64{}, stateVisits: map[string][]float64{}, stale: map[string]int{},
-			failedBy: map[string]int{}, flakeLanes: map[string]bool{}}
+			failedBy: map[string]int{}, flakeLanes: map[string]bool{}, holds: map[string][]float64{}}
 		a.g[k] = g
 	}
 	return g
@@ -290,6 +317,12 @@ func (g *groupAcc) group(key string) MetricsGroup {
 	out.Flake = g.flake
 	out.Flake.Lanes = len(g.flakeLanes)
 	out.Concurrency = g.concurrency
+	out.QueueWait = []HoldWait{}
+	for c, ws := range g.holds {
+		sort.Float64s(ws)
+		out.QueueWait = append(out.QueueWait, HoldWait{Class: c, Holds: len(ws), P50: percentile(ws, 50), P90: percentile(ws, 90)})
+	}
+	sort.Slice(out.QueueWait, func(i, j int) bool { return out.QueueWait[i].Class < out.QueueWait[j].Class })
 	return out
 }
 
@@ -351,7 +384,7 @@ func velocity(q Q, m *Metrics, a *metricsAcc) error {
 // its last visit's state past staleAfter is stale.
 func statesAndStaleness(q Q, m *Metrics, a *metricsAcc) error {
 	rows, err := q.Query(`SELECT x.lane_id, x.at, x.after, l.state FROM audit x JOIN lanes l ON l.id = x.lane_id
-		WHERE x.after != '' AND x.lane_id IN (SELECT lane_id FROM audit WHERE at >= ? AND lane_id != ''
+		WHERE x.after != '' AND x.action != '`+ActionLaunchHeld+`' AND x.lane_id IN (SELECT lane_id FROM audit WHERE at >= ? AND lane_id != ''
 			UNION SELECT id FROM lanes WHERE state IN ('queued', 'running', 'parked', 'verifying', 'following'))
 		ORDER BY x.lane_id, x.id`, m.Since)
 	if err != nil {
@@ -559,4 +592,69 @@ func (g *groupAcc) sweep(window int64) {
 	if window > 0 {
 		g.concurrency.Avg = math.Round(float64(total)/float64(window)*100) / 100
 	}
+}
+
+// queueWait times each queue hold that ended in the window. A hold ends at
+// the lane's next launch_held row or state move.
+func queueWait(q Q, m *Metrics, a *metricsAcc) error {
+	rows, err := q.Query(`SELECT h.lane_id, h.after, h.at, (SELECT x.at FROM audit x WHERE x.lane_id = h.lane_id
+			AND x.id > h.id AND (x.action = ? OR x.before != x.after) ORDER BY x.id LIMIT 1)
+		FROM audit h WHERE h.action = ? AND h.at <= ?`, ActionLaunchHeld, ActionLaunchHeld, m.Until)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, class string
+		var at int64
+		var end *int64
+		if err := rows.Scan(&id, &class, &at, &end); err != nil {
+			return err
+		}
+		if end == nil || *end < m.Since || *end > m.Until || a.skip(id) {
+			continue
+		}
+		g := a.lane(id)
+		g.holds[class] = append(g.holds[class], minutes(*end-at))
+	}
+	return rows.Err()
+}
+
+// continuity counts the leader starts in the window by the cause that
+// starts each one's detail, and adds up their downtime.
+func continuity(q Q, m *Metrics, _ *metricsAcc) error {
+	if err := q.QueryRow(`SELECT coalesce(min(at), 0) FROM audit WHERE action = ?`, ActionLeaderAcquired).
+		Scan(&m.Continuity.RecordedSince); err != nil {
+		return err
+	}
+	rows, err := q.Query(`SELECT detail FROM audit WHERE action = ? AND at >= ? AND at <= ?`,
+		ActionLeaderAcquired, m.Since, m.Until)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var down int64
+	for rows.Next() {
+		var detail string
+		if err := rows.Scan(&detail); err != nil {
+			return err
+		}
+		cause, rest, _ := strings.Cut(detail, ": ")
+		switch cause {
+		case "restart", "stop":
+			m.Continuity.PlannedRestarts++
+		case "crash":
+			m.Continuity.Crashes++
+		case "reboot":
+			m.Continuity.Reboots++
+		default:
+			continue
+		}
+		var s int64
+		if _, err := fmt.Sscanf(rest, "down %ds", &s); err == nil {
+			down += s
+		}
+	}
+	m.Continuity.DownMinutes = minutes(down)
+	return rows.Err()
 }
