@@ -601,3 +601,85 @@ func TestLaunchHoldAdvice(t *testing.T) {
 		t.Fatalf("checks settling: %q", got)
 	}
 }
+
+// A followed PR's fix round is progress, not something to act on: the watch
+// sleeps through it while needs_attention and the catch-up still list it,
+// and every item that needs the captain wakes it in each mode.
+func TestWaitSkipsRoutineFollowing(t *testing.T) {
+	for _, mode := range []string{store.Present, store.Quiet, store.Away} {
+		t.Run(mode, func(t *testing.T) {
+			svc := inventory(t, false)
+			s := svc.S
+			if mode != store.Present {
+				if err := store.SetPresence(s.DB, store.Presence{Mode: mode, Instructions: "merge nothing"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l, err := store.GetLane(s.DB, "lfol0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.FollowRounds = 3
+			if err := store.SaveLane(s.DB, l, fixtureNow-20); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Audit(s.DB, store.AuditRow{At: fixtureNow - 20, Actor: "kernel", LaneID: l.ID,
+				Action: "follow_round", Before: string(lane.Running), After: string(lane.Following),
+				Detail: "fix round 3 pushed"}); err != nil {
+				t.Fatal(err)
+			}
+			items, _, err := supervisor.FeedIn(s, fixtureNow, supervisor.DefaultBusyStale, supervisor.AnyWorkspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range items {
+				laneID := ""
+				if it.Lane != nil {
+					laneID = it.Lane.ID
+				}
+				if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, _, err := svc.WaitNew(context.Background(), 0, time.Second, supervisor.AnyWorkspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			woke := map[string]bool{}
+			for _, it := range got {
+				if it.Lane != nil {
+					woke[it.Lane.ID] = true
+				}
+			}
+			if woke["lfol0"] {
+				t.Errorf("the fix round woke the watch: %+v", got)
+			}
+			// A first delivery, a question, a failure and a done PR still wake it.
+			for _, id := range []string{"lfol1", "lask", "lfail", "ldone"} {
+				if !woke[id] {
+					t.Errorf("%s did not wake the watch", id)
+				}
+			}
+			if out, err := svc.FormatNew(got, time.Second, false, supervisor.AnyWorkspace); err != nil ||
+				strings.Contains(out, "fix round 3") {
+				t.Fatalf("wait text: %v\n%s", err, out)
+			}
+			// An empty wait counts what still needs the captain, without the fix round.
+			want := fmt.Sprintf("%d earlier item(s) still need you", len(got))
+			if out, err := svc.FormatNew(nil, time.Second, false, supervisor.AnyWorkspace); err != nil ||
+				!strings.Contains(out, want) {
+				t.Fatalf("empty wait, want %q: %v\n%s", want, err, out)
+			}
+
+			out, err := svc.Attention(false, "")
+			if err != nil || !strings.Contains(item(t, out, "lfol0"), "3 of 5 automatic fix rounds used") {
+				t.Fatalf("needs_attention dropped the fix round: %v\n%s", err, out)
+			}
+			brief, err := svc.CatchUpText("", false, "")
+			if err != nil || !strings.Contains(brief, "PR updated after fix round 3") {
+				t.Fatalf("catch_up dropped the fix round: %v\n%s", err, brief)
+			}
+		})
+	}
+}

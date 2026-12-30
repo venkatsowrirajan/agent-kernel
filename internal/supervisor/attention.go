@@ -99,6 +99,16 @@ func (it AttentionItem) Held(mode string) bool {
 	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnDashAction)
 }
 
+// Routine reports whether the item is only a followed PR's progress: its
+// lane pushed a fix round and went back to following. The captain has
+// nothing to do about it, so a watch doesn't wake for it, but
+// needs_attention and the catch-up still list it. Review results, red
+// checks and merge-ready PRs come as their own items.
+func (it AttentionItem) Routine() bool {
+	return it.Kind == AttnReview && it.Lane != nil &&
+		lane.State(it.Lane.State) == lane.Following && it.Lane.FollowRounds > 0
+}
+
 // Workspace is the workspace whose mode holds the item: its lane's, a
 // workspace memory scope's own, a dashboard message's stamp, or default's
 // for an item with none of those.

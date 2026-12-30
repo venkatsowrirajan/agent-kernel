@@ -1195,7 +1195,7 @@ func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Durati
 }
 
 // newAttention is supervisor.NewAttention without the items away and quiet
-// modes hold back.
+// modes hold back, or a followed PR's routine progress.
 func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, int64, error) {
 	items, next, err := supervisor.NewAttention(c.S, c.now(), supervisor.DefaultBusyStale, cursor, ws)
 	if err != nil || len(items) == 0 {
@@ -1207,7 +1207,7 @@ func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, in
 	}
 	out := items[:0]
 	for _, it := range items {
-		if !it.Held(store.ModeIn(modes, it.Workspace())) {
+		if !it.Held(store.ModeIn(modes, it.Workspace())) && !it.Routine() {
 			out = append(out, it)
 		}
 	}
@@ -1270,7 +1270,7 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 			budgets++
 		case it.Pushed() && it.Held(mode):
 			silent++
-		case it.Pushed():
+		case it.Pushed() && !it.Routine():
 			shown++
 		}
 	}
