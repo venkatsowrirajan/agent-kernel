@@ -38,8 +38,18 @@ const OnLimitAskUser = "ask_user"
 // value is refused.
 var OnLimitValues = []string{OnLimitAskUser}
 
-// OutcomeDone is a move's outcome when it names none.
-const OutcomeDone = "done"
+// OutcomeDone is a move's outcome when it names none. OutcomeChanges is a
+// review's request_changes.
+const (
+	OutcomeDone    = "done"
+	OutcomeChanges = "changes"
+)
+
+// Terminals a move can go to instead of a skill.
+const (
+	MoveEnd  = "end"
+	MoveUser = "user"
+)
 
 // Move is one move out of a skill in the pack's graph. To is a skill, or a
 // terminal: end or user.
@@ -63,6 +73,14 @@ type Graph struct {
 	limit   int
 	onLimit string
 	next    map[string][]Move
+	// entry lists the skills each entry trigger starts, in the
+	// registry's order.
+	entry map[string][]string
+}
+
+// Entry is a skill's entry in the graph: the triggers that start it.
+type Entry struct {
+	On []string `json:"on"`
 }
 
 // ReadGraph reads the graph in the registry.json of the clone at dir. ok is
@@ -102,8 +120,22 @@ func ReadGraph(dir string) (g Graph, ok bool, err error) {
 	if err := checkOnLimit(head.OnLimit); err != nil {
 		return Graph{}, false, fmt.Errorf("registry.json graph: %w", err)
 	}
-	g = Graph{Version: version.Version, limit: head.Limit, onLimit: head.OnLimit, next: map[string][]Move{}}
+	g = Graph{Version: version.Version, limit: head.Limit, onLimit: head.OnLimit, next: map[string][]Move{},
+		entry: map[string][]string{}}
 	for _, s := range reg.Skills {
+		if s.Entry != nil {
+			var e *Entry
+			if err := strictDecode(s.Entry, &e); err != nil {
+				return Graph{}, false, fmt.Errorf("registry.json skill %s entry: %w", s.Name, err)
+			}
+			if e != nil {
+				for _, on := range e.On {
+					if !slices.Contains(g.entry[on], s.Name) {
+						g.entry[on] = append(g.entry[on], s.Name)
+					}
+				}
+			}
+		}
 		if s.Next == nil {
 			continue
 		}
@@ -188,6 +220,9 @@ func (g Graph) Next(skill, outcome string, st LaneState) []Move {
 	})
 	return out
 }
+
+// Entered lists the skills trigger starts, in the registry's order.
+func (g Graph) Entered(trigger string) []string { return slices.Clone(g.entry[trigger]) }
 
 // Cap is the graph's loop cap and what a loop does at it. ok is false when
 // the graph sets no cap.

@@ -502,15 +502,24 @@ func TestReviewNeedsReviewerPack(t *testing.T) {
 	}
 }
 
-// A review lane refuses when its pack's review role has no review skill, and
-// a relaunch whose first run had no pack says it needs a fresh review.
+// A review lane refuses when its pack names no review start skill, and a
+// relaunch whose first run had no pack says it needs a fresh review. A lane
+// from before start skills were recorded needs the plugin's review skill.
 func TestReviewPackMissingReasons(t *testing.T) {
 	a := &stub.Adapter{Capability: skilled}
 	pack := lanePack{version: "v1@0123456789abcdef"}
 	dir := t.TempDir()
-	if got := reviewPackMissing(a, pack, dir, false); !strings.HasPrefix(got, reviewPackLead+"the skills pack v1@0123456 "+
+	if got := reviewPackMissing(a, pack, dir, "", "", false, false); !strings.HasPrefix(got, reviewPackLead+"the skills pack v1@0123456 "+
 		"has no review skill in its review role") {
 		t.Errorf("no review skill: %q", got)
+	}
+	if got := reviewPackMissing(a, pack, dir, "check", "", false, false); got != "" {
+		t.Errorf("with a start skill: %q", got)
+	}
+	why := "registry.json graph: the dev start skill build has no default done move to a skill, which names the skill review runs start with"
+	if got := reviewPackMissing(a, pack, dir, "", why, false, false); got != reviewPackLead+"the skill graph of the skills pack "+
+		"v1@0123456 names no review skill ("+why+"); pin a version whose graph does with ak skills pin TAG, then retry the review" {
+		t.Errorf("a graph with no review skill: %q", got)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "skills", "review"), 0o755); err != nil {
 		t.Fatal(err)
@@ -518,10 +527,13 @@ func TestReviewPackMissingReasons(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "skills", "review", "SKILL.md"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := reviewPackMissing(a, pack, dir, false); got != "" {
-		t.Errorf("with the review skill: %q", got)
+	if got := reviewPackMissing(a, pack, dir, "", "", true, false); got != "" {
+		t.Errorf("an unrecorded lane with the review skill: %q", got)
 	}
-	if got := reviewPackMissing(a, lanePack{}, "", true); !strings.HasPrefix(got, reviewPackLead+
+	if got := reviewPackMissing(a, pack, dir, "", "", false, false); got == "" {
+		t.Errorf("a recorded lane with no review start skill launched")
+	}
+	if got := reviewPackMissing(a, lanePack{}, "", "", "", false, true); !strings.HasPrefix(got, reviewPackLead+
 		"this review lane first ran without a skills pack and keeps none; it needs a fresh review") {
 		t.Errorf("packless relaunch: %q", got)
 	}

@@ -91,20 +91,18 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 			starts = l.SkillsStart
 			if l.Skills == "" {
 				var warnings []string
-				m := sv.cfg.StartSkills
-				if m == nil {
-					m = skills.Starts
-				}
-				starts, warnings = skills.Record(dir, l, m)
+				starts, warnings = skills.Record(dir, l, f.packStarts(pack))
 				for _, w := range warnings {
 					sv.logf("lane %s: skills %s: %s", l.ID, skills.Short(pack.version), w)
 				}
 			}
-			name, err := skills.Start(starts, skills.StartContext(l))
+			name, note, err := skills.Start(starts, l)
 			if err != nil {
 				sv.logf("lane %s: no starting skill: %v", l.ID, err)
 			}
-			sv.checkGraphStart(pack.version, l, name)
+			if note != "" {
+				sv.logGraphOnce(pack.version, "%s", note)
+			}
 			plugin := skills.PluginName(dir)
 			start = app.Skill{Plugin: plugin, Name: name, Call: r.SkillCall(plugin, name)}
 		}
@@ -122,7 +120,15 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 	if l.Pack == lane.KindReview {
 		// Every review runs factory-reviewer's review skill, never a review
 		// without it.
-		if why := reviewPackMissing(a, pack, dir, l.Skills == "" && r.Incarnation > 1); why != "" {
+		var graphWhy string
+		if dir != "" && start.Name == "" {
+			// A pin from before pinning checked the graph can name no
+			// review skill: say which move is missing.
+			if _, graph, err := skills.PackStarts(skills.Dir(sv.cfg.Home, pack.pin)); graph && err != nil {
+				graphWhy = err.Error()
+			}
+		}
+		if why := reviewPackMissing(a, pack, dir, start.Name, graphWhy, starts == "", l.Skills == "" && r.Incarnation > 1); why != "" {
 			return "", start, nil, app.Refuse("%s", why)
 		}
 	}
@@ -185,6 +191,23 @@ func CheckReportSkill(q store.Q, home, skill string) error {
 	return nil
 }
 
+// packStarts is the start map a lane's first launch with pack records: the
+// skills the pack's graph names by trigger, or the built-in map for a pack
+// with no graph the kernel reads. Pinning refuses a graph whose triggers
+// don't each name one skill, so a pin from before that check falls back to
+// the built-in map with a note in the log.
+func (f *factory) packStarts(pack lanePack) map[string]string {
+	if m := f.sv.cfg.StartSkills; m != nil {
+		return m
+	}
+	m, _, err := skills.PackStarts(skills.Dir(f.sv.cfg.Home, pack.pin))
+	if err != nil {
+		f.sv.logGraphOnce(pack.version, "the kernel's built-in start skills apply: %v", err)
+		return skills.Starts
+	}
+	return m
+}
+
 // lanePack is the skills pack a launch loads; version "" is none.
 type lanePack struct {
 	version string
@@ -223,14 +246,24 @@ func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, in
 const reviewPackLead = "review lanes run the factory-reviewer skills, but "
 
 // reviewPackMissing says why a review lane launching with plugin dir (""
-// for none) has no factory-reviewer review skill to run, and how to give it
-// one, or "" when it has one. packless is a relaunch of a lane whose first
-// run loaded no pack, which keeps none.
-func reviewPackMissing(a adapter.Adapter, pack lanePack, dir string, packless bool) string {
+// for none) and start skill start has no factory-reviewer review skill to
+// run, and how to give it one, or "" when it has one. graphWhy is why the
+// pack's skill graph names no review skill, when it says. unrecorded is a lane
+// that loaded its pack before lanes recorded start skills, which needs the
+// plugin's review skill. packless is a relaunch of a lane whose first run
+// loaded no pack, which keeps none.
+func reviewPackMissing(a adapter.Adapter, pack lanePack, dir, start, graphWhy string, unrecorded, packless bool) string {
 	switch {
 	case dir != "":
-		if _, err := os.Stat(filepath.Join(dir, "skills", "review", "SKILL.md")); err == nil {
+		if start != "" {
 			return ""
+		}
+		if _, err := os.Stat(filepath.Join(dir, "skills", "review", "SKILL.md")); err == nil && unrecorded {
+			return ""
+		}
+		if graphWhy != "" {
+			return reviewPackLead + "the skill graph of the skills pack " + skills.Short(pack.version) + " names no review skill (" +
+				graphWhy + "); pin a version whose graph does with ak skills pin TAG, then retry the review"
 		}
 		return reviewPackLead + "the skills pack " + skills.Short(pack.version) + " has no review skill in its " +
 			"review role; pin a version that has one with ak skills pin TAG, then retry the review"

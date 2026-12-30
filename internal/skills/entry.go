@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -27,24 +29,43 @@ const (
 	StartReport   = "report"     // a report lane the captain gave a skill to start with
 )
 
-// Starts maps each start context to the skill a run in it starts with, in the plugin
-// the lane loads. A report lane that is not on a PR has none. It is the map
-// the supervisor passes Record unless its config names another. Lanes record
-// their map at their first launch with a pack, so a change here reaches only
-// new lanes.
-var Starts = map[string]string{
-	StartDev:      "implement",
-	StartFollow:   "pr-fix",
-	StartReview:   "review",
-	StartPRReport: "review-pr",
+// Finer keys a lane records beside the start contexts when its pack's graph
+// names the skills. A lane on the built-in map has none, and takes the
+// context's skill.
+const (
+	// startChanges is a dev lane's run after its review asked for changes,
+	// before delivery: the review skill's default changes move.
+	startChanges = "dev.changes"
+	// startFollowCI and startFollowConflict are a follow round's CI and
+	// conflict kinds. Its review kind and a steer round take dev.follow.
+	startFollowCI       = "dev.follow.ci"
+	startFollowConflict = "dev.follow.conflict"
+)
+
+// startTrigger is the graph entry trigger behind each start context and
+// finer key that has one, in the order PackStarts checks them.
+var startTrigger = []struct{ key, trigger string }{
+	{StartDev, "clear_change"},
+	{StartFollow, "pr_review_comments"},
+	{startFollowCI, "pr_ci_failure"},
+	{startFollowConflict, "pr_conflict"},
+	{StartPRReport, "pr_review"},
 }
 
-// laneContexts are the start contexts a lane's runs can take, its first
-// run's first.
+// roundKey is the start key of each follow round kind.
+var roundKey = map[string]string{
+	devlane.RoundReview:   StartFollow,
+	devlane.RoundSteer:    StartFollow,
+	devlane.RoundCI:       startFollowCI,
+	devlane.RoundConflict: startFollowConflict,
+}
+
+// laneContexts are the start keys a lane's runs can take, its first run's
+// first.
 func laneContexts(l *store.Lane) []string {
 	switch l.Pack {
 	case lane.KindDev:
-		return []string{StartDev, StartFollow}
+		return []string{StartDev, startChanges, StartFollow, startFollowCI, startFollowConflict}
 	case lane.KindReview:
 		return []string{StartReview}
 	case lane.KindReport:
@@ -70,6 +91,126 @@ func StartContext(l *store.Lane) string {
 		return StartFollow
 	}
 	return contexts[0]
+}
+
+// PackStarts is the start key to skill map a lane takes from the pack
+// cloned at dir. A pack whose registry has a skill graph the kernel reads
+// names each skill by its entry trigger: each trigger in the contract's
+// table must start exactly one skill, or it's an error. A review starts
+// with the default done move of the dev start skill, which must go to a
+// skill, and a dev run after a review asked for changes with that review
+// skill's default changes move.
+// graph is false for a pack with no graph, or a graph version the kernel
+// doesn't read, which takes the built-in Starts.
+func PackStarts(dir string) (starts map[string]string, graph bool, err error) {
+	g, ok, err := ReadGraph(dir)
+	if err != nil || !ok {
+		return Starts, false, err
+	}
+	starts = map[string]string{}
+	for _, t := range startTrigger {
+		switch skills := g.Entered(t.trigger); len(skills) {
+		case 1:
+			starts[t.key] = skills[0]
+		case 0:
+			return nil, true, fmt.Errorf("registry.json graph: no skill's entry names the trigger %s, which starts %s runs", t.trigger, t.key)
+		default:
+			return nil, true, fmt.Errorf("registry.json graph: the trigger %s starts %s runs, but %d skills name it in their entry: %s",
+				t.trigger, t.key, len(skills), strings.Join(skills, ", "))
+		}
+	}
+	review := defaultMove(g, starts[StartDev], OutcomeDone)
+	if review == "" {
+		return nil, true, fmt.Errorf("registry.json graph: the dev start skill %s has no default %s move to a skill, "+
+			"which names the skill review runs start with", starts[StartDev], OutcomeDone)
+	}
+	starts[StartReview] = review
+	if s := defaultMove(g, review, OutcomeChanges); s != "" {
+		starts[startChanges] = s
+	}
+	if err := checkStartRoles(dir, starts); err != nil {
+		return nil, true, err
+	}
+	return starts, true, nil
+}
+
+// startRoles are the roles whose lanes run each start key. A PR review the
+// kernel starts on a followed PR loads review.pr when the pack has it, but
+// a PR report lane the captain submits loads review, so report.pr needs
+// both.
+var startRoles = []struct {
+	key   string
+	roles []string
+}{
+	{StartDev, []string{RoleDev}},
+	{startChanges, []string{RoleDev}},
+	{StartFollow, []string{RoleDev}},
+	{startFollowCI, []string{RoleDev}},
+	{startFollowConflict, []string{RoleDev}},
+	{StartReview, []string{RoleReview}},
+	{StartPRReport, []string{RolePRReview, RoleReview}},
+}
+
+// checkStartRoles says which skill in starts a role whose lanes start with
+// it doesn't carry, from the pack at dir, so those lanes' plugin would lack
+// it. A role the pack doesn't have is skipped: no lane loads it.
+func checkStartRoles(dir string, starts map[string]string) error {
+	carried := map[string][]string{}
+	for _, sr := range startRoles {
+		skill := starts[sr.key]
+		if skill == "" {
+			continue
+		}
+		for _, role := range sr.roles {
+			names, ok := carried[role]
+			if !ok {
+				has, err := HasRole(dir, role)
+				if err != nil {
+					return err
+				}
+				if has {
+					list, err := RoleSkills(dir, role)
+					if err != nil {
+						return err
+					}
+					names = []string{}
+					for _, s := range list {
+						names = append(names, s.Name)
+					}
+				}
+				carried[role] = names
+			}
+			if names != nil && !slices.Contains(names, skill) {
+				return fmt.Errorf("registry.json graph: %s runs start with %s, but the %s role their lanes load doesn't carry it",
+					sr.key, skill, role)
+			}
+		}
+	}
+	return nil
+}
+
+// ReviewSkill is the skill the kernel's review runs in g: the default done
+// move of the skill clear_change starts, or review when that names none.
+// The review round caps are the loop moves out of it.
+func (g Graph) ReviewSkill() string {
+	if dev := g.Entered("clear_change"); len(dev) == 1 {
+		if s := defaultMove(g, dev[0], OutcomeDone); s != "" {
+			return s
+		}
+	}
+	return Starts[StartReview]
+}
+
+// defaultMove is the skill the default move out of skill takes when it
+// ends with outcome before delivery, or "" when that move ends at a
+// terminal or there is none.
+func defaultMove(g Graph, skill, outcome string) string {
+	for _, m := range g.Next(skill, outcome, Undelivered) {
+		if m.Default && m.To != MoveEnd && m.To != MoveUser {
+			return m.To
+		}
+	}
+	return ""
 }
 
 // Record is the start context to skill map a lane keeps, as
@@ -127,17 +268,45 @@ func ReportSkill(l *store.Lane) string {
 	return m[StartReport]
 }
 
-// Start is the skill a lane that recorded starts runs in context ctx with,
-// or "". A record it can't parse names none, and is an error to log.
-func Start(recorded, ctx string) (string, error) {
+// Start is the skill lane l, which recorded starts, runs its next run
+// with, or "". A dev run after its review asked for changes takes the
+// review's changes move, and a follow round its kind's skill. A round of
+// several kinds takes its first kind's (review comments come first), and
+// note says when another kind names a different skill. A record it can't
+// parse names none, and is an error to log.
+func Start(recorded string, l *store.Lane) (skill, note string, err error) {
+	ctx := StartContext(l)
 	if recorded == "" || ctx == "" {
-		return "", nil
+		return "", "", nil
 	}
 	var m map[string]string
 	if err := json.Unmarshal([]byte(recorded), &m); err != nil {
-		return "", fmt.Errorf("skills_start %q: %w", recorded, err)
+		return "", "", fmt.Errorf("skills_start %q: %w", recorded, err)
 	}
-	return m[ctx], nil
+	switch ctx {
+	case StartDev:
+		if s := m[startChanges]; s != "" && len(l.ReviewCycle.History) > 0 {
+			return s, "", nil
+		}
+	case StartFollow:
+		kinds := strings.Split(l.FollowRound, ",")
+		pick := func(kind string) string {
+			if s := m[roundKey[kind]]; s != "" {
+				return s
+			}
+			return m[StartFollow]
+		}
+		skill = pick(kinds[0])
+		for _, kind := range kinds[1:] {
+			if s := pick(kind); s != skill {
+				note = fmt.Sprintf("a follow round of kinds %s starts with %s, the %s kind's skill, though the %s kind's trigger names %s",
+					l.FollowRound, skill, kinds[0], kind, s)
+				break
+			}
+		}
+		return skill, note, nil
+	}
+	return m[ctx], "", nil
 }
 
 // hasSkill says whether the plugin has a skill named name, in the dir of

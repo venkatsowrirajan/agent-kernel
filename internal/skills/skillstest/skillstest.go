@@ -2,9 +2,11 @@
 package skillstest
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,13 +79,16 @@ func UnfinishedReviewerRepo(t testing.TB) (url, sha string) {
 // Registry is a roles pack's registry.json with a version 1 skill graph,
 // in the shape software-factory-skills PR 52 lands: a cap of 4, and
 // review's changes going to implement before delivery and to pr-fix on a
-// delivered PR. diagnostic-reasoning lists its guarded move before its
-// default.
+// delivered PR. Each skill that starts runs names its entry trigger, and
+// implement's default move goes to review. diagnostic-reasoning lists its
+// guarded move before its default.
 const Registry = `{"schema": 1,
   "graph": {"version": 1, "limit": 4, "on_limit": "ask_user"},
   "skills": [
-    {"name": "implement", "plugin": "factory-worker", "outcomes": ["done"], "next": [{"to": "end", "default": true}]},
-    {"name": "pr-fix", "plugin": "factory-worker", "outcomes": ["done"], "next": [{"to": "end", "default": true}]},
+    {"name": "implement", "plugin": "factory-worker", "entry": {"on": ["clear_change"]}, "outcomes": ["done"],
+     "next": [{"to": "review", "default": true}, {"to": "end"}]},
+    {"name": "pr-fix", "plugin": "factory-worker", "entry": {"on": ["pr_review_comments", "pr_ci_failure", "pr_conflict"]},
+     "outcomes": ["done"], "next": [{"to": "end", "default": true}]},
     {"name": "plan", "plugin": "factory-captain", "outcomes": ["done", "split"],
      "next": [{"to": "implement", "default": true}, {"to": "to-tickets", "on": "split"}]},
     {"name": "diagnostic-reasoning", "plugin": "factory-captain", "outcomes": ["done"],
@@ -95,16 +100,50 @@ const Registry = `{"schema": 1,
        {"to": "implement", "on": "changes", "when": "undelivered", "default": true, "loop": true},
        {"to": "pr-fix", "on": "changes", "when": "delivered", "default": true, "loop": true},
        {"to": "user", "on": "ask_user"}
-     ]}
+     ]},
+    {"name": "review-pr", "plugin": "factory-reviewer", "entry": {"on": ["pr_review"]}, "next": [{"to": "end"}]}
   ],
-  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review"]}}}`
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}, "review": {"skills": ["review", "review-pr"]}}}`
+
+// Renamed is a roles pack's registry.json whose skills have other names
+// than the kernel's built-in start map: build, fix-pr, check and
+// pr-review. Its graph names them by entry trigger, so every run starts
+// with a skill only the graph can name.
+const Renamed = `{"contract": 1,
+  "graph": {"version": 1, "limit": 4},
+  "skills": [
+    {"name": "build", "entry": {"on": ["clear_change"]}, "next": [{"to": "check", "default": true}, {"to": "end"}]},
+    {"name": "fix-pr", "entry": {"on": ["pr_review_comments", "pr_ci_failure", "pr_conflict"]},
+     "next": [{"to": "check", "default": true}, {"to": "end"}]},
+    {"name": "check", "next": [
+       {"to": "end", "on": "approve"},
+       {"to": "build", "on": "changes", "when": "undelivered", "default": true, "loop": true},
+       {"to": "fix-pr", "on": "changes", "when": "delivered", "default": true, "loop": true}
+     ]},
+    {"name": "pr-review", "entry": {"on": ["pr_review"]}, "next": [{"to": "end"}]}
+  ],
+  "roles": {"dev": {"skills": ["build", "fix-pr"]}, "review": {"skills": ["check", "pr-review"]}}}`
 
 // WritePack writes a roles pack into dir: registry as its registry.json,
-// and a SKILL.md for each of implement, pr-fix and review.
+// and a SKILL.md for each of implement, pr-fix, review and review-pr, and
+// for each skill a role in registry names.
 func WritePack(t testing.TB, dir, registry string) {
 	t.Helper()
 	write(t, filepath.Join(dir, "registry.json"), registry)
-	for _, name := range []string{"implement", "pr-fix", "review"} {
+	names := []string{"implement", "pr-fix", "review", "review-pr"}
+	var reg struct {
+		Roles map[string]struct{ Skills []string }
+	}
+	if json.Unmarshal([]byte(registry), &reg) == nil {
+		for _, r := range reg.Roles {
+			for _, name := range r.Skills {
+				if !slices.Contains(names, name) && filepath.Base(name) == name && name != "" && name != "." && name != ".." {
+					names = append(names, name)
+				}
+			}
+		}
+	}
+	for _, name := range names {
 		write(t, filepath.Join(dir, "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+name+" it\n---\nDo it.\n")
 	}
 }

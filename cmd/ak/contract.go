@@ -51,7 +51,9 @@ type contractStart struct {
 	Context  string   `json:"context"`
 	Lane     string   `json:"lane"`
 	Triggers []string `json:"triggers"`
-	Skill    string   `json:"skill"`
+	// Skill is the context's skill in the built-in map, for a pack with no
+	// graph the kernel reads.
+	Skill string `json:"skill"`
 }
 
 type contractGraph struct {
@@ -213,7 +215,7 @@ func skillsContract(w io.Writer, asJSON bool) error {
 		if trig == "" {
 			trig = "the dev start skill's default done move"
 		}
-		fmt.Fprintf(w, "start %s: %s (triggers: %s)\n", s.Context, s.Skill, trig)
+		fmt.Fprintf(w, "start %s: %s (with no graph: %s)\n", s.Context, trig, s.Skill)
 	}
 	fmt.Fprintf(w, "graph: version %d, on_limit %s\n", c.Graph.Version, strings.Join(c.Graph.OnLimit, ", "))
 	for _, kind := range slices.Sorted(maps.Keys(c.WorkerTools)) {

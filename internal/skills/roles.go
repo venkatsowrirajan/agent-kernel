@@ -36,13 +36,6 @@ const PackName = "factory"
 // PackDir is the dir under a run dir that holds the run's built plugin.
 const PackDir = "pack"
 
-// CaptainPlugin is the legacy captain plugin for a pack with no roles. The
-// factory app's captain skill tool serves the captain role.
-const CaptainPlugin = "factory-captain"
-
-// legacyPlugins maps each role to its plugin in a pack with no roles.
-var legacyPlugins = map[string]string{RoleDev: Plugin, RoleReview: ReviewerPlugin, RoleCaptain: CaptainPlugin}
-
 // KindRole maps lane kinds to roles. Judges load no pack.
 func KindRole(kind string) string {
 	switch kind {
@@ -68,21 +61,24 @@ type Skill struct {
 }
 
 // registry is the part of registry.json the kernel reads. The graph and
-// each skill's moves stay raw until ReadGraph knows the graph's version, so
-// a version the kernel doesn't know can't break a launch.
+// each skill's entry and moves stay raw until ReadGraph knows the graph's
+// version, so a version the kernel doesn't know can't break a launch.
 type registry struct {
-	Graph  json.RawMessage `json:"graph"`
-	Skills []registrySkill `json:"skills"`
-	Roles  map[string]struct {
+	// Contract is the contract version the pack is written for. nil is 1.
+	Contract *int            `json:"contract"`
+	Graph    json.RawMessage `json:"graph"`
+	Skills   []registrySkill `json:"skills"`
+	Roles    map[string]struct {
 		Skills []string `json:"skills"`
 	} `json:"roles"`
 }
 
-// registrySkill is one skill's entry in registry.json. Its moves stay raw,
-// like the graph.
+// registrySkill is one skill's entry in registry.json. Its entry and
+// moves stay raw, like the graph.
 type registrySkill struct {
 	Name   string          `json:"name"`
 	Plugin string          `json:"plugin"`
+	Entry  json.RawMessage `json:"entry"`
 	Next   json.RawMessage `json:"next"`
 }
 

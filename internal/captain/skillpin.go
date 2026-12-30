@@ -189,7 +189,7 @@ func NextMoves(q store.Q, home string, l *store.Lane) (string, error) {
 	st := supervisor.ReviewState(l)
 	var parts []string
 	limit := 0
-	for _, m := range g.Next("review", h[len(h)-1].Verdict, st) {
+	for _, m := range g.Next(g.ReviewSkill(), h[len(h)-1].Verdict, st) {
 		var notes []string
 		if m.Loop {
 			if limit == 0 {
