@@ -239,3 +239,15 @@ func TestGHPRDescription(t *testing.T) {
 		t.Fatalf("rate limit: %v", err)
 	}
 }
+
+// renderedView peels up to maxRenderLayers layers of encoding, and
+// withholds text with one more.
+func TestRenderedViewLayers(t *testing.T) {
+	nest := func(n int) string { return "&" + strings.Repeat("amp;", n-1) + "lt;" }
+	if v, ok := renderedView(nest(maxRenderLayers)); !ok || v != "<" {
+		t.Fatalf("%d layers: %q, %v", maxRenderLayers, v, ok)
+	}
+	if _, ok := renderedView(nest(maxRenderLayers + 1)); ok {
+		t.Fatalf("%d layers not withheld", maxRenderLayers+1)
+	}
+}

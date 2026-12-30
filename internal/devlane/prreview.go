@@ -267,10 +267,11 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	}
 	// GitHub shows a code span as written, so a path keeps its & and
 	// backslashes there. It shows the raw text, redacted, unless its
-	// rendered view still holds a secret.
+	// rendered view still holds a secret, or it holds a comment that
+	// could pass for another review's marker.
 	code := func(s string) string {
 		raw := stripControl(Redact(s, env))
-		if v, ok := renderedView(raw); !ok || Redact(v, env) != v {
+		if v, ok := renderedView(raw); !ok || Redact(v, env) != v || strings.Contains(raw, "<!--") {
 			return codeSpan(withheld)
 		}
 		return codeSpan(oneLine(clipText(raw, maxFindingText)))
@@ -353,6 +354,13 @@ type ReviewPost struct {
 	Note     string // why the event isn't the one the verdict asked for, or ""
 }
 
+// endsWithTag reports whether body's last line is tag, as BuildReview
+// writes it. A tag elsewhere is quoted text, not this review's marker.
+func endsWithTag(body, tag string) bool {
+	body = strings.TrimRight(body, " \t\r\n")
+	return strings.TrimSpace(body[strings.LastIndex(body, "\n")+1:]) == tag
+}
+
 // ReviewRefused is a refusal to post, in the kernel's words. Already holds
 // the posted review's URL when one carries the marker.
 type ReviewRefused struct {
@@ -388,7 +396,7 @@ func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID strin
 	}
 	tag := ReviewTag(laneID, v.HeadSHA)
 	for _, p := range posted {
-		if p.Mine && strings.Contains(p.Body, tag) {
+		if p.Mine && endsWithTag(p.Body, tag) {
 			return nil, &ReviewRefused{Msg: fmt.Sprintf("%s already has this lane's review of %s: %s", prURL, short7(v.HeadSHA), p.URL),
 				Already: p.URL}
 		}

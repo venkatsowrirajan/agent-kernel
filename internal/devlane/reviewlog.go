@@ -141,19 +141,19 @@ func escapeReview(s string) string {
 	return closing.ReplaceAllString(s, "$1"+zwsp+"$2")
 }
 
-// maxRenderPasses caps renderedView's passes. Each pass peels one layer
-// of encoding, so text nested deeper than this would cost a pass per
-// layer, and no honest text needs that many.
-const maxRenderPasses = 8
+// maxRenderLayers caps the layers of encoding renderedView peels. Each
+// takes a pass, so text nested deeper would cost a pass per layer, and no
+// honest text needs that many.
+const maxRenderLayers = 8
 
 // renderedView is untrusted text as GitHub could show it: control
 // characters and comments out, character references decoded and markdown
 // backslash escapes dropped, again until nothing changes, so a check on
 // it sees a secret or path however many times it was encoded. It reports
-// false when the text still changes after maxRenderPasses, and the caller
-// withholds that text.
+// false when the text has more than maxRenderLayers, and the caller
+// withholds that text. The last pass only confirms nothing changes.
 func renderedView(s string) (string, bool) {
-	for range maxRenderPasses {
+	for range maxRenderLayers + 1 {
 		v := stripReview(unescape.ReplaceAllString(html.UnescapeString(stripReview(s)), "$1"))
 		if v == s {
 			return v, true

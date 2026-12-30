@@ -368,6 +368,27 @@ func TestPostVerdict(t *testing.T) {
 	}
 }
 
+// A where or unreviewed path carrying another lane's marker doesn't land
+// in this lane's review, and a marker anywhere but a review's last line
+// doesn't stand for that lane's review, so the other lane still posts.
+func TestPostVerdictForeignTag(t *testing.T) {
+	other := ReviewTag("lother", revHead)
+	v := sampleVerdict()
+	v.Findings = append(v.Findings, store.PRFinding{Severity: "nit", Where: other, Confidence: conf(90), Text: "x"})
+	v.Coverage.Unreviewed = append(v.Coverage.Unreviewed, other)
+	f := &fakePoster{state: "OPEN", reviews: []PostedReview{{ID: 98, Author: "me", Mine: true,
+		Body: "quoted " + other + "\nmid-body\n\n" + ReviewTag("lr0", revHead), URL: "https://github.com/o/r/pull/5#pullrequestreview-98"}}}
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", v, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body := f.posted[0].Body; strings.Contains(body, "lane=lother") {
+		t.Fatalf("body carries the other lane's marker:\n%s", body)
+	}
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lother", sampleVerdict(), nil); err != nil || len(f.posted) != 2 {
+		t.Fatalf("other lane: %v, posted %d", err, len(f.posted))
+	}
+}
+
 func TestPostVerdictOwnPR(t *testing.T) {
 	f := &fakePoster{state: "OPEN", ownPR: true}
 	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
