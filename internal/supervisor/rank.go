@@ -68,7 +68,8 @@ func GroupOf(it AttentionItem) string {
 // doc answer or dashboard action waits from when the user sent it.
 func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 	var at int64
-	if v := it.Lane; v != nil {
+	v := it.Lane
+	if v != nil {
 		_, moved, err := store.LastMoveAt(q, v.ID)
 		if err != nil {
 			return 0, err
@@ -81,7 +82,6 @@ func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 	if it.Judge != nil && it.Judge.Verdict.ID != 0 {
 		at = it.Judge.Verdict.CreatedAt
 	}
-	v := it.Lane
 	switch {
 	case it.Event != nil:
 		return it.Event.DoneAt, nil
