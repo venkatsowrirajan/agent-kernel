@@ -46,6 +46,29 @@ CREATE TABLE IF NOT EXISTS timers (
 );
 CREATE INDEX IF NOT EXISTS timers_due ON timers(fired_at, cancelled_at, fire_at);
 
+-- Scheduled lanes. A schedule's next slot is a schedule_due timer keyed
+-- schedule:<id>:<slot>, with no run or lane. Rows are never deleted: ids are
+-- in timer and event keys, and remove is a state.
+CREATE TABLE IF NOT EXISTS schedules (
+  id           INTEGER PRIMARY KEY,
+  key          TEXT    NOT NULL UNIQUE,   -- the caller's idempotency key, or sched:<random>
+  name         TEXT    NOT NULL DEFAULT '',
+  spec         TEXT    NOT NULL,          -- the When, as schedule.When.Spec writes it
+  tz           TEXT    NOT NULL,          -- the IANA zone spec is read in
+  anchor       INTEGER NOT NULL,          -- when it was made; every's slots count from it
+  command      TEXT    NOT NULL,          -- the submit it fires, as JSON, defaults unresolved
+  repo         TEXT    NOT NULL,
+  workspace_id INTEGER NOT NULL DEFAULT 0,
+  state        TEXT    NOT NULL DEFAULT 'active', -- active | paused | done | removed
+  next_at      INTEGER NOT NULL DEFAULT 0,
+  last_at      INTEGER NOT NULL DEFAULT 0,
+  last_lane    TEXT    NOT NULL DEFAULT '',
+  refusals     INTEGER NOT NULL DEFAULT 0, -- slots refused in a row; resume resets it
+  created_by   TEXT    NOT NULL DEFAULT '',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS lanes (
   id              TEXT    PRIMARY KEY,
   pack            TEXT    NOT NULL,
