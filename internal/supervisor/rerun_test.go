@@ -466,6 +466,8 @@ func TestFollowRerunIntentMakesPRDue(t *testing.T) {
 // A run GitHub marks failed only because its macOS job got no runner (0
 // steps) reads as not run: the kernel reruns that job once, and when the
 // rerun gets no runner either, the audit says so and no fix round starts.
+// The captain gets one item to rerun it by hand, which clears once the run
+// passes.
 func TestFollowNotRunStartsNoRound(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
@@ -511,12 +513,43 @@ func TestFollowNotRunStartsNoRound(t *testing.T) {
 	if rows := e.rerunRows(l.ID); len(rows) != 2 || !strings.Contains(rows[1], "lost its runner again") {
 		t.Fatalf("audit %q", rows)
 	}
-	if got := e.attnKeys(); !reflect.DeepEqual(got, attn) {
-		t.Fatalf("attention %q, was %q", got, attn)
+	want := append(slices.Clone(attn), AttnRerunNeeded+":"+l.ID+":20")
+	slices.Sort(want)
+	if got := e.attnKeys(); !reflect.DeepEqual(slices.Sorted(slices.Values(got)), want) {
+		t.Fatalf("attention %q, want %q", got, want)
+	}
+	it := rerunNeeded(e, l.ID)
+	if !strings.Contains(it.Judge.Lead, `job "macos" of workflow run 20 ("CI")`) ||
+		!strings.Contains(it.Judge.Lead, "lost its runner again") ||
+		it.Judge.Words != "https://example.invalid/actions/runs/20" {
+		t.Fatalf("item %+v", it.Judge)
 	}
 	if ci, _, _ := CachedPRSummary(e.lane(l.ID), &st, head, false); ci != "pending" {
 		t.Fatalf("summary ci %q", ci)
 	}
+	// Rerun by hand, the run passes and the item goes.
+	st.Runs[1] = ciRun(l, 20, 3, devlane.CIPass)
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	if got := e.attnKeys(); !reflect.DeepEqual(got, attn) {
+		t.Fatalf("attention %q, was %q", got, attn)
+	}
+}
+
+// rerunNeeded is the lane's one AttnRerunNeeded item.
+func rerunNeeded(e *env, laneID string) AttentionItem {
+	e.t.Helper()
+	var out []AttentionItem
+	for _, it := range e.forgeItems() {
+		if it.Kind == AttnRerunNeeded && it.Lane.ID == laneID {
+			out = append(out, it)
+		}
+	}
+	if len(out) != 1 {
+		e.t.Fatalf("rerun items %q", itemText(out))
+	}
+	return out[0]
 }
 
 // A real failure beside a run that wasn't run still starts a fix round, for
@@ -549,7 +582,8 @@ func TestFollowNotRunBesideFailure(t *testing.T) {
 }
 
 // A rerun gh refuses for a run that never ran hands nothing back: no fix
-// round reports it, so the audit says the run stays pending.
+// round reports it, so the audit says the run stays pending and the captain
+// gets an item to rerun it by hand.
 func TestFollowRerunRefusedNotRun(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
@@ -575,5 +609,35 @@ func TestFollowRerunRefusedNotRun(t *testing.T) {
 	if len(rows) != 1 || !strings.Contains(rows[0], "HTTP 403") || !strings.Contains(rows[0], "stays pending") ||
 		strings.Contains(rows[0], "handles the failure") {
 		t.Fatalf("audit %q", rows)
+	}
+	if it := rerunNeeded(e, l.ID); !strings.Contains(it.Judge.Lead, "cancelled before any step ran") ||
+		!strings.Contains(it.Judge.Lead, "HTTP 403") {
+		t.Fatalf("item %+v", it.Judge)
+	}
+}
+
+// A given-up run's note goes once the delivered head moves on, or once a
+// read shows the run passed or gone, and stays while it's red or running.
+func TestKeepGivenUp(t *testing.T) {
+	st := &devlane.PRStatus{Runs: []devlane.CIRun{{ID: 1, Result: devlane.CIFail}, {ID: 2, Result: devlane.CIPass},
+		{ID: 3, Result: devlane.CIPending}}}
+	seen := devlane.FollowSeen{GivenUp: []devlane.GivenUp{{Head: "h1", Run: 1}, {Head: "h1", Run: 2},
+		{Head: "h1", Run: 3}, {Head: "h1", Run: 4}, {Head: "h0", Run: 1}}}
+	keepGivenUp(&seen, st, "h1")
+	if want := []devlane.GivenUp{{Head: "h1", Run: 1}, {Head: "h1", Run: 3}}; !reflect.DeepEqual(seen.GivenUp, want) {
+		t.Fatalf("kept %+v", seen.GivenUp)
+	}
+	keepGivenUp(&seen, st, "h2")
+	if seen.GivenUp != nil {
+		t.Fatalf("kept %+v after the head moved", seen.GivenUp)
+	}
+}
+
+func TestRunURL(t *testing.T) {
+	if got := runURL("https://github.com/o/r/pull/3", 20); got != "https://github.com/o/r/actions/runs/20" {
+		t.Fatalf("got %q", got)
+	}
+	if got := runURL("https://github.com/o/r", 20); got != "" {
+		t.Fatalf("got %q", got)
 	}
 }

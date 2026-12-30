@@ -56,7 +56,7 @@ func GroupOf(it AttentionItem) string {
 		}
 		return GroupHousekeeping
 	case AttnMergeReady, AttnReview, "pr_reminder", "pr_replies", AttnBaseRed, AttnMerged, AttnPRClosed,
-		AttnCleanupRefused, AttnPRNotFound:
+		AttnCleanupRefused, AttnPRNotFound, AttnRerunNeeded:
 		return GroupReady
 	}
 	return GroupHousekeeping // report, failed and anything new

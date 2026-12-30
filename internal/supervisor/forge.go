@@ -1291,6 +1291,7 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	seen.Moved = ""
 	// The captain's base-red note lasts while those checks fail on this head.
 	keepBaseRed(&seen, st, head)
+	keepGivenUp(&seen, st, head)
 	spent, queued, err := sv.planReruns(tx, l, &seen, st, head, fj)
 	if err != nil {
 		return err

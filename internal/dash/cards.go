@@ -343,7 +343,7 @@ var icons = map[string]string{
 	supervisor.AttnUnread: "chat", supervisor.AttnBlocked: "pause", supervisor.AttnStale: "clock",
 	supervisor.AttnSilent: "clock", supervisor.AttnFollow: "pr", "pr_reminder": "pr", "pr_replies": "pr",
 	supervisor.AttnBaseRed: "pr", supervisor.AttnMerged: "merge", supervisor.AttnPRClosed: "pr",
-	supervisor.AttnPRNotFound: "pr", supervisor.AttnCleanupRefused: "alert", KindDoc: "note",
+	supervisor.AttnPRNotFound: "pr", supervisor.AttnRerunNeeded: "pr", supervisor.AttnCleanupRefused: "alert", KindDoc: "note",
 }
 
 // Icon is the sprite icon on the card's tile, by kind.
