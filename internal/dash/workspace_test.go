@@ -11,27 +11,27 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// workspaces adds workspaces mai and oss and moves the demo's lanes into
-// them by repo: mai-data-pipelines' to mai, the rest to oss. The memory
+// workspaces adds workspaces work and oss and moves the demo's lanes into
+// them by repo: data-pipelines' to work, the rest to oss. The memory
 // note's lane isn't in the snapshot, so its card belongs to no workspace.
 func (f *fixture) workspaces() {
 	f.t.Helper()
 	home := f.t.TempDir()
-	for _, name := range []string{"mai", "oss"} {
+	for _, name := range []string{"work", "oss"} {
 		w := &store.Workspace{Name: name, CreatedAt: now}
 		if err := store.AddWorkspace(f.s.DB, home, w); err != nil {
 			f.t.Fatal(err)
 		}
-		where := `repo != '/src/mai-data-pipelines'`
-		if name == "mai" {
-			where = `repo = '/src/mai-data-pipelines'`
+		where := `repo != '/src/data-pipelines'`
+		if name == "work" {
+			where = `repo = '/src/data-pipelines'`
 		}
 		f.exec(`UPDATE lanes SET workspace_id = ? WHERE `+where, w.ID)
 	}
 }
 
 // workspaceRig serves the demo store's snapshot, with the board's lanes and
-// the demo's lanes split between mai and oss.
+// the demo's lanes split between work and oss.
 func workspaceRig(t *testing.T, more ...func(*fixture)) *rig {
 	t.Helper()
 	f := newFixture(t)
@@ -72,12 +72,12 @@ func laneFaces(body string) map[string]string {
 }
 
 // With named workspaces, every lane card names its workspace, and
-// ?workspace=mai keeps only mai's lanes on the board, with the filter's
-// chips marking mai and the other filters' links keeping it.
+// ?workspace=work keeps only work's lanes on the board, with the filter's
+// chips marking work and the other filters' links keeping it.
 func TestWorkspaceLanes(t *testing.T) {
 	r := workspaceRig(t)
 	all := laneFaces(r.page("/lanes"))
-	if all["l532ed4"] != "mai" || all["l2bfefd"] != "oss" || all["l8be401"] != "oss" {
+	if all["l532ed4"] != "work" || all["l2bfefd"] != "oss" || all["l8be401"] != "oss" {
 		t.Fatalf("pills on the whole board: %v", all)
 	}
 	for id, ws := range all {
@@ -86,32 +86,32 @@ func TestWorkspaceLanes(t *testing.T) {
 		}
 	}
 
-	body := r.page("/lanes?workspace=mai")
-	mai := laneFaces(body)
-	if len(mai) == 0 || len(mai) >= len(all) {
-		t.Fatalf("mai's board has %d of %d cards: %v", len(mai), len(all), mai)
+	body := r.page("/lanes?workspace=work")
+	work := laneFaces(body)
+	if len(work) == 0 || len(work) >= len(all) {
+		t.Fatalf("work's board has %d of %d cards: %v", len(work), len(all), work)
 	}
-	for id, ws := range mai {
-		if ws != "mai" {
-			t.Errorf("mai's board shows %s from %q", id, ws)
+	for id, ws := range work {
+		if ws != "work" {
+			t.Errorf("work's board shows %s from %q", id, ws)
 		}
 	}
 	for _, want := range []string{
-		`<summary class="btn calm">mai · All repos · All agents</summary>`,
+		`<summary class="btn calm">work · All repos · All agents</summary>`,
 		`<a class="chip" href="/lanes">All</a>`,
-		`<a class="chip" href="/lanes?workspace=mai" aria-current="true">mai</a>`,
+		`<a class="chip" href="/lanes?workspace=work" aria-current="true">work</a>`,
 		`<a class="chip" href="/lanes?workspace=oss">oss</a>`,
 		`<a class="chip" href="/lanes?workspace=default">default</a>`,
-		`<a class="chip" href="?repo=%2fsrc%2fmai-data-pipelines&amp;agent=&amp;workspace=mai">`,
-		`<a href="/?workspace=mai">Decisions`,
-		`<dt>Workspace</dt><dd>mai</dd>`,
+		`<a class="chip" href="?repo=%2fsrc%2fdata-pipelines&amp;agent=&amp;workspace=work">`,
+		`<a href="/?workspace=work">Decisions`,
+		`<dt>Workspace</dt><dd>work</dd>`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("mai's board lacks %s", want)
+			t.Errorf("work's board lacks %s", want)
 		}
 	}
 	if strings.Contains(body, "/src/agent-kernel") {
-		t.Error("mai's board offers an oss repo")
+		t.Error("work's board offers an oss repo")
 	}
 
 	// A name no workspace has shows the whole board, with All marked.
@@ -121,44 +121,44 @@ func TestWorkspaceLanes(t *testing.T) {
 	}
 }
 
-// ?workspace=mai keeps mai's decision cards and those with no lane, names
+// ?workspace=work keeps work's decision cards and those with no lane, names
 // the workspace on each lane's card, and counts only those in the tab.
 func TestWorkspaceDecisions(t *testing.T) {
 	r := workspaceRig(t)
 	all := r.page("/")
-	mai := r.page("/?workspace=mai")
+	work := r.page("/?workspace=work")
 	for _, c := range []struct {
 		body, card string
 		want       bool
 	}{
 		{all, `id="question:`, true},
 		{all, `id="lane:l2bfefd"`, true},
-		{mai, `id="question:`, true},
-		{mai, `id="failed:l2d6e7f`, true},
-		{mai, `id="lane:l2bfefd"`, false},
-		{mai, `id="merge_ready:`, false},
-		{mai, `id="review:l6b2d18`, false},
+		{work, `id="question:`, true},
+		{work, `id="failed:l2d6e7f`, true},
+		{work, `id="lane:l2bfefd"`, false},
+		{work, `id="merge_ready:`, false},
+		{work, `id="review:l6b2d18`, false},
 	} {
 		if got := strings.Contains(c.body, c.card); got != c.want {
 			t.Errorf("card %s on the page: %v, want %v", c.card, got, c.want)
 		}
 	}
-	if !strings.Contains(mai, `<a class="chip" href="/?workspace=mai" aria-current="true">mai</a>`) {
-		t.Error("the filter doesn't mark mai")
+	if !strings.Contains(work, `<a class="chip" href="/?workspace=work" aria-current="true">work</a>`) {
+		t.Error("the filter doesn't mark work")
 	}
-	if n := strings.Count(mai, `<span class="ws">mai</span>`); n != 3 {
-		t.Errorf("%d mai pills on mai's cards, want 3 (its question, its failed lane and its live lane in Running now)", n)
+	if n := strings.Count(work, `<span class="ws">work</span>`); n != 3 {
+		t.Errorf("%d work pills on work's cards, want 3 (its question, its failed lane and its live lane in Running now)", n)
 	}
-	if strings.Contains(mai, `<span class="ws">oss</span>`) {
-		t.Error("mai's page names oss")
+	if strings.Contains(work, `<span class="ws">oss</span>`) {
+		t.Error("work's page names oss")
 	}
-	tab := regexp.MustCompile(`<a href="/\?workspace=mai" aria-current="page">Decisions (.*?)</a>`).FindStringSubmatch(mai)
+	tab := regexp.MustCompile(`<a href="/\?workspace=work" aria-current="page">Decisions (.*?)</a>`).FindStringSubmatch(work)
 	if tab == nil || !strings.Contains(tab[1], `<span class="count">1<`) {
-		t.Errorf("mai's Decisions tab: %v", tab)
+		t.Errorf("work's Decisions tab: %v", tab)
 	}
 }
 
-// ?workspace=mai shows mai's numbers on the Metrics tab, and the window
+// ?workspace=work shows work's numbers on the Metrics tab, and the window
 // and workspace chips each keep the other's parameter.
 func TestWorkspaceMetrics(t *testing.T) {
 	r, f := metricsRig(t, (*fixture).workspaces)
@@ -170,7 +170,7 @@ func TestWorkspaceMetrics(t *testing.T) {
 	for _, w := range ws {
 		ids[w.Name] = w.ID
 	}
-	for _, name := range []string{"", "mai", "oss"} {
+	for _, name := range []string{"", "work", "oss"} {
 		path, id := "/metrics?since=30d", int64(-1)
 		if name != "" {
 			path, id = path+"&workspace="+name, ids[name]
@@ -192,31 +192,31 @@ func TestWorkspaceMetrics(t *testing.T) {
 				t.Errorf("%s lacks %s", path, want)
 			}
 		}
-		if name == "oss" && v.Merged != 4 || name == "mai" && v.Merged != 0 {
+		if name == "oss" && v.Merged != 4 || name == "work" && v.Merged != 0 {
 			t.Errorf("%s: %d merged, want metricsDemo's 4 in oss only", path, v.Merged)
 		}
 	}
-	body := r.page("/metrics?since=30d&workspace=mai")
+	body := r.page("/metrics?since=30d&workspace=work")
 	for _, want := range []string{
-		`<a class="chip" href="/metrics?since=24h&amp;workspace=mai">Today</a>`,
-		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">This month</a>`,
+		`<a class="chip" href="/metrics?since=24h&amp;workspace=work">Today</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=work" aria-current="true">This month</a>`,
 		`<a class="chip" href="/metrics?since=30d">All</a>`,
-		`<a class="chip" href="/metrics?since=30d&amp;workspace=mai" aria-current="true">mai</a>`,
+		`<a class="chip" href="/metrics?since=30d&amp;workspace=work" aria-current="true">work</a>`,
 		`<a class="chip" href="/metrics?since=30d&amp;workspace=oss">oss</a>`,
-		`<a href="/metrics?workspace=mai" aria-current="page">Summary</a>`,
+		`<a href="/metrics?workspace=work" aria-current="page">Summary</a>`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("mai's metrics lack %s", want)
+			t.Errorf("work's metrics lack %s", want)
 		}
 	}
 }
 
 // A removed workspace stays as a tombstone that can share a live one's
-// name. ?workspace=mai shows the live mai's numbers, never the tombstone's.
+// name. ?workspace=work shows the live work's numbers, never the tombstone's.
 func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 	var tomb int64
 	r, f := metricsRig(t, func(f *fixture) {
-		w := &store.Workspace{Name: "mai", CreatedAt: now}
+		w := &store.Workspace{Name: "work", CreatedAt: now}
 		if err := store.AddWorkspace(f.s.DB, f.t.TempDir(), w); err != nil {
 			f.t.Fatal(err)
 		}
@@ -231,12 +231,12 @@ func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range ws {
-		if w.Name == "mai" && w.Status != "removed" {
+		if w.Name == "work" && w.Status != "removed" {
 			live = w.ID
 		}
 	}
 	if live == 0 || live == tomb {
-		t.Fatalf("live mai %d, tombstone %d", live, tomb)
+		t.Fatalf("live work %d, tombstone %d", live, tomb)
 	}
 	m, err := store.LaneMetricsIn(f.s.DB, now, now-7*day, "", live)
 	if err != nil {
@@ -244,11 +244,11 @@ func TestWorkspaceMetricsSkipsRemoved(t *testing.T) {
 	}
 	v := m.Groups[0].Velocity
 	if v.Merged != 0 {
-		t.Fatalf("live mai merged %d, want 0 with metricsDemo's lanes in the tombstone", v.Merged)
+		t.Fatalf("live work merged %d, want 0 with metricsDemo's lanes in the tombstone", v.Merged)
 	}
 	head := fmt.Sprintf(`<p class="stat"><b>%d</b><span>PRs opened</span>`, v.PRs)
-	if body := r.page("/metrics?workspace=mai"); !strings.Contains(body, head) {
-		t.Errorf("?workspace=mai lacks the live mai's %s", head)
+	if body := r.page("/metrics?workspace=work"); !strings.Contains(body, head) {
+		t.Errorf("?workspace=work lacks the live work's %s", head)
 	}
 }
 
@@ -269,9 +269,9 @@ func TestWorkspaceInKeepsSnapshot(t *testing.T) {
 	r := workspaceRig(t)
 	snap := r.srv.live.snap
 	lanes, items, ds := len(snap.Lanes), len(snap.Items), len(snap.Decisions)
-	in, ok := snap.In("mai")
+	in, ok := snap.In("work")
 	if !ok || len(in.Lanes) == 0 || len(in.Lanes) >= lanes || len(in.Decisions) >= ds {
-		t.Fatalf("mai's cut: ok %v, %d lanes, %d cards", ok, len(in.Lanes), len(in.Decisions))
+		t.Fatalf("work's cut: ok %v, %d lanes, %d cards", ok, len(in.Lanes), len(in.Decisions))
 	}
 	if len(snap.Lanes) != lanes || len(snap.Items) != items || len(snap.Decisions) != ds {
 		t.Fatal("In changed the snapshot it cut from")
@@ -281,15 +281,15 @@ func TestWorkspaceInKeepsSnapshot(t *testing.T) {
 	}
 }
 
-// workspaceDriver opens the Lanes filters and taps the mai chip. On the
+// workspaceDriver opens the Lanes filters and taps the work chip. On the
 // page that loads, it reports each visible card with its pill, each folded
 // row's pill, the marked chip, the most lines a face takes and any
 // sideways scroll.
 const workspaceDriver = `
 if (!location.search) {
   document.querySelector("#filters > summary").click();
-  var chip = Array.from(document.querySelectorAll("#filters a.chip")).find(function (a) { return a.textContent === "mai"; });
-  if (!chip || !chip.checkVisibility()) throw new Error("no mai chip to tap");
+  var chip = Array.from(document.querySelectorAll("#filters a.chip")).find(function (a) { return a.textContent === "work"; });
+  if (!chip || !chip.checkVisibility()) throw new Error("no work chip to tap");
   chip.click(); // loads the filtered page, which runs this again
 } else {
   await document.fonts.ready; // the fallback font is wider, so measure in the real one
@@ -309,8 +309,8 @@ if (!location.search) {
 }
 `
 
-// Tapping the mai chip on the Lanes board, on a desktop and on a phone,
-// leaves only mai's lanes, each naming mai on its face, with mai marked
+// Tapping the work chip on the Lanes board, on a desktop and on a phone,
+// leaves only work's lanes, each naming work on its face, with work marked
 // and no sideways scroll.
 func TestWorkspaceFilterInBrowser(t *testing.T) {
 	chrome(t)
@@ -318,22 +318,22 @@ func TestWorkspaceFilterInBrowser(t *testing.T) {
 		t.Run(fmt.Sprint(w), func(t *testing.T) {
 			srv, ln := demoServer(t, (*fixture).board, (*fixture).workspaces, (*fixture).closedLanes)
 			res, console := browse(t, srv, ln, visit{path: "/lanes", drive: workspaceDriver, width: w, height: 900})
-			if res["search"] != "?workspace=mai" {
+			if res["search"] != "?workspace=work" {
 				t.Fatalf("the chip loaded %v", res["search"])
 			}
 			cards := fmt.Sprint(res["cards"])
-			if !strings.Contains(cards, "l532ed4 mai") || strings.Contains(cards, "oss") {
-				t.Errorf("mai's board shows %s", cards)
+			if !strings.Contains(cards, "l532ed4 work") || strings.Contains(cards, "oss") {
+				t.Errorf("work's board shows %s", cards)
 			}
 			for _, c := range res["cards"].([]any) {
-				if !strings.HasSuffix(c.(string), " mai") {
+				if !strings.HasSuffix(c.(string), " work") {
 					t.Errorf("card %s names no workspace", c)
 				}
 			}
-			if got := fmt.Sprint(res["rows"]); got != "[mai]" {
-				t.Errorf("the folded rows name %s, want only mai's closed lane", got)
+			if got := fmt.Sprint(res["rows"]); got != "[work]" {
+				t.Errorf("the folded rows name %s, want only work's closed lane", got)
 			}
-			if got := fmt.Sprint(res["current"]); got != "[mai All All]" {
+			if got := fmt.Sprint(res["current"]); got != "[work All All]" {
 				t.Errorf("the marked chips are %s", got)
 			}
 			if f := res["faces"].(float64); w == 1280 && f > 3 {
@@ -353,7 +353,7 @@ func TestWorkspaceFilterInBrowser(t *testing.T) {
 // under the board.
 func (f *fixture) closedLanes() {
 	f.t.Helper()
-	for _, name := range []string{"mai", "oss"} {
+	for _, name := range []string{"work", "oss"} {
 		f.lane(f.s.DB, "lc"+name+"01", "closed", func(l *store.Lane) {
 			l.Title, l.Repo, l.UpdatedAt = "Closed in "+name, "/src/"+name, now-90000
 		})
@@ -365,14 +365,14 @@ func (f *fixture) closedLanes() {
 // ignores ?workspace= and the tab link to it never carries it.
 func TestWorkspaceFilterOffMemory(t *testing.T) {
 	r := workspaceRig(t)
-	lanes := r.page("/lanes?workspace=mai")
-	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/lanes?workspace=mai" aria-current="page">Lanes`} {
+	lanes := r.page("/lanes?workspace=work")
+	for _, want := range []string{`<a href="/memory">Memory`, `<a href="/lanes?workspace=work" aria-current="page">Lanes`} {
 		if !strings.Contains(lanes, want) {
-			t.Errorf("mai's board lacks the tab link %s", want)
+			t.Errorf("work's board lacks the tab link %s", want)
 		}
 	}
-	if got, want := r.page("/memory?workspace=mai"), r.page("/memory"); got != want {
-		t.Error("/memory changes with ?workspace=mai")
+	if got, want := r.page("/memory?workspace=work"), r.page("/memory"); got != want {
+		t.Error("/memory changes with ?workspace=work")
 	}
 }
 
@@ -396,7 +396,7 @@ func (f *fixture) ossOverBudget() {
 // attention -workspace does. Decisions shows no card for it on any view.
 func TestWorkspaceMemoryBudget(t *testing.T) {
 	r := workspaceRig(t, (*fixture).ossOverBudget)
-	for _, path := range []string{"/", "/?workspace=oss", "/?workspace=mai"} {
+	for _, path := range []string{"/", "/?workspace=oss", "/?workspace=work"} {
 		if strings.Contains(r.page(path), `id="memory_budget:`) {
 			t.Errorf("%s shows a memory_budget card", path)
 		}
@@ -410,25 +410,25 @@ func TestWorkspaceMemoryBudget(t *testing.T) {
 		}
 		return n
 	}
-	mai, _ := snap.In("mai")
+	work, _ := snap.In("work")
 	oss, _ := snap.In("oss")
-	if count(snap) != 1 || count(oss) != 1 || count(mai) != 0 {
-		t.Errorf("memory_budget items: all %d, oss %d, mai %d, want 1, 1, 0", count(snap), count(oss), count(mai))
+	if count(snap) != 1 || count(oss) != 1 || count(work) != 0 {
+		t.Errorf("memory_budget items: all %d, oss %d, work %d, want 1, 1, 0", count(snap), count(oss), count(work))
 	}
 }
 
-// notifyFailed adds a failed note for one of mai's lanes and one for an
+// notifyFailed adds a failed note for one of work's lanes and one for an
 // item with no lane or workspace.
 func (f *fixture) notifyFailed() {
 	f.t.Helper()
 	var lane string
 	var ws int64
-	if err := f.s.DB.QueryRow(`SELECT id, workspace_id FROM lanes WHERE repo = '/src/mai-data-pipelines' LIMIT 1`).
+	if err := f.s.DB.QueryRow(`SELECT id, workspace_id FROM lanes WHERE repo = '/src/data-pipelines' LIMIT 1`).
 		Scan(&lane, &ws); err != nil {
 		f.t.Fatal(err)
 	}
 	for _, r := range []store.OutboxRow{
-		{Key: "mai-note", LaneID: lane, WorkspaceID: ws, Kind: "question", Body: "{}", State: store.NotePending},
+		{Key: "work-note", LaneID: lane, WorkspaceID: ws, Kind: "question", Body: "{}", State: store.NotePending},
 		{Key: "laneless-note", Kind: "dead", Body: "{}", State: store.NotePending},
 	} {
 		if _, _, err := store.EnqueueNote(f.s.DB, now, r); err != nil {
@@ -456,13 +456,13 @@ func TestWorkspaceNotifyFailed(t *testing.T) {
 		}
 		return items, cards
 	}
-	mai, _ := snap.In("mai")
+	work, _ := snap.In("work")
 	oss, _ := snap.In("oss")
 	for _, c := range []struct {
 		name string
 		s    *Snapshot
 		want int
-	}{{"all", snap, 2}, {"mai", mai, 2}, {"oss", oss, 1}} {
+	}{{"all", snap, 2}, {"work", work, 2}, {"oss", oss, 1}} {
 		if items, cards := count(c.s); items != c.want || cards != c.want {
 			t.Errorf("%s: %d notify_failed items and %d cards, want %d of each", c.name, items, cards, c.want)
 		}

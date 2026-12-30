@@ -484,12 +484,12 @@ func TestSnapshotMemoryBudget(t *testing.T) {
 
 // Workspace notes and a workspace over budget name their workspace. The same
 // text in two workspaces isn't a duplicate. A repo filter keeps the notes and
-// budget items of the workspace the repo is homed in (mai) and of one a lane
+// budget items of the workspace the repo is homed in (work) and of one a lane
 // on it runs in (oss), and drops another workspace's (far).
 func TestSnapshotWorkspaceMemory(t *testing.T) {
 	s := fixture(t)
 	ids := map[string]int64{}
-	for _, name := range []string{"mai", "oss", "far"} {
+	for _, name := range []string{"work", "oss", "far"} {
 		w := &store.Workspace{Name: name, CreatedAt: 1}
 		if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
 			t.Fatal(err)
@@ -500,7 +500,7 @@ func TestSnapshotWorkspaceMemory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"mai", "far"} {
+	for _, name := range []string{"work", "far"} {
 		for i := 0; i < 5; i++ {
 			if _, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Workspace, WorkspaceID: ids[name],
 				Text: strings.Repeat(string(rune('a'+i)), 900)}); err != nil {
@@ -509,7 +509,7 @@ func TestSnapshotWorkspaceMemory(t *testing.T) {
 		}
 	}
 	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes",
-		WorkspaceID: ids["mai"]}); err != nil {
+		WorkspaceID: ids["work"]}); err != nil {
 		t.Fatal(err)
 	}
 	// A lane on the repo that runs outside its home workspace.
@@ -543,18 +543,18 @@ func TestSnapshotWorkspaceMemory(t *testing.T) {
 		return notes, budget
 	}
 	notes, budget := find(Options{Now: clock})
-	if strings.Join(notes, " ") != "far mai oss" || strings.Join(budget, " ") != "far mai" {
+	if strings.Join(notes, " ") != "far oss work" || strings.Join(budget, " ") != "far work" {
 		t.Fatalf("notes %v, budget %v", notes, budget)
 	}
 	notes, budget = find(Options{Now: clock, Repo: "/repo/notes"})
-	if strings.Join(notes, " ") != "mai oss" || strings.Join(budget, " ") != "mai" {
+	if strings.Join(notes, " ") != "oss work" || strings.Join(budget, " ") != "work" {
 		t.Fatalf("filtered: notes %v, budget %v", notes, budget)
 	}
 	b, _ := Snapshot(s, Options{Now: clock})
-	if out := Format(b); !strings.Contains(out, " workspace mai Memory over budget [memory_budget]") {
+	if out := Format(b); !strings.Contains(out, " workspace work Memory over budget [memory_budget]") {
 		t.Fatalf("format:\n%s", out)
 	}
-	for _, name := range []string{"mai", "far"} {
+	for _, name := range []string{"work", "far"} {
 		ws := ids[name]
 		notes, budget = find(Options{Now: clock, Workspace: &ws})
 		if strings.Join(notes, " ") != name || strings.Join(budget, " ") != name {

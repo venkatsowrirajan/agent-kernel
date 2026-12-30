@@ -8,15 +8,15 @@
 <div class="boundary">Workers run unsandboxed, as your OS user with your credentials. The kernel never merges, closes PRs or deletes remote branches. No button here does.</div>
 <main class="wide">
 <div class="toolbar"><h1>Lanes</h1>
-  <div class="fgroup" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span><button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">agent-kernel</button><button class="chip" aria-pressed="false">mai-data-pipelines</button><button class="chip" aria-pressed="false">yolo</button></div>
+  <div class="fgroup" role="group" aria-labelledby="f-repo"><span class="small" id="f-repo">Repo</span><button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">agent-kernel</button><button class="chip" aria-pressed="false">data-pipelines</button><button class="chip" aria-pressed="false">yolo</button></div>
   <div class="fgroup" role="group" aria-labelledby="f-agent"><span class="small" id="f-agent">Agent</span><button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">claude</button><button class="chip" aria-pressed="false">copilot</button><button class="chip" aria-pressed="false">codex</button></div></div>
 
 <div class="board">
 
 <section class="col blocked"><h2>Blocked on you <span class="count">2<span class="sr"> lanes blocked on you</span></span></h2>
   <div class="card blocking"><a class="lane" href="#lane">
-    <div class="title">Corpus Lens: rebase onto upstream ownership</div>
-    <div class="meta"><span class="lid">l532ed4</span> · mai-data-pipelines · copilot · parked 2h</div>
+    <div class="title">Data Loader: rebase onto upstream ownership</div>
+    <div class="meta"><span class="lid">l532ed4</span> · data-pipelines · copilot · parked 2h</div>
     <div class="owes"><span class="who you">you</span>open question</div></a>
     <a class="badge dec" href="v2/decisions.html#question:4410">1 decision</a></div>
   <div class="card blocking"><a class="lane" href="#lane">
@@ -37,7 +37,7 @@
     <div class="owes"><span class="who">worker</span>busy · hook 6s ago</div></a></div>
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Backfill partition stats for March</div>
-    <div class="meta"><span class="lid">l61c3aa</span> · mai-data-pipelines · codex · running 1h 10m</div>
+    <div class="meta"><span class="lid">l61c3aa</span> · data-pipelines · codex · running 1h 10m</div>
     <div class="owes"><span class="who">worker</span>declared wait, 18m left</div></a></div>
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Trim the brief's memory section</div>
@@ -52,7 +52,7 @@
 <section class="col review"><h2>Review <span>1</span></h2>
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Split the ingest job by region</div>
-    <div class="meta"><span class="lid">l85e2a7</span> · mai-data-pipelines · codex · in review 6m</div>
+    <div class="meta"><span class="lid">l85e2a7</span> · data-pipelines · codex · in review 6m</div>
     <div class="owes"><span class="who">kernel</span>waiting on the judge</div>
     <div class="serves">Judge lane <span class="lid">lb04e61</span> · claude · running 2m</div></a></div>
 </section>
@@ -92,7 +92,7 @@
 <section class="col stopped"><h2>Stopped by you / cleanup <span>4</span></h2>
   <div class="card"><a class="lane" href="#lane-failed">
     <div class="title">Migrate the loader to Arrow</div>
-    <div class="meta"><span class="lid">l2d6e7f</span> · mai-data-pipelines · codex · failed 40m</div>
+    <div class="meta"><span class="lid">l2d6e7f</span> · data-pipelines · codex · failed 40m</div>
     <div class="owes"><span class="who you">you</span>the kernel stopped it: checks failed 3 times, retry or discard</div></a>
     <a class="badge dec quiet" href="v2/decisions.html#failed:l2d6e7f:8812">1 decision</a></div>
   <div class="card"><a class="lane" href="#lane">
@@ -121,7 +121,7 @@
     <div class="owes"><span class="who you">you</span>done, PR read as merged</div></a></div>
   <div class="card"><a class="lane" href="#lane">
     <div class="title">Partition the audit log by day</div>
-    <div class="meta"><span class="lid">l1f6a8e</span> · mai-data-pipelines · codex · PR #12087 · closed 2d</div>
+    <div class="meta"><span class="lid">l1f6a8e</span> · data-pipelines · codex · PR #12087 · closed 2d</div>
     <div class="owes"><span class="who nobody">nobody</span>closed after the merge</div></a></div>
 </section>
 
@@ -132,7 +132,7 @@
 <tr><td data-label="Lane"><a class="cite" href="#lane">l0aa4c2</a></td><td data-label="Title">Retry the soak run on a busy host</td><td class="hide-sm">agent-kernel</td><td data-label="State">closed · discarded</td><td class="hide-sm">5h ago</td></tr>
 <tr><td data-label="Lane"><a class="cite" href="#lane">l9c3e11</a></td><td data-label="Title">Check git-lfs before checkout</td><td class="hide-sm">yolo</td><td data-label="State">closed · PR closed unmerged</td><td class="hide-sm">1d ago</td></tr>
 <tr><td data-label="Lane"><a class="cite" href="#lane">l47b8d0</a></td><td data-label="Title">Answer: why did the nightly race job time out?</td><td class="hide-sm">agent-kernel</td><td data-label="State">done · no worktree</td><td class="hide-sm">2d ago</td></tr>
-<tr><td data-label="Lane"><a class="cite" href="#lane">l12fe9a</a></td><td data-label="Title">Spike a DuckDB reader</td><td class="hide-sm">mai-data-pipelines</td><td data-label="State">closed · cancelled</td><td class="hide-sm">4d ago</td></tr>
+<tr><td data-label="Lane"><a class="cite" href="#lane">l12fe9a</a></td><td data-label="Title">Spike a DuckDB reader</td><td class="hide-sm">data-pipelines</td><td data-label="State">closed · cancelled</td><td class="hide-sm">4d ago</td></tr>
 </table>
 <div class="actions"><button>Show 20 older</button></div>
 </details>
@@ -160,8 +160,8 @@
     <div class="owes"><span class="who nobody">nobody</span>until a supervisor runs</div></a></div>
   <div class="card blocking"><a class="lane" href="#lane">
     <div class="kind">Blocked on you</div>
-    <div class="title">Corpus Lens: rebase onto upstream ownership</div>
-    <div class="meta"><span class="lid">l532ed4</span> · mai-data-pipelines · copilot · parked 2h</div>
+    <div class="title">Data Loader: rebase onto upstream ownership</div>
+    <div class="meta"><span class="lid">l532ed4</span> · data-pipelines · copilot · parked 2h</div>
     <div class="owes"><span class="who you">you</span>open question</div></a>
     <a class="badge dec" href="v2/decisions.html#question:4410">1 decision</a></div>
 </div>
@@ -170,12 +170,12 @@
 <div class="mockcut" id="lane">Lane page, opened from a card</div>
 <section class="lanepage" aria-labelledby="lp1">
 <a class="back" href="#">← Lanes</a>
-<div class="toolbar lanehead"><h1 id="lp1">Corpus Lens: rebase onto upstream ownership</h1></div>
+<div class="toolbar lanehead"><h1 id="lp1">Data Loader: rebase onto upstream ownership</h1></div>
 <div class="card">
   <div class="kind">Lane <span class="lid">l532ed4</span></div>
   <dl class="facts">
     <dt>State</dt><dd>parked 2h · the worker asked a question</dd>
-    <dt>Repo</dt><dd>mai-data-pipelines · copilot</dd>
+    <dt>Repo</dt><dd>data-pipelines · copilot</dd>
     <dt>Branch</dt><dd><code>ak/l532ed4</code></dd>
     <dt>Delivery</dt><dd>PR, follow on · 4 of 5 fix rounds used</dd>
     <dt>PR</dt><dd><a class="cite" href="#">PR #12119</a> · open · CI red on 9b0e4d1 · <span class="read">PR read 2m ago</span></dd>
@@ -253,7 +253,7 @@ ingest/owner.go:88: unreachable code</blockquote></dd>
   <div class="kind">Lane <span class="lid">l2d6e7f</span></div>
   <dl class="facts">
     <dt>State</dt><dd>failed 40m · checks failed 3 times</dd>
-    <dt>Repo</dt><dd>mai-data-pipelines · codex</dd>
+    <dt>Repo</dt><dd>data-pipelines · codex</dd>
     <dt>Branch</dt><dd><code>ak/l2d6e7f</code></dd>
     <dt>Delivery</dt><dd>PR, none opened yet</dd>
     <dt>Worktree</dt><dd><code>~/.agent-kernel/worktrees/l2d6e7f</code> · present</dd>
@@ -266,7 +266,7 @@ ingest/owner.go:88: unreachable code</blockquote></dd>
     <dt>Why it's here</dt><dd>failed: checks failed 3 times</dd>
     <dt>Last check</dt><dd>failed on 4c81f07, 41m ago<blockquote class="untrusted mono" data-who="tail of the last check, go test ./...">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
     loader_test.go:118: got 3 rows, want 4
-FAIL	mai/loader	1.84s</blockquote></dd>
+FAIL	data/loader	1.84s</blockquote></dd>
     <dt>Last activity</dt><dd><blockquote class="untrusted" data-who="worker's words">Fixing the nullable struct case in the Arrow reader</blockquote></dd>
     <dt>Last hook</dt><dd>stop · 44m ago</dd>
   </dl>

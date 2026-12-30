@@ -19,11 +19,11 @@ func stowNote(scope, text, lane string) Note {
 
 func TestStowNoteIsUnreviewed(t *testing.T) {
 	s := open(t)
-	ws := workspace(t, s, "mai")
+	ws := workspace(t, s, "work")
 	for _, n := range []Note{
 		stowNote(User, "The user wants plans to fit one screen.", "ls1"),
 		stowNote(Repo, "Run go test with -timeout 40m.", "ls1"),
-		{Scope: Workspace, WorkspaceID: ws, Text: "MAI repos use the work account.", Source: FromStow, LaneID: "ls1",
+		{Scope: Workspace, WorkspaceID: ws, Text: "Work repos use the work account.", Source: FromStow, LaneID: "ls1",
 			CaptainSession: 7},
 	} {
 		m := add(t, s, 100, n).Note

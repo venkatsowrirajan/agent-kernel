@@ -180,7 +180,7 @@ func TestLaunchModelNoTools(t *testing.T) {
 }
 
 func TestWorkerModelArgument(t *testing.T) {
-	for _, model := range []string{"mai-experimental-internal", "model with spaces and 'quotes'; $(exit 91)"} {
+	for _, model := range []string{"gpt-6.3-astra", "model with spaces and 'quotes'; $(exit 91)"} {
 		t.Run(model, func(t *testing.T) {
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "copilot")

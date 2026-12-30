@@ -82,7 +82,7 @@ func accountLane(t *testing.T, inWorkspace bool) {
 	}
 	var ws int64
 	if inWorkspace {
-		w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "alice"}}
+		w := &store.Workspace{Name: "work", Accounts: map[string]string{"github.com": "alice"}}
 		if err := store.AddWorkspace(sv.S.DB, home, w); err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func accountLane(t *testing.T, inWorkspace bool) {
 	}
 	want := "account   alice (github)"
 	if inWorkspace {
-		want = "account   alice (github, from workspace mai)"
+		want = "account   alice (github, from workspace work)"
 		// Following reads the PR's state through gh api, as alice too.
 		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 			tokens, _ = os.ReadFile(filepath.Join(ghDir, "tokens.log"))

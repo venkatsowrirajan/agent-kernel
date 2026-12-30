@@ -20,14 +20,14 @@ func TestAddListWorkspaces(t *testing.T) {
 	tmp := filepath.Dir(home)
 	src, git := filepath.Join(tmp, "src"), filepath.Join(tmp, "git")
 	c.ok("list_workspaces", nil, "workspace default\n  every repo not homed", "no named workspaces")
-	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src},
-		"accounts": []string{"github.com=vsowrirajan_microsoft"}},
-		"added workspace mai", "root: "+filepath.Join(home, "workspaces", "mai"), "dirs: "+src,
-		"github accounts: github.com=vsowrirajan_microsoft", "run as its account for the origin's host", "Its defaults and max_live apply to its lanes")
+	c.ok("add_workspace", map[string]any{"name": "work", "dirs": []string{src},
+		"accounts": []string{"github.com=octocat_corp"}},
+		"added workspace work", "root: "+filepath.Join(home, "workspaces", "work"), "dirs: "+src,
+		"github accounts: github.com=octocat_corp", "run as its account for the origin's host", "Its defaults and max_live apply to its lanes")
 	c.ok("add_workspace", map[string]any{"name": "oss", "dirs": []string{git},
-		"accounts": []string{"github.com=venkatsowrirajan"}}, "added workspace oss")
-	out := c.ok("list_workspaces", nil, "workspace mai", "dirs: "+src, "workspace oss", "dirs: "+git,
-		"github.com=venkatsowrirajan")
+		"accounts": []string{"github.com=octocat"}}, "added workspace oss")
+	out := c.ok("list_workspaces", nil, "workspace work", "dirs: "+src, "workspace oss", "dirs: "+git,
+		"github.com=octocat")
 	if strings.Contains(out, "no named") {
 		t.Fatalf("list says none:\n%s", out)
 	}
@@ -35,10 +35,10 @@ func TestAddListWorkspaces(t *testing.T) {
 		{"name": "x", "dirs": []string{filepath.Join(src, "deep")}},
 		{"name": "x", "dirs": []string{tmp}},
 		{"name": "x", "dirs": []string{"rel"}},
-		{"name": "x", "accounts": []string{"vsowrirajan"}},
+		{"name": "x", "accounts": []string{"octocat"}},
 		{"name": "x", "accounts": []string{"github.com=bad login"}},
 		{"name": "default"},
-		{"name": "mai"},
+		{"name": "work"},
 	} {
 		if out, isErr := c.call("add_workspace", in); !isErr {
 			t.Errorf("%v added: %s", in, out)
@@ -50,7 +50,7 @@ func TestAddListWorkspaces(t *testing.T) {
 		t.Fatalf("%v %s", isErr, out)
 	}
 	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "oss", Dirs: []string{src}}); err == nil ||
-		!strings.Contains(err.Error(), "a dir of workspace mai") {
+		!strings.Contains(err.Error(), "a dir of workspace work") {
 		t.Fatalf("set overlapping: %v", err)
 	}
 	maxLive, model := 2, "m"
@@ -70,12 +70,12 @@ func TestRepoHomedByDirs(t *testing.T) {
 	if out := c.ok("list_repos", nil); strings.Contains(out, "workspace") {
 		t.Fatalf("no workspace, yet:\n%s", out)
 	}
-	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{filepath.Dir(repo)}})
+	c.ok("add_workspace", map[string]any{"name": "work", "dirs": []string{filepath.Dir(repo)}})
 	c.ok("add_workspace", map[string]any{"name": "oss"})
 	// Registering it again homes it by its path.
-	c.ok("add_repo", map[string]any{"path": repo}, "updated repo app.", "  workspace: mai\n")
-	c.ok("list_repos", nil, "app  "+repo+" (your checkout)\n  workspace: mai\n")
-	c.ok("show_workspace", map[string]any{"name": "mai"}, "repos: app")
+	c.ok("add_repo", map[string]any{"path": repo}, "updated repo app.", "  workspace: work\n")
+	c.ok("list_repos", nil, "app  "+repo+" (your checkout)\n  workspace: work\n")
+	c.ok("show_workspace", map[string]any{"name": "work"}, "repos: app")
 	c.ok("add_repo", map[string]any{"path": repo, "workspace": "oss"}, "workspace: oss")
 	// It stays in the workspace it was put in.
 	c.ok("add_repo", map[string]any{"path": repo}, "workspace: oss")
@@ -95,10 +95,10 @@ func TestRepoHomedByDirs(t *testing.T) {
 func TestCloneIntoWorkspace(t *testing.T) {
 	c, s, home, origin, _ := repoKit(t)
 	src := filepath.Join(filepath.Dir(home), "src")
-	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src, filepath.Join(filepath.Dir(home), "w")}})
+	c.ok("add_workspace", map[string]any{"name": "work", "dirs": []string{src, filepath.Join(filepath.Dir(home), "w")}})
 
-	c.ok("add_repo", map[string]any{"origin": origin, "workspace": "mai"}, "cloned and registered repo web.",
-		"web  "+filepath.Join(src, "web")+" (a clone the kernel made)\n  workspace: mai\n")
+	c.ok("add_repo", map[string]any{"origin": origin, "workspace": "work"}, "cloned and registered repo web.",
+		"web  "+filepath.Join(src, "web")+" (a clone the kernel made)\n  workspace: work\n")
 	if _, err := os.Stat(filepath.Join(src, "web", ".git")); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestCloneIntoWorkspace(t *testing.T) {
 	mine := filepath.Join(src, "mine")
 	os.MkdirAll(mine, 0o700)
 	os.WriteFile(filepath.Join(mine, "keep"), []byte("x"), 0o600)
-	if out, isErr := c.call("add_repo", map[string]any{"origin": origin + ".git", "name": "mine", "workspace": "mai"}); !isErr ||
+	if out, isErr := c.call("add_repo", map[string]any{"origin": origin + ".git", "name": "mine", "workspace": "work"}); !isErr ||
 		!strings.Contains(out, "not cloned: "+mine+" already exists") {
 		t.Fatalf("%v %s", isErr, out)
 	}
@@ -145,12 +145,12 @@ func TestCloneRegistrationFails(t *testing.T) {
 	src, made := filepath.Join(tmp, "src"), filepath.Join(tmp, "made")
 	os.MkdirAll(src, 0o700)
 	os.WriteFile(filepath.Join(src, "keep"), []byte("x"), 0o600)
-	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{src}})
+	c.ok("add_workspace", map[string]any{"name": "work", "dirs": []string{src}})
 	c.ok("add_workspace", map[string]any{"name": "oss", "dirs": []string{filepath.Join(made, "deep")}})
 	if _, err := s.DB.Exec(`CREATE TRIGGER no_repos BEFORE INSERT ON repos BEGIN SELECT RAISE(ABORT, 'no repos'); END`); err != nil {
 		t.Fatal(err)
 	}
-	for _, ws := range []string{"mai", "oss"} {
+	for _, ws := range []string{"work", "oss"} {
 		if out, isErr := c.call("add_repo", map[string]any{"origin": origin, "workspace": ws}); !isErr ||
 			!strings.Contains(out, "no repos") {
 			t.Fatalf("%s: %v %s", ws, isErr, out)
@@ -174,11 +174,11 @@ func TestAdoptWorkspace(t *testing.T) {
 	c, s, home, _, repo := repoKit(t)
 	svc := &Service{S: s, Home: home}
 	c.ok("add_repo", map[string]any{"path": repo}, "registered repo app.")
-	if _, err := svc.AdoptWorkspace("mai"); err == nil || !strings.Contains(err.Error(), "workspace mai doesn't exist") {
+	if _, err := svc.AdoptWorkspace("work"); err == nil || !strings.Contains(err.Error(), "workspace work doesn't exist") {
 		t.Fatalf("unknown: %v", err)
 	}
-	c.ok("add_workspace", map[string]any{"name": "mai"})
-	if _, err := svc.AdoptWorkspace("mai"); err == nil || !strings.Contains(err.Error(), "has no dirs") {
+	c.ok("add_workspace", map[string]any{"name": "work"})
+	if _, err := svc.AdoptWorkspace("work"); err == nil || !strings.Contains(err.Error(), "has no dirs") {
 		t.Fatalf("no dirs: %v", err)
 	}
 	for _, l := range []struct{ id, state string }{{"run", "running"}, {"shut", "closed"}} {
@@ -194,20 +194,20 @@ func TestAdoptWorkspace(t *testing.T) {
 	}
 	other := filepath.Join(filepath.Dir(home), "other")
 	os.MkdirAll(other, 0o700)
-	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "mai", Dirs: []string{other}}); err != nil {
+	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "work", Dirs: []string{other}}); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "no registered repo is under") {
+	if out, err := svc.AdoptWorkspace("work"); err != nil || !strings.Contains(out, "no registered repo is under") {
 		t.Fatalf("%v %s", err, out)
 	}
-	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "mai", Dirs: []string{filepath.Dir(repo)}}); err != nil {
+	if _, err := svc.SetWorkspace(WorkspaceChange{Name: "work", Dirs: []string{filepath.Dir(repo)}}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := svc.AdoptWorkspace("mai")
-	if err != nil || !strings.Contains(out, "workspace mai adopted repos app, with 1 open lanes and 1 queued submits") {
+	out, err := svc.AdoptWorkspace("work")
+	if err != nil || !strings.Contains(out, "workspace work adopted repos app, with 1 open lanes and 1 queued submits") {
 		t.Fatalf("%v %s", err, out)
 	}
-	w, _ := store.WorkspaceByName(s.DB, "mai")
+	w, _ := store.WorkspaceByName(s.DB, "work")
 	if r, _ := store.GetRepo(s.DB, "app"); r.WorkspaceID != w.ID {
 		t.Fatalf("repo in %d", r.WorkspaceID)
 	}
@@ -221,7 +221,7 @@ func TestAdoptWorkspace(t *testing.T) {
 		Scan(&ws); err != nil || ws != w.ID {
 		t.Fatalf("submit in %d: %v", ws, err)
 	}
-	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "with 0 open lanes and 0 queued") {
+	if out, err := svc.AdoptWorkspace("work"); err != nil || !strings.Contains(out, "with 0 open lanes and 0 queued") {
 		t.Fatalf("again: %v %s", err, out)
 	}
 }
@@ -256,14 +256,14 @@ func TestAdoptWorkspaceOldLeader(t *testing.T) {
 	c, s, home, _, repo := repoKit(t)
 	svc := &Service{S: s, Home: home}
 	c.ok("add_repo", map[string]any{"path": repo}, "registered repo app.")
-	c.ok("add_workspace", map[string]any{"name": "mai", "dirs": []string{filepath.Dir(repo)}})
+	c.ok("add_workspace", map[string]any{"name": "work", "dirs": []string{filepath.Dir(repo)}})
 	if _, err := store.BumpEpoch(s.DB, store.Leader{PID: os.Getpid(), PIDStart: proc.StartTime(os.Getpid())}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB.Exec(`UPDATE leader SET workspace_epoch = 0`); err != nil {
 		t.Fatal(err)
 	}
-	_, err := svc.AdoptWorkspace("mai")
+	_, err := svc.AdoptWorkspace("work")
 	if err == nil || !strings.Contains(err.Error(), "older ak, which ignores workspaces") ||
 		!strings.Contains(err.Error(), "ask the user before restarting it with this ak") {
 		t.Fatalf("adopt under an old leader: %v", err)
@@ -274,7 +274,7 @@ func TestAdoptWorkspaceOldLeader(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE leader SET workspace_epoch = epoch`); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := svc.AdoptWorkspace("mai"); err != nil || !strings.Contains(out, "adopted repos app") {
+	if out, err := svc.AdoptWorkspace("work"); err != nil || !strings.Contains(out, "adopted repos app") {
 		t.Fatalf("%v %s", err, out)
 	}
 }

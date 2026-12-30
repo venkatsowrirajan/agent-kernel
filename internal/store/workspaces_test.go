@@ -449,14 +449,14 @@ func TestWorkspaceDirs(t *testing.T) {
 	if err := os.Symlink(src, link); err != nil {
 		t.Fatal(err)
 	}
-	mai := &Workspace{Name: "mai", CreatedAt: 1, Dirs: []string{link},
-		Accounts: map[string]string{"github.com": "vsowrirajan_microsoft"},
+	work := &Workspace{Name: "work", CreatedAt: 1, Dirs: []string{link},
+		Accounts: map[string]string{"github.com": "octocat_corp"},
 		Defaults: WorkspaceDefaults{Model: "m"}, MaxLive: 3}
-	if err := AddWorkspace(s.DB, home, mai); err != nil {
+	if err := AddWorkspace(s.DB, home, work); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := GetWorkspace(s.DB, mai.ID); err != nil || !reflect.DeepEqual(got.Dirs, []string{src}) ||
-		got.Accounts["github.com"] != "vsowrirajan_microsoft" || got.Defaults.Model != "m" || got.MaxLive != 3 {
+	if got, err := GetWorkspace(s.DB, work.ID); err != nil || !reflect.DeepEqual(got.Dirs, []string{src}) ||
+		got.Accounts["github.com"] != "octocat_corp" || got.Defaults.Model != "m" || got.MaxLive != 3 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	for _, c := range []struct {
@@ -464,7 +464,7 @@ func TestWorkspaceDirs(t *testing.T) {
 		want string
 	}{
 		{[]string{"src"}, "not an absolute path"},
-		{[]string{filepath.Join(src, "x")}, "overlaps " + src + ", a dir of workspace mai"},
+		{[]string{filepath.Join(src, "x")}, "overlaps " + src + ", a dir of workspace work"},
 		{[]string{tmp}, "overlaps " + src},
 		{[]string{git, filepath.Join(git, "y")}, "overlap: give only the outer one"},
 	} {
@@ -481,19 +481,19 @@ func TestWorkspaceDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 	oss.Dirs = []string{filepath.Join(src, "deep")}
-	if err := SetWorkspaceConfig(s.DB, oss); err == nil || !strings.Contains(err.Error(), "a dir of workspace mai") {
+	if err := SetWorkspaceConfig(s.DB, oss); err == nil || !strings.Contains(err.Error(), "a dir of workspace work") {
 		t.Fatalf("set overlapping: %v", err)
 	}
 	if got, _ := GetWorkspace(s.DB, oss.ID); !reflect.DeepEqual(got.Dirs, []string{git}) {
 		t.Fatalf("refused set changed dirs: %v", got.Dirs)
 	}
 	// Its own dirs don't count against it.
-	mai.Dirs, mai.MaxLive = []string{src, filepath.Join(tmp, "work")}, 0
-	if err := SetWorkspaceConfig(s.DB, mai); err != nil {
+	work.Dirs, work.MaxLive = []string{src, filepath.Join(tmp, "work")}, 0
+	if err := SetWorkspaceConfig(s.DB, work); err != nil {
 		t.Fatal(err)
 	}
 
-	for path, want := range map[string]string{filepath.Join(link, "app"): "mai", filepath.Join(git, "a", "b"): "oss",
+	for path, want := range map[string]string{filepath.Join(link, "app"): "work", filepath.Join(git, "a", "b"): "oss",
 		git: "oss", tmp: "", filepath.Join(tmp, "gitx"): ""} {
 		w, err := WorkspaceForDir(s.DB, path)
 		switch {
@@ -536,7 +536,7 @@ func TestPreWorkspaceAccountLeaderRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w := &Workspace{Name: "mai"}
+	w := &Workspace{Name: "work"}
 	if err := AddWorkspace(s.DB, t.TempDir(), w); err != nil {
 		t.Fatal(err)
 	}

@@ -162,13 +162,13 @@ const skillsLoginCheck = "worker login (skills)"
 const skillsLoginFix = "a lane with the skills pack runs Claude Code in a config dir of its own, which a login stored " +
 	"by `claude /login` doesn't reach. Give workers a login in variables instead: CLAUDE_CODE_OAUTH_TOKEN from " +
 	"`claude setup-token`, ANTHROPIC_API_KEY, the ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN your proxy uses, " +
-	"a cloud provider's CLAUDE_CODE_USE_* variables, or a launcher that sets one (AK_CLAUDE=maigent-claude). " +
+	"a cloud provider's CLAUDE_CODE_USE_* variables, or a launcher that sets one (AK_CLAUDE=<your launcher>). " +
 	"Or unpin the skills pack (`ak skills unpin`, or pin_skills with unpin from chat), so new lanes launch with no pack and your stored login. " +
 	"See docs/skills.md."
 
 const loginFix = "give the front end (or the shell that runs `ak supervise`) a Claude login: run `claude /login`, " +
 	"or export ANTHROPIC_API_KEY, or the ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN your proxy uses, " +
-	"or start workers through a launcher that logs in (AK_CLAUDE=maigent-claude). " +
+	"or start workers through a launcher that logs in (AK_CLAUDE=<your launcher>). " +
 	"Variables outside the Claude set (a proxy port, say) need AK_PASS_ENV."
 
 // Run returns every check, in a fixed order. live also sends one test prompt.

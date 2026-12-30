@@ -24,11 +24,11 @@
 <div class="list">
 <article class="card red" id="question:4410">
   <details><summary><span class="tile red"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>
-    <span class="t">Corpus Lens: rebase onto upstream ownership</span>
+    <span class="t">Data Loader: rebase onto upstream ownership</span>
     <span class="s"><span class="chip-s">Needs your answer</span>worker question · 2h</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l532ed4</a> · mai-data-pipelines · <a href="#">PR #12119</a></dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane" title="Lane page (v1 mock)">l532ed4</a> · data-pipelines · <a href="#">PR #12119</a></dd>
       <dt>Worker</dt><dd>copilot · parked 2h · 4 of 5 fix rounds used</dd>
       <dt>PR read</dt><dd>2m ago</dd>
       <dt>Risk</dt><dd>Medium. The answer steers the worker's next run.</dd>
@@ -129,14 +129,14 @@
     <span class="s"><span class="chip-s">Failed</span>checks failed 3 times · 40m</span></summary>
   <div class="body">
     <dl class="kv">
-      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane-failed" title="Lane page (v1 mock)">l2d6e7f</a> · mai-data-pipelines · no PR</dd>
+      <dt>Lane</dt><dd><a class="id" href="../lanes.html#lane-failed" title="Lane page (v1 mock)">l2d6e7f</a> · data-pipelines · no PR</dd>
       <dt>Worker</dt><dd>codex · failed 40m · the kernel stopped it: checks failed 3 times</dd>
       <dt>Risk</dt><dd>Medium. Retry starts another full run.</dd>
       <dt>Confidence</dt><dd>Low. Checks failed on <span class="id">4c81f07</span>.</dd>
     </dl>
     <blockquote class="q mono" data-who="tail of the last check, go test ./...">--- FAIL: TestArrowLoader/nullable_struct (0.02s)
     loader_test.go:118: got 3 rows, want 4
-FAIL	mai/loader	1.84s</blockquote>
+FAIL	data/loader	1.84s</blockquote>
     <ul class="opts">
       <li><div class="row"><span>Discard the lane <span class="why">Risk high. Deletes branch <code>ak/l2d6e7f</code> and its worktree.</span></span><button type="button" class="btn">Discard… <span class="tag">high risk</span></button></div></li>
     </ul>

@@ -692,25 +692,25 @@ func TestMemoryWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := store.AddWorkspace(s.DB, home, &store.Workspace{Name: "mai", CreatedAt: 1}); err != nil {
+	if err := store.AddWorkspace(s.DB, home, &store.Workspace{Name: "work", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	c := connect(t, &Service{S: s, Home: home, Clock: func() int64 { return 1000 }})
-	c.ok("add_memory", map[string]any{"text": "Use the work gh account.", "workspace": "mai"},
-		"saved #1 in memory for workspace mai (aging", "Every worker launched in this workspace from now on")
+	c.ok("add_memory", map[string]any{"text": "Use the work gh account.", "workspace": "work"},
+		"saved #1 in memory for workspace work (aging", "Every worker launched in this workspace from now on")
 	c.fails("add_memory", map[string]any{"text": "x", "workspace": "default"}, "default workspace has no workspace notes")
 	c.fails("add_memory", map[string]any{"text": "x", "workspace": "nope"}, `no workspace "nope": list_workspaces shows them`)
-	c.fails("add_memory", map[string]any{"text": "x", "workspace": "mai", "repo": checkout(t)}, "not both")
-	c.ok("list_memory", map[string]any{"workspace": "mai"},
-		"memory for workspace mai, for every repo in it (", "- #1 (aging, last confirmed today) Use the work gh account.")
-	c.ok("list_memory", map[string]any{}, "workspaces with notes (pass one as workspace to see its notes):\n- mai: 1 note")
+	c.fails("add_memory", map[string]any{"text": "x", "workspace": "work", "repo": checkout(t)}, "not both")
+	c.ok("list_memory", map[string]any{"workspace": "work"},
+		"memory for workspace work, for every repo in it (", "- #1 (aging, last confirmed today) Use the work gh account.")
+	c.ok("list_memory", map[string]any{}, "workspaces with notes (pass one as workspace to see its notes):\n- work: 1 note")
 	if _, err := memory.Add(s.DB, 1000, memory.Note{Scope: memory.Workspace, WorkspaceID: 1, Text: "Worker idea.",
 		Source: memory.FromWorker, LaneID: "l1"}); err != nil {
 		t.Fatal(err)
 	}
-	c.ok("list_memory", map[string]any{"workspace": "mai"}, "unreviewed notes from workers in workspace mai",
+	c.ok("list_memory", map[string]any{"workspace": "work"}, "unreviewed notes from workers in workspace work",
 		"no worker sees an unreviewed note until the user confirms it")
-	c.ok("confirm_memory", map[string]any{"ids": []int64{2}}, "confirmed #2 in memory for workspace mai")
+	c.ok("confirm_memory", map[string]any{"ids": []int64{2}}, "confirmed #2 in memory for workspace work")
 }
 
 // A worker's workspace note says in catch-up and show_lane that confirming
@@ -722,7 +722,7 @@ func TestMemoryWorkspaceNoteWording(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	w := &store.Workspace{Name: "work", CreatedAt: 1}
 	if err := store.AddWorkspace(s.DB, home, w); err != nil {
 		t.Fatal(err)
 	}
@@ -734,17 +734,17 @@ func TestMemoryWorkspaceNoteWording(t *testing.T) {
 	var b strings.Builder
 	svc.writeLaneNotes(&b, "l1")
 	got := b.String()
-	if !strings.Contains(got, "memory note #1 from the worker, for workspace mai, unreviewed") ||
-		!strings.Contains(got, "later workers in workspace mai get it only once the user confirms it, on every repo there") ||
+	if !strings.Contains(got, "memory note #1 from the worker, for workspace work, unreviewed") ||
+		!strings.Contains(got, "later workers in workspace work get it only once the user confirms it, on every repo there") ||
 		!strings.Contains(got, "confirm_memory makes it one of the workspace's notes") || strings.Contains(got, "repo's notes") {
 		t.Fatalf("catch-up lines:\n%s", got)
 	}
-	if n := svc.laneMemoryNotes("l1"); len(n) != 1 || n[0].Workspace != "mai" {
+	if n := svc.laneMemoryNotes("l1"); len(n) != 1 || n[0].Workspace != "work" {
 		t.Fatalf("memory notes %+v", n)
 	}
 	got, err = svc.LaneNotes("l1")
-	if err != nil || !strings.Contains(got, "#1 (unreviewed, for workspace mai)") ||
-		!strings.Contains(got, "later workers in workspace mai get it only once the user confirms it, on every repo there") ||
+	if err != nil || !strings.Contains(got, "#1 (unreviewed, for workspace work)") ||
+		!strings.Contains(got, "later workers in workspace work get it only once the user confirms it, on every repo there") ||
 		strings.Contains(got, "repo's notes") {
 		t.Fatalf("show_lane notes: %v\n%s", err, got)
 	}
@@ -755,7 +755,7 @@ func TestMemoryWorkspaceNoteWording(t *testing.T) {
 	}
 	b.Reset()
 	svc.writeLaneNotes(&b, "l1")
-	if got := b.String(); !strings.Contains(got, "makes a repo note one of the repo's notes and a workspace note one of its workspace's (mai)") {
+	if got := b.String(); !strings.Contains(got, "makes a repo note one of the repo's notes and a workspace note one of its workspace's (work)") {
 		t.Fatalf("mixed catch-up lines:\n%s", got)
 	}
 }

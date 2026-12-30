@@ -515,7 +515,7 @@ func TestFollowLoginByWorkspaceAccount(t *testing.T) {
 	if before == 0 {
 		t.Fatal("login never read")
 	}
-	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "mona_corp"}}
+	w := &store.Workspace{Name: "work", Accounts: map[string]string{"github.com": "mona_corp"}}
 	if err := store.AddWorkspace(e.sv.S.DB, t.TempDir(), w); err != nil {
 		t.Fatal(err)
 	}

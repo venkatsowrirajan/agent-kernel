@@ -68,45 +68,45 @@ func TestMCPCaptainBindWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d.run(d.bin, "workspace", "add", "mai", "-dirs", src)
+	d.run(d.bin, "workspace", "add", "work", "-dirs", src)
 	d.run(d.bin, "workspace", "add", "oss", "-dirs", git)
 
-	if b := banner(t, d, "first", d.tmp, "mai"); !strings.HasSuffix(b, " Workspace: mai.") {
+	if b := banner(t, d, "first", d.tmp, "work"); !strings.HasSuffix(b, " Workspace: work.") {
 		t.Fatalf("banner before binding: %q", b)
 	}
-	first := startCaptainEnv(t, d, claudeSession(d, "first", d.tmp, "mai"), "-no-autostart")
+	first := startCaptainEnv(t, d, claudeSession(d, "first", d.tmp, "work"), "-no-autostart")
 	if out, _ := first.tool("whoami", nil); !strings.Contains(out, "captain session: claude-code first") ||
-		!strings.Contains(out, "serves workspace mai (from AK_WORKSPACE)") {
+		!strings.Contains(out, "serves workspace work (from AK_WORKSPACE)") {
 		t.Fatalf("first whoami:\n%s", out)
 	}
-	if got := boundName(t, d, "first"); got != "mai" {
+	if got := boundName(t, d, "first"); got != "work" {
 		t.Fatalf("captain_sessions binds first to %q", got)
 	}
 
-	second := startCaptainEnv(t, d, claudeSession(d, "second", d.tmp, "mai"), "-no-autostart")
-	held := fmt.Sprintf("workspace mai is bound to another live captain session: claude-code session first, pid %d, in %s",
+	second := startCaptainEnv(t, d, claudeSession(d, "second", d.tmp, "work"), "-no-autostart")
+	held := fmt.Sprintf("workspace work is bound to another live captain session: claude-code session first, pid %d, in %s",
 		first.cmd.Process.Pid, d.tmp)
 	if out, _ := second.tool("whoami", nil); !strings.Contains(out, "isn't bound") || !strings.Contains(out, held) {
 		t.Fatalf("second whoami:\n%s", out)
 	}
-	if b := banner(t, d, "second", d.tmp, "mai"); !strings.Contains(b, "Workspace: none, since mai is held") {
+	if b := banner(t, d, "second", d.tmp, "work"); !strings.Contains(b, "Workspace: none, since work is held") {
 		t.Fatalf("banner for a held workspace: %q", b)
 	}
-	if out, isErr := second.tool("bind_workspace", map[string]any{"name": "mai"}); !isErr || !strings.Contains(out, held) {
-		t.Fatalf("bind_workspace mai: %v\n%s", isErr, out)
+	if out, isErr := second.tool("bind_workspace", map[string]any{"name": "work"}); !isErr || !strings.Contains(out, held) {
+		t.Fatalf("bind_workspace work: %v\n%s", isErr, out)
 	}
-	if boundName(t, d, "first") != "mai" || boundName(t, d, "second") != "" {
+	if boundName(t, d, "first") != "work" || boundName(t, d, "second") != "" {
 		t.Fatal("a refused bind changed a binding")
 	}
 
-	// The first server dies: a third session binds mai with no manual step.
+	// The first server dies: a third session binds work with no manual step.
 	first.cmd.Process.Kill()
 	first.cmd.Wait()
-	third := startCaptainEnv(t, d, claudeSession(d, "third", d.tmp, "mai"), "-no-autostart")
-	if out, _ := third.tool("whoami", nil); !strings.Contains(out, "serves workspace mai") {
+	third := startCaptainEnv(t, d, claudeSession(d, "third", d.tmp, "work"), "-no-autostart")
+	if out, _ := third.tool("whoami", nil); !strings.Contains(out, "serves workspace work") {
 		t.Fatalf("third whoami:\n%s", out)
 	}
-	if boundName(t, d, "third") != "mai" || boundName(t, d, "first") != "" {
+	if boundName(t, d, "third") != "work" || boundName(t, d, "first") != "" {
 		t.Fatal("the dead session's binding wasn't released")
 	}
 

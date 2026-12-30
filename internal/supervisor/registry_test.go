@@ -112,7 +112,7 @@ func TestCheckAccountWorkspace(t *testing.T) {
 	e := newEnv(t, hooked, nil)
 	const origin = "https://github.com/o/r.git"
 	git(t, e.repo, "remote", "set-url", "origin", origin)
-	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "mona_corp"}}
+	w := &store.Workspace{Name: "work", Accounts: map[string]string{"github.com": "mona_corp"}}
 	if err := store.AddWorkspace(e.sv.S.DB, t.TempDir(), w); err != nil {
 		t.Fatal(err)
 	}
@@ -137,16 +137,16 @@ func TestCheckAccountWorkspace(t *testing.T) {
 			}
 		}
 	}
-	check("no login", "not submitted", "no gh login for account mona_corp (from workspace mai) on github.com",
-		"ak workspace set mai -account github.com=LOGIN")
+	check("no login", "not submitted", "no gh login for account mona_corp (from workspace work) on github.com",
+		"ak workspace set work -account github.com=LOGIN")
 	os.WriteFile(filepath.Join(ghDir, "accounts", "mona_corp"), []byte("tok-mona\n"), 0o600)
-	check("no push access", "account mona_corp (from workspace mai) cannot push to o/r")
+	check("no push access", "account mona_corp (from workspace work) cannot push to o/r")
 	os.WriteFile(filepath.Join(ghDir, "push", "tok-mona"), nil, 0o600)
 	check("push access")
 	if _, err := e.sv.S.DB.Exec(`UPDATE leader SET workspace_account_epoch = 0`); err != nil {
 		t.Fatal(err)
 	}
-	check("old supervisor", "older ak", "mona_corp (from workspace mai)")
+	check("old supervisor", "older ak", "mona_corp (from workspace work)")
 	if err := devlane.SetRepoAccount(e.sv.S.DB, e.repo, "bob"); err != nil {
 		t.Fatal(err)
 	}

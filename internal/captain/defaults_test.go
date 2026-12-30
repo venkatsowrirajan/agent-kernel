@@ -142,12 +142,12 @@ func TestLaneChecksMCPClearsReviewerOverrides(t *testing.T) {
 
 func TestHarnessModelMCPFields(t *testing.T) {
 	c, s, _, _, repo := repoKit(t)
-	c.ok("add_repo", map[string]any{"path": repo, "harness": "copilot", "model": "mai-experimental-internal", "reasoning_effort": "high"},
-		"harness: copilot, model: mai-experimental-internal, reasoning effort: high")
+	c.ok("add_repo", map[string]any{"path": repo, "harness": "copilot", "model": "gpt-6.3-astra", "reasoning_effort": "high"},
+		"harness: copilot, model: gpt-6.3-astra, reasoning effort: high")
 	c.ok("repo_checks", map[string]any{"repo": repo, "review": "on", "review_harness": "claude-code", "review_model": "reviewer",
 		"review_reasoning_effort": "max"}, "review harness: claude-code, model: reviewer, reasoning effort: max")
 	rc, err := devlane.LoadRepoConfig(s.DB, repo)
-	if err != nil || rc.Harness != "copilot" || rc.Model != "mai-experimental-internal" ||
+	if err != nil || rc.Harness != "copilot" || rc.Model != "gpt-6.3-astra" ||
 		rc.ReviewHarness != "claude-code" || rc.ReviewModel != "reviewer" ||
 		rc.ReasoningEffort != "high" || rc.ReviewReasoningEffort != "max" {
 		t.Fatalf("repo settings %+v %v", rc, err)
@@ -168,11 +168,11 @@ func TestHarnessModelMCPFields(t *testing.T) {
 		t.Fatalf("submit fields lost: %+v", cmd)
 	}
 	if err := store.InsertLane(s.DB, &store.Lane{ID: "ltest", Repo: repo, Pack: "dev", State: "queued",
-		Harness: "copilot", Model: "mai-experimental-internal", ReasoningEffort: "high"}); err != nil {
+		Harness: "copilot", Model: "gpt-6.3-astra", ReasoningEffort: "high"}); err != nil {
 		t.Fatal(err)
 	}
-	c.ok("show_lane", map[string]any{"lane": "ltest"}, "harness: copilot, model: mai-experimental-internal, reasoning effort: high")
-	c.ok("list_lanes", nil, "harness: copilot, model: mai-experimental-internal, reasoning effort: high")
+	c.ok("show_lane", map[string]any{"lane": "ltest"}, "harness: copilot, model: gpt-6.3-astra, reasoning effort: high")
+	c.ok("list_lanes", nil, "harness: copilot, model: gpt-6.3-astra, reasoning effort: high")
 	c.ok("set_lane_checks", map[string]any{"lane": "ltest", "review_harness": "copilot", "review_model": "new-reviewer",
 		"review_reasoning_effort": "xhigh"}, "queued")
 	events, err = store.ListEvents(s.DB, "", "ltest", 10)

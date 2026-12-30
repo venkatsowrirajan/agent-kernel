@@ -30,7 +30,7 @@ The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code version
 
 ## Captain mode and the SessionStart hook
 
-`claude --agent agent-kernel:captain` starts a captain session, one that hands repo work to lanes. Its tools are the agent-kernel tools, Read, Grep and Glob, plus read-only Slack, Jira, Linear and Datadog tools. It has no Edit, Write or Bash, so it can't fall back to editing inline. With [workspaces](workspaces.md), start one captain per workspace, as in `AK_WORKSPACE=mai claude --agent agent-kernel:captain`. A session started in one of a workspace's dirs serves that workspace without it.
+`claude --agent agent-kernel:captain` starts a captain session, one that hands repo work to lanes. Its tools are the agent-kernel tools, Read, Grep and Glob, plus read-only Slack, Jira, Linear and Datadog tools. It has no Edit, Write or Bash, so it can't fall back to editing inline. With [workspaces](workspaces.md), start one captain per workspace, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain`. A session started in one of a workspace's dirs serves that workspace without it.
 
 The integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, rename it and change the server part of each tool name.
 
@@ -75,7 +75,7 @@ ak: captain, 2 need you
 ak: full
 ```
 
-A session bound to a [workspace](workspaces.md) shows its name, as in `ak: captain@mai, 2 need you`, and counts only that workspace's items. The command only reads, and shows the mode alone if the database is slow or can't be read. [Internals](internals.md#the-status-line-command) has how it picks the workspace.
+A session bound to a [workspace](workspaces.md) shows its name, as in `ak: captain@work, 2 need you`, and counts only that workspace's items. The command only reads, and shows the mode alone if the database is slow or can't be read. [Internals](internals.md#the-status-line-command) has how it picks the workspace.
 
 A plugin can't set the status line, so add it to `~/.claude/settings.json` yourself (with the full path to `ak`, such as `~/.agent-kernel/bin/ak`, if it isn't on PATH):
 
@@ -110,7 +110,7 @@ Copilot CLI has the same kind of status line (`statusLine` in `~/.copilot/settin
 
 The kernel runs its own core session, named `ak-` plus 8 hex digits from a hash of `AK_HOME`, and never touches yours. The core keeps running after the supervisor exits, so workers survive a restart as they do on tmux. Each run records its backend, so after you switch, old runs are adopted or stopped through the backend that launched them. `ak show <lane>` prints the attach command. Detach with ctrl+\, or add `--observe` after `attach` to watch without typing.
 
-Workers inherit the core's environment. If reaching the core needs environment of its own, like a lab core's XDG dirs, put it in `AK_HC_ENV`. That can break a launcher that keeps state under those dirs, such as `maigent-claude`, so run one only on a core whose environment matches its usual one, or use tmux. The other variables are in [configuration](configuration.md).
+Workers inherit the core's environment. If reaching the core needs environment of its own, like a lab core's XDG dirs, put it in `AK_HC_ENV`. That can break a launcher that keeps state under those dirs, such as one that keeps a proxy key under `XDG_CONFIG_HOME`, so run one only on a core whose environment matches its usual one, or use tmux. The other variables are in [configuration](configuration.md).
 
 Gaps: nudges and the steer message have been confirmed landing only on tmux, and login pass-through on hc has run only against a fake `hc`. Nothing stops the kernel's core (`HC_SESSION=ak-… hc server stop` does). Two homes sharing one core through `AK_HC_SESSION` can collide on terminal names. The Herdr app doesn't show the kernel's private core, so turn on the [Herdr board](internals.md#on-herdr) with `ak board on -target herdr` to see the workers there.
 

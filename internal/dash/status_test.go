@@ -38,7 +38,7 @@ func (f *fixture) workers() {
 	})
 	f.run(rev, adapter.HookActivity, now-11)
 	waits := f.lane(db, "l61c3aa", string(lane.Running), func(l *store.Lane) {
-		l.Title, l.Repo = "Backfill partition stats for March", "/src/mai-data-pipelines"
+		l.Title, l.Repo = "Backfill partition stats for March", "/src/data-pipelines"
 	})
 	f.run(waits, adapter.HookIdle, now-120)
 	f.exec(`UPDATE runs SET wait_until = ? WHERE lane_id = 'l61c3aa'`, now+1080)

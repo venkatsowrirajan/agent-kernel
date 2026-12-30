@@ -258,7 +258,7 @@ Worker side (run by the kernel inside a session):
                             items need you, from a quick local read
 
 Environment: AK_HOME (default ~/.agent-kernel),
-AK_CLAUDE (claude, or a launcher that execs it, such as maigent-claude; a launcher
+AK_CLAUDE (claude, or a launcher that execs it, such as <your launcher>; a launcher
 picks and may update the claude it runs), AK_AGY (agy, for lanes submitted with
 -harness agy; with the default, a supervisor that finds no agy on PATH runs
 without it), AK_COPILOT (copilot, for -harness copilot, skipped the same way),
@@ -286,7 +286,7 @@ board on takes without -target), AK_BOARD_HC_SOCKET (the hc core the herdr board
 uses; default: hc session default), AK_BOARD_HISTORY (scrollback lines a herdr
 board viewer of an hc run starts with; default 10000, 0 for none), AK_HC, AK_HC_SESSION, AK_HC_SOCKET,
 AK_HC_ENV (NAME=VALUE,... added to hc calls only, e.g. a lab core's XDG dirs),
-AK_PASS_ENV (extra variables workers get from the supervisor, e.g. "MAIGENT_*"),
+AK_PASS_ENV (extra variables workers get from the supervisor, e.g. "MY_PROXY_*"),
 AK_NOTIFY_CMD (a shell command the supervisor runs for each new attention item,
 with the item as JSON on stdin; a failed run is retried, and a note that can't
 be sent shows in ak attention for ak notify resend),
@@ -2738,7 +2738,7 @@ const statusLineBudget = 500 * time.Millisecond
 // banner names it, and how many items need the user, as ak attention lists
 // them. A session bound to a workspace, by its captain MCP server, by
 // AK_WORKSPACE or by its directory, gets "@" and the workspace's name after
-// the mode ("captain@mai"), and the count covers only that workspace's
+// the mode ("captain@work"), and the count covers only that workspace's
 // lanes. Under Copilot CLI ("statusline copilot"), whose status line input
 // doesn't name the agent, it leaves the mode out and prints the workspace
 // alone. The count comes from opening ak.db with mode=ro, which

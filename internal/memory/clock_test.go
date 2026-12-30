@@ -25,15 +25,15 @@ func clockAt(t *testing.T, s *store.Store, now int64, ms ...*store.Memory) *Cloc
 // workspace note, its repo's for a repo note.
 func TestLaneDaysCountTheScopesLanes(t *testing.T) {
 	s := open(t)
-	mai := workspace(t, s, "mai")
+	work := workspace(t, s, "work")
 	u := add(t, s, 0, Note{Scope: User, Text: "user", Tier: Aging}).Note
 	r := add(t, s, 0, Note{Scope: Repo, Repo: repo, Text: "repo"}).Note
-	w := add(t, s, 0, Note{Scope: Workspace, WorkspaceID: mai, Text: "workspace"}).Note
-	ran(t, s, 0, repo, 2*day, 2*day+60)                // day 2, this repo
-	ran(t, s, 0, repo, 2*day+100, 3*day+10)            // days 2 and 3, the same days again
-	ran(t, s, mai, "github.com/o/other", 5*day, 5*day) // day 5, another repo, in mai
-	ran(t, s, 0, "", 7*day, 9*day)                     // days 7 to 9, no repo
-	ran(t, s, 0, repo, 20*day, 21*day)                 // after now
+	w := add(t, s, 0, Note{Scope: Workspace, WorkspaceID: work, Text: "workspace"}).Note
+	ran(t, s, 0, repo, 2*day, 2*day+60)                 // day 2, this repo
+	ran(t, s, 0, repo, 2*day+100, 3*day+10)             // days 2 and 3, the same days again
+	ran(t, s, work, "github.com/o/other", 5*day, 5*day) // day 5, another repo, in work
+	ran(t, s, 0, "", 7*day, 9*day)                      // days 7 to 9, no repo
+	ran(t, s, 0, repo, 20*day, 21*day)                  // after now
 	c := clockAt(t, s, 10*day, &u, &r, &w)
 	if got := c.LaneDays(&u); got != 6 {
 		t.Fatalf("user note: %d lane-days, want 6 (days 2, 3, 5, 7, 8, 9)", got)

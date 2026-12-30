@@ -124,7 +124,7 @@ A pinned Claude worker gets your login variables like any worker, but not your c
 |---|---|---|
 | `ANTHROPIC_AUTH_TOKEN` with `ANTHROPIC_BASE_URL` | works | tried |
 | `ANTHROPIC_API_KEY` | works, with the "use this API key?" answer copied in | tried |
-| `AK_CLAUDE=maigent-claude` | works, since it sets `ANTHROPIC_API_KEY` | tried |
+| `AK_CLAUDE=<your launcher>` | works, if it sets `ANTHROPIC_API_KEY` | tried |
 | `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` | expected to work | not tried, it's a variable |
 | Bedrock, Vertex, Foundry (`CLAUDE_CODE_USE_*`) | expected to work | not tried, they're variables |
 | `claude /login` (`.credentials.json` or the keychain) | doesn't reach it | the refresh token rotates, so the kernel doesn't copy it |

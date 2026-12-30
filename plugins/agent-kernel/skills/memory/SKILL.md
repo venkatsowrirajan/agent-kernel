@@ -20,7 +20,7 @@ Every worker's brief carries the user's notes, its workspace's and its repo's, e
 | "remember that ...", "from now on ...", a preference that should outlast this task | `add_memory` (no `repo` for a user note) |
 | (before the first `submit_task` on a repo in a conversation) | `list_memory` with that `repo` |
 | "what do you know about me?", "what do workers know about ~/src/app?" | `list_memory`, with `repo` for one repo's notes in full |
-| "remember that every mai repo ...", "what do mai's workers know?" | `add_memory` or `list_memory` with `workspace` |
+| "remember that every work repo ...", "what do work's workers know?" | `add_memory` or `list_memory` with `workspace` |
 | "forget that", "that's no longer true" | `forget_memory` with the note's id |
 | "that note's wrong, it's actually ..." | `revise_memory` with its id and the corrected text |
 | "yes, keep that" about a worker's note, or a digest reply (the agent-kernel-stow skill) | `confirm_memory` |

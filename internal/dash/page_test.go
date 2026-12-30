@@ -46,7 +46,7 @@ func (f *fixture) demo() {
 		return func(l *store.Lane) { l.PRURL = "https://github.com/o/r/pull/" + n; l.Harness = "claude" }
 	}
 	asks := f.lane(db, "l532ed4", string(lane.Parked), func(l *store.Lane) {
-		l.Title, l.Repo, l.ParkedReason = "Corpus Lens: rebase onto upstream ownership", "/src/mai-data-pipelines",
+		l.Title, l.Repo, l.ParkedReason = "Data Loader: rebase onto upstream ownership", "/src/data-pipelines",
 			lane.ReasonDecision
 		pr("12119")(l)
 	})
@@ -102,7 +102,7 @@ func (f *fixture) demo() {
 	f.dead(following.ID, 0, "kernel.thread_reply")
 
 	failed := f.lane(db, "l2d6e7f", string(lane.Failed), func(l *store.Lane) {
-		l.Title, l.Repo, l.OutcomeReason = "Migrate the loader to Arrow", "/src/mai-data-pipelines",
+		l.Title, l.Repo, l.OutcomeReason = "Migrate the loader to Arrow", "/src/data-pipelines",
 			"checks failed 3 times"
 	})
 	f.moved(failed.ID, "verifying", "failed", now-2400)
@@ -272,9 +272,9 @@ func TestDecisionsPage(t *testing.T) {
 		`<p class="small acts-off">Lane buttons are off. This ak dash can&#39;t act on lanes.</p>`,
 		`<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>`,
 		`<span class="tile"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></span>`,
-		`<span class="t" id="t-1">Corpus Lens: rebase onto upstream ownership</span>`,
+		`<span class="t" id="t-1">Data Loader: rebase onto upstream ownership</span>`,
 		fmt.Sprintf(`<span class="chip-s">Needs your answer</span>Worker question · blocked <span class="age" data-at="%d">2h</span>`, now-7200),
-		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · mai-data-pipelines · claude · parked</dd>`,
+		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · data-pipelines · claude · parked</dd>`,
 		`<details class="why" id="why:dead:1:99960">`,
 		`<summary>What's behind this</summary><dl class="kv"><dt>What changed</dt><dd>event 1, kernel.checked, failed 5 times</dd><dt>Lane</dt><dd><a href="/lanes#l1b7c35" class="id">l1b7c35</a> · agent-kernel · verifying · checks running</dd>`,
 		`<span class="chip-s">Stuck on you</span>Dead event · blocked`,

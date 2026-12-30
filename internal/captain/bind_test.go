@@ -15,7 +15,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// bindKit is a store with workspaces mai and oss, each with a checkout dir,
+// bindKit is a store with workspaces work and oss, each with a checkout dir,
 // and a dir under neither.
 func bindKit(t *testing.T) (s *store.Store, home, src, git, elsewhere string) {
 	t.Helper()
@@ -33,7 +33,7 @@ func bindKit(t *testing.T) (s *store.Store, home, src, git, elsewhere string) {
 	}
 	t.Cleanup(func() { s.Close() })
 	svc := &Service{S: s, Home: home}
-	for name, dir := range map[string]string{"mai": src, "oss": git} {
+	for name, dir := range map[string]string{"work": src, "oss": git} {
 		if _, err := svc.AddWorkspace(WorkspaceChange{Name: name, Dirs: []string{dir}}); err != nil {
 			t.Fatal(err)
 		}
@@ -65,8 +65,8 @@ func TestBindAtStart(t *testing.T) {
 	for i, tc := range []struct {
 		name, cwd, env, want, from string
 	}{
-		{"env", elsewhere, "mai", "mai", "from AK_WORKSPACE"},
-		{"env over dir", git, "mai", "mai", "from AK_WORKSPACE"},
+		{"env", elsewhere, "work", "work", "from AK_WORKSPACE"},
+		{"env over dir", git, "work", "work", "from AK_WORKSPACE"},
 		{"dir", filepath.Join(git, "app"), "", "oss", "from its directory " + filepath.Join(git, "app")},
 		{"outside", elsewhere, "", "", ""},
 		{"explicit default", src, "default", "", ""},
@@ -145,29 +145,29 @@ func TestBindWorkspaceHeld(t *testing.T) {
 	clock := func() int64 { return now }
 	first := &store.CaptainSession{Harness: "claude-code", SessionID: "first", Cwd: src, PID: 1, PIDStart: "a"}
 	one := &Service{S: s, Home: home, Captain: first, Alive: alive, Clock: clock}
-	if err := one.BindAtStart(Want{}); err != nil || boundTo(t, s, *first) != "mai" {
+	if err := one.BindAtStart(Want{}); err != nil || boundTo(t, s, *first) != "work" {
 		t.Fatalf("first: %v %q", err, boundTo(t, s, *first))
 	}
 	now = 1060
 	second := &store.CaptainSession{Harness: "copilot", SessionID: "second", Cwd: elsewhere, PID: 2, PIDStart: "b"}
 	two := &Service{S: s, Home: home, Captain: second, Alive: alive, Clock: clock}
-	if err := two.BindAtStart(Want{"mai", "AK_WORKSPACE"}); err != nil {
+	if err := two.BindAtStart(Want{"work", "AK_WORKSPACE"}); err != nil {
 		t.Fatal(err)
 	}
 	// Its row says it's unbound before its first tool call, so its status
-	// line doesn't show mai.
-	if w, err := ServedWorkspace(s.DB, *second, Want{"mai", "AK_WORKSPACE"}); err != nil || w != nil {
+	// line doesn't show work.
+	if w, err := ServedWorkspace(s.DB, *second, Want{"work", "AK_WORKSPACE"}); err != nil || w != nil {
 		t.Fatalf("the refused session serves %v, %v", w, err)
 	}
 	c2 := connect(t, two)
-	c2.ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace mai, but workspace mai is bound to another "+
+	c2.ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace work, but workspace work is bound to another "+
 		"live captain session: claude-code session first, pid 1, in "+src+", last seen 1m ago",
 		"end that session or restart it bound elsewhere", "bind_workspace")
-	if out, isErr := c2.call("bind_workspace", map[string]any{"name": "mai"}); !isErr ||
-		!strings.Contains(out, "not bound: workspace mai is bound to another live captain session: claude-code session first") {
+	if out, isErr := c2.call("bind_workspace", map[string]any{"name": "work"}); !isErr ||
+		!strings.Contains(out, "not bound: workspace work is bound to another live captain session: claude-code session first") {
 		t.Fatalf("bind_workspace not refused: %s", out)
 	}
-	if boundTo(t, s, *first) != "mai" || boundTo(t, s, *second) != "" {
+	if boundTo(t, s, *first) != "work" || boundTo(t, s, *second) != "" {
 		t.Fatal("a refused bind changed a binding")
 	}
 	// bind_workspace switches the second session to oss, and to default unbinds.
@@ -184,18 +184,18 @@ func TestBindWorkspaceHeld(t *testing.T) {
 	live[1] = false
 	third := &store.CaptainSession{Harness: "copilot", SessionID: "third", Cwd: src, PID: 3, PIDStart: "c"}
 	if err := (&Service{S: s, Home: home, Captain: third, Alive: alive, Clock: clock}).BindAtStart(Want{}); err != nil ||
-		boundTo(t, s, *third) != "mai" || boundTo(t, s, *first) != "" {
+		boundTo(t, s, *third) != "work" || boundTo(t, s, *first) != "" {
 		t.Fatalf("third: %v, third %q, first %q", err, boundTo(t, s, *third), boundTo(t, s, *first))
 	}
 	// The third session resumes in a new process outside every dir, and
-	// rebinds to mai rather than being refused by its own row.
+	// rebinds to work rather than being refused by its own row.
 	live[3], live[4] = false, true
 	resumed := &store.CaptainSession{Harness: "copilot", SessionID: "third", Cwd: elsewhere, PID: 4, PIDStart: "d"}
 	r := &Service{S: s, Home: home, Captain: resumed, Alive: alive, Clock: clock}
-	if err := r.BindAtStart(Want{}); err != nil || boundTo(t, s, *resumed) != "mai" {
+	if err := r.BindAtStart(Want{}); err != nil || boundTo(t, s, *resumed) != "work" {
 		t.Fatalf("resume: %v %q", err, boundTo(t, s, *resumed))
 	}
-	connect(t, r).ok("whoami", nil, "serves workspace mai (from this session's earlier binding)")
+	connect(t, r).ok("whoami", nil, "serves workspace work (from this session's earlier binding)")
 }
 
 // A submit, adoption or mine fix lane from a bound session falls back to
@@ -227,13 +227,13 @@ func TestBoundSessionSubmits(t *testing.T) {
 	if err := svc.BindAtStart(Want{}); err != nil {
 		t.Fatal(err)
 	}
-	mai, err := store.WorkspaceByName(s.DB, "mai")
+	work, err := store.WorkspaceByName(s.DB, "work")
 	if err != nil {
 		t.Fatal(err)
 	}
 	submit()
-	if len(got) != 4 || got[0] != 0 || got[1] != 0 || got[2] != mai.ID || got[3] != mai.ID {
-		t.Fatalf("session workspaces %v, want unbound then %d", got, mai.ID)
+	if len(got) != 4 || got[0] != 0 || got[1] != 0 || got[2] != work.ID || got[3] != work.ID {
+		t.Fatalf("session workspaces %v, want unbound then %d", got, work.ID)
 	}
 	// Mine queues its fix lane on a skills repo homed in no workspace, so the
 	// lane goes in the session's.
@@ -251,8 +251,8 @@ func TestBoundSessionSubmits(t *testing.T) {
 	if _, err := svc.Mine(MineOptions{Repo: skills}); err != nil {
 		t.Fatal(err)
 	}
-	if subs := submits(t, s); len(subs) != 1 || subs[0].WorkspaceID != mai.ID {
-		t.Fatalf("mine submits %+v, want one in workspace %d", subs, mai.ID)
+	if subs := submits(t, s); len(subs) != 1 || subs[0].WorkspaceID != work.ID {
+		t.Fatalf("mine submits %+v, want one in workspace %d", subs, work.ID)
 	}
 }
 
@@ -321,9 +321,9 @@ func TestBindLostWhileStale(t *testing.T) {
 	if id := first.sessionWorkspace(); id != 0 {
 		t.Fatalf("first still sends lanes to workspace %d", id)
 	}
-	connect(t, first).ok("whoami", nil, "isn't bound", "this session served workspace mai until its row went stale, "+
-		"and now workspace mai is bound to another live captain session: copilot session second, pid 2")
-	if boundTo(t, s, *second.Captain) != "mai" || boundTo(t, s, *first.Captain) != "" {
+	connect(t, first).ok("whoami", nil, "isn't bound", "this session served workspace work until its row went stale, "+
+		"and now workspace work is bound to another live captain session: copilot session second, pid 2")
+	if boundTo(t, s, *second.Captain) != "work" || boundTo(t, s, *first.Captain) != "" {
 		t.Fatal("dropping the binding changed the holder's")
 	}
 	// The taker is gone by the time the lapsed session's heartbeat runs: the
@@ -345,7 +345,7 @@ func TestBindResumeThenDefault(t *testing.T) {
 	alive := func(int, string) bool { return true }
 	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: src, PID: 1, PIDStart: "a"}
 	if err := (&Service{S: s, Home: home, Captain: cs, Alive: alive}).BindAtStart(Want{}); err != nil ||
-		boundTo(t, s, *cs) != "mai" {
+		boundTo(t, s, *cs) != "work" {
 		t.Fatalf("first start: %v %q", err, boundTo(t, s, *cs))
 	}
 	resumed := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: src, PID: 2, PIDStart: "b"}
@@ -376,12 +376,12 @@ func TestBindRefusedResumeReleasesOld(t *testing.T) {
 	start(cs, Want{})
 	holder := &store.CaptainSession{Harness: "copilot", SessionID: "holder", Cwd: src, PID: 2, PIDStart: "b"}
 	start(holder, Want{})
-	if boundTo(t, s, *cs) != "oss" || boundTo(t, s, *holder) != "mai" {
-		t.Fatal("setup didn't bind oss and mai")
+	if boundTo(t, s, *cs) != "oss" || boundTo(t, s, *holder) != "work" {
+		t.Fatal("setup didn't bind oss and work")
 	}
 	resumed := &store.CaptainSession{Harness: "claude-code", SessionID: "back", Cwd: git, PID: 3, PIDStart: "c"}
-	svc := start(resumed, Want{"mai", "AK_WORKSPACE"})
-	connect(t, svc).ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace mai, but workspace mai is bound")
+	svc := start(resumed, Want{"work", "AK_WORKSPACE"})
+	connect(t, svc).ok("whoami", nil, "isn't bound", "AK_WORKSPACE asked for workspace work, but workspace work is bound")
 	if got := boundTo(t, s, *resumed); got != "" {
 		t.Fatalf("refused resume still holds %q", got)
 	}

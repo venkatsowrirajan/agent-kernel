@@ -56,7 +56,7 @@ func (e *env) eventResult(id int64) string {
 func TestWorkspaceSubmit(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	mai, oss := e.addWorkspace("mai"), e.addWorkspace("oss")
+	work, oss := e.addWorkspace("work"), e.addWorkspace("oss")
 
 	plain, plainEv, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "plain", Repo: e.repo})
 	if err != nil {
@@ -67,7 +67,7 @@ func TestWorkspaceSubmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.homeRepo(mai)
+	e.homeRepo(work)
 	homed, homedEv, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "homed", Repo: e.repo, SessionWorkspace: oss})
 	if err != nil {
 		t.Fatal(err)
@@ -92,12 +92,12 @@ func TestWorkspaceSubmit(t *testing.T) {
 	e.homeRepo(oss)
 	e.reopen()
 	e.tick()
-	for id, want := range map[string]int64{plain: 0, session: oss, homed: mai, named: oss, dflt: 0} {
+	for id, want := range map[string]int64{plain: 0, session: oss, homed: work, named: oss, dflt: 0} {
 		if got := e.lane(id).WorkspaceID; got != want {
 			t.Errorf("lane %s in workspace %d, want %d", id, got, want)
 		}
 	}
-	if res := e.eventResult(homedEv); !strings.HasPrefix(res, "queued lane "+homed+" in workspace mai") {
+	if res := e.eventResult(homedEv); !strings.HasPrefix(res, "queued lane "+homed+" in workspace work") {
 		t.Errorf("homed result %q", res)
 	}
 	if res := e.eventResult(plainEv); strings.Contains(res, "workspace") {
@@ -111,7 +111,7 @@ func TestWorkspaceSubmit(t *testing.T) {
 func TestWorkspaceSubmitOldLeader(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	e.homeRepo(e.addWorkspace("mai"))
+	e.homeRepo(e.addWorkspace("work"))
 	if _, err := e.sv.S.DB.Exec(`UPDATE leader SET workspace_epoch = 0`); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestWorkspaceSubmitOldLeader(t *testing.T) {
 func TestWorkspaceReviewLane(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	e.homeRepo(e.addWorkspace("mai"))
+	e.homeRepo(e.addWorkspace("work"))
 	id := e.submitReviewed("add a greeting")
 	e.tick()
 	rv, _ := e.finish(id, e.launches(1), "a.txt")
@@ -150,9 +150,9 @@ func TestWorkspaceAdoptRunningLane(t *testing.T) {
 	e.tick()
 	l := e.want(id, "running")
 	r := e.launches(1)
-	mai := e.addWorkspace("mai")
-	e.homeRepo(mai)
-	if n, _, err := store.MoveRepoWork(e.sv.S.DB, mai, e.repo); err != nil || n != 1 {
+	work := e.addWorkspace("work")
+	e.homeRepo(work)
+	if n, _, err := store.MoveRepoWork(e.sv.S.DB, work, e.repo); err != nil || n != 1 {
 		t.Fatalf("moved %d lanes: %v", n, err)
 	}
 	e.hook(r, adapter.HookBusy)
@@ -160,7 +160,7 @@ func TestWorkspaceAdoptRunningLane(t *testing.T) {
 	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "added hello.txt"})
 	e.tick()
 	done := e.want(id, "done")
-	if done.WorkspaceID != mai || done.Worktree != l.Worktree || done.PRURL == "" ||
+	if done.WorkspaceID != work || done.Worktree != l.Worktree || done.PRURL == "" ||
 		git(t, e.origin, "rev-parse", "refs/heads/"+done.Branch) != git(t, l.Worktree, "rev-parse", "HEAD") {
 		t.Fatalf("lane %+v, worktree was %s", done, l.Worktree)
 	}
@@ -172,16 +172,16 @@ func TestWorkspaceAdoptRunningLane(t *testing.T) {
 func TestWorkspaceSubmitWithoutID(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	mai := e.addWorkspace("mai")
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.homeRepo(work)
 	if _, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "captain",
 		Type: "captain." + CmdSubmit, LaneID: "old1", DedupKey: "submit:old1",
 		Payload: map[string]string{"task": "from an older client", "repo": e.repo}}); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()
-	if got := e.lane("old1").WorkspaceID; got != mai {
-		t.Fatalf("lane in workspace %d, want %d", got, mai)
+	if got := e.lane("old1").WorkspaceID; got != work {
+		t.Fatalf("lane in workspace %d, want %d", got, work)
 	}
 }
 
@@ -190,13 +190,13 @@ func TestWorkspaceSubmitWithoutID(t *testing.T) {
 func TestWorkspaceRemovedBeforeSubmitRuns(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	mai := e.addWorkspace("mai")
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.homeRepo(work)
 	id, ev, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "homed", Repo: e.repo})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.sv.S.DB.Exec(`UPDATE workspaces SET status = 'removed' WHERE id = ?`, mai); err != nil {
+	if _, err := e.sv.S.DB.Exec(`UPDATE workspaces SET status = 'removed' WHERE id = ?`, work); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()
@@ -215,8 +215,8 @@ func TestWorkspaceRemovedBeforeSubmitRuns(t *testing.T) {
 func TestWorkspaceAdoption(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
-	mai := e.addWorkspace("mai")
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.homeRepo(work)
 	git(t, e.repo, "checkout", "-b", "hand-opened")
 	git(t, e.repo, "push", "origin", "hand-opened")
 	head := git(t, e.repo, "rev-parse", "HEAD")
@@ -232,10 +232,10 @@ func TestWorkspaceAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.tick()
-	if l := e.want(id, "following"); l.WorkspaceID != mai {
-		t.Fatalf("adopted lane in workspace %d, want %d", l.WorkspaceID, mai)
+	if l := e.want(id, "following"); l.WorkspaceID != work {
+		t.Fatalf("adopted lane in workspace %d, want %d", l.WorkspaceID, work)
 	}
-	if res := e.eventResult(ev); !strings.Contains(res, "lane "+id+" in workspace mai follows") {
+	if res := e.eventResult(ev); !strings.Contains(res, "lane "+id+" in workspace work follows") {
 		t.Fatalf("adopt result %q", res)
 	}
 	e.send(CmdDiscard, id, Command{})
@@ -246,8 +246,8 @@ func TestWorkspaceAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.tick()
-	if l := e.want("old2", "following"); l.WorkspaceID != mai {
-		t.Fatalf("lane adopted without an id in workspace %d, want %d", l.WorkspaceID, mai)
+	if l := e.want("old2", "following"); l.WorkspaceID != work {
+		t.Fatalf("lane adopted without an id in workspace %d, want %d", l.WorkspaceID, work)
 	}
 }
 
@@ -255,8 +255,8 @@ func TestWorkspaceAdoption(t *testing.T) {
 func TestWorkspaceJudgeLane(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, judgeCaps, nil)
-	mai := e.addWorkspace("mai")
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.homeRepo(work)
 	e.judgeTiers(map[string][]string{ClassReviewDone: {"rule", "cheap"}})
 	id := e.submitReviewed("add a greeting")
 	e.tick()
@@ -267,8 +267,8 @@ func TestWorkspaceJudgeLane(t *testing.T) {
 	if e.judgeRun(id+"-j1") == nil {
 		t.Fatal("judge never launched")
 	}
-	if j := e.lane(id + "-j1"); j.WorkspaceID != mai {
-		t.Fatalf("judge lane in workspace %d, want %d", j.WorkspaceID, mai)
+	if j := e.lane(id + "-j1"); j.WorkspaceID != work {
+		t.Fatalf("judge lane in workspace %d, want %d", j.WorkspaceID, work)
 	}
 }
 
@@ -278,17 +278,17 @@ func TestWorkspacePRReviewLane(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.ad.Capability.PickModel = true
-	mai := e.addWorkspace("mai")
-	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.Model = "mai-model" })
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.setWorkspace(work, func(w *store.Workspace) { w.Defaults.Model = "work-model" })
+	e.homeRepo(work)
 	e.prReviewOn(true)
 	l, _, _ := e.following(ff)
 	reports := e.prReports(l)
-	if len(reports) != 1 || l.WorkspaceID != mai || reports[0].WorkspaceID != mai {
-		t.Fatalf("followed lane in %d, reviews %+v, want workspace %d", l.WorkspaceID, reports, mai)
+	if len(reports) != 1 || l.WorkspaceID != work || reports[0].WorkspaceID != work {
+		t.Fatalf("followed lane in %d, reviews %+v, want workspace %d", l.WorkspaceID, reports, work)
 	}
-	if r := reports[0]; r.Model != "mai-model" || r.ModelSource != store.SourceWorkspace {
-		t.Fatalf("PR review lane model %q [%s], want mai-model [workspace]", r.Model, r.ModelSource)
+	if r := reports[0]; r.Model != "work-model" || r.ModelSource != store.SourceWorkspace {
+		t.Fatalf("PR review lane model %q [%s], want work-model [workspace]", r.Model, r.ModelSource)
 	}
 }
 
@@ -315,11 +315,11 @@ func TestWorkspaceDefaults(t *testing.T) {
 	caps := hooked
 	caps.PickModel, caps.PickReasoningEffort = true, true
 	e := newEnv(t, caps, nil)
-	mai := e.addWorkspace("mai")
-	e.setWorkspace(mai, func(w *store.Workspace) {
-		w.Defaults = store.WorkspaceDefaults{Model: "mai-model", ReasoningEffort: "high"}
+	work := e.addWorkspace("work")
+	e.setWorkspace(work, func(w *store.Workspace) {
+		w.Defaults = store.WorkspaceDefaults{Model: "work-model", ReasoningEffort: "high"}
 	})
-	e.homeRepo(mai)
+	e.homeRepo(work)
 	launch := func(c Command, n int) string {
 		t.Helper()
 		c.Task, c.Repo = "task", e.repo
@@ -332,8 +332,8 @@ func TestWorkspaceDefaults(t *testing.T) {
 		return id
 	}
 	ws := launch(Command{}, 1)
-	e.wantLaunch(ws, "mai-model", store.SourceWorkspace, "high", store.SourceWorkspace)
-	if !e.audited(ws, "launch", "model mai-model [workspace], effort high [workspace]") {
+	e.wantLaunch(ws, "work-model", store.SourceWorkspace, "high", store.SourceWorkspace)
+	if !e.audited(ws, "launch", "model work-model [workspace], effort high [workspace]") {
 		t.Fatal("launch audit lacks the workspace source")
 	}
 	dflt := launch(Command{Workspace: store.DefaultWorkspace}, 2)
@@ -370,17 +370,17 @@ func TestWorkspaceReviewDefaults(t *testing.T) {
 	}
 }
 
-// A workspace's max_live caps its live lanes under the global cap: with mai
-// capped at 2, a third mai lane waits while an oss lane launches, and says
+// A workspace's max_live caps its live lanes under the global cap: with work
+// capped at 2, a third work lane waits while an oss lane launches, and says
 // why. It launches once the cap is lifted.
 func TestWorkspaceMaxLive(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, func(c *Config) { c.MaxLive = 4 })
-	mai := e.addWorkspace("mai")
+	work := e.addWorkspace("work")
 	e.addWorkspace("oss")
-	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 2 })
-	e.homeRepo(mai)
-	ids := []string{e.submit("mai 1"), e.submit("mai 2"), e.submit("mai 3")}
+	e.setWorkspace(work, func(w *store.Workspace) { w.MaxLive = 2 })
+	e.homeRepo(work)
+	ids := []string{e.submit("work 1"), e.submit("work 2"), e.submit("work 3")}
 	oss, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "oss", Repo: e.repo, Workspace: "oss"})
 	if err != nil {
 		t.Fatal(err)
@@ -396,10 +396,10 @@ func TestWorkspaceMaxLive(t *testing.T) {
 		}
 	}
 	if len(waiting) != 1 {
-		t.Fatalf("mai lanes waiting %v, want one", waiting)
+		t.Fatalf("work lanes waiting %v, want one", waiting)
 	}
-	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace mai's cap reached (2/2 live)" {
-		t.Fatalf("third mai lane waits on %q", h.LaneText(waiting[0]))
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace work's cap reached (2/2 live)" {
+		t.Fatalf("third work lane waits on %q", h.LaneText(waiting[0]))
 	}
 	// Under the global cap the pass doesn't reach the workspace's, so the
 	// lane shows the global one.
@@ -410,7 +410,7 @@ func TestWorkspaceMaxLive(t *testing.T) {
 	}
 	e.sv.cfg.MaxLive = 4
 
-	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 0 })
+	e.setWorkspace(work, func(w *store.Workspace) { w.MaxLive = 0 })
 	e.tick()
 	e.launches(4)
 	e.want(waiting[0], "running")
@@ -420,9 +420,9 @@ func TestWorkspaceMaxLive(t *testing.T) {
 // passes too, so a second lane of a workspace capped at 1 waits behind it.
 func TestWorkspaceMaxLivePrep(t *testing.T) {
 	e := newEnv(t, hooked, func(c *Config) { c.MaxLive, c.PrepWait = 3, 10*time.Millisecond })
-	mai := e.addWorkspace("mai")
-	e.setWorkspace(mai, func(w *store.Workspace) { w.MaxLive = 1 })
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.setWorkspace(work, func(w *store.Workspace) { w.MaxLive = 1 })
+	e.homeRepo(work)
 	release := e.release()
 	e.sv.beforePrep = func(ctx context.Context, _ string) {
 		select {
@@ -447,8 +447,8 @@ func TestWorkspaceMaxLivePrep(t *testing.T) {
 	if len(waiting) != 1 {
 		t.Fatalf("preps %v, want one of %v", e.sv.preps, ids)
 	}
-	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace mai's cap reached (1/1 live)" {
-		t.Fatalf("second mai lane waits on %q", h.LaneText(waiting[0]))
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(waiting[0]) != "workspace work's cap reached (1/1 live)" {
+		t.Fatalf("second work lane waits on %q", h.LaneText(waiting[0]))
 	}
 	e.unblock(release)
 	for _, j := range e.sv.preps {
@@ -462,14 +462,14 @@ func TestWorkspaceReviewLaneDefaults(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
 	e.ad.Capability.PickModel = true
-	mai := e.addWorkspace("mai")
-	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.ReviewModel = "mai-review" })
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.setWorkspace(work, func(w *store.Workspace) { w.Defaults.ReviewModel = "work-review" })
+	e.homeRepo(work)
 	id := e.submitReviewed("add a greeting")
 	e.tick()
 	rv, _ := e.finish(id, e.launches(1), "a.txt")
-	if rv.Model != "mai-review" || rv.ModelSource != store.SourceWorkspace {
-		t.Fatalf("review lane model %q [%s], want mai-review [workspace]", rv.Model, rv.ModelSource)
+	if rv.Model != "work-review" || rv.ModelSource != store.SourceWorkspace {
+		t.Fatalf("review lane model %q [%s], want work-review [workspace]", rv.Model, rv.ModelSource)
 	}
 }
 
@@ -478,9 +478,9 @@ func TestWorkspaceReviewLaneDefaults(t *testing.T) {
 func TestWorkspaceReviewHarnessChecked(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	mai := e.addWorkspace("mai")
-	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.ReviewHarness = "unconfigured" })
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.setWorkspace(work, func(w *store.Workspace) { w.Defaults.ReviewHarness = "unconfigured" })
+	e.homeRepo(work)
 	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Review: ReviewOff, NoChecks: true})
 	if err != nil {
 		t.Fatal(err)
@@ -496,9 +496,9 @@ func TestWorkspaceReviewHarnessChecked(t *testing.T) {
 // A lane in a workspace runs on the workspace's harness.
 func TestWorkspaceHarness(t *testing.T) {
 	e, sc := newScreenEnv(t, nil)
-	mai := e.addWorkspace("mai")
-	e.setWorkspace(mai, func(w *store.Workspace) { w.Defaults.Harness = "screeny" })
-	e.homeRepo(mai)
+	work := e.addWorkspace("work")
+	e.setWorkspace(work, func(w *store.Workspace) { w.Defaults.Harness = "screeny" })
+	e.homeRepo(work)
 	id := e.submit("task")
 	e.tick()
 	if l := e.lane(id); l.Harness != "screeny" || len(sc.Launches()) != 1 || len(e.ad.Launches()) != 0 {
@@ -514,8 +514,8 @@ func TestWorkspaceHarness(t *testing.T) {
 func TestWorkspaceMemory(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	mai, oss := e.addWorkspace("mai"), e.addWorkspace("oss")
-	m, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: mai, Text: "Use the work account."})
+	work, oss := e.addWorkspace("work"), e.addWorkspace("oss")
+	m, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Workspace, WorkspaceID: work, Text: "Use the work account."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,13 +538,13 @@ func TestWorkspaceMemory(t *testing.T) {
 	e.tick()
 	e.want(dflt, "done")
 
-	e.homeRepo(mai)
-	id := e.submit("in mai")
+	e.homeRepo(work)
+	id := e.submit("in work")
 	e.tick()
 	r = e.launches(2)
-	if p := r.Spec.Prompt; !strings.Contains(p, fmt.Sprintf("### About this workspace (mai)\n\n- #%d Use the work account.", m.Note.ID)) ||
+	if p := r.Spec.Prompt; !strings.Contains(p, fmt.Sprintf("### About this workspace (work)\n\n- #%d Use the work account.", m.Note.ID)) ||
 		strings.Contains(p, "Sign off") {
-		t.Fatalf("mai brief:\n%s", p)
+		t.Fatalf("work brief:\n%s", p)
 	}
 	if _, err := worker.Propose(e.sv.S, e.clk.Now(), r.Spec.Token,
 		worker.Learning{Note: "Reviews need two approvals.", Scope: memory.Workspace}); err != nil {
@@ -552,7 +552,7 @@ func TestWorkspaceMemory(t *testing.T) {
 	}
 	e.tick()
 	ms, _ := store.ListMemory(e.sv.S.DB, store.MemoryFilter{LaneID: id})
-	if len(ms) != 1 || ms[0].Scope != memory.Workspace || ms[0].WorkspaceID != mai || ms[0].Status != memory.Unreviewed {
+	if len(ms) != 1 || ms[0].Scope != memory.Workspace || ms[0].WorkspaceID != work || ms[0].Status != memory.Unreviewed {
 		t.Fatalf("notes %+v", ms)
 	}
 	e.clk.Add(86400)
@@ -561,27 +561,27 @@ func TestWorkspaceMemory(t *testing.T) {
 	e.tick()
 	e.want(id, "done")
 	if got, _ := store.GetMemory(e.sv.S.DB, m.Note.ID); got.Reinforced != 1 {
-		t.Fatalf("mai note %+v", got)
+		t.Fatalf("work note %+v", got)
 	}
 	if got, _ := store.GetMemory(e.sv.S.DB, o.Note.ID); got.Reinforced != 0 {
-		t.Fatalf("oss note reinforced from mai: %+v", got)
+		t.Fatalf("oss note reinforced from work: %+v", got)
 	}
 }
 
 // A read scoped to a workspace sees only its lanes' items and its own memory
 // budget, a dead event follows its lane, and a laneless dead event shows in
-// every scope. A wait scoped to mai skips the oss question for good.
+// every scope. A wait scoped to work skips the oss question for good.
 func TestAttentionWorkspace(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	mai, oss := e.addWorkspace("mai"), e.addWorkspace("oss")
+	work, oss := e.addWorkspace("work"), e.addWorkspace("oss")
 	ids := map[int64]string{}
-	for _, ws := range []string{"mai", "oss"} {
+	for _, ws := range []string{"work", "oss"} {
 		id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: ws + " task", Repo: e.repo, Workspace: ws})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids[map[string]int64{"mai": mai, "oss": oss}[ws]] = id
+		ids[map[string]int64{"work": work, "oss": oss}[ws]] = id
 	}
 	e.tick()
 	e.launches(2)
@@ -621,11 +621,11 @@ func TestAttentionWorkspace(t *testing.T) {
 		return strings.Join(keys, ",")
 	}
 	all, _ := got(AnyWorkspace)
-	if strings.Join(all, ",") != sorted("question:"+ids[mai], "question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
+	if strings.Join(all, ",") != sorted("question:"+ids[work], "question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
 		t.Fatalf("every workspace: %v", all)
 	}
-	if k, _ := got(mai); strings.Join(k, ",") != sorted("question:"+ids[mai], "dead:-") {
-		t.Fatalf("mai: %v", k)
+	if k, _ := got(work); strings.Join(k, ",") != sorted("question:"+ids[work], "dead:-") {
+		t.Fatalf("work: %v", k)
 	}
 	if k, _ := got(oss); strings.Join(k, ",") != sorted("question:"+ids[oss], "dead:-", "dead:"+ids[oss], AttnMemory+":-") {
 		t.Fatalf("oss: %v", k)
@@ -634,17 +634,17 @@ func TestAttentionWorkspace(t *testing.T) {
 		t.Fatalf("default: %v", k)
 	}
 
-	items, next, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0, mai)
+	items, next, err := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, 0, work)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, it := range items {
-		if it.Lane != nil && it.Lane.ID != ids[mai] {
-			t.Fatalf("a mai wait got %s of lane %s", it.Kind, it.Lane.ID)
+		if it.Lane != nil && it.Lane.ID != ids[work] {
+			t.Fatalf("a work wait got %s of lane %s", it.Kind, it.Lane.ID)
 		}
 	}
-	if more, _, _ := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, next, mai); len(more) != 0 {
-		t.Fatalf("a mai wait came back with %s", kinds(more))
+	if more, _, _ := NewAttention(e.sv.S, e.clk.Now(), DefaultBusyStale, next, work); len(more) != 0 {
+		t.Fatalf("a work wait came back with %s", kinds(more))
 	}
 }
 

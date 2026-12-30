@@ -62,12 +62,12 @@ func (e *env) question(task, q string) {
 func TestOutboxEnqueue(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "notes")
 	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "cat >> " + out })
-	mai := e.addWorkspace("mai")
-	if err := store.SetPresence(e.sv.S.DB, store.Presence{Workspace: mai, Mode: store.Away,
+	work := e.addWorkspace("work")
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Workspace: work, Mode: store.Away,
 		Since: e.clk.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	e.overBudget(mai)
+	e.overBudget(work)
 	e.question("a", "Which API?")
 	if err := e.sv.noteAttention(); err != nil { // then death before dispatchNotes
 		t.Fatal(err)

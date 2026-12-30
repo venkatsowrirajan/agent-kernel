@@ -1075,40 +1075,40 @@ func TestCatchUpAndModeCLI(t *testing.T) {
 	}
 
 	// -workspace sets one workspace's mode, and without it every one.
-	run(0, "workspace", "add", "mai", "-dirs", t.TempDir())
-	mai, err := store.WorkspaceByName(s.DB, "mai")
+	run(0, "workspace", "add", "work", "-dirs", t.TempDir())
+	work, err := store.WorkspaceByName(s.DB, "work")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _ = run(0, "mode", "quiet", "-workspace", "mai")
+	out, _ = run(0, "mode", "quiet", "-workspace", "work")
 	has(out, "quiet mode is on")
 	out, _ = run(0, "mode")
-	has(out, "mode: present", "other workspaces: mai is quiet")
-	out, _ = run(0, "mode", "-workspace", "mai")
+	has(out, "mode: present", "other workspaces: work is quiet")
+	out, _ = run(0, "mode", "-workspace", "work")
 	has(out, "mode: quiet since")
 	_, stderr = run(1, "mode", "away", "-workspace", "nope")
 	has(stderr, "workspace nope doesn't exist")
 	run(0, "mode", "away")
-	for _, ws := range []int64{0, mai.ID} {
+	for _, ws := range []int64{0, work.ID} {
 		if p, _ := store.GetPresence(s.DB, ws); p.Mode != store.Away {
 			t.Fatalf("workspace %d after an unscoped ak mode away: %+v", ws, p)
 		}
 	}
 
-	// With only mai away, an action outside the kernel and a redrive of an
-	// event with no lane name mai to quote its mandate.
+	// With only work away, an action outside the kernel and a redrive of an
+	// event with no lane name work to quote its mandate.
 	run(0, "mode", "present")
-	run(0, "mode", "away", "-workspace", "mai", "-note", "redrive mai deliveries")
-	_, stderr = run(1, "away-action", "-mandate", "redrive mai deliveries", "-action", "redrove by hand")
+	run(0, "mode", "away", "-workspace", "work", "-note", "redrive work deliveries")
+	_, stderr = run(1, "away-action", "-mandate", "redrive work deliveries", "-action", "redrove by hand")
 	has(stderr, "away mode only")
-	out, _ = run(0, "away-action", "-workspace", "mai", "-mandate", "redrive mai deliveries", "-action", "redrove by hand")
+	out, _ = run(0, "away-action", "-workspace", "work", "-mandate", "redrive work deliveries", "-action", "redrove by hand")
 	has(out, "away action recorded")
-	_, stderr = run(1, "redrive", "-mandate", "redrive mai deliveries", fmt.Sprint(id))
+	_, stderr = run(1, "redrive", "-mandate", "redrive work deliveries", fmt.Sprint(id))
 	has(stderr, "away mode only")
-	ak(t, env, "", "redrive", "-wait", "1ms", "-workspace", "mai", "-mandate", "redrive mai deliveries", fmt.Sprint(id))
-	actions, err := store.AwayActions(s.DB, mai.ID, 0, now()+60)
+	ak(t, env, "", "redrive", "-wait", "1ms", "-workspace", "work", "-mandate", "redrive work deliveries", fmt.Sprint(id))
+	actions, err := store.AwayActions(s.DB, work.ID, 0, now()+60)
 	if err != nil || len(actions) != 2 || actions[1].Action != fmt.Sprintf("redrive event %d", id) {
-		t.Fatalf("mai's actions: %+v %v", actions, err)
+		t.Fatalf("work's actions: %+v %v", actions, err)
 	}
 }
 
@@ -1683,7 +1683,7 @@ func TestStatusLineWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"mai", "oss"} {
+	for _, name := range []string{"work", "oss"} {
 		dir := filepath.Join(src, name)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -1694,13 +1694,13 @@ func TestStatusLineWorkspace(t *testing.T) {
 		}
 		ids[name] = w.ID
 	}
-	failed("lmai0001", ids["mai"])
+	failed("lwork0001", ids["work"])
 	failed("loss0001", ids["oss"])
 	failed("loss0002", ids["oss"])
 	failed("ldef0001", 0)
 	bound := store.CaptainSession{Harness: "claude-code", SessionID: "0b1c2d3e-0000-4000-8000-000000000001",
 		Cwd: filepath.Join(src, "oss"), PID: os.Getpid(), PIDStart: "x"}
-	if _, err := store.BindCaptainSession(s.DB, bound, ids["mai"], now, func(int, string) bool { return true }); err != nil {
+	if _, err := store.BindCaptainSession(s.DB, bound, ids["work"], now, func(int, string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	// A session whose captain MCP server stored no binding, as after
@@ -1721,14 +1721,14 @@ func TestStatusLineWorkspace(t *testing.T) {
 		args             []string
 		want             string
 	}{
-		{"AK_WORKSPACE", "mai", input("s1", "/elsewhere"), nil, "ak: captain@mai, 1 need you\n"},
+		{"AK_WORKSPACE", "work", input("s1", "/elsewhere"), nil, "ak: captain@work, 1 need you\n"},
 		{"directory", "", input("s1", filepath.Join(src, "oss", "repo")), nil, "ak: captain@oss, 2 need you\n"},
 		{"directory from cwd", "", `{"cwd":"` + filepath.Join(src, "oss") + `"}`, nil, "ak: full@oss, 2 need you\n"},
 		// The row the captain MCP server wrote wins over the directory.
-		{"stored binding", "", input(bound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain@mai, 1 need you\n"},
+		{"stored binding", "", input(bound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain@work, 1 need you\n"},
 		{"unbound", "", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
 		// Its server left it unbound, so neither AK_WORKSPACE nor its directory binds it.
-		{"stored unbound", "mai", input(unbound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
+		{"stored unbound", "work", input(unbound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
 		{"AK_WORKSPACE default", "default", input("s1", filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
 		{"unknown workspace", "nope", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
 		{"copilot", "oss", `{"session_id":"s1"}`, []string{"copilot"}, "ak: oss, 2 need you\n"},
@@ -1920,7 +1920,7 @@ func TestSkillsCommand(t *testing.T) {
 	}
 }
 
-// ak attention -wait -workspace mai wakes for a mai lane's item, never for an
+// ak attention -wait -workspace work wakes for a work lane's item, never for an
 // oss lane's, and the command it ends with keeps -workspace.
 func TestAttentionWatchWorkspace(t *testing.T) {
 	home := t.TempDir()
@@ -1937,7 +1937,7 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 	defer l.Release()
 	now := time.Now().Unix()
 	ws := map[string]int64{}
-	for _, name := range []string{"mai", "oss"} {
+	for _, name := range []string{"work", "oss"} {
 		w := &store.Workspace{Name: name, CreatedAt: now}
 		if err := store.AddWorkspace(s.DB, home, w); err != nil {
 			t.Fatal(err)
@@ -1961,18 +1961,18 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 		}
 	}
 	fail("loss0001", "oss")
-	out, _, code := ak(t, env, "", "attention", "-wait", "-captain", "-workspace", "mai", "-since", "0", "-timeout", "1s")
+	out, _, code := ak(t, env, "", "attention", "-wait", "-captain", "-workspace", "work", "-since", "0", "-timeout", "1s")
 	if code != captain.ExitWaitTimeout || strings.Contains(out, "loss0001") {
-		t.Fatalf("an oss item woke a mai watch: code %d\n%s", code, out)
+		t.Fatalf("an oss item woke a work watch: code %d\n%s", code, out)
 	}
-	fail("lmai0001", "mai")
-	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-workspace", "mai", "-since", "1", "-timeout", "5s")
-	if code != 0 || !strings.Contains(out, "lmai0001") || strings.Contains(out, "loss0001") ||
-		!strings.Contains(out, " attention -wait -captain -workspace mai -since 2 -timeout 2h` waits") {
-		t.Fatalf("a mai watch: code %d\n%s", code, out)
+	fail("lwork0001", "work")
+	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-workspace", "work", "-since", "1", "-timeout", "5s")
+	if code != 0 || !strings.Contains(out, "lwork0001") || strings.Contains(out, "loss0001") ||
+		!strings.Contains(out, " attention -wait -captain -workspace work -since 2 -timeout 2h` waits") {
+		t.Fatalf("a work watch: code %d\n%s", code, out)
 	}
 	out, _, code = ak(t, env, "", "attention", "-wait", "-workspace", "all", "-since", "0", "-timeout", "1s")
-	if code != 0 || !strings.Contains(out, "loss0001") || !strings.Contains(out, "lmai0001") {
+	if code != 0 || !strings.Contains(out, "loss0001") || !strings.Contains(out, "lwork0001") {
 		t.Fatalf("an all watch: code %d\n%s", code, out)
 	}
 	if _, stderr, code := ak(t, env, "", "attention", "-workspace", "nope"); code != 1 ||
@@ -1981,8 +1981,8 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 	}
 }
 
-// After a compaction, a captain session bound to mai gets a snapshot of mai's
-// lanes only and a watch line for mai that records itself against the
+// After a compaction, a captain session bound to work gets a snapshot of work's
+// lanes only and a watch line for work that records itself against the
 // session. An unbound one gets every lane.
 func TestSessionSnapshotWorkspace(t *testing.T) {
 	home := t.TempDir()
@@ -1998,14 +1998,14 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 	}
 	defer l.Release()
 	now := time.Now().Unix()
-	var mai int64
-	for _, name := range []string{"mai", "oss"} {
+	var work int64
+	for _, name := range []string{"work", "oss"} {
 		w := &store.Workspace{Name: name, CreatedAt: now}
 		if err := store.AddWorkspace(s.DB, home, w); err != nil {
 			t.Fatal(err)
 		}
-		if name == "mai" {
-			mai = w.ID
+		if name == "work" {
+			work = w.ID
 		}
 		if err := store.InsertLane(s.DB, &store.Lane{ID: "l" + name + "0001", Title: name + " work", Task: "x", Repo: home,
 			State: "failed", OutcomeReason: "gave up", WorkspaceID: w.ID, CreatedAt: now, UpdatedAt: now}); err != nil {
@@ -2014,7 +2014,7 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 	}
 	cs := store.CaptainSession{Harness: "claude-code", SessionID: "0b1c2d3e-0000-4000-8000-000000000001", Cwd: home,
 		PID: os.Getpid(), PIDStart: "x"}
-	if _, err := store.BindCaptainSession(s.DB, cs, mai, now, func(int, string) bool { return true }); err != nil {
+	if _, err := store.BindCaptainSession(s.DB, cs, work, now, func(int, string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := func(session string) string {
@@ -2033,12 +2033,12 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 	// The watch command names the session's row, so the watch it starts
 	// after the compaction records itself and the dashboard still shows a
 	// captain connected.
-	if got := snapshot(cs.SessionID); !strings.Contains(got, "lmai0001") || strings.Contains(got, "loss0001") ||
-		!strings.Contains(got, fmt.Sprintf(" attention -wait -captain -session %d -workspace mai -since ", row)) {
-		t.Fatalf("a mai session's snapshot: %s", got)
+	if got := snapshot(cs.SessionID); !strings.Contains(got, "lwork0001") || strings.Contains(got, "loss0001") ||
+		!strings.Contains(got, fmt.Sprintf(" attention -wait -captain -session %d -workspace work -since ", row)) {
+		t.Fatalf("a work session's snapshot: %s", got)
 	}
 	// A session with no row yet has nothing to record against.
-	if got := snapshot("another"); !strings.Contains(got, "lmai0001") || !strings.Contains(got, "loss0001") ||
+	if got := snapshot("another"); !strings.Contains(got, "lwork0001") || !strings.Contains(got, "loss0001") ||
 		strings.Contains(got, "-workspace") || strings.Contains(got, "-session") {
 		t.Fatalf("an unbound session's snapshot: %s", got)
 	}

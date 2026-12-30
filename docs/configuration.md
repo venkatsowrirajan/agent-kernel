@@ -6,7 +6,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 |---|---|
 | `AK_HOME` | state directory |
 | `AK_ALLOW_UNVERIFIED` | `1` launches Claude Code versions other than 2.1.332, 2.1.349 and 2.1.351, agy versions other than 1.2.0 and 1.2.1, Copilot CLI versions other than 1.0.123-2, and muse-cli versions other than 0.1.0 (the `muse` harness is experimental). A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning |
-| `AK_CLAUDE` | the `claude` binary, or a launcher like `maigent-claude` ([worker login](worker-login.md)) |
+| `AK_CLAUDE` | the `claude` binary, or a launcher script that execs it ([worker login](worker-login.md)) |
 | `AK_COPILOT`, `AK_AGY`, `AK_MUSE`, `AK_GH` | the `copilot`, `agy`, `muse-cli` and `gh` binaries |
 | `AK_HARNESS` | default harness for new lanes: `claude-code` (the default), `copilot`, `agy` or `muse`. `ak supervise -harness` overrides it |
 | `AK_MODEL`, `AK_COPILOT_MODEL`, `AK_CLAUDE_MODEL` | default model for new worker and review lanes. The per-harness one wins over `AK_MODEL` |
@@ -21,7 +21,7 @@ State lives in `AK_HOME` (default `~/.agent-kernel`). With the plugin, the super
 | `AK_PROC_CAP` | how many processes and threads one run or check may have, default 4096. At the cap the kernel kills the whole run and fails it. 0 turns [process containment](internals.md#process-containment) off |
 | `AK_LAUNCH_MAX_LOAD`, `AK_LAUNCH_MIN_MEM_GB`, `AK_LAUNCH_MIN_DISK_GB`, `AK_LAUNCH_MAX_IOWAIT` | the [launch gate](internals.md#the-launch-gate). A queued lane waits while the load is above 0.8 per CPU, memory is below 4 GiB, the worktrees' filesystem has under 5 GiB free, or I/O wait is over 50%. In a cgroup v2 container with a CPU quota, the cgroup's own CPU use and memory room count instead. 0 turns a check off |
 | `AK_MEMORY_USER_BUDGET`, `AK_MEMORY_REPO_BUDGET`, `AK_MEMORY_UNREVIEWED_BUDGET` | byte budgets of [memory](memory.md) notes: yours (default 6000), a repo's confirmed ones (12000) and a repo's unreviewed ones (16000). A value outside 1000 to 10000 (yours) or 1000 to 20000 (a repo's) is clamped to the nearest bound, and one that isn't a whole number is ignored. A repo's own budget wins. Set them where the supervisor, the MCP server and `ak memory` all start |
-| `AK_WORKSPACE` | the [workspace](workspaces.md) a captain session serves, as in `AK_WORKSPACE=mai claude --agent agent-kernel:captain`. `ak mcp-captain -workspace` wins over it, and `default` leaves the session unbound |
+| `AK_WORKSPACE` | the [workspace](workspaces.md) a captain session serves, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain`. `ak mcp-captain -workspace` wins over it, and `default` leaves the session unbound |
 | `AK_SESSION_BACKEND` | `tmux` (default) or `hc` ([Herdr Core](setup.md#herdr-core-backend)) |
 | `AK_HC`, `AK_HC_SESSION`, `AK_HC_SOCKET` | the `hc` binary and the core the kernel's terminals run on. By default the kernel uses a core session of its own, named from a hash of `AK_HOME` |
 | `AK_HC_ENV` | environment added to the kernel's hc calls only, such as a lab core's XDG dirs, as `NAME=VALUE` entries |

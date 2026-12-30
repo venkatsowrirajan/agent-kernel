@@ -241,11 +241,11 @@ func TestRepoAccountFromWorkspace(t *testing.T) {
 	fakeGH, _ := filepath.Abs("../../demo/fake-gh")
 	c := connect(t, &Service{S: s, Home: home, Setup: &Setup{Home: home, GH: fakeGH}})
 	git(t, repo, "remote", "set-url", "--push", "origin", "https://github.com/o/r.git")
-	if err := store.AddWorkspace(s.DB, home, &store.Workspace{Name: "mai", Dirs: []string{filepath.Dir(repo)},
+	if err := store.AddWorkspace(s.DB, home, &store.Workspace{Name: "work", Dirs: []string{filepath.Dir(repo)},
 		Accounts: map[string]string{"github.com": "mona_corp"}}); err != nil {
 		t.Fatal(err)
 	}
-	const line = "github account: mona_corp (from workspace mai)"
+	const line = "github account: mona_corp (from workspace work)"
 	c.ok("add_repo", map[string]any{"path": repo}, line)
 	c.ok("list_repos", nil, line)
 	if err := store.InsertLane(s.DB, &store.Lane{ID: "l1", Title: "t", State: "running", Repo: repo}); err != nil {
@@ -253,8 +253,8 @@ func TestRepoAccountFromWorkspace(t *testing.T) {
 	}
 	c.ok("show_lane", map[string]any{"lane": "l1"}, line)
 	out, isErr := c.call("submit_task", map[string]any{"repo": repo, "task": "x"})
-	if !isErr || !strings.Contains(out, "no gh login for account mona_corp (from workspace mai)") ||
-		!strings.Contains(out, "ak workspace set mai -account github.com=LOGIN") {
+	if !isErr || !strings.Contains(out, "no gh login for account mona_corp (from workspace work)") ||
+		!strings.Contains(out, "ak workspace set work -account github.com=LOGIN") {
 		t.Fatalf("%v %s", isErr, out)
 	}
 	// A changed origin is checked as the workspace's login too.
