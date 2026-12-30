@@ -83,8 +83,11 @@ func TestChecksReapBackgroundChild(t *testing.T) {
 func TestKillLeftoverContainedChecks(t *testing.T) {
 	containtest.Need(t)
 	mark := t.TempDir()
+	// A tag of this test binary's own: t.TempDir's base name is the same in
+	// every run, and the kill below would reach a run in another binary.
+	tag := fmt.Sprintf("leftover-%d", os.Getpid())
 	cmd := exec.Command("/bin/sh", "-c", "setsid sleep 60 & sleep 60")
-	cmd.Env = append(os.Environ(), CheckTagEnv+"=leftover-"+filepath.Base(mark), "AK_SHIM="+mark)
+	cmd.Env = append(os.Environ(), CheckTagEnv+"="+tag, "AK_SHIM="+mark)
 	box, err := contain.Wrap(cmd, 32)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +109,7 @@ func TestKillLeftoverContainedChecks(t *testing.T) {
 	// The group's leader has another start time, as after pid reuse, so only
 	// the tag can find these.
 	pidPath := filepath.Join(t.TempDir(), CheckPID)
-	os.WriteFile(pidPath, []byte(fmt.Sprintf("%d %s %s\n", cmd.Process.Pid, "another-start", "leftover-"+filepath.Base(mark))), 0o600)
+	os.WriteFile(pidPath, []byte(fmt.Sprintf("%d %s %s\n", cmd.Process.Pid, "another-start", tag)), 0o600)
 	KillLeftoverChecks(pidPath)
 	if n := containtest.Survivors(mark); n != 0 {
 		t.Fatalf("%d processes of the leftover check survived", n)
