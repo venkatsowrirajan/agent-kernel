@@ -1348,6 +1348,12 @@ func TestFailedChecksWithoutPRIsLow(t *testing.T) {
 		// the size gate judges z, which nothing has checked.
 		{"size gate after a failed round", "", "", "y", 0, fail, "size", "z", false, Unknown, ""},
 		{"checks gate on the failed head", "", "", "z", 0, fail, "checks", "z", false, Low, "checks failed on z"},
+		{"failing on the base too", "", "", "z", 0, map[string]any{"command": "go test", "base": map[string]any{
+			"sha": "b0b0b0b0", "failed": []string{"b TestB"}}}, "checks", "z", false, Low,
+			"checks failed on z, and on base b0b0b0b too"},
+		{"passing on the base", "", "", "z", 0, map[string]any{"command": "go test", "base": map[string]any{
+			"sha": "b0b0b0b0", "failed": []string{"b TestB"}, "passed": []string{"c TestC"}}}, "checks", "z", false,
+			Low, "checks failed on z"},
 		{"checks gate on a newer head", "h", "", "y", 10, fail, "checks", "z", false, Unknown, ""},
 		// A no-mistakes handoff and a local delivery count as deliveries too.
 		{"checks-off handoff after a failure", "z", "handoff", "y", -10, fail, "", "", false, Unknown, ""},

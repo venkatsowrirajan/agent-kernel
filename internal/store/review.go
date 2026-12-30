@@ -43,10 +43,15 @@ type ReviewRound struct {
 }
 
 // ChecksGate is the no-checks gate's state on a lane. Pending is set while
-// the captain's question about delivering Head with no checks is open.
+// the captain's question about delivering Head with no checks is open. With
+// Base set, the question is instead about Head's checks, of CheckKey Key,
+// failing only in Tests, which fail on the lane's base at Base too.
 type ChecksGate struct {
-	Pending bool   `json:"pending,omitempty"`
-	Head    string `json:"head,omitempty"`
+	Pending bool     `json:"pending,omitempty"`
+	Head    string   `json:"head,omitempty"`
+	Base    string   `json:"base,omitempty"`
+	Tests   []string `json:"tests,omitempty"`
+	Key     string   `json:"key,omitempty"`
 }
 
 // SizeGate is the diff-size gate's state on a lane. Pending is set while the

@@ -165,7 +165,7 @@ type AwayLaneArg struct {
 
 type AnswerArg struct {
 	Lane     string `json:"lane" jsonschema:"lane id with an open worker or review-limit question"`
-	Answer   string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway (the kernel's recommendation: deliver a coherent change, split only at a real seam), or revise on a PR follow-up round (split on an older first-delivery question). For a no-checks question use exactly verify again (after adding checks) or deliver without checks"`
+	Answer   string `json:"answer" jsonschema:"the user's answer. For a review-limit question use exactly ship anyway, give it N more rounds (N from 1 to 1000), or fail. For a diff-size question use exactly deliver anyway (the kernel's recommendation: deliver a coherent change, split only at a real seam), or revise on a PR follow-up round (split on an older first-delivery question). For a no-checks question use exactly verify again (after adding checks) or deliver without checks. For checks that fail on the base too use exactly deliver anyway or retry checks"`
 	Mandate  string `json:"mandate,omitempty" jsonschema:"required while away: quote the current mandate sentence answering this exact question. Refused outside away mode"`
 	Reason   string `json:"reason,omitempty" jsonschema:"decide preset only: one line on why you chose this answer when the user's own words don't give it. The return brief lists it as a judgement call"`
 	Question int64  `json:"question,omitempty" jsonschema:"the id of the question answered, from show_lane or needs_attention; the kernel refuses the answer if that question is no longer open"`
@@ -511,7 +511,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.Show(in.Lane, in.Detail))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "answer_question", Annotations: change,
-		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway, which the kernel recommends, or revise (split on an older first-delivery question) only at a real seam. When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. Only the captain can make those calls."},
+		Description: "Answer a lane's open question with the user's reply. Worker questions requeue the worker. At the kernel's review limit, use ship anyway, give it N more rounds, or fail. At its diff size limit, use deliver anyway, which the kernel recommends, or revise (split on an older first-delivery question) only at a real seam. When a lane has no checks, add them with set_lane_checks or repo_checks and answer verify again, or answer deliver without checks. When its checks fail only in tests that fail on its base too, answer deliver anyway or retry checks. Only the captain can make those calls."},
 		func(_ context.Context, req *mcp.CallToolRequest, in AnswerArg) (*mcp.CallToolResult, any, error) {
 			return text(c.Command(supervisor.CmdAnswer, in.Lane, supervisor.Command{Answer: in.Answer, Mandate: in.Mandate, Reason: in.Reason, Session: sessionID(req),
 				Decision: in.Question, AtMove: in.AtMove}))
