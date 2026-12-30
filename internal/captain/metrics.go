@@ -18,15 +18,22 @@ const DefaultMetricsSince = "7d"
 // (default DefaultMetricsSince), grouped by one of store.MetricsBy or not at
 // all. It only reads: no write transaction, no catch-up mark, no forge call.
 func (c *Service) Metrics(since, by string) (*store.Metrics, error) {
-	if strings.TrimSpace(since) == "" {
-		since = DefaultMetricsSince
-	}
-	now := c.now()
-	at, err := ParseSince(since, now)
+	now, at, err := c.metricsWindow(since)
 	if err != nil {
 		return nil, err
 	}
 	return store.LaneMetrics(c.S.DB, now, at, strings.TrimSpace(by))
+}
+
+// metricsWindow is now and the start since names, DefaultMetricsSince when
+// it is blank.
+func (c *Service) metricsWindow(since string) (now, at int64, err error) {
+	if strings.TrimSpace(since) == "" {
+		since = DefaultMetricsSince
+	}
+	now = c.now()
+	at, err = ParseSince(since, now)
+	return now, at, err
 }
 
 // MetricsText is Metrics as text.
@@ -51,11 +58,7 @@ func (c *Service) MetricsJSON(since, by string) (string, error) {
 // SkillMetrics reads the skill use of the runs that ended since a time in
 // ParseSince's forms (default DefaultMetricsSince). It only reads.
 func (c *Service) SkillMetrics(since string) (*store.SkillUse, error) {
-	if strings.TrimSpace(since) == "" {
-		since = DefaultMetricsSince
-	}
-	now := c.now()
-	at, err := ParseSince(since, now)
+	now, at, err := c.metricsWindow(since)
 	if err != nil {
 		return nil, err
 	}
