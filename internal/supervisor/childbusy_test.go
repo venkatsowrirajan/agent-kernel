@@ -210,3 +210,39 @@ func TestUnreadableTreeHandsBackIdle(t *testing.T) {
 	tree.none = true
 	e.untilIdle(id, r, 40)
 }
+
+// A child alive with no CPU that exits between two looks, like a short
+// command that ends with the turn, leaves the worker idle and its nudge on
+// time.
+func TestQuietChildExitKeepsIdle(t *testing.T) {
+	tree := &childTree{after: 10 * time.Minute}
+	e, id, r := childEnv(t, tree)
+	e.step(20)
+	tree.gone = true
+	e.step(20)
+	if a := e.activity(id); !strings.HasPrefix(a, "idle") {
+		t.Fatalf("activity %q after a quiet child exited", a)
+	}
+	e.step(21)
+	if s := r.Sent(); len(s) != 1 || s[0] != NudgeText {
+		t.Fatalf("sent %q, want one nudge", s)
+	}
+}
+
+// A restart doesn't give a child that BusyStale already exposed another
+// BusyStale to hide the worker.
+func TestSpinningChildStaysExposedAfterRestart(t *testing.T) {
+	tree := &childTree{after: 10 * time.Minute, spin: true}
+	e, id, r := childEnv(t, tree)
+	e.step(20)
+	e.step(20)
+	e.untilIdle(id, r, DefaultBusyStale+60)
+	e.reopen()
+	e.sv.tree = tree.read
+	for i := 0; i < 3; i++ {
+		e.step(20)
+		if a := e.activity(id); !strings.HasPrefix(a, "idle") {
+			t.Fatalf("activity %q after a restart with the same spinning child", a)
+		}
+	}
+}
