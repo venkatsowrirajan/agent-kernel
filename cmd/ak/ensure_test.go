@@ -15,6 +15,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
@@ -120,6 +121,16 @@ func TestEnsure(t *testing.T) {
 		build, leader := e.build(t), captain.Leader(e.akHome)
 		if leader == nil {
 			t.Fatal("no supervisor after ensure")
+		}
+		// The lock is taken before the fingerprint is recorded, and without
+		// one the stale step below can't name the restart fix.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if f, err := supervisor.ReadFingerprint(e.akHome); err == nil && f.PID == leader.PID {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the supervisor recorded no fingerprint")
+			}
 		}
 		// The supervisor runs the plugin's build, not this one.
 		if exe, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(leader.PID), "exe")); exe != "" && exe != build {
