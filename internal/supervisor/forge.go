@@ -75,6 +75,13 @@ type followJob struct {
 	// lane's base to defBase, as a stacked PR does once its parent merges.
 	defBase  string
 	retarget string
+	// reruns are the CI job reruns this read makes, and rerunOut what came
+	// of them. jobs are the jobs it read of runs that failed, by run id,
+	// and queued says the read's transaction recorded a rerun to make.
+	reruns   []rerunCall
+	rerunOut []rerunResult
+	jobs     map[int64][]devlane.CIJob
+	queued   bool
 }
 
 func (j *forgeJob) ended() bool {
@@ -222,6 +229,9 @@ func (sv *Supervisor) startForgeJob(w devlane.PRWatcher, l *store.Lane, fj *foll
 			}
 			fj.retargeted(dir, job.st)
 			fj.run(ctx, f, dir, job.prURL, job.st)
+			if jr, ok := w.(devlane.JobRerunner); ok && fj.lane.State == string(lane.Following) {
+				fj.rerunJobs(ctx, jr, dir, job.prURL, job.st)
+			}
 			sv.readBase(ctx, w, dir, job.prURL, job.st, fj)
 		}
 	}()
@@ -240,6 +250,9 @@ func (sv *Supervisor) stopForge() {
 	for _, job := range sv.forgeJobs {
 		job.cancel()
 		<-job.done
+		if err := sv.unsentReruns(sv.S.DB, job.follow); err != nil {
+			sv.logf("putting back CI reruns: %v", err)
+		}
 	}
 }
 
@@ -298,6 +311,9 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 			every = sv.cfg.FollowEvery
 		}
 		if job.err != nil {
+			if err := sv.unsentReruns(tx, job.follow); err != nil {
+				return err
+			}
 			f.LastError = clipLine(job.err.Error(), 400)
 			if errors.Is(job.err, devlane.ErrRateLimited) {
 				// Not this PR's fault: it waits out the hold like every other.
@@ -359,9 +375,17 @@ func (sv *Supervisor) forgeRead(laneID string, job *forgeJob) error {
 			for _, n := range job.follow.notes {
 				sv.logf("lane %s: %s", l.ID, n)
 			}
+			if err := sv.finishReruns(tx, l, job.follow); err != nil {
+				return err
+			}
 		}
 		if watchingFollow(l) || job.follow != nil {
-			return sv.followRead(tx, l, st, job.follow)
+			if err := sv.followRead(tx, l, st, job.follow); err != nil || job.follow == nil || !job.follow.queued {
+				return err
+			}
+			// The rerun it recorded is made by the next read, due now.
+			f.NextAt = now
+			return store.SaveForgePR(tx, f)
 		}
 		if f.Finished {
 			return sv.audit(tx, l, 0, 0, "forge_done", fmt.Sprintf("%s is %s; the kernel stops reading it", l.PRURL,
@@ -1027,7 +1051,8 @@ func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
 		return nil
 	}
 	host, _, _, _ := devlane.ParsePRURL(l.PRURL) // a bad URL fails the read
-	fj := &followJob{lane: *l, host: host, seen: devlane.DecodeFollowSeen(l.FollowSeen), logs: map[int64]string{}}
+	fj := &followJob{lane: *l, host: host, seen: devlane.DecodeFollowSeen(l.FollowSeen), logs: map[int64]string{},
+		jobs: map[int64][]devlane.CIJob{}}
 	// gh posts as the repo's account, its own or its workspace's, if it
 	// has one, so the login is cached by host and account. One that can't
 	// be read is asked again.
@@ -1065,6 +1090,11 @@ func (sv *Supervisor) startFollow(w devlane.PRWatcher, l *store.Lane) error {
 		}
 		if e.Status == "intent" || e.Status == "approved" {
 			fj.replies = append(fj.replies, e)
+		}
+	}
+	if _, ok := w.(devlane.JobRerunner); ok {
+		if err := sv.loadReruns(l, fj); err != nil {
+			return err
 		}
 	}
 	sv.startForgeJob(w, l, fj)
@@ -1228,6 +1258,13 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	seen.Moved = ""
 	// The captain's base-red note lasts while those checks fail on this head.
 	keepBaseRed(&seen, st, head)
+	spent, queued, err := sv.planReruns(tx, l, &seen, st, head, fj)
+	if err != nil {
+		return err
+	}
+	if fj != nil {
+		fj.queued = queued
+	}
 	rc, err := devlane.LoadRepoConfig(tx, l.Repo)
 	if err != nil {
 		return err
@@ -1250,8 +1287,11 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 	found.Threads = devlane.FindThreads(st, seen, fj.login, devlane.MaxRoundNotes, sv.now(), 0)
 	found.Reviews, found.Comments = devlane.FindNotes(st, seen, fj.login, devlane.MaxRoundNotes)
 	found.Fails = newFails(st, l, head, seen, fj.base)
+	reran := false
 	for i, x := range found.Fails {
 		found.Fails[i].Log = fj.logs[x.RunID]
+		found.Fails[i].Rerun = spent[x.Key]
+		reran = reran || spent[x.Key]
 	}
 	if st.Mergeable != nil && !*st.Mergeable && !slices.Contains(seen.Conflicts, head) {
 		found.Conflict = head
@@ -1275,6 +1315,9 @@ func (sv *Supervisor) followRead(tx *sql.Tx, l *store.Lane, st *devlane.PRStatus
 		l.OutcomeReason = fmt.Sprintf("%s has new %s, but the kernel has used its %d fix rounds on it; resume the "+
 			"lane for %d more, steer it, or handle the PR yourself", l.PRURL, strings.ReplaceAll(found.Kinds(), ",", ", "),
 			limit, limit)
+		if reran {
+			l.OutcomeReason += ". A failing run lost its runner again after the kernel reran it once"
+		}
 		return sv.step(tx, l, 0, 0, app.Step{Kind: app.Ask, Detail: fmt.Sprintf("%d fix rounds used", limit)})
 	}
 	seen.Pending, seen.Outcomes, seen.RoundHead, seen.BaseRed = &found, nil, head, nil

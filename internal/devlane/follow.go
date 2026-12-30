@@ -76,7 +76,11 @@ type FollowSeen struct {
 	Inline   []int64 `json:"inline,omitempty"`
 	Comments []int64 `json:"comments,omitempty"`
 	// Fails are failures by head: head:run:ID:attempt or head:check:name.
+	// A run the kernel reran a job of for a lost runner is here too.
 	Fails []string `json:"fails,omitempty"`
+	// Checked are the runs on the delivered head, as head:run:ID:attempt,
+	// whose jobs the kernel read for a lost runner.
+	Checked []string `json:"checked,omitempty"`
 	// Conflicts are the heads a conflict round ran for.
 	Conflicts []string `json:"conflicts,omitempty"`
 	// Baseline: the next read marks the PR's threads, reviews and comments seen
@@ -131,6 +135,9 @@ type FollowFail struct {
 	// OnBase is where the same check also fails, as "<base> at <sha7>", or
 	// "" when it doesn't or nobody knows.
 	OnBase string `json:",omitempty"`
+	// Rerun: the kernel already reran a job of this run once, on this head,
+	// because its runner was lost, and the run failed again.
+	Rerun bool `json:",omitempty"`
 }
 
 // FollowFound is what a PR read shows that the worker hasn't seen.
@@ -376,6 +383,10 @@ func FollowText(f FollowFound, base string) string {
 			}
 			if x.OnBase != "" {
 				fmt.Fprintf(&b, "Also failing on %s, so this PR may not have caused it.\n\n", x.OnBase)
+			}
+			if x.Rerun {
+				b.WriteString("The kernel already reran a job of this run once after its runner was lost, and it " +
+					"failed again.\n\n")
 			}
 			if x.Log != "" {
 				fmt.Fprintf(&b, "The end of its failed jobs' log:\n\n%s\n\n", quote(x.Log))

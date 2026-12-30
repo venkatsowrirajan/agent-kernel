@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +33,46 @@ type followForge struct {
 	base      map[string]baseCommit
 	baseErr   error
 	baseReads int
+	// Workflow runs' jobs by run id, the jobs read, and the reruns made as
+	// "run/job". A rerun moves its run to a new attempt, as GitHub does,
+	// unless rerunKeep holds it.
+	jobs      map[int64][]devlane.CIJob
+	jobReads  []int64
+	reruns    []string
+	rerunErr  error
+	rerunKeep bool
+}
+
+func (f *followForge) RunJobs(ctx context.Context, dir, prURL string, runID int64) ([]devlane.CIJob, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jobReads = append(f.jobReads, runID)
+	return f.jobs[runID], nil
+}
+
+func (f *followForge) RerunJob(ctx context.Context, dir, prURL string, runID, jobID int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reruns = append(f.reruns, fmt.Sprintf("%d/%d", runID, jobID))
+	if f.rerunErr != nil {
+		return f.rerunErr
+	}
+	if st := f.st[prURL]; st != nil && !f.rerunKeep {
+		st.Runs = slices.Clone(st.Runs) // a read already returned shares the old
+		for i := range st.Runs {
+			if st.Runs[i].ID == runID {
+				st.Runs[i].Attempt++
+				st.Runs[i].Result = devlane.CIPending
+			}
+		}
+	}
+	return nil
+}
+
+func (f *followForge) rerunCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.reruns...)
 }
 
 type baseCommit struct {

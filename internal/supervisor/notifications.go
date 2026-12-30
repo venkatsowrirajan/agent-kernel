@@ -302,6 +302,12 @@ func (sv *Supervisor) notificationDue(l *store.Lane, now int64) (bool, error) {
 			}
 		}
 	}
+	var rerun bool
+	if err := sv.S.DB.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM effects WHERE lane_id = ? AND kind = 'rerun' AND status = 'intent'
+	)`, l.ID).Scan(&rerun); err != nil || rerun {
+		return rerun, err
+	}
 	rc, err := devlane.LoadRepoConfig(sv.S.DB, l.Repo)
 	if err != nil {
 		return false, err

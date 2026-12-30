@@ -140,6 +140,9 @@ type Brief struct {
 	Dashboard []BriefItem `json:"dashboard"`
 	// Replies are thread replies or resolves the kernel gave up on.
 	Replies []BriefItem `json:"pr_replies"`
+	// Reruns are the CI jobs of followed PRs the kernel reran, or tried to,
+	// because their runner was lost.
+	Reruns []BriefItem `json:"ci_reruns"`
 
 	Todos   []store.Todo      `json:"todos"`
 	Captain *bearings.Captain `json:"captain_session,omitempty"`
@@ -202,7 +205,7 @@ func mergingLine(m *Merging, now int64) string {
 // sections is every item list in the brief, for rewording each Next.
 func (b *Brief) sections() [][]BriefItem {
 	return [][]BriefItem{b.Landed, b.Stopped, b.Questions, b.Open, b.Running, b.Answered, b.Judged,
-		b.SideFindings, b.Replies, b.Waiting, b.Dashboard}
+		b.SideFindings, b.Replies, b.Reruns, b.Waiting, b.Dashboard}
 }
 
 // ForJSON rewords each item's Next, which in text output follows the quoted
@@ -228,13 +231,14 @@ func (b *Brief) ForCLI() {
 func newBrief(user string, now int64, mode string) *Brief {
 	return &Brief{User: user, Now: now, Mode: mode, Landed: []BriefItem{}, Stopped: []BriefItem{},
 		Questions: []BriefItem{}, Open: []BriefItem{}, Running: []BriefItem{}, Answered: []BriefItem{},
-		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Dashboard: []BriefItem{}, Todos: []store.Todo{}, Replies: []BriefItem{}}
+		Judged: []BriefItem{}, SideFindings: []BriefItem{}, Dashboard: []BriefItem{}, Todos: []store.Todo{}, Replies: []BriefItem{},
+		Reruns: []BriefItem{}}
 }
 
 // Empty reports whether nothing happened, needs the user or runs.
 func (b *Brief) Empty() bool {
 	return len(b.Landed)+len(b.Stopped)+len(b.Questions)+len(b.Open)+len(b.Running)+len(b.Answered)+
-		len(b.Judged)+len(b.SideFindings)+len(b.Dashboard)+len(b.Replies)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
+		len(b.Judged)+len(b.SideFindings)+len(b.Dashboard)+len(b.Replies)+len(b.Reruns)+len(b.Todos)+len(b.Mandates)+len(b.AwayActions) == 0
 }
 
 // CatchUp builds the catch-up. since is empty for the default start (see
@@ -642,6 +646,19 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 		b.Replies = append(b.Replies, bi)
 	}
 	slices.Reverse(b.Replies)
+	// The kernel's words, with the forge's job names and gh's error, so
+	// it's quoted.
+	reruns, err := store.AuditSince(c.S.DB, after, supervisor.AuditCIRerun)
+	if err != nil {
+		return err
+	}
+	for _, a := range reruns {
+		bi := BriefItem{Lane: a.LaneID, Text: a.Detail, At: a.At, head: "CI rerun", quote: a.Detail, forge: true}
+		if v := byID[a.LaneID]; v != nil {
+			bi.Title, bi.Repo, bi.State, bi.PRURL = v.Title, v.Repo, stateOf(&v.Lane), v.PRURL
+		}
+		b.Reruns = append(b.Reruns, bi)
+	}
 	b.Open = slices.DeleteFunc(b.Open, func(it BriefItem) bool { return it.Kind == supervisor.AttnDead && shown[it.Event] })
 	sides, err := store.SideFindingsSince(c.S.DB, b.Since)
 	if err != nil {
@@ -665,7 +682,7 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			return v != nil && !supervisor.InWorkspace(&v.Lane, ws)
 		}
 		for _, l := range []*[]BriefItem{&b.Landed, &b.Stopped, &b.Questions, &b.Open, &b.Running, &b.Answered,
-			&b.Judged, &b.SideFindings, &b.Replies, &b.Dashboard} {
+			&b.Judged, &b.SideFindings, &b.Replies, &b.Reruns, &b.Dashboard} {
 			*l = slices.DeleteFunc(*l, other)
 		}
 	}
@@ -998,6 +1015,7 @@ func (c *Service) FormatBrief(b *Brief) string {
 	if len(b.Mandates) == 0 { // while away, Waiting lists them
 		section("PR thread replies the kernel couldn't post since then", b.Replies, at)
 	}
+	section("CI jobs the kernel reran after a lost runner since then", b.Reruns, at)
 	section("problems workers noticed outside their tasks since then", b.SideFindings, at)
 	readyTodos := false
 	for _, todo := range b.Todos {

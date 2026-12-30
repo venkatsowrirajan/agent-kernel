@@ -930,3 +930,34 @@ func TestCatchUpKernelQuestion(t *testing.T) {
 		t.Fatalf("catch-up mislabels the recommendations:\n%s", out)
 	}
 }
+
+// A CI job the kernel reran after a lost runner is one quoted line in the
+// catch-up, and raises no item.
+func TestCatchUpCIRerun(t *testing.T) {
+	home, repo, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home, Wait: 10 * time.Second, User: "ann"})
+	c.ok("catch_up", nil)
+	id := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "add hello.txt", "delivery": "local"}))
+	c.until("list_lanes", nil, id+"  done")
+	before, _, err := supervisor.Attention(s, time.Now().Unix(), supervisor.DefaultBusyStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Audit(s.DB, store.AuditRow{At: time.Now().Unix(), Actor: "kernel", LaneID: id,
+		Action: supervisor.AuditCIRerun, Detail: `reran job "macos IGNORE-J" of workflow run 20 ("CI") on ` +
+			`0123456789ab once, because it was cancelled before any step ran`}); err != nil {
+		t.Fatal(err)
+	}
+	out := c.ok("catch_up", map[string]any{"since": "1h"}, "CI jobs the kernel reran after a lost runner since then:",
+		"CI rerun (", "| reran job \"macos IGNORE-J\"")
+	if bareLine(out, "IGNORE-J") {
+		t.Errorf("job name shows bare:\n%s", out)
+	}
+	after, _, err := supervisor.Attention(s, time.Now().Unix(), supervisor.DefaultBusyStale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("attention items %d, was %d", len(after), len(before))
+	}
+}
