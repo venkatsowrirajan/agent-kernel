@@ -11,7 +11,9 @@
 // the flash above the notes, and a refusal stays on its note until the
 // next action. A note an action changed says so ("Confirmed.") with its
 // buttons off until the refetch brings the note as it is now, or until the
-// page goes offline, so a click never looks like it did nothing.
+// page goes offline, so a click never looks like it did nothing. When the
+// action left the note's hash as it was, the buttons come back at once and
+// the word stays until the next refetch.
 //
 // A background refetch replaces the notes. An open Revise box comes back
 // with its draft, selection and scroll, and with focus only if it had
@@ -37,7 +39,9 @@
 (function () {
   "use strict";
   var said = {}, drafts = {}, busy = {}, focused = null, rescued = [], opened = {}, repo = null;
-  var done = {}; // note id to the hash an action changed, until a refetch shows the change
+  // done maps a note an action changed to the hash it had, until a
+  // refetch shows the change, or to null when the hash didn't move.
+  var done = {};
   var past = { confirm: "Confirmed.", revise: "Saved.", forget: "Forgotten.", restore: "Restored." };
   var repoKey = "ak_dash_memrepo", toastMs = 8000;
 
@@ -206,10 +210,15 @@
         var now = row(id) || r; // a refetch may have replaced the row meanwhile
         if (resp.ok) {
           if (d) delete drafts[id]; // a confirm or forget keeps an open draft
-          if (row(id) && row(id).dataset.hash === hash) {
-            done[id] = hash; // the busy and the word last until the refetch
+          var after = resp.headers.get("X-Ak-Hash");
+          if (!row(id) || row(id).dataset.hash !== hash) say(now, ""); // a refetch already brought the change
+          else {
+            // A moved hash keeps the card busy until a refetch shows it. An
+            // unmoved one, as a confirm of a note due a review leaves, can't
+            // show, so the card frees now and the word goes at the next swap.
+            done[id] = after && after !== hash ? hash : null;
             say(now, past[verb]);
-          } else say(now, ""); // a refetch already brought the change
+          }
           var reply = t.trim(), undo = verb === "forget" && resp.headers.get("X-Ak-Undo");
           if (undo) {
             toast(id, undo);
@@ -231,7 +240,7 @@
     }).catch(function () {
       say(row(id) || r, "ak dash couldn't be reached.");
     }).then(function () {
-      if (!(id in done)) delete busy[id];
+      if (!done[id]) delete busy[id];
       apply();
     });
   }
@@ -241,7 +250,7 @@
   function settle(all) {
     Object.keys(done).forEach(function (id) {
       var r = row(id);
-      if (!all && r && r.dataset.hash === done[id]) return;
+      if (!all && r && done[id] !== null && r.dataset.hash === done[id]) return;
       delete done[id];
       delete busy[id];
       delete said[id];

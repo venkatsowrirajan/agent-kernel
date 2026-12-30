@@ -207,6 +207,46 @@ done({ before: before, waiting: waiting, after: card() });
 	}
 }
 
+// Restore leaves the archived card's hash as it was, so no refetch can
+// show a change there. The card frees its buttons once the reply comes,
+// and its word goes at the next refetch.
+func TestMemoryScriptRestoreFreesUnmovedCard(t *testing.T) {
+	m := newMemRig(t)
+	n := m.add(memory.Note{Scope: memory.User, Text: "a fact"})
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{n.ID}, "", memory.ByUser); err != nil {
+		t.Fatal(err)
+	}
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(n.ID)+`, held = true, release = null, real = window.fetch;
+window.fetch = function (url, opts) {
+  if (held && url === location.pathname + location.search) {
+    return new Promise(function (r) { release = r; }).then(function () { return real(url, opts); });
+  }
+  return real(url, opts);
+};
+function card() {
+  var r = row(id);
+  return { msg: r.querySelector(".msg").textContent,
+    off: Array.from(r.querySelectorAll("button[data-verb]")).some(function (b) { return b.disabled; }) };
+}
+unfold();
+row(id).querySelector('button[data-verb="restore"]').click();
+await until(function () { return card().msg === "Restored."; }, 10000);
+await until(function () { return release !== null; }, 10000);
+var replied = card();
+held = false;
+var sw = swapped(); release(); await sw; await wait(100);
+done({ replied: replied, after: card() });
+`, nil)
+	if r := v["replied"].(map[string]any); r["msg"] != "Restored." || r["off"] != false {
+		t.Errorf("the archived card once the restore replied: %v", r)
+	}
+	if a := v["after"].(map[string]any); a["msg"] != "" || a["off"] != false {
+		t.Errorf("the archived card after the refetch: %v", a)
+	}
+}
+
 // A page that goes offline gets no refetch, so it frees a confirmed card
 // rather than leave its buttons off for good.
 func TestMemoryScriptOfflineFreesConfirmed(t *testing.T) {
