@@ -34,7 +34,7 @@ type Acquire struct {
 	Repo   string // the user's checkout
 	Dir    string // where the git provider makes the worktree
 	Branch string // the lane's branch, made if it doesn't exist
-	Base   string // the branch's start is origin/<Base> after a fetch
+	Base   string // the branch starts at its tip after a fetch (see ResolveBase)
 	Start  string // a commit to start the branch at instead, as a review lane's
 	// Step, if set, is called as each slow step starts, and the func it
 	// returns as that step ends. The supervisor logs both.

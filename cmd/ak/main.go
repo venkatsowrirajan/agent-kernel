@@ -817,7 +817,7 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 func submit(args []string) error {
 	fs := flag.NewFlagSet("submit", flag.ExitOnError)
 	repo := fs.String("repo", ".", "a registered repo's name (ak repo list), or a checkout's path")
-	base := fs.String("base", "", "base branch (default: origin's default)")
+	base := fs.String("base", "", "base branch (default: origin's default); pull/N/head or <remote>/<branch> start from a PR's head or another remote's branch")
 	title := fs.String("title", "", "lane title (default: first line of the task)")
 	kind := fs.String("kind", "dev", "dev: change the code and deliver it; report: investigate or answer, ending with findings and no commit")
 	deliver := fs.String("deliver", "", "dev lanes: pr (default): push and open a PR; push: push, no PR; local: push nothing, leave the branch to merge")

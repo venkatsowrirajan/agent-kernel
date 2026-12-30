@@ -90,9 +90,10 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 		complete += " Pass the ids of memory notes you relied on and found true as memory_used."
 	}
 	if report {
-		start := "started from origin/" + l.BaseBranch
+		start := "started from " + ResolveBase(l.BaseBranch).Name()
 		if l.PR > 0 {
-			start = fmt.Sprintf("at the head of PR #%d as it was when the lane started (its base is origin/%s)", l.PR, l.BaseBranch)
+			start = fmt.Sprintf("at the head of PR #%d as it was when the lane started (its base is %s)", l.PR,
+				ResolveBase(l.BaseBranch).Name())
 		}
 		fmt.Fprintf(&b, `## Workspace
 
@@ -119,13 +120,13 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 	} else {
 		fmt.Fprintf(&b, `## Workspace
 
-- You are in a git worktree of %s at %s, on branch %s, started from origin/%s.
+- You are in a git worktree of %s at %s, on branch %s, started from %s.
 - Work only inside this worktree.
 - Commit your finished change on %s and leave the worktree clean (no uncommitted or untracked files).
 - Do not push, open a PR, or merge. %s
 - If the task turns out to need no change (already done, or not a real problem), commit nothing and report complete with no_change, saying why.
 %s
-`, l.Repo, l.Worktree, l.Branch, l.BaseBranch, l.Branch, afterComplete[modeOf(l)], tmpRule)
+`, l.Repo, l.Worktree, l.Branch, ResolveBase(l.BaseBranch).Name(), l.Branch, afterComplete[modeOf(l)], tmpRule)
 		b.WriteString(checksBrief(checks))
 		b.WriteString(pausedNote(l))
 		if modeOf(l) == DeliverPR {
@@ -361,6 +362,7 @@ func FitsIn(n int) func(string) bool {
 // messages and answers amend it, and where to see the change, and nothing of
 // how the other worker made it.
 func reviewBrief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, skill app.Skill) string {
+	base := ResolveBase(l.BaseBranch).Name()
 	direction := ""
 	if d := Direction(answered, messages, FitsIn(MaxDirectionReview)); d != "" {
 		direction = "## The captain's later direction\n\n" +
@@ -390,7 +392,7 @@ Another worker made a change for the task below. Review the change with fresh ey
 %s## The change
 
 - You are in a git worktree of %s at %s, at the change's last commit %s.
-- git diff origin/%s...HEAD shows the change, and git log origin/%s..HEAD its commits.
+- git diff %s...HEAD shows the change, and git log %s..HEAD its commits.
 %s- Read the code around it, and run the tests or anything else that helps you judge it.
 - Do not commit, push or open a PR. The kernel removes this worktree when you finish.
 %s
@@ -410,7 +412,7 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `, l.ID, incarnation, strings.TrimSpace(l.Task), direction,
-		l.Repo, l.Worktree, l.StartAt, l.BaseBranch, l.BaseBranch, delta, tmpRule, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
+		l.Repo, l.Worktree, l.StartAt, base, base, delta, tmpRule, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
 }
 
 // skillBrief tells the worker to start with the pack skill, or is "" with
