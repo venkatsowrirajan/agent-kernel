@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 28
+const SchemaGen = 29
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -377,6 +377,9 @@ var added = []struct{ table, column, def string }{
 	{"captain_sessions", "stow_mark", "INTEGER NOT NULL DEFAULT 0"},
 	// A leader that fires schedules; see scheduleGuard.
 	{"leader", "schedule_epoch", "INTEGER NOT NULL DEFAULT 0"},
+	// See Run.Transcript. Runs from before stay '', so their usage is never
+	// read.
+	{"runs", "transcript", "TEXT NOT NULL DEFAULT ''"},
 }
 
 func (s *Store) addColumns() error {

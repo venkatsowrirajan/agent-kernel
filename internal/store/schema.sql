@@ -699,3 +699,31 @@ CREATE TABLE IF NOT EXISTS docs (
   updated_at       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS docs_open ON docs(status, id);
+
+-- What a run used, read from its transcript (runs.transcript) once it ended,
+-- one row per run. Every number is the harness's own report, an estimate:
+-- the worker can write the file. status is ok, partial (a line was cut or
+-- wasn't JSON, or the file was too big; the numbers count what was read) or
+-- missing (no file), and detail says what was left out. model and effort are
+-- the last ones the transcript names, model_changes counts the changes it
+-- records and model_change lists them. cost_est_usd is Claude Code's, and
+-- nano_aiu and premium_requests are Copilot's.
+CREATE TABLE IF NOT EXISTS run_usage (
+  run_id             INTEGER PRIMARY KEY,
+  source             TEXT    NOT NULL DEFAULT 'transcript',
+  status             TEXT    NOT NULL,
+  detail             TEXT    NOT NULL DEFAULT '',
+  model              TEXT    NOT NULL DEFAULT '',
+  effort             TEXT    NOT NULL DEFAULT '',
+  model_changes      INTEGER NOT NULL DEFAULT 0,
+  model_change       TEXT    NOT NULL DEFAULT '',
+  input_tokens       INTEGER NOT NULL DEFAULT 0,
+  output_tokens      INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_est_usd       REAL    NOT NULL DEFAULT 0,
+  nano_aiu           INTEGER NOT NULL DEFAULT 0,
+  premium_requests   REAL    NOT NULL DEFAULT 0,
+  compactions        INTEGER NOT NULL DEFAULT 0,
+  read_at            INTEGER NOT NULL
+);

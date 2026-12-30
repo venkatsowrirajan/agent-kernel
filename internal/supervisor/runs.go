@@ -1001,6 +1001,9 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		Backend: sv.cfg.Backend, SessionName: spec.SessionName, HarnessSessionID: spec.HarnessSessionID,
 		Phase: store.PhaseLaunching, MemoryIDs: memIDs, Model: spec.Model, Effort: spec.ReasoningEffort,
 		ModelSource: runSource(spec.Model, l.ModelSource), EffortSource: runSource(spec.ReasoningEffort, l.EffortSource)}
+	if t, ok := a.(adapter.Transcripter); ok {
+		r.Transcript = t.TranscriptPath(spec)
+	}
 	var stale *app.Relaunch
 	if err := sv.S.Tx(func(tx *sql.Tx) error {
 		if plan.Record != nil {
