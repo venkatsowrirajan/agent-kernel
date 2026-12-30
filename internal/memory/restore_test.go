@@ -262,3 +262,15 @@ func TestRestoreBranches(t *testing.T) {
 		t.Errorf("a pinned target was kept: %+v", n)
 	}
 }
+
+// A read that fails for a reason other than a missing note is that error,
+// not a refusal saying there is no such note.
+func TestRestoreReadFails(t *testing.T) {
+	s := open(t)
+	m := add(t, s, 100, Note{Scope: Repo, Repo: repo, Text: "run race tests alone"}).Note
+	s.DB.Close()
+	_, err := Restore(s.DB, 300, m.ID)
+	if err == nil || IsRefused(err) || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("Restore on a closed store = %v, want the store's error", err)
+	}
+}
