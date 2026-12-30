@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
@@ -31,7 +32,7 @@ type lastLeader struct {
 // store.BumpEpoch.
 func readLastLeader(q store.Q) (*lastLeader, error) {
 	l, err := store.CurrentLeader(q)
-	if err == store.ErrNotFound {
+	if errors.Is(err, store.ErrNotFound) {
 		return &lastLeader{}, nil
 	}
 	if err != nil {
