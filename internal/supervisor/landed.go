@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -84,7 +85,11 @@ func (sv *Supervisor) landedRead(evID int64, l *store.Lane) (devlane.Landed, err
 	if res.err != nil {
 		return devlane.Landed{}, res.err
 	}
-	if head, err := devlane.Head(devlane.LaneWorktree(l)); err != nil || head != res.head || l.CurrentRunID != res.run {
+	head, err := devlane.Head(devlane.LaneWorktree(l))
+	if err != nil {
+		return devlane.Landed{}, fmt.Errorf("reading HEAD after the landed check: %w", err)
+	}
+	if head != res.head || l.CurrentRunID != res.run {
 		return devlane.Landed{}, errLandedStale
 	}
 	l.PRURL = res.prURL

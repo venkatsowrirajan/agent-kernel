@@ -1097,20 +1097,54 @@ func (sv *Supervisor) resumeNotFound(ev *store.Event, l *store.Lane, note string
 	if note != "" || l.PRURL == "" || usual && follows {
 		return outcome{}, false, nil
 	}
-	f, err := store.GetForgePR(sv.S.DB, l.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return outcome{}, false, nil
-	}
-	if err != nil || !notFoundStop(f, l) {
+	if stopped, err := sv.readsStopped(l); !stopped || err != nil {
 		return outcome{}, false, err
 	}
-	result := "the kernel reads " + l.PRURL + " again"
+	result := sv.resumeText(l)
 	return outcome{result, func(tx *sql.Tx) error {
 		if err := store.ReopenForgePR(tx, l.ID); err != nil {
 			return err
 		}
 		return sv.audit(tx, l, 0, ev.ID, AuditPRResumed, result)
 	}}, true, nil
+}
+
+// readsStopped reports whether the poller stopped reading lane l's PR as
+// not found.
+func (sv *Supervisor) readsStopped(l *store.Lane) (bool, error) {
+	f, err := store.GetForgePR(sv.S.DB, l.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && notFoundStop(f, l), err
+}
+
+// resumeText says what resumeNotFound does for lane l. Its count starts
+// again, but the poller reads the PR only for a lane store.ForgeDue picks
+// and, unless the lane follows it, only in a repo whose poller is on.
+func (sv *Supervisor) resumeText(l *store.Lane) string {
+	reads := "the kernel reads " + l.PRURL + " again"
+	if watchingFollow(l) {
+		return reads
+	}
+	stops := "the kernel stops counting " + l.PRURL + " as not found"
+	on, _ := sv.forgeOn(l)
+	switch lane.State(l.State) {
+	case lane.Done, lane.Failed:
+		if on {
+			return reads
+		}
+		return stops + ", and reads it again once the repo's PR poller is on"
+	case lane.Closed:
+		if on {
+			return reads
+		}
+		return stops + ", but doesn't read it, since lane " + l.ID + " is closed and its repo's PR poller is off"
+	}
+	if on {
+		return stops + ", and reads it again once lane " + l.ID + " is done or follows its PR"
+	}
+	return stops + ", and reads it again once lane " + l.ID + " follows its PR, or is done with the repo's PR poller on"
 }
 
 // steerRound queues text to followed lane l as a round of its own, outside
@@ -1218,6 +1252,14 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 	case l.Pack != lane.KindDev || l.Delivery != "" && l.Delivery != devlane.DeliverPR:
 		return outcome{}, reject("lane %s isn't delivered to a PR, so it has none to follow", l.ID)
 	case l.State == string(lane.Following):
+		stopped, err := sv.readsStopped(l)
+		if err != nil {
+			return outcome{}, err
+		}
+		if stopped {
+			return outcome{}, reject("lane %s is following its PR already, but the kernel stopped reading it as not found; "+
+				"follow_lane with no note reads it again, then steer the lane", l.ID)
+		}
 		return outcome{}, reject("lane %s is following its PR already", l.ID)
 	case l.State == string(lane.Parked) && l.ParkedReason != lane.ReasonFollow:
 		return outcome{}, reject("lane %s is parked (%s), not stopped on its PR; resume it", l.ID, l.ParkedReason)

@@ -50,6 +50,7 @@
 - A failure skipped because the base failed too stays skipped for that head. If the base goes green later, no round starts for it.
 - The base comparison matches by check or job name, not by test, so a new break in a job already red on the base stays hidden.
 - A steer to a following lane starts a round outside the round limit.
+- Before it cleans up a lane whose PR closed without merging, the kernel reads the PR again on the tick. A slow or hung `gh` call there holds up every lane for up to the delivery timeout. The cleanup's other git and forge calls run off the tick.
 
 ## Everything else
 

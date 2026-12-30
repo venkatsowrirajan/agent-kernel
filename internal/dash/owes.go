@@ -78,8 +78,21 @@ func Owes(v *supervisor.LaneView, f OweFacts) Owe {
 		return Owe{OwesYou, f.Merge}
 	case held:
 		return gate(Owe{OwesKernel, "waiting on the judge"}, f.LeaderUp)
+	case v.State == string(lane.Following) && readsStopped(v, f.Items):
+		// Nothing reads the PR, so GitHub can't move it on.
+		return Owe{OwesYou, "PR not found, reads stopped"}
 	}
 	return gate(owes(v, f.Now, f.PRState), f.LeaderUp)
+}
+
+// readsStopped reports whether items hold v's pr_not_found card.
+func readsStopped(v *supervisor.LaneView, items []supervisor.AttentionItem) bool {
+	for _, it := range items {
+		if it.Kind == supervisor.AttnPRNotFound && it.Lane != nil && it.Lane.ID == v.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // gate reads the kernel's and worker's turns as nobody's with no supervisor.

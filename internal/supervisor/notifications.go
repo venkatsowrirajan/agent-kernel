@@ -230,8 +230,9 @@ func (sv *Supervisor) startLogins(unknown map[string]string) {
 }
 
 // takeLogins caches the logins that startLogins' reads found. One that
-// fails is read again after a sweep. Until a read succeeds, its repos'
-// lanes get no dirty marks, only the sweep's full PR reads.
+// fails is read again after a sweep, or once the forge hold ends if it was
+// rate limited. Until a read succeeds, its repos' lanes get no dirty marks,
+// only the sweep's full PR reads.
 func (sv *Supervisor) takeLogins() {
 	for host, j := range sv.loginJobs {
 		select {
@@ -241,11 +242,13 @@ func (sv *Supervisor) takeLogins() {
 		}
 		delete(sv.loginJobs, host)
 		if j.err != nil {
-			if errors.Is(j.err, devlane.ErrRateLimited) {
-				sv.forgeResult(j.err)
-			}
 			sv.logf("reading gh's login on %s for PR notifications: %v", host, j.err)
-			sv.forgeSkip["login:"+host] = sv.now() + followSweepSeconds
+			if errors.Is(j.err, devlane.ErrRateLimited) {
+				// The forge hold alone says when to read it again.
+				sv.forgeResult(j.err)
+			} else {
+				sv.forgeSkip["login:"+host] = sv.now() + followSweepSeconds
+			}
 			continue
 		}
 		sv.forgeLogins[host+"\x00"] = j.login

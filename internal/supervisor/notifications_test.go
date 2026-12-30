@@ -534,12 +534,20 @@ func TestNotificationLoginFailure(t *testing.T) {
 	}
 }
 
-// A rate-limited login read holds every forge read, as a PR read would.
+// A rate-limited login read holds every forge read, as a PR read would, and
+// is read again once that hold ends, not a whole sweep later.
 func TestNotificationLoginRateLimited(t *testing.T) {
 	e, _ := loginEnv(t, func(context.Context) (string, error) { return "", devlane.ErrRateLimited })
 	e.pollLogin()
 	if e.sv.forgeHold != e.clk.Now()+forgeHoldMin {
 		t.Fatalf("forge hold %d, want %d", e.sv.forgeHold, e.clk.Now()+forgeHoldMin)
+	}
+	e.clk.Add(forgeHoldMin)
+	if err := e.sv.pollNotifications(); err != nil {
+		t.Fatal(err)
+	}
+	if e.sv.loginJobs["github.com"] == nil {
+		t.Fatal("no login read once the forge hold ended")
 	}
 }
 

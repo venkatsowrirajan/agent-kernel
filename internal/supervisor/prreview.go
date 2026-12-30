@@ -150,9 +150,9 @@ func prReviews(reports []store.Lane, v *store.Lane, n int, head string) prReview
 }
 
 // sameRepo reports whether two lanes work on one repo: the same checkout, or
-// the same origin as recorded at submit.
+// the same origin as recorded at submit, so an ssh and an https clone match.
 func sameRepo(a, b *store.Lane) bool {
-	return a.Repo == b.Repo || a.OriginURL != "" && a.OriginURL == b.OriginURL
+	return a.Repo == b.Repo || a.OriginURL != "" && b.OriginURL != "" && store.PRRepoKey(a) == store.PRRepoKey(b)
 }
 
 func sha7(sha string) string {

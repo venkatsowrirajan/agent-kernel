@@ -386,6 +386,8 @@ func TestNotFoundColumnsBackfill(t *testing.T) {
 	for _, f := range []*ForgePR{
 		{LaneID: "gone", PRURL: "https://x/o/r/pull/1", PolledAt: 90, Failures: 114, LastError: "gh: Not Found (HTTP 404)"},
 		{LaneID: "down", PRURL: "https://x/o/r/pull/2", PolledAt: 90, Failures: 3, LastError: "gh: Server Error (HTTP 502)"},
+		{LaneID: "denied", PRURL: "https://x/o/r/pull/4", PolledAt: 90, Failures: 5, LastError: "gh: Bad credentials (HTTP 401)"},
+		{LaneID: "forbidden", PRURL: "https://x/o/r/pull/5", PolledAt: 90, Failures: 5, LastError: "gh: Forbidden (HTTP 403)"},
 		{LaneID: "done", PRURL: "https://x/o/r/pull/3", PolledAt: 90, Failures: 2, LastError: "gh: Not Found (HTTP 404)",
 			Finished: true},
 	} {
@@ -399,7 +401,7 @@ func TestNotFoundColumnsBackfill(t *testing.T) {
 		}
 	}
 	s.Close()
-	want := map[string][2]int64{"gone": {114, 90}, "down": {0, 0}, "done": {0, 0}}
+	want := map[string][2]int64{"gone": {114, 90}, "down": {0, 0}, "denied": {0, 0}, "forbidden": {0, 0}, "done": {0, 0}}
 	for i := range 2 {
 		if s, err = Open(path); err != nil {
 			t.Fatal(err)
