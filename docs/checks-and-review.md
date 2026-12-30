@@ -125,7 +125,7 @@ A repo with `"judge": {"forge": true}` also has the kernel read each delivered l
 {"judge": {"forge": true}}
 ```
 
-Every 5 minutes the supervisor reads the PR with `gh api`, as the login delivery uses: its checks, whether it merges cleanly, the checks its base requires, and its reviews. It backs off after failures and rate limits, and stops once the PR merges or closes. A PR that answers 404 on 20 reads in a row, over at least a day, stops being read, and the captain gets a `pr_not_found` item. `follow_lane` starts reading it again.
+Every 5 minutes the supervisor reads the PR with `gh api`, as the login delivery uses: its checks, whether it merges cleanly, the checks its base requires, and its reviews. It backs off after failures and rate limits, and stops once the PR merges or closes. A PR that answers 404 on 20 reads in a row, over at least a day, stops being read, and the captain gets a `pr_not_found` item. `follow_lane` with no note starts reading it again. Its reply says so when the poller doesn't read that lane now, such as a closed lane in a repo with the poller off.
 
 Each change since the last read becomes a decision:
 
