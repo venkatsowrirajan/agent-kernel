@@ -57,6 +57,18 @@ A card with an answer form takes the Captain tab's shape. A worker's question le
 
 The kernel's words and other people's are kept apart in `dash.Decision`'s `Text`, and only `quote` renders the quoted part. A recommendation comes from the kernel's rule default, the judge's draft or the worker, and only a kernel or judge one is pre-selected. Risk comes from a fixed table in `internal/dash/bars.go`, never from a model, and confidence from evidence the kernel already stores.
 
+### Decision docs
+
+An open doc in the `docs` table is a card of kind `doc`, keyed `doc:<id>:<revision>`, with no lane, so it stands alone. It sits in Needs you while one of its decisions has no pick in the last send, or while it breaks the shape and nothing was sent, and in Ready for you otherwise. With the workspace filter on, a doc shows in its own workspace, and one with no workspace shows in all. `dash.docCard` parses the stored text with `docmd.Parse` on every snapshot, so the card always matches the revision the user answers.
+
+The card leads with the Problem's first sentence, labelled "The captain asks", and the rest of that paragraph under it in smaller type. Then comes the Recommendation's first sentence. When either section opens with a list or another block that isn't a paragraph, the card shows that block whole instead. The Recommendation's remainder and the PR table fold under "What's behind this", and soft shape notes go there too. The form holds one fieldset per decision, its question as the legend and its options as radio labels by their full text. The recommended option sits on the violet tint with "recommended" and its reason under the label. Nothing starts checked except the picks of the last send, and the note box holds the last note. A doc with no decisions offers Got it instead of Send. Open doc links `/docs/<id>`, which opens in a new tab so a half-made pick on the card survives.
+
+A doc whose parse has a hard problem, or whose appendix couldn't be copied at register time, shows its whole text escaped in a `<pre>` under "This doc doesn't follow the shape: line N, <rule>. It shows as written." It still has the note box and Send, so the user can answer in words.
+
+`/docs/<id>` renders the whole doc read-only and then the appendix through the same templates (`dspans`, `dblock`, `ddoc` and `ddecs` in `layout.html`). They walk docmd's parse rather than goldmark's HTML renderer, so links and raw HTML arrive as plain text and stay escaped, and no word is dropped. The appendix is read with `docmd.ParseProse` and rendered with `dprose`, every section from its blocks, so breaking the decision doc shape (no title, a second Problem, prose in Decisions) doesn't matter there. It shows raw, under a warning naming the line, only when it isn't UTF-8, is too big, or its parse lost text. A closed doc's page still opens, so an old link keeps working.
+
+The form ships with this contract for `POST /docs/answer`: `form.docform` carries `data-doc` (the doc id), `data-sha` (the revision guard) and `data-post="/docs/answer"`. Each decision's radios are named `pick.<n>` with the option's place from 1 as the value, and the note is `note`. The Send or Got it button is `button[data-kind="doc_answer"]`, rendered disabled, and `.actmsg` is the status row. The class isn't `acts`, so `dash.js` leaves the form alone until the write path wires it.
+
 ### The merge recommendation
 
 Not built. The kernel recommends "merge it" on a `merge_ready` card only from the factory's PR review rounds, by rule, never from a model call or worker text. All of these must hold on the PR's current head:

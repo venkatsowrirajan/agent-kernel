@@ -197,11 +197,21 @@ type parse struct {
 	doc    Doc
 	seen   map[string]bool
 	last   int // index in known of the last known section
+	prose  bool
 }
 
 // Parse reads src as a decision doc.
-func Parse(src []byte) Doc {
-	p := &parse{src: src, doc: Doc{Raw: string(src)}, seen: map[string]bool{}, last: -1}
+func Parse(src []byte) Doc { return parseDoc(src, false) }
+
+// ParseProse reads src as plain markdown, such as a doc's appendix: the
+// same tree Parse makes, held to none of the shape's rules. Its only hard
+// problems are those that keep it from showing as parsed: not UTF-8, over
+// MaxSize, or text missing from the tree. A reader renders every section,
+// Decisions too, from its Blocks.
+func ParseProse(src []byte) Doc { return parseDoc(src, true) }
+
+func parseDoc(src []byte, prose bool) Doc {
+	p := &parse{src: src, doc: Doc{Raw: string(src)}, seen: map[string]bool{}, last: -1, prose: prose}
 	p.starts = []int{0}
 	for i, c := range src {
 		if c == '\n' {
@@ -223,6 +233,9 @@ func Parse(src []byte) Doc {
 		p.hard(p.lineAt(MaxSize), fmt.Sprintf("the doc is over %d KiB", MaxSize>>10))
 	default:
 		p.walk(mdParser.Parse(text.NewReader(p.cutAppendix())))
+		if p.prose {
+			p.doc.Problems = nil
+		}
 		if !p.doc.Broken() {
 			p.checkShown()
 		}

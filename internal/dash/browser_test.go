@@ -427,14 +427,14 @@ func demoServer(t *testing.T, more ...func(*fixture)) (*Server, net.Listener) {
 
 // extra is what a tab's browser runs add to the demo fixture: the Lanes
 // board gets a lane in each column, Decisions a running lane, a long worker
-// question and two messages to the captain, and Summary two weeks of lane
-// history.
+// question, two messages to the captain and three decision docs, and
+// Summary two weeks of lane history.
 func extra(page string) []func(*fixture) {
 	switch page {
 	case "lanes":
 		return []func(*fixture){(*fixture).board}
 	case "decisions":
-		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages}
+		return []func(*fixture){(*fixture).captain, (*fixture).longAsk, (*fixture).messages, (*fixture).docs}
 	case "metrics":
 		return []func(*fixture){(*fixture).metricsDemo}
 	}
@@ -1070,6 +1070,21 @@ func TestScreenshots(t *testing.T) {
 			}
 		}
 	}
+	// The decision doc cards, opened, and the plan's page with its appendix.
+	for _, w := range []int{1280, 390} {
+		for _, th := range themes {
+			srv, ln := demoServer(t, (*fixture).docs)
+			browse(t, srv, ln, visit{path: "/", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("decisions-doc-%d-%s.png", w, th.name)),
+				drive: docShotDriver})
+			srv, ln = demoServer(t, (*fixture).docs, func(f *fixture) { f.serveRO = true })
+			browse(t, srv, ln, visit{path: "/docs/1", width: w, height: heights[w],
+				flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
+				shot:  filepath.Join(dir, fmt.Sprintf("doc-%d-%s.png", w, th.name)),
+				drive: `await document.fonts.ready; await wait(500); done({ h: document.documentElement.scrollHeight });`})
+		}
+	}
 	// The header's New task form, opened with a task typed.
 	for _, w := range []int{1280, 390} {
 		for _, th := range themes {
@@ -1117,6 +1132,14 @@ const memoryShotDriver = `
 await document.fonts.ready;
 document.querySelectorAll("#main details.folded").forEach(function (d) { d.open = true; });
 document.getElementById("memtoasts").innerHTML = '<div class="toast"><p>Forgot note #12.</p><button type="button" class="btn">Undo</button></div>';
+await wait(500);
+done({ h: document.documentElement.scrollHeight });
+`
+
+// docShotDriver folds every card but the decision docs, and opens those.
+const docShotDriver = `
+await document.fonts.ready;
+document.querySelectorAll("main article.card > details").forEach(function (d) { d.open = d.parentNode.classList.contains("doc"); });
 await wait(500);
 done({ h: document.documentElement.scrollHeight });
 `
