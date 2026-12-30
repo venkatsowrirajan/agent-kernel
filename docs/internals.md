@@ -145,7 +145,7 @@ The event key is permanent, so a skipped head is never reviewed automatically la
 Fix rounds, rebases and conflict repairs all push new heads, so the kernel works out on every tick, from stored state alone, whether the PR's review covers its current head. It looks at lanes in `following`, lanes parked with reason `follow`, and lanes parked on a question mid-round. A head counts as reviewed when a finished report lane on the PR started at it.
 
 - `unreviewed_head`: "PR N head abc1234 has no review (last review at def5678)". It's raised once two reads in a row show the head, so a push mid-round raises nothing. A review of that head that's queued or running holds it back. It clears when a review of the head finishes, or the PR merges or closes.
-- `review_unacted`: "review of PR N at abc1234 finished (lane lXXXXXX); act or re-review". It shows while the review of the current head is `done` and nothing newer is running. Cleaning up the review lane says you've handled it.
+- `review_unacted`: "review of PR N at abc1234 finished (lane lXXXXXX); act or re-review". When that review stored no typed verdict, it reads "PR N: review ran, no verdict recorded for abc1234 (lane lXXXXXX: "reason")" instead, with the audit's reason. It shows while the review of the current head is `done` and nothing newer is running. Cleaning up the review lane says you've handled it.
 
 The kernel doesn't act on either item and never merges.
 

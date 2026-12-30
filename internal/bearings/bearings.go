@@ -78,6 +78,9 @@ type PRRead struct {
 	// Verdict is the newest typed review verdict on the PR's head as read.
 	// It is advice for the user: the kernel never merges.
 	Verdict *Verdict `json:"verdict,omitempty"`
+	// NoVerdict says a review ran on the PR's head and recorded no typed
+	// verdict, which holds the merge, or is "" when that isn't so.
+	NoVerdict string `json:"no_verdict,omitempty"`
 	// MergedCheck is the latest merged-tree check of the PR's head as read,
 	// run after its base branch moved past the one its review saw.
 	MergedCheck *MergedCheck `json:"merged_check,omitempty"`

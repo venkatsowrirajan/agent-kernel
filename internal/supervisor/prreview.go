@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
@@ -68,11 +69,20 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 			if r.done == nil || r.newer {
 				continue
 			}
+			lead := fmt.Sprintf("review of PR %d at %s finished (lane %s); act or re-review", n, sha7(st.Head), r.done.ID)
+			switch _, err := store.LanePRVerdict(q, r.done.ID); {
+			case errors.Is(err, store.ErrNotFound):
+				nv, err := laneNoVerdict(q, r.done, st.Head)
+				if err != nil {
+					return nil, err
+				}
+				lead = fmt.Sprintf("PR %d: %s; act or re-review", n, nv.Text())
+			case err != nil:
+				return nil, err
+			}
 			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s", AttnReviewUnacted, v.ID, r.done.ID),
 				Kind: AttnReviewUnacted, Lane: v, Judge: &JudgeItem{
-					Verdict: store.Verdict{LaneID: v.ID, CreatedAt: r.done.UpdatedAt},
-					Lead: fmt.Sprintf("review of PR %d at %s finished (lane %s); act or re-review", n, sha7(st.Head),
-						r.done.ID)}})
+					Verdict: store.Verdict{LaneID: v.ID, CreatedAt: r.done.UpdatedAt}, Lead: lead}})
 		case r.inHand || f.StableHead != st.Head:
 			// A review at this head is on its way, or the head only just
 			// moved: a fix round or rebase may push again.

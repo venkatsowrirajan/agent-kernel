@@ -357,6 +357,8 @@ func TestMergeCardKindLine(t *testing.T) {
 			"PR green, no PR review on this head"},
 		{"no facts at all", 0, nil, "PR green, no PR review on this head"},
 		{"review ran, not clean", 0, facts(func(fs []Fact) { fs[0].Holds = false }), "PR green, review not clean"},
+		{"review ran, no verdict", 0, facts(func(fs []Fact) { noReview(fs); fs[0].NoVerdict = true }),
+			"PR green, review ran, no verdict recorded"},
 		{"lapsed row, stale read", 0, facts(func(fs []Fact) { stale(fs); fs[4].Holds = false }), "PR green, PR read stale"},
 		{"lapsed row, changes requested", 0, facts(func(fs []Fact) { fs[2].Holds = false }), "PR green, changes requested"},
 		{"every fact holds, no row yet", -1, facts(nil), "PR green"},

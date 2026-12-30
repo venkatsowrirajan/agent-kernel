@@ -3,6 +3,7 @@ package supervisor
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -44,6 +45,74 @@ func HeadVerdict(q store.Q, l *store.Lane, pr int, head string) (*store.StoredPR
 	return v, err
 }
 
+// NoVerdictWords is what every captain-facing surface says about a PR head
+// whose review lane finished and stored no typed verdict. Such a head holds
+// the merge.
+const NoVerdictWords = "review ran, no verdict recorded"
+
+// NoVerdict is a PR head that a review lane finished on with no typed
+// verdict stored.
+type NoVerdict struct {
+	Lane, Head string
+	// Reason is the review lane's pr_verdict_rejected or pr_verdict_missing
+	// detail, "" when it has none. A rejection can quote the worker's JSON,
+	// so Text quotes it and cuts it short.
+	Reason string
+}
+
+// noVerdictReason is the most of a reason Text shows, in runes.
+const noVerdictReason = 200
+
+// Text is the kernel's words for n: NoVerdictWords, the head, the review
+// lane and the reason, quoted.
+func (n *NoVerdict) Text() string {
+	s := NoVerdictWords + " for " + short(n.Head) + " (lane " + n.Lane
+	if r := []rune(n.Reason); len(r) > 0 {
+		if len(r) > noVerdictReason {
+			r = append(r[:noVerdictReason], '…')
+		}
+		s += ": " + strconv.Quote(string(r))
+	}
+	return s + ")"
+}
+
+// laneNoVerdict is report lane l's NoVerdict on head, its audit's reason
+// read.
+func laneNoVerdict(q store.Q, l *store.Lane, head string) (*NoVerdict, error) {
+	why, err := store.VerdictAudit(q, l.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &NoVerdict{Lane: l.ID, Head: head, Reason: why}, nil
+}
+
+// HeadNoVerdict is the newest PR review lane of PR pr of l's repo that
+// finished on head, or nil. Ask it only when HeadVerdict found no verdict on
+// head. A review that ran and recorded nothing holds the merge as surely as
+// no review, but the captain needs to know it ran.
+func HeadNoVerdict(q store.Q, l *store.Lane, pr int, head string) (*NoVerdict, error) {
+	if pr <= 0 || head == "" {
+		return nil, nil
+	}
+	reports, err := store.PRReportLanes(q)
+	if err != nil {
+		return nil, err
+	}
+	key := store.PRRepoKey(l)
+	var last *store.Lane
+	for i := range reports {
+		r := &reports[i]
+		if r.PR == pr && r.StartAt == head && r.Report != "" && (r.Repo == l.Repo || store.PRRepoKey(r) == key) &&
+			(r.State == string(lane.Done) || r.State == string(lane.Closed)) {
+			last = r
+		}
+	}
+	if last == nil {
+		return nil, nil
+	}
+	return laneNoVerdict(q, last, head)
+}
+
 // PRVerdictLine is the kernel's line on a lane's typed review verdict. For a
 // PR report lane it's the verdict its report ended in. For a lane that
 // delivered a PR it's the newest verdict on its delivered head. It is "" when
@@ -56,7 +125,11 @@ func PRVerdictLine(q store.Q, l *store.Lane) (string, error) {
 		}
 		v, err := store.LanePRVerdict(q, l.ID)
 		if errors.Is(err, store.ErrNotFound) {
-			return "typed verdict: none stored (the audit's pr_verdict_rejected or pr_verdict_missing says why)", nil
+			n, err := laneNoVerdict(q, l, l.StartAt)
+			if err != nil {
+				return "", err
+			}
+			return "typed verdict: " + n.Text(), nil
 		}
 		if err != nil {
 			return "", err
@@ -79,24 +152,37 @@ func PRVerdictLine(q store.Q, l *store.Lane) (string, error) {
 		return "", err
 	}
 	if v == nil {
+		switch n, err := HeadNoVerdict(q, l, n, head); {
+		case err != nil:
+			return "", err
+		case n != nil:
+			return "review verdict: " + n.Text(), nil
+		}
 		return fmt.Sprintf("review verdict: none stored on the delivered head %s", short(head)), nil
 	}
 	return fmt.Sprintf("review verdict by lane %s: %s", v.Lane, v.Verdict.Summary()), nil
 }
 
-// withVerdict adds to a merge_ready lead what the newest typed review verdict
-// on head says. It stays advice: the captain merges, never the kernel.
-func withVerdict(q store.Q, l *store.Lane, head, lead string) (string, error) {
+// withVerdict adds to merge_ready item it what the newest typed review
+// verdict on head says, and marks it when a review ran on head and recorded
+// none. It stays advice: the captain merges, never the kernel.
+func withVerdict(q store.Q, l *store.Lane, head string, it *JudgeItem) error {
 	_, _, n, err := devlane.ParsePRURL(l.PRURL)
 	if err != nil {
-		return lead, nil
+		return nil
 	}
 	v, err := HeadVerdict(q, l, n, head)
 	switch {
 	case err != nil:
-		return "", err
-	case v == nil:
-		return lead + "; no typed review verdict is stored on this head", nil
+		return err
+	case v != nil:
+		it.Lead += "; review verdict by lane " + v.Lane + ": " + v.Verdict.Summary()
+		return nil
 	}
-	return lead + "; review verdict by lane " + v.Lane + ": " + v.Verdict.Summary(), nil
+	if it.NoVerdict, err = HeadNoVerdict(q, l, n, head); err != nil || it.NoVerdict == nil {
+		it.Lead += "; no typed review verdict is stored on this head"
+		return err
+	}
+	it.Lead += "; " + it.NoVerdict.Text()
+	return nil
 }

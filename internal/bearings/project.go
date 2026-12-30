@@ -103,6 +103,15 @@ func prRead(q store.Q, l *store.Lane, now int64) (*PRRead, bool, error) {
 			return nil, false, err
 		}
 		p.Verdict = verdictOf(v)
+		if v == nil {
+			nv, err := supervisor.HeadNoVerdict(q, l, n, st.Head)
+			if err != nil {
+				return nil, false, err
+			}
+			if nv != nil {
+				p.NoVerdict = nv.Text()
+			}
+		}
 	}
 	switch m, err := store.LaneMergedCheck(q, l.ID); {
 	case err != nil && !errors.Is(err, store.ErrNotFound):
@@ -118,7 +127,7 @@ func prRead(q store.Q, l *store.Lane, now int64) (*PRRead, bool, error) {
 	var ready bool
 	p.CI, p.Review, ready = supervisor.CachedPRSummary(l, &st, head,
 		devlane.ReviewEnabled(rc, devlane.LaneChecks{Review: l.Review}))
-	return p, ready && f.ReadAt > 0, nil
+	return p, ready && f.ReadAt > 0 && p.NoVerdict == "", nil
 }
 
 func harnessWarning(r *store.Run) string {

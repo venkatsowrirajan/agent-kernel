@@ -32,6 +32,7 @@ type reviewCase struct {
 	due           bool // a read of the PR is due
 	failed        bool // the last read of the PR failed
 	reports       []store.Lane
+	noVerdict     bool   // the reports stored no typed verdict
 	want          string // kind: text, or "" for no item
 }
 
@@ -52,7 +53,15 @@ func reviewItems(t *testing.T, c reviewCase) []AttentionItem {
 		t.Fatal(err)
 	}
 	for i := range c.reports {
-		if err := store.InsertLane(s.DB, &c.reports[i]); err != nil {
+		r := &c.reports[i]
+		if err := store.InsertLane(s.DB, r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Report == "" || c.noVerdict {
+			continue
+		}
+		v := store.PRVerdict{Schema: 1, HeadSHA: r.StartAt, Verdict: "request_changes"}
+		if err := store.SavePRVerdict(s.DB, r.ID, store.PRRepoKey(r), r.PR, r.StartAt, v, r.CreatedAt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -94,6 +103,9 @@ func TestPRReviewItems(t *testing.T) {
 		{name: "review done while parked in a follow round", state: "parked", reason: lane.ReasonDecision,
 			round: "review", head: "h3", stable: "h3", reports: []store.Lane{rl("l1", "done", "h3", "x", 10)},
 			want: "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review"},
+		{name: "review done with no verdict", state: "following", head: "h3", stable: "h3",
+			reports: []store.Lane{rl("l1", "done", "h3", "x", 10)}, noVerdict: true,
+			want: "review_unacted: PR 7: review ran, no verdict recorded for h3 (lane l1); act or re-review"},
 		{name: "head not settled", state: "following", head: "h3", stable: "h2"},
 		{name: "older review", state: "following", head: "h3", stable: "h3",
 			reports: []store.Lane{rl("l1", "closed", "h2", "x", 10)},

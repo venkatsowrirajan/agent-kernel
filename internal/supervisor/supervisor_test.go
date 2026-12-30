@@ -3126,7 +3126,8 @@ func TestReportLanePR(t *testing.T) {
 		!e.audited(id, "pr_verdict_rejected", "but the lane reviewed "+head) {
 		t.Fatalf("after a wrong head: %+v %v", v, err)
 	}
-	if line, _ := PRVerdictLine(e.sv.S.DB, l); !strings.Contains(line, "none stored") {
+	if line, _ := PRVerdictLine(e.sv.S.DB, l); !strings.Contains(line, NoVerdictWords+" for "+short(head)) ||
+		!strings.Contains(line, "but the lane reviewed") {
 		t.Fatalf("verdict line %q", line)
 	}
 	// A block that leaves its empty unreviewed list out still stores a typed

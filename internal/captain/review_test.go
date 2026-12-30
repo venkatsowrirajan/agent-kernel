@@ -88,3 +88,26 @@ func TestReviewRotationMCPFieldsAndHistory(t *testing.T) {
 		t.Fatalf("set_lane_checks lost rotation: %+v", cmd)
 	}
 }
+
+// A PR review lane that finished with no typed verdict says "review ran, no
+// verdict recorded" with the audit's reason, on show_lane and on its lane
+// line, which needs_attention shares and which still quotes the report.
+func TestReviewLaneNoVerdict(t *testing.T) {
+	c, s, _, _, repo := repoKit(t)
+	head := strings.Repeat("a", 40)
+	if err := store.InsertLane(s.DB, &store.Lane{ID: "lrev", Repo: repo, Pack: "report", State: "done", PR: 5,
+		StartAt: head, Report: "Verdict block: approve"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Audit(s.DB, store.AuditRow{At: 1, Actor: "kernel", LaneID: "lrev", Action: "pr_verdict_rejected",
+		Detail: "malformed verdict block: coverage is missing"}); err != nil {
+		t.Fatal(err)
+	}
+	want := `typed verdict: review ran, no verdict recorded for ` + head[:12] +
+		` (lane lrev: "malformed verdict block: coverage is missing")`
+	c.ok("show_lane", map[string]any{"lane": "lrev"}, want)
+	out := c.ok("list_lanes", nil, want)
+	if !strings.Contains(out, "Verdict block: approve") {
+		t.Fatalf("list_lanes lacks the report's words:\n%s", out)
+	}
+}

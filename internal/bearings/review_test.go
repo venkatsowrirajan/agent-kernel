@@ -127,6 +127,62 @@ func TestPRReadVerdict(t *testing.T) {
 	}
 }
 
+// A review that ran on the PR's head and recorded no typed verdict takes the
+// merge_ready item away and says why on the PR's read.
+func TestPRReadNoVerdict(t *testing.T) {
+	s := fixture(t)
+	l, err := store.GetLane(s.DB, "l07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.ReviewedHead, l.Review = "", ""
+	if err := store.SaveLane(s.DB, l, clock); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRepoConfig(s.DB, l.Repo, "{}"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, n, err := devlane.ParsePRURL(l.PRURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() (*PRRead, bool) {
+		b, err := Snapshot(s, Options{Now: clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pr *PRRead
+		ready := false
+		for _, it := range b.Underway {
+			if it.Lane == l.ID {
+				pr = it.PR
+			}
+		}
+		for _, it := range b.YourCall {
+			ready = ready || it.Lane == l.ID && it.Kind == "merge_ready"
+		}
+		return pr, ready
+	}
+	pr, ready := read()
+	if pr == nil || pr.Head == "" || pr.NoVerdict != "" || !ready {
+		t.Fatalf("before a review: %+v, ready %v", pr, ready)
+	}
+	r := &store.Lane{ID: "l94", Pack: "report", State: "done", Repo: l.Repo, OriginURL: l.OriginURL, PR: n,
+		StartAt: pr.Head, Report: "findings"}
+	if err := store.InsertLane(s.DB, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Audit(s.DB, store.AuditRow{At: clock, Actor: "kernel", LaneID: r.ID, Action: "pr_verdict_rejected",
+		Detail: "malformed verdict block: coverage is missing"}); err != nil {
+		t.Fatal(err)
+	}
+	pr, ready = read()
+	if ready || !strings.HasPrefix(pr.NoVerdict, "review ran, no verdict recorded for ") ||
+		!strings.HasSuffix(pr.NoVerdict, `(lane l94: "malformed verdict block: coverage is missing")`) {
+		t.Fatalf("after a review with no verdict: %+v, ready %v", pr, ready)
+	}
+}
+
 // A PR report lane's item carries the verdict its report ended in, or none.
 func TestReportItemVerdict(t *testing.T) {
 	s := fixture(t)

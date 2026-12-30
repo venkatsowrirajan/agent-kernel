@@ -202,3 +202,17 @@ func decodePRVerdict(s *StoredPRVerdict, v string) (*StoredPRVerdict, error) {
 	}
 	return s, nil
 }
+
+// VerdictAudit is the detail of lane's newest pr_verdict_rejected or
+// pr_verdict_missing audit row, the reason its report stored no verdict,
+// or "" when the newest verdict row says one was stored or there is none.
+func VerdictAudit(q Q, lane string) (string, error) {
+	var action, detail string
+	err := q.QueryRow(`SELECT action, detail FROM audit WHERE lane_id = ?
+		AND action IN ('pr_verdict', 'pr_verdict_rejected', 'pr_verdict_missing') ORDER BY id DESC LIMIT 1`,
+		lane).Scan(&action, &detail)
+	if errors.Is(err, sql.ErrNoRows) || action == "pr_verdict" {
+		return "", nil
+	}
+	return detail, err
+}

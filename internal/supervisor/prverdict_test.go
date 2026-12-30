@@ -81,3 +81,57 @@ func TestMergeReadyVerdict(t *testing.T) {
 	summary := "approve (clean) at " + head[:7] + ", risk low: 0 blocking, 0 should_fix, 0 ask_user, 1 nit"
 	check("; review verdict by lane rpt: "+summary, "review verdict by lane rpt: "+summary)
 }
+
+// A review lane that finished on the PR's head with no typed verdict holds
+// the merge, and every surface says so with the audit's reason: the
+// merge_ready item, show_lane's lines for both lanes and the review gate.
+func TestMergeReadyNoVerdict(t *testing.T) {
+	e, pf := newForgeEnv(t)
+	e.forgeOn(true)
+	pf.forge.urlBase = "https://github.com/o/r"
+	l, head := e.delivered()
+	_, _, n, err := devlane.ParsePRURL(l.PRURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pf.set(l.PRURL, green(l, head))
+	e.forgeTick()
+	r := &store.Lane{ID: "rpt", Pack: lane.KindReport, State: "done", Repo: l.Repo, OriginURL: l.OriginURL, PR: n,
+		StartAt: head, Report: "findings"}
+	if err := store.InsertLane(e.sv.S.DB, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.sv.recordPRVerdict(e.sv.S.DB, r, 0, 0, "```json review-verdict\n{\"schema\":1}\n```\n"); err != nil {
+		t.Fatal(err)
+	}
+	why := `"malformed verdict block: head_sha \"\" isn't a full lowercase hex commit"`
+	words := "review ran, no verdict recorded for " + short(head) + " (lane rpt: " + why + ")"
+	items := e.forgeItems()
+	if len(items) != 1 || items[0].Kind != AttnMergeReady || !strings.HasSuffix(items[0].Note().Text, "; "+words) ||
+		items[0].Judge.NoVerdict == nil {
+		t.Fatalf("items %q, want a merge_ready lead ending %q", itemText(items), words)
+	}
+	if got, err := PRVerdictLine(e.sv.S.DB, l); err != nil || got != "review verdict: "+words {
+		t.Fatalf("PR lane's verdict line %q %v", got, err)
+	}
+	if got, err := PRVerdictLine(e.sv.S.DB, r); err != nil || got != "typed verdict: "+words {
+		t.Fatalf("review lane's verdict line %q %v", got, err)
+	}
+	gs, err := MergeGates(e.sv.S.DB, MergeInput{Lane: l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range gs {
+		if g.Name == GateReview && (g.Holds || !g.NoVerdict || g.Value != words) {
+			t.Fatalf("review gate %+v, want held with %q", g, words)
+		}
+	}
+	// A report with no block at all gives the audit's missing reason.
+	if err := e.sv.recordPRVerdict(e.sv.S.DB, r, 0, 0, "prose only"); err != nil {
+		t.Fatal(err)
+	}
+	words = "review ran, no verdict recorded for " + short(head) + ` (lane rpt: "the report has no typed verdict block")`
+	if got, err := PRVerdictLine(e.sv.S.DB, l); err != nil || got != "review verdict: "+words {
+		t.Fatalf("PR lane's verdict line %q %v", got, err)
+	}
+}
