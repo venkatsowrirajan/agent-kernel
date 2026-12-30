@@ -354,6 +354,7 @@ func TestReasoningEffortDefaults(t *testing.T) {
 		{"repo", Command{Harness: "copilot"}, devlane.RepoConfig{ReasoningEffort: "xhigh"}, "xhigh", "repo"},
 		{"lane", Command{Harness: "copilot", ReasoningEffort: "max"}, devlane.RepoConfig{ReasoningEffort: "low"}, "max", "lane"},
 		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
+		{"muse", Command{Harness: "muse"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			environmentDefaults("").resolveLaunch(&tt.cmd, tt.repo)
@@ -412,6 +413,28 @@ func TestLaneModelSurvivesRuns(t *testing.T) {
 	if err := ValidateHarnessModel("agy", "model"); err == nil {
 		t.Fatal("agy accepted a model")
 	}
+	if err := ValidateHarnessModel("muse", "model"); err == nil {
+		t.Fatal("muse accepted a model")
+	}
+	if err := ValidateHarnessEffort("muse", "high"); err == nil {
+		t.Fatal("muse accepted an effort")
+	}
+	if err := ValidateHarnessModel("muse", ""); err != nil {
+		t.Fatalf("muse with no model refused: %v", err)
+	}
+	// A muse lane inherits no model or effort from repo or env defaults,
+	// and a lane-set value survives resolveLaunch so validation refuses it.
+	t.Setenv("AK_MODEL", "global")
+	c := Command{Harness: "muse"}
+	environmentDefaults("").resolveLaunch(&c, devlane.RepoConfig{Model: "repo", ReasoningEffort: "high"})
+	if c.Model != "" || c.ReasoningEffort != "" {
+		t.Fatalf("muse inherited defaults: %+v", c)
+	}
+	c = Command{Harness: "muse", Model: "lane"}
+	environmentDefaults("").resolveLaunch(&c, devlane.RepoConfig{})
+	if c.Model != "lane" {
+		t.Fatalf("muse lane model dropped before validation: %+v", c)
+	}
 }
 
 func TestReviewDefaults(t *testing.T) {
@@ -442,6 +465,17 @@ func TestReviewDefaults(t *testing.T) {
 	check("", "", "copilot", "global-model", "env")
 	t.Setenv("AK_MODEL", "")
 	check("", "", "copilot", "", "default")
+	// A muse reviewer inherits no model from repo or env defaults.
+	t.Setenv("AK_MODEL", "global-model")
+	t.Setenv("AK_REVIEW_MODEL", "global-review")
+	rc = devlane.RepoConfig{ReviewModel: "repo-review"}
+	check("muse", "", "muse", "", "default")
+	if err := ValidateHarnessModel("muse", "model"); err == nil {
+		t.Fatal("muse accepted a model")
+	}
+	if err := ValidateHarnessEffort("muse", "high"); err == nil {
+		t.Fatal("muse accepted an effort")
+	}
 }
 
 func TestReviewUsesLaneHarnessAndModel(t *testing.T) {
@@ -490,6 +524,7 @@ func TestReviewReasoningEffortDefaults(t *testing.T) {
 	check("", "copilot", "xhigh", "repo")
 	check("none", "copilot", "none", "lane")
 	check("", "agy", "", "default")
+	check("", "muse", "", "default")
 	t.Setenv("AK_REVIEW_REASONING_EFFORT", "")
 	t.Setenv("AK_REASONING_EFFORT", "")
 	rc = devlane.RepoConfig{}

@@ -29,6 +29,7 @@ Many lanes run at once, 20 by default. The kernel itself is plain code on your m
 - [Repos and workspaces](repos.md): register repos and group them by body of work.
 - [Memory](memory.md): notes every later worker reads.
 - [Reference](cli.md): commands and settings.
+- [muse-cli](muse-cli.md): the experimental Meta Muse harness and its bridge protocol.
 
 ## Contributing
 

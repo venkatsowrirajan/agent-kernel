@@ -95,7 +95,7 @@ A repo whose settings have a `judge` block runs the [judge lane](design/judge-la
 }}
 ```
 
-The kernel raises a decision when a review asks for changes (`review_done`), a worker goes idle without reporting or stays busy for 30 minutes with no hook (`worker_stuck`), a worker asks a question (`worker_question`), or a worker's `complete` lists problems outside its task (`side_finding`). Each class runs the tiers `classes` lists, in the order rule, cheap, strong, and a class not listed runs only the rule tier, so `"judge": {}` is step 1. `harness` picks `claude-code` or `copilot` for the model tiers. On Copilot CLI the default models are `claude-haiku-5.5` and `claude-opus-5.5`.
+The kernel raises a decision when a review asks for changes (`review_done`), a worker goes idle without reporting or stays busy for 30 minutes with no hook (`worker_stuck`), a worker asks a question (`worker_question`), or a worker's `complete` lists problems outside its task (`side_finding`). Each class runs the tiers `classes` lists, in the order rule, cheap, strong, and a class not listed runs only the rule tier, so `"judge": {}` is step 1. `harness` picks `claude-code` or `copilot` for the model tiers; `agy` and `muse` are refused there, since neither can pick a model or run tool-less. On Copilot CLI the default models are `claude-haiku-5.5` and `claude-opus-5.5`.
 
 A model tier runs in a judge lane `<lane>-j<n>` with only its answer tools and no worktree, and its prompt marks the findings and diff as data. An unsure cheap verdict goes to the strong tier, and a judge that hasn't answered within 2 minutes is closed.
 

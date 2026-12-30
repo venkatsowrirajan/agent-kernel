@@ -36,7 +36,7 @@ The repo needs an `origin` remote. The first time, the plugin builds agent-kerne
 
 ## Status
 
-agent-kernel is in daily use, and its own changes are built in its lanes. It isn't packaged yet: there are no prebuilt binaries, and the plugin builds from `main`. Workers run as you, with all your credentials, so read [Safety](docs/safety.md) before you install.
+agent-kernel is in daily use, and its own changes are built in its lanes. It isn't packaged yet: there are no prebuilt binaries, and the plugin builds from `main`. Workers run as you, with all your credentials, so read [Safety](docs/safety.md) before you install. Meta Muse (`muse`) is an experimental worker harness, bridged through `demo/muse-cli` until a native muse-cli exists ([muse-cli](docs/muse-cli.md)).
 
 ## Documentation
 

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""muse-cli: Meta Muse as an agent-kernel worker harness.
+
+Speaks the Claude Code CLI surface agent-kernel's claude adapter drives
+(--version, auth status, prompt as last arg, hooks via `ak hook claude`),
+so agent-kernel drives it as the muse harness: AK_HARNESS=muse, or
+-harness muse per lane, with AK_MUSE naming this binary.
+
+Experimental until a native muse-cli exists. Bridge protocol v1 is
+documented in docs/muse-cli.md. The model work itself is bridged: the
+prompt + worktree are written to $MUSE_BRIDGE_DIR/inbox/<lane>-<run>.json
+and the CLI waits for $MUSE_BRIDGE_DIR/outbox/<lane>-<run>.json
+({summary, pr_title, pr_body} or {no_change: true, summary}), written by a
+Muse agent that did the work in the worktree and committed it. Files are
+keyed by run, stale ones cleared at start, the outbox deleted once read,
+so a relaunch never replays an old result. The bridge dir defaults to
+$AK_HOME/muse-bridge (per kernel, mode 0700). Heartbeat hooks keep the
+lane live. The shim never reads its terminal, so steering and nudges
+typed at it are lost; the lane brief is the whole input.
+"""
+import glob, json, os, subprocess, sys, time
+
+VERSION = "0.1.0 (Meta Muse)"
+
+def hook(event):
+    ak = os.environ.get("AK_BIN")
+    if ak:
+        subprocess.run([ak, "hook", "claude", event], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--version"]:
+        print(VERSION); return 0
+    if args[:2] == ["auth", "status"]:
+        print(json.dumps({"loggedIn": True, "authMethod": "api_key",
+                          "apiProvider": "meta"})); return 0
+    prompt = args[-1] if args else ""
+    lane = os.environ.get("AK_LANE", "unknown")
+    run_dir = os.environ.get("AK_RUN_DIR", "")
+    run = os.path.basename(run_dir.rstrip("/")) or str(os.getpid())
+    key = f"{lane}-{run}"
+    bridge = os.environ.get("MUSE_BRIDGE_DIR")
+    if not bridge:
+        ak_home = os.environ.get("AK_HOME")
+        bridge = (os.path.join(ak_home, "muse-bridge") if ak_home
+                  else os.path.expanduser("~/.muse-bridge"))
+    inbox, outbox = os.path.join(bridge, "inbox"), os.path.join(bridge, "outbox")
+    for d in (bridge, inbox, outbox):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+    # Clear this lane's stale bridge files so no earlier run replays.
+    for stale in glob.glob(os.path.join(inbox, lane + "*.json")) + \
+            glob.glob(os.path.join(outbox, lane + "*.json")):
+        try:
+            os.unlink(stale)
+        except OSError:
+            pass
+    hook("UserPromptSubmit")
+    req = {"protocol": 1, "lane": lane, "run": run, "cwd": os.getcwd(),
+           "prompt": prompt, "run_dir": run_dir, "ts": time.time()}
+    with open(os.path.join(inbox, key + ".json"), "w") as f:
+        json.dump(req, f, indent=1)
+    print(f"muse-cli: lane {lane} run {run} waiting for Muse worker via {bridge}", flush=True)
+    result_path = os.path.join(outbox, key + ".json")
+    deadline = time.time() + 1800
+    while time.time() < deadline:
+        if os.path.exists(result_path):
+            break
+        hook("PostToolUse")
+        time.sleep(15)
+    else:
+        print("muse-cli: timed out waiting for Muse worker", file=sys.stderr)
+        hook("StopFailure"); return 1
+    with open(result_path) as f:
+        r = json.load(f)
+    os.unlink(result_path)
+    hook("PostToolUse")
+    ak = os.environ["AK_BIN"]
+    def complete(with_pr):
+        cmd = [ak, "worker", "complete", "-summary", r.get("summary", "done")]
+        if r.get("no_change"):
+            cmd.append("-no-change")
+        if with_pr and r.get("pr_title"):
+            cmd += ["-pr-title", r["pr_title"], "-pr-body", r.get("pr_body", "")]
+        return subprocess.run(cmd, check=False, capture_output=True, text=True)
+    res = complete(True)
+    refusal = "pr_title and pr_body are only for complete with a change on a pr delivery"
+    if res.returncode != 0 and r.get("pr_title") and refusal in (res.stdout + res.stderr):
+        # Only that refusal earns a bare retry; anything else is real.
+        print(res.stdout + res.stderr, flush=True)
+        res = complete(False)
+    if res.returncode != 0:
+        print(res.stdout + res.stderr, file=sys.stderr, flush=True)
+        print("muse-cli: worker complete failed", file=sys.stderr)
+        hook("StopFailure"); return 1
+    hook("Stop")
+    time.sleep(3600)  # kernel ends the session, same as fake-claude
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

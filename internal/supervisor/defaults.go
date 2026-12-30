@@ -106,7 +106,7 @@ func (d launchDefaults) defaultModel(harness string) string {
 // envModel is the model the AK_* environment names for harness, and
 // SourceEnv, or "" and SourceDefault when it names none.
 func (d launchDefaults) envModel(harness string) (string, string) {
-	if harness == "agy" {
+	if harness == "agy" || harness == "muse" {
 		return "", store.SourceDefault
 	}
 	key := map[string]string{"copilot": "AK_COPILOT_MODEL", "claude-code": "AK_CLAUDE_MODEL"}[harness]
@@ -114,7 +114,7 @@ func (d launchDefaults) envModel(harness string) (string, string) {
 }
 
 func (d launchDefaults) envEffort(harness string) (string, string) {
-	if harness == "agy" {
+	if harness == "agy" || harness == "muse" {
 		return "", store.SourceDefault
 	}
 	key := map[string]string{"copilot": "AK_COPILOT_REASONING_EFFORT", "claude-code": "AK_CLAUDE_REASONING_EFFORT"}[harness]
@@ -161,8 +161,8 @@ func pick(layers ...layer) (string, string) {
 // each came from.
 func (d launchDefaults) resolveLaunch(c *Command, rc devlane.RepoConfig) {
 	c.Harness = firstOf(c.Harness, firstOf(rc.Harness, firstOf(d.WS.Harness, d.Harness)))
-	if c.Harness == "agy" {
-		// agy picks its own, and a set value is refused later.
+	if c.Harness == "agy" || c.Harness == "muse" {
+		// agy and muse pick their own, and a set value is refused later.
 		_, c.ModelSource = pick(layer{c.Model, store.SourceLane})
 		_, c.EffortSource = pick(layer{c.ReasoningEffort, store.SourceLane})
 		return
@@ -214,7 +214,7 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 
 // resolveReviewEffort is a reviewer's effort and where it came from.
 func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig, harness string) (string, string) {
-	if effort != "" || harness == "agy" {
+	if effort != "" || harness == "agy" || harness == "muse" {
 		return pick(layer{effort, store.SourceLane})
 	}
 	env, envSource := d.envEffort(harness)
@@ -228,7 +228,7 @@ func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig
 func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConfig, workerHarness string) (string, string, string) {
 	harness = firstOf(harness, firstOf(rc.ReviewHarness, firstOf(d.WS.ReviewHarness,
 		firstOf(d.Env["AK_REVIEW_HARNESS"], workerHarness))))
-	if model != "" || harness == "agy" {
+	if model != "" || harness == "agy" || harness == "muse" {
 		model, source := pick(layer{model, store.SourceLane})
 		return harness, model, source
 	}
@@ -242,9 +242,9 @@ func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConf
 func ValidateHarnessModel(harness, model string) error {
 	switch harness {
 	case "", "claude-code", "copilot":
-	case "agy":
+	case "agy", "muse":
 		if model != "" {
-			return fmt.Errorf("harness agy can't pick a model, so drop model %q or choose copilot or claude-code", model)
+			return fmt.Errorf("harness %s can't pick a model, so drop model %q or choose copilot or claude-code", harness, model)
 		}
 	default:
 		if !harnessRe.MatchString(harness) {
@@ -256,8 +256,8 @@ func ValidateHarnessModel(harness, model string) error {
 
 // ValidateHarnessEffort leaves supported harnesses to validate their own levels.
 func ValidateHarnessEffort(harness, effort string) error {
-	if harness == "agy" && effort != "" {
-		return fmt.Errorf("harness agy can't pick reasoning effort, so drop reasoning_effort %q or choose copilot or claude-code", effort)
+	if (harness == "agy" || harness == "muse") && effort != "" {
+		return fmt.Errorf("harness %s can't pick reasoning effort, so drop reasoning_effort %q or choose copilot or claude-code", harness, effort)
 	}
 	return nil
 }

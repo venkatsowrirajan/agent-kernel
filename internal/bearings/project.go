@@ -11,6 +11,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/muse"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
@@ -132,6 +133,8 @@ func harnessWarning(r *store.Run) string {
 		a = &copilot.Adapter{}
 	case "agy":
 		a = &agy.Adapter{}
+	case "muse":
+		a = muse.New(nil, nil, "", nil)
 	default:
 		return ""
 	}
