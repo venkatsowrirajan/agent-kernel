@@ -34,7 +34,7 @@ Pause, cancel, retry, cleanup and discard come on top. `internal/lane/lane.go` h
 
 ## Events and the supervisor
 
-Only the supervisor changes state. Everything else (your commands, worker reports, Claude Code hooks) inserts an event with a dedup key. Worker reports and hooks reach the supervisor over a socket in the run dir ([the broker](sandbox.md#the-akdb-broker)). The supervisor holds an `flock` leader lock. Each tick (every 2 seconds) it fires due timers, drains events, polls live runs, reads the PRs it follows, and launches queued lanes up to `-max-live` (`AK_MAX_LIVE`, else 20) while [the launch gate](#the-launch-gate) lets it.
+Only the supervisor changes state. Everything else (your commands, worker reports, Claude Code hooks) inserts an event with a dedup key. Worker reports and hooks reach the supervisor over a socket in the run dir ([the broker](#the-aksock-broker)). The supervisor holds an `flock` leader lock. Each tick (every 2 seconds) it fires due timers, drains events, polls live runs, reads the PRs it follows, and launches queued lanes up to `-max-live` (`AK_MAX_LIVE`, else 20) while [the launch gate](#the-launch-gate) lets it.
 
 An event is acked in the same transaction as the state change it causes. A failing one backs off and goes dead after 5 attempts. The kernel can't tell a kill mid-event from an event that crashes it, so a delivery cut short 5 times goes dead too. A dead event shows on its lane with the redrive command, and a lane that can't move until it's redriven stops counting as busy.
 
@@ -192,9 +192,17 @@ Only viewers of runs on hc scroll back (`AK_BOARD_HISTORY` lines, 10000 by defau
 
 It reconciles like the tmux board, and is careful in your core the same way. It never touches a terminal without its own labels, read again right before a kill. It checks that your core's socket answers before every hc call, since hc starts a core on first contact. It adds a viewer of an hc run only while the kernel's core answers. `AK_BOARD_HC_SOCKET` points it at another core, and the tests use a fake `hc` (`internal/hcfake`).
 
+## Git guards in lane worktrees
+
+A worker could plant config that makes the kernel's own `git` calls run its code. So every kernel `git` call turns off fsmonitor, hooks, submodule recursion and auto maintenance, and makes filters and merge drivers pass content through, all but git-lfs's own filter (`safeFlags`, `internal/devlane/git.go`). It also drops relative and empty `PATH` entries, and a lane worktree pins `lfs.url` to a dead endpoint. Before each call it checks that the worktree's `.git` file, `gitdir` and `commondir` point where they should, and that `config.worktree` sets only sparse-checkout keys (`Worktree.check`, `internal/devlane/worktree.go`). If they don't, checks, delivery and cleanup fail with `the worktree's git pointers changed`.
+
+## The ak.sock broker
+
+`ak mcp`, `ak hook` and `ak worker` run inside a worker's process tree, so they don't open `ak.db`. The supervisor serves each run on a Unix socket, `ak.sock` in the run dir (`internal/worker/broker.go`), and those commands relay to it. A socket answers only its own run's token, and the supervisor does the writes. Each tick keeps a socket for every run that hasn't ended, so a restarted supervisor serves the runs it inherited. While no supervisor runs, worker calls retry for 30 seconds and then fail.
+
 ## Process containment
 
-Every lane run and every check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once. When a run ends, the kernel kills everything left in its namespace. That keeps a runaway in one lane, like a test shim that forks without end, from loading the whole host. It isn't a sandbox: a run still reads your files and credentials and reaches the network ([sandbox design](sandbox.md)).
+Every lane run and every check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once. When a run ends, the kernel kills everything left in its namespace. That keeps a runaway in one lane, like a test shim that forks without end, from loading the whole host. It isn't a sandbox: a run still reads your files and credentials and reaches the network ([safety](safety.md)).
 
 Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`, and each check starts in its own namespace straight from the supervisor. The cap is `AK_PROC_CAP` (default 4096), counted the way cgroup `pids.max` counts. The kernel kills the whole run at the cap, and `RLIMIT_NPROC` at twice the cap is the hard backstop, since Linux 5.14 counts it per user namespace. A check at the cap fails with `check ... hit the process cap of N`. A worker run at the cap fails its lane without a relaunch, since the next run would likely run away too.
 

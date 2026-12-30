@@ -11,8 +11,10 @@ There's no credential boundary yet.
 - Nothing stops a worker from reading those credentials, pushing somewhere else or changing the kernel's own state.
 - [Containment](internals.md#process-containment) caps how many processes a run can have, not what it can reach.
 - Every worker runs on your machine.
+- A Copilot worker loads your own plugins, hooks and MCP servers, and `--yolo` approves their tools, so it uses your integrations as you.
+- The kernel's `git` calls in a lane worktree turn off your filters, merge drivers and hooks, so git-crypt, transcrypt and nbstripout don't apply there ([git guards](internals.md#git-guards-in-lane-worktrees)).
 
-The [sandbox design](sandbox.md) has the plan for a real boundary.
+Future work: a sandbox that keeps workers away from your credentials.
 
 ## What stays with you
 

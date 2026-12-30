@@ -73,6 +73,43 @@ func TestDocsSettingsRead(t *testing.T) {
 	}
 }
 
+// TestDocsSiteLinksShipped checks that no page built for the site links a
+// page mkdocs.yml leaves out of it: the design docs, the sandbox design and
+// the known-gaps list. MkDocs logs such a link only at INFO, so a strict
+// build doesn't catch it.
+func TestDocsSiteLinksShipped(t *testing.T) {
+	for _, d := range userDocs(t) {
+		if d.path == "docs/known-gaps.md" {
+			continue
+		}
+		for _, l := range offSiteLinks(d.path, d.text) {
+			t.Errorf("%s links %s, which isn't built for the site", d.path, l)
+		}
+	}
+}
+
+// linkTarget matches a Markdown link's or an HTML attribute's target.
+var linkTarget = regexp.MustCompile(`\]\(([^)\s]+)|(?:href|src|srcset)="([^"]+)"`)
+
+// offSiteLinks lists the links in the prose of the page at path (a
+// repo-relative docs/ path) that point at a page left out of the site.
+func offSiteLinks(page, md string) []string {
+	prose, _ := splitFences(md)
+	var off []string
+	for _, m := range linkTarget.FindAllStringSubmatch(strings.Join(prose, "\n"), -1) {
+		target := m[1] + m[2]
+		if strings.Contains(target, "://") {
+			continue
+		}
+		file, _, _ := strings.Cut(target, "#")
+		rel := filepath.ToSlash(filepath.Join(filepath.Dir(strings.TrimPrefix(page, "docs/")), file))
+		if strings.HasPrefix(rel, "design/") || rel == "sandbox.md" || rel == "known-gaps.md" {
+			off = append(off, target)
+		}
+	}
+	return off
+}
+
 // TestDocsChecksCatch plants a bad path, section, command, flag and setting
 // and checks each test's core finds it.
 func TestDocsChecksCatch(t *testing.T) {
@@ -83,6 +120,10 @@ func TestDocsChecksCatch(t *testing.T) {
 	}
 	if c := citesIn("x.go", `docs/internals.md, "Following a PR"`); len(c) != 1 || checkCite(repoRoot, c[0]) != "" {
 		t.Errorf("a real section cite failed: %+v", c)
+	}
+	planted := "[a](design/judge-lane.md#hard-rules), [b](./sandbox.md), <a href=\"known-gaps.md\">c</a>, [d](safety.md)"
+	if off := offSiteLinks("docs/safety.md", planted); len(off) != 3 {
+		t.Errorf("planted off-site links found as %v, want the first three", off)
 	}
 	cmds, flags := akCommands(), akFlags(t)
 	for _, md := range []string{"Run `ak frobnicate`.", "Run `ak submit -no-such-flag -repo .`.", "```sh\nbin/ak status -bogus\n```"} {

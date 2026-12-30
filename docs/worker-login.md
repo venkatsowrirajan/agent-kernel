@@ -10,7 +10,7 @@ The supervisor resolves `AK_CLAUDE` (default `claude`) to an absolute path when 
 
 A `-harness copilot` worker logs in the way `copilot` does: from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`, in that order, ahead of the login `copilot login` saved (`copilot help environment`). The supervisor passes `COPILOT_GITHUB_TOKEN`, `COPILOT_HOME`, `COPILOT_CACHE_HOME`, `COPILOT_GH_HOST`, `GH_HOST` and the proxy variables. It doesn't pass `GH_TOKEN` or `GITHUB_TOKEN`, since they're usually a `gh` login that can push, but the launch script doesn't unset them either. So a tmux server or hc core started with them hands them to the worker.
 
-A Copilot login is a GitHub token, and a `gh` login can push and open PRs. To keep push rights away from workers, put a fine-grained token with only the "Copilot Requests" permission in `COPILOT_GITHUB_TOKEN` (untried here). The [sandbox](sandbox.md) needs the same.
+A Copilot login is a GitHub token, and a `gh` login can push and open PRs. To keep push rights away from workers, put a fine-grained token with only the "Copilot Requests" permission in `COPILOT_GITHUB_TOKEN` (untried here).
 
 Before launch the kernel asks Copilot for a model that doesn't exist, from a scratch Copilot home seeded with your stored login. A rejected login fails there and a good one says the model isn't available. It takes about 3 seconds and no model request. A bad login fails the lane with `worker not logged in: <why>`, which says whether to fix the token's permission, the account's Copilot plan or the stored login. A check that gets no answer in 30 seconds doesn't block the launch, and a worker that still isn't logged in is caught on its screen by the 120-second launch grace check.
 

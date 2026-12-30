@@ -55,7 +55,7 @@ Long captain sessions compact a lot, and the kernel already stores most of what 
 - **Before.** On Claude Code, the PreCompact hook tells a captain session's summary to keep what lives only in the chat (your decisions and answers not saved anywhere yet, reasoning in progress, what the session promised you) and to drop tool output and anything `bearings` can read again. A full session's hook prints nothing.
 - **After.** The SessionStart hook adds a short snapshot of the kernel's state, the Your call items and the lanes underway, between the routing rule and your notes. A captain session also gets the attention cursor and the watch command to start again.
 
-The whole text stays under 9,000 characters, and your notes are fitted first. When something doesn't fit, it ends with a line to call `bearings` or `list_memory` for the rest. Copilot CLI has no hook after a compaction and can't change its summary ([known gaps](known-gaps.md#agent-and-setup)), so there the snapshot comes on the first prompt after it, without the watch line.
+The whole text stays under 9,000 characters, and your notes are fitted first. When something doesn't fit, it ends with a line to call `bearings` or `list_memory` for the rest. Copilot CLI has no hook after a compaction and can't change its summary, so there the snapshot comes on the first prompt after it, without the watch line.
 
 ### The two modes and the banner
 
@@ -156,6 +156,7 @@ Pass `-no-autostart` to `ak mcp-captain` if you'd rather run `ak supervise` your
 Set these in the shell profile that starts your assistant, since the supervisor it starts takes that environment:
 
 - `export AK_ALLOW_UNVERIFIED=1` only if your Claude Code or Copilot CLI is outside what the kernel runs on its own. That's a verified version `check_setup` names, or a newer patch of the newest one (2.1.358 when 2.1.351 is verified), which runs with a warning in `check_setup` and each lane's status. An older version or a newer minor or major is refused without it.
+- The verified versions are Claude Code 2.1.332, 2.1.349 and 2.1.351, and Copilot CLI 1.0.123-2.
 - `export AK_MAX_LIVE=4` (or whatever suits you) to change how many lanes run at once. The default is 20, and a review lane counts. Below that cap the kernel also waits for the host to have room ([the launch gate](internals.md#the-launch-gate)).
 - Leave `MCP_TOOL_TIMEOUT` unset, or keep it above 1740000 (29 minutes, in milliseconds), since `wait_attention` can block that long.
 - `export AK_NOTIFY_CMD=...` to get a push on your phone or desktop when something needs you and no session is open. The supervisor runs it for each new attention item, with the item as JSON on stdin. `jq -r "(.title // .text)" | xargs -0 notify-send agent-kernel` gives a Linux desktop notification, and `jq -r "(.title // .text)" | curl -s -d @- https://ntfy.sh/<your private topic>` a phone one through [ntfy](https://ntfy.sh). Item text can hold a worker's words and repo names, so use a private topic. See [notifications](attention.md#notifications).
