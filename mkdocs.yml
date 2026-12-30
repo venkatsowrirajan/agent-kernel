@@ -56,17 +56,17 @@ validation:
     absolute_links: warn
     unrecognized_links: warn
 
-# The dashboard mocks are published as they are and linked from
-# design/dashboard.md, not listed in the nav.
-# docs/requirements.txt pins the toolchain and isn't a page.
+# docs/requirements.txt pins the toolchain and isn't a page. The site
+# documents only what's shipped, so design docs (mocks included), the sandbox
+# design and the known-gaps list stay in the repo but out of the site.
 exclude_docs: |
   /requirements.txt
-
-not_in_nav: |
-  /design/mocks/**
+  /design/
+  /sandbox.md
+  /known-gaps.md
 
 # "Use" is what a user needs and "Contributing" is for people working on the
-# kernel. Pages not rewritten for the new layout yet wait under "More".
+# kernel.
 nav:
   - Use:
       - Home: index.md
@@ -77,25 +77,16 @@ nav:
       - Repos and workspaces: repos.md
       - Memory: memory.md
       - Safety: safety.md
+      - Setup details: setup.md
+      - Worker login: worker-login.md
+      - Workspaces: workspaces.md
+      - Checks and review: checks-and-review.md
+      - Skills: skills.md
+      - Configuration: configuration.md
+      - Meta Muse: muse-cli.md
       - Reference: cli.md
   - Contributing:
       - How it works: internals.md
+      - Architecture: architecture.md
+      - Pack contract: pack-contract.md
       - Development: development.md
-  - More:
-      - setup.md
-      - worker-login.md
-      - known-gaps.md
-      - workspaces.md
-      - checks-and-review.md
-      - skills.md
-      - pack-contract.md
-      - configuration.md
-      - muse-cli.md
-      - architecture.md
-      - sandbox.md
-      - design/captain-memory.md
-      - design/dashboard.md
-      - design/workspaces.md
-      - design/kernel-app-split.md
-      - design/skill-pipeline.md
-      - design/judge-lane.md

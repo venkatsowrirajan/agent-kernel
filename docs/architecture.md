@@ -4,7 +4,7 @@ Three diagrams of agent-kernel as it's built today, drawn against the parts of t
 
 ## Overview
 
-Your chat and the workers run a model. The kernel is plain Go, and all its state is in one SQLite file, `ak.db`. A repo can turn on the [judge lane](design/judge-lane.md), and then the kernel calls a model for the corner cases its rules don't cover, always behind hard rules, tier floors, tripwires and fallbacks. A judge's verdict can send findings back, deliver past a review, ask for one more review, nudge or wait on a stuck worker, answer a worker's question with one of its own options, and record side findings. After delivery it only recommends. The kernel never merges.
+Your chat and the workers run a model. The kernel is plain Go, and all its state is in one SQLite file, `ak.db`. A repo can turn on the [judge](checks-and-review.md#the-judge), and then the kernel calls a model for the corner cases its rules don't cover, always behind hard rules, tier floors, tripwires and fallbacks. A judge's verdict can send findings back, deliver past a review, ask for one more review, nudge or wait on a stuck worker, answer a worker's question with one of its own options, and record side findings. After delivery it only recommends. The kernel never merges.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/architecture/overview-dark.svg">
@@ -44,13 +44,13 @@ Three things work differently from the RFC:
 </picture>
 
 - The RFC's manager session isn't on the list. Your own chat does that job, so there won't be one.
-- Workspaces are built in phases, and [their design](design/workspaces.md#phases) says which are in.
+- [Workspaces](workspaces.md) group repos under one GitHub account, worker defaults, a captain and notes. Future work: saved artifacts, run dirs under the workspace root, and archiving, moving or removing a workspace.
 - The scheduler holds only per-run liveness timers and judge deadlines. The forge poller keeps its own schedule, and it's the only source that reads the outside world. It's on by default through [following a PR](internals.md#following-a-pr).
 - The only outbox for messages carries notes for `AK_NOTIFY_CMD`, with no pacing yet, and there's no credential proxy: workers run as you, with your credentials ([safety](safety.md)).
 
 ## Apps
 
-agent-kernel is a kernel with apps on top. The kernel runs workers and tracks them, and an app decides what the work is and what happens to the result. The software development app (worktree, tests, lint, optional review, a PR followed until it merges) is compiled into the kernel today as `internal/devlane`. `internal/app` defines the interface an app implements, and the supervisor reaches devlane through it, but devlane isn't a separate app yet ([kernel and app split](design/kernel-app-split.md)). A curated daily feed and a personal daily feed are planned, not built.
+agent-kernel is a kernel with apps on top. The kernel runs workers and tracks them, and an app decides what the work is and what happens to the result. The software development app (worktree, tests, lint, optional review, a PR followed until it merges) is compiled into the kernel today as `internal/devlane`. `internal/app` defines the interface an app implements, and the supervisor reaches devlane through it, but devlane isn't a separate app yet. A curated daily feed and a personal daily feed are planned, not built.
 
 ## Compared with other tools
 
@@ -65,7 +65,7 @@ agent-kernel is a kernel with apps on top. The kernel runs workers and tracks th
 
 Where it's weaker:
 
-- Rules first. A case the rules don't cover goes to you, where firstmate's model would decide. The exception is a repo that turns on the [judge lane](design/judge-lane.md) ([#187](https://github.com/venkatsowrirajan/agent-kernel/issues/187)).
+- Rules first. A case the rules don't cover goes to you, where firstmate's model would decide. The exception is a repo that turns on the [judge](checks-and-review.md#the-judge) ([#187](https://github.com/venkatsowrirajan/agent-kernel/issues/187)).
 - Harness gaps. Claude Code and Copilot CLI can pick a model and reasoning effort, but `agy` can't, and its adapter has only run against a fake. A judge runs on Claude Code or Copilot CLI, not `agy`. Codex and OpenCode workers aren't built.
 - No credential boundary yet ([safety](safety.md)).
 

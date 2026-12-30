@@ -10,7 +10,7 @@ A named workspace gives its repos and lanes:
 - notes every worker in it gets ([memory](memory.md))
 - its own away or quiet mode and mandate ([away and quiet](attention.md#away-and-quiet))
 
-Saved artifacts, run dirs under the workspace's root, and archiving, moving and removing a workspace come later ([the design](design/workspaces.md#phases)).
+Future work: saved artifacts, run dirs under the workspace's root, and archiving, moving and removing a workspace.
 
 ## Getting started
 

@@ -6,7 +6,7 @@ A dev lane's work has to pass the repo's checks before the kernel delivers it. W
 
 1. The lane's own, from `submit_task` (`checks`, or `skip_checks` for none) or `set_lane_checks`.
 2. The repo's, saved with `repo_checks` or `ak checks`. They live in the [repo registry](repos.md) in `ak.db`, so a worker's commits can't change them.
-3. What the kernel finds at the top of the worktree. A Makefile with `test` or `lint` targets gives `make test` and `make lint`, and then nothing else is looked at. Otherwise `go.mod` gives `go vet ./...` and `go test ./...`, `package.json` gives its `test` and `lint` scripts, ruff config gives `ruff check .`, and pytest config gives `pytest -q` (through `uv` or `poetry` when there's a lockfile for it).
+3. What the kernel finds at the top of the worktree. It doesn't look in subdirectories, so a monorepo needs its checks saved with `repo_checks`. A Makefile with `test` or `lint` targets gives `make test` and `make lint`, and then nothing else is looked at. Otherwise `go.mod` gives `go vet ./...` and `go test ./...`, `package.json` gives its `test` and `lint` scripts, ruff config gives `ruff check .`, and pytest config gives `pytest -q` (through `uv` or `poetry` when there's a lockfile for it).
 
 If a check's tool isn't on the supervisor's PATH, the checks fail with an error naming it (`go vet ./...` could not run: go is not on the supervisor's PATH). They aren't skipped.
 
@@ -86,7 +86,7 @@ Two failures aren't the worker's to fix, so they fail the lane at once:
 
 ## The judge
 
-A repo whose settings have a `judge` block runs the [judge lane](design/judge-lane.md), steps 1 to 3. There's no tool for it yet, so add it in the registry by hand, for example `sqlite3 ~/.agent-kernel/ak.db "UPDATE repos SET config = json_set(config, '$.judge', json('{\"forge\": true}')) WHERE name = 'app'"`. `repo_checks` keeps it when it saves other settings.
+A repo whose settings have a `judge` block runs the judge. There's no tool for it yet, so add it in the registry by hand, for example `sqlite3 ~/.agent-kernel/ak.db "UPDATE repos SET config = json_set(config, '$.judge', json('{\"forge\": true}')) WHERE name = 'app'"`. `repo_checks` keeps it when it saves other settings.
 
 ```json
 {"review": true, "judge": {
@@ -99,11 +99,11 @@ The kernel raises a decision when a review asks for changes (`review_done`), a w
 
 A model tier runs in a judge lane `<lane>-j<n>` with only its answer tools and no worktree, and its prompt marks the findings and diff as data. An unsure cheap verdict goes to the strong tier, and a judge that hasn't answered within 2 minutes is closed.
 
-The kernel acts on a verdict only after checking it against the [hard rules](design/judge-lane.md#hard-rules):
+The kernel acts on a verdict only after checking it against its hard rules:
 
 - `review_done`: `fix` sends the chosen findings back to the worker. `proceed` delivers past them, and `rereview` asks for one more review of the same head. Both need the strong tier.
 - `worker_stuck`: `nudge` sends the nudge, and `wait` checks again later, at most twice per run.
-- `worker_question`: `answer` picks one of the worker's own options, as your answer would. It needs the strong tier with high confidence, and rule 7 refuses it for anything destructive, security-sensitive, a merge, a scope change or a credential.
+- `worker_question`: `answer` picks one of the worker's own options, as your answer would. It needs the strong tier with high confidence, and a hard rule refuses it for anything destructive, security-sensitive, a merge, a scope change or a credential.
 - `side_finding`: `record` keeps the finding for the catch-up, and `ignore` drops it with a reason.
 - `escalate` does what the kernel does without a judge, and raises a `judge` item with the judge's reason. For a question, the judge's draft goes on the `question` item.
 
@@ -140,6 +140,10 @@ If the `gh` login can't read the base's branch protection, the required checks a
 Each verdict shows as an attention item while it still holds: `judge` for red CI, a conflict or a review, and `merge_ready` for a green PR. Neither moves the lane.
 
 This section is about lanes whose PR the kernel doesn't follow, where it only reads. A followed PR is read whether or not the judge is on, and what it shows goes back to the worker ([following a PR](internals.md#following-a-pr)). Check names, review bodies and comments are quoted as data and never followed.
+
+Each followed PR makes its own `gh api` calls, and nothing batches them across PRs, so many followed PRs in one repo use the rate limit fast.
+
+Every comment counts, bots' included, so a chatty bot spends fix rounds.
 
 ## The review on the PR
 
