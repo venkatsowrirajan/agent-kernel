@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -128,6 +129,35 @@ func TestRunTmpGoesWithRun(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.Spec.RunDir, housekeep.RunTmp)); !os.IsNotExist(err) {
 		t.Fatalf("record kept: %v", err)
+	}
+}
+
+// endRun leaves the tmp dir while its transaction is open, so removing a big
+// tree doesn't hold the store's write lock, and the dir goes after.
+func TestRunTmpGoesAfterTx(t *testing.T) {
+	e := newEnv(t, adapter.Caps{}, nil)
+	id := e.submit("Add hello.txt")
+	e.tick()
+	d := e.launches(1).Spec.Scratch
+	r, err := store.GetRun(e.sv.S.DB, e.lane(id).CurrentRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = e.sv.S.Tx(func(tx *sql.Tx) error {
+		if err := e.sv.endRun(tx, r, "test"); err != nil {
+			return err
+		}
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("tmp dir removed inside the transaction: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Fatalf("run ended but its tmp dir is still there: %v", err)
 	}
 }
 

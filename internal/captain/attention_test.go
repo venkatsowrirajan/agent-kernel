@@ -103,20 +103,61 @@ func TestWaitAttentionAway(t *testing.T) {
 		"away mode is on")
 	ask := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "ASK FIRST: add hello.txt"}))
 	away := "next: while away, act only where the mandate clearly covers an item, post nothing in chat"
-	out := c.ok("wait_attention", map[string]any{"timeout_seconds": 30}, ask+"  parked/decision", "Which greeting?",
+	c.ok("wait_attention", map[string]any{"timeout_seconds": 30}, ask+"  parked/decision", "Which greeting?",
 		"mode: away since", "Post nothing in chat on a watch wake", away,
-		"this needs the user, so it waits for the return brief unless the away mandate clearly covers it")
-	if strings.Contains(strings.ToLower(out), "ask the user") {
-		t.Fatalf("an away wake says to ask the user:\n%s", out)
-	}
+		"pass their reply to answer_question. "+awayRule)
 
 	items, _, err := svc.WaitNew(context.Background(), 0, 10*time.Second, supervisor.AnyWorkspace)
 	if err != nil || len(items) == 0 {
 		t.Fatalf("WaitNew: %d items, %v", len(items), err)
 	}
 	if out, err := svc.FormatNew(items, 0, false, supervisor.AnyWorkspace); err != nil || !strings.Contains(out, away) ||
-		strings.Contains(strings.ToLower(out), "ask the user") {
+		!strings.Contains(out, awayRule) {
 		t.Fatalf("FormatNew while away: %v\n%s", err, out)
+	}
+}
+
+// A forge item's next step keeps its tools in every mode. Only an away wake
+// adds the away rule, and only to a step that involves the user.
+func TestFormatJudgeModes(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	svc := &Service{S: s, Home: t.TempDir()}
+	v := &supervisor.LaneView{Lane: store.Lane{ID: "l1", State: "done", Title: "Add hello", Repo: "/r",
+		ParkedReason: lane.ReasonDecision}}
+	var items []supervisor.AttentionItem
+	for _, kind := range []string{"pr_replies", "pr_reminder", supervisor.AttnBaseRed, supervisor.AttnPRNotFound,
+		supervisor.AttnMergeReady, supervisor.AttnUnreviewedHead, supervisor.AttnReviewUnacted} {
+		items = append(items, supervisor.AttentionItem{Kind: kind, Lane: v, Judge: &supervisor.JudgeItem{Lead: kind}})
+	}
+	for _, class := range []string{supervisor.ClassCIRed, supervisor.ClassMergeConflict, supervisor.ClassReviewDone, ""} {
+		items = append(items, supervisor.AttentionItem{Kind: supervisor.AttnJudge, Lane: v,
+			Judge: &supervisor.JudgeItem{Verdict: store.Verdict{Class: class}, Lead: "judge " + class}})
+	}
+	for _, mode := range []string{store.Present, store.Quiet, store.Away} {
+		if err := store.SetPresence(s.DB, store.Presence{Mode: mode, Since: 1}); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			out, err := svc.FormatNew([]supervisor.AttentionItem{it}, 0, false, supervisor.AnyWorkspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := judgeNext(it.Kind, it.Judge)
+			want := "next: " + step + "\n"
+			if mode == store.Away && strings.Contains(strings.ToLower(step), "the user") {
+				want = "next: " + step + " " + awayRule + "\n"
+			}
+			if !strings.Contains(out, want) {
+				t.Errorf("%s %s: want %q in:\n%s", mode, it.Judge.Lead, want, out)
+			}
+			if mode != store.Away && (strings.Contains(out, awayRule) || strings.Contains(out, "while away")) {
+				t.Errorf("%s %s has the away rule:\n%s", mode, it.Judge.Lead, out)
+			}
+		}
 	}
 }
 

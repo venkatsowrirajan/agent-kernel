@@ -256,8 +256,11 @@ func (sv *Supervisor) exitCurrent(l *store.Lane) (*store.Run, error) {
 func (sv *Supervisor) endRun(q store.Q, r *store.Run, cause string) error {
 	now := sv.now()
 	r.Phase, r.EndedAt, r.EndCause, r.ExitConfirmed = store.PhaseExited, now, cause, true
-	// The process is gone, so its tmp dir can go even if q rolls back.
-	sv.dropRunTmp(sv.runDir(r.LaneID, r.Incarnation))
+	// The process is gone, so its tmp dir can go even if q rolls back. It
+	// goes after q, since a big tree would hold the write lock.
+	sv.endedMu.Lock()
+	sv.endedTmps = append(sv.endedTmps, sv.runDir(r.LaneID, r.Incarnation))
+	sv.endedMu.Unlock()
 	if err := store.SaveRun(q, r); err != nil {
 		return err
 	}
@@ -267,8 +270,20 @@ func (sv *Supervisor) endRun(q store.Q, r *store.Run, cause string) error {
 // dropRunTmp removes the tmp dir recorded in runDir. A failure only logs,
 // and the dir stays.
 func (sv *Supervisor) dropRunTmp(runDir string) {
-	if _, err := housekeep.RemoveRunTmp(runDir); err != nil {
+	if err := housekeep.RemoveRunTmp(runDir); err != nil {
 		sv.logf("removing a run's tmp dir: %v", err)
+	}
+}
+
+// dropEndedTmps removes the tmp dirs of the runs endRun ended. Call it
+// outside a transaction.
+func (sv *Supervisor) dropEndedTmps() {
+	sv.endedMu.Lock()
+	dirs := sv.endedTmps
+	sv.endedTmps = nil
+	sv.endedMu.Unlock()
+	for _, d := range dirs {
+		sv.dropRunTmp(d)
 	}
 }
 

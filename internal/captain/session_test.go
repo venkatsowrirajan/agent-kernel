@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
@@ -62,10 +63,16 @@ func TestSnapshot(t *testing.T) {
 		!strings.Contains(got, "y00 [failed]") || strings.Contains(got, "u00") {
 		t.Fatalf("long snapshot (%d bytes):\n%s", len(got), got)
 	}
-	// "N more" counts every item left out, in both sections.
+	// A cut in Your call counts only its own items, and Underway keeps its
+	// header with its own count.
 	shown := strings.Count(got, " [failed] ")
-	if !strings.Contains(got, fmt.Sprintf("  %d items more", 120-shown)) {
+	if !strings.Contains(got, fmt.Sprintf("  %d items more: call bearings for the rest.\nUnderway:\n  60 items more", 60-shown)) {
 		t.Fatalf("shown %d, snapshot:\n%s", shown, got)
+	}
+	// An empty Underway left after the cut still shows.
+	b.Underway = nil
+	if got := Snapshot(b, watch, snapshotBudget); !strings.Contains(got, "Underway:\n  None.\nwatch:") {
+		t.Fatalf("empty Underway after a cut:\n%s", got)
 	}
 	// A budget that the heading and watch line alone overflow gives "".
 	if got := Snapshot(b, watch, len(watch)+20); got != "" {
@@ -73,12 +80,12 @@ func TestSnapshot(t *testing.T) {
 	}
 
 	// The last item needs no room for a more line after it: it fits exactly.
-	b = &bearings.Report{Underway: []bearings.Item{{Lane: "u1", State: "running", Title: "work"}}}
+	b = &bearings.Report{Underway: []bearings.Item{{Lane: "u1", State: "running", Title: strings.Repeat("work ", 12), PRURL: "https://github.com/o/r/pull/9"}}}
 	full := Snapshot(b, watch, snapshotBudget)
 	if got := Snapshot(b, watch, len(full)); got != full {
 		t.Fatalf("exact budget %d: %q, want %q", len(full), got, full)
 	}
-	if got := Snapshot(b, watch, len(full)-1); strings.Contains(got, "u1 running") || !strings.Contains(got, "1 item more") {
+	if got := Snapshot(b, watch, len(full)-1); strings.Contains(got, "u1 running") || !strings.Contains(got, "Underway:\n  1 item more") {
 		t.Fatalf("one byte short: %q", got)
 	}
 }
@@ -128,5 +135,13 @@ func TestSessionContextSnapshot(t *testing.T) {
 	}
 	if len(CompactInstructions) >= 10_000 {
 		t.Fatalf("PreCompact text is %d bytes", len(CompactInstructions))
+	}
+}
+
+// A clip that cuts a multibyte rune leaves valid UTF-8 within n bytes.
+func TestClipLineMultibyte(t *testing.T) {
+	got := clipLine(strings.Repeat("é", 100), 120)
+	if !utf8.ValidString(got) || len(got) > 120 || !strings.HasSuffix(got, "...") {
+		t.Fatalf("clipLine = %q (%d bytes)", got, len(got))
 	}
 }

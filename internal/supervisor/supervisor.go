@@ -237,6 +237,11 @@ type Supervisor struct {
 	// pruneNext is when housekeep next prunes old events and timers.
 	pruneNext int64
 
+	// endedTmps is the run dirs of runs endRun ended whose tmp dirs
+	// dropEndedTmps hasn't removed yet.
+	endedMu   sync.Mutex
+	endedTmps []string
+
 	checksMu sync.Mutex
 	checks   map[string]*checkJob // by lane id
 	// checkSlots caps the checks running at once at cfg.MaxChecks.
@@ -520,6 +525,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, fmt.Errorf("reconcile: %w", err)
 	}
 	sv.endStalePreps()
+	sv.dropEndedTmps()
 	if err := sv.sweepRunTmps(); err != nil {
 		sv.logf("sweeping runs' tmp dirs: %v", err)
 	}
@@ -756,6 +762,7 @@ func (sv *Supervisor) Tick() error {
 	if err := sv.checkLeader(); err != nil {
 		return err
 	}
+	defer sv.dropEndedTmps()
 	// Before the rest, so a step that keeps failing doesn't cut workers off.
 	// poll syncs again, to close the sockets of runs this tick ended.
 	runs, err := store.UnendedRuns(sv.S.DB)
@@ -839,6 +846,7 @@ var errDelivering = app.ErrPending
 
 // process handles claimed event ev and acks or fails it.
 func (sv *Supervisor) process(ev *store.Event) error {
+	defer sv.dropEndedTmps()
 	out, herr := sv.handle(ev)
 	if errors.Is(herr, errDelivering) {
 		return nil

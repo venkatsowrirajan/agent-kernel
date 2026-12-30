@@ -82,6 +82,7 @@ func TestSweepCaches(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(d, "ak-run-1"), 0o700); err != nil {
 			t.Fatal(err)
 		}
+		readOnlyTree(t, filepath.Join(d, "ak-run-1", "mod"))
 		if owner != "" {
 			os.WriteFile(filepath.Join(d, cacheOwner), []byte(owner), 0o600)
 		}
@@ -93,4 +94,78 @@ func TestSweepCaches(t *testing.T) {
 			t.Errorf("%s gone %v: %v", name, gone, err)
 		}
 	}
+}
+
+// WithCache keeps the go build cache the go command would use, including
+// one set with `go env -w`, rather than leaving it in the fresh dir.
+func TestWithCacheGOCACHE(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	xdg := os.Getenv("XDG_CACHE_HOME")
+	t.Setenv("GOCACHE", "")
+	pinned := t.TempDir()
+	goenv := filepath.Join(t.TempDir(), "env")
+	t.Setenv("GOENV", goenv)
+	goCache := func() string {
+		out, err := exec.Command("go", "env", "GOCACHE").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	for _, tc := range []struct {
+		name, env, want string
+	}{
+		{"default", "", ""},
+		{"go env -w", "GOCACHE=" + pinned + "\n", pinned},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", xdg)
+			os.Unsetenv("GOCACHE")
+			if err := os.WriteFile(goenv, []byte(tc.env), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var got, fresh string
+			WithCache(func() int {
+				got, fresh = goCache(), os.Getenv("XDG_CACHE_HOME")
+				return 0
+			})
+			if strings.HasPrefix(got, fresh+string(filepath.Separator)) {
+				t.Errorf("GOCACHE %s is inside the fresh cache dir %s", got, fresh)
+			}
+			if tc.want != "" && got != tc.want {
+				t.Errorf("GOCACHE = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// WithCache removes its dir even when a test left a read-only tree in it.
+func TestWithCacheReadOnly(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", os.Getenv("XDG_CACHE_HOME"))
+	t.Setenv("GOCACHE", os.Getenv("GOCACHE"))
+	var dir string
+	WithCache(func() int {
+		dir = os.Getenv("XDG_CACHE_HOME")
+		readOnlyTree(t, filepath.Join(dir, "mod"))
+		return 0
+	})
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("%s stays: %v", dir, err)
+	}
+}
+
+// readOnlyTree makes d with a file in it, then makes d read-only, as the go
+// command leaves its module cache.
+func readOnlyTree(t *testing.T, d string) {
+	t.Helper()
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "f"), []byte("x"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(d, 0o500)
+	t.Cleanup(func() { os.Chmod(d, 0o700) })
 }

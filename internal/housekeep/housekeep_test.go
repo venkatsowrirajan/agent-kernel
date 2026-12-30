@@ -26,7 +26,7 @@ func shortHome(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { removeTree(d) })
+	t.Cleanup(func() { RemoveTree(d) })
 	return d
 }
 

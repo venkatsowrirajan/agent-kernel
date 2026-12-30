@@ -1445,6 +1445,15 @@ func TestSessionContext(t *testing.T) {
 	if _, err := os.Stat(home); err == nil {
 		t.Fatal("the hook made the kernel home")
 	}
+	// With no ak.db there is no kernel state to lose, so no snapshot either.
+	if got := hookOut(env); strings.Contains(got, "compacted") || strings.Contains(got, "couldn't be read") {
+		t.Fatalf("no ak.db: %q", got)
+	}
+	// The snapshot only reads: it never makes a database it can't find.
+	missing := filepath.Join(t.TempDir(), "ak.db")
+	if _, _, _, _, err := readSnapshot(missing, nil); err == nil || isFile(missing) {
+		t.Fatalf("readSnapshot of a missing ak.db: %v, made it %v", err, isFile(missing))
+	}
 	if _, stderr, code := ak(t, env, "", "memory", "add", "Send dev work to agent-kernel."); code != 0 {
 		t.Fatal(stderr)
 	}

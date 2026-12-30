@@ -45,18 +45,18 @@ func TestRunTmp(t *testing.T) {
 	if d2, err := MakeRunTmp(filepath.Join(filepath.Dir(run), "2")); err != nil || d2 == d {
 		t.Fatalf("second run got %s: %v", d2, err)
 	} else {
-		t.Cleanup(func() { removeTree(d2) })
+		t.Cleanup(func() { RemoveTree(d2) })
 	}
 	if b, err := os.ReadFile(filepath.Join(run, RunTmp)); err != nil || string(b) != d+"\n" {
 		t.Fatalf("record %q: %v", b, err)
 	}
 	write(t, filepath.Join(d, "go-build1", "x"), 5)
 	os.Chmod(filepath.Join(d, "go-build1"), 0o500)
-	if n, err := RemoveRunTmp(run); err != nil || n != 5 || exists(d) || exists(filepath.Join(run, RunTmp)) {
-		t.Fatalf("removed %d: %v; dir left %v", n, err, exists(d))
+	if err := RemoveRunTmp(run); err != nil || exists(d) || exists(filepath.Join(run, RunTmp)) {
+		t.Fatalf("%v; dir left %v", err, exists(d))
 	}
-	if n, err := RemoveRunTmp(run); err != nil || n != 0 {
-		t.Fatalf("second removal %d: %v", n, err)
+	if err := RemoveRunTmp(run); err != nil {
+		t.Fatalf("second removal: %v", err)
 	}
 }
 
@@ -68,11 +68,11 @@ func TestRunTmpLongCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { removeTree(d) })
+	t.Cleanup(func() { RemoveTree(d) })
 	if filepath.Dir(d) != "/tmp" {
 		t.Fatalf("tmp dir %s, want one in /tmp", d)
 	}
-	if _, err := RemoveRunTmp(run); err != nil || exists(d) {
+	if err := RemoveRunTmp(run); err != nil || exists(d) {
 		t.Fatalf("%v; dir left %v", err, exists(d))
 	}
 }
@@ -104,7 +104,7 @@ func TestRemoveRunTmpRefuses(t *testing.T) {
 		run := t.TempDir()
 		write(t, filepath.Join(run, RunTmp), 0)
 		os.WriteFile(filepath.Join(run, RunTmp), []byte(rec), 0o600)
-		if _, err := RemoveRunTmp(run); err == nil {
+		if err := RemoveRunTmp(run); err == nil {
 			t.Errorf("record %q: no error", rec)
 		}
 	}

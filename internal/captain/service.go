@@ -649,15 +649,18 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away, det
 	}
 }
 
-// awayStep turns a next step that involves the user into one that waits for
-// the return brief, so an away wake never tells the captain to ask or tell
-// the user in a chat nobody reads.
+// awayRule follows a next step that involves the user on an away wake, so
+// the captain doesn't ask or tell the user in a chat nobody reads.
+const awayRule = "Away: what needs the user waits for the return brief unless the away mandate clearly covers it. " +
+	"Post nothing in chat."
+
+// awayStep adds awayRule to a next step that involves the user on an away
+// wake. The step stays, with its tools and the kernel's cause.
 func awayStep(step string, away bool) string {
 	if !away || !strings.Contains(strings.ToLower(step), "the user") {
 		return step
 	}
-	return "this needs the user, so it waits for the return brief unless the away mandate clearly covers it. " +
-		"Post nothing in chat."
+	return step + " " + awayRule
 }
 
 // postStep offers post_review for a PR review lane whose typed verdict
