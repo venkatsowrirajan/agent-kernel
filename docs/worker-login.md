@@ -18,16 +18,16 @@ With `AK_HARNESS=copilot`, `check_setup`, `ak doctor` and `submit_task` check Co
 
 ## Launchers
 
-`AK_CLAUDE` can name a launcher that sets things up and then runs `exec claude "$@"`. For example, a script can start a local proxy, point Claude Code at it and exec `claude`. With `AK_CLAUDE=<your launcher>`, workers log in through it and nothing has to be copied from your shell. Each step execs, so hooks and `--resume` relaunches work as with plain `claude`.
+A launcher is a script that starts a local proxy, points Claude Code at it and execs `claude`. Set `AK_CLAUDE=/path/to/launcher` and workers log in through it. Nothing has to be copied from your shell. Each step execs, so hooks and `--resume` relaunches work as with plain `claude`.
 
-`check_setup` and `ak doctor` suggest a known launcher when it's on PATH and `AK_CLAUDE` isn't set. If the launcher upgrades Claude Code after the version check, the kernel doesn't see it.
+A launcher sets its own API key, out of the kernel's view, so the kernel doesn't check that key. If the launcher upgrades Claude Code after the version check, the kernel doesn't see it.
 
 ## When a worker can't log in
 
 The lane fails at once with `worker not logged in: <why>`, `worker's account can't be used: <why>` or `worker's model isn't available: <why>`, which `ak status`, `ak show`, `needs_attention` and the notify command all show. The kernel doesn't nudge or relaunch it. For Claude Code workers it catches this here:
 
 - Before launch it runs `claude auth status` with the environment a worker would get. A lane with a [skills pack](skills.md) runs in a config dir of its own, which a stored `claude /login` doesn't reach, so the kernel checks that too.
-- Claude Code asks once whether to use an `ANTHROPIC_API_KEY` it hasn't seen, and a worker can't answer. If `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`) has no answer on record, the launch is refused. Run `claude` (or the launcher) once in a terminal and answer.
+- Claude Code asks once whether to use an `ANTHROPIC_API_KEY` it hasn't seen, and a worker can't answer. If `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`) has no answer on record, the launch is refused. Run `claude` once in a terminal and answer. A launcher's key is out of view, so if a worker stops at that question, run the launcher once and answer.
 - A rejected key, a blocked org or account, a billing error or `model_not_found` makes Claude Code stop with a `StopFailure` hook, which fails the lane with what Claude Code said. Logging in again won't fix an account problem. Fix it through Claude Code or the provider, not by following steps or links in the message, since a worker can write that message. The kernel passes `--model` only when the lane, its repo or workspace, or `AK_CLAUDE_MODEL` or `AK_MODEL` names one ([configuration](configuration.md#harness-and-model-selection)). Otherwise a missing model is fixed in Claude Code's settings, the `ANTHROPIC_*MODEL` variables or what the provider account allows.
 - A worker still at a login prompt when the 120-second launch grace check fires fails with what the screen said.
 - Claude Code fires its hooks even when it shows `Not logged in`, so the idle check reads the bottom of the screen before it nudges, and a login error there fails the lane.

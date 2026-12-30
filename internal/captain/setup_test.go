@@ -257,27 +257,19 @@ func TestSetupContainment(t *testing.T) {
 	}
 }
 
-// A launcher on PATH is suggested until AK_CLAUDE picks a harness.
+// A launcher named by AK_CLAUDE shows in the harness check, and setup never
+// suggests one it finds on PATH.
 func TestSetupLauncher(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "my-launcher"), []byte("#!/bin/sh\n"), 0o755)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	s := &Setup{Home: t.TempDir(), Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn}, Launcher: "my-launcher"}
-	if c := status(s.Run(false), "launcher"); c.Status != Warn || !strings.Contains(c.Fix, "-e AK_CLAUDE=my-launcher agent-kernel") {
-		t.Fatalf("%+v", c)
-	}
-	s.Launched = "built by the plugin"
-	if c := status(s.Run(false), "launcher"); !strings.Contains(c.Fix, "`export AK_CLAUDE=my-launcher` to the shell profile") {
-		t.Fatalf("%+v", c)
-	}
-	s.Launched, s.HarnessBin = "", "my-launcher"
-	cs := s.Run(false)
-	if status(cs, "launcher").Name != "" || status(cs, "claude-code").Detail != "2.1.332 via my-launcher" {
-		t.Fatalf("%s", FormatChecks(cs))
-	}
-	s.HarnessBin, s.Launcher = "", "ak-test-no-such-launcher"
+	s := &Setup{Home: t.TempDir(), Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn}}
 	if status(s.Run(false), "launcher").Name != "" {
-		t.Fatal("suggested a launcher that is not installed")
+		t.Fatal("suggested a launcher on PATH")
+	}
+	s.HarnessBin = "my-launcher"
+	if c := status(s.Run(false), "claude-code"); c.Detail != "2.1.332 via my-launcher" {
+		t.Fatalf("%+v", c)
 	}
 }
 

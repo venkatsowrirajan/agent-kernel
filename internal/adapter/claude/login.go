@@ -156,46 +156,19 @@ func (a *Adapter) keyPromptDetail() string {
 		`"Do you want to use this API key?". Run ` + filepath.Base(a.bin()) + " once in a shell with the same environment and answer it"
 }
 
-// Launcher is the maigent launcher: it sets ANTHROPIC_API_KEY to its proxy key,
-// MAIGENT_API_KEY or else the one in its key file, which it mints if missing.
-const Launcher = "maigent-claude"
-
-// minted stands for a key a launcher will create, which has no answer yet.
-const minted = "\x00minted"
-
 // workerKey returns the ANTHROPIC_API_KEY a worker's Claude Code will see in
-// env, and false if a launcher sets it out of view.
+// env, and false if a launcher (AK_CLAUDE) sets it out of view.
 func (a *Adapter) workerKey(env []string) (string, bool) {
-	get := func(k string) string {
-		var v string
-		for _, kv := range env {
-			if x, ok := strings.CutPrefix(kv, k+"="); ok {
-				v = x
-			}
-		}
-		return v
+	if filepath.Base(a.bin()) != "claude" {
+		return "", false
 	}
-	switch filepath.Base(a.bin()) {
-	case "claude":
-		return get("ANTHROPIC_API_KEY"), true
-	case Launcher:
-		if k := get("MAIGENT_API_KEY"); k != "" {
-			return k, true
+	var v string
+	for _, kv := range env {
+		if x, ok := strings.CutPrefix(kv, "ANTHROPIC_API_KEY="); ok {
+			v = x
 		}
-		dir := filepath.Join(get("HOME"), ".config")
-		if x := get("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
-			dir = x
-		}
-		b, err := os.ReadFile(filepath.Join(dir, "maigent", "api-key"))
-		if err != nil && !os.IsNotExist(err) {
-			return "", false
-		}
-		if len(b) == 0 {
-			return minted, true
-		}
-		return strings.TrimRight(string(b), "\n"), true // the launcher reads it with $(cat)
 	}
-	return "", false
+	return v, true
 }
 
 func (a *Adapter) keyUnanswered(env []string) bool {

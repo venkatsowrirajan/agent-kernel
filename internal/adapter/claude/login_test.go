@@ -90,7 +90,7 @@ func TestParseAuthStatus(t *testing.T) {
 		{`{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}`, adapter.LoginMissing, "claude reports no login"},
 		{`error: unknown command auth`, adapter.LoginUnknown, "claude auth status gave no answer"},
 		{`{}`, adapter.LoginUnknown, "claude auth status gave no answer"},
-		// maigent-claude 2.1.332 prints its own lines first.
+		// A launcher may print its own lines first.
 		{"✓ Claude Code v2.1.332 is at or above the floor v2.1.281; leaving as-is.\nCopilot token ready.\n{\n  \"loggedIn\": true,\n  \"authMethod\": \"oauth_token\"\n}\n",
 			adapter.LoginOK, "logged in via oauth_token"},
 	} {
@@ -150,67 +150,33 @@ echo '{"loggedIn": false, "authMethod": "none"}'; exit 1
 	}
 }
 
-// Through maigent-claude the worker's key is the launcher's proxy key, not the
-// supervisor's ANTHROPIC_API_KEY. Another launcher's key can't be seen, so it
-// isn't checked.
+// A launcher named by AK_CLAUDE sets the worker's key out of view, so the
+// supervisor's ANTHROPIC_API_KEY, or the lack of one, isn't checked against
+// Claude Code's answers. The plain claude binary's key is.
 func TestCheckLoginLauncher(t *testing.T) {
 	dir := t.TempDir()
 	script := []byte(`#!/bin/sh
-echo "Copilot token ready."
+echo "Proxy ready."
 echo '{"loggedIn": true, "authMethod": "oauth_token"}'
 `)
-	bin := filepath.Join(dir, Launcher)
-	os.WriteFile(bin, script, 0o755)
-	home, cfg := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", "")
+	cfg := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	t.Setenv("ANTHROPIC_API_KEY", "sk-env-key-0123456789abcdefghij")
-	t.Setenv("MAIGENT_API_KEY", "")
-	os.Unsetenv("MAIGENT_API_KEY")
-	a := &Adapter{Bin: bin}
-	answer := func(key string) {
-		os.WriteFile(filepath.Join(cfg, ".claude.json"),
-			[]byte(`{"customApiKeyResponses":{"rejected":["`+key[len(key)-20:]+`"]}}`), 0o600)
+	launcher := filepath.Join(dir, "fake-launcher")
+	os.WriteFile(launcher, script, 0o755)
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	os.Unsetenv("ANTHROPIC_API_KEY")
+	if l := (&Adapter{Bin: launcher}).CheckLogin(); l.State != adapter.LoginOK || l.Detail != "logged in via oauth_token" {
+		t.Fatalf("launcher with no key in view: %+v", l)
 	}
-	answer("sk-env-key-0123456789abcdefghij")
-	// No key file: the launcher would mint a key nobody has answered for.
-	if l := a.CheckLogin(); l.State != adapter.LoginMissing || !strings.Contains(l.Detail, "Run maigent-claude once") {
-		t.Fatalf("%+v", l)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-env-key-0123456789abcdefghij") // no answer on record
+	if l := (&Adapter{Bin: launcher}).CheckLogin(); l.State != adapter.LoginOK {
+		t.Fatalf("launcher with an unanswered key in view: %+v", l)
 	}
-	fileKey := "sk-maigent-file-key-aaaaaaaaaaaaaaaaaaaa"
-	os.MkdirAll(filepath.Join(home, ".config", "maigent"), 0o700)
-	os.WriteFile(filepath.Join(home, ".config", "maigent", "api-key"), []byte(fileKey+"\n"), 0o600) // as echo writes it
-	if l := a.CheckLogin(); l.State != adapter.LoginMissing {
-		t.Fatalf("file key unanswered: %+v", l)
-	}
-	answer(fileKey)
-	if l := a.CheckLogin(); l.State != adapter.LoginOK || l.Detail != "logged in via oauth_token" {
-		t.Fatalf("%+v", l)
-	}
-	t.Setenv("XDG_CONFIG_HOME", "relative") // ignored, as the XDG spec says
-	if l := a.CheckLogin(); l.State != adapter.LoginOK {
-		t.Fatalf("relative XDG_CONFIG_HOME: %+v", l)
-	}
-	xdg := t.TempDir() // XDG_CONFIG_HOME moves the key file
-	t.Setenv("XDG_CONFIG_HOME", xdg)
-	if l := a.CheckLogin(); l.State != adapter.LoginMissing || !strings.Contains(l.Detail, "Run maigent-claude once") {
-		t.Fatalf("XDG_CONFIG_HOME without a key file: %+v", l)
-	}
-	os.MkdirAll(filepath.Join(xdg, "maigent"), 0o700)
-	os.WriteFile(filepath.Join(xdg, "maigent", "api-key"), []byte(fileKey), 0o600)
-	if l := a.CheckLogin(); l.State != adapter.LoginOK {
-		t.Fatalf("key file under XDG_CONFIG_HOME: %+v", l)
-	}
-	t.Setenv("MAIGENT_API_KEY", "sk-maigent-env-key-bbbbbbbbbbbbbbbbbbbb")
-	if l := a.CheckLogin(); l.State != adapter.LoginMissing {
-		t.Fatalf("MAIGENT_API_KEY wins over the file: %+v", l)
-	}
-
-	other := filepath.Join(dir, "my-wrapper")
-	os.WriteFile(other, script, 0o755)
-	if l := (&Adapter{Bin: other}).CheckLogin(); l.State != adapter.LoginOK {
-		t.Fatalf("%+v", l)
+	claudeDir := t.TempDir()
+	plain := filepath.Join(claudeDir, "claude")
+	os.WriteFile(plain, script, 0o755)
+	if l := (&Adapter{Bin: plain}).CheckLogin(); l.State != adapter.LoginMissing || !strings.Contains(l.Detail, "Run claude once") {
+		t.Fatalf("claude with an unanswered key: %+v", l)
 	}
 }
 

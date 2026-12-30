@@ -70,8 +70,8 @@ func TestSupervisionSendsNoPrompt(t *testing.T) {
 	}
 }
 
-// TestEndToEndLauncher runs the same lane through a stand-in for
-// maigent-claude: it prints its own lines, sets ANTHROPIC_API_KEY to its proxy
+// TestEndToEndLauncher runs the same lane through a stand-in for an AK_CLAUDE
+// launcher: it prints its own lines, sets ANTHROPIC_API_KEY to its proxy
 // key and execs Claude Code, so version and login checks see extra output and
 // the session's pid becomes the harness's.
 func TestEndToEndLauncher(t *testing.T) {
@@ -92,7 +92,7 @@ func TestEndToEndLauncher(t *testing.T) {
 		t.Fatalf("launcher calls:\n%s", b)
 	}
 	// AK_CLAUDE named the launcher on PATH; every launch ran its absolute path.
-	launcher := filepath.Join(filepath.Dir(calls), "maigent-claude")
+	launcher := filepath.Join(filepath.Dir(calls), "fake-launcher")
 	scripts, _ := filepath.Glob(filepath.Join(akHome, "runs", "*", "*", "launch.sh"))
 	if len(scripts) < 2 {
 		t.Fatalf("launch scripts under %s: %v", akHome, scripts)
@@ -104,24 +104,24 @@ func TestEndToEndLauncher(t *testing.T) {
 	}
 }
 
-// launcherEnv writes a fake maigent-claude in front of demo/fake-claude and
+// launcherEnv writes a fake launcher in front of demo/fake-claude and
 // records an answer for its key, as a user who ran it once would have.
 func launcherEnv(t *testing.T) (env []string, calls string) {
 	dir, cfg := t.TempDir(), t.TempDir()
 	fake, _ := filepath.Abs("../../demo/fake-claude")
-	launcher := filepath.Join(dir, "maigent-claude")
+	launcher := filepath.Join(dir, "fake-launcher")
 	os.WriteFile(launcher, []byte(`#!/usr/bin/env bash
-echo "✓ Claude Code v2.1.332 is at or above the floor v2.1.281; leaving as-is."
-echo "Copilot token ready."
+echo "Claude Code v2.1.332 found."
+echo "Proxy ready."
 echo "$*" >> `+dir+`/calls
-export ANTHROPIC_BASE_URL=http://127.0.0.1:1 ANTHROPIC_AUTH_TOKEN="$MAIGENT_API_KEY" ANTHROPIC_API_KEY="$MAIGENT_API_KEY"
+export ANTHROPIC_BASE_URL=http://127.0.0.1:1 ANTHROPIC_AUTH_TOKEN="$LAUNCHER_API_KEY" ANTHROPIC_API_KEY="$LAUNCHER_API_KEY"
 exec `+fake+` "$@"
 `), 0o755)
-	key := "sk-maigent-test-launcher-key-0123456789"
+	key := "sk-launcher-test-key-0123456789"
 	os.WriteFile(filepath.Join(cfg, ".claude.json"),
 		[]byte(`{"customApiKeyResponses":{"rejected":["`+key[len(key)-20:]+`"]}}`), 0o600)
-	return []string{"AK_CLAUDE=maigent-claude", "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"MAIGENT_API_KEY=" + key, "CLAUDE_CONFIG_DIR=" + cfg}, filepath.Join(dir, "calls")
+	return []string{"AK_CLAUDE=fake-launcher", "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"LAUNCHER_API_KEY=" + key, "CLAUDE_CONFIG_DIR=" + cfg}, filepath.Join(dir, "calls")
 }
 
 // TestEndToEndHc runs on a scratch hc core named by AK_HC_LIVE_SESSION and
@@ -548,30 +548,23 @@ func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(
 func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 // TestLoginFailureTmux runs the real binary with a harness the API rejects,
-// then with one that has no login, then through a launcher whose key Claude
-// Code would ask about, then with a Copilot token Copilot rejects: the first
-// run fails at its StopFailure hook and the others never launch. Each says why
-// in status and show.
+// then with one that has no login, then with a Copilot token Copilot rejects:
+// the first run fails at its StopFailure hook and the others never launch.
+// Each says why in status and show.
 func TestLoginFailureTmux(t *testing.T) {
 	needTmux(t)
 	for _, c := range []struct {
 		name, mode, reason, harness string
-		launcher                    bool
 	}{
-		{"rejected", "rejected", `worker not logged in: the StopFailure hook said "Invalid API key · Fix external API key"`, "", false},
-		{"none", "none", "worker not logged in: claude reports no login (login variables set: ", "", false},
-		{"launcher-key", "ok", "worker not logged in: Claude Code has no answer on record for the ANTHROPIC_API_KEY workers get", "", true},
-		{"copilot-rejected", "rejected", `worker not logged in: Copilot rejected the login when it loaded its models ("Error: Authentication failed")`, "copilot", false},
+		{"rejected", "rejected", `worker not logged in: the StopFailure hook said "Invalid API key · Fix external API key"`, ""},
+		{"none", "none", "worker not logged in: claude reports no login (login variables set: ", ""},
+		{"copilot-rejected", "rejected", `worker not logged in: Copilot rejected the login when it loaded its models ("Error: Authentication failed")`, "copilot"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// FAKE_CLAUDE_LOGIN reaches the worker only through AK_PASS_ENV.
 			env := []string{"FAKE_CLAUDE_LOGIN=" + c.mode, "AK_PASS_ENV=FAKE_CLAUDE_LOGIN"}
 			if c.harness == "copilot" {
 				env = append(env, "FAKE_COPILOT_LOGIN="+c.mode)
-			}
-			if c.launcher {
-				l, _ := launcherEnv(t)
-				env = append(append(env, l...), "MAIGENT_API_KEY=sk-maigent-never-answered-0123456789")
 			}
 			d := newDemo(t, env...)
 			sv := exec.Command(d.bin, "supervise", "-interval", "200ms")

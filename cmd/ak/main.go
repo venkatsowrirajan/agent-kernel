@@ -3042,7 +3042,7 @@ func newSetup(h, backend, self string) *captain.Setup {
 		f.Managed = managed
 		return f
 	}
-	setup := &captain.Setup{Config: cfg, Home: h, Bin: self, Current: cur, Harness: ad, HarnessBin: os.Getenv("AK_CLAUDE"), Launcher: claude.Launcher,
+	setup := &captain.Setup{Config: cfg, Home: h, Bin: self, Current: cur, Harness: ad, HarnessBin: os.Getenv("AK_CLAUDE"),
 		Launched: os.Getenv("AK_LAUNCHER"), LaunchWarn: os.Getenv("AK_LAUNCH_WARN"), LaunchBuild: os.Getenv("AK_LAUNCH_BUILD"), AllowUnverified: os.Getenv("AK_ALLOW_UNVERIFIED") == "1",
 		VerifiedVersions: claude.VerifiedVersions,
 		Probe:            func() adapter.Login { return ad.ProbeLogin(90 * time.Second) },
@@ -3061,15 +3061,15 @@ func newSetup(h, backend, self string) *captain.Setup {
 	case "copilot":
 		p, _ := copilot.PassPatterns(os.Getenv("AK_PASS_ENV"))
 		a := &copilot.Adapter{Bin: envOr("AK_COPILOT", "copilot"), Pass: p, Home: h}
-		setup.Harness, setup.HarnessBin, setup.Launcher = a, os.Getenv("AK_COPILOT"), ""
+		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_COPILOT")
 		setup.Probe, setup.VerifiedVersions = a.CheckLogin, copilot.VerifiedVersions
 	case "agy":
 		a := &agy.Adapter{Bin: envOr("AK_AGY", "agy")}
-		setup.Harness, setup.HarnessBin, setup.Launcher = setupHarness{a}, os.Getenv("AK_AGY"), ""
+		setup.Harness, setup.HarnessBin = setupHarness{a}, os.Getenv("AK_AGY")
 		setup.Probe, setup.VerifiedVersions = nil, agy.VerifiedVersions
 	case "muse":
 		a := muse.New(nil, nil, envOr("AK_MUSE", "muse-cli"), pass)
-		setup.Harness, setup.HarnessBin, setup.Launcher = a, os.Getenv("AK_MUSE"), ""
+		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_MUSE")
 		setup.Probe, setup.VerifiedVersions = nil, muse.VerifiedVersions
 	default:
 		setup.Config = fmt.Errorf("unknown default harness %q, want claude-code, copilot, agy or muse", harnessName)
