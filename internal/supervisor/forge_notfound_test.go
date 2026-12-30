@@ -15,7 +15,13 @@ var errNotFound = fmt.Errorf("%w: gh: Not Found (HTTP 404)", devlane.ErrPRNotFou
 // notFoundLane is a delivered lane whose PR was last read well at the
 // clock's now.
 func notFoundLane(t *testing.T) (*env, *store.Lane) {
-	e, _ := newForgeEnv(t)
+	e, l, _ := notFoundLaneForge(t)
+	return e, l
+}
+
+// notFoundLaneForge is notFoundLane with the forge that reads its PR.
+func notFoundLaneForge(t *testing.T) (*env, *store.Lane, *prForge) {
+	e, pf := newForgeEnv(t)
 	e.forgeOn(true)
 	l, _ := e.delivered()
 	now := e.clk.Now()
@@ -23,7 +29,7 @@ func notFoundLane(t *testing.T) (*env, *store.Lane) {
 		ReadAt: now, PolledAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	return e, l
+	return e, l, pf
 }
 
 func (e *env) failRead(l *store.Lane, err error) *store.ForgePR {
@@ -265,6 +271,9 @@ func TestFollowResumesNotFound(t *testing.T) {
 		{"failed", "failed", "", false, " again"},
 		{"done", "done", "", false, " again"},
 		{"parked", "parked", "decision", false, " as not found, and reads it again once lane %s is done or follows its PR"},
+		{"parked off", "parked", "decision", true,
+			" as not found, and reads it again once lane %s follows its PR, or is done with the repo's PR poller on"},
+		{"failed off", "failed", "", true, " as not found, and reads it again once the repo's PR poller is on"},
 		{"done off", "done", "", true, " as not found, and reads it again once the repo's PR poller is on"},
 		{"closed off", "closed", "", true, " as not found, but doesn't read it, since lane %s is closed and its repo's PR poller is off"},
 	} {
@@ -375,5 +384,31 @@ func TestNotFoundStopPRURL(t *testing.T) {
 	moved.PRURL += "0"
 	if notFoundStop(f, &moved) {
 		t.Fatalf("stopped on %s for a lane now on %s", f.PRURL, moved.PRURL)
+	}
+}
+
+// With the repo's poller off, a parked lane's resume doesn't promise a read
+// once the lane is done, since the poller doesn't read a done lane's PR then.
+func TestFollowResumesNotFoundPollerOff(t *testing.T) {
+	e, l, pf := notFoundLaneForge(t)
+	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'parked', parked_reason = 'decision' WHERE id = ?`,
+		l.ID); err != nil {
+		t.Fatal(err)
+	}
+	l = e.lane(l.ID)
+	e.stopNotFound(l)
+	e.forgeOn(false)
+	res := e.send(CmdFollow, l.ID, Command{Follow: devlane.FollowOn})
+	if strings.Contains(res, "done or follows") {
+		t.Fatalf("reply promises a read once the lane is done: %q", res)
+	}
+	if _, err := e.sv.S.DB.Exec(`UPDATE lanes SET state = 'done', parked_reason = '' WHERE id = ?`, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	n := pf.count()
+	e.clk.Add(e.sv.cfg.ForgeEvery)
+	e.forgeTick()
+	if got := pf.count(); got != n {
+		t.Fatalf("%d reads of the done lane's PR with the poller off", got-n)
 	}
 }

@@ -32,10 +32,10 @@ const voiceRule = "## Writing\n\nFor all prose you write (docs, design docs, new
 // of a variable-built path after a countdown, which stalls an unattended run.
 // ak-run- is housekeep.MakeRunTmp's prefix: a run whose dir it couldn't make
 // keeps the supervisor's TMPDIR, which isn't the kernel's to clean up.
-const tmpRule = "- If TMPDIR and GOTMPDIR are set, they name a private tmp dir of this run's own, removed when the run ends. " +
-	"Make temporary dirs there (mktemp -d), not in your home, and don't remove the dir itself.\n" +
+const tmpRule = "- If TMPDIR and GOTMPDIR name a dir whose name starts with ak-run-, it is a private tmp dir of this run's own, " +
+	"removed when the run ends. Make temporary dirs there (mktemp -d), not in your home, and don't remove the dir itself.\n" +
 	"- Don't rm a path built from a shell variable, like \"$TMPDIR/x\": Claude Code's guard blocks it in unattended sessions. " +
-	"When $TMPDIR is this run's own dir (its name starts with ak-run-), leave what's in it for the kernel to clean up " +
+	"When $TMPDIR is this run's own dir, leave what's in it for the kernel to clean up " +
 	"when the run ends. If something must be deleted, use its literal path.\n"
 
 // Brief is the prompt a worker starts with, written for the lane's kind.

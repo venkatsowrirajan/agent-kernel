@@ -1120,22 +1120,28 @@ func (sv *Supervisor) readsStopped(l *store.Lane) (bool, error) {
 // again, but the poller reads the PR only for a lane store.ForgeDue picks
 // and, unless the lane follows it, only in a repo whose poller is on.
 func (sv *Supervisor) resumeText(l *store.Lane) string {
-	if !watchingFollow(l) {
-		stops := "the kernel stops counting " + l.PRURL + " as not found"
-		switch lane.State(l.State) {
-		case lane.Done, lane.Closed, lane.Failed:
-		default:
-			return stops + ", and reads it again once lane " + l.ID + " is done or follows its PR"
-		}
-		switch on, _ := sv.forgeOn(l); {
-		case on:
-		case l.State == string(lane.Closed):
-			return stops + ", but doesn't read it, since lane " + l.ID + " is closed and its repo's PR poller is off"
-		default:
-			return stops + ", and reads it again once the repo's PR poller is on"
-		}
+	reads := "the kernel reads " + l.PRURL + " again"
+	if watchingFollow(l) {
+		return reads
 	}
-	return "the kernel reads " + l.PRURL + " again"
+	stops := "the kernel stops counting " + l.PRURL + " as not found"
+	on, _ := sv.forgeOn(l)
+	switch lane.State(l.State) {
+	case lane.Done, lane.Failed:
+		if on {
+			return reads
+		}
+		return stops + ", and reads it again once the repo's PR poller is on"
+	case lane.Closed:
+		if on {
+			return reads
+		}
+		return stops + ", but doesn't read it, since lane " + l.ID + " is closed and its repo's PR poller is off"
+	}
+	if on {
+		return stops + ", and reads it again once lane " + l.ID + " is done or follows its PR"
+	}
+	return stops + ", and reads it again once lane " + l.ID + " follows its PR, or is done with the repo's PR poller on"
 }
 
 // steerRound queues text to followed lane l as a round of its own, outside
