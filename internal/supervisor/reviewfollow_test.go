@@ -281,6 +281,39 @@ func (f *reviewOnlyForge) PostReview(ctx context.Context, dir, url string, r dev
 	return f.rf.PostReview(ctx, dir, url, r)
 }
 
+// A head the PR goes back to gets a review again: the review of it that
+// the head between closed doesn't count, and the review of the head between
+// closes in turn.
+func TestReviewFollowHeadReturns(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.pinReviewPack()
+	p := e.newForkPR(ff, 81)
+	a := p.f.pr.HeadRefOid
+	ff.set(p.f.pr.URL, p.status(a))
+	l := p.adopt()
+	p.read(p.status(a))
+	b := p.push("fork2.txt")
+	p.read(p.status(b))
+	git(t, p.clone, "push", "-q", "-f", "origin", a+":refs/pull/81/head")
+	p.f.pr.HeadRefOid = a
+	p.read(p.status(a))
+	p.read(p.status(a))
+	if got, err := DeliveredHead(e.sv.S.DB, l.ID); err != nil || got != a {
+		t.Fatalf("head %q: %v", got, err)
+	}
+	live := map[string]int{}
+	for _, r := range e.prReports(l) {
+		if !lane.Terminal(lane.State(r.State)) {
+			live[r.StartAt]++
+		}
+	}
+	if live[a] != 1 || live[b] != 0 {
+		t.Fatalf("PR is back at %s: %d live reviews of it, %d of %s (skips %q)", short(a), live[a], live[b], short(b),
+			e.prSkips(l.ID))
+	}
+}
+
 // A full review cycle with findings on a review-only lane pushes nothing:
 // no push effect and no git push. Its review goes out only as a comment at
 // the head it reviewed, someone else's description stays as it is, every

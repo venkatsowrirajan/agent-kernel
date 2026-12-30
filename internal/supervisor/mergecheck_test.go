@@ -81,6 +81,13 @@ func TestMergeCandidates(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		// A review-only lane's PR is often a fork's: its code never runs
+		// in a merged-tree check.
+		{name: "review-only lane", clean: true, edit: func(t *testing.T, q store.Q) {
+			if _, err := q.Exec(`UPDATE lanes SET delivery = ?`, devlane.DeliverReview); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{name: "lane done", clean: true, edit: func(t *testing.T, q store.Q) {
 			if _, err := q.Exec(`UPDATE lanes SET state = 'done'`); err != nil {
 				t.Fatal(err)
