@@ -193,3 +193,24 @@ func TestShowLaneMoveCap(t *testing.T) {
 		"  implement (default) [when undelivered] [loop: cap 2, then ask_user]\n"+
 			"  pr-fix (default) [when delivered] [loop: cap 4, then ask_user]\n")
 }
+
+// A pack whose review skill isn't named review shows the next skill from
+// the moves out of its own review skill, the dev start skill's default
+// done move.
+func TestShowLaneNextRenamed(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	url, sha := skillstest.GraphRepo(t, skillstest.Renamed)
+	if _, err := skills.PinTag(s.DB, home, url, "graph"); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []store.Lane{{ID: "before"}, {ID: "after", PRURL: "https://example.invalid/pull/1"}} {
+		l.Title, l.State, l.Pack, l.Skills = "t", "running", "dev", "graph@"+sha
+		l.ReviewCycle.History = []store.ReviewRound{{Lane: "r", Verdict: "changes"}}
+		if err := store.InsertLane(s.DB, &l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ok("show_lane", map[string]any{"lane": "before"}, "\nnext skill: build (default) [review round 1 of 4]\n")
+	c.ok("show_lane", map[string]any{"lane": "after"}, "\nnext skill: fix-pr (default) [review round 1 of 4]\n")
+}

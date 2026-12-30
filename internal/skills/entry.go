@@ -128,7 +128,66 @@ func PackStarts(dir string) (starts map[string]string, graph bool, err error) {
 	if s := defaultMove(g, review, OutcomeChanges); s != "" {
 		starts[startChanges] = s
 	}
+	if err := checkStartRoles(dir, starts); err != nil {
+		return nil, true, err
+	}
 	return starts, true, nil
+}
+
+// startRole is the role each start key's lane loads. A PR review loads
+// review.pr when the pack has it, else review.
+var startRole = []struct{ key, role string }{
+	{StartDev, RoleDev},
+	{startChanges, RoleDev},
+	{StartFollow, RoleDev},
+	{startFollowCI, RoleDev},
+	{startFollowConflict, RoleDev},
+	{StartReview, RoleReview},
+	{StartPRReport, RolePRReview},
+}
+
+// checkStartRoles says which skill in starts the role its lane loads
+// from the pack at dir doesn't carry, so the lane's plugin would lack it.
+// A role the pack doesn't have is skipped: those lanes load no pack.
+func checkStartRoles(dir string, starts map[string]string) error {
+	carried := map[string][]string{}
+	for _, sr := range startRole {
+		skill := starts[sr.key]
+		if skill == "" {
+			continue
+		}
+		role := sr.role
+		if role == RolePRReview {
+			if has, err := HasRole(dir, role); err != nil {
+				return err
+			} else if !has {
+				role = RoleReview
+			}
+		}
+		names, ok := carried[role]
+		if !ok {
+			has, err := HasRole(dir, role)
+			if err != nil {
+				return err
+			}
+			if has {
+				list, err := RoleSkills(dir, role)
+				if err != nil {
+					return err
+				}
+				names = []string{}
+				for _, s := range list {
+					names = append(names, s.Name)
+				}
+			}
+			carried[role] = names
+		}
+		if names != nil && !slices.Contains(names, skill) {
+			return fmt.Errorf("registry.json graph: %s runs start with %s, but the %s role their lanes load doesn't carry it",
+				sr.key, skill, role)
+		}
+	}
+	return nil
 }
 
 // ReviewSkill is the skill the kernel's review runs in g: the default done

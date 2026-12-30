@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"context"
 	"log"
 	"strings"
 	"testing"
@@ -141,5 +142,47 @@ func TestReviewLoopCap(t *testing.T) {
 	skillstest.WritePack(t, dir, skillstest.Registry)
 	if g, _, _ = skills.ReadGraph(dir); ReviewLoopCap(g, skills.Delivered) != 4 {
 		t.Errorf("with no move limit, cap %d, want graph.limit 4", ReviewLoopCap(g, skills.Delivered))
+	}
+}
+
+// A pin made before pinning checked the review move, whose dev start skill's
+// done move ends, launches no review lane, and the refusal names the
+// missing done move.
+func TestGraphReviewSkillMissing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, skilled, nil)
+	registry := strings.Replace(skillstest.Renamed,
+		`"next": [{"to": "check", "default": true}, {"to": "end"}]},
+    {"name": "fix-pr"`, `"next": [{"to": "end", "default": true}]},
+    {"name": "fix-pr"`, 1)
+	if registry == skillstest.Renamed {
+		t.Fatal("build's next isn't in the fixture")
+	}
+	url, sha := skillstest.GraphRepo(t, registry)
+	if _, err := skills.Fetch(e.cfg.Home, url, "graph"); err == nil {
+		t.Fatal("pinning took a graph whose dev start skill ends")
+	}
+	// Clone and save it as an older kernel would have.
+	p := skills.Pin{Repo: strings.TrimPrefix(url, "file://"), Tag: "graph", SHA: sha, Reviewer: skills.ReviewerPresent}
+	if err := skills.Ensure(context.Background(), e.cfg.Home, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := skills.Save(e.sv.S.DB, p); err != nil {
+		t.Fatal(err)
+	}
+	id := e.submitReviewed("x")
+	e.tick()
+	r := e.launches(1)
+	e.commit(r, "a.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	e.tick()
+	e.tick()
+	e.tick()
+	l := e.want(id, "failed")
+	want := "review could not finish: review lane " + id + "-r1 ended failed: review lanes run the factory-reviewer skills, but " +
+		"the skill graph of the skills pack graph@" + sha[:7] + " names no review skill (registry.json graph: " +
+		"the dev start skill build has no default done move to a skill"
+	if !strings.HasPrefix(l.OutcomeReason, want) || len(e.ad.Launches()) != 1 {
+		t.Fatalf("reason %q, %d launches, want %q", l.OutcomeReason, len(e.ad.Launches()), want)
 	}
 }

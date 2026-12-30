@@ -51,7 +51,7 @@ Each run has a start context, and its prompt names the skill to start with. The 
 | `review` | the kernel's review of a lane's change | none: the default `done` move of the lane's `dev` start skill | `review` |
 | `report.pr` | a report lane on a PR | `pr_review` | `review-pr` |
 
-A skill's `entry` is `{"on": ["clear_change"]}`, the triggers that start it. Each trigger in the table must start exactly one skill, and the `dev` start skill needs a default `done` move to a skill, or `ak skills pin` refuses the tag. A follow round takes its kind's trigger: `pr_review_comments` for review comments and steer rounds, `pr_ci_failure` for failed checks, `pr_conflict` for a conflict with the base. A round of several kinds takes the review comments' skill. A dev run after its review asked for changes takes the review skill's default `changes` move before delivery. A pack with no graph, or a graph version the kernel doesn't read, gets the last column. Each lane keeps the map it recorded at its first launch.
+A skill's `entry` is `{"on": ["clear_change"]}`, the triggers that start it. Each trigger in the table must start exactly one skill, the `dev` start skill needs a default `done` move to a skill, and each start skill must be in the role its lane loads, or `ak skills pin` refuses the tag. A follow round takes its kind's trigger: `pr_review_comments` for review comments and steer rounds, `pr_ci_failure` for failed checks, `pr_conflict` for a conflict with the base. A round of several kinds takes the review comments' skill. A dev run after its review asked for changes takes the review skill's default `changes` move before delivery. A pack with no graph, or a graph version the kernel doesn't read, gets the last column. Each lane keeps the map it recorded at its first launch.
 
 ## Skill graph, version 1
 
@@ -64,7 +64,7 @@ A skill's `entry` is `{"on": ["clear_change"]}`, the triggers that start it. Eac
 - `null` counts as absent, except for a move's `to` and the graph's `version`, which are required. `skills` items and `roles` values are objects or `null`.
 - `on_limit` allows only `ask_user`. That list is the kernel's, never the pack's, so pack data can't pick an action that gets past a gate.
 
-The outcome words the kernel maps its own events onto are `done` (a skill ends with no other outcome), `approve` (a review lane's `approve` tool) and `changes` (its `request_changes` tool). The kernel reads the moves out of the `review` skill with those words.
+The outcome words the kernel maps its own events onto are `done` (a skill ends with no other outcome), `approve` (a review lane's `approve` tool) and `changes` (its `request_changes` tool). The kernel reads the moves out of the graph's review skill with those words. That's the dev start skill's default `done` move, or `review` for a pack with no graph.
 
 ## Worker tools
 
