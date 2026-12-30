@@ -547,3 +547,33 @@ func TestFollowNotRunBesideFailure(t *testing.T) {
 		t.Fatalf("summary ci %q", ci)
 	}
 }
+
+// A rerun gh refuses for a run that never ran hands nothing back: no fix
+// round reports it, so the audit says the run stays pending.
+func TestFollowRerunRefusedNotRun(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ff.rerunErr = errors.New("HTTP 403: Resource not accessible by integration")
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	r := ciRun(l, 20, 1, devlane.CIFail)
+	r.NotRun = true
+	st.Runs = append(st.Runs, r)
+	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled",
+		Steps: []string{}}}}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.launches(1)
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reruns %q", got)
+	}
+	rows := e.rerunRows(l.ID)
+	if len(rows) != 1 || !strings.Contains(rows[0], "HTTP 403") || !strings.Contains(rows[0], "stays pending") ||
+		strings.Contains(rows[0], "handles the failure") {
+		t.Fatalf("audit %q", rows)
+	}
+}

@@ -41,6 +41,9 @@ type jobRerun struct {
 	Workflow string `json:"workflow"`
 	Name     string `json:"name"`
 	Why      string `json:"why"`
+	// Pending: the run reads as pending, not failed (cancelled, or failed
+	// only for jobs no runner took), so no fix round would report it.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // rerunCall is a rerun the next follow read makes. orphan: a supervisor
@@ -184,11 +187,16 @@ func (sv *Supervisor) finishReruns(tx *sql.Tx, l *store.Lane, fj *followJob) err
 		p := res.c.p
 		what := fmt.Sprintf("job %q of workflow run %d (%q) on %s", p.Name, p.Run, p.Workflow, short(p.Head))
 		var detail string
-		switch res.status {
-		case "skipped":
+		switch {
+		case res.status == "skipped":
 			continue
-		case "done":
+		case res.status == "done":
 			detail = fmt.Sprintf("reran %s once, because %s", what, p.Why)
+		case p.Pending:
+			// No fix round reports a run that never failed, so there is
+			// nothing to hand back.
+			detail = fmt.Sprintf("tried to rerun %s, because %s, but %s; the run stays pending, and the kernel "+
+				"doesn't act on it again", what, p.Why, clipLine(res.note, 300))
 		default:
 			detail = fmt.Sprintf("tried to rerun %s, because %s, but %s; the lane handles the failure as usual",
 				what, p.Why, clipLine(res.note, 300))
@@ -284,7 +292,7 @@ func (sv *Supervisor) planReruns(tx *sql.Tx, l *store.Lane, seen *devlane.Follow
 				why = "GitHub says its runner was lost"
 			}
 			b, err := json.Marshal(jobRerun{Head: head, Run: r.ID, Attempt: r.Attempt, Job: j.ID, Workflow: r.Name,
-				Name: j.Name, Why: why})
+				Name: j.Name, Why: why, Pending: r.Result != devlane.CIFail || r.NotRun})
 			if err != nil {
 				return nil, false, err
 			}
