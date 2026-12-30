@@ -492,6 +492,7 @@ var redriveKinds = map[string]string{
 	"kernel.judged": ActRedrivePush, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
 	"kernel.ring": ActRedrive, "kernel.run_exited": ActRedrive, "kernel.decide": ActRedrive,
 	"kernel.pr_review": ActRedrive, "kernel.pr_review_end": ActRedrive,
+	"kernel.review_post": ActRedrivePush, // it posts a review on the PR
 
 	"captain." + supervisor.CmdSubmit: ActRetry, "captain." + supervisor.CmdAdopt: ActFollow,
 	"captain." + supervisor.CmdAnswer: ActAnswer, "captain." + supervisor.CmdPause: ActPause,
