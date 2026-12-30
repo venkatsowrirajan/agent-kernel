@@ -23,8 +23,8 @@ func TestParseGoTests(t *testing.T) {
 		`{"Action":"fail","Package":"m/c","Test":"TestC"}`,
 		`{"Action":"fail","Package":"m/c"}`,
 	}, "\n")
-	// What scripts/testskips prints of go test -json: the failed tests'
-	// output, then the package lines, another package's ok between them.
+	// What go test prints without -json. It names the failed tests, but it
+	// can't show one that never ended, so the kernel doesn't take it.
 	text := strings.Join([]string{
 		"ok  \tm/a\t0.1s",
 		"=== RUN   TestB",
@@ -43,7 +43,7 @@ func TestParseGoTests(t *testing.T) {
 		named  bool
 	}{
 		{"json", jsonOut, []goTest{{"m/b", "TestB"}, {"m/c", "TestC"}}, true},
-		{"text", text, []goTest{{"m/b", "TestB"}, {"m/c", "TestC"}}, true},
+		{"text", text, nil, false},
 		{"build failure", `{"Action":"fail","Package":"m/b"}` + "\n", nil, false},
 		{"text build failure", "FAIL\tm/b [build failed]\n", nil, false},
 		{"a package with no failed test", jsonOut + "\n" + `{"Action":"fail","Package":"m/e"}`, nil, false},
@@ -120,24 +120,6 @@ func TestParseGoTestsCrashes(t *testing.T) {
 			}
 		})
 	}
-	// The same as go test prints it without -json, as testskips passes it on.
-	for _, c := range []struct {
-		name  string
-		lines []string
-		named bool
-	}{
-		{"a test log that mentions a panic", []string{"--- FAIL: TestA (0.00s)", "    x_test.go:4: panic: no",
-			"FAIL\tm/x\t0.1s"}, true},
-		{"TestA and TestHang", []string{"--- FAIL: TestA (0.00s)", "=== RUN   TestHang",
-			"panic: test timed out after 3s", "\trunning tests:", "\t\tTestHang (3s)", "FAIL\tm/x\t3.0s"}, false},
-		{"a race", []string{"WARNING: DATA RACE", "--- FAIL: TestA (0.00s)", "FAIL\tm/x\t0.1s"}, false},
-	} {
-		t.Run("text "+c.name, func(t *testing.T) {
-			if o := parseGoTests(strings.Join(c.lines, "\n")); o.named != c.named {
-				t.Fatalf("parseGoTests = %+v, want named %v", o, c.named)
-			}
-		})
-	}
 }
 
 func TestPlainGoTest(t *testing.T) {
@@ -162,8 +144,9 @@ func TestPlainGoTest(t *testing.T) {
 	}
 }
 
-// baseFixture is a Go module on main where b's TestB always fails and c's
-// TestC fails once docs/marker exists, and a lane worktree off it.
+// baseFixture is a Go module on main where b's TestB always fails, b's
+// TestExit calls os.Exit once docs/exit exists and c's TestC fails once
+// docs/marker exists, and a lane worktree off it.
 func baseFixture(t *testing.T) (f *fixture, wt string) {
 	t.Helper()
 	f = newFixture(t)
@@ -172,8 +155,10 @@ func baseFixture(t *testing.T) (f *fixture, wt string) {
 		"a/a.go":      "package a\n",
 		"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
 		"b/b.go":      "package b\n",
-		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) { t.Fatal(\"broken on main\") }\n",
-		"c/c.go":      "package c\n",
+		"b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+			"func TestB(t *testing.T) { t.Fatal(\"broken on main\") }\n\nfunc TestExit(t *testing.T) {\n" +
+			"\tif _, err := os.Stat(\"../docs/exit\"); err == nil {\n\t\tos.Exit(1)\n\t}\n}\n",
+		"c/c.go": "package c\n",
 		"c/c_test.go": "package c\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestC(t *testing.T) {\n" +
 			"\tif _, err := os.Stat(\"../docs/marker\"); err == nil {\n\t\tt.Fatal(\"marker\")\n\t}\n}\n",
 	}
@@ -242,7 +227,7 @@ func TestBaseRerun(t *testing.T) {
 	}
 
 	commit(t, wt, "docs/marker", "x\n")
-	b, why, _ = rerun(t, f, wt, "go test ./...", time.Minute)
+	b, why, _ = rerun(t, f, wt, "go test -json ./...", time.Minute)
 	if b == nil || b.PreExisting() || !slices.Equal(b.Failed, []string{"b TestB"}) ||
 		!slices.Equal(b.Passed, []string{"c TestC"}) {
 		t.Fatalf("rerun %+v, %q", b, why)
@@ -335,5 +320,24 @@ func TestBaseRerunRootPackage(t *testing.T) {
 	if b, why, _ := rerun(t, f, wt, "go test -json .", time.Minute); b != nil ||
 		!strings.Contains(why, "TestRoot fails in ., which the change touches") {
 		t.Fatalf("rerun %+v, %q", b, why)
+	}
+}
+
+// A change that makes a test call os.Exit, after an older test failed in the
+// same package, isn't taken for a failure on the base. Without -json the
+// output names only the old failure, so the kernel doesn't take text output.
+func TestBaseRerunExitInText(t *testing.T) {
+	f, wt := baseFixture(t)
+	commit(t, wt, "docs/exit", "x\n")
+	b, why, res := rerun(t, f, wt, "go test ./...", time.Minute)
+	if b != nil || !strings.Contains(why, "could not be named") {
+		t.Fatalf("text: %+v, %q", b, why)
+	}
+	if log, _ := os.ReadFile(res.Log); !strings.Contains(string(log), "--- FAIL: TestB") {
+		t.Fatalf("log:\n%s", log)
+	}
+	if b, why, _ := rerun(t, f, wt, "go test -json ./...", time.Minute); b != nil ||
+		!strings.Contains(why, "could not be named") {
+		t.Fatalf("json: %+v, %q", b, why)
 	}
 }

@@ -74,8 +74,6 @@ type goTestOut struct {
 type testEvent struct{ Action, Package, Test, Output string }
 
 var (
-	textFail   = regexp.MustCompile(`^--- FAIL: (\S+)`)
-	textPkgBad = regexp.MustCompile(`^FAIL\t(\S+)`)
 	testName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	importPath = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
 	// crashed starts a line go test prints when a test binary panicked, timed
@@ -88,14 +86,14 @@ var (
 	pkgLine = regexp.MustCompile(`^(|FAIL|PASS|(FAIL|ok|\?) *\t.*|coverage: .*|testing: warning: no tests to run)$`)
 )
 
-// parseGoTests reads go test output: -json events when it has any, else the
-// text go test prints, which scripts like testskips pass through. In text, a
-// top-level "--- FAIL: Test" line belongs to the next "FAIL\t<package>"
-// line. Names that can't be a test or a package leave the output unnamed, and
-// so do signs that the failed tests aren't the whole story: a panic, a
-// timeout or a race report, a test that started and never ended (it hung,
-// or called os.Exit), or a package line go test doesn't print itself. Only
-// the first three show in text.
+// parseGoTests reads go test -json events from out. Output without them,
+// the text go test prints, is left unnamed: text can't show a test that
+// started and never ended, so a test that hung or called os.Exit could hide
+// there behind one that failed. Names that can't be a test or a package
+// leave the output unnamed too, and so do signs that the failed tests aren't
+// the whole story: a panic, a timeout or a race report, a test that started
+// and never ended, or a package line go test doesn't print itself, as from a
+// TestMain that went wrong after the tests.
 func parseGoTests(out string) goTestOut {
 	var o goTestOut
 	pkgFailed := map[string]bool{}
@@ -108,12 +106,9 @@ func parseGoTests(out string) goTestOut {
 			*list = append(*list, t)
 		}
 	}
-	var events bool
-	var pending, texts []string
 	for _, line := range strings.Split(out, "\n") {
 		var e testEvent
 		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &e) == nil && e.Action != "" {
-			events = true
 			t := goTest{e.Package, e.Test}
 			switch {
 			case e.Action == "run":
@@ -132,25 +127,9 @@ func parseGoTests(out string) goTestOut {
 			case e.Action == "pass" && e.Test != "" && !strings.Contains(e.Test, "/"):
 				add(&o.passed, e.Package, e.Test)
 			}
-			continue
-		}
-		texts = append(texts, line)
-	}
-	if !events {
-		for _, line := range texts {
-			odd = odd || crashed.MatchString(line)
-			if m := textFail.FindStringSubmatch(line); m != nil {
-				pending = append(pending, m[1])
-			} else if m := textPkgBad.FindStringSubmatch(line); m != nil {
-				pkgFailed[m[1]] = true
-				for _, t := range pending {
-					add(&o.failed, m[1], t)
-				}
-				pending = nil
-			}
 		}
 	}
-	o.named = len(o.failed) > 0 && len(pending) == 0 && !odd && len(unended) == 0
+	o.named = len(o.failed) > 0 && !odd && len(unended) == 0
 	for p := range pkgFailed {
 		o.named = o.named && slices.ContainsFunc(o.failed, func(t goTest) bool { return t.pkg == p })
 	}
