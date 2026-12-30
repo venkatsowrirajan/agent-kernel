@@ -45,9 +45,9 @@ type Local struct {
 	S     *store.Store
 	Token string
 	Clock func() int64 // nil is the wall clock
-	// ServesSkills says whether the kernel serves a run on harness its
-	// skills pack through the skill tool; nil serves none.
-	ServesSkills func(harness string) bool
+	// ServesSkills says whether the kernel serves a run its adapter started
+	// its skills pack through the skill tool; nil serves none.
+	ServesSkills func(adapter string) bool
 }
 
 func (k Local) now() int64 {
@@ -94,8 +94,10 @@ func (k Local) Role() (Role, error) {
 		return Role{Judge: spec.Tools()}, nil
 	}
 	role := kindRole(l.Pack, l.Severities)
-	// A lane records its pack version only when its run loads a plugin.
-	role.Skills = l.Skills != "" && k.ServesSkills != nil && k.ServesSkills(l.Harness)
+	// A lane records its pack version only when its run loads a plugin. The
+	// run's adapter, not the lane's harness, says what started it: a lane on
+	// the default harness keeps its run's adapter when the default changes.
+	role.Skills = l.Skills != "" && k.ServesSkills != nil && k.ServesSkills(r.Adapter)
 	return role, nil
 }
 
