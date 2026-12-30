@@ -59,6 +59,8 @@ type Usage struct {
 	PremiumRequests float64
 	// Compactions counts context compactions in the window.
 	Compactions int
+	// Skills are the skills the window's calls used, in the order called.
+	Skills []SkillUse
 }
 
 // ModelChange is one change of model. Source is what Copilot says caused
@@ -88,9 +90,9 @@ func ReadUsage(ctx context.Context, path string, f Format, from, to int64) *Usag
 	var acc usageAcc
 	switch f {
 	case Claude:
-		acc = &claudeUsage{u: u, seen: map[string]bool{}}
+		acc = &claudeUsage{u: u, seen: map[string]bool{}, skills: newSkillAcc(u)}
 	case Copilot:
-		acc = &copilotUsage{u: u, seen: map[string]bool{}}
+		acc = &copilotUsage{u: u, seen: map[string]bool{}, skills: newSkillAcc(u)}
 	default:
 		u.Status, u.Detail = UsageMissing, fmt.Sprintf("unknown format %q", f)
 		return u
@@ -226,9 +228,10 @@ func (u *Usage) observe(m, source string) {
 }
 
 type claudeUsage struct {
-	u    *Usage
-	seen map[string]bool // message ids already counted
-	cost total
+	u      *Usage
+	seen   map[string]bool // message ids already counted
+	cost   total
+	skills skillAcc
 }
 
 type claudeUsageLine struct {
@@ -239,9 +242,10 @@ type claudeUsageLine struct {
 	Effort       string   `json:"effort"`
 	TotalCostUSD *float64 `json:"totalCostUSD"`
 	Message      struct {
-		ID    string `json:"id"`
-		Model string `json:"model"`
-		Usage *struct {
+		ID      string          `json:"id"`
+		Model   string          `json:"model"`
+		Content json.RawMessage `json:"content"`
+		Usage   *struct {
 			Input      int64 `json:"input_tokens"`
 			Output     int64 `json:"output_tokens"`
 			CacheRead  int64 `json:"cache_read_input_tokens"`
@@ -260,6 +264,9 @@ func (c *claudeUsage) line(b []byte, w *window) bool {
 		return false
 	}
 	w.stamp(l.Timestamp)
+	if l.Type == Assistant || l.Type == User {
+		c.skills.claudeSkills(l.Message.Content, w)
+	}
 	switch {
 	case l.Type == "cost-state" && l.TotalCostUSD != nil:
 		c.cost.add(*l.TotalCostUSD, w)
@@ -300,6 +307,7 @@ type copilotUsage struct {
 	u            *Usage
 	seen         map[string]bool // usage ids already counted
 	nano, premia total
+	skills       skillAcc
 }
 
 type copilotUsageLine struct {
@@ -342,6 +350,7 @@ func (c *copilotUsage) line(b []byte, w *window) bool {
 		return false
 	}
 	w.stamp(l.Timestamp)
+	c.skills.copilotSkills(l.Type, b, w)
 	d := &l.Data
 	switch l.Type {
 	case "session.usage_checkpoint":
