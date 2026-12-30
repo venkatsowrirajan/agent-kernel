@@ -413,8 +413,23 @@ func TestTerseNextSteps(t *testing.T) {
 		}
 	}
 	check("report", view("lrep"),
-		"tell the user the findings; show_lane has them. Nothing was pushed; cleanup_lane removes the worktree.",
-		"tell the user the findings; show_lane gives them in full.")
+		"tell the user the findings; show_lane has them. If the user wants it on PR #41, post_review posts the verdict as "+
+			"one GitHub review with line comments; use it, not gh pr comment, and only when the user asks. "+
+			"Nothing was pushed; cleanup_lane removes the worktree.",
+		"tell the user the findings; show_lane gives them in full. If the user wants it on PR #41, post_review")
+	// Once posted, show_lane and the next step name the review instead.
+	url := "https://github.com/acme/widget/pull/41#pullrequestreview-9"
+	if err := store.Audit(c.S.DB, store.AuditRow{At: fixtureNow, Actor: "kernel", LaneID: "lrep", Action: supervisor.AuditReviewPosted,
+		Detail: url + " (head " + strings.Repeat("a", 40) + ", COMMENT, 1 on changed lines, 2 in the body)"}); err != nil {
+		t.Fatal(err)
+	}
+	check("posted report", view("lrep"),
+		"tell the user the findings; show_lane has them. Its review is on the PR: "+url+". "+
+			"Nothing was pushed; cleanup_lane removes the worktree.",
+		"tell the user the findings; show_lane gives them in full. Its review is on the PR: "+url+".")
+	if out, err := c.Show("lrep", false); err != nil || !strings.Contains(out, "posted review: "+url+"\n") {
+		t.Errorf("show_lane after posting: %v\n%s", err, out)
+	}
 	check("unread PR", view("ldone"), "ready for review in the PR; the kernel never merges and doesn't follow it "+
 		"(follow_lane starts that). cleanup_lane once the user is done.",
 		"ready for review in the PR. The kernel never merges and does not follow this PR")

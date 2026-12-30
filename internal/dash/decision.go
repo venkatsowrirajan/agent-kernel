@@ -549,6 +549,7 @@ var redriveKinds = map[string]string{
 	"captain." + supervisor.CmdMarkSent: ActMarkSent,
 	"captain." + supervisor.CmdSteer:    ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
 	"captain." + supervisor.CmdFollow: ActFollow, "captain." + supervisor.CmdApproveReplies: ActApproveReplies,
+	"captain." + supervisor.CmdPostReview: ActRedrivePush, // it posts a review on the PR
 }
 
 // redrive takes the risk of the action the event it sends again carries out.

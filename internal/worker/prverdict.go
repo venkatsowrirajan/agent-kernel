@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -123,6 +124,8 @@ func checkPRVerdict(v *store.PRVerdict) error {
 			return fmt.Errorf("finding %d: severity %q isn't blocking, should_fix, nit or ask_user", i+1, f.Severity)
 		case strings.TrimSpace(f.Where) == "":
 			return fmt.Errorf("finding %d has no where", i+1)
+		case devlane.BadAnchor(f.Where) != "":
+			return fmt.Errorf("finding %d: %s", i+1, devlane.BadAnchor(f.Where))
 		case strings.TrimSpace(f.Text) == "":
 			return fmt.Errorf("finding %d has no text", i+1)
 		case f.Confidence == nil || *f.Confidence < 80 || *f.Confidence > 100:

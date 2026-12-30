@@ -336,6 +336,8 @@ type deliverJob struct {
 	res    deliverResult // set before done closes
 	// prURL is the PR the job may edit. Two on one PR never run at once.
 	prURL string
+	// postReview marks a post_review job. A lane has one at a time.
+	postReview bool
 }
 
 // A deliverJob's phase. It moves from deciding to pushing in the job, or to
@@ -373,6 +375,7 @@ type deliverResult struct {
 	// prEnd is MERGED or CLOSED for a lane with a PR, whose PR ended while
 	// it ran: nothing was pushed.
 	prEnd   string
+	posted  *devlane.ReviewPost // a posted PR review (postreview.go)
 	err     error
 	command *outcome
 	origin  *originResult

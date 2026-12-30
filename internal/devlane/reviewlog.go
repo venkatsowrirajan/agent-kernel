@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"regexp"
 	"strings"
@@ -86,7 +87,10 @@ func ParseReviewLog(findings string) (ReviewEntry, error) {
 
 // leaks says what in text looks like a local path or a token, or "".
 func leaks(text string) string {
-	text = unescape.ReplaceAllString(text, "$1")
+	text, ok := renderedView(text)
+	if !ok {
+		return "text encoded too many times over"
+	}
 	if localPath.MatchString(text) {
 		return "a local path"
 	}
@@ -107,14 +111,25 @@ const zwsp = "\u200b" // breaks an @mention or closing keyword, reading the same
 // encoded path, @mention or closing keyword gets through. Control
 // characters go first, so none splits a pattern, and it skips the &amp;
 // and &lt; it writes, so a second pass changes nothing.
-func SanitizeReview(s string) string {
-	s = strings.Map(func(r rune) rune {
+func SanitizeReview(s string) string { return escapeReview(stripReview(s)) }
+
+// stripReview is SanitizeReview's first half: it drops control characters
+// and HTML comments, which could split a pattern.
+func stripReview(s string) string { return htmlComment.ReplaceAllString(stripControl(s), "") }
+
+// stripControl drops control characters but newline and tab.
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r < 0x20 && r != '\n' && r != '\t' {
 			return -1
 		}
 		return r
 	}, s)
-	s = htmlComment.ReplaceAllString(s, "")
+}
+
+// escapeReview is SanitizeReview's second half: it escapes entities and
+// tags and breaks @mentions and closing keywords.
+func escapeReview(s string) string {
 	s = entity.ReplaceAllStringFunc(s, func(m string) string {
 		if m == "&amp;" || m == "&lt;" {
 			return m
@@ -125,6 +140,32 @@ func SanitizeReview(s string) string {
 	s = mention.ReplaceAllString(s, "@"+zwsp+"$1")
 	return closing.ReplaceAllString(s, "$1"+zwsp+"$2")
 }
+
+// maxRenderLayers caps the layers of encoding renderedView peels. Each
+// takes a pass, so text nested deeper would cost a pass per layer, and no
+// honest text needs that many.
+const maxRenderLayers = 8
+
+// renderedView is untrusted text as GitHub could show it: control
+// characters and comments out, character references decoded and markdown
+// backslash escapes dropped, again until nothing changes, so a check on
+// it sees a secret or path however many times it was encoded. It reports
+// false when the text has more than maxRenderLayers, and the caller
+// withholds that text. The last pass only confirms nothing changes.
+func renderedView(s string) (string, bool) {
+	for range maxRenderLayers + 1 {
+		v := stripReview(unescape.ReplaceAllString(html.UnescapeString(stripReview(s)), "$1"))
+		if v == s {
+			return v, true
+		}
+		s = v
+	}
+	return s, false
+}
+
+// escapeAll escapes a rendered view for GitHub, every & included, so the
+// review shows exactly the text that was checked.
+func escapeAll(s string) string { return escapeReview(strings.ReplaceAll(s, "&", "&amp;")) }
 
 // unclosedFence reports whether text leaves a top-level code fence open,
 // one that would swallow the ReviewsEnd line after it in the description.

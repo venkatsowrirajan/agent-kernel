@@ -649,9 +649,16 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 		if p.Mode != store.Away && (c.Mandate != "" || c.Reason != "") {
 			return errors.New("mandate and reason are for away mode only; nothing was sent")
 		}
-		audited := kind == CmdAnswer || kind == CmdRetry || kind == CmdSteer || kind == CmdRedrive || kind == CmdCleanup
+		audited := kind == CmdAnswer || kind == CmdRetry || kind == CmdSteer || kind == CmdRedrive || kind == CmdCleanup ||
+			kind == CmdPostReview
 		if c.Mandate != "" && !audited {
-			return errors.New("mandate is supported only for answer, retry, steer, redrive and cleanup")
+			return errors.New("mandate is supported only for answer, retry, steer, redrive, cleanup and post_review")
+		}
+		// A review goes out under the user's name, so while away the
+		// captain needs the mandate sentence that covers it. The user's own
+		// CLI command needs none.
+		if kind == CmdPostReview && p.Mode == store.Away && c.Session != "" && strings.TrimSpace(c.Mandate) == "" {
+			return errors.New("while away, post_review needs the mandate sentence that covers posting this review; nothing was sent")
 		}
 		if c.Reason != "" && kind != CmdAnswer {
 			return errors.New("reason is supported only for answer; nothing was sent")
@@ -835,6 +842,8 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	switch kind {
 	case CmdApproveReplies:
 		return sv.approveReplies(l, c.ReplyIDs)
+	case CmdPostReview:
+		return sv.postReview(ev, l)
 	case CmdSteer:
 		return sv.steer(ev, l, c.Text)
 	case CmdSetChecks:

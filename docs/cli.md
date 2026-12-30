@@ -20,6 +20,7 @@ bin/ak answer <lane> "use v2"      # answer a worker's question
 bin/ak steer <lane> "add tests"    # new instructions for a worker ("-" reads stdin)
 bin/ak cleanup <lane>              # after the work has landed
 bin/ak follow <lane>               # follow a done lane's PR until it merges, or again once a closed PR is reopened (-off stops)
+bin/ak post-review <lane>          # post a finished PR review's typed verdict on the PR as one GitHub review
 bin/ak catchup                     # what happened since your last catch-up
 bin/ak metrics -since 7d -by harness  # velocity, time in state, staleness, failures, flaky checks, concurrency
 bin/ak mode away -note "retry flaky lanes once" -expected-return 2026-12-19T10:00:00Z
@@ -71,6 +72,8 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 `ak checks -repo R` shows a repo's settings next to what detection finds right now, and changes them. Besides the checks and review, it sets whether new PR lanes are followed and for how many fix rounds (default 5), whether each new head of a followed PR gets a factory-reviewer review (default on), how many added lines a delivery can have before it waits for you (default 1000), which paths hold only docs and which checks a docs-only lane skips, how replies to review threads go out ([following a PR](internals.md#following-a-pr)), the repo's reviewer harness, model and effort, and the repo's [memory](memory.md) budgets. `-diff-exclude GLOB` leaves paths out of the line count, `default` restores the lockfile globs and `''` alone counts every path. `ak lane-checks LANE` changes one lane's checks, review and reviewer, with `-review repo` going back to the repo's setting.
 
 With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued replies you approve, using the IDs `ak show` lists.
+
+`ak post-review LANE` posts a finished PR review lane's typed verdict on its PR as one GitHub review, with line comments on the changed lines ([posting a review](checks-and-review.md#posting-a-review)). `-at-move N` refuses it if the lane moved since `ak show` printed that move.
 
 ## worker complete
 

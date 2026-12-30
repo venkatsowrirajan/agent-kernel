@@ -28,7 +28,7 @@
         "required": ["severity", "where", "text", "confidence"],
         "properties": {
           "severity": {"enum": ["blocking", "should_fix", "nit", "ask_user"]},
-          "where": {"$ref": "#/$defs/text"},
+          "where": {"$ref": "#/$defs/where"},
           "text": {"$ref": "#/$defs/text"},
           "confidence": {"type": "integer", "minimum": 80, "maximum": 100}
         }
@@ -58,6 +58,14 @@
     }
   },
   "$defs": {
+    "where": {
+      "description": "Where a finding is: a path, \".\", path:line or path:start-end. A number-like tail after the last colon, with no slash after it, must be a line from 1 to 999999999 or a range of them. Space around the whole where is ignored. The classes are spelled out so the pattern means the same in any regex dialect. The kernel also refuses a range that ends before it starts, which a pattern can't check.",
+      "$ref": "#/$defs/text",
+      "anyOf": [
+        {"not": {"pattern": ":[\t\n\f\r ]*[-0-9][^:/]*$"}},
+        {"pattern": "^[\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000](?:[^\n]*[^\t\n\f\r ])?:[1-9][0-9]{0,8}(?:-[1-9][0-9]{0,8})?[\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$"}
+      ]
+    },
     "sha": {"description": "A full lowercase hex SHA-1 commit.", "type": "string", "pattern": "^[0-9a-f]{40}$"},
     "text": {"description": "A string that isn't blank: it has a character Go's unicode.IsSpace doesn't report.", "type": "string", "pattern": "[^\t\n\u000b\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"}
   }

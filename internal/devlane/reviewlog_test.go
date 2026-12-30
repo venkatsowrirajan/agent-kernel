@@ -56,6 +56,10 @@ func TestParseReviewLog(t *testing.T) {
 		"assigned":       {entry(firstLine, "Set API_KEY=hunter22 there."), "token-like"},
 		"escaped path":   {entry(firstLine, "See \\/home\\/coder\\/x.go."), "local path"},
 		"escaped key":    {entry(firstLine, "Set API_KEY\\=hunter22 there."), "token-like"},
+		"encoded key":    {entry(firstLine, "Set API&#95;KEY&amp;#61;hunter22 there."), "token-like"},
+		"encoded token":  {entry(firstLine, "Used gh&#x70;\\_"+strings.Repeat("a1B2", 9)+"."), "token-like"},
+		"encoded path":   {entry(firstLine, "See &#47;home&#47;coder/x.go."), "local path"},
+		"deep nest":      {entry(firstLine, "See &"+strings.Repeat("amp;", 500)+"x."), "encoded too many times"},
 	} {
 		if _, err := ParseReviewLog(tt.in); err == nil || !strings.Contains(err.Error(), tt.why) {
 			t.Errorf("%s: %v, want %q", name, err, tt.why)
@@ -233,5 +237,17 @@ func TestGHPRDescription(t *testing.T) {
 	if _, err := g.PRDescription(t.Context(), dir, url); !errors.Is(err, ErrRateLimited) ||
 		!errors.Is(g.EditPRBody(t.Context(), dir, url, "x"), ErrRateLimited) {
 		t.Fatalf("rate limit: %v", err)
+	}
+}
+
+// renderedView peels up to maxRenderLayers layers of encoding, and
+// withholds text with one more.
+func TestRenderedViewLayers(t *testing.T) {
+	nest := func(n int) string { return "&" + strings.Repeat("amp;", n-1) + "lt;" }
+	if v, ok := renderedView(nest(maxRenderLayers)); !ok || v != "<" {
+		t.Fatalf("%d layers: %q, %v", maxRenderLayers, v, ok)
+	}
+	if _, ok := renderedView(nest(maxRenderLayers + 1)); ok {
+		t.Fatalf("%d layers not withheld", maxRenderLayers+1)
 	}
 }
