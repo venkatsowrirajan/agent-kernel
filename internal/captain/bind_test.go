@@ -274,16 +274,25 @@ func TestBindHeartbeat(t *testing.T) {
 		now.Store(2000)
 		ctx, cancel := context.WithCancel(context.Background())
 		go heartbeat(ctx, svc, time.Millisecond)
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-		row, err := store.GetCaptainSession(s.DB, *cs)
-		if err != nil {
-			t.Fatal(err)
-		}
+		// A loaded host can delay the first beat past one short sleep, so a
+		// case that expects a beat waits for it, up to a deadline.
 		var seen int64
-		if row != nil {
-			seen = row.SeenAt
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			time.Sleep(50 * time.Millisecond)
+			row, err := store.GetCaptainSession(s.DB, *cs)
+			if err != nil {
+				cancel()
+				t.Fatal(err)
+			}
+			seen = 0
+			if row != nil {
+				seen = row.SeenAt
+			}
+			if tc.want == 0 || seen == tc.want || time.Now().After(deadline) {
+				break
+			}
 		}
+		cancel()
 		if seen != tc.want {
 			t.Errorf("%s: seen_at %d, want %d", tc.cwd, seen, tc.want)
 		}
