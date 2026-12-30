@@ -65,7 +65,7 @@ func (e *env) baseRedQuestion(id, sha string) *store.Lane {
 		e.t.Fatalf("questions %+v, err %v", qs, err)
 	}
 	if g := l.ChecksGate; !g.Pending || g.Base != sha || strings.Join(g.Tests, ",") != "b TestB" || l.VerifyAttempts != 0 ||
-		l.Feedback != "" || l.FirstCheck != "" {
+		l.Feedback != "" || l.FirstCheck != "fail" {
 		e.t.Fatalf("lane %+v", l)
 	}
 	if !e.audited(id, "checks_gate", "failed-pre-existing: b TestB fail on base "+sha[:7]+" too") {
@@ -139,27 +139,32 @@ func TestChecksFailNotOnBase(t *testing.T) {
 	for _, c := range []struct {
 		name, file string
 		timeout    time.Duration
-		after      string // a check after go test
-		feedback   string // in the worker's feedback, "" for none about the base
+		checks     []string // the checks, when not just go test -json ./...
+		feedback   string   // in the worker's feedback, "" for none about the base
 	}{
-		{"passes on base", "docs/marker", 0, "", "These failed tests pass on the lane's base at %s, so look in your change first: c TestC"},
-		{"touched package", "b/x.txt", 0, "", ""},
-		{"rerun timed out", "docs/x.md", time.Nanosecond, "", ""},
+		{"passes on base", "docs/marker", 0, nil, "These failed tests pass on the lane's base at %s, so look in your change first: c TestC"},
+		{"touched package", "b/x.txt", 0, nil, ""},
+		{"rerun timed out", "docs/x.md", time.Nanosecond, nil, ""},
 		// The check after it never ran, so delivering anyway would skip it.
-		{"not the last check", "docs/x.md", 0, "true", ""},
+		{"not the last check", "docs/x.md", 0, []string{"go test -json ./...", "true"}, ""},
+		// The rerun would drop the flag or the env, so it could differ.
+		{"a flag", "docs/x.md", 0, []string{"go test -json -short ./..."}, ""},
+		{"an env prefix", "docs/x.md", 0, []string{"GOFLAGS=-count=1 go test -json ./..."}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			parallelForgeTest(t)
 			e := newEnv(t, hooked, func(cfg *Config) { cfg.BaseRerunTimeout = c.timeout })
 			sha := e.goModule()
-			if c.after != "" {
-				e.repoChecks(devlane.RepoConfig{Checks: []string{"go test -json ./...", c.after}})
+			check := "go test -json ./..."
+			if c.checks != nil {
+				e.repoChecks(devlane.RepoConfig{Checks: c.checks})
+				check = c.checks[0]
 			}
 			id := e.submit("x")
 			e.tick()
 			e.checkedWith(e.launches(1), c.file)
 			l := e.want(id, "running")
-			if l.VerifyAttempts != 1 || l.ChecksGate.Pending || !strings.Contains(l.Feedback, "`go test -json ./...` failed") {
+			if l.VerifyAttempts != 1 || l.ChecksGate.Pending || !strings.Contains(l.Feedback, "`"+check+"` failed") {
 				t.Fatalf("lane %+v", l)
 			}
 			want := strings.ReplaceAll(c.feedback, "%s", sha[:7])

@@ -2,6 +2,7 @@ package devlane
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +60,105 @@ func TestParseGoTests(t *testing.T) {
 	}
 	if o := parseGoTests(jsonOut); !slices.Equal(o.passed, []goTest{{"m/b", "TestOK"}}) {
 		t.Fatalf("passed = %v", o.passed)
+	}
+}
+
+// events is go test -json output: each event is action, package, test and
+// output, the ones after the action optional.
+func events(t *testing.T, evs ...[]string) string {
+	t.Helper()
+	var lines []string
+	for _, e := range evs {
+		e = append(e, "", "", "")
+		b, err := json.Marshal(testEvent{Action: e[0], Package: e[1], Test: e[2], Output: e[3]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, string(b))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// A failed test that hides something worse leaves the output unnamed, so
+// it's never taken for one that fails on the base too: a test that hung, or
+// exited, after it, a panic, a race, or a TestMain that went wrong after the
+// tests. These shapes are what go test -json prints for each.
+func TestParseGoTestsCrashes(t *testing.T) {
+	failA := [][]string{{"run", "m/x", "TestA"}, {"output", "m/x", "TestA", "=== RUN   TestA\n"},
+		{"output", "m/x", "TestA", "    x_test.go:3: old\n"}, {"output", "m/x", "TestA", "--- FAIL: TestA (0.00s)\n"},
+		{"fail", "m/x", "TestA"}}
+	pkgFail := [][]string{{"output", "m/x", "", "FAIL\n"}, {"output", "m/x", "", "FAIL\tm/x\t0.013s\n"}, {"fail", "m/x"}}
+	with := func(mid ...[]string) [][]string {
+		return append(append(slices.Clone(failA), mid...), pkgFail...)
+	}
+	for _, c := range []struct {
+		name  string
+		evs   [][]string
+		named bool
+	}{
+		{"a plain failure", append(with(), []string{"output", "m/n", "", "?   \tm/n\t[no test files]\n"},
+			[]string{"output", "m/o", "", "ok  \tm/o\t0.1s\n"}), true},
+		{"a test log that mentions a panic", with([]string{"output", "m/x", "TestA", "    x_test.go:4: panic: no\n"}), true},
+		{"TestA and TestHang", with([]string{"run", "m/x", "TestHang"},
+			[]string{"output", "m/x", "TestHang", "=== RUN   TestHang\n"},
+			[]string{"output", "m/x", "TestHang", "panic: test timed out after 3s\n"},
+			[]string{"output", "m/x", "TestHang", "\trunning tests:\n"},
+			[]string{"output", "m/x", "TestHang", "\t\tTestHang (3s)\n"}), false},
+		{"a test that never ended", with([]string{"run", "m/x", "TestExit"},
+			[]string{"output", "m/x", "TestExit", "=== RUN   TestExit\n"}), false},
+		{"a panic", with([]string{"output", "m/x", "TestA", "panic: boom\n"}), false},
+		{"a race in a test", with([]string{"output", "m/x", "TestA", "WARNING: DATA RACE\n"}), false},
+		{"a package-level race", with([]string{"output", "m/x", "", "testing: race detected outside of test execution\n"}),
+			false},
+		{"a TestMain exit after the tests", append(slices.Clone(failA), []string{"output", "m/x", "", "FAIL\n"},
+			[]string{"output", "m/x", "", "leak check failed\n"}, []string{"output", "m/x", "", "FAIL\tm/x\t0.013s\n"},
+			[]string{"fail", "m/x"}), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if o := parseGoTests(events(t, c.evs...)); o.named != c.named {
+				t.Fatalf("parseGoTests = %+v, want named %v", o, c.named)
+			}
+		})
+	}
+	// The same as go test prints it without -json, as testskips passes it on.
+	for _, c := range []struct {
+		name  string
+		lines []string
+		named bool
+	}{
+		{"a test log that mentions a panic", []string{"--- FAIL: TestA (0.00s)", "    x_test.go:4: panic: no",
+			"FAIL\tm/x\t0.1s"}, true},
+		{"TestA and TestHang", []string{"--- FAIL: TestA (0.00s)", "=== RUN   TestHang",
+			"panic: test timed out after 3s", "\trunning tests:", "\t\tTestHang (3s)", "FAIL\tm/x\t3.0s"}, false},
+		{"a race", []string{"WARNING: DATA RACE", "--- FAIL: TestA (0.00s)", "FAIL\tm/x\t0.1s"}, false},
+	} {
+		t.Run("text "+c.name, func(t *testing.T) {
+			if o := parseGoTests(strings.Join(c.lines, "\n")); o.named != c.named {
+				t.Fatalf("parseGoTests = %+v, want named %v", o, c.named)
+			}
+		})
+	}
+}
+
+func TestPlainGoTest(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"go test ./...":                         true,
+		"go test -json ./...":                   true,
+		"go test -v -json ./a ./b/...":          true,
+		"go test -json -short ./...":            false,
+		"go test -json -race ./...":             false,
+		"CGO_ENABLED=0 go test -json ./...":     false,
+		"env -u X go test ./...":                false,
+		"go test -json ./... | go run ./x":      false,
+		"go test -json ./... 2>&1":              false,
+		"go test -run TestA ./...":              false,
+		"bash -c \"go test -json ./...\"":       false,
+		"go vet ./...":                          false,
+		"go test -json ./... >/dev/null; false": false,
+	} {
+		if got := plainGoTest(cmd); got != want {
+			t.Errorf("plainGoTest(%q) = %v, want %v", cmd, got, want)
+		}
 	}
 }
 
@@ -142,7 +242,7 @@ func TestBaseRerun(t *testing.T) {
 	}
 
 	commit(t, wt, "docs/marker", "x\n")
-	b, why, _ = rerun(t, f, wt, "go test ./... 2>&1", time.Minute)
+	b, why, _ = rerun(t, f, wt, "go test ./...", time.Minute)
 	if b == nil || b.PreExisting() || !slices.Equal(b.Failed, []string{"b TestB"}) ||
 		!slices.Equal(b.Passed, []string{"c TestC"}) {
 		t.Fatalf("rerun %+v, %q", b, why)
@@ -154,9 +254,11 @@ func TestBaseRerun(t *testing.T) {
 func TestBaseRerunFallsBack(t *testing.T) {
 	f, wt := baseFixture(t)
 	commit(t, wt, "docs/x.md", "docs\n")
-	if b, why, _ := rerun(t, f, wt, "go test -json ./... >/dev/null; false", time.Minute); b != nil ||
-		!strings.Contains(why, "could not be named") {
-		t.Fatalf("unnamed: %+v, %q", b, why)
+	for _, cmd := range []string{"go test -json -short ./...", "CGO_ENABLED=0 go test -json ./...",
+		"go test -json ./... >/dev/null; false"} {
+		if b, why, _ := rerun(t, f, wt, cmd, time.Minute); b != nil || !strings.Contains(why, "isn't a plain go test") {
+			t.Fatalf("%s: %+v, %q", cmd, b, why)
+		}
 	}
 	if b, why, _ := rerun(t, f, wt, "go test -json ./b", time.Nanosecond); b != nil ||
 		!strings.Contains(why, "time limit") {
@@ -170,6 +272,11 @@ func TestBaseRerunFallsBack(t *testing.T) {
 	if b, why, _ := rerunCmds(t, f, wt, []string{"go test -json ./...", "true"}, time.Minute); b != nil ||
 		!strings.Contains(why, "isn't the last check") {
 		t.Fatalf("not last: %+v, %q", b, why)
+	}
+	// The same command twice: the first one failed, so the second never ran.
+	if b, why, _ := rerunCmds(t, f, wt, []string{"go test -json ./...", "go test -json ./..."}, time.Minute); b != nil ||
+		!strings.Contains(why, "isn't the last check") {
+		t.Fatalf("twice: %+v, %q", b, why)
 	}
 	commit(t, wt, "b/b2.go", "package b\n")
 	if b, why, _ := rerun(t, f, wt, "go test -json ./...", time.Minute); b != nil ||
@@ -200,5 +307,33 @@ func TestBaseRerunMissed(t *testing.T) {
 	}
 	if !strings.Contains(b.Text(), "didn't finish there: a TestGone") {
 		t.Fatalf("text %q", b.Text())
+	}
+}
+
+// A test that hung after a failed one leaves the failure unnamed, so it's
+// never run again on the base.
+func TestBaseRerunHang(t *testing.T) {
+	f, wt := baseFixture(t)
+	commit(t, wt, "docs/x.md", "docs\n")
+	dir := t.TempDir()
+	cmd := "go test -json ./..."
+	log := filepath.Join(dir, CheckLog)
+	write(t, log, "$ "+cmd+"\n"+events(t, []string{"run", "m/b", "TestB"}, []string{"fail", "m/b", "TestB"},
+		[]string{"run", "m/b", "TestHang"}, []string{"output", "m/b", "TestHang", "panic: test timed out after 3s\n"},
+		[]string{"fail", "m/b"})+"\n\n[exit 1]\n")
+	b, why, _ := rerunResult(t, f, wt, dir, []string{cmd}, CheckResult{Command: cmd, Exit: 1, Log: log}, time.Minute)
+	if b != nil || !strings.Contains(why, "could not be named") {
+		t.Fatalf("rerun %+v, %q", b, why)
+	}
+}
+
+// A failed test in the module's root package, which the change touches,
+// isn't run again on the base.
+func TestBaseRerunRootPackage(t *testing.T) {
+	f, wt := baseFixture(t)
+	commit(t, wt, "root_test.go", "package m\n\nimport \"testing\"\n\nfunc TestRoot(t *testing.T) { t.Fatal(\"new\") }\n")
+	if b, why, _ := rerun(t, f, wt, "go test -json .", time.Minute); b != nil ||
+		!strings.Contains(why, "TestRoot fails in ., which the change touches") {
+		t.Fatalf("rerun %+v, %q", b, why)
 	}
 }

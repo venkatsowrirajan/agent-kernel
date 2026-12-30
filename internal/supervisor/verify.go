@@ -672,7 +672,8 @@ func (sv *Supervisor) checked(ev *store.Event, l *store.Lane) (app.Step, app.Cha
 		}, nil
 	}
 	if p.Result.Base.PreExisting() {
-		return sv.baseRedPark(ev, l, p)
+		st, park, err := sv.baseRedPark(ev, l, p)
+		return st, func(tx *sql.Tx) error { first(); return park(tx) }, err
 	}
 	if !p.Result.Passed {
 		st, _, err := sv.verifyReject(l, p.Result.Feedback(), p.Result.Summary())

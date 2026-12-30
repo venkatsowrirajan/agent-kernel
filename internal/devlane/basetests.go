@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -70,22 +71,36 @@ type goTestOut struct {
 }
 
 // testEvent is a go test -json event.
-type testEvent struct{ Action, Package, Test string }
+type testEvent struct{ Action, Package, Test, Output string }
 
 var (
 	textFail   = regexp.MustCompile(`^--- FAIL: (\S+)`)
 	textPkgBad = regexp.MustCompile(`^FAIL\t(\S+)`)
 	testName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	importPath = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
+	// crashed starts a line go test prints when a test binary panicked, timed
+	// out or found a race. A test's own log lines are indented, so they don't
+	// match.
+	crashed = regexp.MustCompile(`^(panic: |WARNING: DATA RACE|testing: race detected|\s*running tests:\s*$)`)
+	// pkgLine is a line go test prints for a package itself, outside any
+	// test. Any other such line, as from a TestMain that prints before it
+	// exits, says something besides the failed tests went wrong.
+	pkgLine = regexp.MustCompile(`^(|FAIL|PASS|(FAIL|ok|\?) *\t.*|coverage: .*|testing: warning: no tests to run)$`)
 )
 
 // parseGoTests reads go test output: -json events when it has any, else the
 // text go test prints, which scripts like testskips pass through. In text, a
 // top-level "--- FAIL: Test" line belongs to the next "FAIL\t<package>"
-// line. Names that can't be a test or a package leave the output unnamed.
+// line. Names that can't be a test or a package leave the output unnamed, and
+// so do signs that the failed tests aren't the whole story: a panic, a
+// timeout or a race report, a test that started and never ended (it hung,
+// or called os.Exit), or a package line go test doesn't print itself. Only
+// the first three show in text.
 func parseGoTests(out string) goTestOut {
 	var o goTestOut
 	pkgFailed := map[string]bool{}
+	unended := map[goTest]bool{}
+	odd := false
 	add := func(list *[]goTest, pkg, test string) {
 		test, _, _ = strings.Cut(test, "/")
 		t := goTest{pkg, test}
@@ -99,6 +114,16 @@ func parseGoTests(out string) goTestOut {
 		var e testEvent
 		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &e) == nil && e.Action != "" {
 			events = true
+			t := goTest{e.Package, e.Test}
+			switch {
+			case e.Action == "run":
+				unended[t] = true
+			case e.Action == "pass" || e.Action == "fail" || e.Action == "skip":
+				delete(unended, t)
+			case e.Action == "output":
+				line := strings.TrimSuffix(e.Output, "\n")
+				odd = odd || crashed.MatchString(line) || e.Test == "" && !pkgLine.MatchString(line)
+			}
 			switch {
 			case e.Action == "fail" && e.Test == "":
 				pkgFailed[e.Package] = true
@@ -113,6 +138,7 @@ func parseGoTests(out string) goTestOut {
 	}
 	if !events {
 		for _, line := range texts {
+			odd = odd || crashed.MatchString(line)
 			if m := textFail.FindStringSubmatch(line); m != nil {
 				pending = append(pending, m[1])
 			} else if m := textPkgBad.FindStringSubmatch(line); m != nil {
@@ -124,7 +150,7 @@ func parseGoTests(out string) goTestOut {
 			}
 		}
 	}
-	o.named = len(o.failed) > 0 && len(pending) == 0
+	o.named = len(o.failed) > 0 && len(pending) == 0 && !odd && len(unended) == 0
 	for p := range pkgFailed {
 		o.named = o.named && slices.ContainsFunc(o.failed, func(t goTest) bool { return t.pkg == p })
 	}
@@ -174,6 +200,26 @@ func relPkg(mod, pkg string) string {
 	return ""
 }
 
+// goPattern is a package pattern on a plain go test command line.
+var goPattern = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
+
+// plainGoTest reports whether cmd is go test with only -json or -v and
+// package patterns: no other flag, no env prefix, nothing for the shell to
+// do. The rerun on the base runs the tests with none of those, so any of
+// them could make the two runs differ.
+func plainGoTest(cmd string) bool {
+	f := strings.Fields(cmd)
+	if len(f) < 2 || f[0] != "go" || f[1] != "test" {
+		return false
+	}
+	for _, a := range f[2:] {
+		if a != "-json" && a != "-v" && (strings.HasPrefix(a, "-") || !goPattern.MatchString(a)) {
+			return false
+		}
+	}
+	return true
+}
+
 // testLabel is t as the kernel names it: its package relative to module
 // mod, then the test.
 func testLabel(mod string, t goTest) string {
@@ -192,18 +238,22 @@ type BaseRerun struct {
 	Go      goenv.Settings
 }
 
-// Run reruns the failed tests on the base, when the failed check is a go
-// test whose failed tests it can name and none is in a package the lane's
-// change touches. It must be the last of the checks' commands: the checks
-// stop at the first failure, so a result on the base can't speak for
-// commands after it, which never ran. It returns nil and why not when it ran no rerun, or the
-// rerun didn't finish, as when it hit its time limit.
+// Run reruns the failed tests on the base, when the failed check is a
+// plain go test (see plainGoTest) whose failed tests it can name and none is
+// in a package the lane's change touches. It must be the last of the checks'
+// commands, and the only one with its text: the checks stop at the first
+// failure, so a result on the base can't speak for commands after it, which
+// never ran. It returns nil and why not when it ran no rerun, or the rerun
+// didn't finish, as when it hit its time limit.
 func (r BaseRerun) Run(ctx context.Context) (*BaseTests, string) {
 	res := r.Result
 	if res.Passed || !strings.Contains(res.Command, "go test") || res.TimedOut || res.ProcCap > 0 || res.Missing != "" {
 		return nil, ""
 	}
-	if len(r.Cmds) == 0 || r.Cmds[len(r.Cmds)-1] != res.Command {
+	if !plainGoTest(res.Command) {
+		return nil, "it isn't a plain go test command, with only -json or -v and packages"
+	}
+	if i := slices.Index(r.Cmds, res.Command); i < 0 || i != len(r.Cmds)-1 {
 		return nil, "it isn't the last check, and the checks after it didn't run"
 	}
 	out, err := commandOutput(res.Log, res.Command)
@@ -238,7 +288,7 @@ func (r BaseRerun) Run(ctx context.Context) (*BaseTests, string) {
 		switch {
 		case rel == "":
 			return nil, fmt.Sprintf("%s is not in module %s", t.pkg, mod)
-		case slices.Contains(touched.Pkgs, rel):
+		case slices.ContainsFunc(touched.Pkgs, func(p string) bool { return path.Clean(p) == path.Clean(rel) }):
 			return nil, fmt.Sprintf("%s fails in %s, which the change touches", t.name, strings.TrimPrefix(rel, "./"))
 		}
 		if !slices.Contains(pkgs, rel) {
