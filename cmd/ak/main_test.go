@@ -292,6 +292,27 @@ func TestWorkerSkill(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Base directory for this skill: "+filepath.Dir(doc)) || !strings.HasSuffix(out, "Write the code.\n") {
 		t.Fatalf("implement: code %d, out %q, stderr %q", code, out, stderr)
 	}
+	// The name can come after the flags too.
+	ref := filepath.Join(filepath.Dir(doc), "references", "tdd.md")
+	if err := os.MkdirAll(filepath.Dir(ref), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ref, []byte("red, green\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"implement", "-path", "references/tdd.md"}, {"-path", "references/tdd.md", "implement"}} {
+		if out, stderr, code := ak(t, env, "", append([]string{"worker", "skill"}, args...)...); code != 0 || !strings.HasSuffix(out, "red, green\n") {
+			t.Fatalf("%v: code %d, out %q, stderr %q", args, code, out, stderr)
+		}
+	}
+	if _, stderr, code := ak(t, env, "", "worker", "skill", "-path", "references/tdd.md", "implement", "review"); code == 0 ||
+		!strings.Contains(stderr, "got implement review too") {
+		t.Fatalf("two names: code %d, stderr %q", code, stderr)
+	}
+	if out, stderr, code := ak(t, env, "", "worker", "skill", "-path", "references/tdd.md"); code == 0 || out != "" ||
+		!strings.Contains(stderr, "needs a skill") {
+		t.Fatalf("a path with no skill: code %d, out %q, stderr %q", code, out, stderr)
+	}
 	if _, stderr, code := ak(t, env, "", "worker", "skill", "implement", "-path", "../../../ak.sock"); code == 0 ||
 		!strings.Contains(stderr, "climbs out") {
 		t.Fatalf("climbing path: code %d, stderr %q", code, stderr)

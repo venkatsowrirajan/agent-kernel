@@ -842,29 +842,52 @@ func (b *builder) judged(laneID, class, occurrence string) (judged, error) {
 }
 
 // Hello is the line under the Decisions title: what needs you first. It
-// counts cards as the page shows them, a lane's stack as one.
+// counts cards as the page shows them, a lane's stack as one. An open
+// decision doc sits with the cards that need you but holds no lane up, so
+// it gets a sentence of its own.
 func (s *Snapshot) Hello() string {
-	var c Counts
+	var blocking, docs, rest int
 	for _, g := range s.Groups() {
-		if g.Blocking {
-			c.Blocking += len(g.Stacks)
-		} else {
-			c.Rest += len(g.Stacks)
+		for _, st := range g.Stacks {
+			switch {
+			case g.Blocking && st.Cards[0].Kind == KindDoc:
+				docs++
+			case g.Blocking:
+				blocking++
+			default:
+				rest++
+			}
 		}
 	}
+	line := lanesHello(blocking, rest, docs)
 	switch {
-	case c.Blocking == 1 && c.Rest == 0:
+	case docs == 1:
+		line += " One decision doc waits on your picks."
+	case docs > 1:
+		line += fmt.Sprintf(" %s decision docs wait on your picks.", count(docs))
+	}
+	return line
+}
+
+// lanesHello is Hello's sentence about the cards that hold a lane up and the
+// rest. docs counts toward what's left after the lanes, but not as a card
+// that can wait.
+func lanesHello(blocking, rest, docs int) string {
+	switch {
+	case blocking == 1 && rest+docs == 0:
 		return "One card holds a lane up. Clear it and you're done."
-	case c.Blocking == 1:
+	case blocking == 1:
 		return "One card holds a lane up. Clear it and the rest can wait."
-	case c.Blocking > 1 && c.Rest == 0:
-		return fmt.Sprintf("%s cards hold a lane up. Clear those and you're done.", count(c.Blocking))
-	case c.Blocking > 1:
-		return fmt.Sprintf("%s cards hold a lane up. Clear those and the rest can wait.", count(c.Blocking))
-	case c.Rest == 1:
+	case blocking > 1 && rest+docs == 0:
+		return fmt.Sprintf("%s cards hold a lane up. Clear those and you're done.", count(blocking))
+	case blocking > 1:
+		return fmt.Sprintf("%s cards hold a lane up. Clear those and the rest can wait.", count(blocking))
+	case rest == 0 && docs > 0:
+		return "Nothing holds a lane up."
+	case rest == 1:
 		return "Nothing holds a lane up. One card waits for when you have a moment."
 	}
-	return fmt.Sprintf("Nothing holds a lane up. %s cards wait for when you have a moment.", count(c.Rest))
+	return fmt.Sprintf("Nothing holds a lane up. %s cards wait for when you have a moment.", count(rest))
 }
 
 // count spells out a number up to nine, as a sentence opens with it.

@@ -27,10 +27,10 @@ func (sv *Supervisor) listen(token, runDir string) error {
 	return nil
 }
 
-// servesSkills says whether the kernel serves a run on harness its skills
-// pack through the worker skill tool, since the harness can't load it.
-func (sv *Supervisor) servesSkills(harness string) bool {
-	a, ok := sv.adapterNamed(harness)
+// servesSkills says whether the kernel serves a run its adapter started its
+// skills pack through the worker skill tool, since the harness can't load it.
+func (sv *Supervisor) servesSkills(adapter string) bool {
+	a, ok := sv.adapterNamed(adapter)
 	return ok && a.Caps().ServeSkills
 }
 

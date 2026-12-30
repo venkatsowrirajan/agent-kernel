@@ -2404,7 +2404,11 @@ func skillCmd(args []string) error {
 		name, args = args[0], args[1:]
 	}
 	fs.Parse(args)
-	if fs.NArg() > 0 {
+	// The flag parser stops at the first name, so a name after the flags is
+	// what's left.
+	if name == "" && fs.NArg() == 1 {
+		name = fs.Arg(0)
+	} else if fs.NArg() > 0 {
 		return fmt.Errorf("ak worker skill takes one skill name, and got %s too", strings.Join(fs.Args(), " "))
 	}
 	k, err := relay(relayWait)
