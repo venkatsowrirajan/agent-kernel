@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 620" width="760" height="620" role="img"><title>Lane states</title><desc>A queued lane launches into a run. A lost run is relaunched at most twice, then the lane fails until retry_lane. A question or a stale worker parks the lane until answer_question or resume. complete moves it on to checks, review and delivery. Workers outlive the supervisor, and the next one adopts their runs.</desc><style>text{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}
+.t{font-size:17px;font-weight:700;fill:#efeef6}
+.s{font-size:14px;fill:#a8a5bb}
+.l{font-size:13px;font-weight:600;fill:#a8a5bb;paint-order:stroke;stroke:#0f0e16;stroke-width:5px;stroke-linejoin:round}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.c{font-size:12px;font-weight:700}
+.h{font-size:13px;font-weight:700;letter-spacing:.06em;fill:#a8a5bb}
+.card{fill:#18171f;stroke:#2d2b3a;stroke-width:1.5}
+.dash{stroke:#78758d;stroke-dasharray:6 5;fill:#0f0e16}
+.panel{fill:#14131c;stroke:#2d2b3a;stroke-width:1.5}
+.ar{fill:none;stroke:#78758d;stroke-width:1.75;stroke-linejoin:round}#h path{fill:#78758d}
+.ad{stroke-dasharray:5 4}.bgf{fill:#0f0e16}
+.d-blue{fill:#8fb9ff}
+.d-teal{fill:#6fdfcd}
+.d-purple{fill:#cfa9ff}
+.i-purple{fill:#cfa9ff}
+.b-purple{fill:#2b1b46}
+.d-green{fill:#75e0a0}
+.d-grey{fill:#c4c1d5}
+.i-grey{fill:#c4c1d5}
+.b-grey{fill:#282735}
+.d-violet{fill:#b9abff}
+.d-amber{fill:#f0c060}</style><defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs><rect width="760" height="620" rx="16" fill="#0f0e16"/><text class="h" x="20" y="36">A LANE'S STATES</text>
+<rect class="card" x="60" y="56" width="250" height="86" rx="14"/>
+<circle class="d-grey" cx="83" cy="80" r="5"/>
+<text class="t" x="96" y="86">Queued</text>
+<text class="s" x="78" y="110">waits for a free slot</text>
+<text class="s" x="78" y="130">under AK_MAX_LIVE</text>
+<rect class="card" x="60" y="232" width="250" height="86" rx="14"/>
+<circle class="d-blue" cx="83" cy="256" r="5"/>
+<text class="t" x="96" y="262">Running</text>
+<text class="s" x="78" y="286">one run: a worker session</text>
+<text class="s" x="78" y="306">and its run dir</text>
+<rect class="card" x="450" y="232" width="260" height="86" rx="14"/>
+<circle class="d-amber" cx="473" cy="256" r="5"/>
+<text class="t" x="486" y="262">Parked</text>
+<text class="s" x="468" y="286">a question waits in</text>
+<text class="s" x="468" y="306">the decisions table</text>
+<rect class="card" x="60" y="408" width="200" height="86" rx="14"/>
+<circle class="d-grey" cx="83" cy="432" r="5"/>
+<text class="t" x="96" y="438">Failed</text>
+<text class="s" x="78" y="462">relaunch budget spent,</text>
+<text class="s" x="78" y="482">or the worker failed</text>
+<rect class="card" x="450" y="408" width="260" height="86" rx="14"/>
+<circle class="d-teal" cx="473" cy="432" r="5"/>
+<text class="t" x="486" y="438">Verifying</text>
+<text class="s" x="468" y="462">checks, review and</text>
+<text class="s" x="468" y="482">delivery, as above</text>
+<path class="ar" d="M140 142 L140 232" marker-end="url(#h)"/>
+<text class="l" x="130" y="191.0" text-anchor="end">launch</text>
+<path class="ar" d="M240 232 L240 142" marker-end="url(#h)"/>
+<text class="l" x="250" y="183.0" text-anchor="start">run lost: relaunch,</text>
+<text class="l" x="250" y="201.0" text-anchor="start">at most twice</text>
+<path class="ar" d="M310 260 L450 260" marker-end="url(#h)"/>
+<text class="l m" x="380" y="252" text-anchor="middle">needs_decision</text>
+<path class="ar" d="M310 294 L450 294" marker-end="url(#h)"/>
+<text class="l" x="380" y="312" text-anchor="middle">goes stale</text>
+<path class="ar" d="M580 232 L580 99 L310 99" marker-end="url(#h)"/>
+<text class="l m" x="445" y="91" text-anchor="middle">answer_question, resume</text>
+<text class="l" x="445" y="119" text-anchor="middle">or the judge answers</text>
+<path class="ar" d="M160 318 L160 408" marker-end="url(#h)"/>
+<text class="l" x="170" y="367.0" text-anchor="start">lost a third time</text>
+<path class="ar" d="M60 451 L30 451 L30 99 L60 99" marker-end="url(#h)"/>
+<rect class="bgf" x="-9.5" y="263.0" width="87.0" height="16" transform="rotate(-90 34 275.0)"/>
+<text class="l m" x="34" y="275.0" text-anchor="middle" transform="rotate(-90 34 275.0)">retry_lane</text>
+<path class="ar" d="M285 318 L285 451 L450 451" marker-end="url(#h)"/>
+<text class="l m" x="367" y="443" text-anchor="middle">complete</text>
+<rect class="dash" x="20" y="524" width="720" height="76" rx="14"/>
+<text class="s" x="38" y="556">If ak supervise stops, workers keep running. The next one takes the leader lock,</text>
+<text class="s" x="38" y="578">adopts live runs and ends dead ones. Timers live in ak.db, so they carry over.</text></svg>
