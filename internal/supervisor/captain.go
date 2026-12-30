@@ -22,7 +22,6 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
-	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -97,7 +96,7 @@ type Command struct {
 	// review; see store.Lane.PR.
 	PR int `json:"pr,omitempty"`
 	// Skill is the pack skill a report lane starts with, such as clarify.
-	// It picks the role the lane loads; see skills.ReportRole.
+	// It picks the role the lane loads; see CheckReportSkill.
 	Skill string `json:"skill,omitempty"`
 	// Follow is on or off: whether the kernel follows the lane's PR once it
 	// delivers it, or (follow) from now on. Empty takes the repo's setting.
@@ -512,21 +511,6 @@ func submitChecks(c *Command, kind string) error {
 		return fmt.Errorf("bad PR number %d", c.PR)
 	case c.PR > 0 && kind != lane.KindReport:
 		return errors.New("only a report lane reviews a PR; submit it with kind report")
-	}
-	return nil
-}
-
-// submitSkill checks a submit's start skill's shape: only a report lane
-// takes one. CheckReportSkill checks it against the pinned pack.
-func submitSkill(c *Command, kind string) error {
-	c.Skill = strings.TrimSpace(c.Skill)
-	switch {
-	case c.Skill == "":
-		return nil
-	case kind != lane.KindReport:
-		return errors.New("only a report lane takes a start skill; a dev lane starts with the dev role's implement")
-	case !skills.ValidName(c.Skill):
-		return fmt.Errorf("bad skill %q: name a pack skill, such as clarify", c.Skill)
 	}
 	return nil
 }
@@ -1330,7 +1314,7 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 		ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
 	if c.Skill != "" {
 		// Kept in the lane's start map, which its first launch fills in.
-		l.SkillsStart = skills.ReportStart(c.Skill)
+		l.SkillsStart = reportStart(c.Skill)
 	}
 	if kind == lane.KindDev && delivery == devlane.DeliverPR {
 		return sv.commandIO(ev, func(ctx context.Context) (outcome, error) {

@@ -8,9 +8,11 @@ package supervisor
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
@@ -139,6 +141,25 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 	}
 	return dir, start, record, nil
 }
+
+// submitSkill checks a submit's start skill's shape: only a report lane
+// takes one. CheckReportSkill checks it against the pinned pack.
+func submitSkill(c *Command, kind string) error {
+	c.Skill = strings.TrimSpace(c.Skill)
+	switch {
+	case c.Skill == "":
+		return nil
+	case kind != lane.KindReport:
+		return errors.New("only a report lane takes a start skill; a dev lane starts with the dev role's implement")
+	case !skills.ValidName(c.Skill):
+		return fmt.Errorf("bad skill %q: name a pack skill, such as clarify", c.Skill)
+	}
+	return nil
+}
+
+// reportStart is the skills_start a report lane submitted with skill keeps
+// until its first launch.
+func reportStart(skill string) string { return skills.ReportStart(skill) }
 
 // CheckReportSkill checks a report lane's start skill against the pinned
 // pack: it must be in a role the kernel builds for a report lane, as
