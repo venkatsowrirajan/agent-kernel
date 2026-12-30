@@ -18,15 +18,15 @@ Claude Code doesn't load the plugin from its marketplace clone. It loads the cop
 claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user
 ```
 
-If you also have factory-captain from the software-factory-skills marketplace, update it the same way:
+You don't need factory-captain from the software-factory-skills marketplace anymore. The captain's `skill` tool serves the captain skills from the pinned skills pack. If you still have it installed, you can remove it:
 
 ```
-claude plugin marketplace update software-factory-skills && claude plugin update factory-captain@software-factory-skills -s user
+claude plugin uninstall factory-captain@software-factory-skills -s user
 ```
 
 Then run `/reload-plugins` or start a new session. If `ak` was rebuilt too, run `/mcp reconnect` so the session talks to the new server.
 
-The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code versions it by commit SHA and every new commit updates. factory-captain keeps its release version, so it updates once per release. `ak doctor` and `check_setup` warn when the installed copy of either plugin is behind the clone, and give the update command.
+The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code versions it by commit SHA and every new commit updates. `ak doctor` and `check_setup` warn when the installed copy is behind the clone, and give the update command. When factory-captain is still installed, they say it's optional and give the uninstall command.
 
 ## Captain mode and the SessionStart hook
 
