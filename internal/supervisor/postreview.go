@@ -35,6 +35,10 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		if !ok {
 			return outcome{}, reject("this kernel's forge cannot post PR reviews")
 		}
+		url, err := ReviewPRURL(l)
+		if err != nil {
+			return outcome{}, reject("%v", err)
+		}
 		// A second post of the lane waits until the first is acked, then
 		// finds its marker on the PR. Run side by side, both would miss it.
 		if sv.now() < sv.forgeHold || sv.forgeBusy() >= forgeParallel || sv.postingReview(l.ID) {
@@ -50,11 +54,6 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		go func() {
 			defer close(job.done)
 			defer cancel()
-			url, err := ReviewPRURL(l)
-			if err != nil {
-				job.res.err = err
-				return
-			}
 			job.res.posted, job.res.err = devlane.PostVerdict(ctx, f, l.Repo, url, l.ID, &v.Verdict, os.Environ())
 		}()
 		return outcome{}, errDelivering
@@ -131,8 +130,13 @@ func reviewToPost(q store.Q, l *store.Lane) (*store.StoredPRVerdict, error) {
 }
 
 // ReviewPRURL is the URL of the PR report lane l reviews, on its repo's
-// origin.
+// origin. It refuses an origin that changed after submit: a worker can
+// repoint it in the shared repo config, and the review must not go to
+// another repo's PR.
 func ReviewPRURL(l *store.Lane) (string, error) {
+	if why := devlane.OriginMoved(l); why != "" {
+		return "", fmt.Errorf("%s, then post the review again", why)
+	}
 	top, u, err := devlane.Origin(l.Repo)
 	if err != nil {
 		return "", fmt.Errorf("read the repo's origin: %w", err)

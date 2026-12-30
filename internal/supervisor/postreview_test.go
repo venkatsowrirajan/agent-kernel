@@ -266,3 +266,26 @@ func TestPostReviewConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// A review worker can repoint origin in the shared repo config. post_review
+// then refuses, rather than post to whatever PR origin names now.
+func TestPostReviewOriginMoved(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	e.devPR()
+	f := &reviewForge{forge: e.fg, state: "OPEN"}
+	e.sv.cfg.Forge = f
+	id := e.reviewPR(1, e.tick, func(h string) string { return verdictReport(h, "should_fix") })
+	e.want(id, "done")
+	if e.lane(id).OriginURL == "" {
+		t.Fatal("the review lane recorded no origin")
+	}
+	git(t, e.repo, "remote", "set-url", "origin", "https://github.com/someone/else.git")
+	got, err := e.postReview(id, Command{})
+	if err != nil || !strings.Contains(got, "rejected: ") || !strings.Contains(got, "changed after the lane was submitted") {
+		t.Fatalf("post after origin moved: %q %v", got, err)
+	}
+	if len(f.posted) != 0 || len(f.urls) != 0 {
+		t.Fatalf("sent %d reviews, read %v", len(f.posted), f.urls)
+	}
+}
