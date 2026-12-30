@@ -113,15 +113,21 @@ func oneShot(s string, now int64, loc *time.Location) (int64, bool) {
 	}
 	if d, found := strings.CutSuffix(s, "d"); found {
 		if n, err := strconv.Atoi(d); err == nil && n > 0 {
-			return time.Unix(now, 0).In(loc).AddDate(0, 0, n).Unix(), true
+			t := time.Unix(now, 0).In(loc)
+			return wall(t, n, t.Hour(), t.Minute(), loc) + int64(t.Second()), true
 		}
 	}
 	if d, err := time.ParseDuration(s); err == nil {
 		return now + int64(d/time.Second), true
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04", "2006-01-02T15:04"} {
-		if t, err := time.ParseInLocation(layout, s, loc); err == nil {
-			return t.Unix(), true
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.Unix(), true
+	}
+	// A local date and time is read as wall fields and placed in loc by wall,
+	// so one a DST change skips runs after the gap, like a clock schedule.
+	for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return wall(t, 0, t.Hour(), t.Minute(), loc), true
 		}
 	}
 	if h, m, ok := clock(s); ok {

@@ -66,6 +66,17 @@ func TestNext(t *testing.T) {
 		// 02:30 doesn't exist on 2027-03-14 in Los Angeles: it runs at 03:30.
 		{"DST skipped hour", "daily 02:30", "America/Los_Angeles", "2027-03-12 12:00", "2027-03-13 12:00",
 			[]string{"2027-03-14 03:30 Sun PDT", "2027-03-15 02:30 Mon PDT"}},
+		// A one-shot inside the 2027-03-14 gap in New York runs after it,
+		// and isn't refused as past when made before the gap.
+		{"at in the DST gap", "at 2027-03-14 02:30", "America/New_York", "2027-03-14 01:45", "2027-03-14 01:45",
+			[]string{"2027-03-14 03:30 Sun EDT", "none"}},
+		{"at T in the DST gap", "at 2027-03-14T02:30", "America/New_York", "2027-03-14 01:45", "2027-03-14 01:45",
+			[]string{"2027-03-14 03:30 Sun EDT", "none"}},
+		{"at days into the DST gap", "at 1d", "America/New_York", "2027-03-13 02:30", "2027-03-13 02:30",
+			[]string{"2027-03-14 03:30 Sun EDT", "none"}},
+		// A one-shot in the hour that happens twice runs at the first.
+		{"at in the DST overlap", "at 2027-11-07 01:30", "America/New_York", "2027-11-06 12:00", "2027-11-06 12:00",
+			[]string{"2027-11-07 01:30 Sun EDT", "none"}},
 		// 01:30 happens twice on 2027-11-07 in Los Angeles: it runs once.
 		{"DST repeated hour", "daily 01:30", "America/Los_Angeles", "2027-11-05 12:00", "2027-11-06 12:00",
 			[]string{"2027-11-07 01:30 Sun PDT", "2027-11-08 01:30 Mon PST"}},
