@@ -591,6 +591,29 @@ func TestGroupsAndHello(t *testing.T) {
 	}
 }
 
+// An open decision doc sits in Needs you, but the hello line counts it apart
+// from the cards that hold a lane up.
+func TestHelloCountsDocsApart(t *testing.T) {
+	doc := func(k string) Decision { return Decision{Key: k, Kind: KindDoc, Group: GroupBlocking} }
+	for _, tc := range []struct {
+		name string
+		ds   []Decision
+		want string
+	}{
+		{"one doc", []Decision{doc("doc:1:1")}, "Nothing holds a lane up. One decision doc waits on your picks."},
+		{"docs and a ready card", []Decision{doc("doc:1:1"), doc("doc:2:1"), {Key: "b:1", Group: GroupReady}},
+			"Nothing holds a lane up. One card waits for when you have a moment. Two decision docs wait on your picks."},
+		{"doc and a blocking card", []Decision{doc("doc:1:1"), {Key: "a:1", Group: GroupBlocking}},
+			"One card holds a lane up. Clear it and the rest can wait. One decision doc waits on your picks."},
+		{"ready doc", []Decision{{Key: "doc:1:1", Kind: KindDoc, Group: GroupReady}},
+			"Nothing holds a lane up. One card waits for when you have a moment."},
+	} {
+		if got := (&Snapshot{Decisions: tc.ds}).Hello(); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // Only an https:// PR URL becomes a link.
 func TestCardPROnlyHTTPS(t *testing.T) {
 	for url, want := range map[string]string{
