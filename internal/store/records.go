@@ -716,10 +716,14 @@ type Leader struct {
 	// WorkspaceAccounts: the leader runs the GitHub calls and pushes of a
 	// repo with no account of its own as its workspace's account.
 	WorkspaceAccounts bool
+	// Schedules: the leader fires schedules' slots.
+	Schedules bool
 }
 
 // BumpEpoch records a new leader and returns its epoch. Only call it while
-// holding the leader file lock.
+// holding the leader file lock. It leaves schedule_epoch behind, since this
+// build doesn't fire schedules yet: scheduleGuard keeps it from leading
+// while one is active or paused.
 func BumpEpoch(q Q, l Leader) (int64, error) {
 	var epoch int64
 	err := q.QueryRow(`INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
@@ -738,9 +742,11 @@ func CurrentLeader(q Q) (*Leader, error) {
 	var l Leader
 	err := q.QueryRow(`SELECT epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch = epoch,
 		verify_epoch = epoch, judge_epoch = epoch, follow_epoch = epoch, account_epoch = epoch, skills_epoch = epoch,
-		reviewer_epoch = epoch, workspace_epoch = epoch, workspace_account_epoch = epoch FROM leader WHERE id = 1`).Scan(
+		reviewer_epoch = epoch, workspace_epoch = epoch, workspace_account_epoch = epoch, schedule_epoch = epoch
+		FROM leader WHERE id = 1`).Scan(
 		&l.Epoch, &l.PID, &l.PIDStart, &l.BootID, &l.Host, &l.AcquiredAt, &l.Kinds, &l.Verify, &l.Judge, &l.Follow,
-		&l.Accounts, &l.Skills, &l.ReviewerSkills, &l.Workspaces, &l.WorkspaceAccounts)
+		&l.Accounts, &l.Skills, &l.ReviewerSkills, &l.Workspaces, &l.WorkspaceAccounts,
+		&l.Schedules)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

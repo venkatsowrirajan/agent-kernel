@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 26
+const SchemaGen = 27
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -372,6 +372,8 @@ var added = []struct{ table, column, def string }{
 	{"captain_sessions", "where_we_were", "TEXT NOT NULL DEFAULT ''"},
 	{"captain_sessions", "where_we_were_at", "INTEGER NOT NULL DEFAULT 0"},
 	{"captain_sessions", "stow_mark", "INTEGER NOT NULL DEFAULT 0"},
+	// A leader that fires schedules; see scheduleGuard.
+	{"leader", "schedule_epoch", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
@@ -493,7 +495,13 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_workspace_account`); err != nil {
 			return err
 		}
-		_, err = tx.Exec(workspaceAccountGuard)
+		if _, err := tx.Exec(workspaceAccountGuard); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_schedule`); err != nil {
+			return err
+		}
+		_, err = tx.Exec(scheduleGuard)
 		return err
 	})
 }
@@ -633,6 +641,18 @@ const workspaceAccountGuard = `CREATE TRIGGER IF NOT EXISTS leader_workspace_acc
 				AND type IN ('captain.submit', 'captain.adopt') AND json_extract(payload, '$.repo') = r.path)))
 	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some are of a repo whose workspace sets a '
 		|| 'github account, and it would push and open their PR as gh''s active account; supervise with a newer ak'); END`
+
+// scheduleGuard is kindsGuard for schedules: an ak older than
+// schedule_epoch would never fire an active schedule's slots, refuse a
+// fired slot's event as a timer with no run, and know nothing of a paused
+// one. An active or paused schedule counts, as does a slot's event not yet
+// handled.
+const scheduleGuard = `CREATE TRIGGER IF NOT EXISTS leader_schedule BEFORE INSERT ON leader
+	WHEN NEW.schedule_epoch != NEW.epoch AND (
+		EXISTS (SELECT 1 FROM schedules WHERE state IN ('active', 'paused'))
+		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed') AND type = 'timer.schedule_due'))
+	BEGIN SELECT RAISE(ABORT, 'this ak is older than the schedules in ak.db: it would never open their lanes; '
+		|| 'supervise with a newer ak'); END`
 
 func (s *Store) Close() error { return s.DB.Close() }
 
