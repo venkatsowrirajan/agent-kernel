@@ -208,6 +208,23 @@ func (sv *Supervisor) finishReruns(tx *sql.Tx, l *store.Lane, fj *followJob) err
 	return store.SaveLane(tx, l, sv.now())
 }
 
+// lostJobs is the jobs of a run at attempt that lost their runner, or nil
+// when any other job failed or the jobs read is of another attempt.
+func lostJobs(jobs []devlane.CIJob, attempt int) []devlane.CIJob {
+	var lost []devlane.CIJob
+	for _, j := range jobs {
+		switch {
+		case j.Attempt != attempt:
+			return nil // read across a new attempt: the next read has it
+		case j.RunnerLost():
+			lost = append(lost, j)
+		case !j.Passed():
+			return nil
+		}
+	}
+	return lost
+}
+
 // planReruns acts on the jobs a read of l's PR found, for head, the
 // delivered one: a run whose only failed jobs lost their runner gets an
 // intent row for each and its failure marked seen. It returns the failure
@@ -241,19 +258,8 @@ func (sv *Supervisor) planReruns(tx *sql.Tx, l *store.Lane, seen *devlane.Follow
 			continue
 		}
 		seen.Checked = append(seen.Checked, key)
-		var lost []devlane.CIJob
-		real := false
-		for _, j := range fj.jobs[id] {
-			switch {
-			case j.Attempt != r.Attempt:
-				real = true // read across a new attempt: leave it to the next read
-			case j.RunnerLost():
-				lost = append(lost, j)
-			case !j.Passed():
-				real = true
-			}
-		}
-		if len(lost) == 0 || real {
+		lost := lostJobs(fj.jobs[id], r.Attempt)
+		if len(lost) == 0 {
 			continue
 		}
 		again := slices.ContainsFunc(lost, func(j devlane.CIJob) bool {
