@@ -384,3 +384,42 @@ func TestDashDefaultAddr(t *testing.T) {
 		t.Fatalf("-addr 127.0.0.1:0: %v\n%s", err, out)
 	}
 }
+
+// Dash actions share the handle without waiting on each other, so one
+// slow action, like a submit waiting on gh, doesn't stall the rest.
+func TestDashStoreRunsActionsAtOnce(t *testing.T) {
+	path := t.TempDir() + "/ak.db"
+	w, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	ws := &dashStore{path: path}
+	defer ws.Close()
+	if err := ws.do(func(*store.Store) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	slow := make(chan error, 1)
+	go func() {
+		slow <- ws.do(func(*store.Store) error { close(started); <-release; return nil })
+	}()
+	<-started
+	fast := make(chan error, 1)
+	go func() { fast <- ws.do(func(*store.Store) error { return nil }) }()
+	select {
+	case err := <-fast:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("an action waited for a slow one to end")
+		close(release)
+		<-fast
+		return
+	}
+	close(release)
+	if err := <-slow; err != nil {
+		t.Fatal(err)
+	}
+}

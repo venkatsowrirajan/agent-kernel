@@ -358,7 +358,7 @@ func launch(argv []string) error {
 // waits for the actions running.
 type dashStore struct {
 	path string
-	mu   sync.RWMutex // read-held by each action, write-held to open and close
+	mu   sync.RWMutex // read-held by each action, write-held to open and to close
 	s    *store.Store
 	shut bool
 }
@@ -367,37 +367,40 @@ type dashStore struct {
 var errDashStopping = errors.New("ak dash is stopping")
 
 // do runs f on the shared handle once the schema generation checks out.
+// Actions hold only the read lock, so they run at once. The write lock is
+// for the first open and for Close.
 func (d *dashStore) do(f func(s *store.Store) error) error {
-	s, err := d.handle()
-	if err != nil {
-		return err
+	for {
+		d.mu.RLock()
+		if s := d.s; s != nil && !d.shut {
+			defer d.mu.RUnlock()
+			if err := store.CheckSchemaGen(s.DB); err != nil {
+				return err
+			}
+			return f(s)
+		}
+		d.mu.RUnlock()
+		if err := d.open(); err != nil {
+			return err
+		}
 	}
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.shut {
-		return errDashStopping
-	}
-	if err := store.CheckSchemaGen(s.DB); err != nil {
-		return err
-	}
-	return f(s)
 }
 
-// handle is the shared handle, opened on first use.
-func (d *dashStore) handle() (*store.Store, error) {
+// open opens the shared handle if no action has yet.
+func (d *dashStore) open() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.shut {
-		return nil, errDashStopping
+		return errDashStopping
 	}
 	if d.s == nil {
 		s, err := openDashWrite(d.path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		d.s = s
 	}
-	return d.s, nil
+	return nil
 }
 
 // write runs one memory action in a write transaction, for Config.Write.
