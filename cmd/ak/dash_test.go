@@ -206,11 +206,13 @@ func TestDashWriteChecksSchemaFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ws := &dashStore{path: path}
+	defer ws.Close()
 	ran := false
-	err = dashWrite(path, func(*sql.Tx) error { ran = true; return nil })
+	err = ws.write(func(*sql.Tx) error { ran = true; return nil })
 	var gen *store.SchemaGenError
 	if !errors.As(err, &gen) || ran {
-		t.Fatalf("dashWrite on an older database: ran=%v, %v", ran, err)
+		t.Fatalf("a write on an older database: ran=%v, %v", ran, err)
 	}
 	p, err := store.OpenPeek(path)
 	if err != nil {
@@ -219,6 +221,48 @@ func TestDashWriteChecksSchemaFirst(t *testing.T) {
 	defer p.Close()
 	if v, _, err := store.MetaValue(p.DB, store.SchemaGenMeta); err != nil || v != older {
 		t.Fatalf("the stamp is %q, %v; want %s left alone", v, err, older)
+	}
+}
+
+// The dash keeps one write handle for its actions, and a newer ak that
+// upgrades ak.db under it makes the next action refuse, so an old dash
+// never writes a newer schema. Once closed, it refuses every action.
+func TestDashStoreReusedChecksSchema(t *testing.T) {
+	path := t.TempDir() + "/ak.db"
+	w, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	ws := &dashStore{path: path}
+	defer ws.Close()
+	var first *store.Store
+	for i := range 2 {
+		if err := ws.do(func(s *store.Store) error {
+			if first == nil {
+				first = s
+			} else if s != first {
+				t.Errorf("action %d opened another handle", i)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SetMeta(w.DB, store.SchemaGenMeta, fmt.Sprint(store.SchemaGen+1)); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	err = ws.write(func(*sql.Tx) error { ran = true; return nil })
+	var gen *store.SchemaGenError
+	if !errors.As(err, &gen) || ran {
+		t.Fatalf("a write after a newer ak upgraded ak.db: ran=%v, %v", ran, err)
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.write(func(*sql.Tx) error { ran = true; return nil }); err == nil || ran {
+		t.Fatalf("a write after Close: ran=%v, %v", ran, err)
 	}
 }
 
@@ -234,8 +278,10 @@ func TestDashSetModeStartsNoSupervisor(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
+	ws := &dashStore{path: supervisor.DBPath(h)}
+	defer ws.Close()
 	words := "Retry flaky tests once.\n  Hold the rest. "
-	if b, err := dashSetMode(h, "away", words, "", ""); err != nil || b != nil {
+	if b, err := dashSetMode(ws, h, "away", words, "", ""); err != nil || b != nil {
 		t.Fatalf("away: %v, %v", b, err)
 	}
 	if o := captain.Leader(h); o != nil {
@@ -245,10 +291,10 @@ func TestDashSetModeStartsNoSupervisor(t *testing.T) {
 	if p.Mode != store.Away || p.Instructions != words || p.Session != "dash" {
 		t.Fatalf("presence: %+v", p)
 	}
-	if _, err := dashSetMode(h, "away", "", "18:00", ""); err == nil || !strings.Contains(err.Error(), "RFC 3339") {
+	if _, err := dashSetMode(ws, h, "away", "", "18:00", ""); err == nil || !strings.Contains(err.Error(), "RFC 3339") {
 		t.Fatalf("bad time: %v", err)
 	}
-	b, err := dashSetMode(h, "present", "", "", "")
+	b, err := dashSetMode(ws, h, "present", "", "", "")
 	if err != nil || b == nil {
 		t.Fatalf("back: %v, %v", b, err)
 	}

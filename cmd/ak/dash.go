@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -217,18 +218,22 @@ func runDash(ctx context.Context, args []string, launch func([]string) error, ou
 			o.Remove() // Ctrl-C or SIGTERM before anyone logged in
 		}
 	}()
+	// Deferred before the server starts, so it closes after the server
+	// stops and once its last action ends.
+	ws := &dashStore{path: supervisor.DBPath(h)}
+	defer ws.Close()
 	srv, err := dash.New(dash.Config{
 		Leader: func() bool { return captain.Leader(h) != nil },
 		DB:     supervisor.DBPath(h),
-		Write:  func(f func(tx *sql.Tx) error) error { return dashWrite(supervisor.DBPath(h), f) },
+		Write:  ws.write,
 		Send: func(now int64, kind, laneID, nonce string, c supervisor.Command) (int64, bool, error) {
-			return dashSend(supervisor.DBPath(h), now, kind, laneID, nonce, c)
+			return dashSend(ws, now, kind, laneID, nonce, c)
 		},
 		Submit: func(nonce string, c supervisor.Command) (string, int64, error) {
-			return dashSubmit(h, nonce, c)
+			return dashSubmit(ws, h, nonce, c)
 		},
-		SetMode: func(mode, words, back, ws string) (*captain.Brief, error) {
-			return dashSetMode(h, mode, words, back, ws)
+		SetMode: func(mode, words, back, workspace string) (*captain.Brief, error) {
+			return dashSetMode(ws, h, mode, words, back, workspace)
 		},
 		OnLogin: func() {
 			if o := opener.Load(); o != nil {
@@ -343,57 +348,106 @@ func launch(argv []string) error {
 	return nil
 }
 
-// dashWrite runs one memory action in a write transaction on ak.db, opened
-// per action as ak memory does. It checks the schema generation read-only
-// first, since store.Open migrates: a newer ak dash would otherwise upgrade
-// the running supervisor's database and then pass the check.
-func dashWrite(path string, f func(tx *sql.Tx) error) error {
-	s, err := openDashWrite(path)
+// dashStore is the one write handle a dash's actions share, so each takes
+// the write lock once and not again for an open's schema apply. It opens
+// on the first action, after checking the schema generation read-only,
+// since store.Open migrates: a newer ak dash would otherwise upgrade the
+// running supervisor's database and then pass the check. Every action
+// checks the generation again, so a newer ak that upgrades ak.db under the
+// dash makes it refuse from then on. Its handlers share it, and Close
+// waits for the actions running.
+type dashStore struct {
+	path string
+	mu   sync.RWMutex // read-held by each action, write-held to open and close
+	s    *store.Store
+	shut bool
+}
+
+// do runs f on the shared handle once the schema generation checks out.
+func (d *dashStore) do(f func(s *store.Store) error) error {
+	s, err := d.handle()
 	if err != nil {
 		return err
 	}
-	defer s.Close()
-	return s.Tx(f)
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if d.shut {
+		return errors.New("ak dash is stopping")
+	}
+	if err := store.CheckSchemaGen(s.DB); err != nil {
+		return err
+	}
+	return f(s)
+}
+
+// handle is the shared handle, opened on first use.
+func (d *dashStore) handle() (*store.Store, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.shut {
+		return nil, errors.New("ak dash is stopping")
+	}
+	if d.s == nil {
+		s, err := openDashWrite(d.path)
+		if err != nil {
+			return nil, err
+		}
+		d.s = s
+	}
+	return d.s, nil
+}
+
+// write runs one memory action in a write transaction, for Config.Write.
+func (d *dashStore) write(f func(tx *sql.Tx) error) error {
+	return d.do(func(s *store.Store) error { return s.Tx(f) })
+}
+
+// Close closes the handle once the actions running end. Later actions
+// refuse.
+func (d *dashStore) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.shut = true
+	if d.s == nil {
+		return nil
+	}
+	s := d.s
+	d.s = nil
+	return s.Close()
 }
 
 // dashSend queues one lane action from the page through
-// supervisor.SendDash, the send core the captain's tools share, on a write
-// handle opened as dashWrite opens one.
-func dashSend(path string, now int64, kind, laneID, nonce string, c supervisor.Command) (int64, bool, error) {
-	s, err := openDashWrite(path)
-	if err != nil {
-		return 0, false, err
-	}
-	defer s.Close()
-	return supervisor.SendDash(s, now, kind, laneID, nonce, c)
+// supervisor.SendDash, the send core the captain's tools share.
+func dashSend(ws *dashStore, now int64, kind, laneID, nonce string, c supervisor.Command) (id int64, dup bool, err error) {
+	err = ws.do(func(s *store.Store) error {
+		id, dup, err = supervisor.SendDash(s, now, kind, laneID, nonce, c)
+		return err
+	})
+	return id, dup, err
 }
 
 // dashSubmit queues a new lane from the page through
-// captain.Service.SubmitDash, so it runs submit_task's checks, on a write
-// handle opened as dashWrite opens one.
-func dashSubmit(h, nonce string, c supervisor.Command) (string, int64, error) {
-	s, err := openDashWrite(supervisor.DBPath(h))
-	if err != nil {
-		return "", 0, err
-	}
-	defer s.Close()
-	svc := &captain.Service{S: s, Home: h, Setup: &captain.Setup{Home: h, GH: envOr("AK_GH", "gh")}}
-	return svc.SubmitDash(nonce, c)
+// captain.Service.SubmitDash, so it runs submit_task's checks.
+func dashSubmit(ws *dashStore, h, nonce string, c supervisor.Command) (lane string, ev int64, err error) {
+	err = ws.do(func(s *store.Store) error {
+		svc := &captain.Service{S: s, Home: h, Setup: &captain.Setup{Home: h, GH: envOr("AK_GH", "gh")}}
+		lane, ev, err = svc.SubmitDash(nonce, c)
+		return err
+	})
+	return lane, ev, err
 }
 
 // dashSetMode sets the presence mode from the dashboard header through
-// captain.Service.SetModeBrief, as ak mode does, on a write handle opened as
-// dashWrite opens one. The Service has no Ensure, so the page never starts
-// a supervisor, and the session it records is "dash". ws names the one
-// workspace to set, "" for every active one.
-func dashSetMode(h, mode, words, back, ws string) (*captain.Brief, error) {
-	s, err := openDashWrite(supervisor.DBPath(h))
-	if err != nil {
-		return nil, err
-	}
-	defer s.Close()
-	_, b, err := (&captain.Service{S: s, Home: h}).SetModeBrief(mode, words,
-		captain.AwayOptions{ExpectedReturn: back, Session: "dash", Workspace: ws})
+// captain.Service.SetModeBrief, as ak mode does. The Service has no
+// Ensure, so the page never starts a supervisor, and the session it
+// records is "dash". ws names the one workspace to set, "" for every
+// active one.
+func dashSetMode(d *dashStore, h, mode, words, back, ws string) (b *captain.Brief, err error) {
+	err = d.do(func(s *store.Store) error {
+		_, b, err = (&captain.Service{S: s, Home: h}).SetModeBrief(mode, words,
+			captain.AwayOptions{ExpectedReturn: back, Session: "dash", Workspace: ws})
+		return err
+	})
 	return b, err
 }
 
