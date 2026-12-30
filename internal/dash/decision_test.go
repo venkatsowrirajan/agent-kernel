@@ -333,6 +333,9 @@ func TestOwes(t *testing.T) {
 	state := func(s lane.State, f func(*supervisor.LaneView)) *supervisor.LaneView {
 		return with(at(s, "", false), f)
 	}
+	notFound := func(id string) []supervisor.AttentionItem {
+		return []supervisor.AttentionItem{{Kind: supervisor.AttnPRNotFound, Lane: view(id, lane.Following, nil)}}
+	}
 	cases := []struct {
 		name  string
 		v     *supervisor.LaneView
@@ -369,6 +372,9 @@ func TestOwes(t *testing.T) {
 		{"kernel review", state(lane.Verifying, func(v *supervisor.LaneView) { v.VerifyStep = "review" }), nil, true,
 			"", Owe{OwesKernel, "kernel review running"}},
 		{"following", at(lane.Following, "", false), nil, false, "",
+			Owe{OwesForge, "waiting on the PR's CI, reviews or merge"}},
+		{"following, its PR not found", following, notFound("x"), false, "", Owe{OwesYou, "PR not found, reads stopped"}},
+		{"following, another lane's PR not found", following, notFound("y"), true, "",
 			Owe{OwesForge, "waiting on the PR's CI, reviews or merge"}},
 		{"done with its worktree", state(lane.Done, func(v *supervisor.LaneView) { v.WorktreeState = "present" }), nil,
 			true, "", Owe{OwesYou, "done, worktree still present"}},
