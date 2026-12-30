@@ -75,8 +75,12 @@ func (sv *Supervisor) pollChild(r *store.Run, now int64) error {
 	}
 	tree, ok := sv.tree(r.PID)
 	if !ok {
-		// Today's behavior where the tree can't be read.
+		// Today's behavior where the tree can't be read, which hands back
+		// a worker pollChild turned busy.
 		delete(sv.children, r.ID)
+		if r.Busy == adapter.HookBusy && r.LastHook == ChildHook {
+			return sv.childHook(r, now, adapter.HookIdle, ChildHook)
+		}
 		return nil
 	}
 	cur := &childRead{at: now, cpu: map[proc.P]time.Duration{}}
@@ -114,6 +118,11 @@ func (sv *Supervisor) pollChild(r *store.Run, now int64) error {
 	default:
 		return nil
 	}
+	return sv.childHook(r, now, kind, event)
+}
+
+// childHook records a hook of kind for r, as from the harness's event.
+func (sv *Supervisor) childHook(r *store.Run, now int64, kind, event string) error {
 	if err := worker.Hook(sv.S, now, r.Token, kind, event, ""); !errors.Is(err, worker.ErrStale) {
 		return err
 	}

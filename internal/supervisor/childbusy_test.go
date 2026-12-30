@@ -196,3 +196,17 @@ func TestBusyChildKeepsBusyFresh(t *testing.T) {
 		t.Fatalf("sent %q to a busy worker", r.Sent())
 	}
 }
+
+// A worker the kernel turned busy for a child goes idle when the tree can't
+// be read any more, and gets today's nudge from there.
+func TestUnreadableTreeHandsBackIdle(t *testing.T) {
+	tree := &childTree{after: 10 * time.Minute, spin: true}
+	e, id, r := childEnv(t, tree)
+	e.step(20)
+	e.step(20)
+	if a := e.activity(id); a != ActivityChild {
+		t.Fatalf("activity %q with a spinning child", a)
+	}
+	tree.none = true
+	e.untilIdle(id, r, 40)
+}
