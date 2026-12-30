@@ -3,12 +3,14 @@ package dash
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
@@ -481,5 +484,68 @@ func TestStreamHead(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
 		t.Fatalf("HEAD /stream: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// gen is the generation, read under the lock as a page would.
+func (r *rig) gen() uint64 {
+	r.srv.mu.Lock()
+	defer r.srv.mu.Unlock()
+	return r.srv.live.gen
+}
+
+// A dash write wakes Run, so the pages show it without waiting for the
+// next data_version poll. Both tickers run hourly here, so only the wake
+// can move the generation.
+func TestDashWriteWakesRun(t *testing.T) {
+	m := newMemRig(t)
+	n := m.add(memory.Note{Scope: memory.User, Text: "a fact"})
+	hash := hashOf(t, m.memPage(), n.ID)
+	m.srv.cfg.DataEvery, m.srv.cfg.LeaderEvery = time.Hour, time.Hour
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { m.srv.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	// Run's first read moves the generation once it has a snapshot.
+	var gen uint64
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		m.srv.mu.Lock()
+		snap := m.srv.live.snap
+		m.srv.mu.Unlock()
+		if snap != nil {
+			gen = m.gen()
+			break
+		}
+	}
+	if code, body := m.act(VerbConfirm, n.ID, hash, ""); code != http.StatusOK {
+		t.Fatalf("confirm: %d %s", code, body)
+	}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if m.gen() != gen {
+			return
+		}
+	}
+	t.Fatalf("the confirm didn't wake Run: the generation stayed %d", gen)
+}
+
+// A burst of dash writes leaves one wake waiting, and none of them blocks
+// while Run is busy.
+func TestDashWritesCoalesce(t *testing.T) {
+	m := newMemRig(t)
+	for i := range 5 {
+		if err := m.srv.write(func(tx *sql.Tx) error {
+			_, err := memory.Add(tx, m.now(), memory.Note{Scope: memory.User, Text: "note " + strconv.Itoa(i)})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(m.srv.wake); n != 1 {
+		t.Fatalf("%d wakes wait after a burst, want 1", n)
+	}
+	// A refused write commits nothing and wakes nothing.
+	<-m.srv.wake
+	if err := m.srv.write(func(*sql.Tx) error { return errors.New("no") }); err == nil || len(m.srv.wake) != 0 {
+		t.Fatalf("a refused write: %v, %d wakes", err, len(m.srv.wake))
 	}
 }

@@ -153,6 +153,7 @@ func (s *Server) modeAction(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "Not set: "+err.Error())
 		return
 	}
+	s.wakeRun()
 	if b == nil {
 		w.WriteHeader(http.StatusOK)
 		return

@@ -429,7 +429,7 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	now := s.cfg.Now().Unix()
 	var said []string
 	stale, gone, undo := false, "", ""
-	err = s.cfg.Write(func(tx *sql.Tx) error {
+	err = s.write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
 		}

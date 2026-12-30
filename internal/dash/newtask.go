@@ -78,6 +78,7 @@ func (s *Server) newTask(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "Not submitted: "+why)
 		return
 	}
+	s.wakeRun()
 	http.Redirect(w, r, "/events/"+strconv.FormatInt(ev, 10), http.StatusSeeOther)
 }
 

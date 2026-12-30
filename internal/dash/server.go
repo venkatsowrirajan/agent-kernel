@@ -73,6 +73,7 @@ type Server struct {
 	tokens map[string]time.Time // unused login tokens and when each expires
 	leader bool
 	live   live
+	wake   chan struct{} // one slot: a dash write committed, so Run reads now
 
 	metrics metricsCache // the Metrics tab's reads, outside mu
 }
@@ -102,7 +103,7 @@ func New(cfg Config, addr *net.TCPAddr) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, addr: addr, port: addr.Port, pages: pages,
+	s := &Server{cfg: cfg, addr: addr, port: addr.Port, pages: pages, wake: make(chan struct{}, 1),
 		static:  http.StripPrefix("/static/", http.FileServerFS(sub)),
 		metrics: metricsCache{read: map[metricsKey]metricsRead{}, laneMetrics: store.LaneMetricsIn}}
 	for _, p := range []*string{&s.first, &s.cookie, &s.action} {

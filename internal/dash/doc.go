@@ -325,7 +325,7 @@ func (s *Server) docAnswer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a := store.DocAnswers{Sha: r.PostForm.Get("sha"), Picks: picks, Note: note}
-	err = s.cfg.Write(func(tx *sql.Tx) error {
+	err = s.write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
 		}
