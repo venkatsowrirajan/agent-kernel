@@ -37,21 +37,28 @@ type Table struct{ rows []row }
 // ReadTable reads the process table: procfs on Linux, ps elsewhere. ok is
 // false when it can't be read here.
 func ReadTable() (Table, bool) {
-	rows, ok := readTable()
+	var rows []row
+	var ok bool
+	if _, err := os.Stat("/proc/self/stat"); err == nil {
+		rows, ok = procTable()
+	} else if out, err := exec.Command("ps", "-A", "-S", "-o", "pid=,ppid=,etime=,time=,comm=").Output(); err == nil {
+		// No procfs (macOS). -S adds the CPU time of exited children, as
+		// procfs's cutime and cstime do.
+		rows, ok = psTable(out)
+	}
 	return Table{rows}, ok
 }
 
 // Below returns the processes below pid, not pid itself, with the CPU time
 // each has used. ok is false when pid isn't running.
 func (t Table) Below(pid int) ([]Usage, bool) {
-	rows := t.rows
 	kids := map[int][]row{}
 	var root *row
-	for i := range rows {
-		if rows[i].p.PID == pid {
-			root = &rows[i]
+	for i, r := range t.rows {
+		if r.p.PID == pid {
+			root = &t.rows[i]
 		}
-		kids[rows[i].ppid] = append(kids[rows[i].ppid], rows[i])
+		kids[r.ppid] = append(kids[r.ppid], r)
 	}
 	if root == nil {
 		return nil, false
@@ -70,19 +77,6 @@ func (t Table) Below(pid int) ([]Usage, bool) {
 		}
 	}
 	return out, true
-}
-
-func readTable() ([]row, bool) {
-	if _, err := os.Stat("/proc/self/stat"); err == nil {
-		return procTable()
-	}
-	// No procfs (macOS). -S adds the CPU time of exited children, as
-	// procfs's cutime and cstime do.
-	out, err := exec.Command("ps", "-A", "-S", "-o", "pid=,ppid=,etime=,time=,comm=").Output()
-	if err != nil {
-		return nil, false
-	}
-	return psTable(out)
 }
 
 func procTable() ([]row, bool) {

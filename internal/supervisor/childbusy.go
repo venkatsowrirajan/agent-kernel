@@ -114,7 +114,7 @@ func (sv *Supervisor) pollChild(r *store.Run, now int64) error {
 	default:
 		return nil
 	}
-	if err := worker.Hook(sv.S, now, r.Token, kind, event, ""); err != nil && !errors.Is(err, worker.ErrStale) {
+	if err := worker.Hook(sv.S, now, r.Token, kind, event, ""); !errors.Is(err, worker.ErrStale) {
 		return err
 	}
 	return nil
