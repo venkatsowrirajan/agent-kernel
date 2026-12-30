@@ -2080,7 +2080,8 @@ func TestBriefTmpRule(t *testing.T) {
 	} {
 		b := Brief(l, 1, nil, nil, "")
 		for _, want := range []string{"private tmp dir of this run's own", "Don't rm a path built from a shell variable",
-			"for the kernel to clean up when the run ends", "use its literal path"} {
+			"When $TMPDIR is this run's own dir (its name starts with ak-run-)", "for the kernel to clean up when the run ends",
+			"use its literal path"} {
 			if strings.Count(b, want) != 1 {
 				t.Errorf("%s brief has %q %d times, want once:\n%s", l.Pack, want, strings.Count(b, want), b)
 			}
