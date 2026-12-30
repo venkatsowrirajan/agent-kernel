@@ -507,3 +507,55 @@ func TestLaneMetricsContinuity(t *testing.T) {
 		t.Errorf("empty db: %+v, %+v", m.Continuity, m.Groups[0].QueueWait)
 	}
 }
+
+// Skill use counts the run_skills rows of runs that ended in the window,
+// per skill, lane kind, harness and how.
+func TestSkillMetrics(t *testing.T) {
+	s := metricsDB(t)
+	if _, err := s.DB.Exec(`UPDATE runs SET adapter = CASE lane_id WHEN 'c' THEN 'copilot' ELSE 'claude' END`); err != nil {
+		t.Fatal(err)
+	}
+	// Runs 1, 4 and 6 ended in the window and were read. Run 3 ended before
+	// it, so its row doesn't count.
+	for _, id := range []int64{1, 3, 4, 6} {
+		if _, err := SaveRunUsage(s.DB, &RunUsage{RunID: id, Status: UsageOK}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yes, no := true, false
+	var rows []RunSkill
+	for _, r := range []struct {
+		run        int64
+		skill, how string
+		ok         *bool
+	}{
+		{1, "implement", "invoked", &yes}, {1, "nope", "invoked", &no}, {1, "write-like-me", "invoked", nil},
+		{6, "implement", "invoked", &yes}, {6, "implement", "invoked", &yes},
+		{4, "review-pr", "invoked", &yes}, {4, "review-core", "read", &yes},
+		{3, "implement", "invoked", &yes},
+	} {
+		rows = append(rows, RunSkill{RunID: r.run, Source: SkillsFromTranscript, Seq: len(rows), Skill: r.skill,
+			How: r.how, OK: r.ok})
+	}
+	if err := SaveRunSkills(s.DB, rows); err != nil {
+		t.Fatal(err)
+	}
+	m, err := SkillMetrics(s.DB, mNow, mT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &SkillUse{Since: mT0, Until: mNow, Source: SkillSource, RunsRead: 3, NotRecorded: 2, Skills: []SkillCount{
+		{Skill: "implement", Kind: "dev", Harness: "claude", How: "invoked", Uses: 3, Runs: 2},
+		{Skill: "nope", Kind: "dev", Harness: "claude", How: "invoked", Uses: 1, Failed: 1, Runs: 1},
+		{Skill: "review-core", Kind: "report", Harness: "copilot", How: "read", Uses: 1, Runs: 1},
+		{Skill: "review-pr", Kind: "report", Harness: "copilot", How: "invoked", Uses: 1, Runs: 1},
+		{Skill: "write-like-me", Kind: "dev", Harness: "claude", How: "invoked", Uses: 1, Runs: 1},
+	}}
+	if !reflect.DeepEqual(m, want) {
+		t.Fatalf("got %+v\nwant %+v", m, want)
+	}
+	empty, err := SkillMetrics(s.DB, mT0-2*mDay, mT0-3*mDay)
+	if err != nil || empty.Skills == nil || len(empty.Skills) != 0 {
+		t.Fatalf("empty window: %+v %v", empty, err)
+	}
+}

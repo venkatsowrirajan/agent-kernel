@@ -281,9 +281,10 @@ type ScorecardArg struct {
 }
 
 type MetricsArg struct {
-	Since string `json:"since,omitempty" jsonschema:"the window's start: a duration back from now (3h, 2d), a time today (09:00), a date (2026-11-28), a date and time (2026-11-28 09:00) or RFC 3339. Default: 7d"`
-	By    string `json:"by,omitempty" jsonschema:"group by pack, harness, model or effort. Empty lanes fields group as (unset). Default: no grouping"`
-	JSON  bool   `json:"json,omitempty" jsonschema:"return JSON, as ak metrics -json prints it"`
+	Since  string `json:"since,omitempty" jsonschema:"the window's start: a duration back from now (3h, 2d), a time today (09:00), a date (2026-11-28), a date and time (2026-11-28 09:00) or RFC 3339. Default: 7d"`
+	By     string `json:"by,omitempty" jsonschema:"group by pack, harness, model or effort. Empty lanes fields group as (unset). Default: no grouping"`
+	Skills bool   `json:"skills,omitempty" jsonschema:"instead, count the skills the runs that ended used (Skill calls and review-core reads, from their transcripts), per skill, lane kind and harness. Not with by"`
+	JSON   bool   `json:"json,omitempty" jsonschema:"return JSON, as ak metrics -json prints it"`
 }
 
 type RulingArg struct {
@@ -626,8 +627,17 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.ScorecardText(in.Since, in.Failures))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "metrics", Annotations: readOnly,
-		Description: "Report the kernel's numbers for a time window, read from its database alone: velocity (minutes from lane created to PR opened and to merged, p50 and p90, and follow-up rounds per merged PR), time in each live state, lanes stale in one state over 24h and followed PRs with no good forge read in 24h, failed lanes by cause, retries, lost runs and dead events, a flaky-check proxy (a check that failed and later passed on the same head), and peak and average concurrent runs. It has no cost or token numbers. It changes nothing. Use it when the user asks how the kernel is doing, how fast lanes move or what keeps failing."},
+		Description: "Report the kernel's numbers for a time window, read from its database alone: velocity (minutes from lane created to PR opened and to merged, p50 and p90, and follow-up rounds per merged PR), time in each live state, lanes stale in one state over 24h and followed PRs with no good forge read in 24h, failed lanes by cause, retries, lost runs and dead events, a flaky-check proxy (a check that failed and later passed on the same head), and peak and average concurrent runs. With skills, it counts instead the skills the runs that ended used, per skill, lane kind and harness. It changes nothing. Use it when the user asks how the kernel is doing, how fast lanes move or what keeps failing."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MetricsArg) (*mcp.CallToolResult, any, error) {
+			if in.Skills && in.By != "" {
+				return nil, nil, fmt.Errorf("skills doesn't group by %s: leave out by", in.By)
+			}
+			if in.Skills && in.JSON {
+				return text(c.SkillMetricsJSON(in.Since))
+			}
+			if in.Skills {
+				return text(c.SkillMetricsText(in.Since))
+			}
 			if in.JSON {
 				return text(c.MetricsJSON(in.Since, in.By))
 			}

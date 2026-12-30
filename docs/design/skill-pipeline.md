@@ -113,6 +113,8 @@ A cycle that starts with no reviewer plugin in the pin parks the dev lane with a
 
 `ak hook claude PostToolUse` already gets the payload. When `tool_name` is `Skill`, it takes the skill from `tool_input`, drops any skill that isn't from the lane's built plugin, and appends a line to `$AK_RUN_DIR/skills.jsonl` before relaying. The spool keeps evidence through a supervisor restart. The supervisor reads it into `run_skills` when it takes the run's `complete` and again when the run ends, keyed by (run, seq), so a reread changes nothing.
 
+The usage harvest already writes `run_skills` rows from each ended run's transcript, with `source='transcript'`: each Skill call with `ok` from its result, and each review-core read, which no hook sees as a Skill call. The table keys rows by run, source and seq, so the spool's rows go in beside them.
+
 The worker can write its run dir, so evidence is a process check, not a security boundary (Q4). `validate`'s outcome comes in the `validation` field on `complete`, measured and never gated.
 
 ## Merge recommendation
@@ -163,7 +165,7 @@ Each has the recommended option first. The user decides.
 Each item is one lane of about 1,000 changed lines or less, with the test that fails without it. F is pack work, K kernel work, C agent-kernel config.
 
 - **F1** Merge pack PR 22 (roles with `entry`) with a `review.pr` context. **F2** implement ends with simplify then validate and passes validate's verdict as `validation`. **F3** review and review-pr finish through the contract, at thorough depth. **F4** cut v0.3.0. **F5** drop the pack's no-marker rule for replies the kernel posts.
-- **K2** Read the graph's `entry` triggers at pin time and refuse a bad one (done). **K3** Claude evidence: the hook spool and `run_skills`. **K4** a report lane that dumps Copilot's `postToolUse` payloads. **K5** the Copilot evidence parser.
+- **K2** Read the graph's `entry` triggers at pin time and refuse a bad one (done). **K3** Claude evidence: the hook spool. It writes `source='hook'` rows into the existing `run_skills`, which the usage harvest already fills with `source='transcript'` rows, so it needs no SchemaGen bump. **K4** a report lane that dumps Copilot's `postToolUse` payloads. **K5** the Copilot evidence parser.
 - **K6** Stage gates: `require_stages`, `stage_mode`, `stage_checks`, and `validation` on `complete`. **K7** `lanes.review_brief`. **K8** the full contract for pre-delivery: `reviewed_head`, nit-only approves, should_fix bounces, `review_verdicts`.
 - **K9a** PR review lanes and their routing. **K9b** triggers, loop questions and D12's answer route. **K10** findings rounds and deferred items. **K11** the merge recommendation. **K12** outcomes and revert detection. **K13** scorecard measures. **K14** `ak mine` attribution. **K15** docs. **K16** `plan` and `fixes_pr` on submit. **K17** draft PRs under P1(c). **K18** drop the `kernel` brief path once no old cycle runs.
 - **C1** pin v0.3.0. **C2** agent-kernel: `review` off, `pr_review` on, `require_stages` in shadow. **C3** enforce once P9's bar is met.

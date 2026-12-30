@@ -128,7 +128,7 @@ Captain:
                             rounds and questions per PR (lanes that reached
                             a PR only), rulings and undos. -failures lists
                             the lanes that went wrong, with a PR or not
-  metrics [-since T] [-by F] [-json]
+  metrics [-since T] [-by F | -skills] [-json]
                             velocity, time in state, staleness, failures,
                             flaky checks and concurrent runs since T
                             (default 7d), read-only; -by groups by pack,
@@ -1799,10 +1799,11 @@ func metrics(args []string) error {
 	fs := flag.NewFlagSet("metrics", flag.ExitOnError)
 	since := fs.String("since", captain.DefaultMetricsSince, "the window's start: 3h, 2d, 09:00, 2026-11-28, 2026-11-28 09:00 or RFC 3339")
 	by := fs.String("by", "", "group by "+strings.Join(store.MetricsBy, ", ")+"; empty fields group as "+store.Unset)
+	skills := fs.Bool("skills", false, "count the skills runs used, per skill, lane kind and harness, instead")
 	asJSON := fs.Bool("json", false, "print JSON")
 	fs.Parse(args)
-	if fs.NArg() > 0 {
-		return errors.New("usage: ak metrics [-since T] [-by F] [-json]")
+	if fs.NArg() > 0 || *skills && *by != "" {
+		return errors.New("usage: ak metrics [-since T] [-by F | -skills] [-json]")
 	}
 	s, err := store.OpenReadOnly(supervisor.DBPath(home()))
 	if errors.Is(err, store.ErrNoDatabase) {
@@ -1814,11 +1815,17 @@ func metrics(args []string) error {
 	}
 	defer s.Close()
 	svc := &captain.Service{S: s, Home: home(), CLI: true}
-	read := svc.MetricsText
-	if *asJSON {
-		read = svc.MetricsJSON
+	var out string
+	switch {
+	case *skills && *asJSON:
+		out, err = svc.SkillMetricsJSON(*since)
+	case *skills:
+		out, err = svc.SkillMetricsText(*since)
+	case *asJSON:
+		out, err = svc.MetricsJSON(*since, *by)
+	default:
+		out, err = svc.MetricsText(*since, *by)
 	}
-	out, err := read(*since, *by)
 	if err != nil {
 		return err
 	}
