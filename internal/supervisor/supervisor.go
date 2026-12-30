@@ -275,6 +275,8 @@ type Supervisor struct {
 	prepUntil time.Time
 	// lastHold is the launch hold last recorded; see noteLaunchHold.
 	lastHold *LaunchHold
+	// holds is the class that last held each queued lane; see noteHeld.
+	holds map[string]string
 	// gate is this tick's sample of the host, read at most once a tick;
 	// see hostShort. Touched only by the tick.
 	gate tickGate

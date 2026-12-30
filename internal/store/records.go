@@ -754,6 +754,13 @@ const (
 	ActionLeaderReleased = "leader_released"
 )
 
+// ActionLaunchHeld starts a queued lane's hold episode: the launch pass
+// found something new holding it. Its before and after are both the hold's
+// class (backoff, cap, workspace, host, run, skills or prep), so it never
+// reads as a state move. The episode ends at the lane's next launch_held
+// row or state move.
+const ActionLaunchHeld = "launch_held"
+
 // ReleaseLeader records that the leader of epoch stopped cleanly, unless a
 // newer leader has taken over since.
 func ReleaseLeader(q Q, epoch, at int64) error {
