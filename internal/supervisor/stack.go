@@ -32,11 +32,26 @@ func basePRNotice(q store.Q, l *store.Lane) (string, error) {
 		return "", nil
 	}
 	owner, err := activePROwner(q, url)
-	if err != nil {
+	if err != nil || owner != nil {
 		return "", err
 	}
-	if owner != nil {
-		return "", nil
+	if merged, err := prMerged(q, url); err != nil || merged {
+		return "", err
 	}
 	return fmt.Sprintf(". Base PR %s is not followed. Use adopt_pr with repo %s and that PR number to enroll it", url, l.Repo), nil
+}
+
+// prMerged reports whether a lane saw the PR at url merge, which leaves a
+// stacked lane's base PR nothing to follow.
+func prMerged(q store.Q, url string) (bool, error) {
+	ls, err := store.ListLanes(q, "")
+	if err != nil {
+		return false, err
+	}
+	for _, l := range ls {
+		if l.PRURL == url && l.FollowEnd == "merged" {
+			return true, nil
+		}
+	}
+	return false, nil
 }

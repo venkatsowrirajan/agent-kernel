@@ -344,6 +344,59 @@ func TestCheckLanded(t *testing.T) {
 	}
 }
 
+// A stacked lane rebased onto main after its last push, then its PR
+// squash-merged from the older head. Its recorded base is the parent's
+// branch, deleted once the parent merged, and main later changed the same
+// lines again. The squash commit still holds the lane's changes, so it
+// landed. A commit the PR never had keeps it from landing.
+func TestCheckLandedSquashOfOlderHead(t *testing.T) {
+	if !gitenv.MergeTreeWriteTree() {
+		t.Skip("squash-merge detection needs git 2.38 or later")
+	}
+	f := newFixture(t)
+	forge := &fakeForge{origin: f.origin, prs: map[string]*PR{}}
+	check := func(wt, base string) Landed {
+		t.Helper()
+		l, err := CheckLanded(t.Context(), f.wt(wt), "origin", base, "ak/r", DeliverPR, forge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	pushMain := func(file, content, msg string) string {
+		t.Helper()
+		must(t, f.seed, "pull", "-q", "origin", "main")
+		write(t, filepath.Join(f.seed, file), content)
+		must(t, f.seed, "add", ".")
+		must(t, f.seed, "commit", "-qm", msg)
+		must(t, f.seed, "push", "-q", "origin", "HEAD:main")
+		return must(t, f.seed, "rev-parse", "HEAD")
+	}
+
+	wt := f.worktree(t, "r")
+	pushed := commit(t, wt, "r.txt", "lane\n")
+	must(t, wt, "push", "-q", "origin", "HEAD:refs/heads/ak/r")
+	pushMain("other.txt", "other\n", "other")
+	must(t, wt, "pull", "-q", "--rebase", "origin", "main")
+	if must(t, wt, "rev-parse", "HEAD") == pushed {
+		t.Fatal("the rebase kept the pushed head, so this tests nothing")
+	}
+	squash := pushMain("r.txt", "lane\n", "squash of the PR")
+	pushMain("r.txt", "changed on main later\n", "later")
+	must(t, f.origin, "update-ref", "-d", "refs/heads/ak/r")
+	forge.prs["ak/r"] = &PR{URL: "pr/r", State: "MERGED", HeadRefOid: pushed, MergeCommit: &Commit{Oid: squash}}
+
+	for _, base := range []string{"ak/parent", "main"} {
+		if l := check(wt, base); !l.Landed || !strings.Contains(l.Reason, "pr/r") {
+			t.Fatalf("rebased after the last push, base %s: %+v", base, l)
+		}
+	}
+	commit(t, wt, "n.txt", "new work\n")
+	if l := check(wt, "main"); l.Landed {
+		t.Fatalf("commit the PR never had: %+v", l)
+	}
+}
+
 // The landed check fetches origin from the URL recorded on the lane. Git
 // resolves a relative origin URL against the worktree, where it names nothing.
 func TestCheckLandedRelativeOrigin(t *testing.T) {

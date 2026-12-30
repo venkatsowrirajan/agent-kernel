@@ -125,3 +125,20 @@ func TestStackedBaseIsShownButNotEnrolled(t *testing.T) {
 		t.Fatal("base PR was automatically enrolled")
 	}
 }
+
+// A base PR a lane saw merge has nothing left to follow, so a stacked lane
+// isn't told to adopt it, even though its owner closed.
+func TestBasePRNoticeSkipsMergedBase(t *testing.T) {
+	parallelForgeTest(t)
+	e := newEnv(t, hooked, nil)
+	url := "https://github.com/o/r/pull/516"
+	owner := &store.Lane{ID: "owner", Pack: lane.KindDev, Repo: e.repo, State: string(lane.Closed),
+		PRURL: url, Follow: devlane.FollowOn, FollowEnd: "merged"}
+	if err := store.InsertLane(e.sv.S.DB, owner); err != nil {
+		t.Fatal(err)
+	}
+	stacked := &store.Lane{Repo: e.repo, FollowSeen: (devlane.FollowSeen{BasePRURL: url}).Encode()}
+	if notice, err := basePRNotice(e.sv.S.DB, stacked); err != nil || notice != "" {
+		t.Fatalf("merged base PR: %q %v", notice, err)
+	}
+}

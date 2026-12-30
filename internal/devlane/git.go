@@ -855,7 +855,8 @@ var ErrInconclusive = errors.New("landed check inconclusive")
 // the pr and push modes the order follows firstmate's teardown check:
 //  1. uncommitted or untracked changes are never landed;
 //  2. HEAD reachable from an origin remote-tracking branch (pushed) is landed;
-//  3. a merged PR for the branch whose head contains HEAD is landed;
+//  3. a merged PR for the branch whose head contains HEAD, or whose merge
+//     commit already has HEAD's changes, is landed;
 //  4. HEAD's content already in origin/<base> (squash merge) is landed;
 //  5. anything else is not landed, and an error (ErrInconclusive) is too.
 //
@@ -927,9 +928,21 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 		return Landed{true, "HEAD is reachable from origin"}, nil
 	}
 	if forge != nil {
-		if pr, err := forge.FindPR(ctx, w.Dir, branch); err == nil && pr != nil && pr.State == "MERGED" && pr.HeadRefOid != "" {
-			if pr.HeadRefOid == head || w.gitOK("merge-base", "--is-ancestor", head, pr.HeadRefOid) {
+		if pr, err := forge.FindPR(ctx, w.Dir, branch); err == nil && pr != nil && pr.State == "MERGED" {
+			if pr.HeadRefOid != "" && (pr.HeadRefOid == head || w.gitOK("merge-base", "--is-ancestor", head, pr.HeadRefOid)) {
 				return Landed{true, "merged PR " + pr.URL + " contains HEAD"}, nil
+			}
+			// HEAD can be the PR's patch rebased after its last push, and
+			// a stacked lane's recorded base can be its parent's branch,
+			// deleted once the parent merged. The commit the merge made
+			// answers both, and later changes to main don't blur it.
+			if pr.MergeCommit != nil && isOid(pr.MergeCommit.Oid) {
+				if ok, err := contains(w, pr.MergeCommit.Oid); err != nil {
+					return Landed{}, err
+				} else if ok {
+					return Landed{true, fmt.Sprintf("merged PR %s's merge commit %s has HEAD's changes",
+						pr.URL, pr.MergeCommit.Oid[:7])}, nil
+				}
 			}
 		}
 	}
@@ -1026,4 +1039,18 @@ func contains(w Worktree, ref string) (bool, error) {
 		return false, fmt.Errorf("%w: %v", ErrInconclusive, err)
 	}
 	return strings.SplitN(out, "\n", 2)[0] == tree, nil
+}
+
+// isOid reports whether s is a full SHA-1 or SHA-256 object name, so a
+// forge's value can't reach git as an option or a revision expression.
+func isOid(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
