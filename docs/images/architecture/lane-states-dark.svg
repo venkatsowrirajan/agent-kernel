@@ -34,8 +34,8 @@
 <rect class="card" x="450" y="232" width="260" height="86" rx="14"/>
 <circle class="d-amber" cx="473" cy="256" r="5"/>
 <text class="t" x="486" y="262">Parked</text>
-<text class="s" x="468" y="286">a question waits in</text>
-<text class="s" x="468" y="306">the decisions table</text>
+<text class="s" x="468" y="286">a question, or a stale run,</text>
+<text class="s" x="468" y="306">waits for answer or resume</text>
 <rect class="card" x="60" y="408" width="200" height="86" rx="14"/>
 <circle class="d-grey" cx="83" cy="432" r="5"/>
 <text class="t" x="96" y="438">Failed</text>

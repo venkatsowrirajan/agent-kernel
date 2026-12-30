@@ -1,6 +1,6 @@
 # Architecture
 
-Diagrams of agent-kernel as it's built today. The first is the whole system and the second is one lane's run. Then come the [primitives](#primitives) and four diagrams of how control and data move between them. The last sorts the parts of the FirstMate v2 design (RFC-001) into built, partly built and not built yet. For where each package lives, see the [code map](internals.md#code-map).
+Diagrams of agent-kernel as it's built today. The first is the whole system and the second is one lane's run. Then come the [primitives](#primitives) and three diagrams of how control and data move between them. The last sorts the parts of the FirstMate v2 design (RFC-001) into built, partly built and not built yet. For where each package lives, see the [code map](internals.md#code-map).
 
 ## Overview
 
@@ -95,28 +95,21 @@ This is the part of the [lane states](internals.md#lane-states) table that resta
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/architecture/data-flow-dark.svg">
-  <img alt="Where state lives. The captain session, ak dash and the ak CLI write commands into ak.db and read state back. ak.db holds events, timers, effects and audit; lanes, runs, decisions, messages, verdicts, forge_prs, rulings and side findings; and attention, outbox, memory, todos, presence, repos, workspaces and merge grants. ak supervise claims events and writes lane state. The worker reports over ak.sock. The supervisor writes the brief and check logs to the run dir, and the worker edits and commits in its worktree." src="images/architecture/data-flow-light.svg">
+  <img alt="Where state lives, and what crosses the boundary. The captain session, ak dash and the ak CLI write commands into ak.db and read state back. ak.db holds events, timers, effects and audit, then lanes, runs, decisions, messages, verdicts, forge_prs, rulings and side findings, then attention, outbox, memory, todos, presence, repos, workspaces and merge grants. ak supervise claims events and is the only writer of lane state. It sends the worker its brief and nudges, takes its tool calls and hooks over ak.sock, writes the brief and check logs to the run dir, runs AK_NOTIFY_CMD with a note as JSON on stdin, pushes to GitHub and reads it with gh. A dashed region holds what the worker reaches: its worktree and GitHub, with your login." src="images/architecture/data-flow-light.svg">
 </picture>
 
-All state is in `ak.db`, plus two kinds of directories on disk.
+All state is in `ak.db`, plus run dirs and worktrees on disk.
 
 - The captain, `ak dash` and the CLI send lane commands as events. They write memory notes, todos, modes, repos and workspaces directly. Only the CLI sets merge grants.
-- The supervisor is the only writer of `lanes`, `runs`, `timers`, `attention` and `outbox`. A worker's `remember` and `ruling` reach `memory` and `rulings` through it too.
-- Each run has a run dir, `runs/<lane>/<n>` under `AK_HOME`, with `brief.md`, `checks.log` and the run's logs.
+- The supervisor is the only writer of lane state, runs, timers, attention and the outbox. The captain service does write a lane's workspace when its repo moves to another workspace, but never its state. A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
+- Each run has a run dir, `runs/<lane>/<n>` under `AK_HOME`, with `brief.md`, `checks.log` and the run's logs. The brief carries the task, memory notes, answers and messages.
 - Each dev lane has a worktree on branch `ak/<lane>`. The worker commits there, and the kernel runs checks and pushes from it.
 
-## Trust boundary
+The dashed boxes are outside the kernel's control.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/architecture/trust-boundary-dark.svg">
-  <img alt="What crosses the boundary. ak supervise sends the worker its brief and nudges, and takes its tool calls and hooks. It pushes, opens PRs and posts replies on GitHub, and reads PRs, CI and reviews with gh. It runs AK_NOTIFY_CMD with a note as JSON on stdin. The worker runs as you and can reach GitHub with your login." src="images/architecture/trust-boundary-light.svg">
-</picture>
-
-Three things sit outside the kernel: the worker, GitHub and your notify command.
-
-- To the worker: the brief (task, memory notes, answers and messages) and nudges into its session. From it: MCP calls and hooks over `ak.sock`, each with the run's `AK_TOKEN`.
-- To GitHub: the push, the PR, its title and description, review-thread replies and `post_review`. From it: PR state, CI, reviews and threads, read with `gh` under the repo's account.
-- To `AK_NOTIFY_CMD`: one note per new attention item as JSON on stdin.
+- The worker's MCP calls and hooks reach the supervisor over `ak.sock`, each with the run's `AK_TOKEN`.
+- The kernel pushes, opens the PR, edits its title and description, and posts review-thread replies and `post_review`. It reads PR state, CI, reviews and threads with `gh` under the repo's account.
+- `AK_NOTIFY_CMD` gets one note per new attention item as JSON on stdin.
 
 The worker runs as you, under [process containment](internals.md#process-containment) but with your credentials. Future work: a sandbox and credential proxy ([safety](safety.md)).
 
