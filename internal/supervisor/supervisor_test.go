@@ -288,6 +288,13 @@ func (e *env) open() {
 func (e *env) reopen() {
 	e.t.Helper()
 	e.sv.Close()
+	e.openAgain()
+}
+
+// openAgain opens a supervisor after the last one closed, waiting out a
+// forked child's hold on the lock; see reopen.
+func (e *env) openAgain() {
+	e.t.Helper()
 	var held *lock.HeldError
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		sv, err := Open(e.cfg)

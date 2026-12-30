@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -48,6 +49,7 @@ func TestMetricsCLI(t *testing.T) {
 	}
 	for _, a := range []store.AuditRow{
 		{At: at, Action: "submit", After: "queued"},
+		{At: at, Action: store.ActionLaunchHeld, Before: "cap", After: "cap"},
 		{At: at + 60, Action: "launch", Before: "queued", After: "running"},
 		{At: at + 660, Action: "complete", Before: "running", After: "verifying"},
 		{At: at + 3600, Action: "follow", Before: "verifying", After: "following"},
@@ -55,6 +57,13 @@ func TestMetricsCLI(t *testing.T) {
 	} {
 		a.Actor, a.LaneID = "kernel", "l1"
 		if err := store.Audit(us.DB, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A planned restart and a crash, apart.
+	for i, cause := range []string{"first", "restart", "crash"} {
+		if err := store.Audit(us.DB, store.AuditRow{At: at + int64(i)*100, Actor: "kernel", Action: store.ActionLeaderAcquired,
+			Before: fmt.Sprint(i), After: fmt.Sprint(i + 1), Detail: cause + ": down 30s, adopted 0, lost 0, orphaned 0"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,6 +79,7 @@ func TestMetricsCLI(t *testing.T) {
 	}
 	for _, want := range []string{", by harness\n\nharness copilot\n", "PRs opened: 1, lane created to PR p50 1h00m, p90 1h00m\n",
 		"running    10m    1       10m\n", "failed lanes: 1 (verify_reject_final 1)\n",
+		"  cap      1      1m   1m\n", "planned restarts 1, crashes 1, reboots 0, no leader for 1m\n",
 		"data quality: 1 run(s) in the database have started_at=0 and are left out of concurrency.\n"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text lacks %q:\n%s", want, text)
@@ -116,6 +126,12 @@ func TestMetricsCLI(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(tool(map[string]any{"since": since, "by": "harness", "json": true})), &viaTool); err != nil {
 		t.Fatal(err)
+	}
+	if c := cli.Continuity; c.PlannedRestarts != 1 || c.Crashes != 1 || c.RecordedSince != at {
+		t.Fatalf("continuity %+v", c)
+	}
+	if w := cli.Groups[0].QueueWait; len(w) != 1 || w[0].Class != "cap" || w[0].Holds != 1 || *w[0].P50 != 1 || *w[0].P90 != 1 {
+		t.Fatalf("queue wait %s", js)
 	}
 	cli.Until, viaTool.Until = 0, 0
 	if !reflect.DeepEqual(cli, viaTool) || len(cli.Groups) != 1 || cli.Groups[0].Key != "copilot" || cli.RunsWithoutStart != 1 {

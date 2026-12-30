@@ -753,6 +753,49 @@ func CurrentLeader(q Q) (*Leader, error) {
 	return &l, err
 }
 
+// The audit actions of a leader's start and clean stop. Their before and
+// after are leader epochs, not lane states, and they name no lane.
+const (
+	ActionLeaderAcquired = "leader_acquired"
+	ActionLeaderReleased = "leader_released"
+)
+
+// ActionLaunchHeld starts a queued lane's hold episode: the launch pass
+// found something new holding it. Its before and after are both the hold's
+// class (backoff, cap, workspace, host, run, skills or prep), so it never
+// reads as a state move. The episode ends at the lane's next launch_held
+// row or state move.
+const ActionLaunchHeld = "launch_held"
+
+// ReleaseLeader records that the leader of epoch stopped cleanly, unless a
+// newer leader has taken over since.
+func ReleaseLeader(q Q, epoch, at int64) error {
+	e := strconv.FormatInt(epoch, 10)
+	_, err := q.Exec(`INSERT INTO audit (at, actor, action, before, after, detail)
+		SELECT ?, 'kernel', ?, ?, ?, 'clean stop' FROM leader WHERE id = 1 AND epoch = ?`,
+		at, ActionLeaderReleased, e, e, epoch)
+	return err
+}
+
+// LeaderReleased is when the leader of epoch stopped cleanly, and whether
+// it did.
+func LeaderReleased(q Q, epoch int64) (at int64, ok bool, err error) {
+	err = q.QueryRow(`SELECT at FROM audit WHERE action = ? AND after = ? ORDER BY id DESC LIMIT 1`,
+		ActionLeaderReleased, strconv.FormatInt(epoch, 10)).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return at, err == nil, err
+}
+
+// LeaderStartRecorded says whether any leader start has a leader_acquired
+// row.
+func LeaderStartRecorded(q Q) (bool, error) {
+	var ok bool
+	err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit WHERE action = ?)`, ActionLeaderAcquired).Scan(&ok)
+	return ok, err
+}
+
 // ---- audit ----
 
 type AuditRow struct {

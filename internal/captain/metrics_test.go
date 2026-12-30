@@ -39,6 +39,14 @@ flaky checks (a proxy: failed, then passed on the same head with no rerun)
 
 concurrent runs: peak 1, avg 0.01
 
+queue wait by what held the lane (over holds that ended in the window)
+  held by  holds  p50  p90
+  cap      1      1m   1m
+
+supervisor starts
+  planned restarts 1, crashes 0, reboots 0, no leader for 2m
+  starts and queue holds not recorded before 2026-12-01 00:01
+
 data quality: 1 run(s) in the database have started_at=0 and are left out of concurrency.
 `
 
@@ -58,11 +66,18 @@ func seedMetrics(t *testing.T, s *store.Store, since int64) {
 	at := since + 3600
 	for _, a := range []store.AuditRow{
 		{At: at, LaneID: "m1", Action: "submit", After: "queued"},
+		// The cap held m1 for its 30s in the queue.
+		{At: at, LaneID: "m1", Action: store.ActionLaunchHeld, Before: "cap", After: "cap"},
 		{At: at + 30, LaneID: "m1", Action: "launch", Before: "queued", After: "running"},
 		{At: at + 30 + 3600, LaneID: "m1", Action: "complete", Before: "running", After: "verifying"},
 		{At: at + 5400, LaneID: "m1", Action: "follow", Before: "verifying", After: "following"},
 		{At: at + 86400, LaneID: "m1", Action: "pr_merged", Before: "following", After: "done"},
 		{At: at + 3600, LaneID: "m2", Action: "verify_reject_final", Before: "verifying", After: "failed"},
+		// Leader starts were first recorded a minute into the window.
+		{At: since + 60, Action: store.ActionLeaderAcquired, Before: "1", After: "2",
+			Detail: "first: down 0s, adopted 0, lost 0, orphaned 0"},
+		{At: since + 2*86400, Action: store.ActionLeaderAcquired, Before: "2", After: "3",
+			Detail: "stop: down 120s, adopted 1, lost 0, orphaned 0"},
 	} {
 		a.Actor = "kernel"
 		if err := store.Audit(s.DB, a); err != nil {
@@ -109,7 +124,7 @@ func TestMetricsTool(t *testing.T) {
 		Groups []map[string]json.RawMessage `json:"groups"`
 	}
 	json.Unmarshal([]byte(out), &shape)
-	for _, k := range []string{"key", "velocity", "time_in_state", "staleness", "reliability", "flake", "concurrency"} {
+	for _, k := range []string{"key", "velocity", "time_in_state", "staleness", "reliability", "flake", "concurrency", "queue_wait"} {
 		if _, ok := shape.Groups[0][k]; !ok {
 			t.Errorf("group has no %s: %s", k, out)
 		}

@@ -470,17 +470,21 @@ func (sv *Supervisor) launchQueued() error {
 		if held && !job.ended() {
 			// A write that failed on an earlier pass is tried again.
 			sv.notePrep(&lanes[i], job)
+			sv.noteHeld(&lanes[i], HoldPrep, prepHeld)
 			continue
 		}
 		if lanes[i].NotBefore > sv.now() {
+			sv.noteHeld(&lanes[i], HoldBackoff, fmt.Sprintf("relaunch in %ds", lanes[i].NotBefore-sv.now()))
 			continue
 		}
 		if !held && live >= sv.cfg.MaxLive {
 			pf.keepWait(&lanes[i], sv.lastHold)
+			sv.noteHeld(&lanes[i], HoldCap, fmt.Sprintf("cap reached (%d/%d live)", live, sv.cfg.MaxLive))
 			continue
 		}
 		if why := slots.full(lanes[i].WorkspaceID); !held && why != "" {
 			pf.wait(lanes[i].ID, why)
+			sv.noteHeld(&lanes[i], HoldWorkspace, why)
 			continue
 		}
 		// A judge has a deadline to meet, so the gate lets it through.
@@ -488,6 +492,7 @@ func (sv *Supervisor) launchQueued() error {
 		if short := sv.gated(live + checks); !held && !judge && short != "" {
 			hold.Held = short
 			pf.keepWait(&lanes[i], sv.lastHold)
+			sv.noteHeld(&lanes[i], HoldHost, short)
 			continue
 		}
 		ok, err := sv.launch(&lanes[i], pf)
@@ -499,11 +504,13 @@ func (sv *Supervisor) launchQueued() error {
 			slots.take(lanes[i].WorkspaceID)
 			sv.started()
 		}
+		sv.noteLaunchTried(&lanes[i], pf)
 	}
 	if sv.runCtx().Err() == nil {
 		hold.Waits = pf.waits
 		hold.Live, hold.Max = live, sv.cfg.MaxLive
 		sv.noteLaunchHold(hold)
+		sv.forgetHeld(lanes)
 	}
 	return nil
 }

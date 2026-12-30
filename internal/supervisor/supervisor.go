@@ -287,6 +287,11 @@ type Supervisor struct {
 	prepUntil time.Time
 	// lastHold is the launch hold last recorded; see noteLaunchHold.
 	lastHold *LaunchHold
+	// holds is the class that last held each queued lane; see noteHeld.
+	holds map[string]string
+	// opened is set once Open succeeds. Only then does Close record a
+	// clean stop: a start that failed reads as a crash.
+	opened bool
 	// gate is this tick's sample of the host, read at most once a tick;
 	// see hostShort. Touched only by the tick.
 	gate tickGate
@@ -384,6 +389,12 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, err
 	}
 	o := lk.Owner
+	last, err := readLastLeader(s.DB)
+	if err != nil {
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
 	epoch, err := store.BumpEpoch(s.DB, store.Leader{PID: o.PID, PIDStart: o.PIDStart, BootID: o.BootID, Host: o.Host,
 		AcquiredAt: now})
 	if err != nil {
@@ -526,11 +537,13 @@ func Open(cfg Config) (*Supervisor, error) {
 		sv.Close()
 		return nil, err
 	}
-	if err := sv.reconcile(); err != nil {
+	rc, err := sv.reconcile()
+	if err != nil {
 		dropFingerprint(cfg)
 		sv.Close()
 		return nil, fmt.Errorf("reconcile: %w", err)
 	}
+	sv.noteLeaderStart(last, rc)
 	sv.endStalePreps()
 	sv.dropEndedTmps()
 	if err := sv.sweepRunTmps(); err != nil {
@@ -567,6 +580,7 @@ func Open(cfg Config) (*Supervisor, error) {
 		}
 		sv.notify = startNotifier(cfg.NotifyCmd, cfg.NotifyTimeout, sv.logf)
 	}
+	sv.opened = true
 	return sv, nil
 }
 
@@ -637,7 +651,8 @@ func (sv *Supervisor) releaseClaims() error {
 }
 
 // Close releases the lock and leaves sessions running, as a crash would.
-// The next supervisor adopts them.
+// The next supervisor adopts them. After a successful Open it records the
+// clean stop, so the next leader tells it from a crash.
 func (sv *Supervisor) Close() {
 	sv.closeBrokers()
 	sv.stopPreps()
@@ -651,6 +666,11 @@ func (sv *Supervisor) Close() {
 	// process, and the next supervisor reconciles them.
 	for _, bs := range sv.boards {
 		bs.close()
+	}
+	if sv.opened {
+		if err := store.ReleaseLeader(sv.S.DB, sv.epoch, sv.now()); err != nil {
+			sv.logf("recording the clean stop: %v", err)
+		}
 	}
 	sv.S.Close()
 	sv.lock.Release()
