@@ -865,6 +865,10 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return outcome{}, reject("lane %s is the kernel's judge for lane %s and closes when it is over, "+
 			"at its deadline at the latest", l.ID, l.JudgeOf)
 	}
+	// A review-only lane has no worker to send back, so nothing could push.
+	if devlane.ReviewOnly(l) && (kind == CmdSteer || kind == CmdRetry || kind == CmdResume || kind == CmdAnswer) {
+		return outcome{}, reject("lane %s is review-only: a review-only lane runs no worker. Adopt the PR without -review to fix it", l.ID)
+	}
 	// A post_review whose post has started passed guard then, and the review
 	// may be on the PR now, so its result is recorded however the lane moved.
 	if kind == CmdPostReview && sv.deliveries[ev.ID] != nil {

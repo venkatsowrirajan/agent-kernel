@@ -39,6 +39,10 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		if err != nil {
 			return outcome{}, reject("%v", err)
 		}
+		opts, err := postOptions(sv.S.DB, l)
+		if err != nil {
+			return outcome{}, err
+		}
 		// A second post of the lane waits until the first is acked, then
 		// finds its marker on the PR. Run side by side, both would miss it.
 		if sv.now() < sv.forgeHold || sv.forgeBusy() >= forgeParallel || sv.postingReview(l.ID) {
@@ -54,7 +58,7 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 		go func() {
 			defer close(job.done)
 			defer cancel()
-			job.res.posted, job.res.err = devlane.PostVerdict(ctx, f, l.Repo, url, l.ID, &v.Verdict, os.Environ(), devlane.PostOptions{})
+			job.res.posted, job.res.err = devlane.PostVerdict(ctx, f, l.Repo, url, l.ID, &v.Verdict, os.Environ(), opts)
 		}()
 		return outcome{}, errDelivering
 	}
@@ -94,6 +98,23 @@ func (sv *Supervisor) postReview(ev *store.Event, l *store.Lane) (outcome, error
 	return outcome{result, func(tx *sql.Tx) error {
 		return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, detail)
 	}}, nil
+}
+
+// postOptions are how review lane l's verdict goes out. A review of a
+// review-only lane's PR, often someone else's, goes as a comment at the
+// head it reviewed: it never requests changes or approves there.
+func postOptions(q store.Q, l *store.Lane) (devlane.PostOptions, error) {
+	if l.PRReviewOf == "" {
+		return devlane.PostOptions{}, nil
+	}
+	of, err := store.GetLane(q, l.PRReviewOf)
+	if errors.Is(err, store.ErrNotFound) {
+		return devlane.PostOptions{}, nil
+	}
+	if err != nil || !devlane.ReviewOnly(of) {
+		return devlane.PostOptions{}, err
+	}
+	return devlane.PostOptions{Event: devlane.EventComment, RequireHead: true}, nil
 }
 
 // postingReview reports whether lane laneID has a post_review job that

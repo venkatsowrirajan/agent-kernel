@@ -1,14 +1,21 @@
 package supervisor
 
 import (
+	"context"
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // forkPR is a PR from a fork into the test repo's main: its head is only at
@@ -73,6 +80,9 @@ func (p *forkPR) adopt() *store.Lane {
 	if ev, err := store.GetEvent(p.e.sv.S.DB, evID); err != nil || ev.Status != "done" || !strings.Contains(ev.Result, "review") {
 		t.Fatalf("adoption: %+v %v", ev, err)
 	}
+	// The PR read the tick started ends before the test moves the PR.
+	p.e.waitForge()
+	p.e.tick()
 	return p.e.want(id, "following")
 }
 
@@ -194,5 +204,225 @@ func TestReviewFollowEachHead(t *testing.T) {
 	}
 	if got, err := DeliveredHead(e.sv.S.DB, l.ID); err != nil || got != heads[2] {
 		t.Fatalf("head %q: %v", got, err)
+	}
+}
+
+// realGit is git as PATH had it when the package loaded, before any test put
+// a shim on PATH.
+var realGit, realGitErr = exec.LookPath("git")
+
+// gitLog puts a git on PATH that logs each call's arguments, one call a
+// line, to the file it returns, then runs the real git.
+func gitLog(t *testing.T) string {
+	t.Helper()
+	if realGitErr != nil {
+		t.Fatal(realGitErr)
+	}
+	// A shim that ran itself as the real git would fork without end.
+	for _, tmp := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
+		if rel, err := filepath.Rel(tmp, realGit); tmp != "" && err == nil && !strings.HasPrefix(rel, "..") {
+			t.Fatalf("the real git %s is under %s, so it may be a test's shim", realGit, tmp)
+		}
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "git.log")
+	script := "#!/bin/sh\nREAL_GIT='" + realGit + "'\n" +
+		`[ "$REAL_GIT" -ef "$0" ] && { echo "git shim: REAL_GIT is this shim" >&2; exit 97; }` + "\n" +
+		`printf '%s\n' "$*" >>'` + log + "'\n" +
+		`exec "$REAL_GIT" "$@"` + "\n"
+	if strings.Contains(realGit+log, "'") {
+		t.Fatalf("a quote in %s or %s", realGit, log)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+// pushes are the git calls in log that push.
+func pushes(t *testing.T, log string) (calls int, push []string) {
+	t.Helper()
+	b, err := os.ReadFile(log)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if line == "" {
+			continue
+		}
+		calls++
+		if slices.Contains(strings.Fields(line), "push") {
+			push = append(push, line)
+		}
+	}
+	return calls, push
+}
+
+// reviewOnlyForge is a fork PR's forge that also takes reviews.
+type reviewOnlyForge struct {
+	*adoptForge
+	rf *reviewForge
+}
+
+func (f *reviewOnlyForge) PRDescription(ctx context.Context, dir, url string) (*devlane.PR, error) {
+	return f.rf.PRDescription(ctx, dir, url)
+}
+
+func (f *reviewOnlyForge) CompareDiff(ctx context.Context, dir, url, base, head string) (string, error) {
+	return f.rf.CompareDiff(ctx, dir, url, base, head)
+}
+
+func (f *reviewOnlyForge) PRReviews(ctx context.Context, dir, url string) ([]devlane.PostedReview, error) {
+	return f.rf.PRReviews(ctx, dir, url)
+}
+
+func (f *reviewOnlyForge) PostReview(ctx context.Context, dir, url string, r devlane.ReviewRequest) (*devlane.PostedReview, error) {
+	return f.rf.PostReview(ctx, dir, url, r)
+}
+
+// A full review cycle with findings on a review-only lane pushes nothing:
+// no push effect and no git push. Its review goes out only as a comment at
+// the head it reviewed, someone else's description stays as it is, every
+// command that would send a worker is refused, and the merge ends the lane
+// with nothing to clean up.
+func TestReviewFollowNeverPushes(t *testing.T) {
+	// Not parallel: the git shim goes on PATH.
+	e, ff := newFollowEnv(t)
+	e.pinReviewPack()
+	p := e.newForkPR(ff, 81)
+	head := p.f.pr.HeadRefOid
+	rf := &reviewForge{forge: e.fg, state: "OPEN", head: strings.Repeat("2", 40)}
+	f := &reviewOnlyForge{adoptForge: p.f, rf: rf}
+	e.sv.cfg.Forge, e.cfg.Forge = f, f
+	ff.set(p.f.pr.URL, p.status(head))
+	log := gitLog(t)
+
+	l := p.adopt()
+	review := e.prReports(l)
+	if len(review) != 1 {
+		t.Fatalf("reviews %+v", review)
+	}
+	r := review[0]
+	runs := e.runsOf(r.ID)
+	if len(runs) == 0 {
+		t.Fatalf("review %s never ran: %s", r.ID, e.lane(r.ID).OutcomeReason)
+	}
+	e.hook(runs[len(runs)-1], adapter.HookBusy)
+	e.declare(runs[len(runs)-1], worker.Declaration{Kind: worker.Complete,
+		Note: verdictReport(head, "blocking") + "\n" + reviewEntry(head, "One blocking finding.")})
+	e.tick()
+	e.want(r.ID, "done")
+	if v, err := store.LanePRVerdict(e.sv.S.DB, r.ID); err != nil || v.Verdict.Count("blocking") != 1 {
+		t.Fatalf("verdict %+v %v", v, err)
+	}
+	if row := e.reviewLogs(r.ID); !strings.Contains(row, "someone else's") || e.fg.bodyEdits != 0 {
+		t.Fatalf("review log %q, %d description edits", row, e.fg.bodyEdits)
+	}
+
+	for kind, c := range map[string]Command{CmdSteer: {Text: "Fix it."}, CmdRetry: {}, CmdResume: {},
+		CmdAnswer: {Answer: "yes", Decision: 1}} {
+		if got := e.send(kind, l.ID, c); !strings.Contains(got, "runs no worker. Adopt the PR without -review") {
+			t.Errorf("%s on a review-only lane: %q", kind, got)
+		}
+	}
+
+	// A head that moved since the review posts nothing; at the head it
+	// reviewed, it goes as a comment, though it has a blocking finding.
+	if got, err := e.postReview(r.ID, Command{}); err != nil || !strings.Contains(got, "rejected: ") ||
+		!strings.Contains(got, "head moved") || len(rf.posted) != 0 {
+		t.Fatalf("post at a moved head: %q %v, %d posts", got, err, len(rf.posted))
+	}
+	rf.head = head
+	if got, err := e.postReview(r.ID, Command{}); err != nil || !strings.HasPrefix(got, "done: review posted") ||
+		len(rf.posted) != 1 || rf.posted[0].Event != devlane.EventComment {
+		t.Fatalf("post: %q %v, %+v", got, err, rf.posted)
+	}
+
+	st := p.status(head)
+	st.State = "MERGED"
+	p.read(st)
+	if got := e.lane(l.ID); got.State != string(lane.Done) || got.FollowEnd != "merged" {
+		t.Fatalf("lane after the merge: %s (%s), end %q", got.State, got.OutcomeReason, got.FollowEnd)
+	}
+	var cleanups int
+	if err := e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE lane_id = ? AND type = 'kernel.cleanup'`,
+		l.ID).Scan(&cleanups); err != nil || cleanups != 0 {
+		t.Fatalf("%d cleanups queued: %v", cleanups, err)
+	}
+
+	for _, id := range []string{l.ID, r.ID} {
+		effs, err := store.LaneEffects(e.sv.S.DB, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range effs {
+			if x.Kind == "push" {
+				t.Fatalf("lane %s has a push effect: %+v", id, x)
+			}
+		}
+	}
+	calls, push := pushes(t, log)
+	if calls == 0 {
+		t.Fatal("the git shim logged no calls, so it wasn't on PATH")
+	}
+	if len(push) > 0 {
+		t.Fatalf("git pushed: %q", push)
+	}
+}
+
+// Closing the PR ends the lane too, and closes a review still under way.
+func TestReviewFollowClosed(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.pinReviewPack()
+	p := e.newForkPR(ff, 81)
+	head := p.f.pr.HeadRefOid
+	ff.set(p.f.pr.URL, p.status(head))
+	l := p.adopt()
+	st := p.status(head)
+	st.State = "CLOSED"
+	p.read(st)
+	e.tick()
+	if got := e.lane(l.ID); got.State != string(lane.Done) || got.FollowEnd != "closed" ||
+		!strings.Contains(got.OutcomeReason, "stopped reviewing") {
+		t.Fatalf("lane after the close: %s (%s), end %q", got.State, got.OutcomeReason, got.FollowEnd)
+	}
+	if r := e.prReports(l); len(r) != 1 || r[0].State != string(lane.Closed) {
+		t.Fatalf("reviews after the close: %+v", r)
+	}
+	// Discard has nothing to remove, and touches no branch of the repo.
+	branches := git(t, e.repo, "branch", "--list")
+	if got := e.send(CmdDiscard, l.ID, Command{}); !strings.Contains(got, "no worktree or branch") {
+		t.Fatalf("discard: %q", got)
+	}
+	if got := git(t, e.repo, "branch", "--list"); got != branches {
+		t.Fatalf("branches %q, then %q", branches, got)
+	}
+}
+
+// On the user's own PR the review log goes in its description, as on a PR
+// the kernel opened.
+func TestReviewFollowOwnPRLog(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	e.pinReviewPack()
+	p := e.newForkPR(ff, 81)
+	p.f.pr.Author.Login = "kernel-bot"
+	head := p.f.pr.HeadRefOid
+	e.fg.mu.Lock()
+	e.fg.prs["fork"] = &devlane.PR{URL: p.f.pr.URL, State: "OPEN", Body: "Mine."}
+	e.fg.mu.Unlock()
+	ff.set(p.f.pr.URL, p.status(head))
+	l := p.adopt()
+	r := e.prReports(l)
+	if len(r) != 1 || len(e.runsOf(r[0].ID)) == 0 {
+		t.Fatalf("reviews %+v", r)
+	}
+	runs := e.runsOf(r[0].ID)
+	e.declare(runs[len(runs)-1], worker.Declaration{Kind: worker.Complete, Note: reviewEntry(head, "Looks right.")})
+	e.tick()
+	if row := e.reviewLogs(r[0].ID); e.fg.bodyEdits != 1 || !strings.Contains(row, "shows the review of") {
+		t.Fatalf("review log %q, %d description edits", row, e.fg.bodyEdits)
 	}
 }

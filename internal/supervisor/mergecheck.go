@@ -81,7 +81,9 @@ func mergeCandidates(q store.Q) ([]mergeCand, error) {
 	var out []mergeCand
 	for _, l := range lanes {
 		f := prs[l.ID]
-		if !watchingFollow(&l) || l.ReviewOf != "" || l.JudgeOf != "" || f == nil || f.PRURL != l.PRURL ||
+		// A review-only lane's PR is often someone else's fork, and the
+		// kernel won't merge it, so no merged-tree check runs its code.
+		if !watchingFollow(&l) || devlane.ReviewOnly(&l) || l.ReviewOf != "" || l.JudgeOf != "" || f == nil || f.PRURL != l.PRURL ||
 			f.LastError != "" {
 			continue
 		}

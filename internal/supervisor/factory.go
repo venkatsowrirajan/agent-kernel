@@ -260,6 +260,9 @@ func (f *factory) Release(_ context.Context, l *store.Lane, force bool, eventID 
 	if err := f.sv.stopPrep(l.ID); err != nil {
 		return "", reject("%v; try again", err)
 	}
+	if devlane.ReviewOnly(l) {
+		return "a review-only lane has no worktree or branch; lane closed", nil
+	}
 	if !force {
 		return f.sv.cleanWorktree(eventID, l)
 	}
