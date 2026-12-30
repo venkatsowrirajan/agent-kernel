@@ -72,6 +72,7 @@ The outcome words the kernel maps its own events onto are `done` (a skill ends w
 
 - Dev and report lanes report with `progress`, `needs_decision`, `blocked`, `complete` and `fail`, keep notes with `remember`, and read the captain's messages with `read_messages`. Only dev lanes get `ruling`.
 - Review lanes get `progress`, `approve`, `request_changes` and `blocked`. `review.severities` is a review lane whose reviewer gives each finding a severity: its `request_changes` takes a `findings` list instead of text.
+- A run on `agy`, which loads no plugin, also gets `skill`, which serves the run its own role's skills ([skills](skills.md)). `worker_tools` leaves it out, since a Claude Code or Copilot CLI run invokes skills through its own harness.
 
 A skill that feature-detects a field should check the JSON, not the version.
 

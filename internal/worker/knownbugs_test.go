@@ -16,7 +16,7 @@ func TestKnownIdleConnDoesNotStallEnd(t *testing.T) {
 	}
 	s, _, r := setup(t)
 	dir := t.TempDir()
-	b, err := Listen(dir, s, r.Token, nil)
+	b, err := Listen(dir, Local{S: s, Token: r.Token})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,10 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin | ak skills contract [-json]"
@@ -72,4 +74,21 @@ func skillsCmd(args []string) error {
 	}
 	fmt.Print(captain.ForCLI(text))
 	return nil
+}
+
+// runPack is the built plugin in runDir, as the skill tool serves it.
+func runPack(runDir string) worker.Pack {
+	dir := filepath.Join(runDir, skills.PackDir)
+	return worker.Pack{
+		Dir: dir,
+		List: func() ([]worker.SkillInfo, error) {
+			list, err := skills.BuiltSkills(dir)
+			out := make([]worker.SkillInfo, len(list))
+			for i, s := range list {
+				out[i] = worker.SkillInfo{Name: s.Name, Description: s.Description}
+			}
+			return out, err
+		},
+		File: func(skill, path string) ([]byte, error) { return skills.BuiltFile(dir, skill, path) },
+	}
 }

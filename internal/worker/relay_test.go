@@ -13,7 +13,7 @@ import (
 
 func listen(t *testing.T, s *store.Store, dir, token string) *Broker {
 	t.Helper()
-	b, err := Listen(dir, s, token, func() int64 { return 5 })
+	b, err := Listen(dir, Local{S: s, Token: token, Clock: func() int64 { return 5 }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRelayWaits(t *testing.T) {
 	}
 	go func() {
 		time.Sleep(500 * time.Millisecond)
-		b, err := Listen(dir, s, r.Token, nil)
+		b, err := Listen(dir, Local{S: s, Token: r.Token})
 		if err != nil {
 			t.Error(err)
 			return

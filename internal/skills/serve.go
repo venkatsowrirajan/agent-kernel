@@ -62,17 +62,9 @@ func checkSkill(dir string, s ServedSkill) (string, error) {
 // the file must be a regular file of at most MaxServeFile bytes. The mode is
 // checked before the file is opened, since opening a FIFO blocks.
 func ServeFile(home string, p Pin, roles []string, skill, path string) ([]byte, error) {
-	if path == "" {
-		path = "SKILL.md"
-	}
-	if strings.HasPrefix(path, "/") || filepath.IsAbs(path) {
-		return nil, fmt.Errorf("path %q is absolute: give it relative to skill %s's dir", path, skill)
-	}
-	if slices.Contains(strings.Split(path, "/"), "..") {
-		return nil, fmt.Errorf("path %q climbs out of skill %s", path, skill)
-	}
-	if !fs.ValidPath(path) || path == "." {
-		return nil, fmt.Errorf("path %q isn't a clean path in skill %s", path, skill)
+	path, err := cleanPath(skill, path)
+	if err != nil {
+		return nil, err
 	}
 	list, err := served(home, p, roles)
 	if err != nil {
@@ -87,7 +79,30 @@ func ServeFile(home string, p Pin, roles []string, skill, path string) ([]byte, 
 		return nil, unavailable(p, err)
 	}
 	rel := filepath.Join(list[i].rel, filepath.FromSlash(path))
-	shown := filepath.ToSlash(rel)
+	return readPlain(dir, rel, filepath.ToSlash(rel))
+}
+
+// cleanPath checks path, a file in skill's dir, and returns it, or SKILL.md
+// for "". It is slash-separated, relative to the dir, and may not climb out.
+func cleanPath(skill, path string) (string, error) {
+	switch {
+	case path == "":
+		return "SKILL.md", nil
+	case strings.HasPrefix(path, "/") || filepath.IsAbs(path):
+		return "", fmt.Errorf("path %q is absolute: give it relative to skill %s's dir", path, skill)
+	case slices.Contains(strings.Split(path, "/"), ".."):
+		return "", fmt.Errorf("path %q climbs out of skill %s", path, skill)
+	case !fs.ValidPath(path) || path == ".":
+		return "", fmt.Errorf("path %q isn't a clean path in skill %s", path, skill)
+	}
+	return path, nil
+}
+
+// readPlain reads the file at rel under dir, named shown in errors. A
+// symlink anywhere on rel is refused, and the file must be a regular file of
+// at most MaxServeFile bytes. The mode is checked before the file is
+// opened, since opening a FIFO blocks.
+func readPlain(dir, rel, shown string) ([]byte, error) {
 	if err := noLinks(dir, rel); errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%s does not exist", shown)
 	} else if err != nil {

@@ -2230,8 +2230,10 @@ The worker MCP tools as commands, for this run ($AK_TOKEN):
   ruling -what TEXT -why TEXT -cost TEXT
                             a call you made on your own when the task was unclear
   read                      read_messages: print and acknowledge the captain's messages
+  skill [NAME] [-path FILE] print a skill from your skills pack, or with no NAME
+                            list them; only on a harness that can't load the pack
 
-A reviewer has only progress, blocked and these:
+A reviewer has only progress, blocked, skill (on such a harness) and these:
   approve [-summary TEXT]
   request_changes -findings TEXT
   request_changes -finding SEVERITY:TEXT...   when the brief asks for severities
@@ -2250,6 +2252,9 @@ func workerCmd(args []string) error {
 	}
 	if kind == worker.Read {
 		return readMessages()
+	}
+	if kind == worker.Skill {
+		return skillCmd(args[1:])
 	}
 	fs := flag.NewFlagSet("worker "+kind, flag.ExitOnError)
 	note := fs.String("note", "", "progress: what you are doing now")
@@ -2389,6 +2394,46 @@ func parseIDs(s string) ([]int64, error) {
 	return ids, nil
 }
 
+// skillCmd is the skill tool as a command: it prints a skill's file from the
+// run's own built plugin, or lists its skills.
+func skillCmd(args []string) error {
+	fs := flag.NewFlagSet("worker skill", flag.ExitOnError)
+	path := fs.String("path", "", "a file the skill names, relative to its dir; default its SKILL.md")
+	var name string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		return fmt.Errorf("ak worker skill takes one skill name, and got %s too", strings.Join(fs.Args(), " "))
+	}
+	k, err := relay(relayWait)
+	if err != nil {
+		return err
+	}
+	role, err := k.Role()
+	if err != nil {
+		return err
+	}
+	if !role.Skills {
+		return errors.New("the kernel serves no skills pack to this run: its harness loads the pack itself, or it has none")
+	}
+	out, err := worker.ServeSkill(runPack(k.RunDir), worker.SkillIn{Skill: name, Path: *path})
+	if err != nil {
+		return err
+	}
+	for _, s := range out.Skills {
+		fmt.Printf("%s: %s\n", s.Name, s.Description)
+	}
+	if out.Text != "" {
+		fmt.Printf("Base directory for this skill: %s\n\n%s", out.Dir, out.Text)
+		if !strings.HasSuffix(out.Text, "\n") {
+			fmt.Println()
+		}
+	}
+	return nil
+}
+
 func readMessages() error {
 	k, err := relay(relayWait)
 	if err != nil {
@@ -2414,7 +2459,7 @@ func mcpCmd() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return worker.Serve(ctx, k, version)
+	return worker.Serve(ctx, k, version, runPack(k.RunDir))
 }
 
 // mcpCaptain serves the captain tools to a chat assistant. It needs no token:

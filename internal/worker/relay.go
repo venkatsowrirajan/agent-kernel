@@ -35,6 +35,9 @@ type Role struct {
 	Judge []string `json:"judge,omitempty"`
 	// Dev: the run changes code, so it can make rulings.
 	Dev bool `json:"dev,omitempty"`
+	// Skills: the run's harness can't load its skills pack, so the kernel
+	// serves the run's built plugin through the skill tool.
+	Skills bool `json:"skills,omitempty"`
 }
 
 // Local is a Kernel on the store for the run Token belongs to.
@@ -42,6 +45,9 @@ type Local struct {
 	S     *store.Store
 	Token string
 	Clock func() int64 // nil is the wall clock
+	// ServesSkills says whether the kernel serves a run on harness its
+	// skills pack through the skill tool; nil serves none.
+	ServesSkills func(harness string) bool
 }
 
 func (k Local) now() int64 {
@@ -87,7 +93,10 @@ func (k Local) Role() (Role, error) {
 		// Never empty, so a judge never gets a worker's tools.
 		return Role{Judge: spec.Tools()}, nil
 	}
-	return kindRole(l.Pack, l.Severities), nil
+	role := kindRole(l.Pack, l.Severities)
+	// A lane records its pack version only when its run loads a plugin.
+	role.Skills = l.Skills != "" && k.ServesSkills != nil && k.ServesSkills(l.Harness)
+	return role, nil
 }
 
 // kindRole is the role of a run on a lane of kind, other than a judge.

@@ -163,7 +163,7 @@ func TestSeverityFindings(t *testing.T) {
 		}
 	}
 
-	cs, tools := connect(t, Local{s, sr.Token, func() int64 { return 3 }})
+	cs, tools := connect(t, Local{S: s, Token: sr.Token, Clock: func() int64 { return 3 }})
 	if tools != "approve,blocked,progress,request_changes" {
 		t.Fatalf("tools %s", tools)
 	}
@@ -205,7 +205,7 @@ func TestJudgeTools(t *testing.T) {
 		t.Fatalf("judge's note: %v", err)
 	}
 
-	cs, tools := connect(t, Local{s, jr.Token, func() int64 { return 3 }})
+	cs, tools := connect(t, Local{S: s, Token: jr.Token, Clock: func() int64 { return 3 }})
 	if tools != "escalate,fix,undecided" {
 		t.Fatalf("tools %s", tools)
 	}
