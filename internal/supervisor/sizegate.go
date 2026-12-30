@@ -281,5 +281,6 @@ func (sv *Supervisor) closeQuestions(tx *sql.Tx, l *store.Lane, answer string) e
 	l.ReviewCycle.Pending, l.ReviewCycle.QuestionHead = false, ""
 	l.SizeGate.Pending, l.SizeGate.Head = false, ""
 	l.ChecksGate = store.ChecksGate{}
+	l.ReviewCycle.RefusedHead = ""
 	return store.CloseDecisions(tx, sv.now(), l.ID, answer)
 }

@@ -697,6 +697,8 @@ func (b *builder) headBar(v *supervisor.LaneView) (Bar, prRead, error) {
 		head = l.ChecksGate.Head
 	case l.ReviewCycle.Pending:
 		head = l.ReviewCycle.QuestionHead
+	case l.ReviewCycle.RefusedHead != "":
+		head = l.ReviewCycle.RefusedHead
 	case l.State == string(lane.Verifying) && l.VerifyStep == supervisor.StepChecks && l.VerifyHead != "":
 		// VerifyHead holds only while the checks run, and it's newer than any delivery.
 		head = l.VerifyHead

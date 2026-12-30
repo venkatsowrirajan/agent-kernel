@@ -43,7 +43,8 @@ func buttons(v *supervisor.LaneView) []string {
 		out = append(out, ActAnswer)
 	}
 	// The supervisor refuses a steer while a gate's question is open.
-	if s != lane.Done && s != lane.Closed && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !v.ChecksGate.Pending {
+	if s != lane.Done && s != lane.Closed && !v.ReviewCycle.Pending && !v.SizeGate.Pending && !v.ChecksGate.Pending &&
+		v.ReviewCycle.RefusedHead == "" {
 		out = append(out, ActSteer)
 	}
 	forPR := s != lane.Parked || v.ParkedReason == lane.ReasonFollow

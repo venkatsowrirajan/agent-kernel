@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -663,4 +664,81 @@ func TestMuseLaneReviewOnRefused(t *testing.T) {
 	if res := e.send(CmdSetChecks, id, Command{Review: ReviewOn}); !strings.Contains(res, "muse can't review yet") {
 		t.Fatalf("review on for a muse lane: %s", res)
 	}
+}
+
+// A muse lane submitted while its repo had review off, whose repo turns
+// review on before it delivers, parks at review start with a question,
+// rather than retrying its kernel.deliver until it goes dead. Verifying again
+// is refused while the reviewer is still muse, and delivers once the lane's
+// review is off.
+func TestMuseLaneRepoReviewTurnedOn(t *testing.T) {
+	parallelForgeTest(t)
+	e, muse, id := museReviewParked(t)
+	if res := e.send(CmdResume, id, Command{}); !strings.Contains(res, "answer the reviewer question") {
+		t.Fatalf("resume: %s", res)
+	}
+	if res := e.send(CmdAnswer, id, Command{Answer: ReviewerAgain}); !strings.Contains(res, "still can't start") {
+		t.Fatalf("verify again with a muse reviewer: %s", res)
+	}
+	e.send(CmdSetChecks, id, Command{Review: ReviewOff})
+	if res := e.send(CmdAnswer, id, Command{Answer: ReviewerAgain}); !strings.Contains(res, "reviewer question answered") {
+		t.Fatalf("verify again: %s", res)
+	}
+	e.tick()
+	e.waitDeliveries()
+	e.tick()
+	if l := e.want(id, "done"); l.ReviewCycle.RefusedHead != "" || len(muse.Launches()) != 1 {
+		t.Fatalf("lane %+v, %d launches", l, len(muse.Launches()))
+	}
+	if qs, _ := store.Decisions(e.sv.S.DB, id, true); len(qs) != 0 {
+		t.Fatalf("open questions %+v", qs)
+	}
+}
+
+// Answering fail to the reviewer question fails the lane.
+func TestMuseLaneReviewerQuestionFail(t *testing.T) {
+	parallelForgeTest(t)
+	e, _, id := museReviewParked(t)
+	e.send(CmdAnswer, id, Command{Answer: "fail"})
+	if l := e.want(id, "failed"); l.ReviewCycle.RefusedHead != "" || !strings.Contains(l.OutcomeReason, "reviewer can't review") {
+		t.Fatalf("lane %+v", l)
+	}
+}
+
+// museReviewParked has a muse lane, submitted while its repo had review off,
+// complete after the repo turned review on, and checks that it parked with
+// the reviewer question.
+func museReviewParked(t *testing.T) (*env, *screenStub, string) {
+	t.Helper()
+	muse := &screenStub{Adapter: &stub.Adapter{}, name: "muse"}
+	e := newEnv(t, hooked, func(c *Config) { c.Harnesses = []adapter.Adapter{muse} })
+	e.repoChecks(devlane.RepoConfig{})
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Harness: "muse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	r := muse.Launches()[0]
+	e.repoChecks(devlane.RepoConfig{Review: true})
+	e.commit(r, "a.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete})
+	for range 8 {
+		e.tick()
+		e.waitDeliveries()
+		e.clk.Add(3600)
+	}
+	if dead, _ := store.ListEvents(e.sv.S.DB, "dead", id, 10); len(dead) != 0 {
+		t.Fatalf("dead events %+v", dead)
+	}
+	l := e.want(id, "parked/decision")
+	head := git(t, r.Spec.Worktree, "rev-parse", "HEAD")
+	if l.ReviewLane != "" || l.ReviewCycle.RefusedHead != head || !strings.Contains(l.OutcomeReason, "muse can't review yet") {
+		t.Fatalf("lane %+v", l)
+	}
+	qs, err := store.Decisions(e.sv.S.DB, id, true)
+	if err != nil || len(qs) != 1 || !strings.Contains(qs[0].Question, "muse can't review yet") ||
+		!slices.Equal(qs[0].Options, []string{ReviewerAgain, "fail"}) {
+		t.Fatalf("questions %+v, %v", qs, err)
+	}
+	return e, muse, id
 }
