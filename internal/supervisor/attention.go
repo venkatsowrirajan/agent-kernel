@@ -103,6 +103,8 @@ type AttentionItem struct {
 	Schedule *ScheduleItem
 	// Since is when it started waiting on you (see SinceOf), for the order.
 	Since int64
+	// Draft is a review_post item's draft review.
+	Draft *DraftView
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -616,9 +618,16 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 			if e.Kind == effReviewPost {
 				kind = AttnReviewDraft
 			}
-			if reply != nil {
-				items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d", kind, e.ID), Kind: kind, Lane: v, Judge: reply})
+			if reply == nil {
+				continue
 			}
+			it := AttentionItem{Key: fmt.Sprintf("%s:%d", kind, e.ID), Kind: kind, Lane: v, Judge: reply}
+			if kind == AttnReviewDraft {
+				if it.Draft, err = draftView(e); err != nil {
+					return nil, 0, err
+				}
+			}
+			items = append(items, it)
 		}
 		kind := ""
 		switch lane.State(v.State) {

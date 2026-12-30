@@ -204,6 +204,7 @@ var kindNames = map[string]string{
 	"pr_reminder": "PR reminder", "pr_replies": "PR replies to approve", supervisor.AttnMerged: "PR merged",
 	supervisor.AttnPRClosed: "PR closed", supervisor.AttnCleanupRefused: "Cleanup refused",
 	supervisor.AttnReport: "Report", supervisor.AttnFailed: "Failed lane", KindDoc: "Decision doc",
+	supervisor.AttnReviewDraft: "Draft review",
 }
 
 // KindName is what the card's kind line calls it. A merge_ready card reads
@@ -255,6 +256,10 @@ func (c Card) ItemName() string {
 	}
 	return c.KindName()
 }
+
+// Folds reports whether the card leads with its kernel line alone and keeps
+// the quoted text in What's behind this: a stuck reply, and a draft review.
+func (c Card) Folds() bool { return c.Effect != 0 || c.Kind == supervisor.AttnReviewDraft }
 
 // OpenFacts are the merge gates that hold the user's merge.
 func (c Card) OpenFacts() []Fact {
@@ -344,6 +349,7 @@ var icons = map[string]string{
 	supervisor.AttnSilent: "clock", supervisor.AttnFollow: "pr", "pr_reminder": "pr", "pr_replies": "pr",
 	supervisor.AttnBaseRed: "pr", supervisor.AttnMerged: "merge", supervisor.AttnPRClosed: "pr",
 	supervisor.AttnPRNotFound: "pr", supervisor.AttnRerunNeeded: "pr", supervisor.AttnCleanupRefused: "alert", KindDoc: "note",
+	supervisor.AttnReviewDraft: "eye",
 }
 
 // Icon is the sprite icon on the card's tile, by kind.

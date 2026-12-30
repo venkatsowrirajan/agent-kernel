@@ -8,6 +8,7 @@ The kernel keeps a registry of the repos its lanes run on, in the `repos` table 
 - **harness, model, effort**: the repo's defaults for its lanes' workers, over the environment ([configuration](configuration.md#harness-and-model-selection)).
 - **workspace**: the [workspace](workspaces.md) the repo is homed in. A repo under a workspace's dirs is homed there when it's registered.
 - **checks**: the check, review and judge settings `repo_checks` and `ak checks` save ([checks and review](checks-and-review.md)).
+- **review_post**: what happens to a review the kernel drafts on a PR it follows only to review. `ask`, the default, holds each draft until you OK it. `auto` posts it on its own, except a draft with an `ask_user` finding. Set it with `repo_checks` or `ak checks -review-post` ([review-only follow](checks-and-review.md#review-only-follow)).
 
 A name is letters, digits, `.`, `_` and `-`, and never has a slash, so it can't be mistaken for a path.
 

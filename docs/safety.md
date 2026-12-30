@@ -28,6 +28,8 @@ While you're away, the `merge-approved` and `decide` [away presets](attention.md
 
 Discarding work, closing PRs and deleting branches stay with you, away or not.
 
+Automatic reviews happen only on PRs you enroll yourself with `adopt_pr` `review_only`, fork PRs included ([review-only follow](checks-and-review.md#review-only-follow)). On those PRs the kernel never pushes, never requests changes and never approves your own PR. By default it holds each review until you OK it.
+
 ## Keep the captain safe
 
 The captain's chat runs as you too. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) (`claude --agent agent-kernel:captain`) takes away its Edit, Write and Bash and its integrations' write tools. Read can still open files like `~/.ssh` and `~/.config/gh`.

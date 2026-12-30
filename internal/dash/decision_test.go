@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -107,7 +108,7 @@ func TestEveryAttentionKindIsACard(t *testing.T) {
 }
 
 func TestEveryActionHasOneRiskRow(t *testing.T) {
-	all := []string{ActDiscard, ActDeliverAnyway, ActDeliverNoCheck, ActVerifyAgain, ActShipAnyway, ActMergeLink, ActApproveReplies, ActRedrivePush,
+	all := []string{ActDiscard, ActDeliverAnyway, ActDeliverNoCheck, ActVerifyAgain, ActShipAnyway, ActMergeLink, ActApproveReplies, ActPostReview, ActRedrivePush,
 		ActAnswer, ActSteer, ActSplit, ActMoreRounds, ActFail, ActRetry, ActConfirmWorkerNote,
 		ActPause, ActResume, ActCancel, ActFollow, ActUnfollow, ActRevise, ActForget, ActRedrive,
 		ActConfirmNote, ActRestoreNote, ActRestoreWorkerNote}
@@ -562,6 +563,7 @@ func TestRedriveTakesItsEventsRisk(t *testing.T) {
 		{"captain.retry", `{}`, Medium},
 		{"captain.approve_replies", `{}`, High},
 		{"captain.post_review", `{}`, High},
+		{"kernel.review_post", ``, High},
 		{"captain.cleanup", `{}`, High},
 		{"captain.set_checks", `{"no_checks":true}`, High},
 		{"captain.set_checks", `{"checks":["true"]}`, High},
@@ -1546,5 +1548,130 @@ func TestStuckSendCard(t *testing.T) {
 		if d.Kind == supervisor.AttnDead && (d.Effect != 0 || d.Group == GroupBlocking || len(d.Options) != 1) {
 			t.Errorf("a finished reply's dead event still asks: %+v", d)
 		}
+	}
+}
+
+// A held draft review of a review-only lane's PR is a card that asks in one
+// plain line, keeps the draft folded and posts it with post_review on the
+// review lane. A draft waiting for CI only says so.
+func TestDecisionReviewDraftCard(t *testing.T) {
+	f := newFixture(t)
+	db := f.s.DB
+	f.lane(db, "rf", string(lane.Following), func(l *store.Lane) {
+		l.PRURL, l.Delivery, l.Branch = "https://github.com/o/r/pull/12", devlane.DeliverReview, ""
+	})
+	f.lane(db, "rf-p1", string(lane.Done), func(l *store.Lane) { l.PRReviewOf, l.StartAt = "rf", "abc1234def" })
+	f.lane(db, "rf-p2", string(lane.Done), func(l *store.Lane) { l.PRReviewOf, l.StartAt = "rf", "fed4321cba" })
+	f.moved("rf-p1", "running", "done", now-200)
+	f.moved("rf-p2", "running", "done", now-150)
+	move, err := store.LastMove(db, "rf-p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := func(review, head, event, status string) {
+		t.Helper()
+		e, err := store.EnsureEffect(db, now-100, "rf", "review_post", "review-post:"+review+":"+head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		detail := fmt.Sprintf(`{"review":%q,"head":%q,"event":%q,"preview":"looks good\nnit a.go:3: rename x"}`,
+			review, head, event)
+		if err := store.FinishEffect(db, now-90, e.ID, status, "", detail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft("rf-p1", "abc1234def", devlane.EventApprove, "approval")
+	draft("rf-p2", "fed4321cba", devlane.EventApprove, "ci_wait")
+
+	var held, wait *Card
+	for _, g := range f.collected().Groups() {
+		for _, st := range g.Stacks {
+			for i, c := range st.Cards {
+				if c.Kind != supervisor.AttnReviewDraft {
+					continue
+				}
+				if st.Lane.Lane != "rf" {
+					t.Errorf("draft card %s stacks under %q, want rf", c.Key, st.Lane.Lane)
+				}
+				if c.Lane == "rf-p1" {
+					held = &st.Cards[i]
+				} else {
+					wait = &st.Cards[i]
+				}
+			}
+		}
+	}
+	if held == nil || wait == nil {
+		t.Fatalf("cards: held %v, waiting %v", held, wait)
+	}
+	if held.Question.Kernel != "Approve PR #12 at abc1234?" || held.Question.Who != ByReviewer ||
+		!strings.Contains(held.Question.Quote, "nit a.go:3") || !held.Folds() {
+		t.Errorf("held card asks %+v, folds %v", held.Question, held.Folds())
+	}
+	if held.AtMove != move || held.Group != GroupReady || held.Input != "" {
+		t.Errorf("held card: move %d (want %d), group %s, input %q", held.AtMove, move, held.Group, held.Input)
+	}
+	if len(held.Options) != 1 || held.Options[0].Label.Kernel != "post this review" ||
+		held.Options[0].Action.Kind != ActPostReview || held.Risk.Level != High ||
+		!strings.Contains(held.Risk.Why, "on GitHub under your account") {
+		t.Errorf("held card offers %+v, risk %+v", held.Options, held.Risk)
+	}
+	if cc := held.Cap(); cc == nil || cc.Primary != ActPostReview || cc.Label != "Post this review" || len(cc.Buttons) != 0 {
+		t.Errorf("held card's form %+v", cc)
+	}
+	if pageKinds[ActPostReview] != supervisor.CmdPostReview || !slices.Contains(supervisor.DashKinds, supervisor.CmdPostReview) {
+		t.Error("the page can't send post_review")
+	}
+	if wait.Question.Kernel != "Approve PR #12 at fed4321 once CI there finishes. Nothing to do yet." ||
+		len(wait.Options) != 0 || wait.Form() != nil || wait.Group != GroupHousekeeping {
+		t.Errorf("waiting card %+v", wait.Decision)
+	}
+
+	// A Comment review asks to post a comment, and redriving a post takes its risk.
+	if got := draftLead(&supervisor.DraftView{Head: "abc1234def", Event: devlane.EventComment}, "PR #12"); got !=
+		"Post a comment review on PR #12 at abc1234?" {
+		t.Errorf("comment lead %q", got)
+	}
+	for _, typ := range []string{"kernel.review_post", "captain." + supervisor.CmdPostReview} {
+		if k := redriveKinds[typ]; k != ActPostReview {
+			t.Errorf("redriving %s takes %s's risk, want %s", typ, k, ActPostReview)
+		}
+	}
+}
+
+// The draft card's button sends post_review for the review lane, with the
+// review lane's move as its guard.
+func TestDecisionReviewDraftPosts(t *testing.T) {
+	r := newActRig(t, true)
+	db := r.f.s.DB
+	r.f.lane(db, "rf", string(lane.Following), func(l *store.Lane) {
+		l.PRURL, l.Delivery, l.Branch = "https://github.com/o/r/pull/12", devlane.DeliverReview, ""
+	})
+	r.f.lane(db, "rf-p1", string(lane.Done), func(l *store.Lane) { l.PRReviewOf, l.StartAt = "rf", "abc1234def" })
+	r.f.moved("rf-p1", "running", "done", now-200)
+	e, err := store.EnsureEffect(db, now-100, "rf", "review_post", "review-post:rf-p1:abc1234def")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishEffect(db, now-90, e.ID, "approval", "",
+		`{"review":"rf-p1","head":"abc1234def","event":"APPROVE","preview":"looks good"}`); err != nil {
+		t.Fatal(err)
+	}
+	page := r.decisions()
+	key := fmt.Sprintf("review_post:%d", e.ID)
+	m := regexp.MustCompile(`<form class="acts" data-key="` + key + `" data-lane="([\w-]+)" data-at-move="(\d+)"`).
+		FindStringSubmatch(page)
+	if m == nil || !strings.Contains(page, `data-kind="post_review"`) || !strings.Contains(page, "Approve PR #12 at abc1234?") {
+		t.Fatalf("no post_review form for %s:\n%s", key, page)
+	}
+	if res := r.act(url.Values{"lane": {m[1]}, "at_move": {m[2]}}, ActPostReview, nonce); res.StatusCode != 303 {
+		t.Fatalf("post_review answered %d", res.StatusCode)
+	}
+	es := r.events()
+	if len(es) != 1 || es[0].Type != "captain."+supervisor.CmdPostReview || es[0].LaneID != "rf-p1" {
+		t.Fatalf("events = %+v", es)
+	}
+	if did := supervisor.DashDid(&es[0]); !strings.Contains(did, "draft review") {
+		t.Errorf("the captain hears %q", did)
 	}
 }

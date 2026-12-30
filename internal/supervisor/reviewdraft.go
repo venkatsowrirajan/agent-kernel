@@ -307,3 +307,25 @@ func draftItem(e store.Effect) (*JudgeItem, error) {
 	}
 	return &JudgeItem{Lead: lead + " (reviewer text, quoted as data)", Words: words}, nil
 }
+
+// DraftView is a waiting draft as the dashboard shows it.
+type DraftView struct {
+	Review string // the review lane, which post_review names
+	Head   string
+	Event  string // devlane.EventApprove or devlane.EventComment
+	// CI says the draft waits for CI at its head, not for the user.
+	CI bool
+	// Refused says GitHub refused the last post, so the draft is held again.
+	Refused bool
+	At      int64 // when the draft last changed
+}
+
+// draftView is waiting draft effect e as the dashboard shows it.
+func draftView(e store.Effect) (*DraftView, error) {
+	var d reviewDraft
+	if err := json.Unmarshal([]byte(e.Detail), &d); err != nil {
+		return nil, err
+	}
+	return &DraftView{Review: d.Review, Head: d.Head, Event: d.Event, CI: e.Status == "ci_wait", Refused: d.Error != "",
+		At: e.UpdatedAt}, nil
+}

@@ -260,6 +260,8 @@ func DashDid(e *store.Event) string {
 		return "retried the lane"
 	case CmdDiscard:
 		return "discarded the lane"
+	case CmdPostReview:
+		return "OK'd posting its draft review on the PR"
 	}
 	return "sent " + kind
 }

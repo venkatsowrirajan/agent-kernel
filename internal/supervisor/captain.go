@@ -151,7 +151,7 @@ const DashGuardsVersion = 1
 
 // DashKinds are the commands the dashboard sends.
 var DashKinds = []string{CmdAnswer, CmdSteer, CmdPause, CmdResume, CmdCancel, CmdRetry, CmdDiscard, CmdRedrive, CmdFollow,
-	CmdMarkSent}
+	CmdMarkSent, CmdPostReview}
 
 // Review settings; see Command.Review.
 const (

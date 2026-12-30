@@ -170,13 +170,39 @@ It writes only to an open PR a lane delivered, follows or adopted, and only when
 
 ## Posting a review
 
-A finished PR review lane's typed verdict can go on the PR as one GitHub review, but only when the captain asks with `post_review` (`ak post-review LANE`). The kernel never posts one on its own. It posts as the repo's GitHub account, the one delivery uses.
+A finished PR review lane's typed verdict can go on the PR as one GitHub review, but only when the captain asks with `post_review` (`ak post-review LANE`). The kernel never posts one on its own, except a review-only lane's draft under `review_post=auto` ([review-only follow](#review-only-follow)). It posts as the repo's GitHub account, the one delivery uses.
 
-The review is on the head the verdict reviewed, not the PR's current head. It requests changes when the verdict has a `blocking` or `should_fix` finding, and is a comment otherwise. It never approves, since GitHub refuses an approval of your own PR and approval stays with you. When GitHub refuses a changes request because the PR is the poster's own, the kernel posts it again as a comment and says so.
+On a PR the kernel delivered or adopted to fix, the review is on the head the verdict reviewed, not the PR's current head. It requests changes when the verdict has a `blocking` or `should_fix` finding, and is a comment otherwise. It never approves, since GitHub refuses an approval of your own PR and approval stays with you. When GitHub refuses a changes request because the PR is the poster's own, the kernel posts it again as a comment and says so.
 
 Each finding whose `where` is `path:line` (or `path:start-end`) on a changed or context line of the PR's diff at that head (from the PR's own base, not the `base_sha` the verdict names) becomes a line comment, starting with its severity. A renamed file counts under its new path. The review body has the verdict, the reviewed head, the risk, the counts, the paths left unreviewed and the `ask_user` questions. A bare path or `.` is still a valid `where`, since the schema allows one for a missing test, a deleted line, a whole-file issue or a limitation. Findings with no line, or with a line outside the diff, go in the body under "Not on a changed line" with their `where`, except an `ask_user` finding, which is listed once, with the questions. The body says agent-kernel's reviewer wrote it and ends with a hidden `<!-- agent-kernel review lane=L head=H -->` marker. The verdict's words get the same escaping as a review-log entry. Redaction is there to catch an accidental leak, not a reviewer hiding a secret on purpose. It runs on the raw text and again on the text as GitHub would show it, with comments and control characters out, character references like `&amp;` or `&#64;` decoded and markdown backslash escapes dropped. Every `&` in that text is then escaped, so the review shows just what was checked. Paths stay in code spans as written, and one whose shown form holds a secret or an HTML comment is withheld, as is text encoded more than eight times over. Markdown emphasis, code spans and other encodings can still split a secret so redaction misses it.
 
 The kernel refuses a lane that isn't a done PR review, one without a typed verdict, a PR that is closed or merged, and a PR that already has a review from the posting account ending with this lane and head's marker. Someone else's review that copies the marker doesn't count. A second `post_review` for the same lane waits until the first one finishes, and then reads the marker on the PR. A retry after a crash reads it too. So neither posts again once GitHub lists the first review. A posted review gets a `pr_review_posted` row in the lane's audit, and `show_lane` prints its URL. While you're away, the captain's `post_review` needs a `mandate` quote, like the other actions in [away mode](attention.md#away-and-quiet). Your own `ak post-review` needs none.
 
-The repo setting `review_post` (`repo_checks`, `ak checks -review-post`) is `ask` by default, or `auto`. It has no effect yet. Future work: reviews the kernel drafts on someone else's PR will use it.
+## Review-only follow
+
+`adopt_pr` with `review_only` (`ak adopt -review REPO PR`) follows a PR only to review it. Use it for a teammate's PR or an open-source PR from a fork. The kernel enrolls a PR this way only when you ask: never from a review request, a label or a whole repo.
+
+The lane has no worktree and runs no worker, so nothing can push to the PR. You can't steer, retry, resume or answer it. To fix the PR, adopt it without `-review`, which works only for a PR whose head is in the repo itself.
+
+Each new head the kernel reads gets one factory-reviewer review lane, whoever pushed it, and an unfinished review of an older head is closed. This happens even when the repo sets `pr_review` off, since enrolling the PR is the ask. A fork's head is fetched from the PR's `pull/N/head` ref. The kernel doesn't act on CI failures, conflicts or review threads on these PRs. When the PR merges or closes, the lane ends.
+
+### Drafts
+
+Each finished review becomes a draft GitHub review on the head it reviewed:
+
+- A verdict with no `blocking`, `should_fix` or `ask_user` finding drafts an approval, with its nits as line comments.
+- Any other verdict drafts a comment, with the findings as line comments where they fall on the diff.
+- The kernel never requests changes on these PRs.
+
+An approval waits for CI at its head. A head with no checks counts as green. While CI runs the draft waits, and nothing times it out. A fork PR whose workflows wait for a maintainer's OK keeps waiting. When CI fails, the draft becomes a comment that names the failing checks.
+
+The repo setting `review_post` (`repo_checks`, `ak checks -review-post`) says what happens to a ready draft. With `ask`, the default, it waits for you. With `auto`, it posts on its own. Even under `auto`, a draft with an `ask_user` finding waits for you.
+
+A waiting draft is an attention item, and `show_lane` on the followed lane prints it in full. Send `post_review` with the review lane to post it, or use "Post this review" on its card in `ak dash`. Each OK gets one try. If GitHub refuses it (no permission, a closed PR, a 422), the draft waits again with GitHub's error, and nothing retries it until you send `post_review` again.
+
+A draft posts only while the PR's head is still the head it reviewed. When the head moves or the PR ends, the draft is retired and never posts.
+
+On your own PR (its author is the repo account's login) the kernel never approves. The draft is shown to you and not posted, and `post_review` posts it as a comment. Only your own PR gets the review section in its description ([the review on the PR](#the-review-on-the-pr)). The kernel never edits someone else's PR description.
+
+Under `auto`, an approval can count toward the base branch's required reviews. Turn it on only in a repo where that's fine.
 
