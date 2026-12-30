@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 25
+const SchemaGen = 26
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -358,6 +358,16 @@ var added = []struct{ table, column, def string }{
 	// When the user cleared a message from the dashboard's list; see
 	// ClearCaptainMessages.
 	{"captain_messages", "cleared_at", "INTEGER NOT NULL DEFAULT 0"},
+	// Auto-stow: what a stow saves is tagged with its captain session and
+	// stow lane, and waits for the user. See AddProposedTodo and
+	// SetWhereWeWere.
+	{"memory", "captain_session", "INTEGER NOT NULL DEFAULT 0"},
+	{"captain_todos", "status", "TEXT NOT NULL DEFAULT 'open'"},
+	{"captain_todos", "captain_session", "INTEGER NOT NULL DEFAULT 0"},
+	{"captain_todos", "lane_id", "TEXT NOT NULL DEFAULT ''"},
+	{"captain_sessions", "where_we_were", "TEXT NOT NULL DEFAULT ''"},
+	{"captain_sessions", "where_we_were_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"captain_sessions", "stow_mark", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {

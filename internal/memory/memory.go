@@ -51,18 +51,24 @@ const (
 	Perishable = "perishable"
 )
 
-// Statuses. An unreviewed note is a worker's, not yet confirmed by the user.
+// Statuses. An unreviewed note is a worker's or a stow's, not yet confirmed
+// by the user.
 const (
 	Active     = "active"
 	Unreviewed = "unreviewed"
 	Archived   = "archived"
 )
 
-// Sources.
+// Sources. A stow note is one an auto-stow pulled from a captain session's
+// transcript before compaction.
 const (
 	FromUser   = "user"
 	FromWorker = "worker"
+	FromStow   = "stow"
 )
+
+// proposed says whether a note from source waits for the user's word.
+func proposed(source string) bool { return source == FromWorker || source == FromStow }
 
 // MaxText and MaxUntil are bytes of a note's text and until. Budgets
 // (Budgets) are bytes of the notes' lines in a brief (Size).
@@ -109,7 +115,7 @@ func CheckSize(n Note, budget int) error {
 		return err
 	}
 	status := Active
-	if n.Source == FromWorker {
+	if proposed(n.Source) {
 		status = Unreviewed
 	}
 	return sizeFits(&store.Memory{ID: 9_999_999_999, Scope: n.Scope, Repo: n.Repo, Text: n.Text, Tier: tier, Until: n.Until,
@@ -310,8 +316,12 @@ type Note struct {
 	// note and Aging for a workspace or repo note.
 	Tier   string
 	Until  string
-	Source string // FromUser or FromWorker
+	Source string // FromUser, FromWorker or FromStow
+	// LaneID is the worker's lane, or a stow's lane. A stow note needs it.
 	LaneID string
+	// CaptainSession is the captain_sessions row a stow note came from. A
+	// stow note needs it.
+	CaptainSession int64
 	// Corrects names a note a worker found wrong. Confirming this note
 	// archives that one.
 	Corrects int64
@@ -345,7 +355,7 @@ func tierOf(scope, tier, until, source string) (string, error) {
 		switch {
 		case until != "":
 			tier = Perishable
-		case scope == User:
+		case scope == User && !proposed(source):
 			tier = Pinned
 		default:
 			tier = Aging
@@ -362,7 +372,7 @@ func tierOf(scope, tier, until, source string) (string, error) {
 	if tier != Perishable && until != "" {
 		return "", refuse("until applies only to a perishable note")
 	}
-	if tier == Pinned && source == FromWorker {
+	if tier == Pinned && proposed(source) {
 		return "", refuse("only the user pins notes")
 	}
 	return tier, nil
@@ -379,8 +389,12 @@ func scopeName(scope, repo string) string {
 }
 
 // Add records a note. A user's note is active at once; a worker's is
-// unreviewed, and only a workspace or repo note. A note whose text matches one already
-// live in its scope stands for that one instead. A worker can't save the
+// unreviewed, and only a workspace or repo note. A stow's is unreviewed, in
+// any scope, and names its stow lane and captain session. One stow saves at
+// most store.MaxStowItems notes and todos, and a stow note never drops a
+// worker's note for a budget. A note whose text matches one already live in
+// its scope stands for that one instead, and a stow's restating it changes
+// nothing. A worker can't save the
 // text of a note the user forgot or rejected. The user restating a note
 // reinforces it, confirms it if it is a worker's, and applies any tier or
 // until they give. A worker restating one leaves it as it was, unless its
@@ -420,8 +434,18 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		return res, refuse("scope must be user, workspace or repo, not %q", n.Scope)
 	}
 	k := key{n.Scope, n.Repo, n.WorkspaceID}
-	if n.Source != FromWorker {
+	switch n.Source {
+	case FromWorker:
+	case FromStow:
+		if n.LaneID == "" || n.CaptainSession == 0 {
+			return res, refuse("a stow note needs its stow lane and captain session")
+		}
+		n.Corrects = 0
+	default:
 		n.Source, n.Corrects = FromUser, 0
+	}
+	if n.Source != FromStow {
+		n.CaptainSession = 0
 	}
 	tier, err := tierOf(n.Scope, n.Tier, n.Until, n.Source)
 	if err != nil {
@@ -443,7 +467,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		return res, err
 	}
 	expiredNow := false
-	if same != nil && n.Source == FromWorker {
+	if same != nil && proposed(n.Source) {
 		// Archive a note whose time is up, as the next Curate would, so a
 		// worker's restatement doesn't depend on when something last curated.
 		reason, err := Expired(q, same, now)
@@ -457,16 +481,26 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 			same, expiredNow = nil, true
 		}
 	}
-	if same == nil && n.Source == FromWorker {
+	if same == nil && proposed(n.Source) {
 		if err := dropped(q, k, norm); err != nil {
 			return res, err
 		}
+	}
+	if same != nil && n.Source == FromStow {
+		return Result{Note: *same, Existing: true}, nil
 	}
 	if same != nil && n.Source == FromWorker {
 		// A worker restating a note is not the user's word, so its clock stays.
 		res = Result{Note: *same, Existing: true}
 		err := corroborate(q, now, n, same, &res)
 		return res, err
+	}
+	if n.Source == FromStow {
+		if items, err := store.StowItems(q, n.LaneID); err != nil {
+			return res, err
+		} else if items >= store.MaxStowItems {
+			return res, refuse("stow lane %s already saved %d items, the most one stow saves", n.LaneID, items)
+		}
 	}
 	if same == nil && n.Source == FromWorker && !expiredNow {
 		gone, err := lastArchived(q, k, norm)
@@ -483,6 +517,8 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		same.Reinforced++
 		if n.Tier != "" || n.Until != "" {
 			same.Tier, same.Until = tier, n.Until
+		} else {
+			pinKept(same)
 		}
 		if same.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, same); err != nil {
@@ -498,11 +534,12 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		return res, err
 	}
 	status := Active
-	if n.Source == FromWorker {
+	if proposed(n.Source) {
 		status = Unreviewed
 	}
 	m := store.Memory{Scope: n.Scope, Repo: n.Repo, Text: text, Norm: norm, Tier: tier, Until: n.Until, Status: status,
-		Source: n.Source, LaneID: n.LaneID, Corrects: n.Corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: n.WorkspaceID}
+		Source: n.Source, LaneID: n.LaneID, Corrects: n.Corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: n.WorkspaceID,
+		CaptainSession: n.CaptainSession}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
@@ -515,7 +552,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 			return res, err
 		}
 	}
-	res.Dropped, res.Over, err = fit(q, now, k, []int64{m.ID})
+	res.Dropped, res.Over, err = fitFor(q, now, k, []int64{m.ID}, n.Source == FromStow)
 	return res, err
 }
 
@@ -635,34 +672,40 @@ func archive(q store.Q, now int64, m *store.Memory, reason string, by int64) err
 // refuses when unreviewed notes in keep alone are over their budget, so the
 // caller's transaction rolls back.
 func fit(q store.Q, now int64, k key, keep []int64) ([]store.Memory, *Overage, error) {
-	var dropped []store.Memory
-	if k.scope != User {
-		budget, err := budgetOf(q, k, Unreviewed)
-		if err != nil {
-			return nil, nil, err
+	return fitFor(q, now, k, keep, false)
+}
+
+// fitFor is fit, archiving only stow notes for the budget when stowOnly is
+// set: a stow's note never drops a worker's.
+func fitFor(q store.Q, now int64, k key, keep []int64, stowOnly bool) ([]store.Memory, *Overage, error) {
+	budget, err := budgetOf(q, k, Unreviewed)
+	if err != nil {
+		return nil, nil, err
+	}
+	dropped, left, kept, err := trim(q, now, k, budget, keep, stowOnly)
+	if err != nil {
+		return nil, nil, err
+	}
+	if left > 0 && len(kept) > 0 {
+		name := k.repo
+		switch k.scope {
+		case Workspace:
+			name = "this workspace"
+		case User:
+			name = "the user"
 		}
-		var left int
-		var kept []store.Memory
-		if dropped, left, kept, err = trim(q, now, k, budget, keep); err != nil {
-			return nil, nil, err
-		}
-		if left > 0 && len(kept) > 0 {
-			name := k.repo
-			if k.scope == Workspace {
-				name = "this workspace"
-			}
-			return nil, nil, refuse("the unreviewed notes for %s would be %d bytes over their %d-byte budget. Confirm or "+
-				"forget some first.", name, left, budget)
-		}
+		return nil, nil, refuse("the unreviewed notes for %s would be %d bytes over their %d-byte budget. Confirm or "+
+			"forget some first.", name, left, budget)
 	}
 	over, err := overage(q, now, k)
 	return dropped, over, err
 }
 
 // trim archives a scope's unreviewed notes, least recently reinforced first
-// and never one in keep or pinned, until they fit budget, and returns them, how many
-// bytes remain over, and the notes in keep that are unreviewed.
-func trim(q store.Q, now int64, k key, budget int, keep []int64) ([]store.Memory, int, []store.Memory, error) {
+// and never one in keep or pinned, and only stow notes when stowOnly is set,
+// until they fit budget, and returns them, how many bytes remain over, and
+// the notes in keep that are unreviewed.
+func trim(q store.Q, now int64, k key, budget int, keep []int64, stowOnly bool) ([]store.Memory, int, []store.Memory, error) {
 	ms, err := store.ListMemory(q, k.filter(Unreviewed))
 	if err != nil {
 		return nil, 0, nil, err
@@ -685,7 +728,7 @@ func trim(q store.Q, now int64, k key, budget int, keep []int64) ([]store.Memory
 			break
 		}
 		// A pinned unreviewed note is only reachable by hand; the user pinned it.
-		if m.Tier == Pinned || has(keep, m.ID) {
+		if m.Tier == Pinned || has(keep, m.ID) || stowOnly && m.Source != FromStow {
 			continue
 		}
 		size := Size(ms[i : i+1])
@@ -702,9 +745,9 @@ func trim(q store.Q, now int64, k key, budget int, keep []int64) ([]store.Memory
 const overBudget = byKernel + "unreviewed notes over their budget: least recently reinforced"
 
 // Curate cleans notes saved before a text check existed, archives notes that
-// aged out, then keeps every repo's and workspace's unreviewed notes within
-// their budget. Notes in a workspace that isn't active don't age. It is
-// idempotent and cheap, so it runs before every read that matters.
+// aged out, then keeps every scope's unreviewed notes within their budget.
+// Notes in a workspace that isn't active don't age. It is idempotent and
+// cheap, so it runs before every read that matters.
 // Confirmed notes over a budget are left for the user: Overages lists them.
 func Curate(q store.Q, now int64) ([]store.Memory, error) {
 	ms, err := store.ListMemory(q, store.MemoryFilter{})
@@ -733,7 +776,7 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 		if !slices.Contains(live, m.Status) || asleep[m.WorkspaceID] {
 			continue
 		}
-		if m.Scope != User {
+		if m.Scope != User || m.Status == Unreviewed {
 			keys[keyOf(m)] = true
 		}
 		if reason := clock.Expired(m); reason != "" {
@@ -748,7 +791,7 @@ func Curate(q store.Q, now int64) ([]store.Memory, error) {
 		if err != nil {
 			return nil, err
 		}
-		arch, _, _, err := trim(q, now, k, budget, nil)
+		arch, _, _, err := trim(q, now, k, budget, nil, false)
 		if err != nil {
 			return nil, err
 		}
@@ -772,7 +815,8 @@ func inactiveWorkspaces(q store.Q) (map[int64]bool, error) {
 	return out, nil
 }
 
-// sortedKeys orders scope keys: workspaces by id, then repos by key.
+// sortedKeys orders scope keys: the user's, then workspaces by id, then
+// repos by key.
 func sortedKeys(set map[key]bool) []key {
 	keys := make([]key, 0, len(set))
 	for k := range set {
@@ -781,7 +825,7 @@ func sortedKeys(set map[key]bool) []key {
 	sort.Slice(keys, func(i, j int) bool {
 		a, b := keys[i], keys[j]
 		if a.scope != b.scope {
-			return a.scope == Workspace
+			return a.scope == User || a.scope == Workspace && b.scope == Repo
 		}
 		if a.ws != b.ws {
 			return a.ws < b.ws
@@ -886,6 +930,8 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 				return nil, err
 			}
 			m.Tier, m.Until = t, untilFor(t, m.Until)
+		} else {
+			pinKept(m)
 		}
 		if m.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, m); err != nil {
@@ -911,6 +957,19 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 		}
 	}
 	return out, nil
+}
+
+// pinKept gives a user-scope stow note the user keeps without naming a tier
+// the default of any user note, pinned. It was saved aging only because a
+// stow can't pin.
+func pinKept(m *store.Memory) { m.Tier = keptTier(m) }
+
+// keptTier is the tier m takes when the user keeps it without naming one.
+func keptTier(m *store.Memory) string {
+	if m.Scope == User && m.Source == FromStow && m.Status == Unreviewed && m.Tier == Aging {
+		return Pinned
+	}
+	return m.Tier
 }
 
 // activate makes a worker's note active, archiving the note it says is
@@ -1048,8 +1107,9 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 	}
 	if tier == "" && until == "" {
 		for _, m := range olds {
-			if tier == "" || tierRank[m.Tier] > tierRank[tier] {
-				tier = m.Tier
+			// Revising a pending stow note keeps it, as Confirm does.
+			if t := keptTier(m); tier == "" || tierRank[t] > tierRank[tier] {
+				tier = t
 			}
 		}
 		for _, m := range olds {

@@ -76,6 +76,9 @@ func CheckRepoBudget(name string, n, most int) error {
 // Of is the budget of a scope's notes in status.
 func (b Budgets) Of(scope, status string) int {
 	switch {
+	case scope == User && status == Unreviewed:
+		// Only stow notes: the unreviewed budget, as a repo's.
+		return b.Unreviewed
 	case scope == User:
 		return b.User
 	case scope == Workspace && status == Unreviewed:
