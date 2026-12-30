@@ -1231,9 +1231,6 @@ func status(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, b := range budgets {
-		fmt.Println(b.Line())
-	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "LANE\tSTATE\tDELIVERY\tACTIVITY\tTITLE\tNOTE")
 	for _, v := range views {
@@ -1262,7 +1259,13 @@ func status(args []string) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", v.ID, st, delivery, v.Activity, clip(v.Title, 40), clip(note, 60))
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, b := range budgets {
+		fmt.Println(b.Line())
+	}
+	return nil
 }
 
 func clip(s string, n int) string {
