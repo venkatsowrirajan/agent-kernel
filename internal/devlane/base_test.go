@@ -216,3 +216,20 @@ func TestLandLocalExternalBase(t *testing.T) {
 		}
 	}
 }
+
+// A merged-tree check fetches the lane's base the way worktree prep does, so
+// a lane on a PR's head or a fork's branch gets that base's tip, not a fetch
+// of a refs/heads/ branch origin doesn't have.
+func TestFetchBaseExternal(t *testing.T) {
+	f := newFixture(t)
+	_, tip := prFixture(t, f)
+	for _, base := range []string{"pull/7/head", "refs/remotes/fork/topic"} {
+		got, err := FetchBase(t.Context(), &store.Lane{ID: "l1", Repo: f.repo, BaseBranch: base})
+		if err != nil || got != tip {
+			t.Fatalf("%s: FetchBase = %s, %v; want the base's tip %s", base, got, err, tip)
+		}
+		if ref := must(t, f.repo, "rev-parse", ResolveBase(base).Ref); ref != tip {
+			t.Fatalf("%s: kernel ref at %s", base, ref)
+		}
+	}
+}

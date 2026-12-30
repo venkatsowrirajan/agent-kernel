@@ -21,16 +21,17 @@ import (
 // one its review saw. These are its git steps, all in the lane's repo
 // checkout and none in the lane's worktree.
 
-// FetchBase fetches l's base branch from origin and returns its tip.
+// FetchBase fetches l's base into its ref (see ResolveBase) and returns its
+// tip.
 func FetchBase(ctx context.Context, l *store.Lane) (string, error) {
-	ref := "refs/remotes/origin/" + l.BaseBranch
+	b := ResolveBase(l.BaseBranch)
 	if err := fetching(ctx, l.Repo, func() error {
-		_, err := gitCtx(ctx, l.Repo, "fetch", "--no-tags", FetchURL(l), "+refs/heads/"+l.BaseBranch+":"+ref)
+		_, err := gitCtx(ctx, l.Repo, b.fetchArgs(FetchURL(l), "--no-tags")...)
 		return err
 	}); err != nil {
 		return "", err
 	}
-	return gitCtx(ctx, l.Repo, "rev-parse", "--verify", ref+"^{commit}")
+	return gitCtx(ctx, l.Repo, "rev-parse", "--verify", b.Ref+"^{commit}")
 }
 
 // HaveCommit makes sure repo has commit sha, the head of PR n, fetching the

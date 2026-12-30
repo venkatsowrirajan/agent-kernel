@@ -123,8 +123,9 @@ func (b BaseRef) Name() string {
 	return strings.TrimPrefix(b.Ref, "refs/remotes/")
 }
 
-// fetchArgs are git's arguments to fetch the base into its ref. origin is
-// where origin's refs come from: the lane's recorded URL, or "origin".
-func (b BaseRef) fetchArgs(origin string) []string {
-	return []string{"fetch", cmp.Or(b.Remote, origin), "+" + b.Src + ":" + b.Ref}
+// fetchArgs are git's arguments to fetch the base into its ref, with flags
+// before the remote. origin is where origin's refs come from: the lane's
+// recorded URL, or "origin".
+func (b BaseRef) fetchArgs(origin string, flags ...string) []string {
+	return append(append([]string{"fetch"}, flags...), cmp.Or(b.Remote, origin), "+"+b.Src+":"+b.Ref)
 }
