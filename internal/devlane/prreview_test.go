@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -250,6 +251,49 @@ func TestBuildReviewSanitizes(t *testing.T) {
 		strings.Contains(r.Body, "ssw0rd99") || strings.Contains(r.Body, "ken42xy") || strings.Contains(r.Body, "ey77zz") ||
 		strings.Contains(r.Body, "def_99") || strings.Contains(r.Body, "def\\_99") || strings.Contains(r.Body, "def&#95;99") {
 		t.Fatalf("body passes worker text through:\n%s", r.Body)
+	}
+}
+
+// A finding nested far too deep in references is withheld, not peeled one
+// layer per pass: 50000 layers would take minutes.
+func TestBuildReviewDeepNest(t *testing.T) {
+	v := sampleVerdict()
+	deep := "&" + strings.Repeat("amp;", 50000) + "x"
+	v.Findings = []store.PRFinding{{Severity: "nit", Where: "a.go" + deep, Confidence: conf(90), Text: "see " + deep}}
+	start := time.Now()
+	r, err := BuildReview("lr1", v, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("took %v", took)
+	}
+	if !strings.Contains(r.Body, "- **nit** `"+withheld+"`: "+withheld) || strings.Contains(r.Body, "amp;amp;") {
+		t.Fatalf("deep nest not withheld:\n%s", r.Body)
+	}
+}
+
+// A where is in a code span, which GitHub shows as written, so it keeps
+// its & and backslashes. One whose rendered view holds a secret is
+// withheld.
+func TestBuildReviewWhereAsWritten(t *testing.T) {
+	v := sampleVerdict()
+	v.Findings = []store.PRFinding{{Severity: "nit", Where: `dir/a&b.go`, Confidence: conf(90), Text: "one"},
+		{Severity: "nit", Where: `dir\a_b.go:3`, Confidence: conf(90), Text: "two"},
+		{Severity: "nit", Where: `k&lt;ey77zz.go`, Confidence: conf(90), Text: "three"}}
+	v.Coverage = &store.PRCoverage{Reviewed: []string{"x.go"}, Unreviewed: []string{"c&d.go", `p\@ssw0rd99`}}
+	r, err := BuildReview("lr1", v, "", []string{"API_KEY=k<ey77zz", "DB_PASSWORD=p@ssw0rd99"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"- **nit** `dir/a&b.go`: one", "- **nit** `dir\\a_b.go:3`: two", "- **nit** `" + withheld + "`: three",
+		"Not reviewed: `c&d.go`, `" + withheld + "`."} {
+		if !strings.Contains(r.Body, want) {
+			t.Errorf("body lacks %q:\n%s", want, r.Body)
+		}
+	}
+	if strings.Contains(r.Body, "ey77zz") || strings.Contains(r.Body, "ssw0rd99") {
+		t.Fatalf("body passes a secret through:\n%s", r.Body)
 	}
 }
 

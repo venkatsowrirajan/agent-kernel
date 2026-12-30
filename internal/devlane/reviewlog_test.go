@@ -59,6 +59,7 @@ func TestParseReviewLog(t *testing.T) {
 		"encoded key":    {entry(firstLine, "Set API&#95;KEY&amp;#61;hunter22 there."), "token-like"},
 		"encoded token":  {entry(firstLine, "Used gh&#x70;\\_"+strings.Repeat("a1B2", 9)+"."), "token-like"},
 		"encoded path":   {entry(firstLine, "See &#47;home&#47;coder/x.go."), "local path"},
+		"deep nest":      {entry(firstLine, "See &"+strings.Repeat("amp;", 500)+"x."), "encoded too many times"},
 	} {
 		if _, err := ParseReviewLog(tt.in); err == nil || !strings.Contains(err.Error(), tt.why) {
 			t.Errorf("%s: %v, want %q", name, err, tt.why)

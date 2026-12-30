@@ -256,9 +256,24 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	// GitHub shows the text with comments gone, references decoded and
 	// backslash escapes dropped, which can join a split or encoded secret.
 	// So redact the raw text and that rendered view, then escape the view
-	// whole, so the review shows just what was redacted.
+	// whole, so the review shows just what was redacted. This catches an
+	// accidental leak, not a worker hiding a secret on purpose.
 	words := func(s string) string {
-		return clipText(strings.TrimSpace(escapeAll(Redact(renderedView(Redact(s, env)), env))), maxFindingText)
+		v, ok := renderedView(Redact(s, env))
+		if !ok {
+			return withheld
+		}
+		return clipText(strings.TrimSpace(escapeAll(Redact(v, env))), maxFindingText)
+	}
+	// GitHub shows a code span as written, so a path keeps its & and
+	// backslashes there. It shows the raw text, redacted, unless its
+	// rendered view still holds a secret.
+	code := func(s string) string {
+		raw := stripControl(Redact(s, env))
+		if v, ok := renderedView(raw); !ok || Redact(v, env) != v {
+			return codeSpan(withheld)
+		}
+		return codeSpan(oneLine(clipText(raw, maxFindingText)))
 	}
 	r := ReviewRequest{CommitID: v.HeadSHA, Event: ReviewEvent(v), Comments: []ReviewComment{}}
 	var off []string
@@ -275,7 +290,7 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 			if sev == "ask_user" {
 				continue // listed with the ask-user questions
 			}
-			off = append(off, fmt.Sprintf("- **%s** %s: %s", sev, codeSpan(oneLine(words(f.Where))), oneLine(words(f.Text))))
+			off = append(off, fmt.Sprintf("- **%s** %s: %s", sev, code(f.Where), oneLine(words(f.Text))))
 		}
 	}
 
@@ -294,7 +309,7 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 		} else {
 			un := make([]string, len(v.Coverage.Unreviewed))
 			for i, p := range v.Coverage.Unreviewed {
-				un[i] = codeSpan(oneLine(words(p)))
+				un[i] = code(p)
 			}
 			fmt.Fprintf(&b, ". Not reviewed: %s.\n\n", strings.Join(un, ", "))
 		}
@@ -308,7 +323,7 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 			if path, n, ok := FindingLine(f.Where); ok && lines[path][n] {
 				fmt.Fprintf(&b, "- %s\n", oneLine(words(f.Text)))
 			} else {
-				fmt.Fprintf(&b, "- %s (%s, not on a changed line)\n", oneLine(words(f.Text)), codeSpan(oneLine(words(f.Where))))
+				fmt.Fprintf(&b, "- %s (%s, not on a changed line)\n", oneLine(words(f.Text)), code(f.Where))
 			}
 		}
 		b.WriteString("\n")
@@ -322,6 +337,10 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 
 // oneLine keeps a list item on its line.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// withheld stands in for worker text too deeply encoded, or holding a
+// secret in a code span.
+const withheld = "[withheld]"
 
 func short7(sha string) string { return sha[:min(7, len(sha))] }
 

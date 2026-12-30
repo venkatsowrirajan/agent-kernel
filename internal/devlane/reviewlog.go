@@ -87,7 +87,10 @@ func ParseReviewLog(findings string) (ReviewEntry, error) {
 
 // leaks says what in text looks like a local path or a token, or "".
 func leaks(text string) string {
-	text = renderedView(text)
+	text, ok := renderedView(text)
+	if !ok {
+		return "text encoded too many times over"
+	}
 	if localPath.MatchString(text) {
 		return "a local path"
 	}
@@ -112,14 +115,16 @@ func SanitizeReview(s string) string { return escapeReview(stripReview(s)) }
 
 // stripReview is SanitizeReview's first half: it drops control characters
 // and HTML comments, which could split a pattern.
-func stripReview(s string) string {
-	s = strings.Map(func(r rune) rune {
+func stripReview(s string) string { return htmlComment.ReplaceAllString(stripControl(s), "") }
+
+// stripControl drops control characters but newline and tab.
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
 		if r < 0x20 && r != '\n' && r != '\t' {
 			return -1
 		}
 		return r
 	}, s)
-	return htmlComment.ReplaceAllString(s, "")
 }
 
 // escapeReview is SanitizeReview's second half: it escapes entities and
@@ -136,19 +141,26 @@ func escapeReview(s string) string {
 	return closing.ReplaceAllString(s, "$1"+zwsp+"$2")
 }
 
+// maxRenderPasses caps renderedView's passes. Each pass peels one layer
+// of encoding, so text nested deeper than this would cost a pass per
+// layer, and no honest text needs that many.
+const maxRenderPasses = 8
+
 // renderedView is untrusted text as GitHub could show it: control
 // characters and comments out, character references decoded and markdown
 // backslash escapes dropped, again until nothing changes, so a check on
-// it sees a secret or path however many times it was encoded. Each pass
-// that changes something shortens the text, so the loop ends.
-func renderedView(s string) string {
-	for {
+// it sees a secret or path however many times it was encoded. It reports
+// false when the text still changes after maxRenderPasses, and the caller
+// withholds that text.
+func renderedView(s string) (string, bool) {
+	for range maxRenderPasses {
 		v := stripReview(unescape.ReplaceAllString(html.UnescapeString(stripReview(s)), "$1"))
 		if v == s {
-			return v
+			return v, true
 		}
 		s = v
 	}
+	return s, false
 }
 
 // escapeAll escapes a rendered view for GitHub, every & included, so the
