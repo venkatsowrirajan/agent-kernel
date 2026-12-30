@@ -2433,23 +2433,6 @@ func skillCmd(args []string) error {
 	return nil
 }
 
-// runPack is the built plugin in runDir, as the skill tool serves it.
-func runPack(runDir string) worker.Pack {
-	dir := filepath.Join(runDir, skills.PackDir)
-	return worker.Pack{
-		Dir: dir,
-		List: func() ([]worker.SkillInfo, error) {
-			list, err := skills.BuiltSkills(dir)
-			out := make([]worker.SkillInfo, len(list))
-			for i, s := range list {
-				out[i] = worker.SkillInfo{Name: s.Name, Description: s.Description}
-			}
-			return out, err
-		},
-		File: func(skill, path string) ([]byte, error) { return skills.BuiltFile(dir, skill, path) },
-	}
-}
-
 func readMessages() error {
 	k, err := relay(relayWait)
 	if err != nil {
