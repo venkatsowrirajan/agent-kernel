@@ -26,7 +26,7 @@ const DefaultBaseRerunTimeout = 10 * time.Minute
 
 // BaseTests is how a lane's failed Go tests went when the kernel ran them
 // again on the lane's base at SHA. Each test is "<package> <Test>", the
-// package relative to its module. Missed are the ones that didn't finish
+// package relative to its module and a subtest by its full name. Missed are the ones that didn't finish
 // there, as when their package didn't build.
 type BaseTests struct {
 	SHA    string   `json:"sha"`
@@ -60,11 +60,13 @@ func (b *BaseTests) PreExisting() bool {
 	return b != nil && len(b.Failed) > 0 && len(b.Passed) == 0 && len(b.Missed) == 0
 }
 
-// goTest is a top-level test by its package's import path.
+// goTest is a test by its package's import path. A subtest keeps its full
+// name, as TestTable/old, so a lane that breaks one subtest isn't excused by
+// another that already fails on the base.
 type goTest struct{ pkg, name string }
 
-// goTestOut is what go test output says: the top-level tests that failed and
-// passed, and whether every failed package names a failed test.
+// goTestOut is what go test output says: the tests and subtests that failed
+// and passed, and whether every failed package names a failed test.
 type goTestOut struct {
 	failed, passed []goTest
 	named          bool
@@ -100,7 +102,6 @@ func parseGoTests(out string) goTestOut {
 	unended := map[goTest]bool{}
 	odd := false
 	add := func(list *[]goTest, pkg, test string) {
-		test, _, _ = strings.Cut(test, "/")
 		t := goTest{pkg, test}
 		if !slices.Contains(*list, t) {
 			*list = append(*list, t)
@@ -124,7 +125,7 @@ func parseGoTests(out string) goTestOut {
 				pkgFailed[e.Package] = true
 			case e.Action == "fail":
 				add(&o.failed, e.Package, e.Test)
-			case e.Action == "pass" && e.Test != "" && !strings.Contains(e.Test, "/"):
+			case e.Action == "pass" && e.Test != "":
 				add(&o.passed, e.Package, e.Test)
 			}
 		}
@@ -134,10 +135,16 @@ func parseGoTests(out string) goTestOut {
 		o.named = o.named && slices.ContainsFunc(o.failed, func(t goTest) bool { return t.pkg == p })
 	}
 	for _, t := range o.failed {
-		o.named = o.named && testName.MatchString(t.name) && importPath.MatchString(t.pkg) &&
+		o.named = o.named && testName.MatchString(topTest(t.name)) && importPath.MatchString(t.pkg) &&
 			!strings.HasPrefix(t.pkg, "-")
 	}
 	return o
+}
+
+// topTest is the top-level test of test name, which may be a subtest's.
+func topTest(name string) string {
+	top, _, _ := strings.Cut(name, "/")
+	return top
 }
 
 // commandOutput is what command cmd wrote to the checks log at path: the
@@ -273,8 +280,8 @@ func (r BaseRerun) Run(ctx context.Context) (*BaseTests, string) {
 		if !slices.Contains(pkgs, rel) {
 			pkgs = append(pkgs, rel)
 		}
-		if !slices.Contains(names, t.name) {
-			names = append(names, t.name)
+		if !slices.Contains(names, topTest(t.name)) {
+			names = append(names, topTest(t.name))
 		}
 	}
 	defer RemoveMergedTree(l.Repo, r.Tree)

@@ -3,6 +3,7 @@ package devlane
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,7 +43,7 @@ func TestParseGoTests(t *testing.T) {
 		failed []goTest
 		named  bool
 	}{
-		{"json", jsonOut, []goTest{{"m/b", "TestB"}, {"m/c", "TestC"}}, true},
+		{"json", jsonOut, []goTest{{"m/b", "TestB/sub"}, {"m/b", "TestB"}, {"m/c", "TestC"}}, true},
 		{"text", text, nil, false},
 		{"build failure", `{"Action":"fail","Package":"m/b"}` + "\n", nil, false},
 		{"text build failure", "FAIL\tm/b [build failed]\n", nil, false},
@@ -146,8 +147,8 @@ func TestPlainGoTest(t *testing.T) {
 
 // baseFixture is a Go module on main where b's TestB always fails, b's
 // TestExit calls os.Exit once docs/exit exists and c's TestC fails once
-// docs/marker exists, and a lane worktree off it.
-func baseFixture(t *testing.T) (f *fixture, wt string) {
+// docs/marker exists, plus any extra files, and a lane worktree off it.
+func baseFixture(t *testing.T, extra ...map[string]string) (f *fixture, wt string) {
 	t.Helper()
 	f = newFixture(t)
 	tree := map[string]string{
@@ -161,6 +162,9 @@ func baseFixture(t *testing.T) (f *fixture, wt string) {
 		"c/c.go": "package c\n",
 		"c/c_test.go": "package c\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestC(t *testing.T) {\n" +
 			"\tif _, err := os.Stat(\"../docs/marker\"); err == nil {\n\t\tt.Fatal(\"marker\")\n\t}\n}\n",
+	}
+	for _, x := range extra {
+		maps.Copy(tree, x)
 	}
 	for p, body := range tree {
 		if err := os.MkdirAll(filepath.Join(f.seed, filepath.Dir(p)), 0o755); err != nil {
@@ -339,5 +343,26 @@ func TestBaseRerunExitInText(t *testing.T) {
 	if b, why, _ := rerun(t, f, wt, "go test -json ./...", time.Minute); b != nil ||
 		!strings.Contains(why, "could not be named") {
 		t.Fatalf("json: %+v, %q", b, why)
+	}
+}
+
+// A lane that breaks one subtest isn't excused by another subtest of the same
+// test that already fails on the base.
+func TestBaseRerunSubtests(t *testing.T) {
+	f, wt := baseFixture(t, map[string]string{
+		"d/d.go": "package d\n",
+		"d/d_test.go": "package d\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestTable(t *testing.T) {\n" +
+			"\tt.Run(\"old\", func(t *testing.T) { t.Fatal(\"broken on main\") })\n" +
+			"\tt.Run(\"new\", func(t *testing.T) {\n" +
+			"\t\tif _, err := os.Stat(\"../docs/table\"); err == nil {\n\t\t\tt.Fatal(\"new\")\n\t\t}\n\t})\n}\n",
+	})
+	commit(t, wt, "docs/table", "x\n")
+	b, why, _ := rerun(t, f, wt, "go test -json ./d", time.Minute)
+	if b == nil || b.PreExisting() || !slices.Contains(b.Passed, "d TestTable/new") ||
+		!slices.Contains(b.Failed, "d TestTable/old") {
+		t.Fatalf("rerun %+v, %q", b, why)
+	}
+	if log, _ := os.ReadFile(b.Log); !strings.Contains(string(log), "-run '^(TestTable)$' ./d") {
+		t.Fatalf("log:\n%s", log)
 	}
 }
