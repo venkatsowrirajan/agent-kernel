@@ -167,6 +167,71 @@ done({ empty: empty, stale: stale, again: again, rebased: rebased, flash: flash.
 	}
 }
 
+// After Confirm the card says so and keeps its buttons off until the
+// refetch brings the confirmed note, so the click never looks like it did
+// nothing. The driver holds the page's refetch to see the card in between.
+func TestMemoryScriptConfirmShowsUntilSwap(t *testing.T) {
+	m := newMemRig(t)
+	w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a worker's fact",
+		Source: memory.FromWorker, LaneID: "lw1"})
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(w.ID)+`, held = true, release = null, real = window.fetch;
+window.fetch = function (url, opts) {
+  if (held && url === location.pathname + location.search) {
+    return new Promise(function (r) { release = r; }).then(function () { return real(url, opts); });
+  }
+  return real(url, opts);
+};
+function card() {
+  var r = row(id);
+  return { msg: r.querySelector(".msg").textContent, hash: r.dataset.hash,
+    off: Array.from(r.querySelectorAll("button[data-verb]")).map(function (b) { return b.disabled; }).join(" ") };
+}
+var before = card();
+row(id).querySelector('button[data-verb="confirm"]').click();
+await until(function () { return row(id).querySelector(".msg").textContent === "Confirmed."; }, 10000);
+await until(function () { return release !== null; }, 10000); // the write woke Run, and the page asked for it
+await wait(300);
+var waiting = card();
+held = false;
+var sw = swapped(); release(); await sw; await wait(100);
+done({ before: before, waiting: waiting, after: card() });
+`, nil)
+	before, waiting, after := v["before"].(map[string]any), v["waiting"].(map[string]any), v["after"].(map[string]any)
+	if waiting["msg"] != "Confirmed." || strings.Contains(fmt.Sprint(waiting["off"]), "false") || waiting["hash"] != before["hash"] {
+		t.Errorf("the card before the refetch: %v", waiting)
+	}
+	if after["msg"] != "" || strings.Contains(fmt.Sprint(after["off"]), "true") || after["hash"] == before["hash"] {
+		t.Errorf("the card after the refetch: %v", after)
+	}
+}
+
+// A page that goes offline gets no refetch, so it frees a confirmed card
+// rather than leave its buttons off for good.
+func TestMemoryScriptOfflineFreesConfirmed(t *testing.T) {
+	m := newMemRig(t)
+	w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a worker's fact",
+		Source: memory.FromWorker, LaneID: "lw1"})
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(w.ID)+`, real = window.fetch;
+window.fetch = function (url, opts) {
+  if (url === location.pathname + location.search) return new Promise(function () {}); // never refetches
+  return real(url, opts);
+};
+function off() { return Array.from(row(id).querySelectorAll("button[data-verb]")).some(function (b) { return b.disabled; }); }
+row(id).querySelector('button[data-verb="confirm"]').click();
+await until(function () { return row(id).querySelector(".msg").textContent === "Confirmed."; }, 10000);
+var waiting = off();
+document.dispatchEvent(new Event("ak:offline"));
+done({ waiting: waiting, freed: !off(), msg: row(id).querySelector(".msg").textContent });
+`, nil)
+	if v["waiting"] != true || v["freed"] != true || v["msg"] != "" {
+		t.Errorf("a confirmed card when the page goes offline: %v", v)
+	}
+}
+
 // Confirming a note with an open Revise box keeps the draft, so the box is
 // still there with its text after the refresh, whichever lands first.
 func TestMemoryScriptConfirmKeepsDraft(t *testing.T) {

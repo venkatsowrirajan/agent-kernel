@@ -507,7 +507,11 @@
     word.textContent = state.charAt(0).toUpperCase() + state.slice(1);
     var off = state === "offline";
     $("offline").hidden = !off;
-    if (off !== offline) { offline = off; setupActs(); }
+    if (off !== offline) {
+      offline = off;
+      setupActs();
+      if (off) document.dispatchEvent(new Event("ak:offline")); // a tab's own script frees what waits on a refetch
+    }
     if (off) {
       $("offline-age").textContent = ago((lastPing || applied) - skew);
       // While offline the tick age isn't judged, since the page can't read it.
