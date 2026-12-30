@@ -258,8 +258,15 @@ func workflowRuns(each func(path, jq string, add func(json.RawMessage) error) er
 			if err := json.Unmarshal(v, &w); err != nil {
 				return err
 			}
+			res := runResult(w.Status, w.Conclusion)
+			if w.Conclusion == "action_required" {
+				// A fork's run waiting for a maintainer's approval hasn't
+				// run yet. Only a workflow run means that: a check run
+				// another app marks so mustn't hold CI forever.
+				res = CIPending
+			}
 			add(CIRun{ID: w.ID, Attempt: w.Attempt, Name: w.Name, Event: w.Event, Branch: w.Branch,
-				Result: runResult(w.Status, w.Conclusion), PRs: w.PRs, SuiteID: w.SuiteID})
+				Result: res, PRs: w.PRs, SuiteID: w.SuiteID})
 			return nil
 		})
 }
@@ -533,8 +540,7 @@ func runResult(status, conclusion string) string {
 		return CIPass
 	case "failure", "timed_out", "startup_failure":
 		return CIFail
-	case "", "action_required":
-		// A fork's run waiting for a maintainer's approval hasn't run yet.
+	case "":
 		return CIPending
 	}
 	return CIOther

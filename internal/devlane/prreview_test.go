@@ -513,9 +513,12 @@ echo '{"id":2,"body":"b","html_url":"u2","author":"someone"}'
 func TestForeignReview(t *testing.T) {
 	verdict := func(sevs ...string) *store.PRVerdict {
 		v := sampleVerdict()
-		v.Findings = nil
+		v.Verdict, v.Findings = "approve", nil
 		for _, s := range sevs {
 			v.Findings = append(v.Findings, store.PRFinding{Severity: s, Where: "x.go", Text: "t", Confidence: conf(90)})
+			if s != "nit" {
+				v.Verdict = "request_changes"
+			}
 		}
 		return v
 	}
@@ -535,28 +538,41 @@ func TestForeignReview(t *testing.T) {
 		ci   HeadChecks
 		own  bool
 		want want
+		edit func(*store.PRVerdict)
 	}{
-		{"clean green", nil, green, false, approve},
-		{"clean pending", nil, pending, false, wait},
-		{"clean failed", nil, failed, false, ciNote},
-		{"nits green", []string{"nit", "nit"}, green, false, approve},
-		{"nits pending", []string{"nit"}, pending, false, wait},
-		{"nits failed", []string{"nit"}, failed, false, ciNote},
-		{"should_fix green", []string{"should_fix", "nit"}, green, false, comment},
-		{"should_fix pending", []string{"should_fix"}, pending, false, comment},
-		{"should_fix failed", []string{"should_fix"}, failed, false, comment},
-		{"blocking green", []string{"blocking"}, green, false, comment},
-		{"blocking pending", []string{"blocking"}, pending, false, comment},
-		{"blocking failed", []string{"blocking"}, failed, false, comment},
-		{"ask_user green", []string{"ask_user"}, green, false, held},
-		{"ask_user pending", []string{"ask_user", "nit"}, pending, false, held},
-		{"ask_user failed", []string{"ask_user"}, failed, false, held},
-		{"ask_user with blocking", []string{"blocking", "ask_user"}, green, false, held},
-		{"unknown CI state waits", nil, HeadChecks{State: CIOther}, false, wait},
-		{"own PR clean green", nil, green, true, held},
-		{"own PR blocking", []string{"blocking"}, green, true, held},
+		{"clean green", nil, green, false, approve, nil},
+		{"clean pending", nil, pending, false, wait, nil},
+		{"clean failed", nil, failed, false, ciNote, nil},
+		{"nits green", []string{"nit", "nit"}, green, false, approve, nil},
+		{"nits pending", []string{"nit"}, pending, false, wait, nil},
+		{"nits failed", []string{"nit"}, failed, false, ciNote, nil},
+		{"should_fix green", []string{"should_fix", "nit"}, green, false, comment, nil},
+		{"should_fix pending", []string{"should_fix"}, pending, false, comment, nil},
+		{"should_fix failed", []string{"should_fix"}, failed, false, comment, nil},
+		{"blocking green", []string{"blocking"}, green, false, comment, nil},
+		{"blocking pending", []string{"blocking"}, pending, false, comment, nil},
+		{"blocking failed", []string{"blocking"}, failed, false, comment, nil},
+		{"ask_user green", []string{"ask_user"}, green, false, held, nil},
+		{"ask_user pending", []string{"ask_user", "nit"}, pending, false, held, nil},
+		{"ask_user failed", []string{"ask_user"}, failed, false, held, nil},
+		// The parser takes these, but the reviewer didn't say approve or
+		// didn't read every path, so neither is clean.
+		{"request_changes with only nits", []string{"nit"}, green, false, comment,
+			func(v *store.PRVerdict) { v.Verdict = "request_changes" }},
+		{"request_changes with no findings", nil, green, false, comment,
+			func(v *store.PRVerdict) { v.Verdict = "request_changes" }},
+		{"approve with an unreviewed path", nil, green, false, comment,
+			func(v *store.PRVerdict) { v.Coverage.Unreviewed = []string{"a.go"} }},
+		{"ask_user with blocking", []string{"blocking", "ask_user"}, green, false, held, nil},
+		{"unknown CI state waits", nil, HeadChecks{State: CIOther}, false, wait, nil},
+		{"own PR clean green", nil, green, true, held, nil},
+		{"own PR blocking", []string{"blocking"}, green, true, held, nil},
 	} {
-		got := ForeignReview(verdict(c.sevs...), c.ci, c.own)
+		v := verdict(c.sevs...)
+		if c.edit != nil {
+			c.edit(v)
+		}
+		got := ForeignReview(v, c.ci, c.own)
 		if got.Event == EventRequestChanges {
 			t.Errorf("%s: requests changes", c.name)
 		}

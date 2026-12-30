@@ -260,14 +260,15 @@ type ForeignPost struct {
 }
 
 // ForeignReview maps verdict v and CI at its head to the review it posts.
-// own is set when the PR is the user's own. A verdict with no blocking,
-// should_fix or ask_user finding approves once CI is green, with any nits
+// own is set when the PR is the user's own. A clean verdict (v.Clean: the
+// reviewer said approve, with no blocking, should_fix or ask_user finding
+// and no path left unreviewed) approves once CI is green, with any nits
 // inline: it waits while CI is pending and comments, naming the failing
 // checks, when CI fails. Anything else comments. It never requests
 // changes, and it never approves the user's own PR.
 func ForeignReview(v *store.PRVerdict, ci HeadChecks, own bool) ForeignPost {
 	hold := own || v.Count("ask_user") > 0
-	if hold || v.Count("blocking")+v.Count("should_fix") > 0 {
+	if hold || !v.Clean() {
 		return ForeignPost{Event: EventComment, Hold: hold}
 	}
 	switch ci.State {

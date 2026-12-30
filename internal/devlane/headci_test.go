@@ -1,6 +1,7 @@
 package devlane
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -25,8 +26,11 @@ func TestHeadCI(t *testing.T) {
 		{"push run counts too", open([]CIRun{{Name: "build", Event: "push", Branch: "x", Result: CIPending}}, nil),
 			CIPending, nil},
 		{"pending status", open(nil, []CICheck{{Name: "ext", Result: CIPending}}), CIPending, nil},
-		{"skipped and cancelled say nothing", open([]CIRun{{Name: "docs", Result: CIOther}},
+		{"skipped and cancelled next to a pass say nothing", open([]CIRun{{Name: "docs", Result: CIOther}, {Name: "ci", Result: CIPass}},
 			[]CICheck{{Name: "opt", App: "x", Result: CIOther}}), CIPass, nil},
+		// Tests that never ran don't make a head green.
+		{"only cancelled or skipped is pending", open([]CIRun{{Name: "ci", Result: CIOther}},
+			[]CICheck{{Name: "opt", App: "x", Result: CIOther}, {Name: "test", App: ActionsApp, Result: CIOther}}), CIPending, nil},
 		// An Actions job's check run is its workflow run's: the run decides.
 		{"actions job check run left to its run", open([]CIRun{{Name: "ci", Result: CIPass}},
 			[]CICheck{{Name: "test", App: ActionsApp, Result: CIFail}}), CIPass, nil},
@@ -48,10 +52,21 @@ func TestHeadCI(t *testing.T) {
 	}
 }
 
-// A fork run waiting for a maintainer's approval stays pending, so the
-// Approve it gates waits.
-func TestRunResultActionRequired(t *testing.T) {
-	if got := runResult("completed", "action_required"); got != CIPending {
-		t.Fatalf("action_required reads %s, want %s", got, CIPending)
+// A fork run waiting for a maintainer's approval reads as pending, so the
+// Approve it gates waits. A check run another app marks action_required
+// stays other: it mustn't hold a head's CI green forever.
+func TestActionRequired(t *testing.T) {
+	each := func(body string) func(string, string, func(json.RawMessage) error) error {
+		return func(_, _ string, add func(json.RawMessage) error) error { return add(json.RawMessage(body)) }
+	}
+	var runs []CIRun
+	if err := workflowRuns(each(`{"id":1,"name":"ci","status":"completed","conclusion":"action_required"}`), "repos/o/r", revHead,
+		func(r CIRun) { runs = append(runs, r) }); err != nil || len(runs) != 1 || runs[0].Result != CIPending {
+		t.Fatalf("workflow run: %+v %v, want pending", runs, err)
+	}
+	var checks []CICheck
+	if err := checkRuns(each(`{"name":"vendor","status":"completed","conclusion":"action_required","app":"x"}`), "repos/o/r", revHead,
+		func(c CICheck) { checks = append(checks, c) }); err != nil || len(checks) != 1 || checks[0].Result != CIOther {
+		t.Fatalf("check run: %+v %v, want other", checks, err)
 	}
 }
