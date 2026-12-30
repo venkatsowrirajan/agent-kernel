@@ -78,6 +78,12 @@ func TestPinRefusesStartsAndContract(t *testing.T) {
 			"dev runs start with build, but the dev role their lanes load doesn't carry it"},
 		"pr review outside review.pr": {`"roles": {`, `"roles": {"review.pr": {"skills": ["check"]}, `,
 			"report.pr runs start with pr-review, but the review.pr role their lanes load doesn't carry it"},
+		// A PR report lane the captain submits loads review, not review.pr.
+		"pr review only in review.pr": {`"review": {"skills": ["check", "pr-review"]}}`,
+			`"review": {"skills": ["check"]}, "review.pr": {"skills": ["pr-review"]}}`,
+			"report.pr runs start with pr-review, but the review role their lanes load doesn't carry it"},
+		"pr review in neither role": {`"review": {"skills": ["check", "pr-review"]}}`, `"review": {"skills": ["check"]}}`,
+			"report.pr runs start with pr-review, but the review role their lanes load doesn't carry it"},
 		"entry not an object": {`"entry": {"on": ["pr_review"]}`, `"entry": ["pr_review"]`, "skill pr-review entry"},
 		"Entry":               {`"entry": {"on": ["pr_review"]}`, `"Entry": {"on": ["pr_review"]}`, `key "Entry" must be spelled "entry"`},
 		"entry On":            {`"entry": {"on": ["pr_review"]}`, `"entry": {"On": ["pr_review"]}`, `key "On" must be spelled "on"`},
