@@ -162,6 +162,10 @@ func laneReposAt(q Q, dir, query string, args ...any) ([]string, error) {
 	return repos, rows.Err()
 }
 
+// RepoAtPath is the repo registered at path, or nil: one registered as path
+// itself first, else one whose path resolves to the same directory.
+func RepoAtPath(q Q, path string) (*Repo, error) { return repoAtPath(q, path) }
+
 // repoAtPath is the repo registered at path, or nil: one registered as path
 // itself first, else one whose path resolves to the same directory.
 func repoAtPath(q Q, path string) (*Repo, error) {

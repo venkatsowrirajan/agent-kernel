@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -146,6 +147,23 @@ func LatestGrant(q Q, repo string) (g MergeGrant, found bool, err error) {
 		return MergeGrant{}, false, err
 	}
 	return gs[0], true, nil
+}
+
+// GrantHoldPaths is grant id's hold paths: a PR that changes one waits for
+// the user's merge.
+func GrantHoldPaths(q Q, id int64) ([]string, error) {
+	var raw string
+	if err := q.QueryRow(`SELECT hold_paths FROM merge_grants WHERE id = ?`, id).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	var paths []string
+	if err := json.Unmarshal([]byte(raw), &paths); err != nil {
+		return nil, fmt.Errorf("grant %d hold paths: %w", id, err)
+	}
+	return paths, nil
 }
 
 // LatestGrants is each repo's grant, by repo name.
