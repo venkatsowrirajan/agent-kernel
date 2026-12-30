@@ -167,6 +167,157 @@ done({ empty: empty, stale: stale, again: again, rebased: rebased, flash: flash.
 	}
 }
 
+// After Confirm the card says so and keeps its buttons off until the
+// refetch brings the confirmed note, so the click never looks like it did
+// nothing. The driver holds the page's refetch to see the card in between.
+func TestMemoryScriptConfirmShowsUntilSwap(t *testing.T) {
+	m := newMemRig(t)
+	w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a worker's fact",
+		Source: memory.FromWorker, LaneID: "lw1"})
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(w.ID)+`, held = true, release = null, real = window.fetch;
+window.fetch = function (url, opts) {
+  if (held && url === location.pathname + location.search) {
+    return new Promise(function (r) { release = r; }).then(function () { return real(url, opts); });
+  }
+  return real(url, opts);
+};
+function card() {
+  var r = row(id);
+  return { msg: r.querySelector(".msg").textContent, hash: r.dataset.hash,
+    off: Array.from(r.querySelectorAll("button[data-verb]")).map(function (b) { return b.disabled; }).join(" ") };
+}
+var before = card();
+row(id).querySelector('button[data-verb="confirm"]').click();
+await until(function () { return row(id).querySelector(".msg").textContent === "Confirmed."; }, 10000);
+await until(function () { return release !== null; }, 10000); // the write woke Run, and the page asked for it
+await wait(300);
+var waiting = card();
+held = false;
+var sw = swapped(); release(); await sw; await wait(100);
+done({ before: before, waiting: waiting, after: card() });
+`, nil)
+	before, waiting, after := v["before"].(map[string]any), v["waiting"].(map[string]any), v["after"].(map[string]any)
+	if waiting["msg"] != "Confirmed." || strings.Contains(fmt.Sprint(waiting["off"]), "false") || waiting["hash"] != before["hash"] {
+		t.Errorf("the card before the refetch: %v", waiting)
+	}
+	if after["msg"] != "" || strings.Contains(fmt.Sprint(after["off"]), "true") || after["hash"] == before["hash"] {
+		t.Errorf("the card after the refetch: %v", after)
+	}
+}
+
+// Restore leaves the archived card's hash as it was, so no refetch can
+// show a change there. The card frees its buttons once the reply comes,
+// and its word goes at the next refetch.
+func TestMemoryScriptRestoreFreesUnmovedCard(t *testing.T) {
+	m := newMemRig(t)
+	n := m.add(memory.Note{Scope: memory.User, Text: "a fact"})
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{n.ID}, "", memory.ByUser); err != nil {
+		t.Fatal(err)
+	}
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(n.ID)+`, held = true, release = null, real = window.fetch;
+window.fetch = function (url, opts) {
+  if (held && url === location.pathname + location.search) {
+    return new Promise(function (r) { release = r; }).then(function () { return real(url, opts); });
+  }
+  return real(url, opts);
+};
+function card() {
+  var r = row(id);
+  return { msg: r.querySelector(".msg").textContent,
+    off: Array.from(r.querySelectorAll("button[data-verb]")).some(function (b) { return b.disabled; }) };
+}
+unfold();
+row(id).querySelector('button[data-verb="restore"]').click();
+await until(function () { return card().msg === "Restored."; }, 10000);
+await until(function () { return release !== null; }, 10000);
+var replied = card();
+held = false;
+var sw = swapped(); release(); await sw; await wait(100);
+done({ replied: replied, after: card() });
+`, nil)
+	if r := v["replied"].(map[string]any); r["msg"] != "Restored." || r["off"] != false {
+		t.Errorf("the archived card once the restore replied: %v", r)
+	}
+	if a := v["after"].(map[string]any); a["msg"] != "" || a["off"] != false {
+		t.Errorf("the archived card after the refetch: %v", a)
+	}
+}
+
+// A card freed at once can be pressed again before a refetch comes. A
+// refetch that lands while that second action is out leaves it busy.
+func TestMemoryScriptSecondActionStaysBusy(t *testing.T) {
+	m := newMemRig(t)
+	n := m.add(memory.Note{Scope: memory.User, Text: "a fact"})
+	if _, err := memory.Forget(m.w.DB, m.now(), []int64{n.ID}, "", memory.ByUser); err != nil {
+		t.Fatal(err)
+	}
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(n.ID)+`, holdPage = true, holdAct = false, pages = [], acts = [], real = window.fetch;
+window.fetch = function (url, opts) {
+  var q = holdPage && url === location.pathname + location.search ? pages : holdAct && url === "/memory/act" ? acts : null;
+  if (q) return new Promise(function (r) { q.push(r); }).then(function () { return real(url, opts); });
+  return real(url, opts);
+};
+function card() {
+  var r = row(id);
+  return { msg: r.querySelector(".msg").textContent,
+    off: Array.from(r.querySelectorAll("button[data-verb]")).some(function (b) { return b.disabled; }) };
+}
+unfold();
+row(id).querySelector('button[data-verb="restore"]').click();
+await until(function () { return card().msg === "Restored." && !card().off; }, 10000);
+await until(function () { return pages.length > 0; }, 10000);
+holdAct = true;
+row(id).querySelector('button[data-verb="restore"]').click();
+await until(function () { return acts.length > 0; }, 10000);
+holdPage = false;
+var sw = swapped(); pages.forEach(function (r) { r(); }); await sw; await wait(100);
+var out = card();
+holdAct = false;
+acts.forEach(function (r) { r(); });
+await until(function () { return card().msg !== "Sending."; }, 10000);
+done({ out: out, after: card() });
+`, nil)
+	if o := v["out"].(map[string]any); o["msg"] != "Sending." || o["off"] != true {
+		t.Errorf("the card while its second action is out, after a refetch: %v", o)
+	}
+	// The second restore is refused, since the first one already made the
+	// note. The card says so and frees its buttons.
+	if a := v["after"].(map[string]any); a["msg"] == "" || a["off"] != false {
+		t.Errorf("the card once its second action replied: %v", a)
+	}
+}
+
+// A page that goes offline gets no refetch, so it frees a confirmed card
+// rather than leave its buttons off for good.
+func TestMemoryScriptOfflineFreesConfirmed(t *testing.T) {
+	m := newMemRig(t)
+	w := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "a worker's fact",
+		Source: memory.FromWorker, LaneID: "lw1"})
+	m.memPage()
+	v := inBrowser(t, m, `
+var id = `+itoa(w.ID)+`, real = window.fetch;
+window.fetch = function (url, opts) {
+  if (url === location.pathname + location.search) return new Promise(function () {}); // never refetches
+  return real(url, opts);
+};
+function off() { return Array.from(row(id).querySelectorAll("button[data-verb]")).some(function (b) { return b.disabled; }); }
+row(id).querySelector('button[data-verb="confirm"]').click();
+await until(function () { return row(id).querySelector(".msg").textContent === "Confirmed."; }, 10000);
+var waiting = off();
+document.dispatchEvent(new Event("ak:offline"));
+done({ waiting: waiting, freed: !off(), msg: row(id).querySelector(".msg").textContent });
+`, nil)
+	if v["waiting"] != true || v["freed"] != true || v["msg"] != "" {
+		t.Errorf("a confirmed card when the page goes offline: %v", v)
+	}
+}
+
 // Confirming a note with an open Revise box keeps the draft, so the box is
 // still there with its text after the refresh, whichever lands first.
 func TestMemoryScriptConfirmKeepsDraft(t *testing.T) {

@@ -236,7 +236,7 @@ func (s *Server) clearMessages(w http.ResponseWriter, r *http.Request) {
 // name: store.NoWorkspace for "", 0 for the default. gone reports a
 // workspace that no longer exists, and then f doesn't run.
 func (s *Server) inWorkspace(name string, f func(tx *sql.Tx, ws int64) error) (gone bool, err error) {
-	err = s.cfg.Write(func(tx *sql.Tx) error {
+	err = s.write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
 		}

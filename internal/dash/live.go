@@ -33,8 +33,9 @@ type live struct {
 
 // Run polls until ctx ends: data_version every Config.DataEvery, and the
 // leader, a missing or unreadable ak.db and the clock every
-// Config.LeaderEvery. It reads the lock's
-// owner record and never probes the flock.
+// Config.LeaderEvery. A dash write wakes it to read at once, so the page
+// that acted sees its change without waiting for the poll. It reads the
+// lock's owner record and never probes the flock.
 func (s *Server) Run(ctx context.Context) {
 	data := time.NewTicker(s.cfg.DataEvery)
 	defer data.Stop()
@@ -49,10 +50,31 @@ func (s *Server) Run(ctx context.Context) {
 			return
 		case <-data.C:
 			s.refresh(ctx, false)
+		case <-s.wake:
+			s.refresh(ctx, false)
 		case <-leader.C:
 			s.Poll()
 			s.refresh(ctx, true)
 		}
+	}
+}
+
+// write runs f through Config.Write and wakes Run once it commits.
+func (s *Server) write(f func(tx *sql.Tx) error) error {
+	err := s.cfg.Write(f)
+	if err == nil {
+		s.wakeRun()
+	}
+	return err
+}
+
+// wakeRun asks Run to read ak.db now, after a dash write committed. It
+// never blocks: a wake already waiting covers this one too, so a burst of
+// writes costs one extra read.
+func (s *Server) wakeRun() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
 }
 

@@ -284,6 +284,7 @@ func (s *Server) laneAction(w http.ResponseWriter, r *http.Request) {
 		refuse(w, "Not sent: "+err.Error())
 		return
 	}
+	s.wakeRun()
 	http.Redirect(w, r, "/events/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 

@@ -394,6 +394,11 @@ func (e refusal) Error() string { return string(e) }
 // restore.
 const UndoHeader = "X-Ak-Undo"
 
+// HashHeader carries the acted-on note's hash after the action. The page
+// keeps the note's card waiting for a refetch only when the hash moved,
+// since a refetch can't show it otherwise.
+const HashHeader = "X-Ak-Hash"
+
 // MaxActionBody bounds a memory action's form: a revised note is at most
 // memory.MaxText bytes, escaped.
 const MaxActionBody = 16 << 10
@@ -429,8 +434,8 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.cfg.Now().Unix()
 	var said []string
-	stale, gone, undo := false, "", ""
-	err = s.cfg.Write(func(tx *sql.Tx) error {
+	stale, gone, after := false, "", ""
+	err = s.write(func(tx *sql.Tx) error {
 		if err := store.CheckSchemaGen(tx); err != nil {
 			return err
 		}
@@ -474,15 +479,13 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := store.InsertDoneEvent(tx, now, store.NewEvent{Source: supervisor.SourceDash,
 			Type: supervisor.DashMemoryType, LaneID: m.LaneID, DedupKey: fmt.Sprintf("dashmem:%s:%d:%s", verb, id, hash),
-			Payload: did}, "applied"); err != nil || verb != VerbForget {
+			Payload: did}, "applied"); err != nil {
 			return err
 		}
-		// The page's Undo restores the note it just archived, behind the
-		// same guard, so it needs that note's hash as archived.
 		if m, err = store.GetMemory(tx, id); err != nil {
 			return err
 		}
-		undo = noteHash(m)
+		after = noteHash(m)
 		return nil
 	})
 	if err == nil && gone != "" {
@@ -502,8 +505,11 @@ func (s *Server) memoryAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ak dash couldn't change the note: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		if undo != "" {
-			w.Header().Set(UndoHeader, undo)
+		w.Header().Set(HashHeader, after)
+		if verb == VerbForget {
+			// Undo restores the note just archived, behind the same
+			// guard, so it needs that note's hash as archived.
+			w.Header().Set(UndoHeader, after)
 		}
 		fmt.Fprint(w, strings.Join(said, "\n"))
 	}

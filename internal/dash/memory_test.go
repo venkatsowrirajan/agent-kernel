@@ -231,10 +231,18 @@ func TestMemoryActions(t *testing.T) {
 	if got := fw.Header().Get(UndoHeader); got != hashOf(t, page, n.ID) {
 		t.Errorf("the forget's undo hash is %q, want the archived note's %q", got, hashOf(t, page, n.ID))
 	}
+	// Each reply carries the note's hash after the action, which the
+	// page compares with the hash it sent.
+	if got := fw.Header().Get(HashHeader); got != hashOf(t, page, n.ID) {
+		t.Errorf("the forget's hash is %q, want the archived note's %q", got, hashOf(t, page, n.ID))
+	}
 	w := m.do(req{method: "POST", path: "/memory/act", form: url.Values{"verb": {VerbRestore},
 		"note": {strconv.FormatInt(n.ID, 10)}, "hash": {hashOf(t, page, n.ID)}}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore: %d %s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get(HashHeader); got != hashOf(t, page, n.ID) {
+		t.Errorf("the restore's hash is %q, want the archived note's %q, which a restore leaves be", got, hashOf(t, page, n.ID))
 	}
 	ms := m.rows()
 	if len(ms) != 2 || ms[0].Status != memory.Archived || ms[1].Status != memory.Active || ms[1].Text != n.Text {
