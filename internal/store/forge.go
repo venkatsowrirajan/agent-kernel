@@ -158,3 +158,25 @@ func FinishForgePR(q Q, laneID, prURL string) (bool, error) {
 	n, err := r.RowsAffected()
 	return n > 0, err
 }
+
+// OpenPRCounts is how many PRs each workspace has open: records the poller
+// still reads, of lanes that are done or follow their PR. A workspace with
+// none is missing from the map.
+func OpenPRCounts(q Q) (map[int64]int, error) {
+	rows, err := q.Query(`SELECT l.workspace_id, COUNT(*) FROM forge_prs f JOIN lanes l ON l.id = f.lane_id
+		WHERE f.finished = 0 AND l.state IN ('done', 'following') GROUP BY l.workspace_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var ws int64
+		var n int
+		if err := rows.Scan(&ws, &n); err != nil {
+			return nil, err
+		}
+		out[ws] = n
+	}
+	return out, rows.Err()
+}

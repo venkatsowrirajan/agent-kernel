@@ -10,6 +10,7 @@
 {{- if and .Submit $cap}}{{template "newtask" $cap}}{{end}}</div>
 {{- if .Snap}}
 <p class="hello">{{.Snap.Hello}}</p>
+{{- range .Snap.Budgets}}<p class="small attn-budget">{{.Line}}</p>{{end}}
 {{- if $groups}}<span class="aside" role="group" aria-label="Cards" hidden><button type="button" class="ghost" data-all="open">Expand all</button><button type="button" class="ghost" data-all="close">Collapse all</button></span>{{end}}
 <p class="small nojs">Actions need JavaScript. With scripts off this page is read-only.</p>
 {{- with .ActOff}}<p class="small acts-off">Lane buttons are off. {{.}}</p>{{end}}{{end}}</div>

@@ -33,6 +33,8 @@ type Snapshot struct {
 	Items []supervisor.AttentionItem // Lane points into Lanes
 	// Decisions are the cards of the Decisions page, by group, longest blocked first inside each.
 	Decisions []Decision
+	// Budgets are each workspace's attention budget, removed ones left out.
+	Budgets []supervisor.Budget
 	// Heartbeat is the recorded leader's last finished tick, nil when it
 	// recorded none. Whether that leader still runs is the leader poll's.
 	Heartbeat *supervisor.Heartbeat
@@ -95,6 +97,10 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 		return nil, err
 	}
 	ds, err := decisions(q, items, now)
+	if err != nil {
+		return nil, err
+	}
+	budgets, err := supervisor.Budgets(q, items, supervisor.AnyWorkspace, now)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +171,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 			return nil, err
 		}
 	}
-	return &Snapshot{Now: now, Lanes: views, Items: items, Decisions: ds, Heartbeat: hb, Leader: ld,
+	return &Snapshot{Now: now, Lanes: views, Items: items, Decisions: ds, Budgets: budgets, Heartbeat: hb, Leader: ld,
 		Workers: workersOf(views), PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr,
 		Msg: msg, Mode: mode, Modes: modes}, nil
 }
@@ -239,6 +245,7 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 		return other[d.Lane] || d.Doc != nil && d.Doc.WorkspaceID != store.NoWorkspace && d.Doc.WorkspaceID != id ||
 			d.Note != nil && !supervisor.NoteIn(d.Note, id)
 	})
+	cp.Budgets = slices.DeleteFunc(slices.Clone(s.Budgets), func(b supervisor.Budget) bool { return b.WorkspaceID != id })
 	cp.Msg = s.Msg.in(id)
 	cp.Mode = s.Modes[id]
 	return &cp, true

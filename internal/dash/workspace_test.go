@@ -468,3 +468,52 @@ func TestWorkspaceNotifyFailed(t *testing.T) {
 		}
 	}
 }
+
+// The Decisions page shows each workspace's attention budget under its
+// hello line, with n/cap where the user set a cap, and a workspace's view
+// shows only its own.
+func TestWorkspaceBudgetLine(t *testing.T) {
+	r := workspaceRig(t, func(f *fixture) {
+		f.exec(`UPDATE workspaces SET max_open_prs = 15, max_wait = 86400 WHERE name = 'oss'`)
+	})
+	all := r.page("/")
+	for _, ws := range []string{"default", "work", "oss"} {
+		if !strings.Contains(all, `<p class="small attn-budget">attention budget, workspace `+ws+": ") {
+			t.Errorf("the whole page has no budget line for %s", ws)
+		}
+	}
+	oss := r.page("/?workspace=oss")
+	line := regexp.MustCompile(`<p class="small attn-budget">attention budget, workspace oss: [^<]*/15 open PRs, ` +
+		`oldest wait [^<]*/24h</p>`)
+	if !line.MatchString(oss) || strings.Contains(oss, "workspace work:") || strings.Contains(oss, "workspace default:") {
+		t.Errorf("oss's page budget lines: %q", regexp.MustCompile(`attention budget[^<]*`).FindAllString(oss, -1))
+	}
+}
+
+// The cards keep supervisor.Rank's order of the snapshot's items.
+func TestDecisionsKeepRank(t *testing.T) {
+	f := newFixture(t)
+	f.demo()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := map[string]int{}
+	for i, it := range snap.Items {
+		at[it.Key] = i
+	}
+	last, n := -1, 0
+	for _, d := range snap.Decisions {
+		i, ok := at[d.Key]
+		if !ok {
+			continue // a decision doc's card, which no item lists
+		}
+		if i < last {
+			t.Fatalf("card %s comes after item %d but is item %d", d.Key, last, i)
+		}
+		last, n = i, n+1
+	}
+	if n < 5 {
+		t.Fatalf("only %d cards to compare", n)
+	}
+}

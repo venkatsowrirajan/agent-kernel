@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 27
+const SchemaGen = 28
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -352,6 +352,9 @@ var added = []struct{ table, column, def string }{
 	{"workspaces", "accounts", "TEXT NOT NULL DEFAULT '{}'"},
 	{"workspaces", "defaults", "TEXT NOT NULL DEFAULT '{}'"},
 	{"workspaces", "max_live", "INTEGER NOT NULL DEFAULT 0"},
+	// A workspace's attention budget caps; see Workspace. 0 is no cap.
+	{"workspaces", "max_open_prs", "INTEGER NOT NULL DEFAULT 0"},
+	{"workspaces", "max_wait", "INTEGER NOT NULL DEFAULT 0"},
 	{"captain_todos", "workspace_id", "INTEGER NOT NULL DEFAULT 0"},
 	{"presence", "preset", "TEXT NOT NULL DEFAULT ''"},
 	{"workspace_presence", "preset", "TEXT NOT NULL DEFAULT ''"},

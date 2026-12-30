@@ -6,7 +6,21 @@
 
 Since `wait_attention` blocks the chat, a captain with a shell watches in the background instead. Results end with a `watch:` line that holds a command like `ak attention -wait -captain -since <cursor> -timeout 2h`, and the captain runs it as a background shell command. Both Claude Code and Copilot CLI start a turn when it exits. One watch covers every lane the session sees, which in a session bound to a [workspace](workspaces.md#what-a-bound-session-sees) means that workspace's. A watch ends with its session, and [notifications](#notifications) cover the rest.
 
+Every surface lists items in one order: first what blocks a lane (a question, a blocked or stale lane), then what's ready for you (a PR to review or merge), then housekeeping (reports, failed lanes, dead events that hold nothing). Inside each group the oldest comes first. `needs_attention`, `wait_attention`, `ak attention` and the dashboard's Decisions tab all use it.
+
 A result about an open lane ends with a `next:` line saying what you can do about it now. Results are short by default so a long session doesn't fill up with repeats. Pass `detail: true` (or `-detail` on the CLI) for the full text. `redrive_event` retries an event that failed 5 times, once you've fixed the cause (say `gh` can open PRs again).
+
+### Attention budget
+
+`needs_attention`, `ak status` and the Decisions tab show a budget line for each workspace in scope:
+
+```
+attention budget, workspace oss: 1 question, 2 blocking, 3 ready, 4/15 open PRs, oldest wait 5h/24h
+```
+
+Blocking and ready count the items in those two groups, and questions are the open questions among them. A merged or closed PR is news, so it doesn't count. Open PRs are the PRs not yet merged or closed, of lanes that are done or follow their PR, merge-ready ones included. Oldest wait is how long the oldest blocking or ready item has waited. Housekeeping never counts.
+
+Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([workspaces](workspaces.md#adding-one)). A capped number shows as `n/cap`. Both are off until you set them. Future work: hold new lanes while a workspace is over a cap.
 
 ### Messages from the dashboard
 

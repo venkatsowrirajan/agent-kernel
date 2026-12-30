@@ -122,6 +122,8 @@ type WorkspaceAddArg struct {
 	Dirs                  []string `json:"dirs,omitempty" jsonschema:"absolute checkout dirs, such as /home/me/src: a repo registered under one is homed in the workspace. No two workspaces' dirs may overlap"`
 	Accounts              []string `json:"accounts,omitempty" jsonschema:"entries of the form host=login, such as github.com=octocat: the gh login the kernel's GitHub calls for the workspace's repos run as on that host, unless a repo sets its own account"`
 	MaxLive               int      `json:"max_live,omitempty" jsonschema:"cap on the workspace's live lanes under AK_MAX_LIVE; 0 for none. Its lanes over the cap wait while other workspaces' launch"`
+	MaxOpenPRs            int      `json:"max_open_prs,omitempty" jsonschema:"attention budget cap on the workspace's open PRs, merge-ready ones included; 0 for none. Shown only for now"`
+	MaxWait               string   `json:"max_wait,omitempty" jsonschema:"attention budget cap on how long the oldest item blocking a lane or ready for the user waits, such as 24h; 0 for none. Shown only for now"`
 	Harness               string   `json:"harness,omitempty" jsonschema:"default worker harness for the workspace's lanes, after the lane's and the repo's and before the supervisor's"`
 	Model                 string   `json:"model,omitempty" jsonschema:"default worker model ID, after the lane's and the repo's"`
 	ReasoningEffort       string   `json:"reasoning_effort,omitempty" jsonschema:"default worker reasoning effort, after the lane's and the repo's"`
@@ -437,15 +439,15 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.ListWorkspaces())
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "show_workspace", Annotations: readOnly,
-		Description: "Show one workspace: its root, scope, checkout dirs, GitHub accounts, defaults, max_live and repos."},
+		Description: "Show one workspace: its root, scope, checkout dirs, GitHub accounts, defaults, caps and repos."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in WorkspaceArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ShowWorkspace(in.Name))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "add_workspace", Annotations: change,
-		Description: "Add a named workspace, such as one per employer. dirs are the checkout dirs its repos live in: add_repo homes a repo under one there, and an add_repo origin clone into it goes under the first. The kernel's GitHub calls for its repos run as its account for the origin's host, unless a repo sets its own. Its defaults apply to its lanes after their repo's, and max_live caps its live lanes. Use when the user asks to add a workspace; ak workspace set changes one."},
+		Description: "Add a named workspace, such as one per employer. dirs are the checkout dirs its repos live in: add_repo homes a repo under one there, and an add_repo origin clone into it goes under the first. The kernel's GitHub calls for its repos run as its account for the origin's host, unless a repo sets its own. Its defaults apply to its lanes after their repo's, and max_live caps its live lanes. max_open_prs and max_wait set its attention budget caps, which needs_attention shows. Use when the user asks to add a workspace; ak workspace set changes one."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in WorkspaceAddArg) (*mcp.CallToolResult, any, error) {
 			ch := WorkspaceChange{Name: in.Name, Scope: &in.Scope, Dirs: in.Dirs, Accounts: in.Accounts, MaxLive: &in.MaxLive,
-				Harness: &in.Harness, Model: &in.Model, ReasoningEffort: &in.ReasoningEffort, ReviewHarness: &in.ReviewHarness,
+				MaxOpenPRs: &in.MaxOpenPRs, MaxWait: &in.MaxWait, Harness: &in.Harness, Model: &in.Model, ReasoningEffort: &in.ReasoningEffort, ReviewHarness: &in.ReviewHarness,
 				ReviewModel: &in.ReviewModel, ReviewReasoningEffort: &in.ReviewReasoningEffort}
 			return text(c.AddWorkspace(ch))
 		})

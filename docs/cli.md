@@ -44,6 +44,7 @@ bin/ak merge list                  # grants, pause and the kernel's merge record
 bin/ak workspace add work -dirs ~/src -account github.com=octo   # repos under ~/src are homed in work
 bin/ak workspace list
 bin/ak workspace set work -max-live 4  # cap work's live lanes under AK_MAX_LIVE
+bin/ak workspace set work -max-open-prs 15 -max-wait 24h  # attention budget caps; 0 clears one
 bin/ak workspace adopt work          # home repos under work's dirs there, with their open lanes
 ```
 

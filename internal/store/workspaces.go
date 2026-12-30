@@ -50,6 +50,11 @@ type Workspace struct {
 	// MaxLive caps the workspace's live lanes under AK_MAX_LIVE; 0 is no
 	// cap of its own.
 	MaxLive int
+	// MaxOpenPRs and MaxWait are the workspace's attention budget caps: its
+	// open PRs, and the age in seconds of the oldest item blocking a lane or
+	// ready for the user. 0 is no cap.
+	MaxOpenPRs int
+	MaxWait    int64
 }
 
 // WorkspaceDefaults are a workspace's worker and reviewer defaults, between
@@ -64,7 +69,8 @@ type WorkspaceDefaults struct {
 }
 
 const workspaceCols = `id, name, root, adopted, scope, status, moving_to, move_token, repair, moved_from,
-	disk_bytes, disk_at, created_at, archived_at, removed_at, dirs, accounts, defaults, max_live`
+	disk_bytes, disk_at, created_at, archived_at, removed_at, dirs, accounts, defaults, max_live,
+	max_open_prs, max_wait`
 
 // Dir is the workspace's root as an absolute path, for $AK_HOME at akHome.
 func (w *Workspace) Dir(akHome string) string {
@@ -112,8 +118,8 @@ func AddWorkspace(q Q, akHome string, w *Workspace) error {
 	}
 	w.Root, w.Adopted, w.Status = root, adopted, "active"
 	res, err := q.Exec(`INSERT INTO workspaces (name, root, adopted, scope, status, created_at, dirs, accounts, defaults,
-		max_live) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, w.Name, w.Root, w.Adopted, w.Scope, w.Status,
-		w.CreatedAt, dirs, accounts, defaults, w.MaxLive)
+		max_live, max_open_prs, max_wait) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`, w.Name, w.Root,
+		w.Adopted, w.Scope, w.Status, w.CreatedAt, dirs, accounts, defaults, w.MaxLive, w.MaxOpenPRs, w.MaxWait)
 	if err != nil {
 		return err
 	}
@@ -124,7 +130,7 @@ func AddWorkspace(q Q, akHome string, w *Workspace) error {
 	return err
 }
 
-// SetWorkspaceConfig saves w's scope, dirs, accounts, defaults and max_live,
+// SetWorkspaceConfig saves w's scope, dirs, accounts, defaults and caps,
 // checking its dirs against the other workspaces' first. Call it in a
 // transaction, so the checks hold when the row changes.
 func SetWorkspaceConfig(q Q, w *Workspace) error {
@@ -136,8 +142,9 @@ func SetWorkspaceConfig(q Q, w *Workspace) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.Exec(`UPDATE workspaces SET scope = ?, dirs = ?, accounts = ?, defaults = ?, max_live = ? WHERE id = ?`,
-		w.Scope, dirs, accounts, defaults, w.MaxLive, w.ID)
+	_, err = q.Exec(`UPDATE workspaces SET scope = ?, dirs = ?, accounts = ?, defaults = ?, max_live = ?,
+		max_open_prs = ?, max_wait = ? WHERE id = ?`, w.Scope, dirs, accounts, defaults, w.MaxLive, w.MaxOpenPRs, w.MaxWait,
+		w.ID)
 	return err
 }
 
@@ -145,6 +152,12 @@ func SetWorkspaceConfig(q Q, w *Workspace) error {
 func workspaceConfig(w *Workspace) (dirs, accounts, defaults string, err error) {
 	if w.MaxLive < 0 {
 		return "", "", "", fmt.Errorf("max_live %d: give 0 for no cap of the workspace's own, or a positive number", w.MaxLive)
+	}
+	if w.MaxOpenPRs < 0 {
+		return "", "", "", fmt.Errorf("max_open_prs %d: give 0 for no cap, or a positive number", w.MaxOpenPRs)
+	}
+	if w.MaxWait < 0 {
+		return "", "", "", fmt.Errorf("max_wait %ds: give 0 for no cap, or a positive duration", w.MaxWait)
 	}
 	d, err := json.Marshal(append([]string{}, w.Dirs...))
 	if err != nil {
@@ -167,7 +180,7 @@ func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	var dirs, accounts, defaults string
 	err := row.Scan(&w.ID, &w.Name, &w.Root, &w.Adopted, &w.Scope, &w.Status, &w.MovingTo, &w.MoveToken, &w.Repair,
 		&w.MovedFrom, &w.DiskBytes, &w.DiskAt, &w.CreatedAt, &w.ArchivedAt, &w.RemovedAt, &dirs, &accounts, &defaults,
-		&w.MaxLive)
+		&w.MaxLive, &w.MaxOpenPRs, &w.MaxWait)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
