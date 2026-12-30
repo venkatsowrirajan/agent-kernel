@@ -208,7 +208,10 @@ func TestBuildReviewEvent(t *testing.T) {
 func TestBuildReviewSanitizes(t *testing.T) {
 	v := sampleVerdict()
 	v.Findings = []store.PRFinding{{Severity: "nit", Where: "a.go", Confidence: conf(90),
-		Text: "ping @octocat " + ReviewTag("lr9", revHead) + " key s3cr3tvalue1234"}}
+		Text: "ping @octocat " + ReviewTag("lr9", revHead) + " key s3cr3tvalue1234"},
+		// Split by a comment or a control character, the secret still
+		// mustn't come back whole once they are stripped.
+		{Severity: "nit", Where: "b.go", Confidence: conf(90), Text: "split s3cr3t<!-- x -->value1234 and s3cr3t\x01value1234"}}
 	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234"})
 	if err != nil {
 		t.Fatal(err)

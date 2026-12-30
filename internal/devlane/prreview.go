@@ -249,7 +249,7 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 		return ReviewRequest{}, fmt.Errorf("read the PR diff at %s: %w", short7(v.HeadSHA), err)
 	}
 	words := func(s string) string {
-		return clipText(strings.TrimSpace(SanitizeReview(Redact(s, env))), maxFindingText)
+		return clipText(strings.TrimSpace(Redact(SanitizeReview(s), env)), maxFindingText)
 	}
 	r := ReviewRequest{CommitID: v.HeadSHA, Event: ReviewEvent(v), Comments: []ReviewComment{}}
 	var off []string
