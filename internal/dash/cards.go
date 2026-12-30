@@ -209,7 +209,8 @@ var kindNames = map[string]string{
 // KindName is what the card's kind line calls it. A merge_ready card reads
 // "PR ready to merge" only when it shows the merge recommendation. Otherwise
 // it reads "PR green" and the first fact that fails, the PR review first and
-// then the PR read, so green CI alone never reads as ready.
+// then the PR read, so green CI alone never reads as ready. A review that
+// ran on the head and recorded no verdict says so.
 func (c Card) KindName() string {
 	switch c.Kind {
 	case supervisor.AttnMergeReady:
@@ -217,6 +218,8 @@ func (c Card) KindName() string {
 			return "PR ready to merge"
 		}
 		switch f, failed := c.failing("PR review"); {
+		case failed && f.NoVerdict:
+			return "PR green, " + supervisor.NoVerdictWords
 		case failed && !f.Missing:
 			return "PR green, review not clean"
 		case failed || len(c.Facts) == 0:

@@ -3,6 +3,8 @@ package worker
 import (
 	"strings"
 	"testing"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 )
 
 const (
@@ -91,6 +93,12 @@ var badVerdicts = map[string]struct{ report, head, want string }{
 	"null unreviewed":    {verdictBlock(strings.Replace(goodVerdict("request_changes", "[]"), `"unreviewed":[]`, `"unreviewed":[null]`, 1)), vHead, "coverage unreviewed entry 1 is blank"},
 	"approve unreviewed": {verdictBlock(strings.Replace(goodApprove, `"reviewed":["a.go"]`, `"reviewed":[]`, 1)), vHead, "approve needs at least one reviewed path"},
 	"no coverage":        {verdictBlock(strings.Replace(goodApprove, `,"coverage":{"reviewed":["a.go"],"unreviewed":[]}`, ``, 1)), vHead, "coverage"},
+	"null coverage":      {verdictBlock(strings.Replace(goodApprove, `{"reviewed":["a.go"],"unreviewed":[]}`, `null`, 1)), vHead, "coverage"},
+	"string unreviewed":  {verdictBlock(strings.Replace(goodApprove, `"unreviewed":[]`, `"unreviewed":"b.go"`, 1)), vHead, "malformed"},
+	"null unreviewed list": {verdictBlock(strings.Replace(goodApprove, `"unreviewed":[]`, `"unreviewed":null`, 1)), vHead,
+		"coverage unreviewed is null"},
+	"object reviewed": {verdictBlock(strings.Replace(goodApprove, `"reviewed":["a.go"]`, `"reviewed":{"a.go":1}`, 1)), vHead, "malformed"},
+	"no head":         {verdictBlock(strings.Replace(goodApprove, `"head_sha":"`+vHead+`",`, ``, 1)), vHead, "head_sha"},
 	"approve should_fix": {verdictBlock(goodVerdict("approve",
 		`[{"severity":"should_fix","where":"a.go","text":"x","confidence":90}]`)), vHead, "approve can't carry"},
 	"approve ask_user": {verdictBlock(goodVerdict("approve",
@@ -181,5 +189,39 @@ func TestPRVerdictRequestChangesNoFindings(t *testing.T) {
 	}
 	if v.Verdict != "request_changes" || len(v.Findings) != 0 || v.Clean() {
 		t.Fatalf("request_changes with no findings: %+v, clean %v", v, v.Clean())
+	}
+}
+
+// A reviewer that leaves an empty coverage list out still gets its verdict
+// stored, with that list empty. The published schema asks for both lists, so
+// this is the parser being lenient, not the contract changing.
+func TestPRVerdictOmittedCoverageList(t *testing.T) {
+	for name, c := range map[string]struct{ body, list string }{
+		"no unreviewed": {strings.Replace(goodApprove, `,"unreviewed":[]`, ``, 1), "unreviewed"},
+		"no reviewed": {strings.Replace(goodVerdict("request_changes", "[]"), `"reviewed":["a.go"],`, ``, 1),
+			"reviewed"},
+		"neither": {strings.Replace(goodVerdict("request_changes", "[]"), `"reviewed":["a.go"],"unreviewed":[]`, ``, 1),
+			"reviewed"},
+	} {
+		v, err := ParsePRVerdict(verdictBlock(c.body), vHead)
+		if err != nil || v == nil {
+			t.Fatalf("%s: %v %v", name, v, err)
+		}
+		if v.Coverage.Reviewed == nil || v.Coverage.Unreviewed == nil {
+			t.Fatalf("%s: coverage %+v, want both lists set", name, v.Coverage)
+		}
+		if got := map[string][]string{"reviewed": v.Coverage.Reviewed, "unreviewed": v.Coverage.Unreviewed}[c.list]; len(got) != 0 {
+			t.Errorf("%s: %s = %q, want empty", name, c.list, got)
+		}
+		if err := skillstest.ValidateJSON(PRVerdictJSONSchema, []byte(c.body)); err == nil {
+			t.Errorf("%s: the schema accepted a block with a coverage list left out", name)
+		}
+	}
+	// An approve still needs a reviewed path, so leaving reviewed out of one
+	// is refused.
+	approve := strings.Replace(goodApprove, `"reviewed":["a.go"],`, ``, 1)
+	if v, err := ParsePRVerdict(verdictBlock(approve), vHead); v != nil || err == nil ||
+		!strings.Contains(err.Error(), "approve needs at least one reviewed path") {
+		t.Fatalf("approve with no reviewed list: %v %v", v, err)
 	}
 }

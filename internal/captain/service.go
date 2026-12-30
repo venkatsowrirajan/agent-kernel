@@ -624,9 +624,11 @@ func (c *Service) writeLane(b *strings.Builder, v supervisor.LaneView, away, det
 		fmt.Fprintf(b, "  reason: %s\n", reasonText(&v, "    "))
 	}
 	if v.Report != "" {
-		if s := c.verdictSummary(&v.Lane, detail); s != "" {
+		s, stored := c.verdictSummary(&v.Lane, detail)
+		if s != "" {
 			fmt.Fprintf(b, "  %s\n", s)
-		} else {
+		}
+		if !stored {
 			fmt.Fprintf(b, "  %s, %s\n", supervisor.ReportHeading(&v.Lane), quoted(clip(v.Report, 300), "    "))
 		}
 	} else if v.PRURL != "" {
@@ -685,16 +687,19 @@ func (c *Service) postStep(l *store.Lane) string {
 }
 
 // verdictSummary is the one-line typed verdict a terse lane line gives for a
-// PR review in place of the report's first words, or "".
-func (c *Service) verdictSummary(l *store.Lane, detail bool) string {
+// PR review, and stored is true when it stands in place of the report's
+// first words. A review that stored no verdict says so, and its report's
+// first words still show. It is "" for any other lane.
+func (c *Service) verdictSummary(l *store.Lane, detail bool) (line string, stored bool) {
 	if detail || l.Pack != lane.KindReport || l.PR <= 0 {
-		return ""
+		return "", false
 	}
-	v, err := store.LanePRVerdict(c.S.DB, l.ID)
-	if err != nil {
-		return ""
+	_, err := store.LanePRVerdict(c.S.DB, l.ID)
+	stored = err == nil
+	if line, err = supervisor.PRVerdictLine(c.S.DB, l); err != nil {
+		return "", false
 	}
-	return fmt.Sprintf("typed verdict on PR #%d: %s", v.PR, v.Verdict.Summary())
+	return line, stored
 }
 
 // atMove names the lane's latest move for a lane tool's at_move, or is ""
@@ -1086,6 +1091,10 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 	}
 	if kind == supervisor.AttnPRNotFound {
 		return "check the PR on the forge, and the account the repo reads it with. follow_lane resumes reading it."
+	}
+	if kind == supervisor.AttnMergeReady && j.NoVerdict != nil {
+		return "hold the merge: " + supervisor.NoVerdictWords + " on this head. show_lane on lane " + j.NoVerdict.Lane +
+			" for its report, then submit_task with kind report and pr set to review the head again."
 	}
 	if kind == supervisor.AttnMergeReady {
 		return "merge the PR yourself if you agree; the kernel never merges. cleanup_lane after it lands."

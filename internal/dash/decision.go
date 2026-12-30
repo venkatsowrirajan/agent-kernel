@@ -95,6 +95,9 @@ type Fact struct {
 	// opposed to one that ran and isn't clean. The kind line words those two
 	// itself.
 	Missing bool
+	// NoVerdict marks a PR review fact whose head a review ran on and
+	// recorded no typed verdict.
+	NoVerdict bool
 	// Kernel marks a fact that fails only for the kernel's own merge: no
 	// grant, a PR it doesn't follow, or a read it makes only before it
 	// merges. The user's merge doesn't wait on it.
@@ -349,6 +352,7 @@ func (b *builder) mergeFacts(v *supervisor.LaneView, pr prRead) ([]Fact, error) 
 		f := Fact{Name: n.name, Holds: g.Holds, Value: g.Value, Short: n.short, Kernel: g.Kernel}
 		if g.Name == supervisor.GateReview {
 			f.Missing = !g.Holds && pr.review == nil
+			f.NoVerdict = g.NoVerdict
 		}
 		fs = append(fs, f)
 	}

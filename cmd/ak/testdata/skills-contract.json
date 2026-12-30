@@ -1009,6 +1009,7 @@
           }
         },
         "coverage": {
+          "description": "Both lists are always present, even when one is empty: write [] for none.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1092,7 +1093,8 @@
     "rules": [
       "A report holds exactly one block: a line of exactly ```json review-verdict, the JSON, and a line of exactly ```. Other fenced blocks are never verdicts.",
       "The block is one JSON object with unique keys, and every number is an integer literal.",
-      "head_sha is the PR head the kernel fetched for the review."
+      "head_sha is the PR head the kernel fetched for the review.",
+      "coverage always holds both lists, reviewed and unreviewed, even when one is empty ([])."
     ]
   },
   "run_dir": {

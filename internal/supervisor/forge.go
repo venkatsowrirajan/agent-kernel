@@ -734,6 +734,9 @@ type JudgeItem struct {
 	Verdict store.Verdict
 	Lead    string
 	Words   string
+	// NoVerdict marks a merge_ready item whose head a review ran on and
+	// recorded no typed verdict, so nothing may recommend its merge.
+	NoVerdict *NoVerdict
 }
 
 // forgeItems works out the poller's attention items from its verdicts and
@@ -781,7 +784,7 @@ func forgeItems(q store.Q, views []LaneView, now int64) ([]AttentionItem, error)
 		}
 		if it, kind, ok := judgeItem(v, &lv.Lane, r.st, r.head); ok {
 			if kind == AttnMergeReady {
-				if it.Lead, err = withVerdict(q, &lv.Lane, r.head, it.Lead); err != nil {
+				if err := withVerdict(q, &lv.Lane, r.head, it); err != nil {
 					return nil, err
 				}
 			}

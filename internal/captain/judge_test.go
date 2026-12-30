@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // With a judge block, show_lane lists the rule tier's verdicts and its
@@ -76,5 +77,19 @@ func TestForgeItems(t *testing.T) {
 	}
 	if strings.Contains(att, "INJECTED") && !strings.Contains(att, "| octo: INJECTED") {
 		t.Fatalf("forge text unquoted:\n%s", att)
+	}
+}
+
+// A merge_ready item whose head a review ran on and recorded no typed verdict
+// tells the captain to hold the merge, never to merge.
+func TestJudgeNextNoVerdict(t *testing.T) {
+	ready := judgeNext(supervisor.AttnMergeReady, &supervisor.JudgeItem{})
+	if !strings.HasPrefix(ready, "merge the PR yourself") {
+		t.Fatalf("merge_ready next %q", ready)
+	}
+	held := judgeNext(supervisor.AttnMergeReady, &supervisor.JudgeItem{NoVerdict: &supervisor.NoVerdict{Lane: "rpt", Head: "h"}})
+	if !strings.HasPrefix(held, "hold the merge: review ran, no verdict recorded") || strings.Contains(held, "merge the PR") ||
+		!strings.Contains(held, "lane rpt") {
+		t.Fatalf("merge_ready next with no verdict %q", held)
 	}
 }

@@ -148,6 +148,7 @@ func buildContract() (packContract, error) {
 					", the JSON, and a line of exactly ```. Other fenced blocks are never verdicts.",
 				"The block is one JSON object with unique keys, and every number is an integer literal.",
 				"head_sha is the PR head the kernel fetched for the review.",
+				"coverage always holds both lists, reviewed and unreviewed, even when one is empty ([]).",
 			},
 		},
 		RunDir: contractRunDir{

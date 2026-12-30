@@ -1231,6 +1231,37 @@ func TestMergeFactsFromTheGates(t *testing.T) {
 			}
 		}
 	}
+	// A review of h from another checkout that finished with no typed
+	// verdict holds the review fact and says so, with the audit's reason.
+	nv := f.lane(f.s.DB, "rev0", string(lane.Done), func(r *store.Lane) {
+		r.Pack, r.Repo, r.OriginURL, r.PR, r.StartAt, r.Report = lane.KindReport, "/wt/rev0", "https://github.com/o/r", 1,
+			"h", "findings"
+	})
+	if err := store.Audit(f.s.DB, store.AuditRow{At: now, Actor: "kernel", LaneID: nv.ID, Action: "pr_verdict_rejected",
+		Detail: "malformed verdict block: coverage is missing"}); err != nil {
+		t.Fatal(err)
+	}
+	{
+		b := &builder{q: f.s.DB, now: now}
+		_, pr, err := b.headBar(&supervisor.LaneView{Lane: *l})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs, err := b.mergeFacts(&supervisor.LaneView{Lane: *l}, pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `review ran, no verdict recorded for h (lane rev0: "malformed verdict block: coverage is missing")`
+		for _, fact := range fs {
+			if fact.Name == "PR review" && (fact.Holds || !fact.NoVerdict || fact.Value != want) {
+				t.Errorf("review with no verdict: %+v, want %q", fact, want)
+			}
+		}
+		c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Rec: 0, RecBy: RecKernel, Facts: fs}}
+		if got := c.KindName(); got != "PR green, review ran, no verdict recorded" {
+			t.Errorf("review with no verdict: kind line %q", got)
+		}
+	}
 	// A clean review of h holds the review fact, where it used to read
 	// missing whatever the reviewer said.
 	v := store.PRVerdict{Schema: 1, HeadSHA: "h", BaseSHA: "b", Verdict: "approve", Intent: "stated",

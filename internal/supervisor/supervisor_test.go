@@ -3126,8 +3126,19 @@ func TestReportLanePR(t *testing.T) {
 		!e.audited(id, "pr_verdict_rejected", "but the lane reviewed "+head) {
 		t.Fatalf("after a wrong head: %+v %v", v, err)
 	}
-	if line, _ := PRVerdictLine(e.sv.S.DB, l); !strings.Contains(line, "none stored") {
+	if line, _ := PRVerdictLine(e.sv.S.DB, l); !strings.Contains(line, NoVerdictWords+" for "+short(head)) ||
+		!strings.Contains(line, "but the lane reviewed") {
 		t.Fatalf("verdict line %q", line)
+	}
+	// A block that leaves its empty unreviewed list out still stores a typed
+	// verdict, with that list empty.
+	omitted := strings.Replace(block, `,"unreviewed":[]`, ``, 1)
+	if err := e.sv.recordPRVerdict(e.sv.S.DB, l, 0, 0, "```json review-verdict\n"+omitted+"\n```"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := HeadVerdict(e.sv.S.DB, &store.Lane{Repo: e.repo}, 7, head); err != nil || v == nil ||
+		v.Verdict.Coverage.Unreviewed == nil || len(v.Verdict.Coverage.Unreviewed) != 0 {
+		t.Fatalf("verdict with unreviewed left out: %+v %v", v, err)
 	}
 	if res := e.send(CmdCleanup, id, Command{}); res != "worktree removed; lane closed" {
 		t.Fatalf("cleanup: %q", res)

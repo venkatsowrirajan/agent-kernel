@@ -801,12 +801,13 @@ func TestFleetPRReviewItems(t *testing.T) {
 	waitFor("item for the unreviewed delivered head", func(m map[string]item) bool {
 		return strings.Contains(m[supervisor.AttnUnreviewedHead].text, "head "+h1[:7]+" has no review (never reviewed)")
 	})
-	// A review at that head clears it, and the finished review stays.
+	// A review at that head clears it, and the finished review stays. The
+	// fake review's report has no verdict block, so the item says so.
 	r1 := review()
 	m := waitFor("review of the head is an item", func(m map[string]item) bool {
 		_, unreviewed := m[supervisor.AttnUnreviewedHead]
 		return !unreviewed && strings.Contains(m[supervisor.AttnReviewUnacted].text,
-			"review of PR "+num+" at "+h1[:7]+" finished (lane "+r1+"); act or re-review")
+			"PR "+num+": "+supervisor.NoVerdictWords+" for "+h1[:12]+" (lane "+r1+": ")
 	})
 
 	// (a) A new head after the review: one item, never repeated.
@@ -846,7 +847,7 @@ func TestFleetPRReviewItems(t *testing.T) {
 	r2 := review()
 	waitFor("review at the new head clears the item", func(m map[string]item) bool {
 		_, unreviewed := m[supervisor.AttnUnreviewedHead]
-		return !unreviewed && strings.Contains(m[supervisor.AttnReviewUnacted].text, "(lane "+r2+")")
+		return !unreviewed && strings.Contains(m[supervisor.AttnReviewUnacted].text, "(lane "+r2+": ")
 	})
 	time.Sleep(2 * time.Second)
 	if _, ok := items()[supervisor.AttnReviewUnacted]; !ok {
