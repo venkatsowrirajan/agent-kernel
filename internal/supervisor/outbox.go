@@ -3,6 +3,7 @@ package supervisor
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -112,4 +113,31 @@ func (sv *Supervisor) notifyDone() <-chan noteDone {
 		return n.results
 	}
 	return nil
+}
+
+// resendNote puts a failed or unknown note back to be sent on a later tick,
+// with a fresh attempt budget, and audits it on the note's lane as a
+// redrive is.
+func (sv *Supervisor) resendNote(ev *store.Event, c Command) (outcome, error) {
+	r, err := store.GetNote(sv.S.DB, c.Note)
+	if errors.Is(err, store.ErrNotFound) {
+		return outcome{}, reject("no note %d", c.Note)
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	if r.State != store.NoteFailed && r.State != store.NoteUnknown {
+		return outcome{}, reject("note %d is %s, only a failed or unknown note can be resent", r.ID, r.State)
+	}
+	if sv.notify == nil {
+		return outcome{}, reject("the supervisor has no notify command (AK_NOTIFY_CMD), so nothing would send note %d", r.ID)
+	}
+	detail := fmt.Sprintf("note %d %s queued to send again", r.ID, r.Kind)
+	return outcome{fmt.Sprintf("note %d queued to send again", r.ID), func(tx *sql.Tx) error {
+		// ResendNote refuses a note that moved since the read above.
+		if err := store.ResendNote(tx, r.ID, sv.now()); err != nil || r.LaneID == "" {
+			return err
+		}
+		return sv.auditLane(tx, r.LaneID, 0, ev.ID, "note_resent", detail)
+	}}, nil
 }

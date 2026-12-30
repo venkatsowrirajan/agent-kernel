@@ -317,3 +317,47 @@ func TestOutboxDashMessageWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// A failed note resent by the captain goes back to pending with a fresh
+// attempt budget and is sent on a later tick. A note that isn't failed or
+// unknown is refused, and the resend is audited on the note's lane.
+func TestResendNote(t *testing.T) {
+	dir := t.TempDir()
+	up, out := filepath.Join(dir, "up"), filepath.Join(dir, "out")
+	e := newEnv(t, hooked, func(c *Config) {
+		c.NotifyCmd = fmt.Sprintf("test -e %s || { echo no route; exit 1; }; cat >> %s", up, out)
+	})
+	e.question("a", "Which API?")
+	for i := 0; i < 6; i++ {
+		e.tick()
+		e.sendNotes()
+		e.clk.Add(15 * 60)
+	}
+	if got := e.notes(); got != AttnQuestion+" failed 6" {
+		t.Fatalf("outbox %s", got)
+	}
+	if res := e.send(CmdResendNote, "", Command{Note: 2}); res != "rejected: no note 2" {
+		t.Fatalf("resend of a missing note: %s", res)
+	}
+	os.WriteFile(up, nil, 0o644)
+	if res := e.send(CmdResendNote, "", Command{Note: 1}); res != "note 1 queued to send again" {
+		t.Fatalf("resend: %s", res)
+	}
+	e.sendNotes()
+	e.tick()
+	if got := e.notes(); got != AttnQuestion+" sent 1" {
+		t.Fatalf("outbox after the resend %s", got)
+	}
+	if b, _ := os.ReadFile(out); !strings.Contains(string(b), "Which API?") {
+		t.Fatalf("the command got %q", b)
+	}
+	if res := e.send(CmdResendNote, "", Command{Note: 1}); res !=
+		"rejected: note 1 is sent, only a failed or unknown note can be resent" {
+		t.Fatalf("resend of a sent note: %s", res)
+	}
+	var detail string
+	if err := e.sv.S.DB.QueryRow(`SELECT detail FROM audit WHERE action = 'note_resent'`).Scan(&detail); err != nil ||
+		detail != "note 1 question queued to send again" {
+		t.Fatalf("audit %q, %v", detail, err)
+	}
+}
