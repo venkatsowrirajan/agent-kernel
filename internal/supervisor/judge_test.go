@@ -396,12 +396,12 @@ func TestJudgeQuestionReadsLaneWorkspaceMandate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	words := "Pick the smaller option for mai lanes."
+	words := "Pick the smaller option for work lanes."
 	if err := store.SetPresence(s.DB, store.Presence{Workspace: 1, Mode: store.Away, Since: 100, Instructions: words}); err != nil {
 		t.Fatal(err)
 	}
 	sv := &Supervisor{S: s}
-	for id, ws := range map[string]int64{"lmai": 1, "lplain": 0} {
+	for id, ws := range map[string]int64{"lwork": 1, "lplain": 0} {
 		l := &store.Lane{ID: id, Pack: lane.KindDev, State: string(lane.Parked), Task: "do it", Repo: "/r", WorkspaceID: ws}
 		if err := store.InsertLane(s.DB, l); err != nil {
 			t.Fatal(err)

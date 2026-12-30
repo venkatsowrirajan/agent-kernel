@@ -466,11 +466,11 @@ func (f *fixture) board() {
 	f.run(idle, "idle", now-720)
 	f.lane(db, "l5e09b1", string(lane.Queued), at("Accept a named tunnel host in ak dash", "/src/agent-kernel", "claude", 180))
 	judged := f.lane(db, "l85e2a7", string(lane.Verifying), func(l *store.Lane) {
-		at("Split the ingest job by region", "/src/mai-data-pipelines", "codex", 360)(l)
+		at("Split the ingest job by region", "/src/data-pipelines", "codex", 360)(l)
 		l.VerifyStep = "judge"
 	})
 	f.lane(db, "lb04e61", string(lane.Running), func(l *store.Lane) {
-		at("Judge l85e2a7", "/src/mai-data-pipelines", "claude", 120)(l)
+		at("Judge l85e2a7", "/src/data-pipelines", "claude", 120)(l)
 		l.JudgeOf = judged.ID
 	})
 	f.lane(db, "l4f1a9c", string(lane.Parked), func(l *store.Lane) {
@@ -571,7 +571,7 @@ func TestLanesPage(t *testing.T) {
 	cards := laneCards(t, body)
 	for id, wants := range map[string][]string{
 		"l532ed4": {`class="card red prog p2"`, `<use href="#i-help"/>`, `<span class="chip-s">you</span>open question</span>`,
-			`<dt>Lane</dt><dd><span class="id">l532ed4</span></dd><dt>Repo</dt><dd>/src/mai-data-pipelines</dd><dt>Agent</dt><dd>claude</dd>`,
+			`<dt>Lane</dt><dd><span class="id">l532ed4</span></dd><dt>Repo</dt><dd>/src/data-pipelines</dd><dt>Agent</dt><dd>claude</dd>`,
 			`<dt>State</dt><dd>parked `, `<dt>Next move</dt><dd>you: open question</dd>`,
 			`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> OPEN · read 1m ago</dd>`,
 			`<div class="act"><a class="btn you" href="/#question%3a`},

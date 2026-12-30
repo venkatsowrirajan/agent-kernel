@@ -41,8 +41,8 @@ The kernel pushes and opens the PR itself, and the brief tells workers not to. S
 
 ## What has to be hidden
 
-- **Credentials in `$HOME`.** On this host that's `~/.ssh`, `~/.config/gh`, `~/.config/gh-oss`, `~/.git-credentials`, `~/.npmrc`, `~/.kube`, `~/.azure`, `~/.claude` and `~/.claude.json`. Others add `~/.aws`, `~/.config/gcloud`, `~/.netrc`, `~/.gnupg` and `~/.docker/config.json`, and toolchain dirs can hold them too (`~/.cargo/credentials.toml`, npm's global `etc/npmrc`). `gh-oss` is on nobody's list, which is why `$HOME` is an [allowlist](#home-is-an-allowlist).
-- **Credentials outside `$HOME`.** On this host `AZURE_FEDERATED_TOKEN_FILE` points at a readable token under `/var/run/secrets`. The box starts from `--ro-bind / /`, so each such path is masked by name: `/var/run/secrets`, `/run/secrets`, `$XDG_RUNTIME_DIR` and whatever else the host keeps.
+- **Credentials in `$HOME`.** Typical ones are `~/.ssh`, `~/.config/gh`, a second gh config dir, `~/.git-credentials`, `~/.npmrc`, `~/.kube`, `~/.claude` and `~/.claude.json`. Others add `~/.aws`, `~/.config/gcloud`, `~/.netrc`, `~/.gnupg` and `~/.docker/config.json`, and toolchain dirs can hold them too (`~/.cargo/credentials.toml`, npm's global `etc/npmrc`). A second gh config dir is on nobody's list, which is why `$HOME` is an [allowlist](#home-is-an-allowlist).
+- **Credentials outside `$HOME`.** A cloud workload identity can leave a readable token file outside `$HOME`, like one under `/var/run/secrets`. The box starts from `--ro-bind / /`, so each such path is masked by name: `/var/run/secrets`, `/run/secrets`, `$XDG_RUNTIME_DIR` and whatever else the host keeps.
 - **Sockets.** The tmux socket takes commands, so a worker that reaches it can run anything outside the box (L6). The same goes for the hc socket, `SSH_AUTH_SOCK`, `/run/user/<uid>`, the docker, podman, containerd and dbus sockets, and your own tmux server or hc core when the [board](internals.md#the-board) is on. The profile masks the sockets actually configured.
 - **All of `$AK_HOME`** except the lane's worktree and run dir: `ak.db` and the repo settings in it, the logs, and other lanes' worktrees and run dirs. A readable `ak.db` would undo most of the box, and a writable one would let a worker approve its own work. A writable `checks.pid` would let it pick a process group for the supervisor to kill.
 - **Other processes.** The supervisor and session server hold your login in their environment. Without a PID namespace, `/proc/<pid>/environ` reads straight past any mount mask, and `kill` reaches the supervisor (L4, L5).
@@ -51,7 +51,7 @@ The kernel pushes and opens the PR itself, and the brief tells workers not to. S
 
 ## `$HOME` is an allowlist
 
-The box hides all of `$HOME` and grants back, read-only, what a lane needs (captain's call, 2026-11-30). A denylist misses things like `~/.config/gh-oss`. The cost is setup: a toolchain under `$HOME` doesn't work in the box until it's granted. Three proposals make that easier, none built:
+The box hides all of `$HOME` and grants back, read-only, what a lane needs (captain's call, 2026-11-30). A denylist misses things like a second gh config dir. The cost is setup: a toolchain under `$HOME` doesn't work in the box until it's granted. Three proposals make that easier, none built:
 
 1. **Default grants** for common toolchain paths when they exist: `~/.local/bin`, `~/go`, `~/.cargo/bin`, `~/.cargo/registry`, `~/.cargo/git`, `~/.rustup`, `~/.nvm`, `~/.pyenv`, and a filtered copy of `~/.gitconfig` with only safe keys like `user.name`.
 2. **Name the missing path.** When a launch or check fails naming a hidden path under `$HOME`, the lane's status names the setting that grants it, say `AK_SANDBOX_READ=~/.sdkman`.
@@ -64,7 +64,7 @@ No default grant, hint or probe ever covers a path on the credential list above.
 One model login, one GitHub account and one set of SSH keys are enough, and every lane shares them, quota included.
 
 - **GitHub and SSH stay outside the box.** The kernel delivers from the supervisor, so no lane needs a GitHub login.
-- **The login stays outside the box** (decided). The supervisor runs a local login proxy outside the box, the way `maigent-claude` points Claude Code at the maigent proxy today ([worker login](worker-login.md#launchers-such-as-maigent-claude)). The box gets the proxy's address and key, not the login. This matters most for Copilot, whose login is a GitHub token (#192): a token that can push in the box would let a worker push around checks and review. So the proxy forwards only the model API's endpoints.
+- **The login stays outside the box** (decided). The supervisor runs a local login proxy outside the box, the way a login proxy launcher does today ([worker login](worker-login.md#launchers)). The box gets the proxy's address and key, not the login. This matters most for Copilot, whose login is a GitHub token (#192): a token that can push in the box would let a worker push around checks and review. So the proxy forwards only the model API's endpoints.
 - **Env-var login is the fallback.** An API key or `CLAUDE_CODE_OAUTH_TOKEN` comes in through the FIFO as it does today. The worker can read it there, so this fits only a login that can't push.
 
 ## Modes
@@ -83,12 +83,12 @@ Checks run inside the lane's box in `workspace-write`, with the box's environmen
 
 A non-off mode, the default included, either runs fully or the lane doesn't launch. No silent downgrade.
 
-- **Probe the real thing.** At start the supervisor runs the backend with a trivial command (`bwrap <profile> -- /bin/true`). Sysctls aren't enough: this host allows user namespaces, yet `bwrap` fails with `Failed to make / slave: Permission denied`.
+- **Probe the real thing.** At start the supervisor runs the backend with a trivial command (`bwrap <profile> -- /bin/true`). Sysctls aren't enough: the test host allows user namespaces, yet `bwrap` fails with `Failed to make / slave: Permission denied`.
 - **Refuse and say why.** If the probe fails, no lane launches, and `check_setup`, `ak doctor` and `needs_attention` show the error and that `AK_SANDBOX=off` runs lanes unconfined.
 - **Fail at launch too.** If `bwrap` can't set up a namespace or mount, it exits before it execs the agent, and the lane fails with `sandbox: <why>`. A `--resume` relaunch follows the same rule.
-- **No fallback backend.** On Linux it's `bwrap` only (captain's call, 2026-11-30). A Landlock fallback with a seccomp filter worked on this host (L1 to L10), but it was rejected: it can't do proxy-only network, it leaves file existence and other processes' command lines visible (prompts included, L10), and it needs a second, loopback broker for `ak.db`.
+- **No fallback backend.** On Linux it's `bwrap` only (captain's call, 2026-11-30). A Landlock fallback with a seccomp filter worked on the test host (L1 to L10), but it was rejected: it can't do proxy-only network, it leaves file existence and other processes' command lines visible (prompts included, L10), and it needs a second, loopback broker for `ak.db`.
 - **The network fails closed.** If proxy-only can't be set up, the lane doesn't launch. It never falls back to network on.
-- **This host** can't run bwrap. Whoever builds the container image turns on what bwrap needs (unprivileged user namespaces and mount propagation), and until then lanes here run with `AK_SANDBOX=off` (captain's call, 2026-12-05).
+- **The test host** can't run bwrap. Whoever builds the container image turns on what bwrap needs (unprivileged user namespaces and mount propagation), and until then lanes there run with `AK_SANDBOX=off` (captain's call, 2026-12-05).
 
 ## Network
 
@@ -121,7 +121,7 @@ Claude Code keeps its state in `~/.claude.json` and `~/.claude/` and writes ther
 - **Login checks run in the box.** Otherwise `claude auth status` and the login probe would pass for a lane that can't log in inside.
 - **Cloud logins.** Bedrock and Vertex files (`~/.aws`, gcloud's) and variables stay out by default. You opt in one path at a time, read-only, which may stop a login that refreshes its files (unverified).
 - **Resume and review.** A per-lane dir keeps the transcript for `--resume`, and the reviewer's dir has no copy of the worker's transcript, which closes that known gap.
-- **Launchers.** The supervisor starts the login proxy outside the box and checks it's up before each launch, since a proxy `maigent-claude` started inside would die with the box (unverified).
+- **Launchers.** The supervisor starts the login proxy outside the box and checks it's up before each launch, since a proxy a launcher started inside would die with the box (unverified).
 - **Other agents.** Each adapter declares its config paths, trust store, config dir variable and login variables in `Profile` (`internal/adapter/adapter.go`), and the box takes them from there. Copilot's login can also come from `gh`'s config ([worker login](worker-login.md#copilot-cli-workers)).
 
 Claude Code's own sandbox covers only Bash and its children ("Claude's file tools, MCP servers, and hooks run outside it"), is off by default and falls back to unsandboxed unless told not to. It's a bonus, not a replacement.
@@ -211,7 +211,7 @@ bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-
 - **The terminal.** `--new-session` stops `TIOCSTI` injection but may break resizing. Kernels from 6.2 block it with `dev.tty.legacy_tiocsti=0`, so require that or test under `--new-session`.
 - **Stopping the lane.** `--die-with-parent` and the PID namespace take everything inside down. Whether SIGHUP reaches Claude Code in time to save its session needs a live test.
 
-None of this ran here, since `bwrap` can't mount on this host (N1, N2, N4, N5). The profile comes from the bwrap manual and evener's design.
+None of this ran here, since `bwrap` can't mount on the test host (N1, N2, N4, N5). The profile comes from the bwrap manual and evener's design.
 
 ### macOS: Seatbelt (unverified)
 

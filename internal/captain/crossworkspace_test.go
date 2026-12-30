@@ -10,12 +10,12 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
-// crossKit is bindKit with a failed lane in mai and one in oss, a session
-// bound to mai and an unbound one.
-func crossKit(t *testing.T) (s *store.Store, mai, plain *client) {
+// crossKit is bindKit with a failed lane in work and one in oss, a session
+// bound to work and an unbound one.
+func crossKit(t *testing.T) (s *store.Store, work, plain *client) {
 	t.Helper()
 	s, home, src, _, _ := bindKit(t)
-	for _, name := range []string{"mai", "oss"} {
+	for _, name := range []string{"work", "oss"} {
 		w, err := store.WorkspaceByName(s.DB, name)
 		if err != nil {
 			t.Fatal(err)
@@ -26,7 +26,7 @@ func crossKit(t *testing.T) (s *store.Store, mai, plain *client) {
 		}
 	}
 	clock := func() int64 { return fixtureNow }
-	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "mai-session", Cwd: src, PID: 1, PIDStart: "x"}
+	cs := &store.CaptainSession{Harness: "claude-code", SessionID: "work-session", Cwd: src, PID: 1, PIDStart: "x"}
 	svc := &Service{S: s, Home: home, Captain: cs, Alive: func(int, string) bool { return true }, Clock: clock}
 	if err := svc.BindAtStart(Want{}); err != nil {
 		t.Fatal(err)
@@ -49,11 +49,11 @@ func laneState(t *testing.T, s *store.Store, id string) (*store.Lane, []store.Ev
 	return l, evs
 }
 
-// A session bound to mai refuses every lane command on an oss lane, saying
+// A session bound to work refuses every lane command on an oss lane, saying
 // where to make it instead, and changes nothing. The same command on its own
 // lane, or from an unbound session, goes through.
 func TestCrossWorkspaceWrites(t *testing.T) {
-	s, mai, plain := crossKit(t)
+	s, work, plain := crossKit(t)
 	ev, _, err := store.InsertEvent(s.DB, fixtureNow, store.NewEvent{Source: "kernel", Type: "kernel.ring", LaneID: "loss",
 		DedupKey: "ring"})
 	if err == nil {
@@ -84,50 +84,50 @@ func TestCrossWorkspaceWrites(t *testing.T) {
 			args[k] = v
 		}
 		l, evs := laneState(t, s, "loss")
-		mai.fails(tt.tool, args, "lane loss is in workspace oss and this session is bound to mai: "+
+		work.fails(tt.tool, args, "lane loss is in workspace oss and this session is bound to work: "+
 			"ask in the oss captain session, or run `ak "+tt.cli+" loss` from a terminal")
 		if l2, evs2 := laneState(t, s, "loss"); !reflect.DeepEqual(l, l2) || !reflect.DeepEqual(evs, evs2) {
 			t.Fatalf("refused %s changed the lane or events", tt.tool)
 		}
 	}
-	mai.fails("redrive_event", map[string]any{"event": ev}, fmt.Sprintf("event %d's lane loss is in workspace oss", ev))
+	work.fails("redrive_event", map[string]any{"event": ev}, fmt.Sprintf("event %d's lane loss is in workspace oss", ev))
 
 	// A default lane is another workspace too.
 	if err := store.InsertLane(s.DB, &store.Lane{ID: "ldefault", Pack: lane.KindDev, State: string(lane.Failed)}); err != nil {
 		t.Fatal(err)
 	}
-	mai.fails("cancel_lane", map[string]any{"lane": "ldefault"}, "lane ldefault is in workspace default and this session is bound to mai")
+	work.fails("cancel_lane", map[string]any{"lane": "ldefault"}, "lane ldefault is in workspace default and this session is bound to work")
 
-	mai.ok("steer_lane", map[string]any{"lane": "lmai", "text": "go on"}, "queued as event")
+	work.ok("steer_lane", map[string]any{"lane": "lwork", "text": "go on"}, "queued as event")
 	plain.ok("steer_lane", map[string]any{"lane": "loss", "text": "go on"}, "queued as event")
 	plain.ok("redrive_event", map[string]any{"event": ev}, "queued as event")
 }
 
-// Todos added from a mai session list only in mai sessions and catch-ups,
-// an unbound session lists every workspace's, and only mai marks its own
+// Todos added from a work session list only in work sessions and catch-ups,
+// an unbound session lists every workspace's, and only work marks its own
 // done.
 func TestCrossWorkspaceTodo(t *testing.T) {
-	s, mai, plain := crossKit(t)
-	mai.ok("add_todo", map[string]any{"text": "mai work"}, "saved todo #1")
+	s, work, plain := crossKit(t)
+	work.ok("add_todo", map[string]any{"text": "work work"}, "saved todo #1")
 	plain.ok("add_todo", map[string]any{"text": "default work"}, "saved todo #2")
 
-	out := mai.ok("list_todos", nil, "#1")
+	out := work.ok("list_todos", nil, "#1")
 	if strings.Contains(out, "default work") {
-		t.Fatalf("mai lists another workspace's todo:\n%s", out)
+		t.Fatalf("work lists another workspace's todo:\n%s", out)
 	}
-	mai.ok("list_todos", map[string]any{"workspace": "all"}, "workspace mai", "default work")
-	plain.ok("list_todos", nil, "#1 ", "workspace mai mai work", "default work")
-	if out := mai.ok("catch_up", map[string]any{"keep_mark": true}, "mai work"); strings.Contains(out, "default work") {
-		t.Fatalf("mai catch-up shows another workspace's todo:\n%s", out)
+	work.ok("list_todos", map[string]any{"workspace": "all"}, "workspace work", "default work")
+	plain.ok("list_todos", nil, "#1 ", "workspace work work work", "default work")
+	if out := work.ok("catch_up", map[string]any{"keep_mark": true}, "work work"); strings.Contains(out, "default work") {
+		t.Fatalf("work catch-up shows another workspace's todo:\n%s", out)
 	}
-	if out := plain.ok("catch_up", map[string]any{"keep_mark": true}, "default work"); !strings.Contains(out, "mai work") {
-		t.Fatalf("unbound catch-up misses the mai todo:\n%s", out)
+	if out := plain.ok("catch_up", map[string]any{"keep_mark": true}, "default work"); !strings.Contains(out, "work work") {
+		t.Fatalf("unbound catch-up misses the work todo:\n%s", out)
 	}
 
-	mai.fails("done_todo", map[string]any{"id": 2}, "todo #2 is in workspace default and this session is bound to mai: "+
+	work.fails("done_todo", map[string]any{"id": 2}, "todo #2 is in workspace default and this session is bound to work: "+
 		"ask in the default captain session, or run `ak todo done 2` from a terminal")
 	if items, err := store.ListTodos(s.DB, "", -1, false); err != nil || len(items) != 2 {
 		t.Fatalf("a refused done_todo changed the todos: %+v %v", items, err)
 	}
-	mai.ok("done_todo", map[string]any{"id": 1}, "done todo #1")
+	work.ok("done_todo", map[string]any{"id": 1}, "done todo #1")
 }

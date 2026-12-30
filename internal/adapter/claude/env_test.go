@@ -10,17 +10,17 @@ import (
 )
 
 func TestPassEnv(t *testing.T) {
-	pats, bad := PassPatterns("MAIGENT_*, MY_PORT bad-name *X")
+	pats, bad := PassPatterns("PROXY_*, MY_PORT bad-name *X")
 	if strings.Join(bad, ",") != "bad-name,*X" {
 		t.Fatalf("bad %v", bad)
 	}
 	environ := []string{
-		"ANTHROPIC_BASE_URL=http://proxy", "ANTHROPIC_API_KEY=k=1", "MAIGENT_PORT=9", "MY_PORT=8",
+		"ANTHROPIC_BASE_URL=http://proxy", "ANTHROPIC_API_KEY=k=1", "PROXY_PORT=9", "MY_PORT=8",
 		"MY_PORT2=x", "HOME=/h", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDECODE=1", "https_proxy=p", "noequals",
-		"MAIGENT_A-B=1", // matches MAIGENT_* but is no shell name, so export would fail
+		"PROXY_A-B=1", // matches PROXY_* but is no shell name, so export would fail
 	}
 	got := PassEnv(environ, pats)
-	want := "ANTHROPIC_API_KEY=k=1,ANTHROPIC_BASE_URL=http://proxy,CLAUDE_CODE_USE_BEDROCK=1,MAIGENT_PORT=9,MY_PORT=8,https_proxy=p"
+	want := "ANTHROPIC_API_KEY=k=1,ANTHROPIC_BASE_URL=http://proxy,CLAUDE_CODE_USE_BEDROCK=1,MY_PORT=8,PROXY_PORT=9,https_proxy=p"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("got %v", got)
 	}
@@ -31,8 +31,8 @@ func TestPassEnv(t *testing.T) {
 	if got := PassEnv(dropped, []string{"CLAUDE_*", "GIT_*", "TMUX*", "HC_*"}); len(got) != 0 {
 		t.Fatalf("passed what the launch script drops: %v", got)
 	}
-	if def := PassEnv(environ, DefaultPassEnv); strings.Contains(strings.Join(def, ","), "MAIGENT") {
-		t.Fatalf("default list took MAIGENT_*: %v", def)
+	if def := PassEnv(environ, DefaultPassEnv); strings.Contains(strings.Join(def, ","), "PROXY") {
+		t.Fatalf("default list took PROXY_*: %v", def)
 	}
 }
 

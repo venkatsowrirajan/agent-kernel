@@ -70,7 +70,7 @@ func TestTellIgnoresEarlierRunsNote(t *testing.T) {
 // running lane whose last progress note is hostile.
 func (f *fixture) captain() {
 	f.t.Helper()
-	for _, name := range []string{"agent-kernel", "corpus-lens", "yolo"} {
+	for _, name := range []string{"agent-kernel", "web", "yolo"} {
 		if err := store.InsertRepo(f.s.DB, &store.Repo{Name: name, Path: "/src/" + name, CreatedAt: now}); err != nil {
 			f.t.Fatal(err)
 		}
@@ -427,7 +427,7 @@ func TestCaptainBehind(t *testing.T) {
 	q := folds["question:1"]
 	for _, want := range []string{
 		fmt.Sprintf(`<dt>PR</dt><dd><a href="https://github.com/o/r/pull/12119" target="_blank" rel="noopener noreferrer">PR #12119</a> · <span class="read">PR read <span class="age" data-at="%d">1m</span> ago</span></dd>`, now-60),
-		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · mai-data-pipelines · claude · parked</dd>`,
+		`<dt>Lane</dt><dd><a href="/lanes#l532ed4" class="id">l532ed4</a> · data-pipelines · claude · parked</dd>`,
 		`<dt>Change risk</dt><dd>Medium.`,
 		`<blockquote class="untrusted prose words" data-who="the worker's full question"><p>Which ownership rule should the rebase follow?</p><p>Upstream changed the policy.`,
 		html.EscapeString("<script>alert(1)</script>") + " [x](javascript:alert(1)) ␛[31mred</p></blockquote>",
@@ -453,8 +453,8 @@ func TestCaptainBehind(t *testing.T) {
 // bookmarks to /, its query kept, and the header no longer has the tab.
 func TestCaptainRedirects(t *testing.T) {
 	r := newRig(t)
-	w := r.do(req{method: "GET", path: "/captain?workspace=mai"})
-	if w.Code != http.StatusFound || w.Header().Get("Location") != "/?workspace=mai" {
+	w := r.do(req{method: "GET", path: "/captain?workspace=work"})
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/?workspace=work" {
 		t.Errorf("GET /captain: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	if tabAt("/captain") != nil {

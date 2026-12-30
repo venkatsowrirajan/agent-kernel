@@ -201,18 +201,18 @@ func TestLegacyAwayMandateUpgrade(t *testing.T) {
 // Each workspace keeps its own mode, mandate and actions.
 func TestPresencePerWorkspace(t *testing.T) {
 	s := open(t)
-	mai := Presence{Workspace: 7, Mode: Away, Since: 100, Instructions: "Merge green mai PRs."}
-	if err := StartAway(s.DB, &mai); err != nil {
+	work := Presence{Workspace: 7, Mode: Away, Since: 100, Instructions: "Merge green work PRs."}
+	if err := StartAway(s.DB, &work); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetPresence(s.DB, mai); err != nil {
+	if err := SetPresence(s.DB, work); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetPresence(s.DB, Presence{Workspace: 0, Mode: Quiet, Since: 90}); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := GetPresence(s.DB, 7); err != nil || p != mai {
-		t.Fatalf("mai: %+v %v, want %+v", p, err, mai)
+	if p, err := GetPresence(s.DB, 7); err != nil || p != work {
+		t.Fatalf("work: %+v %v, want %+v", p, err, work)
 	}
 	if p, err := GetPresence(s.DB, 8); err != nil || p != (Presence{Workspace: 8, Mode: Present}) {
 		t.Fatalf("oss: %+v %v", p, err)
@@ -224,10 +224,10 @@ func TestPresencePerWorkspace(t *testing.T) {
 	if err != nil || len(modes) != 2 || ModeIn(modes, 7) != Away || ModeIn(modes, 0) != Quiet || ModeIn(modes, 8) != Present {
 		t.Fatalf("Presences: %+v %v", modes, err)
 	}
-	if err := RecordAwayAction(s.DB, 110, AwayAction{Workspace: 8, Action: "merged", Mandate: "Merge green mai PRs."}); err == nil {
-		t.Fatal("oss recorded an action under mai's mandate")
+	if err := RecordAwayAction(s.DB, 110, AwayAction{Workspace: 8, Action: "merged", Mandate: "Merge green work PRs."}); err == nil {
+		t.Fatal("oss recorded an action under work's mandate")
 	}
-	if err := RecordAwayAction(s.DB, 110, AwayAction{Workspace: 7, Action: "merged", Mandate: "Merge green mai PRs."}); err != nil {
+	if err := RecordAwayAction(s.DB, 110, AwayAction{Workspace: 7, Action: "merged", Mandate: "Merge green work PRs."}); err != nil {
 		t.Fatal(err)
 	}
 	for ws, want := range map[int64]int{7: 1, 8: 0, -1: 1} {
@@ -236,7 +236,7 @@ func TestPresencePerWorkspace(t *testing.T) {
 			t.Errorf("actions in %d: %+v %v", ws, actions, err)
 		}
 		ms, err := AwayMandates(s.DB, ws, 0, 120)
-		if err != nil || len(ms) != want || want > 0 && ms[0].Words != mai.Instructions {
+		if err != nil || len(ms) != want || want > 0 && ms[0].Words != work.Instructions {
 			t.Errorf("mandates in %d: %+v %v", ws, ms, err)
 		}
 	}

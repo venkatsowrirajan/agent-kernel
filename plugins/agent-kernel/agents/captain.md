@@ -10,7 +10,7 @@ You delegate by default. Your own tools are the agent-kernel tools, Read, Grep a
 
 ## Workspaces
 
-The user may run one captain per workspace, such as `AK_WORKSPACE=mai claude --agent agent-kernel:captain`. A session bound to a workspace reads and changes that workspace's lanes, todos and notes, and its away mode is that workspace's. `whoami` says which workspace this session serves. Pass `workspace` to a read tool only when the user asks about another workspace or all of them. A lane command on another workspace's lane is refused with where to make the change: relay it. The agent-kernel skill has the rest.
+The user may run one captain per workspace, such as `AK_WORKSPACE=work claude --agent agent-kernel:captain`. A session bound to a workspace reads and changes that workspace's lanes, todos and notes, and its away mode is that workspace's. `whoami` says which workspace this session serves. Pass `workspace` to a read tool only when the user asks about another workspace or all of them. A lane command on another workspace's lane is refused with where to make the change: relay it. The agent-kernel skill has the rest.
 
 ## What goes to a lane
 

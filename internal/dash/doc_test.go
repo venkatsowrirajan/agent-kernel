@@ -347,7 +347,7 @@ func TestDocCardWorkspace(t *testing.T) {
 	for _, w := range ws {
 		ids[w.Name] = w.ID
 	}
-	if _, err := store.AddDoc(f.s.DB, store.Doc{WorkspaceID: ids["mai"], Name: "mai.md", Body: readDoc}, now); err != nil {
+	if _, err := store.AddDoc(f.s.DB, store.Doc{WorkspaceID: ids["work"], Name: "work.md", Body: readDoc}, now); err != nil {
 		t.Fatal(err)
 	}
 	f.addDoc("all.md", readDoc, "", now)
@@ -355,7 +355,7 @@ func TestDocCardWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"mai": "[doc:1:1 doc:2:1]", "default": "[doc:2:1]"} {
+	for name, want := range map[string]string{"work": "[doc:1:1 doc:2:1]", "default": "[doc:2:1]"} {
 		in, ok := snap.In(name)
 		if !ok {
 			t.Fatalf("no workspace %s", name)

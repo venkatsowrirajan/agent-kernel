@@ -17,9 +17,9 @@ Saved artifacts, run dirs under the workspace's root, and archiving, moving and 
 Add a workspace per body of work, then move what the kernel already has into them:
 
 ```sh
-ak workspace add mai -dirs ~/src -account github.com=vsowrirajan_microsoft -scope "MAI work"
-ak workspace add oss -dirs ~/git -account github.com=venkatsowrirajan -scope "open source"
-ak workspace adopt mai
+ak workspace add work -dirs ~/src -account github.com=octocat_corp -scope "work repos"
+ak workspace add oss -dirs ~/git -account github.com=octocat -scope "open source"
+ak workspace adopt work
 ak workspace adopt oss
 ```
 
@@ -28,17 +28,17 @@ ak workspace adopt oss
 Then start one captain session per workspace, each in its own terminal:
 
 ```sh
-AK_WORKSPACE=mai claude --agent agent-kernel:captain
+AK_WORKSPACE=work claude --agent agent-kernel:captain
 AK_WORKSPACE=oss claude --agent agent-kernel:captain
 ```
 
-Each session hears only about its own workspace's lanes, and its status line reads `ak: captain@mai, 2 need you`. Starting a session in a directory under a workspace's dirs binds it too, with no variable. `AK_WORKSPACE=mai copilot` works the same way. A session with no workspace sees everything.
+Each session hears only about its own workspace's lanes, and its status line reads `ak: captain@work, 2 need you`. Starting a session in a directory under a workspace's dirs binds it too, with no variable. `AK_WORKSPACE=work copilot` works the same way. A session with no workspace sees everything.
 
 ## Adding one
 
 ```sh
 ak workspace list
-ak workspace show mai
+ak workspace show work
 ak workspace set oss -max-live 4 -model claude-opus-5-6
 ```
 
@@ -53,13 +53,13 @@ ak workspace set oss -max-live 4 -model claude-opus-5-6
 
 ## GitHub account
 
-A repo homed in a workspace runs its GitHub work as the workspace's account for the host of the repo's origin. So with `-dirs ~/src -account github.com=vsowrirajan_microsoft`, a fresh `ak repo add -path ~/src/app` needs no `-account`. The order is:
+A repo homed in a workspace runs its GitHub work as the workspace's account for the host of the repo's origin. So with `-dirs ~/src -account github.com=octocat_corp`, a fresh `ak repo add -path ~/src/app` needs no `-account`. The order is:
 
 1. the repo's own `account`
 2. else its workspace's account for the origin's host
 3. else gh's active account
 
-It works the same way as a repo's own [account](repos.md#github-account): the token is read per call and passed only to that call, so `gh auth status` stays as it was, and a worker's own gh calls go through the [gh shim](repos.md#workers-gh-calls). `ak repo list` and `ak show` say `from workspace mai` when the account came from one. A submit with a missing login is refused, with the `ak workspace set` that fixes it.
+It works the same way as a repo's own [account](repos.md#github-account): the token is read per call and passed only to that call, so `gh auth status` stays as it was, and a worker's own gh calls go through the [gh shim](repos.md#workers-gh-calls). `ak repo list` and `ak show` say `from workspace work` when the account came from one. A submit with a missing login is refused, with the `ak workspace set` that fixes it.
 
 ## Where repos go
 
@@ -70,7 +70,7 @@ It works the same way as a repo's own [account](repos.md#github-account): the to
 3. else in the workspace whose dirs hold its path
 4. else in `default`
 
-`ak repo add -origin URL -workspace mai` clones into mai's first dir, so `~/src/<name>`. A target that already exists is refused, and nothing in it is touched.
+`ak repo add -origin URL -workspace work` clones into work's first dir, so `~/src/<name>`. A target that already exists is refused, and nothing in it is touched.
 
 ## Which workspace a captain session serves
 
@@ -96,7 +96,7 @@ Each of those tools takes `workspace`: `all` reads every workspace, and a name r
 A bound session acts only in its own workspace. The lane tools (`answer_question`, `steer_lane`, `retry_lane`, `cancel_lane`, `discard_lane`, `follow_lane` and the rest) refuse a lane in another workspace and say what to do instead:
 
 ```text
-lane l1a2b3c is in workspace oss and this session is bound to mai: ask in the oss captain session, or run `ak cancel l1a2b3c` from a terminal
+lane l1a2b3c is in workspace oss and this session is bound to work: ask in the oss captain session, or run `ak cancel l1a2b3c` from a terminal
 ```
 
 The `ak` CLI is never refused, and neither is an unbound session.
@@ -116,8 +116,8 @@ It's resolved once, when the submit is queued. Review, judge and PR review lanes
 
 ## Notes, modes and the dashboard
 
-A workspace's notes sit between your notes and a repo's, for something like an account or a team rule that holds for every repo in it. Only its lanes' workers get them. Use `add_memory` with `workspace`, or `ak memory add -workspace mai TEXT`. `default` has no workspace notes, since a note for all your work is a user note ([memory](memory.md)).
+A workspace's notes sit between your notes and a repo's, for something like an account or a team rule that holds for every repo in it. Only its lanes' workers get them. Use `add_memory` with `workspace`, or `ak memory add -workspace work TEXT`. `default` has no workspace notes, since a note for all your work is a user note ([memory](memory.md)).
 
-Each workspace has its own mode and mandate, so you can be away from `mai` and present in `oss`. `set_mode` in a bound session sets only its workspace. `ak mode` sets every workspace, and `ak mode -workspace mai` sets one ([away and quiet](attention.md#away-and-quiet)).
+Each workspace has its own mode and mandate, so you can be away from `work` and present in `oss`. `set_mode` in a bound session sets only its workspace. `ak mode` sets every workspace, and `ak mode -workspace work` sets one ([away and quiet](attention.md#away-and-quiet)).
 
 Once a named workspace exists, `ak dash` names each card's workspace and adds workspace chips to Decisions and to the Lanes and Metrics views. With a workspace's chip on, Decisions shows that workspace's cards and lanes, and its header acts on that workspace alone: the mode control shows and sets its mode, New task puts the lane in it, and Message captain goes only to the session bound to it or to an unbound one. With none of those watching, the box says no captain is connected. All shows every workspace and works as it did before.

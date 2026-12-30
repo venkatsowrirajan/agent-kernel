@@ -2943,15 +2943,15 @@ func TestSendMandatePerWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	words := "Retry failed mai lanes once."
-	mai := store.Presence{Workspace: 1, Mode: store.Away, Since: 100, Instructions: words}
-	if err := store.StartAway(s.DB, &mai); err != nil {
+	words := "Retry failed work lanes once."
+	work := store.Presence{Workspace: 1, Mode: store.Away, Since: 100, Instructions: words}
+	if err := store.StartAway(s.DB, &work); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetPresence(s.DB, mai); err != nil {
+	if err := store.SetPresence(s.DB, work); err != nil {
 		t.Fatal(err)
 	}
-	for id, ws := range map[string]int64{"lmai": 1, "loss": 2} {
+	for id, ws := range map[string]int64{"lwork": 1, "loss": 2} {
 		if err := store.InsertLane(s.DB, &store.Lane{ID: id, Pack: lane.KindDev, State: string(lane.Failed), Repo: "/r",
 			WorkspaceID: ws}); err != nil {
 			t.Fatal(err)
@@ -2965,18 +2965,18 @@ func TestSendMandatePerWorkspace(t *testing.T) {
 		}
 		return id
 	}
-	maiEvent, loose := event("lmai"), event("")
+	workEvent, loose := event("lwork"), event("")
 	for _, tc := range []struct {
 		name, lane string
 		cmd        Command
 		ok         bool
 	}{
-		{"mai lane", "lmai", Command{Mandate: words}, true},
-		{"mai lane, other words", "lmai", Command{Mandate: "Merge green oss PRs."}, false},
+		{"work lane", "lwork", Command{Mandate: words}, true},
+		{"work lane, other words", "lwork", Command{Mandate: "Merge green oss PRs."}, false},
 		{"oss lane", "loss", Command{Mandate: words}, false},
-		{"oss lane from a mai session", "loss", Command{Mandate: words, SessionWorkspace: 1}, false},
-		{"redrive of a mai lane's event", "", Command{Event: maiEvent, Mandate: words}, true},
-		{"redrive with no lane from a mai session", "", Command{Event: loose, Mandate: words, SessionWorkspace: 1}, true},
+		{"oss lane from a work session", "loss", Command{Mandate: words, SessionWorkspace: 1}, false},
+		{"redrive of a work lane's event", "", Command{Event: workEvent, Mandate: words}, true},
+		{"redrive with no lane from a work session", "", Command{Event: loose, Mandate: words, SessionWorkspace: 1}, true},
 		{"redrive with no lane from an unbound session", "", Command{Event: loose, Mandate: words}, false},
 	} {
 		kind := CmdRetry

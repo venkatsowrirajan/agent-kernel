@@ -369,7 +369,7 @@ func TestMetricsCache(t *testing.T) {
 	if !strings.Contains(body, fmt.Sprintf(`Read <span class="age" data-at="%d">59s</span> ago`, now)) {
 		t.Error("a cached read looks fresher than it is")
 	}
-	r.page("/metrics?workspace=mai")
+	r.page("/metrics?workspace=work")
 	r.page("/metrics?since=30d")
 	if *reads != 6 {
 		t.Fatalf("%d reads, want two more each for a workspace and a window", *reads)

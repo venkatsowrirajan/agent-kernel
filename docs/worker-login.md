@@ -16,11 +16,11 @@ Before launch the kernel asks Copilot for a model that doesn't exist, from a scr
 
 With `AK_HARNESS=copilot`, `check_setup`, `ak doctor` and `submit_task` check Copilot's login instead of Claude Code's. A lane on another harness still has its own login checked when it launches.
 
-## Launchers such as maigent-claude
+## Launchers
 
-`AK_CLAUDE` can name a launcher that sets things up and then runs `exec claude "$@"`. `maigent-claude` is one: it makes sure the local maigent proxy is up, points Claude Code at it and execs `claude`. With `AK_CLAUDE=maigent-claude`, workers log in through it and nothing has to be copied from your shell. Each step execs, so hooks and `--resume` relaunches work as with plain `claude`.
+`AK_CLAUDE` can name a launcher that sets things up and then runs `exec claude "$@"`. For example, a script can start a local proxy, point Claude Code at it and exec `claude`. With `AK_CLAUDE=<your launcher>`, workers log in through it and nothing has to be copied from your shell. Each step execs, so hooks and `--resume` relaunches work as with plain `claude`.
 
-`check_setup` and `ak doctor` suggest `AK_CLAUDE=maigent-claude` when it's on PATH and `AK_CLAUDE` isn't set. If the launcher upgrades Claude Code after the version check, the kernel doesn't see it.
+`check_setup` and `ak doctor` suggest a known launcher when it's on PATH and `AK_CLAUDE` isn't set. If the launcher upgrades Claude Code after the version check, the kernel doesn't see it.
 
 ## When a worker can't log in
 

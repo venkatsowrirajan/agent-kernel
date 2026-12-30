@@ -48,7 +48,7 @@ func caplink(t *testing.T, page string) string {
 // the watches of captains that hear it: bound to that workspace or to none.
 func TestWorkspaceMessages(t *testing.T) {
 	m, _ := msgRig(t) // session s1, unbound, with no watch
-	ids := addWorkspaces(t, m.w.DB, "mai", "oss")
+	ids := addWorkspaces(t, m.w.DB, "work", "oss")
 	pid := os.Getpid()
 	watch := func(sid string, ws int64) {
 		t.Helper()
@@ -70,7 +70,7 @@ func TestWorkspaceMessages(t *testing.T) {
 	for path, want := range map[string]string{
 		"/":                   "Captain connected",
 		"/?workspace=oss":     "Captain connected",
-		"/?workspace=mai":     "No captain connected · last seen",
+		"/?workspace=work":    "No captain connected · last seen",
 		"/?workspace=default": "No captain connected · last seen",
 	} {
 		if got := caplink(t, m.page(path)); !strings.Contains(got, want) {
@@ -82,7 +82,7 @@ func TestWorkspaceMessages(t *testing.T) {
 		t.Helper()
 		return m.do(req{method: "POST", path: "/captain/message", form: url.Values{"text": {text}, "workspace": {ws}}}).Result()
 	}
-	for ws, text := range map[string]string{"": "to everyone", "mai": "to mai", "default": "to default"} {
+	for ws, text := range map[string]string{"": "to everyone", "work": "to work", "default": "to default"} {
 		if resp := send(ws, text); resp.StatusCode != http.StatusOK {
 			t.Fatalf("send %q: %d %s", text, resp.StatusCode, readBody(t, resp))
 		}
@@ -91,8 +91,8 @@ func TestWorkspaceMessages(t *testing.T) {
 	for _, msg := range m.messages() {
 		stamps[msg.Text] = msg.WorkspaceID
 	}
-	if want := map[string]int64{"to everyone": store.NoWorkspace, "to mai": ids["mai"], "to default": 0}; len(stamps) != 3 ||
-		stamps["to everyone"] != want["to everyone"] || stamps["to mai"] != want["to mai"] || stamps["to default"] != 0 {
+	if want := map[string]int64{"to everyone": store.NoWorkspace, "to work": ids["work"], "to default": 0}; len(stamps) != 3 ||
+		stamps["to everyone"] != want["to everyone"] || stamps["to work"] != want["to work"] || stamps["to default"] != 0 {
 		t.Fatalf("stamps = %v, want %v", stamps, want)
 	}
 	if resp := send("nope", "lost"); resp.StatusCode != http.StatusConflict ||
@@ -102,14 +102,14 @@ func TestWorkspaceMessages(t *testing.T) {
 
 	m.capPage()
 	for path, want := range map[string][]string{
-		"/":                   {"to everyone", "to mai", "to default"},
-		"/?workspace=mai":     {"to everyone", "to mai"},
+		"/":                   {"to everyone", "to work", "to default"},
+		"/?workspace=work":    {"to everyone", "to work"},
 		"/?workspace=oss":     {"to everyone"},
 		"/?workspace=default": {"to everyone", "to default"},
 	} {
 		page := m.page(path)
 		got := []string{}
-		for _, text := range []string{"to everyone", "to mai", "to default"} {
+		for _, text := range []string{"to everyone", "to work", "to default"} {
 			if strings.Contains(page, `<p class="said">`+text+`</p>`) {
 				got = append(got, text)
 			}
@@ -118,15 +118,15 @@ func TestWorkspaceMessages(t *testing.T) {
 			t.Errorf("%s lists %v, want %v", path, got, want)
 		}
 	}
-	if page := m.page("/?workspace=mai"); !strings.Contains(page, `data-workspace="mai"`) ||
-		!strings.Contains(page, "It goes only to the captain of workspace mai") {
-		t.Error("mai's page doesn't say where a message goes")
+	if page := m.page("/?workspace=work"); !strings.Contains(page, `data-workspace="work"`) ||
+		!strings.Contains(page, "It goes only to the captain of workspace work") {
+		t.Error("work's page doesn't say where a message goes")
 	}
 
-	watch("mai-captain", ids["mai"])
+	watch("work-captain", ids["work"])
 	m.capPage()
-	if got := caplink(t, m.page("/?workspace=mai")); !strings.Contains(got, "Captain connected") {
-		t.Errorf("with mai's captain watching: %q", got)
+	if got := caplink(t, m.page("/?workspace=work")); !strings.Contains(got, "Captain connected") {
+		t.Errorf("with work's captain watching: %q", got)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestWorkspaceMessages(t *testing.T) {
 // so it renders as it did before the filter took a workspace.
 func TestWorkspaceNoneOnDecisions(t *testing.T) {
 	r := newTaskRig(t, true)
-	for _, path := range []string{"/", "/?workspace=mai"} {
+	for _, path := range []string{"/", "/?workspace=work"} {
 		page := r.captain()
 		if path != "/" {
 			page = r.page(path)
@@ -151,21 +151,21 @@ func TestWorkspaceNoneOnDecisions(t *testing.T) {
 // repo's home, and the form says so.
 func TestWorkspaceNewTask(t *testing.T) {
 	r := newTaskRig(t, true)
-	ids := addWorkspaces(t, r.f.s.DB, "mai")
+	ids := addWorkspaces(t, r.f.s.DB, "work")
 	r.captain()
-	page := r.page("/?workspace=mai")
-	if !strings.Contains(page, `<input type="hidden" name="workspace" value="mai"><p class="small">It goes in workspace mai.</p>`) {
-		t.Fatalf("mai's New task form doesn't take mai:\n%s", page)
+	page := r.page("/?workspace=work")
+	if !strings.Contains(page, `<input type="hidden" name="workspace" value="work"><p class="small">It goes in workspace work.</p>`) {
+		t.Fatalf("work's New task form doesn't take work:\n%s", page)
 	}
 	if strings.Contains(r.page("/"), `name="workspace"`) {
 		t.Error("the unfiltered form takes a workspace")
 	}
-	resp := r.submit(nonce, "workspace", "mai")
+	resp := r.submit(nonce, "workspace", "work")
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("submit: %d %s", resp.StatusCode, readBody(t, resp))
 	}
 	es := r.events()
-	if len(es) != 1 || !strings.Contains(string(es[0].Payload), `"workspace_id":`+itoa(ids["mai"])) {
+	if len(es) != 1 || !strings.Contains(string(es[0].Payload), `"workspace_id":`+itoa(ids["work"])) {
 		t.Fatalf("events %+v", es)
 	}
 	if resp := r.submit(strings.Repeat("9", 20), "workspace", "nope"); resp.StatusCode != http.StatusConflict {
@@ -177,11 +177,11 @@ func TestWorkspaceNewTask(t *testing.T) {
 // mode alone. The unfiltered page shows default's and sets every one.
 func TestWorkspaceMode(t *testing.T) {
 	r := newModeRig(t)
-	ids := addWorkspaces(t, r.f.s.DB, "mai", "oss")
-	if w := r.set("mode", "quiet", "workspace", "mai"); w.Code != http.StatusOK {
-		t.Fatalf("quiet in mai: %d %s", w.Code, w.Body)
+	ids := addWorkspaces(t, r.f.s.DB, "work", "oss")
+	if w := r.set("mode", "quiet", "workspace", "work"); w.Code != http.StatusOK {
+		t.Fatalf("quiet in work: %d %s", w.Code, w.Body)
 	}
-	for ws, want := range map[int64]string{0: store.Present, ids["mai"]: store.Quiet, ids["oss"]: store.Present} {
+	for ws, want := range map[int64]string{0: store.Present, ids["work"]: store.Quiet, ids["oss"]: store.Present} {
 		if p, err := store.GetPresence(r.f.s.DB, ws); err != nil || p.Mode != want {
 			t.Errorf("workspace %d: %q, %v; want %q", ws, p.Mode, err, want)
 		}
@@ -194,13 +194,13 @@ func TestWorkspaceMode(t *testing.T) {
 		return page[strings.LastIndex(page[:i], `data-set="`)+10 : i-2]
 	}
 	r.captainPage()
-	for path, want := range map[string]string{"/": "present", "/?workspace=mai": "quiet", "/?workspace=oss": "present"} {
+	for path, want := range map[string]string{"/": "present", "/?workspace=work": "quiet", "/?workspace=oss": "present"} {
 		if got := pressed(r.page(path)); got != want {
 			t.Errorf("%s shows %q, want %q", path, got, want)
 		}
 	}
-	if !strings.Contains(r.page("/?workspace=mai"), `aria-label="Your mode in workspace mai"`) {
-		t.Error("mai's control doesn't name mai")
+	if !strings.Contains(r.page("/?workspace=work"), `aria-label="Your mode in workspace work"`) {
+		t.Error("work's control doesn't name work")
 	}
 	if w := r.set("mode", "quiet", "workspace", "nope"); w.Code != http.StatusConflict {
 		t.Errorf("quiet in no workspace: %d", w.Code)
@@ -247,12 +247,12 @@ func TestWorkspaceAwayTray(t *testing.T) {
 	}
 }
 
-// TestWorkspaceCaptainInBrowser drives mai's Decisions page in headless
-// Chrome: the message, the Quiet button and a New task each go to mai.
+// TestWorkspaceCaptainInBrowser drives work's Decisions page in headless
+// Chrome: the message, the Quiet button and a New task each go to work.
 func TestWorkspaceCaptainInBrowser(t *testing.T) {
 	chrome(t)
 	r := newTaskRig(t, true)
-	ids := addWorkspaces(t, r.f.s.DB, "mai", "oss")
+	ids := addWorkspaces(t, r.f.s.DB, "work", "oss")
 	r.srv.cfg.Write = func(f func(*sql.Tx) error) error { return r.f.s.Tx(f) }
 	c := &captain.Service{S: r.f.s, Home: t.TempDir(), Clock: func() int64 { return now }}
 	r.srv.cfg.SetMode = func(mode, words, back, ws string) (*captain.Brief, error) {
@@ -267,12 +267,12 @@ func TestWorkspaceCaptainInBrowser(t *testing.T) {
 	t.Cleanup(srv.close)
 	srv.Poll()
 	srv.refresh(t.Context(), true)
-	res, console := browse(t, srv, ln, visit{path: "/?workspace=mai", drive: `
+	res, console := browse(t, srv, ln, visit{path: "/?workspace=work", drive: `
 function box() { return document.querySelector("main.cap form.msgform"); }
 function said() { return box().querySelector(".msgsay").textContent; }
 await until(function () { return !box().hidden && !box().querySelector("button").disabled; }, 5000);
 document.querySelector("#msgbox > summary").click();
-box().querySelector("textarea").value = "Hold mai's docs lane.";
+box().querySelector("textarea").value = "Hold work's docs lane.";
 box().querySelector("button").click();
 await until(function () { return said() === "Sent."; }, 5000);
 var out = { msg: said() };
@@ -308,15 +308,15 @@ done(out);
 		t.Fatalf("the page: %v", res)
 	}
 	msgs, err := store.RecentCaptainMessages(r.f.s.DB, 10)
-	if err != nil || len(msgs) != 1 || msgs[0].WorkspaceID != ids["mai"] {
-		t.Errorf("messages %+v, %v; want one stamped mai (%d)", msgs, err, ids["mai"])
+	if err != nil || len(msgs) != 1 || msgs[0].WorkspaceID != ids["work"] {
+		t.Errorf("messages %+v, %v; want one stamped work (%d)", msgs, err, ids["work"])
 	}
-	for ws, want := range map[int64]string{0: store.Present, ids["mai"]: store.Quiet, ids["oss"]: store.Present} {
+	for ws, want := range map[int64]string{0: store.Present, ids["work"]: store.Quiet, ids["oss"]: store.Present} {
 		if p, err := store.GetPresence(r.f.s.DB, ws); err != nil || p.Mode != want {
 			t.Errorf("workspace %d: %q, %v; want %q", ws, p.Mode, err, want)
 		}
 	}
-	if es := r.events(); len(es) != 1 || !strings.Contains(string(es[0].Payload), `"workspace_id":`+itoa(ids["mai"])) {
+	if es := r.events(); len(es) != 1 || !strings.Contains(string(es[0].Payload), `"workspace_id":`+itoa(ids["work"])) {
 		t.Errorf("events %+v", es)
 	}
 }

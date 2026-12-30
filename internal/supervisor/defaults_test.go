@@ -299,12 +299,12 @@ func TestLaunchDefaults(t *testing.T) {
 	t.Setenv("AK_HARNESS", "copilot")
 	t.Setenv("AK_MODEL", "global")
 	t.Setenv("AK_CLAUDE_MODEL", "")
-	t.Setenv("AK_COPILOT_MODEL", "mai-experimental-internal")
+	t.Setenv("AK_COPILOT_MODEL", "gpt-6.3-astra")
 	t.Setenv("AK_REVIEW_HARNESS", "")
 	t.Setenv("AK_REVIEW_MODEL", "")
 	c := Command{}
 	environmentDefaults("").resolveLaunch(&c, devlane.RepoConfig{})
-	if c.Harness != "copilot" || c.Model != "mai-experimental-internal" {
+	if c.Harness != "copilot" || c.Model != "gpt-6.3-astra" {
 		t.Fatalf("global defaults: %+v", c)
 	}
 	t.Setenv("AK_COPILOT_MODEL", "")
@@ -382,24 +382,24 @@ func TestLaneModelSurvivesRuns(t *testing.T) {
 	caps.PickModel = true
 	caps.PickReasoningEffort = true
 	e := newEnv(t, caps, nil)
-	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Model: "mai-experimental-internal", ReasoningEffort: "high"})
+	id, _, err := Submit(e.sv.S, e.clk.Now(), "", Command{Task: "task", Repo: e.repo, Model: "gpt-6.3-astra", ReasoningEffort: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.tick()
-	if got := e.ad.Launches()[0].Spec.Model; got != "mai-experimental-internal" {
+	if got := e.ad.Launches()[0].Spec.Model; got != "gpt-6.3-astra" {
 		t.Fatalf("first model %q", got)
 	}
 	e.send(CmdPause, id, Command{})
 	e.reopen()
 	t.Setenv("AK_REASONING_EFFORT", "low")
 	e.send(CmdResume, id, Command{})
-	if got := e.ad.Launches()[1].Spec.Model; got != "mai-experimental-internal" {
+	if got := e.ad.Launches()[1].Spec.Model; got != "gpt-6.3-astra" {
 		t.Fatalf("relaunch model %q", got)
 	}
 	e.send(CmdCancel, id, Command{})
 	e.send(CmdRetry, id, Command{})
-	if got := e.ad.Launches()[2].Spec.Model; got != "mai-experimental-internal" {
+	if got := e.ad.Launches()[2].Spec.Model; got != "gpt-6.3-astra" {
 		t.Fatalf("retry model %q", got)
 	}
 	for _, r := range e.ad.Launches() {
@@ -564,7 +564,7 @@ func TestSubmitRejectsAgyModel(t *testing.T) {
 	t.Setenv("AK_REVIEW_HARNESS", "agy")
 	e := newEnv(t, hooked, nil)
 	for _, c := range []Command{
-		{Harness: "agy", Model: "mai-experimental-internal"},
+		{Harness: "agy", Model: "gpt-6.3-astra"},
 		{ReviewHarness: "agy", ReviewModel: "review-model"},
 		{ReviewModel: "review-model"},
 	} {

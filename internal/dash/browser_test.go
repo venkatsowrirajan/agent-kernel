@@ -1095,13 +1095,13 @@ func TestScreenshots(t *testing.T) {
 				drive: newTaskShotDriver})
 		}
 	}
-	// Decisions with the mai chip on: its message box, then its New task
+	// Decisions with the work chip on: its message box, then its New task
 	// form, each saying the workspace it goes to.
 	for _, w := range []int{1280, 390} {
 		for _, th := range themes {
 			for name, drive := range map[string]string{"msg": msgShotDriver, "newtask": newTaskShotDriver} {
 				srv, ln := demoServer(t, append(extra("decisions"), (*fixture).workspaces)...)
-				browse(t, srv, ln, visit{path: "/?workspace=mai", width: w, height: heights[w],
+				browse(t, srv, ln, visit{path: "/?workspace=work", width: w, height: heights[w],
 					flags: []string{"--blink-settings=preferredColorScheme=" + th.scheme},
 					shot:  filepath.Join(dir, fmt.Sprintf("decisions-ws-%s-%d-%s.png", name, w, th.name)),
 					drive: drive})

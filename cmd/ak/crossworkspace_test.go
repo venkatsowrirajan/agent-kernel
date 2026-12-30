@@ -11,8 +11,8 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// A captain server bound to mai refuses to cancel an oss lane, and the
-// user's own ak cancel goes through. A todo added from the mai session lists
+// A captain server bound to work refuses to cancel an oss lane, and the
+// user's own ak cancel goes through. A todo added from the work session lists
 // in ak todo ls, named with its workspace.
 func TestCrossWorkspaceCLI(t *testing.T) {
 	d := newDemo(t)
@@ -22,7 +22,7 @@ func TestCrossWorkspaceCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d.run(d.bin, "workspace", "add", "mai", "-dirs", src)
+	d.run(d.bin, "workspace", "add", "work", "-dirs", src)
 	d.run(d.bin, "workspace", "add", "oss", "-dirs", git)
 	s, err := store.Open(supervisor.DBPath(d.home))
 	if err != nil {
@@ -38,10 +38,10 @@ func TestCrossWorkspaceCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mai := startCaptainEnv(t, d, claudeSession(d, "mai", d.tmp, "mai"), "-no-autostart")
-	if out, isErr := mai.tool("cancel_lane", map[string]any{"lane": "loss"}); !isErr ||
+	work := startCaptainEnv(t, d, claudeSession(d, "work", d.tmp, "work"), "-no-autostart")
+	if out, isErr := work.tool("cancel_lane", map[string]any{"lane": "loss"}); !isErr ||
 		!strings.Contains(out, "run `ak cancel loss` from a terminal") {
-		t.Fatalf("cancel_lane from mai: %v %s", isErr, out)
+		t.Fatalf("cancel_lane from work: %v %s", isErr, out)
 	}
 	if evs, err := store.ListEvents(s.DB, "", "loss", 5); err != nil || len(evs) != 0 {
 		t.Fatalf("a refused cancel queued %+v %v", evs, err)
@@ -53,10 +53,10 @@ func TestCrossWorkspaceCLI(t *testing.T) {
 		t.Fatalf("ak cancel queued %+v %v", evs, err)
 	}
 
-	if out, isErr := mai.tool("add_todo", map[string]any{"text": "mai work"}); isErr {
+	if out, isErr := work.tool("add_todo", map[string]any{"text": "work work"}); isErr {
 		t.Fatalf("add_todo: %s", out)
 	}
-	if out := d.run(d.bin, "todo", "ls"); !strings.Contains(out, "workspace mai mai work") {
+	if out := d.run(d.bin, "todo", "ls"); !strings.Contains(out, "workspace work work work") {
 		t.Fatalf("ak todo ls:\n%s", out)
 	}
 }

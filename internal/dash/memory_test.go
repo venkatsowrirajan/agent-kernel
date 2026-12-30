@@ -538,7 +538,7 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	w := &store.Workspace{Name: "mai", CreatedAt: 1}
+	w := &store.Workspace{Name: "work", CreatedAt: 1}
 	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
 		t.Fatal(err)
 	}
@@ -549,8 +549,8 @@ func TestNotesWorkspaceGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace mai" || n.Groups[0].Budget != "27 of 4000 bytes" ||
-		n.Groups[0].Notes[0].Scope != "workspace mai" {
+	if len(n.Groups) != 1 || n.Groups[0].Title != "workspace work" || n.Groups[0].Budget != "27 of 4000 bytes" ||
+		n.Groups[0].Notes[0].Scope != "workspace work" {
 		t.Fatalf("groups %+v", n.Groups)
 	}
 }

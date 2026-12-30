@@ -1,7 +1,6 @@
 # Splitting the kernel from the software factory
 
 **Status:** Phase 1 built (`internal/app`, [#229](https://github.com/venkatsowrirajan/agent-kernel/pull/229)). Phases 2 to 5 are open, tracked in [#429](https://github.com/venkatsowrirajan/agent-kernel/issues/429).
-**Author:** vsowrirajan
 **Version:** 0.3 (2026-12-28). Cut to the design and what's left.
 
 ## Problem

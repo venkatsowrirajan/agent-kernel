@@ -477,7 +477,7 @@ func TestAccountLaneWorktreeRegistered(t *testing.T) {
 }
 
 func TestValidAccount(t *testing.T) {
-	for _, a := range []string{"octocat", "mona-cat_octo", "vsowrirajan_microsoft", "a1"} {
+	for _, a := range []string{"octocat", "mona-cat_octo", "octocat_corp", "a1"} {
 		if !ValidAccount(a) {
 			t.Errorf("%q refused", a)
 		}
@@ -494,7 +494,7 @@ func TestValidAccount(t *testing.T) {
 // for that host, or a removed one, leaves gh's active account.
 func TestWorkspaceAccount(t *testing.T) {
 	s := openStore(t)
-	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"GitHub.com": "mona_corp", "ghe.example.com": "ent"}}
+	w := &store.Workspace{Name: "work", Accounts: map[string]string{"GitHub.com": "mona_corp", "ghe.example.com": "ent"}}
 	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
 		t.Fatal(err)
 	}
@@ -504,11 +504,11 @@ func TestWorkspaceAccount(t *testing.T) {
 	}{
 		{store.Repo{Name: "plain", Origin: "https://github.com/o/r.git"}, Account{}},
 		{store.Repo{Name: "homed", Origin: "https://github.com/o/r.git", WorkspaceID: w.ID},
-			Account{Login: "mona_corp", Workspace: "mai"}},
+			Account{Login: "mona_corp", Workspace: "work"}},
 		{store.Repo{Name: "ssh", Origin: "git@github.com:o/r.git", WorkspaceID: w.ID},
-			Account{Login: "mona_corp", Workspace: "mai"}},
+			Account{Login: "mona_corp", Workspace: "work"}},
 		{store.Repo{Name: "ghe", Origin: "https://ghe.example.com/o/r", WorkspaceID: w.ID},
-			Account{Login: "ent", Workspace: "mai"}},
+			Account{Login: "ent", Workspace: "work"}},
 		{store.Repo{Name: "own", Origin: "https://github.com/o/r.git", WorkspaceID: w.ID, Account: "bob"},
 			Account{Login: "bob"}},
 		{store.Repo{Name: "other", Origin: "https://gitlab.com/o/r.git", WorkspaceID: w.ID}, Account{}},
@@ -541,7 +541,7 @@ func TestWorkspaceAccountGH(t *testing.T) {
 	t.Setenv("FAKE_GH_DIR", ghDir)
 	os.MkdirAll(filepath.Join(ghDir, "accounts"), 0o700)
 	write(t, filepath.Join(ghDir, "accounts", "mona_corp"), "tok-mona\n")
-	w := &store.Workspace{Name: "mai", Accounts: map[string]string{"github.com": "mona_corp"}}
+	w := &store.Workspace{Name: "work", Accounts: map[string]string{"github.com": "mona_corp"}}
 	if err := store.AddWorkspace(s.DB, t.TempDir(), w); err != nil {
 		t.Fatal(err)
 	}
@@ -568,8 +568,8 @@ func TestWorkspaceAccountGH(t *testing.T) {
 	}
 	os.Remove(filepath.Join(ghDir, "accounts", "mona_corp"))
 	_, err := gh.FindPR(t.Context(), wt, "ak/ws")
-	for _, want := range []string{"no gh login for account mona_corp (from workspace mai) on github.com",
-		"ak workspace set mai -account github.com=LOGIN"} {
+	for _, want := range []string{"no gh login for account mona_corp (from workspace work) on github.com",
+		"ak workspace set work -account github.com=LOGIN"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("missing login: %v, want %q", err, want)
 		}

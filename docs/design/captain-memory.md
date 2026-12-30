@@ -1,7 +1,6 @@
 # Captain memory
 
 **Status:** Proposed. Nothing here is built. Its prerequisites (workspaces, `captain_sessions` and the Copilot `userPromptSubmitted` hook) shipped.
-**Author:** vsowrirajan
 
 The user wants to purge the captain session on a schedule and start a fresh one, on any harness, without losing what matters: the standing rules, the open work, the decisions in flight and how to resume. Long sessions bloat, and compaction drops detail at a moment nobody picks. Today a fresh captain gets lanes, decisions, todos and bearings back from the store, but anything that lived only in the chat is lost.
 
