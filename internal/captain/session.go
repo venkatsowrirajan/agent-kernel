@@ -85,8 +85,8 @@ func SnapshotWatch(home string, cursor int64, leader bool, workspace string, ses
 // Snapshot is the short kernel state a session gets after a compaction: the
 // Your call items and the lanes underway from b, then watch, the watch line
 // for a captain session or "" for any other. It fits in budget bytes. Items
-// that don't fit give way to a line that points at bearings, and the watch
-// line stays. When even the heading, that line and the watch line don't fit,
+// that don't fit give way to a line per section that points at bearings, and
+// the watch line stays. When even the heading, that line and the watch line don't fit,
 // it is "".
 func Snapshot(b *bearings.Report, watch string, budget int) string {
 	var lines []string
@@ -150,26 +150,29 @@ func itemLabel(it bearings.Item) string {
 	return "user notes"
 }
 
-// moreLine points at bearings for the items in lines, or is "" when there
-// are none.
+// moreLine points at bearings for the items in lines, which may start
+// partway into a section, or is "" when lines is empty. Each section keeps
+// its header and its own count, so a cut in Your call doesn't count the
+// lanes underway as Your call items or drop the Underway section.
 func moreLine(lines []string) string {
-	n := countItems(lines)
-	if n == 0 {
-		return ""
-	}
-	return fmt.Sprintf("  %s more: call bearings for the rest.\n", plural(n, "item"))
-}
-
-// countItems counts the item lines in lines, skipping section headers and
-// "None.".
-func countItems(lines []string) int {
+	var b strings.Builder
 	n := 0
+	flush := func() {
+		if n > 0 {
+			fmt.Fprintf(&b, "  %s more: call bearings for the rest.\n", plural(n, "item"))
+		}
+		n = 0
+	}
 	for _, l := range lines {
 		if strings.HasPrefix(l, "  ") && l != "  None." {
 			n++
+			continue
 		}
+		flush()
+		b.WriteString(l + "\n")
 	}
-	return n
+	flush()
+	return b.String()
 }
 
 func clipLine(s string, n int) string {
