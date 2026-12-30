@@ -45,7 +45,8 @@ func resends(t *testing.T, s *store.Store) []int64 {
 }
 
 // resend_notifications sends one resend_note command per note it names, or
-// per failed or unknown note with all, and takes a mandate while away.
+// per failed note with all, and takes a mandate while away. A note with an
+// unknown outcome is resent only by naming it, and never while away.
 func TestResendNotifications(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
 	if err != nil {
@@ -63,8 +64,11 @@ func TestResendNotifications(t *testing.T) {
 		t.Fatal("a resend naming notes and all was sent")
 	}
 	c.ok("resend_notifications", map[string]any{"notes": []int64{unknown}}, "note 2: ")
-	c.ok("resend_notifications", map[string]any{"all": true}, "note 1: ", "note 2: ")
-	if got := resends(t, s); len(got) != 3 || got[0] != unknown || got[1] != failed || got[2] != unknown {
+	// all leaves out a note with an unknown outcome: only naming it resends it.
+	if out := c.ok("resend_notifications", map[string]any{"all": true}, "note 1: "); strings.Contains(out, "note 2") {
+		t.Fatalf("all resent the unknown note:\n%s", out)
+	}
+	if got := resends(t, s); len(got) != 2 || got[0] != unknown || got[1] != failed {
 		t.Fatalf("resent notes %v", got)
 	}
 	c.ok("set_mode", map[string]any{"mode": "away", "instructions": "Resend failed pushes."})
@@ -72,6 +76,11 @@ func TestResendNotifications(t *testing.T) {
 		t.Fatal("a resend while away without a mandate was sent")
 	}
 	c.ok("resend_notifications", map[string]any{"notes": []int64{failed}, "mandate": "Resend failed pushes."})
+	// A mandate never resends a note with an unknown outcome.
+	if out, bad := c.call("resend_notifications", map[string]any{"notes": []int64{unknown},
+		"mandate": "Resend failed pushes."}); !bad || !strings.Contains(out, "away mode is on") {
+		t.Fatalf("an unknown note resent while away: %s", out)
+	}
 	b, err := (&Service{S: s, Home: t.TempDir()}).CatchUp("", true, "")
 	if err != nil || len(b.AwayActions) != 1 || b.AwayActions[0].Action != "resend_note note 1" {
 		t.Fatalf("away actions %+v, %v", b.AwayActions, err)

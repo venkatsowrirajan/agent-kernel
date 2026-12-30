@@ -165,11 +165,11 @@ Captain:
                             its PR as one GitHub review (never an approval)
   notify resend NOTE        send again a note the notify command failed to
                             send, or whose outcome is unknown (the id in a
-                            notify_failed item); sent on a later tick
+                            notify_failed item); sent on a later tick; one
+                            with an unknown outcome is refused while away
                             answer, retry, steer, redrive, cleanup, post-review
                             and notify resend take -mandate TEXT before
-                            LANE/EVENT/NOTE
-                            while away
+                            LANE/EVENT/NOTE while away
   reply-dashboard -message ID -text TEXT
                             reply to a message the user sent from the
                             dashboard; the page shows it

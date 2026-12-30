@@ -384,8 +384,10 @@ func (c *Service) EnsureSetup(noDash bool) (string, error) {
 }
 
 // ResendNotes sends a resend_note command for each of ids, or with all for
-// each failed or unknown note in the session's workspace, and returns each
-// note's result on its own line.
+// each failed note in the session's workspace, and returns each note's
+// result on its own line. all leaves out notes with an unknown outcome:
+// one may have reached the user, so only naming it, at their word, resends
+// it.
 func (c *Service) ResendNotes(ids []int64, all bool, cmd supervisor.Command) (string, error) {
 	switch {
 	case all && len(ids) > 0:
@@ -400,12 +402,13 @@ func (c *Service) ResendNotes(ids []int64, all bool, cmd supervisor.Command) (st
 			return "", err
 		}
 		for i := range rows {
-			if supervisor.NoteIn(&rows[i], sc.id) {
+			if rows[i].State == store.NoteFailed && supervisor.NoteIn(&rows[i], sc.id) {
 				ids = append(ids, rows[i].ID)
 			}
 		}
 		if len(ids) == 0 {
-			return "no note is failed or unknown, so there is nothing to resend.", nil
+			return "no note is failed, so there is nothing to resend. A note with an unknown outcome is resent only " +
+				"by naming its id, once the user says it didn't arrive.", nil
 		}
 	case len(ids) == 0:
 		return "", errors.New("name the notes to resend (the ids in notify_failed items), or pass all")

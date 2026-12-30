@@ -266,7 +266,7 @@ func NotifyFailedText(r *store.OutboxRow) string {
 		"again once the command works", r.Attempts, r.ID, what)
 	if r.State == store.NoteUnknown {
 		lead = fmt.Sprintf("nobody knows whether the notify command sent note %d, %s, so the kernel won't send it again "+
-			"on its own. If the user didn't get it, resend_notifications sends it again", r.ID, what)
+			"on its own. If the user says it didn't arrive, resend_notifications with its id sends it again", r.ID, what)
 	}
 	return lead + ". The last error: " + r.LastError
 }
@@ -289,8 +289,8 @@ func notifyFailedItems(q store.Q) ([]AttentionItem, error) {
 // item.
 func NotifyFailedNext(r *store.OutboxRow) string {
 	if r.State == store.NoteUnknown {
-		return fmt.Sprintf("tell the user in chat what the note said and ask whether it arrived. If it didn't, "+
-			"resend_notifications %d sends it again.", r.ID)
+		return fmt.Sprintf("tell the user in chat what the note said and ask whether it arrived. If they say it didn't, "+
+			"resend_notifications %d sends it again. Not while away mode is on: only the user's word resends it.", r.ID)
 	}
 	return fmt.Sprintf("tell the user in chat what the note said, since it may not have reached them. Check "+
 		"AK_NOTIFY_CMD, then resend_notifications %d sends it again.", r.ID)

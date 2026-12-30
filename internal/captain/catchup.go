@@ -1598,8 +1598,8 @@ func notifyProblemLines(q store.Q, ws int64) string {
 	}
 	if len(unknown) > 0 {
 		fmt.Fprintf(&b, "- Nobody knows whether the notify command sent %d note(s) (%s). The kernel won't send them "+
-			"again on its own, and resend_notifications does if the user says they didn't arrive.\n", len(unknown),
-			strings.Join(unknown, ", "))
+			"again on its own, and while away nothing can: only the user's word resends one, by its id, once they're "+
+			"back.\n", len(unknown), strings.Join(unknown, ", "))
 	}
 	return b.String()
 }
