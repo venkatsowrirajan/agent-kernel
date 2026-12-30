@@ -1442,11 +1442,14 @@ func attention(args []string) error {
 		if cursor, err = store.MaxAttention(s.DB); err != nil {
 			return err
 		}
-		if items, _, err = supervisor.AttentionIn(s, now(), supervisor.DefaultBusyStale, ws); err != nil {
+		if items, _, err = supervisor.FeedIn(s, now(), supervisor.DefaultBusyStale, ws); err != nil {
 			return err
 		}
 	}
 	if *asJSON {
+		if err := supervisor.MarkShown(s, now(), items); err != nil {
+			return err
+		}
 		out := struct {
 			Cursor int64             `json:"cursor"`
 			Items  []supervisor.Note `json:"items"`

@@ -10,6 +10,7 @@ import (
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // big is a note of about 1 KB.
@@ -323,5 +324,31 @@ func TestMemoryArchivedNewestFirst(t *testing.T) {
 		if want := ids[len(ids)-1-i]; r.ID != want {
 			t.Fatalf("archived row %d is note %d, want %d", i, r.ID, want)
 		}
+	}
+}
+
+// Each memory action from the page leaves a handled dash event, which the
+// captain's feed reads as news. A refused one leaves none.
+func TestMemoryActionNews(t *testing.T) {
+	m := newMemRig(t)
+	n := m.add(memory.Note{Scope: memory.Repo, Repo: memRepo, Text: "tests run in parallel", Source: memory.FromWorker,
+		LaneID: "lw1"})
+	page := m.memPage()
+	if code, _ := m.act(VerbForget, n.ID, "stale", ""); code != http.StatusPreconditionFailed {
+		t.Fatalf("a stale forget: %d", code)
+	}
+	if code, body := m.act(VerbForget, n.ID, hashOf(t, page, n.ID), ""); code != http.StatusOK {
+		t.Fatalf("forget: %d %s", code, body)
+	}
+	evs, err := store.SourceEvents(m.w.DB, supervisor.SourceDash, 0, m.clock.Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 || evs[0].Type != supervisor.DashMemoryType || evs[0].Status != "done" || evs[0].LaneID != "lw1" {
+		t.Fatalf("events after the forget: %+v", evs)
+	}
+	want := fmt.Sprintf(`From the dashboard: you forgot memory note %d ("tests run in parallel").`, n.ID)
+	if got := supervisor.NewsText(&evs[0]); got != want {
+		t.Fatalf("news = %q, want %q", got, want)
 	}
 }

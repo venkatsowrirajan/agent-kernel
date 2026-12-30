@@ -73,6 +73,9 @@ type AttentionItem struct {
 	Message *store.CaptainMessage
 	// Doc is a doc_answer item's doc. Such an item has no lane.
 	Doc *store.Doc
+	// News is a dash_action item's action. Its Lane is the lane it acted
+	// on, nil for none.
+	News *DashNews
 }
 
 // Pushed reports whether the kernel records the item and tells the captain
@@ -83,8 +86,10 @@ func (it AttentionItem) Pushed() bool { return it.Kind != AttnPaused }
 // and the catch-up instead of reaching the notify command and wait_attention.
 // Away and quiet push only decisions, failures and finished work; a silent
 // worker and a memory scope over budget are none of those.
+// Nor is a dashboard action: the catch-up lists it under the dashboard's
+// actions instead.
 func (it AttentionItem) Held(mode string) bool {
-	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory)
+	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnDashAction)
 }
 
 // Workspace is the workspace whose mode holds the item: its lane's, a
@@ -95,6 +100,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.Lane.WorkspaceID
 	case it.Memory != nil && it.Memory.Scope == memory.Workspace:
 		return it.Memory.WorkspaceID
+	case it.News != nil && it.News.WorkspaceID != store.NoWorkspace:
+		return it.News.WorkspaceID
 	}
 	return 0
 }
@@ -145,6 +152,17 @@ func (it AttentionItem) Note() Note {
 	}
 	if d := it.Doc; d != nil {
 		n.Doc, n.Text = d.ID, DocAnswerText(d)
+		return n
+	}
+	if nw := it.News; nw != nil {
+		e := &nw.Event
+		n.Event, n.Text = e.ID, NewsText(e)
+		// An answer can be a worker's option, a memory note a worker's text
+		// and a refusal's reason a judge's.
+		n.WorkerWords = e.Type == "captain."+CmdAnswer || e.Type == DashMemoryType || strings.HasPrefix(e.Result, "rejected: ")
+		if v := it.Lane; v != nil {
+			n.Lane, n.Title, n.Repo = v.ID, v.Title, v.Repo
+		}
 		return n
 	}
 	if e := it.Event; e != nil {
@@ -604,7 +622,7 @@ func unreadKey(v *LaneView) string {
 	return fmt.Sprintf("unread:%d:%d", m.ID, m.GaveUpAt)
 }
 
-// NewAttention returns the open items in workspace ws (see AttentionIn)
+// NewAttention returns the open items in workspace ws (see FeedIn)
 // recorded after cursor, oldest first, and the cursor to pass next time.
 // Items recorded after cursor that are no longer open, or are in another
 // workspace, are skipped for good.
@@ -617,7 +635,7 @@ func NewAttention(s *store.Store, now, busyStale, cursor, ws int64) ([]Attention
 	if err != nil {
 		return nil, cursor, err
 	}
-	items, _, err := AttentionIn(s, now, busyStale, ws)
+	items, _, err := FeedIn(s, now, busyStale, ws)
 	if err != nil {
 		return nil, cursor, err
 	}
@@ -635,7 +653,7 @@ func NewAttention(s *store.Store, now, busyStale, cursor, ws int64) ([]Attention
 // noteAttention records items that are new since the last tick and hands
 // each one to the notify command once.
 func (sv *Supervisor) noteAttention() error {
-	items, _, err := Attention(sv.S, sv.now(), sv.cfg.BusyStale)
+	items, _, err := FeedIn(sv.S, sv.now(), sv.cfg.BusyStale, AnyWorkspace)
 	if err != nil {
 		return err
 	}
@@ -657,7 +675,9 @@ func (sv *Supervisor) noteAttention() error {
 		if err != nil {
 			return err
 		}
-		if !added || sv.notify == nil {
+		// The user took a dashboard action themselves, so it's news only
+		// to the captain.
+		if !added || sv.notify == nil || it.News != nil {
 			continue
 		}
 		// A held item is recorded all the same, so it is never sent later:

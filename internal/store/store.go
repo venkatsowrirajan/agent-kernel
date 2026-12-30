@@ -732,6 +732,18 @@ func InsertEvent(q Q, now int64, e NewEvent) (int64, bool, error) {
 	return id, false, err
 }
 
+// InsertDoneEvent adds an event already handled, with result, for a change
+// made outside the supervisor that readers of the events still see. No
+// supervisor claims it.
+func InsertDoneEvent(q Q, now int64, e NewEvent, result string) (int64, error) {
+	id, inserted, err := InsertEvent(q, now, e)
+	if err != nil || !inserted {
+		return id, err
+	}
+	_, err = q.Exec(`UPDATE events SET status = 'done', result = ?, done_at = ? WHERE id = ?`, result, now, id)
+	return id, err
+}
+
 // Claim takes the oldest event that is pending and available, or whose claim
 // has expired, and marks it claimed by owner until now+visibility. It returns
 // nil when nothing is ready.
