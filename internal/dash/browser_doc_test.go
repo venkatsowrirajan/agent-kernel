@@ -1,14 +1,18 @@
 package dash
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // docDriver opens the plan's card on Decisions and reports what a reader
 // sees of it and of the broken doc's card: the lead, every option by its
-// full text, the recommended marks, Send off, the folded detail, the raw
+// full text, the recommended marks, Send on, the folded detail, the raw
 // fallback with its warning, the doc link's target, and no sideways scroll
 // or small tap targets with the cards open.
 const docDriver = `
@@ -53,7 +57,7 @@ func TestDocCardInBrowser(t *testing.T) {
 			"options": 16.0,
 			"rec":     "true | Recommended | Recommended · dash never reads files and an edit can't change what you answered",
 			"full":    "A closed <details> inside the card",
-			"send":    true,
+			"send":    false, // doc.js turns Send on
 			"behind":  false,
 			"link":    "/docs/1 _blank noopener noreferrer",
 			"warn":    "This doc doesn't follow the shape: line 9, decision 1 has 1 options, not 2 to 6. It shows as written.",
@@ -99,5 +103,111 @@ done({
 		if got := fmt.Sprint(res); got != want {
 			t.Errorf("%d px:\n got %s\nwant %s", w, got, want)
 		}
+	}
+}
+
+// TestDocAnswerInBrowser answers the plan's card in headless Chrome: Send
+// turns on, a pick and a note survive a refetch, Send saves them on the
+// doc's row and the refetched card shows them checked, a send against a
+// revision the captain replaced is refused and keeps the pick, and the new
+// revision's card starts clean.
+func TestDocAnswerInBrowser(t *testing.T) {
+	chrome(t)
+	r := newActRig(t, true)
+	r.f.docs()
+	r.srv.cfg.Write = func(f func(*sql.Tx) error) error { return r.f.s.Tx(f) }
+	srv, ln := listen(t, r.srv.cfg)
+	srv.cfg.Now = func() time.Time { return time.Unix(now, 0) }
+	srv.cfg.Leader = func() bool { return true }
+	t.Cleanup(srv.close)
+	srv.Poll()
+	srv.refresh(t.Context(), true)
+	refresh := func() {
+		srv.refresh(t.Context(), true)
+		srv.mu.Lock()
+		srv.bump()
+		srv.mu.Unlock()
+	}
+	res, console := browse(t, srv, ln, visit{path: "/", steps: map[string]func(){
+		"bump": refresh,
+		// The captain registers the plan again, edited: revision 2, doc 4.
+		"revise": func() { r.f.addDoc("decision-docs-plan.md", planDoc(t)+"\nOne more line.\n", docAppendix, now) },
+	}, drive: `
+function form(key) { return document.getElementById(key).querySelector("form.docform"); }
+function said(key) { return form(key).querySelector(".actmsg").textContent; }
+function send(key) { form(key).querySelector('button[data-kind="doc_answer"]').click(); }
+function pick(key, n, v) {
+  var r = form(key).querySelector('input[name="pick.' + n + '"][value="' + v + '"]');
+  r.click();
+}
+await until(function () { return !form("doc:1:1").querySelector("button").disabled; }, 5000);
+var out = {};
+document.getElementById("doc:1:1").querySelector("details").open = true;
+pick("doc:1:1", 4, 2);
+var t = form("doc:1:1").querySelector("textarea");
+t.value = "keep the card small";
+t.dispatchEvent(new Event("input", { bubbles: true }));
+var sw = swapped(); await step("bump"); await sw;
+out.kept = form("doc:1:1").querySelector('input[name="pick.4"]:checked').value + " | " + form("doc:1:1").querySelector("textarea").value;
+
+send("doc:1:1");
+await until(function () { return said("doc:1:1").indexOf("Sent") === 0; }, 5000);
+out.sent = said("doc:1:1");
+sw = swapped(); await step("bump"); await sw;
+out.checked = Array.from(form("doc:1:1").querySelectorAll("input:checked")).map(function (r) { return r.name + "=" + r.value; }).join(" ");
+out.since = form("doc:1:1").querySelector(".row-actions .small").textContent.indexOf("You sent an answer") === 0;
+
+await step("revise");
+pick("doc:1:1", 1, 2);
+send("doc:1:1");
+await until(function () { return said("doc:1:1").indexOf("Not sent") === 0; }, 5000);
+out.stale = said("doc:1:1");
+out.stalePick = form("doc:1:1").querySelector('input[name="pick.1"]:checked').value;
+sw = swapped(); await step("bump"); await sw;
+out.gone = !document.getElementById("doc:1:1");
+out.fresh = form("doc:4:2").querySelectorAll("input:checked").length + " | " + form("doc:4:2").querySelector("textarea").value + " | " + said("doc:4:2");
+
+send("doc:3:1"); // Got it on the doc that asks nothing
+await until(function () { return said("doc:3:1").indexOf("Sent") === 0; }, 5000);
+out.gotit = said("doc:3:1");
+done(out);
+`})
+	if len(console) > 0 {
+		t.Errorf("Chrome's console:\n%s", strings.Join(console, "\n"))
+	}
+	want := map[string]any{
+		"kept":      "2 | keep the card small",
+		"sent":      "Sent. The captain will see it.",
+		"checked":   "pick.4=2",
+		"since":     true,
+		"stale":     "Not sent: this doc changed since you looked. The card now shows the new revision. Pick again there.",
+		"stalePick": "2",
+		"gone":      true,
+		"fresh":     "0 |  | ",
+		"gotit":     "Sent. The captain will see it.",
+	}
+	for k, v := range want {
+		if res[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, res[k], v)
+		}
+	}
+	d, err := store.GetDoc(r.f.s.DB, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := d.ParseAnswers(); fmt.Sprint(a.Picks) != "map[4:2]" || a.Note != "keep the card small" {
+		t.Errorf("doc 1's answers %+v", a)
+	}
+}
+
+// With scripts off the doc card's Send stays off and the page says why.
+func TestDocAnswerNoScript(t *testing.T) {
+	chrome(t)
+	srv, ln := demoServer(t, (*fixture).docs)
+	res, _ := browse(t, srv, ln, visit{path: "/", noScript: true, drive: `
+done({ off: document.querySelector('#doc\\:1\\:1 button[data-kind="doc_answer"]').disabled,
+  notice: document.querySelector(".pagehead > p.nojs").checkVisibility() && document.querySelector(".pagehead > p.nojs").textContent });`})
+	if res["off"] != true || res["notice"] != "Actions need JavaScript. With scripts off this page is read-only." {
+		t.Errorf("scripts off: %v", res)
 	}
 }

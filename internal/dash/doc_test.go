@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -434,4 +435,122 @@ func snapRig(t *testing.T, r *rig, f *fixture) {
 		t.Fatal(err)
 	}
 	r.srv.live.snap = snap
+}
+
+// POST /docs/answer saves picks by place and the note on the doc's row,
+// and refuses a stale sha, a closed doc, a pick out of range, an empty
+// send on a doc that asks something, and a note that looks like a secret,
+// saving nothing for any of them.
+func TestDocAnswer(t *testing.T) {
+	r, f := docRig(t)
+	r.srv.cfg.Write = f.s.Tx
+	sha := func(id int64) string {
+		d, err := store.GetDoc(f.s.DB, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Sha256
+	}
+	post := func(form url.Values) (int, string) {
+		t.Helper()
+		w := r.do(req{method: "POST", path: "/docs/answer", form: form})
+		return w.Code, w.Body.String()
+	}
+	answers := func(id int64) string {
+		t.Helper()
+		d, err := store.GetDoc(f.s.DB, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Answers
+	}
+
+	for _, c := range []struct {
+		name string
+		form url.Values
+		code int
+		want string
+	}{
+		{"stale sha", url.Values{"doc": {"1"}, "sha": {"old"}, "pick.1": {"1"}}, 409,
+			"Not sent: this doc changed since you looked."},
+		{"no such decision", url.Values{"doc": {"1"}, "sha": {sha(1)}, "pick.8": {"1"}}, 409,
+			"Not sent: the doc has no decision 8."},
+		{"no such option", url.Values{"doc": {"1"}, "sha": {sha(1)}, "pick.1": {"4"}}, 409,
+			"Not sent: decision 1 has no option 4."},
+		{"option zero", url.Values{"doc": {"1"}, "sha": {sha(1)}, "pick.1": {"0"}}, 409,
+			"Not sent: decision 1 has no option 0."},
+		{"nothing sent", url.Values{"doc": {"1"}, "sha": {sha(1)}}, 409,
+			"Not sent: pick an option or write a note first."},
+		{"broken doc, no note", url.Values{"doc": {"2"}, "sha": {sha(2)}}, 409,
+			"Not sent: pick an option or write a note first."},
+		{"broken doc takes no picks", url.Values{"doc": {"2"}, "sha": {sha(2)}, "pick.1": {"1"}}, 409,
+			"Not sent: the doc has no decision 1."},
+		{"secret note", url.Values{"doc": {"1"}, "sha": {sha(1)}, "note": {"use ghp_" + strings.Repeat("a", 36)}}, 409,
+			"Not sent: the text looks like it holds a secret"},
+		{"no doc", url.Values{"doc": {"9"}, "sha": {"x"}, "note": {"hi"}}, 409, "Not sent: there is no doc 9."},
+		{"bad doc", url.Values{"doc": {"x"}}, 400, "bad form"},
+		{"bad pick", url.Values{"doc": {"1"}, "sha": {sha(1)}, "pick.x": {"1"}}, 400, "bad form: pick.x"},
+		{"two picks for one decision", url.Values{"doc": {"1"}, "sha": {sha(1)}, "pick.1": {"1", "2"}}, 400,
+			"bad form: pick.1"},
+	} {
+		code, body := post(c.form)
+		if code != c.code || !strings.HasPrefix(body, c.want) {
+			t.Errorf("%s: %d %q, want %d %q", c.name, code, body, c.code, c.want)
+		}
+	}
+	for id := int64(1); id <= 3; id++ {
+		if a := answers(id); a != "" {
+			t.Fatalf("a refused send saved doc %d's answers %s", id, a)
+		}
+	}
+
+	code, body := post(url.Values{"doc": {"1"}, "sha": {sha(1)}, "pick.3": {"1"}, "pick.7": {"2"}, "note": {" ship it "}})
+	if code != 200 || body != "Sent. The captain will see it." {
+		t.Fatalf("send: %d %q", code, body)
+	}
+	if got, want := answers(1), `{"sha":"`+sha(1)+`","picks":{"3":1,"7":2},"note":"ship it"}`; got != want {
+		t.Errorf("answers %s, want %s", got, want)
+	}
+	d, err := store.GetDoc(f.s.DB, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != store.DocAnswered || d.AnsweredAt != r.clock.Unix() || !d.Unread() {
+		t.Errorf("after the send: status %s, answered_at %d, unread %v", d.Status, d.AnsweredAt, d.Unread())
+	}
+
+	// Got it on a doc that asks nothing, and a note on a broken one.
+	if code, body := post(url.Values{"doc": {"3"}, "sha": {sha(3)}}); code != 200 {
+		t.Errorf("Got it: %d %q", code, body)
+	}
+	if code, body := post(url.Values{"doc": {"2"}, "sha": {sha(2)}, "note": {"use Arrow"}}); code != 200 {
+		t.Errorf("a note on the broken doc: %d %q", code, body)
+	}
+
+	// Registering the plan again closes doc 1 for a new revision, and a
+	// send from the old card says the doc changed.
+	old := sha(1)
+	f.addDoc("decision-docs-plan.md", planDoc(t)+"\nOne more line.\n", docAppendix, now)
+	if code, body := post(url.Values{"doc": {"1"}, "sha": {old}, "note": {"again"}}); code != 409 ||
+		!strings.HasPrefix(body, "Not sent: this doc changed since you looked.") {
+		t.Errorf("replaced doc: %d %q", code, body)
+	}
+
+	// A closed doc takes nothing more.
+	if err := store.CloseDoc(f.s.DB, 3, now); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := post(url.Values{"doc": {"3"}, "sha": {sha(3)}}); code != 409 ||
+		body != "Not sent: the captain closed this doc, so nothing more is asked." {
+		t.Errorf("closed doc: %d %q", code, body)
+	}
+
+	// Without the action secret nothing is saved.
+	if w := r.do(req{method: "POST", path: "/docs/answer", secret: "-",
+		form: url.Values{"doc": {"1"}, "sha": {sha(1)}, "note": {"again"}}}); w.Code != 403 {
+		t.Errorf("no secret: %d", w.Code)
+	}
+	if !strings.Contains(answers(1), `"note":"ship it"`) {
+		t.Errorf("a refused post changed the answers: %s", answers(1))
+	}
 }

@@ -251,6 +251,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.captainMessage(w, r)
 		case "/captain/clear":
 			s.clearMessages(w, r)
+		case "/docs/answer":
+			s.docAnswer(w, r)
 		case "/mode":
 			s.modeAction(w, r)
 		default:

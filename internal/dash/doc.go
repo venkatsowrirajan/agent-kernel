@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -273,4 +274,130 @@ func (s *Server) docPage(w http.ResponseWriter, r *http.Request) {
 		p.App = &app
 	}
 	s.render(w, "doc", p)
+}
+
+// DocsOn reports whether a doc card's Send can save, as the message box's
+// can: this ak dash writes ak.db and its schema matches.
+func (v View) DocsOn() bool { return v.Write && v.Schema == "" }
+
+// docAnswer saves the user's picks and note for a doc in one write
+// transaction, as captainMessage saves a message: a doc isn't lane state.
+// The form names each pick by the option's place, never its text, and
+// carries the doc's sha, so a send against a revision the captain has since
+// replaced, or a doc it closed, is refused. The supervisor raises the
+// doc_answer item from the row. It answers 200, or 409 with why nothing was
+// saved.
+func (s *Server) docAnswer(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Write == nil {
+		http.Error(w, "this ak dash can't send answers", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxActionBody)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	id, err := strconv.ParseInt(r.PostForm.Get("doc"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "bad form: no doc", http.StatusBadRequest)
+		return
+	}
+	note := strings.TrimSpace(r.PostForm.Get("note"))
+	if note != "" {
+		if why := messageRefusal(note); why != "" {
+			refuse(w, "Not sent: "+why)
+			return
+		}
+	}
+	picks := map[int]int{}
+	for k, v := range r.PostForm {
+		n, ok := strings.CutPrefix(k, "pick.")
+		if !ok {
+			continue
+		}
+		num, err := strconv.Atoi(n)
+		if err == nil && len(v) == 1 {
+			picks[num], err = strconv.Atoi(v[0])
+		}
+		if err != nil || len(v) != 1 {
+			http.Error(w, "bad form: "+k, http.StatusBadRequest)
+			return
+		}
+	}
+	a := store.DocAnswers{Sha: r.PostForm.Get("sha"), Picks: picks, Note: note}
+	err = s.cfg.Write(func(tx *sql.Tx) error {
+		if err := store.CheckSchemaGen(tx); err != nil {
+			return err
+		}
+		d, err := store.GetDoc(tx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return refusal(fmt.Sprintf("there is no doc %d", id))
+		}
+		if err != nil {
+			return err
+		}
+		if d.Status == store.DocClosed {
+			// The captain closes a doc by registering it again too, and
+			// that's news the user acts on differently.
+			return closedWhy(tx, d)
+		}
+		if why := pickRefusal(docCard(d), picks, note); why != "" {
+			return refusal(why)
+		}
+		return store.AnswerDoc(tx, id, a, s.cfg.Now().Unix())
+	})
+	var rf refusal
+	switch {
+	case errors.Is(err, store.ErrDocChanged):
+		refuse(w, "Not sent: this doc changed since you looked. The card now shows the new revision. Pick again there.")
+	case errors.Is(err, store.ErrDocClosed):
+		refuse(w, "Not sent: the captain closed this doc, so nothing more is asked.")
+	case errors.As(err, &rf):
+		refuse(w, "Not sent: "+rf.Error()+".")
+	case err != nil:
+		http.Error(w, "ak dash couldn't save the answer: "+strings.TrimSpace(err.Error()), http.StatusInternalServerError)
+	default:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, "Sent. The captain will see it.")
+	}
+}
+
+// closedWhy is why closed doc d takes no answer: store.ErrDocChanged when
+// the captain registered it again and the new revision is open, and
+// store.ErrDocClosed when it closed the doc for good.
+func closedWhy(q store.Q, d store.Doc) error {
+	open, err := store.OpenDocs(q)
+	if err != nil {
+		return err
+	}
+	for _, o := range open {
+		if o.Name == d.Name && o.WorkspaceID == d.WorkspaceID && o.Revision > d.Revision {
+			return store.ErrDocChanged
+		}
+	}
+	return store.ErrDocClosed
+}
+
+// pickRefusal is why picks and note can't answer c, "" when they can. Each
+// pick must name one of c's decisions and one of its options. A doc that
+// asks something needs a pick or a note. Got it on a doc that asks nothing
+// sends neither.
+func pickRefusal(c *DocCard, picks map[int]int, note string) string {
+	options := map[int]int{}
+	for _, d := range c.Decisions() {
+		options[d.Num] = len(d.Options)
+	}
+	for num, place := range picks {
+		n, ok := options[num]
+		switch {
+		case !ok:
+			return fmt.Sprintf("the doc has no decision %d", num)
+		case place < 1 || place > n:
+			return fmt.Sprintf("decision %d has no option %d", num, place)
+		}
+	}
+	if len(picks) == 0 && note == "" && (len(options) > 0 || c.Broken != nil) {
+		return "pick an option or write a note first"
+	}
+	return ""
 }
