@@ -29,10 +29,10 @@ const (
 	// idle worker's busy child. Only those does it turn back to idle.
 	ChildHook = "child"
 	// childStaleHook is the event of the idle hook pollChild records when
-	// a child has kept the worker busy for longer than BusyStale. It stays
-	// the run's last hook until the harness sends one, and while it does no
-	// child turns the worker busy, so a restart, which forgets since, doesn't
-	// hide the worker again for the same child.
+	// a child has kept the worker busy for longer than BusyStale. Until the
+	// harness sends a hook of its own, no child turns the worker busy, so a
+	// restart, which forgets since, doesn't let the same child hide the
+	// worker again.
 	childStaleHook = "child stale"
 	// childActivityHook is the event of the activity it records under a
 	// worker the harness says is busy.
