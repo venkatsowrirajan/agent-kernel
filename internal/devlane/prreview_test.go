@@ -205,6 +205,21 @@ func TestBuildReviewEvent(t *testing.T) {
 	}
 }
 
+// An ask-user finding off the diff is listed once, with the questions, and
+// keeps its where.
+func TestBuildReviewAskUserOffDiff(t *testing.T) {
+	v := sampleVerdict()
+	v.Findings = []store.PRFinding{{Severity: "ask_user", Where: "README.md:9", Confidence: conf(90), Text: "Keep the old name?"}}
+	r, err := BuildReview("lr1", v, reviewDiff, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(r.Body, "Keep the old name?") != 1 || strings.Contains(r.Body, "Not on a changed line:") ||
+		!strings.Contains(r.Body, "- Keep the old name? (`README.md:9`, not on a changed line)") {
+		t.Fatalf("body:\n%s", r.Body)
+	}
+}
+
 // The verdict's words are the worker's: no forged marker, mention or
 // secret reaches the PR.
 func TestBuildReviewSanitizes(t *testing.T) {
@@ -216,13 +231,17 @@ func TestBuildReviewSanitizes(t *testing.T) {
 		{Severity: "nit", Where: "b.go", Confidence: conf(90), Text: "split s3cr3t<!-- x -->value1234 and s3cr3t\x01value1234"},
 		// Sanitizing rewrites @ and &, and GitHub renders them back, so a
 		// secret holding one must go before it is rewritten.
-		{Severity: "nit", Where: "c.go", Confidence: conf(90), Text: "db p@ssw0rd99 and t&ken42xy"}}
-	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234", "DB_PASSWORD=p@ssw0rd99", "MY_SECRET=t&ken42xy"})
+		{Severity: "nit", Where: "c.go", Confidence: conf(90), Text: "db p@ssw0rd99, t&ken42xy and k<ey77zz"},
+		// Both at once: split, and holding a character sanitizing rewrites.
+		{Severity: "nit", Where: "d.go", Confidence: conf(90),
+			Text: "p@ss<!-- -->w0rd99 t&ken<!-- -->42xy k<ey<!-- -->77zz p@ss\x02w0rd99 t&ken\x0242xy k<ey\x0277zz"}}
+	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234", "DB_PASSWORD=p@ssw0rd99", "MY_SECRET=t&ken42xy",
+		"API_KEY=k<ey77zz"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(r.Body, "@octocat") || strings.Contains(r.Body, "lane=lr9") || strings.Contains(r.Body, "s3cr3tvalue1234") ||
-		strings.Contains(r.Body, "ssw0rd99") || strings.Contains(r.Body, "ken42xy") {
+		strings.Contains(r.Body, "ssw0rd99") || strings.Contains(r.Body, "ken42xy") || strings.Contains(r.Body, "ey77zz") {
 		t.Fatalf("body passes worker text through:\n%s", r.Body)
 	}
 }
@@ -235,8 +254,11 @@ type fakePoster struct {
 	diffs   []string // base...head asked for
 }
 
+// prBase is the base the fake PR has, which isn't the verdict's base_sha.
+const prBase = "0123456789abcdef0123456789abcdef01234567"
+
 func (f *fakePoster) PRDescription(_ context.Context, _, url string) (*PR, error) {
-	return &PR{URL: url, State: f.state}, nil
+	return &PR{URL: url, State: f.state, BaseRefOid: prBase}, nil
 }
 
 func (f *fakePoster) CompareDiff(_ context.Context, _, _, base, head string) (string, error) {
@@ -253,7 +275,8 @@ func (f *fakePoster) PostReview(_ context.Context, _, _ string, r ReviewRequest)
 	if f.ownPR && r.Event == EventRequestChanges {
 		return nil, fmt.Errorf("%w: gh api: Can not request changes on your own pull request (HTTP 422)", ErrOwnPR)
 	}
-	p := PostedReview{ID: int64(len(f.posted)), Body: r.Body, URL: fmt.Sprintf("https://github.com/o/r/pull/5#pullrequestreview-%d", len(f.posted))}
+	p := PostedReview{ID: int64(len(f.posted)), Body: r.Body, Author: "me", Mine: true,
+		URL: fmt.Sprintf("https://github.com/o/r/pull/5#pullrequestreview-%d", len(f.posted))}
 	f.reviews = append(f.reviews, p)
 	return &p, nil
 }
@@ -261,7 +284,11 @@ func (f *fakePoster) PostReview(_ context.Context, _, _ string, r ReviewRequest)
 const revPR = "https://github.com/o/r/pull/5"
 
 func TestPostVerdict(t *testing.T) {
-	f := &fakePoster{state: "OPEN"}
+	// Someone else's review that carries the lane and head's marker doesn't
+	// stand for the kernel's.
+	forged := PostedReview{ID: 99, Author: "someone", Body: "copied " + ReviewTag("lr1", revHead),
+		URL: "https://github.com/o/r/pull/5#pullrequestreview-99"}
+	f := &fakePoster{state: "OPEN", reviews: []PostedReview{forged}}
 	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -269,8 +296,8 @@ func TestPostVerdict(t *testing.T) {
 	if res.Event != EventRequestChanges || res.Note != "" || res.Comments != 4 || res.Body != 2 || res.URL == "" {
 		t.Fatalf("result %+v", res)
 	}
-	if len(f.diffs) != 1 || f.diffs[0] != revBase+"..."+revHead {
-		t.Fatalf("diff read %v, want the verdict's base...head", f.diffs)
+	if len(f.diffs) != 1 || f.diffs[0] != prBase+"..."+revHead {
+		t.Fatalf("diff read %v, want the PR's base...the verdict's head", f.diffs)
 	}
 
 	// The same lane and head again is refused, with the review's URL.
@@ -355,5 +382,25 @@ func TestGHPostReview(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// GH.PRReviews marks the reviews gh's own account wrote, so another
+// author's copy of the marker isn't taken for the kernel's review.
+func TestGHPRReviewsMine(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "gh")
+	write(t, bin, `#!/bin/sh
+for a; do last=$a; done
+if [ "$last" = user ]; then echo Me; exit 0; fi
+echo '{"id":1,"body":"a","html_url":"u1","author":"me"}'
+echo '{"id":2,"body":"b","html_url":"u2","author":"someone"}'
+`)
+	if err := os.Chmod(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := GH{Bin: bin}.PRReviews(t.Context(), dir, revPR)
+	if err != nil || len(got) != 2 || !got[0].Mine || got[1].Mine || got[1].Author != "someone" {
+		t.Fatalf("reviews %+v, %v", got, err)
 	}
 }

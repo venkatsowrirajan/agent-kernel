@@ -107,14 +107,23 @@ const zwsp = "\u200b" // breaks an @mention or closing keyword, reading the same
 // encoded path, @mention or closing keyword gets through. Control
 // characters go first, so none splits a pattern, and it skips the &amp;
 // and &lt; it writes, so a second pass changes nothing.
-func SanitizeReview(s string) string {
+func SanitizeReview(s string) string { return escapeReview(stripReview(s)) }
+
+// stripReview is SanitizeReview's first half: it drops control characters
+// and HTML comments, which could split a pattern.
+func stripReview(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r < 0x20 && r != '\n' && r != '\t' {
 			return -1
 		}
 		return r
 	}, s)
-	s = htmlComment.ReplaceAllString(s, "")
+	return htmlComment.ReplaceAllString(s, "")
+}
+
+// escapeReview is SanitizeReview's second half: it escapes entities and
+// tags and breaks @mentions and closing keywords.
+func escapeReview(s string) string {
 	s = entity.ReplaceAllStringFunc(s, func(m string) string {
 		if m == "&amp;" || m == "&lt;" {
 			return m

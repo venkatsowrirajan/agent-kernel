@@ -22,7 +22,8 @@ type PRReviewPoster interface {
 	// CompareDiff is the unified diff of head against its merge base with
 	// base, as GitHub shows a PR's files.
 	CompareDiff(ctx context.Context, dir, prURL, base, head string) (string, error)
-	// PRReviews lists the PR's reviews.
+	// PRReviews lists the PR's reviews, each marked Mine when the account
+	// that posts reviews wrote it.
 	PRReviews(ctx context.Context, dir, prURL string) ([]PostedReview, error)
 	// PostReview sends r and returns the review GitHub made. A REQUEST_CHANGES
 	// GitHub refuses on the poster's own PR fails with ErrOwnPR.
@@ -53,9 +54,11 @@ type ReviewComment struct {
 
 // PostedReview is a review on the PR.
 type PostedReview struct {
-	ID   int64  `json:"id"`
-	Body string `json:"body"`
-	URL  string `json:"html_url"`
+	ID     int64  `json:"id"`
+	Body   string `json:"body"`
+	URL    string `json:"html_url"`
+	Author string `json:"author"`
+	Mine   bool   `json:"-"`
 }
 
 // Review events. The kernel never approves: GitHub refuses an approval of
@@ -250,11 +253,11 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	if err != nil {
 		return ReviewRequest{}, fmt.Errorf("read the PR diff at %s: %w", short7(v.HeadSHA), err)
 	}
-	// Redact before sanitizing, which rewrites @, < and & in a secret that
-	// GitHub then renders back, and after, since sanitizing joins a secret
-	// split by a comment or a control character.
+	// Sanitizing first strips control characters and comments, which can
+	// join a split secret, then escapes @, < and &, which GitHub renders
+	// back. So redact between the two halves, and on the raw text too.
 	words := func(s string) string {
-		return clipText(strings.TrimSpace(Redact(SanitizeReview(Redact(s, env)), env)), maxFindingText)
+		return clipText(strings.TrimSpace(escapeReview(Redact(stripReview(Redact(s, env)), env))), maxFindingText)
 	}
 	r := ReviewRequest{CommitID: v.HeadSHA, Event: ReviewEvent(v), Comments: []ReviewComment{}}
 	var off []string
@@ -267,6 +270,9 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 				r.Comments = append(r.Comments, ReviewComment{Path: path, Line: n, Side: "RIGHT",
 					Body: fmt.Sprintf("**%s** %s", sev, words(f.Text))})
 				continue
+			}
+			if sev == "ask_user" {
+				continue // listed with the ask-user questions
 			}
 			off = append(off, fmt.Sprintf("- **%s** %s: %s", sev, codeSpan(oneLine(words(f.Where))), oneLine(words(f.Text))))
 		}
@@ -295,8 +301,13 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	if v.Count("ask_user") > 0 {
 		b.WriteString("**Ask-user questions:**\n\n")
 		for _, f := range v.Findings {
-			if f.Severity == "ask_user" {
+			if f.Severity != "ask_user" {
+				continue
+			}
+			if path, n, ok := FindingLine(f.Where); ok && lines[path][n] {
 				fmt.Fprintf(&b, "- %s\n", oneLine(words(f.Text)))
+			} else {
+				fmt.Fprintf(&b, "- %s (%s, not on a changed line)\n", oneLine(words(f.Text)), codeSpan(oneLine(words(f.Where))))
 			}
 		}
 		b.WriteString("\n")
@@ -333,10 +344,13 @@ func (e *ReviewRefused) Error() string { return e.Msg }
 
 // PostVerdict posts lane laneID's verdict v on the PR at prURL as one review
 // at v's head. It refuses a closed or merged PR and a PR that already holds
-// a review with this lane and head's marker, so a retry after a crash posts
-// nothing once GitHub lists the first review. Two calls side by side would
-// both miss it: the caller runs one per lane at a time. A changes request GitHub refuses on the poster's own PR goes
-// again as a comment, and the result says so.
+// a review of the posting account's with this lane and head's marker, so a
+// retry after a crash posts nothing once GitHub lists the first review.
+// Another author's review with the marker doesn't count. Two calls side by
+// side would both miss it: the caller runs one per lane at a time. The
+// diff runs from the PR's own base, not the one the worker named. A
+// changes request GitHub refuses on the poster's own PR goes again as a
+// comment, and the result says so.
 func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID string, v *store.PRVerdict, env []string) (*ReviewPost, error) {
 	pr, err := f.PRDescription(ctx, dir, prURL)
 	if err != nil {
@@ -345,18 +359,21 @@ func PostVerdict(ctx context.Context, f PRReviewPoster, dir, prURL, laneID strin
 	if pr.State != "OPEN" {
 		return nil, &ReviewRefused{Msg: fmt.Sprintf("%s is %s; the kernel posts reviews only on an open PR", prURL, strings.ToLower(pr.State))}
 	}
+	if pr.BaseRefOid == "" {
+		return nil, fmt.Errorf("%s: gh gave no base commit", prURL)
+	}
 	posted, err := f.PRReviews(ctx, dir, prURL)
 	if err != nil {
 		return nil, err
 	}
 	tag := ReviewTag(laneID, v.HeadSHA)
 	for _, p := range posted {
-		if strings.Contains(p.Body, tag) {
+		if p.Mine && strings.Contains(p.Body, tag) {
 			return nil, &ReviewRefused{Msg: fmt.Sprintf("%s already has this lane's review of %s: %s", prURL, short7(v.HeadSHA), p.URL),
 				Already: p.URL}
 		}
 	}
-	diff, err := f.CompareDiff(ctx, dir, prURL, v.BaseSHA, v.HeadSHA)
+	diff, err := f.CompareDiff(ctx, dir, prURL, pr.BaseRefOid, v.HeadSHA)
 	if err != nil {
 		return nil, err
 	}
@@ -389,19 +406,25 @@ func (g GH) CompareDiff(ctx context.Context, dir, prURL, base, head string) (str
 	return out, limited(err)
 }
 
-// PRReviews lists the PR's reviews, every page.
+// PRReviews lists the PR's reviews, every page, marking those gh's account
+// on the PR's host wrote.
 func (g GH) PRReviews(ctx context.Context, dir, prURL string) ([]PostedReview, error) {
 	host, repo, n, err := ParsePRURL(prURL)
 	if err != nil {
 		return nil, err
 	}
+	login, err := g.Login(ctx, dir, host)
+	if err != nil {
+		return nil, err
+	}
 	var out []PostedReview
 	err = g.apiEach(ctx, dir, host, fmt.Sprintf("repos/%s/pulls/%d/reviews?per_page=100", repo, n),
-		`.[] | {id, body, html_url}`, func(v json.RawMessage) error {
+		`.[] | {id, body, html_url, author: .user.login}`, func(v json.RawMessage) error {
 			var r PostedReview
 			if err := json.Unmarshal(v, &r); err != nil {
 				return err
 			}
+			r.Mine = strings.EqualFold(r.Author, login)
 			out = append(out, r)
 			return nil
 		})

@@ -32,7 +32,7 @@ func (f *reviewForge) PRDescription(_ context.Context, _, url string) (*devlane.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.urls = append(f.urls, url)
-	return &devlane.PR{URL: url, State: f.state}, nil
+	return &devlane.PR{URL: url, State: f.state, BaseRefOid: "0123456789abcdef0123456789abcdef01234567"}, nil
 }
 
 func (f *reviewForge) CompareDiff(context.Context, string, string, string, string) (string, error) {
@@ -59,7 +59,7 @@ func (f *reviewForge) PostReview(_ context.Context, _, _ string, r devlane.Revie
 	if f.ownPR && r.Event == devlane.EventRequestChanges {
 		return nil, fmt.Errorf("%w: (HTTP 422)", devlane.ErrOwnPR)
 	}
-	p := devlane.PostedReview{ID: int64(len(f.posted)), Body: r.Body,
+	p := devlane.PostedReview{ID: int64(len(f.posted)), Body: r.Body, Author: "me", Mine: true,
 		URL: fmt.Sprintf("https://github.com/o/r/pull/1#pullrequestreview-%d", len(f.posted))}
 	f.reviews = append(f.reviews, p)
 	return &p, nil
@@ -84,7 +84,8 @@ func (e *env) postReview(id string, c Command) (string, error) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	e.t.Fatalf("post_review event %d never ended", ev)
+	last, _ := store.GetEvent(e.sv.S.DB, ev)
+	e.t.Fatalf("post_review event %d never ended: %s %s", ev, last.Status, last.LastError)
 	return "", nil
 }
 

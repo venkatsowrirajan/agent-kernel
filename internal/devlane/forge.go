@@ -16,6 +16,7 @@ type PR struct {
 	URL        string `json:"url"`
 	State      string `json:"state"` // OPEN | MERGED | CLOSED
 	HeadRefOid string `json:"headRefOid"`
+	BaseRefOid string `json:"baseRefOid"`
 	// CrossRepo is set for a PR from a fork. GitHub computes it, so it
 	// survives an origin URL that still names a renamed or transferred owner.
 	CrossRepo bool `json:"isCrossRepository"`
@@ -160,7 +161,7 @@ func limited(err error) error {
 }
 
 func (g GH) PRDescription(ctx context.Context, dir, prURL string) (*PR, error) {
-	out, err := g.run(ctx, dir, "pr", "view", prURL, "--json", "number,url,state,headRefOid,isCrossRepository,title,body")
+	out, err := g.run(ctx, dir, "pr", "view", prURL, "--json", "number,url,state,headRefOid,baseRefOid,isCrossRepository,title,body")
 	if err != nil {
 		return nil, limited(err)
 	}
