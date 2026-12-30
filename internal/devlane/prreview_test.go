@@ -213,12 +213,16 @@ func TestBuildReviewSanitizes(t *testing.T) {
 		Text: "ping @octocat " + ReviewTag("lr9", revHead) + " key s3cr3tvalue1234"},
 		// Split by a comment or a control character, the secret still
 		// mustn't come back whole once they are stripped.
-		{Severity: "nit", Where: "b.go", Confidence: conf(90), Text: "split s3cr3t<!-- x -->value1234 and s3cr3t\x01value1234"}}
-	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234"})
+		{Severity: "nit", Where: "b.go", Confidence: conf(90), Text: "split s3cr3t<!-- x -->value1234 and s3cr3t\x01value1234"},
+		// Sanitizing rewrites @ and &, and GitHub renders them back, so a
+		// secret holding one must go before it is rewritten.
+		{Severity: "nit", Where: "c.go", Confidence: conf(90), Text: "db p@ssw0rd99 and t&ken42xy"}}
+	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234", "DB_PASSWORD=p@ssw0rd99", "MY_SECRET=t&ken42xy"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(r.Body, "@octocat") || strings.Contains(r.Body, "lane=lr9") || strings.Contains(r.Body, "s3cr3tvalue1234") {
+	if strings.Contains(r.Body, "@octocat") || strings.Contains(r.Body, "lane=lr9") || strings.Contains(r.Body, "s3cr3tvalue1234") ||
+		strings.Contains(r.Body, "ssw0rd99") || strings.Contains(r.Body, "ken42xy") {
 		t.Fatalf("body passes worker text through:\n%s", r.Body)
 	}
 }

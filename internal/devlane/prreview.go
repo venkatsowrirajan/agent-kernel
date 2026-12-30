@@ -250,8 +250,11 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	if err != nil {
 		return ReviewRequest{}, fmt.Errorf("read the PR diff at %s: %w", short7(v.HeadSHA), err)
 	}
+	// Redact before sanitizing, which rewrites @, < and & in a secret that
+	// GitHub then renders back, and after, since sanitizing joins a secret
+	// split by a comment or a control character.
 	words := func(s string) string {
-		return clipText(strings.TrimSpace(Redact(SanitizeReview(s), env)), maxFindingText)
+		return clipText(strings.TrimSpace(Redact(SanitizeReview(Redact(s, env)), env)), maxFindingText)
 	}
 	r := ReviewRequest{CommitID: v.HeadSHA, Event: ReviewEvent(v), Comments: []ReviewComment{}}
 	var off []string
