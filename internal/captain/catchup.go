@@ -492,6 +492,10 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, Next: c.next(it, false)})
 			continue
 		}
+		if e := it.Budget; e != nil {
+			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, At: e.Since, Next: c.next(it, false)})
+			continue
+		}
 		if m := it.Message; m != nil {
 			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: fmt.Sprintf("%q", m.Text), At: m.CreatedAt,
 				Next: c.next(it, false)})
@@ -855,6 +859,8 @@ func (c *Service) FormatBrief(b *Brief) string {
 			switch {
 			case it.Kind == supervisor.AttnMemory:
 				head = "memory"
+			case it.Kind == supervisor.AttnBudget:
+				head = "attention budget"
 			case it.Kind == supervisor.AttnDashMessage:
 				head = "dashboard message"
 			case it.Kind == supervisor.AttnDocAnswer:

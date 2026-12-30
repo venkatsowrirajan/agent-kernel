@@ -2,14 +2,18 @@ package supervisor
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
 // Budget is what waits on the user in one workspace, against the caps the
-// user set for it. It counts and reads only: nothing holds work on it yet.
+// user set for it. At or over a cap, the launch pass holds the workspace's
+// new work (see budgetHolds).
 type Budget struct {
 	WorkspaceID int64
 	Workspace   string // its name
@@ -51,6 +55,177 @@ func (b Budget) Line() string {
 	}
 	return fmt.Sprintf("attention budget, workspace %s: %s, %d blocking, %d ready, %s open PRs, oldest wait %s",
 		b.Workspace, plural(b.Questions, "question"), b.Blocking, b.Ready, prs, wait)
+}
+
+// BudgetWait starts the wait of a lane held on its workspace's attention
+// budget.
+const BudgetWait = "attention budget: "
+
+// Over says which caps the workspace is at or over, with the numbers, such as
+// "15/15 open PRs in workspace default", or "" when it is under every cap.
+func (b Budget) Over() string {
+	var over []string
+	if b.MaxOpenPRs > 0 && b.OpenPRs >= b.MaxOpenPRs {
+		over = append(over, fmt.Sprintf("%d/%d open PRs", b.OpenPRs, b.MaxOpenPRs))
+	}
+	if b.MaxWait > 0 && b.Oldest != 0 && b.Wait() >= b.MaxWait {
+		over = append(over, fmt.Sprintf("oldest wait %s/%s", age(b.Wait()), age(b.MaxWait)))
+	}
+	if len(over) == 0 {
+		return ""
+	}
+	return strings.Join(over, " and ") + " in workspace " + b.Workspace
+}
+
+// BudgetEpisode is a workspace over its attention budget, as the launch pass
+// recorded it when the workspace went over.
+type BudgetEpisode struct {
+	WorkspaceID int64
+	Since       int64  // when it went over
+	Why         string // Budget.Over then
+}
+
+// Text is the attention_budget item's text, all kernel words.
+func (e *BudgetEpisode) Text() string {
+	return BudgetWait + e.Why + ". The kernel holds new dev lanes and reports there before their first run " +
+		"until the workspace is under every cap."
+}
+
+// BudgetNext is what the captain does about an attention_budget item.
+const BudgetNext = "tell the user new work in the workspace is held. Merge or close PRs and clear what waits on the " +
+	"user, or ask the user whether to raise the cap (ak workspace set). Held lanes start by themselves once it is " +
+	"under every cap, and the item clears then."
+
+// budgetEpisodes reads each workspace's last attention budget episode from
+// meta, by workspace id. An episode with no Why has ended.
+func budgetEpisodes(q store.Q) (map[int64]BudgetEpisode, error) {
+	keys, err := store.MetaKeys(q, store.BudgetMetaPrefix)
+	if err != nil {
+		return nil, err
+	}
+	eps := map[int64]BudgetEpisode{}
+	for _, k := range keys {
+		ws, err := strconv.ParseInt(strings.TrimPrefix(k, store.BudgetMetaPrefix), 10, 64)
+		if err != nil {
+			continue
+		}
+		v, ok, err := store.MetaValue(q, k)
+		if err != nil {
+			return nil, err
+		}
+		at, why, _ := strings.Cut(v, ":")
+		if since, err := strconv.ParseInt(at, 10, 64); ok && err == nil {
+			eps[ws] = BudgetEpisode{WorkspaceID: ws, Since: since, Why: why}
+		}
+	}
+	return eps, nil
+}
+
+// budgetItems are the workspaces over their attention budget. The key has
+// the time it went over, so going over again is news again, and a restart
+// while over is not.
+func budgetItems(q store.Q) ([]AttentionItem, error) {
+	eps, err := budgetEpisodes(q)
+	if err != nil {
+		return nil, err
+	}
+	var items []AttentionItem
+	for _, e := range eps {
+		if e.Why != "" {
+			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d:%d", AttnBudget, e.WorkspaceID, e.Since),
+				Kind: AttnBudget, Budget: &e})
+		}
+	}
+	slices.SortFunc(items, func(a, b AttentionItem) int { return int(a.Budget.WorkspaceID - b.Budget.WorkspaceID) })
+	return items, nil
+}
+
+// budgetHolds reads the attention budget of every workspace when one has a
+// cap, and returns why new work waits in each workspace at or over a cap.
+// It keeps each workspace's episode in meta, so the attention_budget item
+// outlives a restart: one starts when the workspace goes over and ends once
+// it is under every cap or its caps are gone. An ended episode keeps its
+// time, so the next one starts at least a second later and is a new item.
+// With no cap set it reads no budget.
+func (sv *Supervisor) budgetHolds() (map[int64]string, error) {
+	q := sv.S.DB
+	all, err := store.ListWorkspaces(q)
+	if err != nil {
+		return nil, err
+	}
+	over := map[int64]string{}
+	if slices.ContainsFunc(all, func(w store.Workspace) bool { return w.MaxOpenPRs > 0 || w.MaxWait > 0 }) {
+		items, _, err := Attention(sv.S, sv.now(), sv.cfg.BusyStale)
+		if err != nil {
+			return nil, err
+		}
+		bs, err := Budgets(q, items, AnyWorkspace, sv.now())
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bs {
+			if why := b.Over(); why != "" {
+				over[b.WorkspaceID] = why
+			}
+		}
+	}
+	eps, err := budgetEpisodes(q)
+	if err != nil {
+		return nil, err
+	}
+	for ws, e := range eps {
+		if e.Why != "" && over[ws] == "" {
+			if err := store.SetMeta(q, store.BudgetMeta(ws), fmt.Sprintf("%d:", e.Since)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	holds := map[int64]string{}
+	for ws, why := range over {
+		holds[ws] = BudgetWait + why
+		e, ok := eps[ws]
+		if e.Why != "" {
+			continue
+		}
+		since := sv.now()
+		if ok {
+			since = max(since, e.Since+1)
+		}
+		if err := store.SetMeta(q, store.BudgetMeta(ws), fmt.Sprintf("%d:%s", since, why)); err != nil {
+			return nil, err
+		}
+		sv.logf("workspace %d is over its attention budget: %s", ws, why)
+	}
+	return holds, nil
+}
+
+// BudgetHold is why queued lane l waits on its workspace's attention budget,
+// or "" when it doesn't: it isn't new work, it already ran, or the
+// workspace is under every cap. It reads what the launch pass reads, for a
+// caller with no supervisor. The factory is the only app outside tests, so
+// its profile says whether l is new work.
+func BudgetHold(s *store.Store, l *store.Lane, now, busyStale int64) (string, error) {
+	if l.State != string(lane.Queued) || l.CurrentRunID != 0 || !(&factory{}).Profile(l).Intake {
+		return "", nil
+	}
+	w, err := store.GetWorkspace(s.DB, l.WorkspaceID)
+	if err != nil || w.MaxOpenPRs == 0 && w.MaxWait == 0 {
+		return "", err
+	}
+	items, _, err := Attention(s, now, busyStale)
+	if err != nil {
+		return "", err
+	}
+	bs, err := Budgets(s.DB, items, l.WorkspaceID, now)
+	if err != nil {
+		return "", err
+	}
+	for _, b := range bs {
+		if why := b.Over(); why != "" {
+			return BudgetWait + why, nil
+		}
+	}
+	return "", nil
 }
 
 func plural(n int, what string) string {

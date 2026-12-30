@@ -65,7 +65,8 @@ func GroupOf(it AttentionItem) string {
 // SinceOf is when item it started waiting on you: the question's, verdict's,
 // dead event's or failed note's time, when the doorbell gave up on an unread
 // message, or else when its lane entered its state. A dashboard message,
-// doc answer or dashboard action waits from when the user sent it.
+// doc answer or dashboard action waits from when the user sent it, and an
+// attention_budget item from when its workspace went over.
 func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 	var at int64
 	v := it.Lane
@@ -87,6 +88,8 @@ func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 		return it.Event.DoneAt, nil
 	case it.Outbox != nil:
 		return it.Outbox.UpdatedAt, nil
+	case it.Budget != nil:
+		return it.Budget.Since, nil
 	case it.Message != nil:
 		return it.Message.CreatedAt, nil
 	case it.Doc != nil:

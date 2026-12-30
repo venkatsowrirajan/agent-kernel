@@ -20,7 +20,7 @@ attention budget, workspace oss: 1 question, 2 blocking, 3 ready, 4/15 open PRs,
 
 Blocking and ready count the items in those two groups, and questions are the open questions among them. A merged or closed PR is news, so it doesn't count. Open PRs are the PRs not yet merged or closed, of lanes that are done or follow their PR, merge-ready ones included. Oldest wait is how long the oldest blocking or ready item has waited. Housekeeping never counts.
 
-Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([workspaces](workspaces.md#adding-one)). A capped number shows as `n/cap`. Both are off until you set them. Future work: hold new lanes while a workspace is over a cap.
+Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([workspaces](workspaces.md#adding-one)). A capped number shows as `n/cap`. Both are off until you set them. While a workspace is at or over a cap, the kernel holds its new dev lanes and reports before their first run, and their `next:` line names the cap, such as `attention budget: 15/15 open PRs in workspace default`. Kernel PR reviews, review and judge lanes, and lanes that already ran still start. Held lanes start by themselves once the workspace is under every cap. Going over records one `attention_budget` item, which reaches the notify command in every mode.
 
 ### Messages from the dashboard
 

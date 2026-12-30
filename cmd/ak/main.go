@@ -2180,8 +2180,8 @@ for a repo homed in the workspace run as its -account for the origin's host,
 unless the repo has an account of its own. A lane takes the workspace's defaults
 after its repo's, and -max-live caps the workspace's live lanes under
 AK_MAX_LIVE. -max-open-prs and -max-wait (such as 24h) set the workspace's
-attention budget caps, which ak status and needs_attention show. 0 clears a
-cap.
+attention budget caps, which ak status and needs_attention show. At or over
+one, the workspace's new dev lanes and reports wait to start. 0 clears a cap.
 `
 
 func workspaceCmd(args []string) error {

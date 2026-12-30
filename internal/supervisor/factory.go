@@ -35,13 +35,14 @@ func (f *factory) Kinds() []string {
 func (f *factory) Profile(l *store.Lane) app.Profile {
 	switch l.Pack {
 	case lane.KindReport:
-		return app.Profile{Priority: 2, Nudge: ReportNudgeText, Memory: true}
+		// A kernel PR review drains the pile rather than adding to it.
+		return app.Profile{Priority: 2, Nudge: ReportNudgeText, Memory: true, Intake: l.PRReviewOf == ""}
 	case lane.KindReview:
 		return app.Profile{Priority: 1, Nudge: ReviewNudgeText}
 	case lane.KindJudge:
 		return app.Profile{Priority: 0, Nudge: JudgeNudgeText, QuickNudge: true}
 	}
-	return app.Profile{Priority: 2, Nudge: NudgeText, Memory: true, Finish: true}
+	return app.Profile{Priority: 2, Nudge: NudgeText, Memory: true, Finish: true, Intake: true}
 }
 
 func (f *factory) Acquire(_ context.Context, l *store.Lane) error {

@@ -445,6 +445,10 @@ func (sv *Supervisor) launchQueued() error {
 	if err != nil {
 		return err
 	}
+	budget, err := sv.budgetHolds()
+	if err != nil {
+		return err
+	}
 	sv.prepUntil = time.Now().Add(sv.cfg.PrepWait)
 	// A judge has a deadline, and a review holds up a lane that is otherwise
 	// finished, so they go first.
@@ -475,6 +479,13 @@ func (sv *Supervisor) launchQueued() error {
 		}
 		if lanes[i].NotBefore > sv.now() {
 			sv.noteHeld(&lanes[i], HoldBackoff, fmt.Sprintf("relaunch in %ds", lanes[i].NotBefore-sv.now()))
+			continue
+		}
+		// New work waits while its workspace is over its attention budget,
+		// whatever slots are free. A lane that already ran isn't new.
+		if why := budget[lanes[i].WorkspaceID]; !held && why != "" && lanes[i].CurrentRunID == 0 &&
+			sv.appOf(&lanes[i]).Profile(&lanes[i]).Intake {
+			pf.wait(lanes[i].ID, why)
 			continue
 		}
 		if !held && live >= sv.cfg.MaxLive {
@@ -626,6 +637,9 @@ func (p *preflight) keepWait(l *store.Lane, prev *LaunchHold) {
 		}
 	case strings.HasPrefix(why, workspaceWait):
 		// This pass didn't count the workspace's slots for it.
+		return
+	case strings.HasPrefix(why, BudgetWait):
+		// The pass would have held the lane on it again.
 		return
 	}
 	p.wait(l.ID, why)

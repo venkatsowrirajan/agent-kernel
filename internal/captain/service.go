@@ -287,6 +287,13 @@ func (c *Service) Submit(cmd supervisor.Command) (string, error) {
 			l.ID, l.Repo, l.BaseBranch, l.Branch, l.Delivery, supervisor.ChecksText(c.S.DB, l), onFinish[l.Delivery])
 	}
 	if l, err := store.GetLane(c.S.DB, id); err == nil {
+		switch why, err := supervisor.BudgetHold(c.S, l, c.now(), supervisor.DefaultBusyStale); {
+		case err != nil:
+			out += "\ncould not read the attention budget: " + err.Error()
+		case why != "":
+			out += "\nthe lane waits on the " + why + ". It stays queued and starts by itself once the workspace " +
+				"is under every cap."
+		}
 		out += "\n" + c.watchLine(cursor, false, c.boundName())
 		out += c.briefNotes(l.Repo, l.WorkspaceID)
 	}
@@ -789,6 +796,10 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 			return v.LaunchHold + ", so the last start shows in the load before the next; nothing to do."
 		case strings.HasPrefix(v.LaunchHold, "held: "):
 			return v.LaunchHold + ", so the kernel starts no more workers until the host has room; nothing to do."
+		case strings.HasPrefix(v.LaunchHold, supervisor.BudgetWait):
+			return v.LaunchHold + ". New work there waits until the workspace is under every cap, then starts by " +
+				"itself. To start it sooner, merge or close PRs and clear what waits on the user, or ask the user " +
+				"whether to raise the cap (ak workspace set)."
 		case strings.HasPrefix(v.LaunchHold, "waiting for "):
 			return "the lane is " + v.LaunchHold + ", and the kernel launches it then; nothing to do."
 		case v.LaunchHold != "":
@@ -1035,6 +1046,10 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		fmt.Fprintf(b, "\nnotify: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
 	}
+	if it.Budget != nil {
+		fmt.Fprintf(b, "\n%s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
+		return
+	}
 	if e := it.Event; e != nil {
 		fmt.Fprintf(b, "\n%s", deadText(e, "  "))
 		if v := it.Lane; v != nil {
@@ -1076,6 +1091,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if it.Outbox != nil {
 		return supervisor.NotifyFailedNext(it.Outbox)
+	}
+	if it.Budget != nil {
+		return supervisor.BudgetNext
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)

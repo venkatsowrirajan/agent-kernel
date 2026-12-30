@@ -235,11 +235,13 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 			other[v.ID] = true
 		}
 	}
-	// A workspace's memory_budget item has no lane but is that workspace's.
+	// A workspace's memory_budget or attention_budget item has no lane but
+	// is that workspace's.
 	cp.Items = slices.DeleteFunc(slices.Clone(s.Items), func(it supervisor.AttentionItem) bool {
 		return it.Lane != nil && !supervisor.InWorkspace(&it.Lane.Lane, id) ||
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id ||
-			it.Outbox != nil && !supervisor.NoteIn(it.Outbox, id)
+			it.Outbox != nil && !supervisor.NoteIn(it.Outbox, id) ||
+			it.Budget != nil && it.Budget.WorkspaceID != id
 	})
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
 		return other[d.Lane] || d.Doc != nil && d.Doc.WorkspaceID != store.NoWorkspace && d.Doc.WorkspaceID != id ||
