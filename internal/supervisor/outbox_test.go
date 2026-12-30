@@ -361,3 +361,29 @@ func TestResendNote(t *testing.T) {
 		t.Fatalf("audit %q, %v", detail, err)
 	}
 }
+
+// A failed note whose attention item closed isn't news any more, so a
+// resend is refused instead of being queued and then expired unsent.
+func TestResendClosedNote(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "echo no route; exit 1" })
+	e.question("a", "Which API?")
+	for i := 0; i < 6; i++ {
+		e.tick()
+		e.sendNotes()
+		e.clk.Add(15 * 60)
+	}
+	var laneID string
+	if err := e.sv.S.DB.QueryRow(`SELECT lane_id FROM outbox WHERE id = 1`).Scan(&laneID); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.send(CmdAnswer, laneID, Command{Answer: "REST"}); !strings.Contains(res, "answered") {
+		t.Fatalf("answer: %s", res)
+	}
+	if res := e.send(CmdResendNote, "", Command{Note: 1}); res !=
+		"rejected: note 1's question item closed, so it isn't news any more; nothing was queued" {
+		t.Fatalf("resend of a closed item's note: %s", res)
+	}
+	if got := e.notes(); got != AttnQuestion+" failed 6" {
+		t.Fatalf("outbox %s", got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -131,6 +132,15 @@ func (sv *Supervisor) resendNote(ev *store.Event, c Command) (outcome, error) {
 	}
 	if sv.notify == nil {
 		return outcome{}, reject("the supervisor has no notify command (AK_NOTIFY_CMD), so nothing would send note %d", r.ID)
+	}
+	// dispatchNotes would expire the note unsent once its item closed, so
+	// the resend is refused here, where the captain sees why.
+	items, _, err := Attention(sv.S, sv.now(), sv.cfg.BusyStale)
+	if err != nil {
+		return outcome{}, err
+	}
+	if !slices.ContainsFunc(items, func(it AttentionItem) bool { return it.Key == r.Key }) {
+		return outcome{}, reject("note %d's %s item closed, so it isn't news any more; nothing was queued", r.ID, r.Kind)
 	}
 	detail := fmt.Sprintf("note %d %s queued to send again", r.ID, r.Kind)
 	return outcome{fmt.Sprintf("note %d queued to send again", r.ID), func(tx *sql.Tx) error {
