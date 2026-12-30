@@ -15,8 +15,10 @@ import (
 )
 
 // CmdPostReview posts a finished PR review lane's typed verdict on its PR
-// as one GitHub review. Only the captain sends it; the kernel never posts a
-// review on its own (docs/checks-and-review.md, "Posting a review").
+// as one GitHub review (docs/checks-and-review.md, "Posting a review").
+// The captain sends it, on the user's say-so. The kernel posts on its own
+// only a review-only lane's draft under the repo's review_post=auto,
+// through kernel.review_post (reviewdraft.go).
 const CmdPostReview = "post_review"
 
 // AuditReviewPosted records a posted review. Its detail starts with the
@@ -146,15 +148,27 @@ func (sv *Supervisor) draftPosted(ev *store.Event, l *store.Lane, p *postDraft, 
 			return sv.audit(tx, l, 0, ev.ID, AuditReviewPosted, fmt.Sprintf("%s (head %s, found on the PR)",
 				refused.Already, l.StartAt))
 		}}, nil
-	case errors.As(res.err, &refused) && refused.Stale:
-		p.d.Why = refused.Msg
-		return outcome{"review not posted: " + refused.Msg + "; the draft is retired", func(tx *sql.Tx) error {
-			return sv.finishDraft(tx, p.of, p.e.ID, "stale", "", p.d)
-		}}, nil
 	}
+	// A follow read may have retired the draft while the post ran: a head
+	// move, or the PR ending. A failed post leaves it retired.
+	if _, open := openDraft(p.e); !open {
+		return outcome{result: "review not posted: " + res.err.Error() + "; the draft was retired meanwhile"}, nil
+	}
+	status, result := "approval", "review not posted: "+res.err.Error()+"; the draft is held for you again"
 	p.d.Error, p.d.Why = res.err.Error(), "the post failed"
-	return outcome{"review not posted: " + p.d.Error + "; the draft is held for you again", func(tx *sql.Tx) error {
-		return sv.finishDraft(tx, p.of, p.e.ID, "approval", "", p.d)
+	if errors.As(res.err, &refused) && refused.Stale {
+		status, result = "stale", "review not posted: "+refused.Msg+"; the draft is retired"
+		p.d.Error, p.d.Why = "", refused.Msg
+	}
+	return outcome{result, func(tx *sql.Tx) error {
+		e, err := store.GetEffect(tx, p.e.ID)
+		if err != nil {
+			return err
+		}
+		if _, open := openDraft(*e); !open {
+			return nil
+		}
+		return sv.finishDraft(tx, p.of, p.e.ID, status, "", p.d)
 	}}, nil
 }
 

@@ -271,15 +271,45 @@ func TestReviewDraftPostStale(t *testing.T) {
 	}
 }
 
-// refusingForge refuses every review, counting the tries.
+// refusingForge refuses every review, counting the tries. before, when
+// set, runs at each try before it refuses.
 type refusingForge struct {
 	*reviewOnlyForge
-	tries atomic.Int32
+	tries  atomic.Int32
+	before func()
 }
 
 func (f *refusingForge) PostReview(context.Context, string, string, devlane.ReviewRequest) (*devlane.PostedReview, error) {
 	f.tries.Add(1)
+	if f.before != nil {
+		f.before()
+	}
 	return nil, errors.New("HTTP 422: Unprocessable Entity")
+}
+
+// A post that fails after a follow read retired its draft, as a merge
+// does, leaves the draft retired: the failure doesn't hold it again.
+func TestReviewDraftPostFailsAfterRetire(t *testing.T) {
+	c := newDraftCase(t, "", nil)
+	f := &refusingForge{reviewOnlyForge: c.e.sv.cfg.Forge.(*reviewOnlyForge)}
+	c.e.sv.cfg.Forge, c.e.cfg.Forge = f, f
+	r := c.finish("blocking")
+	held, _ := c.draft()
+	f.before = func() {
+		if err := store.FinishEffect(c.e.sv.S.DB, c.e.clk.Now(), held.ID, "stale", "", held.Detail); err != nil {
+			t.Error(err)
+		}
+	}
+	if got, err := c.e.postReview(r.ID, Command{}); err != nil || !strings.Contains(got, "HTTP 422") ||
+		strings.Contains(got, "held for you again") {
+		t.Fatalf("post: %q %v", got, err)
+	}
+	if e, d := c.draft(); e.Status != "stale" || d.Error != "" || c.attention() != nil || f.tries.Load() != 1 {
+		t.Fatalf("draft %s %+v, %d tries", e.Status, d, f.tries.Load())
+	}
+	if shown, _ := PendingReplies(c.e.sv.S.DB, c.l); shown != "" {
+		t.Fatalf("show_lane %q", shown)
+	}
 }
 
 // A post GitHub refuses holds the draft again with the error shown, and
