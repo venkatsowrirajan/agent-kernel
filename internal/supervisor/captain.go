@@ -46,6 +46,10 @@ const (
 	// intent happened (Command.Effect), and settles the dead event that
 	// would send it again (Command.Event). It sends nothing.
 	CmdMarkSent = "mark_sent"
+	// CmdResendNote puts a failed or unknown outbox note (Command.Note) back
+	// to be sent. Only the user's word sends a note whose outcome is
+	// unknown again, since the command may have delivered it.
+	CmdResendNote = "resend_note"
 )
 
 type Command struct {
@@ -62,6 +66,7 @@ type Command struct {
 	Text     string  `json:"text,omitempty"` // a steer message, or follow's send-back note
 	Event    int64   `json:"event,omitempty"`
 	Effect   int64   `json:"effect,omitempty"` // mark_sent's effect
+	Note     int64   `json:"note,omitempty"`   // resend_note's outbox note
 	ReplyIDs []int64 `json:"reply_ids,omitempty"`
 	Mandate  string  `json:"mandate,omitempty"`
 	// Reason is the one-line reason for an answer the captain gave on its own
@@ -566,6 +571,8 @@ func CheckCommand(kind string, c Command) error {
 		return errors.New("empty message")
 	case kind == CmdAnswer && strings.TrimSpace(c.Answer) == "":
 		return errors.New("empty answer")
+	case kind == CmdResendNote && c.Note <= 0:
+		return errors.New("resend_note needs a note id")
 	case kind == CmdFollow && c.Text != "" && strings.TrimSpace(c.Text) == "":
 		return errors.New("empty note")
 	case kind == CmdFollow && c.Text != "" && c.Follow == devlane.FollowOff:
@@ -650,15 +657,24 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 			return errors.New("mandate and reason are for away mode only; nothing was sent")
 		}
 		audited := kind == CmdAnswer || kind == CmdRetry || kind == CmdSteer || kind == CmdRedrive || kind == CmdCleanup ||
-			kind == CmdPostReview
+			kind == CmdPostReview || kind == CmdResendNote
 		if c.Mandate != "" && !audited {
-			return errors.New("mandate is supported only for answer, retry, steer, redrive, cleanup and post_review")
+			return errors.New("mandate is supported only for answer, retry, steer, redrive, cleanup, post_review and resend_note")
 		}
 		// A review goes out under the user's name, so while away the
 		// captain needs the mandate sentence that covers it. The user's own
 		// CLI command needs none.
 		if kind == CmdPostReview && p.Mode == store.Away && c.Session != "" && strings.TrimSpace(c.Mandate) == "" {
 			return errors.New("while away, post_review needs the mandate sentence that covers posting this review; nothing was sent")
+		}
+		if kind == CmdResendNote {
+			// The supervisor checks again when it takes the command, which
+			// also covers a redrive of a dead one.
+			if r, err := store.GetNote(tx, c.Note); err == nil {
+				if err := unknownWhileAway(&r, p); err != nil {
+					return err
+				}
+			}
 		}
 		if c.Reason != "" && kind != CmdAnswer {
 			return errors.New("reason is supported only for answer; nothing was sent")
@@ -686,6 +702,8 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 				action += ": " + c.Text
 			case CmdRedrive:
 				action += fmt.Sprintf(" event %d", c.Event)
+			case CmdResendNote:
+				action += fmt.Sprintf(" note %d", c.Note)
 			}
 			return store.RecordAwayAction(tx, now, store.AwayAction{Workspace: ws, Kind: kind, Action: action, Mandate: c.Mandate,
 				LaneID: laneID, EventID: id, Session: c.Session, Question: question, Reason: c.Reason})
@@ -696,8 +714,19 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 }
 
 // commandWorkspace is the workspace whose away mandate covers a command on
-// laneID: the lane's, a redriven event's lane's, else the sending session's.
+// laneID: the lane's, a redriven event's lane's, a resent note's, else the
+// sending session's.
 func commandWorkspace(q store.Q, laneID string, c Command) (int64, error) {
+	if laneID == "" && c.Note != 0 {
+		r, err := store.GetNote(q, c.Note)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return 0, err
+		}
+		if err == nil && r.WorkspaceID != 0 {
+			return r.WorkspaceID, nil
+		}
+		laneID = r.LaneID
+	}
 	if laneID == "" && c.Event != 0 {
 		e, err := store.GetEvent(q, c.Event)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -799,6 +828,8 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		return sv.submit(ev, c)
 	case CmdMarkSent:
 		return sv.markSent(ev, c)
+	case CmdResendNote:
+		return sv.resendNote(ev, c)
 	case CmdRedrive:
 		dead, err := store.GetEvent(sv.S.DB, c.Event)
 		if err != nil || dead.Status != "dead" {

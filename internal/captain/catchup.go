@@ -842,6 +842,8 @@ func (c *Service) FormatBrief(b *Brief) string {
 				head = "dashboard message"
 			case it.Kind == supervisor.AttnDocAnswer:
 				head = "decision doc"
+			case it.Kind == supervisor.AttnNotifyFailed && it.Lane == "":
+				head = "notify command"
 			case it.Lane == "":
 				head = fmt.Sprintf("event %d", it.Event)
 			}
@@ -1569,6 +1571,39 @@ func (c *Service) quietText() string {
 		"reports), not routine progress; set_mode present ends it.\n"
 }
 
+// notifyProblemLines say how many of workspace ws's notes the notify
+// command failed to send or may not have sent, and how to send them again,
+// or "" when there are none.
+func notifyProblemLines(q store.Q, ws int64) string {
+	rows, err := store.NotifyProblems(q)
+	if err != nil {
+		return fmt.Sprintf("- Couldn't read the notes the notify command failed to send (%v).\n", err)
+	}
+	var failed, unknown []string
+	for i := range rows {
+		r := &rows[i]
+		if !supervisor.NoteIn(r, ws) {
+			continue
+		}
+		if r.State == store.NoteUnknown {
+			unknown = append(unknown, strconv.FormatInt(r.ID, 10))
+		} else {
+			failed = append(failed, strconv.FormatInt(r.ID, 10))
+		}
+	}
+	var b strings.Builder
+	if len(failed) > 0 {
+		fmt.Fprintf(&b, "- The notify command failed to send %d note(s) (%s), so the user may not have them. "+
+			"Check AK_NOTIFY_CMD, then resend_notifications sends them again.\n", len(failed), strings.Join(failed, ", "))
+	}
+	if len(unknown) > 0 {
+		fmt.Fprintf(&b, "- Nobody knows whether the notify command sent %d note(s) (%s). The kernel won't send them "+
+			"again on its own, and while away nothing can: only the user's word resends one, by its id, once they're "+
+			"back.\n", len(unknown), strings.Join(unknown, ", "))
+	}
+	return b.String()
+}
+
 // What the running supervisor recorded about its notify command.
 const (
 	notifyUnknown = iota // couldn't read it
@@ -1661,6 +1696,7 @@ func (c *Service) awayText(ws int64) string {
 		b.WriteString("- The supervisor has no notify command (AK_NOTIFY_CMD), and away mode posts nothing in this " +
 			"chat, so nothing reaches the user until they return; say so plainly.\n")
 	}
+	b.WriteString(notifyProblemLines(c.S.DB, ws))
 	if st != notifyNoLeader {
 		b.WriteString("- Lanes keep running and delivering as before.\n")
 	}

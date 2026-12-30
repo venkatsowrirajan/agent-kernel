@@ -3,7 +3,9 @@ package supervisor
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -112,4 +114,62 @@ func (sv *Supervisor) notifyDone() <-chan noteDone {
 		return n.results
 	}
 	return nil
+}
+
+// resendNote puts a failed or unknown note back to be sent on a later tick,
+// with a fresh attempt budget, and audits it on the note's lane as a
+// redrive is.
+func (sv *Supervisor) resendNote(ev *store.Event, c Command) (outcome, error) {
+	r, err := store.GetNote(sv.S.DB, c.Note)
+	if errors.Is(err, store.ErrNotFound) {
+		return outcome{}, reject("no note %d", c.Note)
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	if r.State != store.NoteFailed && r.State != store.NoteUnknown {
+		return outcome{}, reject("note %d is %s, only a failed or unknown note can be resent", r.ID, r.State)
+	}
+	ws, err := commandWorkspace(sv.S.DB, "", c)
+	if err != nil {
+		return outcome{}, err
+	}
+	p, err := store.GetPresence(sv.S.DB, ws)
+	if err != nil {
+		return outcome{}, err
+	}
+	if err := unknownWhileAway(&r, p); err != nil {
+		return outcome{}, reject("%v", err)
+	}
+	if sv.notify == nil {
+		return outcome{}, reject("the supervisor has no notify command (AK_NOTIFY_CMD), so nothing would send note %d", r.ID)
+	}
+	// dispatchNotes would expire the note unsent once its item closed, so
+	// the resend is refused here, where the captain sees why.
+	items, _, err := Attention(sv.S, sv.now(), sv.cfg.BusyStale)
+	if err != nil {
+		return outcome{}, err
+	}
+	if !slices.ContainsFunc(items, func(it AttentionItem) bool { return it.Key == r.Key }) {
+		return outcome{}, reject("note %d's %s item closed, so it isn't news any more; nothing was queued", r.ID, r.Kind)
+	}
+	detail := fmt.Sprintf("note %d %s queued to send again", r.ID, r.Kind)
+	return outcome{fmt.Sprintf("note %d queued to send again", r.ID), func(tx *sql.Tx) error {
+		// ResendNote refuses a note that moved since the read above.
+		if err := store.ResendNote(tx, r.ID, sv.now()); err != nil || r.LaneID == "" {
+			return err
+		}
+		return sv.auditLane(tx, r.LaneID, 0, ev.ID, "note_resent", detail)
+	}}, nil
+}
+
+// unknownWhileAway refuses to resend note r, whose outcome is unknown, while
+// its workspace's presence p is away. The note may have reached the user,
+// so only their word resends it, and no away mandate stands in for that.
+func unknownWhileAway(r *store.OutboxRow, p store.Presence) error {
+	if r.State != store.NoteUnknown || p.Mode != store.Away {
+		return nil
+	}
+	return fmt.Errorf("nobody knows whether note %d reached the user, so only their word resends it, and away mode "+
+		"is on; nothing was sent. When they are back and say it didn't arrive, set_mode present, then resend it", r.ID)
 }

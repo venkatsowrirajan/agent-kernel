@@ -47,7 +47,7 @@ bin/ak workspace set mai -max-live 4  # cap mai's live lanes under AK_MAX_LIVE
 bin/ak workspace adopt mai          # home repos under mai's dirs there, with their open lanes
 ```
 
-Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard` and `redrive <event>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly and need no supervisor.
+Lane commands like `pause`, `resume`, `cancel`, `retry`, `discard`, `redrive <event>` and `notify resend <note>` are written to the database as events, and the CLI waits for the supervisor's verdict. With no supervisor running the event stays queued. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly and need no supervisor.
 
 A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@mai, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 

@@ -163,9 +163,13 @@ Captain:
   post-review [-at-move N] LANE
                             post a finished PR review lane's typed verdict on
                             its PR as one GitHub review (never an approval)
-                            answer, retry, steer, redrive, cleanup and
-                            post-review take -mandate TEXT before LANE/EVENT
-                            while away
+  notify resend NOTE        send again a note the notify command failed to
+                            send, or whose outcome is unknown (the id in a
+                            notify_failed item); sent on a later tick; one
+                            with an unknown outcome is refused while away
+                            answer, retry, steer, redrive, cleanup, post-review
+                            and notify resend take -mandate TEXT before
+                            LANE/EVENT/NOTE while away
   reply-dashboard -message ID -text TEXT
                             reply to a message the user sent from the
                             dashboard; the page shows it
@@ -283,9 +287,9 @@ uses; default: hc session default), AK_BOARD_HISTORY (scrollback lines a herdr
 board viewer of an hc run starts with; default 10000, 0 for none), AK_HC, AK_HC_SESSION, AK_HC_SOCKET,
 AK_HC_ENV (NAME=VALUE,... added to hc calls only, e.g. a lab core's XDG dirs),
 AK_PASS_ENV (extra variables workers get from the supervisor, e.g. "MAIGENT_*"),
-AK_NOTIFY_CMD (a shell command the supervisor runs at most once per new attention
-item, with the item as JSON on stdin; an item not yet sent when the supervisor
-dies is not sent, but ak attention still lists it),
+AK_NOTIFY_CMD (a shell command the supervisor runs for each new attention item,
+with the item as JSON on stdin; a failed run is retried, and a note that can't
+be sent shows in ak attention for ak notify resend),
 AK_UNMERGED_CLEANUP_DAYS (days before the kernel cleans up a lane whose PR
 closed without merging, default 7; see docs/configuration.md),
 AK_EVENT_RETENTION_DAYS (days the kernel keeps done hook events of exited runs
@@ -333,6 +337,12 @@ func main() {
 		err = skillsCmd(args)
 	case "ruling":
 		err = rulingCmd(args)
+	case "notify":
+		if len(args) == 0 || args[0] != "resend" {
+			err = errors.New(notifyUsage)
+			break
+		}
+		err = command(supervisor.CmdResendNote, args[1:])
 	case "scorecard":
 		err = scorecard(args)
 	case "metrics":
@@ -937,6 +947,8 @@ func adopt(args []string) error {
 	return waitEvent(s, ev, 60*time.Second)
 }
 
+const notifyUsage = "usage: ak notify resend [-mandate TEXT] NOTE (the note id in a notify_failed item)"
+
 // command sends a captain command and waits for the supervisor's verdict.
 func command(kind string, args []string) error {
 	fs := flag.NewFlagSet(kind, flag.ExitOnError)
@@ -946,6 +958,9 @@ func command(kind string, args []string) error {
 	atMove := fs.Int64("at-move", 0, "the lane's move from ak show; refused if the lane moved since")
 	fs.Parse(args)
 	if fs.NArg() < 1 {
+		if kind == supervisor.CmdResendNote {
+			return errors.New(notifyUsage)
+		}
 		return fmt.Errorf("usage: ak %s %s", kind, map[bool]string{true: "EVENT", false: "LANE"}[kind == supervisor.CmdRedrive])
 	}
 	c := supervisor.Command{Mandate: *mandate, AtMove: *atMove}
@@ -982,6 +997,12 @@ func command(kind string, args []string) error {
 			return fmt.Errorf("bad event id %q", fs.Arg(0))
 		}
 		c.Event, laneID = id, ""
+	case supervisor.CmdResendNote:
+		id, err := strconv.ParseInt(fs.Arg(0), 10, 64)
+		if err != nil || id <= 0 {
+			return errors.New(notifyUsage)
+		}
+		c.Note, laneID = id, ""
 	}
 	s, err := openStore()
 	if err != nil {

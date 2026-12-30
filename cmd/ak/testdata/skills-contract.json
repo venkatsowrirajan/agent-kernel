@@ -896,6 +896,7 @@
     "remove_repo",
     "reply_dashboard",
     "repo_checks",
+    "resend_notifications",
     "restore_memory",
     "resume_lane",
     "retry_lane",

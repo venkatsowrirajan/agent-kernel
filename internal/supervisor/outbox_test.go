@@ -317,3 +317,124 @@ func TestOutboxDashMessageWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// A failed note resent by the captain goes back to pending with a fresh
+// attempt budget and is sent on a later tick. A note that isn't failed or
+// unknown is refused, and the resend is audited on the note's lane.
+func TestResendNote(t *testing.T) {
+	dir := t.TempDir()
+	up, out := filepath.Join(dir, "up"), filepath.Join(dir, "out")
+	e := newEnv(t, hooked, func(c *Config) {
+		c.NotifyCmd = fmt.Sprintf("test -e %s || { echo no route; exit 1; }; cat >> %s", up, out)
+	})
+	e.question("a", "Which API?")
+	for i := 0; i < 6; i++ {
+		e.tick()
+		e.sendNotes()
+		e.clk.Add(15 * 60)
+	}
+	if got := e.notes(); got != AttnQuestion+" failed 6" {
+		t.Fatalf("outbox %s", got)
+	}
+	if res := e.send(CmdResendNote, "", Command{Note: 2}); res != "rejected: no note 2" {
+		t.Fatalf("resend of a missing note: %s", res)
+	}
+	os.WriteFile(up, nil, 0o644)
+	if res := e.send(CmdResendNote, "", Command{Note: 1}); res != "note 1 queued to send again" {
+		t.Fatalf("resend: %s", res)
+	}
+	e.sendNotes()
+	e.tick()
+	if got := e.notes(); got != AttnQuestion+" sent 1" {
+		t.Fatalf("outbox after the resend %s", got)
+	}
+	if b, _ := os.ReadFile(out); !strings.Contains(string(b), "Which API?") {
+		t.Fatalf("the command got %q", b)
+	}
+	if res := e.send(CmdResendNote, "", Command{Note: 1}); res !=
+		"rejected: note 1 is sent, only a failed or unknown note can be resent" {
+		t.Fatalf("resend of a sent note: %s", res)
+	}
+	var detail string
+	if err := e.sv.S.DB.QueryRow(`SELECT detail FROM audit WHERE action = 'note_resent'`).Scan(&detail); err != nil ||
+		detail != "note 1 question queued to send again" {
+		t.Fatalf("audit %q, %v", detail, err)
+	}
+}
+
+// A failed note whose attention item closed isn't news any more, so a
+// resend is refused instead of being queued and then expired unsent.
+func TestResendClosedNote(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "echo no route; exit 1" })
+	e.question("a", "Which API?")
+	for i := 0; i < 6; i++ {
+		e.tick()
+		e.sendNotes()
+		e.clk.Add(15 * 60)
+	}
+	var laneID string
+	if err := e.sv.S.DB.QueryRow(`SELECT lane_id FROM outbox WHERE id = 1`).Scan(&laneID); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.send(CmdAnswer, laneID, Command{Answer: "REST"}); !strings.Contains(res, "answered") {
+		t.Fatalf("answer: %s", res)
+	}
+	if res := e.send(CmdResendNote, "", Command{Note: 1}); res !=
+		"rejected: note 1's question item closed, so it isn't news any more; nothing was queued" {
+		t.Fatalf("resend of a closed item's note: %s", res)
+	}
+	if got := e.notes(); got != AttnQuestion+" failed 6" {
+		t.Fatalf("outbox %s", got)
+	}
+}
+
+// A redrive of a dead resend_note event can't resend a note with an unknown
+// outcome while away mode is on, since no mandate stands in for the user's
+// word. Once the user is present, the same redrive resends it.
+func TestRedriveUnknownResendWhileAway(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "echo no route; exit 1" })
+	e.question("a", "Which API?")
+	e.tick()
+	e.sendNotes()
+	if _, err := e.sv.S.DB.Exec(`UPDATE outbox SET state = 'unknown' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	// dead queues a resend_note for note 1 while present, then marks it dead
+	// as a run of handler errors would.
+	dead := func() int64 {
+		t.Helper()
+		id, err := Send(e.sv.S, e.clk.Now(), CmdResendNote, "", Command{Note: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.sv.S.DB.Exec(`UPDATE events SET status = 'dead', last_error = 'x' WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	away := dead()
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Away, Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.send(CmdRedrive, "", Command{Event: away}); !strings.Contains(res, "requeued") {
+		t.Fatalf("redrive: %s", res)
+	}
+	e.tick()
+	if ev, _ := store.GetEvent(e.sv.S.DB, away); !strings.Contains(ev.Result, "away mode is on") {
+		t.Fatalf("the redriven resend while away: %s %s", ev.Status, ev.Result)
+	}
+	if got := e.notes(); got != AttnQuestion+" unknown 1" {
+		t.Fatalf("outbox after a redrive while away %s", got)
+	}
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Present, Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	present := dead()
+	if res := e.send(CmdRedrive, "", Command{Event: present}); !strings.Contains(res, "requeued") {
+		t.Fatalf("redrive: %s", res)
+	}
+	e.tick()
+	if ev, _ := store.GetEvent(e.sv.S.DB, present); ev.Result != "note 1 queued to send again" {
+		t.Fatalf("the redriven resend while present: %s %s", ev.Status, ev.Result)
+	}
+}

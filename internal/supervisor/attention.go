@@ -253,8 +253,8 @@ func (it AttentionItem) Note() Note {
 	return n
 }
 
-// NotifyFailedText names the note the notify command didn't deliver and
-// its last error.
+// NotifyFailedText names the note the notify command didn't deliver, how
+// to send it again, and its last error.
 func NotifyFailedText(r *store.OutboxRow) string {
 	var sent Note
 	json.Unmarshal([]byte(r.Body), &sent)
@@ -262,12 +262,13 @@ func NotifyFailedText(r *store.OutboxRow) string {
 	if sent.Title != "" {
 		what += fmt.Sprintf(" (%q)", sent.Title)
 	}
-	lead := fmt.Sprintf("the notify command failed %d time(s) to send note %d, %s", r.Attempts, r.ID, what)
+	lead := fmt.Sprintf("the notify command failed %d time(s) to send note %d, %s. resend_notifications sends it "+
+		"again once the command works", r.Attempts, r.ID, what)
 	if r.State == store.NoteUnknown {
 		lead = fmt.Sprintf("nobody knows whether the notify command sent note %d, %s, so the kernel won't send it again "+
-			"on its own", r.ID, what)
+			"on its own. If the user says it didn't arrive, resend_notifications with its id sends it again", r.ID, what)
 	}
-	return lead + ": " + r.LastError
+	return lead + ". The last error: " + r.LastError
 }
 
 // notifyFailedItems are the notes the notify command didn't deliver. The
@@ -284,9 +285,16 @@ func notifyFailedItems(q store.Q) ([]AttentionItem, error) {
 	return out, err
 }
 
-// NotifyFailedNext is what the captain does about a notify_failed item.
-const NotifyFailedNext = "tell the user in chat what the note said, since it may not have reached them, and check " +
-	"AK_NOTIFY_CMD if it keeps failing."
+// NotifyFailedNext is what the captain does about note r's notify_failed
+// item.
+func NotifyFailedNext(r *store.OutboxRow) string {
+	if r.State == store.NoteUnknown {
+		return fmt.Sprintf("tell the user in chat what the note said and ask whether it arrived. If they say it didn't, "+
+			"resend_notifications %d sends it again. Not while away mode is on: only the user's word resends it.", r.ID)
+	}
+	return fmt.Sprintf("tell the user in chat what the note said, since it may not have reached them. Check "+
+		"AK_NOTIFY_CMD, then resend_notifications %d sends it again.", r.ID)
+}
 
 // MemoryText says which memory scope is over budget, by how much, and which
 // notes it holds, each with its one-line summary. They are all notes the user
