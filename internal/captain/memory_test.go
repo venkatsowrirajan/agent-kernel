@@ -572,6 +572,8 @@ func TestSkillDescriptionRoutes(t *testing.T) {
 // the ids and bytes over, and the item clears once a merge brings the scope
 // back within budget. repo_checks sets the repo's budgets.
 func TestMemoryOverBudget(t *testing.T) {
+	// Compaction off: merges wait for the user, as before it existed.
+	t.Setenv(memory.EnvCompact, "off")
 	home := t.TempDir()
 	s, err := store.Open(filepath.Join(home, "ak.db"))
 	if err != nil {
@@ -627,6 +629,47 @@ func TestMemoryOverBudget(t *testing.T) {
 	c.ok("revise_memory", map[string]any{"ids": ids[:4], "text": "Short merged note."}, "saved #")
 	if out := c.ok("needs_attention", nil); strings.Contains(out, "memory:") {
 		t.Fatalf("the item stayed after the merge:\n%s", out)
+	}
+}
+
+// With compaction on, the item asks for compact_memory, which merges with no
+// user step and returns a receipt with each undo. A repo can turn it off.
+func TestCompactMemory(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(1_000_000)
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return now }}
+	c := connect(t, svc)
+	repo := checkout(t)
+	const key = "github.com/o/r"
+	var ids []int64
+	for i := 0; i < 14; i++ {
+		r, err := memory.Add(s.DB, now, memory.Note{Scope: memory.Repo, Repo: key,
+			Text: strings.Repeat(string(rune('a'+i)), 900)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.Note.ID)
+	}
+	c.ok("needs_attention", nil, "over its 12000-byte budget",
+		"next: propose merges and shortenings that keep every fact with compact_memory")
+	c.ok("repo_checks", map[string]any{"repo": repo, "memory_compact": "off"}, "memory_compact: off")
+	c.fails("compact_memory", map[string]any{"proposals": []map[string]any{{"ids": ids[:4], "text": "Short merged note."}}},
+		"compaction is off")
+	c.ok("needs_attention", nil, "next: propose to the user merging")
+	c.ok("repo_checks", map[string]any{"repo": repo, "memory_compact": "on"}, "memory_compact: on")
+	c.ok("compact_memory", map[string]any{"proposals": []map[string]any{
+		{"ids": ids[:4], "text": "Short merged note."},
+		{"ids": ids[4:5], "text": ""},
+	}}, "receipt: compacted 4 notes of memory for "+key+" into 1",
+		fmt.Sprintf("undo: forget #%d, restore #%d #%d #%d #%d", ids[13]+1, ids[0], ids[1], ids[2], ids[3]),
+		fmt.Sprintf("rejected #%d: an empty text would forget the notes", ids[4]))
+	if out := c.ok("needs_attention", nil); strings.Contains(out, "memory:") {
+		t.Fatalf("the item stayed after the pass:\n%s", out)
 	}
 }
 

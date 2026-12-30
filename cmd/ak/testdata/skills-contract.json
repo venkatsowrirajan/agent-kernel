@@ -872,6 +872,7 @@
     "check_setup",
     "cleanup_lane",
     "close_doc",
+    "compact_memory",
     "confirm_memory",
     "discard_lane",
     "doc_answers",

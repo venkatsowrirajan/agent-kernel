@@ -9,7 +9,7 @@ user-invocable: true
 Leave the next session a compact, current operating map, not a journal. Every
 durable finding should land in the kernel, and every scope stow touches should
 come out more accurate, not merely longer. Write only through `add_memory`,
-`revise_memory`, `confirm_memory`, `forget_memory`, `add_todo` and `done_todo`,
+`revise_memory`, `compact_memory`, `confirm_memory`, `forget_memory`, `add_todo` and `done_todo`,
 never `.stow-notes.md`, instruction files, skills, other files or an external
 tracker. The user never needs to type an `ak` command.
 
@@ -104,6 +104,11 @@ session's evidence, not only the ones a new finding routes to:
   user's yes to that item in a digest, or their own word in chat. If the user
   accepted a worker's correction, don't confirm its target (confirming the
   correction archives it). If they rejected it, forget the correction first.
+- Overlapping or wordy notes that aren't pinned, captain notes or unreviewed:
+  merge or shorten them with `compact_memory`, keeping every fact, before the
+  digest and without an item. The kernel applies only what passes its guards.
+  Its receipt goes in the digest as one line, with the undo for each new id.
+  Don't ask about these merges. Forgets still need the user's yes.
 - Shown wrong or superseded: propose `revise_memory` with the correction.
   Shown done or no longer wanted: propose `forget_memory` with the reason.
 - **Captain notes** are user or repo notes the captain acts on before
@@ -118,7 +123,8 @@ session's evidence, not only the ones a new finding routes to:
   reinforces the note and pins it. Skip perishable ones, which are meant to
   end. An unreviewed worker note is pinned only in the same call that confirms
   it. If pinned notes would take most of the scope's budget, propose merging
-  or shortening first, then the pin. Once the user turns a pin down, don't
+  or shortening first, then the pin. Compaction never touches a pinned note,
+  so pinning is also what keeps a captain note out of it. Once the user turns a pin down, don't
   propose it again in this conversation.
 - A repo note, other than a captain note, now in that repo's auto-loaded docs:
   propose `forget_memory` with "now in <path>". Now in another repo file or a
@@ -173,7 +179,8 @@ note is not a retier for length.
 |---|---|
 | Stated cross-repo user preference | `add_memory` with no `repo` |
 | Fact, command, gotcha or decision for one repo, verified this session | `add_memory` with that `repo` |
-| Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note (not a captain note) whose relocation merged, or overlapping other same-scope notes | `revise_memory` with the id(s) and one concise replacement |
+| Overlapping or wordy same-scope notes, none pinned, a captain note or unreviewed | `compact_memory` with the id(s) and one shorter text that keeps every fact, made at once with a receipt line |
+| Existing note wrong, a repo note (not a captain note) now in another repo file or a skill, a user note (not a captain note) whose relocation merged, or overlapping notes `compact_memory` refused | `revise_memory` with the id(s) and one concise replacement |
 | Active note reinforced by this session's evidence, or a pinned note you acted on | `confirm_memory` with its id |
 | Captain note that isn't pinned or perishable and whose pin the user hasn't turned down in this conversation | `confirm_memory` with its id and `tier: pinned`, which also reinforces or confirms it |
 | Unreviewed worker note worth keeping | `confirm_memory` with its id, or `tier: pinned` too for a captain note |

@@ -329,14 +329,31 @@ func NotifyFailedNext(r *store.OutboxRow) string {
 // notes it holds, each with its one-line summary. They are all notes the user
 // wrote or confirmed, so none is a worker's unvetted text.
 func MemoryText(o *memory.Overage) string {
-	return fmt.Sprintf("%s is %d bytes, %d over its %d-byte budget. The kernel archived nothing. Notes: %s",
+	s := fmt.Sprintf("%s is %d bytes, %d over its %d-byte budget. The kernel archived nothing. Notes: %s",
 		o.Name(), o.Size, o.Over(), o.Budget, o.List())
+	if o.Compactable() && len(o.Locked) > 0 {
+		s += ". Only the user changes " + noteIDs(o.Locked) + " (pinned, or about a decision or policy)"
+	}
+	return s
 }
 
-// MemoryNext is what the captain does about a memory_budget item.
+// MemoryNext is what the captain does about a memory_budget item that
+// compaction can't help: it's off, or every note is Locked.
 const MemoryNext = "propose to the user merging overlapping or related notes into one with revise_memory, or " +
 	"dropping ones that no longer hold with forget_memory (list_memory shows their text), and make each change only " +
 	"once the user approves it. The item clears once the scope is within its budget."
+
+// MemoryNextFor is what the captain does about o's memory_budget item. With
+// compaction able to help, fact-keeping merges need no user step.
+func MemoryNextFor(o *memory.Overage) string {
+	if !o.Compactable() {
+		return MemoryNext
+	}
+	return "propose merges and shortenings that keep every fact with compact_memory: the kernel applies the ones that " +
+		"pass its guards with no user step and returns a receipt to pass on. Only dropping notes with forget_memory, " +
+		"and changes to the notes compaction leaves alone, wait for the user's OK. The item clears once the scope is " +
+		"within its budget."
+}
 
 // DashMessageNext is what the captain does about a dash_message item.
 func DashMessageNext(id int64) string {

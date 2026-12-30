@@ -156,6 +156,11 @@ type Overage struct {
 	// their one-line summaries.
 	IDs       []int64
 	Summaries []string
+	// Compact says compaction is on for the scope (CompactOn), so merges and
+	// shortenings that keep every fact need no user step. Locked are the
+	// notes it may not change (Locked), which only the user can.
+	Compact bool
+	Locked  []int64
 }
 
 // List names each of the scope's notes by id with its one-line summary, so
@@ -170,6 +175,10 @@ func (o Overage) List() string {
 	}
 	return strings.Join(s, "; ")
 }
+
+// Compactable says compaction is on for the scope and some of its notes
+// aren't Locked, so it can bring the scope in with no user step.
+func (o Overage) Compactable() bool { return o.Compact && len(o.Locked) < len(o.IDs) }
 
 // Over is how many bytes the scope is over its budget.
 func (o Overage) Over() int { return o.Size - o.Budget }
@@ -218,9 +227,15 @@ func overage(q store.Q, now int64, k key) (*Overage, error) {
 		}
 		o.Workspace = w.Name
 	}
+	if o.Compact, err = CompactOn(q, k); err != nil {
+		return nil, err
+	}
 	for _, m := range keep {
 		o.IDs = append(o.IDs, m.ID)
 		o.Summaries = append(o.Summaries, Summary(m.Text))
+		if o.Compact && Locked(&m) != "" {
+			o.Locked = append(o.Locked, m.ID)
+		}
 	}
 	return o, nil
 }

@@ -40,6 +40,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/housekeep"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -1071,6 +1072,7 @@ func repoChecks(args []string) error {
 	diffLimit := fs.Int("diff-limit", 0, "added lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
 	memUnreviewed := fs.Int("memory-unreviewed-budget", 0, "bytes of the repo's unreviewed worker notes; the oldest are archived over it, restorably (default 16000 or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores it)")
+	memCompact := fs.String("memory-compact", "", "on: let compact_memory merge and shorten the repo's notes, keeping every fact, with no approval step (the default); off: leave every merge for you")
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
 	var docsPaths, testChecks multi
@@ -1080,7 +1082,7 @@ func repoChecks(args []string) error {
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
 			"[-follow on|off] [-follow-rounds N] [-pr-review on|off] [-review-post ask|auto] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
-			"[-memory-budget N] [-memory-unreviewed-budget N]")
+			"[-memory-budget N] [-memory-unreviewed-budget N] [-memory-compact on|off]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -1089,7 +1091,7 @@ func repoChecks(args []string) error {
 	defer s.Close()
 	ch := captain.RepoChange{Checks: set, Auto: *auto, Off: *off, TimeoutMinutes: *timeout,
 		Review: *review, Follow: *follow, FollowRounds: *rounds, PRReview: *prReview, PRReplies: *replies,
-		ReviewPost: *reviewPost}
+		ReviewPost: *reviewPost, MemoryCompact: *memCompact}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "reply-age":
@@ -1941,6 +1943,9 @@ save repo and workspace notes as unreviewed until the user confirms them.
                             replace notes with one: correct one, or merge several
   restore ID                save an archived note again under a new id; a
                             worker's comes back unreviewed
+  compact ID[,ID...] TEXT...
+                            merge or shorten notes, keeping every fact, with no
+                            approval step: the kernel's guards decide
 
 Tiers: pinned is never archived, and is due a review 90 days after it was last
 confirmed or used (the default for user notes); aging is archived after 30
@@ -1960,7 +1965,7 @@ within it. Only unreviewed notes are dropped over their own budget.
 // memoryFlags are the flags each memory command takes.
 var memoryFlags = map[string][]string{
 	"list": {"repo", "workspace", "archived"}, "add": {"repo", "workspace", "tier", "until"}, "confirm": {"tier"}, "forget": {"reason"},
-	"revise": {"tier", "until"}, "restore": {},
+	"revise": {"tier", "until"}, "restore": {}, "compact": {},
 }
 
 func memoryCmd(args []string) error {
@@ -2020,9 +2025,13 @@ func memoryCmd(args []string) error {
 		if text == "" {
 			return errors.New("usage: ak memory add [-repo DIR|KEY | -workspace NAME] [-tier T] [-until TEXT] TEXT...")
 		}
-	case "revise":
+	case "revise", "compact":
+		usage := "usage: ak memory revise [-tier T] [-until TEXT] ID[,ID...] TEXT..."
+		if sub == "compact" {
+			usage = "usage: ak memory compact ID[,ID...] TEXT..."
+		}
 		if len(rest) < 2 {
-			return errors.New("usage: ak memory revise [-tier T] [-until TEXT] ID[,ID...] TEXT...")
+			return errors.New(usage)
 		}
 		// "3, 5" and "3 ,5" are one list of ids.
 		n := 1
@@ -2037,7 +2046,7 @@ func memoryCmd(args []string) error {
 				rest[n], strings.TrimSuffix(rest[n-1], ","), strings.TrimPrefix(rest[n], "#"))
 		}
 		if text = strings.Join(rest[n:], " "); text == "" {
-			return errors.New("usage: ak memory revise [-tier T] [-until TEXT] ID[,ID...] TEXT...")
+			return errors.New(usage)
 		}
 	default:
 		if ids, err = parseIDs(text); err != nil {
@@ -2062,6 +2071,8 @@ func memoryCmd(args []string) error {
 		out, err = svc.ForgetMemory(ids, *reason, "")
 	case "revise":
 		out, err = svc.ReviseMemory(ids, text, *tier, *until)
+	case "compact":
+		out, err = svc.CompactMemory([]memory.Proposal{{IDs: ids, Text: text}})
 	case "restore":
 		if len(ids) != 1 {
 			return errors.New("usage: ak memory restore ID")

@@ -43,7 +43,7 @@ A lane-day is a UTC day on which at least one lane ran in the note's scope: on i
 
 Confirming a note, saving its text again yourself, or a worker reporting it as used resets its clock. `list_memory` shows when each live note was last confirmed, whatever its tier.
 
-Each scope has a byte budget: 6000 for your notes, 4000 per workspace and 12000 per repo, plus 2000 for a workspace's unreviewed notes and 16000 for a repo's. One note can be at most 1000 bytes. The kernel never archives your notes to fit a budget. When a scope goes over, it keeps every note and raises a `memory_budget` item, and the assistant proposes merges with `revise_memory` for you to approve. Unreviewed notes are different. They're still the workers', so when they go over the kernel archives the least recently confirmed ones. Unreviewed notes never go into a brief, so their budget costs a worker nothing, and 16000 bytes holds about a day of notes on a busy repo.
+Each scope has a byte budget: 6000 for your notes, 4000 per workspace and 12000 per repo, plus 2000 for a workspace's unreviewed notes and 16000 for a repo's. One note can be at most 1000 bytes. The kernel never archives your notes to fit a budget. When a scope goes over, it keeps every note and raises a `memory_budget` item, and the assistant compacts it ([below](#compaction)). Unreviewed notes are different. They're still the workers', so when they go over the kernel archives the least recently confirmed ones. Unreviewed notes never go into a brief, so their budget costs a worker nothing, and 16000 bytes holds about a day of notes on a busy repo.
 
 `AK_MEMORY_USER_BUDGET`, `AK_MEMORY_REPO_BUDGET` and `AK_MEMORY_UNREVIEWED_BUDGET` change the budgets everywhere ([configuration](configuration.md)), and a repo can set its own with `ak checks -memory-budget N -memory-unreviewed-budget N`. A worker's brief keeps its memory section to about 35 KB, so notes within their budgets always fit.
 
@@ -52,6 +52,21 @@ Nothing is deleted. Forgotten, replaced and aged-out notes are archived with the
 The reason says who archived the note. "forgotten by the user" or "rejected by the user" means you said so. "forgotten by the captain" means your assistant did it on its own, as a stow sweep may, by passing `by` `captain` to `forget_memory`. A reason that starts "by the kernel" means the note aged out, went over the unreviewed budget, or held no text or a secret. Only your own forget keeps a worker from saving the same text again. Your assistant's forget and the kernel's don't. Saving text that matches a live note in the same scope confirms that note rather than copying it. Matching ignores case, spacing, quotes and trailing punctuation, and merging notes that say the same thing in other words is the assistant's job.
 
 The kernel refuses a note that looks like it holds a token or private key, since every later brief would carry it. The check knows common formats, not every secret. `submit_task`, `steer_lane` and `answer_question` run the same check on what you send.
+
+## Compaction
+
+When a scope is over its budget, the assistant merges and shortens its notes without asking you, as long as every fact stays. It sends its proposals to `compact_memory`, and the kernel applies each one that passes these checks:
+
+- It forgets nothing. Every proposal replaces notes with one new note, and an empty text is refused.
+- It leaves alone a pinned note, a note about a decision or a merge or review policy, and a worker's note you haven't reviewed. Pinning is the marker to rely on. The kernel also skips a note whose text says "decision", "policy", "merge rule" or "review rule", in case it isn't pinned yet.
+- It keeps every number, path, flag, `#id`, code span and Go-style name the old notes hold, word for word.
+- The new note is smaller than the notes it replaces, and they all share one tier and `until`.
+
+The result is a receipt: one line for you, then each new note's id and how to undo it. To undo one, forget the new note and restore each old one with `restore_memory`. The old notes are archived as "compacted into #N", so `list_memory` with archived shows them too.
+
+What compaction can't fix still needs you. If the scope is still over after a pass, the `memory_budget` item stays open and names the notes only you can change. Forgetting a note always waits for your word.
+
+Compaction is on by default, since the checks above leave you nothing to approve. `AK_MEMORY_COMPACT=off` turns it off everywhere, and `ak checks -memory-compact off` turns it off for one repo. With it off, the assistant proposes merges with `revise_memory` for you to approve, as it did before. The checks can't prove that a reworded sentence still means the same thing, so read the receipt if a note matters to you.
 
 ## Tools and commands
 
@@ -63,6 +78,7 @@ The kernel refuses a note that looks like it holds a token or private key, since
 | `forget_memory` | `ak memory forget [-reason TEXT] ID...` | archive notes, with `by` `captain` when the assistant acts on its own |
 | `revise_memory` | `ak memory revise [-tier T] [-until TEXT] ID[,ID...] TEXT` | replace notes with one, to correct one or merge several |
 | `restore_memory` | `ak memory restore ID` | save an archived note again under a new id |
+| `compact_memory` | `ak memory compact ID[,ID...] TEXT` | merge or shorten notes, keeping every fact, with no approval step ([compaction](#compaction)) |
 
 The Memory tab of `ak dash` lists the same notes and offers confirm, revise, forget and restore. A change reaches workers launched after it, not ones already running.
 

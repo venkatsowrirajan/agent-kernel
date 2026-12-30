@@ -39,6 +39,9 @@ type RepoChange struct {
 	// in bytes: nil keeps one, 0 restores the kernel-wide default.
 	MemoryBudget           *int
 	MemoryUnreviewedBudget *int
+	// MemoryCompact is on or off: let compact_memory merge and shorten the
+	// repo's notes with no user step, or "" to leave it.
+	MemoryCompact string
 }
 
 // RepoChecks shows a repo's check settings, after applying ch. The settings
@@ -67,6 +70,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	}
 	if ch.Follow != "" && ch.Follow != devlane.FollowOn && ch.Follow != devlane.FollowOff {
 		return "", fmt.Errorf("follow is on or off, not %q", ch.Follow)
+	}
+	if ch.MemoryCompact != "" && ch.MemoryCompact != devlane.FollowOn && ch.MemoryCompact != devlane.FollowOff {
+		return "", fmt.Errorf("memory_compact is on or off, not %q", ch.MemoryCompact)
 	}
 	if ch.PRReview != "" && ch.PRReview != devlane.FollowOn && ch.PRReview != devlane.FollowOff {
 		return "", fmt.Errorf("pr_review is on or off, not %q", ch.PRReview)
@@ -117,7 +123,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
 		ch.PRReplies != "" || ch.ReviewPost != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
 		ch.DocsPaths != nil || ch.TestChecks != nil ||
-		ch.MemoryBudget != nil || ch.MemoryUnreviewedBudget != nil
+		ch.MemoryBudget != nil || ch.MemoryUnreviewedBudget != nil || ch.MemoryCompact != ""
 	var rc devlane.RepoConfig
 	if changed {
 		rc, err = devlane.UpdateRepoConfigChecked(s, now, root, func(rc *devlane.RepoConfig) error {
@@ -194,6 +200,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			}
 			if ch.MemoryUnreviewedBudget != nil {
 				rc.MemoryUnreviewedBudget = *ch.MemoryUnreviewedBudget
+			}
+			if ch.MemoryCompact != "" {
+				rc.NoMemoryCompact = ch.MemoryCompact == devlane.FollowOff
 			}
 			return nil
 		})
@@ -315,4 +324,9 @@ func writeMemoryBudgets(b *strings.Builder, rc devlane.RepoConfig) {
 	fmt.Fprintf(b, "memory budget: %s of confirmed notes, %s of unreviewed ones; over budget, confirmed notes are kept "+
 		"and you get an item proposing merges\n", budget(rc.MemoryBudget, env.Repo),
 		budget(rc.MemoryUnreviewedBudget, env.Unreviewed))
+	if rc.NoMemoryCompact {
+		b.WriteString("memory_compact: off; merges of the repo's notes wait for the user\n")
+	} else {
+		b.WriteString("memory_compact: on; compact_memory merges and shortens the repo's notes, keeping every fact, with no user step\n")
+	}
 }
