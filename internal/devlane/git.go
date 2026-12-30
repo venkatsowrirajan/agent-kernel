@@ -339,7 +339,7 @@ func CreateWorktree(ctx context.Context, repo, path, branch, base string) error 
 }
 
 func createWorktree(ctx context.Context, repo, path, branch, base string, step Step) error {
-	b := ResolveBase(repo, base)
+	b := ResolveBase(base)
 	if err := fetching(ctx, repo, func() error {
 		// Timed inside the lock, so a wait for another lane's fetch isn't
 		// counted as this one's.
@@ -773,7 +773,7 @@ func Head(w Worktree) (string, error) { return w.git("rev-parse", "HEAD") }
 // Ahead counts commits on HEAD that base's tip (see ResolveBase) does not
 // have.
 func Ahead(w Worktree, base string) (int, error) {
-	out, err := w.git("rev-list", "--count", ResolveBase(w.Repo, base).Ref+"..HEAD")
+	out, err := w.git("rev-list", "--count", ResolveBase(base).Ref+"..HEAD")
 	if err != nil {
 		return 0, err
 	}
@@ -894,7 +894,7 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 	if cur != branch {
 		return Landed{false, "the worktree has " + offBranch(cur, branch)}, nil
 	}
-	b := ResolveBase(w.Repo, base)
+	b := ResolveBase(base)
 	fetchBase := func() error {
 		return fetching(ctx, w.Repo, func() error {
 			_, err := w.gitCtx(ctx, b.fetchArgs(remote)...)

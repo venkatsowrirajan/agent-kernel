@@ -96,7 +96,7 @@ func DocsSkipNote(files, skip []string) string {
 // base's tip, with both sides of a rename.
 func ChangedPaths(ctx context.Context, l *store.Lane, head string) ([]string, error) {
 	out, err := LaneWorktree(l).gitCtx(ctx, "diff", "--no-ext-diff", "--name-only", "--no-renames", "-z",
-		ResolveBase(l.Repo, l.BaseBranch).Ref+"..."+head, "--")
+		ResolveBase(l.BaseBranch).Ref+"..."+head, "--")
 	if err != nil {
 		return nil, err
 	}

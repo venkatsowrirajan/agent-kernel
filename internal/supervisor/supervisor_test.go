@@ -2561,23 +2561,25 @@ func TestNoChangeRejectFeedback(t *testing.T) {
 }
 
 // A PR can't target a PR's head or a fork's branch, so a dev lane on one
-// must deliver locally or by push.
+// must deliver locally or by push. A <remote>/<branch> base is pinned at
+// submit, and origin's branch of that name wins over the remote.
 func TestSubmitExternalBaseDelivery(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
-	if out, err := exec.Command("git", "-C", e.repo, "remote", "add", "fork", e.repo).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	git(t, e.repo, "remote", "add", "fork", e.repo)
+	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/fork/x")
 	for i, c := range []struct {
 		base, delivery string
 		kind           string
 		refused        bool
+		kept           string // the lane's base, when it isn't refused
 	}{
-		{"pull/3/head", "", "", true},
-		{"fork/topic", devlane.DeliverPR, "", true},
-		{"pull/3/head", devlane.DeliverLocal, "", false},
-		{"fork/topic", devlane.DeliverPush, "", false},
-		{"pull/3/head", "", lane.KindReport, false},
+		{"pull/3/head", "", "", true, ""},
+		{"fork/topic", devlane.DeliverPR, "", true, ""},
+		{"pull/3/head", devlane.DeliverLocal, "", false, "pull/3/head"},
+		{"fork/topic", devlane.DeliverPush, "", false, "refs/remotes/fork/topic"},
+		{"pull/3/head", "", lane.KindReport, false, "pull/3/head"},
+		{"fork/x", devlane.DeliverPR, "", false, "fork/x"},
 	} {
 		id := fmt.Sprintf("lx%d", i)
 		evID, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "captain", Type: "captain.submit",
@@ -2591,6 +2593,17 @@ func TestSubmitExternalBaseDelivery(t *testing.T) {
 		if refused := strings.Contains(ev.Result, "isn't a branch on origin"); refused != c.refused {
 			t.Fatalf("%s by %q: result %q", c.base, c.delivery, ev.Result)
 		}
+		if c.refused {
+			continue
+		}
+		if l, err := store.GetLane(e.sv.S.DB, id); err != nil || l.BaseBranch != c.kept {
+			t.Fatalf("%s by %q: lane %+v %v, want base %s", c.base, c.delivery, l, err, c.kept)
+		}
+	}
+	// Pinned: removing the remote can't turn the lane's base into origin's.
+	git(t, e.repo, "remote", "remove", "fork")
+	if l, _ := store.GetLane(e.sv.S.DB, "lx3"); !devlane.ResolveBase(l.BaseBranch).External() {
+		t.Fatalf("base %s is origin's once the remote went", l.BaseBranch)
 	}
 }
 

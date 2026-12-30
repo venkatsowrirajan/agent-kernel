@@ -90,10 +90,10 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 		complete += " Pass the ids of memory notes you relied on and found true as memory_used."
 	}
 	if report {
-		start := "started from " + ResolveBase(l.Repo, l.BaseBranch).Name()
+		start := "started from " + ResolveBase(l.BaseBranch).Name()
 		if l.PR > 0 {
 			start = fmt.Sprintf("at the head of PR #%d as it was when the lane started (its base is %s)", l.PR,
-				ResolveBase(l.Repo, l.BaseBranch).Name())
+				ResolveBase(l.BaseBranch).Name())
 		}
 		fmt.Fprintf(&b, `## Workspace
 
@@ -126,7 +126,7 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 - Do not push, open a PR, or merge. %s
 - If the task turns out to need no change (already done, or not a real problem), commit nothing and report complete with no_change, saying why.
 %s
-`, l.Repo, l.Worktree, l.Branch, ResolveBase(l.Repo, l.BaseBranch).Name(), l.Branch, afterComplete[modeOf(l)], tmpRule)
+`, l.Repo, l.Worktree, l.Branch, ResolveBase(l.BaseBranch).Name(), l.Branch, afterComplete[modeOf(l)], tmpRule)
 		b.WriteString(checksBrief(checks))
 		b.WriteString(pausedNote(l))
 		if modeOf(l) == DeliverPR {
@@ -362,7 +362,7 @@ func FitsIn(n int) func(string) bool {
 // messages and answers amend it, and where to see the change, and nothing of
 // how the other worker made it.
 func reviewBrief(l *store.Lane, incarnation int, answered []store.Decision, messages []store.Message, skill app.Skill) string {
-	base := ResolveBase(l.Repo, l.BaseBranch).Name()
+	base := ResolveBase(l.BaseBranch).Name()
 	direction := ""
 	if d := Direction(answered, messages, FitsIn(MaxDirectionReview)); d != "" {
 		direction = "## The captain's later direction\n\n" +

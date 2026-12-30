@@ -1304,7 +1304,11 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if !devlane.ValidBranch(base) {
 		return outcome{}, reject("bad base branch %q", base)
 	}
-	if kind == lane.KindDev && delivery == devlane.DeliverPR && devlane.ResolveBase(root, base).External() {
+	// Pinned here, so a remote added or removed later can't move the lane.
+	if base, err = devlane.PinBase(root, base); err != nil {
+		return outcome{}, reject("%v", err)
+	}
+	if kind == lane.KindDev && delivery == devlane.DeliverPR && devlane.ResolveBase(base).External() {
 		return outcome{}, reject("base %s isn't a branch on origin, so a PR can't target it; "+
 			"submit with delivery local or push instead", base)
 	}

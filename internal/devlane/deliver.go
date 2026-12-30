@@ -319,7 +319,7 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 	}
 	// A local lane counts commits against the base's tip as last fetched, so
 	// it needs no network.
-	b := ResolveBase(w.Repo, l.BaseBranch)
+	b := ResolveBase(l.BaseBranch)
 	if modeOf(l) != DeliverLocal {
 		fetchURL, _ := remotes(l)
 		if err := fetching(ctx, w.Repo, func() error {
@@ -348,7 +348,7 @@ func Precheck(ctx context.Context, l *store.Lane) (head string, reject Reject, e
 // naming them, since the worker chose the names. It does not fetch, so it
 // needs no network.
 func Changes(w Worktree, branch, base string) (string, error) {
-	from := ResolveBase(w.Repo, base).Name()
+	from := ResolveBase(base).Name()
 	// Before the dirty check: a conflicted rebase is more than its files.
 	cur, p, err := HeadState(context.Background(), w)
 	if err != nil {
@@ -546,7 +546,7 @@ func Ready(l *store.Lane) string {
 // but the captain pastes it into a shell. A lane on a base that isn't on
 // origin lands by a push to the branch behind that base.
 func LandLocal(l *store.Lane) string {
-	if b := ResolveBase(l.Repo, l.BaseBranch); b.Remote != "" {
+	if b := ResolveBase(l.BaseBranch); b.Remote != "" {
 		return fmt.Sprintf("run git -C %s push %s %s:%s", ShellQuote(l.Repo), ShellQuote(b.Remote), ShellQuote(l.Branch),
 			ShellQuote(strings.TrimPrefix(b.Src, "refs/heads/")))
 	} else if b.External() {
