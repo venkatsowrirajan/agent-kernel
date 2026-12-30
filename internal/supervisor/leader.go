@@ -11,7 +11,7 @@ import (
 // The causes of a leader start. A restart and a stop are planned, a reboot
 // and a crash are not.
 const (
-	CauseFirst   = "first"   // no leader before this one
+	CauseFirst   = "first"   // no leader before this one recorded its start
 	CauseRestart = "restart" // the same process, restarted in place
 	CauseStop    = "stop"    // the last leader stopped cleanly
 	CauseReboot  = "reboot"  // the host rebooted under the last leader
@@ -26,6 +26,9 @@ type lastLeader struct {
 	// heartbeat, else its start.
 	seen     int64
 	released bool
+	// recorded: some leader recorded its start. One that ran a build from
+	// before these rows recorded neither its start nor its stop.
+	recorded bool
 }
 
 // readLastLeader reads the leader before this one. Call it before
@@ -39,6 +42,9 @@ func readLastLeader(q store.Q) (*lastLeader, error) {
 		return nil, err
 	}
 	last := &lastLeader{l: l, seen: l.AcquiredAt}
+	if last.recorded, err = store.LeaderStartRecorded(q); err != nil {
+		return nil, err
+	}
 	if h, _, known, err := store.LeaderHeartbeat(q); err != nil {
 		return nil, err
 	} else if known {
@@ -57,7 +63,7 @@ func readLastLeader(q store.Q) (*lastLeader, error) {
 // cause is why the leader before o went away.
 func (last *lastLeader) cause(o lock.Owner) string {
 	switch l := last.l; {
-	case l == nil:
+	case l == nil || !last.recorded:
 		return CauseFirst
 	case l.PID == o.PID && l.PIDStart == o.PIDStart && l.BootID == o.BootID:
 		return CauseRestart

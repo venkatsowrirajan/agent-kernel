@@ -782,6 +782,14 @@ func LeaderReleased(q Q, epoch int64) (at int64, ok bool, err error) {
 	return at, err == nil, err
 }
 
+// LeaderStartRecorded says whether any leader start has a leader_acquired
+// row.
+func LeaderStartRecorded(q Q) (bool, error) {
+	var ok bool
+	err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit WHERE action = ?)`, ActionLeaderAcquired).Scan(&ok)
+	return ok, err
+}
+
 // ---- audit ----
 
 type AuditRow struct {

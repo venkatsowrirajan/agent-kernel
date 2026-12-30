@@ -122,7 +122,7 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 - Queue wait: p50 and p90 minutes a queued lane waited, by what held it: `backoff` (waiting out a relaunch backoff), `cap` (the live lane cap), `workspace` (its workspace's own cap), `host` (the host gate), `run` (its last run hasn't ended), `skills` (its skills pack is cloning) or `prep` (its worktree is being made).
 - Supervisor starts: planned restarts (a restart in place or a clean stop), crashes and reboots, plus how long no supervisor ran.
 
-Queue wait and supervisor starts are recorded from the first start of a supervisor that records them. A window that reaches back before that says "not recorded".
+Queue wait and supervisor starts are recorded from the first start of a supervisor that records them. That start counts as neither planned nor a crash, and a window that reaches back before it says "not recorded". A supervisor that fails to start doesn't count as a clean stop, so the start after it counts as a crash.
 
 It has no cost or token numbers yet.
 

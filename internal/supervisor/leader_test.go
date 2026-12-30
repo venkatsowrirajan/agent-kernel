@@ -1,9 +1,12 @@
 package supervisor
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/stub"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -58,6 +61,10 @@ func TestLeaderAcquired(t *testing.T) {
 		{"stop", []string{other}},
 		{"reboot", []string{other, unreleased, `UPDATE leader SET boot_id = 'another boot'`}},
 		{"crash", []string{other, unreleased}},
+		// The last leader ran a build that recorded no leader starts, so
+		// nothing says why it went away.
+		// Its clean stop stays, so the new row's id comes after the mark.
+		{"first", []string{other, `DELETE FROM audit WHERE action = 'leader_acquired'`}},
 	} {
 		t.Run(tc.cause, func(t *testing.T) {
 			e := newEnv(t, hooked, nil)
@@ -142,4 +149,32 @@ func TestLeaderReleased(t *testing.T) {
 		t.Fatalf("a fenced leader recorded a release: %+v", rows)
 	}
 	e.openAgain()
+}
+
+// noSessions is a harness whose session list fails, so Open fails at
+// reconcile.
+type noSessions struct{ *stub.Adapter }
+
+func (noSessions) Sessions() ([]string, error) { return nil, errors.New("no session list") }
+
+// A start that fails after bumping the epoch is not a clean stop: the start
+// after it reads as a crash.
+func TestLeaderFailedStartNotReleased(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	e.sv.Close()
+	e.cfg.Adapter = noSessions{e.ad}
+	if _, err := Open(e.cfg); err == nil || !strings.Contains(err.Error(), "no session list") {
+		t.Fatalf("Open with no session list: %v", err)
+	}
+	e.cfg.Adapter = e.ad
+	e.edit(`UPDATE leader SET pid_start = 'another process'`)
+	e.clk.Add(90)
+	e.openAgain()
+	rows := leaderRows(t, e.sv.S.DB, 0, "leader_acquired")
+	if len(rows) != 2 || rows[1].Before != "2" || rows[1].After != "3" || !strings.HasPrefix(rows[1].Detail, "crash: ") {
+		t.Fatalf("leader_acquired rows %+v, want the start after the failed one read as a crash from 2 to 3", rows)
+	}
+	if rows := leaderRows(t, e.sv.S.DB, 0, "leader_released"); len(rows) != 1 || rows[0].After != "1" {
+		t.Fatalf("leader_released rows %+v, want only the first leader's", rows)
+	}
 }
