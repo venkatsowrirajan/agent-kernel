@@ -234,14 +234,21 @@ func TestBuildReviewSanitizes(t *testing.T) {
 		{Severity: "nit", Where: "c.go", Confidence: conf(90), Text: "db p@ssw0rd99, t&ken42xy and k<ey77zz"},
 		// Both at once: split, and holding a character sanitizing rewrites.
 		{Severity: "nit", Where: "d.go", Confidence: conf(90),
-			Text: "p@ss<!-- -->w0rd99 t&ken<!-- -->42xy k<ey<!-- -->77zz p@ss\x02w0rd99 t&ken\x0242xy k<ey\x0277zz"}}
+			Text: "p@ss<!-- -->w0rd99 t&ken<!-- -->42xy k<ey<!-- -->77zz p@ss\x02w0rd99 t&ken\x0242xy k<ey\x0277zz"},
+		// Written as GitHub would render it back: entity-encoded, with
+		// numeric references, or with markdown backslash escapes.
+		{Severity: "nit", Where: "e.go", Confidence: conf(90),
+			Text: "p&#64;ssw0rd99 p&#x40;ssw0rd99 t&amp;ken42xy t&#38;ken42xy k&lt;ey77zz k&#60;ey77zz abc&#95;def&#95;99 t&amp;amp;ken42xy abc&#92;_def_99 &lt;!-- --&gt;"},
+		{Severity: "nit", Where: "f.go", Confidence: conf(90),
+			Text: "p\\@ssw0rd99 t\\&ken42xy k\\<ey77zz abc\\_def\\_99 abc_def\\_99"}}
 	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234", "DB_PASSWORD=p@ssw0rd99", "MY_SECRET=t&ken42xy",
-		"API_KEY=k<ey77zz"})
+		"API_KEY=k<ey77zz", "X_TOKEN=abc_def_99"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(r.Body, "@octocat") || strings.Contains(r.Body, "lane=lr9") || strings.Contains(r.Body, "s3cr3tvalue1234") ||
-		strings.Contains(r.Body, "ssw0rd99") || strings.Contains(r.Body, "ken42xy") || strings.Contains(r.Body, "ey77zz") {
+		strings.Contains(r.Body, "ssw0rd99") || strings.Contains(r.Body, "ken42xy") || strings.Contains(r.Body, "ey77zz") ||
+		strings.Contains(r.Body, "def_99") || strings.Contains(r.Body, "def\\_99") || strings.Contains(r.Body, "def&#95;99") {
 		t.Fatalf("body passes worker text through:\n%s", r.Body)
 	}
 }
@@ -250,6 +257,7 @@ type fakePoster struct {
 	state   string
 	reviews []PostedReview
 	ownPR   bool
+	noBase  bool // PRDescription gives no baseRefOid
 	posted  []ReviewRequest
 	diffs   []string // base...head asked for
 }
@@ -258,7 +266,11 @@ type fakePoster struct {
 const prBase = "0123456789abcdef0123456789abcdef01234567"
 
 func (f *fakePoster) PRDescription(_ context.Context, _, url string) (*PR, error) {
-	return &PR{URL: url, State: f.state, BaseRefOid: prBase}, nil
+	pr := &PR{URL: url, State: f.state, BaseRefOid: prBase}
+	if f.noBase {
+		pr.BaseRefOid = ""
+	}
+	return pr, nil
 }
 
 func (f *fakePoster) CompareDiff(_ context.Context, _, _, base, head string) (string, error) {
@@ -332,6 +344,18 @@ func TestPostVerdictClosed(t *testing.T) {
 		if !errors.As(err, &refused) || len(f.posted) != 0 {
 			t.Fatalf("%s: %v, posted %d", state, err, len(f.posted))
 		}
+	}
+}
+
+// With no base commit from gh, PostVerdict can't read the PR's diff, so it
+// fails and posts nothing, rather than diffing from an empty base.
+func TestPostVerdictNoBase(t *testing.T) {
+	f := &fakePoster{state: "OPEN", noBase: true}
+	_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	var refused *ReviewRefused
+	if err == nil || !strings.Contains(err.Error(), "no base commit") || errors.As(err, &refused) ||
+		len(f.diffs) != 0 || len(f.posted) != 0 {
+		t.Fatalf("%v, diffs %v, posted %d", err, f.diffs, len(f.posted))
 	}
 }
 

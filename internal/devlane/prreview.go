@@ -253,11 +253,12 @@ func BuildReview(laneID string, v *store.PRVerdict, diff string, env []string) (
 	if err != nil {
 		return ReviewRequest{}, fmt.Errorf("read the PR diff at %s: %w", short7(v.HeadSHA), err)
 	}
-	// Sanitizing first strips control characters and comments, which can
-	// join a split secret, then escapes @, < and &, which GitHub renders
-	// back. So redact between the two halves, and on the raw text too.
+	// GitHub shows the text with comments gone, references decoded and
+	// backslash escapes dropped, which can join a split or encoded secret.
+	// So redact the raw text and that rendered view, then escape the view
+	// whole, so the review shows just what was redacted.
 	words := func(s string) string {
-		return clipText(strings.TrimSpace(escapeReview(Redact(stripReview(Redact(s, env)), env))), maxFindingText)
+		return clipText(strings.TrimSpace(escapeAll(Redact(renderedView(Redact(s, env)), env))), maxFindingText)
 	}
 	r := ReviewRequest{CommitID: v.HeadSHA, Event: ReviewEvent(v), Comments: []ReviewComment{}}
 	var off []string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"regexp"
 	"strings"
@@ -86,7 +87,7 @@ func ParseReviewLog(findings string) (ReviewEntry, error) {
 
 // leaks says what in text looks like a local path or a token, or "".
 func leaks(text string) string {
-	text = unescape.ReplaceAllString(text, "$1")
+	text = renderedView(text)
 	if localPath.MatchString(text) {
 		return "a local path"
 	}
@@ -134,6 +135,25 @@ func escapeReview(s string) string {
 	s = mention.ReplaceAllString(s, "@"+zwsp+"$1")
 	return closing.ReplaceAllString(s, "$1"+zwsp+"$2")
 }
+
+// renderedView is untrusted text as GitHub could show it: control
+// characters and comments out, character references decoded and markdown
+// backslash escapes dropped, again until nothing changes, so a check on
+// it sees a secret or path however many times it was encoded. Each pass
+// that changes something shortens the text, so the loop ends.
+func renderedView(s string) string {
+	for {
+		v := stripReview(unescape.ReplaceAllString(html.UnescapeString(stripReview(s)), "$1"))
+		if v == s {
+			return v
+		}
+		s = v
+	}
+}
+
+// escapeAll escapes a rendered view for GitHub, every & included, so the
+// review shows exactly the text that was checked.
+func escapeAll(s string) string { return escapeReview(strings.ReplaceAll(s, "&", "&amp;")) }
 
 // unclosedFence reports whether text leaves a top-level code fence open,
 // one that would swallow the ReviewsEnd line after it in the description.
