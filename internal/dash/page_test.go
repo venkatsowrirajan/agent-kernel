@@ -217,11 +217,11 @@ func TestDecisionsPage(t *testing.T) {
 		t.Error("worker's pick")
 	}
 
-	// The merge rule's facts: no recommendation until review-pr reviews are recorded.
-	for _, want := range []string{"PR review pending on 3f9c1e2", "CI is green on 3f9c1e2",
-		"no outstanding changes request on the PR", "no open question, no open steer and no failed gate",
-		"the PR read is fresh", "mergeable, no conflict",
-		"<b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.",
+	// The merge gates: with no review of the head, no recommendation. What
+	// holds the merge shows, and the rest folds.
+	for _, want := range []string{`<span class="no">✗</span><span>no PR review of 3f9c1e2a yet</span>`,
+		`<span class="ok">✓</span><span>CI is green on 3f9c1e2a</span>`, "PR #279 is open",
+		"more merge gates</summary>",
 		"<dt>Risk</dt><dd>You merge on GitHub · outward-facing.</dd>",
 		`<span class="chip-s">PR green</span>PR green, no PR review on this head · done <span class="age"`,
 		`<a class="btn primary" href="https://github.com/o/r/pull/279" target="_blank" rel="noopener noreferrer">Open PR #279</a>`} {
@@ -366,11 +366,12 @@ func TestMergeCardKindLine(t *testing.T) {
 			t.Errorf("%s: kind line %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	// The real facts today: nothing records a PR review, so the line never says ready.
-	fs := mergeFacts(&supervisor.LaneView{}, prRead{head: "3f9c1e2a"})
+	// A gate only the kernel's own merge waits on, such as merging off for
+	// the repo, doesn't hold the user's merge.
+	fs := append(facts(nil), Fact{Name: "merge grant", Value: "merging is off for r", Short: "merging off", Kernel: true})
 	c := Card{Decision: Decision{Kind: supervisor.AttnMergeReady, Rec: 0, RecBy: RecKernel, Facts: fs}}
-	if got := c.KindName(); got != "PR green, no PR review on this head" {
-		t.Errorf("today's merge facts read %q", got)
+	if got := c.KindName(); got != "PR ready to merge" {
+		t.Errorf("with merging off: %q", got)
 	}
 }
 
@@ -386,7 +387,7 @@ func TestMergeCardMergeabilityUnknown(t *testing.T) {
 		Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
 	raw, _ := json.Marshal(st)
 	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
-		ReadAt: now - 60}); err != nil {
+		ReadAt: now - 60, StableHead: st.Head}); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := Collect(context.Background(), f.reader(), now, stale)
@@ -395,8 +396,8 @@ func TestMergeCardMergeabilityUnknown(t *testing.T) {
 	}
 	r.srv.live.snap = snap
 	body := r.page("/")
-	for _, want := range []string{`<span class="ok">✓</span><span>CI is green on 3f9c1e2</span>`,
-		`<span class="no">✗</span><span>GitHub hasn't said whether 3f9c1e2 merges</span>`} {
+	for _, want := range []string{`<span class="ok">✓</span><span>CI is green on 3f9c1e2a</span>`,
+		`<span class="no">✗</span><span>GitHub hasn't said whether 3f9c1e2a merges</span>`} {
 		if !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("merge card lacks %q", want)
 		}

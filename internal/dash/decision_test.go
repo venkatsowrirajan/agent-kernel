@@ -1132,19 +1132,26 @@ func TestStaleReadCapsConfidence(t *testing.T) {
 	if bar.Level != Medium || !strings.HasSuffix(bar.Why, ", nothing has read the PR yet") {
 		t.Errorf("unread PR: %+v", bar)
 	}
-	for _, fact := range mergeFacts(&supervisor.LaneView{Lane: *l}, pr) {
+	fs, err := (&builder{q: f.s.DB, now: now}).mergeFacts(&supervisor.LaneView{Lane: *l}, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range fs {
 		if fact.Name == "forge read" && (fact.Holds || fact.Value != "nothing has read the PR yet") {
 			t.Errorf("unread PR: %+v", fact)
 		}
-		if fact.Name != "lane" && fact.Holds {
+		// With nothing read, only the lane's gate and hold paths (no grant
+		// names any) can hold.
+		if fact.Name != "lane" && fact.Name != "hold paths" && fact.Holds {
 			t.Errorf("unread PR: %s holds", fact.Name)
 		}
 	}
 }
 
-// The PR's merge facts hold only on a fresh read of the current head, and
-// mergeable only when the forge said so.
-func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
+// The card's merge facts are the evaluator's gates on the PR's last read:
+// each one that fails names itself, a stale read fails the read's own fact,
+// and a clean review of the head holds the review fact.
+func TestMergeFactsFromTheGates(t *testing.T) {
 	f := newFixture(t)
 	l := f.lane(f.s.DB, "pr", string(lane.Done), func(l *store.Lane) {
 		l.PRURL, l.OriginURL = "https://github.com/o/r/pull/1", "git@github.com:o/r.git"
@@ -1163,16 +1170,17 @@ func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
 	}
 	yes, no := true, false
 	green := devlane.PRStatus{State: "OPEN", Head: "h", Branch: l.Branch, Base: "main", Mergeable: &yes,
-		RequiredKnown: true, Runs: []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
+		RequiredKnown: true, Runs: []devlane.CIRun{{Name: "ci", Event: "push", Branch: l.Branch, Result: devlane.CIPass}}}
 	unknown, conflict, other := green, green, green
 	unknown.Mergeable, conflict.Mergeable, other.Head = nil, &no, "older"
 	red := green
-	red.Runs = []devlane.CIRun{{Event: "push", Branch: l.Branch, Result: devlane.CIFail}}
+	red.Runs = []devlane.CIRun{{Name: "ci", Event: "push", Branch: l.Branch, Result: devlane.CIFail}}
 	// What each fact says, where its case pins it.
 	values := map[string]map[string]string{
-		"conflict":             {"CI": "CI is green on h", "mergeable": "the PR has merge conflicts"},
-		"mergeability unknown": {"CI": "CI is green on h", "mergeable": "GitHub hasn't said whether h merges"},
-		"red CI":               {"CI": "CI isn't green on h"},
+		"conflict":                 {"CI": "CI is green on h", "mergeable": "the PR has merge conflicts"},
+		"mergeability unknown":     {"CI": "CI is green on h", "mergeable": "GitHub hasn't said whether h merges"},
+		"red CI":                   {"CI": "CI fails on h: ci"},
+		"a stale read of the head": {"forge read": "the PR read is stale"},
 	}
 	for _, c := range []struct {
 		name  string
@@ -1181,50 +1189,91 @@ func TestMergeFactsNeedAFreshReadOfTheHead(t *testing.T) {
 		holds map[string]bool
 		why   string // part of the head's bar
 	}{
-		{"fresh read of the head", green, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": true,
-			"forge read": true}, "the PR is green"},
+		{"fresh read of the head", green, 60, map[string]bool{"CI": true, "forge read": true,
+			"head": true}, "the PR is green"},
 		// Each failing fact alone names what's missing: CI holds while the
 		// forge works out mergeability or reports a conflict.
-		{"mergeability unknown", unknown, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
+		{"mergeability unknown", unknown, 60, map[string]bool{"CI": true, "mergeable": false},
 			"GitHub hasn't said whether it merges"},
-		{"conflict", conflict, 60, map[string]bool{"CI": true, "changes request": true, "mergeable": false},
+		{"conflict", conflict, 60, map[string]bool{"CI": true, "mergeable": false},
 			"the PR has merge conflicts"},
-		{"red CI", red, 60, map[string]bool{"CI": false, "changes request": true, "mergeable": true},
-			"checks fail on the PR"},
-		{"a read of another head", other, 60, map[string]bool{"CI": false, "changes request": false, "mergeable": false},
-			""},
-		{"a stale read of the head", green, 3 * 3600, map[string]bool{"CI": false, "changes request": false,
-			"mergeable": false, "forge read": false}, "the PR read is stale"},
+		{"red CI", red, 60, map[string]bool{"CI": false}, "checks fail on the PR"},
+		{"a read of another head", other, 60, map[string]bool{"head": false}, ""},
+		{"a stale read of the head", green, 3 * 3600, map[string]bool{"forge read": false}, "the PR read is stale"},
 	} {
 		raw, _ := json.Marshal(c.st)
 		if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
-			ReadAt: now - c.age}); err != nil {
+			ReadAt: now - c.age, StableHead: c.st.Head}); err != nil {
 			t.Fatal(err)
 		}
-		bar, pr, err := (&builder{q: f.s.DB, now: now}).headBar(&supervisor.LaneView{Lane: *l})
+		b := &builder{q: f.s.DB, now: now}
+		bar, pr, err := b.headBar(&supervisor.LaneView{Lane: *l})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(bar.Why, c.why) {
 			t.Errorf("%s: bar %+v, want %q", c.name, bar, c.why)
 		}
-		for _, fact := range mergeFacts(&supervisor.LaneView{Lane: *l}, pr) {
+		fs, err := b.mergeFacts(&supervisor.LaneView{Lane: *l}, pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fact := range fs {
 			if want, ok := c.holds[fact.Name]; ok && fact.Holds != want {
 				t.Errorf("%s: %+v", c.name, fact)
 			}
 			if want, ok := values[c.name][fact.Name]; ok && fact.Value != want {
 				t.Errorf("%s: %+v, want %q", c.name, fact, want)
 			}
-			if fact.Name == "PR review" && fact.Holds {
-				t.Errorf("%s: the review fact holds before R1", c.name)
+			// Nothing reviewed h yet.
+			if fact.Name == "PR review" && (fact.Holds || !fact.Missing && c.st.Head == "h") {
+				t.Errorf("%s: %+v", c.name, fact)
 			}
 		}
 	}
-	// A captain message no worker has read is an open steer.
-	for _, v := range []*supervisor.LaneView{{Lane: *l}, {Lane: *l, Unread: []store.Message{{ID: 1}}}} {
-		for _, fact := range mergeFacts(v, prRead{head: "h"}) {
-			if fact.Name == "lane" && fact.Holds != (len(v.Unread) == 0) {
-				t.Errorf("%d unread: %+v", len(v.Unread), fact)
+	// A clean review of h holds the review fact, where it used to read
+	// missing whatever the reviewer said.
+	v := store.PRVerdict{Schema: 1, HeadSHA: "h", BaseSHA: "b", Verdict: "approve", Intent: "stated",
+		Risk: &store.PRRisk{Level: "low", Reason: "r"}, Findings: []store.PRFinding{},
+		Coverage: &store.PRCoverage{Reviewed: []string{"x"}, Unreviewed: []string{}}}
+	if err := store.SavePRVerdict(f.s.DB, "rev", store.PRRepoKey(l), 1, "h", v, now-30); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(green)
+	if err := store.SaveForgePR(f.s.DB, &store.ForgePR{LaneID: l.ID, PRURL: l.PRURL, Status: string(raw),
+		ReadAt: now - 60, StableHead: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	b := &builder{q: f.s.DB, now: now}
+	_, pr, err := b.headBar(&supervisor.LaneView{Lane: *l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := b.mergeFacts(&supervisor.LaneView{Lane: *l}, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range fs {
+		if fact.Name == "PR review" && (!fact.Holds || fact.Value != "a clean PR review of h") {
+			t.Errorf("clean review: %+v", fact)
+		}
+	}
+	// A captain message no worker has read is an open steer, the user's to
+	// clear, where a done lane the kernel doesn't follow holds only the
+	// kernel's own merge.
+	for _, unread := range []bool{false, true} {
+		if unread {
+			if err := store.InsertMessage(f.s.DB, &store.Message{LaneID: l.ID, Text: "x", CreatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fs, err := b.mergeFacts(&supervisor.LaneView{Lane: *l}, pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fact := range fs {
+			if fact.Name == "lane" && (fact.Holds || fact.Kernel == unread) {
+				t.Errorf("unread %v: %+v", unread, fact)
 			}
 		}
 	}

@@ -253,11 +253,35 @@ func (c Card) ItemName() string {
 	return c.KindName()
 }
 
+// OpenFacts are the merge gates that hold the user's merge.
+func (c Card) OpenFacts() []Fact {
+	var out []Fact
+	for _, f := range c.Facts {
+		if !f.Holds && !f.Kernel {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// FoldedFacts are the rest: the gates that hold, and those only the
+// kernel's own merge waits on.
+func (c Card) FoldedFacts() []Fact {
+	var out []Fact
+	for _, f := range c.Facts {
+		if f.Holds || f.Kernel {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // failing is the first fact named name that fails, or the first failing
-// fact of any name when name is "".
+// fact of any name when name is "". A fact that fails only for the kernel's
+// own merge doesn't count: the card is about the user's merge.
 func (c Card) failing(name string) (Fact, bool) {
 	for _, f := range c.Facts {
-		if !f.Holds && (name == "" || f.Name == name) {
+		if !f.Holds && !f.Kernel && (name == "" || f.Name == name) {
 			return f, true
 		}
 	}

@@ -439,7 +439,7 @@ func TestCaptainBehind(t *testing.T) {
 	if !strings.Contains(page, `<blockquote class="untrusted ask words" data-who="The worker asks">Which ownership rule should the rebase follow?</blockquote>`) {
 		t.Error("the card doesn't lead with the question's first line")
 	}
-	if got := folds["merge_ready:1"]; !strings.Contains(got, " · CI is green on 3f9c1e2 · ") {
+	if got := folds["merge_ready:1"]; !strings.Contains(got, " · CI is green on 3f9c1e2a · ") {
 		t.Errorf("the merge card's PR row lacks CI:\n%s", got)
 	}
 	// A running lane's Tell card has no PR, event, risk or question to show.

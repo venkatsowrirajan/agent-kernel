@@ -169,9 +169,12 @@
    {{- if and (eq $o.Action.Kind "merge_link") $.PR}}<a class="btn" href="{{$.PR}}" target="_blank" rel="noopener noreferrer">Open {{$.PRName}}</a>{{end}}</div></li>{{end}}
  </ul>{{end}}{{end}}
 
-{{define "facts"}}<ul class="facts" aria-label="The merge rule's facts">
- <li><span class="no">✗</span><span><b>No merge recommendation</b> until the kernel records <code>review-pr</code> reviews per head.</span></li>
- {{- range .Facts}}<li>{{if .Holds}}<span class="ok">✓</span>{{else}}<span class="no">✗</span>{{end}}<span>{{.Value}}</span></li>{{end}}</ul>
+{{/* facts: the merge gates. What holds the merge shows; what holds
+     already, and what only the kernel's own merge waits on, folds. */}}
+{{define "facts"}}{{with .OpenFacts}}<ul class="facts" aria-label="What holds the merge">
+ {{- range .}}<li><span class="no">✗</span><span>{{.Value}}</span></li>{{end}}</ul>{{end}}
+ {{- with .FoldedFacts}}<details class="why"><summary>{{len .}} more merge gates</summary><ul class="facts" aria-label="The other merge gates">
+ {{- range .}}<li>{{if .Holds}}<span class="ok">✓</span>{{else}}<span class="na">–</span>{{end}}<span>{{.Value}}</span></li>{{end}}</ul></details>{{end}}
  <p class="small">The kernel won't merge it. Your merge on GitHub is the merge.</p>{{end}}
 
 {{/* acts is a card's action form. It ships hidden, and the page's script

@@ -200,12 +200,14 @@ details.why > * + * { margin-top: 12px; }
 .rec { font-size: 13px; font-weight: 600; color: var(--violet-ink); }
 .opts .why { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
-/* The merge rule's facts, one line each. */
+/* The merge gates, one line each. A dash marks one only the kernel's own
+   merge waits on. */
 .facts { display: grid; gap: 8px; }
 .facts li { display: flex; gap: 8px; }
-.facts .ok, .facts .no { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.facts .ok, .facts .no, .facts .na { width: 16px; flex: none; text-align: center; font-weight: 700; }
 .facts .ok { color: var(--green-ink); }
 .facts .no { color: var(--ink); }
+.facts .na { color: var(--muted); }
 
 /* Buttons and button-like links. */
 a.btn {
