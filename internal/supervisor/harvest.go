@@ -46,10 +46,11 @@ func (sv *Supervisor) harvest() {
 		}
 	}
 	h, err := store.NextHarvest(sv.S.DB)
-	if err != nil || h == nil {
-		if err != nil {
-			sv.logf("finding runs to read usage from: %v", err)
-		}
+	if err != nil {
+		sv.logf("finding runs to read usage from: %v", err)
+		return
+	}
+	if h == nil {
 		return
 	}
 	format, ok := sv.transcriptFormat(h.Run.Adapter)
