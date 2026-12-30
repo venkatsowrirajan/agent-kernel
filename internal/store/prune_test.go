@@ -239,3 +239,72 @@ func TestPruneNotes(t *testing.T) {
 		}
 	}
 }
+
+// A schedule's timers have no run or lane. Once fired and handled, or
+// cancelled by a pause, they go. A timer not fired yet, or whose slot event
+// isn't done, stays, and so does the newest timer.
+func TestPruneScheduleTimers(t *testing.T) {
+	s := open(t)
+	f := &pruneFixture{s: s}
+	const half = 30 * 60
+	every := NewSchedule{Key: "a", Spec: "every 30m", TZ: "UTC", Command: "{}", Repo: "/r"}
+	a, _ := addSchedule(t, s, day, every)
+	every.Key = "b"
+	b, _ := addSchedule(t, s, day, every)
+	timer := func(id, slot int64) int64 {
+		t.Helper()
+		var tid int64
+		if err := s.DB.QueryRow(`SELECT id FROM timers WHERE dedup_key = ?`, ScheduleTimerKey(id, slot)).Scan(&tid); err != nil {
+			t.Fatal(err)
+		}
+		return tid
+	}
+	handled := func(tid int64) {
+		t.Helper()
+		if _, err := s.DB.Exec(`UPDATE events SET status = 'done' WHERE dedup_key = ?`, fmt.Sprint("timer:", tid)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fire := func(slot int64) {
+		t.Helper()
+		if _, err := s.FireDueTimers(slot); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	paused := timer(b, day+half)
+	if err := setState(s, day+1, b, SchedulePaused); err != nil {
+		t.Fatal(err)
+	}
+	fire(day + half)
+	done := timer(a, day+half)
+	handled(done)
+	if _, err := advance(s, day+half, a, day+half, "l1"); err != nil {
+		t.Fatal(err)
+	}
+	fire(day + 2*half)
+	waiting := timer(a, day+2*half) // its event is pending
+	if _, err := advance(s, day+2*half, a, day+2*half, "l2"); err != nil {
+		t.Fatal(err)
+	}
+	unfired := timer(a, day+3*half)
+
+	cutoff := int64(10 * day)
+	if p, err := s.PruneRows(cutoff, PruneBatch); err != nil || p.Timers != 2 {
+		t.Fatalf("pruned %+v, want 2 timers: %v", p, err)
+	}
+	if got := f.ids(t, "timers"); !slices.Equal(got, []int64{waiting, unfired}) {
+		t.Fatalf("timers left %v, want %v (pruned %d and %d)", got, []int64{waiting, unfired}, paused, done)
+	}
+
+	// Handled, both go but the newest.
+	handled(waiting)
+	fire(day + 3*half)
+	handled(unfired)
+	if p, err := s.PruneRows(cutoff, PruneBatch); err != nil || p.Timers != 1 {
+		t.Fatalf("pruned %+v, want 1 timer: %v", p, err)
+	}
+	if got := f.ids(t, "timers"); !slices.Equal(got, []int64{unfired}) {
+		t.Fatalf("timers left %v, want the newest %d", got, unfired)
+	}
+}

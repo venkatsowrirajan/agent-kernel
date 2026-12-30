@@ -34,13 +34,15 @@ const pruneEvents = `SELECT id FROM events e
 	ORDER BY e.id LIMIT ?`
 
 // pruneTimers picks fired or cancelled timers created before cutoff whose
-// run has exited or whose lane has closed. A timer whose event isn't done
-// yet stays, since handling or redriving that event looks the timer up.
+// run has exited or whose lane has closed, or that fired a schedule's slot.
+// A timer whose event isn't done yet stays, since handling or redriving that
+// event looks the timer up.
 const pruneTimers = `SELECT id FROM timers t
 	WHERE t.id > ? AND (t.fired_at > 0 OR t.cancelled_at > 0) AND t.created_at < ?
 	AND t.id < (SELECT MAX(id) FROM timers)
 	AND (EXISTS (SELECT 1 FROM runs r WHERE r.id = t.run_id AND r.phase = 'exited')
-		OR EXISTS (SELECT 1 FROM lanes l WHERE l.id = t.lane_id AND l.state = 'closed'))
+		OR EXISTS (SELECT 1 FROM lanes l WHERE l.id = t.lane_id AND l.state = 'closed')
+		OR (t.type = 'schedule_due' AND t.run_id = 0))
 	AND NOT EXISTS (SELECT 1 FROM events e WHERE e.dedup_key = 'timer:' || t.id AND e.status != 'done')
 	ORDER BY t.id LIMIT ?`
 
