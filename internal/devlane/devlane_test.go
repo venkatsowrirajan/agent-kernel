@@ -1223,6 +1223,12 @@ func TestBriefVoiceRule(t *testing.T) {
 					}
 				}
 			}
+			// Dev lanes, follow rounds and steers get both work rules, review
+			// lanes only the one on long test runs, report lanes neither.
+			dev := c.l.Pack == "dev"
+			if strings.Contains(b, siblingRule) != dev || strings.Contains(b, longTestRule) != (dev || c.l.Pack == "review") {
+				t.Errorf("%s brief has the wrong work rules:\n%s", name, b)
+			}
 			if strings.HasPrefix(name, "follow") && !strings.Contains(b, "## Follow-up on") {
 				t.Errorf("%s brief has no follow-up section:\n%s", name, b)
 			}
