@@ -98,9 +98,16 @@ func TestPRReviewEachHead(t *testing.T) {
 		t.Fatalf("review worktree at %s, want %s", got, head)
 	}
 
-	// Following again on the same head adds none.
+	// Following again on the same head, later, queues nothing: the key
+	// holds the head, not the time.
+	e.clk.Add(60)
 	if err := e.sv.queuePRReview(e.sv.S.DB, e.lane(l.ID)); err != nil {
 		t.Fatal(err)
+	}
+	var queued int
+	if err := e.sv.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE type = 'kernel.pr_review' AND lane_id = ?`,
+		l.ID).Scan(&queued); err != nil || queued != 1 {
+		t.Fatalf("%d PR review events after a second queue on the same head, want 1: %v", queued, err)
 	}
 	e.tick()
 	if got := len(e.prReports(l)); got != 1 {
