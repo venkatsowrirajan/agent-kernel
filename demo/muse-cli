@@ -83,6 +83,10 @@ def main():
     if not isinstance(r, dict):
         print(f"muse-cli: outbox {result_path} is not a JSON object", file=sys.stderr)
         hook("StopFailure"); return 1
+    bad = [k for k in ("summary", "pr_title", "pr_body") if k in r and not isinstance(r[k], str)]
+    if bad:
+        print(f"muse-cli: outbox {result_path}: {', '.join(bad)} must be a string", file=sys.stderr)
+        hook("StopFailure"); return 1
     hook("PostToolUse")
     ak = os.environ["AK_BIN"]
     def complete(with_pr):

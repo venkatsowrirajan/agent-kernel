@@ -33,11 +33,17 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 		return app.Step{}, nil, err
 	}
 	models, sources, limit, rotating, err := d.reviewSources(l, rc, firstOf(l.Harness, sv.cfg.Adapter.Name()))
-	if err == nil {
-		err = validateReviewers(models)
-	}
 	if err != nil {
 		return app.Step{}, nil, err
+	}
+	// Review settings can change after submit, as when a muse lane's repo
+	// turns review on. No retry fixes that, so the lane parks for the captain.
+	if err := validateReviewers(models); err != nil {
+		why := fmt.Sprintf("%v; change the lane's review with set_lane_checks, then resume it", err)
+		return app.Step{Kind: app.Ask, Result: why, Detail: why}, func(*sql.Tx) error {
+			l.VerifyStep, l.OutcomeReason = "", why
+			return nil
+		}, nil
 	}
 	if rotating && len(l.ReviewCycle.History)-l.ReviewCycle.Since >= limit {
 		return sv.reviewLimit(l, head, limit, nil)

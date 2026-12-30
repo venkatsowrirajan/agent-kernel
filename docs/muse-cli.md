@@ -16,9 +16,15 @@ nothing in the kernel changes when it does.
   defaults are ignored and a lane that sets one is refused, like `agy`.
 - **Reviewer.** Muse cannot review yet: the harness cannot load the factory
   skills pack, so a review lane on it would be refused at launch.
-  `review_harness: muse` (lane, repo, workspace, env, or a rotation entry)
-  is refused up front with a clear error, the way `judge.harness: muse`
-  is. A muse worker lane with review on needs an explicit
+  `review_harness: muse` on a lane, repo, workspace or rotation entry is
+  refused when it is set, the way `judge.harness: muse` is.
+  `AK_REVIEW_HARNESS=muse` is not checked at supervisor start. A lane
+  that would review on muse, whether from that env setting or from a muse
+  worker's fallback, is refused when it is submitted with review on (or
+  on for its repo) and when `set_lane_checks` turns review on. If review
+  starts on muse anyway, say because the repo turned review on later, the
+  lane parks with that reason: change its review with `set_lane_checks`,
+  then resume it. A muse worker lane with review on needs an explicit
   `-review-harness copilot` or `claude-code`, or review off.
 - **Captain.** A Muse session drives the factory through the same `ak`
   CLI and MCP tools as any captain: submit, steer, approve replies, read
@@ -45,7 +51,8 @@ run, so a relaunch never replays an earlier result: the shim clears the
 lane's stale bridge files at start and deletes the outbox only after
 `ak worker complete` succeeds. Write the outbox to a temp file in the same
 directory and rename it into place, so the shim never reads a half-written
-file; malformed JSON fails the run with `StopFailure`, no traceback.
+file. Malformed JSON, or a `summary`, `pr_title` or `pr_body` that isn't
+a string, fails the run with `StopFailure`, no traceback.
 
 - `inbox/<lane>-<run>.json`, written by the shim:
   `{"protocol": 1, "lane", "run", "cwd", "prompt", "run_dir", "ts"}`.
