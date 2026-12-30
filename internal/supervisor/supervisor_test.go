@@ -2568,6 +2568,8 @@ func TestSubmitExternalBaseDelivery(t *testing.T) {
 	e := newEnv(t, hooked, nil)
 	git(t, e.repo, "remote", "add", "fork", e.repo)
 	git(t, e.repo, "push", "-q", "origin", "HEAD:refs/heads/fork/x")
+	// Pushed by URL, so the repo has no origin/fork/y: the pin must ask origin.
+	git(t, e.repo, "push", "-q", e.origin, "HEAD:refs/heads/fork/y")
 	for i, c := range []struct {
 		base, delivery string
 		kind           string
@@ -2580,6 +2582,8 @@ func TestSubmitExternalBaseDelivery(t *testing.T) {
 		{"fork/topic", devlane.DeliverPush, "", false, "refs/remotes/fork/topic"},
 		{"pull/3/head", "", lane.KindReport, false, "pull/3/head"},
 		{"fork/x", devlane.DeliverPR, "", false, "fork/x"},
+		{"fork/y", devlane.DeliverPR, "", false, "fork/y"},
+		{"fork/y", devlane.DeliverLocal, "", false, "fork/y"},
 	} {
 		id := fmt.Sprintf("lx%d", i)
 		evID, _, err := store.InsertEvent(e.sv.S.DB, e.clk.Now(), store.NewEvent{Source: "captain", Type: "captain.submit",

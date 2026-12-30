@@ -2,7 +2,10 @@ package devlane
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,17 +54,17 @@ func ResolveBase(base string) BaseRef {
 // PinBase turns base, as a submit gives it, into the name the lane keeps,
 // which ResolveBase reads with no repo at hand. <remote>/<branch>, where
 // <remote> is a remote of repo other than origin, becomes
-// refs/remotes/<remote>/<branch>, unless origin has that branch as last
-// fetched: a branch on origin always wins, as it did before remotes
+// refs/remotes/<remote>/<branch>, unless origin has that branch now. It
+// asks origin, at URL origin, rather than read a remote-tracking ref that
+// may be stale: a branch on origin always wins, as it did before remotes
 // counted. refs/remotes/origin/<branch> becomes <branch>. A
 // refs/remotes/<remote>/<branch> base whose remote repo doesn't have is
-// refused.
-func PinBase(repo, base string) (string, error) {
-	out, err := git(repo, "remote")
+// refused, and so is a base origin can't be asked about.
+func PinBase(ctx context.Context, repo, origin, base string) (string, error) {
+	remotes, err := remoteNames(repo)
 	if err != nil {
 		return "", err
 	}
-	remotes := strings.Fields(out)
 	if rest, ok := strings.CutPrefix(base, remotesPrefix); ok {
 		remote, branch, _ := strings.Cut(rest, "/")
 		switch {
@@ -72,12 +75,39 @@ func PinBase(repo, base string) (string, error) {
 		}
 		return base, nil
 	}
-	remote, _, ok := strings.Cut(base, "/")
-	if !ok || pullHead.MatchString(base) || remote == "origin" || !slices.Contains(remotes, remote) ||
-		gitOK(repo, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+base+"^{commit}") {
+	if !namesRemote(base, remotes) {
 		return base, nil
 	}
-	return remotesPrefix + base, nil
+	_, err = gitCtx(ctx, repo, "ls-remote", "--exit-code", origin, "refs/heads/"+base)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return base, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 2 && ctx.Err() == nil:
+		// Exit 2 is "no such ref", which is only on the remote.
+		return remotesPrefix + base, nil
+	}
+	return "", fmt.Errorf("can't ask origin whether it has branch %s, which also names remote %s's branch: %w",
+		base, strings.SplitN(base, "/", 2)[0], err)
+}
+
+// PinAsksOrigin reports whether PinBase of base asks origin over the
+// network, so a caller can run it off its hot path.
+func PinAsksOrigin(repo, base string) bool {
+	remotes, err := remoteNames(repo)
+	return err == nil && !strings.HasPrefix(base, remotesPrefix) && namesRemote(base, remotes)
+}
+
+// namesRemote reports whether base's first segment is one of remotes, other
+// than origin, so base could be that remote's branch.
+func namesRemote(base string, remotes []string) bool {
+	remote, _, ok := strings.Cut(base, "/")
+	return ok && !pullHead.MatchString(base) && remote != "origin" && slices.Contains(remotes, remote)
+}
+
+func remoteNames(repo string) ([]string, error) {
+	out, err := git(repo, "remote")
+	return strings.Fields(out), err
 }
 
 // External reports whether the base is anything but a branch on origin. A

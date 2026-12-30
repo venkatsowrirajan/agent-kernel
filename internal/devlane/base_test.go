@@ -65,28 +65,38 @@ func TestPinBase(t *testing.T) {
 	// origin has fork/x, so fork/x stays origin's even with a fork remote.
 	must(t, f.seed, "push", "-q", "origin", "HEAD:refs/heads/fork/x", "HEAD:refs/heads/rel/1")
 	must(t, f.repo, "fetch", "-q", "origin")
+	// origin has fork/sync too, but the repo hasn't fetched it: origin is
+	// asked, not its remote-tracking refs.
+	must(t, f.seed, "push", "-q", "origin", "HEAD:refs/heads/fork/sync")
+	pin := func(base string) (string, error) { return PinBase(t.Context(), f.repo, f.origin, base) }
 	for base, want := range map[string]string{
 		"main":                     "main",
 		"pull/7/head":              "pull/7/head",
 		"fork/topic":               "refs/remotes/fork/topic",
 		"fork/x":                   "fork/x",
+		"fork/sync":                "fork/sync",
 		"rel/1":                    "rel/1",
 		"nope/x":                   "nope/x",
 		"origin/x":                 "origin/x",
 		"refs/remotes/fork/x":      "refs/remotes/fork/x",
 		"refs/remotes/origin/main": "main",
 	} {
-		if got, err := PinBase(f.repo, base); err != nil || got != want {
+		if got, err := pin(base); err != nil || got != want {
 			t.Errorf("%s: %q %v, want %q", base, got, err, want)
 		}
 	}
 	for _, base := range []string{"refs/remotes/nope/x", "refs/remotes/fork", "refs/remotes/origin/"} {
-		if got, err := PinBase(f.repo, base); err == nil {
+		if got, err := pin(base); err == nil {
 			t.Errorf("%s: pinned to %q", base, got)
 		}
 	}
 	// A pinned name resolves the same after the remotes change.
-	pinned, _ := PinBase(f.repo, "fork/topic")
+	// An origin that can't be asked leaves the pin open, not guessed.
+	if got, err := PinBase(t.Context(), f.repo, filepath.Join(f.tmp, "gone.git"), "fork/topic"); err == nil ||
+		!strings.Contains(err.Error(), "can't ask origin whether it has branch fork/topic") {
+		t.Errorf("origin gone: %q %v", got, err)
+	}
+	pinned, _ := pin("fork/topic")
 	must(t, f.repo, "remote", "remove", "fork")
 	must(t, f.repo, "remote", "add", "rel", f.origin)
 	if b := ResolveBase(pinned); b.Remote != "fork" || b.Ref != "refs/ak/base/fork/topic" {
