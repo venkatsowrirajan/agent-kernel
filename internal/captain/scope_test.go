@@ -532,7 +532,7 @@ func TestWaitModePerWorkspace(t *testing.T) {
 	if i := strings.Index(work, away); i < 0 || strings.Contains(work[:i], "oss asks") {
 		t.Errorf("work's question isn't marked to wait while away:\n%s", out)
 	}
-	if i := strings.Index(oss, "\n  next:"); i < 0 || strings.HasPrefix(oss[i+len("\n  next: "):], "this needs the user") {
+	if i := strings.Index(oss, "\n  next:"); i < 0 || strings.Contains(strings.SplitN(oss[i+1:], "\n", 2)[0], awayRule) {
 		t.Errorf("oss's question is marked to wait though oss is present:\n%s", out)
 	}
 }

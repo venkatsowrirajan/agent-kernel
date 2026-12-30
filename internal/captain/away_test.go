@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 func TestAwayActionsAndReturnBrief(t *testing.T) {
@@ -558,6 +559,25 @@ func TestAwayFollowingDeliveryWithUnreadSteer(t *testing.T) {
 		delivery := "PR open, and the kernel follows it until it merges: " + l.PRURL
 		if strings.Count(text, delivery) != 1 || strings.Count(text, l.PRURL) != 1 {
 			t.Errorf("delivery update or PR link missing or repeated:\n%s", text)
+		}
+	}
+}
+
+// Away mode with no mandate takes no mandate action and still posts nothing
+// in chat on a watch wake.
+func TestAwayModeLineNoMandate(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	svc := &Service{S: s, Home: t.TempDir()}
+	connect(t, svc).ok("set_mode", map[string]any{"mode": "away"}, "away mode is on")
+	line := svc.modeLine(supervisor.AnyWorkspace)
+	for _, want := range []string{"mode: away since", "The user left no mandate, so the assistant takes no mandate action.",
+		"Post nothing in chat on a watch wake: the return brief carries it."} {
+		if !strings.Contains(line, want) {
+			t.Errorf("mode line lacks %q:\n%s", want, line)
 		}
 	}
 }
