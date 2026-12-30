@@ -230,9 +230,9 @@ func (sv *Supervisor) startLogins(unknown map[string]string) {
 }
 
 // takeLogins caches the logins that startLogins' reads found. One that
-// fails is read again after a sweep, or a rate-limited one once the forge
-// hold ends. Until a read succeeds, its repos'
-// lanes get no dirty marks, only the sweep's full PR reads.
+// fails is read again after a sweep, or once the forge hold ends if it was
+// rate limited. Until a read succeeds, its repos' lanes get no dirty marks,
+// only the sweep's full PR reads.
 func (sv *Supervisor) takeLogins() {
 	for host, j := range sv.loginJobs {
 		select {

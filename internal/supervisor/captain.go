@@ -1120,22 +1120,22 @@ func (sv *Supervisor) readsStopped(l *store.Lane) (bool, error) {
 // again, but the poller reads the PR only for a lane store.ForgeDue picks
 // and, unless the lane follows it, only in a repo whose poller is on.
 func (sv *Supervisor) resumeText(l *store.Lane) string {
-	if watchingFollow(l) {
-		return "the kernel reads " + l.PRURL + " again"
+	if !watchingFollow(l) {
+		stops := "the kernel stops counting " + l.PRURL + " as not found"
+		switch lane.State(l.State) {
+		case lane.Done, lane.Closed, lane.Failed:
+		default:
+			return stops + ", and reads it again once lane " + l.ID + " is done or follows its PR"
+		}
+		switch on, _ := sv.forgeOn(l); {
+		case on:
+		case l.State == string(lane.Closed):
+			return stops + ", but doesn't read it, since lane " + l.ID + " is closed and its repo's PR poller is off"
+		default:
+			return stops + ", and reads it again once the repo's PR poller is on"
+		}
 	}
-	stops := "the kernel stops counting " + l.PRURL + " as not found"
-	switch lane.State(l.State) {
-	case lane.Done, lane.Closed, lane.Failed:
-	default:
-		return stops + ", and reads it again once lane " + l.ID + " is done or follows its PR"
-	}
-	if on, _ := sv.forgeOn(l); on {
-		return "the kernel reads " + l.PRURL + " again"
-	}
-	if l.State == string(lane.Closed) {
-		return stops + ", but doesn't read it, since lane " + l.ID + " is closed and its repo's PR poller is off"
-	}
-	return stops + ", and reads it again once the repo's PR poller is on"
+	return "the kernel reads " + l.PRURL + " again"
 }
 
 // steerRound queues text to followed lane l as a round of its own, outside
@@ -1243,10 +1243,11 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 	case l.Pack != lane.KindDev || l.Delivery != "" && l.Delivery != devlane.DeliverPR:
 		return outcome{}, reject("lane %s isn't delivered to a PR, so it has none to follow", l.ID)
 	case l.State == string(lane.Following):
-		if stopped, err := sv.readsStopped(l); stopped || err != nil {
-			if err != nil {
-				return outcome{}, err
-			}
+		stopped, err := sv.readsStopped(l)
+		if err != nil {
+			return outcome{}, err
+		}
+		if stopped {
 			return outcome{}, reject("lane %s is following its PR already, but the kernel stopped reading it as not found; "+
 				"follow_lane with no note reads it again, then steer the lane", l.ID)
 		}
