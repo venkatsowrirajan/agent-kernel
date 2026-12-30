@@ -19,6 +19,14 @@ type PR struct {
 	// CrossRepo is set for a PR from a fork. GitHub computes it, so it
 	// survives an origin URL that still names a renamed or transferred owner.
 	CrossRepo bool `json:"isCrossRepository"`
+	// MergeCommit is the commit a merged PR made on its base: the merge
+	// commit, the squash commit or the last rebased commit. FindPR fills it.
+	MergeCommit *Commit `json:"mergeCommit"`
+}
+
+// Commit is a commit as gh's JSON names it.
+type Commit struct {
+	Oid string `json:"oid"`
 }
 
 // Forge is the code host. The kernel looks up, creates and edits its PRs.
@@ -97,7 +105,7 @@ func (g GH) runAuthInput(ctx context.Context, dir string, a *accountAuth, input 
 // of the same name matches too.
 func (g GH) FindPR(ctx context.Context, dir, branch string) (*PR, error) {
 	out, err := g.run(ctx, dir, "pr", "list", "--head", branch, "--state", "all",
-		"--json", "number,url,state,headRefOid,isCrossRepository,title,body", "--limit", "20")
+		"--json", "number,url,state,headRefOid,isCrossRepository,title,body,mergeCommit", "--limit", "20")
 	if err != nil {
 		return nil, err
 	}
