@@ -130,6 +130,17 @@ func (sv *Supervisor) resendNote(ev *store.Event, c Command) (outcome, error) {
 	if r.State != store.NoteFailed && r.State != store.NoteUnknown {
 		return outcome{}, reject("note %d is %s, only a failed or unknown note can be resent", r.ID, r.State)
 	}
+	ws, err := commandWorkspace(sv.S.DB, "", c)
+	if err != nil {
+		return outcome{}, err
+	}
+	p, err := store.GetPresence(sv.S.DB, ws)
+	if err != nil {
+		return outcome{}, err
+	}
+	if err := unknownWhileAway(&r, p); err != nil {
+		return outcome{}, reject("%v", err)
+	}
 	if sv.notify == nil {
 		return outcome{}, reject("the supervisor has no notify command (AK_NOTIFY_CMD), so nothing would send note %d", r.ID)
 	}
@@ -150,4 +161,15 @@ func (sv *Supervisor) resendNote(ev *store.Event, c Command) (outcome, error) {
 		}
 		return sv.auditLane(tx, r.LaneID, 0, ev.ID, "note_resent", detail)
 	}}, nil
+}
+
+// unknownWhileAway refuses to resend note r, whose outcome is unknown, while
+// its workspace's presence p is away. The note may have reached the user,
+// so only their word resends it, and no away mandate stands in for that.
+func unknownWhileAway(r *store.OutboxRow, p store.Presence) error {
+	if r.State != store.NoteUnknown || p.Mode != store.Away {
+		return nil
+	}
+	return fmt.Errorf("nobody knows whether note %d reached the user, so only their word resends it, and away mode "+
+		"is on; nothing was sent. When they are back and say it didn't arrive, set_mode present, then resend it", r.ID)
 }

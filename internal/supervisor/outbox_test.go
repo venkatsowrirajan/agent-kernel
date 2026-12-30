@@ -387,3 +387,54 @@ func TestResendClosedNote(t *testing.T) {
 		t.Fatalf("outbox %s", got)
 	}
 }
+
+// A redrive of a dead resend_note event can't resend a note with an unknown
+// outcome while away mode is on, since no mandate stands in for the user's
+// word. Once the user is present, the same redrive resends it.
+func TestRedriveUnknownResendWhileAway(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.NotifyCmd = "echo no route; exit 1" })
+	e.question("a", "Which API?")
+	e.tick()
+	e.sendNotes()
+	if _, err := e.sv.S.DB.Exec(`UPDATE outbox SET state = 'unknown' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	// dead queues a resend_note for note 1 while present, then marks it dead
+	// as a run of handler errors would.
+	dead := func() int64 {
+		t.Helper()
+		id, err := Send(e.sv.S, e.clk.Now(), CmdResendNote, "", Command{Note: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.sv.S.DB.Exec(`UPDATE events SET status = 'dead', last_error = 'x' WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	away := dead()
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Away, Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.send(CmdRedrive, "", Command{Event: away}); !strings.Contains(res, "requeued") {
+		t.Fatalf("redrive: %s", res)
+	}
+	e.tick()
+	if ev, _ := store.GetEvent(e.sv.S.DB, away); !strings.Contains(ev.Result, "away mode is on") {
+		t.Fatalf("the redriven resend while away: %s %s", ev.Status, ev.Result)
+	}
+	if got := e.notes(); got != AttnQuestion+" unknown 1" {
+		t.Fatalf("outbox after a redrive while away %s", got)
+	}
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Mode: store.Present, Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	present := dead()
+	if res := e.send(CmdRedrive, "", Command{Event: present}); !strings.Contains(res, "requeued") {
+		t.Fatalf("redrive: %s", res)
+	}
+	e.tick()
+	if ev, _ := store.GetEvent(e.sv.S.DB, present); ev.Result != "note 1 queued to send again" {
+		t.Fatalf("the redriven resend while present: %s %s", ev.Status, ev.Result)
+	}
+}

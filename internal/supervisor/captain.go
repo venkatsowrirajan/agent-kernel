@@ -667,13 +667,13 @@ func send(s *store.Store, now int64, source, dedup, kind, laneID string, c Comma
 		if kind == CmdPostReview && p.Mode == store.Away && c.Session != "" && strings.TrimSpace(c.Mandate) == "" {
 			return errors.New("while away, post_review needs the mandate sentence that covers posting this review; nothing was sent")
 		}
-		if kind == CmdResendNote && p.Mode == store.Away {
-			// A note with an unknown outcome may have reached the user, so
-			// only their word resends it, and no away mandate stands in.
-			if r, err := store.GetNote(tx, c.Note); err == nil && r.State == store.NoteUnknown {
-				return fmt.Errorf("nobody knows whether note %d reached the user, so only their word resends it, and "+
-					"away mode is on; nothing was sent. When they are back and say it didn't arrive, set_mode present, "+
-					"then resend it", r.ID)
+		if kind == CmdResendNote {
+			// The supervisor checks again when it takes the command, which
+			// also covers a redrive of a dead one.
+			if r, err := store.GetNote(tx, c.Note); err == nil {
+				if err := unknownWhileAway(&r, p); err != nil {
+					return err
+				}
 			}
 		}
 		if c.Reason != "" && kind != CmdAnswer {
