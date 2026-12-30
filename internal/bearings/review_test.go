@@ -273,6 +273,7 @@ func TestMergeReadyNeedsReview(t *testing.T) {
 		{"no review", "", "PR green, no PR review on this head at the last forge read"},
 		{"clean review of an older head", "old", "PR green, no PR review on this head at the last forge read"},
 		{"clean review of this head", "this", "PR ready to merge at the last forge read"},
+		{"unclean review of this head", "unclean", "PR green, review not clean at the last forge read"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := fixture(t)
@@ -292,7 +293,7 @@ func TestMergeReadyNeedsReview(t *testing.T) {
 			if err := json.Unmarshal([]byte(f.Status), &st); err != nil {
 				t.Fatal(err)
 			}
-			head := map[string]string{"old": "an-older-head", "this": st.Head}[c.head]
+			head := map[string]string{"old": "an-older-head", "this": st.Head, "unclean": st.Head}[c.head]
 			if head != "" {
 				r := &store.Lane{ID: "l90", Pack: "report", State: "done", Repo: l.Repo, OriginURL: l.OriginURL,
 					PR: n, StartAt: head}
@@ -300,6 +301,11 @@ func TestMergeReadyNeedsReview(t *testing.T) {
 					t.Fatal(err)
 				}
 				v := store.PRVerdict{Schema: 1, HeadSHA: head, Verdict: "approve", Risk: &store.PRRisk{Level: "low"}}
+				if c.head == "unclean" {
+					conf := 90
+					v.Verdict = "request_changes"
+					v.Findings = []store.PRFinding{{Severity: "should_fix", Text: "t", Confidence: &conf}}
+				}
 				if err := store.SavePRVerdict(s.DB, r.ID, store.PRRepoKey(r), n, head, v, clock); err != nil {
 					t.Fatal(err)
 				}

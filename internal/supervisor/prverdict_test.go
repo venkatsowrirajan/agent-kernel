@@ -138,7 +138,11 @@ func TestMergeReadyNoVerdict(t *testing.T) {
 
 // cleanReview stores a clean typed verdict on head of l's PR from a PR
 // review lane, as a factory-reviewer round would.
-func (e *env) cleanReview(l *store.Lane, id, head string) {
+func (e *env) cleanReview(l *store.Lane, id, head string) { e.review(l, id, head, true) }
+
+// review stores a typed verdict on head of l's PR from a PR review lane:
+// clean, or request_changes with a should_fix finding.
+func (e *env) review(l *store.Lane, id, head string, clean bool) {
 	e.t.Helper()
 	_, _, n, err := devlane.ParsePRURL(l.PRURL)
 	if err != nil {
@@ -147,6 +151,11 @@ func (e *env) cleanReview(l *store.Lane, id, head string) {
 	v := store.PRVerdict{Schema: 1, HeadSHA: head, BaseSHA: head, Verdict: "approve", Intent: "stated",
 		Risk: &store.PRRisk{Level: "low", Reason: "r"}, Findings: []store.PRFinding{},
 		Coverage: &store.PRCoverage{Reviewed: []string{"hello.txt"}, Unreviewed: []string{}}}
+	if !clean {
+		conf := 90
+		v.Verdict = "request_changes"
+		v.Findings = []store.PRFinding{{Severity: "should_fix", Where: "hello.txt", Text: "t", Confidence: &conf}}
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		e.t.Fatal(err)
@@ -183,6 +192,7 @@ func TestMergeReadyNeedsReview(t *testing.T) {
 		{"no review", "", "escalate", GreenNoReview},
 		{"clean review of this head", "head", "recommend_merge", ""},
 		{"clean review of an older head", "old", "escalate", GreenNoReview},
+		{"unclean review of this head", "unclean", "escalate", GreenUnclean},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -195,6 +205,8 @@ func TestMergeReadyNeedsReview(t *testing.T) {
 				e.cleanReview(l, "rpt", head)
 			case "old":
 				e.cleanReview(l, "rpt", strings.Repeat("a", 40))
+			case "unclean":
+				e.review(l, "rpt", head, false)
 			}
 			pf.set(l.PRURL, green(l, head))
 			e.forgeTick()
