@@ -1,8 +1,6 @@
 package devlane
 
-import (
-	"slices"
-)
+import "slices"
 
 // HeadChecks is how CI stands at one head: CIPass, CIFail or CIPending, and
 // the names of the checks that fail.
