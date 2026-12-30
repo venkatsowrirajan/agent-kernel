@@ -193,24 +193,7 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 	}
 	return outcome{fmt.Sprintf("lane %s%s follows %s on its own branch %s. Its description is the accepted intent",
 		l.ID, where, l.PRURL, l.Branch), func(tx *sql.Tx) error {
-		if err := store.InsertLane(tx, l); err != nil {
-			return err
-		}
-		// Adoption is the lane's first move, as submit is for others, so
-		// every lane has a last move the dashboard's guards can name.
-		if err := store.Audit(tx, store.AuditRow{At: sv.now(), Actor: string(lane.Captain), LaneID: l.ID, EventID: ev.ID,
-			Action: CmdAdopt, Before: string(lane.None), After: l.State, Detail: l.PRURL}); err != nil {
-			return err
-		}
-		e, err := store.EnsureEffect(tx, sv.now(), l.ID, "adopt", "adopt:"+l.ID)
-		if err != nil {
-			return err
-		}
-		if err := store.FinishEffect(tx, sv.now(), e.ID, "done", pr.HeadRefOid, pr.URL); err != nil {
-			return err
-		}
-		// Inserted following, so no move queues its first review.
-		if err := sv.queuePRReview(tx, l); err != nil {
+		if err := sv.insertAdopted(tx, ev, l, pr.HeadRefOid); err != nil {
 			return err
 		}
 		if err := sv.audit(tx, l, 0, ev.ID, "pr_adopted", l.PRURL); err != nil {
@@ -218,6 +201,29 @@ func (sv *Supervisor) prepareAdoption(ctx context.Context, ev *store.Event, c Co
 		}
 		return sv.audit(tx, l, 0, ev.ID, "diff_size", sizeAudit(pr.HeadRefOid, size, sizeResult))
 	}}, nil
+}
+
+// insertAdopted inserts lane l, adopted by ev at head, already following its
+// PR, and queues the review of head.
+func (sv *Supervisor) insertAdopted(tx *sql.Tx, ev *store.Event, l *store.Lane, head string) error {
+	if err := store.InsertLane(tx, l); err != nil {
+		return err
+	}
+	// Adoption is the lane's first move, as submit is for others, so
+	// every lane has a last move the dashboard's guards can name.
+	if err := store.Audit(tx, store.AuditRow{At: sv.now(), Actor: string(lane.Captain), LaneID: l.ID, EventID: ev.ID,
+		Action: CmdAdopt, Before: string(lane.None), After: l.State, Detail: l.PRURL}); err != nil {
+		return err
+	}
+	e, err := store.EnsureEffect(tx, sv.now(), l.ID, "adopt", "adopt:"+l.ID)
+	if err != nil {
+		return err
+	}
+	if err := store.FinishEffect(tx, sv.now(), e.ID, "done", head, l.PRURL); err != nil {
+		return err
+	}
+	// Inserted following, so no move queues its first review.
+	return sv.queuePRReview(tx, l)
 }
 
 // adoptForReview enrolls pr, a fork's too, in review-only mode: a following
@@ -266,21 +272,7 @@ func (sv *Supervisor) adoptForReview(ctx context.Context, ev *store.Event, c Com
 	}
 	return outcome{fmt.Sprintf("lane %s%s follows %s (%s) to review each new head. It never pushes",
 		l.ID, where, l.PRURL, whose), func(tx *sql.Tx) error {
-		if err := store.InsertLane(tx, l); err != nil {
-			return err
-		}
-		if err := store.Audit(tx, store.AuditRow{At: sv.now(), Actor: string(lane.Captain), LaneID: l.ID, EventID: ev.ID,
-			Action: CmdAdopt, Before: string(lane.None), After: l.State, Detail: l.PRURL}); err != nil {
-			return err
-		}
-		e, err := store.EnsureEffect(tx, sv.now(), l.ID, "adopt", "adopt:"+l.ID)
-		if err != nil {
-			return err
-		}
-		if err := store.FinishEffect(tx, sv.now(), e.ID, "done", pr.HeadRefOid, pr.URL); err != nil {
-			return err
-		}
-		if err := sv.queuePRReview(tx, l); err != nil {
+		if err := sv.insertAdopted(tx, ev, l, pr.HeadRefOid); err != nil {
 			return err
 		}
 		return sv.audit(tx, l, 0, ev.ID, "pr_adopted", fmt.Sprintf("%s, review-only at %s", l.PRURL, short(pr.HeadRefOid)))

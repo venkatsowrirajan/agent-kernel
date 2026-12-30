@@ -239,9 +239,6 @@ func DeliverHead(ctx context.Context, s *store.Store, now int64, l *store.Lane, 
 // pushOnce pushes head to the lane's branch on remote, recorded as an effect
 // so a retry pushes only what is not there yet.
 func pushOnce(ctx context.Context, s *store.Store, now int64, l *store.Lane, kind, remote, head string) error {
-	if ReviewOnly(l) {
-		return errReviewOnly(l)
-	}
 	w := LaneWorktree(l)
 	var got string
 	_, err := app.RunEffect(ctx, s.DB, now, l.ID, app.Effect{Kind: kind, Key: pushKey(kind, l.ID, head),

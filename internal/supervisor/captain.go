@@ -867,7 +867,7 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	}
 	// A review-only lane has no worker to send back, so nothing could push.
 	if devlane.ReviewOnly(l) && (kind == CmdSteer || kind == CmdRetry || kind == CmdResume || kind == CmdAnswer) {
-		return outcome{}, reject("lane %s is review-only: a review-only lane runs no worker. Adopt the PR without -review to fix it", l.ID)
+		return outcome{}, reject("lane %s is review-only and runs no worker. Adopt the PR without -review to fix it", l.ID)
 	}
 	// A post_review whose post has started passed guard then, and the review
 	// may be on the PR now, so its result is recorded however the lane moved.
