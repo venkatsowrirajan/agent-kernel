@@ -87,7 +87,7 @@ type Action struct {
 // Fact is one condition of the merge rule, in kernel words, with whether it
 // holds and the value it read.
 type Fact struct {
-	Name  string // "PR review", "CI", "changes request", "lane", "forge read", "mergeable"
+	Name  string // a gate's name on the card: "PR review", "CI", "forge read" and the rest of gateNames
 	Holds bool
 	Value string
 	Short string // what the kind line says when the fact fails, after "PR green, "
@@ -95,6 +95,10 @@ type Fact struct {
 	// opposed to one that ran and isn't clean. The kind line words those two
 	// itself.
 	Missing bool
+	// Kernel marks a fact that fails only for the kernel's own merge: no
+	// grant, a PR it doesn't follow, or a read it makes only before it
+	// merges. The user's merge doesn't wait on it.
+	Kernel bool
 }
 
 // Read is how old the forge's facts about a lane's PR are.
@@ -287,7 +291,9 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Question = kernel(it.Judge.Lead)
 		d.Options = []Option{option(kernel("review the diff, then merge it on GitHub"),
 			Action{Kind: ActMergeLink, URL: v.PRURL})}
-		d.Facts = mergeFacts(v, pr)
+		if d.Facts, err = b.mergeFacts(v, pr); err != nil {
+			return d, err
+		}
 	default:
 		d.Question = textOf(it)
 		d.Options = laneOptions(v)
@@ -327,59 +333,44 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 	return d, nil
 }
 
-// mergeFacts are the merge rule's facts as this render reads them. The rule
-// needs a clean review-pr review of the head, which nothing records yet, so
-// that fact is always missing and the card shows no merge recommendation.
-func mergeFacts(v *supervisor.LaneView, pr prRead) []Fact {
-	h := short(pr.head)
-	fresh := pr.read != nil && pr.read.At > 0 && !pr.read.Stale
-	// The PR's facts hold only on a fresh read of this head.
-	known := fresh && pr.ofHead
-	open := len(v.Questions) > 0 || len(v.Unread) > 0 || v.SizeGate.Pending || v.ChecksGate.Pending ||
-		v.ReviewCycle.Pending
-	fs := []Fact{
-		{Name: "PR review", Value: "PR review pending on " + h, Missing: true},
-		{Name: "CI", Holds: known && pr.forge.CIGreen, Value: "CI is green on " + h, Short: "CI not confirmed on this head"},
-		{Name: "changes request", Holds: known && !pr.forge.ChangesAsked, Value: "no outstanding changes request on the PR",
-			Short: "changes requested"},
-		// Narrower than the spec's open steer and failed gate: it doesn't
-		// see a queued or running follow round, a follow round stopped at its
-		// budget, or a check that failed on the head. Phase 7b builds the
-		// full rule.
-		{Name: "lane", Holds: !open, Value: "no open question, no open steer and no failed gate", Short: "lane has open work"},
-		{Name: "forge read", Holds: fresh, Value: "the PR read is fresh", Short: "PR read stale"},
-		{Name: "mergeable", Holds: known && pr.mergeable == "yes", Value: "mergeable, no conflict",
-			Short: "not known to merge cleanly"},
+// mergeFacts are the gated merge's gates on v's PR, as the evaluator the
+// kernel merges by reads them (supervisor.MergeGates), so the card and the
+// kernel never disagree. The forge reads the kernel makes only right before
+// its own merge aren't made for a card, so those gates say so and count as
+// the kernel's own holds.
+func (b *builder) mergeFacts(v *supervisor.LaneView, pr prRead) ([]Fact, error) {
+	gs, err := supervisor.MergeGates(b.q, supervisor.MergeInput{Lane: &v.Lane, Now: b.now, MaxAge: StaleRead})
+	if err != nil {
+		return nil, err
 	}
-	switch {
-	case !known:
-		fs[1].Value = "no fresh read of " + h + "'s CI"
-		fs[2].Value = "no fresh read of the PR's reviews"
-		fs[5].Value = "no fresh read of whether " + h + " merges"
-	default:
-		if !pr.forge.CIGreen {
-			fs[1].Value = "CI isn't green on " + h
+	fs := make([]Fact, 0, len(gs))
+	for _, g := range gs {
+		n := gateNames[g.Name]
+		f := Fact{Name: n.name, Holds: g.Holds, Value: g.Value, Short: n.short, Kernel: g.Kernel}
+		if g.Name == supervisor.GateReview {
+			f.Missing = !g.Holds && pr.review == nil
 		}
-		if pr.forge.ChangesAsked {
-			fs[2].Value = "a reviewer asked for changes on the PR"
-		}
-		switch pr.mergeable {
-		case "no":
-			fs[5].Value = "the PR has merge conflicts"
-		case "":
-			fs[5].Value = "GitHub hasn't said whether " + h + " merges"
-		}
+		fs = append(fs, f)
 	}
-	if open {
-		fs[3].Value = "the lane has an open question, steer or failed gate"
-	}
-	if !fresh {
-		fs[4].Value = staleWhy(pr.read)
-		if pr.read != nil && pr.read.Failures > 0 {
-			fs[4].Short = "PR read failing"
-		}
-	}
-	return fs
+	return fs, nil
+}
+
+// gateNames are each gate's fact name and the words the kind line uses
+// when it fails.
+var gateNames = map[string]struct{ name, short string }{
+	supervisor.GateGrant:     {"merge grant", "merging off"},
+	supervisor.GateLane:      {"lane", "lane has open work"},
+	supervisor.GatePR:        {"forge read", "PR read not fresh"},
+	supervisor.GateHead:      {"head", "head not settled"},
+	supervisor.GateStacked:   {"stack", "stacked on another PR"},
+	supervisor.GateCI:        {"CI", "CI not green on this head"},
+	supervisor.GateReview:    {"PR review", "review not clean"},
+	supervisor.GateBase:      {"base", "base moved since the review"},
+	supervisor.GateChanges:   {"changes request", "changes requested"},
+	supervisor.GateThreads:   {"review threads", "unresolved review threads"},
+	supervisor.GateGitHub:    {"mergeable", "GitHub won't merge it yet"},
+	supervisor.GateBypass:    {"bypass", "token could bypass the base's rules"},
+	supervisor.GateHoldPaths: {"hold paths", "touches a hold path"},
 }
 
 func short(h string) string { return h[:min(7, len(h))] }

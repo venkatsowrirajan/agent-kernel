@@ -246,3 +246,50 @@ func TestPRStatusNotFound(t *testing.T) {
 		}
 	}
 }
+
+// A run that failed only because GitHub cancelled a job before it ran a
+// step, as it does when no runner takes the job, reads as not run. A job
+// that failed, or one cancelled after it started, keeps the run failed, and
+// so does a jobs read that fails.
+func TestPRStatusNotRun(t *testing.T) {
+	r := "repos/o/r"
+	run := func(id int) string {
+		return fmt.Sprintf(`{"id":%d,"run_attempt":1,"name":"ci%d","event":"push","head_branch":"ak/l1",`+
+			`"status":"completed","conclusion":"failure"}`, id, id)
+	}
+	jobs := func(id int) string { return fmt.Sprintf("%s/actions/runs/%d/attempts/1/jobs?per_page=100", r, id) }
+	gh, _ := fakeGH(t, map[string]string{
+		r + "/pulls/3": `{"state":"open","merged":false,"head":"abc","branch":"ak/l1","base":"main","mergeable":true}`,
+		r + "/actions/runs?per_page=100&head_sha=abc": strings.Join([]string{run(1), run(2), run(3), run(4)}, "\n"),
+		// 1: the macos job never got a runner.
+		jobs(1): `{"conclusion":"success","steps":11}
+{"conclusion":"cancelled","steps":0}`,
+		// 2: a test failed beside it.
+		jobs(2): `{"conclusion":"failure","steps":9}
+{"conclusion":"cancelled","steps":0}`,
+		// 3: cancelled after it started.
+		jobs(3): `{"conclusion":"cancelled","steps":4}`,
+		// 4: no jobs read.
+		r + "/commits/abc/check-runs?per_page=100": ``,
+		r + "/commits/abc/statuses?per_page=100":   ``,
+		r + "/branches/main":                       `{"protected":false,"listed":false}`,
+		r + "/rules/branches/main?per_page=100":    ``,
+		r + "/pulls/3/reviews?per_page=100":        ``,
+		r + "/pulls/3/comments?per_page=100":       ``,
+		r + "/issues/3/comments?per_page=100":      ``,
+	})
+	st, err := gh.PRStatus(t.Context(), t.TempDir(), "https://github.com/o/r/pull/3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []bool
+	for _, c := range st.Runs {
+		if c.Result != CIFail {
+			t.Errorf("run %d reads %s", c.ID, c.Result)
+		}
+		got = append(got, c.NotRun)
+	}
+	if want := []bool{true, false, false, false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("not run %v, want %v", got, want)
+	}
+}

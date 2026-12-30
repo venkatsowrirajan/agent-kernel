@@ -182,3 +182,25 @@ func TestMergeRecords(t *testing.T) {
 		t.Fatalf("prune removed merge records: %+v", ms)
 	}
 }
+
+// A grant's hold paths read from its row: none by default, and the list a
+// row holds otherwise.
+func TestGrantHoldPaths(t *testing.T) {
+	s := open(t)
+	g := &MergeGrant{Repo: "ak", Origin: "github.com/o/ak", Mode: MergeOn, SetBy: "cli", At: 5}
+	if err := AddGrant(s.DB, g); err != nil {
+		t.Fatal(err)
+	}
+	if paths, err := GrantHoldPaths(s.DB, g.ID); err != nil || len(paths) != 0 {
+		t.Fatalf("default hold paths %q %v", paths, err)
+	}
+	if _, err := s.DB.Exec(`UPDATE merge_grants SET hold_paths = '[".github/"]' WHERE id = ?`, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if paths, err := GrantHoldPaths(s.DB, g.ID); err != nil || len(paths) != 1 || paths[0] != ".github/" {
+		t.Fatalf("hold paths %q %v", paths, err)
+	}
+	if _, err := GrantHoldPaths(s.DB, g.ID+1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing grant: %v", err)
+	}
+}

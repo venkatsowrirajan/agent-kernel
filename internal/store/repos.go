@@ -125,11 +125,11 @@ func ResolveRepo(q Q, dir string) (RepoOf, error) {
 			return of, fmt.Errorf("lanes of more than one repo have worktree %s", dir)
 		}
 	}
-	if of.Repo, err = repoAtPath(q, dir); err != nil {
+	if of.Repo, err = RepoAtPath(q, dir); err != nil {
 		return of, err
 	}
 	if of.LaneRepo != "" {
-		of.Lane, err = repoAtPath(q, of.LaneRepo)
+		of.Lane, err = RepoAtPath(q, of.LaneRepo)
 	}
 	return of, err
 }
@@ -162,9 +162,9 @@ func laneReposAt(q Q, dir, query string, args ...any) ([]string, error) {
 	return repos, rows.Err()
 }
 
-// repoAtPath is the repo registered at path, or nil: one registered as path
+// RepoAtPath is the repo registered at path, or nil: one registered as path
 // itself first, else one whose path resolves to the same directory.
-func repoAtPath(q Q, path string) (*Repo, error) {
+func RepoAtPath(q Q, path string) (*Repo, error) {
 	r, err := RepoAt(q, path)
 	if !errors.Is(err, ErrNotFound) {
 		return r, err

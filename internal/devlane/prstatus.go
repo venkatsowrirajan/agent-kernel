@@ -104,6 +104,11 @@ type CIRun struct {
 	// PRs are the open PRs whose head matches the run now, with their
 	// current base. GitHub doesn't say which one started the run.
 	PRs []RunPR `json:"prs,omitempty"`
+	// NotRun marks a failed run whose only jobs that didn't pass GitHub
+	// cancelled before they ran a step, as it does when no runner takes the
+	// job. That failure says nothing of the code, so a merge counts the run
+	// as pending, not failed.
+	NotRun bool `json:"not_run,omitempty"`
 }
 
 type RunPR struct {
@@ -259,6 +264,32 @@ func workflowRuns(each func(path, jq string, add func(json.RawMessage) error) er
 		})
 }
 
+// notRun reports whether failed run c failed only because jobs were
+// cancelled before they ran a step. A failed read of its jobs says no, so
+// the run stays failed.
+func notRun(each func(path, jq string, add func(json.RawMessage) error) error, r string, c CIRun) bool {
+	path := fmt.Sprintf("%s/actions/runs/%d/attempts/%d/jobs?per_page=100", r, c.ID, max(c.Attempt, 1))
+	unrun, other := 0, 0
+	err := each(path, `.jobs[] | {conclusion, steps: (.steps // [] | length)}`, func(v json.RawMessage) error {
+		var j struct {
+			Conclusion string `json:"conclusion"`
+			Steps      int    `json:"steps"`
+		}
+		if err := json.Unmarshal(v, &j); err != nil {
+			return err
+		}
+		switch {
+		case j.Conclusion == "cancelled" && j.Steps == 0:
+			unrun++
+		case j.Conclusion == "success", j.Conclusion == "skipped", j.Conclusion == "neutral":
+		default:
+			other++
+		}
+		return nil
+	})
+	return err == nil && unrun > 0 && other == 0
+}
+
 // checkRuns reads commit sha's check runs in repo path r, every page, and
 // hands each to add.
 func checkRuns(each func(path, jq string, add func(json.RawMessage) error) error, r, sha string, add func(CICheck)) error {
@@ -355,6 +386,11 @@ func (g GH) PRStatus(ctx context.Context, dir, prURL string) (*PRStatus, error) 
 
 	if err := workflowRuns(each, r, st.Head, func(c CIRun) { st.Runs = append(st.Runs, c) }); err != nil {
 		return nil, err
+	}
+	for i := range st.Runs {
+		if st.Runs[i].Result == CIFail {
+			st.Runs[i].NotRun = notRun(each, r, st.Runs[i])
+		}
 	}
 	if err := checkRuns(each, r, st.Head, func(c CICheck) { st.Checks = append(st.Checks, c) }); err != nil {
 		return nil, err
