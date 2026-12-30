@@ -272,32 +272,46 @@ func TestBindHeartbeat(t *testing.T) {
 			t.Fatal(err)
 		}
 		now.Store(2000)
-		ctx, cancel := context.WithCancel(context.Background())
-		go heartbeat(ctx, svc, time.Millisecond)
-		// A loaded host can delay the first beat past one short sleep, so a
-		// case that expects a beat waits for it, up to a deadline.
-		var seen int64
-		for deadline := time.Now().Add(5 * time.Second); ; {
-			time.Sleep(50 * time.Millisecond)
+		seenAt := func() int64 {
 			row, err := store.GetCaptainSession(s.DB, *cs)
 			if err != nil {
-				cancel()
 				t.Fatal(err)
 			}
-			seen = 0
-			if row != nil {
-				seen = row.SeenAt
+			if row == nil {
+				return 0
 			}
-			if tc.want == 0 || seen == tc.want || time.Now().After(deadline) {
-				break
-			}
+			return row.SeenAt
 		}
-		cancel()
+		if tc.want != 0 {
+			beat(t, svc, 10*time.Second, func() bool { return seenAt() == tc.want })
+		} else {
+			// Nothing to wait for: give the unbound one some ticks to not touch it.
+			beat(t, svc, 50*time.Millisecond, func() bool { return false })
+		}
+		seen := seenAt()
 		if seen != tc.want {
 			t.Errorf("%s: seen_at %d, want %d", tc.cwd, seen, tc.want)
 		}
 		now.Store(1000)
 	}
+}
+
+// beat runs svc's heartbeat every millisecond until done holds or limit
+// passes, then stops it and waits for it to return, so no heartbeat writes to
+// the store after the test reads it or while its temp dirs are removed.
+func beat(t *testing.T, svc *Service, limit time.Duration, done func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		heartbeat(ctx, svc, time.Millisecond)
+	}()
+	for end := time.Now().Add(limit); !done() && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-stopped
 }
 
 // A session whose row went stale loses its workspace to the next session
@@ -338,10 +352,10 @@ func TestBindLostWhileStale(t *testing.T) {
 	// The taker is gone by the time the lapsed session's heartbeat runs: the
 	// lapsed session binds oss again.
 	live[4] = false
-	ctx, cancel := context.WithCancel(context.Background())
-	go heartbeat(ctx, lapsed, time.Millisecond)
-	time.Sleep(50 * time.Millisecond)
-	cancel()
+	beat(t, lapsed, 10*time.Second, func() bool {
+		b := lapsed.Bound()
+		return b.Workspace != nil && b.Workspace.Name == "oss" && boundTo(t, s, *lapsed.Captain) == "oss"
+	})
 	if b := lapsed.Bound(); b.Workspace == nil || b.Workspace.Name != "oss" || boundTo(t, s, *lapsed.Captain) != "oss" {
 		t.Fatalf("lapsed session not bound again: %+v, row %q", b, boundTo(t, s, *lapsed.Captain))
 	}
