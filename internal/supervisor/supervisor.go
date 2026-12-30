@@ -372,6 +372,12 @@ func Open(cfg Config) (*Supervisor, error) {
 		return nil, err
 	}
 	o := lk.Owner
+	last, err := readLastLeader(s.DB)
+	if err != nil {
+		s.Close()
+		lk.Release()
+		return nil, err
+	}
 	epoch, err := store.BumpEpoch(s.DB, store.Leader{PID: o.PID, PIDStart: o.PIDStart, BootID: o.BootID, Host: o.Host,
 		AcquiredAt: now})
 	if err != nil {
@@ -514,11 +520,13 @@ func Open(cfg Config) (*Supervisor, error) {
 		sv.Close()
 		return nil, err
 	}
-	if err := sv.reconcile(); err != nil {
+	rc, err := sv.reconcile()
+	if err != nil {
 		dropFingerprint(cfg)
 		sv.Close()
 		return nil, fmt.Errorf("reconcile: %w", err)
 	}
+	sv.noteLeaderStart(last, rc)
 	sv.endStalePreps()
 	if err := sv.sweepRunTmps(); err != nil {
 		sv.logf("sweeping runs' tmp dirs: %v", err)
@@ -624,7 +632,8 @@ func (sv *Supervisor) releaseClaims() error {
 }
 
 // Close releases the lock and leaves sessions running, as a crash would.
-// The next supervisor adopts them.
+// The next supervisor adopts them. It records the clean stop, so the next
+// leader tells it from a crash.
 func (sv *Supervisor) Close() {
 	sv.closeBrokers()
 	sv.stopPreps()
@@ -638,6 +647,9 @@ func (sv *Supervisor) Close() {
 	// process, and the next supervisor reconciles them.
 	for _, bs := range sv.boards {
 		bs.close()
+	}
+	if err := store.ReleaseLeader(sv.S.DB, sv.epoch, sv.now()); err != nil {
+		sv.logf("recording the clean stop: %v", err)
 	}
 	sv.S.Close()
 	sv.lock.Release()
