@@ -28,6 +28,12 @@ const (
 	// ChildHook is the harness event of the hooks pollChild records for an
 	// idle worker's busy child. Only those does it turn back to idle.
 	ChildHook = "child"
+	// childStaleHook is the event of the idle hook pollChild records when
+	// a child has kept the worker busy for longer than BusyStale. Until the
+	// harness sends a hook of its own, no child turns the worker busy, so a
+	// restart, which forgets since, doesn't let the same child hide the
+	// worker again.
+	childStaleHook = "child stale"
 	// childActivityHook is the event of the activity it records under a
 	// worker the harness says is busy.
 	childActivityHook = "child activity"
@@ -96,13 +102,15 @@ func (sv *Supervisor) pollChild(r *store.Run, now int64) error {
 	if last == nil {
 		return nil // nothing to compare with yet
 	}
-	busy := childBusy(last.cpu, cur.cpu)
+	busy := childBusy(last.cpu, cur.cpu, last.since != 0)
+	stale := r.LastHook == childStaleHook
 	if busy {
 		cur.since = last.since
 		if cur.since == 0 {
 			cur.since = now
 		}
-		busy = now-cur.since <= sv.cfg.BusyStale
+		stale = stale || now-cur.since > sv.cfg.BusyStale
+		busy = !stale
 	}
 	var kind, event string
 	switch {
@@ -115,6 +123,9 @@ func (sv *Supervisor) pollChild(r *store.Run, now int64) error {
 		}
 	case !busy && r.Busy == adapter.HookBusy && r.LastHook == ChildHook:
 		kind, event = adapter.HookIdle, ChildHook
+		if stale {
+			event = childStaleHook
+		}
 	default:
 		return nil
 	}
@@ -130,13 +141,18 @@ func (sv *Supervisor) childHook(r *store.Run, now int64, kind, event string) err
 }
 
 // childBusy reports whether a child used CPU between two looks: one still
-// there used childCPU or more, one new since used that much in all, or one
-// exited, having run until some time since.
-func childBusy(last, cur map[proc.P]time.Duration) bool {
+// there used childCPU or more, one new since used that much in all, or, when
+// the last look was busy, one exited, having run until some time since. A
+// child that used no CPU and then exited, like a short command ending with
+// the turn, doesn't count.
+func childBusy(last, cur map[proc.P]time.Duration, wasBusy bool) bool {
 	for p, cpu := range cur {
 		if cpu-last[p] >= childCPU {
 			return true
 		}
+	}
+	if !wasBusy {
+		return false
 	}
 	for p := range last {
 		if _, ok := cur[p]; !ok {
