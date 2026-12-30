@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -165,6 +166,10 @@ func TestSkillTool(t *testing.T) {
 	}
 	if out, res := call(map[string]any{"skill": "implement", "path": "references/tdd.md"}); res.IsError || out.Text != "red, green" {
 		t.Fatalf("reference: %+v %+v", out, res)
+	}
+	if out, res := call(map[string]any{"path": "references/tdd.md"}); !res.IsError || len(out.Skills) != 0 ||
+		!strings.Contains(fmt.Sprint(res.Content[0]), "needs a skill") {
+		t.Fatalf("a path with no skill: %+v %+v", out, res)
 	}
 	if _, res := call(map[string]any{"skill": "review"}); !res.IsError {
 		t.Error("a skill the pack lacks was served")

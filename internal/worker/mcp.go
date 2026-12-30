@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -135,10 +136,14 @@ type Pack struct {
 }
 
 // ServeSkill answers a skill call from the run's own pack: a list of its
-// skills when in names none, else the file it names.
+// skills when in names none, else the file it names. A path with no skill
+// is refused, since it names no file.
 func ServeSkill(p Pack, in SkillIn) (SkillOut, error) {
 	if p.List == nil || p.File == nil {
 		return SkillOut{}, errors.New("this run has no skills pack")
+	}
+	if in.Skill == "" && in.Path != "" {
+		return SkillOut{}, fmt.Errorf("path %q needs a skill: name the skill whose file it is", in.Path)
 	}
 	if in.Skill == "" {
 		list, err := p.List()
