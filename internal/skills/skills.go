@@ -79,17 +79,17 @@ func PackRoot(home string, p Pin) string {
 	return filepath.Join(Dir(home, p), filepath.FromSlash(p.Path))
 }
 
-// checkedPackDir is PackRoot once p.Path is a plain relative path and each
+// checkedPackRoot is PackRoot once p.Path is a plain relative path and each
 // dir along it is a dir, not a symlink, in the clone at dir.
-func checkedPackDir(dir string, p Pin) (string, error) {
+func checkedPackRoot(dir string, p Pin) (string, error) {
+	if p.Path == "" {
+		return dir, nil
+	}
 	if err := checkPath(p.Path); err != nil {
 		return "", err
 	}
 	at := dir
 	for _, e := range strings.Split(p.Path, "/") {
-		if e == "" {
-			break
-		}
 		at = filepath.Join(at, e)
 		fi, err := os.Lstat(at)
 		switch {
@@ -147,7 +147,7 @@ func LaneRole(home string, p Pin, kind string, requireReviewer bool) (string, er
 	if requireReviewer {
 		reviewer = ReviewerPresent
 	}
-	dir, err := checkedPackDir(Dir(home, p), p)
+	dir, err := checkedPackRoot(Dir(home, p), p)
 	if err != nil {
 		return "", unavailable(p, err)
 	}
@@ -345,7 +345,7 @@ func ensure(ctx context.Context, home string, p Pin, byTag bool) error {
 		return fmt.Errorf("the clone of %s holds commit %s, not %s", p.Repo, head, p.SHA)
 	}
 	if byTag {
-		pack, err := checkedPackDir(tmp, p)
+		pack, err := checkedPackRoot(tmp, p)
 		if err != nil {
 			return err
 		}
@@ -423,7 +423,7 @@ func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 		return fmt.Errorf("%s has changes in its tree (%s%s). Workers load these files, so the kernel won't use "+
 			"or replace them: move the dir aside, and the next launch clones it again", dir, strings.Join(files, ", "), more)
 	}
-	pack, err := checkedPackDir(dir, p)
+	pack, err := checkedPackRoot(dir, p)
 	if err != nil || !pinning {
 		return err
 	}

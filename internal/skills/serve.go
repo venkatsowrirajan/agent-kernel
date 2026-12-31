@@ -146,7 +146,7 @@ func served(home string, p Pin, roles []string) ([]ServedSkill, error) {
 	if len(roles) == 0 {
 		return nil, errors.New("name at least one role")
 	}
-	dir, err := checkedPackDir(Dir(home, p), p)
+	dir, err := checkedPackRoot(Dir(home, p), p)
 	if err != nil {
 		return nil, unavailable(p, err)
 	}

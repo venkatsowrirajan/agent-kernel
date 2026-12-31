@@ -324,7 +324,7 @@ func frontmatter(b []byte, v any) error {
 // commands or MCP servers. Every entry is checked with Lstat, and anything
 // but a dir or a regular file is refused.
 func Build(home string, p Pin, role, dst string) error {
-	dir, err := checkedPackDir(Dir(home, p), p)
+	dir, err := checkedPackRoot(Dir(home, p), p)
 	if err != nil {
 		return unavailable(p, err)
 	}
