@@ -2,7 +2,21 @@
 
 Before the kernel delivers a dev lane, it checks the change in order. First, a change over the diff size limit may go back to be split. Then the lane's checks must pass. If review is on, a fresh worker must also approve. A repo can turn on the judge to settle routine decisions without you. The last sections cover a PR after delivery.
 
-The quality floor is a report, not a gate. A lane with review off still delivers. `ak doctor` only lists its repo as below the floor.
+Review being off doesn't block delivery. `ak doctor` lists such a repo as [below the quality floor](#the-quality-floor).
+
+## Diff size limit
+
+The kernel counts the lines a change adds against its merge base. Deleted lines don't count. The default limit is 1,000 added lines. Set it with `ak checks -diff-limit N`, or 0 for the default.
+
+The rule is to deliver a coherent change anyway, and split only at a real seam. A worker names a seam when it reports complete (`ak worker complete -seam TEXT`). The kernel applies this rule before it runs checks, so an oversized change costs no check or review run.
+
+- With a seam named, the lane goes back to split there. It never goes back twice for the same seam.
+- With no seam and no PR yet, the change delivers anyway.
+- On a follow-up round on an open PR that is over the limit and past any allowance, the lane parks with a question. You answer `deliver anyway` or `revise`.
+- A `deliver anyway` answer, or a head delivered over the limit with no seam, sets an allowance at that size. `adopt_pr` allows an adopted PR's size if it's already over the limit. After that, a later head passes while it stays under the limit or within 1.5 times the allowed size.
+- Lockfiles don't count. A repo's `diff_exclude` globs replace that list, and `-diff-exclude default -diff-exclude '*.gen.go'` adds to it.
+- Lines with a NUL byte don't count, but every other added line does. Leave assets out with `diff_exclude`, for example `*.png`.
+- `ak show` lists each result as a `diff_size` row.
 
 ## Which checks run
 
@@ -77,20 +91,6 @@ To rotate reviewers across models, set `review_models` to an ordered list. Each 
 - Every kernel push goes through this gate. A follow round with no new commits skips review.
 - To clear an override, send `review_models: []` or `review_rounds: 0`.
 
-## Diff size limit
-
-The kernel counts the lines a change adds against its merge base. Deleted lines don't count. The default limit is 1,000 added lines. Set it with `ak checks -diff-limit N`, or 0 for the default.
-
-The rule is to deliver a coherent change anyway, and split only at a real seam. A worker names a seam when it reports complete (`ak worker complete -seam TEXT`). The kernel applies this rule before it runs checks, so an oversized change costs no check or review run.
-
-- With a seam named, the lane goes back to split there. It never goes back twice for the same seam.
-- With no seam and no PR yet, the change delivers anyway.
-- On a follow-up round on an open PR that is over the limit and past any allowance, the lane parks with a question. You answer `deliver anyway` or `revise`.
-- A `deliver anyway` answer, or a head delivered over the limit with no seam, sets an allowance at that size. `adopt_pr` allows an adopted PR's size if it's already over the limit. After that, a later head passes while it stays under the limit or within 1.5 times the allowed size.
-- Lockfiles don't count. A repo's `diff_exclude` globs replace that list, and `-diff-exclude default -diff-exclude '*.gen.go'` adds to it.
-- Lines with a NUL byte don't count, but every other added line does. Leave assets out with `diff_exclude`, for example `*.png`.
-- `ak show` lists each result as a `diff_size` row.
-
 ## When verification fails
 
 A failed check or a request for changes sends the lane back to its worker with the evidence. For checks, that is the failed command, its exit code and the last 60 lines of output. The worker fixes it, and the new commit is checked and reviewed from scratch.
@@ -125,12 +125,12 @@ The judge settles routine decisions without you. It is off by default. A repo tu
 
 ## Reading the PR after delivery
 
-A followed PR is read, and following is on by default ([following a PR](internals.md#following-a-pr)). A repo with `"judge": {"forge": true}` also has the kernel read each delivered PR.
+The kernel reads each PR it follows, and it follows PRs by default ([following a PR](internals.md#following-a-pr)). A repo with `"judge": {"forge": true}` also has the kernel read each delivered PR.
 
 - Every 5 minutes the supervisor reads the PR with `gh api`: its checks, merge state and reviews.
 - Red CI, a conflict or a review raises a `judge` item.
 - A green PR that merges cleanly raises `merge_ready`. The kernel never merges.
-- The kernel recommends a merge only when a clean typed verdict covers the PR's exact head.
+- The kernel recommends a merge only when a clean [typed verdict](#typed-verdict-on-a-pr-review) covers the PR's exact head.
 - Unknown required checks never count as green.
 - Check names and comments are quoted as data, never followed.
 
@@ -152,8 +152,8 @@ When the lane ends, the kernel copies the entry into the PR's description betwee
 Only the captain posts a review, with `post_review` (`ak post-review LANE`). The kernel never posts one on its own, except a draft under `review_post=auto` ([drafts](#drafts)).
 
 - The review requests changes when the verdict has a `blocking` or `should_fix` finding. Otherwise it is a comment.
-- It never approves your own PR.
-- A finding on a changed line of the diff becomes a line comment.
+- It never approves. Approval stays with you.
+- A finding on a changed or context line of the PR's diff becomes a line comment.
 - The same lane and head can't post twice.
 - While you're away, the captain needs a `mandate` quote ([away mode](attention.md#away-and-quiet)).
 
@@ -172,9 +172,10 @@ Each finished review becomes a draft GitHub review on the head it reviewed.
 
 - A clean verdict drafts an approval. Any other verdict drafts a comment. The kernel never requests changes on these PRs.
 - An approval waits for green CI at its head. A head with no checks counts as green.
-- With `review_post=ask`, the default, a draft waits for your OK. With `auto`, it posts on its own, but a draft with an `ask_user` finding still waits.
+- With `review_post=ask`, the default, a draft waits for your OK. With `auto`, it posts on its own, but a draft with an `ask_user` finding, or any draft on your own PR, still waits.
 - To post a waiting draft, send `post_review` or use "Post this review" on its card in the dashboard.
-- When the head moves, the draft is retired. On your own PR the kernel never approves and posts a comment instead.
+- When the head moves, the draft is retired.
+- On your own PR the kernel never approves: the draft waits for you, and `post_review` posts it as a comment.
 - Under `auto`, an approval can count toward the base branch's required reviews.
 
 ## Appendix: edge cases
