@@ -486,6 +486,7 @@ func (sv *Supervisor) launchQueued() error {
 		if why := budget[lanes[i].WorkspaceID]; !held && why != "" && lanes[i].CurrentRunID == 0 &&
 			sv.appOf(&lanes[i]).Profile(&lanes[i]).Intake {
 			pf.wait(lanes[i].ID, why)
+			sv.noteHeld(&lanes[i], HoldBudget, why)
 			continue
 		}
 		if !held && live >= sv.cfg.MaxLive {

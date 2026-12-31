@@ -170,7 +170,8 @@ func overBudget(s *store.Store, now, busyStale int64) (map[int64]string, error) 
 // budgetHolds returns why new work waits in each workspace at or over a
 // cap. It keeps each workspace's episode in meta, so the attention_budget
 // item outlives a restart: one starts when the workspace goes over and ends
-// once it is under every cap or its caps are gone. An ended episode keeps its
+// once it is under every cap or its caps are gone. While it is open, its
+// text follows what is over now. An ended episode keeps its
 // time, so the next one starts at least a second later and is a new item.
 func (sv *Supervisor) budgetHolds() (map[int64]string, error) {
 	q := sv.S.DB
@@ -193,17 +194,22 @@ func (sv *Supervisor) budgetHolds() (map[int64]string, error) {
 	for ws, why := range over {
 		holds[ws] = BudgetWait + why
 		e, ok := eps[ws]
-		if e.Why != "" {
+		if e.Why == why {
 			continue
 		}
-		since := sv.now()
-		if ok {
-			since = max(since, e.Since+1)
+		// An open episode keeps its time, and so its item's key, while what
+		// is over changes.
+		since := e.Since
+		if e.Why == "" {
+			since = sv.now()
+			if ok {
+				since = max(since, e.Since+1)
+			}
+			sv.logf("workspace %d is over its attention budget: %s", ws, why)
 		}
 		if err := store.SetMeta(q, store.BudgetMeta(ws), fmt.Sprintf("%d:%s", since, why)); err != nil {
 			return nil, err
 		}
-		sv.logf("workspace %d is over its attention budget: %s", ws, why)
 	}
 	return holds, nil
 }

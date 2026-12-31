@@ -13,6 +13,7 @@ const (
 	HoldBackoff   = "backoff"   // its relaunch backoff (NotBefore) hasn't passed
 	HoldCap       = "cap"       // the supervisor's MaxLive
 	HoldWorkspace = "workspace" // its workspace's own cap
+	HoldBudget    = "budget"    // its workspace's attention budget
 	HoldHost      = "host"      // the host gate
 	HoldRun       = "run"       // its last run hasn't ended
 	HoldSkills    = "skills"    // its skills pack is cloning

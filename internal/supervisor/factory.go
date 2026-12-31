@@ -35,8 +35,11 @@ func (f *factory) Kinds() []string {
 func (f *factory) Profile(l *store.Lane) app.Profile {
 	switch l.Pack {
 	case lane.KindReport:
-		// A kernel PR review drains the pile rather than adding to it.
-		return app.Profile{Priority: 2, Nudge: ReportNudgeText, Memory: true, Intake: l.PRReviewOf == ""}
+		// A PR review drains the pile rather than adding to it, whether the
+		// kernel or the captain started it: holding it could keep the PRs
+		// that hold the workspace over its cap from ever merging.
+		return app.Profile{Priority: 2, Nudge: ReportNudgeText, Memory: true,
+			Intake: l.PRReviewOf == "" && l.PR == 0}
 	case lane.KindReview:
 		return app.Profile{Priority: 1, Nudge: ReviewNudgeText}
 	case lane.KindJudge:

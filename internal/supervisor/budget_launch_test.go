@@ -3,6 +3,7 @@ package supervisor
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
@@ -53,14 +54,19 @@ func TestBudgetLaunch(t *testing.T) {
 	e.setWorkspace(0, func(w *store.Workspace) { w.MaxOpenPRs = 1 })
 
 	dev, report := e.submit("new work"), e.submitReport("look into it")
-	review := e.submitReport("review a PR")
+	review, asked := e.submitReport("review a PR"), e.submitReport("review PR 7")
 	if err := e.sv.drain(200); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := e.sv.S.DB.Exec(`UPDATE lanes SET pr_review_of = 'pr1' WHERE id = ?`, review); err != nil {
-		t.Fatal(err)
-	} else if n, _ := res.RowsAffected(); n != 1 {
-		t.Fatalf("review lane %s not made yet", review)
+	for _, set := range []struct{ id, sql string }{
+		{review, `UPDATE lanes SET pr_review_of = 'pr1' WHERE id = ?`},
+		{asked, `UPDATE lanes SET pr = 7 WHERE id = ?`}, // the captain's own PR review
+	} {
+		if res, err := e.sv.S.DB.Exec(set.sql, set.id); err != nil {
+			t.Fatal(err)
+		} else if n, _ := res.RowsAffected(); n != 1 {
+			t.Fatalf("lane %s not made yet", set.id)
+		}
 	}
 	e.send(CmdResume, ran, Command{})
 	e.tick()
@@ -76,7 +82,12 @@ func TestBudgetLaunch(t *testing.T) {
 		if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(id) != why {
 			t.Fatalf("lane %s waits on %q", id, h.LaneText(id))
 		}
+		e.wantHeld(id, HoldBudget+": "+why)
 	}
+	if st := e.lane(asked).State; st == string(lane.Queued) {
+		t.Fatalf("the captain's PR review is still queued")
+	}
+	e.wantHeld(asked)
 	e.wantBudget(1)
 	items, _, err := AttentionIn(e.sv.S, e.clk.Now(), e.sv.cfg.BusyStale, 0)
 	if err != nil {
@@ -94,8 +105,24 @@ func TestBudgetLaunch(t *testing.T) {
 	e.want(dev, "queued")
 	e.wantBudget(1)
 
-	if _, err := store.FinishForgePR(e.sv.S.DB, "pr1", "https://github.com/o/r/pull/pr1"); err != nil {
+	// What is over changes within the episode: the item says so, under the
+	// same key.
+	prLane(t, e.sv.S.DB, "pr1b", 0, lane.Done, false)
+	e.tick()
+	e.sendNotes()
+	e.wantBudget(1)
+	if items, _, err = AttentionIn(e.sv.S, e.clk.Now(), e.sv.cfg.BusyStale, 0); err != nil {
 		t.Fatal(err)
+	}
+	i = slices.IndexFunc(items, func(it AttentionItem) bool { return it.Kind == AttnBudget })
+	if i < 0 || !strings.HasPrefix(items[i].Note().Text, "attention budget: 2/1 open PRs in workspace default.") {
+		t.Fatalf("attention_budget item not refreshed in %+v", items)
+	}
+
+	for _, id := range []string{"pr1", "pr1b"} {
+		if _, err := store.FinishForgePR(e.sv.S.DB, id, "https://github.com/o/r/pull/"+id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e.tick()
 	e.want(dev, "running")
@@ -109,8 +136,32 @@ func TestBudgetLaunch(t *testing.T) {
 	e.wantBudget(2)
 }
 
+// A lane held on the budget and then on the cap shows the cap, not the
+// budget it no longer waits on.
+func TestBudgetLaunchThenCap(t *testing.T) {
+	e := newEnv(t, hooked, func(c *Config) { c.MaxLive = 1 })
+	e.submit("a")
+	e.tick()
+	e.launches(1)
+	prLane(t, e.sv.S.DB, "pr1", 0, lane.Done, false)
+	e.setWorkspace(0, func(w *store.Workspace) { w.MaxOpenPRs = 1 })
+	b := e.submit("b")
+	e.tick()
+	const why = "attention budget: 1/1 open PRs in workspace default"
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(b) != why {
+		t.Fatalf("b waits on %q", h.LaneText(b))
+	}
+	e.setWorkspace(0, func(w *store.Workspace) { w.MaxOpenPRs = 0 })
+	e.tick()
+	if h, _, _ := ReadLaunchHold(e.sv.S.DB); h.LaneText(b) != "cap reached (1/1 live)" {
+		t.Fatalf("under the cap b waits on %q", h.LaneText(b))
+	}
+	e.wantHeld(b, HoldBudget+": "+why, HoldCap+": cap reached (1/1 live)")
+}
+
 // Only the factory's new work counts as intake: dev lanes and reports that
-// review no PR. Reviews and judges drain the pile.
+// review no PR, whoever started the review. Reviews and judges drain the
+// pile.
 func TestBudgetIntake(t *testing.T) {
 	f := &factory{}
 	for _, c := range []struct {
@@ -120,6 +171,7 @@ func TestBudgetIntake(t *testing.T) {
 		{store.Lane{Pack: lane.KindDev}, true},
 		{store.Lane{Pack: lane.KindReport}, true},
 		{store.Lane{Pack: lane.KindReport, PRReviewOf: "l1"}, false},
+		{store.Lane{Pack: lane.KindReport, PR: 7}, false},
 		{store.Lane{Pack: lane.KindReview}, false},
 		{store.Lane{Pack: lane.KindJudge}, false},
 	} {
