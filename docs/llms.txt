@@ -1,6 +1,6 @@
 # agent-kernel
 
-> A local kernel that runs coding agents in lanes and never merges. A task asked for in Claude Code or Copilot CLI chat becomes a lane: a worker in its own git worktree, the repo's checks, and a PR, pushed branch or local result for the user to review. Workers run as the user, with the user's credentials, so read Safety before installing.
+> A local kernel that runs coding agents in lanes and never merges. A task asked for in Claude Code or Copilot CLI chat becomes a lane: a worker on its own branch in its own git worktree. A dev lane passes the repo's checks and ends in a PR by default, or a pushed branch or local result. A report lane ends with findings and no commit. Workers run as the user, with the user's credentials, so read Safety before installing.
 
 ## Start here
 
@@ -20,7 +20,7 @@
 - [Skills](https://venkatsowrirajan.github.io/agent-kernel/skills.html): pin the worker skills pack and what lanes load.
 - [Setup details](https://venkatsowrirajan.github.io/agent-kernel/setup.html): the plugin launcher, captain mode, setup checks and the supervisor.
 - [Worker login](https://venkatsowrirajan.github.io/agent-kernel/worker-login.html): how Claude Code and Copilot CLI workers get their login.
-- [Configuration](https://venkatsowrirajan.github.io/agent-kernel/configuration.html): environment settings and harness and model selection.
+- [Configuration](https://venkatsowrirajan.github.io/agent-kernel/configuration.html): environment settings, and how to pick a harness and model.
 - [Meta Muse](https://venkatsowrirajan.github.io/agent-kernel/muse-cli.html): the experimental Muse harness, its roles, bridge protocol and limits.
 - [Reference](https://venkatsowrirajan.github.io/agent-kernel/cli.html): the ak commands beyond their help text.
 

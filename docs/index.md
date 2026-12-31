@@ -29,7 +29,7 @@ Up to 20 lanes run at once by default. The kernel is Go code on your machine. On
 
 - [Run tasks](usage.md): what you can ask for in chat.
 - [Dashboard](dashboard.md): every lane and what needs you, on a local page.
-- [Away and notifications](attention.md): catch-up, away and quiet modes, and notifications.
+- [Away and notifications](attention.md): attention items, catch-up, away and quiet modes, and notifications.
 - [Checks and review](checks-and-review.md): checks before delivery, optional review and the judge.
 - [Repos](repos.md): register repos, set delivery and pick the GitHub account.
 - [Workspaces](workspaces.md): group repos by body of work, with their own accounts and defaults.
