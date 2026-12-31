@@ -526,6 +526,11 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 		if it != nil {
 			items = append(items, *it)
 		}
+		rerun, err := rerunNeededItems(q, v)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, rerun...)
 		effs, err := store.LaneEffects(q, v.ID)
 		if err != nil {
 			return nil, 0, err

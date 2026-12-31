@@ -23,11 +23,18 @@ import (
 // never made again: the read after the restart counts it done if the run
 // moved to a new attempt, and otherwise hands the failure back to the lane's
 // usual handling. A job is rerun once per head: losing its runner again is
-// a failure like any other.
+// a failure like any other. A run that reads as pending, not failed, gets no
+// fix round, so when the kernel gives up on it the captain gets an
+// AttnRerunNeeded item instead.
 
 // AuditCIRerun is the audit action for the kernel rerunning, or trying to
 // rerun, a followed PR's CI job whose runner was lost.
 const AuditCIRerun = "ci_rerun"
+
+// AttnRerunNeeded is a followed PR's run whose lost jobs need a manual
+// rerun: the kernel's one rerun was spent or failed, and the run reads as
+// pending, so no fix round reports it.
+const AttnRerunNeeded = "pr_rerun_needed"
 
 // maxJobReads bounds the runs a follow read reads the jobs of.
 const maxJobReads = 4
@@ -41,6 +48,9 @@ type jobRerun struct {
 	Workflow string `json:"workflow"`
 	Name     string `json:"name"`
 	Why      string `json:"why"`
+	// Pending: the run reads as pending, not failed (cancelled, or failed
+	// only for jobs no runner took), so no fix round would report it.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // rerunCall is a rerun the next follow read makes. orphan: a supervisor
@@ -176,7 +186,7 @@ func (sv *Supervisor) finishReruns(tx *sql.Tx, l *store.Lane, fj *followJob) err
 		return err
 	}
 	seen := devlane.DecodeFollowSeen(l.FollowSeen)
-	handBack := false
+	save := false
 	for _, res := range fj.rerunOut {
 		if err := store.FinishEffect(tx, sv.now(), res.c.e.ID, res.status, "", res.c.e.Detail); err != nil {
 			return err
@@ -184,24 +194,32 @@ func (sv *Supervisor) finishReruns(tx *sql.Tx, l *store.Lane, fj *followJob) err
 		p := res.c.p
 		what := fmt.Sprintf("job %q of workflow run %d (%q) on %s", p.Name, p.Run, p.Workflow, short(p.Head))
 		var detail string
-		switch res.status {
-		case "skipped":
+		switch {
+		case res.status == "skipped":
 			continue
-		case "done":
+		case res.status == "done":
 			detail = fmt.Sprintf("reran %s once, because %s", what, p.Why)
+		case p.Pending:
+			// No fix round reports a run that never failed, so there is
+			// nothing to hand back.
+			detail = fmt.Sprintf("tried to rerun %s, because %s, but %s; the run stays pending, and the kernel "+
+				"doesn't act on it again", what, p.Why, clipLine(res.note, 300))
+			giveUp(&seen, p.Head, devlane.CIRun{ID: p.Run, Name: p.Workflow}, []string{p.Name},
+				p.Why+", and the kernel's rerun didn't go through: "+clipLine(res.note, 200))
+			save = true
 		default:
 			detail = fmt.Sprintf("tried to rerun %s, because %s, but %s; the lane handles the failure as usual",
 				what, p.Why, clipLine(res.note, 300))
 			key := runKey(p.Head, devlane.CIRun{ID: p.Run, Attempt: p.Attempt})
 			seen.Fails = slices.DeleteFunc(seen.Fails, func(k string) bool { return k == key })
-			handBack = true
+			save = true
 		}
 		sv.logf("lane %s: %s", l.ID, detail)
 		if err := sv.audit(tx, l, 0, 0, AuditCIRerun, detail); err != nil {
 			return err
 		}
 	}
-	if !handBack {
+	if !save {
 		return nil
 	}
 	l.FollowSeen = seen.Encode()
@@ -267,13 +285,19 @@ func (sv *Supervisor) planReruns(tx *sql.Tx, l *store.Lane, seen *devlane.Follow
 		})
 		if again {
 			spent[key] = true
-			if r.Result != devlane.CIFail {
-				// No fix round reports a cancelled run, so the audit says it.
+			if r.Result != devlane.CIFail || r.NotRun {
+				// No fix round reports a cancelled or not-run run, so the
+				// audit says it.
 				detail := fmt.Sprintf("workflow run %d (%q) on %s lost its runner again after the kernel's rerun; the "+
 					"kernel doesn't rerun it a second time", r.ID, r.Name, short(head))
 				if err := sv.audit(tx, l, 0, 0, AuditCIRerun, detail); err != nil {
 					return nil, false, err
 				}
+				var names []string
+				for _, j := range lost {
+					names = append(names, j.Name)
+				}
+				giveUp(seen, head, r, names, "it lost its runner again after the kernel's one rerun")
 			}
 			continue
 		}
@@ -283,7 +307,7 @@ func (sv *Supervisor) planReruns(tx *sql.Tx, l *store.Lane, seen *devlane.Follow
 				why = "GitHub says its runner was lost"
 			}
 			b, err := json.Marshal(jobRerun{Head: head, Run: r.ID, Attempt: r.Attempt, Job: j.ID, Workflow: r.Name,
-				Name: j.Name, Why: why})
+				Name: j.Name, Why: why, Pending: r.Result != devlane.CIFail || r.NotRun})
 			if err != nil {
 				return nil, false, err
 			}
@@ -301,4 +325,76 @@ func (sv *Supervisor) planReruns(tx *sql.Tx, l *store.Lane, seen *devlane.Follow
 		queued = true
 	}
 	return spent, queued, nil
+}
+
+// giveUp notes in seen that the kernel won't rerun jobs of run r on head
+// again, merging with a note it already has for that run.
+func giveUp(seen *devlane.FollowSeen, head string, r devlane.CIRun, jobs []string, why string) {
+	for i, g := range seen.GivenUp {
+		if g.Head == head && g.Run == r.ID {
+			for _, j := range jobs {
+				if !slices.Contains(g.Jobs, j) {
+					seen.GivenUp[i].Jobs = append(seen.GivenUp[i].Jobs, j)
+				}
+			}
+			seen.GivenUp[i].Why = why
+			return
+		}
+	}
+	seen.GivenUp = append(seen.GivenUp, devlane.GivenUp{Head: head, Run: r.ID, Workflow: r.Name, Jobs: jobs, Why: why})
+}
+
+// keepGivenUp drops seen's given-up runs once the head moved on from them,
+// or once a read of st at head shows the run passed or gone.
+func keepGivenUp(seen *devlane.FollowSeen, st *devlane.PRStatus, head string) {
+	seen.GivenUp = slices.DeleteFunc(seen.GivenUp, func(g devlane.GivenUp) bool {
+		return g.Head != head || !slices.ContainsFunc(st.Runs, func(r devlane.CIRun) bool {
+			return r.ID == g.Run && r.Result != devlane.CIPass
+		})
+	})
+	if len(seen.GivenUp) == 0 {
+		seen.GivenUp = nil
+	}
+}
+
+// rerunNeededItems are a following lane's AttnRerunNeeded items, one per
+// given-up run on the delivered head.
+func rerunNeededItems(q store.Q, v *LaneView) ([]AttentionItem, error) {
+	if v.State != string(lane.Following) {
+		return nil, nil
+	}
+	given := devlane.DecodeFollowSeen(v.FollowSeen).GivenUp
+	if len(given) == 0 {
+		return nil, nil
+	}
+	head, err := DeliveredHead(q, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []AttentionItem
+	for _, g := range given {
+		if g.Head != head {
+			continue
+		}
+		jobs := make([]string, len(g.Jobs))
+		for i, j := range g.Jobs {
+			jobs[i] = fmt.Sprintf("%q", j)
+		}
+		out = append(out, AttentionItem{Key: fmt.Sprintf("%s:%s:%d", AttnRerunNeeded, v.ID, g.Run),
+			Kind: AttnRerunNeeded, Lane: v, Judge: &JudgeItem{
+				Lead: fmt.Sprintf("job %s of workflow run %d (%q) on %s needs a manual rerun: %s",
+					strings.Join(jobs, ", "), g.Run, g.Workflow, v.PRURL, g.Why),
+				Words: runURL(v.PRURL, g.Run)}})
+	}
+	return out, nil
+}
+
+// runURL is workflow run id's page, in the repo of the PR at prURL, or ""
+// when prURL names no pull request.
+func runURL(prURL string, id int64) string {
+	repo, _, ok := strings.Cut(prURL, "/pull/")
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s/actions/runs/%d", repo, id)
 }

@@ -93,6 +93,20 @@ type FollowSeen struct {
 	// for, because each also failed on the base. It lasts while they fail
 	// on that head and no round starts.
 	BaseRed *BaseRed `json:"base_red,omitempty"`
+	// GivenUp are the runs on the delivered head whose lost jobs the kernel
+	// won't rerun again and no fix round reports. Each lasts until the run
+	// passes or the head moves.
+	GivenUp []GivenUp `json:"given_up,omitempty"`
+}
+
+// GivenUp is a workflow run on Head whose jobs lost their runner and need a
+// manual rerun: the kernel's one rerun was spent or failed (Why says which).
+type GivenUp struct {
+	Head     string   `json:"head"`
+	Run      int64    `json:"run"`
+	Workflow string   `json:"workflow"`
+	Jobs     []string `json:"jobs"`
+	Why      string   `json:"why"`
 }
 
 // BaseRed is failing checks on the delivered head Head that also fail on

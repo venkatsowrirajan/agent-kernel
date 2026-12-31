@@ -313,17 +313,13 @@ func (g *gater) ci() (MergeGate, error) {
 	if g.h == "" {
 		return gateHeld(GateCI, "no read of the PR's CI"), nil
 	}
-	st := *g.st
-	st.Runs = make([]devlane.CIRun, len(g.st.Runs))
 	var unrun []string
-	for i, r := range g.st.Runs {
+	for _, r := range g.st.Runs {
 		if r.Result == devlane.CIFail && r.NotRun {
-			r.Result = devlane.CIPending
 			unrun = append(unrun, r.Name)
 		}
-		st.Runs[i] = r
 	}
-	f := factsOf(&st, g.l, g.h)
+	f := factsOf(g.st, g.l, g.h)
 	switch {
 	case f.ciGreen:
 		out := gateHolds(GateCI, "CI is green on "+g.short())
@@ -331,7 +327,7 @@ func (g *gater) ci() (MergeGate, error) {
 		return out, nil
 	case f.failing():
 		return gateHeld(GateCI, "CI fails on "+g.short()+": "+strings.Join(f.failNames(), ", ")), nil
-	case !st.RequiredKnown:
+	case !g.st.RequiredKnown:
 		return gateHeld(GateCI, "the base's required checks couldn't be read"), nil
 	case len(unrun) > 0:
 		return gateHeld(GateCI, fmt.Sprintf("CI is pending on %s: %s had jobs cancelled before they ran, as when no runner "+

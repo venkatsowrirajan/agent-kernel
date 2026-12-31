@@ -207,6 +207,10 @@ func TestFollowRerunCancelledAgain(t *testing.T) {
 		t.Fatalf("audit %q", rows)
 	}
 	e.launches(1)
+	if it := rerunNeeded(e, l.ID); !strings.Contains(it.Judge.Lead, `job "macos" of workflow run 20`) ||
+		!strings.Contains(it.Judge.Lead, "lost its runner again") {
+		t.Fatalf("item %+v", it.Judge)
+	}
 }
 
 // A supervisor killed in the middle of the rerun call never makes it again,
@@ -460,5 +464,194 @@ func TestFollowRerunIntentMakesPRDue(t *testing.T) {
 	}
 	if due, err = e.sv.notificationDue(v, e.clk.Now()); err != nil || !due {
 		t.Fatalf("due %v %v with a rerun to make", due, err)
+	}
+}
+
+// A run GitHub marks failed only because its macOS job got no runner (0
+// steps) reads as not run: the kernel reruns that job once, and when the
+// rerun gets no runner either, the audit says so and no fix round starts.
+// The captain gets one item to rerun it by hand, which clears once the run
+// passes.
+func TestFollowNotRunStartsNoRound(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	notRun := func(attempt int) devlane.CIRun {
+		r := ciRun(l, 20, attempt, devlane.CIFail)
+		r.NotRun = true
+		return r
+	}
+	unrun := func(attempt int) []devlane.CIJob {
+		return []devlane.CIJob{
+			{ID: 201, Name: "test", Attempt: attempt, Conclusion: "success", Steps: []string{"success"}},
+			{ID: int64(210 + attempt), Name: "macos", Attempt: attempt, Conclusion: "cancelled", Steps: []string{}},
+		}
+	}
+	st := green(l, head)
+	st.Runs = append(st.Runs, notRun(1))
+	ff.jobs = map[int64][]devlane.CIJob{20: unrun(1)}
+	ff.set(l.PRURL, st)
+	attn := e.attnKeys()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	if got := ff.rerunCalls(); !reflect.DeepEqual(got, []string{"20/211"}) {
+		t.Fatalf("reruns %q", got)
+	}
+	st.Runs[1] = notRun(2)
+	ff.mu.Lock()
+	ff.jobs[20] = unrun(2)
+	ff.mu.Unlock()
+	ff.set(l.PRURL, st)
+	for range 3 {
+		e.clk.Add(e.sv.cfg.FollowEvery)
+		e.forgeTick()
+	}
+	e.launches(1)
+	if v := e.want(l.ID, "following"); v.FollowRounds != 0 || v.FollowTotal != 0 {
+		t.Fatalf("rounds %d/%d", v.FollowRounds, v.FollowTotal)
+	}
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reran again: %q", got)
+	}
+	if rows := e.rerunRows(l.ID); len(rows) != 2 || !strings.Contains(rows[1], "lost its runner again") {
+		t.Fatalf("audit %q", rows)
+	}
+	want := append(slices.Clone(attn), AttnRerunNeeded+":"+l.ID+":20")
+	slices.Sort(want)
+	if got := e.attnKeys(); !reflect.DeepEqual(slices.Sorted(slices.Values(got)), want) {
+		t.Fatalf("attention %q, want %q", got, want)
+	}
+	it := rerunNeeded(e, l.ID)
+	if !strings.Contains(it.Judge.Lead, `job "macos" of workflow run 20 ("CI")`) ||
+		!strings.Contains(it.Judge.Lead, "lost its runner again") ||
+		it.Judge.Words != "https://example.invalid/actions/runs/20" {
+		t.Fatalf("item %+v", it.Judge)
+	}
+	if ci, _, _ := CachedPRSummary(e.lane(l.ID), &st, head, false); ci != "pending" {
+		t.Fatalf("summary ci %q", ci)
+	}
+	// Rerun by hand, the run passes and the item goes.
+	st.Runs[1] = ciRun(l, 20, 3, devlane.CIPass)
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	if got := e.attnKeys(); !reflect.DeepEqual(got, attn) {
+		t.Fatalf("attention %q, was %q", got, attn)
+	}
+}
+
+// rerunNeeded is the lane's one AttnRerunNeeded item.
+func rerunNeeded(e *env, laneID string) AttentionItem {
+	e.t.Helper()
+	var out []AttentionItem
+	for _, it := range e.forgeItems() {
+		if it.Kind == AttnRerunNeeded && it.Lane.ID == laneID {
+			out = append(out, it)
+		}
+	}
+	if len(out) != 1 {
+		e.t.Fatalf("rerun items %q", itemText(out))
+	}
+	return out[0]
+}
+
+// A real failure beside a run that wasn't run still starts a fix round, for
+// the failure alone.
+func TestFollowNotRunBesideFailure(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	unrun := ciRun(l, 20, 1, devlane.CIFail)
+	unrun.NotRun = true
+	failed := ciRun(l, 30, 1, devlane.CIFail)
+	failed.Name = "lint"
+	st.Runs = append(st.Runs, unrun, failed)
+	ff.jobs = map[int64][]devlane.CIJob{
+		20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled", Steps: []string{}}},
+		30: {{ID: 302, Name: "vet", Attempt: 1, Conclusion: "failure", Steps: []string{"failure"}}},
+	}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	r := e.launches(2)
+	if !strings.Contains(r.Spec.Prompt, "Workflow run 30, > lint") || strings.Contains(r.Spec.Prompt, "Workflow run 20") {
+		t.Fatalf("prompt:\n%s", r.Spec.Prompt)
+	}
+	if ci, _, _ := CachedPRSummary(e.lane(l.ID), &st, head, false); ci != "red" {
+		t.Fatalf("summary ci %q", ci)
+	}
+}
+
+// A rerun gh refuses for a run that reads as pending, a failed one whose
+// job never ran or a cancelled one, hands nothing back: no fix round reports
+// it, so the audit says the run stays pending and the captain gets an item to
+// rerun it by hand.
+func TestFollowRerunRefusedNotRun(t *testing.T) {
+	for name, c := range map[string]struct {
+		result string
+		notRun bool
+	}{"not run": {devlane.CIFail, true}, "cancelled": {devlane.CIOther, false}} {
+		t.Run(name, func(t *testing.T) { refusedPending(t, c.result, c.notRun) })
+	}
+}
+
+func refusedPending(t *testing.T, result string, notRun bool) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ff.rerunErr = errors.New("HTTP 403: Resource not accessible by integration")
+	l, head, _ := e.following(ff)
+	st := green(l, head)
+	r := ciRun(l, 20, 1, result)
+	r.NotRun = notRun
+	st.Runs = append(st.Runs, r)
+	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled",
+		Steps: []string{}}}}
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.forgeTick()
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.launches(1)
+	if got := ff.rerunCalls(); len(got) != 1 {
+		t.Fatalf("reruns %q", got)
+	}
+	rows := e.rerunRows(l.ID)
+	if len(rows) != 1 || !strings.Contains(rows[0], "HTTP 403") || !strings.Contains(rows[0], "stays pending") ||
+		strings.Contains(rows[0], "handles the failure") {
+		t.Fatalf("audit %q", rows)
+	}
+	if it := rerunNeeded(e, l.ID); !strings.Contains(it.Judge.Lead, "cancelled before any step ran") ||
+		!strings.Contains(it.Judge.Lead, "HTTP 403") {
+		t.Fatalf("item %+v", it.Judge)
+	}
+}
+
+// A given-up run's note goes once the delivered head moves on, or once a
+// read shows the run passed or gone, and stays while it's red or running.
+func TestKeepGivenUp(t *testing.T) {
+	st := &devlane.PRStatus{Runs: []devlane.CIRun{{ID: 1, Result: devlane.CIFail}, {ID: 2, Result: devlane.CIPass},
+		{ID: 3, Result: devlane.CIPending}}}
+	seen := devlane.FollowSeen{GivenUp: []devlane.GivenUp{{Head: "h1", Run: 1}, {Head: "h1", Run: 2},
+		{Head: "h1", Run: 3}, {Head: "h1", Run: 4}, {Head: "h0", Run: 1}}}
+	keepGivenUp(&seen, st, "h1")
+	if want := []devlane.GivenUp{{Head: "h1", Run: 1}, {Head: "h1", Run: 3}}; !reflect.DeepEqual(seen.GivenUp, want) {
+		t.Fatalf("kept %+v", seen.GivenUp)
+	}
+	keepGivenUp(&seen, st, "h2")
+	if seen.GivenUp != nil {
+		t.Fatalf("kept %+v after the head moved", seen.GivenUp)
+	}
+}
+
+func TestRunURL(t *testing.T) {
+	if got := runURL("https://github.com/o/r/pull/3", 20); got != "https://github.com/o/r/actions/runs/20" {
+		t.Fatalf("got %q", got)
+	}
+	if got := runURL("https://github.com/o/r", 20); got != "" {
+		t.Fatalf("got %q", got)
 	}
 }

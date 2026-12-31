@@ -1114,6 +1114,10 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 		return "these checks fail on the base too, so the PR may not have caused them. Fix the base, or steer_lane " +
 			"if this PR should fix them. The PR still isn't green."
 	}
+	if kind == supervisor.AttnRerunNeeded {
+		return "the job lost its runner, so this isn't a code failure. Rerun that job on the forge (the run's URL is " +
+			"here). The item clears once the run passes or the PR's head moves."
+	}
 	if kind == supervisor.AttnPRNotFound {
 		return "check the PR on the forge, and the account the repo reads it with. follow_lane resumes reading it."
 	}

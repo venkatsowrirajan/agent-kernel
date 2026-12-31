@@ -515,6 +515,21 @@ func TestFactsOf(t *testing.T) {
 		{name: "this PR's run failed", failing: true, change: func(s *devlane.PRStatus) {
 			s.Runs = append(s.Runs, pr(devlane.CIFail, 3, "main"))
 		}},
+		// A run GitHub failed only for jobs no runner took is pending.
+		{name: "a push run not run", change: func(s *devlane.PRStatus) {
+			s.Runs[0].Result, s.Runs[0].NotRun = devlane.CIFail, true
+		}},
+		{name: "this PR's run not run", change: func(s *devlane.PRStatus) {
+			r := pr(devlane.CIFail, 3, "main")
+			r.NotRun = true
+			s.Runs = append(s.Runs, r)
+		}},
+		{name: "a run not run beside a failed one", failing: true, change: func(s *devlane.PRStatus) {
+			r := pr(devlane.CIFail, 3, "main")
+			r.NotRun = true
+			s.Runs = append(s.Runs, r, devlane.CIRun{ID: 3, Attempt: 1, Name: "lint", Event: "push", Branch: "ak/l1",
+				Result: devlane.CIFail})
+		}},
 		{name: "mergeability unknown", change: func(s *devlane.PRStatus) { s.Mergeable = nil }},
 		{name: "a conflict", change: func(s *devlane.PRStatus) { s.Mergeable = &no }},
 		{name: "another head", change: func(s *devlane.PRStatus) { s.Head = "f00d" }},
