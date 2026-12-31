@@ -131,15 +131,18 @@ type("an edited fact");
 var sw = swapped(); await step("retier"); await sw; await wait(100);
 var stale = await save();
 var again = await save(); // Save alone stays refused
+readOnly.push(row(id).querySelector("textarea").readOnly); // a refusal frees the box at once
 type("an edited fact"); // typing after the refusal keeps the offer
 btn("revise").click();
-var rebased = row(id).querySelector(".msg").textContent;
+var rebased = row(id).querySelector(".msg").textContent, hash = row(id).dataset.hash;
 btn("save").click();
 var flash = document.getElementById("memflash");
 await until(function () { return flash.textContent !== ""; }, 10000);
-var last = row(id) && row(id).querySelector("textarea"); // an archived row has no box
-readOnly.push(last ? last.readOnly : false);
-done({ empty: empty, stale: stale, again: again, rebased: rebased, flash: flash.textContent, readOnly: readOnly });
+// The save keeps the box busy until a refetch shows the note archived,
+// and the reply can beat that refetch, as it does under -race.
+await until(function () { return !row(id) || row(id).dataset.hash !== hash; }, 10000);
+var boxed = !!(row(id) && row(id).querySelector("textarea")); // an archived row has no box
+done({ empty: empty, stale: stale, again: again, rebased: rebased, flash: flash.textContent, readOnly: readOnly, boxed: boxed });
 `, map[string]func(){"retier": retier})
 	staleSaid := "note " + itoa(b.ID) + " changed since you looked. Your draft is kept. Press Revise to put it over the note as it is now, then Save."
 	if said, _ := v["empty"].(string); said == "" || strings.Contains(said, "draft") {
@@ -148,9 +151,13 @@ done({ empty: empty, stale: stale, again: again, rebased: rebased, flash: flash.
 	if v["stale"] != staleSaid || v["again"] != staleSaid {
 		t.Errorf("save after a tier change: %v", v)
 	}
-	// The box is read-only while each save is in flight, and editable after.
+	// The box is read-only while each save is in flight, and editable once
+	// a refusal comes back.
 	if ro := fmt.Sprint(v["readOnly"]); ro != "[true true true false]" {
-		t.Errorf("readOnly during the saves and after: %s", ro)
+		t.Errorf("readOnly during the saves and after the refusal: %s", ro)
+	}
+	if v["boxed"] != false {
+		t.Errorf("the archived note still has a Revise box after the refetch")
 	}
 	if v["rebased"] != "" {
 		t.Errorf("Revise on the refused draft left %q", v["rebased"])
