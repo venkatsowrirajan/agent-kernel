@@ -132,7 +132,7 @@ The worker runs as you, under [process containment](internals.md#process-contain
 </picture>
 
 - The RFC's manager session isn't on the list. Your own chat does that job, so there won't be one.
-- [Workspaces](workspaces.md) group repos under one GitHub account, worker defaults, a captain and notes. Future work: saved artifacts, run dirs under the workspace root, and archiving, moving or removing a workspace.
+- [Workspaces](repos.md#workspaces) group repos under one GitHub account, worker defaults, a captain and notes. Future work: saved artifacts, run dirs under the workspace root, and archiving, moving or removing a workspace.
 - The scheduler holds per-run liveness timers, judge deadlines and [schedules](usage.md#schedules). A due slot opens its lane, or skips while the schedule's last lane is still open. The forge poller keeps its own schedule. It's the only source that reads the outside world, and it's on by default through [following a PR](internals.md#following-a-pr).
 - The only outbox for messages carries notes for `AK_NOTIFY_CMD`, with no pacing yet, and there's no credential proxy: workers run as you, with your credentials ([safety](safety.md)).
 

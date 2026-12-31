@@ -24,7 +24,7 @@ Every tool is also an `ak` command ([the ak CLI](cli.md)).
 
 - **Tasks.** "Start a task on ~/src/app to fix X" gives a dev lane that ends in a PR. "Find out why X" or "review this" gives a report lane, which ends with findings. "Review PR #12" starts at the PR's head, with its description, diff and comments already in the run dir. "No PR, just push it" or "keep it local" changes the delivery.
 - **Making it the default.** By default the assistant does reviews and fixes itself. "Send dev work and reviews to agent-kernel from now on" saves a note, and then those asks go to lanes. "Do it inline" keeps one in chat. "Forget that" turns it off.
-- **Captain mode.** `claude --agent agent-kernel:captain` starts a session that delegates by default. It can read but can't edit or run commands, so repo work goes to lanes. With [workspaces](workspaces.md), start one per workspace: `AK_WORKSPACE=work claude --agent agent-kernel:captain`. See [setup](setup.md#captain-mode-and-the-sessionstart-hook).
+- **Captain mode.** `claude --agent agent-kernel:captain` starts a session that delegates by default. It can read but can't edit or run commands, so repo work goes to lanes. With [workspaces](repos.md#workspaces), start one per workspace: `AK_WORKSPACE=work claude --agent agent-kernel:captain`. See [setup](setup.md#captain-mode-and-the-sessionstart-hook).
 - **Following along.** Ask "how are my tasks going?" or "anything need me?". Answer a worker's question in plain words. Steer a running lane ("also add tests"), or pause, resume, cancel or retry it.
 - **Babysitting a PR.** "Babysit PR 81 in app" (or `ak adopt app 81`) enrolls your open PR. Its description is the accepted intent. Repairs push to the PR's own branch, so the head must be same-repo.
 - **Reviewing someone else's PR.** "Review PR 81 in app on each push" (or `ak adopt -review app 81`) follows any open PR, a fork's too. It never pushes. Each new head gets a review lane that builds and tests the PR's code on your machine, as you ([safety](safety.md#workers-run-as-you)). Each review waits as a draft for your OK ([review-only follow](checks-and-review.md#review-only-follow)).
@@ -61,7 +61,7 @@ ak dash stop       # stop it (ak dash restart starts a new one)
 - [The ak CLI](cli.md#dash) covers the flags, login and which requests the page refuses.
 
 The page has three tabs: Decisions, Memory and Activity.
-With [workspaces](workspaces.md), each card names its workspace, and Decisions and Activity get filter chips, one per workspace plus All.
+With [workspaces](repos.md#workspaces), each card names its workspace, and Decisions and Activity get filter chips, one per workspace plus All.
 Memory has none.
 
 ### Decisions

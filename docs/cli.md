@@ -57,7 +57,7 @@ Lane commands such as `pause`, `resume`, `cancel`, `retry` and `discard` go to t
 
 `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo`, `merge` and `checks` write to the database directly and need no supervisor. So do read-only commands such as `status`, `show`, `scorecard` and `metrics`.
 
-A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@work, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
+A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@work, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](repos.md#which-workspace-a-captain-session-serves)).
 
 ## dash
 
@@ -84,7 +84,7 @@ The kernel decides at submit whether `<remote>/<branch>` means origin's branch o
 
 A PR cannot target either base. A dev lane on one needs `-deliver local` or `push`. It lands once its work is on that base. For a PR's head, that means the work was pushed to the PR's branch or merged with the PR. The kernel never pushes to that branch. Push there yourself.
 
-`-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse ([muse-cli](muse-cli.md)). The supervisor must have found that binary when it started, or the submit is refused. `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's. `-workspace NAME` puts the lane in a [workspace](workspaces.md#which-workspace-a-lane-is-in) other than its repo's. [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.
+`-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse ([muse-cli](muse-cli.md)). The supervisor must have found that binary when it started, or the submit is refused. `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's. `-workspace NAME` puts the lane in a [workspace](repos.md#which-workspace-a-lane-is-in) other than its repo's. [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.
 
 `-every WHEN` or `-at TIME` makes a [schedule](usage.md#schedules) instead of starting the lane now. `WHEN` is `daily 08:00`, `weekdays 08:00`, a day and a time such as `mon 09:00`, or a duration of 30m or more such as `6h`. `-at` runs once, at `09:00` (the next one), `2027-01-05 09:00`, an RFC 3339 time or a duration from now such as `90m`. Times are in your zone, from `TZ`, else `/etc/localtime`, else UTC.
 
@@ -120,7 +120,7 @@ With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued r
 
 ## repo
 
-`ak repo add` registers your checkout with `-path` or has the kernel clone one with `-origin`. `-harness`, `-model` and `-effort` set the repo's worker defaults, and an empty value clears one. `-account` names a gh login to push and open PRs as, for a repo gh's active account can't reach (`none` clears it). `-workspace NAME` homes the repo in a workspace. `ak repo remove` deletes a kernel clone but never your checkout, and is refused while one of the repo's lanes is still open. See [repos](repos.md) and [workspaces](workspaces.md).
+`ak repo add` registers your checkout with `-path` or has the kernel clone one with `-origin`. `-harness`, `-model` and `-effort` set the repo's worker defaults, and an empty value clears one. `-account` names a gh login to push and open PRs as, for a repo gh's active account can't reach (`none` clears it). `-workspace NAME` homes the repo in a workspace. `ak repo remove` deletes a kernel clone but never your checkout, and is refused while one of the repo's lanes is still open. See [repos](repos.md) and [workspaces](repos.md#workspaces).
 
 ## merge
 
@@ -158,7 +158,7 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 
 `ak catchup` covers what happened since your last catch-up and moves your mark. `-since 3h` looks back from a time you name and `-keep-mark` leaves the mark alone. Open captain todos always show, whatever the window.
 
-`ak mode` shows or sets your presence ([away and quiet](attention.md#away-and-quiet)). `ak mode away -note TEXT` stores your mandate word for word, and `-preset` adds a [named one](attention.md#away-presets). Your own CLI commands still work while you're away. `ak away-action` records an action taken outside the kernel against the mandate. `-workspace W` scopes bearings, attention, catchup and mode to one workspace ([what a bound session sees](workspaces.md#what-a-bound-session-sees)).
+`ak mode` shows or sets your presence ([away and quiet](attention.md#away-and-quiet)). `ak mode away -note TEXT` stores your mandate word for word, and `-preset` adds a [named one](attention.md#away-presets). Your own CLI commands still work while you're away. `ak away-action` records an action taken outside the kernel against the mandate. `-workspace W` scopes bearings, attention, catchup and mode to one workspace ([what a bound session sees](repos.md#what-a-bound-session-sees)).
 
 ## scorecard
 

@@ -22,7 +22,7 @@ Set these variables where you start Claude Code or Copilot CLI. With the plugin,
 | `AK_LAUNCH_MAX_LOAD`, `AK_LAUNCH_MIN_MEM_GB`, `AK_LAUNCH_MIN_DISK_GB`, `AK_LAUNCH_MAX_IOWAIT` | the [launch gate](internals.md#the-launch-gate). A queued lane waits while the load is above 0.8 per CPU, memory is below 4 GiB, the worktrees' filesystem has under 5 GiB free, or I/O wait is over 50%. In a cgroup v2 container with a CPU quota, the cgroup's own CPU use and memory room count instead. A start is never held while nothing else runs. While something runs, starts are at least 45 seconds apart. 0 turns a check off |
 | `AK_MEMORY_USER_BUDGET`, `AK_MEMORY_REPO_BUDGET`, `AK_MEMORY_UNREVIEWED_BUDGET` | byte budgets of [memory](memory.md) notes: yours (default 6000, 1000 to 10000), a repo's confirmed ones (default 12000) and its unreviewed ones (default 16000), both 1000 to 20000. Values outside the range are clamped. Anything that isn't a positive whole number is ignored. A repo's own budget wins. Set them where the supervisor, the MCP server and `ak memory` all start |
 | `AK_MEMORY_COMPACT` | `off` turns [compaction](memory.md#compaction) off everywhere. Merging notes over budget then waits for your approval. A repo turns it off for itself with `ak checks -memory-compact off`. On by default |
-| `AK_WORKSPACE` | the [workspace](workspaces.md) a captain session serves, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain`. `ak mcp-captain -workspace` wins over it, and `default` leaves the session unbound |
+| `AK_WORKSPACE` | the [workspace](repos.md#workspaces) a captain session serves, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain`. `ak mcp-captain -workspace` wins over it, and `default` leaves the session unbound |
 | `AK_SESSION_BACKEND` | `tmux` (default) or `hc` ([Herdr Core](setup.md#herdr-core-backend)) |
 | `AK_HC`, `AK_HC_SESSION`, `AK_HC_SOCKET` | the `hc` binary and the core the kernel's terminals run on. By default the kernel uses a core session of its own, named from a hash of `AK_HOME` |
 | `AK_HC_ENV` | environment added to the kernel's hc calls only, such as a lab core's XDG dirs. Entries are `NAME=VALUE`, separated by commas or newlines. `HC_*` names are refused |
@@ -46,7 +46,7 @@ Each of harness, model and reasoning effort comes from the first of these that s
 
 1. the lane (`ak submit -harness`, `-model`, `-effort`)
 2. the repo (`ak repo add -path DIR -harness copilot`, `-model ID`, `-effort LEVEL`, or `add_repo`)
-3. the lane's [workspace](workspaces.md)
+3. the lane's [workspace](repos.md#workspaces)
 4. the environment, per harness first, then `AK_MODEL` or `AK_REASONING_EFFORT`
 
 The environment defaults are the supervisor's, from when it started. A front end's own environment doesn't reach a running supervisor. It sends only lane and repo settings. With no model or effort set, the harness picks its own. The resolved values are saved on the lane. Relaunches, retries and follow rounds keep them, and `show_lane` shows them.

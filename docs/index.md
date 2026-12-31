@@ -31,8 +31,7 @@ Up to 20 lanes run at once by default. The kernel is Go code on your machine. On
 - [Dashboard](usage.md#dashboard): every lane and what needs you, on a local page.
 - [Away and notifications](attention.md): attention items, catch-up, away and quiet modes, and notifications.
 - [Checks and review](checks-and-review.md): checks before delivery, optional review and the judge.
-- [Repos](repos.md): register repos, set delivery and pick the GitHub account.
-- [Workspaces](workspaces.md): group repos by body of work, with their own accounts and defaults.
+- [Repos and workspaces](repos.md): register repos, set delivery, pick accounts, group by body of work.
 - [Memory](memory.md): notes every later worker reads.
 - [Skills](skills.md): pin the skills pack workers load.
 - [Setup details](setup.md): the plugin launcher, captain mode and the supervisor.

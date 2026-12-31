@@ -56,7 +56,7 @@ The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code version
 
 ## Captain mode and the SessionStart hook
 
-`claude --agent agent-kernel:captain` starts a captain session, one that hands repo work to lanes. Its tools are the agent-kernel tools, Read, Grep and Glob, plus read-only Slack, Jira, Linear and Datadog tools. It has no Edit, Write or Bash, so it can't fall back to editing inline. With [workspaces](workspaces.md), start one captain per workspace, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain`. A session started in one of a workspace's dirs serves that workspace without it.
+`claude --agent agent-kernel:captain` starts a captain session, one that hands repo work to lanes. Its tools are the agent-kernel tools, Read, Grep and Glob, plus read-only Slack, Jira, Linear and Datadog tools. It has no Edit, Write or Bash, so it can't fall back to editing inline. With [workspaces](repos.md#workspaces), start one captain per workspace, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain`. A session started in one of a workspace's dirs serves that workspace without it.
 
 The integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, rename it and change the server part of each tool name.
 
@@ -107,7 +107,7 @@ ak: captain, 2 need you
 ak: full
 ```
 
-A session bound to a [workspace](workspaces.md) shows its name, as in `ak: captain@work, 2 need you`, and counts only that workspace's items. The command only reads, and shows the mode alone if the database is slow or can't be read. [Internals](internals.md#the-status-line-command) has how it picks the workspace.
+A session bound to a [workspace](repos.md#workspaces) shows its name, as in `ak: captain@work, 2 need you`, and counts only that workspace's items. The command only reads, and shows the mode alone if the database is slow or can't be read. [Internals](internals.md#the-status-line-command) has how it picks the workspace.
 
 A plugin can't set the status line, so add it to `~/.claude/settings.json` yourself (with the full path to `ak`, such as `~/.agent-kernel/bin/ak`, if it isn't on PATH):
 

@@ -13,8 +13,7 @@
 - [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): what to ask for in chat, including tasks, reports, PR babysitting and the dashboard.
 - [Away and notifications](https://venkatsowrirajan.github.io/agent-kernel/attention.html): attention items, catch-up, away and quiet modes and notifications.
 - [Checks and review](https://venkatsowrirajan.github.io/agent-kernel/checks-and-review.html): checks before delivery, optional fresh-worker review and the judge.
-- [Repos](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery modes and GitHub accounts.
-- [Workspaces](https://venkatsowrirajan.github.io/agent-kernel/workspaces.html): group repos by body of work, with accounts, defaults and lane caps.
+- [Repos and workspaces](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery, GitHub accounts, and grouping repos with defaults and caps.
 - [Memory](https://venkatsowrirajan.github.io/agent-kernel/memory.html): user, workspace and repo notes later workers read.
 - [Skills](https://venkatsowrirajan.github.io/agent-kernel/skills.html): pin the worker skills pack and what lanes load.
 - [Setup details](https://venkatsowrirajan.github.io/agent-kernel/setup.html): the plugin launcher, captain mode, setup checks and the supervisor.
