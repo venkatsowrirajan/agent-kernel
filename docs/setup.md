@@ -5,7 +5,7 @@ When something looks wrong, start with [troubleshooting](troubleshooting.md).
 
 ## One-step setup: ensure_setup and ak ensure
 
-It is safe to run at any time. In order, it:
+Run it at any time. In order, it:
 
 1. Runs the [checks below](#what-check_setup-checks).
 2. Builds `ak` into `$AK_HOME/bin` when it is missing or out of date.
@@ -36,7 +36,8 @@ It exits 0 when every step is `ok` or `fixed`. `ak ensure -json` prints
   A `gh` that isn't logged in is only a warning.
 - `ak doctor` runs the same checks, then lists repos below the
   [quality floor](checks-and-review.md#the-floor-report).
-- A failing check that is needed blocks the supervisor's start and submits.
+- A required check that fails blocks the supervisor from starting and blocks
+  submits.
 - `live: true` sends a test prompt, which costs a model call.
 
 ## Worker login
@@ -72,7 +73,7 @@ won't start when it can't find that binary (default `claude`).
 - It leaves out `GH_TOKEN` and `GITHUB_TOKEN`, since they can usually push.
   A tmux server or hc core started with them still hands them to workers.
 - To keep push rights away from workers, put a fine-grained token with only
-  the "Copilot Requests" permission in `COPILOT_GITHUB_TOKEN` (untried here).
+  the "Copilot Requests" permission in `COPILOT_GITHUB_TOKEN` (not yet tested with the kernel).
 - Before launch, the kernel asks Copilot for a model that doesn't exist.
   A bad login fails there, and a good one says the model isn't available.
   It takes about 3 seconds and makes no model request. A refusal isn't
@@ -95,7 +96,10 @@ won't start when it can't find that binary (default `claude`).
 A launcher starts a local proxy, points Claude Code at it and execs `claude`.
 Set `AK_CLAUDE=/path/to/launcher` and workers log in through it. Nothing has to
 be copied from your shell, and hooks and `--resume` work as with plain `claude`.
-The kernel doesn't check the launcher's API key, or see an upgrade it makes.
+
+A launcher sets its own API key, so the kernel doesn't check that key. If the
+launcher upgrades Claude Code after the version check, the kernel doesn't see
+that either.
 
 ### When a worker can't log in
 
@@ -239,9 +243,11 @@ The kernel runs its own core and never touches yours. The core outlives the
 supervisor, so workers survive a restart. `ak show <lane>` prints the attach
 command. Detach with ctrl+\, or add `--observe` to watch.
 
-Workers inherit the core's environment. If reaching the core needs its own environment, set it in
-`AK_HC_ENV`. That can break a launcher that keeps state in those dirs. Other
-settings are in [configuration](configuration.md).
+Workers inherit the core's environment. If reaching the core needs its own
+environment, such as XDG dirs, set it in `AK_HC_ENV`. That can break a launcher
+that keeps state under those dirs, so use one only on a core whose environment
+matches its usual one, or use tmux. Other settings are in
+[configuration](configuration.md).
 
 Gaps: nudges and steer messages are confirmed only on tmux, and hc login has
 run only against a fake `hc`. Nothing stops the kernel's core. Stop it with
@@ -332,9 +338,9 @@ account per repo (`ak repo add -path DIR -account LOGIN`) or per
 An SSH remote pushes with whatever key SSH picks. For renames, see
 [repos](repos.md#renamed-repos-and-accounts).
 
-ak never merges, so that stays yours. A `pr` lane follows its PR
-([internals](internals.md#following-a-pr)). For a lane it doesn't follow, a
-repo can tell you about red CI, conflicts, reviews and a PR ready to merge
+The kernel never merges, so merging stays yours. A `pr` lane follows its PR
+([internals](internals.md#following-a-pr)). For a lane it doesn't follow,
+you can set a repo to tell you about red CI, conflicts, reviews and a PR ready to merge
 ([reading the PR](checks-and-review.md#reading-the-pr-after-delivery)).
 
 ## Without the plugin
