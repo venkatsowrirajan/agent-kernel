@@ -1467,8 +1467,8 @@ func TestSessionContext(t *testing.T) {
 	}
 
 	// After a compaction the context adds the kernel snapshot, read from
-	// ak.db; on the other sources it doesn't. Only a captain session's
-	// snapshot has the watch line, here the one for no supervisor.
+	// ak.db; on the other sources it doesn't. A session with no captain
+	// session row gets no watch line (TestSessionSnapshotWorkspace covers one).
 	const snapshot = "The kernel's state when this session was compacted (call bearings for the full view):\n" +
 		"Your call:\n  None.\nUnderway:\n  None.\n"
 	got := hookOut(env)
@@ -1497,10 +1497,8 @@ func TestSessionContext(t *testing.T) {
 	}
 	os.WriteFile(db, saved, 0o600)
 
-	// The PreCompact hook prints the summary instructions as plain text in a
-	// captain session, but not in a full session, which needs the tool
-	// output they drop, not under Copilot CLI, which only notifies the hook,
-	// and not in a worker.
+	// pre-compact prints nothing in any session. An older hooks.json may
+	// still run it as the PreCompact hook.
 	payload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}`
 	captainPayload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":"","agent_type":"agent-kernel:captain"}`
 	for _, c := range []struct {
@@ -1771,7 +1769,7 @@ func TestCopilotSessionContext(t *testing.T) {
 			t.Fatalf("hook output %q: %v", out, err)
 		}
 		if strings.Contains(v.AdditionalContext, "when this session was compacted") {
-			// Copilot's hook input names no captain agent: no watch line.
+			// Copilot's snapshot isn't keyed to a captain session: no watch line.
 			if strings.Contains(v.AdditionalContext, "watch: ") {
 				t.Fatalf("a Copilot snapshot has a watch line: %q", v.AdditionalContext)
 			}
@@ -1980,9 +1978,10 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 	}
 }
 
-// After a compaction, a captain session bound to work gets a snapshot of work's
-// lanes only and a watch line for work that records itself against the
-// session. An unbound one gets every lane.
+// After a compaction, a session whose captain MCP server bound it to work gets
+// a snapshot of work's lanes only and a watch line for work that records
+// itself against the session. The hook input names no agent: the stored row
+// alone decides. A session with no row gets every lane and no watch line.
 func TestSessionSnapshotWorkspace(t *testing.T) {
 	home := t.TempDir()
 	env := []string{"AK_HOME=" + home, "AK_TOKEN="}
@@ -2018,7 +2017,7 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 	}
 	snapshot := func(session string) string {
 		t.Helper()
-		out, stderr, code := ak(t, env, `{"source":"compact","agent_type":"captain","session_id":"`+session+`"}`,
+		out, stderr, code := ak(t, env, `{"source":"compact","session_id":"`+session+`"}`,
 			"session-context")
 		if code != 0 {
 			t.Fatalf("session-context: code %d, %s", code, stderr)
@@ -2032,9 +2031,9 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 	// The watch command names the session's row, so the watch it starts
 	// after the compaction records itself and the dashboard still shows a
 	// captain connected.
-	if got := snapshot(cs.SessionID); !strings.Contains(got, "lwork0001") || !strings.Contains(got, "loss0001") ||
-		strings.Contains(got, "-workspace") || strings.Contains(got, "-session") {
-		t.Fatalf("a bound session's snapshot: %s", got)
+	if got := snapshot(cs.SessionID); !strings.Contains(got, "lwork0001") || strings.Contains(got, "loss0001") ||
+		!strings.Contains(got, fmt.Sprintf(" attention -wait -captain -session %d -workspace work -since ", row)) {
+		t.Fatalf("a work session's snapshot: %s", got)
 	}
 	// A session with no row yet has nothing to record against.
 	if got := snapshot("another"); !strings.Contains(got, "lwork0001") || !strings.Contains(got, "loss0001") ||

@@ -258,9 +258,9 @@ Worker side (run by the kernel inside a session):
   session-context [pre-compact|prompt|compact]
                             the plugin's SessionStart hook: prints the routing
                             rule and the user's notes as hook output, and after
-                            a compaction a short kernel snapshot; pre-compact is
-                            its PreCompact hook, which prints what the summary
-                            should keep; prompt and compact are its Copilot CLI
+                            a compaction a short kernel snapshot; pre-compact
+                            prints nothing and is kept for older hooks.json
+                            files; prompt and compact are its Copilot CLI
                             hooks, which give the context once per session and
                             again, with the snapshot, after a compaction
   statusline [copilot]      a status line command: reads the host's status line
@@ -2700,8 +2700,7 @@ var hookWait = adapter.HookWait
 // lane's worker or judge (AK_TOKEN set) it writes nothing: the routing rule
 // is for the user's own sessions. SessionStart never creates the kernel home.
 // Besides the model's context it gives the user a one-line banner, the
-// systemMessage, that names the session's mode from the hook input's
-// agent_type.
+// systemMessage, with the workspace the session serves, if any.
 //
 // Copilot CLI ignores SessionStart's additionalContext, so the plugin also
 // runs "session-context prompt" on Copilot's userPromptSubmitted and
@@ -2709,7 +2708,8 @@ var hookWait = adapter.HookWait
 // The prompt path creates AK_HOME/session-context for its markers.
 //
 // After a compaction (SessionStart's source compact) the context also holds a
-// short kernel snapshot.
+// short kernel snapshot. "session-context pre-compact" prints nothing: an
+// older hooks.json may still run it as Claude Code's PreCompact hook.
 func sessionContext(args []string, in io.Reader, out io.Writer) {
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	if os.Getenv("AK_TOKEN") != "" {
@@ -2728,10 +2728,9 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 	json.Unmarshal(b, &start)
 	cs := hookSession(b)
 	banner := fullBanner + bannerWorkspace(cs)
-	var self *store.CaptainSession
 	b, err := json.Marshal(map[string]any{"systemMessage": banner,
 		"hookSpecificOutput": map[string]string{
-			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", self)}})
+			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", &cs)}})
 	if err == nil {
 		out.Write(append(b, '\n'))
 	}
@@ -2875,9 +2874,10 @@ func needYouIn(cs store.CaptainSession, want captain.Want) needYou {
 }
 
 // sessionContextText is the session's context, with the kernel snapshot
-// when the session was just compacted. Only a captain session's snapshot
-// has the watch line, and a captain session's is scoped to the workspace
-// its MCP server bound it to. self is that session, nil for any other.
+// when the session was just compacted. self is the session, nil when the
+// hook input can't name it. A session whose captain MCP server stored a row
+// for it gets a snapshot scoped to the workspace that row binds, and the
+// watch line. Any other session gets the whole kernel and no watch line.
 func sessionContextText(compacted bool, self *store.CaptainSession) string {
 	var snapshot func(int) string
 	if compacted {
@@ -2909,16 +2909,16 @@ func kernelSnapshot(self *store.CaptainSession) func(int) string {
 		return func(int) string { return captain.SnapshotUnavailable }
 	}
 	watch := ""
-	if self != nil {
+	if row != 0 {
 		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace, row)
 	}
 	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
 }
 
 // readSnapshot reads the attention cursor and the bearings snapshot, scoped
-// to the workspace self is bound to, that workspace's name ("" for none),
-// and self's captain session row (0 for none) for its watch to record
-// itself against.
+// to the workspace self's stored row binds, that workspace's name ("" for
+// none), and self's captain session row (0 when its captain MCP server
+// stored none) for its watch to record itself against.
 func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, int64, error) {
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
@@ -2939,7 +2939,7 @@ func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int6
 		o.Workspace, name = &w.ID, w.Name
 	}
 	var row int64
-	if self != nil {
+	if self != nil && self.SessionID != "" {
 		if row, err = store.CaptainSessionRow(s.DB, *self); err != nil {
 			return nil, 0, "", 0, err
 		}
@@ -2958,8 +2958,8 @@ const sessionMarkerAge = 7 * 24 * time.Hour
 // the kernel home, records that it was given. preCompact also leaves a
 // ".compacted" flag next to it, so that the next prompt adds the kernel
 // snapshot, as SessionStart does under Claude Code: Copilot has no hook after
-// a compaction, and its preCompact output can't steer the summary. Its hook
-// input doesn't name a captain agent, so the snapshot has no watch line. Only
+// a compaction, and its preCompact output can't steer the summary. The
+// snapshot isn't keyed to a captain session there, so it has no watch line. Only
 // Copilot runs these hooks (Claude Code ignores the camelCase event names),
 // and COPILOT_CLI guards against any other host. Errors print nothing.
 func copilotSessionContext(event string, payload []byte, out io.Writer) {

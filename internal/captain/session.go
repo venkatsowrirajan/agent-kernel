@@ -46,7 +46,7 @@ func SessionContext(s *store.Store, now int64, snapshot func(budget int) string)
 }
 
 // SnapshotUnavailable stands in for the snapshot when ak.db can't be read,
-// since the PreCompact text told the summary to drop that state.
+// so the session knows to read the kernel's state again.
 const SnapshotUnavailable = "\n\nThe kernel's state couldn't be read after this compaction: call bearings and needs_attention for it.\n"
 
 // SnapshotWatch is the snapshot's watch line for a captain session: the
