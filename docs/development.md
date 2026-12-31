@@ -122,7 +122,7 @@ Starting the supervisor from inside Claude Code or Copilot CLI is fine. The laun
 
 ## Docs site
 
-The site at https://venkatsowrirajan.github.io/agent-kernel/ is built from `docs/` with MkDocs Material (`mkdocs.yml` at the repo root). `.github/workflows/docs.yml` runs `mkdocs build --strict` on every PR that touches `docs/`, `mkdocs.yml` or the workflow, and deploys from `main`. The strict build fails on a broken link or anchor, or on a page that isn't in `nav` or `not_in_nav`, so add each new page to the nav. Links must stay inside `docs/`, since a file outside it isn't on the site. Use a full GitHub URL for those.
+The site at https://venkatsowrirajan.github.io/agent-kernel/ is built from `docs/` with MkDocs Material (`mkdocs.yml` at the repo root). `.github/workflows/docs.yml` runs `mkdocs build --strict` on every PR that touches `docs/`, `mkdocs.yml` or the workflow, and deploys from `main`. The strict build fails on a broken link or anchor, or on a page that isn't in `nav` or `not_in_nav`, so add each new page to the nav. Add it to `docs/llms.txt` too, the plain-text index for agents. No test keeps that file in step with the nav. Links must stay inside `docs/`, since a file outside it isn't on the site. Use a full GitHub URL for those.
 
 To preview locally with the versions CI pins:
 
