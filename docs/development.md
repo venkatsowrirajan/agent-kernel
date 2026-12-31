@@ -4,16 +4,19 @@
 It drives the real `ak` binary over real tmux and Herdr Core (hc).
 The workers and GitHub are fakes: `demo/fake-claude`, `demo/fake-copilot` and `demo/fake-gh`.
 The suite also runs a lane with a skills pack.
-It kills delivery before and after each git and gh call, then restarts it.
+It kills the kernel's push-and-PR step before and after each git and gh call, then restarts it.
 Along the way it covers the store, the lane table, the supervisor, every captain tool, the memory rules and the dashboard.
 
 For a quick demo, run `go test ./cmd/ak -run '^TestEndToEndTmux$'`.
 `-run EndToEnd` runs all five end-to-end tests.
 
+## CI
+
 CI runs on every PR and on pushes to main.
 On Linux it runs gofmt, vet and the full test suite.
 It also vets for darwin/amd64.
-A macOS job builds, vets and tests the packages that do not assume `/proc`, process containment or Chrome on `PATH`.
+A macOS job builds and vets every package.
+It tests only the packages that don't assume `/proc`, process containment or Chrome on `PATH`.
 Run the Linux checks before you open a PR:
 
 ```sh
@@ -31,10 +34,8 @@ CGO_ENABLED=1 go test -race -timeout 40m ./... # needs cgo and a C compiler
 So a PR's new tests get no race run before they merge.
 Run new tests yourself with `CGO_ENABLED=1 go test -race -count=10 -run ...`.
 The `ak` binaries the `cmd/ak` tests build get `-race` too.
-Their race reports go to files that fail the run.
-Their stderr ends up in tmux panes no test reads.
-The `Race repeat` workflow also runs the supervisor, captain, Claude adapter and `cmd/ak` tests under `-race -count=5` every day.
-It catches timing flakes.
+Their stderr ends up in tmux panes no test reads, so their race reports go to files that fail the run.
+The `Race repeat` workflow also runs the supervisor, captain, Claude adapter and `cmd/ak` tests under `-race -count=5` every day to catch timing flakes.
 
 CI pipes `go test -json` through `scripts/testskips`.
 It lists every skipped test.
@@ -45,10 +46,8 @@ So a test that skips in CI goes in the matching file too.
 
 A lane's worker gets `TMPDIR` and `GOTMPDIR` set to a private dir.
 The kernel removes it when the run ends ([run tmp dirs](configuration.md#housekeeping)).
-Inside a lane, clear the worker's own variables.
-Clear the parent session's Claude and Copilot variables too.
-Use a fresh dir under the run's tmp dir.
-Then `t.TempDir` and `go build` leave nothing in your home or `/tmp`:
+Inside a lane, run the tests in a fresh dir under the run's tmp dir, so `t.TempDir` and `go build` leave nothing in your home or `/tmp`.
+Clear the worker's own variables and the parent session's Claude and Copilot variables too, since tests read them:
 
 ```sh
 D=$(mktemp -d)   # under the run's tmp dir
@@ -61,8 +60,13 @@ Claude Code's guard blocks an `rm` of a path built from a shell variable, even w
 An unattended worker running `rm -rf "$D/x"` stalls until the prompt times out.
 If something must go, use its literal path.
 
+In a worker session, `gofmt` may not be on `PATH`.
+Call `"$(go env GOROOT)/bin/gofmt"`.
+`rg` is a shell function there, not a binary.
+A bash script uses `grep`.
+
 Keep `ANTHROPIC_API_KEY` unset for mutant and fault-injection runs too.
-When the launch line doesn't load the pipe's value, `TestSendEnv` in `internal/adapter/term` fails with the inherited key in its message.
+If `TestSendEnv` in `internal/adapter/term` fails, its message includes the inherited key.
 A real key would land in logs and reports.
 
 For slow packages, load flakes and race runs, see [Temp dirs, timeouts and flakes](#temp-dirs-timeouts-and-flakes).
@@ -105,15 +109,14 @@ It is never `~/.agent-kernel`.
 Call `Home.CheckDB` on the DB path a command or `Config` ends up with.
 That proves it stayed in that home.
 Start `ak supervise` through `Home.Supervise`.
-It stops it, reaps it and kills its process group in `t.Cleanup`.
-It logs its output when the test fails.
+`Home.Supervise` stops and reaps the supervisor and kills its process group in `t.Cleanup`.
+It logs the supervisor's output when the test fails.
 Older tests build homes by hand.
-The fleet harness in `cmd/ak/fleet_test.go` starts its own supervisors.
-It retries starts and tracks exits itself.
+The fleet harness in `cmd/ak/fleet_test.go` starts its own supervisors, because it retries starts and tracks exits itself.
 
 Wait until the supervisor is ready, not only until it holds the leader lock.
 The lock comes before the store exists.
-Reading the leader or meta right after it fails with "no such table".
+A read of the leader or meta as soon as the lock is held fails with "no such table".
 `Home.Supervise` returns once the supervisor has printed its supervising line and `ak.db` names it the leader.
 
 The `TestMain` of each package whose tests run git calls `testenv.ScrubGit`.
@@ -127,8 +130,7 @@ A new package that runs git should do the same.
 `t.TempDir` makes its dirs under `GOTMPDIR` when that's set.
 It only falls back to `TMPDIR`.
 So a test that steers `TMPDIR` sets both, as `internal/testenv/home_test.go` does.
-Give `go test` a clean absolute dir with no `..` either way.
-`TestPinRelativeRepoPath` in `internal/skills` and `TestProcResources` in `internal/supervisor` compare against the uncleaned `t.TempDir` path.
+Give `go test` a clean absolute dir with no `..` either way, because `TestPinRelativeRepoPath` in `internal/skills` and `TestProcResources` in `internal/supervisor` compare against the uncleaned `t.TempDir` path.
 
 A Unix socket path holds about 104 bytes.
 A long `TMPDIR`, such as Copilot CLI's, breaks tests that make sockets under it.
@@ -144,18 +146,23 @@ It never goes in the kernel home.
 Clean up only inside your own run's dir.
 Never clean `/tmp`, `~/.akt.*` or `~/.agent-kernel` as a whole.
 
-A full run of `internal/supervisor` or `internal/devlane` takes about 11 minutes.
-`cmd/ak` takes about 5.5 minutes.
-Give them `-timeout 35m` and run them in the background in parallel.
-On a loaded host, run the slow packages alone and give them room.
-Use `-timeout 45m` for `internal/supervisor` and `internal/devlane`.
-Use `-timeout 35m` for `cmd/ak` and `-timeout 30m` for `internal/captain`.
+Run the slow packages in the background in parallel.
+On a loaded host, run them alone and give them room.
+Their full runs take:
+
+- `internal/supervisor`: about 11 minutes. Use `-timeout 35m`, or `-timeout 45m` on a loaded host.
+- `internal/devlane`: about 11 minutes. Use `-timeout 35m`, or `-timeout 45m` on a loaded host.
+- `cmd/ak`: about 5.5 minutes. Use `-timeout 35m`.
+- `internal/captain`: use `-timeout 30m` on a loaded host.
+
 Under `-race`, `internal/devlane` takes over 10 minutes even on an idle host.
 Pass `-timeout 40m` as CI does, or `-skip Crash`.
 A package that exits with -1 and no FAIL or panic was killed.
 Rerun it.
 
 These tests flake under load: `TestDeliverRestartMidDelivery`, `TestCheckLogin`, `TestReviewTools`, `TestShowLaneJudge`, `TestConcurrentWorktreesMovedOrigin`, `TestDiscardStopsCleanupOriginRead`, `TestLoadLanes`, `TestMainTopKilled`, `TestDashAnswerNews`, `TestBindLostWhileStale`, `TestNotifyCommand` and `TestKillKeepsItsBudget`.
+If one of them fails, rerun it alone with `-run '^Name$' -count=5`.
+Go after a bug only if it still fails.
 
 Known flake signatures:
 
@@ -170,14 +177,10 @@ Known flake signatures:
 - `TestKillKeepsItsBudget` in `internal/proc` fails with "Kill took 771ms, want about 400ms".
 - `TestDeadlineLeavesNoRefLock` in `internal/devlane` fails now and then with "cannot lock ref ... File exists".
   It fails on the fetch after the deadline.
-  It passed 50 runs in a row under heavy load.
-  It passed 10 more with `WaitDelay` in `command` (`internal/devlane/git.go`) cut to a nanosecond.
-  So a SIGKILL landing before git's SIGTERM cleanup isn't shown to be the cause.
+  Its cause isn't known.
 - `TestHcFake` in `internal/session` failed once in a full check.
   It failed 2.5s in with "Has must match only this kernel's exact session".
-  `Has` reads false when the core doesn't answer within its 1s dial.
-  It also reads false when the fake's `ls` fails.
-  It also reads false when the fake reaps the terminal's `sleep 60` as dead.
+  `Has` reads false when the core doesn't answer within its 1s dial, when the fake's `ls` fails, or when the fake reaps the terminal's `sleep 60` as dead.
   The log doesn't say which.
   It passed 100 runs in a row alone under heavy load.
 
@@ -185,24 +188,16 @@ A full check's `internal/devlane` test binary can die partway with "signal: term
 At times `internal/captain` and `internal/supervisor` die with it.
 The signal reaches only those test binaries.
 `go` and the other packages' binaries run on to the end.
-In December 2026 it hit several lanes' checks within the same few minutes.
-Its sender isn't found.
-None of the repo's SIGTERM senders picks out single test binaries this way.
-The senders are `proc.Kill` by run token or check tag, the git deadline's `Cancel` in `internal/devlane/git.go`, and `proc.Signal` with a start time.
-A canary process next to two concurrent runs of `go test ./internal/devlane ./internal/contain ./internal/proc ./internal/adapter/term` got no signal.
+Its sender isn't known.
 Rerun the check.
+To find when a check was killed, list the runs it hit with `rg -l "signal: terminated" ~/.agent-kernel/runs/*/*/checks.log`.
+Then compare those `checks.log` mtimes with the "running checks" lines in the supervisor's log under `~/.agent-kernel/`.
 
 Two reproducers help:
 
 - `TestHalfAddedWorktree` reproduces the worktree `commondir` race behind `TestConcurrentWorktreesMovedOrigin` every time.
 - A `time.Sleep` before `recordFingerprint` in `internal/supervisor/supervisor.go` reproduces another race.
   A test sees the supervisor after it takes the lock but before it writes its fingerprint.
-
-If one of these tests fails, rerun it alone first.
-Use `-run '^Name$' -count=5`.
-Go after a bug only if it still fails.
-
-To find when a check was killed, list the runs it hit with `rg -l "signal: terminated" ~/.agent-kernel/runs/*/*/checks.log`. Then compare those `checks.log` mtimes with the "running checks" lines in the supervisor's log under `~/.agent-kernel/`.
 
 In a cgroup v2 container, size work from the cgroup.
 The quota lives in `cpu.max` and `memory.max`.
@@ -212,11 +207,6 @@ Count file pages less shmem as reclaimable, or read `memory.pressure`.
 Go takes `GOMAXPROCS` from `cpu.max` only when `go.mod` says `go 1.25` or later.
 A plain `ulimit -u` counts the uid's processes host-wide.
 Test a low `RLIMIT_NPROC` in a user namespace: `unshare -U --map-current-user bash -c "ulimit -u N && ..."`.
-
-In a worker session, `gofmt` may not be on `PATH`.
-Call `"$(go env GOROOT)/bin/gofmt"`.
-`rg` is a shell function there, not a binary.
-A bash script uses `grep`.
 
 ### macOS
 
@@ -232,7 +222,6 @@ Only root can `mknod` a socket (see `makeSocket` in `internal/worker/spool_test.
 - **Git shims.** A git shim must never find its real git through an env var.
   It must not use a `PATH` lookup made after another shim went on `PATH`.
   A second shim would call itself and fork without end.
-  One PR's test forked about 216k processes.
   Resolve git once at package load, as `internal/devlane/prep_test.go` does with `var realGit, realGitErr = exec.LookPath("git")`.
   Bake that path into the script.
   Start the script with `[ "$REAL_GIT" -ef "$0" ] && exit 97` (see `cutShortGit`).
@@ -250,8 +239,7 @@ Only root can `mknod` a socket (see `makeSocket` in `internal/worker/spool_test.
   So nothing `TestMain` sets under `AK_TEST_MAIN` reaches them.
   That includes `hookWait` from `AK_TEST_HOOK_WAIT`.
   They see only the env the test hands them.
-  `newLaunchEnv` in `cmd/ak/launcher_test.go` sets `AK_DASH_ADDR` itself for that reason.
-  `ak ensure` starts a real dash.
+  `newLaunchEnv` in `cmd/ak/launcher_test.go` sets `AK_DASH_ADDR` itself, because `ak ensure` starts a real dash.
 - **PR lanes.** A pr lane stays `following`, not `done`, until its PR merges or closes.
   A test waits for the state that matches.
 
@@ -288,8 +276,7 @@ It can open any tab.
 It fails without one on GitHub Actions and skips anywhere else.
 List each new browser test in `.github/expected-skips`.
 When no Chrome is on `PATH`, export `AK_TEST_CHROME` with its path.
-On the kernel host, a headless shell is under `~/.cache/puppeteer/chrome-headless-shell/`.
-Without it, `-race` runs skip them without a word.
+Without Chrome the tests skip, and a run without `-v` doesn't show it.
 
 `AK_DASH_SHOTS=<dir> go test ./internal/dash -run TestScreenshots` writes the screenshots for a PR.
 
@@ -301,9 +288,8 @@ Without it, `-race` runs skip them without a word.
   `decisionsVisit` takes edit funcs for the snapshot it serves.
   Its `"bump"` step moves the generation, so the page refetches and swaps.
   To change what the refetch brings, patch `DOMParser.prototype.parseFromString` in the driver before `step("bump")`.
-  That tests, for example, that a `<details open>` card stays open.
-  Or serve a real `ak.db` the way `modeVisit` does.
-  Its bump refreshes the snapshot first.
+  You can also serve a real `ak.db` the way `modeVisit` does, since its bump refreshes the snapshot first.
+  A test that a `<details open>` card stays open does this.
 - **An ad hoc page.** Serve a `dash.Server` from a throwaway test on `New`'s `127.0.0.1` port.
   Add a handler that sets the read cookie (`srv.CookieName()`) before it calls `ServeHTTP`.
   For a scripts-off view, curl the page.
