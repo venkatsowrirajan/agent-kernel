@@ -516,3 +516,55 @@ func TestScheduleRestart(t *testing.T) {
 		})
 	}
 }
+
+// The user's pause stops a schedule's slots, resume picks up at the first
+// slot after now with no catch-up, and remove ends it. Each leaves an audit
+// row apart from the kernel's own pause, so none raises attention.
+func TestSchedulePauseResume(t *testing.T) {
+	e := scheduleEnv(t)
+	id := e.schedule("daily 08:00", "digest")
+	if _, err := SetSchedule(e.sv.S, e.clk.Now(), id, "pause", "cli"); err != nil {
+		t.Fatal(err)
+	}
+	e.tickAt(at(0, 9))
+	e.tickAt(at(1, 9))
+	if ls := e.scheduled(id); len(ls) != 0 {
+		t.Fatalf("a paused schedule opened %d lanes", len(ls))
+	}
+	s, err := SetSchedule(e.sv.S, at(1, 10), id, "resume", "cli")
+	if err != nil || s.State != store.ScheduleActive || s.NextAt != at(2, 8) {
+		t.Fatalf("resume: %+v %v; want next %d", s, err, at(2, 8))
+	}
+	e.tickAt(at(1, 11))
+	if ls := e.scheduled(id); len(ls) != 0 {
+		t.Fatalf("resume caught up with %d lanes", len(ls))
+	}
+	if _, err := SetSchedule(e.sv.S, at(1, 12), id, "resume", "cli"); err == nil {
+		t.Fatal("resumed an active schedule")
+	}
+	if s, err := SetSchedule(e.sv.S, at(1, 12), id, "remove", "captain"); err != nil || s.State != store.ScheduleRemoved {
+		t.Fatalf("remove: %+v %v", s, err)
+	}
+	e.tickAt(at(2, 9))
+	if ls := e.scheduled(id); len(ls) != 0 {
+		t.Fatalf("a removed schedule opened %d lanes", len(ls))
+	}
+	if _, err := SetSchedule(e.sv.S, at(2, 9), 99, "pause", "cli"); err == nil || !strings.Contains(err.Error(), "no schedule 99") {
+		t.Fatalf("pause of no schedule: %v", err)
+	}
+	if _, err := SetSchedule(e.sv.S, at(2, 9), id, "delete", "cli"); err == nil {
+		t.Fatal("took a bad action")
+	}
+	for _, c := range []struct{ action, want string }{
+		{AuditSchedulePause, "cli set schedule 1 (\"digest\") from active to paused"},
+		{AuditScheduleResume, "from paused to active, next slot 2027-01-06 08:00 PST"},
+		{AuditScheduleRemove, "captain set schedule 1 (\"digest\") from active to removed"},
+	} {
+		if got := e.audits(c.action); len(got) != 1 || !strings.Contains(got[0], c.want) {
+			t.Errorf("%s audits: %q, want %q", c.action, got, c.want)
+		}
+	}
+	if items := e.scheduleAttention(); len(items) != 0 {
+		t.Errorf("the user's changes raised attention: %v", items)
+	}
+}

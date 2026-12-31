@@ -26,6 +26,56 @@ const (
 	AuditSchedulePaused  = "schedule_paused"
 )
 
+// The audit actions of the user's changes to a schedule, kept apart from
+// the kernel's own pause, which is an attention item. Before is the
+// schedule's id and After its new state.
+const (
+	AuditSchedulePause  = "schedule_pause"
+	AuditScheduleResume = "schedule_resume"
+	AuditScheduleRemove = "schedule_remove"
+)
+
+// scheduleSets maps the user's change to a schedule to the state it sets
+// and its audit action.
+var scheduleSets = map[string]struct{ to, action string }{
+	"pause":  {store.SchedulePaused, AuditSchedulePause},
+	"resume": {store.ScheduleActive, AuditScheduleResume},
+	"remove": {store.ScheduleRemoved, AuditScheduleRemove},
+}
+
+// SetSchedule pauses, resumes or removes schedule id, as action says, for
+// actor, and audits it in the same transaction. Resume picks up at the first
+// slot after now, with no catch-up. It returns the schedule as it now is.
+func SetSchedule(s *store.Store, now, id int64, action, actor string) (store.Schedule, error) {
+	set, ok := scheduleSets[action]
+	if !ok {
+		return store.Schedule{}, fmt.Errorf("bad schedule action %q: give pause, resume or remove", action)
+	}
+	var out store.Schedule
+	err := s.Tx(func(tx *sql.Tx) error {
+		before, err := store.GetSchedule(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := store.SetScheduleState(tx, now, id, set.to); err != nil {
+			return err
+		}
+		if out, err = store.GetSchedule(tx, id); err != nil {
+			return err
+		}
+		detail := fmt.Sprintf("%s set schedule %d%s from %s to %s", actor, id, named(out), before.State, out.State)
+		if out.NextAt != 0 && out.State == store.ScheduleActive {
+			detail += ", next slot " + SlotTime(out, out.NextAt)
+		}
+		return store.Audit(tx, store.AuditRow{At: now, Actor: actor, Action: set.action,
+			Before: strconv.FormatInt(id, 10), After: out.State, Detail: detail})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		err = fmt.Errorf("no schedule %d", id)
+	}
+	return out, err
+}
+
 // AddSchedule stores c to be submitted at each slot of n.Spec, read in
 // n.TZ (UTC when empty). c gets submit's checks now and is stored with its
 // defaults unresolved, so each slot's lane takes the defaults current when
@@ -84,7 +134,7 @@ func (sv *Supervisor) fireSchedule(ev *store.Event) (outcome, error) {
 	if err != nil {
 		return outcome{}, err
 	}
-	at := slotTime(s, p.Slot)
+	at := SlotTime(s, p.Slot)
 	audit := func(q store.Q, laneID, action, detail string) error {
 		return store.Audit(q, store.AuditRow{At: sv.now(), Actor: "kernel", LaneID: laneID, EventID: ev.ID,
 			Action: action, Before: strconv.FormatInt(s.ID, 10), After: strconv.FormatInt(p.Slot, 10), Detail: detail})
@@ -92,7 +142,7 @@ func (sv *Supervisor) fireSchedule(ev *store.Event) (outcome, error) {
 	if s.State != store.ScheduleActive || s.NextAt != p.Slot {
 		why := "it is " + s.State
 		if s.State == store.ScheduleActive {
-			why = "its next slot is " + slotTime(s, s.NextAt)
+			why = "its next slot is " + SlotTime(s, s.NextAt)
 		}
 		result := fmt.Sprintf("stale: schedule %d's slot at %s dropped, since %s", s.ID, at, why)
 		return outcome{result, func(tx *sql.Tx) error { return audit(tx, "", AuditScheduleStale, result) }}, nil
@@ -187,7 +237,7 @@ func (sv *Supervisor) scheduleRefused(tx *sql.Tx, ev *store.Event, id int64, why
 	row := store.AuditRow{At: sv.now(), Actor: "kernel", EventID: ev.ID, Action: AuditScheduleRefused,
 		Before: strconv.FormatInt(id, 10), After: strconv.FormatInt(slot, 10),
 		Detail: fmt.Sprintf("schedule %d%s's slot at %s opened no lane: the kernel refused it: %s", id, named(s),
-			slotTime(s, slot), why)}
+			SlotTime(s, slot), why)}
 	if err := store.Audit(tx, row); err != nil || !paused {
 		return err
 	}
@@ -202,8 +252,8 @@ func pausedText(s store.Schedule) string {
 		"count again", s.ID, named(s), store.RefuseLimit)
 }
 
-// slotTime is slot in s's zone, for the audit and attention text.
-func slotTime(s store.Schedule, slot int64) string {
+// SlotTime is slot in s's zone, for audit, attention and list text.
+func SlotTime(s store.Schedule, slot int64) string {
 	loc, err := time.LoadLocation(s.TZ)
 	if err != nil {
 		loc = time.UTC
@@ -316,7 +366,7 @@ func ScheduleNext(kind string) string {
 		return "nothing to undo: the schedule opens no lane while its last one is open, and fires again at its " +
 			"next slot. Tell the user if that lane looks stuck."
 	case AttnSchedulePaused:
-		return "fix what the kernel named, then ask the user whether to resume the schedule. It opens no lane until then."
+		return "fix what the kernel named, then ask the user whether to resume the schedule with set_schedule. It opens no lane until then."
 	}
 	return fmt.Sprintf("fix what the kernel named before the next slot. After %d refused slots in a row the kernel "+
 		"pauses the schedule.", store.RefuseLimit)
