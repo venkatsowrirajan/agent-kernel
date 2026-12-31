@@ -201,6 +201,9 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		if err := projectLanded(q, b, byID); err != nil {
 			return err
 		}
+		if err := projectSchedules(q, b, o, repoPaths); err != nil {
+			return err
+		}
 		todoWorkspace := supervisor.AnyWorkspace
 		if o.Workspace != nil {
 			todoWorkspace = *o.Workspace
@@ -251,6 +254,43 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		return a.Lane < z.Lane
 	})
 	return b, nil
+}
+
+// projectSchedules adds each active and paused schedule to Next, with its
+// next run in the schedule's own zone. Removed and done ones stay out.
+func projectSchedules(q store.Q, b *Report, o Options, repoPaths map[string]bool) error {
+	ss, err := store.ListSchedules(q)
+	if err != nil {
+		return err
+	}
+	if len(ss) == 0 {
+		return nil
+	}
+	repos, err := store.ListRepos(q)
+	if err != nil {
+		return err
+	}
+	origins := map[string]string{}
+	for _, r := range repos {
+		origins[r.Path] = r.Origin
+	}
+	for _, s := range ss {
+		key := repoKey(&store.Lane{Repo: s.Repo, OriginURL: origins[s.Repo]})
+		if !s.Live() || o.Repo != "" && o.Repo != s.Repo && o.Repo != key && !repoPaths[s.Repo] ||
+			o.Workspace != nil && *o.Workspace != supervisor.AnyWorkspace && s.WorkspaceID != *o.Workspace {
+			continue
+		}
+		it := Item{Kind: "schedule", Repo: key, RepoURL: repoURL(key), Title: s.Name, State: s.State,
+			Text: fmt.Sprintf("schedule %d, %s", s.ID, s.Spec)}
+		if it.Title == "" {
+			it.Title = fmt.Sprintf("schedule %d", s.ID)
+		}
+		if s.State == store.ScheduleActive {
+			it.Text += ", " + s.Upcoming()
+		}
+		b.Next = append(b.Next, it)
+	}
+	return nil
 }
 
 func callOrder(kind string) int {
