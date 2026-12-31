@@ -3,7 +3,7 @@
 Workers start each task knowing nothing of past tasks, so the kernel keeps notes in `ak.db` under `AK_HOME`, never in your repo. There are three scopes:
 
 - **User notes** apply to every repo: your preferences and standing rules.
-- **Workspace notes** apply to every repo in one named [workspace](workspaces.md), such as one employer's account or review rules. Only lanes in that workspace get them.
+- **Workspace notes** apply to every repo in one named [workspace](repos.md#workspaces), such as one employer's account or review rules. Only lanes in that workspace get them.
 - **Repo notes** apply to one repo: build and test steps, gotchas, conventions, and submission rules. The kernel keys a repo by its origin URL without scheme, credentials, port, or `.git`, so clones and worktrees share its notes.
 
 A dev or report worker's brief lists the notes that apply, each with an id, in scope order: user, workspace, then repo. If notes disagree, the earlier scope wins, so a user note beats a repo note on the same point. A worker that relied on a note passes its id as `memory_used` when it completes. That counts as confirming it. A review lane's worker gets no notes and cannot save any.

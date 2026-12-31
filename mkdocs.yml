@@ -77,13 +77,12 @@ nav:
       - Quickstart: quickstart.md
       - Run tasks: usage.md
       - Away and notifications: attention.md
-      - Repos: repos.md
+      - Repos and workspaces: repos.md
       - Memory: memory.md
       - Safety: safety.md
       - Setup details: setup.md
       - Troubleshooting: troubleshooting.md
       - Worker login: worker-login.md
-      - Workspaces: workspaces.md
       - Checks and review: checks-and-review.md
       - Skills: skills.md
       - Configuration: configuration.md

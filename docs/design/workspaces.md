@@ -1,6 +1,6 @@
 # Workspaces
 
-**Status:** Partly built. Phase 1 and the P0 (one captain per workspace, tracker #383) shipped: the store tables, binding and scoping, workspace config (dirs, gh accounts, worker and reviewer defaults, `max_live`) and the memory scope. [Workspaces](../workspaces.md) documents what ships. This page keeps only what's left: promotion, artifacts, run dirs under the root, archive, move, remove and handoffs.
+**Status:** Partly built. Phase 1 and the P0 (one captain per workspace, tracker #383) shipped: the store tables, binding and scoping, workspace config (dirs, gh accounts, worker and reviewer defaults, `max_live`) and the memory scope. [Workspaces](../repos.md#workspaces) documents what ships. This page keeps only what's left: promotion, artifacts, run dirs under the root, archive, move, remove and handoffs.
 
 A workspace is the durable home for one body of work. Its repos, worktrees, lanes, notes, artifacts and data are found from it, and its files live under one root, `$AK_HOME/workspaces/<name>` by default. Nothing in it goes away when a lane is cleaned up. The kernel never deletes user data on its own: only an explicit remove deletes files, and only the parts the kernel made. The kernel's workspace code never runs git.
 

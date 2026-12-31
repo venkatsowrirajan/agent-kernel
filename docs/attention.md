@@ -24,7 +24,7 @@ It does not wake for a followed PR's routine progress, when a fix round is pushe
 
 `wait_attention` blocks the chat. So a captain with a shell watches in the background instead. Each result ends with a `watch:` line that holds a command, such as `ak attention -wait -captain -since <cursor> -timeout 2h`. The captain runs it as a background shell command. Claude Code and Copilot CLI both start a turn when it exits.
 
-One watch covers every lane the session sees. In a session bound to a [workspace](workspaces.md#what-a-bound-session-sees), that means that workspace's lanes. A watch ends with its session. [Notifications](#notifications) cover the rest.
+One watch covers every lane the session sees. In a session bound to a [workspace](repos.md#what-a-bound-session-sees), that means that workspace's lanes. A watch ends with its session. [Notifications](#notifications) cover the rest.
 
 Every surface lists items in one order. Blocking comes first: what holds a lane now, such as a question or a blocked, stale or silent lane. Ready comes next: work for you to review or merge. Housekeeping comes last: reports, failed lanes and dead events that hold nothing. Inside each group, the oldest comes first. `needs_attention`, `wait_attention`, `ak attention` and the dashboard's Decisions tab all use this order.
 
@@ -44,7 +44,7 @@ Blocking and ready count the items in those two groups. Questions are the open q
 
 Open PRs counts the PRs not yet merged or closed whose lanes are done or follow them, merge-ready ones included. Oldest wait is how long the oldest blocking or ready item has waited. Housekeeping never counts.
 
-Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([workspaces](workspaces.md#adding-one)). A capped number shows as `n/cap`. Both caps are off until you set them. A good start is `ak workspace set NAME -max-open-prs 15 -max-wait 24h`.
+Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([caps](repos.md#caps)). A capped number shows as `n/cap`. Both caps are off until you set them. A good start is `ak workspace set NAME -max-open-prs 15 -max-wait 24h`.
 
 While a workspace is at or over a cap, the kernel holds its new dev lanes and reports before their first run. Their `next:` line names the cap, such as `attention budget: 15/15 open PRs in workspace default`. Some lanes still start, since they help bring the pile down: PR reviews from the kernel or the captain, review and judge lanes, and lanes that already ran. Held lanes start by themselves once the workspace is under every cap.
 
@@ -117,7 +117,7 @@ Saying you're back gives the brief for the whole time away: the actions with the
 
 The mode control in the header of `ak dash`'s Decisions page sets the mode through the same `set_mode` call, with the session `dash`. Your clicks there need no mandate quote and aren't attributed to the assistant.
 
-Each [workspace](workspaces.md) has its own mode and mandate. Going away in a session bound to `work` leaves `oss` present, and an action on a lane needs a quote from its own workspace's mandate. `ak mode` and an unbound session set every workspace.
+Each [workspace](repos.md#workspaces) has its own mode and mandate. Going away in a session bound to `work` leaves `oss` present, and an action on a lane needs a quote from its own workspace's mandate. `ak mode` and an unbound session set every workspace.
 
 In away and quiet modes, the kernel holds these kinds back from the notify command and `wait_attention`: `silent` (a busy worker with no hooks for a while), `memory_budget`, `memory_docs`, `model_mismatch`, `dash_action` and `schedule_skipped`. `needs_attention` and the catch-up still list them.
 
