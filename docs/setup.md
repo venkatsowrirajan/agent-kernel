@@ -237,8 +237,9 @@ It was tested on hc 0.1.15. tmux stays the default.
 
 The kernel runs its own core and never touches yours. The core outlives the
 supervisor, so workers survive a restart. `ak show <lane>` prints the attach
-command. Detach with ctrl+\, or add `--observe` to watch. Workers inherit the
-core's environment. If reaching the core needs its own environment, set it in
+command. Detach with ctrl+\, or add `--observe` to watch.
+
+Workers inherit the core's environment. If reaching the core needs its own environment, set it in
 `AK_HC_ENV`. That can break a launcher that keeps state in those dirs. Other
 settings are in [configuration](configuration.md).
 
@@ -315,11 +316,12 @@ Set these variables where your assistant starts.
 - Leave `MCP_TOOL_TIMEOUT` unset, or above 1740000 (29 minutes, in ms),
   since `wait_attention` can block that long.
 - `AK_NOTIFY_CMD=...` runs a command for each new attention item, with the
-  item's JSON on stdin. `jq -r "(.title // .text)" | xargs -0 notify-send agent-kernel`
-  gives a Linux desktop notification. `jq -r "(.title // .text)" | curl -s -d @- https://ntfy.sh/<topic>`
-  sends one to your phone through [ntfy](https://ntfy.sh). Item text can
-  hold a worker's words, so use a private topic. See
-  [notifications](attention.md#notifications).
+  item's JSON on stdin. See [notifications](attention.md#notifications).
+- For a Linux desktop notification, use
+  `jq -r "(.title // .text)" | xargs -0 notify-send agent-kernel`.
+- For your phone, use `jq -r "(.title // .text)" | curl -s -d @- https://ntfy.sh/<topic>`
+  with [ntfy](https://ntfy.sh). Item text can hold a worker's words, so use
+  a private topic.
 
 Watch with `ak attention -wait`, or the blocking `wait_attention`
 ([attention](attention.md)).
