@@ -139,7 +139,7 @@ Reviewers and workers read untrusted code, and CI logs, screens and forge review
 - The judge's `reason` and `note` were written after reading untrusted input, so they reach the captain quoted as worker words and a worker only as feedback, never as a command, branch name or argument.
 - `fix` forwards findings to a worker that's meant to act on them, so whoever wrote them directs a process with the user's credentials. For the kernel's reviewer and local checks that's about the worker's own commits and the base. `ci_red` and `merge_conflict` keep to about the same authors through the match check and rule 10. A forge review has no such tie, which decision 9 accepts for now.
 
-Step 5 waits for a credential boundary. Workers run as the user and can write `ak.db`, repo settings included, so a worker reading injected text could set `"merge": true` itself with no judge fooled at all. The captain's confirmation has to live somewhere a worker can't write: the [sandbox](../internals.md#sandbox-design), which hides `$AK_HOME` from workers, or a store outside their reach.
+Step 5 waits for a credential boundary. Workers run as the user and can write `ak.db`, repo settings included, so a worker reading injected text could set `"merge": true` itself with no judge fooled at all. The captain's confirmation has to live somewhere a worker can't write: the [sandbox](sandbox.md), which hides `$AK_HOME` from workers, or a store outside their reach.
 
 ## Failure handling
 

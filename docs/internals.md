@@ -251,110 +251,21 @@ A worker could plant config that makes the kernel's own `git` calls run its code
 
 ## Process containment
 
-Containment caps task count only. It is not a sandbox.
+Each lane run and each check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once. When a run ends, the kernel kills everything left in its namespace. That keeps a runaway in one lane, like a test shim that forks without end, from loading the whole host. It is not a sandbox.
 
-- **Linux only.** Each lane run and check gets its own user namespace, where the host allows unprivileged user namespaces.
-- **macOS has none.** It has no user namespaces, so lanes there run with no process cap.
-- **Off switch.** `AK_PROC_CAP=0` turns containment off. The default cap is 4096 processes and threads, counted as cgroup `pids.max` counts.
-- **No cap where unsupported.** If the host refuses user namespaces, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
+- **Linux only.** macOS has no user namespaces, and some Linux hosts refuse unprivileged ones. There, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
+- **The cap.** `AK_PROC_CAP` sets it, default 4096, counted the way cgroup `pids.max` counts. `0` turns containment off.
 - **Task count only.** CPU, memory and disk are not capped. Files, credentials and the network stay reachable ([safety](safety.md)).
 
 Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`.
 Each check starts in its own namespace from the supervisor.
-At the cap the kernel kills the whole run. `RLIMIT_NPROC` at twice the cap is the hard backstop.
-Linux 5.14 and later count it per user namespace.
+At the cap the kernel kills the whole run. As a hard backstop, `RLIMIT_NPROC` is set to twice the cap.
+Linux 5.14 and later count that limit per user namespace.
 
 - A check at the cap fails with `check ... hit the process cap of N`.
 - A worker run at the cap fails its lane with no relaunch. The next run would likely run away too.
 - Work handed to a daemon outside the namespace escapes the cap. Examples are `hc run`, an existing tmux server and `docker run`.
 - A cgroup per run would be the natural tool. In a container `/sys/fs/cgroup` is often read-only, so the kernel does not use one.
-
-## Sandbox design
-
-A design, not a feature. Part of #10.
-Until it lands, [safety](safety.md) holds: workers, checks and the reviewer run as you.
-Proposed setting names are not in code, so modes are named without settings.
-Experiment IDs refer to [sandbox experiments](https://github.com/venkatsowrirajan/agent-kernel/blob/4dc177b7429aebdeccbb2139588e14e52a91139d/docs/sandbox-experiments.md).
-
-### Built today
-
-Only groundwork:
-
-- [Git guards](#git-guards-in-lane-worktrees): planted config cannot run worker code in kernel `git` calls.
-- [The ak.sock broker](#the-aksock-broker): worker-side commands stay out of `ak.db`.
-- `Adapter.Profile` (`internal/adapter/adapter.go`): each harness's config dirs and login variables.
-- [Process containment](#process-containment): Linux task cap only. It hides nothing.
-
-### What it must stop
-
-Damage outside the lane:
-
-- Reading credentials in or outside `$HOME`: SSH, `gh`, cloud tokens, other lanes' logins.
-- Writing outside the worktree: other lanes, `ak.db`, run dirs, `checks.pid`.
-- Making the kernel run code outside the box, via git config, hooks, submodules or command sockets.
-- Reaching host loopback, cloud metadata and runtime or daemon sockets.
-- The reviewer reading the first worker's session.
-
-Out of scope: code sent to the model, use of the model login, kernel, harness or OS sandbox bugs, and other processes running as you.
-
-### What stays reachable
-
-- Worktree: read-write for a worker, read-only for the reviewer.
-- Git metadata a commit needs, not `config`, `hooks/` or your branches.
-- Run dir read-only, kernel state through `ak.sock`, own agent config dir read-write.
-- Binaries and toolchains read-only. Caches writable but private to the run.
-- Model API through a login proxy outside the box.
-
-Kernel pushes and PRs happen outside the box.
-No lane needs a push token, `gh` login, SSH keys or an SSH agent.
-
-### Design choices
-
-- **Linux:** bubblewrap (`bwrap`), no fallback. **macOS:** Seatbelt via `/usr/bin/sandbox-exec`, unverified and deprecated by Apple.
-- **Windows:** out of scope, `ak` does not build there. WSL2 may work via Linux, untested.
-- **Whole agent in the box.** Harness file tools run in-process and cannot be boxed alone.
-- **Captain never boxed.** Its supervisor needs `gh` and SSH to deliver. Tools are limited instead ([setup](setup.md#captain-mode-and-the-sessionstart-hook)).
-- **`$HOME` and environment are allowlists.** Hide all, grant back only what a lane needs. A denylist misses credential paths.
-- **Mask secrets and sockets by name**, including paths outside `$HOME` and configured tmux, hc and daemon sockets.
-- **Hide all of `$AK_HOME`** except the worktree, run dir and agent config dir.
-- **Login stays outside.** The proxy forwards only model API endpoints. That matters for Copilot, whose login can push ([worker login](worker-login.md#launchers)).
-- **Env-var login is the fallback.** The worker can read it, so only for a login that cannot push.
-- **Per-lane config dirs.** Stored logins do not carry over, login checks run in the box, and agy has no known config-dir variable.
-- **Setup help is proposed:** default toolchain grants, errors naming the missing path, a setup probe. Never for a credential path.
-
-### Modes and network
-
-| Mode | Writable | Who |
-| --- | --- | --- |
-| `off` | Everything, as today | Only when asked, once strict mode lands |
-| `read-only` | Agent config, private `/tmp` and caches | Reviewer, when sandboxing is on |
-| `workspace-write` | Worktree and commit metadata | Worker and checks. Proposed default |
-
-Proposed network default is proxy-only. Network on is an opt-in:
-
-1. Login proxy for the model API, egress proxy for repo-listed registry hosts.
-2. Registry list is empty by default. The worker cannot edit it.
-3. Report lanes get public web via the egress proxy, minus loopback, private, link-local and metadata addresses.
-4. Network on leaves filesystem limits only. Loopback and metadata stay reachable.
-
-### Failing closed and open risks
-
-- Any mode but `off` runs fully or does not launch. No silent downgrade.
-- Probe the real backend first. The test host allows user namespaces, yet `bwrap` fails there.
-- Failed probe, launch or proxy setup refuses the lane and says why, naming `off` as the unconfined escape.
-- Landlock fallback was tested and rejected: no proxy-only network, other processes stay visible.
-- Shared git objects risk swapped blob content. `pack-refs` can remove the granted ref dir.
-- Narrow ref grants break `git stash` and branch work outside `ak/`.
-- A repo per lane, borrowing objects read-only, fixes those. The kernel fetches the branch back and checks it.
-- Open today: shared-config `core.sshCommand`, pointer changed after the check, `gh` reading pointers unchecked.
-
-### Plan
-
-1. **Groundwork.** Done: git guards, broker, `Adapter.Profile`.
-2. **Linux bwrap, network on.** Modes, login proxy, checks in box, empty environment, per-lane config, probe, `$HOME` allowlist.
-3. **macOS Seatbelt.** Needs a Mac.
-4. **Proxy-only network.** Login and egress proxies, registry allowlist, per-repo opt-out.
-5. **Strict by default.** Backend plus proxy network on an OS makes unset mean `workspace-write`, proxy-only. No backend, lanes refuse until `off`.
 
 ## How workers get their login
 
