@@ -151,8 +151,8 @@ When the lane ends, the kernel copies the entry into the PR's description betwee
 
 Only the captain posts a review, with `post_review` (`ak post-review LANE`). The kernel never posts one on its own, except a draft under `review_post=auto` ([drafts](#drafts)).
 
-- The review requests changes when the verdict has a `blocking` or `should_fix` finding. Otherwise it is a comment.
-- It never approves. Approval stays with you.
+- On a PR the kernel delivered or adopted to fix, the review requests changes when the verdict has a `blocking` or `should_fix` finding. Otherwise it is a comment. It never approves there, so approval stays with you.
+- On a review-only lane's PR, `post_review` posts the draft as drafted, which can approve ([drafts](#drafts)).
 - A finding on a changed or context line of the PR's diff becomes a line comment.
 - The same lane and head can't post twice.
 - While you're away, the captain needs a `mandate` quote ([away mode](attention.md#away-and-quiet)).
