@@ -45,7 +45,7 @@ A native muse-cli can replace the shim by following the
     with `set_lane_checks` and answer `verify again`, or answer `fail`.
 - **Captain.** A Muse session drives the kernel through the same `ak`
   CLI and MCP tools as any captain: submit, steer, approve replies,
-  read [bearings](usage.md#bearings-snapshot). When `muse` is the
+  read [bearings](cli.md#bearings-snapshot). When `muse` is the
   default harness, `ak doctor` and captain setup check `AK_MUSE` for
   version and login. Bearings warns when a muse run used a version
   outside the verified set. There is no captain skills pack for Muse

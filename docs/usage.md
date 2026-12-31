@@ -21,27 +21,76 @@ A report lane ends with findings instead of a commit.
 
 Say it in plain words. The plugin's skills map it to a tool.
 Every tool is also an `ak` command ([the ak CLI](cli.md)).
+Tool examples: [captain tool calls](cli.md#captain-tool-calls).
 
-- **Tasks.** "Start a task on ~/src/app to fix X" gives a dev lane that ends in a PR. "Find out why X" or "review this" gives a report lane, which ends with findings. "Review PR #12" starts at the PR's head, with its description, diff and comments already in the run dir. "No PR, just push it" or "keep it local" changes the delivery.
-- **Making it the default.** By default the assistant does reviews and fixes itself. "Send dev work and reviews to agent-kernel from now on" saves a note, and then those asks go to lanes. "Do it inline" keeps one in chat. "Forget that" turns it off.
-- **Captain mode.** `claude --agent agent-kernel:captain` starts a session that delegates by default. It can read but can't edit or run commands, so repo work goes to lanes. With [workspaces](repos.md#workspaces), start one per workspace: `AK_WORKSPACE=work claude --agent agent-kernel:captain`. See [setup](setup.md#captain-mode-and-the-sessionstart-hook).
-- **Following along.** Ask "how are my tasks going?" or "anything need me?". Answer a worker's question in plain words. Steer a running lane ("also add tests"), or pause, resume, cancel or retry it.
-- **Babysitting a PR.** "Babysit PR 81 in app" (or `ak adopt app 81`) enrolls your open PR. Its description is the accepted intent. Repairs push to the PR's own branch, so the head must be same-repo.
-- **Reviewing someone else's PR.** "Review PR 81 in app on each push" (or `ak adopt -review app 81`) follows any open PR, a fork's too. It never pushes. Each new head gets a review lane that builds and tests the PR's code on your machine, as you ([safety](safety.md#workers-run-as-you)). Each review waits as a draft for your OK ([review-only follow](checks-and-review.md#review-only-follow)).
-- **Finishing up.** "The PR merged, clean it up" removes worktree and branch. "Throw it away" discards, after asking. A pushed branch or open PR stays. Closing it is yours.
-- **Watching.** "How do I watch the worker?" gives one lane's attach command. "Show all my workers in tmux" (or "in Herdr") turns on the [board](internals.md#the-board). "Turn the board off" removes it.
-- **Catching up.** "Catch me up" gives what landed, failed and waits on you, then open questions one at a time. "Status" gives the whole state, moving no mark ([bearings](#bearings-snapshot)).
-- **Metrics.** "How fast are lanes moving?" gives time to PR and merge, time in each state, failures by cause, flaky checks, tokens and cost. The window is 7 days unless you name one. See [`ak metrics`](cli.md#metrics).
-- **Away and quiet.** Say "I'm going afk" and what the assistant may do while you're gone. Lanes keep running, and it acts only where your words clearly cover the case. "afk, merge approved" and "afk, use your judgement" are [presets](attention.md#away-presets). "I'm back" reports what it did and what waited. "Quiet mode" tells you only about questions, failures and finished work.
-- **Checks.** The kernel runs the repo's tests and lint before pushing, found or saved ("always run `make ci`"). "Skip checks for this one" turns them off.
-- **Review.** "Also review it" adds a fresh-worker review before pushing. To rotate models, set `review_models` on the submit or the repo. Review goes on until the last two distinct models find nothing blocking on the same head, 4 rounds at most by default. At the cap you pick ship anyway, more rounds or fail. See [reviewer rotation](checks-and-review.md#reviewer-rotation).
-- **Repos.** "Add ~/src/app as app" registers a checkout. "Clone git@github.com:o/web.git" has the kernel keep its own clone. See [repos](repos.md).
-- **Memory.** "Remember that the tests need Docker" saves a repo note. "Write prose like ~/write-like-me.md" can be one for every repo. Worker notes wait for your OK. See [memory](memory.md).
-- **Stowing.** Say "stow" before you reset. The assistant shows one digest of notes and todos to save, confirm, fix or forget, each with a recommendation. "Go with your leans" takes them all. It also runs once a day when worker notes wait. It never saves secrets. Rules: `plugins/agent-kernel/skills/stow/SKILL.md`.
-- **Todos.** "Do X after PR Y merges" saves work without a lane. Todos show in catch-up and bearings and survive resets. A todo is ready once its blocker lane or PR has landed. See [`ak todo`](cli.md#todo).
-- **Schedules.** "Run this every weekday at 08:00" makes a schedule. See [schedules](#schedules).
+### Run work
 
-PR descriptions, review-thread replies and how the kernel checks them are in [internals](internals.md#the-worker-protocol) and [following a PR](internals.md#following-a-pr). More on [catch-up, away mode and notifications](attention.md) and [checks and review](checks-and-review.md).
+- **Tasks.** "Start a task on ~/src/app to fix X" gives a dev lane ending in a PR.
+  "Find out why X" or "review this" gives a report lane: findings, no commit.
+  "Review PR #12" starts at the PR's head, with its description, diff and comments in the run dir.
+  "No PR, just push it" or "keep it local" changes delivery.
+- **Making it the default.** Say "send dev work and reviews to agent-kernel from now on".
+  It saves that as a note. Then "review PR #12" or "fix X in ~/src/app" goes to a lane.
+  "Do it inline" keeps one in chat. "Forget that" turns it off.
+- **Captain mode.** `claude --agent agent-kernel:captain` delegates by default.
+  It can read but cannot edit or run commands, so repo work goes to lanes.
+  With [workspaces](repos.md#workspaces), start one per workspace: `AK_WORKSPACE=work claude --agent agent-kernel:captain`.
+  See [captain mode](setup.md#captain-mode-and-the-sessionstart-hook).
+- **Checks.** The kernel runs the repo's tests and lint before pushing.
+  It uses commands it finds or ones you saved, as in "always run `make ci` in this repo".
+  "Skip checks for this one" turns them off.
+- **Review.** "Also review it" adds a fresh-worker review before pushing.
+  `review_models` rotates reviewers across models until the last two distinct models find nothing blocking on the same head.
+  The cap is 4 rounds by default. At the cap, you pick ship, more rounds, or fail.
+  See [reviewer rotation](checks-and-review.md#reviewer-rotation).
+
+### Follow work
+
+- **Following along.** "How are my tasks going?", "anything need me?" or "tell me when it's done".
+  Answer a worker's question in plain words. Change its task while it runs, as in "also add tests".
+  Or pause, resume, cancel or retry it.
+- **Babysitting a PR.** "Babysit PR 81 in app" (or `ak adopt app 81`) enrolls an open PR you have.
+  Its description becomes the accepted intent. Repairs push to the PR's own branch.
+  That path needs a same-repo head.
+- **Reviewing someone else's PR.** "Review PR 81 in app on each push" (or `ak adopt -review app 81`) follows any open PR, a fork's too.
+  It never pushes. Each head gets one review lane, running the PR's code as you ([safety](safety.md#workers-run-as-you)).
+  Reviews wait as drafts until you OK them ([review-only follow](checks-and-review.md#review-only-follow)).
+- **Finishing up.** "The PR merged, clean it up" removes worktree and branch once work landed.
+  "Throw it away" discards either way, after asking you.
+  A pushed branch or open PR stays. Closing it is yours ([cleanup](cli.md#cleanup)).
+- **Watching.** "How do I watch the worker?" gives one lane's attach command.
+  "Show all my workers in tmux" (or "in Herdr") turns on the [board](internals.md#the-board).
+  "Turn the board off" removes it.
+- **Catching up and bearings.** "Catch me up" or "what did I miss since 9?" gives what landed, what failed and what waits on you ([catch-up](attention.md#catch-up)).
+  Then it takes open questions one at a time.
+  "Status" or "where are we" gives the whole current state and moves no mark ([bearings](cli.md#bearings-snapshot)).
+- **Metrics.** "How fast are lanes moving?" or "what keeps failing this week?"
+  It gives time to PR and to merge, time in each state, failures by cause, flaky checks, and each run's tokens and cost.
+  The window is 7 days unless you name one ([`ak metrics`](cli.md#metrics)).
+- **Away and quiet.** "I'm going afk", plus what the assistant may do, like "retry lanes that fail on a flaky test once".
+  Lanes keep running. It reads your words back, acts only where they clearly cover the case, and reports on your return.
+  "afk, merge approved" and "afk, use your judgement" are [presets](attention.md#away-presets).
+  "Quiet mode" means only questions, failures and finished work ([away and quiet](attention.md#away-and-quiet)).
+
+### Set up and remember
+
+- **Repos.** "Add ~/src/app to agent-kernel as app" registers your checkout.
+  "Clone git@github.com:o/web.git for agent-kernel" has the kernel keep its own clone.
+  Then "fix X in app" is enough ([repos](repos.md)).
+- **Memory.** "Remember that the tests need Docker" saves a repo note.
+  Workers save what they learn. The assistant asks whether to keep each one ([memory](memory.md)).
+- **Stowing a session.** Say "stow" before you reset.
+  You get one digest of notes and todos to save, confirm, fix or forget, with a recommendation each.
+  "Go with your leans" takes every recommendation.
+  The assistant also runs the digest daily when worker notes wait. It never saves secrets or personal data.
+  Rules: `plugins/agent-kernel/skills/stow/SKILL.md`.
+- **Captain todos.** "Do X after PR Y merges" saves work without a lane.
+  Open todos show in catch-up and bearings and survive resets.
+  A todo is ready once its blocker landed ([`ak todo`](cli.md#todo)).
+- **Schedules.** "Run this report every weekday at 08:00" makes a [schedule](#schedules), not a lane.
+
+PR descriptions and review replies: [internals](internals.md#the-worker-protocol) and [following a PR](internals.md#following-a-pr).
+More: [catch-up, away mode and notifications](attention.md), [checks and review](checks-and-review.md).
 
 ## Dashboard
 
@@ -70,8 +119,8 @@ Memory has none.
 - Under the greeting, one line per workspace gives its [attention budget](attention.md#attention-budget).
 - Pick an option or write your own. Running now lists live lanes, with a note box when a note can reach one.
 - A merge-ready card lists unmet merge gates. Met gates fold under one line, along with those only the kernel's own merge waits on.
-- A captain [decision doc](attention.md#decision-docs) is a card too. Send saves your picks.
-- Header: presence mode (Present, Away, Quiet), Message captain ([attention](attention.md)), New task (dev lane, report or PR review).
+- A captain [decision doc](cli.md#decision-docs) is a card too. Send saves your picks.
+- Header: presence mode (Present, Away, Quiet), Message captain ([dashboard messages](cli.md#messages-from-the-dashboard)), New task (dev lane, report or PR review).
 
 ### Memory
 
@@ -95,7 +144,7 @@ The draft folds under "What's behind this".
 Each action becomes an event and passes the same checks as a CLI command.
 The supervisor applies it or refuses it with its reason.
 It also refuses an action when its question or lane changed since the page rendered, so a click always means what you saw.
-Your chat's next [catch-up](attention.md#what-you-did-from-the-dashboard) lists what you did from the page.
+Your chat's next [catch-up](cli.md#what-you-did-from-the-dashboard) lists what you did from the page.
 
 Nothing here merges, closes a PR or deletes a remote branch.
 You merge on GitHub. Buttons that write to GitHub as you:
@@ -128,78 +177,36 @@ It reads `ak.db` read-only, writing only for an action.
 
 ## Schedules
 
-A schedule submits the same task as a new lane at each of its slots.
-`submit_task` with `every` (or `ak submit -every`) makes one that repeats.
-Forms: `daily 08:00`, `weekdays 08:00`, `mon 09:00`, or a duration of 30m or more.
+A schedule submits the same task as a new lane at each slot.
+`submit_task` with `every` (or `ak submit -every`) makes a schedule that repeats.
+`at` (or `-at`) makes one that runs once.
 
-`at` (or `-at`) makes one that runs once: `09:00` (the next one), `2027-01-05 09:00` or `90m`.
-Times are in your zone, and the schedule keeps that zone.
-A time that a daylight saving change skips runs after the gap. A time that happens twice runs once, at the first.
+- Repeats: `daily 08:00`, `weekdays 08:00`, `mon 09:00`, or a duration of 30m or more.
+- Once: `09:00` (the next one), `2027-01-05 09:00`, or a duration such as `90m`.
+- Times use your zone, and the schedule keeps that zone.
+- A time skipped by daylight saving runs after the gap. A repeated time runs once, at the first.
+- The submit's checks run when you make the schedule.
+- Repo, harness, model and reviewer defaults are read again at each slot.
+- **Retries.** A `key` makes creation safe to repeat.
+  A used key returns that schedule and makes no other.
 
-The submit's checks run when you make it.
-Repo, harness, model and reviewer defaults are read again when each slot opens its lane.
+### Slot rules
 
-- **Overlap.** A slot opens no lane while the schedule's last lane is still open. The skip is audited, and the first skip for a lane shows in attention.
-- **Missed slots.** Slots due while no supervisor ran fold into one lane when it starts. The audit row says how many were missed.
-- **Refusals.** When the kernel refuses a slot's submit, attention names the schedule and the reason. After 3 refused slots in a row the kernel pauses the schedule and says so.
-- **Away and quiet** don't pause schedules. Their lanes show like any other lane.
-- **Pause, resume, remove.** `set_schedule` (or `ak schedule pause|resume|remove ID`) changes one, and each change is audited. Resume starts at the first slot after now, with no catch-up. Remove keeps the row, so `list_schedules` with `all` still shows it. The kernel never removes a schedule on its own.
-- **Retries.** A `key` makes creation safe to repeat. A key already used returns that schedule and makes no other.
+- **Overlap.** No lane while the schedule's last lane is still open.
+  The skip is audited. The first skip for a lane shows in attention.
+- **Missed slots.** Slots due while no supervisor ran fold into one lane when it starts.
+  The audit row says how many were missed.
+- **Refusals.** Attention names the schedule and the reason, such as a removed repo.
+  After 3 refused slots in a row, the kernel pauses the schedule and says so.
+- **Away and quiet** do not pause schedules. Their lanes show like any other lane.
 
-Workers can't make or change schedules.
+### Managing schedules
+
+`set_schedule` (or `ak schedule pause|resume|remove ID`) changes one. Each change is audited.
+
+- Resume starts at the first slot after now, with no catch-up.
+- Remove keeps the row. `list_schedules` with `all` still shows it.
+- The kernel never removes a schedule on its own.
+- Workers cannot make or change schedules.
+
 Future work: sources and digests for app feeds, and cost limits.
-
-## Bearings snapshot
-
-`bearings` (or `ak bearings [-json] [-repo R] [-since D] [-workspace W]`) gives four sections: Your call, Recently landed, Underway and Next.
-`since` filters only Recently landed, 24 hours by default.
-
-- **Your call:** questions, stopped lanes, dead events, PRs ready to merge, unreviewed memory, reports waiting for cleanup.
-- **Underway:** each lane's activity, PR, cached CI and review state.
-- **Next:** what queued work waits on.
-
-It's read-only. It never calls the forge or starts a supervisor.
-It uses only the poller's stored reads, each with its age.
-
-"Ready to merge" needs all of these:
-
-- an open, mergeable PR with green CI
-- the kernel reviewer's approval of the current head, when review is on
-- a clean typed PR review verdict on that exact head
-
-A green PR without that verdict shows as "PR green, no PR review on this head".
-That's advice for you, not permission to merge.
-
-Bearings and catch-up also name the captain session, the chat that made the last captain tool call.
-When the harness gave its id, they give the exact command to resume it, so you can get back to it after a restart.
-They also give the supervisor's last heartbeat.
-
-## Captain tool calls
-
-You don't type these. The assistant does.
-Each example is a tool name and its JSON arguments.
-
-Start a dev lane:
-
-```text
-submit_task {"repo": "app", "task": "Fix the login redirect. Add a test that fails before the fix."}
-```
-
-Start a report lane on a PR. The `pr` field is a string, a number or a URL:
-
-```text
-submit_task {"repo": "app", "kind": "report", "pr": "12", "task": "Review PR #12. Lead with blocking findings."}
-```
-
-Follow a fork PR in review-only mode. Leave `review_only` out for a same-repo PR you want repaired:
-
-```text
-adopt_pr {"repo": "app", "pr": 81, "review_only": true}
-```
-
-Steer a running lane, then read the whole state:
-
-```text
-steer_lane {"lane": "l3fa2c1", "text": "Also add tests for the empty case."}
-bearings {"since": "24h"}
-```

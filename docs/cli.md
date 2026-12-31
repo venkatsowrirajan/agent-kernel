@@ -148,11 +148,11 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 
 ## doc
 
-`ak doc add -file PATH [-lane LANE]` registers a decision doc, as the captain's `register_doc` tool does (see [decision docs](attention.md#decision-docs)). `ak doc list` lists open docs, `ak doc show ID` prints the user's answers without marking them read, and `ak doc close ID` closes one. A worker can't add or close a doc.
+`ak doc add -file PATH [-lane LANE]` registers a decision doc, as the captain's `register_doc` tool does (see [decision docs](#decision-docs)). `ak doc list` lists open docs, `ak doc show ID` prints the user's answers without marking them read, and `ak doc close ID` closes one. A worker can't add or close a doc.
 
 ## attention and catchup
 
-`ak bearings` is the whole current state: Your call, Recently landed, Underway, Next. It moves no mark, starts no supervisor and never calls the forge, so it shows cached reads with their ages ([bearings](usage.md#bearings-snapshot)).
+`ak bearings` is the whole current state: Your call, Recently landed, Underway, Next. It moves no mark, starts no supervisor and never calls the forge, so it shows cached reads with their ages ([bearings](#bearings-snapshot)).
 
 `ak attention` lists what needs you now, and `-wait` blocks until something new does. Each answer ends with a cursor and the command that waits for anything newer. `-wait` exits 0 with new items, 124 when its timeout (default 10m) passed with nothing new, 1 on an error such as no running supervisor and 2 on a bad flag. A captain runs it in the background ([what needs you](attention.md#what-needs-you)).
 
@@ -195,3 +195,190 @@ On a `pull/N/head` or `<remote>/<branch>` base, the base is fetched again first.
 Cleanup is refused when the worktree has uncommitted changes or a git operation in progress. It is also refused when the worktree has commits no surviving ref holds, a submodule, a git repo inside an ignored dir, or a lock. The refusal says where the work is. Cleanup does not look at reflogs. A commit only a reflog holds is lost.
 
 `discard` removes the worktree whatever its state. `cancel` stops the worker and keeps the worktree and branch. Either way, a branch or PR already pushed stays on the forge, and the reply says which.
+
+## Bearings snapshot
+
+`bearings` (or `ak bearings [-json] [-repo R] [-since D] [-workspace W]`) gives four sections:
+
+- **Your call.** Questions, stopped lanes, dead events, PRs ready to merge, unreviewed memory, reports waiting for cleanup.
+- **Recently landed.** Filtered by `since`, 24 hours by default. `since` filters only this section.
+- **Underway.** Each lane's activity, PR, cached CI and review state.
+- **Next.** What queued work waits on.
+
+It is read-only. It never calls the forge or starts a supervisor.
+It uses only the poller's stored reads, each with its age.
+
+### Ready to merge
+
+"Ready to merge" needs all of these:
+
+- an open, mergeable PR with green CI
+- the kernel reviewer's approval of the current head, when review is on
+- a clean typed PR review verdict on that exact head
+
+A green PR without that verdict shows as "PR green, no PR review on this head".
+That is advice for you, not permission to merge.
+
+### Captain session
+
+Bearings and catch-up name the captain session: the chat that made the last captain tool call.
+They give the exact command to resume it when the harness gave its id.
+They also give the supervisor's last heartbeat.
+After a restart, that is how you get back to the chat that was acting as captain.
+
+## Captain tool calls
+
+You do not type these. The assistant does.
+Each example is a tool name and its JSON arguments.
+
+### Start work
+
+Start a dev lane:
+
+```text
+submit_task {"repo": "app", "task": "Fix the login redirect. Add a test that fails before the fix."}
+```
+
+Start a report lane on a PR. The `pr` field is a string holding a number or a URL:
+
+```text
+submit_task {"repo": "app", "kind": "report", "pr": "12", "task": "Review PR #12. Lead with blocking findings."}
+```
+
+Follow a fork PR in review-only mode. Leave `review_only` out for a same-repo PR you want repaired:
+
+```text
+adopt_pr {"repo": "app", "pr": 81, "review_only": true}
+```
+
+### Steer and read state
+
+Steer a running lane, then read the whole state:
+
+```text
+steer_lane {"lane": "l3fa2c1", "text": "Also add tests for the empty case."}
+bearings {"since": "24h"}
+```
+
+## Notification kinds
+
+The `kind` values in [notifications](attention.md#notifications), grouped.
+Fields named here, such as `pr_url` and `text`, are fields of the JSON item.
+
+### Lanes
+
+| Kind | Meaning |
+|---|---|
+| `question`, `blocked`, `stale`, `failed`, `silent` | The lane is stopped or waiting on you. |
+| `unread` | A worker did not read a steer message. |
+| `dead` | An event failed for good, named in `event`. |
+| `review` | Work is ready, a PR in `pr_url` or a branch in `text`. |
+| `report` | A report lane's findings, or a dev lane's no-change reason, in `text`. |
+
+### PR news
+
+| Kind | Meaning |
+|---|---|
+| `judge` | A delivered PR's failing checks, conflict or review, or a decision the judge left to you, in `text`. |
+| `merge_ready` | A PR in `pr_url` that is green and merges cleanly. It suggests merging only when a clean typed review verdict covers its exact head. Otherwise its text leads with "PR green, no PR review on this head" or "PR green, review not clean". |
+| `pr_base_red` | A followed PR's new failures also fail on its base, so no fix round started. |
+| `pr_rerun_needed` | A followed PR's CI job lost its runner and the one rerun was spent or failed. Rerun it by hand. The run URL is in `text`. |
+| `follow` | The kernel stopped acting on a followed PR: fix rounds used up, or someone else pushed. |
+| `merged`, `cleanup_refused`, `pr_closed` | A followed PR merged and was cleaned up, merged but cleanup was refused, or closed without merging. |
+| `unreviewed_head`, `review_unacted` | A followed PR's review state ([internals](internals.md#review-state-of-a-followed-pr)). |
+| `pr_replies` | Review-thread replies waiting for your approval under `pr_replies` `ask`. |
+| `review_post` | A draft review of a review-only PR. It waits for your `post_review`, or for CI before an approval, and names the review lane ([review-only follow](checks-and-review.md#review-only-follow)). |
+| `pr_reminder` | Review threads still unanswered after `reply_age_seconds`, named in `text`. |
+| `pr_not_found` | A followed PR reported as not found for a day, so the kernel stopped reading it. |
+
+### Other news
+
+| Kind | Meaning |
+|---|---|
+| `memory_budget` | Your notes, a workspace's or a repo's are over their [budget](memory.md), with bytes over and note ids in `text`. |
+| `memory_docs` | A repo's confirmed test notes are due one docs lane ([test notes](memory.md#test-notes-go-to-the-docs)), with note ids in `text`. |
+| `model_mismatch` | A run's model differs from the full model ID it launched with, or changed while it ran. The run goes on. News for a day, model names in `text`. |
+| `attention_budget` | A workspace is at or over its [attention budget](attention.md#attention-budget). New work waits. Caps and numbers are in `text`. |
+| `dash_message` | A dashboard message, id in `message`, your words in `text`. |
+| `doc_answer` | Answers on a decision doc, doc id in `doc`. |
+| `schedule_refused` | A scheduled lane's slot was refused, reason in `text`. |
+| `schedule_skipped` | A slot opened no lane. The schedule's last lane is still open, in `lane`. |
+| `schedule_paused` | The kernel paused a schedule after 3 refused slots in a row. |
+
+## Dashboard messages and decision docs
+
+### Messages from the dashboard
+
+Decisions in `ak dash` has a "Message captain" button in its header.
+The page saves the message in `ak.db`. While it waits, it is a `dash_message` item.
+The kernel records it within seconds, and the captain's watch wakes on it.
+Away and quiet never hold one back, since you sent it.
+The captain acts on it as your own request.
+
+While away, the captain still answers on the page, but the message is not a mandate.
+The [mandate quote](attention.md#mandate-quotes) calls still need a quote from your away words.
+If your away words do not cover a request, the reply says it waits for your return.
+
+It answers with `reply_dashboard`, giving the message id and its reply.
+From a terminal: `ak reply-dashboard -message ID -text TEXT`.
+The page shows the reply quoted, labelled "the captain", with Markdown rendered.
+Paragraphs, lists, bold, `code` and http links render. Everything else, raw HTML included, shows as text.
+The item then closes. The list puts the newest message first.
+
+- The reply goes to the page, not to chat. A message does not end away mode.
+- `ak dash` never starts a model of its own.
+- "Captain connected" shows only while a captain watches, by background `ak attention -wait -session N` or `wait_attention`.
+- Otherwise it says "No captain connected", and a message waits.
+
+The Clear button hides answered messages in every browser.
+The kernel only stamps them cleared. Each message and reply stays in `ak.db`.
+An unanswered message stays listed and open.
+Clear hides only replies the page has shown.
+With the workspace filter on, it hides that workspace's answered messages and those with no workspace.
+With it off, it hides every answered message.
+
+### Decision docs
+
+When the captain needs your picks on a plan or report, it writes markdown in the decision doc shape:
+
+- a title, Problem and Recommendation
+- an optional PR table
+- numbered Decisions with options
+- an optional `Appendix:` line
+
+It registers the doc with `register_doc`. From a terminal: `ak doc add -file PATH`.
+Only the captain registers docs.
+The kernel copies the text and appendix into `ak.db`, with a sha256.
+A later edit to the file cannot change what you answered.
+
+Registering the same file name again closes the open doc and adds the next revision.
+The new revision's answers start empty.
+If the closed one had unread answers, the result names it. `doc_answers` still reads them.
+A doc that breaks the shape still registers. The result names each offending line.
+
+Decisions in `ak dash` shows each open doc as a card.
+`/docs/<id>` shows the whole doc and appendix ([dashboard](usage.md#dashboard)).
+Send on the card saves your picks and note.
+The kernel then raises a `doc_answer` item for the captain.
+
+The item stays open until the captain reads your answers.
+Away and quiet never hold one back.
+`doc_answers` gives each question and your pick by full text, whether it was recommended, and your note.
+Reading the answers closes the item. A later send raises a new one.
+`close_doc` closes the doc once nothing more is asked.
+
+### What you did from the dashboard
+
+When you act from `ak dash`, the captain hears about it once as a `dash_action` item.
+That covers answering, retrying, redriving, pausing, following, steering and discarding.
+It also covers marking an effect sent, posting a draft review, submitting a task, and confirming, revising, forgetting or restoring a memory note.
+An item reads like `From the dashboard, on lane lcc2cba: you answered question 174 with your words "A"`.
+
+- The watch wakes on it, so the captain stops listing answered questions as waiting.
+- It is news, not a decision. It needs no action and never reaches notify.
+- It does not count in the dashboard or the status line.
+- It clears once `needs_attention`, a wait or `catch_up` shows it.
+- The captain's own commands never come back as news.
+- Only a captain whose workspace holds the lane hears of it.
+- Away and quiet hold it back, like a silent worker.
+- Catch-up lists it under what you did from `ak dash`.
