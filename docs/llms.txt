@@ -24,7 +24,6 @@
 
 ## Contributing
 
-- [How it works](https://venkatsowrirajan.github.io/agent-kernel/internals.html): lane states, events, the supervisor, delivery and PR following.
-- [Architecture](https://venkatsowrirajan.github.io/agent-kernel/architecture.html): diagrams of the system as built, and what is not built yet.
+- [How it works](https://venkatsowrirajan.github.io/agent-kernel/internals.html): diagrams, primitives, lane states, events, the supervisor, delivery, PR following, and what is not built yet.
 - [Pack contract](https://venkatsowrirajan.github.io/agent-kernel/pack-contract.html): what a skills pack may rely on and what the kernel reads from it.
 - [Development](https://venkatsowrirajan.github.io/agent-kernel/development.html): tests, CI, writing tests and building the docs site.

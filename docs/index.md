@@ -42,8 +42,7 @@ Up to 20 lanes run at once by default. The kernel is Go code on your machine. On
 
 ## Contributing
 
-- [How it works](internals.md): lane states, the supervisor and delivery.
-- [Architecture](architecture.md): diagrams of the system as built.
+- [How it works](internals.md): diagrams, primitives, lane states, the supervisor and delivery.
 - [Pack contract](pack-contract.md): what a skills pack may rely on.
 - [Development](development.md): tests, CI and the docs site.
 
