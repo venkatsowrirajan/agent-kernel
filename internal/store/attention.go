@@ -28,6 +28,9 @@ func RecordAttention(q Q, now int64, key, laneID, kind, grp string) (int64, bool
 // in open stopped being open. An item cleared before, or recorded before
 // cleared_at existed, keeps its time.
 func ClearAttention(q Q, now int64, open []string) error {
+	if open == nil {
+		open = []string{} // nil marshals as null, and NOT IN null keeps every row
+	}
 	keys, err := json.Marshal(open)
 	if err != nil {
 		return err

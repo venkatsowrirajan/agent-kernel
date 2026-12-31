@@ -92,4 +92,11 @@ func TestAttentionClearedAt(t *testing.T) {
 	if got := cleared(); got != "old=-1 open=0 gone=5" {
 		t.Fatalf("after clearing: %s", got)
 	}
+	// With nothing open, every open item clears.
+	if err := ClearAttention(s.DB, 12, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := cleared(); got != "old=-1 open=12 gone=5" {
+		t.Fatalf("after clearing with nothing open: %s", got)
+	}
 }
