@@ -41,6 +41,6 @@ PR descriptions, review-thread replies and how the kernel checks them are in [in
 
 `bearings` (or `ak bearings [-json] [-repo R] [-since D] [-workspace W]`) gives four sections: Your call, Recently landed, Underway and Next. Your call has questions, stopped lanes, dead events, PRs ready to merge, unreviewed memory and reports waiting for cleanup. Underway has each lane's activity, PR, cached CI and review state. Next names what queued work waits on. `since` filters only Recently landed, 24 hours by default.
 
-It's read-only. It never calls the forge or starts a supervisor, and it uses only the poller's stored reads, each with its age. "Ready to merge" needs an open, mergeable PR with green CI, plus the kernel reviewer's approval of the current head when review is on. That's advice for you, not permission to merge.
+It's read-only. It never calls the forge or starts a supervisor, and it uses only the poller's stored reads, each with its age. "Ready to merge" needs an open, mergeable PR with green CI, the kernel reviewer's approval of the current head when review is on, and a clean typed PR review verdict on that exact head. A green PR without that verdict shows as "PR green, no PR review on this head". That's advice for you, not permission to merge.
 
 Bearings and catch-up also name the captain session (the chat that made the last captain tool call) with the exact command to resume it when the harness gave its id, and the supervisor's last heartbeat. After a restart that's how you get back to the chat that was acting as captain.

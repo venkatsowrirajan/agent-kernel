@@ -123,7 +123,7 @@ A report lane on a PR (`ak submit -kind report -pr N`, or "review PR #12") start
 
 The kernel parses the block strictly and stores the verdict against the head it fetched, never one the worker names. It refuses a block that's malformed, has unknown keys, names another head, has a finding whose `where` ends in a number-like line that isn't an exact one (`a.go:0`, `a.go:12x`, `a.go:9-3`), or approves with a `blocking`, `should_fix` or `ask_user` finding or with unreviewed paths. So a stored `approve` is always clean. A `coverage` list left out reads as empty, though the contract asks for both lists every time. A null list or a list of another type is still refused. A refused or missing block stores nothing and the audit says why. The report's prose stays either way. A review that ran on a head and stored no verdict holds that head's merge. `show_lane`, the merge-ready and review items, `bearings` and the dashboard's merge card all say "review ran, no verdict recorded" for the head, with the audit's reason, and none of them recommends the merge.
 
-`show_lane` prints a one-line summary, such as `approve (clean) at abc1234, risk low: 0 blocking, 0 should_fix, 0 ask_user, 1 nit`, and the `merge_ready` item and bearings carry it too. It's advice for the captain. It doesn't change readiness, and the kernel still never merges. When the base moves past a clean verdict's `base_sha`, the kernel runs a [merged-tree check](internals.md#merged-tree-check-after-a-base-move) on the new tip.
+`show_lane` prints a one-line summary, such as `approve (clean) at abc1234, risk low: 0 blocking, 0 should_fix, 0 ask_user, 1 nit`, and the `merge_ready` item and bearings carry it too. It's advice for the captain, and the kernel still never merges. Only a clean verdict on the PR's exact current head lets the kernel recommend merging a green PR ([reading the PR](#reading-the-pr-after-delivery)). When the base moves past a clean verdict's `base_sha`, the kernel runs a [merged-tree check](internals.md#merged-tree-check-after-a-base-move) on the new tip.
 
 ## Reading the PR after delivery
 
@@ -139,13 +139,13 @@ Each change since the last read becomes a decision:
 
 - A failed run on the head the kernel delivered: `ci_red`, escalated.
 - A conflict with the base: `merge_conflict`, escalated.
-- Every required check passes, the PR merges cleanly and no latest review requests changes: `ci_green`, which raises `merge_ready`.
+- Every required check passes, the PR merges cleanly and no latest review requests changes: `ci_green`, which raises `merge_ready`. The rule records `recommend_merge` only when a clean typed review verdict covers that exact head, and `escalate` otherwise.
 - A review from anyone but you: `review_done`, escalated.
 - A failing check from elsewhere, or a head the kernel didn't deliver: escalated under rule 10.
 
 If the `gh` login can't read the base's branch protection, the required checks are unknown and the PR is never green.
 
-Each verdict shows as an attention item while it still holds: `judge` for red CI, a conflict or a review, and `merge_ready` for a green PR. Neither moves the lane.
+Each verdict shows as an attention item while it still holds: `judge` for red CI, a conflict or a review, and `merge_ready` for a green PR. Neither moves the lane. The `merge_ready` item reads the review gate again each time it shows. Without a clean review verdict on the current head, its text and `next:` line say "PR green, no PR review on this head" (or "PR green, review not clean") and don't suggest merging, the same words as the dashboard's merge card. Bearings says the same in Your call.
 
 This section is about lanes whose PR the kernel doesn't follow, where it only reads. A followed PR is read whether or not the judge is on, and what it shows goes back to the worker ([following a PR](internals.md#following-a-pr)). Check names, review bodies and comments are quoted as data and never followed.
 

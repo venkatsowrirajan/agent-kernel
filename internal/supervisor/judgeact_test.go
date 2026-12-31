@@ -189,7 +189,8 @@ func TestJudgeStaleVerdict(t *testing.T) {
 }
 
 // The forge's rule tier doesn't recommend merging a head a judge sent on
-// over a blocking finding.
+// over a blocking finding. Another head still gets its merge_ready item,
+// with no recommendation since no PR review covers it.
 func TestForgeRuleSentOn(t *testing.T) {
 	parallelForgeTest(t)
 	e, id, rv := reviewFindings(t, judgeCaps, strongReview, blockingAndNit())
@@ -198,7 +199,7 @@ func TestForgeRuleSentOn(t *testing.T) {
 	l := e.want(id, "done")
 	for _, c := range []struct{ head, action, status string }{
 		{rv.StartAt, "escalate", store.VerdictEscalated},
-		{"another", "recommend_merge", store.VerdictApplied},
+		{"another", "escalate", store.VerdictApplied},
 	} {
 		v, err := e.sv.forgeRule(decision{l: l, p: decidePayload{Class: ClassCIGreen, Source: SourceForge, Head: c.head}})
 		if err != nil || v.Action != c.action || v.Status != c.status {

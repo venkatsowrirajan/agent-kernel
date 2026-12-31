@@ -91,7 +91,7 @@
       "repo_url": "https://github.com/org/app",
       "kind": "merge_ready",
       "state": "following",
-      "text": "PR ready to merge at the last forge read",
+      "text": "PR green, no PR review on this head at the last forge read",
       "at": 199950,
       "pr": {
         "state": "OPEN",
@@ -103,10 +103,10 @@
         "last_error": "last poll failed"
       },
       "options": [
-        "merge",
+        "review the PR's head",
         "wait"
       ],
-      "recommendation": "Review the cached read's age and confirm the exact head before deciding to merge."
+      "recommendation": "Get a clean PR review of this exact head before deciding to merge."
     },
     {
       "lane": "l08",

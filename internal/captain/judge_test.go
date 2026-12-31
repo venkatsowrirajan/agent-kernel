@@ -71,9 +71,16 @@ func TestForgeItems(t *testing.T) {
 	}
 
 	ok := laneID(t, c.ok("submit_task", map[string]any{"repo": repo, "task": "add hello.txt"}))
+	// Green CI with no PR review of the head gets no merge recommendation,
+	// in needs_attention or in show_lane's history.
 	att = c.until("needs_attention", nil, "CI is green on the delivered head ")
-	if !strings.Contains(att, ok+"  done") || !strings.Contains(att, "the kernel never merges") {
+	if !strings.Contains(att, ok+"  done") || !strings.Contains(att, "PR green, no PR review on this head: CI is green") ||
+		!strings.Contains(att, "only after a clean PR review of this exact head") ||
+		strings.Contains(att, "merge the PR yourself") {
 		t.Fatalf("needs_attention:\n%s", att)
+	}
+	if show := c.ok("show_lane", map[string]any{"lane": ok}, "ci_green verdict ", "(applied, rule tier): escalate"); strings.Contains(show, "recommend_merge") {
+		t.Fatalf("show_lane:\n%s", show)
 	}
 	if strings.Contains(att, "INJECTED") && !strings.Contains(att, "| octo: INJECTED") {
 		t.Fatalf("forge text unquoted:\n%s", att)

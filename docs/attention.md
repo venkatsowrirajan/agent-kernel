@@ -90,7 +90,7 @@ To hear about items without asking, set `AK_NOTIFY_CMD` (or `ak supervise -notif
 - `unread`: a worker didn't read a steer message
 - `dead`: an event failed for good, named in `event`
 - `judge`: a delivered PR's failing checks, conflict or review, or a decision the judge left to you, in `text`
-- `merge_ready`: a PR in `pr_url` that's green and merges cleanly, for you to merge
+- `merge_ready`: a PR in `pr_url` that's green and merges cleanly. It suggests merging only when a clean typed review verdict covers its exact head. Otherwise its text leads with "PR green, no PR review on this head" or "PR green, review not clean", as the dashboard's merge card does
 - `pr_base_red`: a followed PR's new failures also fail on its base, so no fix round started
 - `follow`: the kernel stopped acting on a PR it follows (fix rounds used up, or someone else pushed)
 - `merged`, `cleanup_refused`, `pr_closed`: a followed PR merged and was cleaned up, merged but cleanup was refused, or closed without merging

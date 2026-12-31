@@ -512,7 +512,7 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			n := it.Note()
 			bi.Kind, bi.Text, bi.At, bi.Next, bi.WorkerWords = it.Kind, n.Text, j.Verdict.CreatedAt, c.next(it, false), n.WorkerWords
 			if j.Words != "" {
-				bi.head, bi.quote, bi.forge = j.Lead, j.Words, true
+				bi.head, bi.quote, bi.forge = j.Text(), j.Words, true
 			}
 			b.Open = append(b.Open, bi)
 			continue
