@@ -1608,6 +1608,10 @@ func TestDecisionReviewDraftCard(t *testing.T) {
 		!strings.Contains(held.Question.Quote, "nit a.go:3") || !held.Folds() {
 		t.Errorf("held card asks %+v, folds %v", held.Question, held.Folds())
 	}
+	// A draft waits on you from when it last changed, not from its lane's move.
+	if held.Since != now-90 || wait.Since != now-90 {
+		t.Errorf("held card since %d, waiting card since %d, want %d (the draft's last change)", held.Since, wait.Since, now-90)
+	}
 	if held.AtMove != move || held.Group != GroupReady || held.Input != "" {
 		t.Errorf("held card: move %d (want %d), group %s, input %q", held.AtMove, move, held.Group, held.Input)
 	}
