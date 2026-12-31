@@ -15,7 +15,7 @@ import (
 // template.
 type Tab struct{ Name, Path, Page string }
 
-// tabs are dashboard.md's tabs, in order. Activity opens on Summary, at
+// tabs are usage.md's Dashboard tabs, in order. Activity opens on Summary, at
 // /metrics, and its switch leads to the Lanes board. The supervisor's health
 // lives in the header's status panel, so there is no Admin tab.
 var tabs = []Tab{

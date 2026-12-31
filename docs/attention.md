@@ -76,7 +76,7 @@ When the captain needs your picks on a plan or report, it writes markdown in the
 
 The kernel copies the text and its appendix into `ak.db`, with a sha256. A later edit to the file cannot change what you answered. Registering the same file name again closes the open doc and adds the next revision. The new revision's answers start empty. If the closed one had answers the captain had not read, the result names it. `doc_answers` still reads them. A doc that breaks the shape still registers. The result names each offending line.
 
-Decisions in `ak dash` shows each open doc as a card. `/docs/<id>` shows the whole doc and its appendix ([dashboard](dashboard.md)). Send on the card saves your picks and note. The kernel then raises a `doc_answer` item for the captain.
+Decisions in `ak dash` shows each open doc as a card. `/docs/<id>` shows the whole doc and its appendix ([dashboard](usage.md#dashboard)). Send on the card saves your picks and note. The kernel then raises a `doc_answer` item for the captain.
 
 The item stays open until the captain reads your answers. Away and quiet never hold one back. `doc_answers` gives each decision's question and your pick by its full text. It says whether the pick was the recommended one, and it quotes your note. Reading the answers closes the item. A later send raises a new one. `close_doc` closes the doc once nothing more is asked.
 

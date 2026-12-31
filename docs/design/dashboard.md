@@ -1,6 +1,6 @@
 # A local dashboard: `ak dash`
 
-**Status:** Mostly built. The Decisions (with what the Captain and Admin tabs held), Memory and Activity (Summary and Lanes) tabs, the status layer, live updates and lane and memory actions shipped. [The dashboard](../dashboard.md) page says how it works today, and the code wins where the two disagree. [What's left](#whats-left) lists the rest.
+**Status:** Mostly built. The Decisions (with what the Captain and Admin tabs held), Memory and Activity (Summary and Lanes) tabs, the status layer, live updates and lane and memory actions shipped. [The dashboard](../usage.md#dashboard) page says how it works today, and the code wins where the two disagree. [What's left](#whats-left) lists the rest.
 
 ## What and why
 

@@ -21,7 +21,7 @@ It runs on your machine, with your tools and logins. There is no hosted service.
 ## What else it does
 
 - **Review someone else's PR.** Ask the kernel to follow any open PR, from a fork too, and it reviews each new push. By default, each review waits as a draft until you OK it. It never pushes to that PR. See [review-only follow](docs/checks-and-review.md#review-only-follow).
-- **Dashboard.** A local page shows the same state as your chat. Decisions lists what needs you, and you can answer from the page. Memory holds the notes workers read. Activity shows summary numbers and a board of lanes. Nothing on the page merges. See [the dashboard](docs/dashboard.md).
+- **Dashboard.** A local page shows the same state as your chat. Decisions lists what needs you, and you can answer from the page. Memory holds the notes workers read. Activity shows summary numbers and a board of lanes. Nothing on the page merges. See [the dashboard](docs/usage.md#dashboard).
 - **Schedules.** Ask for a task "every weekday at 08:00" or "tomorrow at 09:00". Each slot opens a new lane. See [schedules](docs/usage.md#schedules).
 - **Attention budget.** Cap how many PRs can sit open, or how long the oldest thing waiting on you can wait. At a cap, new tasks wait to start. Reviews still run, since they shrink the backlog. See [attention budget](docs/attention.md#attention-budget).
 - **Notifications.** Set `AK_NOTIFY_CMD` and the kernel runs it for each thing that needs you, with the details as JSON. Point it at a desktop or phone notifier such as ntfy. Failed sends are retried, and you can resend one. See [notifications](docs/attention.md#notifications).
@@ -74,7 +74,7 @@ Meta Muse (`muse`) is an experimental worker harness with fewer features than th
 The docs site is at [venkatsowrirajan.github.io/agent-kernel](https://venkatsowrirajan.github.io/agent-kernel/). Start with [Quickstart](docs/quickstart.md). Then:
 
 - [Run tasks](docs/usage.md): everything you can ask for in chat.
-- [Dashboard](docs/dashboard.md): every lane and what needs you, on a local page.
+- [Dashboard](docs/usage.md#dashboard): every lane and what needs you, on a local page.
 - [Away and notifications](docs/attention.md): step away and hear back.
 - [Safety](docs/safety.md): what workers can reach, and what stays with you.
 - [The ak CLI](docs/cli.md): commands and settings.
