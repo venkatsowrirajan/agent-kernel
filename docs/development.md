@@ -60,14 +60,13 @@ Claude Code's guard blocks an `rm` of a path built from a shell variable, even w
 An unattended worker running `rm -rf "$D/x"` stalls until the prompt times out.
 If something must go, use its literal path.
 
-In a worker session, `gofmt` may not be on `PATH`.
-Call `"$(go env GOROOT)/bin/gofmt"`.
-`rg` is a shell function there, not a binary.
-A bash script uses `grep`.
-
 Keep `ANTHROPIC_API_KEY` unset for mutant and fault-injection runs too.
 If `TestSendEnv` in `internal/adapter/term` fails, its message includes the inherited key.
 A real key would land in logs and reports.
+
+In a worker session, `gofmt` may not be on `PATH`.
+Call `"$(go env GOROOT)/bin/gofmt"`.
+`rg` is a shell function there, not a binary, so a bash script uses `grep`.
 
 For slow packages, load flakes and race runs, see [Temp dirs, timeouts and flakes](#temp-dirs-timeouts-and-flakes).
 
@@ -148,12 +147,12 @@ Never clean `/tmp`, `~/.akt.*` or `~/.agent-kernel` as a whole.
 
 Run the slow packages in the background in parallel.
 On a loaded host, run them alone and give them room.
-Their full runs take:
+Full runs and timeouts:
 
 - `internal/supervisor`: about 11 minutes. Use `-timeout 35m`, or `-timeout 45m` on a loaded host.
 - `internal/devlane`: about 11 minutes. Use `-timeout 35m`, or `-timeout 45m` on a loaded host.
 - `cmd/ak`: about 5.5 minutes. Use `-timeout 35m`.
-- `internal/captain`: use `-timeout 30m` on a loaded host.
+- `internal/captain`: on a loaded host, use `-timeout 30m`.
 
 Under `-race`, `internal/devlane` takes over 10 minutes even on an idle host.
 Pass `-timeout 40m` as CI does, or `-skip Crash`.
@@ -287,9 +286,8 @@ Without Chrome the tests skip, and a run without `-v` doesn't show it.
 - **Refetches.** `demoServer` refuses writes.
   `decisionsVisit` takes edit funcs for the snapshot it serves.
   Its `"bump"` step moves the generation, so the page refetches and swaps.
-  To change what the refetch brings, patch `DOMParser.prototype.parseFromString` in the driver before `step("bump")`.
+  To change what the refetch brings, for example to check that a `<details open>` card stays open, patch `DOMParser.prototype.parseFromString` in the driver before `step("bump")`.
   You can also serve a real `ak.db` the way `modeVisit` does, since its bump refreshes the snapshot first.
-  A test that a `<details open>` card stays open does this.
 - **An ad hoc page.** Serve a `dash.Server` from a throwaway test on `New`'s `127.0.0.1` port.
   Add a handler that sets the read cookie (`srv.CookieName()`) before it calls `ServeHTTP`.
   For a scripts-off view, curl the page.
