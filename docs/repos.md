@@ -162,7 +162,7 @@ A workspace's notes sit between your notes and a repo's. Only its lanes' workers
 
 Each workspace has its own mode and mandate, so you can be away from one and present in another. `set_mode` in a bound session sets only its workspace. `ak mode` sets every workspace, and `ak mode -workspace work` sets one ([away and quiet](attention.md#away-and-quiet)).
 
-Once a named workspace exists, `ak dash` names each card's workspace and adds workspace chips to Decisions, Lanes and Summary ([dashboard](dashboard.md)). With a workspace's chip on, Decisions shows only that workspace's cards, and its header acts on that workspace alone:
+Once a named workspace exists, `ak dash` names each card's workspace and adds workspace chips to Decisions and Activity ([dashboard](usage.md#dashboard)). With a workspace's chip on, Decisions shows only that workspace's cards, and its header acts on that workspace alone:
 
 - the mode control shows and sets its mode
 - New task puts the new lane in it
