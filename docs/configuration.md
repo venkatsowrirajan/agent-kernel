@@ -1,9 +1,6 @@
 # Configuration
 
-- Set these variables where you start Claude Code or Copilot CLI.
-- With the plugin, the supervisor gets that environment.
-- Restart the supervisor after a change.
-- State lives in `AK_HOME` ([paths and launcher](#paths-and-launcher)).
+Set these variables where you start Claude Code or Copilot CLI. The plugin passes that environment to the supervisor, so restart the supervisor after a change. State lives in `AK_HOME` ([paths and launcher](#paths-and-launcher)).
 
 ## Harness and model selection
 
@@ -26,13 +23,18 @@
 - Harnesses are `claude-code`, `copilot`, `agy` and `muse`.
 - `ak supervise -harness` overrides `AK_HARNESS`.
 - A per-harness model or effort wins over the shared one.
-- See [worker login](worker-login.md) for a launcher script in `AK_CLAUDE`.
+- Workers log in the way you do. The supervisor passes its login variables through a FIFO, so values never touch disk. See [worker login](setup.md#worker-login), and [launchers](setup.md#launchers) for a launcher script in `AK_CLAUDE`.
 
 ### Verified versions
 
-- Claude Code 2.1.332, 2.1.349 and 2.1.351. agy 1.2.0 and 1.2.1.
-- Copilot CLI 1.0.123-2, and muse-cli 0.1.0.
-- A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning.
+The kernel launches only these harness versions unless `AK_ALLOW_UNVERIFIED=1`:
+
+- Claude Code 2.1.332, 2.1.349 and 2.1.351.
+- Copilot CLI 1.0.123-2.
+- agy 1.2.0 and 1.2.1.
+- muse-cli 0.1.0.
+
+A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 also runs, with a warning.
 
 ### How worker defaults resolve
 
@@ -42,11 +44,11 @@ Each of harness, model and reasoning effort comes from the first of these that s
 
 1. The lane (`ak submit -harness`, `-model`, `-effort`).
 2. The repo (`ak repo add -path DIR -harness copilot`, `-model ID`, `-effort LEVEL`, or `add_repo`).
-3. The lane's [workspace](workspaces.md).
+3. The lane's [workspace](repos.md#workspaces).
 4. The environment, per harness first, then `AK_MODEL` or `AK_REASONING_EFFORT`.
 
-- The environment defaults are the supervisor's, from when it started.
-- A front end's environment doesn't reach it. It sends only lane and repo settings.
+- The environment defaults come from the supervisor's environment when it started.
+- A front end's environment never reaches a running supervisor. The front end sends only lane and repo settings.
 - With no model or effort set, the harness picks its own.
 - Resolved values are saved on the lane. Relaunches, retries and follow rounds keep them.
 - `show_lane` shows them.
@@ -85,7 +87,7 @@ For example, this gives Copilot `--reasoning-effort high`:
 | `AK_REVIEW_MODELS` | none | Default reviewer rotation |
 | `AK_REVIEW_ROUNDS` | see below | Default review round cap |
 
-- A repo's and a workspace's review settings win over the first three.
+- A repo's and a workspace's review settings win over `AK_REVIEW_HARNESS`, `AK_REVIEW_MODEL` and `AK_REVIEW_REASONING_EFFORT`.
 - The rotation is a comma list, such as `gpt-6.3-astra:high,claude-opus-5.5`.
 - The cap is a whole number, 1 to 1000. A lane's or repo's settings win over rotation and cap.
 - With no cap anywhere, it comes from the lane's skills pack, else 4.
@@ -122,7 +124,7 @@ Reviewers resolve separately. Each of harness, model and effort comes from the f
 - `ak supervise -max-live` overrides `AK_MAX_LIVE`.
 - Checks over `AK_MAX_CHECKS` wait their turn.
 - `AK_GO_P=0` sets no `-p`. A `-p` already in `GOFLAGS` wins.
-- In a cgroup with a CPU quota, a worker or check with no `GOMAXPROCS` gets the quota, rounded up.
+- In a cgroup with a CPU quota, the kernel sets `GOMAXPROCS` to the quota, rounded up, for a worker or check that has none.
 - At the `AK_PROC_CAP` cap, the kernel kills the whole run or check and fails it.
 - `AK_PROC_CAP=0` turns [process containment](internals.md#process-containment) off.
 - Containment is Linux only: a user namespace plus a cap on task count.
@@ -168,11 +170,11 @@ The four `AK_LAUNCH_*` limits are the [launch gate](internals.md#the-launch-gate
 
 | Variable | Default | What it does |
 |---|---|---|
-| `AK_WORKSPACE` | unbound | The [workspace](workspaces.md) a captain session serves |
+| `AK_WORKSPACE` | unbound | The [workspace](repos.md#workspaces) a captain session serves |
 | `AK_SESSION_BACKEND` | `tmux` | Where new runs start: `tmux` or `hc` |
 | `AK_HC` | `hc` | The `hc` binary |
 | `AK_HC_SESSION` | kernel's own | The core session the kernel's terminals run on |
-| `AK_HC_SOCKET` | from session | The socket of that core |
+| `AK_HC_SOCKET` | hc's default | The socket of that core |
 | `AK_HC_ENV` | none | Environment added to the kernel's hc calls only |
 | `AK_BOARD_TARGET` | see below | Where `ak board on` shows workers with no target given |
 | `AK_BOARD_SOCKET` | your own | The tmux server the [board](internals.md#the-board) uses, as a `tmux -L` name |
@@ -195,12 +197,12 @@ The four `AK_LAUNCH_*` limits are the [launch gate](internals.md#the-launch-gate
 | Variable | Default | What it does |
 |---|---|---|
 | `AK_HOME` | `~/.agent-kernel` | State directory |
-| `AK_BIN` | unset | The `ak` binary the plugin's launcher runs |
-| `AK_SRC` | unset | The source checkout the launcher builds from |
-| `AK_GO` | unset | The `go` the launcher builds with |
+| `AK_BIN` | launcher finds it | The `ak` binary the plugin's launcher runs |
+| `AK_SRC` | launcher finds it | The source checkout the launcher builds from |
+| `AK_GO` | launcher finds it | The `go` the launcher builds with |
 | `AK_LAUNCH_WAIT` | `5` | Seconds the launcher waits for a build |
 
-See [setup](setup.md) for the plugin's launcher.
+See [the plugin's launcher](setup.md#the-plugins-launcher) for how it finds each one when unset.
 
 ## Bad values
 
@@ -211,15 +213,7 @@ A bad value in any of these stops `ak supervise`, so no supervisor runs until yo
 - `AK_PASS_ENV` and `AK_HC_ENV`.
 - `AK_UNMERGED_CLEANUP_DAYS` and `AK_EVENT_RETENTION_DAYS`.
 
-- The plugin's setup check, `check_setup`, reports the same values.
-- It does not report `AK_PASS_ENV` or `AK_HC_ENV`.
-- A bad `AK_BOARD_HISTORY` or memory budget only falls back to its default.
-
-## Worker login
-
-- Workers log in the way you do.
-- The supervisor passes its login variables through a FIFO, so values never touch disk.
-- See [worker login](worker-login.md).
+`check_setup`, the plugin's setup check, reports the same bad values, except `AK_PASS_ENV` and `AK_HC_ENV`. A bad `AK_BOARD_HISTORY` or memory budget only falls back to its default.
 
 ## Housekeeping
 
