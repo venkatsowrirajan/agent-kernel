@@ -112,8 +112,9 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 				ResolveBase(l.BaseBranch).Name())
 		}
 		tests := ""
-		if l.PRReviewOf != "" {
-			// The kernel's PR reviews run tests and mutants like a review lane.
+		if l.PR > 0 {
+			// PR reviews run tests and mutants like a review lane, whether the
+			// kernel started them or the captain submitted them with -pr.
 			tests = longTestRule
 		}
 		fmt.Fprintf(&b, `## Workspace
