@@ -9,13 +9,13 @@ ak skills contract
 ak skills contract -json
 ```
 
-The JSON comes from the code that enforces each part. Tool lists come from the MCP servers' own registration. The two JSON Schemas are the files the kernel's tests check its parsers against. Pack tooling should read the JSON instead of copying values by hand.
+The JSON comes from the code that enforces each part. Tool lists come from the MCP servers' own registration. The two JSON Schemas, for the skill graph and the review verdict, are the files the kernel's tests check its parsers against. Pack tooling should read the JSON instead of copying values by hand.
 
-The command needs no pin and no `ak.db`, so it runs in CI and in a worker run. Pinning a pack also names the contract version, and so does `ak skills show` when a pack is pinned.
+The command needs no pin and no `ak.db`, so it runs in CI and in a worker run. `ak skills pin`, `pin_skills` and `ak skills show` also print the contract version this kernel publishes. `ak skills show` prints it only when a pack is pinned.
 
 ## Versioning
 
-The contract version is the integer `contract`. It is 1 today.
+The contract version is the integer `contract` in the JSON. It is 1 today.
 
 A pack names its version in `registry.json` `contract`. No `contract`, or a `null` one, reads as 1. `ak skills pin` refuses a version the kernel does not support. The error names the pack's version and the supported versions.
 
@@ -29,13 +29,14 @@ The skill graph keeps its own `graph.version` inside contract 1. The verdict blo
 
 A pack is a git repo pinned by tag. The kernel reads:
 
-- `registry.json` with `"schema": 1`. Its `roles` map names the skills each role carries: `{"dev": {"skills": ["implement", ...]}}`.
-- `skills/<name>/SKILL.md` for each skill a role names. If that dir is absent, the kernel looks in `plugins/<plugin>/skills/<name>/SKILL.md`, where `<plugin>` comes from the skill's entry in the registry `skills` list.
-- `plugins/<plugin>/skills/<name>/SKILL.md` in a legacy pack. A pack with no registry, or no `roles` in it, maps `dev` to `factory-worker`, `review` to `factory-reviewer`, and `captain` to `factory-captain`.
+- `registry.json`, in registry format 1 (`layout.registry_schema` in the JSON). Its `roles` map names the skills each role carries: `{"dev": {"skills": ["implement", ...]}}`.
+- `skills/<name>/SKILL.md` for each skill a role names. If that dir is absent, the kernel uses `plugins/<plugin>/skills/<name>/SKILL.md`, with `<plugin>` from the skill's entry in the registry's `skills` list.
 
-Skill names use lowercase letters, digits, and hyphens. A name starts with a letter or a digit. Each `SKILL.md` needs YAML frontmatter with a `name` and a `description`. A start skill counts as absent if its frontmatter `name` differs from its dir, or if it sets `disable-model-invocation`.
+A legacy pack has no registry, or no `roles` in it. Each role then loads every skill under one plugin's `plugins/<plugin>/skills/`: `dev` from `factory-worker`, `review` from `factory-reviewer`, and `captain` from `factory-captain`.
 
-A lane that loads a role gets a copy of that role's skill dirs in a plugin named `factory`. A Claude Code worker invokes `factory:<skill>`. Copilot and `agy` use the bare skill name. Nothing else comes along: no hooks, agents, commands, or `.mcp.json`. A symlink on the path to a skill dir, or inside it, refuses the build. So does anything in a skill dir that is not a dir or a regular file.
+Skill names use lowercase letters, digits, and hyphens. A name starts with a letter or a digit. Each `SKILL.md` needs YAML frontmatter with a `name` and a `description`.
+
+A lane that loads a role gets a copy of that role's skill dirs in a plugin named `factory`. A Claude Code worker invokes `factory:<skill>`. Copilot CLI and `agy` workers use the bare skill name. Nothing else comes along: no hooks, agents, commands, or `.mcp.json`. The kernel refuses to build a role whose skill dir has a symlink on its path or inside it, or holds anything but dirs and regular files.
 
 ## Roles
 
@@ -54,7 +55,7 @@ Pinning requires the `dev` role. The `review` role is optional, but pinning chec
 
 ## Start contexts
 
-These are the start contexts. A run in one starts with the skill its prompt names, when the loaded role carries that skill. A pack with a skill graph names those skills with `entry.on` triggers:
+Each run has a start context: what the run is doing. The context picks the skill the run's prompt tells the worker to start with, when the lane's role carries it. A pack with a skill graph picks these skills with `entry.on` triggers:
 
 | Context | Run | Triggers | Skill with no graph |
 |---|---|---|---|
@@ -64,19 +65,21 @@ These are the start contexts. A run in one starts with the skill its prompt name
 | `report.pr` | a report lane on a PR | `pr_review` | `review-pr` |
 | `report` | a report lane submitted with a named skill | none: the captain names the skill | the named skill |
 
+The kernel treats a start skill as absent if its frontmatter `name` differs from its dir, or if it sets `disable-model-invocation`. The run's prompt then names no start skill, and a report lane submitted with that skill is refused.
+
 `ak skills pin` refuses a graph pack when:
 
 - a trigger in the table starts no skill, or more than one
 - the `dev` start skill has no default `done` move to a skill
 - a start skill is missing from a role whose lanes load it
 
-The `report.pr` start skill is checked against both `review.pr` and `review`, for each role the pack has. Kernel-started PR reviews load `review.pr` when present. A PR report lane the captain submits loads `review`.
+Pinning checks the `report.pr` start skill against both `review.pr` and `review`, whichever the pack has, since kernel-started PR reviews load `review.pr` and captain-submitted ones load `review`.
 
 A follow round takes its kind's trigger. Review comments and steer rounds take `pr_review_comments`. Failed checks take `pr_ci_failure`. A conflict with the base takes `pr_conflict`. A round with several kinds takes the first kind in that order.
 
 After a review asks for changes, a dev run before delivery takes the review skill's default `changes` move when the graph names one. Otherwise it takes the `dev` start skill.
 
-A pack with no graph, or a graph version the kernel does not read, gets the last column. Each lane keeps the start map it recorded at its first launch with a pack.
+A pack with no graph, or a graph version the kernel does not read, gets the "Skill with no graph" column. Each lane keeps the start skills it recorded at its first launch with a pack.
 
 ## Skill graph, version 1
 
@@ -88,17 +91,15 @@ A pack with no graph, or a graph version the kernel does not read, gets the last
              "next": [{"to": "review", "default": true}]}]}
 ```
 
-The JSON Schema is in `graph.schema` of the JSON. Check it with the two JSON rules in [Review verdict](#review-verdict): unique keys and integer literals.
+The JSON Schema is in `graph.schema` of the JSON. Check a registry against it and against the two JSON rules in [Review verdict](#review-verdict): unique keys and integer literals.
 
-With those rules, the schema accepts every registry the kernel reads. It also refuses every registry that makes `ak skills pin` refuse a tag, except for the three pin rules in [Start contexts](#start-contexts). A JSON Schema cannot follow those three.
-
-The schema and the two rules are stricter than the kernel only on keys it does not read, such as a repeated `job` key.
+With those rules, the schema accepts every registry the kernel reads and refuses every one `ak skills pin` refuses, except for the three pin rules in [Start contexts](#start-contexts). It is stricter than the kernel only on keys the kernel ignores, such as a repeated `job` key.
 
 - No graph, a `null` graph, or a graph version from 2 to 1000 is fine. The kernel ignores it and keeps its own behavior.
 - A move needs `to`: a skill, `end`, or `user`. `on` is the outcome that takes it. Absent, empty, or `null` means `done`. `when` is `delivered` or `undelivered`. Absent, empty, or `null` matches either state.
 - `default: true` marks the move the kernel follows for that outcome and state. `guard: "user"` marks a move that needs the user's yes. A guarded move cannot be a `default`.
 - `loop: true` marks a move that counts against a cap. The cap is the move's own `limit`, or else the graph's.
-- A `limit` is a whole number of rounds from 0 to 1000. Absent, `null`, or 0 sets no cap. A graph `version` is a positive whole number, at most 1000.
+- A `limit` is a whole number of rounds from 0 to 1000. On the graph, absent, `null`, or 0 sets no cap. On a move, they fall back to the graph's cap. A graph `version` is a positive whole number, at most 1000.
 - A key that matches one the kernel reads, ignoring case, must match it exactly. `Guard` is refused, not read as `guard`. So is a key the kernel reads written twice.
 - `null` counts as absent, except for a move's `to` and the graph's `version`, which are required. `skills` items and `roles` values are objects or `null`.
 - `on_limit`, on the graph or a move, allows only `ask_user`. That list is the kernel's, never the pack's. Pack data cannot pick an action that gets past a gate.
@@ -110,7 +111,7 @@ The kernel maps its own events onto three outcome words. `done` means a skill en
 `worker_tools` in the JSON lists the tools each lane kind's worker gets. Each entry gives a tool's fields, each field's type, and whether it is required. The list comes from the worker MCP server's registration, so a new tool shows up there without a doc change.
 
 - Dev and report lanes report with `progress`, `needs_decision`, `blocked`, `complete`, and `fail`. They keep notes with `remember` and read the captain's messages with `read_messages`. Only dev lanes get `ruling`.
-- Review lanes get `progress`, `approve`, `request_changes`, and `blocked`. The `review.severities` key lists a review lane whose reviewer gives each finding a severity. Its `request_changes` takes a `findings` list instead of text.
+- Review lanes get `progress`, `approve`, `request_changes`, and `blocked`. The `review.severities` entry lists the tools of a review lane whose reviewer gives each finding a severity. Its `request_changes` takes a `findings` list instead of text.
 - A run on `agy`, which loads no plugin, also gets `skill`. It serves the run its own role's skills ([skills](skills.md)). `worker_tools` leaves it out, since a Claude Code or Copilot CLI run invokes skills through its own harness.
 
 A skill that feature-detects a field should check the JSON, not the version.
@@ -131,7 +132,7 @@ A PR review report holds exactly one typed verdict block, anywhere in the report
 - White space around the whole `where` is ignored, Unicode spaces included. The schema cannot check that a range does not end before it starts, so the kernel does.
 - `head_sha` is the PR head the kernel fetched for the review. Only the kernel can check that one.
 
-The kernel's tests run every case of its verdict parser through the schema, and the two agree on each. A text value made only of white space is blank. That includes Unicode spaces such as U+00A0.
+The kernel's tests run every case of its verdict parser through the schema, and the two agree on each. A text value made only of white space, Unicode spaces such as U+00A0 included, counts as blank and is refused where text is required.
 
 ## Run dir
 
