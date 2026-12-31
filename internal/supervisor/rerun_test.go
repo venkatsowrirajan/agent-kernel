@@ -207,6 +207,10 @@ func TestFollowRerunCancelledAgain(t *testing.T) {
 		t.Fatalf("audit %q", rows)
 	}
 	e.launches(1)
+	if it := rerunNeeded(e, l.ID); !strings.Contains(it.Judge.Lead, `job "macos" of workflow run 20`) ||
+		!strings.Contains(it.Judge.Lead, "lost its runner again") {
+		t.Fatalf("item %+v", it.Judge)
+	}
 }
 
 // A supervisor killed in the middle of the rerun call never makes it again,
@@ -581,17 +585,27 @@ func TestFollowNotRunBesideFailure(t *testing.T) {
 	}
 }
 
-// A rerun gh refuses for a run that never ran hands nothing back: no fix
-// round reports it, so the audit says the run stays pending and the captain
-// gets an item to rerun it by hand.
+// A rerun gh refuses for a run that reads as pending, a failed one whose
+// job never ran or a cancelled one, hands nothing back: no fix round reports
+// it, so the audit says the run stays pending and the captain gets an item to
+// rerun it by hand.
 func TestFollowRerunRefusedNotRun(t *testing.T) {
+	for name, c := range map[string]struct {
+		result string
+		notRun bool
+	}{"not run": {devlane.CIFail, true}, "cancelled": {devlane.CIOther, false}} {
+		t.Run(name, func(t *testing.T) { refusedPending(t, c.result, c.notRun) })
+	}
+}
+
+func refusedPending(t *testing.T, result string, notRun bool) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	ff.rerunErr = errors.New("HTTP 403: Resource not accessible by integration")
 	l, head, _ := e.following(ff)
 	st := green(l, head)
-	r := ciRun(l, 20, 1, devlane.CIFail)
-	r.NotRun = true
+	r := ciRun(l, 20, 1, result)
+	r.NotRun = notRun
 	st.Runs = append(st.Runs, r)
 	ff.jobs = map[int64][]devlane.CIJob{20: {{ID: 202, Name: "macos", Attempt: 1, Conclusion: "cancelled",
 		Steps: []string{}}}}
