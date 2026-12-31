@@ -6,7 +6,7 @@ Set these variables where you start Claude Code or Copilot CLI. With the plugin,
 |---|---|
 | `AK_HOME` | state directory |
 | `AK_ALLOW_UNVERIFIED` | `1` launches harness versions outside the verified list. The list is Claude Code 2.1.332, 2.1.349 and 2.1.351, agy 1.2.0 and 1.2.1, Copilot CLI 1.0.123-2, and muse-cli 0.1.0. A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning |
-| `AK_CLAUDE` | the `claude` binary, or a launcher script that execs it ([worker login](worker-login.md)) |
+| `AK_CLAUDE` | the `claude` binary, or a launcher script that execs it ([launchers](setup.md#launchers)) |
 | `AK_COPILOT`, `AK_AGY`, `AK_MUSE`, `AK_GH` | the `copilot`, `agy`, `muse-cli` and `gh` binaries |
 | `AK_HARNESS` | default harness for new lanes: `claude-code` (the default), `copilot`, `agy` or `muse`. `ak supervise -harness` overrides it |
 | `AK_MODEL`, `AK_COPILOT_MODEL`, `AK_CLAUDE_MODEL` | default model for new worker and review lanes. The per-harness one wins over `AK_MODEL` |
@@ -36,7 +36,7 @@ Set these variables where you start Claude Code or Copilot CLI. With the plugin,
 
 A bad value in `AK_MAX_LIVE`, `AK_MAX_CHECKS`, `AK_GO_P`, `AK_PROC_CAP`, the `AK_LAUNCH_*` limits, `AK_PASS_ENV`, `AK_HC_ENV`, `AK_UNMERGED_CLEANUP_DAYS` or `AK_EVENT_RETENTION_DAYS` stops `ak supervise`, so no supervisor runs until you fix it. The plugin's setup check, `check_setup`, reports the same values, except `AK_PASS_ENV` and `AK_HC_ENV`. A bad `AK_BOARD_HISTORY` or memory budget only falls back to its default.
 
-Workers log in the way you do. The supervisor passes them its own login variables through a FIFO, so the values never touch disk. See [worker login](worker-login.md).
+Workers log in the way you do. The supervisor passes them its own login variables through a FIFO, so the values never touch disk. See [worker login](setup.md#worker-login).
 
 ## Harness and model selection
 

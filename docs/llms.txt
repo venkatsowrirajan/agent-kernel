@@ -16,8 +16,7 @@
 - [Repos and workspaces](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery, GitHub accounts, and grouping repos with defaults and caps.
 - [Memory](https://venkatsowrirajan.github.io/agent-kernel/memory.html): user, workspace and repo notes later workers read.
 - [Skills](https://venkatsowrirajan.github.io/agent-kernel/skills.html): pin the worker skills pack and what lanes load.
-- [Setup details](https://venkatsowrirajan.github.io/agent-kernel/setup.html): the plugin launcher, captain mode, setup checks and the supervisor.
-- [Worker login](https://venkatsowrirajan.github.io/agent-kernel/worker-login.html): how Claude Code and Copilot CLI workers get their login.
+- [Setup details](https://venkatsowrirajan.github.io/agent-kernel/setup.html): setup checks, worker login, the plugin launcher, captain mode and the supervisor.
 - [Configuration](https://venkatsowrirajan.github.io/agent-kernel/configuration.html): environment settings, and how to pick a harness and model.
 - [Meta Muse](https://venkatsowrirajan.github.io/agent-kernel/muse-cli.html): the experimental Muse harness, its roles, bridge protocol and limits.
 - [Reference](https://venkatsowrirajan.github.io/agent-kernel/cli.html): the ak commands beyond their help text.
