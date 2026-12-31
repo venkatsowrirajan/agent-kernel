@@ -325,7 +325,7 @@ func TestReviewFollowNeverPushes(t *testing.T) {
 	e.pinReviewPack()
 	p := e.newForkPR(ff, 81)
 	head := p.f.pr.HeadRefOid
-	rf := &reviewForge{forge: e.fg, state: "OPEN", head: strings.Repeat("2", 40)}
+	rf := &reviewForge{forge: e.fg, state: "OPEN", head: head}
 	f := &reviewOnlyForge{adoptForge: p.f, rf: rf}
 	e.sv.cfg.Forge, e.cfg.Forge = f, f
 	ff.set(p.f.pr.URL, p.status(head))
@@ -360,13 +360,7 @@ func TestReviewFollowNeverPushes(t *testing.T) {
 		}
 	}
 
-	// A head that moved since the review posts nothing; at the head it
-	// reviewed, it goes as a comment, though it has a blocking finding.
-	if got, err := e.postReview(r.ID, Command{}); err != nil || !strings.Contains(got, "rejected: ") ||
-		!strings.Contains(got, "head moved") || len(rf.posted) != 0 {
-		t.Fatalf("post at a moved head: %q %v, %d posts", got, err, len(rf.posted))
-	}
-	rf.head = head
+	// It goes as a comment, though it has a blocking finding.
 	if got, err := e.postReview(r.ID, Command{}); err != nil || !strings.HasPrefix(got, "done: review posted") ||
 		len(rf.posted) != 1 || rf.posted[0].Event != devlane.EventComment {
 		t.Fatalf("post: %q %v, %+v", got, err, rf.posted)

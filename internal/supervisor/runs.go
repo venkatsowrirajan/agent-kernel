@@ -1311,6 +1311,15 @@ func (sv *Supervisor) handleKernel(ev *store.Event) (outcome, error) {
 		return sv.threadReply(ev)
 	case "kernel.review_log":
 		return sv.reviewLogEvent(ev)
+	case "kernel.review_post":
+		l, err := store.GetLane(sv.S.DB, ev.LaneID)
+		if errors.Is(err, store.ErrNotFound) {
+			return outcome{}, reject("no lane %q", ev.LaneID)
+		}
+		if err != nil {
+			return outcome{}, err
+		}
+		return sv.postReview(ev, l)
 	case "kernel.run_exited":
 		r, err := store.GetRun(sv.S.DB, ev.RunID)
 		if err != nil {

@@ -274,6 +274,9 @@ func (sv *Supervisor) retirePRReplies(tx *sql.Tx, l *store.Lane) error {
 		return err
 	}
 	for _, e := range effects {
+		if err := sv.retireDraft(tx, l, e); err != nil {
+			return err
+		}
 		if e.Kind != "reply" && e.Kind != "thread_reply" {
 			continue
 		}
@@ -355,6 +358,9 @@ func (sv *Supervisor) approveReplies(l *store.Lane, ids []int64) (outcome, error
 }
 
 func pendingReply(e store.Effect) (*JudgeItem, error) {
+	if e.Kind == effReviewPost {
+		return draftItem(e)
+	}
 	if e.Status != "approval" {
 		return nil, nil
 	}

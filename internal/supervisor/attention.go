@@ -612,9 +612,12 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 			if err != nil {
 				return nil, 0, err
 			}
+			kind := "pr_replies"
+			if e.Kind == effReviewPost {
+				kind = AttnReviewDraft
+			}
 			if reply != nil {
-				items = append(items, AttentionItem{Key: fmt.Sprintf("pr_replies:%d", e.ID), Kind: "pr_replies", Lane: v,
-					Judge: reply})
+				items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d", kind, e.ID), Kind: kind, Lane: v, Judge: reply})
 			}
 		}
 		kind := ""
