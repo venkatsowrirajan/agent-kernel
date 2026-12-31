@@ -1,6 +1,23 @@
 # Setup details
 
-Most setup is one call: `ensure_setup` in chat, or `ak ensure` in a shell. This page covers what that call does, and the parts you set by hand. When something looks wrong, start with [troubleshooting](troubleshooting.md).
+Most setup is one call: `ensure_setup` in chat, or `ak ensure` in a shell. This page covers what that call does first, then the parts you set by hand. When something looks wrong, start with [troubleshooting](troubleshooting.md).
+
+## One-step setup: ensure_setup and ak ensure
+
+`ensure_setup` (or `ak ensure` from a shell) takes a machine from "plugin installed" to "agent-kernel working" in one call, and it's safe to run any time. In order, it:
+
+1. Runs the same checks as `check_setup`.
+2. Builds `ak` into `$AK_HOME/bin` if it's missing or older than the plugin's source. It builds through the launcher, as the plugin does. It waits up to 4 minutes from chat and 15 from a shell. A build still running after that carries on. Run ensure again to pick it up. With `AK_BIN` set, or no plugin launcher found, it builds nothing.
+3. Starts the supervisor if none is running. It won't start one while a check it needs fails. It also never starts one under an `ak mcp-captain -no-autostart` server. A running supervisor that's [stuck or out of date](#the-supervisor) comes back `needs you`, with how to restart it. Ensure doesn't restart it itself.
+4. Starts the dashboard (`ak dash`) as its own process if none it started is serving. Its first one-time login address is in `$AK_HOME/dash.log`, and `ak dash login` prints a fresh one ([dash](cli.md#dash)). `-no-dash` (`no_dash` for the tool) skips it.
+
+Each step comes back `ok`, `fixed` or `needs you`. A `needs you` line carries the exact fix for what only you can do: installing Go, git, tmux or the harness, `gh auth login`, a harness login, or an unverified harness version. It never installs packages, changes logins, edits shell profiles or installs a service. It exits 0 when every step is `ok` or `fixed`, and `ak ensure -json` prints `{"ready": ..., "steps": [...]}`. A second run on a machine it fixed changes nothing.
+
+## What check_setup checks
+
+`check_setup` says what's missing, with a fix for each problem. Until `ak` is built that's whatever stops the build: no Go, no source, a failed build, an `AK_HOME` it can't write to, or an `AK_BIN` that isn't executable. After that it checks git, tmux, `AK_MAX_LIVE`, Claude Code and its version, whether a worker would be logged in, whether a running supervisor is [stuck or out of date](#the-supervisor), and `gh`. A `gh` that isn't logged in is only a warning, since `gh`'s own check can fail while PRs still work. `ak doctor` runs the same checks, then lists registered repos below the [quality floor](checks-and-review.md#the-floor-report).
+
+No tool starts the supervisor while a check it needs is failing, and a submit in that state is refused with nothing queued. `check_setup` with `live: true` also sends one small test prompt, which costs a model call.
 
 ## The plugin's launcher
 
@@ -13,7 +30,7 @@ The plugin's MCP server is a launcher script (`plugins/agent-kernel/scripts/ak-m
 
 An `ak` on PATH serves only until the plugin has built its own.
 
-While it builds, the assistant sees a single `check_setup` tool that says what's going on. The launcher waits `AK_LAUNCH_WAIT` seconds (default 5) for a first build before it serves that stub. When the build finishes, it hands the session over to the real server and the full tool set shows up mid-session. With bash older than 4, like macOS's `/bin/bash`, the hand-over waits for the next `check_setup` call.
+While it builds, the assistant sees a single `check_setup` tool that says what's going on. The launcher waits `AK_LAUNCH_WAIT` seconds (default 5) for a first build before it serves that one-tool server. When the build finishes, it hands the session over to the real server and the full tool set shows up mid-session. With bash older than 4, like macOS's `/bin/bash`, the hand-over waits for the next `check_setup` call.
 
 When the source changes, the launcher builds a new `ak` in the background and the next session runs it. A running supervisor keeps the build it started with until you restart it. The launcher keeps the five newest builds, so a supervisor that outlives more rebuilds than that loses its binary. If a rebuild fails, or there's no Go, `check_setup` warns and names the fix.
 
@@ -43,11 +60,13 @@ The agent-kernel plugin's `plugin.json` has no `version`, so Claude Code version
 
 The integration tools assume MCP servers named `slack`, `jira`, `linear` and `datadog`. For other names, copy `plugins/agent-kernel/agents/captain.md` to `~/.claude/agents/`, rename it and change the server part of each tool name.
 
-The plugin's SessionStart hook adds the routing rule and your notes to every session. It runs on startup, resume, clear and compaction. It runs an `ak` that's already there. It never builds one.
+The plugin's SessionStart hook adds the routing rule and your notes to every session. It runs on startup, resume, clear and compaction, and uses the `ak` that's already built. It never builds one.
 
 Copilot CLI ignores that hook's context. So under Copilot, the plugin's `userPromptSubmitted` hook adds the same text on the first prompt, and on the first prompt after a compaction. It keeps a marker per session in `$AK_HOME/session-context`. A failed write leaves no marker, so the next prompt tries again.
 
-Neither hook prints anything inside a lane's worker or judge. Copilot also leaves out the agent-kernel server's MCP instructions. Start it with `--allow-all-mcp-server-instructions` to keep them.
+Neither hook prints anything inside a lane's worker or a [judge](checks-and-review.md#the-judge) lane.
+
+Copilot CLI leaves out the agent-kernel server's MCP instructions. Start it with `--allow-all-mcp-server-instructions` to keep them.
 
 ### What stays inline
 
@@ -127,23 +146,6 @@ Workers inherit the core's environment. If reaching the core needs environment o
 
 Gaps: nudges and the steer message have been confirmed landing only on tmux, and login pass-through on hc has run only against a fake `hc`. Nothing stops the kernel's core (`HC_SESSION=ak-… hc server stop` does). Two homes sharing one core through `AK_HC_SESSION` can collide on terminal names. The Herdr app doesn't show the kernel's private core, so turn on the [Herdr board](internals.md#on-herdr) with `ak board on -target herdr` to see the workers there.
 
-## One-step setup: ensure_setup and ak ensure
-
-`ensure_setup` (or `ak ensure` from a shell) takes a machine from "plugin installed" to "agent-kernel working" in one call, and it's safe to run any time. In order, it:
-
-1. Runs the same checks as `check_setup`.
-2. Builds `ak` into `$AK_HOME/bin` if it's missing or older than the plugin's source. It uses the launcher's own build. It waits up to 4 minutes from chat and 15 from a shell. A build still running after that carries on. Run ensure again to pick it up. With `AK_BIN` set, or no plugin launcher found, it builds nothing.
-3. Starts the supervisor if none is running. It won't start one while a check it needs fails. It also never starts one under a captain server started with `-no-autostart`. A running supervisor that's [stuck or out of date](#the-supervisor) comes back `needs you`, with how to restart it. Ensure doesn't restart it itself.
-4. Starts the dashboard (`ak dash`) as its own process if none it started is serving. Its first one-time login address is in `$AK_HOME/dash.log`, and `ak dash login` prints a fresh one ([dash](cli.md#dash)). `-no-dash` (`no_dash` for the tool) skips it.
-
-Each step comes back `ok`, `fixed` or `needs you`. A `needs you` line carries the exact fix for what only you can do: installing Go, git, tmux or the harness, `gh auth login`, a harness login, or an unverified harness version. It never installs packages, changes logins, edits shell profiles or installs a service. It exits 0 when every step is `ok` or `fixed`, and `ak ensure -json` prints `{"ready": ..., "steps": [...]}`. A second run on a machine it fixed changes nothing.
-
-## What check_setup checks
-
-`check_setup` says what's missing, with a fix for each problem. Until `ak` is built that's whatever stops the build: no Go, no source, a failed build, an `AK_HOME` it can't write to, or an `AK_BIN` that isn't executable. After that it checks git, tmux, `AK_MAX_LIVE`, Claude Code and its version, whether a worker would be logged in, whether a running supervisor is [stuck or out of date](#the-supervisor), and `gh`. A `gh` that isn't logged in is only a warning, since `gh`'s own check can fail while PRs still work. `ak doctor` runs the same checks, then lists registered repos below the [quality floor](checks-and-review.md#the-floor-report).
-
-No tool starts the supervisor while a check it needs is failing, and a submit in that state is refused with nothing queued. `check_setup` with `live: true` also sends one small test prompt, which costs a model call.
-
 ## The skills
 
 The plugin brings seven skills:
@@ -153,8 +155,8 @@ The plugin brings seven skills:
 - `agent-kernel-catch-up` briefs you on what changed.
 - `agent-kernel-away` maps "I'm going afk", "quiet mode" and "I'm back" to `set_mode`.
 - `agent-kernel-memory` saves, reviews and tidies notes.
-- `agent-kernel-stow` sweeps a session into memory and todos. You answer one memory digest, at stow or once a day.
-- `agent-kernel-setup` runs `ensure_setup` and explains each `needs you` item. It fixes what it can. It asks first before it installs Go, clones the source, stops a supervisor or runs a live login check.
+- `agent-kernel-stow` sweeps a session into memory and todos. It does this through one memory digest that you answer once, at stow or once a day.
+- `agent-kernel-setup` runs `ensure_setup` and explains each `needs you` item. It fixes what it can, and asks before it installs Go, clones the source, stops a supervisor or runs a live login check.
 
 ## The supervisor
 
@@ -163,17 +165,22 @@ The first submit starts a supervisor in the background, and so does any other to
 **Upgrading.** `ak upgrade` does the whole upgrade in one step:
 
 1. It fast-forwards the source the plugin builds from. That is `AK_SRC`, else the clone named in `$AK_HOME/bin/ak.stamp`.
-2. It backs up `ak.db` beside it and prints the path.
+2. It backs up `ak.db` to a file next to it and prints the backup's path.
 3. It rebuilds `$AK_HOME/bin/ak`.
 4. It restarts the supervisor in place and restarts `ak dash`.
 
-It refuses while a lane is running or verifying, unless you pass `-force`. It also refuses a database a newer `ak` stamped. It reports the database's schema generation before and after. It fails if the launcher built from any other checkout or commit. It also fails if the new supervisor didn't stamp the generation the new build writes. It ends with the old and new build commits, the schema change, the backup path, the supervisor's pid and the dash address.
+It refuses to run:
 
-`ak upgrade -n` fetches the source and only reports what would change. That includes whether the database needs a migration. Run `ak upgrade` again after a failure. Each step is a no-op once done.
+- while a lane is running or verifying, unless you pass `-force`.
+- on a database a newer `ak` stamped.
 
-It doesn't update the plugin's skills. `claude plugin update` and `copilot plugin update` do that. `ak doctor` also shows the schema check: `up to date`, `migration needed (N -> M)`, or `database is newer than this build`.
+It fails if the launcher built from any other checkout or commit, or if the new supervisor didn't stamp the generation the new build writes. It reports the database's schema generation before and after. At the end it prints the old and new build commits, the schema change, the backup path, the supervisor's pid and the dash address.
 
-To move it onto the newest build in `$AK_HOME/bin` by hand, run `ak supervise -restart` (or send it SIGUSR1). It replaces itself with the new build, keeping its pid, environment and workers, and goes back to the old one if the new one can't start. A build that crashes later leaves the supervisor down until the next tool call starts it again. To go back by hand, point `$AK_HOME/bin/ak` at the previous `ak.<time>.<pid>` file next to it. `ak backup` writes a consistent copy of `ak.db` if you want one first.
+`ak upgrade -n` fetches the source and only reports what would change, including whether the database needs a migration. `ak doctor` shows the same schema check: `up to date`, `migration needed (N -> M)`, or `database is newer than this build`. After a failure, run `ak upgrade` again. Each step it already did is a no-op.
+
+`ak upgrade` doesn't update the plugin's skills. `claude plugin update` and `copilot plugin update` do that.
+
+To move the supervisor onto the newest build in `$AK_HOME/bin` by hand, run `ak supervise -restart` (or send it SIGUSR1). It replaces itself with the new build, keeping its pid, environment and workers, and goes back to the old one if the new one can't start. A build that crashes later leaves the supervisor down until the next tool call starts it again. To go back by hand, point `$AK_HOME/bin/ak` at the previous `ak.<time>.<pid>` file next to it. `ak backup` writes a consistent copy of `ak.db` if you want one first.
 
 For a full restart, stop it with `ps -o args= -p <pid> | grep -q ' supervise' && kill <pid>`, using the pid `check_setup` shows, then run `ensure_setup` (or `ak ensure`). Its workers keep running and the next supervisor adopts them. After a login or environment change, restart the assistant from a shell that has the change first, since the new supervisor takes the assistant's environment.
 
@@ -187,8 +194,8 @@ Pass `-no-autostart` to `ak mcp-captain` if you'd rather run `ak supervise` your
 
 Set these in the shell profile that starts your assistant, since the supervisor it starts takes that environment:
 
-- `export AK_ALLOW_UNVERIFIED=1` only if your Claude Code or Copilot CLI is outside what the kernel runs on its own. The kernel runs a verified version, which `check_setup` names. It also runs a newer patch of the newest one, such as 2.1.358 when 2.1.351 is verified. That runs with a warning in `check_setup` and in each lane's status. An older version, or a newer minor or major, is refused without it.
-- The verified versions are Claude Code 2.1.332, 2.1.349 and 2.1.351, and Copilot CLI 1.0.123-2.
+- `export AK_ALLOW_UNVERIFIED=1` only if your Claude Code or Copilot CLI is outside what the kernel runs on its own. On its own it runs the verified versions below, and a newer patch of the newest one, such as 2.1.358 when 2.1.351 is verified. A newer patch runs with a warning in `check_setup` and in each lane's status. Without this setting, the kernel refuses an older version or a newer minor or major.
+- The verified versions are Claude Code 2.1.332, 2.1.349 and 2.1.351, Copilot CLI 1.0.123-2, and agy 1.2.0 and 1.2.1.
 - `export AK_MAX_LIVE=4` (or whatever suits you) to change how many lanes run at once. The default is 20, and a review lane counts. Below that cap the kernel also waits for the host to have room ([the launch gate](internals.md#the-launch-gate)).
 - Leave `MCP_TOOL_TIMEOUT` unset, or keep it above 1740000 (29 minutes, in milliseconds), since `wait_attention` can block that long.
 - `export AK_NOTIFY_CMD=...` to get a push on your phone or desktop when something needs you and no session is open. The supervisor runs it for each new attention item, with the item as JSON on stdin. `jq -r "(.title // .text)" | xargs -0 notify-send agent-kernel` gives a Linux desktop notification, and `jq -r "(.title // .text)" | curl -s -d @- https://ntfy.sh/<your private topic>` a phone one through [ntfy](https://ntfy.sh). Item text can hold a worker's words and repo names, so use a private topic. See [notifications](attention.md#notifications).
