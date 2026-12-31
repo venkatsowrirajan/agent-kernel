@@ -316,7 +316,7 @@ func (c Card) AgeWord() string {
 
 // KeepsWorking is a grey dead event on a lane that doesn't wait on it.
 func (c Card) KeepsWorking() bool {
-	return c.Kind == supervisor.AttnDead && c.Group != GroupBlocking && c.L != nil && working(c.L.State)
+	return c.Kind == supervisor.AttnDead && c.Group != GroupBlocking && c.L != nil && supervisor.StillWorking(c.L.State)
 }
 
 // Tone colours the card's icon tile and chip. Red means only that the card

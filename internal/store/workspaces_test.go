@@ -569,3 +569,37 @@ func TestPreWorkspaceAccountLeaderRefused(t *testing.T) {
 	exec(`UPDATE workspaces SET status = 'removed'`)
 	check("a removed workspace", true)
 }
+
+// A workspace's attention budget caps round-trip at add and set, 0 clears
+// them, and a negative cap is refused with the row left as it was.
+func TestWorkspaceBudgetCaps(t *testing.T) {
+	s := open(t)
+	w := &Workspace{Name: "work", CreatedAt: 1, MaxOpenPRs: 15, MaxWait: 86400}
+	if err := AddWorkspace(s.DB, t.TempDir(), w); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := GetWorkspace(s.DB, w.ID); err != nil || got.MaxOpenPRs != 15 || got.MaxWait != 86400 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if def, err := GetWorkspace(s.DB, 0); err != nil || def.MaxOpenPRs != 0 || def.MaxWait != 0 {
+		t.Fatalf("default starts with caps: %+v %v", def, err)
+	}
+	for _, c := range []struct {
+		prs  int
+		wait int64
+		want string
+	}{{-1, 0, "max_open_prs -1"}, {0, -5, "max_wait -5s"}} {
+		bad := *w
+		bad.MaxOpenPRs, bad.MaxWait = c.prs, c.wait
+		if err := SetWorkspaceConfig(s.DB, &bad); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("set %d %d: %v, want %q", c.prs, c.wait, err, c.want)
+		}
+	}
+	w.MaxOpenPRs, w.MaxWait = 0, 0
+	if err := SetWorkspaceConfig(s.DB, w); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := GetWorkspace(s.DB, w.ID); got.MaxOpenPRs != 0 || got.MaxWait != 0 {
+		t.Fatalf("0 didn't clear the caps: %+v", got)
+	}
+}

@@ -115,14 +115,12 @@ type Read struct {
 // StaleRead is how old a PR read can get before its facts count as stale.
 const StaleRead = 15 * 60 // seconds
 
-// Groups, in the page's order.
+// Groups, in the page's order. supervisor.Rank owns the order.
 const (
-	GroupBlocking     = "blocking"
-	GroupReady        = "ready"
-	GroupHousekeeping = "housekeeping"
+	GroupBlocking     = supervisor.GroupBlocking
+	GroupReady        = supervisor.GroupReady
+	GroupHousekeeping = supervisor.GroupHousekeeping
 )
-
-var groupOrder = map[string]int{GroupBlocking: 0, GroupReady: 1, GroupHousekeeping: 2}
 
 // Text keeps the kernel's words apart from someone else's, which render only quoted.
 type Text struct{ Kernel, Quote, Who string }
@@ -148,7 +146,8 @@ type builder struct {
 }
 
 // decisions turns the snapshot's attention items and open decision docs
-// into cards, by group and longest blocked first inside each. Workers' notes wait on the Memory tab
+// into cards, in supervisor.Rank's order: by group and longest blocked first
+// inside each. Workers' notes wait on the Memory tab
 // and side findings on Activity, so neither gets a card here.
 func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decision, error) {
 	b := &builder{q: q, now: now}
@@ -187,7 +186,7 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 	}
 	out = append(out, docs...)
 	sort.SliceStable(out, func(i, j int) bool {
-		if gi, gj := groupOrder[out[i].Group], groupOrder[out[j].Group]; gi != gj {
+		if gi, gj := supervisor.GroupOrder(out[i].Group), supervisor.GroupOrder(out[j].Group); gi != gj {
 			return gi < gj
 		}
 		return out[i].Since < out[j].Since
@@ -195,64 +194,15 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 	return out, nil
 }
 
-// working is whether a lane in state s still works toward a delivery.
-func working(s string) bool {
-	switch lane.State(s) {
-	case lane.Queued, lane.Running, lane.Parked, lane.Verifying, lane.Following:
-		return true
-	}
-	return false
-}
-
-// groupOf places an item by its kind and its lane's state. Red means only
-// that you are blocking a lane now, so done, closed, failed and cancelled
-// lanes never block.
-func groupOf(it supervisor.AttentionItem) string {
-	v := it.Lane
-	switch it.Kind {
-	case supervisor.AttnQuestion, supervisor.AttnBlocked, supervisor.AttnStale, supervisor.AttnSilent,
-		supervisor.AttnFollow:
-		return GroupBlocking
-	case supervisor.AttnDead:
-		if supervisor.Stalls(v, it.Event) {
-			return GroupBlocking
-		}
-		return GroupHousekeeping
-	case supervisor.AttnJudge:
-		switch {
-		case it.Judge != nil && it.Judge.Verdict.Class == supervisor.ClassSideFinding:
-			return GroupHousekeeping
-		case v != nil && working(v.State):
-			return GroupBlocking
-		}
-		return GroupReady
-	case supervisor.AttnUnread:
-		if v != nil && working(v.State) {
-			return GroupBlocking
-		}
-		return GroupHousekeeping
-	case supervisor.AttnMergeReady, supervisor.AttnReview, "pr_reminder", "pr_replies", supervisor.AttnBaseRed,
-		supervisor.AttnMerged, supervisor.AttnPRClosed, supervisor.AttnCleanupRefused,
-		supervisor.AttnPRNotFound:
-		return GroupReady
-	}
-	return GroupHousekeeping // report, failed and anything new
-}
-
 func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
-	d := Decision{Key: it.Key, Kind: it.Kind, Group: groupOf(it), Rec: -1}
+	d := Decision{Key: it.Key, Kind: it.Kind, Group: supervisor.GroupOf(it), Since: it.Since, Rec: -1}
 	v := it.Lane
 	if v != nil {
-		// A plain lane-state item has waited since the lane entered its state.
-		var at int64
 		var err error
-		if d.AtMove, at, err = store.LastMoveAt(b.q, v.ID); err != nil {
+		if d.AtMove, _, err = store.LastMoveAt(b.q, v.ID); err != nil {
 			return d, err
 		}
-		d.Lane, d.Since = v.ID, at
-		if at == 0 {
-			d.Since = v.UpdatedAt
-		}
+		d.Lane = v.ID
 	}
 	head, pr, err := b.headBar(v)
 	if err != nil {
@@ -266,12 +216,11 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		if j, err = b.judged(jv.LaneID, jv.Class, jv.SubjectOccurrence); err != nil {
 			return d, err
 		}
-		d.Since = jv.CreatedAt
 	}
 	switch {
 	case it.Event != nil:
 		e := it.Event
-		d.Lane, d.Since = e.LaneID, e.DoneAt
+		d.Lane = e.LaneID
 		d.Question = Text{Kernel: supervisor.DeadLead(e), Quote: e.LastError, Who: ByError}
 		d.Options = []Option{redrive(e)}
 		head = Bar{Unknown, "nothing says whether a redrive will succeed"}
@@ -281,7 +230,7 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 	case it.Outbox != nil:
 		// Resending a note is for the captain, so the card only reports.
 		r := it.Outbox
-		d.Since, d.ReadOnly, d.Note = r.UpdatedAt, true, r
+		d.ReadOnly, d.Note = true, r
 		d.Question = Text{Kernel: "the notify command didn't deliver a note", Quote: it.Note().Text, Who: ByError}
 	case it.Kind == supervisor.AttnQuestion && len(v.Questions) > 0:
 		if j, err = b.question(&d, v); err != nil {
@@ -313,9 +262,6 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 			d.Question = Text{Kernel: it.Judge.Lead, Quote: finding, Who: ByWorker}
 			d.Draft = Text{Quote: it.Judge.Verdict.Reason, Who: ByJudge}
 			d.Options, d.ReadOnly = nil, true
-		}
-		if it.Kind == supervisor.AttnUnread && len(v.Unread) > 0 && v.Unread[len(v.Unread)-1].GaveUpAt > 0 {
-			d.Since = v.Unread[len(v.Unread)-1].GaveUpAt
 		}
 	}
 	d.Confidence = j.lower(head)
@@ -395,7 +341,7 @@ func staleWhy(r *Read) string {
 // question is a parked lane's open question, a worker's or the kernel's.
 func (b *builder) question(d *Decision, v *supervisor.LaneView) (j judged, err error) {
 	q := v.Questions[0]
-	d.DecisionID, d.Since = q.ID, q.CreatedAt
+	d.DecisionID = q.ID
 	who := ByWorker
 	if q.Asker == store.AskerKernel {
 		who, d.RecBy = "", RecKernel

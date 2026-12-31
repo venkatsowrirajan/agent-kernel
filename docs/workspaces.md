@@ -48,6 +48,7 @@ ak workspace set oss -max-live 4 -model claude-opus-5-6
 - **accounts**: the gh login for each host, as `HOST=LOGIN`. On `set`, `HOST=none` drops a host.
 - **defaults**: worker and reviewer harness, model and reasoning effort. A lane takes them after its own settings and its repo's, and before the supervisor's `AK_*` variables. They apply at submit, so a change doesn't reach lanes already queued. `show_lane` marks a value taken from them `[workspace]`.
 - **max live**: a cap on the workspace's live lanes, under `AK_MAX_LIVE`. 0 means no cap of its own. A lane over the cap waits, and `status` says `workspace NAME's cap reached (2/2 live)`, while other workspaces' lanes take the free slots.
+- **attention budget caps**: `-max-open-prs N` caps its open PRs, and `-max-wait D` (such as `24h`) caps how long its oldest item blocking a lane or ready for you waits. 0 means no cap, and both start at 0. The [budget line](attention.md#attention-budget) shows them as `n/cap`. For now they're shown only.
 - **scope**: your sentence for what belongs in it.
 - **root**: `$AK_HOME/workspaces/<name>`, the kernel's own storage for it.
 

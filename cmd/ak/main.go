@@ -1222,6 +1222,15 @@ func status(args []string) error {
 		return enc.Encode(views)
 	}
 	fmt.Println(captain.SupervisorLine(home()))
+	// Only a lane's own dead events can block it, so the budget needs no others.
+	items, _, err := supervisor.AttentionFrom(s.DB, views, now(), 0)
+	if err != nil {
+		return err
+	}
+	budgets, err := supervisor.Budgets(s.DB, items, supervisor.AnyWorkspace, now())
+	if err != nil {
+		return err
+	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "LANE\tSTATE\tDELIVERY\tACTIVITY\tTITLE\tNOTE")
 	for _, v := range views {
@@ -1250,7 +1259,13 @@ func status(args []string) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", v.ID, st, delivery, v.Activity, clip(v.Title, 40), clip(note, 60))
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, b := range budgets {
+		fmt.Println(b.Line())
+	}
+	return nil
 }
 
 func clip(s string, n int) string {
@@ -2147,7 +2162,7 @@ const workspaceUsage = `usage: ak workspace COMMAND [flags] [NAME]
                             accounts, defaults and repos
   show NAME                 one workspace
   add NAME [-dirs D,D] [-account HOST=LOGIN]... [-scope TEXT] [-max-live N]
-           [-harness H] [-model ID] [-effort LEVEL]
+           [-max-open-prs N] [-max-wait D] [-harness H] [-model ID] [-effort LEVEL]
            [-review-harness H] [-review-model ID] [-review-effort LEVEL]
                             add a workspace, rooted at AK_HOME/workspaces/NAME
   set NAME [the add flags]  change a workspace's settings; -dirs replaces its
@@ -2164,7 +2179,9 @@ is homed in, or the one -workspace names. The kernel's gh calls and git pushes
 for a repo homed in the workspace run as its -account for the origin's host,
 unless the repo has an account of its own. A lane takes the workspace's defaults
 after its repo's, and -max-live caps the workspace's live lanes under
-AK_MAX_LIVE.
+AK_MAX_LIVE. -max-open-prs and -max-wait (such as 24h) set the workspace's
+attention budget caps, which ak status and needs_attention show. 0 clears a
+cap.
 `
 
 func workspaceCmd(args []string) error {
@@ -2185,7 +2202,7 @@ func workspaceCmd(args []string) error {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, workspaceUsage) }
 	var accounts multi
 	str := map[string]*string{}
-	maxLive := new(int)
+	maxLive, maxOpenPRs := new(int), new(int)
 	if sub == "add" || sub == "set" {
 		for _, f := range [][2]string{{"dirs", "comma-separated absolute checkout dirs; empty clears them"},
 			{"scope", "the user's sentence for what work belongs here"},
@@ -2196,6 +2213,8 @@ func workspaceCmd(args []string) error {
 		}
 		fs.Var(&accounts, "account", "HOST=LOGIN, the gh login for the workspace on HOST (repeatable); HOST=none drops it")
 		fs.IntVar(maxLive, "max-live", 0, "cap on the workspace's live lanes under AK_MAX_LIVE; 0 for none")
+		fs.IntVar(maxOpenPRs, "max-open-prs", 0, "attention budget cap on the workspace's open PRs; 0 for none")
+		str["max-wait"] = fs.String("max-wait", "", "attention budget cap on the oldest wait, such as 24h; 0 for none")
 	}
 	fs.Parse(args)
 	ch := captain.WorkspaceChange{Name: name, Accounts: accounts}
@@ -2223,6 +2242,10 @@ func workspaceCmd(args []string) error {
 			ch.ReviewReasoningEffort = v
 		case "max-live":
 			ch.MaxLive = maxLive
+		case "max-open-prs":
+			ch.MaxOpenPRs = maxOpenPRs
+		case "max-wait":
+			ch.MaxWait = v
 		}
 	})
 	s, err := openStore()

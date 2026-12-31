@@ -768,8 +768,8 @@ func TestNotifyStopKillsRunning(t *testing.T) {
 	}
 }
 
-// NewAttention returns items in the order they were recorded, though
-// Attention lists dead events newest first.
+// NewAttention ranks items oldest first, and two dead events that died in
+// the same second keep the order they died in.
 func TestNewAttentionOldestFirst(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -26,6 +27,10 @@ type WorkspaceChange struct {
 	// host=none drops the host.
 	Accounts []string
 	MaxLive  *int
+	// MaxOpenPRs and MaxWait set the attention budget's caps. MaxWait is a
+	// duration such as 24h. 0, or an empty MaxWait, clears a cap.
+	MaxOpenPRs *int
+	MaxWait    *string
 
 	Harness, Model, ReasoningEffort                   *string
 	ReviewHarness, ReviewModel, ReviewReasoningEffort *string
@@ -65,6 +70,16 @@ func (ch WorkspaceChange) apply(w *store.Workspace) error {
 	}
 	if ch.MaxLive != nil {
 		w.MaxLive = *ch.MaxLive
+	}
+	if ch.MaxOpenPRs != nil {
+		w.MaxOpenPRs = *ch.MaxOpenPRs
+	}
+	if ch.MaxWait != nil {
+		wait, err := parseMaxWait(*ch.MaxWait)
+		if err != nil {
+			return err
+		}
+		w.MaxWait = wait
 	}
 	d := &w.Defaults
 	for _, f := range []struct{ to, from *string }{{&d.Harness, ch.Harness}, {&d.Model, ch.Model},
@@ -232,6 +247,12 @@ func (c *Service) writeWorkspace(b *strings.Builder, w *store.Workspace, repos [
 	if w.MaxLive > 0 {
 		fmt.Fprintf(b, "  max live lanes: %d\n", w.MaxLive)
 	}
+	if w.MaxOpenPRs > 0 {
+		fmt.Fprintf(b, "  max open PRs: %d\n", w.MaxOpenPRs)
+	}
+	if w.MaxWait > 0 {
+		fmt.Fprintf(b, "  max wait: %s\n", shortDuration(time.Duration(w.MaxWait)*time.Second))
+	}
 	var names []string
 	for _, r := range repos {
 		if r.WorkspaceID == w.ID {
@@ -295,4 +316,16 @@ func (c *Service) AdoptWorkspace(name string) (string, error) {
 		return nil
 	})
 	return b.String(), err
+}
+
+// parseMaxWait reads a max_wait cap, such as 24h, as seconds. 0 or "" is no cap.
+func parseMaxWait(s string) (int64, error) {
+	if s = strings.TrimSpace(s); s == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 || d > 0 && d < time.Second {
+		return 0, fmt.Errorf("bad max_wait %q: give a duration of a second or more, such as 24h, or 0 for no cap", s)
+	}
+	return int64(d / time.Second), nil
 }

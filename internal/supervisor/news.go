@@ -130,8 +130,8 @@ func newsScope(q store.Q, e *store.Event) (laneID string, ws int64, err error) {
 }
 
 // FeedIn is what a captain's watch and needs_attention read for workspace
-// ws: AttentionIn's items, then the dashboard actions no captain read has
-// shown yet. The dashboard and the counts read AttentionIn, so news is never
+// ws: AttentionIn's items and the dashboard actions no captain read has
+// shown yet, ranked together. The dashboard and the counts read AttentionIn, so news is never
 // a decision there.
 func FeedIn(s *store.Store, now, busyStale, ws int64) (items []AttentionItem, busy int, err error) {
 	items, busy, err = AttentionIn(s, now, busyStale, ws)
@@ -149,7 +149,12 @@ func FeedIn(s *store.Store, now, busyStale, ws int64) (items []AttentionItem, bu
 	news = slices.DeleteFunc(news, func(it AttentionItem) bool {
 		return ws != AnyWorkspace && it.News.WorkspaceID != store.NoWorkspace && it.News.WorkspaceID != ws
 	})
-	return append(items, news...), busy, nil
+	for i := range news {
+		news[i].Since = news[i].News.Event.CreatedAt
+	}
+	items = append(items, news...)
+	Rank(items)
+	return items, busy, nil
 }
 
 // MarkShown records that a captain read showed the news among items, so

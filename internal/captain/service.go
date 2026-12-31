@@ -984,8 +984,15 @@ func (c *Service) attention(note string, detail bool, sc scope) (string, error) 
 	if err := supervisor.MarkShown(c.S, c.now(), items); err != nil {
 		return "", err
 	}
+	budgets, err := supervisor.Budgets(c.S.DB, items, sc.id, c.now())
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	b.WriteString(note + "\n" + c.modeLine(sc.id))
+	for _, bg := range budgets {
+		b.WriteString(bg.Line() + "\n")
+	}
 	for _, it := range items {
 		c.writeItem(&b, it, false, detail)
 	}

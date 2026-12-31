@@ -89,7 +89,7 @@ func snapOf(cs []boardCase) *Snapshot {
 		snap.Items = append(snap.Items, c.items...)
 		for _, it := range c.items {
 			snap.Decisions = append(snap.Decisions, Decision{Key: it.Kind + ":" + c.v.ID, Kind: it.Kind, Lane: c.v.ID,
-				Group: groupOf(it)})
+				Group: supervisor.GroupOf(it)})
 		}
 		if c.pr != "" {
 			snap.PRs[c.v.ID] = prRecord(c.v.ID, c.pr)

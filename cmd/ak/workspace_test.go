@@ -70,3 +70,47 @@ func TestWorkspaceCommands(t *testing.T) {
 		t.Fatalf("adopt nope:\n%s", out)
 	}
 }
+
+// ak workspace set -max-open-prs and -max-wait set the attention budget's
+// caps, which show and ak status read, 0 clears them, and a negative count
+// or a duration that doesn't parse is refused with the caps left as they were.
+func TestWorkspaceBudgetFlags(t *testing.T) {
+	tmp, _ := filepath.EvalSymlinks(t.TempDir())
+	env := []string{"AK_HOME=" + filepath.Join(tmp, "home"), "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		out, errOut, code := ak(t, env, "", args...)
+		if code != want {
+			t.Fatalf("%v: exit %d\n%s%s", args, code, out, errOut)
+		}
+		return out + errOut
+	}
+	run(0, "workspace", "add", "oss")
+	run(0, "workspace", "set", "oss", "-max-open-prs", "15", "-max-wait", "24h")
+	if out := run(0, "workspace", "show", "oss"); !strings.Contains(out, "max open PRs: 15\n") ||
+		!strings.Contains(out, "max wait: 24h\n") {
+		t.Fatalf("show:\n%s", out)
+	}
+	if out := run(0, "status"); !strings.Contains(out,
+		"attention budget, workspace oss: 0 questions, 0 blocking, 0 ready, 0/15 open PRs, oldest wait none/24h\n") ||
+		!strings.Contains(out, "attention budget, workspace default: 0 questions, 0 blocking, 0 ready, 0 open PRs, "+
+			"oldest wait none\n") {
+		t.Fatalf("status:\n%s", out)
+	}
+	for flag, want := range map[string][2]string{"-max-open-prs": {"-1", "max_open_prs -1"},
+		"-max-wait": {"soon", `bad max_wait "soon"`}} {
+		if out := run(1, "workspace", "set", "oss", flag, want[0]); !strings.Contains(out, want[1]) {
+			t.Errorf("%s %s: %s", flag, want[0], out)
+		}
+	}
+	if out := run(1, "workspace", "set", "oss", "-max-wait", "-1h"); !strings.Contains(out, `bad max_wait "-1h"`) {
+		t.Errorf("-max-wait -1h: %s", out)
+	}
+	if out := run(0, "workspace", "show", "oss"); !strings.Contains(out, "max open PRs: 15\n") {
+		t.Fatalf("a refused set changed the caps:\n%s", out)
+	}
+	run(0, "workspace", "set", "oss", "-max-open-prs", "0", "-max-wait", "0")
+	if out := run(0, "workspace", "show", "oss"); strings.Contains(out, "max open PRs") || strings.Contains(out, "max wait") {
+		t.Fatalf("0 didn't clear the caps:\n%s", out)
+	}
+}
