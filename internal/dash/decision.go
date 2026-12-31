@@ -252,6 +252,10 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		if d.Facts, err = b.mergeFacts(v, pr); err != nil {
 			return d, err
 		}
+	case it.Kind == supervisor.AttnReviewDraft && it.Draft != nil:
+		if err := b.draft(&d, it); err != nil {
+			return d, err
+		}
 	default:
 		d.Question = textOf(it)
 		d.Options = laneOptions(v)
@@ -275,17 +279,54 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		d.Options[i].Confidence = optionBar(d.Options[i].Action.Kind, head, j, d.RecBy == RecJudge && i == d.Rec,
 			i == refused)
 	}
-	if d.DecisionID == 0 && d.Effect == 0 && !d.ReadOnly && slices.Contains(buttons(v), ActSteer) {
+	if d.DecisionID == 0 && d.Effect == 0 && !d.ReadOnly && d.Kind != supervisor.AttnReviewDraft &&
+		slices.Contains(buttons(v), ActSteer) {
 		d.Input = InputSteer
 	}
 	d.Risk = cardRisk(d)
-	if v != nil && v.PRURL != "" && it.Event == nil && d.Kind != supervisor.AttnMergeReady {
+	if v != nil && v.PRURL != "" && it.Event == nil && d.Kind != supervisor.AttnMergeReady &&
+		d.Kind != supervisor.AttnReviewDraft {
 		d.Risk, d.ChangeRisk = changeRisk(pr), true
 		if d.Risk.Level != Unknown {
 			d.RiskReason = pr.review.Risk.Reason
 		}
 	}
 	return d, nil
+}
+
+// draft is a draft review's card: one plain line that asks, the draft
+// folded under it, and post_review on the review lane, whose guards the
+// card carries. A draft waiting for CI only says so.
+func (b *builder) draft(d *Decision, it supervisor.AttentionItem) error {
+	dv := it.Draft
+	d.Question = Text{Kernel: draftLead(dv, prName(it.Lane.PRURL)), Quote: it.Judge.Words, Who: ByReviewer}
+	if dv.CI {
+		return nil
+	}
+	move, err := store.LastMove(b.q, dv.Review)
+	if err != nil {
+		return err
+	}
+	d.Lane, d.AtMove = dv.Review, move
+	d.Options = []Option{option(kernel("post this review"), Action{Kind: ActPostReview})}
+	return nil
+}
+
+// draftLead is a draft review's one line: what posting it does, on which
+// PR and head.
+func draftLead(dv *supervisor.DraftView, pr string) string {
+	at := pr + " at " + short(dv.Head)
+	if dv.CI {
+		return "Approve " + at + " once CI there finishes. Nothing to do yet."
+	}
+	ask := "Post a comment review on " + at + "?"
+	if dv.Event == devlane.EventApprove {
+		ask = "Approve " + at + "?"
+	}
+	if dv.Refused {
+		ask += " GitHub refused the last post, so it's held again."
+	}
+	return ask
 }
 
 // mergeFacts are the gated merge's gates on v's PR, as the evaluator the
@@ -495,7 +536,7 @@ var redriveKinds = map[string]string{
 	"kernel.judged": ActRedrivePush, "kernel.checked": ActRedrive, "kernel.reviewed": ActRedrive,
 	"kernel.ring": ActRedrive, "kernel.run_exited": ActRedrive, "kernel.decide": ActRedrive,
 	"kernel.pr_review": ActRedrive, "kernel.pr_review_end": ActRedrive,
-	"kernel.review_post": ActRedrivePush, // it posts a review on the PR
+	"kernel.review_post": ActPostReview,
 
 	"captain." + supervisor.CmdSubmit: ActRetry, "captain." + supervisor.CmdAdopt: ActFollow,
 	"captain." + supervisor.CmdAnswer: ActAnswer, "captain." + supervisor.CmdPause: ActPause,
@@ -505,7 +546,7 @@ var redriveKinds = map[string]string{
 	"captain." + supervisor.CmdMarkSent: ActMarkSent, "captain." + supervisor.CmdResendNote: ActRedrivePush,
 	"captain." + supervisor.CmdSteer: ActSteer, "captain." + supervisor.CmdSetChecks: ActSkipGates,
 	"captain." + supervisor.CmdFollow: ActFollow, "captain." + supervisor.CmdApproveReplies: ActApproveReplies,
-	"captain." + supervisor.CmdPostReview: ActRedrivePush, // it posts a review on the PR
+	"captain." + supervisor.CmdPostReview: ActPostReview,
 }
 
 // redrive takes the risk of the action the event it sends again carries out.

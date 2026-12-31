@@ -20,6 +20,8 @@ bin/ak answer <lane> "use v2"      # answer a worker's question
 bin/ak steer <lane> "add tests"    # new instructions for a worker ("-" reads stdin)
 bin/ak cleanup <lane>              # after the work has landed
 bin/ak follow <lane>               # follow a done lane's PR until it merges, or again once a closed PR is reopened (-off stops)
+bin/ak adopt app 81                # follow an open PR you already have and fix it on its own branch
+bin/ak adopt -review app 81        # follow any PR, a fork's too, only to review each new head
 bin/ak post-review <lane>          # post a finished PR review's typed verdict on the PR as one GitHub review
 bin/ak catchup                     # what happened since your last catch-up
 bin/ak metrics -since 7d -by harness  # velocity, time in state, staleness, failures, flaky checks, concurrency, queue wait, usage
@@ -77,9 +79,13 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 
 With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued replies you approve, using the IDs `ak show` lists.
 
-`-review-post ask|auto` sets the repo's `review_post`, which has no effect yet ([posting a review](checks-and-review.md#posting-a-review)).
+`-review-post ask|auto` says whether a review the kernel drafts on someone else's PR waits for you (`ask`, the default) or posts on its own (`auto`), except one with an `ask_user` finding ([review-only follow](checks-and-review.md#review-only-follow)).
 
-`ak post-review LANE` posts a finished PR review lane's typed verdict on its PR as one GitHub review, with line comments on the changed lines ([posting a review](checks-and-review.md#posting-a-review)). `-at-move N` refuses it if the lane moved since `ak show` printed that move.
+`ak post-review LANE` posts a finished PR review lane's typed verdict on its PR as one GitHub review, with line comments on the changed lines ([posting a review](checks-and-review.md#posting-a-review)). For a review-only lane's draft, it's your OK to post that draft. `-at-move N` refuses it if the lane moved since `ak show` printed that move.
+
+## adopt
+
+`ak adopt REPO PR` enrolls an open PR whose head is in the repo itself. The lane follows it and pushes fixes to the PR's own branch ([following a PR](internals.md#following-a-pr)). `-review` follows any open PR, a fork's too, only to review each new head. It never pushes, and each review waits as a draft for your OK unless the repo sets `review_post` to `auto` ([review-only follow](checks-and-review.md#review-only-follow)).
 
 ## worker complete
 

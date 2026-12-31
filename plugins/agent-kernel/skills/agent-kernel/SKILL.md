@@ -24,6 +24,7 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "find out why X", "explain", "review", any question with no change wanted | `submit_task` with `kind: report` |
 | "review PR #N" | `submit_task` with `kind: report` and `pr: N`. A PR the kernel follows gets one on each new head without this, unless the repo set `pr_review: off`, so look for its `<lane>-p<n>` report first |
 | "babysit PR N", "keep an eye on PR N" | `adopt_pr` with its repo and PR number. This enrolls that existing PR on its own branch, not a new task branch |
+| "review PR N on every push", "follow this fork PR and review it" | `adopt_pr` with `review_only: true`, only when the user asks. It takes any PR, forks too, never pushes, and drafts a GitHub review per head. A held draft is a `review_post` item: show it, and send `post_review` with its review lane only after the user OKs it |
 | "no PR, just push it" / "keep it local, nothing leaves the machine" | `submit_task` with `delivery: push` / `local` |
 | "make sure tests pass before you open the PR" | `submit_task` as usual, then tell the user which checks it reports. If none, ask for the command and pass it in `checks` |
 | "skip checks for this one" | `submit_task` with `skip_checks: true`, or `set_lane_checks` on a submitted lane |
@@ -52,7 +53,7 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "stop it", "cancel" / "try it again" | `cancel_lane` / `retry_lane` |
 | "the PR merged", "I merged it", "done with that one" | `cleanup_lane`, unless the lane is following its PR (the kernel cleans up on merge) |
 | "follow that lane's PR", "stop following it" | `follow_lane` (`off: true` to stop) |
-| "post the review on the PR", "share the findings on the PR" | `post_review` with the finished review lane. It posts the typed verdict as one GitHub review with line comments, and never approves. Use it instead of `gh pr comment`, and only when the user asks (while away, only with a `mandate` quote that covers it) |
+| "post the review on the PR", "share the findings on the PR" | `post_review` with the finished review lane. It posts the typed verdict as one GitHub review with line comments. It approves only a review-only lane's clean draft on someone else's PR, never the user's own. Use it instead of `gh pr comment`, and only when the user asks (while away, only with a `mandate` quote that covers it) |
 | "let me approve review replies", "don't post replies" | `repo_checks` with `pr_replies: ask` / `off`. Show queued replies with `show_lane`, then `approve_pr_replies` only after the user approves |
 | "throw it away", "delete that work" | confirm, then `discard_lane` |
 | "is agent-kernel set up?", or a refused submit | `check_setup` |

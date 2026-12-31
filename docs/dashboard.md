@@ -32,9 +32,9 @@ Summary says in plain words how the factory did today, this week or this month, 
 
 ## Acting from the page
 
-A decision card carries the actions its lane allows in its current state: answer a question (pick an option or type your own), send the worker a note, pause, resume, retry, cancel, follow or stop following the PR, redrive a dead event, and discard after you type the lane's id. Each action becomes an event, checked by the same rules as the CLI and the chat tools, and the supervisor applies it or refuses it with its reason. An action is refused when its question or lane moved since the page rendered, so a click always means what you saw. Your chat's next catch-up lists what you did from the page.
+A decision card carries the actions its lane allows in its current state: answer a question (pick an option or type your own), send the worker a note, pause, resume, retry, cancel, follow or stop following the PR, redrive a dead event, and discard after you type the lane's id. A draft review held for your OK leads with one line, such as "Approve PR #12 at abc1234?", keeps the draft folded under "What's behind this", and offers "Post this review", which sends `post_review` for its review lane ([review-only follow](checks-and-review.md#review-only-follow)). Each action becomes an event, checked by the same rules as the CLI and the chat tools, and the supervisor applies it or refuses it with its reason. An action is refused when its question or lane moved since the page rendered, so a click always means what you saw. Your chat's next catch-up lists what you did from the page.
 
-Nothing on the page merges, closes a PR or deletes a remote branch.
+Nothing on the page merges, closes a PR or deletes a remote branch. These buttons write to GitHub under your account: "Post this review", an answer that delivers a PR lane's change, such as a size check's "deliver anyway", and a redrive of a dead event that pushes or posts, such as a stuck reply's "It's not there: send it again".
 
 ## What it shows about itself
 

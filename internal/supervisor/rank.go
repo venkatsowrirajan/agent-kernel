@@ -55,6 +55,11 @@ func GroupOf(it AttentionItem) string {
 			return GroupBlocking
 		}
 		return GroupHousekeeping
+	case AttnReviewDraft:
+		if it.Draft != nil && it.Draft.CI {
+			return GroupHousekeeping // nothing to do until CI finishes
+		}
+		return GroupReady
 	case AttnMergeReady, AttnReview, "pr_reminder", "pr_replies", AttnBaseRed, AttnMerged, AttnPRClosed,
 		AttnCleanupRefused, AttnPRNotFound, AttnRerunNeeded:
 		return GroupReady
@@ -63,10 +68,11 @@ func GroupOf(it AttentionItem) string {
 }
 
 // SinceOf is when item it started waiting on you: the question's, verdict's,
-// dead event's or failed note's time, when the doorbell gave up on an unread
-// message, or else when its lane entered its state. A dashboard message,
-// doc answer or dashboard action waits from when the user sent it, and an
-// attention_budget item from when its workspace went over.
+// dead event's or failed note's time, when a draft review last changed, when
+// the doorbell gave up on an unread message, or else when its lane entered
+// its state. A dashboard message, doc answer or dashboard action waits from
+// when the user sent it, and an attention_budget item from when its
+// workspace went over.
 func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 	var at int64
 	v := it.Lane
@@ -98,6 +104,8 @@ func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 		return it.Doc.AnsweredAt, nil
 	case it.News != nil:
 		return it.News.Event.CreatedAt, nil
+	case it.Draft != nil:
+		return it.Draft.At, nil
 	case it.Kind == AttnQuestion && v != nil && len(v.Questions) > 0:
 		return v.Questions[0].CreatedAt, nil
 	case it.Kind == AttnUnread && v != nil && len(v.Unread) > 0 && v.Unread[len(v.Unread)-1].GaveUpAt > 0:

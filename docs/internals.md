@@ -105,7 +105,7 @@ On start the supervisor reconciles with the session backend. It adopts live runs
 
 ## Following a PR
 
-A `pr` lane goes to `following` after delivery, unless following is off for the lane (`ak submit -follow off`) or its repo (`ak checks -follow off`). A following lane doesn't count against `-max-live`. The kernel never merges, and the worker never pushes. `adopt_pr` (`ak adopt REPO PR`) puts an existing open PR on the same path: it makes a lane straight in `following` on the PR's own head branch, refuses fork heads, and never opens another PR. There's no repo-wide PR discovery.
+A `pr` lane goes to `following` after delivery, unless following is off for the lane (`ak submit -follow off`) or its repo (`ak checks -follow off`). A following lane doesn't count against `-max-live`. The kernel never merges, and the worker never pushes. `adopt_pr` (`ak adopt REPO PR`) puts an existing open PR on the same path: it makes a lane straight in `following` on the PR's own head branch, refuses fork heads, and never opens another PR. With `review_only` (`ak adopt -review`) it takes any PR, a fork's too, and only reviews it ([review-only follow](checks-and-review.md#review-only-follow)). There's no repo-wide PR discovery.
 
 The forge poller reads GitHub's notifications once per host and account every 3 minutes (`ak supervise -follow-every`), with an `ETag` so an unchanged feed costs nothing. A notification marks its PR for a full read. Conflicts and failing checks don't always notify, so every followed PR also gets a full read every 900 seconds. While CI is pending or the head just moved, the PR stays on the 3-minute cadence. PR reads and reply jobs share a limit of 2 at once, error backoff and rate-limit pauses.
 

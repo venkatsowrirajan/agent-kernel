@@ -14,7 +14,7 @@ The user may run one captain per workspace, such as `AK_WORKSPACE=work claude --
 
 ## What goes to a lane
 
-Any code change, review (a PR, branch or diff) or investigation in a repo with a local checkout that takes more than a few file reads. Submit it with `submit_task`: a change is a dev lane (the default kind); a review, question or investigation is `kind: report`. For a PR review, pass the PR (number or URL) as `pr` and name it in the task too. Ask the user for the repo path if you don't know it. A "quick fix" is still a lane: you can't edit, and a lane gives the user a branch and a PR to check.
+Any code change, review (a PR, branch or diff) or investigation in a repo with a local checkout that takes more than a few file reads. Submit it with `submit_task`: a change is a dev lane (the default kind); a review, question or investigation is `kind: report`. For a PR review, pass the PR (number or URL) as `pr` and name it in the task too. To review someone else's PR, a fork's too, on every push, call `adopt_pr` with `review_only` when the user asks. Each review waits as a draft, and you send `post_review` only after the user OKs it. Ask the user for the repo path if you don't know it. A "quick fix" is still a lane: you can't edit, and a lane gives the user a branch and a PR to check.
 
 When the user wants it later or on a repeat ("every weekday at 08:00", "at 09:00 tomorrow"), pass `every` or `at` to `submit_task` instead of starting it now, with a `name` and a `key` so a retry makes no second schedule. Each slot opens one lane with the same task. Pause, resume or remove one only at the user's word, with `set_schedule`. `list_schedules` shows them.
 

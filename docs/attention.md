@@ -38,7 +38,7 @@ The watch command carries the captain session's row as `-session N`. While it wa
 
 ### What you did from the dashboard
 
-When you act from `ak dash` (answer a question, retry, redrive, pause, follow, steer, discard, mark an effect sent, submit a task, or confirm, revise, forget or restore a memory note), the captain hears about it once as a `dash_action` item, such as `From the dashboard, on lane lcc2cba: you answered question 174 with your words "A"`. The watch wakes on it, so the captain stops listing a question you already answered as waiting on you. It's news, not a decision: it needs no action, never reaches the notify command, and doesn't count in the dashboard or the status line. It clears once `needs_attention`, a wait or `catch_up` shows it. The captain's own commands never come back as news, and only a captain whose workspace holds the lane hears of it. Away and quiet hold it back like a silent worker, and the catch-up lists it under what you did from `ak dash`.
+When you act from `ak dash` (answer a question, retry, redrive, pause, follow, steer, discard, mark an effect sent, post a draft review, submit a task, or confirm, revise, forget or restore a memory note), the captain hears about it once as a `dash_action` item, such as `From the dashboard, on lane lcc2cba: you answered question 174 with your words "A"`. The watch wakes on it, so the captain stops listing a question you already answered as waiting on you. It's news, not a decision: it needs no action, never reaches the notify command, and doesn't count in the dashboard or the status line. It clears once `needs_attention`, a wait or `catch_up` shows it. The captain's own commands never come back as news, and only a captain whose workspace holds the lane hears of it. Away and quiet hold it back like a silent worker, and the catch-up lists it under what you did from `ak dash`.
 
 ## Catch-up
 
@@ -97,6 +97,7 @@ To hear about items without asking, set `AK_NOTIFY_CMD` (or `ak supervise -notif
 - `merged`, `cleanup_refused`, `pr_closed`: a followed PR merged and was cleaned up, merged but cleanup was refused, or closed without merging
 - `unreviewed_head`, `review_unacted`: a followed PR's review state ([internals](internals.md#review-state-of-a-followed-pr))
 - `pr_replies`: review-thread replies waiting for your approval under `pr_replies` `ask`
+- `review_post`: a draft review of a PR the kernel follows only to review. It waits for your `post_review`, or for CI before an approval, and names the review lane to post it ([review-only follow](checks-and-review.md#review-only-follow))
 - `pr_reminder`: review threads still unanswered after `reply_age_seconds`, named in `text`
 - `pr_not_found`: a followed PR the forge has reported as not found for a day, so the kernel stopped reading it
 - `memory_budget`: your notes, a workspace's or a repo's are over their [budget](memory.md), with the bytes over and the note ids in `text`

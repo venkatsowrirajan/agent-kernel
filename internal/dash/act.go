@@ -26,7 +26,7 @@ var pageKinds = map[string]string{
 	ActAnswer: supervisor.CmdAnswer, ActSteer: supervisor.CmdSteer, ActPause: supervisor.CmdPause,
 	ActResume: supervisor.CmdResume, ActCancel: supervisor.CmdCancel, ActRetry: supervisor.CmdRetry,
 	ActDiscard: supervisor.CmdDiscard, ActRedrive: supervisor.CmdRedrive, ActFollow: supervisor.CmdFollow,
-	ActUnfollow: supervisor.CmdFollow, ActMarkSent: supervisor.CmdMarkSent,
+	ActUnfollow: supervisor.CmdFollow, ActMarkSent: supervisor.CmdMarkSent, ActPostReview: supervisor.CmdPostReview,
 }
 
 // buttons are the commands a lane's card offers in its state, in order, by
@@ -135,6 +135,8 @@ func (c Card) Form() *ActForm {
 		case k == ActRedrive:
 			f.Buttons = append(f.Buttons, Button{Kind: k, Label: "Redrive event " + strconv.FormatInt(o.Action.Event, 10),
 				Event: o.Action.Event})
+		case k == ActPostReview:
+			f.Buttons = append(f.Buttons, Button{Kind: k, Label: sentence(o.Label.Kernel)})
 		case k == ActDiscard && c.L != nil:
 			f.Discard = &Discard{Lane: c.L.ID, Branch: c.L.Branch, Worktree: c.L.Worktree}
 		case slices.ContainsFunc(laneCmds, func(c laneCmd) bool { return c.kind == k }):

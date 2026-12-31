@@ -104,11 +104,12 @@
      Any other card shows the question, its options and the action form.
      What's behind it sits folded at the end. */}}
 {{define "cbody"}}{{with .Cap}}{{template "capbody" .}}{{else}}<div class="body">
-{{- if eq .Kind "question"}}{{template "question" .}}{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
+{{- if eq .Kind "question"}}{{template "question" .}}{{else if .Folds}}<p class="lead">{{.Question.Kernel}}</p>{{else}}{{template "quote" .Question}}{{template "options" .}}{{end}}
 {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
 {{- if .ReadOnly}}<p class="small">Its actions stay in chat.</p>{{end}}
 {{- template "acts" .}}
-<details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>{{template "behind" .}}</details>
+<details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>{{template "behind" .}}
+{{- if .Folds}}{{with .Question.Quote}}<blockquote class="untrusted" data-who="{{who $.Question.Who}}">{{vis .}}</blockquote>{{end}}{{end}}</details>
 </div>{{end}}{{end}}
 
 {{/* capbody is a card with the Captain-style form: the worker's ask in
@@ -121,14 +122,14 @@
 <blockquote class="untrusted ask words" data-who="The worker asks">{{template "spans" spans .Ask.Line}}</blockquote>
 {{- if .Options}}<blockquote class="untrusted prose words{{if .Choices}} nojs{{end}}" data-who="The worker's options"><ol class="wopts">{{range $i, $o := .Options}}<li><b>{{inc $i}}</b> <span>{{template "spans" spans $o.Label.Quote}}</span></li>{{end}}</ol></blockquote>{{end}}
 {{- with .WorkerRec.Quote}}<blockquote class="untrusted prose words" data-who="worker's recommendation, not an option">{{template "prose" prose .}}</blockquote>{{end}}
-{{- else if .Effect}}<p class="lead">{{.Question.Kernel}}</p>
+{{- else if .Folds}}<p class="lead">{{.Question.Kernel}}</p>
 {{- else}}{{template "quote" .Question}}
 {{- range $i, $o := .Options}}{{if $o.Label.Quote}}<blockquote class="untrusted{{if eq $o.Label.Who "worker"}} words{{end}}" data-who="option {{inc $i}}, {{who $o.Label.Who}}">{{vis $o.Label.Quote}}</blockquote>{{end}}{{end}}
 {{- end}}
 {{- if .Draft.Quote}}{{if .Draft.Kernel}}<p class="lead">{{.Draft.Kernel}}</p>{{end}}<blockquote class="untrusted" data-who="judge's draft">{{vis .Draft.Quote}}</blockquote>{{end}}
 {{- template "capacts" .}}
 <details class="why" id="why:{{.Key}}"><summary>What's behind this</summary>{{template "behind" .}}
-{{- if .Effect}}{{with .Question.Quote}}<blockquote class="untrusted" data-who="{{who $.Question.Who}}">{{vis .}}</blockquote>{{end}}{{end}}{{template "optrisk" .}}
+{{- if .Folds}}{{with .Question.Quote}}<blockquote class="untrusted" data-who="{{who $.Question.Who}}">{{vis .}}</blockquote>{{end}}{{end}}{{template "optrisk" .}}
 {{- if .Ask.More}}{{with prose .Question.Quote}}<blockquote class="untrusted prose words" data-who="the worker's full question">{{range .Open}}{{template "block" .}}{{end}}{{range .Rest}}{{template "block" .}}{{end}}</blockquote>{{end}}{{end}}</details>
 </div>{{end}}
 

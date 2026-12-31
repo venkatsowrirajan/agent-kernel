@@ -31,6 +31,7 @@ const (
 	ActShipAnyway     = "ship_anyway"
 	ActMergeLink      = "merge_link"
 	ActApproveReplies = "approve_replies"
+	ActPostReview     = "post_review"
 	ActCleanup        = "cleanup"
 	ActSkipGates      = "skip_gates"   // set_checks that can loosen a gate
 	ActRedrivePush    = "redrive_push" // redriving an event that pushes, posts or deletes
@@ -74,6 +75,7 @@ var riskTable = []struct {
 		ActShipAnyway:     "delivers past open blocking review findings",
 		ActMergeLink:      "merging on GitHub lands the change",
 		ActApproveReplies: "posts the worker's replies on the PR",
+		ActPostReview:     "posts the review on GitHub under your account",
 		ActCleanup:        "removes the lane's worktree",
 		ActSkipGates:      "can turn off the lane's checks or review",
 		ActRedrivePush:    "sends again an event that pushes, posts or deletes your data",
