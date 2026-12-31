@@ -1,10 +1,10 @@
 # Quickstart
 
-Install the plugin, ask your chat for a task, and get a PR back. You review and merge.
+Three steps get you a first PR:
 
-1. [Install](#install).
+1. [Install](#install) the plugin.
 2. [Ask for a task](#ask-for-your-first-task) in chat.
-3. Review the PR.
+3. Review and merge the PR it opens.
 
 ## You need
 
@@ -32,20 +32,19 @@ copilot plugin install agent-kernel@agent-kernel
 
 ### 2. Add settings, only if they apply
 
-Add each setting to the shell profile that starts your assistant, only if it applies:
+Add these to the shell profile that starts your assistant:
 
 | If this is you | Add this |
 | --- | --- |
-| You use Copilot CLI and not Claude Code. Workers default to Claude Code. | `export AK_HARNESS=copilot` |
+| You use Copilot CLI, not Claude Code (workers default to Claude Code). | `export AK_HARNESS=copilot` |
 | Setup says your Claude Code or Copilot CLI version isn't verified. | `export AK_ALLOW_UNVERIFIED=1` |
 
-### Verified versions
+Without `AK_ALLOW_UNVERIFIED=1`, agent-kernel runs only:
 
-- A verified version runs as it is.
-- A newer patch of the newest verified version also runs. It warns in setup and in each task's status.
-- Any other version needs `AK_ALLOW_UNVERIFIED=1` above.
+- a verified version, or
+- a newer patch of the newest verified version, with a warning in setup and in each task's status.
 
-Setup names them. [Setup details](setup.md#running-it-daily) lists them.
+Setup tells you when your version isn't verified. [Configuration](configuration.md) lists the verified versions.
 
 ### 3. Start a new session
 
@@ -55,9 +54,9 @@ Start your assistant again from a new shell, so it loads the plugin and settings
 
 ### 1. Pick a repo
 
-- Pick a repo with an `origin` remote.
+- Use a repo with an `origin` remote.
 - A task branches from origin's default branch, or `main` when origin names none.
-- The worker sees only what you've pushed. Push the commits it needs first.
+- The task sees only what you've pushed. Push the commits it needs first.
 
 ### 2. Ask in chat
 
@@ -65,19 +64,17 @@ Start your assistant again from a new shell, so it loads the plugin and settings
 
 You run no commands for the task.
 
-### 3. First run
+### 3. Wait for first-run setup
 
-- The plugin builds agent-kernel. That can take a minute or two.
-- Its setup skill then checks the rest and fixes what it can.
-- It asks before it installs anything, clones a repo, stops a process, or spends a model call on a login check.
+- The first time, the plugin builds agent-kernel. That can take a minute or two.
+- The plugin's setup skill then checks the rest and fixes what it can.
+- The setup skill asks before it installs anything, clones a repo, stops a process, or spends a model call on a login check.
 
 ## What you'll see
 
-Your chat replies with a lane id. You can keep chatting while it works.
+Your chat replies with a lane id. A lane is one task, done by a worker: a Claude Code or Copilot CLI session in its own git worktree, on a branch named `ak/<lane>`. You can keep chatting while it runs.
 
-- A lane is one task.
-- The worker runs in its own git worktree, on a branch named `ak/<lane>`.
-- The kernel keeps running in the background after your assistant exits.
+The kernel, agent-kernel's background process, keeps running after your assistant exits.
 
 ### From task to PR
 
@@ -89,10 +86,9 @@ Your chat replies with a lane id. You can keep chatting while it works.
 3. Once the checks pass, it pushes the branch and opens a PR. Your chat gives you the link.
 4. Review comments, failing CI, and conflicts on the PR go back to the same worker.
     - By default it gets up to 5 fix rounds. Then it stops and asks you.
-5. You merge. The kernel never merges on its own.
+5. You merge. The kernel never merges.
     - Once the PR merges, it removes the worktree and branch.
-
-One exception: under an [away preset](attention.md#away-presets) such as `merge-approved`, your assistant can merge a clean, pre-approved PR for you.
+    - While you're away, the `merge-approved` [away preset](attention.md#away-presets) lets your assistant merge a PR with a clean review and green CI, in a repo where you allowed it.
 
 ### While it runs
 
@@ -102,10 +98,7 @@ Try asking:
 
 > Open the dashboard.
 
-The second gives you a link to a page on localhost.
-
-- It shows every lane and everything that needs you.
-- The link works once, within 2 minutes.
+That one gives you a one-time link to a page on localhost, good for 2 minutes. It shows every lane and everything that needs you.
 
 ## Update later
 
@@ -131,7 +124,6 @@ claude --agent agent-kernel:captain
 
 - It can read files and use the agent-kernel tools.
 - It has no Edit, Write, or Bash. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) lists its tools.
-- The plugin ships no captain for Copilot CLI.
 
 A plain `claude` or `copilot` session keeps all its tools and can still hand work to lanes.
 
