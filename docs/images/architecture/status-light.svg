@@ -65,7 +65,7 @@
 <text class="s" x="388" y="629">today: Claude Code, Copilot CLI, agy</text>
 <rect class="card dash" x="20" y="666" width="330" height="76" rx="14"/>
 <text class="t" x="38" y="694">Message outbox, pacing</text>
-<text class="s" x="38" y="717">no attention budget or phone</text>
+<text class="s" x="38" y="717">no phone channel</text>
 <rect class="card dash" x="370" y="666" width="330" height="76" rx="14"/>
 <text class="t" x="388" y="694">Vector memory index</text>
 <text class="s" x="388" y="717">notes are SQLite rows</text>
