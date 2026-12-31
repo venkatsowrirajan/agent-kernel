@@ -364,3 +364,60 @@ func TestScheduleRefused(t *testing.T) {
 		t.Fatalf("%d lanes after resume", len(got))
 	}
 }
+
+// A supervisor that dies at any step between a slot's timer firing and its
+// lane's submit being handled still opens exactly one lane for the slot.
+func TestScheduleRestart(t *testing.T) {
+	timerEvent := func(e *env) int64 {
+		e.t.Helper()
+		e.clk.Add(at(0, 8) - e.clk.Now())
+		if n, err := e.sv.S.FireDueTimers(e.clk.Now()); err != nil || n != 1 {
+			e.t.Fatalf("fired %d %v", n, err)
+		}
+		var id int64
+		if err := e.sv.S.DB.QueryRow(`SELECT id FROM events WHERE type = ?`, "timer."+store.ScheduleTimer).Scan(&id); err != nil {
+			e.t.Fatal(err)
+		}
+		return id
+	}
+	// handled takes the timer event and leaves the slot's submit pending.
+	handled := func(e *env) int64 {
+		e.t.Helper()
+		timerEvent(e)
+		if err := e.sv.drain(1); err != nil {
+			e.t.Fatal(err)
+		}
+		var id int64
+		if err := e.sv.S.DB.QueryRow(`SELECT id FROM events WHERE dedup_key LIKE 'schedule:%' AND status = 'pending'`).
+			Scan(&id); err != nil {
+			e.t.Fatal(err)
+		}
+		return id
+	}
+	for _, c := range []struct {
+		name string
+		die  func(e *env)
+	}{
+		{"timer fired", func(e *env) { timerEvent(e); e.reopen() }},
+		{"timer event claimed", func(e *env) { e.claimAndDie(timerEvent(e), noCrash{}) }},
+		{"timer event handled", func(e *env) { handled(e); e.reopen() }},
+		{"submit claimed", func(e *env) { e.claimAndDie(handled(e), noCrash{}) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := scheduleEnv(t)
+			id := e.schedule("daily 08:00", "digest")
+			c.die(e)
+			e.tick()
+			e.tickAt(at(0, 9))
+			if got := e.scheduled(id); len(got) != 1 {
+				t.Fatalf("%d lanes", len(got))
+			}
+			if fired := e.audits(AuditScheduleFired); len(fired) != 1 {
+				t.Fatalf("fired %q", fired)
+			}
+			if s := e.sched(id); s.NextAt != at(1, 8) || s.LastLane != e.scheduled(id)[0].ID {
+				t.Fatalf("schedule %+v", s)
+			}
+		})
+	}
+}
