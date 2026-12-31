@@ -12,16 +12,16 @@ Your chat gives tasks. Each runs as a lane, is checked, and ends in a branch or 
   <img alt="Overview. Chat, CLI and dashboard write commands into ak.db. ak supervise claims them, runs worker lanes and delivers a PR or branch. Only chat and workers run a model." src="images/architecture/overview-light.svg">
 </picture>
 
-- Your Claude Code or Copilot CLI chat drives it via plugin skills. No manager session.
+- Your Claude Code or Copilot CLI chat drives the kernel through the plugin's skills, so there's no separate manager session.
 - `ak mcp-captain` (one per chat) writes commands into `ak.db` as events and reads lanes and attention back.
   It writes memory notes, todos, presence, catch-up marks, schedules and repo and workspace config directly.
   Every tool is also an `ak` command ([cli](cli.md)).
-- `ak dash` serves the [dashboard](usage.md#dashboard) on localhost: Decisions, Memory and Activity tabs (Summary and Lanes under Activity).
-  Lane buttons send events. The Memory tab edits notes directly.
+- `ak dash` serves the [dashboard](usage.md#dashboard) on localhost. It has Decisions, Memory and Activity tabs, with Summary and Lanes under Activity.
+  Its lane buttons send events, and the Memory tab edits notes directly.
 - `ak supervise` (one per `AK_HOME`) claims events and launches queued lanes ([events](#events-and-the-supervisor)).
-  Over-budget workspaces ([attention budget](attention.md#attention-budget)) have new dev lanes and reports (not PR reviews) held.
-- Workers report via MCP and hooks over `ak.sock`, inserted as events.
-  `agy` uses `ak worker`, `muse` its bridge.
+  A workspace over its [attention budget](attention.md#attention-budget) has its new dev lanes and reports (not PR reviews) held.
+- Workers report through MCP and hooks over `ak.sock`, and the supervisor inserts each report as an event.
+  `agy` reports through `ak worker` instead, and `muse` through its bridge.
 - When something needs you, the supervisor runs `AK_NOTIFY_CMD` ([notifications](attention.md#notifications)).
 
 ### The judge
@@ -40,12 +40,12 @@ Under an [away preset](attention.md#away-presets), your chat may merge a PR whos
   <img alt="A lane's run. The supervisor launches the worker, takes its reports over ak.sock, then runs checks, an optional review lane, delivery and PR following. The kernel never merges." src="images/architecture/lane-run-light.svg">
 </picture>
 
-- Worker: Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse-cli.md) bridge, in tmux or [hc](setup.md#herdr-core-backend).
-  Own worktree, branch `ak/<lane>`. `review_harness: muse` is refused.
-- Status: worker MCP calls and hooks, plus a pid check each tick.
+- The worker is Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse-cli.md) bridge, running in tmux or [hc](setup.md#herdr-core-backend).
+  Each worker gets its own worktree on branch `ak/<lane>`. The kernel refuses `review_harness: muse`.
+- The supervisor learns a worker's status from its MCP calls and hooks, plus a pid check each tick.
   Timers cover launch grace, the Claude Code trust dialog and idle checks per run, and a deadline per judge lane.
 - Where the host allows, runs and checks run under [process containment](#process-containment).
-- On `complete`: repo [checks](checks-and-review.md), optional review lane, delivery, then PR following.
+- On `complete`, the kernel runs the repo's [checks](checks-and-review.md), then an optional review lane, then delivery and PR following.
   A report lane ends with findings and delivers nothing.
 
 ### Design choices
@@ -142,14 +142,14 @@ The kernel rejects any move not in it.
   <img alt="Lane states. Queued launches into running. A lost run requeues at most twice. A question or stale worker parks the lane. complete moves it to verifying. Workers survive a supervisor stop." src="images/architecture/lane-states-light.svg">
 </picture>
 
-- In `verifying`: clean worktree with commits, then checks, review, delivery.
-  `complete` with `no_change` is accepted only if the branch truly has no changes.
-- A report lane ends `done`, findings in the database.
-  A lane resumed after `blocked` tells the next worker why the last stopped.
+- In `verifying`, the kernel checks that the worktree is clean and has commits, then runs checks and any review, and delivers.
+  It accepts `complete` with `no_change` only if the branch truly has no changes.
+- A report lane ends in `done`, with its findings in the database.
+  A lane resumed after `blocked` tells the next worker why the last one stopped.
 - A question parks the lane with a `decisions` row.
   Answering requeues it, and the next brief carries the answer.
-- Away is a workspace mode, not a lane state, and moves no lanes.
-  While away, answering, retrying, steering or cleaning up needs a mandate quote ([away rules](attention.md#away-and-quiet)).
+- Away is a workspace mode, not a lane state, and it moves no lanes.
+  While away, the captain needs a mandate quote to answer, retry, steer or clean up a lane ([away rules](attention.md#away-and-quiet)).
 
 ## Data flow
 
@@ -161,21 +161,21 @@ The kernel rejects any move not in it.
 All state is in `ak.db`, plus run dirs and worktrees on disk.
 `ak.db` holds events, timers, effects and audit, lanes, runs, decisions, messages, verdicts, forge_prs, rulings and side findings, and attention, outbox, memory, todos, presence, repos, workspaces and merge grants.
 
-- Captain, `ak dash`, CLI: lane commands as events. Notes, todos, modes, repos, workspaces written directly.
-  Captain and CLI also write schedules. Only CLI sets merge grants.
+- The captain, `ak dash` and the CLI send lane commands as events. They write notes, todos, modes, repos and workspaces directly.
+  The captain and CLI also write schedules. Only the CLI sets merge grants.
 - Runs, attention, outbox and timers are the supervisor's alone.
-  Exception: captain and CLI arm or cancel a schedule's slot timer on add, pause, resume or remove.
-  Only the supervisor fires a slot, opens its lane, arms the next.
+  The one exception: the captain and CLI arm or cancel a schedule's slot timer when they add, pause, resume or remove it.
+  Only the supervisor fires a slot, opens its lane and arms the next one.
 - The captain service writes a lane's workspace when its repo moves workspace, never its state.
   A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
-- Run dir `runs/<lane>/<n>`: `brief.md` (task, notes, answers, messages), `checks.log`, logs.
-- Dev lane worktree on `ak/<lane>`: worker commits, kernel checks and pushes from it.
+- Each run dir `runs/<lane>/<n>` holds `brief.md` (task, notes, answers, messages), `checks.log` and logs.
+- A dev lane's worktree is on `ak/<lane>`. The worker commits there, and the kernel checks and pushes from it.
   Review-only lanes have neither worktree nor branch.
 
 Dashed boxes are outside the kernel's control:
 
 - Worker MCP calls and hooks reach the supervisor over `ak.sock`, each with the run's `AK_TOKEN`.
-- The kernel pushes, opens the PR, edits title and description, posts thread replies and `post_review`.
+- The kernel pushes, opens the PR, edits its title and description, and posts thread replies and `post_review` reviews.
   It reads PR state, CI, reviews and threads with `gh` under the repo's account.
 - `AK_NOTIFY_CMD` gets one note per new attention item as JSON on stdin.
 
@@ -706,12 +706,12 @@ Daily feeds are planned, not built.
 
 | Compared with | agent-kernel adds |
 |---|---|
-| firstmate | A Go supervisor, not a model session. Its watcher is free while waiting, each wake a model turn ([cost](#supervision-cost)). One binary, one SQLite file, driven from your chat. Both follow enrolled PRs. agent-kernel also posts and resolves thread replies after a verified push. |
-| plain Claude Code | Background sessions stop unless a supervisor reconnects within about a minute. Here workers run with no supervisor up and are adopted ([liveness](#liveness)). Lane per task in SQLite, idle nudges, kernel-run tests and lint before the PR, review iteration by [following the PR](#following-a-pr). |
-| Copilot CLI | Subagents and local sessions stop on quit. `/delegate` uses GitHub's cloud agent. Lanes keep going after you quit, work stays local, checks run before the PR. |
-| Infinitary | Desktop and mobile app, model first mate on your machines. Here: your chat, localhost [dashboard](usage.md#dashboard) that fits a phone, `ak status`, [board](#the-board), no remote workers. Code supervisor, queryable SQLite state. |
-| super-board | GitHub Projects board, can merge through a gate. Here state is local, gates run locally, and nothing merges on its own. Your assistant can merge while you're away ([away preset](attention.md#away-presets)). |
-| Cloud agents (Copilot coding agent, Codex, Devin, Cursor) | Hosted sandbox, opens a PR. Here your machine, tools and checks, no hosted service, and no sandbox yet ([safety](safety.md)). |
+| firstmate | The supervisor is a Go program, not a model session. firstmate's watcher costs nothing while it waits, but each wake is a model turn ([cost](#supervision-cost)). agent-kernel is one binary and one SQLite file, driven from your chat. Both follow enrolled PRs, and agent-kernel also posts and resolves thread replies after a verified push. |
+| plain Claude Code | Claude Code's background sessions stop unless a supervisor reconnects within about a minute. Here workers keep running with no supervisor up, and the next one adopts them ([liveness](#liveness)). agent-kernel adds a lane per task in SQLite, idle nudges, and tests and lint the kernel runs before the PR. It iterates on review by [following the PR](#following-a-pr). |
+| Copilot CLI | Copilot CLI's subagents and local sessions stop when you quit, and `/delegate` hands the task to GitHub's cloud agent. Here lanes keep going after you quit, the work stays local, and checks run before the PR. |
+| Infinitary | Infinitary is a desktop and mobile app where a model first mate runs tasks on your machines. Here you have your chat, a localhost [dashboard](usage.md#dashboard) that fits a phone, `ak status` and the [board](#the-board), and no remote workers. The supervisor is code, and its state is SQLite you can query. |
+| super-board | super-board uses a GitHub Projects board and can merge through a gate. Here state is local, gates run locally, and nothing merges on its own. Your assistant can merge while you're away ([away preset](attention.md#away-presets)). |
+| Cloud agents (Copilot coding agent, Codex, Devin, Cursor) | They run in a hosted sandbox and open a PR. Here the work runs on your machine with your tools and checks, with no hosted service and no sandbox yet ([safety](safety.md)). |
 
 Where it's weaker:
 
