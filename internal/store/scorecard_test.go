@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -195,5 +196,119 @@ func TestScoreFailures(t *testing.T) {
 	}
 	if n1 := got[3]; n1.Skills != "none" || n1.FirstCheck != "fail" || n1.Blocking != nil {
 		t.Fatalf("n1 %+v", n1)
+	}
+}
+
+// ScoreAttention counts each kind of kernel question and the answers that
+// overrode it, judge answers, model-tier proceeds, decide calls and the
+// waits per group, all inside the window.
+func TestScoreAttention(t *testing.T) {
+	s := open(t)
+	const since = 1000
+	review := []string{"ship anyway", "give it N more rounds", "fail"}
+	n := 0
+	ask := func(at int64, asker string, opts []string, answer string, verdict int64) {
+		t.Helper()
+		n++
+		d := Decision{LaneID: fmt.Sprint("l", n), Question: "q", Options: opts, CreatedAt: at, Asker: asker}
+		if err := InsertDecision(s.DB, &d); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		switch {
+		case verdict != 0:
+			err = JudgeAnswered(s.DB, at+1, d.ID, verdict, answer)
+		case answer != "":
+			err = CloseDecisions(s.DB, at+1, d.LaneID, answer)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask(since-1, AskerKernel, review, "ship anyway", 0) // before the window
+	ask(since, AskerKernel, review, "ship anyway", 0)
+	ask(since, AskerKernel, review, " ship anyway\n", 0)
+	ask(since, AskerKernel, review, "give it 2 more rounds", 0)
+	ask(since, AskerKernel, review, "", 0) // still open
+	ask(since, AskerKernel, []string{"deliver anyway", "split"}, "deliver anyway", 0)
+	ask(since, AskerKernel, []string{"deliver anyway", "revise"}, "revise", 0)
+	ask(since, AskerKernel, []string{"deliver anyway", "retry checks"}, "deliver anyway", 0) // base red, not diff size
+	ask(since, AskerKernel, []string{"verify again", "deliver without checks"}, "deliver without checks", 0)
+	ask(since, AskerKernel, []string{"verify again", "deliver without checks"}, "verify again", 0)
+	ask(since, AskerKernel, []string{"verify again", "deliver without checks"}, "", 0)
+	ask(since, AskerWorker, nil, "yes", 0)
+	ask(since, AskerWorker, nil, "v2", 7)
+	ask(since, AskerWorker, nil, "", 0)     // open
+	ask(since-5, AskerWorker, nil, "v1", 8) // before the window
+	ask(since, AskerKernel, review, "", 0)  // withdrawn below
+	if err := CloseDecisions(s.DB, since+1, fmt.Sprint("l", n), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct {
+		tier, action, status string
+		at                   int64
+	}{
+		{"strong", "proceed", "applied", since},
+		{"cheap", "proceed", "applied", since + 5},
+		{"rule", "proceed", "applied", since},
+		{"strong", "proceed", "shadow", since},
+		{"strong", "fix", "applied", since},
+		{"strong", "proceed", "applied", since - 1},
+	} {
+		if _, err := s.DB.Exec(`INSERT INTO verdicts (lane_id, event_id, class, tier, subject_occurrence, action, status,
+			created_at, decided_at) VALUES ('l1', 1, 'review_done', ?, 'o', ?, ?, ?, ?)`, v.tier, v.action, v.status, v.at, v.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := Presence{Mode: Away, Since: since - 10, Preset: PresetDecide}
+	if err := StartAway(s.DB, &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetPresence(s.DB, p); err != nil {
+		t.Fatal(err)
+	}
+	quote := "Answer worker questions and ask_user findings with your best judgement"
+	for _, a := range []struct {
+		at               int64
+		question, reason string
+	}{{since - 1, "Q?", "R."}, {since, "Q?", "R."}, {since + 1, "", ""}, {since + 2, "Rename it?", "Matches -note."}} {
+		mandate := quote
+		if a.question == "" {
+			mandate = "every merge gate holds."
+		}
+		if err := RecordAwayAction(s.DB, a.at, AwayAction{Action: "answer: yes", Mandate: mandate, Question: a.question,
+			Reason: a.reason}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []struct {
+		grp              string
+		created, cleared int64
+	}{
+		{"blocking", since, since + 10}, {"blocking", since, since + 20}, {"blocking", since, since + 30},
+		{"blocking", since, since + 40}, {"blocking", since, since + 50}, {"blocking", since, 0},
+		{"blocking", since - 1, since + 500}, {"ready", since, since + 600}, {"", since, -1},
+	} {
+		if _, err := s.DB.Exec(`INSERT INTO attention (key, kind, created_at, cleared_at, grp) VALUES (?, 'k', ?, ?, ?)`,
+			fmt.Sprint(r), r.created, r.cleared, r.grp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ScoreAttention(s.DB, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := AttentionScore{
+		ReviewLimit:   Ratio{2, 5},
+		DiffSize:      Ratio{1, 2},
+		NoChecks:      Ratio{1, 3},
+		JudgeAnswers:  Ratio{1, 2},
+		ModelProceed:  Ratio{2, 3},
+		DecideCalls:   Ratio{2, 3},
+		Waits:         []GroupWait{{"blocking", 5, 30, 50}, {"ready", 1, 600, 600}},
+		ReviewMinutes: "not measured",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
 }

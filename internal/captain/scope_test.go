@@ -62,7 +62,7 @@ func TestScopedReads(t *testing.T) {
 			if it.Lane != nil {
 				laneID = it.Lane.ID
 			}
-			if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind); err != nil {
+			if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -343,7 +343,7 @@ func TestBoundWatchLines(t *testing.T) {
 		}
 		for _, it := range items {
 			if it.Lane != nil && it.Lane.ID == id {
-				if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, id, it.Kind); err != nil {
+				if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, id, it.Kind, ""); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -505,7 +505,7 @@ func TestWaitModePerWorkspace(t *testing.T) {
 		if it.Lane != nil {
 			laneID = it.Lane.ID
 		}
-		if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind); err != nil {
+		if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

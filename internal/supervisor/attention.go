@@ -804,14 +804,21 @@ func (sv *Supervisor) noteAttention() error {
 		return err
 	}
 	open := make(map[string]bool, len(items))
+	keys := make([]string, 0, len(items))
 	for _, it := range items {
 		open[it.Key] = true
+		keys = append(keys, it.Key)
 		if !it.Pushed() {
 			continue
 		}
 		if err := sv.recordAttention(it, modes); err != nil {
 			return err
 		}
+	}
+	// Then what was recorded and is no longer open has cleared, which the
+	// scorecard's waits read.
+	if err := store.ClearAttention(sv.S.DB, sv.now(), keys); err != nil {
+		return err
 	}
 	sv.openKeys = open
 	return nil

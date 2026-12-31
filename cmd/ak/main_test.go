@@ -874,7 +874,7 @@ func TestAttentionJSON(t *testing.T) {
 	}
 	for i := range 2 {
 		if err == nil {
-			_, _, err = store.RecordAttention(s.DB, 1, fmt.Sprint("k", i), "", "dead")
+			_, _, err = store.RecordAttention(s.DB, 1, fmt.Sprint("k", i), "", "dead", "")
 		}
 	}
 	if err != nil {
@@ -1201,7 +1201,7 @@ func TestRulingCLI(t *testing.T) {
 func TestScorecardCLI(t *testing.T) {
 	home := t.TempDir()
 	user := []string{"AK_HOME=" + home, "AK_TOKEN="}
-	if out, stderr, code := ak(t, user, "", "scorecard"); code != 0 || out != "scorecard: no dev lanes yet.\n" {
+	if out, stderr, code := ak(t, user, "", "scorecard"); code != 0 || !strings.HasPrefix(out, "scorecard: no dev lanes yet.\n\nattention:\n") {
 		t.Fatalf("empty: code %d %q %s", code, out, stderr)
 	}
 	us, err := store.Open(supervisor.DBPath(home))
@@ -1964,7 +1964,7 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, it := range items {
-			if _, _, err := store.RecordAttention(s.DB, now, it.Key, it.Lane.ID, it.Kind); err != nil {
+			if _, _, err := store.RecordAttention(s.DB, now, it.Key, it.Lane.ID, it.Kind, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -2103,7 +2103,7 @@ func TestAttentionWaitTimeout(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("attention items %+v (%v)", items, err)
 	}
-	if _, _, err := store.RecordAttention(s.DB, now, items[0].Key, "lfail01", items[0].Kind); err != nil {
+	if _, _, err := store.RecordAttention(s.DB, now, items[0].Key, "lfail01", items[0].Kind, ""); err != nil {
 		t.Fatal(err)
 	}
 	out, _, code = ak(t, env, "", "attention", "-wait", "-captain", "-since", "0", "-timeout", "5s")
@@ -2212,7 +2212,7 @@ func TestAttentionWaitRecordsWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := store.RecordAttention(s.DB, time.Now().Unix(), fmt.Sprintf("dash_message:%d", id), "",
-		supervisor.AttnDashMessage); err != nil {
+		supervisor.AttnDashMessage, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {

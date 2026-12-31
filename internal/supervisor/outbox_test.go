@@ -438,3 +438,49 @@ func TestRedriveUnknownResendWhileAway(t *testing.T) {
 		t.Fatalf("the redriven resend while present: %s %s", ev.Status, ev.Result)
 	}
 }
+
+// An item that is no longer open gets the time it cleared and keeps it. A
+// row from before cleared_at existed keeps -1.
+func TestClearAttention(t *testing.T) {
+	e := newEnv(t, hooked, nil)
+	if _, err := e.sv.S.DB.Exec(`INSERT INTO attention (key, kind, created_at, cleared_at) VALUES ('old', 'dead', 1, -1)`); err != nil {
+		t.Fatal(err)
+	}
+	e.question("a", "Which API?")
+	if err := e.sv.noteAttention(); err != nil {
+		t.Fatal(err)
+	}
+	row := func(kind string) (laneID, grp string, created, cleared int64) {
+		t.Helper()
+		if err := e.sv.S.DB.QueryRow(`SELECT lane_id, grp, created_at, cleared_at FROM attention WHERE kind = ?`, kind).
+			Scan(&laneID, &grp, &created, &cleared); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	laneID, grp, created, cleared := row(AttnQuestion)
+	if grp != GroupBlocking || cleared != 0 {
+		t.Fatalf("open question: group %q, cleared_at %d", grp, cleared)
+	}
+	e.clk.Add(90)
+	if res := e.send(CmdAnswer, laneID, Command{Answer: "REST"}); !strings.Contains(res, "answered") {
+		t.Fatalf("answer: %s", res)
+	}
+	if err := e.sv.noteAttention(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, cleared = row(AttnQuestion)
+	if cleared != created+90 {
+		t.Fatalf("cleared_at %d, want %d", cleared, created+90)
+	}
+	e.clk.Add(30)
+	if err := e.sv.noteAttention(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, again := row(AttnQuestion); again != cleared {
+		t.Fatalf("cleared_at moved from %d to %d", cleared, again)
+	}
+	if _, _, _, old := row("dead"); old != -1 {
+		t.Fatalf("old row cleared_at %d, want -1", old)
+	}
+}

@@ -24,7 +24,7 @@ func (sv *Supervisor) recordAttention(it AttentionItem, modes map[int64]store.Pr
 		laneID = it.Outbox.LaneID
 	}
 	return sv.S.Tx(func(tx *sql.Tx) error {
-		id, added, err := store.RecordAttention(tx, sv.now(), it.Key, laneID, it.Kind)
+		id, added, err := store.RecordAttention(tx, sv.now(), it.Key, laneID, it.Kind, GroupOf(it))
 		// On the first start of an old database the notifier isn't running
 		// yet, so what's open then is recorded without a note.
 		if err != nil || !added || sv.notify == nil || it.Kind == AttnNotifyFailed || it.News != nil {

@@ -2,11 +2,13 @@ package captain
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 func TestScorecard(t *testing.T) {
@@ -93,7 +95,7 @@ func TestScorecardReviewerVersions(t *testing.T) {
 	}
 	out := c.ok("scorecard", nil, "scorecard: no dev lanes yet.", "report and review lane skills:",
 		"report  v2@bbbbbbb  2", "none", "v1@aaaaaaa")
-	if strings.Contains(out, "judge") {
+	if skills, _, _ := strings.Cut(out, "\nattention:"); strings.Contains(skills, "judge") {
 		t.Fatalf("included judge:\n%s", out)
 	}
 	sc, err := svc.Scorecard("2d", false)
@@ -119,5 +121,54 @@ func TestScorecardReviewerVersions(t *testing.T) {
 		got.LaneSkills[0].Skills != "v2@bbbbbbbbbb" || got.LaneSkills[0].Lanes != 2 ||
 		got.LaneSkills[1].Kind != "review" || got.LaneSkills[1].Skills != "v1@aaaaaaaaaa" || got.LaneSkills[1].Lanes != 1 {
 		t.Fatalf("scorecard: %s", b)
+	}
+}
+
+// The Attention section counts overrides and waits in the window, in text
+// and JSON, and says human review minutes aren't measured.
+func TestScorecardAttention(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	c.ok("scorecard", nil, "scorecard: no dev lanes yet.\n\nattention:\n",
+		"  review-limit questions answered ship anyway  ", "0/0\n",
+		"  human review minutes per PR  ", "not measured\n",
+		"no item cleared, so no waits to show.\n")
+	now := time.Now().Unix()
+	for i, a := range []struct {
+		at     int64
+		answer string
+	}{{now, "ship anyway"}, {now, "fail"}, {now - 3*86400, "ship anyway"}} {
+		d := store.Decision{LaneID: fmt.Sprint("l", i), Question: "q", CreatedAt: a.at, Asker: store.AskerKernel,
+			Options: []string{"ship anyway", "give it N more rounds", "fail"}}
+		if err := store.InsertDecision(s.DB, &d); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CloseDecisions(s.DB, a.at, d.LaneID, a.answer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, r := range []struct {
+		grp     string
+		created int64
+		wait    int64
+	}{{supervisor.GroupReady, now, 3600}, {supervisor.GroupBlocking, now, 90}, {supervisor.GroupBlocking, now, 30},
+		{supervisor.GroupBlocking, now - 3*86400, 7200}} {
+		if _, err := s.DB.Exec(`INSERT INTO attention (key, kind, created_at, cleared_at, grp) VALUES (?, 'k', ?, ?, ?)`,
+			fmt.Sprint("k", i), r.created, r.created+r.wait, r.grp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ok("scorecard", map[string]any{"since": "2d"}, "  review-limit questions answered ship anyway  ", "1/2 (50%)\n",
+		"  group     cleared  p50   p90\n  blocking  2        30s   1m\n  ready     1        1h0m  1h0m\n")
+	sc, err := (&Service{S: s, Home: home}).Scorecard("", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(sc)
+	for _, want := range []string{`"review_limit_ship_anyway":{"n":2,"d":3}`, `"human_review_minutes_per_pr":"not measured"`,
+		`"waits":[{"group":"blocking","cleared":3,"p50":90,"p90":7200},{"group":"ready","cleared":1,"p50":3600,"p90":3600}]`} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("json lacks %s:\n%s", want, b)
+		}
 	}
 }

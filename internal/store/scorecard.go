@@ -206,3 +206,94 @@ func strs(q Q, query string, args ...any) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// Ratio is N out of D.
+type Ratio struct {
+	N int `json:"n"`
+	D int `json:"d"`
+}
+
+// GroupWait is how long the items recorded in one attention group waited
+// before they cleared, in seconds, by nearest rank.
+type GroupWait struct {
+	Group   string `json:"group"`
+	Cleared int    `json:"cleared"`
+	P50     int64  `json:"p50"`
+	P90     int64  `json:"p90"`
+}
+
+// AttentionScore is how often the user's attention was overridden or
+// stood in for, and how long items waited on it. Each count takes what was
+// asked, decided or recorded at or after since.
+type AttentionScore struct {
+	ReviewLimit  Ratio       `json:"review_limit_ship_anyway"`        // review-limit questions answered ship anyway, of all asked
+	DiffSize     Ratio       `json:"diff_size_deliver_anyway"`        // diff-size questions answered deliver anyway, of all asked
+	NoChecks     Ratio       `json:"no_checks_deliver_without"`       // no-checks questions answered deliver without checks, of all asked
+	JudgeAnswers Ratio       `json:"worker_questions_judge_answered"` // worker questions the judge answered, of all answered
+	ModelProceed Ratio       `json:"judge_proceed_model_tier"`        // applied proceed verdicts from a model tier, of all applied
+	DecideCalls  Ratio       `json:"away_decide_calls"`               // judgement calls under decide, of all away actions
+	Waits        []GroupWait `json:"waits"`
+	// ReviewMinutes is "not measured": the kernel can't see how long the
+	// user spends reviewing a PR.
+	ReviewMinutes string `json:"human_review_minutes_per_pr"`
+}
+
+// ScoreAttention counts AttentionScore's overrides and waits since then. A
+// kernel question is told apart by its options. An item recorded before
+// cleared_at existed has -1 there, and one still open 0, so neither is a
+// wait.
+func ScoreAttention(q Q, since int64) (AttentionScore, error) {
+	a := AttentionScore{ReviewMinutes: "not measured"}
+	err := q.QueryRow(`WITH k AS (
+		SELECT json_extract(options, '$[0]') AS o0, json_extract(options, '$[1]') AS o1, trim(answer, ' ' || char(9, 10, 13)) AS ans, status
+		FROM decisions WHERE asker = 'kernel' AND created_at >= ? AND json_valid(options))
+		SELECT
+			(SELECT count(*) FROM k WHERE o0 = 'ship anyway'),
+			(SELECT count(*) FROM k WHERE o0 = 'ship anyway' AND status = 'answered' AND ans = 'ship anyway'),
+			(SELECT count(*) FROM k WHERE o0 = 'deliver anyway' AND o1 IN ('split', 'revise')),
+			(SELECT count(*) FROM k WHERE o0 = 'deliver anyway' AND o1 IN ('split', 'revise') AND status = 'answered'
+				AND ans = 'deliver anyway'),
+			(SELECT count(*) FROM k WHERE o1 = 'deliver without checks'),
+			(SELECT count(*) FROM k WHERE o1 = 'deliver without checks' AND status = 'answered' AND ans = 'deliver without checks'),
+			(SELECT count(*) FROM decisions WHERE asker = 'worker' AND status = 'answered' AND created_at >= ?),
+			(SELECT count(*) FROM decisions WHERE asker = 'worker' AND status = 'answered' AND verdict_id != 0 AND created_at >= ?),
+			(SELECT count(*) FROM verdicts WHERE action = 'proceed' AND status = 'applied' AND decided_at >= ?),
+			(SELECT count(*) FROM verdicts WHERE action = 'proceed' AND status = 'applied' AND tier != 'rule' AND decided_at >= ?),
+			(SELECT count(*) FROM away_actions WHERE at >= ?),
+			(SELECT count(*) FROM away_actions WHERE question != '' AND at >= ?)`,
+		since, since, since, since, since, since, since).Scan(
+		&a.ReviewLimit.D, &a.ReviewLimit.N, &a.DiffSize.D, &a.DiffSize.N, &a.NoChecks.D, &a.NoChecks.N,
+		&a.JudgeAnswers.D, &a.JudgeAnswers.N, &a.ModelProceed.D, &a.ModelProceed.N, &a.DecideCalls.D, &a.DecideCalls.N)
+	if err != nil {
+		return a, err
+	}
+	rows, err := q.Query(`SELECT grp, cleared_at - created_at FROM attention
+		WHERE cleared_at > 0 AND created_at >= ? ORDER BY grp, 2`, since)
+	if err != nil {
+		return a, err
+	}
+	defer rows.Close()
+	waits := map[string][]int64{}
+	var groups []string
+	for rows.Next() {
+		var g string
+		var w int64
+		if err := rows.Scan(&g, &w); err != nil {
+			return a, err
+		}
+		if waits[g] == nil {
+			groups = append(groups, g)
+		}
+		waits[g] = append(waits[g], w)
+	}
+	for _, g := range groups {
+		ws := waits[g]
+		a.Waits = append(a.Waits, GroupWait{Group: g, Cleared: len(ws), P50: rank(ws, 50), P90: rank(ws, 90)})
+	}
+	return a, rows.Err()
+}
+
+// rank is the p-th percentile of sorted by nearest rank.
+func rank(sorted []int64, p int) int64 {
+	return sorted[(p*len(sorted)+99)/100-1]
+}

@@ -477,7 +477,7 @@ func TestWatchFromBeforeSubmit(t *testing.T) {
 	svc.submit = func(s *store.Store, now int64, gh string, cmd supervisor.Command) (string, int64, error) {
 		id, ev, err := supervisor.Submit(s, now, gh, cmd)
 		if err == nil {
-			during, _, err = store.RecordAttention(s.DB, now, "test:during-submit", "", "dead")
+			during, _, err = store.RecordAttention(s.DB, now, "test:during-submit", "", "dead", "")
 		}
 		return id, ev, err
 	}
@@ -504,7 +504,7 @@ func TestWatchFromBeforeSubmit(t *testing.T) {
 		if err != nil || len(evs) == 0 {
 			return "", 0, fmt.Errorf("no done event to stand in: %v", err)
 		}
-		adopting, _, err = store.RecordAttention(s.DB, now, "test:during-adopt", "", "dead")
+		adopting, _, err = store.RecordAttention(s.DB, now, "test:during-adopt", "", "dead", "")
 		return "ladopt1", evs[0].ID, err
 	}
 	out = c.ok("adopt_pr", map[string]any{"repo": repo, "pr": 7}, "watch: cursor ")
@@ -678,7 +678,7 @@ func TestWaitSkipsRoutineFollowing(t *testing.T) {
 				if it.Lane != nil {
 					laneID = it.Lane.ID
 				}
-				if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind); err != nil {
+				if _, _, err := store.RecordAttention(s.DB, fixtureNow, it.Key, laneID, it.Kind, ""); err != nil {
 					t.Fatal(err)
 				}
 			}
