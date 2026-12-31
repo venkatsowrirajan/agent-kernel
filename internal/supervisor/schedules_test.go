@@ -418,6 +418,39 @@ func TestScheduleRefused(t *testing.T) {
 	}
 }
 
+// A schedule that ends, a one-shot done or a schedule removed, closes its
+// refused items, since it fires no more.
+func TestScheduleRefusedEnds(t *testing.T) {
+	for _, c := range []struct{ name, spec string }{{"done one-shot", "at 1h"}, {"removed", "daily 08:00"}} {
+		t.Run(c.name, func(t *testing.T) {
+			e := scheduleEnv(t)
+			id := e.schedule(c.spec, "digest")
+			if err := os.Rename(e.repo, e.repo+".gone"); err != nil {
+				t.Fatal(err)
+			}
+			e.tickAt(at(0, 8))
+			e.tick()
+			// A one-shot is done once its slot fires, before the refusal.
+			if e.sched(id).State == store.ScheduleActive {
+				if got := e.refusedItems(id); len(got) != 1 {
+					t.Fatalf("refused items %v", got)
+				}
+				if err := e.sv.S.Tx(func(tx *sql.Tx) error {
+					return store.SetScheduleState(tx, e.clk.Now(), id, store.ScheduleRemoved)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if s := e.sched(id); s.Refusals != 1 || s.State == store.ScheduleActive {
+				t.Fatalf("schedule %+v", s)
+			}
+			if items := e.scheduleAttention(); len(items) != 0 {
+				t.Fatalf("items after the schedule ended %q", items)
+			}
+		})
+	}
+}
+
 // A supervisor that dies at any step between a slot's timer firing and its
 // lane's submit being handled still opens exactly one lane for the slot.
 func TestScheduleRestart(t *testing.T) {

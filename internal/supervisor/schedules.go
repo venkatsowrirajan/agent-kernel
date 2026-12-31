@@ -268,7 +268,9 @@ func scheduleItems(q store.Q, now int64) ([]AttentionItem, error) {
 				Kind: AttnSchedulePaused, Schedule: &ScheduleItem{ID: s.ID, WorkspaceID: s.WorkspaceID, At: s.UpdatedAt,
 					Text: pausedText(s)}})
 		}
-		if s.Refusals == 0 {
+		// A done or removed schedule fires no more, so its run of refusals
+		// is over, though nothing zeroes the count.
+		if s.Refusals == 0 || s.State != store.ScheduleActive && s.State != store.SchedulePaused {
 			continue
 		}
 		rows, err := store.LastScheduleAudits(q, AuditScheduleRefused, s.ID, s.Refusals)
