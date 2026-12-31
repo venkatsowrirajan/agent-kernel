@@ -103,7 +103,8 @@ that either.
 
 ### When a worker can't log in
 
-The lane fails at once with `worker not logged in: <why>` or a similar reason.
+The lane fails at once with `worker not logged in: <why>`,
+`worker's account can't be used: <why>` or `worker's model isn't available: <why>`.
 `ak status`, `ak show`, attention and the notify command show it. The kernel
 doesn't nudge or relaunch it.
 
@@ -111,7 +112,8 @@ doesn't nudge or relaunch it.
   environment. [Skills pack](skills.md) lanes use their own config dir, so a
   stored `claude /login` is checked there too.
 - Claude Code asks once whether to use an `ANTHROPIC_API_KEY` it hasn't seen.
-  If `~/.claude.json` has no answer on record, the launch is refused. Run
+  If `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`) has no answer on
+  record, the launch is refused. Run
   `claude` (or your launcher) once in a terminal and answer.
 - A rejected key, a blocked account, a billing error or `model_not_found` fails
   the lane with what Claude Code said. Fix it through Claude Code or your
@@ -127,7 +129,8 @@ doesn't nudge or relaunch it.
 - Cloud credentials that don't load count as transient, so the worker is
   nudged. The lane parks only if the error is still on screen after the
   nudges and the last turn ended with `cloud_credential_error`. Refresh the
-  credentials, then `resume_lane`. For a parked reviewer, use `retry_lane`.
+  credentials, then `resume_lane`. A reviewer that parks this way fails the
+  lane it reviews, so run `retry_lane` on that lane.
 - `submit_task` won't queue a task that would start a supervisor whose
   workers can't log in. With a supervisor already running, it queues and warns.
 
