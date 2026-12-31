@@ -753,13 +753,15 @@ const SkillSource = "reported by the agent's transcript"
 
 // SkillUse is the skill use of the runs that ended between Since and Until
 // (run_skills). RunsRead counts those runs whose transcript the harvest
-// read, and NotRecorded the rest, so a skill with no row may just be one
-// nobody recorded.
+// read, whole or in part. Missing counts the runs whose transcript it
+// couldn't open, and NotRecorded the runs it has no row for. A skill with
+// no row may just be one nobody recorded.
 type SkillUse struct {
 	Since       int64        `json:"since"`
 	Until       int64        `json:"until"`
 	Source      string       `json:"source"`
 	RunsRead    int          `json:"runs_read"`
+	Missing     int          `json:"missing"`
 	NotRecorded int          `json:"not_recorded"`
 	Skills      []SkillCount `json:"skills"`
 }
@@ -781,9 +783,10 @@ type SkillCount struct {
 // and now, most used first. It only reads.
 func SkillMetrics(q Q, now, since int64) (*SkillUse, error) {
 	m := &SkillUse{Since: since, Until: now, Source: SkillSource, Skills: []SkillCount{}}
-	err := q.QueryRow(`SELECT count(u.run_id), count(*) - count(u.run_id) FROM runs r
-		LEFT JOIN run_usage u ON u.run_id = r.id WHERE r.started_at != 0 AND r.ended_at BETWEEN ? AND ?`,
-		since, now).Scan(&m.RunsRead, &m.NotRecorded)
+	err := q.QueryRow(`SELECT count(CASE WHEN u.status != ? THEN 1 END), count(CASE WHEN u.status = ? THEN 1 END),
+		count(*) - count(u.run_id) FROM runs r LEFT JOIN run_usage u ON u.run_id = r.id
+		WHERE r.started_at != 0 AND r.ended_at BETWEEN ? AND ?`,
+		UsageMissing, UsageMissing, since, now).Scan(&m.RunsRead, &m.Missing, &m.NotRecorded)
 	if err != nil {
 		return nil, err
 	}

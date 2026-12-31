@@ -129,7 +129,7 @@ Queue wait and supervisor starts are recorded from the first start of a supervis
 
 After a Claude Code or Copilot run ends, the kernel reads its transcript off the tick and keeps one usage row per run. A session resumed across runs is split by time, so each message counts once. A missing, cut or malformed file, or one over 64 MiB, gives a row marked missing or partial. The worker can write its transcript, so these numbers are the harness's word, not proof. The kernel keeps no price table.
 
-`ak metrics -skills` counts instead the skills that runs ending in the window used, per skill, lane kind and harness: each Skill call (with the calls that failed) and each read of review-core's `SKILL.md`, which the review skills read rather than invoke. The same transcript read fills it, so runs it didn't read count as not recorded. `-skills` doesn't take `-by`.
+`ak metrics -skills` counts instead the skills that runs ending in the window used, per skill, lane kind and harness: each Skill call (with the calls that failed) and each read of review-core's `SKILL.md`, which the review skills read rather than invoke. The same transcript read fills it. Runs whose transcript couldn't be opened count apart, as runs with no transcript, and runs it hasn't read count as not recorded. `-skills` doesn't take `-by`.
 
 ## cleanup
 

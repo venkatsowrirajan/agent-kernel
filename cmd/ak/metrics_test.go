@@ -133,7 +133,7 @@ func TestMetricsCLI(t *testing.T) {
 		t.Fatalf("skills: code %d %s", code, stderr)
 	}
 	for _, want := range []string{"skills used by runs that ended", "(reported by the agent's transcript)\n",
-		"runs: 1 read, 0 not recorded\n", "implement  invoked  dev        fake     2     1       1\n"} {
+		"runs: 1 read, 0 with no transcript, 0 not recorded\n", "implement  invoked  dev        fake     2     1       1\n"} {
 		if !strings.Contains(skillsText, want) {
 			t.Fatalf("skills text lacks %q:\n%s", want, skillsText)
 		}

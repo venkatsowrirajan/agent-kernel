@@ -91,7 +91,7 @@ func FormatSkillMetrics(m *store.SkillUse) string {
 	var b strings.Builder
 	stamp := func(at int64) string { return time.Unix(at, 0).Format("2006-01-02 15:04") }
 	fmt.Fprintf(&b, "skills used by runs that ended from %s to %s (%s)\n", stamp(m.Since), stamp(m.Until), m.Source)
-	fmt.Fprintf(&b, "runs: %d read, %d not recorded\n", m.RunsRead, m.NotRecorded)
+	fmt.Fprintf(&b, "runs: %d read, %d with no transcript, %d not recorded\n", m.RunsRead, m.Missing, m.NotRecorded)
 	if len(m.Skills) == 0 {
 		b.WriteString("\nnone: no run that ended in this window has a skill recorded.\n")
 		return b.String()

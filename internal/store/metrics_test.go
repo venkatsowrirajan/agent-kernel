@@ -515,12 +515,16 @@ func TestSkillMetrics(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE runs SET adapter = CASE lane_id WHEN 'c' THEN 'copilot' ELSE 'claude' END`); err != nil {
 		t.Fatal(err)
 	}
-	// Runs 1, 4 and 6 ended in the window and were read. Run 3 ended before
-	// it, so its row doesn't count.
+	// Runs 1, 4 and 6 ended in the window and were read. Run 7's transcript
+	// couldn't be opened, so it wasn't read, and run 2 has no row yet. Run 3
+	// ended before the window, so its row doesn't count.
 	for _, id := range []int64{1, 3, 4, 6} {
 		if _, err := SaveRunUsage(s.DB, &RunUsage{RunID: id, Status: UsageOK}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := SaveRunUsage(s.DB, &RunUsage{RunID: 7, Status: UsageMissing, Detail: "no such file"}); err != nil {
+		t.Fatal(err)
 	}
 	yes, no := true, false
 	var rows []RunSkill
@@ -544,7 +548,7 @@ func TestSkillMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &SkillUse{Since: mT0, Until: mNow, Source: SkillSource, RunsRead: 3, NotRecorded: 2, Skills: []SkillCount{
+	want := &SkillUse{Since: mT0, Until: mNow, Source: SkillSource, RunsRead: 3, Missing: 1, NotRecorded: 1, Skills: []SkillCount{
 		{Skill: "implement", Kind: "dev", Harness: "claude", How: "invoked", Uses: 3, Runs: 2},
 		{Skill: "nope", Kind: "dev", Harness: "claude", How: "invoked", Uses: 1, Failed: 1, Runs: 1},
 		{Skill: "review-core", Kind: "report", Harness: "copilot", How: "read", Uses: 1, Runs: 1},
