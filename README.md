@@ -19,7 +19,7 @@ There is no hosted service.
 
 - The kernel never merges a PR.
 - You merge, or your assistant does under an [away preset](docs/attention.md#away-presets) you pick.
-- You keep what gets deleted and what leaves your machine.
+- You also decide what gets deleted and what leaves your machine.
 
 [VISION.md](VISION.md) says what it is for and where it is going.
 It is inspired by [firstmate](https://github.com/kunchenguid/firstmate).
@@ -33,27 +33,26 @@ It is inspired by [firstmate](https://github.com/kunchenguid/firstmate).
    If you turn review on, a fresh worker also reviews the change.
 4. It pushes the branch and opens a PR. Then it follows the PR.
    Review comments, red CI and conflicts go back to the same worker.
-   That runs for up to 5 fix rounds by default.
+   The worker gets up to 5 fix rounds by default.
 5. You merge. The kernel then removes the worktree and the branch.
 
 ## What else it does
 
 - **Review someone else's PR.** Ask the kernel to follow any open PR, from a fork too.
   It reviews each new push.
-  Each review waits as a draft until you OK it, by default.
+  By default, each review waits as a draft until you OK it.
   It never pushes to that PR.
   See [review-only follow](docs/checks-and-review.md#review-only-follow).
 - **Dashboard.** A local page shows the same state as your chat.
+  Nothing on the page merges.
+  See [the dashboard](docs/usage.md#dashboard).
   - Decisions lists what needs you. You can answer from the page.
   - Memory holds the notes workers read.
   - Activity shows summary numbers and a board of lanes.
-  - Nothing on the page merges.
-  See [the dashboard](docs/usage.md#dashboard).
 - **Schedules.** Ask for a task "every weekday at 08:00" or "tomorrow at 09:00".
   Each slot opens a new lane.
   See [schedules](docs/usage.md#schedules).
-- **Attention budget.** Cap how many PRs can sit open.
-  Or cap how long the oldest thing waiting on you can wait.
+- **Attention budget.** Cap how many PRs can sit open, or how long the oldest thing waiting on you can wait.
   At a cap, new tasks wait to start.
   Reviews still run, since they shrink the backlog.
   See [attention budget](docs/attention.md#attention-budget).
@@ -63,7 +62,7 @@ It is inspired by [firstmate](https://github.com/kunchenguid/firstmate).
   Failed sends are retried, and you can resend one.
   See [notifications](docs/attention.md#notifications).
 - **Numbers.** `ak metrics` reports time to PR and to merge, failures and flaky checks.
-  `ak scorecard` compares lanes by skills pack (worker instructions) version.
+  `ak scorecard` compares lanes by the version of the skills pack (the instructions workers follow) they ran with.
   See [metrics](docs/cli.md#metrics) and [scorecard](docs/skills.md#scorecard).
 
 ## Install
@@ -95,7 +94,8 @@ copilot plugin install agent-kernel@agent-kernel
 
 - With only Copilot CLI, add `export AK_HARNESS=copilot`
   to the shell profile that starts your assistant.
-- Verified harness versions only by default. A newer patch runs with a warning.
+- agent-kernel is verified on specific Claude Code and Copilot CLI versions.
+  A newer patch release runs with a warning.
   Any other version needs `export AK_ALLOW_UNVERIFIED=1`.
   See [Quickstart](docs/quickstart.md).
 
@@ -107,32 +107,20 @@ You don't run any commands. Open a chat and ask:
 
 - The repo needs an `origin` remote.
 - The first time, the plugin builds agent-kernel.
-- Its setup skill then fixes what's missing.
+- The plugin's setup skill then fixes what's missing.
   It asks before it installs anything.
 - After that, ask "how are my tasks going?" or "open the dashboard".
 
 ## Status
 
-### Packaging
-
 - agent-kernel is in daily use. Its own changes are built in its lanes.
-- It isn't packaged yet. There are no prebuilt binaries.
-- The plugin builds from `main`.
-
-### Safety and gaps
-
+- It isn't packaged yet. There are no prebuilt binaries, and the plugin builds from `main`.
 - Workers run as you, with all your credentials. There is no sandbox yet.
-- Read [Safety](docs/safety.md) before you install.
-  Known gaps live on the [safety page](https://venkatsowrirajan.github.io/agent-kernel/safety.html).
-- Gated merge is not built yet.
-  Future work is the kernel merging PRs itself, behind gates you set.
-  See [merge](docs/cli.md#merge).
+  Read [Safety](docs/safety.md) before you install. It lists the [known gaps](docs/safety.md#known-gaps).
+- Meta Muse (`muse`) is an experimental worker harness with fewer features than the others.
+  It can't review PRs yet. See [muse-cli](docs/muse-cli.md).
 
-### Muse
-
-- Meta Muse (`muse`) is an experimental bridge harness.
-  It has fewer features than the others, and `review_harness` refuses it.
-  See [muse-cli](docs/muse-cli.md).
+Future work: the kernel merging PRs itself, behind gates you set ([merge](docs/cli.md#merge)).
 
 ## Documentation
 
