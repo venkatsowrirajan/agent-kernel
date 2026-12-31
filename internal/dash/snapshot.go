@@ -64,6 +64,9 @@ type Snapshot struct {
 	// Modes are each workspace's own mode by id, for a workspace's view of
 	// the snapshot, nil while default is the only one.
 	Modes map[int64]modeRead
+	// Schedules are the active and paused schedules by id, for the Queued
+	// column's Scheduled list.
+	Schedules []store.Schedule
 }
 
 // Collect reads a snapshot in one short transaction and ends it before it
@@ -159,6 +162,11 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	scheds, err := store.ListSchedules(q)
+	if err != nil {
+		return nil, err
+	}
+	scheds = slices.DeleteFunc(scheds, func(s store.Schedule) bool { return !s.Live() })
 	var modes map[int64]modeRead
 	for _, w := range ws {
 		if w.Status == "removed" {
@@ -173,7 +181,7 @@ func collect(q store.Q, now, busyStale int64) (*Snapshot, error) {
 	}
 	return &Snapshot{Now: now, Lanes: views, Items: items, Decisions: ds, Budgets: budgets, Heartbeat: hb, Leader: ld,
 		Workers: workersOf(views), PRs: prs, Closed: closed, Notes: notes, Workspaces: ws, Guards: guards, Cap: cr,
-		Msg: msg, Mode: mode, Modes: modes}, nil
+		Msg: msg, Mode: mode, Modes: modes, Schedules: scheds}, nil
 }
 
 // WorkspaceNames are the names the workspace filter offers: every workspace
@@ -249,6 +257,7 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 			d.Note != nil && !supervisor.NoteIn(d.Note, id)
 	})
 	cp.Budgets = slices.DeleteFunc(slices.Clone(s.Budgets), func(b supervisor.Budget) bool { return b.WorkspaceID != id })
+	cp.Schedules = slices.DeleteFunc(slices.Clone(s.Schedules), func(sc store.Schedule) bool { return sc.WorkspaceID != id })
 	cp.Msg = s.Msg.in(id)
 	cp.Mode = s.Modes[id]
 	return &cp, true

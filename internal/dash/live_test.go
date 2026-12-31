@@ -442,6 +442,7 @@ func TestSameView(t *testing.T) {
 		"decision cnt": func(s *Snapshot) { s.Decisions = s.Decisions[:1] },
 		"message":      func(s *Snapshot) { s.Msg.Messages = []store.CaptainMessage{{ID: 1, Text: "hi"}} },
 		"watching":     func(s *Snapshot) { s.Msg.Watches = []store.CaptainWatch{{Session: 1}} },
+		"schedule":     func(s *Snapshot) { s.Schedules = []store.Schedule{{ID: 1, State: store.ScheduleActive}} },
 	} {
 		b := base()
 		change(b)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/schedule"
 )
@@ -52,6 +53,23 @@ type Schedule struct {
 
 // When parses the row's spec in its zone.
 func (s Schedule) When() (schedule.When, error) { return schedule.Parse(s.Spec, s.TZ, s.Anchor) }
+
+// Live is whether the schedule is active or paused, so status lists it.
+func (s Schedule) Live() bool { return s.State == ScheduleActive || s.State == SchedulePaused }
+
+// Upcoming says when an active schedule runs next, in its own zone, like
+// "next Fri 1 Jan 08:00 PST". A paused one says "paused", since resuming
+// picks its next run afresh.
+func (s Schedule) Upcoming() string {
+	if s.State != ScheduleActive {
+		return s.State
+	}
+	loc, err := time.LoadLocation(s.TZ)
+	if err != nil {
+		loc = time.UTC
+	}
+	return "next " + time.Unix(s.NextAt, 0).In(loc).Format("Mon 2 Jan 15:04 MST")
+}
 
 // NewSchedule is what AddSchedule stores. Spec is read in TZ, and Command is
 // stored as given.

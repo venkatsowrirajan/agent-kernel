@@ -494,6 +494,7 @@ func (f *fixture) board() {
 		at("Check git-lfs before checkout", "/src/yolo", "copilot", 90000)(l)
 		l.FollowEnd = "closed"
 	})
+	f.schedules()
 }
 
 // boardRig serves the demo store with the board's extra lanes.
@@ -603,6 +604,16 @@ func TestLanesPage(t *testing.T) {
 				t.Errorf("%s lacks %s:\n%s", id, want, c)
 			}
 		}
+	}
+	sched := body[strings.Index(body, `<h3 class="sched-h">`):]
+	sched = sched[:strings.Index(sched, "</section>")]
+	if want := `<h3 class="sched-h">Scheduled</h3>
+<ul class="list sched"><li><span class="name">Morning digest</span> <span class="small">daily 08:00 · next Fri 2 Jan 08:00 EST</span></li>` +
+		`<li><span class="name">schedule 2</span> <span class="small">mon 09:00 · paused</span></li></ul>`; sched != want {
+		t.Errorf("the Scheduled list:\n%s\nwant:\n%s", sched, want)
+	}
+	if strings.Contains(r.page("/lanes?repo=/src/yolo"), `<h3 class="sched-h">`) {
+		t.Error("another repo's filter lists the schedules")
 	}
 	if len(cards) != 13 {
 		t.Errorf("%d cards, want 13", len(cards))

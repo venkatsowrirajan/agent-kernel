@@ -1,6 +1,7 @@
 package bearings
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -704,6 +705,65 @@ func TestHarnessWarning(t *testing.T) {
 	} {
 		if got := harnessWarning(&store.Run{Adapter: c.adapter, AdapterVersion: c.ver}); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.adapter, c.ver, got, c.want)
+		}
+	}
+}
+
+// Next lists active and paused schedules, an active one with its next run
+// in the schedule's own zone. Removed and done ones stay out.
+func TestSnapshotSchedules(t *testing.T) {
+	s := fixture(t)
+	ids := map[string]int64{}
+	for _, name := range []string{"digest", "paused", "removed", "done"} {
+		err := s.Tx(func(tx *sql.Tx) (err error) {
+			ids[name], _, err = store.AddSchedule(tx, clock, store.NewSchedule{Name: name, Spec: "daily 08:00",
+				TZ: "America/New_York", Command: `{"task":"x"}`, Repo: "/repo/app"})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := s.Tx(func(tx *sql.Tx) error {
+		for name, to := range map[string]string{"paused": store.SchedulePaused, "removed": store.ScheduleRemoved} {
+			if err := store.SetScheduleState(tx, clock, ids[name], to); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`UPDATE schedules SET state = ? WHERE id = ?`, store.ScheduleDone, ids["done"])
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Snapshot(s, Options{Now: clock, Repo: "/repo/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range b.Next {
+		if it.Kind == "schedule" {
+			got = append(got, fmt.Sprintf("%s %s %s: %s", it.Repo, it.Title, it.State, it.Text))
+		}
+	}
+	// clock is 1970-01-03 03:33 UTC, Friday evening in New York.
+	want := []string{
+		fmt.Sprintf("github.com/org/app digest active: schedule %d, daily 08:00, next Sat 3 Jan 08:00 EST", ids["digest"]),
+		fmt.Sprintf("github.com/org/app paused paused: schedule %d, daily 08:00", ids["paused"]),
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("schedules in Next:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if out := Format(b); !strings.Contains(out, "digest [schedule] active https://github.com/org/app: schedule") {
+		t.Fatalf("Format leaves out the schedule:\n%s", out)
+	}
+	ws := int64(7)
+	if b, err = Snapshot(s, Options{Now: clock, Workspace: &ws}); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range b.Next {
+		if it.Kind == "schedule" {
+			t.Fatalf("workspace 7 lists another workspace's schedule: %+v", it)
 		}
 	}
 }
