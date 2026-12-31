@@ -6,7 +6,7 @@ How the kernel works inside, for contributors. [Architecture](architecture.md) h
 
 ```
  captain CLI/MCP ─┐                                  ┌─> lane table (pure, no I/O)
- worker MCP/CLI ──┼─> events (SQLite) ─> supervisor ─┼─> adapter (Claude Code, Copilot CLI, agy) ─> session backend (tmux, hc)
+ worker MCP/CLI ──┼─> events (SQLite) ─> supervisor ─┼─> adapter (Claude Code, Copilot CLI, agy, muse) ─> session backend (tmux, hc)
  harness hooks ───┘                                  ├─> devlane: worktree, deliver (push, PR), landed check
                                                      └─> lanes, runs, timers, effects, decisions, audit
 ```
@@ -27,14 +27,21 @@ following ──follow_up──> queued       (a fix round: review comments, red
 following ──follow_stop──> parked     (rounds used up, or someone else pushed; resume or follow picks it up)
 following ──pr_merged──> done ──cleanup──> closed   (the kernel runs the cleanup)
 following ──pr_closed | unfollow──> done
+following ──new PR head──> following  (review-only: one review per head, no worker, push or fix round)
 done ──follow──> following            (ak follow on a lane delivered before, or with following off)
 ```
 
-Pause, cancel, retry, cleanup and discard come on top. `internal/lane/lane.go` has the full table, including which actor may fire each event, and rejects anything not in it. In `verifying` the kernel checks that the worktree is clean and has commits, runs the checks and any review, then delivers. A worker that finds a dev task already done calls `complete` with `no_change`, and the kernel confirms the branch really has no changes before it accepts that. A report lane ends straight in `done` with its findings in the database. A lane resumed after `blocked` tells the next worker why the last one stopped.
+Pause, cancel, retry, cleanup and discard come on top. `internal/lane/lane.go` has the full table. It also names which actor may fire each event. The kernel rejects any move not in it.
+
+In `verifying`, the kernel checks the worktree is clean and has commits. It then runs checks and any review, and delivers. A worker that finds a dev task already done calls `complete` with `no_change`. The kernel confirms the branch has no changes before it accepts that. A report lane ends in `done`, with its findings in the database. A lane resumed after `blocked` tells the next worker why the last one stopped.
+
+Away is a workspace mode, not a lane state. It does not move lanes by itself. While away, the captain needs a mandate quote for actions such as answering, retrying, steering or cleaning up a lane. [Attention and away mode](attention.md#away-and-quiet) has the full rules.
 
 ## Events and the supervisor
 
-Only the supervisor changes state. Everything else (your commands, worker reports, Claude Code hooks) inserts an event with a dedup key. Worker reports and hooks reach the supervisor over a socket in the run dir ([the broker](#the-aksock-broker)). The supervisor holds an `flock` leader lock. Each tick (every 2 seconds) it fires due timers, drains events, polls live runs, reads the PRs it follows, and launches queued lanes up to `-max-live` (`AK_MAX_LIVE`, else 20) while [the launch gate](#the-launch-gate) lets it.
+Only the supervisor changes state. Your commands, worker reports and Claude Code hooks only insert events, each with a dedup key. Worker reports and hooks reach the supervisor over a socket in the run dir ([the broker](#the-aksock-broker)).
+
+The supervisor holds an `flock` leader lock. Each tick, every 2 seconds, it fires due timers and drains events. It polls live runs and reads followed PRs. It launches queued lanes up to `-max-live` (`AK_MAX_LIVE`, else 20), while [the launch gate](#the-launch-gate) lets it.
 
 An event is acked in the same transaction as the state change it causes. A failing one backs off and goes dead after 5 attempts. The kernel can't tell a kill mid-event from an event that crashes it, so a delivery cut short 5 times goes dead too. A dead event shows on its lane with the redrive command, and a lane that can't move until it's redriven stops counting as busy.
 
@@ -42,9 +49,9 @@ A lane's worktree is made off the tick, since fetching and checking out a big re
 
 Delivery is built to survive a crash at any point:
 
-- Pushes and PRs are effect rows that look for an existing branch head or PR first, so a retried delivery never opens a second PR for the same commit. A merged PR counts only if its head is the commit being delivered. PRs from forks are ignored.
+- Pushes and PRs are effect rows that look for an existing branch head or PR first, so a retried delivery never opens a second PR for the same commit. A merged PR counts only if its head is the commit being delivered. The lookup skips PRs from forks. A fork's PR can only be followed in review-only mode ([following a PR](#following-a-pr)).
 - If a worker rewrites a commit the kernel already pushed, the kernel force-pushes `ak/<id>` with a lease on its own earlier push. A head on origin the kernel didn't push is never overwritten. The delivery goes dead until you fix the branch and redrive it.
-- A lane records origin's fetch and push URLs at submit and pushes only to those, since a worker can change a remote in the config its worktree shares. A changed origin is accepted only when both are on github.com and `gh api repos/OWNER/REPO --jq .id` says it's the same repository (a rename). Then the kernel saves the new URLs, moves the repo's memory notes to the new origin key in the same transaction, and logs the old and new names. Anything else keeps the refusal: launch fails, delivery goes dead and cleanup refuses until you restore the remote.
+- A lane records origin's fetch and push URLs at submit and pushes only to those, since a worker can change a remote in the config its worktree shares. The one change the kernel accepts is a rename: both URLs are on github.com and `gh api repos/OWNER/REPO --jq .id` says it's the same repository. Then the kernel saves the new URLs, moves the repo's memory notes to the new origin key in the same transaction, and logs the old and new names. Any other change is refused: launch fails, delivery goes dead, and cleanup refuses until you restore the remote.
 - A PR URL that changed with a rename is rewritten only when the PR number is the same and both repo ids verify. Repo and PR aliases record the GitHub repo id, so a new repo at an old name doesn't inherit them.
 - The forge check has a 30-second deadline and is cached for 30 seconds per lane, so a stalled forge isn't called every tick.
 
@@ -73,7 +80,7 @@ A verifying lane's checks often run a whole test suite, so the same gate holds t
 
 ## Pre-push review state
 
-Every push, follow rounds included, waits on checks and review for that exact head. `lanes.review_cycle` keeps the lane's overrides, each round's result (reviewer, model, head, verdict, findings), the rotation position and the round budget, saved in the same transaction as the lane move, so a restart keeps all of it.
+Every push waits on checks and review for that exact head. Follow rounds count too. `lanes.review_cycle` keeps the overrides and each round's result. A result names the reviewer, model, head, verdict and findings. The row also keeps the rotation position and round budget. It is saved with the lane move, so a restart keeps all of it.
 
 With rotation or a cap set (lane, then repo, then environment), the kernel picks the next reviewer. A failed review gets one retry on the same model, and a verdict with unknown fields or that contradicts itself fails closed. Only blocking findings go back to the worker. The head ships once the latest reviews from the last two distinct models (or the only model) are both non-blocking on the same SHA.
 
@@ -81,11 +88,26 @@ An unclean head at `review_rounds` (the skills pack's cap, else 4) parks through
 
 ## The worker protocol
 
-Workers talk back through five calls: `progress`, `needs_decision`, `blocked`, `complete` (with up to 5 `side_findings`) and `fail`, over MCP (`ak mcp`) and as `ak worker <call>`. All but `progress` end the run and keep the worktree. `read_messages` and `remember` don't end it, and neither does `ruling`, which a dev worker gets to record a call it made on its own ([skills](skills.md)). A reviewer has `progress`, `approve`, `request_changes` and `blocked`, and a judge has one answer tool per action it may take plus `undecided`. Each run gets a fresh `AK_TOKEN`, and a call from an ended or replaced run is refused (the CLI exits 3). The token only stops a replaced run from changing state by mistake. It isn't security.
+Workers talk back through five calls: `progress`, `needs_decision`, `blocked`, `complete` and `fail`. `complete` may carry up to 5 `side_findings`. The calls work over MCP (`ak mcp`) and as `ak worker <call>`. All but `progress` end the run and keep the worktree.
+
+`read_messages` and `remember` do not end the run. Neither does `ruling`. A dev worker uses `ruling` to record a call it made on its own ([skills](skills.md)). A reviewer has `progress`, `approve`, `request_changes` and `blocked`. A judge has one answer tool per action it may take, plus `undecided`.
+
+Each run gets a fresh `AK_TOKEN`. A call from an ended or replaced run is refused. The CLI exits 3. The token only stops a replaced run from changing state by mistake. It is not security.
 
 A first `pr` delivery with a change needs `pr_title` and `pr_body` on `complete`. A follow-up round may pass both or neither, and neither keeps the PR's text. The kernel stores them on the lane, so checks, review and delivery see the same text across restarts. Every dev, report and review brief has one Writing section pointing the worker at the write-like-me skill, else `$WRITE_LIKE_ME_RULES` or `~/write-like-me.md`, and each adapter passes `WRITE_LIKE_ME_RULES` through.
 
-When the repo has a PR template (`.github/pull_request_template.md` and the usual other places), the worker gets it quoted and must keep its `## ` headings in order and remove its HTML comments. Before checks and review, even when those are off, a description check rejects empty fields, an em-dash or semicolon outside code, a title over 256 characters, a body over 65536, and internal content: lane IDs, branch names, worktree paths, Task or Brief headings and runs of twelve words copied from the task. It finds code with Goldmark's CommonMark parser, and a parser panic fails the check rather than the supervisor. A rejection goes back through the normal verification budget. Delivery uses the worker's exact title and body, sent on stdin. A follow-up edit runs as a `pr_edit` effect that reads the PR first, so a crash after the edit doesn't repeat it.
+If the repo has a PR template, such as `.github/pull_request_template.md`, the worker gets it quoted. It must keep the template's `## ` headings in order and remove its HTML comments.
+
+Before checks and review, and even when those are off, a description check rejects:
+
+- empty fields
+- an em-dash or semicolon outside code
+- a title over 256 characters or a body over 65536
+- internal content: lane IDs, branch names, worktree paths, Task or Brief headings, and runs of twelve words copied from the task
+
+It finds code with Goldmark's CommonMark parser. A parser panic fails the check, not the supervisor.
+
+A rejection uses the normal verification budget. Delivery uses the worker's exact title and body, sent on stdin. A follow-up edit is a `pr_edit` effect. It reads the PR first, so a crash after the edit does not repeat it.
 
 ## Liveness
 
@@ -105,41 +127,64 @@ On start the supervisor reconciles with the session backend. It adopts live runs
 
 ## Following a PR
 
-A `pr` lane goes to `following` after delivery, unless following is off for the lane (`ak submit -follow off`) or its repo (`ak checks -follow off`). A following lane doesn't count against `-max-live`. The kernel never merges, and the worker never pushes. `adopt_pr` (`ak adopt REPO PR`) puts an existing open PR on the same path: it makes a lane straight in `following` on the PR's own head branch, refuses fork heads, and never opens another PR. With `review_only` (`ak adopt -review`) it takes any PR, a fork's too, and only reviews it ([review-only follow](checks-and-review.md#review-only-follow)). There's no repo-wide PR discovery.
+A `pr` lane goes to `following` after delivery. Following can be off for the lane (`ak submit -follow off`) or its repo (`ak checks -follow off`). A following lane does not count against `-max-live`. The kernel never merges. The worker never pushes.
 
-The forge poller reads GitHub's notifications once per host and account every 3 minutes (`ak supervise -follow-every`), with an `ETag` so an unchanged feed costs nothing. A notification marks its PR for a full read. Conflicts and failing checks don't always notify, so every followed PR also gets a full read every 900 seconds. While CI is pending or the head just moved, the PR stays on the 3-minute cadence. PR reads and reply jobs share a limit of 2 at once, error backoff and rate-limit pauses.
+`adopt_pr` (`ak adopt REPO PR`) puts an existing open PR on the same path. It makes a lane in `following` on the PR's own head branch. It never opens another PR. Plain adopt refuses a fork head. The head branch must be in the same repository, because a fix round may push to it. There is no repo-wide PR discovery.
 
-A read starts a fix round when it finds:
+`ak adopt -review REPO PR` follows any PR, a fork's too, only to review it. The lane has no worktree, branch or worker, so nothing pushes to the PR, and it ends in `done` when the PR merges or closes ([review-only follow](checks-and-review.md#review-only-follow)).
+
+Every 3 minutes (`ak supervise -follow-every`), the forge poller reads GitHub notifications once per host and account. An `ETag` makes an unchanged feed cost nothing. A notification marks its PR for a full read.
+
+Conflicts and failing checks do not always notify. So every followed PR also gets a full read every 900 seconds. While CI is pending, or the head just moved, the PR stays on the 3-minute cadence. PR reads and reply jobs share a limit of 2 at once. They also share error backoff and rate-limit pauses. A review-only lane needs the PR read alone. It posts no reply and reads no CI log.
+
+For a normal followed lane, a read starts a fix round when it finds:
 
 - unresolved review threads, reviews with text, or conversation comments. The kernel's own replies don't count.
 - checks failing on the head the kernel delivered. The poller compares them with the same checks on the PR's `base.sha`. A failure that's red on the base too is tagged `also failing on <base> at <sha7>`. If every new failure is red on the base and nothing else is new, no round starts, and the captain gets one `pr_base_red` note per base SHA instead.
 - a conflict with the base.
 
-A GitHub Actions job that failed because of its runner, not its code, gets one rerun instead. That covers a job cancelled before any step ran, as when no hosted runner picked it up, and a failed job whose annotation says its runner lost communication with the server and in which no step failed. The kernel reruns only the lane's own push and pull request runs, only when every failed job in the run lost its runner, and never touches checks from other apps. It runs `gh run rerun <run> --job <job>` as the repo's account, with no worker run, no fix round and no item. The rerun shows as one `ci_rerun` audit row and one line in `catch_up`. Each job gets one rerun per head. A run whose only failed jobs were cancelled before any step ran reads as pending, not failed, on every path, so it never starts a fix round. If a job loses its runner again, or its rerun call fails, a failed run gets the usual fix round, whose brief says a rerun was already tried. A cancelled run, or a failed one whose jobs never ran, gets a second audit row and a `pr_rerun_needed` item that names the job and links the run, so you can rerun it by hand. The item clears once the run passes or the PR's head moves. The intent is recorded before the call, so a supervisor killed mid-call never reruns the job twice. If the run shows no new attempt after the restart, the failure goes back to the usual handling.
+A GitHub Actions job that failed because of its runner, not its code, gets one rerun instead of a fix round. That covers two cases:
+
+- a job cancelled before any step ran, as when no hosted runner picked it up
+- a failed job with no failed step, whose annotation says its runner lost communication with the server
+
+The kernel reruns only the lane's own push and pull request runs. Every failed job in the run must have lost its runner. Checks from other apps are never touched. It runs `gh run rerun <run> --job <job>` as the repo's account. There is no worker run, fix round or item. The rerun shows as one `ci_rerun` audit row and one line in `catch_up`. Each job gets one rerun per head.
+
+A run whose only failed jobs were cancelled before any step ran reads as pending, not failed, on every path, so it never starts a fix round. If a job loses its runner again, or the rerun call fails, a failed run gets the usual fix round, and its brief says a rerun was already tried.
+
+When its one rerun is spent or fails, a cancelled run, or a failed one whose jobs never ran, gets a second audit row and a `pr_rerun_needed` item, since no fix round reports a run that reads as pending. The item names the job and links the run, so you can rerun it by hand. It clears once the run passes or the PR head moves. The intent is recorded before the call. A supervisor killed mid-call therefore never reruns the job twice. If no new attempt shows after the restart, the failure goes back to the usual handling.
 
 A round hands over at most 30 threads and 30 other notes, with the failed workflow logs (at most 3 runs and 3000 bytes each). The worker reports every thread in `thread_outcomes`: `fix` with a commit and a one-line reply, `no_change` with the reason, or `decision` with a question for the captain. A fix must change the head the round started from, then pass checks and review again before it's pushed.
 
-A reply must pass the same writing and internal-content checks as the PR description, or the worker's report is refused with the reasons. On an adopted PR that check ignores the PR's own branch name, which is often a plain word. Replies go out after the push, off the tick, using the repo's GitHub account. A reply is posted only when the remote branch is still at the reply's head or a later kernel head that contains it, so an outside push blocks it. Fix replies resolve their thread, and no-change replies leave it open for the reviewer. Each reply carries a marker the kernel checks after a crash, so it's never posted twice. A reply that keeps failing becomes a dead event with a `pr_reply_failed` item, without failing the lane. The kernel redacts common secret formats from replies, on a best-effort basis. `repo_checks` `pr_replies` is `auto` (the default), `ask` (the captain approves each with `approve_pr_replies`) or `off`.
+A reply must pass the same checks as the PR description. Those cover writing and internal content. If it fails, the worker's report is refused with the reasons. On an adopted PR, the check ignores the PR's own branch name. It is often a plain word.
 
-A PR gets 5 rounds by default (`ak checks -follow-rounds`). One more parks the lane with reason `follow`, and so does a head the kernel didn't push, seen on two reads in a row. `resume_lane`, `follow_lane` or `steer_lane` starts it again with a fresh count.
+Replies go out after the push, off the tick. They use the repo's GitHub account. A reply is posted only at a safe head. The remote branch must still be at the reply's head, or at a later kernel head that contains it. An outside push therefore blocks it. Fix replies resolve their thread. No-change replies leave it open for the reviewer.
 
-When the PR merges, the lane goes to `done` and a `kernel.cleanup` event runs the usual cleanup with its guards. A refused cleanup leaves a `cleanup_refused` item. A PR closed without merging leaves the lane `done` with its worktree and a `pr_closed` item, and the kernel cleans it up through the same guards after a grace period ([housekeeping](configuration.md#housekeeping)). A round never opens a new PR: before it pushes, the kernel reads the PR, and if it merged or closed meanwhile the round ends without pushing. `follow_lane` (`ak follow LANE`) starts following a `done` lane with a PR, and `-off` stops.
+Each reply carries a marker. The kernel checks it after a crash, so a reply is never posted twice. A reply that keeps failing becomes a dead event with a `pr_reply_failed` item. The lane does not fail. The kernel redacts common secret formats from replies, on a best-effort basis. `repo_checks` `pr_replies` is `auto` (the default), `ask` or `off`. With `ask`, the captain approves each reply with `approve_pr_replies`.
+
+A normal followed PR gets 5 rounds by default (`ak checks -follow-rounds`). One more parks the lane with reason `follow`, and so does a head the kernel didn't push, seen on two reads in a row. `resume_lane`, `follow_lane` or `steer_lane` starts it again with a fresh count.
+
+When a normal followed PR merges, the lane goes to `done`. A `kernel.cleanup` event then runs the usual cleanup with its guards. A refused cleanup leaves a `cleanup_refused` item. A PR closed without merging leaves the lane `done` with its worktree and a `pr_closed` item, and the kernel cleans it up through the same guards after a grace period ([housekeeping](configuration.md#housekeeping)). A round never opens a new PR: before it pushes, the kernel reads the PR, and if it merged or closed meanwhile the round ends without pushing. `follow_lane` (`ak follow LANE`) starts following a `done` lane with a PR, and `-off` stops.
 
 `follow_seen` keeps the review and comment IDs, thread fingerprints, failing-check keys per head and conflicting heads, so a restart never repeats a round or a reply.
 
 ### Reviewing each new head
 
-Every head the kernel delivers to a followed PR gets a factory-reviewer review without a captain call: the first delivery, an adoption, a fix round's push and a rebase push. Going to `following` queues a `kernel.pr_review` event keyed by the lane and head. Handling it submits a report lane `<lane>-p<n>` on the PR at that head, with the pinned pack's `review.pr` role (else the review role). It counts against `-max-live` like any lane. Its task says whether an earlier head was reviewed, so the skill can pick its depth. Its findings reach the captain as a `report` item and go into the PR description's review log.
+Every head the kernel delivers to a followed PR gets a factory-reviewer review. No captain call is needed. That covers the first delivery, an adoption, a fix round's push and a rebase push.
+
+Going to `following` queues a `kernel.pr_review` event keyed by the lane and head. Handling it submits a report lane `<lane>-p<n>` on the PR at that head, with the pinned pack's `review.pr` role (else the review role). It counts against `-max-live` like any lane. Its task says whether an earlier head was reviewed, so the skill can pick its depth. Its findings reach the captain as a `report` item and go into the PR description's review log.
+
+A review-only lane has no delivery, so each head its PR moves to gets a review, even when the repo has `pr_review` off. The review log goes into the description only when the PR is your own. Each finished review becomes a draft GitHub review at its head, held for your OK by default ([drafts](checks-and-review.md#drafts)).
 
 The kernel skips a head, with a `pr_review_skipped` audit row, when:
 
-- the repo turned it off (`ak checks -pr-review off`). It's on by default.
+- the repo turned it off (`ak checks -pr-review off`). It is on by default.
 - the lane no longer follows the PR, or the PR merged or closed.
 - the head isn't the one the lane delivered anymore.
 - a report lane on the PR already covers that head.
 - no skills pack with factory-reviewer is pinned. The kernel never starts a review without it.
 
-The event key is permanent, so a skipped head is never reviewed automatically later. `unreviewed_head` still shows it, and you can start one by hand. A newer head closes the kernel's unfinished reviews of older heads with no verdict, and so does the followed lane ending. A captain's own review is never closed this way.
+For a normal followed lane, the event key is permanent, so a skipped head is never reviewed automatically later. A review-only lane's key also includes when the lane saw the head, so a head the PR moves back to gets a new review. `unreviewed_head` still shows a skipped head, and you can start a review by hand. A newer head closes the kernel's unfinished reviews of older heads with no verdict, and so does the followed lane ending. A captain's own review is never closed this way.
 
 ### Review state of a followed PR
 
@@ -154,7 +199,7 @@ The kernel doesn't act on either item and never merges.
 
 A clean review and green CI cover the PR on the base its review saw. When another PR merges into the base, the kernel checks the PR against the new tip, so the captain doesn't have to build the merged tree by hand.
 
-A followed PR is a candidate when its head is open with green CI and a clean typed verdict (`approve` with no `blocking`, `should_fix` or `ask_user` finding). Every 3 minutes the supervisor fetches each candidate's base branch. If the tip isn't the `base_sha` the verdict names, and no check of this head on that tip has finished, the kernel:
+A followed PR is a candidate when its head is open with green CI and a clean typed verdict. Clean means `approve` with no `blocking`, `should_fix` or `ask_user` finding. A review-only lane is never a candidate. Its PR is often a fork's code, and this check would run that code. Every 3 minutes the supervisor fetches each candidate's base branch. If the tip isn't the `base_sha` the verdict names, and no check of this head on that tip has finished, the kernel:
 
 1. waits for the launch gate, as a lane's checks do, and records the check as `running` in `merged_checks`, with the head and the new base SHA,
 2. waits for a check slot (`-max-checks`), the same cap lane checks use, so it adds no pool of its own,
@@ -168,7 +213,7 @@ A head that doesn't merge is stored as `conflict` with the conflicting files, an
 
 ## Steering a worker
 
-`steer_lane` and `ak steer` store the message as a row. The kernel never pastes it into the worker's terminal. It types one line telling the worker to call `read_messages`, which returns the text and marks it read. An unread message is retried every 2 minutes, 3 times in all, then shows as unread in `ak status`. A lane that isn't running gets it in the next run's prompt. Done and closed lanes refuse messages. A message to a `following` lane, or one parked on its PR, starts a fix round that doesn't count against the round limit.
+`steer_lane` and `ak steer` store the message as a row. The kernel never pastes it into the worker's terminal. It types one line telling the worker to call `read_messages`, which returns the text and marks it read. An unread message is retried every 2 minutes, 3 times in all, then shows as unread in `ak status`. A lane that isn't running gets it in the next run's prompt. Done and closed lanes refuse messages. A message to a `following` lane, or one parked on its PR, starts a fix round. That round does not count against the round limit.
 
 When a PR lane goes back to `following` after a round, the kernel checks for messages that round's prompt didn't carry. That covers one sent while the lane was verifying, and one rung during the round that the worker finished without reading. If there are any, it starts a steer round for them right away.
 
@@ -222,7 +267,7 @@ The Copilot login check runs `copilot -p --model ak-login-probe` from a scratch 
 
 ## The supervisor fingerprint
 
-At start the supervisor writes `$AK_HOME/supervisor-fingerprint.json`: its resolved `ak` and that build's VCS revision (plus a hash of the binary for a build with uncommitted changes, or a hash of the plugin's `ak.stamp` when there's no revision), and the settings it keeps for life. Those are the session backend, `AK_HARNESS`, `AK_ALLOW_UNVERIFIED`, `AK_CLAUDE`, `AK_COPILOT`, `AK_AGY`, `AK_GH`, the names `AK_PASS_ENV` lists, `AK_MAX_LIVE`, `AK_MAX_CHECKS`, `AK_GO_P`, the launch gate's `AK_LAUNCH_*` limits, the model, effort and review variables, and hashes of `GH_CONFIG_DIR` and `AK_NOTIFY_CMD`. It holds no secret value.
+At start the supervisor writes `$AK_HOME/supervisor-fingerprint.json`: its resolved `ak` and that build's VCS revision (plus a hash of the binary for a build with uncommitted changes, or a hash of the plugin's `ak.stamp` when there's no revision), and the settings it keeps for life. Those are the session backend, `AK_HARNESS`, `AK_ALLOW_UNVERIFIED`, `AK_CLAUDE`, `AK_COPILOT`, `AK_AGY`, `AK_MUSE`, `AK_GH`, the names `AK_PASS_ENV` lists, `AK_MAX_LIVE`, `AK_MAX_CHECKS`, `AK_GO_P`, the launch gate's `AK_LAUNCH_*` limits, the model, effort and review variables, and hashes of `GH_CONFIG_DIR` and `AK_NOTIFY_CMD`. It holds no secret value.
 
 `check_setup`, `ak doctor` and `ensure_setup` compare it with what a supervisor started now would get, from the `ak` `ensure_setup` would start and the caller's environment on each call. A setting the supervisor took from a flag is skipped, since a restart passes the flag again. An `ak` with no version stamp counts as replaced when Linux shows its running binary as deleted or moved, and as unknown elsewhere. Not compared: flag-only settings such as `-interval`, the `claude`, `gh` and `tmux` on `PATH`, `CLAUDE_CONFIG_DIR`, the `AK_HC*` variables and `AK_BOARD_SOCKET`. `ak doctor -json` reports `out_of_date` and `reasons` on the `supervisor` check. `ak supervise -restart` removes the old build's fingerprint before it switches.
 
@@ -242,7 +287,14 @@ The kernel reads the captain's harness and session id from the captain MCP serve
 
 ## What's in AK_HOME
 
-`ak.db` (lanes, events, memory notes and the repo registry), `leader.lock`, `supervise-start.lock` (held while a supervisor starts), `supervise.log`, `supervisor-fingerprint.json`, `repos/<name>` (clones the kernel made with `add_repo`), `worktrees/<lane>`, `runs/<lane>/<n>` (each run's launch script, settings, MCP config, prompt, `checks.log`, `checks-base.log` (a rerun of failed tests on the base), `pr/` for a report on a PR, and `ak.sock` while the run is live), `worker-home/` (the home a worker with a skills pack runs in), `skills/` (pinned skills pack checkouts), `workspaces/<name>` (a named workspace's root), `worker-login.json` and `harness-version.json` (what the supervisor last read of each harness's login and version), `session-context/` (the Copilot hook's per-session markers), `dash/`, `dash.pid`, `dash.log` and `dash-start.lock` (the dashboard `ak ensure` starts), `herdr/` (the herdr board's folder), `tmp/` (lanes' scratch dirs, unless the path would be too long for sockets), `restart-note` (word passed across an in-place restart), and the plugin's `bin/`.
+- `ak.db`: lanes, events, memory notes and the repo registry.
+- Locks and logs: `leader.lock`, `supervise-start.lock` (held while a supervisor starts), `supervise.log` and `supervisor-fingerprint.json`.
+- Work: `repos/<name>` (clones the kernel made with `add_repo`), `worktrees/<lane>` and `tmp/` (lanes' scratch dirs, unless the path would be too long for sockets).
+- Runs: `runs/<lane>/<n>`, with each run's launch script, settings, MCP config and prompt. It also holds `checks.log`, `checks-base.log` (a rerun of failed tests on the base), `pr/` for a report on a PR, and `ak.sock` while the run is live.
+- Workers and skills: `worker-home/` (the home a worker with a skills pack runs in) and `skills/` (pinned skills pack checkouts).
+- Workspaces and login state: `workspaces/<name>` (a named workspace's root), `worker-login.json` and `harness-version.json` (what the supervisor last read of each harness's login and version), and `session-context/` (the Copilot hook's per-session markers).
+- Dashboard and board: `dash/`, `dash.pid`, `dash.log`, `dash-start.lock` (the dashboard `ak ensure` starts) and `herdr/` (the herdr board's folder).
+- Restart and plugin: `restart-note` (word passed across an in-place restart) and the plugin's `bin/`.
 
 ## Code map
 
@@ -255,6 +307,7 @@ The kernel reads the captain's harness and session id from the captain MCP serve
 | `internal/adapter/claude` | launch script, hook mapping, workspace trust, version check |
 | `internal/adapter/agy` | the same for agy, plus reading busy and idle off its screen |
 | `internal/adapter/copilot` | the same for Copilot CLI, whose hooks load as a plugin from the run dir |
+| `internal/adapter/muse` | the muse harness, bridged through the Claude Code surface ([muse-cli](muse-cli.md)). Experimental: no resume, model or effort choice, or skills pack |
 | `internal/adapter/term` | session plumbing the adapters share: the env FIFO, exit, trust checks |
 | `internal/app` | the interface between the kernel and the apps that run lanes on it |
 | `internal/contain` | each run's user namespace and process cap ([containment](#process-containment)) |
