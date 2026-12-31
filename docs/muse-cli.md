@@ -12,7 +12,7 @@ A native muse-cli can replace the shim by following the
 ## Roles
 
 - **Worker.** Pick it per lane, as a repo or workspace default, or with
-  `AK_HARNESS=muse` / `ak supervise -harness muse`:
+  `AK_HARNESS=muse` or `ak supervise -harness muse`:
 
   ```
   ak submit -repo ~/src/app -harness muse -review-harness claude-code "Fix the flaky retry test"
@@ -27,8 +27,8 @@ A native muse-cli can replace the shim by following the
   or `AK_MUSE` names a path that doesn't exist, the supervisor fails to
   start.
 
-  Muse can't pick a model or effort. It ignores the model and effort
-  defaults, and refuses a lane that sets one, like `agy`.
+  Like `agy`, Muse can't pick a model or effort. It ignores the model
+  and effort defaults, and refuses a lane that sets either.
 - **Reviewer.** Muse cannot review yet, because it cannot load the
   factory skills pack. A muse worker with review on needs another
   reviewer, such as `-review-harness claude-code`, `copilot` or `agy`,
@@ -70,9 +70,7 @@ Work crosses through `$MUSE_BRIDGE_DIR`. It defaults to
 its directories with mode 0700. Files are keyed by lane and run, so a
 relaunch never replays an earlier result. The shim clears the lane's
 stale bridge files at start. It deletes the outbox only after
-`ak worker complete` succeeds. If the outbox is not valid JSON, is not
-an object, or has a `summary`, `pr_title` or `pr_body` that is not a
-string, the shim fails the run with a `StopFailure` hook.
+`ak worker complete` succeeds.
 
 - `inbox/<lane>-<run>.json`, written by the shim:
   `{"protocol": 1, "lane", "run", "cwd", "prompt", "run_dir", "ts"}`.
@@ -86,14 +84,17 @@ string, the shim fails the run with a `StopFailure` hook.
   because the lane isn't one, the shim retries `complete` without them.
   If `complete` fails for any other reason, the shim exits nonzero.
 
-The shim then calls `ak worker complete`, or its no-change form, fires
-`Stop`, and stays alive for the kernel to end the session. If no outbox
-file appears within 30 minutes, the run fails. The shim never reads its
-terminal, so it cannot be interrupted (`CanInterrupt` is false) and
-steer messages or nudges typed at it are lost. V1 has no worker
-questions, so the agent can't ask the captain anything, and no resume.
-A relaunch starts fresh from the brief. The lane's stored state is what
-carries over.
+If the outbox is not valid JSON, is not an object, or has a `summary`,
+`pr_title` or `pr_body` that is not a string, the shim fails the run
+with a `StopFailure` hook. Otherwise it calls `ak worker complete`, or
+its no-change form, fires `Stop`, and stays alive for the kernel to end
+the session. If no outbox file appears within 30 minutes, the run
+fails. The shim never reads its terminal, so it cannot be interrupted
+(`CanInterrupt` is false) and steer messages or nudges typed at it are
+lost. V1 has no worker
+questions, so the agent can't ask the captain anything. It has no
+resume either. A relaunch starts fresh from the brief, and only the
+lane's stored state carries over.
 
 ## Limits
 
