@@ -173,7 +173,7 @@ it's installed, remove it with
 lanes. It has the agent-kernel tools, Read, Grep, Glob and read-only
 integrations. It has no Edit, Write or Bash. Copilot CLI has no captain.
 
-- To pick a [workspace](workspaces.md), run
+- To pick a [workspace](repos.md#workspaces), run
   `AK_WORKSPACE=work claude --agent agent-kernel:captain`,
   or start in a workspace dir.
 - The captain expects servers named `slack`, `jira`, `linear` and `datadog`.
