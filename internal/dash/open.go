@@ -3,6 +3,7 @@ package dash
 import (
 	"fmt"
 	"html/template"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,11 +11,21 @@ import (
 	"time"
 )
 
+// The redirect page is a file:// page, so its favicon is a data URI built
+// from the embedded static/favicon.svg at init: one source, no drift.
 var redirectPage = template.Must(template.New("open").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="0;url={{.}}"><title>Software Factory</title></head>
+<meta http-equiv="refresh" content="0;url={{.}}"><title>Software Factory</title><link rel="icon" type="image/svg+xml" href="` + faviconDataURI() + `"></head>
 <body><p><a href="{{.}}">Open the dashboard</a></p></body></html>
 `))
+
+func faviconDataURI() string {
+	b, err := assets.ReadFile("static/favicon.svg")
+	if err != nil {
+		panic(err) // embedded at build time; a miss is a build error
+	}
+	return "data:image/svg+xml," + url.PathEscape(strings.TrimSpace(string(b)))
+}
 
 // Opener is a 0600 page under the ak home that redirects to the login URL,
 // so a browser can open the dashboard without the token in any argv.

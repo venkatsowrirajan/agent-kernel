@@ -221,6 +221,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
+	case r.URL.Path == "/favicon.ico" && r.Method != http.MethodPost:
+		// Browsers ask for /favicon.ico by name; serve the SVG mark so the
+		// tab icon works and the request doesn't 404.
+		r.URL.Path = "/static/favicon.svg"
+		s.static.ServeHTTP(w, r)
+		return
 	case strings.HasPrefix(r.URL.Path, "/static/") && r.Method != http.MethodPost:
 		if strings.HasSuffix(r.URL.Path, "/") {
 			http.NotFound(w, r) // no directory listings
