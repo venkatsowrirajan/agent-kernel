@@ -167,18 +167,13 @@ and the checks warn when you're behind. You don't need factory-captain. If
 it's installed, remove it with
 `claude plugin uninstall factory-captain@software-factory-skills -s user`.
 
-## Captain mode and the SessionStart hook
+## Sessions and the SessionStart hook
 
-`claude --agent agent-kernel:captain` starts a captain, which hands work to
-lanes. It has the agent-kernel tools, Read, Grep, Glob and read-only
-integrations. It has no Edit, Write or Bash. Copilot CLI has no captain.
+A plain `claude` or `copilot` session with the plugin keeps all its tools and
+hands repo work to lanes with the agent-kernel MCP tools.
 
-- To pick a [workspace](repos.md#workspaces), run
-  `AK_WORKSPACE=work claude --agent agent-kernel:captain`,
+- To pick a [workspace](repos.md#workspaces), run `AK_WORKSPACE=work claude`,
   or start in a workspace dir.
-- The captain expects servers named `slack`, `jira`, `linear` and `datadog`.
-  If yours differ, copy `plugins/agent-kernel/agents/captain.md` to
-  `~/.claude/agents/` and rename the server parts.
 - The SessionStart hook adds the routing rule and your notes to each session.
   It uses the `ak` already built and never builds one. Copilot CLI ignores
   that hook, so the plugin's prompt hook adds the same text on the first
@@ -189,34 +184,29 @@ integrations. It has no Edit, Write or Bash. Copilot CLI has no captain.
 
 ### What stays inline
 
-A captain keeps chat, status, lane management and small read-only questions.
+The session keeps chat, status, lane management and small read-only questions.
 It also keeps work that needs its own MCP servers or credentials, work outside
-a repo, and fast debugging. It sends everything else to a lane. It can't check
-CI itself, so "is CI green" gets a report lane. It has no shell, so it waits
-with the blocking `wait_attention`.
+a repo, and fast debugging. It sends everything else to a lane.
 
 ### Compaction
 
-Before a compaction, the captain's summary keeps facts that live only in the
-chat. After it, the SessionStart hook adds a state snapshot and the watch
-command, in under 9,000 characters. Copilot gets the snapshot on the next
-prompt, without the watch line.
+After a compaction, the SessionStart hook adds a state snapshot in under 9,000
+characters. A session whose captain MCP server has recorded it also gets the
+watch command, and if that server bound it to a workspace, the snapshot holds
+only that workspace's lanes. Copilot gets the
+snapshot on the next prompt, without the watch line.
 
-### The two modes and the banner
+### The banner
 
-| Mode | Starts | Banner says |
-|---|---|---|
-| Captain | `claude --agent agent-kernel:captain` | work goes to lanes, cannot merge, push, run commands |
-| Full | plain `claude`/`copilot` with plugin | routing on, can merge and run commands |
-
-These modes are not `ak mode`, which tracks whether you're away. A copied
-`captain.md` counts as a captain only if it keeps the name `captain`.
+Claude Code shows a line at start, resume, `/clear` and compaction:
+`agent-kernel: full session. Routing is on, and this session can also merge
+and run commands.` This is not `ak mode`, which tracks whether you're away.
 Copilot shows no banner, so use the status line.
 
 ### The status line
 
 `ak statusline` prints the mode and how many items need you, such as
-`ak: captain, 2 need you`, `ak: full` or `ak: captain@work, 2 need you`.
+`ak: full, 2 need you`, `ak: full` or `ak: full@work, 2 need you`.
 It only reads. [Internals](internals.md#the-status-line-command) has the detail.
 
 Add it to `~/.claude/settings.json`, with the full path to `ak` if it isn't on PATH:

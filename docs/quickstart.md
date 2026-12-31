@@ -116,19 +116,6 @@ copilot plugin marketplace update agent-kernel && copilot plugin update agent-ke
 
 Then start a new session.
 
-## Captain session
-
-Optional, and Claude Code only. A captain session sends repo work to lanes.
-
-```sh
-claude --agent agent-kernel:captain
-```
-
-- It can read files and use the agent-kernel tools.
-- It has no Edit, Write, or Bash. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) lists its tools.
-
-A plain `claude` or `copilot` session keeps all its tools and can still hand work to lanes.
-
 ## Next
 
 - [Run tasks](usage.md): everything you can ask for.

@@ -80,7 +80,7 @@ ak workspace adopt work
 
 `ak workspace adopt work` homes every registered repo under work's dirs in it. Their open lanes and queued submits move with them. No files move, so a running lane keeps its worktree. A supervisor older than workspaces refuses to adopt: restart it with this `ak`, then adopt again.
 
-Then start one captain session per workspace, as in `AK_WORKSPACE=work claude --agent agent-kernel:captain` (`AK_WORKSPACE=work copilot` works too). It hears only about its own workspace's lanes, and its status line reads `ak: captain@work, 2 need you`. A session started under a workspace's dirs binds to it with no variable. A session with no workspace sees everything.
+Then start one captain session per workspace, as in `AK_WORKSPACE=work claude` (`AK_WORKSPACE=work copilot` works too). It hears only about its own workspace's lanes, and its status line reads `ak: full@work, 2 need you`. A session started under a workspace's dirs binds to it with no variable. A session with no workspace sees everything.
 
 ### Listing and changing a workspace
 

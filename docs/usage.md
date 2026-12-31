@@ -32,10 +32,8 @@ Tool examples: [captain tool calls](cli.md#captain-tool-calls).
 - **Making it the default.** Say "send dev work and reviews to agent-kernel from now on".
   It saves that as a note. Then "review PR #12" or "fix X in ~/src/app" goes to a lane.
   "Do it inline" keeps one in chat. "Forget that" turns it off.
-- **Captain mode.** `claude --agent agent-kernel:captain` delegates by default.
-  It can read but cannot edit or run commands, so repo work goes to lanes.
-  With [workspaces](repos.md#workspaces), start one per workspace: `AK_WORKSPACE=work claude --agent agent-kernel:captain`.
-  See [captain mode](setup.md#captain-mode-and-the-sessionstart-hook).
+- **Workspaces.** With [workspaces](repos.md#workspaces), start one session per workspace: `AK_WORKSPACE=work claude`.
+  See [sessions](setup.md#sessions-and-the-sessionstart-hook).
 - **Checks.** The kernel runs the repo's tests and lint before pushing.
   It uses commands it finds or ones you saved, as in "always run `make ci` in this repo".
   "Skip checks for this one" turns them off.

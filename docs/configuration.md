@@ -182,7 +182,7 @@ The four `AK_LAUNCH_*` limits are the [launch gate](internals.md#the-launch-gate
 | `AK_BOARD_HISTORY` | `10000` | Scrollback lines a viewer of an hc run starts with |
 | `AK_DASH_ADDR` | `127.0.0.1:43781` | Loopback address the [dashboard](cli.md#dash) tries first |
 
-- Example: `AK_WORKSPACE=work claude --agent agent-kernel:captain`.
+- Example: `AK_WORKSPACE=work claude`.
 - `ak mcp-captain -workspace` wins. `AK_WORKSPACE=default` leaves the session unbound.
 - `hc` is the [Herdr Core](setup.md#herdr-core-backend) backend.
 - The kernel's own hc session is named from a hash of `AK_HOME`.

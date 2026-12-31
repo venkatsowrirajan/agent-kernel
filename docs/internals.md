@@ -661,8 +661,8 @@ Not compared: flag-only settings such as `-interval`, the `claude`, `gh` and `tm
 
 ## The status line command
 
-`ak statusline` takes the mode from the status line input Claude Code sends (`agent_type`, else `agent.name`).
-`ak statusline copilot`, for Copilot CLI, whose input doesn't name the agent, leaves the mode out and prints the workspace alone.
+`ak statusline` prints `full` as the mode.
+`ak statusline copilot`, for Copilot CLI, leaves the mode out and prints the workspace alone.
 Its workspace is the one the session's captain MCP server bound.
 Before that server starts, it's `AK_WORKSPACE`, else the workspace whose dirs hold the session's project dir (`workspace.project_dir`, else `cwd`).
 An unbound session counts every workspace.
@@ -671,8 +671,8 @@ It opens `ak.db` read-only (SQLite may still add `-shm` and `-wal` files).
 It never creates `AK_HOME`, upgrades the database, calls `gh` or starts a supervisor, and gives up on a read over half a second.
 In a lane's worker it prints nothing.
 
-The mode banner comes from the SessionStart hook's `systemMessage`, which reads `agent_type` from its input.
-Claude Code sets that only for a session started with `--agent`.
+The banner comes from the SessionStart hook's `systemMessage`.
+After a compaction, the hook's snapshot is scoped to the workspace the session's `captain_sessions` row binds, and has the watch line only when that row exists.
 
 ## The captain session
 
@@ -794,4 +794,4 @@ Workers, review and your own chat cost the rest, and they cost tokens on agent-k
 | `internal/transcript` | reads captain session transcripts |
 | `internal/adapter/stub` | test adapter |
 | `cmd/ak` | the CLI |
-| `plugins/agent-kernel` | Claude Code and Copilot CLI plugin: launcher, skills, hooks, captain agent |
+| `plugins/agent-kernel` | Claude Code and Copilot CLI plugin: launcher, skills, hooks |
