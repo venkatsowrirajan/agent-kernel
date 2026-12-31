@@ -1661,7 +1661,28 @@ func TestDecisionReviewDraftPosts(t *testing.T) {
 		`{"review":"rf-p1","head":"abc1234def","event":"APPROVE","preview":"looks good"}`); err != nil {
 		t.Fatal(err)
 	}
+	r.f.lane(db, "rf-p2", string(lane.Done), func(l *store.Lane) { l.PRReviewOf, l.StartAt = "rf", "fed4321cba" })
+	w, err := store.EnsureEffect(db, now-80, "rf", "review_post", "review-post:rf-p2:fed4321cba")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishEffect(db, now-70, w.ID, "ci_wait", "",
+		`{"review":"rf-p2","head":"fed4321cba","event":"APPROVE","preview":"waits on CI"}`); err != nil {
+		t.Fatal(err)
+	}
 	page := r.decisions()
+	// Each card's draft shows once, folded under What's behind this.
+	for id, draft := range map[int64]string{e.ID: "looks good", w.ID: "waits on CI"} {
+		why := fmt.Sprintf(`<details class="why" id="why:review_post:%d">`, id)
+		i := strings.Index(page, why)
+		if i < 0 {
+			t.Fatalf("no What's behind this for draft %d:\n%s", id, page)
+		}
+		fold, _, _ := strings.Cut(page[i:], "</details>")
+		if !strings.Contains(fold, draft) || strings.Count(page, draft) != 1 {
+			t.Errorf("draft %d's text %q isn't folded once under What's behind this:\n%s", id, draft, fold)
+		}
+	}
 	key := fmt.Sprintf("review_post:%d", e.ID)
 	m := regexp.MustCompile(`<form class="acts" data-key="` + key + `" data-lane="([\w-]+)" data-at-move="(\d+)"`).
 		FindStringSubmatch(page)
