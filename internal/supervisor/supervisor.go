@@ -27,6 +27,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/session"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/transcript"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
@@ -43,6 +44,9 @@ type Config struct {
 	// StartSkills is a test seam: the start context to skill map that lanes
 	// record from now on. nil is skills.Starts.
 	StartSkills map[string]string
+	// ReadUsage is a test seam: how an ended run's transcript is read. nil
+	// is transcript.ReadUsage.
+	ReadUsage func(ctx context.Context, path string, f transcript.Format, from, to int64) *transcript.Usage
 
 	MaxLive int // lanes running at once
 	// Gate holds a launch back while the host is short of CPU, memory,
@@ -197,6 +201,9 @@ func (c *Config) defaults() {
 	if c.Clock == nil {
 		c.Clock = func() int64 { return time.Now().Unix() }
 	}
+	if c.ReadUsage == nil {
+		c.ReadUsage = transcript.ReadUsage
+	}
 	if c.Log == nil {
 		c.Log = log.New(os.Stderr, "ak: ", log.LstdFlags)
 	}
@@ -280,6 +287,9 @@ type Supervisor struct {
 	// for them. Their results are dropped.
 	skillsStopping []*skillsJob
 
+	// harvesting is the transcript read running, if any; see harvest.
+	// Touched only by the tick (and Close after it).
+	harvesting *harvestJob
 	// preps are worktrees being made for queued lanes, by lane id; touched
 	// only by the tick (and Close after it). prepUntil is when the current
 	// launch pass stops waiting for them.
@@ -656,6 +666,7 @@ func (sv *Supervisor) releaseClaims() error {
 func (sv *Supervisor) Close() {
 	sv.closeBrokers()
 	sv.stopPreps()
+	sv.stopHarvest()
 	for _, a := range sv.apps() {
 		a.Close()
 	}
@@ -784,7 +795,8 @@ func (sv *Supervisor) waitTick(ctx context.Context, tick <-chan time.Time) error
 // take the results of deliveries that ended, handle pending events in order,
 // start checks that verification waits on, check live runs, read delivered
 // PRs, launch queued lanes into free slots, record what now needs the
-// captain, then hand the board its windows.
+// captain, read the usage of runs that ended, then hand the board its
+// windows.
 func (sv *Supervisor) Tick() error {
 	if err := sv.checkLeader(); err != nil {
 		return err
@@ -831,6 +843,7 @@ func (sv *Supervisor) Tick() error {
 	if err := sv.housekeep(); err != nil {
 		return err
 	}
+	sv.harvest()
 	sv.tickBoard()
 	return sv.beat()
 }

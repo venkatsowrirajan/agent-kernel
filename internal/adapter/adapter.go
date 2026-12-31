@@ -166,6 +166,17 @@ type Adapter interface {
 	Profile(env []string) (Profile, error)
 }
 
+// Transcripter is an adapter whose harness keeps a transcript the kernel
+// can read a run's usage from once the run ends.
+type Transcripter interface {
+	// TranscriptPath is the file the run launched with s writes, or "" for
+	// none. A resumed run names its session's file, which earlier runs
+	// wrote too.
+	TranscriptPath(s LaunchSpec) string
+	// TranscriptFormat is the file's transcript.Format.
+	TranscriptFormat() string
+}
+
 // Profile is what a sandbox needs to know of a harness's login and config.
 type Profile struct {
 	// ConfigPaths are the files and dirs the harness keeps its login,

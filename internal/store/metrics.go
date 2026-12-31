@@ -68,6 +68,7 @@ type MetricsGroup struct {
 	Flake       Flake       `json:"flake"`
 	Concurrency Concurrency `json:"concurrency"`
 	QueueWait   []HoldWait  `json:"queue_wait"`
+	Usage       Usage       `json:"usage"`
 }
 
 // Velocity times lanes from creation to their PR opening (the first follow)
@@ -136,6 +137,30 @@ type Concurrency struct {
 	Avg  float64 `json:"avg"`
 }
 
+// UsageSource labels every Usage number: the harness wrote it in its
+// transcript, and the kernel checks none of it.
+const UsageSource = "reported by the agent's transcript, estimate"
+
+// Usage sums what the runs that ended in the window used (run_usage), with
+// Source saying where the numbers come from. NotRecorded counts the runs
+// with no usage row: launched before usage was kept, on a harness with no
+// transcript the kernel reads, or not read yet. Partial counts the rows a
+// read couldn't take whole, missing files included.
+type Usage struct {
+	Source           string  `json:"source"`
+	Runs             int     `json:"runs"`
+	NotRecorded      int     `json:"not_recorded"`
+	Partial          int     `json:"partial"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	CostEstUSD       float64 `json:"cost_est_usd"`
+	NanoAIU          int64   `json:"nano_aiu"`
+	PremiumRequests  float64 `json:"premium_requests"`
+	ModelMismatches  int     `json:"model_mismatches"`
+}
+
 // LaneMetrics reads the metrics for the window from since to now, grouped by
 // one of MetricsBy, or not at all when by is empty. It only reads.
 func LaneMetrics(q Q, now, since int64, by string) (*Metrics, error) {
@@ -158,7 +183,7 @@ func LaneMetricsIn(q Q, now, since int64, by string, ws int64) (*Metrics, error)
 		}
 	}
 	for _, f := range []func(Q, *Metrics, *metricsAcc) error{velocity, statesAndStaleness, unreadPRs, reliability, flake, concurrency, queueWait,
-		continuity} {
+		continuity, usage} {
 		if err := f(q, m, acc); err != nil {
 			return nil, err
 		}
@@ -217,6 +242,7 @@ type groupAcc struct {
 	intervals     [][2]int64
 	concurrency   Concurrency
 	holds         map[string][]float64
+	usage         Usage
 }
 
 type metricsAcc struct {
@@ -323,6 +349,8 @@ func (g *groupAcc) group(key string) MetricsGroup {
 		out.QueueWait = append(out.QueueWait, HoldWait{Class: c, Holds: len(ws), P50: percentile(ws, 50), P90: percentile(ws, 90)})
 	}
 	sort.Slice(out.QueueWait, func(i, j int) bool { return out.QueueWait[i].Class < out.QueueWait[j].Class })
+	out.Usage = g.usage
+	out.Usage.Source = UsageSource
 	return out
 }
 
@@ -657,4 +685,64 @@ func continuity(q Q, m *Metrics, _ *metricsAcc) error {
 	}
 	m.Continuity.DownMinutes = minutes(down)
 	return rows.Err()
+}
+
+// usage sums the usage rows of runs that ended in the window, and counts the
+// model_mismatch audit rows written in it.
+func usage(q Q, m *Metrics, a *metricsAcc) error {
+	rows, err := q.Query(`SELECT r.lane_id, u.run_id IS NOT NULL, coalesce(u.status, ''), coalesce(u.input_tokens, 0),
+		coalesce(u.output_tokens, 0), coalesce(u.cache_read_tokens, 0), coalesce(u.cache_write_tokens, 0),
+		coalesce(u.cost_est_usd, 0), coalesce(u.nano_aiu, 0), coalesce(u.premium_requests, 0)
+		FROM runs r LEFT JOIN run_usage u ON u.run_id = r.id
+		WHERE r.started_at != 0 AND r.ended_at BETWEEN ? AND ?`, m.Since, m.Until)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, status string
+		var read bool
+		var x Usage
+		if err := rows.Scan(&id, &read, &status, &x.InputTokens, &x.OutputTokens, &x.CacheReadTokens,
+			&x.CacheWriteTokens, &x.CostEstUSD, &x.NanoAIU, &x.PremiumRequests); err != nil {
+			return err
+		}
+		if a.skip(id) {
+			continue
+		}
+		u := &a.lane(id).usage
+		if !read {
+			u.NotRecorded++
+			continue
+		}
+		u.Runs++
+		if status != UsageOK {
+			u.Partial++
+		}
+		u.InputTokens += x.InputTokens
+		u.OutputTokens += x.OutputTokens
+		u.CacheReadTokens += x.CacheReadTokens
+		u.CacheWriteTokens += x.CacheWriteTokens
+		u.CostEstUSD += x.CostEstUSD
+		u.NanoAIU += x.NanoAIU
+		u.PremiumRequests += x.PremiumRequests
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	mm, err := q.Query(`SELECT lane_id FROM audit WHERE action = 'model_mismatch' AND at BETWEEN ? AND ?`, m.Since, m.Until)
+	if err != nil {
+		return err
+	}
+	defer mm.Close()
+	for mm.Next() {
+		var id string
+		if err := mm.Scan(&id); err != nil {
+			return err
+		}
+		if !a.skip(id) {
+			a.lane(id).usage.ModelMismatches++
+		}
+	}
+	return mm.Err()
 }

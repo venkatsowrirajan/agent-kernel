@@ -153,6 +153,8 @@ func TestLaneMetrics(t *testing.T) {
 		Flake:       Flake{FailedChecks: 2, Flaky: 1, Lanes: 1},
 		Concurrency: Concurrency{Peak: 3, Avg: 0.86}, // 519000s of runs over 604800s
 		QueueWait:   []HoldWait{},
+		// The five runs that ended in the window, none read.
+		Usage: Usage{Source: UsageSource, NotRecorded: 5},
 	}}}
 	if !reflect.DeepEqual(m, want) {
 		g, _ := json.MarshalIndent(m, "", " ")
@@ -214,7 +216,7 @@ func TestLaneMetricsEmpty(t *testing.T) {
 	}
 	want := &Metrics{Since: mT0, Until: mNow, Groups: []MetricsGroup{{Key: "all",
 		States: states([5]float64{}, [5]int{}, [5]*float64{}), Stale: Staleness{Lanes: stale([5]int{})},
-		Reliability: Reliability{FailedBy: []CauseCount{}}, QueueWait: []HoldWait{}}}}
+		Reliability: Reliability{FailedBy: []CauseCount{}}, QueueWait: []HoldWait{}, Usage: Usage{Source: UsageSource}}}}
 	if !reflect.DeepEqual(m, want) {
 		t.Fatalf("empty: %+v", m)
 	}
@@ -228,6 +230,49 @@ func TestLaneMetricsEmpty(t *testing.T) {
 	if g.Velocity.PRs != 0 || g.Velocity.ToPRP50 != nil || g.Reliability.Failed != 0 || g.Flake.FailedChecks != 0 ||
 		g.States[2].TotalMinutes != 1440 || g.Concurrency.Peak != 1 || g.Concurrency.Avg != 1 {
 		t.Fatalf("quiet window: %+v", g)
+	}
+}
+
+// Usage sums the rows of runs that ended in the window, per group, and
+// counts the ones not read and the model mismatches.
+func TestLaneMetricsUsage(t *testing.T) {
+	s := metricsDB(t)
+	// a's two runs (1 and 2) were read, one of them partly; d's (6 and 7)
+	// weren't. b's run 3 ended before the window, so its row doesn't count.
+	for _, u := range []RunUsage{
+		{RunID: 1, Status: UsageOK, InputTokens: 1, OutputTokens: 100, CacheReadTokens: 1000, CacheWriteTokens: 10, CostEstUSD: 0.5},
+		{RunID: 2, Status: UsagePartial, OutputTokens: 50, CostEstUSD: 0.25, NanoAIU: 7, PremiumRequests: 2},
+		{RunID: 3, Status: UsageOK, OutputTokens: 9999},
+	} {
+		if _, err := SaveRunUsage(s.DB, &u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Audit(s.DB, AuditRow{At: mT0 + 50*mMin, Actor: "kernel", LaneID: "a", RunID: 1, Action: "model_mismatch",
+		Detail: "asked for x, the transcript shows y"}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LaneMetrics(s.DB, mNow, mT0, "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Usage{
+		"m1": {Source: UsageSource, Runs: 2, Partial: 1, NotRecorded: 2, InputTokens: 1, OutputTokens: 150,
+			CacheReadTokens: 1000, CacheWriteTokens: 10, CostEstUSD: 0.75, NanoAIU: 7, PremiumRequests: 2, ModelMismatches: 1},
+		Unset: {Source: UsageSource, NotRecorded: 1},
+	}
+	for _, g := range m.Groups {
+		if !reflect.DeepEqual(g.Usage, want[g.Key]) {
+			t.Errorf("%s: got %+v, want %+v", g.Key, g.Usage, want[g.Key])
+		}
+	}
+	// The state times don't change: a mismatch row moves no lane.
+	all, err := LaneMetrics(s.DB, mNow, mT0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := all.Groups[0].States[1].TotalMinutes; got != 8625 {
+		t.Errorf("running total %v, want 8625", got)
 	}
 }
 

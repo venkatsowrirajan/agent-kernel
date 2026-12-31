@@ -332,6 +332,11 @@ type Run struct {
 	Effort       string
 	ModelSource  string
 	EffortSource string
+	// Transcript is the harness's transcript file for the run, which the
+	// kernel reads for its usage once it ends, or "" for a harness whose
+	// file it can't read. Set at insert; runs from before it was kept have
+	// "".
+	Transcript string
 }
 
 // The layers a launch setting can come from, most specific first.
@@ -352,7 +357,7 @@ const (
 const runCols = `id, lane_id, incarnation, token, adapter, adapter_version, backend, session_name, harness_session_id,
 	pid, pid_start, phase, busy, last_hook, last_hook_at, last_hook_event, last_activity_at, wait_until, wait_reason,
 	nudges, started_at, ended_at, end_cause, exit_confirmed, memory_ids, judge_looks, total_nudges,
-	model, effort, model_source, effort_source`
+	model, effort, model_source, effort_source, transcript`
 
 func scanRun(sc interface{ Scan(...any) error }) (*Run, error) {
 	var r Run
@@ -361,7 +366,7 @@ func scanRun(sc interface{ Scan(...any) error }) (*Run, error) {
 		&r.SessionName, &r.HarnessSessionID, &r.PID, &r.PIDStart, &r.Phase, &r.Busy, &r.LastHook, &r.LastHookAt,
 		&r.LastHookEvent, &r.LastActivityAt, &r.WaitUntil, &r.WaitReason, &r.Nudges, &r.StartedAt, &r.EndedAt,
 		&r.EndCause, &r.ExitConfirmed, &mem, &r.JudgeLooks, &r.TotalNudges,
-		&r.Model, &r.Effort, &r.ModelSource, &r.EffortSource)
+		&r.Model, &r.Effort, &r.ModelSource, &r.EffortSource, &r.Transcript)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -385,10 +390,11 @@ func InsertRun(q Q, r *Run) error {
 		mem[i] = strconv.FormatInt(id, 10)
 	}
 	res, err := q.Exec(`INSERT INTO runs (lane_id, incarnation, token, adapter, adapter_version, backend, session_name,
-		harness_session_id, phase, started_at, memory_ids, model, effort, model_source, effort_source)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		harness_session_id, phase, started_at, memory_ids, model, effort, model_source, effort_source, transcript)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.LaneID, r.Incarnation, r.Token, r.Adapter, r.AdapterVersion, r.Backend, r.SessionName,
-		r.HarnessSessionID, r.Phase, r.StartedAt, strings.Join(mem, " "), r.Model, r.Effort, r.ModelSource, r.EffortSource)
+		r.HarnessSessionID, r.Phase, r.StartedAt, strings.Join(mem, " "), r.Model, r.Effort, r.ModelSource, r.EffortSource,
+		r.Transcript)
 	if err != nil {
 		return err
 	}

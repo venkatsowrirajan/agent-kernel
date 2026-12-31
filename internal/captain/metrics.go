@@ -154,6 +154,14 @@ func writeGroup(b *strings.Builder, in string, g store.MetricsGroup, recorded bo
 		}
 		w.Flush()
 	}
+	u := g.Usage
+	fmt.Fprintf(b, "\n%susage of runs that ended (%s)\n", in, u.Source)
+	fmt.Fprintf(b, "%s  runs: %d read (%d partial), %d not recorded\n", in, u.Runs, u.Partial, u.NotRecorded)
+	fmt.Fprintf(b, "%s  tokens: output %d, input %d, cache read %d, cache write %d\n", in, u.OutputTokens, u.InputTokens,
+		u.CacheReadTokens, u.CacheWriteTokens)
+	fmt.Fprintf(b, "%s  cost: $%.2f (Claude Code), %d nano-AIU and %g premium requests (Copilot)\n", in, u.CostEstUSD,
+		u.NanoAIU, u.PremiumRequests)
+	fmt.Fprintf(b, "%s  model mismatches: %d\n", in, u.ModelMismatches)
 }
 
 // dur writes minutes as 45m, 3h05m or 2d04h, and nil as none.

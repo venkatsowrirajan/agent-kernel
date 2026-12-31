@@ -54,6 +54,10 @@ const (
 	// it timed out or was cut off and may or may not have delivered. Such an
 	// item never goes to the notify command itself.
 	AttnNotifyFailed = "notify_failed"
+	// A run's transcript showed another model than the one it was launched
+	// with, or a change of model (an AuditModelMismatch row). It is news:
+	// the run went on, and the item shows for NewsWindow.
+	AttnModelMismatch = AuditModelMismatch
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -94,11 +98,12 @@ func (it AttentionItem) Pushed() bool { return it.Kind != AttnPaused }
 // Held reports whether, in presence mode, the item waits for needs_attention
 // and the catch-up instead of reaching the notify command and wait_attention.
 // Away and quiet push only decisions, failures and finished work; a silent
-// worker and a memory scope over budget are none of those.
+// worker, a memory scope over budget and a model mismatch are none of those.
 // Nor is a dashboard action: the catch-up lists it under the dashboard's
 // actions instead.
 func (it AttentionItem) Held(mode string) bool {
-	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnDashAction)
+	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnDashAction ||
+		it.Kind == AttnModelMismatch)
 }
 
 // Routine reports whether the item is only a followed PR's progress: its
@@ -628,6 +633,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = notifyFailedItems(q); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = mismatchItems(q, views, now); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)

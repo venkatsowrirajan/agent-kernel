@@ -1114,6 +1114,10 @@ func judgeNext(kind string, j *supervisor.JudgeItem) string {
 		return "the PR review of this head isn't clean, so the kernel doesn't recommend merging it. show_lane has " +
 			"the review verdict; act on its findings first."
 	}
+	if kind == supervisor.AttnModelMismatch {
+		return "nothing to undo: the kernel let the run go on. Tell the user, since a harness setting, the provider or " +
+			"a managed setting chose the model. ak metrics -by model shows what each model used."
+	}
 	if kind == supervisor.AttnUnreviewedHead {
 		return "submit_task with kind report and pr set to review the PR's current head. The kernel launches no review itself."
 	}
