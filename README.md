@@ -25,7 +25,7 @@ It runs on your machine, with your tools and logins. There is no hosted service.
 - **Schedules.** Ask for a task "every weekday at 08:00" or "tomorrow at 09:00". Each slot opens a new lane. See [schedules](docs/usage.md#schedules).
 - **Attention budget.** Cap how many PRs can sit open, or how long the oldest thing waiting on you can wait. At a cap, new tasks wait to start. Reviews still run, since they shrink the backlog. See [attention budget](docs/attention.md#attention-budget).
 - **Notifications.** Set `AK_NOTIFY_CMD` and the kernel runs it for each thing that needs you, with the details as JSON. Point it at a desktop or phone notifier such as ntfy. Failed sends are retried, and you can resend one. See [notifications](docs/attention.md#notifications).
-- **Numbers.** `ak metrics` reports time to PR and to merge, failures and flaky checks. `ak scorecard` compares lanes by the version of the skills pack (the instructions workers follow) they ran with. See [metrics](docs/cli.md#metrics) and [scorecard](docs/skills.md#scorecard).
+- **Numbers.** `ak metrics` reports time to PR and to merge, failures and flaky checks. `ak metrics -skills` counts the skills each run used. `ak scorecard` compares lanes by the version of the skills pack (the instructions workers follow) they ran with. See [metrics](docs/cli.md#metrics) and [scorecard](docs/skills.md#scorecard).
 
 ## Install
 

@@ -109,6 +109,8 @@ Compaction is on by default, since the checks leave you nothing to approve. `AK_
 
 The Memory tab of `ak dash` lists the same notes and offers confirm, revise, forget, and restore. A change reaches workers launched after it, not ones already running.
 
+Each action names the note as you saw it. If the note changed since the page showed it, the action is refused and the page reloads the notes. A card you changed says so, such as "Confirmed.", and keeps its buttons off until the page shows the note as it is now. A forget shows Undo at the bottom of the page for 8 seconds.
+
 ## Gaps
 
 - A note cannot move between scopes yet. Save it again in the new scope and forget the old one.
