@@ -2,7 +2,7 @@
 
 How the kernel works inside, for contributors.
 agent-kernel is a Go supervisor, one SQLite file (`ak.db`) and the workers it runs. Only your chat and the workers run a model.
-Your chat gives tasks. Each runs as a lane, is checked, and ends in a branch or PR you merge.
+Your chat gives it tasks. It runs each task as a lane, checks the result and delivers a branch or PR for you to merge.
 `ak -h` and the code have the flags and details.
 
 ## Overview
@@ -12,23 +12,31 @@ Your chat gives tasks. Each runs as a lane, is checked, and ends in a branch or 
   <img alt="Overview. Chat, CLI and dashboard write commands into ak.db. ak supervise claims them, runs worker lanes and delivers a PR or branch. Only chat and workers run a model." src="images/architecture/overview-light.svg">
 </picture>
 
-- Your Claude Code or Copilot CLI chat drives the kernel through the plugin's skills, so there's no separate manager session.
-- `ak mcp-captain` (one per chat) writes commands into `ak.db` as events and reads lanes and attention back.
-  It writes memory notes, todos, presence, catch-up marks, schedules and repo and workspace config directly.
+- You talk to your own Claude Code or Copilot CLI chat.
+  The plugin's skills tell it how to drive the kernel, so there's no separate manager session.
+- `ak mcp-captain` (one per chat) writes your commands into `ak.db` as events and reads lanes and attention back.
+  It writes memory notes, captain todos, presence, catch-up marks, schedules and repo and workspace config directly.
   Every tool is also an `ak` command ([cli](cli.md)).
 - `ak dash` serves the [dashboard](usage.md#dashboard) on localhost. It has Decisions, Memory and Activity tabs, with Summary and Lanes under Activity.
-  Its lane buttons send events, and the Memory tab edits notes directly.
-- `ak supervise` (one per `AK_HOME`) claims events and launches queued lanes ([events](#events-and-the-supervisor)).
-  A workspace over its [attention budget](attention.md#attention-budget) has its new dev lanes and reports (not PR reviews) held.
-- Workers report through MCP and hooks over `ak.sock`, and the supervisor inserts each report as an event.
+  Its lane buttons send the same commands as events, and the Memory tab edits notes directly.
+- `ak supervise` (one per `AK_HOME`) claims those events and launches queued lanes ([events](#events-and-the-supervisor)).
+  A workspace at or over its [attention budget](attention.md#attention-budget) has its new dev lanes and reports (not PR reviews) held.
+- Workers report through their own MCP server and hooks over `ak.sock`, and the supervisor inserts each report as an event.
+  A dev worker also records its `ruling`s there.
   `agy` reports through `ak worker` instead, and `muse` through its bridge.
 - When something needs you, the supervisor runs `AK_NOTIFY_CMD` ([notifications](attention.md#notifications)).
 
 ### The judge
 
-A repo can turn on the [judge](checks-and-review.md#the-judge): a model for cases the rules do not cover.
+A repo can turn on the [judge](checks-and-review.md#the-judge).
+The judge is a model the kernel calls for cases its rules don't cover.
 Hard rules, tier floors, tripwires and fallbacks bound every verdict.
-Verdicts can send findings back, deliver past a review, ask for another review, nudge or wait on a stuck worker, answer with a worker's own option, or record side findings.
+A verdict can:
+
+- send findings back, deliver past a review or ask for one more review
+- nudge or wait on a stuck worker
+- answer a worker's question with one of the worker's own options
+- record side findings
 
 After delivery the judge only recommends. The kernel never merges.
 Under an [away preset](attention.md#away-presets), your chat may merge a PR whose exact head has a clean review verdict and passes every merge gate.
@@ -40,59 +48,63 @@ Under an [away preset](attention.md#away-presets), your chat may merge a PR whos
   <img alt="A lane's run. The supervisor launches the worker, takes its reports over ak.sock, then runs checks, an optional review lane, delivery and PR following. The kernel never merges." src="images/architecture/lane-run-light.svg">
 </picture>
 
-- The worker is Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse-cli.md) bridge, running in tmux or [hc](setup.md#herdr-core-backend).
-  Each worker gets its own worktree on branch `ak/<lane>`. The kernel refuses `review_harness: muse`.
-- The supervisor learns a worker's status from its MCP calls and hooks, plus a pid check each tick.
-  Timers cover launch grace, the Claude Code trust dialog and idle checks per run, and a deadline per judge lane.
-- Where the host allows, runs and checks run under [process containment](#process-containment).
-- On `complete`, the kernel runs the repo's [checks](checks-and-review.md), then an optional review lane, then delivery and PR following.
-  A report lane ends with findings and delivers nothing.
+- The worker is Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse-cli.md) bridge.
+  It runs in tmux or [hc](setup.md#herdr-core-backend), in its own worktree on branch `ak/<lane>`.
+  `review_harness: muse` is refused.
+- Status comes from worker MCP calls and hooks, plus a pid check on each tick.
+  The supervisor arms timers for launch grace, the Claude Code trust dialog and idle checks per run, and a deadline per judge lane.
+- Where the host allows it, every run and every check runs under [process containment](#process-containment).
+  That caps its processes and kills what's left when it ends.
+- When the worker completes, the supervisor runs the repo's [checks](checks-and-review.md), an optional review lane, then delivery, and then it follows the PR.
+  A report lane ends with its findings and delivers nothing.
 
 ### Design choices
 
 Three choices differ from the original design:
 
-- **No leases.** No run leases or heartbeats.
-  A dead worker, or one with no hook in the launch grace, is relaunched at most twice.
-  An idle worker with no report is nudged twice, then parked stale.
-  `progress` resets the count, up to 6 nudges per run ([liveness](#liveness)).
+- **No leases.** There are no run leases or heartbeats.
+  A worker whose process dies, or that sends no hook within the launch grace, is relaunched at most twice.
+  One that goes idle without reporting is nudged twice, then parked as stale.
+  A `progress` report resets that count, up to 6 nudges per run ([liveness](#liveness)).
 - **Little scraping.** Status comes from MCP calls and hooks.
-  Pane captures at grace, idle checks and exit stay in run logs and spot logged-out Claude Code.
-  `agy` has no hooks, so busy and idle come off its status row.
-- **One writer, mostly.** The supervisor alone writes lane state.
+  The kernel still captures the terminal pane at launch grace, at each idle check and on exit.
+  It keeps the capture in the run's logs and uses it to spot a logged-out Claude Code.
+  `agy` has no hooks, so for it the supervisor reads busy and idle off its status row.
+- **One writer, mostly.** The supervisor is the only writer of lane state.
   The captain service writes some records itself (see [Overview](#overview)).
 
 ## Primitives
 
-Paths are under the repo root. The [code map](#code-map) lists packages not named here.
+These are the parts the kernel is built from. Paths are under the repo root.
+The [code map](#code-map) lists the packages not named here.
 
 | Primitive | What it is | Code |
 |---|---|---|
-| Lane | One task: `dev` delivers code, `report` ends with findings, `review` checks a change, `judge` makes one decision. Review-only (`ak adopt -review`) reviews someone else's PR, never pushes. | `internal/lane/lane.go` |
-| Run | One worker session of a lane, own token and run dir. Relaunch, answer or fix round starts a new run. | `internal/supervisor/runs.go` |
-| Worker | Claude Code, Copilot CLI, `agy` or `muse`, via its adapter in tmux or hc. | `internal/adapter/`, `internal/session/`, `internal/worker/` |
-| Supervisor | `ak supervise`: timers, events, run checks, forge reads, launches, notes. | `internal/supervisor/supervisor.go` |
-| Captain session | Your chat, via `ak mcp-captain` (`submit_task`, `answer_question`, `steer_lane`, `needs_attention`). | `internal/captain/mcp.go` |
-| Attention item | For you: question, failure, report, red CI, PR ready, workspace over budget. | `internal/supervisor/attention.go` |
-| Cursor watch | `ak attention -wait -since <cursor>`. Exits when a newer item opens. | `internal/captain/watch.go` |
-| Event | One `events` row per command, report, hook, timer and kernel step. | `internal/store/store.go`, `internal/supervisor/events.go` |
-| Outbox | One note per new attention item, run through `AK_NOTIFY_CMD`. | `internal/supervisor/outbox.go`, `internal/supervisor/notify.go` |
-| Timer | A `timers` row firing as an event: grace, trust, idle, judge deadline, schedule slot. | `internal/store/store.go`, `internal/supervisor/runs.go` |
-| Schedule | Stored submit opening a lane per slot, unless its last lane is open. `submit_task` `every`/`at`, `ak submit -every`/`-at` ([schedules](usage.md#schedules)). | `internal/store/schedules.go`, `internal/supervisor/schedules.go` |
-| Checks | Repo test and lint commands on the lane head, before delivery. | `internal/devlane/checks.go`, `internal/supervisor/verify.go` |
-| Delivery | Push the branch, then open a PR, or leave it local. | `internal/devlane/deliver.go` |
-| PR follow | Polls CI, reviews, threads, conflicts. Fix rounds for delivered lanes, one review per head for review-only. | `internal/supervisor/forge.go`, `internal/supervisor/reviewfollow.go` |
-| Review verdict | Typed verdict, pre-delivery and per followed head. | `internal/worker/review.go`, `internal/supervisor/autoreview.go`, `internal/supervisor/prverdict.go` |
-| Merge gates | What a PR's exact head must pass to merge: CI, review, threads, base. Reported, never acted on. | `internal/supervisor/mergegate.go` |
-| Decision | A question parking a lane until answered. | `internal/store/records.go`, `internal/supervisor/checksgate.go` |
-| Memory note | Fact kept between tasks, scoped to you, workspace or repo, budgeted. In every brief in scope. | `internal/memory/` |
-| Todo | Captain todo, can wait on a lane or PR. | `internal/store/todos.go`, `internal/captain/todos.go` |
-| Repo and workspace | Named repo. Workspace groups repos: one GitHub account, defaults, notes, [attention budget](attention.md#attention-budget). | `internal/store/repos.go`, `internal/store/workspaces.go`, `internal/supervisor/budget.go` |
-| Mode | `present`, `away` or `quiet` per workspace. Away and quiet push only questions, failures, finished work. | `internal/store/presence.go`, `internal/captain/away.go` |
-| Dashboard | `ak dash`: Decisions, Memory, Activity over the same state. | `internal/dash/` |
-| Skills pack and roles | Pinned pack. Each lane kind loads its role's skills. | `internal/skills/`, `internal/supervisor/factoryskills.go` |
-| Judge | Optional model tiers, as a judge lane with deadline and fallback. | `internal/supervisor/judge.go` |
-| Ruling | A dev worker's own call, recorded for you. | `internal/store/rulings.go` |
+| Lane | One task. A `dev` lane changes code and delivers it. A `report` lane ends with findings. The kernel makes `review` lanes to review a change before delivery and `judge` lanes to make one decision. A review-only lane (`ak adopt -review`) follows someone else's PR only to review it, and never pushes ([review-only follow](checks-and-review.md#review-only-follow)). | `internal/lane/lane.go` |
+| Run | One worker session of a lane, with its own token and run dir. A relaunch, an answer or a fix round starts a new run. | `internal/supervisor/runs.go` |
+| Worker | Claude Code, Copilot CLI, `agy` or `muse`, started by its adapter in tmux or hc. It reports through the worker MCP tools and hooks, or the adapter's stand-in for them. | `internal/adapter/`, `internal/session/`, `internal/worker/` |
+| Supervisor | `ak supervise`. Each tick it fires due timers, handles events, checks runs, reads the forge, launches queued lanes and sends notes. | `internal/supervisor/supervisor.go` |
+| Captain session | Your chat. `ak mcp-captain` gives it tools such as `submit_task`, `answer_question`, `steer_lane` and `needs_attention`. | `internal/captain/mcp.go` |
+| Attention item | Something for you: a question, a failure, a report, red CI, a PR ready to merge or a workspace at or over its attention budget. | `internal/supervisor/attention.go` |
+| Cursor watch | `ak attention -wait -since <cursor>`, which the captain runs in the background. It exits when an item newer than the cursor opens. | `internal/captain/watch.go` |
+| Event | One row in `events` for each command, worker report, hook, timer and kernel step. The supervisor claims and handles them. | `internal/store/store.go`, `internal/supervisor/events.go` |
+| Outbox | A note per new attention item. The supervisor runs `AK_NOTIFY_CMD` with each one. | `internal/supervisor/outbox.go`, `internal/supervisor/notify.go` |
+| Timer | A row in `timers` that fires as an event: launch grace, trust check, idle check, judge deadline and a schedule's next slot. | `internal/store/store.go`, `internal/supervisor/runs.go` |
+| Schedule | A stored submit that opens a new lane at each slot, unless its last lane is still open. `submit_task` with `every` or `at` (`ak submit -every` or `-at`) makes one ([schedules](usage.md#schedules)). | `internal/store/schedules.go`, `internal/supervisor/schedules.go` |
+| Checks | The repo's test and lint commands, run on the lane's head before delivery. | `internal/devlane/checks.go`, `internal/supervisor/verify.go` |
+| Delivery | Push the branch, then open a PR, or leave the branch local. | `internal/devlane/deliver.go` |
+| PR follow | Reads a followed PR's CI, reviews, threads and conflicts on each poll. A delivered lane gets fix rounds back. A review-only lane gets one review per new head and never pushes. | `internal/supervisor/forge.go`, `internal/supervisor/reviewfollow.go` |
+| Review verdict | A review lane's typed verdict before delivery, and a PR review's verdict on each new head. | `internal/worker/review.go`, `internal/supervisor/autoreview.go`, `internal/supervisor/prverdict.go` |
+| Merge gates | What a PR's exact head must pass to merge: CI, review, threads and base. The kernel reports them and never acts on them. | `internal/supervisor/mergegate.go` |
+| Decision | A question that parks a lane until it's answered. | `internal/store/records.go`, `internal/supervisor/checksgate.go` |
+| Memory note | A fact kept between tasks, scoped to you, a workspace or a repo, within a budget per scope. Every brief carries the ones in scope. | `internal/memory/` |
+| Todo | A captain todo, which can wait on a lane or a PR. | `internal/store/todos.go`, `internal/captain/todos.go` |
+| Repo and workspace | A repo registered by name. A workspace groups repos with one GitHub account, worker defaults and notes. Its [attention budget](attention.md#attention-budget) holds the workspace's new dev lanes and reports while it's at or over a cap. | `internal/store/repos.go`, `internal/store/workspaces.go`, `internal/supervisor/budget.go` |
+| Mode | `present`, `away` or `quiet`, per workspace. Away and quiet push only questions, failures and finished work. | `internal/store/presence.go`, `internal/captain/away.go` |
+| Dashboard | `ak dash`, a local web page over the same state and commands, with Decisions, Memory and Activity tabs. | `internal/dash/` |
+| Skills pack and roles | The pinned skills pack. Each lane kind loads its role's skills. | `internal/skills/`, `internal/supervisor/factoryskills.go` |
+| Judge | Optional model tiers for cases the rules don't cover, run as a judge lane with a deadline and a fallback. | `internal/supervisor/judge.go` |
+| Ruling | A call a dev worker made on its own and recorded for you to review. | `internal/store/rulings.go` |
 
 ## Control flow
 
@@ -101,17 +113,17 @@ Paths are under the repo root. The [code map](#code-map) lists packages not name
   <img alt="Control flow. submit_task launches a lane. A question parks it. complete starts checks, review and delivery. The kernel follows the PR and reviews each new head. Failures send a fix round back." src="images/architecture/control-flow-light.svg">
 </picture>
 
-Arrows are supervisor events or tick steps.
+Every arrow is an event the supervisor handles, or a step it takes on its tick.
 
-- `submit_task` writes a captain event, the lane queues, `launchQueued` starts it when a slot frees.
-  A schedule slot queues the same submit, keyed by schedule and slot, so it never opens two lanes.
-- `complete` moves the lane to verifying: checks, review lane if on, delivery.
-- After PR delivery the lane follows.
-  Each new head queues a PR review, unless the repo turned PR review off.
-- Red check, review finding, red CI or conflict requeues the lane with the findings: a fix round.
-- A report lane, PR review included, ends with findings, delivers nothing.
-- A review-only lane starts following, with no worker.
-  Each new head queues one review. Nothing goes back as a fix round.
+- `submit_task` writes a captain event. The supervisor creates the lane as queued, and `launchQueued` starts it when a slot is free.
+  A schedule's slot queues the same submit, keyed by schedule and slot so it never opens two lanes.
+- `complete` moves the lane to verifying. The checks run, then the review lane if the repo turned review on, then delivery.
+- After a PR delivery the lane is following.
+  Each time it gets there on a new head, the kernel queues a PR review of that head, unless the repo turned PR review off.
+- A red check, a review finding, red CI or a conflict queues the lane again with what was found. That's a fix round.
+- A report lane, a PR review included, ends with its findings and delivers nothing.
+- A review-only lane starts in the following state, with no worker.
+  Each new head queues one PR review. Nothing goes back to the PR's author as a fix round.
 
 ## Lane states
 
@@ -142,13 +154,15 @@ The kernel rejects any move not in it.
   <img alt="Lane states. Queued launches into running. A lost run requeues at most twice. A question or stale worker parks the lane. complete moves it to verifying. Workers survive a supervisor stop." src="images/architecture/lane-states-light.svg">
 </picture>
 
-- In `verifying`, the kernel checks that the worktree is clean and has commits, then runs checks and any review, and delivers.
-  It accepts `complete` with `no_change` only if the branch truly has no changes.
+- In `verifying`, the kernel checks that the worktree is clean and has commits.
+  It then runs checks and any review, and delivers.
+  A worker that finds a dev task already done calls `complete` with `no_change`, and the kernel accepts it only if the branch truly has no changes.
 - A report lane ends in `done`, with its findings in the database.
   A lane resumed after `blocked` tells the next worker why the last one stopped.
-- A question parks the lane with a `decisions` row.
-  Answering requeues it, and the next brief carries the answer.
-- Away is a workspace mode, not a lane state, and it moves no lanes.
+- A worker question parks the lane with a row in `decisions`.
+  Answering it queues the lane, and the next run's brief carries the answer.
+  When a run counts as lost or stale is under [Design choices](#design-choices) and [Liveness](#liveness).
+- Away is a workspace mode, not a lane state, and it moves no lanes by itself.
   While away, the captain needs a mandate quote to answer, retry, steer or clean up a lane ([away rules](attention.md#away-and-quiet)).
 
 ## Data flow
@@ -159,23 +173,25 @@ The kernel rejects any move not in it.
 </picture>
 
 All state is in `ak.db`, plus run dirs and worktrees on disk.
-`ak.db` holds events, timers, effects and audit, lanes, runs, decisions, messages, verdicts, forge_prs, rulings and side findings, and attention, outbox, memory, todos, presence, repos, workspaces and merge grants.
+`ak.db` holds these tables: events, timers, effects, audit, lanes, runs, decisions, messages, verdicts, forge_prs, rulings, side findings, attention, outbox, memory, todos, presence, repos, workspaces and merge grants.
 
-- The captain, `ak dash` and the CLI send lane commands as events. They write notes, todos, modes, repos and workspaces directly.
-  The captain and CLI also write schedules. Only the CLI sets merge grants.
-- Runs, attention, outbox and timers are the supervisor's alone.
+- The captain, `ak dash` and the CLI send lane commands as events.
+  They also write some records directly ([Overview](#overview)).
+  Only the CLI sets merge grants. The captain has no MCP tool for that.
+- The supervisor is the only writer of runs, attention, the outbox and timers.
   The one exception: the captain and CLI arm or cancel a schedule's slot timer when they add, pause, resume or remove it.
-  Only the supervisor fires a slot, opens its lane and arms the next one.
-- The captain service writes a lane's workspace when its repo moves workspace, never its state.
+  Only the supervisor fires a slot, opens its lane and arms the next slot.
+- The captain service writes a lane's workspace when its repo moves to another workspace, but never its state.
   A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
-- Each run dir `runs/<lane>/<n>` holds `brief.md` (task, notes, answers, messages), `checks.log` and logs.
-- A dev lane's worktree is on `ak/<lane>`. The worker commits there, and the kernel checks and pushes from it.
-  Review-only lanes have neither worktree nor branch.
+- Each run has a run dir, `runs/<lane>/<n>` under `AK_HOME`, with `brief.md`, `checks.log` and the run's logs.
+  The brief carries the task, memory notes, answers and messages.
+- Each dev lane has a worktree on branch `ak/<lane>`. The worker commits there, and the kernel runs checks and pushes from it.
+  A review-only lane has no worktree or branch.
 
-Dashed boxes are outside the kernel's control:
+The dashed boxes are outside the kernel's control:
 
-- Worker MCP calls and hooks reach the supervisor over `ak.sock`, each with the run's `AK_TOKEN`.
-- The kernel pushes, opens the PR, edits its title and description, and posts thread replies and `post_review` reviews.
+- The worker's MCP calls and hooks reach the supervisor over `ak.sock`, each with the run's `AK_TOKEN`.
+- The kernel pushes, opens the PR, edits its title and description, and posts review-thread replies and `post_review` reviews.
   It reads PR state, CI, reviews and threads with `gh` under the repo's account.
 - `AK_NOTIFY_CMD` gets one note per new attention item as JSON on stdin.
 
@@ -685,54 +701,58 @@ The dashboard, bearings and the status line read `AttentionFrom` or `AttentionIn
   <img alt="Status. Built: dashboard, workspaces, containment, memory, review and judge lanes, PR following, notifier. Partly built: scheduler and event sources. Not built: sandbox and credential proxy, Codex and OpenCode workers, outbox pacing, a vector memory index, source packs and digests, triaged feeds." src="images/architecture/status-light.svg">
 </picture>
 
-- No separate manager session, and none planned. Your chat does that job.
-- [Workspaces](workspaces.md): one GitHub account, defaults, captain, notes.
-  Future: saved artifacts, run dirs under the workspace root, archive, move, remove.
-- Scheduler: per-run liveness timers, judge deadlines, [schedules](usage.md#schedules).
-  A due slot opens its lane, or skips while the last lane is open.
-  The forge poller keeps its own schedule, is the only outside reader, on by default via [following a PR](#following-a-pr).
-- Outbox carries only `AK_NOTIFY_CMD` notes, no pacing. No credential proxy ([safety](safety.md)).
+- There's no separate manager session, and none is planned. Your own chat does that job.
+- [Workspaces](repos.md#workspaces) group repos under one GitHub account, worker defaults, a captain and notes.
+  Future work: saved artifacts, run dirs under the workspace root, and archiving, moving or removing a workspace.
+- The scheduler holds per-run liveness timers, judge deadlines and [schedules](usage.md#schedules).
+  A due slot opens its lane, or skips while the schedule's last lane is still open.
+  The forge poller keeps its own schedule. It's the only source that reads the outside world, and it's on by default through [following a PR](#following-a-pr).
+- The only outbox for messages carries notes for `AK_NOTIFY_CMD`, with no pacing yet.
+  There's no credential proxy: workers run as you, with your credentials ([safety](safety.md)).
 - Future work: gated merge. Today you set [merge grants](cli.md#merge), but the kernel never merges.
 
 ## Apps
 
-The kernel runs and tracks workers. An app decides the work and the result's fate.
-Development is compiled in as the `factory` app (`internal/supervisor/factory.go` over `internal/devlane`).
+agent-kernel is a kernel with apps on top.
+The kernel runs workers and tracks them. An app decides what the work is and what happens to the result.
+
+Software development is compiled in as the `factory` app (`internal/supervisor/factory.go` over `internal/devlane`).
 It covers the worktree, tests, lint, optional review and a PR followed until it merges.
-The supervisor dispatches lanes through `internal/app`, but the code isn't split out yet.
-Daily feeds are planned, not built.
+The supervisor dispatches lanes through `internal/app`, the interface an app implements, but the code isn't split out yet.
+A curated daily feed and a personal daily feed are planned, not built.
 
 ## Compared with other tools
 
 | Compared with | agent-kernel adds |
 |---|---|
-| firstmate | The supervisor is a Go program, not a model session. firstmate's watcher costs nothing while it waits, but each wake is a model turn ([cost](#supervision-cost)). agent-kernel is one binary and one SQLite file, driven from your chat. Both follow enrolled PRs, and agent-kernel also posts and resolves thread replies after a verified push. |
-| plain Claude Code | Claude Code's background sessions stop unless a supervisor reconnects within about a minute. Here workers keep running with no supervisor up, and the next one adopts them ([liveness](#liveness)). agent-kernel adds a lane per task in SQLite, idle nudges, and tests and lint the kernel runs before the PR. It iterates on review by [following the PR](#following-a-pr). |
-| Copilot CLI | Copilot CLI's subagents and local sessions stop when you quit, and `/delegate` hands the task to GitHub's cloud agent. Here lanes keep going after you quit, the work stays local, and checks run before the PR. |
-| Infinitary | Infinitary is a desktop and mobile app where a model first mate runs tasks on your machines. Here you have your chat, a localhost [dashboard](usage.md#dashboard) that fits a phone, `ak status` and the [board](#the-board), and no remote workers. The supervisor is code, and its state is SQLite you can query. |
-| super-board | super-board uses a GitHub Projects board and can merge through a gate. Here state is local, gates run locally, and nothing merges on its own. Your assistant can merge while you're away ([away preset](attention.md#away-presets)). |
-| Cloud agents (Copilot coding agent, Codex, Devin, Cursor) | They run in a hosted sandbox and open a PR. Here the work runs on your machine with your tools and checks, with no hosted service and no sandbox yet ([safety](safety.md)). |
+| firstmate | A supervisor that's a Go program, not a model session. firstmate's watcher costs nothing while it waits, but each wake is a model turn ([cost](#supervision-cost)). agent-kernel is one static binary and one SQLite database, driven from the chat you already use. Both follow enrolled PRs, and agent-kernel also posts and resolves review-thread replies after a verified push. |
+| plain Claude Code | Claude Code's background sessions stop unless a new supervisor connects within about a minute. agent-kernel's workers keep running with no supervisor up, and the next one adopts them ([liveness](#liveness)). It adds a lane per task with its state in SQLite, nudges for idle workers, and tests and lint the kernel runs itself before it opens the PR. It iterates on review comments from outside the session by [following the PR](#following-a-pr). |
+| Copilot CLI | Copilot CLI's subagents and local sessions stop when you quit it, and `/delegate` hands the task to GitHub's cloud agent. agent-kernel's lanes keep going after you quit, the work stays on your machine with your tools, and the repo's checks run before the PR. |
+| Infinitary | Infinitary is a desktop and mobile app where a model first mate runs tasks on your machines. agent-kernel has only your chat, a localhost [dashboard](usage.md#dashboard) that works on a phone-sized screen, `ak status` and the [board](#the-board), and no remote workers yet. Its supervisor is code, and its state is one SQLite file you can query. |
+| super-board | super-board uses a GitHub Projects board and can merge through a gate. agent-kernel keeps that state in its own database, runs the gates itself and never merges on its own. Your assistant can merge for you while you're away, under an [away preset](attention.md#away-presets). |
+| Cloud agents (Copilot coding agent, Codex, Devin, Cursor) | They run in a hosted sandbox and open a PR. agent-kernel runs on your machine with your tools and checks, with no hosted service. It doesn't give you their sandbox yet ([safety](safety.md)). |
 
 Where it's weaker:
 
-- Rules first: uncovered cases go to you, where firstmate's model would decide.
-  Exception: a repo with the [judge](checks-and-review.md#the-judge) on ([#187](https://github.com/venkatsowrirajan/agent-kernel/issues/187)).
-- Harness gaps: `agy` and `muse` can't pick model or effort. Claude Code and Copilot CLI can.
-  `agy` has run only against a fake.
-  `muse` is a bridge: no skills pack, resume or interrupt, so no review yet.
+- **Rules first.** A case the rules don't cover goes to you, where firstmate's model would decide.
+  The exception is a repo that turns on the [judge](checks-and-review.md#the-judge) ([#187](https://github.com/venkatsowrirajan/agent-kernel/issues/187)).
+- **Harness gaps.** Claude Code and Copilot CLI can pick a model and reasoning effort. `agy` and `muse` can't.
+  The `agy` adapter has only run against a fake.
+  `muse` is a bridge with no skills pack, resume or interrupt, so it can't review yet.
   Neither runs a judge. Codex and OpenCode workers aren't built.
-- No credential boundary yet ([safety](safety.md)).
+- **No credential boundary yet** ([safety](safety.md)).
 
 ### Supervision cost
 
-firstmate's supervisor is a model session: each supervision event costs a turn.
-agent-kernel's is Go code, with no model calls unless a repo enables judge model tiers.
-One firstmate fleet, 18 days (2026-11-12 to 2026-11-30), at Anthropic API prices:
-4,284 supervision turns, $575, about $5.75 per merged PR (100), about 15% of the fleet's $3,745.
+firstmate's supervisor is a model session, so each supervision event costs a model turn.
+agent-kernel's supervisor is Go code. It makes no model calls unless a repo turns on the judge's model tiers.
 
-Workers, review and your chat cost the rest, on agent-kernel too.
-`TestSupervisionSendsNoPrompt` (`cmd/ak/e2e_test.go`) checks the kernel sends no prompt of its own.
+We measured one firstmate fleet over 18 days, from 2026-11-12 to 2026-11-30, at Anthropic's API prices.
+It took 4,284 supervision turns and spent $575 on them.
+That is about $5.75 for each of the 100 PRs it merged, and about 15% of the fleet's $3,745.
 
+Workers, review and your own chat cost the rest, and they cost tokens on agent-kernel too.
+`TestSupervisionSendsNoPrompt` (`cmd/ak/e2e_test.go`) checks that the kernel never sends a prompt of its own.
 `scripts/supervision-cost` reproduces the measurement from transcripts.
 
 ## What's in AK_HOME
