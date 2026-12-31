@@ -81,7 +81,6 @@ nav:
       - Safety and known gaps: safety.md
       - Setup details: setup.md
       - Troubleshooting: troubleshooting.md
-      - Worker login: worker-login.md
       - Checks and review: checks-and-review.md
       - Skills: skills.md
       - Configuration: configuration.md

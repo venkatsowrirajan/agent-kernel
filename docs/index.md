@@ -34,8 +34,7 @@ Up to 20 lanes run at once by default. The kernel is Go code on your machine. On
 - [Repos and workspaces](repos.md): register repos, set delivery, pick accounts, group by body of work.
 - [Memory](memory.md): notes every later worker reads.
 - [Skills](skills.md): pin the skills pack workers load.
-- [Setup details](setup.md): the plugin launcher, captain mode and the supervisor.
-- [Worker login](worker-login.md): how workers get their login.
+- [Setup details](setup.md): worker login, the plugin launcher, captain mode and the supervisor.
 - [Configuration](configuration.md): environment settings, and how to pick a harness and model.
 - [Reference](cli.md): the `ak` commands.
 - [Meta Muse](muse-cli.md): the experimental Muse harness and its bridge protocol.
