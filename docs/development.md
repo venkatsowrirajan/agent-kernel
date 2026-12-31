@@ -1,6 +1,6 @@
 # Development
 
-For people working on the kernel: build and test, writing tests, CI, docs site.
+How to build and test the kernel, write tests, and work on the docs site.
 
 - [Build and test](#build-and-test)
 - [Running the tests in a lane](#running-the-tests-in-a-lane)
@@ -48,10 +48,9 @@ CGO_ENABLED=1 go test -race -timeout 40m ./... # needs cgo and a C compiler
 
 So a PR's new tests get no race run before they merge.
 Run new tests yourself with `CGO_ENABLED=1 go test -race -count=10 -run ...`.
-The `ak` binaries the `cmd/ak` tests build get `-race` too.
+The `ak` binaries the `cmd/ak` tests build get `-race` too. Their stderr ends up in tmux panes no test reads, so their race reports go to files that fail the run.
 
-Their stderr ends up in tmux panes no test reads, so race reports go to files that fail the run.
-`Race repeat` also runs supervisor, captain, Claude adapter and `cmd/ak` tests under `-race -count=5` daily, to catch timing flakes.
+The `Race repeat` workflow also runs the supervisor, captain, Claude adapter and `cmd/ak` tests under `-race -count=5` daily, to catch timing flakes.
 
 #### Skipped tests
 
@@ -65,13 +64,15 @@ A lane's worker gets `TMPDIR` and `GOTMPDIR` set to a private dir.
 The kernel removes it when the run ends ([run tmp dirs](configuration.md#housekeeping)).
 
 Run tests in a fresh dir under it, so `t.TempDir` and `go build` leave nothing in your home or `/tmp`.
-Clear the worker's and parent session's Claude and Copilot variables too, since tests read them:
+Clear the worker's own `AK_*` variables and the parent session's Claude and Copilot variables too, since tests read them:
 
 ```sh
 D=$(mktemp -d)   # under the run's tmp dir
 env $(env | grep -oE '^(AK_|ANTHROPIC_|CLAUDE|COPILOT_)[A-Z_]*' | sed 's/^/-u /') \
   TMPDIR=$D GOTMPDIR=$D CGO_ENABLED=0 go test ./...
 ```
+
+For slow packages, load flakes and race runs, see [Temp dirs, timeouts and flakes](#temp-dirs-timeouts-and-flakes).
 
 ### Cleaning up
 
@@ -87,8 +88,6 @@ A real key would land in logs and reports.
 
 In a worker session, `gofmt` may not be on `PATH`. Call `"$(go env GOROOT)/bin/gofmt"`.
 `rg` is a shell function there, not a binary, so a bash script uses `grep`.
-
-For slow packages, load flakes and race runs, see [Temp dirs, timeouts and flakes](#temp-dirs-timeouts-and-flakes).
 
 ## Slow and optional tests
 
@@ -106,7 +105,7 @@ The seed fixes the schedule, not the timing, so a replay isn't exact.
 
 ### Recorded GitHub responses
 
-The forge poller's and `FindPR`'s gh calls also run against recorded responses in `internal/devlane/testdata/gh`.
+The forge poller's and `FindPR`'s gh calls run against recorded responses in `internal/devlane/testdata/gh`.
 A replay `gh` applies their real `--jq` filters with `jq -rc`. They skip without `jq`, except in CI.
 
 The `-r` matters, because `gh api --jq` prints a bare string result unquoted.
@@ -167,7 +166,7 @@ Give `go test` a clean absolute dir with no `..` either way.
 `TestPinRelativeRepoPath` in `internal/skills` and `TestProcResources` in `internal/supervisor` compare against the uncleaned `t.TempDir` path.
 
 A Unix socket path holds about 104 bytes, so a long `TMPDIR` (such as Copilot CLI's) breaks tests that make sockets under it.
-`testenv.WithTmux` packages put tmux sockets under `/tmp` then. Other sockets don't move.
+Packages whose `TestMain` calls `testenv.WithTmux` put their tmux sockets under `/tmp` when `TMPDIR` is long. Other sockets don't move.
 
 For example, `internal/captain` tests like `TestLoginReachesCaptain` and `TestCaptainStaleAnswerRefused` fail at a `TMPDIR` of about 110 bytes.
 The stub worker can't bind `.../d/ak.sock` ("bind: invalid argument").
@@ -188,7 +187,7 @@ On a loaded host, run them alone and give them room.
 | `internal/supervisor` | about 11 minutes | `-timeout 35m`, or `-timeout 45m` on a loaded host |
 | `internal/devlane` | about 11 minutes | `-timeout 35m`, or `-timeout 45m` on a loaded host |
 | `cmd/ak` | about 5.5 minutes | `-timeout 35m` |
-| `internal/captain` | not timed here | `-timeout 30m` on a loaded host |
+| `internal/captain` | not measured | `-timeout 30m` on a loaded host |
 
 Under `-race`, `internal/devlane` takes over 10 minutes even on an idle host.
 Pass `-timeout 40m` as CI does, or `-skip Crash`.
@@ -196,18 +195,15 @@ A package that exits with -1 and no FAIL or panic was killed. Rerun it.
 
 #### Flakes under load
 
-Examples seen flaking under load, not a standing list of rules.
-New flakes won't be on it. Fixed ones may stay until pruned.
+These tests have flaked under load. They are examples from past runs: new flakes won't be listed, and fixed ones may stay until pruned.
 
-Examples: `TestDeliverRestartMidDelivery`, `TestCheckLogin`, `TestReviewTools`, `TestShowLaneJudge`, `TestConcurrentWorktreesMovedOrigin`, `TestDiscardStopsCleanupOriginRead`, `TestLoadLanes`, `TestMainTopKilled`, `TestDashAnswerNews`, `TestBindLostWhileStale`, `TestNotifyCommand` and `TestKillKeepsItsBudget`.
+`TestDeliverRestartMidDelivery`, `TestCheckLogin`, `TestReviewTools`, `TestShowLaneJudge`, `TestConcurrentWorktreesMovedOrigin`, `TestDiscardStopsCleanupOriginRead`, `TestLoadLanes`, `TestMainTopKilled`, `TestDashAnswerNews`, `TestBindLostWhileStale`, `TestNotifyCommand` and `TestKillKeepsItsBudget`.
 
-If one fails, rerun it alone with `-run '^Name$' -count=5`. Go after a bug only if it still fails.
-Same first step for any load-shaped failure, listed or not.
+If a test fails in a way that looks like load, listed or not, rerun it alone with `-run '^Name$' -count=5`. Go after a bug only if it still fails.
 
 #### Known flake signatures
 
-Examples from past runs, to tell a known flake from a new bug.
-Not rules. A matching name with a different signature is a new failure.
+Signatures from past runs, to tell a known flake from a new bug. A matching name with a different signature is a new failure.
 
 - `TestMainTopKilled` fails nearly every run under heavy load (80 busy loops, 15-CPU quota) with "still alive: [pid ... "git" ...]".
   Its SIGKILLed git processes still show in `/proc` when the sweep gives up, even with a 3.3s step.
@@ -216,24 +212,22 @@ Not rules. A matching name with a different signature is a new failure.
 - `TestNotifyCommand` in `internal/supervisor` trips its 1.5s wall-clock bound (`attention_test.go:146`).
 - `TestKillKeepsItsBudget` in `internal/proc` fails with "Kill took 771ms, want about 400ms".
 - `TestDeadlineLeavesNoRefLock` in `internal/devlane` fails now and then with "cannot lock ref ... File exists", on the fetch after the deadline. Its cause isn't known.
-- `TestHcFake` in `internal/session` failed once, 2.5s in, with "Has must match only this kernel's exact session".
+- `TestHcFake` in `internal/session` failed once in a full check, 2.5s in, with "Has must match only this kernel's exact session".
   `Has` reads false if the core misses its 1s dial, the fake's `ls` fails, or the fake reaps the terminal's `sleep 60` as dead. The log doesn't say which.
   It passed 100 runs alone under heavy load.
 
 #### Killed test binaries
 
-A full check's `internal/devlane` binary can die partway with "signal: terminated". At times `internal/captain` and `internal/supervisor` die with it.
-Only those binaries get it. `go` and the rest run on. Sender unknown. Rerun the check.
+A full check's `internal/devlane` test binary can die partway with "signal: terminated". At times `internal/captain` and `internal/supervisor` die with it. The signal reaches only those binaries, and `go` and the other packages run on to the end. Its sender isn't known, so rerun the check.
 
-To find when, list hit runs with `rg -l "signal: terminated" ~/.agent-kernel/runs/*/*/checks.log`.
-Compare those mtimes with "running checks" lines in the supervisor's log under `~/.agent-kernel/`.
+To find when a check was killed, list the runs it hit with `rg -l "signal: terminated" ~/.agent-kernel/runs/*/*/checks.log`. Then compare those `checks.log` mtimes with the "running checks" lines in the supervisor's log under `~/.agent-kernel/`.
 
 #### Reproducers
 
 Two reproducers help:
 
 - `TestHalfAddedWorktree` reproduces the worktree `commondir` race behind `TestConcurrentWorktreesMovedOrigin` every time.
-- A `time.Sleep` before `recordFingerprint` in `internal/supervisor/fingerprint.go` reproduces another race.
+- A `time.Sleep` before the `recordFingerprint` call in `Open` (`internal/supervisor/supervisor.go`) reproduces another race.
   A test sees the supervisor after it takes the lock but before it writes its fingerprint.
 
 #### Sizing work in a container
@@ -250,8 +244,7 @@ Test a low `RLIMIT_NPROC` in a user namespace: `unshare -U --map-current-user ba
 
 ### macOS
 
-macOS shell must work in bash 3.2, whose `.` and `source` read a FIFO or `<(...)` as empty.
-So launch scripts read the env pipe with `term.EnvLine` (`cat` and `eval`).
+Shell code that runs on macOS must work in bash 3.2, whose `.` and `source` read a FIFO or `<(...)` as empty. That is why launch scripts read the env pipe with `term.EnvLine`, which uses `cat` and `eval`.
 
 On macOS, `os.UserCacheDir` is `$HOME/Library/Caches`, whatever `XDG_CACHE_HOME` says.
 Only root can `mknod` a socket (see `makeSocket` in `internal/worker/spool_test.go`).
@@ -286,16 +279,13 @@ Only root can `mknod` a socket (see `makeSocket` in `internal/worker/spool_test.
   A reused event or outbox id rebinds rows pointing at it.
 - **Removed workspaces.** Names are unique only among non-removed workspaces. Removed ones stay as tombstones.
   `store.ListWorkspaces` and `Snapshot.Workspaces` list them by id, older first.
-  Name-to-id lookups skip `Status == "removed"`, as `Snapshot.In` does.
+  A name-to-id lookup must skip `Status == "removed"`, as `Snapshot.In` does.
 
 ### Dashboard browser tests
 
 The dash's browser tests drive headless Chrome through `browse` in `internal/dash/browser_test.go`. It can open any tab.
 
-`chrome()` takes Chrome from `AK_TEST_CHROME`, else `PATH`. Without one it fails on GitHub Actions and skips elsewhere.
-List each new browser test in `.github/expected-skips`.
-
-No Chrome on `PATH`? Export `AK_TEST_CHROME` with its path. Without Chrome tests skip, invisibly without `-v`.
+`chrome()` takes Chrome from `AK_TEST_CHROME`, else from `PATH`. With neither, the tests fail on GitHub Actions and skip anywhere else, silently unless you pass `-v`. So export `AK_TEST_CHROME` when Chrome isn't on `PATH`, and list each new browser test in `.github/expected-skips`.
 
 `AK_DASH_SHOTS=<dir> go test ./internal/dash -run TestScreenshots` writes the screenshots for a PR.
 
@@ -303,7 +293,7 @@ No Chrome on `PATH`? Export `AK_TEST_CHROME` with its path. Without Chrome tests
 
 - **Visibility.** A closed `<details>` child still has a nonzero rect. Check `el.checkVisibility()`, not size.
   Decisions folds Tidy-up, Running now, Message captain and New task in closed `<details>`. Open one first, like `reveal()` in `internal/dash/browser_act_test.go`.
-- **Refetches.** `demoServer` refuses writes. `decisionsVisit` takes edit funcs for its snapshot, and `"bump"` moves the generation so the page refetches and swaps.
+- **Refetches.** `demoServer` refuses writes. `decisionsVisit` takes edit funcs for its snapshot, and its `"bump"` step moves the generation so the page refetches and swaps.
   To change what the refetch brings (say, a `<details open>` card staying open), patch `DOMParser.prototype.parseFromString` before `step("bump")`.
   Or serve a real `ak.db` as `modeVisit` does. Its bump refreshes the snapshot first.
 
@@ -326,7 +316,7 @@ No Chrome on `PATH`? Export `AK_TEST_CHROME` with its path. Without Chrome tests
   `TestContractPRVerdictSchema` in `internal/worker/contract_test.go` runs every `badVerdicts` case through both.
   A branch cut before the contract landed passes its own CI, and fails these only after a rebase.
 - **Import cycles.** `internal/worker` can't import `internal/skills`: `skills` imports `internal/adapter/term`, which imports `internal/session`, whose `hc_test.go` imports `worker`.
-  `go vet` fails with "import cycle not allowed in test". Hand `worker` what it needs via an interface or function. `cmd/ak` wires it up.
+  `go vet` fails with "import cycle not allowed in test". Hand `worker` what it needs from `skills` through an interface or function. `cmd/ak` wires it up.
 
 ## Trying real Claude Code
 
