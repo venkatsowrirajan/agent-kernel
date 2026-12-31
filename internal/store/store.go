@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 30
+const SchemaGen = 31
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -388,6 +388,11 @@ var added = []struct{ table, column, def string }{
 	// See Run.Transcript. Runs from before stay '', so their usage is never
 	// read.
 	{"runs", "transcript", "TEXT NOT NULL DEFAULT ''"},
+	// When an attention item stopped being open, and the group it was
+	// recorded in; see ClearAttention. Rows from before get -1, as when they
+	// cleared is unknown.
+	{"attention", "cleared_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"attention", "grp", "TEXT NOT NULL DEFAULT ''"},
 }
 
 func (s *Store) addColumns() error {
@@ -407,6 +412,11 @@ func (s *Store) addColumns() error {
 					// The only question the kernel asked before asker was kept.
 					if _, err := tx.Exec(`UPDATE decisions SET asker = 'kernel' WHERE options = ?`,
 						`["ship anyway","give it N more rounds","fail"]`); err != nil {
+						return err
+					}
+				}
+				if c.table == "attention" && c.column == "cleared_at" {
+					if _, err := tx.Exec(`UPDATE attention SET cleared_at = -1`); err != nil {
 						return err
 					}
 				}
@@ -435,9 +445,11 @@ func (s *Store) addColumns() error {
 			}
 		}
 		// After the columns, so an older database has them. The scorecard
-		// reads a lane's reviews and questions by these.
+		// reads a lane's reviews and questions by the first two, and
+		// ClearAttention finds the open items by the third.
 		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS lanes_review ON lanes(review_of, pack);
-			CREATE INDEX IF NOT EXISTS decisions_lane ON decisions(lane_id)`); err != nil {
+			CREATE INDEX IF NOT EXISTS decisions_lane ON decisions(lane_id);
+			CREATE INDEX IF NOT EXISTS attention_open ON attention(key) WHERE cleared_at = 0`); err != nil {
 			return err
 		}
 		// MAX, so an older ak never lowers a newer one's stamp: its tables stay.

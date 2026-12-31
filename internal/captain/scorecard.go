@@ -3,6 +3,7 @@ package captain
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -10,14 +11,16 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // Score is the scorecard as JSON readers see it.
 type Score struct {
-	Since      int64               `json:"since"` // 0 is all time
-	Rows       []store.ScoreRow    `json:"rows"`
-	Failures   []store.LaneFailure `json:"failures,omitempty"`
-	LaneSkills []store.LaneSkills  `json:"lane_skills,omitempty"`
+	Since      int64                `json:"since"` // 0 is all time
+	Rows       []store.ScoreRow     `json:"rows"`
+	Failures   []store.LaneFailure  `json:"failures,omitempty"`
+	LaneSkills []store.LaneSkills   `json:"lane_skills,omitempty"`
+	Attention  store.AttentionScore `json:"attention"`
 }
 
 // Scorecard scores the dev lanes created since (ParseSince's forms, ""
@@ -40,6 +43,12 @@ func (c *Service) Scorecard(since string, failures bool) (*Score, error) {
 	if sc.LaneSkills, err = store.ScoreLaneSkills(c.S.DB, sc.Since); err != nil {
 		return nil, err
 	}
+	if sc.Attention, err = store.ScoreAttention(c.S.DB, sc.Since); err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(sc.Attention.Waits, func(a, b store.GroupWait) int {
+		return supervisor.GroupOrder(a.Group) - supervisor.GroupOrder(b.Group)
+	})
 	if failures {
 		if sc.Failures, err = store.ScoreFailures(c.S.DB, sc.Since); err != nil {
 			return nil, err
@@ -85,6 +94,7 @@ func (c *Service) ScorecardText(since string, failures bool) (string, error) {
 			fmt.Fprintf(&b, "scorecard: no dev lanes %s.\n", when)
 		}
 		writeLaneSkills(&b, sc.LaneSkills)
+		writeAttention(&b, sc.Attention)
 		return b.String(), nil
 	}
 	fmt.Fprintf(&b, "scorecard: dev lanes %s, by the skills version they loaded\n", when)
@@ -104,7 +114,49 @@ func (c *Service) ScorecardText(since string, failures bool) (string, error) {
 		writeFailures(&b, sc.Failures)
 	}
 	writeLaneSkills(&b, sc.LaneSkills)
+	writeAttention(&b, sc.Attention)
 	return b.String(), nil
+}
+
+// writeAttention writes the overrides of the user's attention and how long
+// items waited on it.
+func writeAttention(b *strings.Builder, a store.AttentionScore) {
+	b.WriteString("\nattention:\n")
+	w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+	for _, r := range []struct {
+		what string
+		r    store.Ratio
+	}{
+		{"review-limit questions answered ship anyway", a.ReviewLimit},
+		{"diff-size questions answered deliver anyway", a.DiffSize},
+		{"no-checks questions answered deliver without checks", a.NoChecks},
+		{"answered worker questions the judge answered", a.JudgeAnswers},
+		{"applied judge proceed verdicts from a model tier", a.ModelProceed},
+		{"away actions that were decide judgement calls", a.DecideCalls},
+	} {
+		fmt.Fprintf(w, "  %s\t%s\n", r.what, fraction(r.r))
+	}
+	fmt.Fprintf(w, "  human review minutes per PR\t%s\n", a.ReviewMinutes)
+	w.Flush()
+	if len(a.Waits) == 0 {
+		b.WriteString("no item cleared, so no waits to show.\n")
+		return
+	}
+	b.WriteString("time from an item being recorded to it clearing:\n")
+	w = tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "  group\tcleared\tp50\tp90")
+	for _, g := range a.Waits {
+		fmt.Fprintf(w, "  %s\t%d\t%s\t%s\n", g.Group, g.Cleared, ago(g.P50), ago(g.P90))
+	}
+	w.Flush()
+}
+
+// fraction is r as n/d (p%), or n/d alone when d is 0.
+func fraction(r store.Ratio) string {
+	if r.D == 0 {
+		return fmt.Sprintf("%d/%d", r.N, r.D)
+	}
+	return fmt.Sprintf("%d/%d (%.0f%%)", r.N, r.D, float64(r.N)*100/float64(r.D))
 }
 
 func writeLaneSkills(b *strings.Builder, lanes []store.LaneSkills) {

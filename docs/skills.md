@@ -97,6 +97,15 @@ The scorecard groups dev lanes by the skills version they loaded (`none` with no
 
 `-failures` lists each lane that went wrong, with the failed check, findings, questions or undone rulings quoted. A second table counts report and review lanes by version. Each review lane takes the pin at its own first run, so its version can differ from its dev lane's. Compare reviewer versions before blaming the worker pack for a change in blocking/PR. From chat, the captain tool `scorecard` does the same.
 
+An Attention section follows, for the same window. It counts how often your answer or a stand-in for you overrode a kernel safeguard, each as `n/d (p%)`:
+
+- review-limit questions answered ship anyway, diff-size questions answered deliver anyway, and no-checks questions answered deliver without checks, each out of those asked.
+- worker questions the judge answered, out of all answered.
+- judge `proceed` verdicts applied at a model tier rather than by a rule, out of all applied.
+- away actions that were `decide` judgement calls, out of all away actions.
+
+It then shows the p50 and p90 time from an attention item being recorded to it clearing, per group (blocking, ready, housekeeping). Items recorded before this measure existed are left out. Human review minutes per PR print as "not measured", since the kernel can't see them. `-json` carries the same numbers under `attention`.
+
 ## Mining failures into skill fixes
 
 ```

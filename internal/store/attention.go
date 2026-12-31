@@ -2,24 +2,39 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 )
 
-// RecordAttention stores an attention item unless its key is already
-// recorded, and returns its id and whether this call added it.
-func RecordAttention(q Q, now int64, key, laneID, kind string) (int64, bool, error) {
+// RecordAttention stores an attention item in group grp unless its key is
+// already recorded, and returns its id and whether this call added it.
+func RecordAttention(q Q, now int64, key, laneID, kind, grp string) (int64, bool, error) {
 	var id int64
 	err := q.QueryRow(`SELECT id FROM attention WHERE key = ?`, key).Scan(&id)
 	if err == nil || !errors.Is(err, sql.ErrNoRows) {
 		return id, false, err
 	}
-	res, err := q.Exec(`INSERT INTO attention (key, lane_id, kind, created_at) VALUES (?,?,?,?)`, key, laneID, kind, now)
+	res, err := q.Exec(`INSERT INTO attention (key, lane_id, kind, created_at, grp) VALUES (?,?,?,?,?)`,
+		key, laneID, kind, now, grp)
 	if err != nil {
 		return 0, false, err
 	}
 	id, err = res.LastInsertId()
 	return id, true, err
+}
+
+// ClearAttention stamps now as the time every recorded item whose key isn't
+// in open stopped being open. An item cleared before, or recorded before
+// cleared_at existed, keeps its time.
+func ClearAttention(q Q, now int64, open []string) error {
+	keys, err := json.Marshal(open)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(`UPDATE attention SET cleared_at = ? WHERE cleared_at = 0
+		AND key NOT IN (SELECT value FROM json_each(?))`, now, string(keys))
+	return err
 }
 
 // MaxAttention is the id of the newest attention item, or 0.
