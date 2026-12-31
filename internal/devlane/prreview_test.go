@@ -140,7 +140,7 @@ func sampleVerdict() *store.PRVerdict {
 }
 
 func TestBuildReview(t *testing.T) {
-	r, err := BuildReview("lr1", sampleVerdict(), reviewDiff, nil)
+	r, err := BuildReview("lr1", sampleVerdict(), reviewDiff, nil, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestBuildReviewEvent(t *testing.T) {
 		for _, s := range c.sevs {
 			v.Findings = append(v.Findings, store.PRFinding{Severity: s, Where: "x.go", Text: "t", Confidence: conf(90)})
 		}
-		r, err := BuildReview("lr1", v, "", nil)
+		r, err := BuildReview("lr1", v, "", nil, PostOptions{})
 		if err != nil || r.Event != c.want {
 			t.Errorf("%v: event %s (%v), want %s", c.sevs, r.Event, err, c.want)
 		}
@@ -211,7 +211,7 @@ func TestBuildReviewEvent(t *testing.T) {
 func TestBuildReviewAskUserOffDiff(t *testing.T) {
 	v := sampleVerdict()
 	v.Findings = []store.PRFinding{{Severity: "ask_user", Where: "README.md:9", Confidence: conf(90), Text: "Keep the old name?"}}
-	r, err := BuildReview("lr1", v, reviewDiff, nil)
+	r, err := BuildReview("lr1", v, reviewDiff, nil, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestBuildReviewSanitizes(t *testing.T) {
 		{Severity: "nit", Where: "f.go", Confidence: conf(90),
 			Text: "p\\@ssw0rd99 t\\&ken42xy k\\<ey77zz abc\\_def\\_99 abc_def\\_99"}}
 	r, err := BuildReview("lr1", v, "", []string{"AK_TOKEN=s3cr3tvalue1234", "DB_PASSWORD=p@ssw0rd99", "MY_SECRET=t&ken42xy",
-		"API_KEY=k<ey77zz", "X_TOKEN=abc_def_99"})
+		"API_KEY=k<ey77zz", "X_TOKEN=abc_def_99"}, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestBuildReviewDeepNest(t *testing.T) {
 	deep := "&" + strings.Repeat("amp;", 50000) + "x"
 	v.Findings = []store.PRFinding{{Severity: "nit", Where: "a.go" + deep, Confidence: conf(90), Text: "see " + deep}}
 	start := time.Now()
-	r, err := BuildReview("lr1", v, "", nil)
+	r, err := BuildReview("lr1", v, "", nil, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestBuildReviewWhereAsWritten(t *testing.T) {
 		{Severity: "nit", Where: `dir\a_b.go:3`, Confidence: conf(90), Text: "two"},
 		{Severity: "nit", Where: `k&lt;ey77zz.go`, Confidence: conf(90), Text: "three"}}
 	v.Coverage = &store.PRCoverage{Reviewed: []string{"x.go"}, Unreviewed: []string{"c&d.go", `p\@ssw0rd99`}}
-	r, err := BuildReview("lr1", v, "", []string{"API_KEY=k<ey77zz", "DB_PASSWORD=p@ssw0rd99"})
+	r, err := BuildReview("lr1", v, "", []string{"API_KEY=k<ey77zz", "DB_PASSWORD=p@ssw0rd99"}, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,8 +300,9 @@ func TestBuildReviewWhereAsWritten(t *testing.T) {
 type fakePoster struct {
 	state   string
 	reviews []PostedReview
-	ownPR   bool
-	noBase  bool // PRDescription gives no baseRefOid
+	ownPR   bool   // GitHub refuses a changes request or an approval
+	head    string // the PR's head
+	noBase  bool   // PRDescription gives no baseRefOid
 	posted  []ReviewRequest
 	diffs   []string // base...head asked for
 }
@@ -310,7 +311,7 @@ type fakePoster struct {
 const prBase = "0123456789abcdef0123456789abcdef01234567"
 
 func (f *fakePoster) PRDescription(_ context.Context, _, url string) (*PR, error) {
-	pr := &PR{URL: url, State: f.state, BaseRefOid: prBase}
+	pr := &PR{URL: url, State: f.state, BaseRefOid: prBase, HeadRefOid: f.head}
 	if f.noBase {
 		pr.BaseRefOid = ""
 	}
@@ -328,6 +329,9 @@ func (f *fakePoster) PRReviews(context.Context, string, string) ([]PostedReview,
 
 func (f *fakePoster) PostReview(_ context.Context, _, _ string, r ReviewRequest) (*PostedReview, error) {
 	f.posted = append(f.posted, r)
+	if f.ownPR && r.Event == EventApprove {
+		return nil, fmt.Errorf("%w: gh api: Can not approve your own pull request (HTTP 422)", ErrOwnPR)
+	}
 	if f.ownPR && r.Event == EventRequestChanges {
 		return nil, fmt.Errorf("%w: gh api: Can not request changes on your own pull request (HTTP 422)", ErrOwnPR)
 	}
@@ -345,7 +349,7 @@ func TestPostVerdict(t *testing.T) {
 	forged := PostedReview{ID: 99, Author: "someone", Body: "copied " + ReviewTag("lr1", revHead),
 		URL: "https://github.com/o/r/pull/5#pullrequestreview-99"}
 	f := &fakePoster{state: "OPEN", reviews: []PostedReview{forged}}
-	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,13 +361,13 @@ func TestPostVerdict(t *testing.T) {
 	}
 
 	// The same lane and head again is refused, with the review's URL.
-	_, err = PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	_, err = PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{})
 	var refused *ReviewRefused
 	if !errors.As(err, &refused) || refused.Already != res.URL || len(f.posted) != 1 {
 		t.Fatalf("second post: %v, posted %d", err, len(f.posted))
 	}
 	// Another lane's review of the same head goes.
-	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr2", sampleVerdict(), nil); err != nil || len(f.posted) != 2 {
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr2", sampleVerdict(), nil, PostOptions{}); err != nil || len(f.posted) != 2 {
 		t.Fatalf("another lane: %v, posted %d", err, len(f.posted))
 	}
 }
@@ -378,13 +382,13 @@ func TestPostVerdictForeignTag(t *testing.T) {
 	v.Coverage.Unreviewed = append(v.Coverage.Unreviewed, other)
 	f := &fakePoster{state: "OPEN", reviews: []PostedReview{{ID: 98, Author: "me", Mine: true,
 		Body: "quoted " + other + "\nmid-body\n\n" + ReviewTag("lr0", revHead), URL: "https://github.com/o/r/pull/5#pullrequestreview-98"}}}
-	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", v, nil); err != nil {
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", v, nil, PostOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if body := f.posted[0].Body; strings.Contains(body, "lane=lother") {
 		t.Fatalf("body carries the other lane's marker:\n%s", body)
 	}
-	if _, err := PostVerdict(context.Background(), f, "", revPR, "lother", sampleVerdict(), nil); err != nil || len(f.posted) != 2 {
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lother", sampleVerdict(), nil, PostOptions{}); err != nil || len(f.posted) != 2 {
 		t.Fatalf("other lane: %v, posted %d", err, len(f.posted))
 	}
 }
@@ -394,14 +398,14 @@ func TestPostVerdictForeignTag(t *testing.T) {
 func TestPostVerdictCopiedTag(t *testing.T) {
 	f := &fakePoster{state: "OPEN", reviews: []PostedReview{{ID: 97, Author: "someone", Mine: false,
 		Body: "copied\n\n" + ReviewTag("lr1", revHead), URL: "https://github.com/o/r/pull/5#pullrequestreview-97"}}}
-	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil); err != nil || len(f.posted) != 1 {
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{}); err != nil || len(f.posted) != 1 {
 		t.Fatalf("%v, posted %d", err, len(f.posted))
 	}
 }
 
 func TestPostVerdictOwnPR(t *testing.T) {
 	f := &fakePoster{state: "OPEN", ownPR: true}
-	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +418,7 @@ func TestPostVerdictOwnPR(t *testing.T) {
 func TestPostVerdictClosed(t *testing.T) {
 	for _, state := range []string{"CLOSED", "MERGED"} {
 		f := &fakePoster{state: state}
-		_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+		_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{})
 		var refused *ReviewRefused
 		if !errors.As(err, &refused) || len(f.posted) != 0 {
 			t.Fatalf("%s: %v, posted %d", state, err, len(f.posted))
@@ -426,7 +430,7 @@ func TestPostVerdictClosed(t *testing.T) {
 // fails and posts nothing, rather than diffing from an empty base.
 func TestPostVerdictNoBase(t *testing.T) {
 	f := &fakePoster{state: "OPEN", noBase: true}
-	_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil)
+	_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{})
 	var refused *ReviewRefused
 	if err == nil || !strings.Contains(err.Error(), "no base commit") || errors.As(err, &refused) ||
 		len(f.diffs) != 0 || len(f.posted) != 0 {
@@ -501,5 +505,137 @@ echo '{"id":2,"body":"b","html_url":"u2","author":"someone"}'
 	got, err := GH{Bin: bin}.PRReviews(t.Context(), dir, revPR)
 	if err != nil || len(got) != 2 || !got[0].Mine || got[1].Mine || got[1].Author != "someone" {
 		t.Fatalf("reviews %+v, %v", got, err)
+	}
+}
+
+// ForeignReview over every verdict and CI state: only a clean verdict with
+// green CI approves, and nothing ever requests changes.
+func TestForeignReview(t *testing.T) {
+	verdict := func(sevs ...string) *store.PRVerdict {
+		v := sampleVerdict()
+		v.Verdict, v.Findings = "approve", nil
+		for _, s := range sevs {
+			v.Findings = append(v.Findings, store.PRFinding{Severity: s, Where: "x.go", Text: "t", Confidence: conf(90)})
+			if s != "nit" {
+				v.Verdict = "request_changes"
+			}
+		}
+		return v
+	}
+	green := HeadChecks{State: CIPass}
+	pending, failed := HeadChecks{State: CIPending}, HeadChecks{State: CIFail, Failing: []string{"build", "lint"}}
+	type want struct {
+		event        string
+		waitCI, hold bool
+		note         string
+	}
+	approve, wait := want{event: EventApprove}, want{event: EventApprove, waitCI: true}
+	ciNote := want{event: EventComment, note: "build, lint"}
+	comment, held := want{event: EventComment}, want{event: EventComment, hold: true}
+	for _, c := range []struct {
+		name string
+		sevs []string
+		ci   HeadChecks
+		own  bool
+		want want
+		edit func(*store.PRVerdict)
+	}{
+		{"clean green", nil, green, false, approve, nil},
+		{"clean pending", nil, pending, false, wait, nil},
+		{"clean failed", nil, failed, false, ciNote, nil},
+		{"nits green", []string{"nit", "nit"}, green, false, approve, nil},
+		{"nits pending", []string{"nit"}, pending, false, wait, nil},
+		{"nits failed", []string{"nit"}, failed, false, ciNote, nil},
+		{"should_fix green", []string{"should_fix", "nit"}, green, false, comment, nil},
+		{"should_fix pending", []string{"should_fix"}, pending, false, comment, nil},
+		{"should_fix failed", []string{"should_fix"}, failed, false, comment, nil},
+		{"blocking green", []string{"blocking"}, green, false, comment, nil},
+		{"blocking pending", []string{"blocking"}, pending, false, comment, nil},
+		{"blocking failed", []string{"blocking"}, failed, false, comment, nil},
+		{"ask_user green", []string{"ask_user"}, green, false, held, nil},
+		{"ask_user pending", []string{"ask_user", "nit"}, pending, false, held, nil},
+		{"ask_user failed", []string{"ask_user"}, failed, false, held, nil},
+		// The parser takes these, but the reviewer didn't say approve or
+		// didn't read every path, so neither is clean.
+		{"request_changes with only nits", []string{"nit"}, green, false, comment,
+			func(v *store.PRVerdict) { v.Verdict = "request_changes" }},
+		{"request_changes with no findings", nil, green, false, comment,
+			func(v *store.PRVerdict) { v.Verdict = "request_changes" }},
+		{"approve with an unreviewed path", nil, green, false, comment,
+			func(v *store.PRVerdict) { v.Coverage.Unreviewed = []string{"a.go"} }},
+		{"ask_user with blocking", []string{"blocking", "ask_user"}, green, false, held, nil},
+		{"unknown CI state waits", nil, HeadChecks{State: CIOther}, false, wait, nil},
+		{"own PR clean green", nil, green, true, held, nil},
+		{"own PR blocking", []string{"blocking"}, green, true, held, nil},
+	} {
+		v := verdict(c.sevs...)
+		if c.edit != nil {
+			c.edit(v)
+		}
+		got := ForeignReview(v, c.ci, c.own)
+		if got.Event == EventRequestChanges {
+			t.Errorf("%s: requests changes", c.name)
+		}
+		if got.Event != c.want.event || got.WaitCI != c.want.waitCI || got.Hold != c.want.hold {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+		if !strings.Contains(got.Note, c.want.note) || c.want.event == EventApprove && got.Note != "" {
+			t.Errorf("%s: note %q, want one naming %q", c.name, got.Note, c.want.note)
+		}
+	}
+}
+
+// An Approve with nits puts them inline, and the note leads the body.
+func TestBuildReviewApproveNits(t *testing.T) {
+	v := sampleVerdict()
+	v.Verdict = "approve"
+	v.Findings = []store.PRFinding{{Severity: "nit", Where: "internal/client/retry.go:40", Text: "Call n attempts.", Confidence: conf(90)}}
+	r, err := BuildReview("lr1", v, reviewDiff, nil, PostOptions{Event: EventApprove, Note: "CI is green @octocat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Event != EventApprove || len(r.Comments) != 1 || r.Comments[0].Line != 40 {
+		t.Fatalf("event %s comments %+v", r.Event, r.Comments)
+	}
+	if !strings.Contains(r.Body, "CI is green") || strings.Contains(r.Body, "@octocat") {
+		t.Fatalf("body lacks the sanitized note:\n%s", r.Body)
+	}
+}
+
+func TestBuildReviewBadEvent(t *testing.T) {
+	if _, err := BuildReview("lr1", sampleVerdict(), reviewDiff, nil, PostOptions{Event: "DISMISS"}); err == nil {
+		t.Fatal("an unknown event was taken")
+	}
+}
+
+// With RequireHead, a PR whose head moved past the verdict's is refused as
+// stale and nothing posts. Without it, #494's manual post still goes.
+func TestPostVerdictStaleHead(t *testing.T) {
+	f := &fakePoster{state: "OPEN", head: revBase}
+	_, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil,
+		PostOptions{Event: EventApprove, RequireHead: true})
+	var refused *ReviewRefused
+	if !errors.As(err, &refused) || !refused.Stale || len(f.posted) != 0 || len(f.diffs) != 0 {
+		t.Fatalf("%v, posted %d", err, len(f.posted))
+	}
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", sampleVerdict(), nil, PostOptions{}); err != nil || len(f.posted) != 1 {
+		t.Fatalf("manual post: %v, posted %d", err, len(f.posted))
+	}
+}
+
+// An Approve at the PR's head posts as one. GitHub refusing an approval of
+// your own PR is an error: it isn't retried as anything else.
+func TestPostVerdictApprove(t *testing.T) {
+	v := sampleVerdict()
+	v.Findings = nil
+	f := &fakePoster{state: "OPEN", head: revHead}
+	res, err := PostVerdict(context.Background(), f, "", revPR, "lr1", v, nil, PostOptions{Event: EventApprove, RequireHead: true})
+	if err != nil || res.Event != EventApprove || len(f.posted) != 1 || f.posted[0].Event != EventApprove {
+		t.Fatalf("%+v %v", res, err)
+	}
+	f = &fakePoster{state: "OPEN", head: revHead, ownPR: true}
+	if _, err := PostVerdict(context.Background(), f, "", revPR, "lr1", v, nil, PostOptions{Event: EventApprove}); !errors.Is(err, ErrOwnPR) ||
+		len(f.posted) != 1 {
+		t.Fatalf("own PR approve: %v, posted %d", err, len(f.posted))
 	}
 }

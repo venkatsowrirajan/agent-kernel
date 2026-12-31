@@ -178,3 +178,5 @@ Each finding whose `where` is `path:line` (or `path:start-end`) on a changed or 
 
 The kernel refuses a lane that isn't a done PR review, one without a typed verdict, a PR that is closed or merged, and a PR that already has a review from the posting account ending with this lane and head's marker. Someone else's review that copies the marker doesn't count. A second `post_review` for the same lane waits until the first one finishes, and then reads the marker on the PR. A retry after a crash reads it too. So neither posts again once GitHub lists the first review. A posted review gets a `pr_review_posted` row in the lane's audit, and `show_lane` prints its URL. While you're away, the captain's `post_review` needs a `mandate` quote, like the other actions in [away mode](attention.md#away-and-quiet). Your own `ak post-review` needs none.
 
+The repo setting `review_post` (`repo_checks`, `ak checks -review-post`) is `ask` by default, or `auto`. It has no effect yet. Future work: reviews the kernel drafts on someone else's PR will use it.
+

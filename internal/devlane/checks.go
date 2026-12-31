@@ -61,6 +61,9 @@ type RepoConfig struct {
 	NoPRReview      bool   `json:"no_pr_review,omitempty"`
 	PRReplies       string `json:"pr_replies,omitempty"`
 	ReplyAgeSeconds int64  `json:"reply_age_seconds,omitempty"`
+	// ReviewPost says whether a review the kernel drafts on someone else's
+	// PR waits for the user (ask, the default) or posts on its own (auto).
+	ReviewPost string `json:"review_post,omitempty"`
 	// DiffLines is the most added lines a lane delivers without asking the
 	// captain, 0 meaning DefaultDiffLimit. DiffExclude names paths that
 	// don't count (ExcludedPath): nil for DefaultDiffExclude, empty to count
@@ -89,7 +92,7 @@ func (c RepoConfig) IsZero() bool {
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
 		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0 &&
-		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview
+		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview && c.ReviewPost == ""
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say
@@ -108,6 +111,20 @@ func (c RepoConfig) Replies() string {
 		return "auto"
 	}
 	return c.PRReplies
+}
+
+// ReviewPost values.
+const (
+	ReviewPostAsk  = "ask"
+	ReviewPostAuto = "auto"
+)
+
+// ReviewPosting is the repo's review_post: ReviewPostAsk unless it is set.
+func (c RepoConfig) ReviewPosting() string {
+	if c.ReviewPost == "" {
+		return ReviewPostAsk
+	}
+	return c.ReviewPost
 }
 
 // MaxFollowRounds is the fix rounds the kernel starts on one PR before it

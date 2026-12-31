@@ -99,6 +99,9 @@ type CIRun struct {
 	Event   string `json:"event"`  // push, pull_request, ...
 	Branch  string `json:"branch"` // the run's head branch
 	Result  string `json:"result"`
+	// Cancelled: the run was cancelled, so its jobs never finished. Result
+	// is CIOther then.
+	Cancelled bool `json:"cancelled,omitempty"`
 	// SuiteID is the run's check suite, which its jobs' check runs share.
 	SuiteID int64 `json:"suite_id,omitempty"`
 	// PRs are the open PRs whose head matches the run now, with their
@@ -122,6 +125,9 @@ type CICheck struct {
 	AppID  int64  `json:"app_id,omitempty"`
 	App    string `json:"app,omitempty"` // "" for a commit status
 	Result string `json:"result"`
+	// Cancelled: the check run was cancelled before it finished. Result is
+	// CIOther then.
+	Cancelled bool `json:"cancelled,omitempty"`
 	// SuiteID is a check run's check suite: a workflow job's is its run's.
 	SuiteID int64 `json:"suite_id,omitempty"`
 }
@@ -258,8 +264,15 @@ func workflowRuns(each func(path, jq string, add func(json.RawMessage) error) er
 			if err := json.Unmarshal(v, &w); err != nil {
 				return err
 			}
+			res := runResult(w.Status, w.Conclusion)
+			if w.Conclusion == "action_required" {
+				// A fork's run waiting for a maintainer's approval hasn't
+				// run yet. Only a workflow run means that: a check run
+				// another app marks so mustn't hold CI forever.
+				res = CIPending
+			}
 			add(CIRun{ID: w.ID, Attempt: w.Attempt, Name: w.Name, Event: w.Event, Branch: w.Branch,
-				Result: runResult(w.Status, w.Conclusion), PRs: w.PRs, SuiteID: w.SuiteID})
+				Result: res, Cancelled: w.Status == "completed" && w.Conclusion == "cancelled", PRs: w.PRs, SuiteID: w.SuiteID})
 			return nil
 		})
 }
@@ -307,7 +320,8 @@ func checkRuns(each func(path, jq string, add func(json.RawMessage) error) error
 			if err := json.Unmarshal(v, &c); err != nil {
 				return err
 			}
-			add(CICheck{Name: c.Name, AppID: c.AppID, App: c.App, Result: runResult(c.Status, c.Conclusion), SuiteID: c.SuiteID})
+			add(CICheck{Name: c.Name, AppID: c.AppID, App: c.App, Result: runResult(c.Status, c.Conclusion),
+				Cancelled: c.Status == "completed" && c.Conclusion == "cancelled", SuiteID: c.SuiteID})
 			return nil
 		})
 }

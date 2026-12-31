@@ -29,6 +29,7 @@ type RepoChange struct {
 	FollowRounds          int    // the automatic fix rounds a followed PR gets, when positive
 	PRReview              string // on or off: review each new head of a followed PR, or "" to leave it
 	PRReplies             string
+	ReviewPost            string // ask or auto: whether a drafted review of someone else's PR waits for you, or "" to leave it
 	ReplyAgeSeconds       *int64
 	DiffLimit             *int     // nil keeps it, 0 restores the default
 	DiffExclude           []string // nil keeps them, empty counts every path
@@ -81,6 +82,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if ch.PRReplies != "" && ch.PRReplies != "auto" && ch.PRReplies != "ask" && ch.PRReplies != "off" {
 		return "", errors.New("pr_replies is auto, ask or off")
 	}
+	if ch.ReviewPost != "" && ch.ReviewPost != devlane.ReviewPostAsk && ch.ReviewPost != devlane.ReviewPostAuto {
+		return "", errors.New("review_post is ask or auto")
+	}
 	if ch.ReplyAgeSeconds != nil && *ch.ReplyAgeSeconds < 0 {
 		return "", errors.New("reply_age_seconds must be nonnegative (0 disables reminders)")
 	}
@@ -111,7 +115,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	changed := set || ch.TimeoutMinutes > 0 || ch.Review != "" || ch.Follow != "" || ch.FollowRounds > 0 || ch.PRReview != "" ||
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
-		ch.PRReplies != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
+		ch.PRReplies != "" || ch.ReviewPost != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
 		ch.DocsPaths != nil || ch.TestChecks != nil ||
 		ch.MemoryBudget != nil || ch.MemoryUnreviewedBudget != nil
 	var rc devlane.RepoConfig
@@ -166,6 +170,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			}
 			if ch.PRReplies != "" {
 				rc.PRReplies = ch.PRReplies
+			}
+			if ch.ReviewPost != "" {
+				rc.ReviewPost = ch.ReviewPost
 			}
 			if ch.ReplyAgeSeconds != nil {
 				rc.ReplyAgeSeconds = *ch.ReplyAgeSeconds
@@ -252,6 +259,12 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		fmt.Fprintf(&b, "warning: %v\n", s.RepoFileErr)
 	}
 	fmt.Fprintf(&b, "pr_replies: %s\nunanswered thread reminder age: %ds (0 is off)\n", rc.Replies(), rc.ReplyAgeSeconds)
+	if rc.ReviewPosting() == devlane.ReviewPostAuto {
+		b.WriteString("review_post: auto; a review the kernel drafts on someone else's PR posts without asking, " +
+			"except one with an ask_user finding\n")
+	} else {
+		b.WriteString("review_post: ask; a review the kernel drafts on someone else's PR waits for your post_review\n")
+	}
 	if changed {
 		b.WriteString("saved. Lanes of this repo that verify from now on use it, unless the lane has its own setting " +
 			"(set_lane_checks).\n")

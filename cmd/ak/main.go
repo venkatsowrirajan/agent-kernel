@@ -1066,6 +1066,7 @@ func repoChecks(args []string) error {
 	rounds := fs.Int("follow-rounds", 0, "how many fix rounds the kernel sends the worker on for one followed PR (default 5)")
 	prReview := fs.String("pr-review", "", "on: start a factory-reviewer review lane on each new head of a followed PR (the default); off: review only when asked")
 	replies := fs.String("pr-replies", "", "auto, ask or off: post review-thread replies and resolve fix threads (default auto)")
+	reviewPost := fs.String("review-post", "", "ask or auto: whether a review the kernel drafts on someone else's PR waits for you (default ask)")
 	replyAge := fs.Int64("reply-age", -1, "seconds before re-raising an unanswered thread (0 disables)")
 	diffLimit := fs.Int("diff-limit", 0, "added lines a lane may deliver before it waits for your decision (default 1000; 0 restores it)")
 	memBudget := fs.Int("memory-budget", 0, "bytes of the repo's confirmed memory notes before you get an item proposing merges (default 12000 or AK_MEMORY_REPO_BUDGET; 0 restores it)")
@@ -1078,7 +1079,7 @@ func repoChecks(args []string) error {
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
-			"[-follow on|off] [-follow-rounds N] [-pr-review on|off] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
+			"[-follow on|off] [-follow-rounds N] [-pr-review on|off] [-review-post ask|auto] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
 			"[-memory-budget N] [-memory-unreviewed-budget N]")
 	}
 	s, err := openStore()
@@ -1087,7 +1088,8 @@ func repoChecks(args []string) error {
 	}
 	defer s.Close()
 	ch := captain.RepoChange{Checks: set, Auto: *auto, Off: *off, TimeoutMinutes: *timeout,
-		Review: *review, Follow: *follow, FollowRounds: *rounds, PRReview: *prReview, PRReplies: *replies}
+		Review: *review, Follow: *follow, FollowRounds: *rounds, PRReview: *prReview, PRReplies: *replies,
+		ReviewPost: *reviewPost}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "reply-age":
