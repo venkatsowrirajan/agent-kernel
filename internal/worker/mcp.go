@@ -44,6 +44,7 @@ type RememberIn struct {
 	Until    string `json:"until,omitempty" jsonschema:"when the fact stops holding, if at a known point: name the PR URL or lane id whose landing ends it. A label: the kernel does not check it, and archives the note 7 days after it was saved, confirmed or used, whichever is latest"`
 	Corrects int64  `json:"corrects,omitempty" jsonschema:"the id of a note about this repo, written by a worker and not pinned, that this one shows is wrong"`
 	Scope    string `json:"scope,omitempty" jsonschema:"repo (the default) or workspace: a fact about every repo in this lane's workspace, such as an account or a team convention. The default workspace has no workspace notes"`
+	Category string `json:"category,omitempty" jsonschema:"test for a test that flakes or a test gotcha, such as how to run the tests. Once confirmed, such a note waits for a docs lane to move it into the repo's docs instead of going into briefs"`
 }
 
 type RulingIn struct {
@@ -288,7 +289,8 @@ func NewServer(k Kernel, version string, pack Pack) (*mcp.Server, error) {
 		"Text matching a note already kept adds no note, and one matching an archived note brings that note back. " +
 		"Later workers see it only once the user confirms it."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in RememberIn) (*mcp.CallToolResult, Ack, error) {
-			id, err := k.Propose(Learning{Note: in.Note, Until: in.Until, Corrects: in.Corrects, Scope: in.Scope})
+			id, err := k.Propose(Learning{Note: in.Note, Until: in.Until, Corrects: in.Corrects, Scope: in.Scope,
+				Category: in.Category})
 			if err != nil {
 				return nil, Ack{}, err
 			}

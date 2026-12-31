@@ -36,17 +36,24 @@ type Memory struct {
 	// CaptainSession is the captain_sessions row a stow note came from, 0
 	// for any other note.
 	CaptainSession int64
+	// Category is what a worker said its note is about: "" or "test", a
+	// test flake or a test gotcha. Confirming a test note on a repo queues
+	// it for that repo's docs instead of its briefs.
+	Category string
+	// MoveLane is the docs lane that moves a note pending a docs move into
+	// the repo's docs, "" while no lane has taken it.
+	MoveLane string
 }
 
 const memoryCols = `id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects, created_at,
 	reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at,
-	captain_session`
+	captain_session, category, move_lane`
 
 func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 	var m Memory
 	err := sc.Scan(&m.ID, &m.Scope, &m.Repo, &m.Text, &m.Norm, &m.Tier, &m.Until, &m.Status, &m.Source, &m.LaneID,
 		&m.Corrects, &m.CreatedAt, &m.ReinforcedAt, &m.Reinforced, &m.ArchivedAt, &m.ArchiveReason, &m.ReplacedBy, &m.WorkspaceID, &m.ConfirmedAt,
-		&m.CaptainSession)
+		&m.CaptainSession, &m.Category, &m.MoveLane)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -57,21 +64,21 @@ func scanMemory(sc interface{ Scan(...any) error }) (*Memory, error) {
 func InsertMemory(q Q, m *Memory) error {
 	// SQLite must not reuse a deduplicated id that an old brief still names.
 	return q.QueryRow(`INSERT INTO memory (id, scope, repo, text, norm, tier, until_cond, status, source, lane_id, corrects,
-		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at, captain_session)
+		created_at, reinforced_at, reinforced, archived_at, archive_reason, replaced_by, workspace_id, confirmed_at, captain_session, category)
 		VALUES (MAX(COALESCE((SELECT MAX(id) FROM memory), 0),
 			COALESCE((SELECT MAX(old_id) FROM memory_note_aliases), 0)) + 1,
-			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+			?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
 		m.Scope, m.Repo, m.Text, m.Norm, m.Tier, m.Until, m.Status, m.Source, m.LaneID, m.Corrects, m.CreatedAt,
-		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID, m.ConfirmedAt, m.CaptainSession).Scan(&m.ID)
+		m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason, m.ReplacedBy, m.WorkspaceID, m.ConfirmedAt, m.CaptainSession, m.Category).Scan(&m.ID)
 }
 
 // SaveMemory writes every mutable column. A note's text never changes, beyond
 // CleanMemory's cleaning: a correction is a new note that replaces it.
 func SaveMemory(q Q, m *Memory) error {
 	_, err := q.Exec(`UPDATE memory SET tier = ?, until_cond = ?, status = ?, corrects = ?, reinforced_at = ?,
-		reinforced = ?, archived_at = ?, archive_reason = ?, replaced_by = ?, confirmed_at = ? WHERE id = ?`,
+		reinforced = ?, archived_at = ?, archive_reason = ?, replaced_by = ?, confirmed_at = ?, move_lane = ? WHERE id = ?`,
 		m.Tier, m.Until, m.Status, m.Corrects, m.ReinforcedAt, m.Reinforced, m.ArchivedAt, m.ArchiveReason,
-		m.ReplacedBy, m.ConfirmedAt, m.ID)
+		m.ReplacedBy, m.ConfirmedAt, m.MoveLane, m.ID)
 	return err
 }
 

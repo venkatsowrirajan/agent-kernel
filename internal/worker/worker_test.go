@@ -523,8 +523,17 @@ func TestPropose(t *testing.T) {
 			t.Fatalf("corrects on %+v: %v", m, err)
 		}
 	}
+	// A category is test or none, and only on a repo note. It travels in
+	// the event, and a new one is a new event.
+	if id4, err := Propose(s, 2, r.Token, Learning{Note: "run make gen first", Until: "PR 9 lands", Category: "test"}); err != nil ||
+		id4 == id1 {
+		t.Fatalf("restated with a category: %d %v", id4, err)
+	} else if ev, _ := store.GetEvent(s.DB, id4); !strings.Contains(string(ev.Payload), `"category":"test"`) {
+		t.Fatalf("payload %s", ev.Payload)
+	}
 	for _, bad := range []Learning{{Note: " "}, {Note: strings.Repeat("x", 1001)}, {Note: "x", Corrects: -1},
-		{Note: "x", Until: strings.Repeat("y", 201)}} {
+		{Note: "x", Until: strings.Repeat("y", 201)}, {Note: "x", Category: "docs"},
+		{Note: "x", Category: "test", Scope: "workspace"}} {
 		if _, err := Propose(s, 3, r.Token, bad); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}

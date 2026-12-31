@@ -1038,7 +1038,7 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		fmt.Fprintf(b, "  next: %s\n", c.next(it, detail))
 		return
 	}
-	if it.Memory != nil {
+	if it.Memory != nil || it.Moves != nil {
 		fmt.Fprintf(b, "\nmemory: %s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
 	}
@@ -1079,6 +1079,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if it.Memory != nil {
 		return supervisor.MemoryNextFor(it.Memory)
+	}
+	if it.Moves != nil {
+		return supervisor.MovesNext(it.Moves)
 	}
 	if m := it.Message; m != nil {
 		return supervisor.DashMessageNext(m.ID)
@@ -1311,7 +1314,7 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	fmt.Fprintf(&b, "nothing new in %s.\n", waited)
 	// A lane can wait on one of these (a queued lane behind a slot whose dead
 	// event holds it), so say so rather than only "wait again".
-	shown, silent, budgets := 0, 0, 0
+	shown, silent, budgets, moves := 0, 0, 0, 0
 	held := ""
 	for _, it := range open {
 		mode := store.ModeIn(modes, it.Workspace())
@@ -1321,6 +1324,8 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 		switch {
 		case it.Pushed() && it.Held(mode) && it.Memory != nil:
 			budgets++
+		case it.Pushed() && it.Held(mode) && it.Moves != nil:
+			moves++
 		case it.Pushed() && it.Held(mode):
 			silent++
 		case it.Pushed() && !it.Routine():
@@ -1336,6 +1341,10 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 	if budgets > 0 {
 		fmt.Fprintf(&b, "%d memory scope(s) over budget held back in %s mode; needs_attention and catch_up list them.\n",
 			budgets, held)
+	}
+	if moves > 0 {
+		fmt.Fprintf(&b, "%d repo(s) with test notes due a docs lane held back in %s mode; needs_attention and catch_up "+
+			"list them.\n", moves, held)
 	}
 	if busy > 0 {
 		fmt.Fprintf(&b, "next: %d lane(s) still queued, running or delivering; wait again to keep watching.\n", busy)

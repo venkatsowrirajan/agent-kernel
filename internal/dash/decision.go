@@ -168,8 +168,8 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		if it.Kind == supervisor.AttnReview && it.Lane != nil && merging[it.Lane.ID] {
 			continue // the merge_ready card says the same and more
 		}
-		if it.Kind == supervisor.AttnMemory {
-			continue // the Memory tab shows each scope's budget
+		if it.Kind == supervisor.AttnMemory || it.Kind == supervisor.AttnMoves {
+			continue // the Memory tab shows each scope's budget, and the captain offers the docs lane
 		}
 		if it.Kind == supervisor.AttnBudget {
 			continue // the budget line under the hello shows the caps it is at

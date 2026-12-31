@@ -52,10 +52,13 @@ const (
 )
 
 // Statuses. An unreviewed note is a worker's or a stow's, not yet confirmed
-// by the user.
+// by the user. A moving note is a confirmed test note waiting for a docs lane
+// to move it into its repo's docs (moves.go). It stays out of briefs and the
+// repo's budget.
 const (
 	Active     = "active"
 	Unreviewed = "unreviewed"
+	Moving     = "moving"
 	Archived   = "archived"
 )
 
@@ -77,7 +80,7 @@ const (
 	MaxUntil = 200
 )
 
-var live = []string{Active, Unreviewed}
+var live = []string{Active, Unreviewed, Moving}
 
 // Refused is a request the rules turn down; its text says what to do instead.
 // dropped is the note the user dropped, when that is why.
@@ -329,6 +332,8 @@ type Note struct {
 	// the match log: restating a note it was shown isn't independent.
 	RunID int64
 	Shown []int64
+	// Category is a worker's "" or Tests. Other sources' is dropped.
+	Category string
 }
 
 // Result is what a change did.
@@ -447,6 +452,11 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	if n.Source != FromStow {
 		n.CaptainSession = 0
 	}
+	if n.Source != FromWorker {
+		n.Category = ""
+	} else if n.Category, err = CheckCategory(n.Category); err != nil {
+		return res, err
+	}
 	tier, err := tierOf(n.Scope, n.Tier, n.Until, n.Source)
 	if err != nil {
 		return res, err
@@ -520,12 +530,15 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		} else {
 			pinKept(same)
 		}
+		moving := same.Status == Moving
 		if same.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, same); err != nil {
 				return res, err
 			}
 		}
-		same.ConfirmedAt = now
+		if !moving {
+			same.ConfirmedAt = now
+		}
 		if err := store.SaveMemory(q, same); err != nil {
 			return res, err
 		}
@@ -539,7 +552,7 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 	}
 	m := store.Memory{Scope: n.Scope, Repo: n.Repo, Text: text, Norm: norm, Tier: tier, Until: n.Until, Status: status,
 		Source: n.Source, LaneID: n.LaneID, Corrects: n.Corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: n.WorkspaceID,
-		CaptainSession: n.CaptainSession}
+		CaptainSession: n.CaptainSession, Category: n.Category}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
@@ -933,12 +946,17 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 		} else {
 			pinKept(m)
 		}
+		moving := m.Status == Moving
 		if m.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, m); err != nil {
 				return nil, err
 			}
 		}
-		m.ReinforcedAt, m.ConfirmedAt = now, now
+		m.ReinforcedAt = now
+		if !moving {
+			// A moving note's batch clock runs from its first confirmation.
+			m.ConfirmedAt = now
+		}
 		m.Reinforced++
 		if err := store.SaveMemory(q, m); err != nil {
 			return nil, err
@@ -973,9 +991,13 @@ func keptTier(m *store.Memory) string {
 }
 
 // activate makes a worker's note active, archiving the note it says is
-// wrong as replaced by it. The caller saves m.
+// wrong as replaced by it. A repo's test note goes to Moving instead. The
+// caller saves m.
 func activate(q store.Q, now int64, m *store.Memory) ([]store.Memory, error) {
 	m.Status = Active
+	if m.Category == Tests && m.Scope == Repo {
+		m.Status = Moving
+	}
 	if m.Corrects == 0 {
 		return nil, nil
 	}
@@ -1094,6 +1116,11 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 		m, err := getLive(q, id)
 		if err != nil {
 			return res, err
+		}
+		if m.Status == Moving {
+			// A revise saves an active note, which would put it back in briefs.
+			return res, refuse("note #%d is pending a docs move, so it isn't revised: its docs lane moves its fact "+
+				"into the repo's docs. forget_memory drops it", m.ID)
 		}
 		if len(olds) > 0 && keyOf(m) != keyOf(olds[0]) {
 			return res, refuse("#%d and #%d are in different scopes; merge notes of one scope only", olds[0].ID, m.ID)

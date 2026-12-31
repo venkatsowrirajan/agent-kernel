@@ -870,3 +870,77 @@ func TestRestoreMemoryTool(t *testing.T) {
 		t.Fatalf("the user's forget didn't refuse a worker: %v", err)
 	}
 }
+
+// Confirmed test notes don't count toward the repo's budget, and
+// list_memory says they're pending a docs move. needs_attention offers one
+// docs lane for the batch once it's due.
+func TestMemoryPendingDocsMove(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(1_000_000)
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return now }}
+	c := connect(t, svc)
+	repo := checkout(t)
+	const key = "github.com/o/r"
+	var ids []int64
+	for i := range memory.MoveBatch {
+		w, err := memory.Add(s.DB, now, memory.Note{Scope: memory.Repo, Repo: key, Source: memory.FromWorker, LaneID: "l1",
+			Category: memory.Tests, Text: fmt.Sprintf("Test%c flakes under load. %s", 'A'+i, strings.Repeat("x", 800))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, w.Note.ID)
+	}
+	plain, err := memory.Add(s.DB, now, memory.Note{Scope: memory.Repo, Repo: key, Text: "Run go vet first."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := c.ok("confirm_memory", map[string]any{"ids": ids})
+	if strings.Contains(out, "over") {
+		t.Fatalf("confirming test notes went over budget:\n%s", out)
+	}
+	size := memory.Size([]store.Memory{plain.Note})
+	out = c.ok("list_memory", map[string]any{"repo": repo}, fmt.Sprintf("memory for %s (%d of 12000 bytes)", key, size),
+		"pending a docs move: confirmed test notes on "+key+", kept out of briefs", fmt.Sprintf("- #%d (confirmed today) TestA", ids[0]))
+	if strings.Contains(out, "worker's text") {
+		t.Fatalf("a confirmed test note is quoted as unvetted:\n%s", out)
+	}
+	c.ok("list_memory", nil, fmt.Sprintf("- %s: 1 note (%d of 12000 bytes), %d pending a docs move", key, size, memory.MoveBatch))
+	c.ok("needs_attention", nil, fmt.Sprintf("memory: %d confirmed test notes on %s", memory.MoveBatch, key),
+		"next: offer the user one docs lane for all of them: submit_task on the repo with moves_memory [1, 2, 3, 4, 5]")
+	c.ok("catch_up", nil, "confirmed test notes on "+key)
+}
+
+// Away or quiet, a batch due a docs lane is held back, and the wait says so.
+func TestWaitHoldsDocsMove(t *testing.T) {
+	home := t.TempDir()
+	s, err := store.Open(filepath.Join(home, "ak.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := int64(1_000_000)
+	svc := &Service{S: s, Home: home, Clock: func() int64 { return now }}
+	for i := range memory.MoveBatch {
+		w, err := memory.Add(s.DB, now, memory.Note{Scope: memory.Repo, Repo: "github.com/o/r", Source: memory.FromWorker,
+			LaneID: "l1", Category: memory.Tests, Text: fmt.Sprintf("Test%d flakes.", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := memory.Confirm(s.DB, now, []int64{w.Note.ID}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.SetPresence(s.DB, store.Presence{Mode: store.Quiet}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := svc.FormatNew(nil, time.Second, false, supervisor.AnyWorkspace)
+	if err != nil || !strings.Contains(out, "1 repo(s) with test notes due a docs lane held back in quiet mode") ||
+		strings.Contains(out, "silent worker") || strings.Contains(out, "memory scope") {
+		t.Fatalf("wait text %v:\n%s", err, out)
+	}
+}

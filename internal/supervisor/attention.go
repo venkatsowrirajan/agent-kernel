@@ -42,6 +42,9 @@ const (
 	// A memory scope whose confirmed notes are over budget. The kernel keeps
 	// them and asks the captain to propose merges.
 	AttnMemory = "memory_budget"
+	// A repo's confirmed test notes are due one docs lane that moves them
+	// into its docs.
+	AttnMoves = "memory_docs"
 	// The forge poller stopped reading a PR it kept finding no trace of.
 	AttnPRNotFound = "pr_not_found"
 	// The user sent the captain a message from the dashboard. It is open
@@ -80,6 +83,9 @@ type AttentionItem struct {
 	// Memory is the scope a memory_budget item is about. Such an item has no
 	// lane.
 	Memory *memory.Overage
+	// Moves is the notes a memory_docs item offers one docs lane for. Such
+	// an item has no lane.
+	Moves *memory.Moves
 	// Message is a dash_message item's message. Such an item has no lane.
 	Message *store.CaptainMessage
 	// Doc is a doc_answer item's doc. Such an item has no lane.
@@ -108,8 +114,8 @@ func (it AttentionItem) Pushed() bool { return it.Kind != AttnPaused }
 // Nor is a dashboard action: the catch-up lists it under the dashboard's
 // actions instead.
 func (it AttentionItem) Held(mode string) bool {
-	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnDashAction ||
-		it.Kind == AttnModelMismatch)
+	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnMoves ||
+		it.Kind == AttnDashAction || it.Kind == AttnModelMismatch)
 }
 
 // Routine reports whether the item is only a followed PR's progress: its
@@ -183,6 +189,10 @@ func (it AttentionItem) Note() Note {
 	n := Note{ID: it.ID, Kind: it.Kind}
 	if o := it.Memory; o != nil {
 		n.Text = MemoryText(o)
+		return n
+	}
+	if mv := it.Moves; mv != nil {
+		n.Text = MovesText(mv)
 		return n
 	}
 	if m := it.Message; m != nil {
@@ -355,6 +365,27 @@ func MemoryNextFor(o *memory.Overage) string {
 		"within its budget."
 }
 
+// MovesText says which repo's test notes wait for a docs lane, each with
+// its one-line summary. The user confirmed every one of them.
+func MovesText(mv *memory.Moves) string {
+	return fmt.Sprintf("%d confirmed test notes on %s wait to move into the repo's docs, out of its briefs and "+
+		"budget until then. Notes: %s", len(mv.IDs), mv.Repo, mv.List())
+}
+
+// MovesNext is what the captain does about a memory_docs item: offer one
+// docs lane for the whole batch.
+func MovesNext(mv *memory.Moves) string {
+	ids := make([]string, len(mv.IDs))
+	for i, id := range mv.IDs {
+		ids[i] = fmt.Sprint(id)
+	}
+	return fmt.Sprintf("offer the user one docs lane for all of them: submit_task on the repo with moves_memory [%s], "+
+		"whose task moves each note's fact into the repo's docs, where it keeps test flakes and how to run the tests, "+
+		"and skips what the docs already say (list_memory with repo %s shows the notes' text). When that lane's PR "+
+		"merges, the kernel archives the notes as moved to docs. The item clears once a lane takes them.",
+		strings.Join(ids, ", "), mv.Repo)
+}
+
 // DashMessageNext is what the captain does about a dash_message item.
 func DashMessageNext(id int64) string {
 	return fmt.Sprintf("the user sent this from the dashboard, in their own words. Act on it as their request, "+
@@ -427,6 +458,21 @@ func memoryItems(q store.Q, now int64) ([]AttentionItem, error) {
 			Kind: AttnMemory, Memory: o})
 	}
 	return items, nil
+}
+
+// movesItems are the repos whose test notes are due a docs lane, one item
+// per batch. The key has the batch's oldest note and the lanes that took
+// any of them and ended, so a note joining the batch isn't news again, but a
+// batch whose lane ended without merging is.
+func movesItems(q store.Q, now int64) ([]AttentionItem, error) {
+	due, err := memory.PendingMoves(q, now)
+	var items []AttentionItem
+	for i := range due {
+		mv := &due[i]
+		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%d:%s", AttnMoves, mv.Repo, mv.IDs[0], mv.Ended),
+			Kind: AttnMoves, Moves: mv})
+	}
+	return items, err
 }
 
 // ReportHeading names what a lane's Report holds.
@@ -652,6 +698,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = memoryItems(q, now); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = movesItems(q, now); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)

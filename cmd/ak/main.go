@@ -2314,7 +2314,7 @@ The worker MCP tools as commands, for this run ($AK_TOKEN):
            [-pr-title TEXT -pr-body TEXT]  required for an initial pr delivery
            [-seam TEXT]  where a change over the diff limit splits naturally
   fail -reason TEXT
-  remember -note TEXT [-until TEXT] [-corrects ID]
+  remember -note TEXT [-until TEXT] [-corrects ID] [-category test]
   ruling -what TEXT -why TEXT -cost TEXT
                             a call you made on your own when the task was unclear
   read                      read_messages: print and acknowledge the captain's messages
@@ -2366,13 +2366,14 @@ func workerCmd(args []string) error {
 	until := fs.String("until", "", "remember: when the fact stops holding (a label; the note is archived after 7 days unconfirmed)")
 	corrects := fs.Int64("corrects", 0, "remember: the id of a note about this repo, written by a worker and not pinned, that this one shows is wrong")
 	scope := fs.String("scope", "", "remember: repo (the default) or workspace, a fact about every repo in the lane's workspace")
+	category := fs.String("category", "", "remember: test for a test flake or test gotcha, which belongs in the repo's docs")
 	what := fs.String("what", "", "ruling: the call you made")
 	why := fs.String("why", "", "ruling: why you chose it")
 	cost := fs.String("cost", "", "ruling: what it costs if the call is wrong")
 	threadOutcomes := fs.String("thread-outcomes", "", "complete or needs_decision: JSON array of thread outcomes")
 	fs.Parse(args[1:])
 	if kind == worker.Remember {
-		return remember(*note, *until, *scope, *corrects)
+		return remember(worker.Learning{Note: *note, Until: *until, Scope: *scope, Corrects: *corrects, Category: *category})
 	}
 	if kind == worker.RulingTool {
 		k, err := relay(relayWait)
@@ -2450,17 +2451,17 @@ func relay(wait time.Duration) (worker.Relay, error) {
 	return worker.Relay{RunDir: dir, Token: os.Getenv("AK_TOKEN"), Wait: wait}, nil
 }
 
-func remember(note, until, scope string, corrects int64) error {
+func remember(n worker.Learning) error {
 	k, err := relay(relayWait)
 	if err != nil {
 		return err
 	}
-	id, err := k.Propose(worker.Learning{Note: note, Until: until, Scope: scope, Corrects: corrects})
+	id, err := k.Propose(n)
 	if err != nil {
 		return err
 	}
 	where := "this repo"
-	if scope == "workspace" {
+	if n.Scope == "workspace" {
 		where = "this workspace"
 	}
 	fmt.Printf("noted for %s as event %d\n", where, id)

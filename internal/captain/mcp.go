@@ -62,6 +62,7 @@ type RepoTask struct {
 	PR                    string   `json:"pr,omitempty" jsonschema:"report lanes only; a PR on the repo's origin to review, by number or URL. The worktree starts at its head, and the kernel gives the worker its description, diff and review comments, so the worker needs no gh"`
 	Skill                 string   `json:"skill,omitempty" jsonschema:"report lanes only; a skill of the pinned skills pack for the worker to start with, such as clarify, plan, to-tickets or investigate. The lane loads the first of the review, dev and captain roles that carries it. Default: the review role"`
 	Follow                string   `json:"follow,omitempty" jsonschema:"pr delivery only; on or off: whether the kernel follows the PR after opening it, sending the worker back for review comments, failing checks and conflicts and cleaning up once it merges; default: the repo's setting (repo_checks), else on"`
+	MovesMemory           []int64  `json:"moves_memory,omitempty" jsonschema:"pr delivery only; ids of the repo's notes pending a docs move (a memory_docs item lists them) that this lane moves into the repo's docs. When its PR merges, the kernel archives them as moved to docs"`
 }
 
 type RepoChecksArg struct {
@@ -422,7 +423,8 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 				Delivery: in.Delivery, Checks: in.Checks, NoChecks: in.SkipChecks, Review: in.Review, Harness: in.Harness, PR: pr, Skill: in.Skill,
 				Follow: in.Follow, Model: in.Model, ReviewHarness: in.ReviewHarness, ReviewModel: in.ReviewModel,
 				ReasoningEffort: in.ReasoningEffort, ReviewReasoningEffort: in.ReviewReasoningEffort,
-				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds, Workspace: in.Workspace}))
+				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds, Workspace: in.Workspace,
+				MovesMemory: in.MovesMemory}))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "repo_checks", Annotations: change,
 		Description: "Show or change a repo's checks, docs-only skip, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. pr_review on (the default) starts a factory-reviewer review lane on each new head of a followed PR. review_post is ask (the default) or auto, for reviews drafted on someone else's PR. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},

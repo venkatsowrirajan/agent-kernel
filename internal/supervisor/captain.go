@@ -130,6 +130,10 @@ type Command struct {
 	// repo's home when it takes it; see ResolveWorkspace.
 	WorkspaceID      int64 `json:"workspace_id,omitempty"`
 	WorkspaceDefault bool  `json:"workspace_default,omitempty"`
+	// MovesMemory is the repo's notes pending a docs move that a docs lane
+	// moves into the repo's docs. When its PR merges, the kernel archives
+	// them.
+	MovesMemory []int64 `json:"moves_memory,omitempty"`
 }
 
 // SourceDash is the event source of the dashboard's guarded commands.
@@ -1232,6 +1236,12 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 		if l.Follow == devlane.FollowOff && !followed(l) {
 			return outcome{}, reject("lane %s isn't followed", l.ID)
 		}
+		if ids, err := memory.Holding(sv.S.DB, l.ID); err != nil {
+			return outcome{}, err
+		} else if len(ids) > 0 {
+			return outcome{}, reject("lane %s moves memory notes %s into the repo's docs, and the kernel archives them "+
+				"only when it sees its PR merge, so it keeps following it. Close its PR to hand the notes back", l.ID, noteIDs(ids))
+		}
 		result := "the kernel won't follow lane " + l.ID + "'s PR"
 		return outcome{result, func(tx *sql.Tx) error {
 			l.Follow = devlane.FollowOff
@@ -1338,6 +1348,10 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if err := submitFollow(c, kind, delivery); err != nil {
 		return outcome{}, reject("%v", err)
 	}
+	if len(c.MovesMemory) > 0 && (kind != lane.KindDev || delivery != devlane.DeliverPR) {
+		return outcome{}, reject("moves_memory needs a dev lane that delivers a PR: the kernel archives the notes when " +
+			"its PR merges")
+	}
 	if err := submitChecks(&c, kind); err != nil {
 		return outcome{}, reject("%v", err)
 	}
@@ -1424,6 +1438,24 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 			// Kept in the lane's start map, which its first launch fills in.
 			l.SkillsStart = reportStart(c.Skill)
 		}
+		if len(c.MovesMemory) > 0 {
+			// The kernel archives the notes when it sees the PR merge, so the
+			// lane must follow it, whatever the repo's setting says later.
+			probe := *l
+			probe.PRURL = "pending"
+			if !sv.follows(&probe) {
+				return outcome{}, reject("moves_memory needs a lane that follows its PR, since the kernel archives " +
+					"the notes when it sees the PR merge: submit with follow on, on a forge the kernel can follow")
+			}
+			l.Follow = devlane.FollowOn
+			key, err := memory.LaneKey(sv.S.DB, l)
+			if err != nil {
+				return outcome{}, reject("the repo has no memory key: %v", err)
+			}
+			if err := memory.CheckMoves(sv.S.DB, l.ID, key, c.MovesMemory); err != nil {
+				return outcome{}, reject("%v", err)
+			}
+		}
 		if kind != lane.KindDev || delivery != devlane.DeliverPR {
 			return sv.recordSubmit(ev, c, l, "")
 		}
@@ -1462,6 +1494,9 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 	if c.Follow != "" {
 		detail += ", follow " + c.Follow
 	}
+	if len(c.MovesMemory) > 0 {
+		detail += ", moves memory " + noteIDs(c.MovesMemory)
+	}
 	if hasVerify(c) {
 		detail += "; checks " + laneChecks(l)
 	}
@@ -1482,6 +1517,15 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 		}
 		if err := store.BindLaneMemory(tx, l); err != nil {
 			return err
+		}
+		if len(c.MovesMemory) > 0 {
+			key, err := memory.LaneKey(tx, l)
+			if err != nil {
+				return err
+			}
+			if err := memory.TakeMoves(tx, l.ID, key, c.MovesMemory); err != nil {
+				return err
+			}
 		}
 		return sv.move(tx, l, lane.Submit, lane.Captain, ev.ID, 0, detail+warning)
 	}}, nil

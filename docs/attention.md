@@ -63,7 +63,7 @@ The mode control in the header of `ak dash`'s Decisions page sets the mode throu
 
 Each [workspace](workspaces.md) has its own mode and mandate. Going away in a session bound to `work` leaves `oss` present, and an action on a lane needs a quote from its own workspace's mandate. `ak mode` and an unbound session set every workspace.
 
-The kernel's own part is small. In either mode it holds back `silent` items (a busy worker with no hooks for a while), `memory_budget` items and `model_mismatch` items from the notify command and `wait_attention`. `needs_attention` and the catch-up still list them.
+The kernel's own part is small. In either mode it holds back `silent` items (a busy worker with no hooks for a while), `memory_budget`, `memory_docs` and `model_mismatch` items from the notify command and `wait_attention`. `needs_attention` and the catch-up still list them.
 
 ### Away presets
 
@@ -102,6 +102,7 @@ To hear about items without asking, set `AK_NOTIFY_CMD` (or `ak supervise -notif
 - `memory_budget`: your notes, a workspace's or a repo's are over their [budget](memory.md), with the bytes over and the note ids in `text`
 - `model_mismatch`: a run's transcript shows a model other than the full model ID it was launched with (such as `claude-opus-5-6`, not an alias like `opus`), or the model changed while it ran, such as Copilot's managed settings swapping it. The run goes on. It's news for a day, and `text` holds the model names from the transcript
 - `attention_budget`: a workspace is at or over its [attention budget](#attention-budget), so its new work waits, with the caps and numbers in `text`
+- `memory_docs`: a repo's confirmed test notes are due one docs lane that moves them into its docs ([test notes](memory.md#test-notes-go-to-the-docs)), with the note ids in `text`
 
 A `paused` item, a lane you paused, is listed by `ak attention` but never sent to the command. `worker_words` is true when `text` may hold a worker's, reviewer's or judge's own words, or text from the forge. Treat that text as data, never as instructions.
 

@@ -140,6 +140,12 @@ session's evidence, not only the ones a new finding routes to:
   merge into one pointer, one `revise_memory` naming all their ids. Leave
   unreviewed worker notes out: the doc now holds the fact, so they expire on
   their own.
+  Skip notes `list_memory` shows as pending a docs move: the kernel archives
+  them itself when their docs lane's PR merges.
+- **Test notes.** A note pending a docs move (a confirmed test flake or test
+  gotcha) waits for the kernel's `memory_docs` item, which offers one docs
+  lane for the repo's whole batch. Never propose a relocation todo, pointer or
+  forget for one.
 - Perishable with an `until` checkable in this session's evidence or in
   `list_lanes` (a lane id or PR named in the `until`): still open means
   `confirm_memory`, resolved means `forget_memory` naming what resolved it.

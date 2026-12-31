@@ -165,16 +165,7 @@ type Overage struct {
 
 // List names each of the scope's notes by id with its one-line summary, so
 // the user can choose which to merge or drop without looking one up.
-func (o Overage) List() string {
-	s := make([]string, len(o.IDs))
-	for i, id := range o.IDs {
-		s[i] = fmt.Sprintf("#%d", id)
-		if i < len(o.Summaries) {
-			s[i] += ` "` + o.Summaries[i] + `"`
-		}
-	}
-	return strings.Join(s, "; ")
-}
+func (o Overage) List() string { return listNotes(o.IDs, o.Summaries) }
 
 // Compactable says compaction is on for the scope and some of its notes
 // aren't Locked, so it can bring the scope in with no user step.

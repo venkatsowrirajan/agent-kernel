@@ -308,6 +308,9 @@ type Learning struct {
 	Scope    string `json:"scope,omitempty"`
 	Until    string `json:"until,omitempty"`    // a label for when it stops holding; makes the note perishable
 	Corrects int64  `json:"corrects,omitempty"` // a note this one says is wrong
+	// Category is "" or memory.Tests: a test flake or test gotcha, which
+	// waits for a docs lane once the user confirms it.
+	Category string `json:"category,omitempty"`
 }
 
 // Propose records a learning for the supervisor to add to the repo's memory
@@ -327,6 +330,12 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 	}
 	if n.Scope != "" && n.Scope != memory.Workspace {
 		return 0, fmt.Errorf("scope must be repo or workspace, not %q", n.Scope)
+	}
+	if n.Category, err = memory.CheckCategory(n.Category); err != nil {
+		return 0, err
+	}
+	if n.Category != "" && n.Scope != "" {
+		return 0, errors.New("a workspace note takes no category: a test flake or test gotcha is about this repo")
 	}
 	if n.Corrects < 0 {
 		return 0, errors.New("corrects must be a note id")
@@ -355,7 +364,7 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 		return 0, errors.New("you are judging, and a judge saves no notes")
 	}
 	note := memory.Note{Scope: memory.Repo, Text: text, Until: n.Until, Source: memory.FromWorker, LaneID: l.ID,
-		Corrects: n.Corrects, RunID: r.ID}
+		Corrects: n.Corrects, RunID: r.ID, Category: n.Category}
 	budgets := memory.EnvBudgets()
 	var keyErr error
 	if n.Scope == memory.Workspace {
@@ -394,7 +403,8 @@ func Propose(s *store.Store, now int64, token string, n Learning) (int64, error)
 				"Leave it out of memory", doc)
 		}
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s", memory.Normalize(text), n.Corrects, n.Until, n.Scope))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s\x00%s", memory.Normalize(text), n.Corrects, n.Until, n.Scope,
+		n.Category))
 	id, _, err := store.InsertEvent(s.DB, now, store.NewEvent{Source: "worker", Type: "worker." + Remember,
 		LaneID: r.LaneID, RunID: r.ID, Token: token,
 		DedupKey: fmt.Sprintf("worker:%d:remember:%x", r.ID, sum[:8]), Payload: n})

@@ -15,6 +15,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
 
@@ -1387,6 +1388,9 @@ func (sv *Supervisor) prEnded(l *store.Lane, state, note string) (app.Step, app.
 			l.FollowRound, l.FollowBrief, l.VerifyStep = "", "", ""
 			l.FollowEnd = "merged"
 			l.OutcomeReason = l.PRURL + " merged" + note + "; the kernel cleans up the worktree" + base
+			if _, err := memory.Moved(tx, sv.now(), l.ID); err != nil {
+				return err
+			}
 			_, _, err = store.InsertEvent(tx, sv.now(), store.NewEvent{Source: "kernel", Type: "kernel.cleanup",
 				LaneID: l.ID, DedupKey: "cleanup:" + l.ID + ":" + l.PRURL})
 			return err
@@ -1590,8 +1594,8 @@ func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, a
 			if err != nil {
 				return err
 			}
-			if ended == " merged" {
-				l.FollowEnd = "merged"
+			if err := sv.mergedLate(tx, l, ended); err != nil {
+				return err
 			}
 			l.OutcomeReason = l.PRURL + ended + "; " + why + base
 			if err := store.SaveLane(tx, l, sv.now()); err != nil {
@@ -1608,12 +1612,24 @@ func (sv *Supervisor) mergedCleanup(ev *store.Event, l *store.Lane) (app.Step, a
 		if err != nil {
 			return err
 		}
-		if ended == " merged" {
-			l.FollowEnd = "merged"
+		if err := sv.mergedLate(tx, l, ended); err != nil {
+			return err
 		}
 		l.WorktreeState, l.OutcomeReason = "removed", l.PRURL+ended+"; cleaned up"+base
 		return nil
 	}, nil
+}
+
+// mergedLate records, when ended says lane l's PR merged, that it did,
+// even after it closed and the kernel stopped following it, and archives the
+// notes its docs move took.
+func (sv *Supervisor) mergedLate(tx *sql.Tx, l *store.Lane, ended string) error {
+	if ended != " merged" {
+		return nil
+	}
+	l.FollowEnd = "merged"
+	_, err := memory.Moved(tx, sv.now(), l.ID)
+	return err
 }
 
 // FollowText says where following lane l's PR stands, or "" for a lane the
