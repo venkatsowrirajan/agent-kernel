@@ -137,6 +137,9 @@ type Command struct {
 	// moves into the repo's docs. When its PR merges, the kernel archives
 	// them.
 	MovesMemory []int64 `json:"moves_memory,omitempty"`
+	// Schedule is the schedule whose slot submits the lane, 0 for none. Only
+	// the supervisor sets it, when it fires a slot.
+	Schedule int64 `json:"schedule,omitempty"`
 }
 
 // SourceDash is the event source of the dashboard's guarded commands.
@@ -401,74 +404,86 @@ func laneTaken(q store.Q, id string) (bool, error) {
 	return n > 0, err
 }
 
-// submit is SubmitRecord, and SubmitDash when nonce is set.
-func submit(s *store.Store, now int64, gh string, c Command, nonce string, record func(q store.Q, laneID string) error) (string, int64, bool, error) {
+// PrepareSubmit runs submit's checks on c and returns it as the submit
+// event carries it: kind and delivery filled in, the repo made absolute and
+// its aliases refreshed, and the title defaulted. Defaults stay unresolved,
+// so the supervisor resolves them when it takes the event.
+func PrepareSubmit(s *store.Store, gh string, c Command) (Command, error) {
 	c.Task = strings.TrimSpace(c.Task)
 	if c.Task == "" {
-		return "", 0, false, errors.New("empty task")
+		return c, errors.New("empty task")
 	}
 	// The task goes into the brief, the run logs and the lane's history.
 	if memory.HasSecret(c.Task) || memory.HasSecret(c.Title) {
-		return "", 0, false, errors.New("not submitted: the task looks like it holds a secret (a token or private key), " +
+		return c, errors.New("not submitted: the task looks like it holds a secret (a token or private key), " +
 			"and the kernel keeps task text in briefs, logs and history; name where the secret lives instead, " +
 			"such as an environment variable")
 	}
 	if err := ApplyRegistry(s.DB, &c); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if err := ResolveWorkspace(s.DB, &c); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	defaults, err := submissionDefaults(s.DB)
 	if err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	resolved := c
 	reviewers, err := defaults.resolveCommand(s.DB, &resolved)
 	if err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if c.Kind, c.Delivery, err = KindDelivery(c.Kind, c.Delivery); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if c.Base != "" && !devlane.ValidBranch(c.Base) {
-		return "", 0, false, fmt.Errorf("bad base branch %q", c.Base)
+		return c, fmt.Errorf("bad base branch %q", c.Base)
 	}
 	if err := submitFollow(c, c.Kind, c.Delivery); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if err := submitChecks(&c, c.Kind); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if err := submitSkill(&c, c.Kind); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if err := oldLeader(s, c); err != nil {
-		return "", 0, false, fmt.Errorf("not submitted: %w", err)
+		return c, fmt.Errorf("not submitted: %w", err)
 	}
 	if c.Harness = strings.TrimSpace(c.Harness); c.Harness != "" {
 		if !harnessRe.MatchString(c.Harness) {
-			return "", 0, false, fmt.Errorf("bad harness %q", c.Harness)
+			return c, fmt.Errorf("bad harness %q", c.Harness)
 		}
 		if err := leaderHarness(s, c.Harness); err != nil {
-			return "", 0, false, fmt.Errorf("not submitted: %w", err)
+			return c, fmt.Errorf("not submitted: %w", err)
 		}
 	}
 	for _, reviewer := range reviewers {
 		if err := leaderHarness(s, reviewer.Harness); err != nil {
-			return "", 0, false, fmt.Errorf("review not configured: %w", err)
+			return c, fmt.Errorf("review not configured: %w", err)
 		}
 	}
 	repo, err := filepath.Abs(c.Repo)
 	if err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	c.Repo = repo
 	if err := refreshRepoAliases(s, gh, repo); err != nil {
-		return "", 0, false, err
+		return c, err
 	}
 	if c.Title == "" {
 		c.Title = defaultTitle(c.Task)
+	}
+	return c, nil
+}
+
+// submit is SubmitRecord, and SubmitDash when nonce is set.
+func submit(s *store.Store, now int64, gh string, c Command, nonce string, record func(q store.Q, laneID string) error) (string, int64, bool, error) {
+	c, err := PrepareSubmit(s, gh, c)
+	if err != nil {
+		return "", 0, false, err
 	}
 	// A taken id would return the earlier submit's event as this one's. A
 	// page submit's key is its nonce, so it looks for a taken id itself.
@@ -1507,6 +1522,9 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 	if hasVerify(c) {
 		detail += "; checks " + laneChecks(l)
 	}
+	if c.Schedule != 0 {
+		detail += fmt.Sprintf("; opened by schedule %d", c.Schedule)
+	}
 	notice, err := basePRNotice(sv.S.DB, l)
 	if err != nil {
 		return outcome{}, err
@@ -1531,6 +1549,11 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 				return err
 			}
 			if err := memory.TakeMoves(tx, l.ID, key, c.MovesMemory); err != nil {
+				return err
+			}
+		}
+		if c.Schedule != 0 {
+			if err := store.ScheduleOpened(tx, c.Schedule); err != nil {
 				return err
 			}
 		}

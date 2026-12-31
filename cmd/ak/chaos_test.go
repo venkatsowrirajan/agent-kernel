@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // TestChaosSupervisorKill is T1.4 of the test plan: it SIGKILLs `ak
@@ -81,6 +82,10 @@ func TestChaosSupervisorKill(t *testing.T) {
 		ids = append(ids, id)
 		wants[id] = want{states: []string{"done", "following", "parked"}, deliver: deliver}
 	}
+	// Schedules too: each every 30m one has its next slot a few seconds
+	// apart during the kills, so slots come due with a supervisor up, down
+	// or just restarted.
+	slots := f.schedules(kills)
 	for k := 1; k <= kills; k++ {
 		for len(ids) < (nLanes*k+kills-1)/kills {
 			submit(len(ids))
@@ -93,6 +98,7 @@ func TestChaosSupervisorKill(t *testing.T) {
 		time.Sleep(down)
 		f.start(svArgs...)
 	}
+	ids = append(ids, f.scheduleLanes(slots, wants)...)
 	ls := f.settle(ids, time.Duration(60+5*nLanes)*time.Second)
 	close(stopCaptain)
 	<-captainDone
@@ -181,4 +187,58 @@ func changed(a, b map[string]store.Lane) bool {
 		}
 	}
 	return false
+}
+
+// schedules makes n every 30m schedules whose next slots fall 2s apart from
+// a few seconds on, and returns each one's slot.
+func (f *fleet) schedules(n int) map[int64]int64 {
+	f.t.Helper()
+	slots := map[int64]int64{}
+	now := time.Now().Unix()
+	for i := range n {
+		// Made 30m before its slot, so its first slot is that one.
+		slot := now + 3 + 2*int64(i)
+		id, _, err := supervisor.AddSchedule(f.s, slot-1800, "", supervisor.Command{Repo: f.repo, Delivery: "push",
+			Task: fmt.Sprintf("FAKE DELAY 0.5: add a greeting file (schedule %d)", i)},
+			store.NewSchedule{Spec: "every 30m", TZ: "UTC"})
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		slots[id] = slot
+	}
+	return slots
+}
+
+// scheduleLanes waits, with a supervisor up, for every schedule's slot to
+// come due and its lane to be submitted, checks each slot opened exactly one
+// lane, and returns those lanes, wanted as push lanes.
+func (f *fleet) scheduleLanes(slots map[int64]int64, wants map[string]want) []string {
+	f.t.Helper()
+	var ids []string
+	for id, slot := range slots {
+		key := store.ScheduleTimerKey(id, slot)
+		var laneID string
+		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			err := f.s.DB.QueryRow(`SELECT lane_id FROM events WHERE dedup_key = ? AND status = 'done'`, key).Scan(&laneID)
+			if err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				f.violate("schedule %d: slot %d opened no lane", id, slot)
+				break
+			}
+		}
+		var fired, submits int
+		f.s.DB.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = ? AND before = ?`, supervisor.AuditScheduleFired,
+			fmt.Sprint(id)).Scan(&fired)
+		f.s.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE dedup_key LIKE ?`, fmt.Sprintf("schedule:%d:%%", id)).Scan(&submits)
+		if fired != 1 || submits != 1 {
+			f.violate("schedule %d: fired %d times, %d submits, want 1", id, fired, submits)
+		}
+		if laneID != "" {
+			ids = append(ids, laneID)
+			wants[laneID] = want{states: []string{"done"}, deliver: "push"}
+		}
+	}
+	return ids
 }

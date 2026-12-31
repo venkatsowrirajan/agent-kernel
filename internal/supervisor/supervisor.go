@@ -898,7 +898,14 @@ func (sv *Supervisor) process(ev *store.Event) error {
 	switch {
 	case errors.As(herr, &re):
 		sv.logf("event %d %s rejected: %s", ev.ID, ev.Type, re.Msg)
-		err = store.Ack(sv.S.DB, ev.ID, sv.owner, now, "rejected: "+re.Msg)
+		err = sv.S.Tx(func(tx *sql.Tx) error {
+			if id := scheduleOf(ev); id != 0 {
+				if err := sv.scheduleRefused(tx, ev, id, re.Msg); err != nil {
+					return err
+				}
+			}
+			return store.Ack(tx, ev.ID, sv.owner, now, "rejected: "+re.Msg)
+		})
 	case herr != nil:
 		acked = false
 		err = sv.fail(ev, now, herr)

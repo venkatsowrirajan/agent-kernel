@@ -727,18 +727,16 @@ type Leader struct {
 }
 
 // BumpEpoch records a new leader and returns its epoch. Only call it while
-// holding the leader file lock. It leaves schedule_epoch behind, since this
-// build doesn't fire schedules yet: scheduleGuard keeps it from leading
-// while one is active or paused.
+// holding the leader file lock.
 func BumpEpoch(q Q, l Leader) (int64, error) {
 	var epoch int64
 	err := q.QueryRow(`INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
 		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch,
-		workspace_account_epoch) VALUES (1, 1, ?,?,?,?,?, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+		workspace_account_epoch, schedule_epoch) VALUES (1, 1, ?,?,?,?,?, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1, verify_epoch = epoch + 1,
 		judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1, account_epoch = epoch + 1,
 		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1,
-		workspace_account_epoch = epoch + 1, pid = excluded.pid, pid_start = excluded.pid_start,
+		workspace_account_epoch = epoch + 1, schedule_epoch = epoch + 1, pid = excluded.pid, pid_start = excluded.pid_start,
 		boot_id = excluded.boot_id, host = excluded.host, acquired_at = excluded.acquired_at
 		RETURNING epoch`, l.PID, l.PIDStart, l.BootID, l.Host, l.AcquiredAt).Scan(&epoch)
 	return epoch, err

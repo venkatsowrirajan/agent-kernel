@@ -1050,6 +1050,10 @@ func (c *Service) writeItem(b *strings.Builder, it supervisor.AttentionItem, awa
 		fmt.Fprintf(b, "\n%s\n  next: %s\n", it.Note().Text, awayStep(c.next(it, detail), away))
 		return
 	}
+	if sc := it.Schedule; sc != nil {
+		fmt.Fprintf(b, "\nschedule: %s\n  next: %s\n", sc.Text, awayStep(c.next(it, detail), away))
+		return
+	}
 	if e := it.Event; e != nil {
 		fmt.Fprintf(b, "\n%s", deadText(e, "  "))
 		if v := it.Lane; v != nil {
@@ -1097,6 +1101,9 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 	}
 	if it.Budget != nil {
 		return supervisor.BudgetNext
+	}
+	if it.Schedule != nil {
+		return supervisor.ScheduleNext(it.Kind)
 	}
 	if j := it.Judge; j != nil {
 		return judgeNext(it.Kind, j)

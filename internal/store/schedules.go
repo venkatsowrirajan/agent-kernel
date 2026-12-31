@@ -232,3 +232,42 @@ func armSchedule(q Q, now, id, slot int64) error {
 		slot, ScheduleTimer, toJSON(map[string]int64{"schedule": id, "slot": slot}), ScheduleTimerKey(id, slot), now)
 	return err
 }
+
+// RefuseLimit is how many slots in a row the kernel may refuse before it
+// pauses their schedule.
+const RefuseLimit = 3
+
+// ScheduleRefused counts a refused slot of schedule id. At RefuseLimit in a
+// row it pauses an active schedule, which cancels its next slot's timer, and
+// reports paused. Run it in a transaction.
+func ScheduleRefused(q Q, now, id int64) (paused bool, err error) {
+	var n int
+	var state string
+	err = q.QueryRow(`UPDATE schedules SET refusals = refusals + 1, updated_at = ? WHERE id = ?
+		RETURNING refusals, state`, now, id).Scan(&n, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil || n < RefuseLimit || state != ScheduleActive {
+		return false, err
+	}
+	return true, SetScheduleState(q, now, id, SchedulePaused)
+}
+
+// ScheduleOpened ends schedule id's run of refused slots: a slot opened a
+// lane.
+func ScheduleOpened(q Q, id int64) error {
+	_, err := q.Exec(`UPDATE schedules SET refusals = 0 WHERE id = ?`, id)
+	return err
+}
+
+// LastScheduleAudits lists the newest n audit rows of action about schedule
+// id, oldest first. Schedule rows keep the schedule's id in Before.
+func LastScheduleAudits(q Q, action string, id int64, n int) ([]AuditRow, error) {
+	rows, err := q.Query(`SELECT * FROM (SELECT `+auditCols+` FROM audit WHERE action = ? AND before = ?
+		ORDER BY id DESC LIMIT ?) ORDER BY id`, action, fmt.Sprint(id), n)
+	if err != nil {
+		return nil, err
+	}
+	return scanAudit(rows)
+}

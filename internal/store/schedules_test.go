@@ -267,22 +267,26 @@ func TestRemoveSchedule(t *testing.T) {
 	}
 }
 
-// This build's BumpEpoch doesn't claim schedule_epoch, since it doesn't fire
-// schedules, so it stands for an older ak. It may not lead while a schedule
-// is active or paused, or a slot's event waits to be handled. A leader that
-// claims schedule_epoch always may.
+// older is BumpEpoch from before schedules: it claims every epoch but
+// schedule_epoch. It may not lead while a schedule is active or paused, or a
+// slot's event waits to be handled. BumpEpoch, which claims schedule_epoch,
+// always may.
 func TestScheduleGuard(t *testing.T) {
-	const newer = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, schedule_epoch)
-		VALUES (1, 1, 9, 's', 'b', 'h', 1, 1)
-		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, schedule_epoch = epoch + 1`
+	const older = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch,
+		workspace_account_epoch) VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1, verify_epoch = epoch + 1,
+		judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1, account_epoch = epoch + 1,
+		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1,
+		workspace_account_epoch = epoch + 1`
 	s := open(t)
 	check := func(what string, ok bool) {
 		t.Helper()
-		_, err := BumpEpoch(s.DB, Leader{PID: 1})
+		_, err := s.DB.Exec(older)
 		if ok != (err == nil) || !ok && !strings.Contains(err.Error(), "older than the schedules") {
 			t.Errorf("%s: %v", what, err)
 		}
-		if _, err := s.DB.Exec(newer); err != nil {
+		if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
 			t.Errorf("%s, a leader that fires schedules: %v", what, err)
 		}
 		if l, err := CurrentLeader(s.DB); err != nil || !l.Schedules {

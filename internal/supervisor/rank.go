@@ -90,6 +90,8 @@ func SinceOf(q store.Q, it AttentionItem) (int64, error) {
 		return it.Outbox.UpdatedAt, nil
 	case it.Budget != nil:
 		return it.Budget.Since, nil
+	case it.Schedule != nil:
+		return it.Schedule.At, nil
 	case it.Message != nil:
 		return it.Message.CreatedAt, nil
 	case it.Doc != nil:
