@@ -1,12 +1,12 @@
 # Setup details
 
-Most setup is one call: `ensure_setup` in chat, or `ak ensure` in a shell. This page covers what that call does first, then the parts you set by hand. When something looks wrong, start with [troubleshooting](troubleshooting.md).
+Most setup is one call: `ensure_setup` in chat, or `ak ensure` in a shell. This page first covers what that call does, then the parts you set by hand. When something looks wrong, start with [troubleshooting](troubleshooting.md).
 
 ## One-step setup: ensure_setup and ak ensure
 
 `ensure_setup` (or `ak ensure` from a shell) takes a machine from "plugin installed" to "agent-kernel working" in one call, and it's safe to run any time. In order, it:
 
-1. Runs the same checks as `check_setup`.
+1. Runs the same checks as `check_setup` ([listed below](#what-check_setup-checks)).
 2. Builds `ak` into `$AK_HOME/bin` if it's missing or older than the plugin's source. It builds through the launcher, as the plugin does. It waits up to 4 minutes from chat and 15 from a shell. A build still running after that carries on. Run ensure again to pick it up. With `AK_BIN` set, or no plugin launcher found, it builds nothing.
 3. Starts the supervisor if none is running. It won't start one while a check it needs fails. It also never starts one under an `ak mcp-captain -no-autostart` server. A running supervisor that's [stuck or out of date](#the-supervisor) comes back `needs you`, with how to restart it. Ensure doesn't restart it itself.
 4. Starts the dashboard (`ak dash`) as its own process if none it started is serving. Its first one-time login address is in `$AK_HOME/dash.log`, and `ak dash login` prints a fresh one ([dash](cli.md#dash)). `-no-dash` (`no_dash` for the tool) skips it.
@@ -194,7 +194,7 @@ Pass `-no-autostart` to `ak mcp-captain` if you'd rather run `ak supervise` your
 
 Set these in the shell profile that starts your assistant, since the supervisor it starts takes that environment:
 
-- `export AK_ALLOW_UNVERIFIED=1` only if your Claude Code or Copilot CLI is outside what the kernel runs on its own. On its own it runs the verified versions below, and a newer patch of the newest one, such as 2.1.358 when 2.1.351 is verified. A newer patch runs with a warning in `check_setup` and in each lane's status. Without this setting, the kernel refuses an older version or a newer minor or major.
+- `export AK_ALLOW_UNVERIFIED=1` only if your Claude Code, Copilot CLI or agy is outside what the kernel runs on its own. On its own it runs the verified versions below. For Claude Code and Copilot CLI it also runs a newer patch of the newest one, such as 2.1.358 when 2.1.351 is verified, with a warning in `check_setup` and in each lane's status. Without this setting, the kernel refuses any other version.
 - The verified versions are Claude Code 2.1.332, 2.1.349 and 2.1.351, Copilot CLI 1.0.123-2, and agy 1.2.0 and 1.2.1.
 - `export AK_MAX_LIVE=4` (or whatever suits you) to change how many lanes run at once. The default is 20, and a review lane counts. Below that cap the kernel also waits for the host to have room ([the launch gate](internals.md#the-launch-gate)).
 - Leave `MCP_TOOL_TIMEOUT` unset, or keep it above 1740000 (29 minutes, in milliseconds), since `wait_attention` can block that long.
