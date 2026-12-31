@@ -16,7 +16,9 @@ func TestSkillsClaude(t *testing.T) {
 	path := filepath.Join("testdata", "claude-skills.jsonl")
 	first := ReadUsage(context.Background(), path, Claude, 0, endFirst)
 	// The failed call is ok false. The rg and git show outputs name the
-	// SKILL.md but aren't a read of it.
+	// SKILL.md but aren't a read of it. The tool_use written again on a
+	// later line counts once, and a failed result that holds the
+	// frontmatter isn't a read.
 	want := []SkillUse{
 		{Skill: "implement", Plugin: "factory", How: SkillInvoked, OK: yes(), At: 1798538401},
 		{Skill: "nope", Plugin: "factory", How: SkillInvoked, OK: no(), At: 1798538403},
