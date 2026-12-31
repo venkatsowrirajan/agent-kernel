@@ -154,6 +154,12 @@ details[open] > summary .s { white-space: normal; }
 .kv dd { overflow-wrap: anywhere; min-width: 0; }
 .kv .dot { margin-right: 6px; }
 
+/* The Scheduled list under the Queued column: one line per schedule. */
+.sched-h { margin: 14px 0 8px; padding: 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.sched { padding: 0; list-style: none; }
+.sched li { padding: 9px 16px; overflow-wrap: anywhere; }
+.sched .name { font-weight: 600; }
+
 /* Other closed and done lanes, folded under the board. */
 .folded { margin-top: 32px; }
 .folded > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 600; }

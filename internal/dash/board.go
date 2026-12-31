@@ -79,6 +79,29 @@ type Landed struct {
 type Column struct {
 	boardCol
 	Cards []LaneCard
+	// Scheduled are the active and paused schedules, under the Queued
+	// column's cards. The dash only shows them: it has no schedule actions.
+	Scheduled []ScheduleRow
+}
+
+// ScheduleRow is one line of the Scheduled list: "digest", "daily 08:00",
+// "next Fri 1 Jan 08:00 PST" or "paused".
+type ScheduleRow struct{ Name, Spec, Upcoming string }
+
+// scheduleRows are the snapshot's schedules in repo, or every repo's for "".
+func scheduleRows(snap *Snapshot, repo string) []ScheduleRow {
+	var rows []ScheduleRow
+	for _, s := range snap.Schedules {
+		if repo != "" && s.Repo != repo {
+			continue
+		}
+		r := ScheduleRow{Name: s.Name, Spec: s.Spec, Upcoming: s.Upcoming()}
+		if r.Name == "" {
+			r.Name = fmt.Sprintf("schedule %d", s.ID)
+		}
+		rows = append(rows, r)
+	}
+	return rows
 }
 
 // Hello is the line under the title: how many lanes the board shows, how
@@ -430,6 +453,7 @@ func board(snap *Snapshot, leaderUp bool, repo, agent string) Board {
 	for i := range b.Columns {
 		cols[b.Columns[i].Key] = &b.Columns[i]
 	}
+	cols[ColQueued].Scheduled = scheduleRows(snap, repo)
 	var cards []LaneCard
 	serving := map[string][]*supervisor.LaneView{}
 	for i := range snap.Lanes {

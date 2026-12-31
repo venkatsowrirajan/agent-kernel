@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
@@ -336,5 +337,53 @@ func TestCollectReadsFinishedPRs(t *testing.T) {
 	}
 	if len(b.Columns[len(b.Columns)-1].Cards) != 1 {
 		t.Error("the done lane whose PR merged isn't under Merged")
+	}
+}
+
+// schedules adds four schedules: Morning digest, active, and a paused one
+// with no name list, and a removed and a done one don't.
+func (f *fixture) schedules() {
+	f.t.Helper()
+	for _, n := range []struct{ name, spec, state string }{
+		{"Morning digest", "daily 08:00", store.ScheduleActive}, {"", "mon 09:00", store.SchedulePaused},
+		{"Gone", "daily 10:00", store.ScheduleRemoved}, {"Once", "daily 11:00", store.ScheduleDone},
+	} {
+		err := f.s.Tx(func(tx *sql.Tx) error {
+			id, _, err := store.AddSchedule(tx, now, store.NewSchedule{Name: n.name, Spec: n.spec, TZ: "America/New_York",
+				Command: `{"task":"x"}`, Repo: "/src/agent-kernel", WorkspaceID: 1})
+			if err != nil || n.state == store.ScheduleActive {
+				return err
+			}
+			_, err = tx.Exec(`UPDATE schedules SET state = ? WHERE id = ?`, n.state, id)
+			return err
+		})
+		if err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+// The snapshot carries the active and paused schedules, and a workspace's
+// view keeps only its own.
+func TestSnapshotSchedules(t *testing.T) {
+	f := newFixture(t)
+	f.schedules()
+	snap, err := Collect(context.Background(), f.reader(), now, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range snap.Schedules {
+		got = append(got, s.Spec+" "+s.State)
+	}
+	if strings.Join(got, ", ") != "daily 08:00 active, mon 09:00 paused" {
+		t.Fatalf("snapshot schedules: %q", got)
+	}
+	snap.Workspaces = []store.Workspace{{ID: 0, Name: "default"}, {ID: 1, Name: "feeds"}}
+	if in, _ := snap.In("feeds"); len(in.Schedules) != 2 {
+		t.Errorf("feeds lists %d schedules, want 2", len(in.Schedules))
+	}
+	if in, _ := snap.In("default"); len(in.Schedules) != 0 {
+		t.Errorf("default lists another workspace's schedules: %+v", in.Schedules)
 	}
 }

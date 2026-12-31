@@ -151,7 +151,8 @@ func sameView(a, b *Snapshot) bool {
 		}
 	}
 	return sameRuns(a, b) && reflect.DeepEqual(a.Leader, b.Leader) &&
-		reflect.DeepEqual(a.Decisions, b.Decisions) && reflect.DeepEqual(a.Notes, b.Notes) && reflect.DeepEqual(a.Msg, b.Msg)
+		reflect.DeepEqual(a.Decisions, b.Decisions) && reflect.DeepEqual(a.Notes, b.Notes) && reflect.DeepEqual(a.Msg, b.Msg) &&
+		reflect.DeepEqual(a.Schedules, b.Schedules)
 }
 
 // sameRuns compares what the pages show of each run that moves with the

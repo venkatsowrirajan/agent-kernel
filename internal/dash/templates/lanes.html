@@ -45,7 +45,10 @@ lane page will link it. */}}
 <div class="list">
 {{range .Cards}}{{template "lanecard" .}}
 {{else}}<p class="empty">{{template "icon" "check"}}{{.Empty}}</p>
-{{end}}</div></section>
+{{end}}</div>
+{{- with .Scheduled}}
+<h3 class="sched-h">Scheduled</h3>
+<ul class="list sched">{{range .}}<li><span class="name">{{.Name}}</span> <span class="small">{{.Spec}} · {{.Upcoming}}</span></li>{{end}}</ul>{{end}}</section>
 {{end}}</div>
 {{if .Folded}}<details class="folded" id="folded"><summary>Other closed and done lanes ({{len .Folded}})</summary>
 <ul class="list rows">{{range .Folded}}<li><span class="id">{{.V.ID}}</span><span>{{.V.Title}}</span><span class="small">{{with .Workspace}}<span class="ws">{{.}}</span>{{end}}{{.V.Repo}} · {{.Age}} · {{.Owe.Why}}</span></li>{{end}}</ul>
