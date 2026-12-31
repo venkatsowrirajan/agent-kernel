@@ -74,9 +74,8 @@ func TestDocsSettingsRead(t *testing.T) {
 }
 
 // TestDocsSiteLinksShipped checks that no page built for the site links a
-// page mkdocs.yml's exclude_docs leaves out of it, like the design docs
-// and the known-gaps list. MkDocs logs such a link only at
-// INFO, so a strict build doesn't catch it.
+// page mkdocs.yml's exclude_docs leaves out of it, like the design docs.
+// MkDocs logs such a link only at INFO, so a strict build doesn't catch it.
 func TestDocsSiteLinksShipped(t *testing.T) {
 	excluded := siteExcluded(t)
 	for _, d := range userDocs(t) {
@@ -154,7 +153,7 @@ func TestDocsChecksCatch(t *testing.T) {
 	if c := citesIn("x.go", `docs/internals.md, "Following a PR"`); len(c) != 1 || checkCite(repoRoot, c[0]) != "" {
 		t.Errorf("a real section cite failed: %+v", c)
 	}
-	planted := "[a](design/judge-lane.md#hard-rules), [b](<./design/dashboard.md>), <a href=\"known-gaps.md\">c</a>, [d](safety.md)\n[e]: design/mocks/x.html\n[f]: memory.md"
+	planted := "[a](design/judge-lane.md#hard-rules), [b](<./design/dashboard.md>), <a href=\"design/other.md\">c</a>, [d](safety.md)\n[e]: design/mocks/x.html\n[f]: memory.md"
 	if off := offSiteLinks("docs/safety.md", planted, siteExcluded(t)); len(off) != 4 {
 		t.Errorf("planted off-site links found as %v, want a, b, c and e", off)
 	}
