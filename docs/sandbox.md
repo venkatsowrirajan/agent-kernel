@@ -1,6 +1,6 @@
 # Sandboxing workers, checks and the reviewer
 
-This is a design, not a feature. Of this design, only the groundwork in [phase 1](#plan) is built. Until the rest lands, [Safety](safety.md) holds: workers run as you, with every credential you have. Part of #10.
+This is a design, not a feature. Only its groundwork, [phase 1](#plan), is built. Until the rest lands, [Safety](safety.md) holds: workers run as you, with every credential you have. Part of #10.
 
 [Process containment](internals.md#process-containment) shipped separately. Each lane run and check gets its own user namespace and a process cap. That stops a runaway from loading the host. It hides no files, credentials or network, so it's no sandbox.
 
@@ -10,7 +10,7 @@ IDs like L6 and R3 refer to [sandbox experiments](https://github.com/venkatsowri
 
 The short version:
 
-- **Linux:** bubblewrap (`bwrap`), with no fallback. Where `bwrap` can't run, as on the container this design was tested on, lanes refuse to launch in any mode but `off`, and the error says to set `AK_SANDBOX=off`.
+- **Linux:** bubblewrap (`bwrap`), with no fallback. Where `bwrap` can't run, as on the test host (the container this design was tested on), lanes refuse to launch in any mode but `off`, and the error says to set `AK_SANDBOX=off`.
 - **macOS:** Seatbelt through `/usr/bin/sandbox-exec`. Unverified, since there was no Mac to test on.
 - **Windows** is out of scope. `ak` doesn't build for Windows (`internal/proc` uses `syscall.Kill`). WSL2 may work through the Linux path (untested).
 - **Strict by default.** Once [phase 5](#plan) lands on your OS, lanes run in `workspace-write` with proxy-only network, unless you ask for less. If no backend works on a host, lanes refuse to launch. They never run unconfined by default.
@@ -45,7 +45,7 @@ The kernel pushes and opens the PR itself, and the brief tells workers not to, s
 
 - **Credentials in `$HOME`.** Typical ones are `~/.ssh`, `~/.config/gh` (and any second gh config dir), `~/.git-credentials`, `~/.npmrc`, `~/.kube` and the agent logins `~/.claude`, `~/.claude.json`, `~/.copilot` and `~/.gemini`. Others add `~/.aws`, `~/.config/gcloud`, `~/.netrc`, `~/.gnupg` and `~/.docker/config.json`. Toolchain dirs can hold them too, like `~/.cargo/credentials.toml` or npm's global `etc/npmrc`. No list catches them all, so `$HOME` is an [allowlist](#home-is-an-allowlist).
 - **Credentials outside `$HOME`.** A cloud workload identity can leave a readable token file outside `$HOME`, like one under `/var/run/secrets`. The box starts from `--ro-bind / /` (the whole filesystem, read-only), so each such path is masked by name: `/var/run/secrets`, `/run/secrets`, `$XDG_RUNTIME_DIR` and whatever else the host keeps.
-- **Sockets.** The tmux socket takes commands. A worker that reaches it can run anything outside the box (L6). So do the hc socket, `SSH_AUTH_SOCK`, `/run/user/<uid>`, and the docker, podman, containerd and dbus sockets. Your own tmux server or hc core counts too, when the [board](internals.md#the-board) is on. The profile masks the sockets actually configured.
+- **Sockets.** The tmux socket takes commands, and so do the hc socket, `SSH_AUTH_SOCK`, `/run/user/<uid>`, and the docker, podman, containerd and dbus sockets. A worker that reaches one can run anything outside the box (L6). Your own tmux server or hc core counts too, when the [board](internals.md#the-board) is on. The profile masks the sockets actually configured.
 - **All of `$AK_HOME`** except the lane's worktree and run dir: `ak.db` and the repo settings in it, the logs, and other lanes' worktrees and run dirs. A readable `ak.db` would undo most of the box, and a writable one would let a worker approve its own work. A writable `checks.pid` would let it pick a process group for the supervisor to kill.
 - **Other processes.** The supervisor and session server hold your login in their environment. Without a PID namespace, `/proc/<pid>/environ` reads straight past any mount mask, and `kill` reaches the supervisor (L4, L5).
 - **Other lanes' transcripts and session state**, like `~/.claude/projects/`.
@@ -96,7 +96,7 @@ Any mode but `off`, the default included, either runs fully or the lane doesn't 
 
 Proxy-only is the default. Network on is the opt-in (captain's call, 2026-11-30). The model client runs inside the box, so "off" can't mean off.
 
-1. **Proxy only.** The box gets its own network namespace. It reaches only two proxies outside the box: the login proxy for the model API, and a per-lane egress proxy for the registries the repo lists ([dependencies](#dependencies)). Under the env-var login fallback, the egress proxy also allows the model API's host. A network namespace also cuts off host loopback (L7) and the host's abstract Unix sockets (R4).
+1. **Proxy only.** The box gets its own network namespace. It reaches only two proxies outside the box: the login proxy for the model API, and a per-lane egress proxy for the registries the repo lists ([dependencies](#dependencies)). Under the env-var login fallback, there is no login proxy, and the egress proxy also allows the model API's host. A network namespace also cuts off host loopback (L7) and the host's abstract Unix sockets (R4).
 2. **On.** Filesystem limits are the only guarantee. The worker can send anything it can read to anyone, and it reaches host loopback services, cloud metadata endpoints and abstract sockets. Landlock's `LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET` (ABI 6, Linux 6.12) can close the last one where the kernel has it.
 
 Landlock's TCP rules filter by port, not host, so they don't help here. Unix sockets with a path ignore network namespaces: `tmux ls` still worked under `unshare -n` (L6). Hiding those is a job for the filesystem masks.
@@ -150,9 +150,9 @@ The kernel already guards against most of these, under every backend and in `off
 - The same listing overrides your filters and merge drivers to pass content through, except git-lfs's own filter, kept only when its values are exactly what `git lfs install` writes (R21). The judge's diff passes `--no-ext-diff` and `--no-textconv`.
 - Kernel `git` calls drop relative and empty `PATH` entries, so a `git-lfs` the worker committed doesn't run. All LFS downloads and uploads run in your checkout, and lane worktrees pin `lfs.url` to a dead endpoint, so a worker's `.lfsconfig` can't send a request or your credentials anywhere (R22).
 - `Dirty` passes `--ignore-submodules=dirty`, since a committed `.gitmodules` can override a `-c` setting (R9).
-- Before each `git` call in a lane worktree, the kernel checks that the `.git` file, `gitdir` and `commondir` point where they should and `config.worktree` sets only sparse-checkout keys (`Worktree.check`, `internal/devlane/worktree.go`). `gh` reads the pointers unchecked.
+- Before each `git` call in a lane worktree, the kernel checks that the `.git` file, `gitdir` and `commondir` point where they should and `config.worktree` sets only sparse-checkout keys (`Worktree.check`, `internal/devlane/worktree.go`).
 
-Two gaps stay open. `core.sshCommand` and similar keys in the common `.git`'s `config` aren't covered, and wait for the bwrap binds below. And a worker that changes a pointer right after the check still wins that race.
+Three gaps stay open. `core.sshCommand` and similar keys in the common `.git`'s `config` aren't covered. They wait for the bwrap binds below. A worker that changes a pointer right after the check still wins that race. And `gh` reads the pointers unchecked.
 
 Under bwrap the box binds the common `.git` read-only, then binds back writable only `objects/`, `refs/heads/ak/`, `logs/refs/heads/ak/` and `worktrees/<lane>/`, with the pointer files read-only again. Three problems remain:
 
