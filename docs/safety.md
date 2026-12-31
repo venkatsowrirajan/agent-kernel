@@ -1,38 +1,33 @@
 # Safety
 
-This page says what agent-kernel's workers can reach, and which calls always stay with you.
+Workers are not sandboxed. They run on your machine, as you, with your credentials. The kernel never merges, and discarding work, closing PRs and deleting branches always stay with you.
 
 ## Workers run as you
 
-There's no credential boundary yet.
-
-- A worker runs as your OS user, with all your credentials: git and SSH keys, the `gh` login, registry tokens and your assistant's own login.
-- Claude Code and `agy` workers start with `--dangerously-skip-permissions`, and Copilot CLI workers with `--yolo`.
-- Nothing stops a worker from reading those credentials, pushing somewhere else or changing the kernel's own state.
-- [Containment](internals.md#process-containment) caps how many processes a run can have, not what it can reach.
-- Every worker runs on your machine.
-- A Copilot worker without a [skills pin](skills.md) loads your own plugins, hooks and MCP servers, and `--yolo` approves their tools, so it uses your integrations as you.
-- `COPILOT_ALLOW_ALL=true` trusts the worktree, so a Copilot worker also loads the repo's own skills, hooks and MCP servers. That matters on untrusted code.
-- The reviewer isn't sandboxed either. It's told only the task, your messages and the change, but it runs as you and could find the first worker's session on disk.
-- Once you enroll a PR to review it (`ak adopt -review`), a fork's too, the kernel reviews each new head the author pushes on its own. That review builds and tests the PR's code on your machine, as you, with your credentials. Enroll only PRs whose code you're willing to run.
-- The kernel's own `git` calls run none of your hooks, so a `pre-push` secret scanner doesn't check a delivery push.
-- The kernel's `git` calls in a lane worktree turn off your filters, merge drivers and hooks, so git-crypt, transcrypt and nbstripout don't apply there ([git guards](internals.md#git-guards-in-lane-worktrees)).
+- A worker runs as your OS user, with all your credentials: git and SSH keys, the `gh` login, registry tokens and your assistant's own login. Nothing stops it from reading those credentials, pushing somewhere else or changing the kernel's own state. A careless or prompt-injected worker can do any of that.
+- Claude Code and `agy` workers start with `--dangerously-skip-permissions`, and Copilot CLI workers with `--yolo`. A `muse` worker hands its work to a Muse agent through a bridge directory (default `$AK_HOME/muse-bridge`). The kernel doesn't start or contain that agent, and whoever can write that directory can complete the lane ([muse-cli](muse-cli.md)).
+- [Containment](internals.md#process-containment) is Linux only, and only where the host allows it. It caps how many processes a run can have. It doesn't block files, credentials or the network.
+- A Copilot worker without a [skills pin](skills.md) loads your own plugins, hooks and MCP servers. `--yolo` approves their tools, so it uses your integrations as you.
+- The kernel sets `COPILOT_ALLOW_ALL=true` to skip Copilot's trust dialog. That also trusts the worktree, so the repo's own skills, hooks and MCP servers load too. On untrusted code, the repo's hooks and MCP servers then run as you.
+- The reviewer isn't sandboxed either. It's told only the task, your messages and the change. But it runs as you, and it could find the first worker's session on disk.
+- `ak adopt -review` follows a PR only to review it, a fork's too, and only when you ask. The kernel then reviews each new head the author pushes, on its own. That review builds and tests the PR's code on your machine, as you, with your credentials. Enroll only PRs whose code you're willing to run ([review-only follow](checks-and-review.md#review-only-follow)).
+- The kernel's own `git` calls run none of your hooks, so a `pre-push` secret scanner doesn't check a delivery push. In a lane worktree they also turn off your filters and merge drivers, so git-crypt, transcrypt and nbstripout don't apply there. The standard git-lfs filter still runs ([git guards](internals.md#git-guards-in-lane-worktrees)).
 
 Future work: a sandbox that keeps workers away from your credentials.
 
 ## What stays with you
 
-The kernel never merges. You do.
+The kernel itself never merges. You do.
 
-While you're away, the `merge-approved` and `decide` [away presets](attention.md#away-presets) let your assistant merge for you. It merges only a PR whose exact head has a clean factory-reviewer verdict and green CI, in a repo where you've allowed it. Each such merge is logged with the words of yours that allowed it.
+While you're away, the `merge-approved` and `decide` [away presets](attention.md#away-presets) let your assistant merge for you. It merges a PR only when its exact head has a clean factory-reviewer verdict, CI is green, and you've allowed merges in that repo. The away presets section lists every gate. Each such merge is logged with the words of yours that allowed it.
 
-Discarding work, closing PRs and deleting branches stay with you, away or not.
+No preset lets your assistant discard work, close PRs or delete branches. Those stay with you, away or not.
 
-Automatic reviews happen only on PRs you enroll yourself with `adopt_pr` `review_only`, fork PRs included ([review-only follow](checks-and-review.md#review-only-follow)). On those PRs the kernel never pushes, never requests changes and never approves your own PR. By default it holds each review until you OK it.
+On a PR you enroll for review only, the kernel never pushes, never requests changes and never approves your own PR. By default each review waits as a draft until you OK it.
 
 ## Keep the captain safe
 
-The captain's chat runs as you too. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) (`claude --agent agent-kernel:captain`) takes away its Edit, Write and Bash and its integrations' write tools. Read can still open files like `~/.ssh` and `~/.config/gh`.
+The captain's chat runs as you too. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) (`claude --agent agent-kernel:captain`) limits it to the agent-kernel tools, Read, Grep and Glob, and read-only integration tools. It has no Edit, Write or Bash. Read and Grep can still reach files like `~/.ssh` and `~/.config/gh`.
 
 Keep the captain safe with its tool list, not an OS box:
 
