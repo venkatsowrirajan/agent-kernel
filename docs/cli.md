@@ -69,6 +69,8 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 
 `-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse ([muse-cli](muse-cli.md)). The supervisor must have found that binary when it started, or the submit is refused. `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's. `-workspace NAME` puts the lane in a [workspace](workspaces.md#which-workspace-a-lane-is-in) other than its repo's. [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.
 
+`-every WHEN` or `-at TIME` makes a [schedule](usage.md#schedules) instead of starting the lane now. `WHEN` is `daily 08:00`, `weekdays 08:00`, a day and a time such as `mon 09:00`, or a duration of 30m or more such as `6h`. `-at` runs once, at `09:00` (the next one), `2027-01-05 09:00`, an RFC 3339 time or a duration from now such as `90m`. Times are in your zone, from `TZ`, else `/etc/localtime`, else UTC. `-name` names the schedule. `-key K` makes it safe to retry: a key already used prints that schedule and makes no other. The submit's checks run when you make it, and it prints the schedule's id and next run.
+
 ## checks and lane-checks
 
 `ak checks -repo R` shows a repo's settings next to what detection finds right now, and changes them. Besides the checks and review, it sets whether new PR lanes are followed and for how many fix rounds (default 5), whether each new head of a followed PR gets a factory-reviewer review (default on), how many added lines a delivery can have before it waits for you (default 1000), which paths hold only docs and which checks a docs-only lane skips, how replies to review threads go out ([following a PR](internals.md#following-a-pr)), the repo's reviewer harness, model and effort, and the repo's [memory](memory.md) budgets. `-diff-exclude GLOB` leaves paths out of the line count, `default` restores the lockfile globs and `''` alone counts every path. `ak lane-checks LANE` changes one lane's checks, review and reviewer, with `-review repo` going back to the repo's setting.
@@ -98,6 +100,10 @@ The kernel doesn't merge PRs yet. These commands set and read the approval the g
 `ak todo add [-repo R] [-blocker LANE|PR_URL|TEXT] TEXT...` saves captain work without starting a lane. Put flags before the text. `ak todo ls` lists open todos, oldest first (`-all` adds done ones), and `ak todo done ID` marks one done.
 
 A todo is ready when it has no blocker, when its blocker lane's PR merged, when its non-PR blocker lane was cleaned up after delivery, or when a stored forge read says its blocker PR merged. A blocker lane that ended without landing shows that, and unknown or free-text blockers stay waiting. Reading todos never polls a PR or starts work. `owner/repo#N` is turned into a GitHub PR URL.
+
+## schedule
+
+`ak schedule list` shows each schedule's id, name, state, when, zone, next run in its zone and last lane. `-all` adds removed ones. `ak schedule pause ID` stops it opening lanes, `ak schedule resume ID` starts it again at the first slot after now, with no catch-up for slots missed while paused, and `ak schedule remove ID` ends it. Each change leaves an audit row. A worker run can list schedules but can't make or change one.
 
 ## doc
 

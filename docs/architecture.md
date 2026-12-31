@@ -51,7 +51,8 @@ These are the parts the kernel is built from. Paths are under the repo root.
 | Cursor watch | `ak attention -wait -since <cursor>`, which the captain runs in the background. It exits when an item newer than the cursor opens. | `internal/captain/watch.go` |
 | Event | One row in `events` for each command, worker report, hook, timer and kernel step. The supervisor claims and handles them. | `internal/store/store.go`, `internal/supervisor/events.go` |
 | Outbox | A note per new attention item. The supervisor runs `AK_NOTIFY_CMD` with each one. | `internal/supervisor/outbox.go`, `internal/supervisor/notify.go` |
-| Timer | A row in `timers` that fires as an event: launch grace, trust check, idle check and judge deadline. | `internal/store/store.go`, `internal/supervisor/runs.go` |
+| Timer | A row in `timers` that fires as an event: launch grace, trust check, idle check, judge deadline and a schedule's next slot. | `internal/store/store.go`, `internal/supervisor/runs.go` |
+| Schedule | A row in `schedules` that submits the same task as a new lane at each slot. Its next slot is a timer, and the slot's submit is keyed by schedule and slot, so a slot opens one lane at most. | `internal/store/schedules.go`, `internal/supervisor/schedules.go` |
 | Checks | The repo's test and lint commands, run on the lane's head before delivery. | `internal/devlane/checks.go`, `internal/supervisor/verify.go` |
 | Delivery | Push the branch, then open a PR, or leave the branch local. | `internal/devlane/deliver.go` |
 | PR follow | Reads a delivered PR's CI, reviews, threads and conflicts on each poll, and sends fix rounds back. | `internal/supervisor/forge.go` |
@@ -100,8 +101,8 @@ This is the part of the [lane states](internals.md#lane-states) table that resta
 
 All state is in `ak.db`, plus run dirs and worktrees on disk.
 
-- The captain, `ak dash` and the CLI send lane commands as events. They write memory notes, todos, modes, repos and workspaces directly. Only the CLI sets merge grants.
-- The supervisor is the only writer of lane state, runs, timers, attention and the outbox. The captain service does write a lane's workspace when its repo moves to another workspace, but never its state. A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
+- The captain, `ak dash` and the CLI send lane commands as events. They write memory notes, todos, modes, repos, workspaces and schedules directly. Only the CLI sets merge grants.
+- The supervisor is the only writer of lane state, runs, attention and the outbox, and of timers except a schedule's slot timer, which is armed with the schedule's row. Only the supervisor fires a slot and opens its lane. The captain service does write a lane's workspace when its repo moves to another workspace, but never its state. A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
 - Each run has a run dir, `runs/<lane>/<n>` under `AK_HOME`, with `brief.md`, `checks.log` and the run's logs. The brief carries the task, memory notes, answers and messages.
 - Each dev lane has a worktree on branch `ak/<lane>`. The worker commits there, and the kernel runs checks and pushes from it.
 
@@ -122,7 +123,7 @@ The worker runs as you, under [process containment](internals.md#process-contain
 
 - The RFC's manager session isn't on the list. Your own chat does that job, so there won't be one.
 - [Workspaces](workspaces.md) group repos under one GitHub account, worker defaults, a captain and notes. Future work: saved artifacts, run dirs under the workspace root, and archiving, moving or removing a workspace.
-- The scheduler holds only per-run liveness timers and judge deadlines. The forge poller keeps its own schedule, and it's the only source that reads the outside world. It's on by default through [following a PR](internals.md#following-a-pr).
+- The scheduler holds per-run liveness timers, judge deadlines and [schedules](usage.md#schedules). The forge poller keeps its own schedule, and it's the only source that reads the outside world. It's on by default through [following a PR](internals.md#following-a-pr).
 - The only outbox for messages carries notes for `AK_NOTIFY_CMD`, with no pacing yet, and there's no credential proxy: workers run as you, with your credentials ([safety](safety.md)).
 
 ## Apps
