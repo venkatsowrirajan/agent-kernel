@@ -21,9 +21,9 @@ After delivery it only recommends. The kernel never merges.
 </picture>
 
 - You talk to your own Claude Code or Copilot CLI chat. The plugin's skills tell it how to drive the kernel, so there's no separate manager session.
-- `ak mcp-captain` (one per chat) writes your commands into `ak.db` as events and reads lanes and attention back. It writes memory notes, captain todos, presence, catch-up marks and repo and workspace config directly. Every tool is also an `ak` command ([cli](cli.md)).
+- `ak mcp-captain` (one per chat) writes your commands into `ak.db` as events and reads lanes and attention back. It writes memory notes, captain todos, presence, catch-up marks, schedules and repo and workspace config directly. Every tool is also an `ak` command ([cli](cli.md)).
 - `ak dash` serves the [dashboard](dashboard.md) on localhost. Its lane buttons send the same commands as events, and the Memory tab edits notes directly.
-- `ak supervise` (one per `AK_HOME`) claims those events every 2 seconds and launches queued lanes into free slots (`AK_MAX_LIVE`, default 20). A workspace at or over its [attention budget](attention.md#attention-budget) has its new lanes held. It's the only writer of lane state.
+- `ak supervise` (one per `AK_HOME`) claims those events every 2 seconds and launches queued lanes into free slots (`AK_MAX_LIVE`, default 20). A workspace at or over its [attention budget](attention.md#attention-budget) has its new dev lanes and reports held. It's the only writer of lane state.
 - Workers report through their own MCP server and hooks. A dev worker also records its `ruling`s there. Reports reach the supervisor over `ak.sock`, and the supervisor inserts them as events and acts on them. `agy` reports through `ak worker` instead, and `muse` through its bridge.
 - When something needs you, the supervisor runs `AK_NOTIFY_CMD` ([notifications](attention.md#notifications)).
 
@@ -70,7 +70,7 @@ These are the parts the kernel is built from. Paths are under the repo root.
 | Decision | A question that parks a lane until it's answered. | `internal/store/records.go`, `internal/supervisor/checksgate.go` |
 | Memory note | A fact kept between tasks, scoped to you, a workspace or a repo, within a budget per scope. Every brief carries the ones in scope. | `internal/memory/` |
 | Todo | A captain todo, which can wait on a lane or a PR. | `internal/store/todos.go`, `internal/captain/todos.go` |
-| Repo and workspace | A repo registered by name. A workspace groups repos with one GitHub account, worker defaults and notes. Its [attention budget](attention.md#attention-budget) holds the workspace's new lanes while it's at or over a cap. | `internal/store/repos.go`, `internal/store/workspaces.go`, `internal/supervisor/budget.go` |
+| Repo and workspace | A repo registered by name. A workspace groups repos with one GitHub account, worker defaults and notes. Its [attention budget](attention.md#attention-budget) holds the workspace's new dev lanes and reports while it's at or over a cap. | `internal/store/repos.go`, `internal/store/workspaces.go`, `internal/supervisor/budget.go` |
 | Mode | `present`, `away` or `quiet`, per workspace. Away and quiet push only questions, failures and finished work. | `internal/store/presence.go`, `internal/captain/away.go` |
 | Dashboard | `ak dash`, a local web page over the same state and commands. | `internal/dash/` |
 | Skills pack and roles | The pinned skills pack. Each lane kind loads its role's skills. | `internal/skills/`, `internal/supervisor/factoryskills.go` |
@@ -112,7 +112,7 @@ This is the part of the [lane states](internals.md#lane-states) table that resta
 All state is in `ak.db`, plus run dirs and worktrees on disk.
 
 - The captain, `ak dash` and the CLI send lane commands as events. They write memory notes, todos, modes, repos and workspaces directly, and the captain and CLI also write schedules. Only the CLI sets merge grants. The captain has no MCP tool for that.
-- The supervisor is the only writer of lane state, runs, attention and the outbox. It writes every timer except a schedule's slot timer, which is armed with the schedule's row. Only the supervisor fires a slot and opens its lane. The captain service does write a lane's workspace when its repo moves to another workspace, but never its state. A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
+- The supervisor is the only writer of lane state, runs, attention and the outbox. It writes timers too, except that the captain and CLI arm or cancel a schedule's slot timer when they add, pause, resume or remove it. Only the supervisor fires a slot, opens its lane and arms the next slot. The captain service does write a lane's workspace when its repo moves to another workspace, but never its state. A worker's `remember` and `ruling` reach `memory` and `rulings` through the supervisor.
 - Each run has a run dir, `runs/<lane>/<n>` under `AK_HOME`, with `brief.md`, `checks.log` and the run's logs. The brief carries the task, memory notes, answers and messages.
 - Each dev lane has a worktree on branch `ak/<lane>`. The worker commits there, and the kernel runs checks and pushes from it. A review-only lane has no worktree or branch.
 
