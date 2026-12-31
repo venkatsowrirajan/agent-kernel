@@ -1403,8 +1403,11 @@ func (sv *Supervisor) handleKernel(ev *store.Event) (outcome, error) {
 // handleTimer runs the stale ladder: launch grace, then idle nudges, then
 // park. Busy without hooks is only shown as an overlay in status.
 func (sv *Supervisor) handleTimer(ev *store.Event) (outcome, error) {
-	if ev.Type == "timer.judge_deadline" {
+	switch ev.Type {
+	case "timer.judge_deadline":
 		return sv.judgeDeadline(ev)
+	case "timer." + store.ScheduleTimer:
+		return sv.fireSchedule(ev)
 	}
 	r, err := store.GetRun(sv.S.DB, ev.RunID)
 	if errors.Is(err, store.ErrNotFound) {

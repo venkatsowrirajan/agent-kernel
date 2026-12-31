@@ -134,6 +134,9 @@ type Command struct {
 	// moves into the repo's docs. When its PR merges, the kernel archives
 	// them.
 	MovesMemory []int64 `json:"moves_memory,omitempty"`
+	// Schedule is the schedule whose slot submits the lane, 0 for none. Only
+	// the supervisor sets it, when it fires a slot.
+	Schedule int64 `json:"schedule,omitempty"`
 }
 
 // SourceDash is the event source of the dashboard's guarded commands.
@@ -1512,6 +1515,9 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 	if hasVerify(c) {
 		detail += "; checks " + laneChecks(l)
 	}
+	if c.Schedule != 0 {
+		detail += fmt.Sprintf("; opened by schedule %d", c.Schedule)
+	}
 	notice, err := basePRNotice(sv.S.DB, l)
 	if err != nil {
 		return outcome{}, err
@@ -1536,6 +1542,11 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 				return err
 			}
 			if err := memory.TakeMoves(tx, l.ID, key, c.MovesMemory); err != nil {
+				return err
+			}
+		}
+		if c.Schedule != 0 {
+			if err := store.ScheduleOpened(tx, c.Schedule); err != nil {
 				return err
 			}
 		}

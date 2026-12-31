@@ -1,0 +1,225 @@
+package supervisor
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+)
+
+// The audit actions of a schedule's slots. They name the schedule, not a
+// lane state: Before is the schedule's id and After the slot's unix time.
+// A skip's row is on the lane that blocked the slot, the others on no lane.
+const (
+	AuditScheduleFired   = "schedule_fired"
+	AuditScheduleSkipped = "schedule_skipped"
+	AuditScheduleStale   = "schedule_stale"
+	AuditScheduleRefused = "schedule_refused"
+	AuditSchedulePaused  = "schedule_paused"
+)
+
+// AddSchedule stores c to be submitted at each slot of n.Spec, read in
+// n.TZ (UTC when empty). c gets submit's checks now and is stored with its
+// defaults unresolved, so each slot's lane takes the defaults current when
+// it opens. A key already stored returns that schedule's id with made
+// false. The row and its first slot's timer land together.
+func AddSchedule(s *store.Store, now int64, gh string, c Command, n store.NewSchedule) (id int64, made bool, err error) {
+	if c, err = PrepareSubmit(s, gh, c); err != nil {
+		return 0, false, err
+	}
+	// A submit leaves this to the supervisor, which refuses the lane. A
+	// schedule would be refused at every slot.
+	if _, err := devlane.RepoRoot(c.Repo); err != nil {
+		return 0, false, err
+	}
+	if l, err := store.CurrentLeader(s.DB); err == nil && proc.Alive(l.PID, l.PIDStart) && !l.Schedules {
+		return 0, false, fmt.Errorf("not scheduled: the running supervisor (pid %d) was started by an older ak, "+
+			"which can't fire schedules; ask the user before restarting it with this ak, then try again", l.PID)
+	}
+	c.Schedule = 0
+	cmd, err := json.Marshal(c)
+	if err != nil {
+		return 0, false, err
+	}
+	n.Command, n.Repo, n.WorkspaceID = string(cmd), c.Repo, c.WorkspaceID
+	if n.TZ == "" {
+		n.TZ = "UTC"
+	}
+	err = s.Tx(func(tx *sql.Tx) error {
+		id, made, err = store.AddSchedule(tx, now, n)
+		return err
+	})
+	return id, made, err
+}
+
+// slotPayload is a schedule_due timer's payload; see store.AddSchedule.
+type slotPayload struct {
+	Schedule int64 `json:"schedule"`
+	Slot     int64 `json:"slot"`
+}
+
+// fireSchedule handles a schedule's due slot. A schedule no longer active,
+// or moved past the slot, drops it. One whose last lane is still open skips
+// it. Otherwise it queues the slot's submit, keyed by schedule and slot so
+// the slot never opens two lanes. Each moves the schedule to its next slot
+// in the event's ack, with a compare-and-set that fails, and so retries the
+// event, if the row moved meanwhile.
+func (sv *Supervisor) fireSchedule(ev *store.Event) (outcome, error) {
+	var p slotPayload
+	if err := json.Unmarshal(ev.Payload, &p); err != nil || p.Schedule == 0 {
+		return outcome{}, reject("bad schedule slot %s", ev.Payload)
+	}
+	s, err := store.GetSchedule(sv.S.DB, p.Schedule)
+	if errors.Is(err, store.ErrNotFound) {
+		return outcome{}, reject("no schedule %d", p.Schedule)
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	at := slotTime(s, p.Slot)
+	audit := func(q store.Q, laneID, action, detail string) error {
+		return store.Audit(q, store.AuditRow{At: sv.now(), Actor: "kernel", LaneID: laneID, EventID: ev.ID,
+			Action: action, Before: strconv.FormatInt(s.ID, 10), After: strconv.FormatInt(p.Slot, 10), Detail: detail})
+	}
+	if s.State != store.ScheduleActive || s.NextAt != p.Slot {
+		why := "it is " + s.State
+		if s.State == store.ScheduleActive {
+			why = "its next slot is " + slotTime(s, s.NextAt)
+		}
+		result := fmt.Sprintf("stale: schedule %d's slot at %s dropped, since %s", s.ID, at, why)
+		return outcome{result, func(tx *sql.Tx) error { return audit(tx, "", AuditScheduleStale, result) }}, nil
+	}
+	state, open, err := laneOpen(sv.S.DB, s.LastLane)
+	if err != nil {
+		return outcome{}, err
+	}
+	if open {
+		result := fmt.Sprintf("schedule %d%s skipped its slot at %s: its last lane %s is still %s", s.ID, named(s), at,
+			s.LastLane, state)
+		return outcome{result, func(tx *sql.Tx) error {
+			if _, err := store.AdvanceSchedule(tx, sv.now(), s.ID, p.Slot, ""); err != nil {
+				return err
+			}
+			return audit(tx, s.LastLane, AuditScheduleSkipped, result)
+		}}, nil
+	}
+	var c Command
+	if err := json.Unmarshal([]byte(s.Command), &c); err != nil {
+		return outcome{}, reject("schedule %d's command: %v", s.ID, err)
+	}
+	c.Schedule = s.ID
+	id := newLaneID()
+	result := fmt.Sprintf("schedule %d%s opens lane %s for its slot at %s", s.ID, named(s), id, at)
+	return outcome{result, func(tx *sql.Tx) error {
+		ev, inserted, err := store.InsertEvent(tx, sv.now(), store.NewEvent{Source: "captain", Type: "captain." + CmdSubmit,
+			LaneID: id, DedupKey: store.ScheduleTimerKey(s.ID, p.Slot), Payload: c})
+		if err != nil {
+			return err
+		}
+		if !inserted {
+			// The slot's submit is in already: its lane is the slot's.
+			e, err := store.GetEvent(tx, ev)
+			if err != nil {
+				return err
+			}
+			id = e.LaneID
+		}
+		a, err := store.AdvanceSchedule(tx, sv.now(), s.ID, p.Slot, id)
+		if err != nil {
+			return err
+		}
+		detail := result
+		if a.Missed > 0 {
+			detail += fmt.Sprintf(", %d missed slot(s) after it folded into this one", a.Missed)
+		}
+		return audit(tx, "", AuditScheduleFired, detail)
+	}}, nil
+}
+
+// laneOpen says whether lane id, a schedule's last lane, still holds the
+// schedule's next slot: it exists and hasn't ended, or its submit waits to
+// be handled. state is what it is.
+func laneOpen(q store.Q, id string) (state string, open bool, err error) {
+	if id == "" {
+		return "", false, nil
+	}
+	l, err := store.GetLane(q, id)
+	if err == nil {
+		switch lane.State(l.State) {
+		case lane.Done, lane.Failed, lane.Cancelled, lane.Closed:
+			return l.State, false, nil
+		}
+		return l.State, true, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return "", false, err
+	}
+	var n int
+	err = q.QueryRow(`SELECT COUNT(*) FROM events WHERE lane_id = ? AND type = ? AND status IN ('pending', 'claimed')`,
+		id, "captain."+CmdSubmit).Scan(&n)
+	return "waiting to be submitted", n > 0, err
+}
+
+// scheduleRefused records that the kernel refused schedule id's slot
+// submit ev, and pauses the schedule at store.RefuseLimit refusals in a
+// row. Run it in the transaction that acks ev.
+func (sv *Supervisor) scheduleRefused(tx *sql.Tx, ev *store.Event, id int64, why string) error {
+	s, err := store.GetSchedule(tx, id)
+	if err != nil {
+		return err
+	}
+	slot := ev.CreatedAt
+	if _, after, ok := strings.Cut(strings.TrimPrefix(ev.DedupKey, "schedule:"), ":"); ok {
+		slot, _ = strconv.ParseInt(after, 10, 64)
+	}
+	paused, err := store.ScheduleRefused(tx, sv.now(), id)
+	if err != nil {
+		return err
+	}
+	row := store.AuditRow{At: sv.now(), Actor: "kernel", EventID: ev.ID, Action: AuditScheduleRefused,
+		Before: strconv.FormatInt(id, 10), After: strconv.FormatInt(slot, 10),
+		Detail: fmt.Sprintf("schedule %d%s's slot at %s opened no lane: the kernel refused it: %s", id, named(s),
+			slotTime(s, slot), why)}
+	if err := store.Audit(tx, row); err != nil || !paused {
+		return err
+	}
+	row.Action = AuditSchedulePaused
+	row.Detail = fmt.Sprintf("the kernel paused schedule %d%s after %d refused slots in a row; resuming it "+
+		"starts the count again", id, named(s), store.RefuseLimit)
+	return store.Audit(tx, row)
+}
+
+// slotTime is slot in s's zone, for the audit and attention text.
+func slotTime(s store.Schedule, slot int64) string {
+	loc, err := time.LoadLocation(s.TZ)
+	if err != nil {
+		loc = time.UTC
+	}
+	return time.Unix(slot, 0).In(loc).Format("2006-01-02 15:04 MST")
+}
+
+// named is s's name, quoted and set off, or "".
+func named(s store.Schedule) string {
+	if s.Name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (%q)", s.Name)
+}
+
+// scheduleOf is the schedule whose slot submit ev is, or 0.
+func scheduleOf(ev *store.Event) int64 {
+	if ev.Type != "captain."+CmdSubmit || !strings.HasPrefix(ev.DedupKey, "schedule:") {
+		return 0
+	}
+	var c Command
+	json.Unmarshal(ev.Payload, &c)
+	return c.Schedule
+}
