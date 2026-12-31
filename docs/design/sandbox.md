@@ -45,7 +45,7 @@ No lane needs a push token, `gh` login, SSH keys or an SSH agent.
 - **`$HOME` and environment are allowlists.** Hide all, grant back only what a lane needs. A denylist misses credential paths.
 - **Mask secrets and sockets by name**, including paths outside `$HOME` and configured tmux, hc and daemon sockets.
 - **Hide all of `$AK_HOME`** except the worktree, run dir and agent config dir.
-- **Login stays outside.** The proxy forwards only model API endpoints. That matters for Copilot, whose login can push ([worker login](../setup.md#launchers)).
+- **Login stays outside.** The proxy forwards only model API endpoints. That matters for Copilot, whose login can push ([launchers](../setup.md#launchers)).
 - **Env-var login is the fallback.** The worker can read it, so only for a login that cannot push.
 - **Per-lane config dirs.** Stored logins don't carry over, so login checks run in the box. agy has no known config-dir variable.
 - **Setup help:** default toolchain grants, errors that name the missing path, and a setup probe. Never for a credential path.
