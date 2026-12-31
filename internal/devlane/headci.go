@@ -11,8 +11,9 @@ type HeadChecks struct {
 
 // HeadCI reads CI at head from st, a read of the PR: every workflow run,
 // check run and status on head, whichever PRs a run lists, since GitHub may
-// list none on a fork's run. Any failure makes it CIFail. Else anything
-// still running, or a required check that hasn't passed, makes it
+// list none on a fork's run. Any failure makes it CIFail, except a run
+// GitHub failed before any step ran (NotRun), which is CIPending. Else
+// anything still running, or a required check that hasn't passed, makes it
 // CIPending. Else it is CIPass, which a head with no checks at all is too.
 // Skipped, cancelled and neutral results say nothing either way, except
 // that a head where they are all that reported is CIPending, and so is one
@@ -46,6 +47,12 @@ func HeadCI(st *PRStatus, head string) HeadChecks {
 	}
 	ranOK := map[string]bool{}
 	for _, r := range st.Runs {
+		if r.Result == CIFail && r.NotRun {
+			// GitHub failed it before any step ran: nothing was tested yet,
+			// as the merge gate counts it.
+			pending = true
+			continue
+		}
 		note(r.Name, r.Result)
 		if r.Result == CIPass {
 			ranOK[r.Name] = true

@@ -50,6 +50,12 @@ func TestHeadCI(t *testing.T) {
 		{"cancelled check run then a passing one", open([]CIRun{{Name: "Docs", Result: CIPass}},
 			[]CICheck{{Name: "buildkite/tests", App: "buildkite", Result: CIOther, Cancelled: true},
 				{Name: "buildkite/tests", App: "buildkite", Result: CIPass}}), CIPass, nil},
+		// An Actions job's cancelled check run is left to its workflow run.
+		{"cancelled actions job next to its passing run", open([]CIRun{{Name: "ci", Result: CIPass}},
+			[]CICheck{{Name: "test", App: ActionsApp, Result: CIOther, Cancelled: true}}), CIPass, nil},
+		// A run GitHub failed before any step ran, such as on a lost
+		// runner, hasn't tested anything: pending, as the merge gate counts it.
+		{"run failed before any step ran", open([]CIRun{{Name: "ci", Result: CIFail, NotRun: true}}, nil), CIPending, nil},
 		{"required check not yet reported", open(nil, nil, RequiredCheck{Context: "build"}), CIPending, nil},
 		{"required check from the wrong app", open(nil, []CICheck{{Name: "build", AppID: 9, App: "x", Result: CIPass}},
 			RequiredCheck{Context: "build", AppID: 7}), CIPending, nil},
