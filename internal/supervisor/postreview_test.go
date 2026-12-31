@@ -18,6 +18,7 @@ type reviewForge struct {
 	*forge
 	mu      sync.Mutex
 	state   string
+	head    string // the PR's head, "" for none
 	ownPR   bool
 	posted  []devlane.ReviewRequest
 	reviews []devlane.PostedReview
@@ -32,7 +33,7 @@ func (f *reviewForge) PRDescription(_ context.Context, _, url string) (*devlane.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.urls = append(f.urls, url)
-	return &devlane.PR{URL: url, State: f.state, BaseRefOid: "0123456789abcdef0123456789abcdef01234567"}, nil
+	return &devlane.PR{URL: url, State: f.state, HeadRefOid: f.head, BaseRefOid: "0123456789abcdef0123456789abcdef01234567"}, nil
 }
 
 func (f *reviewForge) CompareDiff(context.Context, string, string, string, string) (string, error) {

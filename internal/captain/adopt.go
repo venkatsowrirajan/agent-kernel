@@ -7,8 +7,10 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-func (c *Service) Adopt(repo string, pr int) (string, error) {
-	cmd := supervisor.Command{Repo: repo, PR: pr, SessionWorkspace: c.sessionWorkspace()}
+// Adopt enrolls PR pr of repo. reviewOnly follows it, a fork's too, only to
+// review each new head, and never pushes to it.
+func (c *Service) Adopt(repo string, pr int, reviewOnly bool) (string, error) {
+	cmd := supervisor.Command{Repo: repo, PR: pr, ReviewOnly: reviewOnly, SessionWorkspace: c.sessionWorkspace()}
 	gh := ""
 	if c.Setup != nil {
 		gh = c.Setup.GH

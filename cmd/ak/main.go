@@ -53,7 +53,8 @@ const version = "0.1.0-dev"
 const usage = `usage: ak <command> [flags] [args]
 
 Captain:
-  adopt REPO PR             enroll an open PR on its own branch (no forks)
+  adopt [-review] REPO PR   enroll an open PR on its own branch (no forks), or
+                            with -review any PR, forks too, only to review it
   approve-replies LANE ID... approve selected queued PR replies
   supervise [-harness H]    run the supervisor (holds the leader lock); SIGUSR1
                             restarts it in place on $AK_HOME/bin/ak
@@ -925,8 +926,12 @@ func submit(args []string) error {
 }
 
 func adopt(args []string) error {
+	fs := flag.NewFlagSet("adopt", flag.ExitOnError)
+	review := fs.Bool("review", false, "follow the PR, a fork's too, only to review each new head; never push to it")
+	fs.Parse(args)
+	args = fs.Args()
 	if len(args) != 2 {
-		return errors.New("usage: ak adopt REPO PR")
+		return errors.New("usage: ak adopt [-review] REPO PR")
 	}
 	n, err := strconv.Atoi(args[1])
 	if err != nil || n <= 0 {
@@ -940,7 +945,7 @@ func adopt(args []string) error {
 	if err := supervisor.CheckAccount(s.DB, envOr("AK_GH", "gh"), supervisor.Command{Repo: args[0], PR: n}); err != nil {
 		return err
 	}
-	id, ev, err := supervisor.Adopt(s, now(), supervisor.Command{Repo: args[0], PR: n})
+	id, ev, err := supervisor.Adopt(s, now(), supervisor.Command{Repo: args[0], PR: n, ReviewOnly: *review})
 	if err != nil {
 		return err
 	}

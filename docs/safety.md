@@ -14,6 +14,7 @@ There's no credential boundary yet.
 - A Copilot worker without a [skills pin](skills.md) loads your own plugins, hooks and MCP servers, and `--yolo` approves their tools, so it uses your integrations as you.
 - `COPILOT_ALLOW_ALL=true` trusts the worktree, so a Copilot worker also loads the repo's own skills, hooks and MCP servers. That matters on untrusted code.
 - The reviewer isn't sandboxed either. It's told only the task, your messages and the change, but it runs as you and could find the first worker's session on disk.
+- Once you enroll a PR to review it (`ak adopt -review`), a fork's too, the kernel reviews each new head the author pushes on its own. That review builds and tests the PR's code on your machine, as you, with your credentials. Enroll only PRs whose code you're willing to run.
 - The kernel's own `git` calls run none of your hooks, so a `pre-push` secret scanner doesn't check a delivery push.
 - The kernel's `git` calls in a lane worktree turn off your filters, merge drivers and hooks, so git-crypt, transcrypt and nbstripout don't apply there ([git guards](internals.md#git-guards-in-lane-worktrees)).
 

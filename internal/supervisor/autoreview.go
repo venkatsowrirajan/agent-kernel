@@ -28,17 +28,22 @@ type prReviewPayload struct {
 
 // queuePRReview queues a review of the head l delivered as it starts
 // following its PR. Its key holds the head, so a head is queued once however
-// often l comes back to following on it.
+// often l comes back to following on it. A review-only lane's key holds when
+// it saw the head too, so a head its PR goes back to is queued again.
 func (sv *Supervisor) queuePRReview(q store.Q, l *store.Lane) error {
 	if l.Pack != lane.KindDev || l.PRURL == "" {
 		return nil
 	}
-	head, err := DeliveredHead(q, l.ID)
+	head, at, err := Delivery(q, l.ID)
 	if err != nil || head == "" {
 		return err
 	}
+	key := "pr-review:" + l.ID + ":" + head
+	if devlane.ReviewOnly(l) {
+		key += ":" + strconv.FormatInt(at, 10)
+	}
 	_, _, err = store.InsertEvent(q, sv.now(), store.NewEvent{Source: "kernel", Type: "kernel.pr_review", LaneID: l.ID,
-		DedupKey: "pr-review:" + l.ID + ":" + head, Payload: prReviewPayload{Head: head}})
+		DedupKey: key, Payload: prReviewPayload{Head: head}})
 	return err
 }
 
@@ -66,7 +71,9 @@ func (sv *Supervisor) prReview(ev *store.Event) (outcome, error) {
 	if err != nil {
 		return outcome{}, err
 	}
-	if !rc.PRReviewOn() {
+	// Enrolling a PR in review-only mode asks for its reviews, whatever the
+	// repo says.
+	if !rc.PRReviewOn() && !devlane.ReviewOnly(l) {
 		return skip("PR review is off for the repo")
 	}
 	if !followed(l) && (l.FollowRound == "" || lane.Terminal(lane.State(l.State))) {
@@ -102,8 +109,11 @@ func (sv *Supervisor) prReview(ev *store.Event) (outcome, error) {
 			continue
 		}
 		// A captain's report not yet at a head fetches the PR's head when
-		// it starts, which is this one or newer.
-		if c.StartAt == head || c.StartAt == "" && !lane.Terminal(lane.State(c.State)) {
+		// it starts, which is this one or newer. A review of this head that
+		// a newer head closed before it reported doesn't count, so a PR
+		// that goes back to the head gets it reviewed.
+		superseded := c.State == string(lane.Closed) && c.Report == ""
+		if c.StartAt == head && !superseded || c.StartAt == "" && !lane.Terminal(lane.State(c.State)) {
 			return skip("lane " + c.ID + " reviews it")
 		}
 		// Only a review that reported counts: a superseded one closed with

@@ -40,11 +40,17 @@ func (sv *Supervisor) queueReviewLog(tx *sql.Tx, l *store.Lane, runID, evID int6
 }
 
 // reviewLogPR is PR n's URL if a lane of l's repo manages it, else why not.
+// A review-only lane manages only the user's own PR: someone else's
+// description is theirs.
 func reviewLogPR(q store.Q, l *store.Lane, n int) (url, why string, err error) {
-	err = q.QueryRow(`SELECT pr_url FROM lanes WHERE repo = ? AND id != ? AND pr_url LIKE ? ORDER BY updated_at DESC LIMIT 1`,
-		l.Repo, l.ID, fmt.Sprintf("%%/pull/%d", n)).Scan(&url)
-	if errors.Is(err, sql.ErrNoRows) {
+	var delivery, seen string
+	err = q.QueryRow(`SELECT pr_url, delivery, follow_seen FROM lanes WHERE repo = ? AND id != ? AND pr_url LIKE ?
+		ORDER BY updated_at DESC LIMIT 1`, l.Repo, l.ID, fmt.Sprintf("%%/pull/%d", n)).Scan(&url, &delivery, &seen)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		return "", fmt.Sprintf("the kernel did not deliver, follow or adopt PR #%d, so it leaves its description alone", n), nil
+	case err == nil && delivery == devlane.DeliverReview && !devlane.DecodeFollowSeen(seen).Own:
+		return "", fmt.Sprintf("PR #%d is someone else's, which the kernel only reviews, so it leaves its description alone", n), nil
 	}
 	return url, "", err
 }

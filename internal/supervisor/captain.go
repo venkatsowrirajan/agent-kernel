@@ -106,6 +106,9 @@ type Command struct {
 	// Follow is on or off: whether the kernel follows the lane's PR once it
 	// delivers it, or (follow) from now on. Empty takes the repo's setting.
 	Follow string `json:"follow,omitempty"`
+	// ReviewOnly (adopt only) follows the PR, a fork's too, only to review
+	// each new head: no worktree, no worker, nothing pushed.
+	ReviewOnly bool `json:"review_only,omitempty"`
 	// ModelSource and EffortSource are where resolveLaunch found Model and
 	// ReasoningEffort. The supervisor sets them, so they never travel.
 	ModelSource  string `json:"-"`
@@ -861,6 +864,10 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	if l.JudgeOf != "" {
 		return outcome{}, reject("lane %s is the kernel's judge for lane %s and closes when it is over, "+
 			"at its deadline at the latest", l.ID, l.JudgeOf)
+	}
+	// A review-only lane has no worker to send back, so nothing could push.
+	if devlane.ReviewOnly(l) && (kind == CmdSteer || kind == CmdRetry || kind == CmdResume || kind == CmdAnswer) {
+		return outcome{}, reject("lane %s is review-only and runs no worker. Adopt the PR without -review to fix it", l.ID)
 	}
 	// A post_review whose post has started passed guard then, and the review
 	// may be on the PR now, so its result is recorded however the lane moved.
