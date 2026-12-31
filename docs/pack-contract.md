@@ -36,7 +36,7 @@ A legacy pack has no registry, or no `roles` in it. Each role then loads every s
 
 Skill names use lowercase letters, digits, and hyphens. A name starts with a letter or a digit. Each `SKILL.md` needs YAML frontmatter with a `name` and a `description`.
 
-A lane that loads a role gets a copy of that role's skill dirs in a plugin named `factory`. A Claude Code worker invokes `factory:<skill>`. Copilot CLI and `agy` workers use the bare skill name. Nothing else comes along: no hooks, agents, commands, or `.mcp.json`. The kernel refuses to build a role whose skill dir has a symlink on its path or inside it, or holds anything but dirs and regular files.
+A lane that loads a role gets a copy of that role's skill dirs in a plugin named `factory`. A Claude Code worker invokes `factory:<skill>`. Copilot CLI and `agy` workers use the bare skill name. Nothing else comes along: no hooks, agents, commands, or `.mcp.json`. The kernel refuses to build a role if a skill dir has a symlink on its path or inside it. It also refuses one that holds anything but dirs and regular files.
 
 ## Roles
 
@@ -55,7 +55,7 @@ Pinning requires the `dev` role. The `review` role is optional, but pinning chec
 
 ## Start contexts
 
-Each run has a start context: what the run is doing. The context picks the skill the run's prompt tells the worker to start with, when the lane's role carries it. A pack with a skill graph picks these skills with `entry.on` triggers:
+A start context is what a run is doing. Dev and review lanes always have one. A report lane has one when it is on a PR or was submitted with a skill. The context picks the skill the run's prompt tells the worker to start with, when the lane's role carries it. A pack with a skill graph picks these skills with `entry.on` triggers:
 
 | Context | Run | Triggers | Skill with no graph |
 |---|---|---|---|
@@ -73,7 +73,7 @@ The kernel treats a start skill as absent if its frontmatter `name` differs from
 - the `dev` start skill has no default `done` move to a skill
 - a start skill is missing from a role whose lanes load it
 
-Pinning checks the `report.pr` start skill against both `review.pr` and `review`, whichever the pack has, since kernel-started PR reviews load `review.pr` and captain-submitted ones load `review`.
+Pinning checks the `report.pr` start skill against each of `review.pr` and `review` that the pack has, since kernel-started PR reviews load `review.pr` and captain-submitted ones load `review`.
 
 A follow round takes its kind's trigger. Review comments and steer rounds take `pr_review_comments`. Failed checks take `pr_ci_failure`. A conflict with the base takes `pr_conflict`. A round with several kinds takes the first kind in that order.
 
