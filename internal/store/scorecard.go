@@ -295,6 +295,5 @@ func ScoreAttention(q Q, since int64) (AttentionScore, error) {
 
 // rank is the p-th percentile of sorted by nearest rank.
 func rank(sorted []int64, p int) int64 {
-	i := (p*len(sorted) + 99) / 100
-	return sorted[max(i, 1)-1]
+	return sorted[(p*len(sorted)+99)/100-1]
 }
