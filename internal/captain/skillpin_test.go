@@ -214,3 +214,57 @@ func TestShowLaneNextRenamed(t *testing.T) {
 	c.ok("show_lane", map[string]any{"lane": "before"}, "\nnext skill: build (default) [review round 1 of 4]\n")
 	c.ok("show_lane", map[string]any{"lane": "after"}, "\nnext skill: fix-pr (default) [review round 1 of 4]\n")
 }
+
+// pin_skills takes the pack's dir in the repo, show prints it, and a bad
+// path is refused with the pin left as it was.
+func TestPinSkillsPath(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	url, sha := skillstest.SubdirRepo(t)
+	if out, isErr := c.call("pin_skills", map[string]any{"tag": "sub", "repo": url}); !isErr {
+		t.Fatalf("pinned the repo's root, which holds no pack: %s", out)
+	}
+	if out, isErr := c.call("pin_skills", map[string]any{"tag": "sub", "repo": url, "path": "../up"}); !isErr ||
+		!strings.Contains(out, "isn't a plain relative path") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if out, isErr := c.call("pin_skills", map[string]any{"tag": "sub", "repo": url, "path": "link"}); !isErr ||
+		!strings.Contains(out, "symlink") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if _, ok, _ := skills.Current(s.DB); ok {
+		t.Fatal("a refused path pinned")
+	}
+	c.ok("pin_skills", map[string]any{"tag": "sub", "repo": url, "path": "apps/factory"},
+		"skills: pinned sub@"+sha[:7]+" from "+url+", dir apps/factory.")
+	p, _, _ := skills.Current(s.DB)
+	c.ok("pin_skills", nil, "skills: sub@"+sha[:7]+" from "+url+", dir apps/factory\n", "clone: "+skills.PackRoot(home, p)+"\n")
+	for _, args := range []map[string]any{{"path": "apps/factory"}, {"unpin": true, "path": "x"}, {"next": "plan", "path": "x"}} {
+		if out, isErr := c.call("pin_skills", args); !isErr {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+}
+
+// A pin with a path isn't set while a supervisor that predates paths runs:
+// it would load the repo's root.
+func TestPinSkillsPathOldLeader(t *testing.T) {
+	home, _, s := kernel(t)
+	c := connect(t, &Service{S: s, Home: home})
+	if _, err := store.BumpEpoch(s.DB, store.Leader{PID: os.Getpid(), PIDStart: proc.StartTime(os.Getpid())}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE leader SET skills_path_epoch = 0`); err != nil {
+		t.Fatal(err)
+	}
+	url, _ := skillstest.SubdirRepo(t)
+	if out, isErr := c.call("pin_skills", map[string]any{"tag": "sub", "repo": url, "path": "apps/factory"}); !isErr ||
+		!strings.Contains(out, "from a dir of its repo") {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if _, ok, _ := skills.Current(s.DB); ok {
+		t.Fatal("pinned a path against an old supervisor")
+	}
+	root, _ := skillstest.Repo(t)
+	c.ok("pin_skills", map[string]any{"tag": "good", "repo": root}, "skills: pinned good@")
+}

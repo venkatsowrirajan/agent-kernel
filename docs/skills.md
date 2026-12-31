@@ -16,6 +16,7 @@ An older pin, such as v0.1.0, may have no `review` role. Report lanes then use y
 ```
 ak skills pin v0.3.0
 ak skills pin -repo https://github.com/you/your-fork v0.3.0
+ak skills pin -repo https://github.com/you/monorepo -path apps/factory pack-v0.6.0
 ak skills show
 ak skills next plan
 ak skills unpin
@@ -26,9 +27,21 @@ From chat, use the captain tool `pin_skills`. The default repo is https://github
 With a pin, `ak skills show` prints the pin, clone dir, and a `contract:` line.
 With no pin, it prints `skills: none pinned` and no contract line.
 
+### A pack in a dir of its repo
+
+A pack can live in a dir of its repo, not at its root. Name the dir with `-path` (`path` in `pin_skills`).
+The kernel then reads `registry.json` and the skills from that dir, and `ak skills show` prints `from <repo>, dir apps/factory`.
+With no path, the pack is the repo's root, as before.
+
+The path is plain names joined by `/`, such as `apps/factory`.
+A pin refuses `..`, a leading or trailing `/`, and a name that starts with a dot.
+It also refuses a path that isn't in the tag, isn't a dir, or goes through a symlink.
+Each launch checks the path again, so a worker never loads from outside the pinned dir.
+
 ### What pinning checks
 
 The tag resolves to a commit, cloned to `$AK_HOME/skills/<tag>-<sha12>`.
+The whole repo is cloned, but a worker gets only its role's skills.
 The pin saves only if all checks pass:
 
 - `dev` has skills, each `SKILL.md` with `name` and `description`.
@@ -39,10 +52,11 @@ The pin saves only if all checks pass:
 
 - **Dirty clone:** a launch is refused when the clone has modified, untracked or ignored files, since workers load whatever is there. The error names up to three. Move the dir aside and the next launch clones it again.
 - **Older supervisor:** pinning is refused while an older `ak` supervisor runs. Restart it with this `ak`, then pin again.
+- **Supervisor without paths:** a pin with a path is refused while a supervisor from an `ak` that predates paths runs, since it would load the repo's root. Such an `ak` also can't start supervising while a pin or an open lane names a path.
 
 ### Which version a lane keeps
 
-A lane keeps its first-launch version (`tag@sha`) through retries and follow rounds. New pins affect only new lanes.
+A lane keeps its first-launch version (`tag@sha`), with its repo and path, through retries and follow rounds. New pins affect only new lanes.
 A missing clone is fetched by sha, even if the tag is deleted.
 If unfetchable, launch is refused: `skills <tag@sha7> unavailable: <reason>`.
 `ak show` prints `skills <tag>@<sha7>` or `skills none`.

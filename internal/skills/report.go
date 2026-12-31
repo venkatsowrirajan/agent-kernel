@@ -62,7 +62,7 @@ func ReportRole(dir, skill string) (string, error) {
 // ReportDir builds the plugin a report lane that starts with skill loads
 // into runDir/PackDir, from the role ReportRole picks, and returns its path.
 func ReportDir(home string, p Pin, skill, runDir string) (string, error) {
-	role, err := ReportRole(Dir(home, p), skill)
+	role, err := ReportRole(PackRoot(home, p), skill)
 	if err != nil {
 		return "", unavailable(p, err)
 	}

@@ -111,7 +111,7 @@ func (t *skillTool) ensure(ctx context.Context, p skills.Pin) error {
 func (t *skillTool) roles(p skills.Pin) ([]string, error) {
 	var out []string
 	for _, r := range captainRoles {
-		has, err := skills.HasRole(skills.Dir(t.home, p), r)
+		has, err := skills.HasRole(skills.PackRoot(t.home, p), r)
 		if err != nil {
 			return nil, err
 		}

@@ -357,14 +357,14 @@ func TestPinRelativeRepoPath(t *testing.T) {
 	dir := strings.TrimPrefix(url, "file://")
 	t.Chdir(filepath.Dir(dir))
 	home := t.TempDir()
-	p, err := Fetch(home, "./"+filepath.Base(dir), "good")
+	p, err := Fetch(home, "./"+filepath.Base(dir), "", "good")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.Repo != dir {
 		t.Fatalf("repo saved as %q, want %q", p.Repo, dir)
 	}
-	if q, err := Fetch(t.TempDir(), url, "good"); err != nil || q.Repo != url {
+	if q, err := Fetch(t.TempDir(), url, "", "good"); err != nil || q.Repo != url {
 		t.Fatalf("url saved as %q: %v", q.Repo, err)
 	}
 }

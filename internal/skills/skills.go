@@ -38,10 +38,13 @@ const (
 )
 
 // Pin is a tag of the pack's repo and the commit it pointed at when pinned.
+// Path is the pack's dir in the repo, slash-separated, and "" for the
+// repo's root, as every pin from before paths has.
 type Pin struct {
 	Repo     string `json:"repo"`
 	Tag      string `json:"tag"`
 	SHA      string `json:"sha"`
+	Path     string `json:"path,omitempty"`
 	Reviewer string `json:"reviewer,omitempty"`
 }
 
@@ -69,6 +72,69 @@ func Dir(home string, p Pin) string {
 	return filepath.Join(home, "skills", p.Tag+"-"+p.SHA[:min(12, len(p.SHA))])
 }
 
+// PackRoot is where p's pack lives in its clone: Dir, or its Path under Dir.
+// Every reader of the pack's files starts here. Check and Ensure refuse a
+// Path that isn't a plain dir of the clone.
+func PackRoot(home string, p Pin) string {
+	return filepath.Join(Dir(home, p), filepath.FromSlash(p.Path))
+}
+
+// checkedPackDir is PackRoot once p.Path is a plain relative path and each
+// dir along it is a dir, not a symlink, in the clone at dir.
+func checkedPackDir(dir string, p Pin) (string, error) {
+	if err := checkPath(p.Path); err != nil {
+		return "", err
+	}
+	at := dir
+	for _, e := range strings.Split(p.Path, "/") {
+		if e == "" {
+			break
+		}
+		at = filepath.Join(at, e)
+		fi, err := os.Lstat(at)
+		switch {
+		case os.IsNotExist(err):
+			return "", fmt.Errorf("path %q isn't in tag %s", p.Path, p.Tag)
+		case err != nil:
+			return "", err
+		case fi.Mode()&os.ModeSymlink != 0:
+			return "", fmt.Errorf("path %q in tag %s is a symlink, and the pack must be a plain dir", p.Path, p.Tag)
+		case !fi.IsDir():
+			return "", fmt.Errorf("path %q in tag %s isn't a dir", p.Path, p.Tag)
+		}
+	}
+	return at, nil
+}
+
+// checkPath keeps a pin's path to plain names joined by slashes, so it
+// can't climb out of the clone or into its .git.
+func checkPath(path string) error {
+	if path == "" {
+		return nil
+	}
+	for _, e := range strings.Split(path, "/") {
+		if !tagName.MatchString(e) {
+			return fmt.Errorf("path %q isn't a plain relative path: name the pack's dir in the repo, such as apps/factory", path)
+		}
+	}
+	return nil
+}
+
+// LanePin is the pack lane l recorded at its first launch, ok false when it
+// recorded none. A lane from before repos were recorded came from
+// DefaultRepo, and one from before paths loaded the repo's root.
+func LanePin(l *store.Lane) (p Pin, ok bool) {
+	tag, sha, ok := ParseVersion(l.Skills)
+	if !ok {
+		return Pin{}, false
+	}
+	repo := l.SkillsRepo
+	if repo == "" {
+		repo = DefaultRepo
+	}
+	return Pin{Repo: repo, Tag: tag, SHA: sha, Path: l.SkillsPath}, true
+}
+
 // LaneRole selects and validates the role a lane loads from a checked clone.
 // Legacy pins with no valid reviewer return no role for report and review
 // lanes. requireReviewer preserves a reviewer version recorded by an earlier run.
@@ -81,7 +147,10 @@ func LaneRole(home string, p Pin, kind string, requireReviewer bool) (string, er
 	if requireReviewer {
 		reviewer = ReviewerPresent
 	}
-	dir := Dir(home, p)
+	dir, err := checkedPackDir(Dir(home, p), p)
+	if err != nil {
+		return "", unavailable(p, err)
+	}
 	if role == RoleReview {
 		if reviewer == ReviewerAbsent {
 			return "", nil
@@ -123,7 +192,7 @@ func PRReviewDir(home string, p Pin, requireReviewer bool, runDir string) (strin
 	if err != nil || role == "" {
 		return "", err
 	}
-	has, err := HasRole(Dir(home, p), RolePRReview)
+	has, err := HasRole(PackRoot(home, p), RolePRReview)
 	if err != nil {
 		return "", unavailable(p, err)
 	}
@@ -149,9 +218,9 @@ func Current(q store.Q) (p Pin, ok bool, err error) {
 // tagName keeps a tag to one plain path element.
 var tagName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
-// PinTag is Fetch then Save.
+// PinTag is Fetch of the repo's root, then Save.
 func PinTag(q store.Q, home, repo, tag string) (Pin, error) {
-	p, err := Fetch(home, repo, tag)
+	p, err := Fetch(home, repo, "", tag)
 	if err != nil {
 		return Pin{}, err
 	}
@@ -159,13 +228,17 @@ func PinTag(q store.Q, home, repo, tag string) (Pin, error) {
 }
 
 // Fetch resolves tag in repo ("" is DefaultRepo), clones it if this home has
-// no clone yet and checks it holds the dev role. It saves nothing.
-func Fetch(home, repo, tag string) (Pin, error) {
+// no clone yet and checks the pack at path in it ("" is the repo's root)
+// holds the dev role. It saves nothing.
+func Fetch(home, repo, path, tag string) (Pin, error) {
 	if repo == "" {
 		repo = DefaultRepo
 	}
 	if !tagName.MatchString(tag) || strings.Contains(tag, "..") {
 		return Pin{}, fmt.Errorf("tag %q isn't a plain tag name", tag)
+	}
+	if err := checkPath(path); err != nil {
+		return Pin{}, err
 	}
 	repo, err := absRepo(repo)
 	if err != nil {
@@ -175,12 +248,12 @@ func Fetch(home, repo, tag string) (Pin, error) {
 	if err != nil {
 		return Pin{}, err
 	}
-	p := Pin{Repo: repo, Tag: tag, SHA: sha}
+	p := Pin{Repo: repo, Tag: tag, SHA: sha, Path: path}
 	if err := ensure(context.Background(), home, p, true); err != nil {
 		return Pin{}, err
 	}
 	p.Reviewer = ReviewerAbsent
-	if has, err := HasRole(Dir(home, p), RoleReview); err != nil {
+	if has, err := HasRole(PackRoot(home, p), RoleReview); err != nil {
 		return Pin{}, err
 	} else if has {
 		p.Reviewer = ReviewerPresent
@@ -272,7 +345,11 @@ func ensure(ctx context.Context, home string, p Pin, byTag bool) error {
 		return fmt.Errorf("the clone of %s holds commit %s, not %s", p.Repo, head, p.SHA)
 	}
 	if byTag {
-		if err := validate(tmp, p.Tag); err != nil {
+		pack, err := checkedPackDir(tmp, p)
+		if err != nil {
+			return err
+		}
+		if err := validate(pack, p.Tag); err != nil {
 			return err
 		}
 	}
@@ -322,7 +399,8 @@ func cloneCommit(ctx context.Context, tmp string, p Pin) error {
 }
 
 // check confirms an existing clone holds p's commit, with nothing changed,
-// added or left in its tree. Pinning also validates both lane roles. Launches
+// added or left in its tree, and that p's path is a plain dir in it.
+// Pinning also validates both lane roles. Launches
 // validate only the selected role, after any shared clone job finishes.
 func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 	head, err := runCtx(ctx, dir, "rev-parse", "HEAD")
@@ -345,16 +423,17 @@ func check(ctx context.Context, dir string, p Pin, pinning bool) error {
 		return fmt.Errorf("%s has changes in its tree (%s%s). Workers load these files, so the kernel won't use "+
 			"or replace them: move the dir aside, and the next launch clones it again", dir, strings.Join(files, ", "), more)
 	}
-	if pinning {
-		return validate(dir, p.Tag)
+	pack, err := checkedPackDir(dir, p)
+	if err != nil || !pinning {
+		return err
 	}
-	return nil
+	return validate(pack, p.Tag)
 }
 
-// validate requires a contract version the kernel supports and the dev
-// role, checks the review role when present, and checks the shape of a
-// graph whose version the kernel knows and that it names one start skill
-// for each trigger.
+// validate requires the pack at dir to have a contract version the kernel
+// supports and the dev role, checks the review role when present, and
+// checks the shape of a graph whose version the kernel knows and that it
+// names one start skill for each trigger.
 func validate(dir, tag string) error {
 	if _, err := ReadContract(dir); err != nil {
 		return fmt.Errorf("tag %s: %w", tag, err)

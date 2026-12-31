@@ -112,9 +112,10 @@ Captain:
                             target herdr is a terminal per worker in the
                             Herdr space agent-kernel on your own hc core,
                             writable for workers on hc (off by default)
-  skills pin [-repo URL] TAG
+  skills pin [-repo URL] [-path DIR] TAG
                             pin a tag of the skills pack workers load (default
-                            repo: github.com/venkatsowrirajan/software-factory-skills);
+                            repo: github.com/venkatsowrirajan/software-factory-skills,
+                            path: the repo's root);
                             off until pinned, and a lane keeps the version it
                             first launched with
   skills show               the pinned skills version, or none

@@ -37,18 +37,18 @@ func (c *Service) submitSkills(kind, harness, skill string) (bool, error) {
 	return role != "", err
 }
 
-// PinSkills pins tag of the skills pack in repo ("" is the default repo), so
-// lanes that launch from now on load that version. With no tag it reports the
-// pin.
-func (c *Service) PinSkills(tag, repo string) (string, error) {
+// PinSkills pins tag of the skills pack at path in repo ("" is the default
+// repo, and its root), so lanes that launch from now on load that version.
+// With no tag it reports the pin.
+func (c *Service) PinSkills(tag, repo, path string) (string, error) {
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
-		if repo != "" {
-			return "", fmt.Errorf("repo needs a tag to pin")
+		if repo != "" || path != "" {
+			return "", fmt.Errorf("repo and path need a tag to pin")
 		}
 		return c.SkillsText()
 	}
-	p, err := skills.Fetch(c.Home, strings.TrimSpace(repo), tag)
+	p, err := skills.Fetch(c.Home, strings.TrimSpace(repo), strings.TrimSpace(path), tag)
 	if err != nil {
 		return "", err
 	}
@@ -57,6 +57,10 @@ func (c *Service) PinSkills(tag, repo string) (string, error) {
 			if proc.Alive(l.PID, l.PIDStart) && (!l.Skills || p.Reviewer == skills.ReviewerPresent && !l.ReviewerSkills) {
 				return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which cannot load "+
 					"the requested worker or reviewer skills pack. Ask the user before restarting it with this ak, then pin again", l.PID)
+			}
+			if proc.Alive(l.PID, l.PIDStart) && p.Path != "" && !l.SkillsPath {
+				return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which can't load a skills pack "+
+					"from a dir of its repo. Ask the user before restarting it with this ak, then pin again", l.PID)
 			}
 		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
@@ -68,7 +72,16 @@ func (c *Service) PinSkills(tag, repo string) (string, error) {
 	return fmt.Sprintf("skills: pinned %s from %s.\nNew dev lanes load the dev role's skills. Report and review lanes load "+
 		"the review role's skills when present, and a report submitted with a skill loads the role that carries it. Judge lanes load no pack. "+
 		"Lanes already launched keep the version they started with.\n%s",
-		skills.Short(p.Version()), p.Repo, contractLine()), nil
+		skills.Short(p.Version()), pinSource(p), contractLine()), nil
+}
+
+// pinSource is where p's pack comes from: its repo, and its dir there when
+// it isn't the root.
+func pinSource(p skills.Pin) string {
+	if p.Path == "" {
+		return p.Repo
+	}
+	return p.Repo + ", dir " + p.Path
 }
 
 // contractLine names the skills pack contract this kernel publishes.
@@ -99,7 +112,7 @@ func (c *Service) SkillsText() (string, error) {
 		return fmt.Sprintf("skills: none pinned. New workers launch with no skills pack.\n"+
 			"next: pin_skills TAG pins a tag of %s.\n", skills.DefaultRepo), nil
 	}
-	return fmt.Sprintf("skills: %s from %s\nclone: %s\n%s", skills.Short(p.Version()), p.Repo, skills.Dir(c.Home, p), contractLine()), nil
+	return fmt.Sprintf("skills: %s from %s\nclone: %s\n%s", skills.Short(p.Version()), pinSource(p), skills.PackRoot(c.Home, p), contractLine()), nil
 }
 
 // SkillsNext reports the moves the pinned pack's skill graph takes after
@@ -121,7 +134,7 @@ func (c *Service) SkillsNext(skill, outcome string) (string, error) {
 		return "skills: no skills pack pinned, so there is no skill graph to read.\n", nil
 	}
 	v := skills.Short(p.Version())
-	g, ok, err := skills.ReadGraph(skills.Dir(c.Home, p))
+	g, ok, err := skills.ReadGraph(skills.PackRoot(c.Home, p))
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("skills %s: %w", v, err)
@@ -182,7 +195,7 @@ func NextMoves(q store.Q, home string, l *store.Lane) (string, error) {
 	if l.Pack != lane.KindDev || len(h) == 0 {
 		return "", nil
 	}
-	g, ok, err := supervisor.LaneGraph(home, l.Skills)
+	g, ok, err := supervisor.LaneGraph(home, l)
 	if err != nil || !ok {
 		return "", nil
 	}

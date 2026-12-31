@@ -9,11 +9,12 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
-// packGraph is the skill graph in pack version (tag@sha). ok is false when
-// version names no pack, or its pack has no graph the kernel can read. A
-// graph it ignores, or can't read, is logged once per pack.
-func (sv *Supervisor) packGraph(version string) (skills.Graph, bool) {
-	g, ok, err := LaneGraph(sv.cfg.Home, version)
+// packGraph is the skill graph in the pack l recorded at its first launch.
+// ok is false when l recorded no pack, or its pack has no graph the kernel
+// can read. A graph it ignores, or can't read, is logged once per pack.
+func (sv *Supervisor) packGraph(l *store.Lane) (skills.Graph, bool) {
+	version := l.Skills
+	g, ok, err := LaneGraph(sv.cfg.Home, l)
 	switch {
 	case err != nil:
 		sv.logGraphOnce(version, "can't read the skill graph, so the kernel ignores it: %v", err)
@@ -23,16 +24,16 @@ func (sv *Supervisor) packGraph(version string) (skills.Graph, bool) {
 	return g, ok
 }
 
-// LaneGraph is the skill graph in pack version (tag@sha), the version a
-// lane recorded at its first launch, read from its clone under home. ok is
-// false when version names no pack, or its pack has no graph the kernel
-// reads: none, or a version it doesn't know, which g.Version then names.
-func LaneGraph(home, version string) (g skills.Graph, ok bool, err error) {
-	tag, sha, ok := skills.ParseVersion(version)
+// LaneGraph is the skill graph in the pack l recorded at its first launch,
+// read from its clone under home. ok is false when l recorded no pack, or
+// its pack has no graph the kernel reads: none, or a version it doesn't
+// know, which g.Version then names.
+func LaneGraph(home string, l *store.Lane) (g skills.Graph, ok bool, err error) {
+	p, ok := skills.LanePin(l)
 	if !ok {
 		return skills.Graph{}, false, nil
 	}
-	return skills.ReadGraph(skills.Dir(home, skills.Pin{Tag: tag, SHA: sha}))
+	return skills.ReadGraph(skills.PackRoot(home, p))
 }
 
 // ReviewRoundCap is the review round cap the supervisor gives lane l, with
@@ -48,7 +49,7 @@ func ReviewRoundCap(q store.Q, home string, l *store.Lane) (int, error) {
 		return 0, err
 	}
 	d.packCap = func(l *store.Lane) int {
-		g, ok, _ := LaneGraph(home, l.Skills)
+		g, ok, _ := LaneGraph(home, l)
 		if !ok {
 			return 0
 		}
@@ -61,7 +62,7 @@ func ReviewRoundCap(q store.Q, home string, l *store.Lane) (int, error) {
 // packCap is the review round cap in the graph of the pack l recorded at
 // its first launch, for l's state, or 0.
 func (sv *Supervisor) packCap(l *store.Lane) int {
-	g, ok := sv.packGraph(l.Skills)
+	g, ok := sv.packGraph(l)
 	if !ok {
 		return 0
 	}

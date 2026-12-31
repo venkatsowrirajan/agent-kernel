@@ -22,8 +22,8 @@ type ServedSkill struct {
 }
 
 // ServeList lists the skills that roles carry in p's clone under home,
-// sorted by name, each once. It reads only the clone at Dir(home, p), never
-// a worktree, so a worker can't plant a skill the captain then loads. The
+// sorted by name, each once. It reads only the pack at PackRoot(home, p) in
+// the clone, never a worktree, so a worker can't plant a skill the captain then loads. The
 // caller checks the clone (Check) before it serves from it. Each skill is
 // held to a role build's rules: a SKILL.md with a name and a description,
 // names in [a-z0-9-], no symlinks, and only dirs and regular files.
@@ -32,7 +32,7 @@ func ServeList(home string, p Pin, roles []string) ([]ServedSkill, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := Dir(home, p)
+	dir := PackRoot(home, p)
 	for i, s := range list {
 		desc, err := checkSkill(dir, s)
 		if err != nil {
@@ -74,7 +74,7 @@ func ServeFile(home string, p Pin, roles []string, skill, path string) ([]byte, 
 	if i < 0 {
 		return nil, fmt.Errorf("skill %s isn't in role %s", skill, strings.Join(roles, " or "))
 	}
-	dir := Dir(home, p)
+	dir := PackRoot(home, p)
 	if _, err := checkSkill(dir, list[i]); err != nil {
 		return nil, unavailable(p, err)
 	}
@@ -146,7 +146,10 @@ func served(home string, p Pin, roles []string) ([]ServedSkill, error) {
 	if len(roles) == 0 {
 		return nil, errors.New("name at least one role")
 	}
-	dir := Dir(home, p)
+	dir, err := checkedPackDir(Dir(home, p), p)
+	if err != nil {
+		return nil, unavailable(p, err)
+	}
 	var out []ServedSkill
 	for _, role := range roles {
 		list, err := RoleSkills(dir, role)

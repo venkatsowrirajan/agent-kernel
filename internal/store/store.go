@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 32
+const SchemaGen = 33
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -397,6 +397,11 @@ var added = []struct{ table, column, def string }{
 	// that moves a confirmed test note into the repo's docs.
 	{"memory", "category", "TEXT NOT NULL DEFAULT ''"},
 	{"memory", "move_lane", "TEXT NOT NULL DEFAULT ''"},
+	// The pack's dir in the skills repo; see Lane.SkillsPath. Lanes from
+	// before get '', the repo's root, as they loaded.
+	{"lanes", "skills_path", "TEXT NOT NULL DEFAULT ''"},
+	// A leader that loads a pack from a dir of its repo; see skillsPathGuard.
+	{"leader", "skills_path_epoch", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
@@ -531,7 +536,13 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_schedule`); err != nil {
 			return err
 		}
-		_, err = tx.Exec(scheduleGuard)
+		if _, err := tx.Exec(scheduleGuard); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_skills_path`); err != nil {
+			return err
+		}
+		_, err = tx.Exec(skillsPathGuard)
 		return err
 	})
 }
@@ -683,6 +694,17 @@ const scheduleGuard = `CREATE TRIGGER IF NOT EXISTS leader_schedule BEFORE INSER
 		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed') AND type = 'timer.schedule_due'))
 	BEGIN SELECT RAISE(ABORT, 'this ak is older than the schedules in ak.db: it would never open their lanes; '
 		|| 'supervise with a newer ak'); END`
+
+// skillsPathGuard is kindsGuard for a pack in a dir of its repo: an ak
+// older than skills_path_epoch drops the pin's path and the lane's
+// skills_path, and would load whatever is at the repo's root. A pin with a
+// path counts, as does an open lane that recorded one.
+const skillsPathGuard = `CREATE TRIGGER IF NOT EXISTS leader_skills_path BEFORE INSERT ON leader
+	WHEN NEW.skills_path_epoch != NEW.epoch AND (
+		EXISTS (SELECT 1 FROM meta WHERE key = 'skills_pin' AND COALESCE(json_extract(value, '$.path'), '') != '')
+		OR EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND skills_path != ''))
+	BEGIN SELECT RAISE(ABORT, 'this ak is older than the skills pack in ak.db: it lives in a dir of its repo, '
+		|| 'and this ak would load the repo''s root instead; supervise with a newer ak'); END`
 
 func (s *Store) Close() error { return s.DB.Close() }
 
