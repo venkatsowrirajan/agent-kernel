@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -63,6 +64,10 @@ type RepoTask struct {
 	Skill                 string   `json:"skill,omitempty" jsonschema:"report lanes only; a skill of the pinned skills pack for the worker to start with, such as clarify, plan, to-tickets or investigate. The lane loads the first of the review, dev and captain roles that carries it. Default: the review role"`
 	Follow                string   `json:"follow,omitempty" jsonschema:"pr delivery only; on or off: whether the kernel follows the PR after opening it, sending the worker back for review comments, failing checks and conflicts and cleaning up once it merges; default: the repo's setting (repo_checks), else on"`
 	MovesMemory           []int64  `json:"moves_memory,omitempty" jsonschema:"pr delivery only; ids of the repo's notes pending a docs move (a memory_docs item lists them) that this lane moves into the repo's docs. When its PR merges, the kernel archives them as moved to docs"`
+	Every                 string   `json:"every,omitempty" jsonschema:"make a schedule instead of starting now: daily HH:MM, weekdays HH:MM, a day and a time such as mon 09:00, or a duration of 30m or more. Times are in the user's zone. Each slot opens one lane with this task, and skips while the last one is open"`
+	At                    string   `json:"at,omitempty" jsonschema:"make a one-shot schedule instead of starting now: HH:MM (the next one), YYYY-MM-DD HH:MM, RFC 3339 or a duration from now such as 90m"`
+	Name                  string   `json:"name,omitempty" jsonschema:"with every or at: the schedule's name"`
+	Key                   string   `json:"key,omitempty" jsonschema:"with every or at: an idempotency key. A key already used returns that schedule and makes no other, so a retry is safe"`
 }
 
 type RepoChecksArg struct {
@@ -421,12 +426,29 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			if err != nil {
 				return text("", err)
 			}
-			return text(c.Submit(supervisor.Command{Repo: in.Repo, Task: in.Task, Title: in.Title, Base: in.Base, Kind: in.Kind,
+			cmd := supervisor.Command{Repo: in.Repo, Task: in.Task, Title: in.Title, Base: in.Base, Kind: in.Kind,
 				Delivery: in.Delivery, Checks: in.Checks, NoChecks: in.SkipChecks, Review: in.Review, Harness: in.Harness, PR: pr, Skill: in.Skill,
 				Follow: in.Follow, Model: in.Model, ReviewHarness: in.ReviewHarness, ReviewModel: in.ReviewModel,
 				ReasoningEffort: in.ReasoningEffort, ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds, Workspace: in.Workspace,
-				MovesMemory: in.MovesMemory}))
+				MovesMemory: in.MovesMemory}
+			if in.Every != "" || in.At != "" {
+				return text(c.Schedule(cmd, in.Every, in.At, in.Name, in.Key))
+			}
+			if in.Name != "" || in.Key != "" {
+				return text("", errors.New("name and key go with every or at"))
+			}
+			return text(c.Submit(cmd))
+		})
+	addTool(srv, kernelTools, &mcp.Tool{Name: "list_schedules", Annotations: readOnly,
+		Description: "List the schedules submit_task made with every or at: id, name, state, when, zone, next run in the schedule's zone and last lane. all adds removed ones."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in ScheduleListArg) (*mcp.CallToolResult, any, error) {
+			return text(c.ListSchedules(in.All))
+		})
+	addTool(srv, kernelTools, &mcp.Tool{Name: "set_schedule", Annotations: change,
+		Description: "Pause, resume or remove a schedule at the user's word. Each change is audited. The kernel never pauses or removes one on its own, except a pause after 3 refused slots in a row."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in ScheduleSetArg) (*mcp.CallToolResult, any, error) {
+			return text(c.SetSchedule(in.ID, in.Action))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "repo_checks", Annotations: change,
 		Description: "Show or change a repo's checks, docs-only skip, review, diff size limit and PR follow-up settings. review_harness, review_model and review_reasoning_effort set reviewer defaults. pr_replies is auto (post fix and no_change replies after verifying the pushed head, resolving only fix threads), ask (queue for approve_pr_replies), or off (never post). reply_age_seconds re-raises unanswered threads, with 0 disabling reminders. pr_review on (the default) starts a factory-reviewer review lane on each new head of a followed PR. review_post is ask (the default) or auto, for reviews drafted on someone else's PR. Checks may be saved commands, off, or detected. With no setting this only shows the current policy. Settings live in the kernel's home, not the repo. A lane's own check settings take precedence."},
