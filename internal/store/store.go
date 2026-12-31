@@ -150,6 +150,14 @@ const (
 // a launch back on host resources. See supervisor.ReadLaunchHold.
 const LaunchHoldMeta = "launch_hold"
 
+// BudgetMetaPrefix starts the meta key of a workspace's last time over its
+// attention budget. Its value is "<since>:<what is over>", and what is over
+// is "" once the workspace is under every cap again. See BudgetMeta.
+const BudgetMetaPrefix = "attention_budget:"
+
+// BudgetMeta is workspace ws's BudgetMetaPrefix key.
+func BudgetMeta(ws int64) string { return BudgetMetaPrefix + strconv.FormatInt(ws, 10) }
+
 // BoardCleanupMeta is set while removing the board's windows is owed after
 // the board was switched off: the captain sets it with the setting, and a
 // supervisor clears it once the removal succeeds. A new supervisor takes up

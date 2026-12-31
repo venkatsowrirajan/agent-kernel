@@ -171,6 +171,9 @@ func decisions(q store.Q, items []supervisor.AttentionItem, now int64) ([]Decisi
 		if it.Kind == supervisor.AttnMemory {
 			continue // the Memory tab shows each scope's budget
 		}
+		if it.Kind == supervisor.AttnBudget {
+			continue // the budget line under the hello shows the caps it is at
+		}
 		if it.Kind == supervisor.AttnMerged {
 			continue // the kernel cleans up after a merge itself, and a refusal has its own card
 		}

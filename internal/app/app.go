@@ -89,6 +89,9 @@ type Profile struct {
 	// Finish: a worker's complete waits on the app's Finish. Otherwise the
 	// completion is the lane's result, and the lane is done.
 	Finish bool
+	// Intake: the lane is new work, which the kernel holds before its first
+	// run while its workspace is over its attention budget.
+	Intake bool
 }
 
 // Run is what the kernel has gathered for a run's brief.

@@ -58,6 +58,9 @@ const (
 	// with, or a change of model (an AuditModelMismatch row). It is news:
 	// the run went on, and the item shows for NewsWindow.
 	AttnModelMismatch = AuditModelMismatch
+	// A workspace went over its attention budget, so the kernel holds its
+	// new work. It is open until the workspace is under every cap.
+	AttnBudget = "attention_budget"
 )
 
 // RelaunchWaitAttention is how long a lane's relaunch waits on leftover
@@ -87,6 +90,9 @@ type AttentionItem struct {
 	// Outbox is the note a notify_failed item is about. Such an item has no
 	// lane view.
 	Outbox *store.OutboxRow
+	// Budget is the workspace an attention_budget item is about. Such an
+	// item has no lane.
+	Budget *BudgetEpisode
 	// Since is when it started waiting on you (see SinceOf), for the order.
 	Since int64
 }
@@ -133,6 +139,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.Doc.WorkspaceID
 	case it.Outbox != nil:
 		return it.Outbox.WorkspaceID
+	case it.Budget != nil:
+		return it.Budget.WorkspaceID
 	}
 	return 0
 }
@@ -194,6 +202,10 @@ func (it AttentionItem) Note() Note {
 		if v := it.Lane; v != nil {
 			n.Lane, n.Title, n.Repo = v.ID, v.Title, v.Repo
 		}
+		return n
+	}
+	if e := it.Budget; e != nil {
+		n.Text = e.Text()
 		return n
 	}
 	if r := it.Outbox; r != nil {
@@ -483,7 +495,8 @@ func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionIte
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != ws ||
 			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws ||
 			it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace && it.Doc.WorkspaceID != ws ||
-			it.Outbox != nil && !NoteIn(it.Outbox, ws)
+			it.Outbox != nil && !NoteIn(it.Outbox, ws) ||
+			it.Budget != nil && it.Budget.WorkspaceID != ws
 	}), busy, nil
 }
 
@@ -637,6 +650,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = mismatchItems(q, views, now); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = budgetItems(q); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)
