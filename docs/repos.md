@@ -34,7 +34,7 @@ ak repo add -path ~/src/app -account octocat
 
 For the repo's lanes, every `gh` call (opening, finding and following the PR) and every `git push`, `fetch` and `ls-remote` to the repo's https remote runs as that login. The kernel reads the token with `gh auth token --user ACCOUNT` for each call and hands it only to that call's process, so your git and gh config stay as they are. The token never goes into `ak.db`, logs, events or attention text. An ssh remote uses your ssh key, so for git the account applies only to https remotes.
 
-A pr or push submit checks first that the login exists and can push to the repo, and is refused with the fix if not. `list_repos` and `show_lane` name the account, never the token. An empty `account` means gh's active account, unless the repo's workspace sets an account for its host ([workspaces](workspaces.md#github-account)).
+A submit that delivers by `pr` or `push` checks first that the login exists and can push to the repo, and is refused with the fix if not. `list_repos` and `show_lane` name the account, never the token. An empty `account` means gh's active account, unless the repo's workspace sets an account for its host ([workspaces](workspaces.md#github-account)).
 
 ### Workers' gh calls
 
