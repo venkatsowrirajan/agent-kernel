@@ -53,9 +53,9 @@ bin/ak workspace set work -max-open-prs 15 -max-wait 24h  # attention budget cap
 bin/ak workspace adopt work          # home repos under work's dirs there, with their open lanes
 ```
 
-Lane commands such as `pause`, `resume`, `cancel`, `retry` and `discard` go to the database as events. So do `redrive <event>` and `notify resend <note>`. The CLI then waits for the supervisor's verdict. With no supervisor running, the event stays queued. `submit`, `adopt`, `follow`, `checks` and `lane-checks` queue events too, like the lane commands.
+Lane commands such as `pause`, `resume`, `cancel`, `retry` and `discard` go to the database as events. So do `redrive <event>` and `notify resend <note>`. The CLI then waits for the supervisor's verdict. With no supervisor running, the event stays queued. `submit`, `adopt`, `follow` and `lane-checks` queue events too, like the lane commands.
 
-`catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly and need no supervisor. So do read-only commands such as `status`, `show`, `scorecard` and `metrics`.
+`catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo`, `merge` and `checks` write to the database directly and need no supervisor. So do read-only commands such as `status`, `show`, `scorecard` and `metrics`.
 
 A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@work, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 
