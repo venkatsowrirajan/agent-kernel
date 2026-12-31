@@ -5,6 +5,7 @@
 ## Start here
 
 - [Home](https://venkatsowrirajan.github.io/agent-kernel/): what agent-kernel is and how a task runs.
+- [Why agent-kernel](https://venkatsowrirajan.github.io/agent-kernel/why.html): what it adds over vanilla Claude Code, and when vanilla is enough.
 - [Quickstart](https://venkatsowrirajan.github.io/agent-kernel/quickstart.html): install the plugin and get a first PR.
 - [Safety and known gaps](https://venkatsowrirajan.github.io/agent-kernel/safety.html): what workers can reach, which calls stay with the user, and the known gaps ordered by risk.
 

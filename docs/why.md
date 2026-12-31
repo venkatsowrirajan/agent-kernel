@@ -1,26 +1,27 @@
 # Why agent-kernel?
 
 Vanilla Claude Code is one agent in one session, in the checkout you
-opened, with you watching. That is the right shape for a lot of work.
-agent-kernel is for the work that does not fit that shape.
+opened, with you watching. agent-kernel is for the work that does not
+fit that shape.
 
 It does not replace Claude Code. You still ask in your chat. Each task
 becomes a lane that runs in the background. You keep the calls that
 matter: what merges, what gets deleted and what leaves your machine.
 
-## The problem with one session
+## Where one session starts to hurt
 
-- One session does one task at a time. A second task waits, or you open
-  a second terminal and track both yourself.
-- Subagents share your checkout and your session. Two of them editing
-  at once can step on each other, and their work lands in your tree.
-- You are the supervisor. You notice when the agent stalls, check that
-  tests really ran, and carry review comments back to it.
-- The state lives in the transcript. Close the chat and the plan, the
-  progress and the open questions go with it.
+Claude Code is great for one task you're watching. It starts to hurt
+past that.
 
-None of this hurts on a short task. It adds up across many tasks and
-PRs that need follow-up after you have moved on.
+| You've hit this | With agent-kernel |
+|---|---|
+| You have a second task, but the session is busy with the first. You open another terminal and track both in your head. | Each task is its own lane. You start many and check them all from one chat. Building agent-kernel itself, the kernel ran 1,254 lanes: 281 coding lanes and 973 report lanes. |
+| By default, subagents share your checkout and your session. Two of them step on each other, and half-done work lands in your tree. | Every lane gets its own worktree and branch, so your checkout stays yours. The 281 coding lanes opened 273 PRs. |
+| You come back and the agent stalled long ago. "Tests pass" never ran the tests. Review comments still sit on the PR. | The kernel nudges a stalled worker, runs your checks itself and carries review comments and red CI back to the worker. It ran the checks after 992 worker runs, and 100 of those came back red. It started 706 fix rounds on open PRs and 552 fresh review lanes. |
+| You close the session and the work stops until you resume it. | State lives in the kernel. Lanes keep running after your chat closes, and a new session picks up where you left off. |
+
+The numbers are the kernel's own lanes on the agent-kernel repo, from
+2026-12-23 to 2026-12-31.
 
 ## What the kernel adds
 
@@ -29,39 +30,40 @@ PRs that need follow-up after you have moved on.
 - Up to 20 lanes run at once by default (`AK_MAX_LIVE` in
   [configuration](configuration.md)).
 - Each lane is a worker on its own branch in its own git worktree.
-  Lanes cannot edit each other's trees, and your checkout stays clean.
+  Lanes don't share a working tree, so they don't step on each other,
+  and your checkout stays clean.
 - A worker's questions come back to your chat. The lane parks until you
   answer, and the other lanes keep running.
 
 ### Supervision in code, not in a model
 
-The supervisor is plain Go code. Commands, worker reports, timers and
-notification notes are rows in one SQLite file, `ak.db`. See
-[how it works](internals.md#events-and-the-supervisor).
+The supervisor is plain Go code. Its state lives in one SQLite file,
+`ak.db`. See [how it works](internals.md#events-and-the-supervisor).
 
-That structure sets the cost shape:
+So supervision is cheap:
 
-- Supervision spends no model tokens. Waiting, polling and bookkeeping
-  are code, so they cost nothing per hour.
+- By default, supervision spends no model tokens. Waiting, polling and
+  bookkeeping are code, so they cost nothing per hour.
 - Worker and review sessions still cost what they cost. More lanes
   means more model use in parallel.
-- The optional [judge](checks-and-review.md#the-judge) is the one place
-  a model settles a routine call. It sees only the ambiguous cases,
-  and the kernel checks its verdict against hard rules before acting.
 
 ### Checks and review on the exact head
 
 - The kernel runs the repo's checks itself, in the lane's worktree.
   It does not take the worker's word that tests passed. See
   [which checks run](checks-and-review.md#which-checks-run).
-- With review on, a fresh worker reviews the change. It gets the task
-  and the diff, and nothing from the first worker's session. See
+- With review on, a fresh worker reviews the change. It is told the
+  task, your messages and the change, and nothing from the first
+  worker's session. See
   [review by a fresh worker](checks-and-review.md#review-by-a-fresh-worker).
 - Reviewers can rotate across models. A head counts as clean only when
   the last two distinct models find nothing blocking on that exact
   commit. See [reviewer rotation](checks-and-review.md#reviewer-rotation).
 
-Review is off unless you ask for it. Each round costs a second session.
+Review before delivery is off unless you turn it on, since each round
+costs a second session. Once a PR is open, a fresh reviewer reviews
+each new head by default. See
+[reviewing each new head](internals.md#reviewing-each-new-head).
 
 ### PR following
 
@@ -85,8 +87,10 @@ Lanes keep running after your chat closes. If the supervisor stops,
 the next one adopts the live workers, timers included. See
 [liveness](internals.md#liveness).
 
+### Schedules and a scorecard
+
 - [Schedules](usage.md#schedules) open a new lane at each slot, such as
-  every weekday at 08:00.
+  every weekday at 08:00, unless the last one is still open.
 - The [scorecard](skills.md#scorecard) groups lanes by skills pack
   version, so a pack change is judged on results, not feel.
 
@@ -103,7 +107,7 @@ Skip the kernel when the task fits one session:
 
 The kernel earns its setup when tasks queue up or run long.
 
-## Honest gaps
+## Known gaps
 
 - Workers are not sandboxed. They run as you, with your credentials,
   and Claude Code workers start with permissions skipped. Read
@@ -111,13 +115,16 @@ The kernel earns its setup when tasks queue up or run long.
 - There is no phone channel and no remote dashboard. The dashboard
   serves on localhost only. A notify command can send to your phone,
   but it cannot answer for you.
-- The `muse` harness is experimental and bridge-based. Work crosses
-  through files to a Muse agent, with no resume, no interrupt and no
-  review lanes yet. See [Meta Muse](muse-cli.md#limits).
-- Gated merge is not built. The kernel never merges. Under an away
-  preset, your assistant may merge a clean, green PR you pre-approved.
-  Each such merge is logged. See
+- The `muse` harness is experimental: no resume, interrupt or review
+  yet. See [Meta Muse](muse-cli.md#limits).
+- Gated merge is not built, and the kernel never merges. Under the
+  `merge-approved` or `decide` away preset, your assistant may merge a
+  PR whose exact head has a clean review and green CI, in a repo where
+  you allowed merges. Each such merge is logged. See
   [what stays with you](safety.md#what-stays-with-you).
 
 Start with the [quickstart](quickstart.md) if the shape fits. Stay in
 vanilla Claude Code if it does not.
+
+For firstmate, Copilot CLI and cloud agents, see
+[compared with other tools](internals.md#compared-with-other-tools).
