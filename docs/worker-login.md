@@ -6,7 +6,7 @@ The supervisor passes each new worker the login variables from its own environme
 
 The variables are `ANTHROPIC_*`, `CLAUDE_CODE_USE_*` (Bedrock, Vertex, Foundry), `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. The AWS, Google Cloud and proxy variables pass too (`HTTPS_PROXY` and friends, `NODE_EXTRA_CA_CERTS`). `DefaultPassEnv` in `internal/adapter/claude/env.go` has the full list. `AK_PASS_ENV` adds more, as in `AK_PASS_ENV=MY_TOKEN,OTHER_*`.
 
-The values never touch disk. A worker can still read its own login. So can anything else running as you. [Internals](internals.md#how-workers-get-their-login) has how they are passed, and why git config in the environment doesn't reach workers.
+The values never touch disk. A worker can still read its own login, and so can anything else running as you. [Internals](internals.md#how-workers-get-their-login) has how they are passed, and why git config in the environment doesn't reach workers.
 
 The supervisor resolves `AK_CLAUDE` (default `claude`) to an absolute path when it starts. If Claude Code is the default harness, or you set `AK_CLAUDE`, a binary it can't find stops the supervisor from starting. With another default harness, a missing `claude` doesn't block it. Workers run with `DISABLE_AUTOUPDATER=1`.
 
@@ -28,7 +28,7 @@ With `AK_HARNESS=copilot`, `check_setup`, `ak doctor` and `submit_task` check Co
 
 A signed-in `agy` needs no exported key. Workers get only the proxy variables by default, and `AK_PASS_ENV` adds more. The kernel doesn't check an agy login before launch, so sign in to `agy` yourself first.
 
-The `muse` harness is experimental. It runs `muse-cli`, which acts like Claude Code, so it gets the same login variables and the same `claude auth status` check. [muse-cli](muse-cli.md) has how it works.
+The `muse` harness is experimental. It runs `muse-cli`, which acts like Claude Code, so it gets the same login variables and the same login check, run as `muse-cli auth status`. [muse-cli](muse-cli.md) has how it works.
 
 ## Launchers
 
