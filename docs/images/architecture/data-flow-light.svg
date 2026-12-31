@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 910" width="760" height="910" role="img"><title>Where state lives and what crosses the boundary</title><desc>Your captain session, ak dash and the ak CLI write commands into ak.db. ak supervise claims the events and is the only writer of lane state. It sends the worker its brief and nudges and takes its tool calls and hooks over ak.sock, writes the run dir, pushes to and reads from GitHub with gh, and runs AK_NOTIFY_CMD. The worker, its worktree and GitHub sit in a dashed region: the worker runs as you, with your login, and no sandbox yet.</desc><style>text{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif}
+.t{font-size:17px;font-weight:700;fill:#17151f}
+.s{font-size:14px;fill:#5a5770}
+.l{font-size:13px;font-weight:600;fill:#5a5770;paint-order:stroke;stroke:#f6f5fb;stroke-width:5px;stroke-linejoin:round}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.c{font-size:12px;font-weight:700}
+.h{font-size:13px;font-weight:700;letter-spacing:.06em;fill:#5a5770}
+.card{fill:#ffffff;stroke:#e4e1ef;stroke-width:1.5}
+.dash{stroke:#85829a;stroke-dasharray:6 5;fill:#f6f5fb}
+.panel{fill:#efedf7;stroke:#e4e1ef;stroke-width:1.5}
+.ar{fill:none;stroke:#85829a;stroke-width:1.75;stroke-linejoin:round}#h path{fill:#85829a}
+.ad{stroke-dasharray:5 4}.bgf{fill:#f6f5fb}
+.d-blue{fill:#1452b5}
+.d-teal{fill:#0b6a61}
+.d-purple{fill:#7a2fd0}
+.i-purple{fill:#7a2fd0}
+.b-purple{fill:#f1e7fe}
+.d-green{fill:#146c3a}
+.d-grey{fill:#4f4c63}
+.i-grey{fill:#4f4c63}
+.b-grey{fill:#edecf3}
+.d-violet{fill:#4c2fd6}
+.d-amber{fill:#7a5500}</style><defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs><rect width="760" height="910" rx="16" fill="#f6f5fb"/>
+<text class="h" x="20" y="36">WHERE STATE LIVES, AND WHAT CROSSES THE BOUNDARY</text>
+<rect class="card" x="20" y="56" width="260" height="62" rx="14"/>
+<circle class="d-blue" cx="43" cy="87.0" r="5"/>
+<text class="t" x="56" y="93.0">Captain session</text>
+<rect class="b-purple" x="222.8" y="67" width="43.2" height="22" rx="11"/><text class="c i-purple" x="244.4" y="82.5" text-anchor="middle">LLM</text>
+<path class="ar" d="M100 118 L100 180" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="110" y="154" text-anchor="start">commands, notes</text>
+<rect class="card" x="300" y="56" width="200" height="62" rx="14"/>
+<circle class="d-blue" cx="323" cy="87.0" r="5"/>
+<text class="t" x="336" y="93.0">ak dash</text>
+<path class="ar" d="M380 118 L380 180" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="390" y="154" text-anchor="start">commands, notes</text>
+<rect class="card" x="520" y="56" width="220" height="62" rx="14"/>
+<circle class="d-grey" cx="543" cy="87.0" r="5"/>
+<text class="t" x="556" y="93.0">ak CLI</text>
+<path class="ar" d="M600 118 L600 180" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="610" y="154" text-anchor="start">commands, grants</text>
+<rect class="panel" x="20" y="180" width="720" height="200" rx="18"/>
+<circle class="d-blue" cx="43" cy="204" r="5"/>
+<text class="t" x="56" y="210">ak.db</text>
+<text class="s" x="122" y="210">one SQLite file under AK_HOME</text>
+<text class="h" x="40" y="246">COMMANDS AND TIME</text>
+<text class="s m" x="40" y="272">events</text>
+<text class="s m" x="40" y="294">timers</text>
+<text class="s m" x="40" y="316">effects</text>
+<text class="s m" x="40" y="338">audit</text>
+<text class="h" x="280" y="246">LANES</text>
+<text class="s m" x="280" y="272">lanes, runs</text>
+<text class="s m" x="280" y="294">decisions, messages</text>
+<text class="s m" x="280" y="316">verdicts, pr_verdicts</text>
+<text class="s m" x="280" y="338">forge_prs</text>
+<text class="s m" x="280" y="360">rulings, side_findings</text>
+<text class="h" x="520" y="246">FOR YOU</text>
+<text class="s m" x="520" y="272">attention, outbox</text>
+<text class="s m" x="520" y="294">memory, captain_todos</text>
+<text class="s m" x="520" y="316">presence, away_*</text>
+<text class="s m" x="520" y="338">repos, workspaces</text>
+<text class="s m" x="520" y="360">merge_grants</text>
+<rect x="436" y="404" width="308" height="412" rx="18" fill="none" stroke="#85829a" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text class="h" x="452" y="428">WHAT THE WORKER REACHES</text>
+<rect class="card" x="20" y="440" width="290" height="86" rx="14"/>
+<circle class="d-blue" cx="43" cy="464" r="5"/>
+<text class="t" x="56" y="470">ak supervise</text>
+<text class="s" x="38" y="494">the only writer of lane state:</text>
+<text class="s" x="38" y="514">lanes, runs, timers, attention</text>
+<rect class="card dash" x="452" y="440" width="256" height="86" rx="14"/>
+<circle class="d-grey" cx="475" cy="464" r="5"/>
+<text class="t" x="488" y="470">Worker</text>
+<rect class="b-purple" x="650.8" y="451" width="43.2" height="22" rx="11"/>
+<text class="c i-purple" x="672.4" y="466.5" text-anchor="middle">LLM</text>
+<text class="s" x="470" y="494">Claude Code, Copilot CLI or</text>
+<text class="s" x="470" y="514">agy, as you, under ak contain</text>
+<path class="ar" d="M190 380 L190 440" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="200" y="414" text-anchor="start">claims events, writes state</text>
+<path class="ar" d="M310 462 L452 462" marker-end="url(#h)"/>
+<text class="l" x="372" y="454" text-anchor="middle">brief, nudges</text>
+<path class="ar" d="M452 500 L310 500" marker-end="url(#h)"/>
+<text class="l" x="372" y="492" text-anchor="middle">tool calls, hooks</text>
+<text class="l" x="372" y="518" text-anchor="middle">over <tspan class="m">ak.sock</tspan></text>
+<rect class="card" x="60" y="576" width="220" height="86" rx="14"/>
+<circle class="d-grey" cx="83" cy="600" r="5"/>
+<text class="t" x="96" y="606">Run dir</text>
+<text class="s" x="78" y="630">runs/&lt;lane&gt;/&lt;n&gt;, with</text>
+<text class="s" x="78" y="650">brief.md, checks.log, logs</text>
+<path class="ar" d="M120 526 L120 576" marker-end="url(#h)"/>
+<text class="l" x="130" y="555.0" text-anchor="start">brief, check logs</text>
+<rect class="card dash" x="60" y="712" width="220" height="86" rx="14"/>
+<circle class="d-amber" cx="83" cy="736" r="5"/>
+<text class="t" x="96" y="742">AK_NOTIFY_CMD</text>
+<text class="s" x="78" y="766">your command, run for</text>
+<text class="s" x="78" y="786">new attention items</text>
+<path class="ar" d="M38 526 L38 755 L60 755" marker-end="url(#h)"/>
+<rect class="bgf" x="-26" y="632" width="136" height="16" transform="rotate(-90 42 640)"/>
+<text class="l" x="42" y="640" text-anchor="middle" transform="rotate(-90 42 640)">note JSON on stdin</text>
+<rect class="card" x="452" y="576" width="256" height="86" rx="14"/>
+<circle class="d-grey" cx="475" cy="600" r="5"/>
+<text class="t" x="488" y="606">Worktree</text>
+<text class="s" x="470" y="630">worktrees/&lt;lane&gt;, on</text>
+<text class="s" x="470" y="650">branch ak/&lt;lane&gt;</text>
+<path class="ar" d="M580 526 L580 576" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="590" y="555.0" text-anchor="start">edits, commits</text>
+<rect class="card dash" x="452" y="712" width="256" height="86" rx="14"/>
+<circle class="d-green" cx="475" cy="736" r="5"/>
+<text class="t" x="488" y="742">GitHub</text>
+<text class="s" x="470" y="766">PRs, CI, reviews and</text>
+<text class="s" x="470" y="786">review threads</text>
+<path class="ar" d="M290 526 L290 755 L452 755" marker-end="url(#h)" marker-start="url(#h)"/>
+<text class="l" x="300" y="610" text-anchor="start">push, PR, replies</text>
+<text class="l" x="300" y="628" text-anchor="start">reads PR, CI and</text>
+<text class="l" x="300" y="646" text-anchor="start">reviews with gh</text>
+<path class="ar ad" d="M708 500 L726 500 L726 755 L708 755" marker-end="url(#h)"/>
+<rect class="bgf" x="690" y="620" width="80" height="16" transform="rotate(-90 730 628)"/>
+<text class="l" x="730" y="628" text-anchor="middle" transform="rotate(-90 730 628)">your login</text>
+<text class="l" x="20" y="846" text-anchor="start">The supervisor runs checks in the worktree and pushes from it. Nothing else writes lane state.</text>
+<text class="l" x="20" y="866" text-anchor="start">Dashed boxes are outside the kernel's control. The worker runs as you, with your credentials.</text>
+<text class="l" x="20" y="886" text-anchor="start">The dashed region is what it's meant to reach. There's no sandbox yet.</text>
+</svg>
