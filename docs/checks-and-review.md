@@ -1,6 +1,6 @@
 # Checks and review
 
-Before the kernel delivers a dev lane, the lane's checks must pass. If review is on, a fresh worker must also approve the change. A diff size limit caps how much one delivery can add. The judge and the PR sections cover decisions after delivery: reading the PR, reviewing each new head, and posting a review.
+Before the kernel delivers a dev lane, the lane's checks must pass. If review is on, a fresh worker must also approve the change. A diff size limit asks for a split when a large change has a natural seam. The judge settles routine decisions without you. The last sections cover a PR after delivery: reading it, reviewing each new head and posting a review.
 
 ## Which checks run
 
@@ -22,7 +22,7 @@ At most 3 lanes' checks run at once (`AK_MAX_CHECKS`), since checks side by side
 
 A repo can skip its test checks for a change that only touches docs. Set `docs_paths` (globs, matched like [`diff_exclude`](#diff-size-limit)) and `test_checks` (the saved commands to skip) with `ak checks -docs-path GLOB -test-check CMD`. When every path a lane changes is a docs path, the kernel skips those commands and still runs the rest, and `checks.log` says what it skipped. A rename counts both paths, so code moved into `docs/` still runs the tests. For agent-kernel itself the docs paths are `docs/**/*.md` and `/*.md`.
 
-A dev worker's brief lists the commands the kernel will run after `complete`, so the worker can skip what they cover. The checks run the worker's own tree, so a worker could weaken the check it's meant to pass. A review is more likely to catch that.
+A dev worker's brief lists the commands the kernel will run after `complete`, so the worker needn't run them itself. The checks run the worker's own tree, so a worker could weaken the check it's meant to pass. A review is more likely to catch that.
 
 ### Tests that fail on the base too
 
@@ -45,7 +45,7 @@ Everything else goes to the worker as before:
 
 ## The quality floor
 
-The quality floor ([#265](https://github.com/venkatsowrirajan/agent-kernel/issues/265)) is every dev lane reviewed, with checks that exist and can run. The kernel holds the checks half by default. A lane with no checks parks to ask. A check with a missing tool fails. A repo can still opt out with `ak checks -off`, and a lane with `skip_checks`. `ak doctor` reports that as below the floor. On a followed PR, each new head gets a factory-reviewer review lane ([reviewing each new head](internals.md#reviewing-each-new-head)). Even so, `ak doctor` lists a repo without the kernel's review as below the floor.
+The quality floor ([#265](https://github.com/venkatsowrirajan/agent-kernel/issues/265)) is every dev lane reviewed, with checks that exist and can run. The kernel holds the checks half by default. A lane with no checks parks to ask. A check with a missing tool fails. A repo can still opt out with `ak checks -off`, and so can a lane with `skip_checks`. `ak doctor` reports a repo that opts out as below the floor. On a followed PR, each new head gets a factory-reviewer review lane ([reviewing each new head](internals.md#reviewing-each-new-head)). Even so, `ak doctor` lists a repo with [review by a fresh worker](#review-by-a-fresh-worker) off as below the floor.
 
 ### The floor report
 
@@ -76,9 +76,15 @@ The lane's list wins over the repo's, then `AK_REVIEW_MODELS` (a comma list such
 
 Each round uses the next entry, and the rotation carries on across worker fixes and deliveries. A head is clean once the latest reviews from the last two distinct models (or the only model) find nothing blocking on that exact head. Reviewers label findings `blocking`, `should_fix` or `nit`. Only blocking ones send the work back. The others go into the next worker brief as optional, quoted data. The kernel decides whether a head is clean, and no reviewer can authorize delivery.
 
-`review_rounds` is the round budget per delivery. The lane's cap wins. Then the repo's `review_rounds`, then `AK_REVIEW_ROUNDS`. Then the cap in the skill graph of the `registry.json` of the skills pack the lane pinned. Then 4.
+`review_rounds` is the round budget per delivery. It comes from the first of these that's set:
 
-The graph's cap is the `limit` on the review skill's `changes` move, when that move sets one. The move is the dev start skill's default `done` move, else `review`. The limit is read for the lane's state: `undelivered` before the PR opens, `delivered` after. With no move limit, the cap is `graph.limit`. `on_limit` is a list the kernel owns, and `ask_user` is its only value. `ak skills pin` refuses a pack with any other. The kernel reads only graph version 1. It ignores any other version and logs that once per pack.
+1. The lane's cap.
+2. The repo's `review_rounds`.
+3. `AK_REVIEW_ROUNDS`.
+4. The cap in the skill graph of the skills pack the lane pinned.
+5. 4.
+
+A pack's graph can set a different cap before and after the PR opens. See [skill graph](pack-contract.md#skill-graph-version-1) for how the kernel reads it.
 
 At the cap, if the head isn't clean, the lane parks with a question. The question lists the open blocking findings. You answer `ship anyway`, `give it N more rounds` or `fail`. Shipping anyway covers only that SHA and skips no checks. Retrying a failed lane starts a fresh budget and keeps the rotation where it was.
 
@@ -148,7 +154,7 @@ A `coverage` list left out reads as empty, though the contract asks for both lis
 
 ## Reading the PR after delivery
 
-A repo with `"judge": {"forge": true}` also has the kernel read each delivered lane's PR. Following a PR reads it too, and following is on by default ([following a PR](internals.md#following-a-pr)). For a PR that isn't followed, the read is off unless you set it, and the supervisor picks up the change within 5 minutes. The poller only uses the rule tier, so it never calls a model.
+A repo with `"judge": {"forge": true}` also has the kernel read each delivered lane's PR. Following a PR reads it too, and following is on by default ([following a PR](internals.md#following-a-pr)). For a PR that isn't followed, the read is off unless you set it, and the supervisor picks up a setting change within 5 minutes. The poller only uses the rule tier, so it never calls a model.
 
 ```json
 {"judge": {"forge": true}}
@@ -162,7 +168,7 @@ Each change since the last read becomes a decision:
 - A conflict with the base: `merge_conflict`, escalated.
 - Every required check passes, the PR merges cleanly and no latest review requests changes: `ci_green`, which raises `merge_ready`. The rule records `recommend_merge` only when a clean typed review verdict covers that exact head, and `escalate` otherwise.
 - A review from anyone but you: `review_done`, escalated.
-- A failing check from elsewhere, or a head the kernel didn't deliver: escalated under rule 10.
+- A failing check from elsewhere, or a head the kernel didn't deliver: escalated without a model, since the worker may not have that code.
 
 If the `gh` login can't read the base's branch protection, the required checks are unknown and the PR is never green.
 
@@ -172,7 +178,9 @@ A followed PR is read whether or not the judge is on. What the read shows goes b
 
 ## The review on the PR
 
-On a PR the kernel follows, it starts a review itself on each new head ([reviewing each new head](internals.md#reviewing-each-new-head)). You can also enroll a PR for review only, with `adopt_pr` and `review_only`, or `ak adopt -review`. A fork's PR counts. That lane has no worker and no worktree, and the kernel never pushes to the PR. Each new head still gets a review, even when the repo has `pr_review` off, since enrolling the PR asks for it. The lane ends when the PR merges or closes. A report lane that reviews a PR may end its findings with a review-log entry, as the factory-reviewer `review-pr` skill writes:
+On a PR the kernel follows, it starts a review itself on each new head ([reviewing each new head](internals.md#reviewing-each-new-head)). You can also enroll any PR, a fork's included, for review only ([review-only follow](#review-only-follow)).
+
+A report lane that reviews a PR may end its findings with a review-log entry, as the factory-reviewer `review-pr` skill writes:
 
 ```
 <!-- review-log:entry v1 -->
@@ -183,7 +191,7 @@ A few lines of prose about the review.
 
 When the lane ends, the kernel copies the entry into the PR's description between `<!-- ak:reviews:start -->` and `<!-- ak:reviews:end -->` lines at its end, with no model call. The section holds only the latest review, and everything outside it stays byte for byte. A marker counts only on a line of its own. The first line must name the head the lane reviewed, and the entry can be at most 10 lines and 3000 bytes. The kernel escapes HTML and breaks `@` mentions and closing keywords like `Fixes #12`, and refuses an entry with a local path or a token-like string, also when character references or markdown backslash escapes hide one. Like a posted review's redaction, this catches accidental leaks only.
 
-It writes only to an open PR a lane delivered, follows or adopted, and only when the new review's head is the PR's head or a descendant of the shown one. A review-only lane's PR gets the entry only when the PR is your own. Someone else's description is theirs, so the kernel leaves it alone. Otherwise it writes nothing, and the lane's audit gets a `review_log` row saying why. A worker that rewrites the PR description keeps the section.
+It writes only to an open PR a lane delivered, follows or adopted, and only when the new review's head is the PR's head or a descendant of the shown one. A review-only lane's PR gets the entry only when the PR is your own, since someone else's description is theirs. When it writes nothing, the lane's audit gets a `review_log` row saying why. A worker that rewrites the PR description keeps the section.
 
 ## Posting a review
 
@@ -191,11 +199,11 @@ A finished PR review lane's typed verdict can go on the PR as one GitHub review,
 
 On a PR the kernel delivered or adopted to fix, the review is on the head the verdict reviewed, not the PR's current head. It requests changes when the verdict has a `blocking` or `should_fix` finding, and is a comment otherwise. It never approves, since GitHub refuses an approval of your own PR and approval stays with you. When GitHub refuses a changes request because the PR is the poster's own, the kernel posts it again as a comment and says so.
 
-A review of a review-only lane's PR is narrower. It posts only as a comment, never as a changes request or an approval. And it is refused as stale if the PR's head has moved since the review.
+A review of a review-only lane's PR becomes a draft instead, which can approve once CI is green and never requests changes ([drafts](#drafts)).
 
-Each finding whose `where` is `path:line` (or `path:start-end`) on a changed or context line of the PR's diff at that head (from the PR's own base, not the `base_sha` the verdict names) becomes a line comment, starting with its severity. A renamed file counts under its new path. The review body has the verdict, the reviewed head, the risk, the counts, the paths left unreviewed and the `ask_user` questions. A bare path or `.` is still a valid `where`, since the schema allows one for a missing test, a deleted line, a whole-file issue or a limitation. Findings with no line, or with a line outside the diff, go in the body under "Not on a changed line" with their `where`, except an `ask_user` finding, which is listed once, with the questions. The body says agent-kernel's reviewer wrote it. It ends with a hidden `<!-- agent-kernel review lane=L head=H -->` marker.
+A finding whose `where` is `path:line` or `path:start-end` becomes a line comment, starting with its severity, when that line is a changed or context line of the PR's diff at that head. The diff is against the PR's own base, not the `base_sha` the verdict names. A renamed file counts under its new path. The review body has the verdict, the reviewed head, the risk, the counts, the paths left unreviewed and the `ask_user` questions. A bare path or `.` is still a valid `where`, since the schema allows one for a missing test, a deleted line, a whole-file issue or a limitation. Findings with no line, or with a line outside the diff, go in the body under "Not on a changed line" with their `where`, except an `ask_user` finding, which is listed once, with the questions. The body says agent-kernel's reviewer wrote it. It ends with a hidden `<!-- agent-kernel review lane=L head=H -->` marker.
 
-The verdict's words get the same escaping as a review-log entry. Redaction is there to catch an accidental leak, not a reviewer hiding a secret on purpose. It runs on the raw text and again on the text as GitHub would show it, with comments and control characters out, character references like `&amp;` or `&#64;` decoded and markdown backslash escapes dropped. Every `&` in that text is then escaped, so the review shows just what was checked. Paths stay in code spans as written, and one whose shown form holds a secret or an HTML comment is withheld, as is text encoded more than eight times over. Markdown emphasis, code spans and other encodings can still split a secret so redaction misses it.
+The verdict's words get the same escaping as a review-log entry. Redaction is there to catch an accidental leak, not a reviewer hiding a secret on purpose. Markdown emphasis, code spans and other encodings can still split a secret so redaction misses it.
 
 The kernel refuses a lane that isn't a done PR review, one without a typed verdict, a PR that is closed or merged, and a PR that already has a review from the posting account ending with this lane and head's marker. Someone else's review that copies the marker doesn't count. A second `post_review` for the same lane waits until the first one finishes, and then reads the marker on the PR. A retry after a crash reads it too. So neither posts again once GitHub lists the first review. A posted review gets a `pr_review_posted` row in the lane's audit, and `show_lane` prints its URL. While you're away, the captain's `post_review` needs a `mandate` quote, like the other actions in [away mode](attention.md#away-and-quiet). Your own `ak post-review` needs none.
 
