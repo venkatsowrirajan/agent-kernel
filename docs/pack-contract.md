@@ -1,11 +1,13 @@
 # Skills pack contract
 
-Everything a pack may rely on from the kernel, and everything
-the kernel reads from a pack. A pack works with any kernel that
-supports its version. [Worker skills pack](skills.md) covers pinning
-and what lanes load.
+This page lists everything a skills pack may rely on from the
+kernel, and everything the kernel reads from a pack. A pack works
+with any kernel that supports its version.
+[Worker skills pack](skills.md) covers pinning and what lanes load.
 
-### As data
+## Print the contract
+
+The kernel prints the contract as data:
 
 ```
 ak skills contract
@@ -18,8 +20,9 @@ ak skills contract -json
   the kernel's tests check its parsers against.
 - Pack tooling should read the JSON, not copy values by hand.
 - No pin or `ak.db` is needed, so it runs in CI and in a worker run.
-- `ak skills pin` and `pin_skills` also print the published version.
-  `ak skills show` prints it only when a pack is pinned.
+- `ak skills pin`, `pin_skills` and `ak skills show` also print the
+  contract version this kernel publishes. `ak skills show` prints it
+  only when a pack is pinned.
 
 ## Versioning
 
@@ -76,8 +79,9 @@ A copy of the role's skill dirs, in a plugin named `factory`:
 
 - Claude Code: `factory:<skill>`. Copilot CLI and `agy`: bare name.
 - Nothing else: no hooks, agents, commands, or `.mcp.json`.
-- Refused if a skill dir has a symlink on its path or inside it,
-  or holds anything but dirs and regular files.
+- The kernel refuses to build the role if a skill dir has a symlink
+  on its path or inside it, or holds anything but dirs and regular
+  files.
 
 ## Roles
 
@@ -99,11 +103,13 @@ A role is the set of skills one kind of agent loads.
 
 ## Start contexts
 
-What a run is doing. Dev and review lanes always have one.
-A report lane has one on a PR, or when submitted with a skill.
+A start context is what a run is doing. Dev and review lanes always
+have one. A report lane has one on a PR, or when submitted with a
+skill.
 
-It picks the start skill the prompt names, if the role carries it.
-Graph packs pick with `entry.on` triggers:
+The context picks the skill the run's prompt tells the worker to
+start with, if the lane's role carries it. A graph pack picks it
+with `entry.on` triggers:
 
 | Context | Run | Triggers | No graph |
 |---|---|---|---|
@@ -115,8 +121,9 @@ Graph packs pick with `entry.on` triggers:
 
 ### Absent start skills
 
-Absent if frontmatter `name` differs from its dir, or it sets
-`disable-model-invocation`. The prompt then names no start skill,
+The kernel treats a start skill as absent if its frontmatter `name`
+differs from its dir, or if it sets `disable-model-invocation`.
+The prompt then names no start skill,
 and a report lane submitted with that skill is refused.
 
 ### Pin checks
@@ -133,6 +140,8 @@ captain-submitted ones load `review`.
 
 ### Follow rounds
 
+A follow round takes its kind's trigger:
+
 - Review comments and steer: `pr_review_comments`
 - Failed checks: `pr_ci_failure`
 - Conflict with the base: `pr_conflict`
@@ -143,9 +152,11 @@ captain-submitted ones load `review`.
 A dev run before delivery takes the review skill's default
 `changes` move if the graph names one, else the `dev` start skill.
 
-No graph, or an unread graph version: the "No graph" column.
-Each lane keeps the start skills recorded at its first launch
-with a pack.
+### No graph
+
+A pack with no graph, or a graph version the kernel does not read,
+gets the "No graph" column. Each lane keeps the start skills
+recorded at its first launch with a pack.
 
 ## Skill graph, version 1
 
@@ -165,7 +176,7 @@ Schema: `graph.schema` in the JSON. Also check the two JSON rules
 in [Review verdict](#review-verdict): unique keys, integer literals.
 
 With those rules the schema accepts every registry the kernel reads
-and refuses every one pin refuses, except the three pin rules in
+and refuses every one `ak skills pin` refuses, except the three pin rules in
 [Start contexts](#start-contexts). It is stricter only on keys the
 kernel ignores, such as a repeated `job` key.
 
@@ -173,17 +184,17 @@ kernel ignores, such as a repeated `job` key.
 
 | Case | Reading |
 |---|---|
-| No `graph`, or `null` graph | No graph, kernel behavior |
-| `graph.version` 2 to 1000 | Graph ignored, kernel behavior |
-| `graph.version` absent or `null` | Required, `null` is not absent |
-| Move `to` absent or `null` | Required, `null` is not absent |
+| No graph, or a `null` graph | Fine: the kernel keeps its own behavior |
+| `graph.version` 2 to 1000 | Fine: the kernel ignores the graph |
+| `graph.version` absent or `null` | Refused: it is required |
+| Move `to` absent or `null` | Refused: it is required |
 | Move `on` absent, empty, or `null` | `done` |
 | Move `when` absent, empty, or `null` | Either state |
 | Graph `limit` absent, `null`, or 0 | No cap |
 | Move `limit` absent, `null`, or 0 | Graph's cap |
 | Other `null` | Counts as absent |
-| `skills` items, `roles` values | Object or `null` |
 
+Each `skills` item and each `roles` value is an object or `null`.
 `graph.version` is a positive whole number, at most 1000.
 
 ### Moves
@@ -196,13 +207,17 @@ kernel ignores, such as a repeated `job` key.
 - `loop: true`: counts against a cap, the move's `limit` or the graph's.
 - `limit` is a whole number of rounds, 0 to 1000.
 
-### Keys and `on_limit`
+### Key case
 
-- A key matching a kernel-read key ignoring case must match exactly.
-  `Guard` is refused, not read as `guard`. So is a repeated such key.
-- `on_limit`, on graph or move, allows only `ask_user`.
-  The list is the kernel's, never the pack's.
-  Pack data cannot pick an action that gets past a gate.
+A key matching a kernel-read key ignoring case must match exactly.
+`Guard` is refused, not read as `guard`. So is a kernel-read key
+written twice.
+
+### on_limit
+
+`on_limit`, on graph or move, allows only `ask_user`. The list is
+the kernel's, never the pack's. Pack data cannot pick an action
+that gets past a gate.
 
 ### Outcomes
 
@@ -243,7 +258,7 @@ registration. A captain-role skill may name any, such as
 
 ## Review verdict
 
-Exactly one typed verdict block in a PR review report, anywhere
+A PR review report holds exactly one typed verdict block, anywhere
 in it. The kernel stores it. The merge gate reads it.
 
 ### The block
@@ -273,21 +288,26 @@ but such a block does not match the schema.
   `a.go:0`, `a.go:12x`, and a ten-digit line are refused.
   `dir/a:b.go` is a path.
 - White space around the whole `where` is ignored, Unicode included.
-- The schema cannot check a range ends before it starts.
-  The kernel does.
 
 ### Checks only the kernel makes
 
 - `head_sha` is the PR head the kernel fetched for the review.
-- Blank text is refused where text is required. White-space-only
-  values count as blank, Unicode spaces such as U+00A0 included.
+- A `path:start-end` range must not end before it starts.
+  The schema cannot check that.
+
+### Blank text
+
+A value made only of white space, Unicode spaces such as U+00A0
+included, counts as blank. Both the kernel and the schema refuse it
+where text is required.
 
 The kernel's tests run every verdict-parser case through the
 schema. The two agree on each.
 
 ## Run dir
 
-`$AK_RUN_DIR` (`$AK_HOME/runs/<lane>/<run>`), read-only, best effort.
+A skill may read its run's dir, `$AK_RUN_DIR`
+(`$AK_HOME/runs/<lane>/<run>`). It is read-only and best effort.
 A file may be missing. A skill must work without it.
 `run_dir` in the JSON lists:
 
