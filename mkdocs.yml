@@ -7,8 +7,8 @@ repo_url: https://github.com/venkatsowrirajan/agent-kernel
 repo_name: venkatsowrirajan/agent-kernel
 edit_uri: edit/main/docs/
 docs_dir: docs
-# Keep each page at its file's path (internals.md becomes internals.html),
-# so relative URLs in raw HTML, like internals.md's <picture> diagrams,
+# Keep each page at its file's path (architecture.md becomes architecture.html),
+# so relative URLs in raw HTML, like architecture.md's <picture> diagrams,
 # resolve on the site the same way they do on GitHub.
 use_directory_urls: false
 
@@ -57,11 +57,12 @@ validation:
     unrecognized_links: warn
 
 # docs/requirements.txt pins the toolchain and isn't a page. The site
-# documents only what's shipped, so design docs (mocks included)
-# stay in the repo but out of the site.
+# documents only what's shipped, so design docs (mocks included) and the
+# known-gaps list stay in the repo but out of the site.
 exclude_docs: |
   /requirements.txt
   /design/
+  /known-gaps.md
 
 # llms.txt is a plain-text index for agents. It ships with the site as a
 # static file, not as a nav page.
@@ -73,14 +74,17 @@ not_in_nav: |
 nav:
   - Use:
       - Home: index.md
+      - Why agent-kernel: why.md
       - Quickstart: quickstart.md
       - Run tasks: usage.md
       - Away and notifications: attention.md
-      - Repos and workspaces: repos.md
+      - Repos: repos.md
       - Memory: memory.md
-      - Safety and known gaps: safety.md
+      - Safety: safety.md
       - Setup details: setup.md
       - Troubleshooting: troubleshooting.md
+      - Worker login: worker-login.md
+      - Workspaces: workspaces.md
       - Checks and review: checks-and-review.md
       - Skills: skills.md
       - Configuration: configuration.md
@@ -88,5 +92,6 @@ nav:
       - Reference: cli.md
   - Contributing:
       - How it works: internals.md
+      - Architecture: architecture.md
       - Pack contract: pack-contract.md
       - Development: development.md
