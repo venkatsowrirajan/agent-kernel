@@ -1236,6 +1236,13 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 		if l.Follow == devlane.FollowOff && !followed(l) {
 			return outcome{}, reject("lane %s isn't followed", l.ID)
 		}
+		if ids, err := memory.Holding(sv.S.DB, l.ID); err != nil {
+			return outcome{}, err
+		} else if len(ids) > 0 {
+			return outcome{}, reject("lane %s moves memory notes %s into the repo's docs, and the kernel archives them "+
+				"only when it sees its PR merge, so it keeps following it. Cancel the lane, or close its PR, to hand "+
+				"the notes back", l.ID, noteIDs(ids))
+		}
 		result := "the kernel won't follow lane " + l.ID + "'s PR"
 		return outcome{result, func(tx *sql.Tx) error {
 			l.Follow = devlane.FollowOff
@@ -1433,6 +1440,15 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 			l.SkillsStart = reportStart(c.Skill)
 		}
 		if len(c.MovesMemory) > 0 {
+			// The kernel archives the notes when it sees the PR merge, so the
+			// lane must follow it, whatever the repo's setting says later.
+			probe := *l
+			probe.PRURL = "pending"
+			if !sv.follows(&probe) {
+				return outcome{}, reject("moves_memory needs a lane that follows its PR, since the kernel archives " +
+					"the notes when it sees the PR merge: submit with follow on, on a forge the kernel can follow")
+			}
+			l.Follow = devlane.FollowOn
 			key, err := memory.LaneKey(sv.S.DB, l)
 			if err != nil {
 				return outcome{}, reject("the repo has no memory key: %v", err)

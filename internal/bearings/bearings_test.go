@@ -482,6 +482,56 @@ func TestSnapshotMemoryBudget(t *testing.T) {
 	}
 }
 
+// A repo's batch of test notes due a docs lane has no lane, and Your call
+// lists it on its repo's filter only.
+func TestSnapshotMemoryDocs(t *testing.T) {
+	s := fixture(t)
+	var ids []int64
+	for i := range memory.MoveBatch {
+		res, err := memory.Add(s.DB, clock, memory.Note{Scope: memory.Repo, Repo: "github.com/org/notes",
+			Text: fmt.Sprintf("TestFlaky%d flakes under load.", i), Source: memory.FromWorker, Category: memory.Tests})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, res.Note.ID)
+	}
+	if _, err := memory.Confirm(s.DB, clock, ids, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertRepo(s.DB, &store.Repo{Name: "notes", Path: "/repo/notes", Origin: "https://github.com/org/notes"}); err != nil {
+		t.Fatal(err)
+	}
+	docs := func(o Options) []Item {
+		t.Helper()
+		b, err := Snapshot(s, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []Item
+		for _, it := range b.YourCall {
+			if it.Kind == "memory_docs" {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	all := docs(Options{Now: clock})
+	if len(all) != 1 || all[0].Repo != "github.com/org/notes" || all[0].RepoURL != "https://github.com/org/notes" ||
+		!strings.Contains(all[0].Text, "5 confirmed test notes") || all[0].Options[0] != "submit_task" ||
+		!strings.Contains(all[0].Recommendation, "moves_memory [") {
+		t.Fatalf("memory_docs items: %+v", all)
+	}
+	if got := docs(Options{Now: clock, Repo: "/repo/notes"}); len(got) != 1 {
+		t.Fatalf("with the repo's filter: %+v", got)
+	}
+	if got := docs(Options{Now: clock, Repo: "github.com/org/other"}); len(got) != 0 {
+		t.Fatalf("with another repo's filter: %+v", got)
+	}
+	if out := Format(&Report{YourCall: all}); !strings.Contains(out, "Test notes due a docs lane [memory_docs]") {
+		t.Fatalf("format:\n%s", out)
+	}
+}
+
 // Workspace notes and a workspace over budget name their workspace. The same
 // text in two workspaces isn't a duplicate. A repo filter keeps the notes and
 // budget items of the workspace the repo is homed in (work) and of one a lane

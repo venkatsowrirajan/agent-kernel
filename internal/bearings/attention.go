@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
 // projectCalls puts the attention items into Your call. repo, when set,
-// keeps a memory_budget item only for the user's notes, that repo's, or a
+// keeps a memory_budget or memory_docs item only for the user's notes, that repo's, or a
 // workspace's that scope keeps. A read scoped to a workspace leaves out
 // another workspace's.
 func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[string]bool, repo string,
@@ -24,6 +25,12 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 		if o := a.Memory; o != nil {
 			if scope.shows(o.Scope, o.WorkspaceID) && (repo == "" || scope.keeps(o.Scope, o.Repo, repo, o.WorkspaceID)) {
 				b.YourCall = append(b.YourCall, budgetItem(a))
+			}
+			continue
+		}
+		if mv := a.Moves; mv != nil {
+			if scope.shows(memory.Repo, 0) && (repo == "" || scope.keeps(memory.Repo, mv.Repo, repo, 0)) {
+				b.YourCall = append(b.YourCall, movesItem(a))
 			}
 			continue
 		}
@@ -116,5 +123,14 @@ func budgetItem(a supervisor.AttentionItem) Item {
 	return Item{Repo: o.Repo, RepoURL: repoURL(o.Repo), Workspace: o.Workspace, Title: "Memory over budget", Kind: a.Kind,
 		Text:           a.Note().Text,
 		Options:        []string{first, "forget_memory", "leave open"},
+		Recommendation: strings.ToUpper(next[:1]) + next[1:]}
+}
+
+// movesItem is a memory_docs item, which has no lane: a repo's confirmed
+// test notes due one docs lane. Repo is the repo key.
+func movesItem(a supervisor.AttentionItem) Item {
+	next := supervisor.MovesNext(a.Moves)
+	return Item{Repo: a.Moves.Repo, RepoURL: repoURL(a.Moves.Repo), Title: "Test notes due a docs lane", Kind: a.Kind,
+		Text: a.Note().Text, Options: []string{"submit_task", "leave open"},
 		Recommendation: strings.ToUpper(next[:1]) + next[1:]}
 }

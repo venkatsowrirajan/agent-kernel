@@ -112,8 +112,9 @@ func PendingMoves(q store.Q, now int64) ([]Moves, error) {
 }
 
 // taken says whether a lane other than except has taken moving note m and
-// may still move it: one that hasn't ended. A lane that ended without its PR
-// merging leaves the note for the next batch.
+// may still move it. A lane gives its notes back once it fails, is
+// cancelled, ends without a PR, or its PR closes without merging. A lane
+// whose PR merged has archived them already.
 func taken(q store.Q, m *store.Memory, except string) (bool, error) {
 	if m.MoveLane == "" || m.MoveLane == except {
 		return false, nil
@@ -126,10 +127,24 @@ func taken(q store.Q, m *store.Memory, except string) (bool, error) {
 		return false, err
 	}
 	switch lane.State(l.State) {
-	case lane.Done, lane.Failed, lane.Cancelled, lane.Closed:
+	case lane.Failed, lane.Cancelled:
 		return false, nil
+	case lane.Done, lane.Closed:
+		return l.PRURL != "" && l.FollowEnd != "closed", nil
 	}
 	return true, nil
+}
+
+// Holding lists the notes pending a docs move that lane laneID took.
+func Holding(q store.Q, laneID string) ([]int64, error) {
+	ms, err := store.ListMemory(q, store.MemoryFilter{Scope: Repo, Statuses: []string{Moving}})
+	var ids []int64
+	for _, m := range ms {
+		if m.MoveLane == laneID {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids, err
 }
 
 // TakeMoves records that lane laneID, on repo key repo, moves these notes

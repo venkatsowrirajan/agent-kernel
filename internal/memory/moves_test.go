@@ -120,6 +120,20 @@ func TestTakeAndMoved(t *testing.T) {
 		t.Fatalf("a taken batch is still due: %+v %v", mv, err)
 	}
 	refused(t, TakeMoves(s.DB, "lother", repo, ids[:1]), "lane ldocs already moves")
+	// A lane done with its PR open still holds them. One done without a PR,
+	// or whose PR closed unmerged, gives them back.
+	for _, c := range []struct {
+		pr, end string
+		due     int
+	}{{"https://github.com/o/r/pull/1", "", 0}, {"https://github.com/o/r/pull/1", "closed", 1}, {"", "", 1}} {
+		if _, err := s.DB.Exec(`UPDATE lanes SET state = 'done', pr_url = ?, follow_end = ? WHERE id = ?`,
+			c.pr, c.end, docs.ID); err != nil {
+			t.Fatal(err)
+		}
+		if mv, err := PendingMoves(s.DB, 10); err != nil || len(mv) != c.due {
+			t.Fatalf("done lane, PR %q ended %q: due %+v %v", c.pr, c.end, mv, err)
+		}
+	}
 	// The lane fails: its notes are due again, and another lane may take them.
 	if _, err := s.DB.Exec(`UPDATE lanes SET state = 'failed' WHERE id = ?`, docs.ID); err != nil {
 		t.Fatal(err)
@@ -149,5 +163,26 @@ func TestTakeAndMoved(t *testing.T) {
 	r, err := Restore(s.DB, 30, ids[0])
 	if err != nil || r.Note.Status != Unreviewed || r.Note.Category != Tests || r.Note.Text != "TestFlaky0 flakes under load." {
 		t.Fatalf("restore %+v %v", r.Note, err)
+	}
+}
+
+// A note pending a docs move isn't revised, which would make it an active
+// note in briefs again, and confirming it again keeps its batch clock.
+func TestMovingNoteReviseConfirm(t *testing.T) {
+	s := open(t)
+	m := testNote(t, s, 10, "TestFlaky flakes under load.")
+	_, err := Revise(s.DB, 20, []int64{m.ID}, "TestFlaky flakes on slow disks.", "", "")
+	refused(t, err, "pending a docs move, so it isn't revised")
+	if got := get(t, s, m.ID); got.Status != Moving || got.Text != m.Text {
+		t.Fatalf("after revise: %+v", got)
+	}
+	if _, err := Confirm(s.DB, 30, []int64{m.ID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if r := add(t, s, 40, Note{Scope: Repo, Repo: repo, Text: m.Text, Source: FromWorker, Category: Tests}); !r.Existing {
+		t.Fatalf("restating: %+v", r)
+	}
+	if got := get(t, s, m.ID); got.Status != Moving || got.ConfirmedAt != 10 || got.ReinforcedAt != 30 {
+		t.Fatalf("confirmed again: %+v", got)
 	}
 }

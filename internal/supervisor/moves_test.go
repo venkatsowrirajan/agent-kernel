@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
+	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
 	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
@@ -130,5 +131,135 @@ func TestMovesMemoryLane(t *testing.T) {
 	res, err := memory.Restore(e.sv.S.DB, e.clk.Now(), ids[0])
 	if err != nil || res.Note.Text != "TestA flakes under load." || res.Note.Status != memory.Unreviewed {
 		t.Fatalf("restore %+v %v", res.Note, err)
+	}
+}
+
+// testNotes saves and confirms a batch of the repo's test notes.
+func (e *env) testNotes() []int64 {
+	e.t.Helper()
+	key, err := memory.RepoKey(e.repo)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var ids []int64
+	for i := range memory.MoveBatch {
+		res, err := memory.Add(e.sv.S.DB, e.clk.Now(), memory.Note{Scope: memory.Repo, Repo: key,
+			Text: "TestFlaky" + string(rune('A'+i)) + " flakes under load.", Source: memory.FromWorker, Category: memory.Tests})
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		ids = append(ids, res.Note.ID)
+	}
+	if _, err := memory.Confirm(e.sv.S.DB, e.clk.Now(), ids, ""); err != nil {
+		e.t.Fatal(err)
+	}
+	return ids
+}
+
+// submitMoves submits a docs lane for ids and returns its submit event's
+// result.
+func (e *env) submitMoves(c Command) (string, string) {
+	e.t.Helper()
+	c.Task, c.Repo = "Move the test notes into docs", e.repo
+	id, ev, err := Submit(e.sv.S, e.clk.Now(), "", c)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.tick()
+	event, err := store.GetEvent(e.sv.S.DB, ev)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return id, event.Result
+}
+
+// A docs lane must follow its PR, since the kernel archives its notes only
+// when it sees the merge: follow off is refused, and so is a repo that
+// doesn't follow, unless the lane turns following on.
+func TestMovesMemoryNeedsFollow(t *testing.T) {
+	parallelForgeTest(t)
+	e, _ := newFollowEnv(t)
+	ids := e.testNotes()
+	if _, res := e.submitMoves(Command{MovesMemory: ids, Follow: devlane.FollowOff}); !strings.Contains(res,
+		"moves_memory needs a lane that follows its PR") {
+		t.Fatalf("follow off: %q", res)
+	}
+	e.repoChecks(devlane.RepoConfig{NoFollow: true})
+	if _, res := e.submitMoves(Command{MovesMemory: ids}); !strings.Contains(res, "moves_memory needs a lane that follows its PR") {
+		t.Fatalf("repo not followed: %q", res)
+	}
+	if got := e.movesItems(); len(got) != 1 {
+		t.Fatalf("a refused lane took the batch: %+v", got)
+	}
+	id, _ := e.submitMoves(Command{MovesMemory: ids, Follow: devlane.FollowOn})
+	if l := e.lane(id); l.Follow != devlane.FollowOn {
+		t.Fatalf("lane follow %q", l.Follow)
+	}
+	if got := e.movesItems(); len(got) != 0 {
+		t.Fatalf("the batch is still open: %+v", got)
+	}
+}
+
+// A docs lane holds its notes while its PR is open: unfollow is refused.
+// When the PR closes unmerged the batch is offered again, and when the
+// unmerged cleanup finds it merged after all, the notes are archived.
+func TestMovesMemoryClosedThenMerged(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ids := e.testNotes()
+	id, _ := e.submitMoves(Command{MovesMemory: ids})
+	r := e.launches(1)
+	e.hook(r, adapter.HookBusy)
+	e.commit(r, "hello.txt")
+	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "moved"})
+	e.tick()
+	l := e.want(id, "following")
+	head := git(t, l.Worktree, "rev-parse", "HEAD")
+	e.waitForge()
+	e.tickOnce()
+	if _, err := e.sv.S.DB.Exec(`DELETE FROM forge_prs`); err != nil {
+		t.Fatal(err)
+	}
+	ff.set(l.PRURL, green(l, head))
+	e.forgeTick()
+	if got := e.movesItems(); len(got) != 0 {
+		t.Fatalf("the batch is open while its PR is: %+v", got)
+	}
+	if res := e.send(CmdFollow, id, Command{Follow: devlane.FollowOff}); !strings.Contains(res,
+		"moves memory notes #1 #2 #3 #4 #5") {
+		t.Fatalf("unfollow: %q", res)
+	}
+	e.want(id, "following")
+
+	e.clk.Add(30 * testDay)
+	st := green(l, head)
+	st.State = "CLOSED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(e.sv.cfg.FollowEvery)
+	e.forgeTick()
+	e.tick()
+	if v := e.want(id, "done"); v.FollowEnd != "closed" {
+		t.Fatalf("lane %+v", v)
+	}
+	if got := e.movesItems(); len(got) != 1 || len(got[0].Moves.IDs) != memory.MoveBatch {
+		t.Fatalf("a closed PR kept the batch: %+v", got)
+	}
+
+	st.State = "MERGED"
+	ff.set(l.PRURL, st)
+	e.clk.Add(7*testDay + UnmergedEvery)
+	e.tick()
+	e.tick()
+	if v := e.want(id, "closed"); v.FollowEnd != "merged" {
+		t.Fatalf("lane %+v", v)
+	}
+	for _, nid := range ids {
+		m, err := store.GetMemory(e.sv.S.DB, nid)
+		if err != nil || m.Status != memory.Archived || !strings.Contains(m.ArchiveReason, "moved to docs by lane "+id) {
+			t.Fatalf("#%d after the late merge: %+v %v", nid, m, err)
+		}
+	}
+	if got := e.movesItems(); len(got) != 0 {
+		t.Fatalf("archived notes are still due: %+v", got)
 	}
 }

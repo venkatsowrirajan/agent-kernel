@@ -235,7 +235,7 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 		if callOrder(a.Kind) != callOrder(z.Kind) {
 			return callOrder(a.Kind) < callOrder(z.Kind)
 		}
-		if (a.Kind == "memory" || a.Kind == supervisor.AttnMemory) && a.Repo != z.Repo {
+		if (a.Kind == "memory" || a.Kind == supervisor.AttnMemory || a.Kind == supervisor.AttnMoves) && a.Repo != z.Repo {
 			return a.Repo < z.Repo
 		}
 		if a.Lane != z.Lane {
@@ -254,12 +254,14 @@ func Snapshot(s *store.Store, o Options) (*Report, error) {
 }
 
 func callOrder(kind string) int {
-	for i, k := range []string{"question", "failed", "blocked", "stale", "dead", "merge_ready", "memory", supervisor.AttnMemory, "report"} {
+	order := []string{"question", "failed", "blocked", "stale", "dead", "merge_ready", "memory", supervisor.AttnMemory,
+		supervisor.AttnMoves, "report"}
+	for i, k := range order {
 		if kind == k {
 			return i
 		}
 	}
-	return 9
+	return len(order)
 }
 
 func projectLane(q store.Q, b *Report, v *supervisor.LaneView, views []supervisor.LaneView) (bool, error) {

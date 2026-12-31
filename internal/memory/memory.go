@@ -530,12 +530,15 @@ func Add(q store.Q, now int64, n Note) (Result, error) {
 		} else {
 			pinKept(same)
 		}
+		moving := same.Status == Moving
 		if same.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, same); err != nil {
 				return res, err
 			}
 		}
-		same.ConfirmedAt = now
+		if !moving {
+			same.ConfirmedAt = now
+		}
 		if err := store.SaveMemory(q, same); err != nil {
 			return res, err
 		}
@@ -943,12 +946,17 @@ func Confirm(q store.Q, now int64, ids []int64, tier string) ([]Result, error) {
 		} else {
 			pinKept(m)
 		}
+		moving := m.Status == Moving
 		if m.Status == Unreviewed {
 			if res.Archived, err = activate(q, now, m); err != nil {
 				return nil, err
 			}
 		}
-		m.ReinforcedAt, m.ConfirmedAt = now, now
+		m.ReinforcedAt = now
+		if !moving {
+			// A moving note's batch clock runs from its first confirmation.
+			m.ConfirmedAt = now
+		}
 		m.Reinforced++
 		if err := store.SaveMemory(q, m); err != nil {
 			return nil, err
@@ -1108,6 +1116,11 @@ func Revise(q store.Q, now int64, ids []int64, text, tier, until string) (Result
 		m, err := getLive(q, id)
 		if err != nil {
 			return res, err
+		}
+		if m.Status == Moving {
+			// A revise saves an active note, which would put it back in briefs.
+			return res, refuse("note #%d is pending a docs move, so it isn't revised: its docs lane moves its fact "+
+				"into the repo's docs. forget_memory drops it", m.ID)
 		}
 		if len(olds) > 0 && keyOf(m) != keyOf(olds[0]) {
 			return res, refuse("#%d and #%d are in different scopes; merge notes of one scope only", olds[0].ID, m.ID)
