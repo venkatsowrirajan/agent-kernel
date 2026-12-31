@@ -121,17 +121,19 @@ func TestTakeAndMoved(t *testing.T) {
 	}
 	refused(t, TakeMoves(s.DB, "lother", repo, ids[:1]), "lane ldocs already moves")
 	// A lane done with its PR open still holds them. One done without a PR,
-	// or whose PR closed unmerged, gives them back.
+	// or whose PR closed unmerged, gives them back, and so does one closed
+	// (discarded or cleaned up) before its PR merged.
 	for _, c := range []struct {
-		pr, end string
-		due     int
-	}{{"https://github.com/o/r/pull/1", "", 0}, {"https://github.com/o/r/pull/1", "closed", 1}, {"", "", 1}} {
-		if _, err := s.DB.Exec(`UPDATE lanes SET state = 'done', pr_url = ?, follow_end = ? WHERE id = ?`,
-			c.pr, c.end, docs.ID); err != nil {
+		state, pr, end string
+		due            int
+	}{{"done", "https://github.com/o/r/pull/1", "", 0}, {"done", "https://github.com/o/r/pull/1", "closed", 1},
+		{"done", "", "", 1}, {"closed", "https://github.com/o/r/pull/1", "", 1}} {
+		if _, err := s.DB.Exec(`UPDATE lanes SET state = ?, pr_url = ?, follow_end = ? WHERE id = ?`,
+			c.state, c.pr, c.end, docs.ID); err != nil {
 			t.Fatal(err)
 		}
 		if mv, err := PendingMoves(s.DB, 10); err != nil || len(mv) != c.due {
-			t.Fatalf("done lane, PR %q ended %q: due %+v %v", c.pr, c.end, mv, err)
+			t.Fatalf("%s lane, PR %q ended %q: due %+v %v", c.state, c.pr, c.end, mv, err)
 		}
 	}
 	// The lane fails: its notes are due again, and another lane may take them.

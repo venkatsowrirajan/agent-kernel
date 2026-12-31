@@ -1240,8 +1240,7 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 			return outcome{}, err
 		} else if len(ids) > 0 {
 			return outcome{}, reject("lane %s moves memory notes %s into the repo's docs, and the kernel archives them "+
-				"only when it sees its PR merge, so it keeps following it. Cancel the lane, or close its PR, to hand "+
-				"the notes back", l.ID, noteIDs(ids))
+				"only when it sees its PR merge, so it keeps following it. Close its PR to hand the notes back", l.ID, noteIDs(ids))
 		}
 		result := "the kernel won't follow lane " + l.ID + "'s PR"
 		return outcome{result, func(tx *sql.Tx) error {

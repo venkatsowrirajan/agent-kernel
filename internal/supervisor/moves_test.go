@@ -200,13 +200,10 @@ func TestMovesMemoryNeedsFollow(t *testing.T) {
 	}
 }
 
-// A docs lane holds its notes while its PR is open: unfollow is refused.
-// When the PR closes unmerged the batch is offered again, and when the
-// unmerged cleanup finds it merged after all, the notes are archived.
-func TestMovesMemoryClosedThenMerged(t *testing.T) {
-	parallelForgeTest(t)
-	e, ff := newFollowEnv(t)
-	ids := e.testNotes()
+// movesFollowing submits a docs lane for ids and takes it to following its
+// open, green PR. It returns the lane's id, the lane and its head.
+func (e *env) movesFollowing(ff *followForge, ids []int64) (string, *store.Lane, string) {
+	e.t.Helper()
 	id, _ := e.submitMoves(Command{MovesMemory: ids})
 	r := e.launches(1)
 	e.hook(r, adapter.HookBusy)
@@ -214,14 +211,48 @@ func TestMovesMemoryClosedThenMerged(t *testing.T) {
 	e.declare(r, worker.Declaration{Kind: worker.Complete, Note: "moved"})
 	e.tick()
 	l := e.want(id, "following")
-	head := git(t, l.Worktree, "rev-parse", "HEAD")
+	head := git(e.t, l.Worktree, "rev-parse", "HEAD")
 	e.waitForge()
 	e.tickOnce()
 	if _, err := e.sv.S.DB.Exec(`DELETE FROM forge_prs`); err != nil {
-		t.Fatal(err)
+		e.t.Fatal(err)
 	}
 	ff.set(l.PRURL, green(l, head))
 	e.forgeTick()
+	return id, l, head
+}
+
+// A docs lane discarded or cleaned up while it follows an open PR closes
+// without a merge, so its notes go back into the batch.
+func TestMovesMemoryLaneClosedOpenPR(t *testing.T) {
+	for _, cmd := range []string{CmdDiscard, CmdCleanup} {
+		t.Run(cmd, func(t *testing.T) {
+			parallelForgeTest(t)
+			e, ff := newFollowEnv(t)
+			ids := e.testNotes()
+			id, _, _ := e.movesFollowing(ff, ids)
+			if got := e.movesItems(); len(got) != 0 {
+				t.Fatalf("the batch is open while its PR is: %+v", got)
+			}
+			res := e.send(cmd, id, Command{})
+			if v := e.lane(id); v.State != "closed" || v.FollowEnd != "" {
+				t.Fatalf("%s: lane %s %q, result %q", cmd, v.State, v.FollowEnd, res)
+			}
+			if got := e.movesItems(); len(got) != 1 || len(got[0].Moves.IDs) != memory.MoveBatch {
+				t.Fatalf("a %s lane kept the batch: %+v", cmd, got)
+			}
+		})
+	}
+}
+
+// A docs lane holds its notes while its PR is open: unfollow is refused.
+// When the PR closes unmerged the batch is offered again, and when the
+// unmerged cleanup finds it merged after all, the notes are archived.
+func TestMovesMemoryClosedThenMerged(t *testing.T) {
+	parallelForgeTest(t)
+	e, ff := newFollowEnv(t)
+	ids := e.testNotes()
+	id, l, head := e.movesFollowing(ff, ids)
 	if got := e.movesItems(); len(got) != 0 {
 		t.Fatalf("the batch is open while its PR is: %+v", got)
 	}

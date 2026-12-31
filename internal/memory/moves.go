@@ -113,8 +113,9 @@ func PendingMoves(q store.Q, now int64) ([]Moves, error) {
 
 // taken says whether a lane other than except has taken moving note m and
 // may still move it. A lane gives its notes back once it fails, is
-// cancelled, ends without a PR, or its PR closes without merging. A lane
-// whose PR merged has archived them already.
+// cancelled, is closed (discarded or cleaned up) without its PR merging,
+// ends without a PR, or its PR closes without merging. A lane whose PR
+// merged has archived them already.
 func taken(q store.Q, m *store.Memory, except string) (bool, error) {
 	if m.MoveLane == "" || m.MoveLane == except {
 		return false, nil
@@ -127,9 +128,9 @@ func taken(q store.Q, m *store.Memory, except string) (bool, error) {
 		return false, err
 	}
 	switch lane.State(l.State) {
-	case lane.Failed, lane.Cancelled:
+	case lane.Failed, lane.Cancelled, lane.Closed:
 		return false, nil
-	case lane.Done, lane.Closed:
+	case lane.Done:
 		return l.PRURL != "" && l.FollowEnd != "closed", nil
 	}
 	return true, nil
