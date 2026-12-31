@@ -727,3 +727,23 @@ CREATE TABLE IF NOT EXISTS run_usage (
   compactions        INTEGER NOT NULL DEFAULT 0,
   read_at            INTEGER NOT NULL
 );
+
+-- The skills a run used, one row per use. source says what recorded it:
+-- transcript (the usage harvest, from the run's transcript once it ended) or
+-- hook (the PostToolUse spool, still to come). Both write here, so a new
+-- source needs no new table. seq numbers a source's rows within a run, so
+-- reading a run again adds nothing. how is invoked (a call of the harness's
+-- skill tool) or read (review-core's SKILL.md in a tool result). ok is 1 or
+-- 0 from the call's result, NULL when there was none. at is when it was
+-- called. The worker can write every source, so a row is its own report.
+CREATE TABLE IF NOT EXISTS run_skills (
+  run_id  INTEGER NOT NULL,
+  source  TEXT    NOT NULL,
+  seq     INTEGER NOT NULL,
+  skill   TEXT    NOT NULL,
+  plugin  TEXT    NOT NULL DEFAULT '',
+  how     TEXT    NOT NULL,
+  ok      INTEGER,
+  at      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (run_id, source, seq)
+);

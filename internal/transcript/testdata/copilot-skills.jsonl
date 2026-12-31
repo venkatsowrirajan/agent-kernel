@@ -1,0 +1,13 @@
+{"type":"session.start","data":{"sessionId":"00000000-0000-4000-8000-000000000004","selectedModel":"claude-opus-5.5"},"id":"e1","timestamp":"2026-12-29T10:00:00.000Z"}
+{"type":"assistant.message","data":{"content":"","toolRequests":[{"toolCallId":"call_1","name":"skill","arguments":{"skill":"review"},"type":"function"}]},"id":"e2","timestamp":"2026-12-29T10:00:01.000Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_1","toolName":"skill","arguments":{"skill":"review"}},"id":"e3","timestamp":"2026-12-29T10:00:01.100Z"}
+{"type":"hook.start","data":{"hookType":"postToolUse","input":{"toolCallId":"call_1","toolName":"skill","toolArgs":{"skill":"review"},"toolResult":{"resultType":"success"}}},"id":"e4","timestamp":"2026-12-29T10:00:01.200Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_1","success":true,"result":{"content":"Skill \"review\" loaded successfully. Follow the instructions in the skill context."}},"id":"e5","timestamp":"2026-12-29T10:00:01.300Z"}
+{"type":"skill.invoked","data":{"name":"review","path":"/runs/l1/1/pack/skills/review/SKILL.md","pluginName":"factory","source":"plugin","trigger":"agent-invoked","content":"# Review your own change"},"id":"e6","timestamp":"2026-12-29T10:00:01.400Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_2","toolName":"bash","arguments":{"command":"cat ../review-core/SKILL.md"}},"id":"e7","timestamp":"2026-12-29T10:00:02.000Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_2","success":true,"result":{"content":"---\nname: review-core\ndescription: Internal method read by the review skills.\n---\n"}},"id":"e8","timestamp":"2026-12-29T10:00:03.000Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_3","toolName":"grep","arguments":{"pattern":"name: review-core"}},"id":"e9","timestamp":"2026-12-29T10:00:04.000Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_3","success":true,"result":{"content":"/pack/skills/review-core/SKILL.md:2:name: review-core"}},"id":"e10","timestamp":"2026-12-29T10:00:05.000Z"}
+{"type":"skill.invoked","data":{"name":"pr-fix","pluginName":"factory","source":"plugin","trigger":"agent-invoked"},"id":"e11","timestamp":"2026-12-29T10:00:06.000Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_4","toolName":"skill","arguments":{"skill":"pr-fix"}},"id":"e12","timestamp":"2026-12-29T10:00:06.100Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_4","success":false,"result":{"content":"Skill \"pr-fix\" failed."}},"id":"e13","timestamp":"2026-12-29T10:00:06.200Z"}

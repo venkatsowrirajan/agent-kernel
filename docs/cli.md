@@ -23,6 +23,7 @@ bin/ak follow <lane>               # follow a done lane's PR until it merges, or
 bin/ak post-review <lane>          # post a finished PR review's typed verdict on the PR as one GitHub review
 bin/ak catchup                     # what happened since your last catch-up
 bin/ak metrics -since 7d -by harness  # velocity, time in state, staleness, failures, flaky checks, concurrency, queue wait, usage
+bin/ak metrics -skills                # the skills runs used, per skill, lane kind and harness
 bin/ak mode away -note "retry flaky lanes once" -expected-return 2026-12-19T10:00:00Z
 bin/ak mode present                # back, with the catch-up for the time away
 bin/ak board on                    # a read-only window per live worker in tmux session ak
@@ -127,6 +128,8 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 Queue wait and supervisor starts are recorded from the first start of a supervisor that records them. That start counts as neither planned nor a crash, and a window that reaches back before it says "not recorded". A supervisor that fails to start doesn't count as a clean stop, so the start after it counts as a crash.
 
 After a Claude Code or Copilot run ends, the kernel reads its transcript off the tick and keeps one usage row per run. A session resumed across runs is split by time, so each message counts once. A missing, cut or malformed file, or one over 64 MiB, gives a row marked missing or partial. The worker can write its transcript, so these numbers are the harness's word, not proof. The kernel keeps no price table.
+
+`ak metrics -skills` counts instead the skills that runs ending in the window used, per skill, lane kind and harness: each Skill call (with the calls that failed) and each read of review-core's `SKILL.md`, which the review skills read rather than invoke. The same transcript read fills it. Runs whose transcript couldn't be opened count apart, as runs with no transcript, and runs it hasn't read count as not recorded. `-skills` doesn't take `-by`.
 
 ## cleanup
 

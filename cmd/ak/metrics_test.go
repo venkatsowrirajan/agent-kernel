@@ -120,6 +120,37 @@ func TestMetricsCLI(t *testing.T) {
 		t.Fatalf("by model json fields: %s", byModel)
 	}
 
+	// -skills counts run 1's skill rows, in text and JSON alike.
+	no := false
+	if err := store.SaveRunSkills(us.DB, []store.RunSkill{
+		{RunID: 1, Source: store.SkillsFromTranscript, Seq: 0, Skill: "implement", How: "invoked"},
+		{RunID: 1, Source: store.SkillsFromTranscript, Seq: 1, Skill: "implement", How: "invoked", OK: &no},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	skillsText, stderr, code := ak(t, user, "", "metrics", "-since", since, "-skills")
+	if code != 0 {
+		t.Fatalf("skills: code %d %s", code, stderr)
+	}
+	for _, want := range []string{"skills used by runs that ended", "(reported by the agent's transcript)\n",
+		"runs: 1 read, 0 with no transcript, 0 not recorded\n", "implement  invoked  dev        fake     2     1       1\n"} {
+		if !strings.Contains(skillsText, want) {
+			t.Fatalf("skills text lacks %q:\n%s", want, skillsText)
+		}
+	}
+	skillsJSON, stderr, code := ak(t, user, "", "metrics", "-since", since, "-skills", "-json")
+	if code != 0 {
+		t.Fatalf("skills json: code %d %s", code, stderr)
+	}
+	var su store.SkillUse
+	if err := json.Unmarshal([]byte(skillsJSON), &su); err != nil {
+		t.Fatalf("%v: %s", err, skillsJSON)
+	}
+	if su.RunsRead != 1 || !reflect.DeepEqual(su.Skills, []store.SkillCount{{Skill: "implement", Kind: "dev",
+		Harness: "fake", How: "invoked", Uses: 2, Failed: 1, Runs: 1}}) || !strings.Contains(skillsJSON, `"lane_kind": "dev"`) {
+		t.Fatalf("skills json: %s", skillsJSON)
+	}
+
 	text, stderr, code = ak(t, user, "", "metrics", "-since", since, "-by", "harness")
 	if code != 0 {
 		t.Fatalf("text: code %d %s", code, stderr)
@@ -182,7 +213,8 @@ func TestMetricsCLI(t *testing.T) {
 	if err := us.DB.QueryRow(`SELECT count(*) FROM seen`).Scan(&seen); err != nil || seen != 0 {
 		t.Fatalf("seen rows %d %v", seen, err)
 	}
-	for _, args := range [][]string{{"metrics", "-since", "never"}, {"metrics", "-by", "repo"}, {"metrics", "x"}} {
+	for _, args := range [][]string{{"metrics", "-since", "never"}, {"metrics", "-by", "repo"}, {"metrics", "x"},
+		{"metrics", "-skills", "-by", "harness"}} {
 		if _, _, code := ak(t, user, "", args...); code == 0 {
 			t.Fatalf("%v succeeded", args)
 		}

@@ -18,15 +18,22 @@ const DefaultMetricsSince = "7d"
 // (default DefaultMetricsSince), grouped by one of store.MetricsBy or not at
 // all. It only reads: no write transaction, no catch-up mark, no forge call.
 func (c *Service) Metrics(since, by string) (*store.Metrics, error) {
-	if strings.TrimSpace(since) == "" {
-		since = DefaultMetricsSince
-	}
-	now := c.now()
-	at, err := ParseSince(since, now)
+	now, at, err := c.metricsWindow(since)
 	if err != nil {
 		return nil, err
 	}
 	return store.LaneMetrics(c.S.DB, now, at, strings.TrimSpace(by))
+}
+
+// metricsWindow is now and the start since names, DefaultMetricsSince when
+// it is blank.
+func (c *Service) metricsWindow(since string) (now, at int64, err error) {
+	if strings.TrimSpace(since) == "" {
+		since = DefaultMetricsSince
+	}
+	now = c.now()
+	at, err = ParseSince(since, now)
+	return now, at, err
 }
 
 // MetricsText is Metrics as text.
@@ -46,6 +53,57 @@ func (c *Service) MetricsJSON(since, by string) (string, error) {
 	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	return string(b) + "\n", err
+}
+
+// SkillMetrics reads the skill use of the runs that ended since a time in
+// ParseSince's forms (default DefaultMetricsSince). It only reads.
+func (c *Service) SkillMetrics(since string) (*store.SkillUse, error) {
+	now, at, err := c.metricsWindow(since)
+	if err != nil {
+		return nil, err
+	}
+	return store.SkillMetrics(c.S.DB, now, at)
+}
+
+// SkillMetricsText is SkillMetrics as text.
+func (c *Service) SkillMetricsText(since string) (string, error) {
+	m, err := c.SkillMetrics(since)
+	if err != nil {
+		return "", err
+	}
+	return FormatSkillMetrics(m), nil
+}
+
+// SkillMetricsJSON is SkillMetrics as indented JSON, as ak metrics -skills
+// -json prints it.
+func (c *Service) SkillMetricsJSON(since string) (string, error) {
+	m, err := c.SkillMetrics(since)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	return string(b) + "\n", err
+}
+
+// FormatSkillMetrics writes m as text, one line per skill, lane kind,
+// harness and how.
+func FormatSkillMetrics(m *store.SkillUse) string {
+	var b strings.Builder
+	stamp := func(at int64) string { return time.Unix(at, 0).Format("2006-01-02 15:04") }
+	fmt.Fprintf(&b, "skills used by runs that ended from %s to %s (%s)\n", stamp(m.Since), stamp(m.Until), m.Source)
+	fmt.Fprintf(&b, "runs: %d read, %d with no transcript, %d not recorded\n", m.RunsRead, m.Missing, m.NotRecorded)
+	if len(m.Skills) == 0 {
+		b.WriteString("\nnone: no run that ended in this window has a skill recorded.\n")
+		return b.String()
+	}
+	b.WriteString("\n")
+	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "skill\thow\tlane kind\tharness\tuses\tfailed\truns")
+	for _, s := range m.Skills {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%d\n", s.Skill, s.How, s.Kind, s.Harness, s.Uses, s.Failed, s.Runs)
+	}
+	w.Flush()
+	return b.String()
 }
 
 // FormatMetrics writes m as text, one block per group.

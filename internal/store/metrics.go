@@ -746,3 +746,65 @@ func usage(q Q, m *Metrics, a *metricsAcc) error {
 	}
 	return mm.Err()
 }
+
+// SkillSource labels the skill counts: the worker can write every source
+// run_skills reads from.
+const SkillSource = "reported by the agent's transcript"
+
+// SkillUse is the skill use of the runs that ended between Since and Until
+// (run_skills). RunsRead counts those runs whose transcript the harvest
+// read, whole or in part. Missing counts the runs whose transcript it
+// couldn't open, and NotRecorded the runs it has no row for. A skill with
+// no row may just be one nobody recorded.
+type SkillUse struct {
+	Since       int64        `json:"since"`
+	Until       int64        `json:"until"`
+	Source      string       `json:"source"`
+	RunsRead    int          `json:"runs_read"`
+	Missing     int          `json:"missing"`
+	NotRecorded int          `json:"not_recorded"`
+	Skills      []SkillCount `json:"skills"`
+}
+
+// SkillCount is one skill's uses on one lane kind and harness, invoked or
+// read. Failed counts the calls whose result was an error, and Runs the runs
+// with a use.
+type SkillCount struct {
+	Skill   string `json:"skill"`
+	Kind    string `json:"lane_kind"`
+	Harness string `json:"harness"`
+	How     string `json:"how"`
+	Uses    int    `json:"uses"`
+	Failed  int    `json:"failed"`
+	Runs    int    `json:"runs"`
+}
+
+// SkillMetrics reads the skill use of the runs that ended between since
+// and now, most used first. It only reads.
+func SkillMetrics(q Q, now, since int64) (*SkillUse, error) {
+	m := &SkillUse{Since: since, Until: now, Source: SkillSource, Skills: []SkillCount{}}
+	err := q.QueryRow(`SELECT count(CASE WHEN u.status != ? THEN 1 END), count(CASE WHEN u.status = ? THEN 1 END),
+		count(*) - count(u.run_id) FROM runs r LEFT JOIN run_usage u ON u.run_id = r.id
+		WHERE r.started_at != 0 AND r.ended_at BETWEEN ? AND ?`,
+		UsageMissing, UsageMissing, since, now).Scan(&m.RunsRead, &m.Missing, &m.NotRecorded)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(`SELECT s.skill, l.pack, r.adapter, s.how, count(*), count(CASE WHEN s.ok = 0 THEN 1 END),
+		count(DISTINCT s.run_id) FROM run_skills s JOIN runs r ON r.id = s.run_id JOIN lanes l ON l.id = r.lane_id
+		WHERE r.started_at != 0 AND r.ended_at BETWEEN ? AND ?
+		GROUP BY s.skill, l.pack, r.adapter, s.how
+		ORDER BY count(*) DESC, s.skill, l.pack, r.adapter, s.how`, since, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c SkillCount
+		if err := rows.Scan(&c.Skill, &c.Kind, &c.Harness, &c.How, &c.Uses, &c.Failed, &c.Runs); err != nil {
+			return nil, err
+		}
+		m.Skills = append(m.Skills, c)
+	}
+	return m, rows.Err()
+}
