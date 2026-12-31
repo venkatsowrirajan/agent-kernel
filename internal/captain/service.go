@@ -1078,7 +1078,7 @@ func (c *Service) next(it supervisor.AttentionItem, detail bool) string {
 		return fmt.Sprintf("fix the cause, then redrive_event %d.", it.Event.ID)
 	}
 	if it.Memory != nil {
-		return supervisor.MemoryNext
+		return supervisor.MemoryNextFor(it.Memory)
 	}
 	if m := it.Message; m != nil {
 		return supervisor.DashMessageNext(m.ID)
@@ -1176,7 +1176,7 @@ var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup"
 	"add_todo", "ak todo add", "list_todos", "ak todo ls", "done_todo", "ak todo done",
 	"register_doc", "ak doc add -file", "doc_answers", "ak doc show", "close_doc", "ak doc close",
 	"forget_memory", "ak memory forget", "confirm_memory", "ak memory confirm", "revise_memory", "ak memory revise",
-	"restore_memory", "ak memory restore")
+	"restore_memory", "ak memory restore", "compact_memory", "ak memory compact")
 
 // ForCLI names the ak command for each captain tool text mentions.
 func ForCLI(s string) string { return cliNames.Replace(s) }

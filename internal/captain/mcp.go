@@ -13,6 +13,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/bearings"
 	"github.com/venkatsowrirajan/agent-kernel/internal/devlane"
+	"github.com/venkatsowrirajan/agent-kernel/internal/memory"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
@@ -86,6 +87,7 @@ type RepoChecksArg struct {
 	DocsPaths              []string            `json:"docs_paths,omitempty" jsonschema:"globs of the paths that hold only docs, such as docs/**/*.md, matched as diff_exclude's are, so *.md matches in any directory. A glob starting with / matches from the repo root only, such as /*.md, and one starting with ! leaves paths out, such as !internal/**. When every path a lane changes is a docs path, its test_checks are skipped. An empty list turns the skip off, omission leaves it unchanged"`
 	TestChecks             []string            `json:"test_checks,omitempty" jsonschema:"the check commands, exactly as saved in checks, that a lane changing only docs_paths skips. An empty list clears them, omission leaves them unchanged"`
 	MemoryBudget           *int                `json:"memory_budget,omitempty" jsonschema:"bytes of the repo's confirmed memory notes before the kernel raises an item proposing merges; over it, every note is kept. From 1000 to 20000. Default 12000, or AK_MEMORY_REPO_BUDGET; 0 restores the default, omission leaves it unchanged"`
+	MemoryCompact          string              `json:"memory_compact,omitempty" jsonschema:"on (the default) to let compact_memory merge and shorten the repo's notes, keeping every fact, with no user step; off to leave every merge for the user. AK_MEMORY_COMPACT=off turns it off everywhere"`
 	MemoryUnreviewedBudget *int                `json:"memory_unreviewed_budget,omitempty" jsonschema:"bytes of the repo's unreviewed worker notes; over it, the least recently confirmed are archived, and restore_memory brings one back. From 1000 to 20000. Default 16000, or AK_MEMORY_UNREVIEWED_BUDGET; 0 restores the default, omission leaves it unchanged"`
 }
 
@@ -331,6 +333,15 @@ type MemoryReviseArg struct {
 	Until string  `json:"until,omitempty" jsonschema:"for a perishable note: when it stops holding. A label: the kernel doesn't check it, and archives the note 7 days after it was saved, confirmed or used"`
 }
 
+type MemoryCompactArg struct {
+	Proposals []MemoryProposal `json:"proposals" jsonschema:"the merges and shortenings, all in one scope"`
+}
+
+type MemoryProposal struct {
+	IDs  []int64 `json:"ids" jsonschema:"the notes to replace: several to merge them, one to shorten it"`
+	Text string  `json:"text" jsonschema:"the new note: shorter than the ones it replaces, keeping every fact they state, with each number, path, flag, id and code name as written"`
+}
+
 type EnsureArg struct {
 	NoDash bool `json:"no_dash,omitempty" jsonschema:"don't start the dashboard (ak dash)"`
 }
@@ -422,7 +433,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 				ReviewHarness:         in.ReviewHarness, ReviewModel: in.ReviewModel, ReviewModels: in.ReviewModels,
 				PRReplies: in.PRReplies, ReviewPost: in.ReviewPost, ReplyAgeSeconds: in.ReplyAgeSeconds, DiffLimit: in.DiffLimit, DiffExclude: in.DiffExclude,
 				DocsPaths: in.DocsPaths, TestChecks: in.TestChecks,
-				MemoryBudget: in.MemoryBudget, MemoryUnreviewedBudget: in.MemoryUnreviewedBudget}
+				MemoryBudget: in.MemoryBudget, MemoryUnreviewedBudget: in.MemoryUnreviewedBudget, MemoryCompact: in.MemoryCompact}
 			if in.ReviewRounds != nil {
 				ch.ReviewRounds, ch.ReviewRoundsSet = *in.ReviewRounds, true
 			}
@@ -681,7 +692,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.ListMemory(in.Repo, in.Workspace, in.Archived))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "add_memory", Annotations: change,
-		Description: "Save a note for later tasks, at the user's word: when they ask you to remember something, or state a preference or rule that should outlast this task. Without repo or workspace it is a user note: every worker on any repo gets it, and you follow it too. With workspace it is about every repo in that workspace, and only that workspace's workers get it. With repo it is about that repo: how to build or test it, a gotcha, a convention, a decision. Text that matches a note already kept confirms that note instead. Tiers: " + tierDoc + ". Each scope has a size budget. Over it, nothing the user wrote or confirmed is archived: the note is kept, the result says by how much the scope is over and lists its ids, and a memory_budget attention item stays open until you merge notes back within it (revise_memory, once the user approves). Never save a secret."},
+		Description: "Save a note for later tasks, at the user's word: when they ask you to remember something, or state a preference or rule that should outlast this task. Without repo or workspace it is a user note: every worker on any repo gets it, and you follow it too. With workspace it is about every repo in that workspace, and only that workspace's workers get it. With repo it is about that repo: how to build or test it, a gotcha, a convention, a decision. Text that matches a note already kept confirms that note instead. Tiers: " + tierDoc + ". Each scope has a size budget. Over it, nothing the user wrote or confirmed is archived: the note is kept, the result says by how much the scope is over and lists its ids, and a memory_budget attention item stays open until you merge notes back within it (compact_memory, or revise_memory once the user approves). Never save a secret."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryAddArg) (*mcp.CallToolResult, any, error) {
 			return text(c.AddMemory(in.Repo, in.Workspace, in.Text, in.Tier, in.Until))
 		})
@@ -701,9 +712,18 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.RestoreMemory(in.ID))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "revise_memory", Annotations: change,
-		Description: "Replace notes with one new note: one id corrects a note, several merge near-duplicates or related notes into one. The new note is the user's and active, keeps the replaced notes' confirmations, and the old ones are archived as replaced by it. All ids must be in one scope (the user's, or one repo's). It is how a scope over its budget gets back within it: propose the merge, and make it once the user approves."},
+		Description: "Replace notes with one new note: one id corrects a note, several merge near-duplicates or related notes into one. The new note is the user's and active, keeps the replaced notes' confirmations, and the old ones are archived as replaced by it. All ids must be in one scope (the user's, or one repo's). For a scope over its budget, compact_memory makes merges that keep every fact without asking. Use this for the ones it refuses: propose the merge, and make it once the user approves."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryReviseArg) (*mcp.CallToolResult, any, error) {
 			return text(c.ReviseMemory(in.IDs, in.Text, in.Tier, in.Until))
+		})
+	addTool(srv, kernelTools, &mcp.Tool{Name: "compact_memory", Annotations: change,
+		Description: "Bring a scope over its memory budget back within it without asking the user: merge and shorten notes, keeping every fact. The kernel applies each proposal that passes its guards and rejects the rest: no forgets, no pinned note, no note about a decision or a merge or review policy, no unreviewed worker note, every number, path, flag, id, all-caps name and code name kept as a whole word, at least 60% of each note's content words kept, and a smaller result. The result is a receipt with each new id and its undo. Forgets and changes to notes it leaves alone still need the user's OK. Refused when compaction is off for the scope."},
+		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryCompactArg) (*mcp.CallToolResult, any, error) {
+			ps := make([]memory.Proposal, len(in.Proposals))
+			for i, p := range in.Proposals {
+				ps[i] = memory.Proposal{IDs: p.IDs, Text: p.Text}
+			}
+			return text(c.CompactMemory(ps))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "add_todo", Annotations: change,
 		Description: "Save open captain work at the user's word, without starting a lane. Optional repo scopes it to a checkout or known repo key. blocker is a lane id, PR URL or free text. Never store secrets or personal data. List todos first to avoid duplicates."},

@@ -460,8 +460,10 @@ func (c *Service) ListMemory(repo, workspace string, archived bool) (string, err
 	}
 	if memory.Size(set.User) > budgets.User || key != "" && memory.Size(set.Approved) > budgets.Repo ||
 		memory.Size(set.Shared) > budgets.Workspace {
-		fmt.Fprintf(&b, "\na scope over its budget keeps every note; the kernel archives nothing for it. Propose merges "+
-			"with %s, or drops with %s, and make them once the user approves.\n", c.tool("revise_memory"), c.tool("forget_memory"))
+		fmt.Fprintf(&b, "\na scope over its budget keeps every note; the kernel archives nothing for it. Where compaction "+
+			"is on, merge and shorten notes with %s, keeping every fact, without asking. Propose other merges with %s, or "+
+			"drops with %s, and make them once the user approves.\n", c.tool("compact_memory"), c.tool("revise_memory"),
+			c.tool("forget_memory"))
 	}
 	fmt.Fprintf(&b, "\nnext: %s corrects or merges notes, %s drops one, %s keeps a worker's note or pins one.\n",
 		c.tool("revise_memory"), c.tool("forget_memory"), c.tool("confirm_memory"))
@@ -625,9 +627,14 @@ func (c *Service) writeBudget(b *strings.Builder, dropped []store.Memory, over *
 		return
 	}
 	fmt.Fprintf(b, "%s is now %d bytes, %d over its %d-byte budget. Every note is kept, and the captain has an "+
-		"attention item until the scope is within budget. Propose to the user merging overlapping notes with %s, or "+
-		"dropping ones that no longer hold with %s: %s\n", over.Name(), over.Size, over.Over(), over.Budget,
-		c.tool("revise_memory"), c.tool("forget_memory"), over.List())
+		"attention item until the scope is within budget. ", over.Name(), over.Size, over.Over(), over.Budget)
+	if over.Compactable() {
+		fmt.Fprintf(b, "Merge and shorten notes with %s, keeping every fact, without asking. %s Notes: %s\n",
+			c.tool("compact_memory"), c.compactLeft(over), over.List())
+		return
+	}
+	fmt.Fprintf(b, "Propose to the user merging overlapping notes with %s, or dropping ones that no longer hold "+
+		"with %s: %s\n", c.tool("revise_memory"), c.tool("forget_memory"), over.List())
 }
 
 func writeArchived(b *strings.Builder, ms []store.Memory) {
@@ -730,6 +737,63 @@ func (c *Service) ReviseMemory(ids []int64, text, tier, until string) (string, e
 	c.writeBudget(&b, res.Dropped, res.Over)
 	b.WriteString(reach(&res.Note))
 	return b.String(), nil
+}
+
+// CompactMemory applies the proposals that pass the kernel's guards
+// (memory.Compact) with no user step, and returns the receipt: one line
+// for the user, then each new note with its undo and each rejection.
+func (c *Service) CompactMemory(ps []memory.Proposal) (string, error) {
+	var pass memory.Pass
+	err := c.memoryTx(func(tx *sql.Tx) (err error) {
+		pass, err = memory.Compact(tx, c.now(), ps)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if len(pass.Applied) == 0 {
+		b.WriteString("compacted nothing: every proposal was rejected.\n")
+	} else {
+		after := pass.Before
+		n := 0
+		for _, ch := range pass.Applied {
+			after += memory.Size([]store.Memory{ch.New}) - memory.Size(ch.From)
+			n += len(ch.From)
+		}
+		fmt.Fprintf(&b, "receipt: compacted %d notes of %s into %d, %d to %d bytes, keeping every fact.\n", n,
+			c.scopeTitle(&pass.Applied[0].New), len(pass.Applied), pass.Before, after)
+	}
+	for _, ch := range pass.Applied {
+		fmt.Fprintf(&b, "saved #%d%s\n  undo: %s\n", ch.New.ID, gist(&ch.New, "  "), ch.Undo())
+	}
+	for _, r := range pass.Rejected {
+		fmt.Fprintf(&b, "rejected %s: %s\n", idList(r.IDs), r.Why)
+	}
+	if o := pass.Over; o != nil {
+		fmt.Fprintf(&b, "%s is still %d bytes over its %d-byte budget, and its %s item stays open. %s\n", o.Name(),
+			o.Over(), o.Budget, supervisor.AttnMemory, c.compactLeft(o))
+	}
+	b.WriteString("Give the user the receipt line. They need not approve it, and the undo lines take it back.\n")
+	return b.String(), nil
+}
+
+// compactLeft says what of an over-budget scope needs the user.
+func (c *Service) compactLeft(o *memory.Overage) string {
+	s := fmt.Sprintf("What's left needs the user: dropping notes with %s", c.tool("forget_memory"))
+	if len(o.Locked) > 0 {
+		s += fmt.Sprintf(", or changing %s, which compaction leaves alone (pinned, or about a decision or policy)",
+			idList(o.Locked))
+	}
+	return s + "."
+}
+
+func idList(ids []int64) string {
+	s := make([]string, len(ids))
+	for i, id := range ids {
+		s[i] = fmt.Sprintf("#%d", id)
+	}
+	return strings.Join(s, " ")
 }
 
 // RestoreMemory saves an archived note again under a new id, keeping its

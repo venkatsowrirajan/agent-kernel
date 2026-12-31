@@ -109,8 +109,12 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 // its budget. Repo is the repo key for a repo's notes, "" for the user's.
 func budgetItem(a supervisor.AttentionItem) Item {
 	o := a.Memory
+	next, first := supervisor.MemoryNextFor(o), "revise_memory"
+	if o.Compactable() {
+		first = "compact_memory"
+	}
 	return Item{Repo: o.Repo, RepoURL: repoURL(o.Repo), Workspace: o.Workspace, Title: "Memory over budget", Kind: a.Kind,
 		Text:           a.Note().Text,
-		Options:        []string{"revise_memory", "forget_memory", "leave open"},
-		Recommendation: strings.ToUpper(supervisor.MemoryNext[:1]) + supervisor.MemoryNext[1:]}
+		Options:        []string{first, "forget_memory", "leave open"},
+		Recommendation: strings.ToUpper(next[:1]) + next[1:]}
 }

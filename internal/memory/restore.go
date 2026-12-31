@@ -2,6 +2,7 @@ package memory
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 )
@@ -55,8 +56,16 @@ func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error)
 		}
 	}
 	status, source, lane := Active, FromUser, old.LaneID
-	if old.Source == FromWorker || hit != nil {
+	// A worker note compaction replaced comes back confirmed when the user
+	// restores it, so undoing a compaction leaves it as it was. Compaction
+	// takes only active notes, so the user confirmed it, even one confirmed
+	// before confirmed_at existed (ConfirmedAt 0).
+	undo := hit == nil && old.Source == FromWorker && strings.HasPrefix(old.ArchiveReason, compactedInto)
+	switch {
+	case hit != nil || old.Source == FromWorker && !undo:
 		status, source = Unreviewed, FromWorker
+	case undo:
+		source = FromWorker
 	}
 	if hit != nil && old.Source != FromWorker {
 		lane = hit.LaneID
@@ -97,6 +106,9 @@ func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error)
 	}
 	m := store.Memory{Scope: old.Scope, Repo: repo, Text: text, Norm: norm, Tier: tier, Until: until, Status: status,
 		Source: source, LaneID: lane, Corrects: corrects, CreatedAt: now, ReinforcedAt: now, WorkspaceID: old.WorkspaceID}
+	if undo {
+		m.ConfirmedAt = old.ConfirmedAt
+	}
 	if err := store.InsertMemory(q, &m); err != nil {
 		return res, err
 	}
