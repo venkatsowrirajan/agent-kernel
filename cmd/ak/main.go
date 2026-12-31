@@ -2709,21 +2709,13 @@ var hookWait = adapter.HookWait
 // The prompt path creates AK_HOME/session-context for its markers.
 //
 // After a compaction (SessionStart's source compact) the context also holds a
-// short kernel snapshot, and "session-context pre-compact", Claude Code's
-// PreCompact hook, prints what the summary should keep and drop. Claude Code
-// adds that plain text to the summarizer's instructions. It prints it only
-// in a captain session: a full session does its own work inline and needs
-// the tool output and PR status the text says to drop. Copilot CLI runs
-// PreCompact too, but only as a notification, so there it prints nothing.
+// short kernel snapshot.
 func sessionContext(args []string, in io.Reader, out io.Writer) {
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	if os.Getenv("AK_TOKEN") != "" {
 		return
 	}
 	if len(args) > 0 && args[0] == "pre-compact" {
-		if os.Getenv("COPILOT_CLI") != "1" && captainAgent(b) {
-			io.WriteString(out, captain.CompactInstructions)
-		}
 		return
 	}
 	if len(args) > 0 {
@@ -2734,13 +2726,9 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 		Source string `json:"source"`
 	}
 	json.Unmarshal(b, &start)
-	captainMode := captainAgent(b)
 	cs := hookSession(b)
-	banner := sessionBanner(captainMode) + bannerWorkspace(cs)
+	banner := fullBanner + bannerWorkspace(cs)
 	var self *store.CaptainSession
-	if captainMode {
-		self = &cs
-	}
 	b, err := json.Marshal(map[string]any{"systemMessage": banner,
 		"hookSpecificOutput": map[string]string{
 			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", self)}})
@@ -2749,18 +2737,8 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 	}
 }
 
-// The banners the SessionStart hook shows the user, one per mode.
-const (
-	captainBanner = "agent-kernel: captain session. Work goes to lanes. This session can't merge, push or run commands."
-	fullBanner    = "agent-kernel: full session. Routing is on, and this session can also merge and run commands."
-)
-
-func sessionBanner(captainMode bool) string {
-	if captainMode {
-		return captainBanner
-	}
-	return fullBanner
-}
+// fullBanner is the banner the SessionStart hook shows the user.
+const fullBanner = "agent-kernel: full session. Routing is on, and this session can also merge and run commands."
 
 // hookSession is the Claude Code session a SessionStart payload is from.
 func hookSession(payload []byte) store.CaptainSession {
@@ -2789,35 +2767,15 @@ func bannerWorkspace(cs store.CaptainSession) string {
 	return captain.BindingBanner(s.DB, cs, captain.WantFrom("", os.Getenv), now())
 }
 
-// captainAgent reports whether a Claude Code hook or status line input is
-// from a session started with --agent agent-kernel:captain. Claude Code puts
-// the agent in agent_type (hooks and status line) and agent.name (status
-// line), and leaves both out of a plain session. A captain.md copied to
-// ~/.claude/agents keeps the bare name captain.
-func captainAgent(input []byte) bool {
-	var in struct {
-		AgentType string `json:"agent_type"`
-		Agent     struct {
-			Name string `json:"name"`
-		} `json:"agent"`
-	}
-	json.Unmarshal(input, &in)
-	switch cmp.Or(in.AgentType, in.Agent.Name) {
-	case "agent-kernel:captain", "captain":
-		return true
-	}
-	return false
-}
-
 // statusLineBudget bounds the lane count's read, so a busy database never
 // holds up the host's status line.
 const statusLineBudget = 500 * time.Millisecond
 
-// statusLine is a status line command. It prints the session's mode, as the
-// banner names it, and how many items need the user, as ak attention lists
-// them. A session bound to a workspace, by its captain MCP server, by
-// AK_WORKSPACE or by its directory, gets "@" and the workspace's name after
-// the mode ("captain@work"), and the count covers only that workspace's
+// statusLine is a status line command. It prints the session's mode and how
+// many items need the user, as ak attention lists them. A session bound to
+// a workspace, by its MCP server, by AK_WORKSPACE or by its directory, gets
+// "@" and the workspace's name after the mode ("full@work"), and the count
+// covers only that workspace's
 // lanes. Under Copilot CLI ("statusline copilot"), whose status line input
 // doesn't name the agent, it leaves the mode out and prints the workspace
 // alone. The count comes from opening ak.db with mode=ro, which
@@ -2831,11 +2789,8 @@ func statusLine(args []string, in io.Reader, out io.Writer) {
 		return
 	}
 	mode := "full"
-	switch {
-	case len(args) > 0 && args[0] == "copilot":
+	if len(args) > 0 && args[0] == "copilot" {
 		mode = ""
-	case captainAgent(b):
-		mode = "captain"
 	}
 	harness := "claude-code"
 	if mode == "" {

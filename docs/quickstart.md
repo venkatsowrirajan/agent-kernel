@@ -100,6 +100,8 @@ Try asking:
 
 That one gives you a one-time link to a page on localhost, good for 2 minutes. It shows every lane and everything that needs you.
 
+A plain `claude` or `copilot` session with the plugin keeps all its tools and can hand work to lanes with the agent-kernel MCP tools.
+
 ## Update later
 
 Run the two commands for the assistant you use:
