@@ -16,7 +16,7 @@ Your chat gives tasks. Each runs as a lane, is checked, and ends in a branch or 
 - `ak mcp-captain` (one per chat) writes commands into `ak.db` as events and reads lanes and attention back.
   It writes memory notes, todos, presence, catch-up marks, schedules and repo and workspace config directly.
   Every tool is also an `ak` command ([cli](cli.md)).
-- `ak dash` serves the [dashboard](dashboard.md) on localhost: Decisions, Memory and Activity tabs (Summary and Lanes under Activity).
+- `ak dash` serves the [dashboard](usage.md#dashboard) on localhost: Decisions, Memory and Activity tabs (Summary and Lanes under Activity).
   Lane buttons send events. The Memory tab edits notes directly.
 - `ak supervise` (one per `AK_HOME`) claims events and launches queued lanes ([events](#events-and-the-supervisor)).
   Over-budget workspaces ([attention budget](attention.md#attention-budget)) have new dev lanes and reports (not PR reviews) held.
@@ -590,24 +590,25 @@ While no supervisor runs, worker calls retry for 30 seconds and then fail.
 
 ## Process containment
 
-Every lane run and every check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once.
+Each lane run and each check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once.
 When a run ends, the kernel kills everything left in its namespace.
 That keeps a runaway in one lane, like a test shim that forks without end, from loading the whole host.
-It isn't a sandbox: a run still reads your files and credentials and reaches the network ([safety](safety.md)).
-Containment is Linux only, caps the task count only, and is off at `AK_PROC_CAP=0`.
+It is not a sandbox.
 
-Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`, and each check starts in its own namespace straight from the supervisor.
-The cap is `AK_PROC_CAP` (default 4096), counted the way cgroup `pids.max` counts.
-The kernel kills the whole run at the cap.
+- **Linux only.** macOS has no user namespaces, and some Linux hosts refuse unprivileged ones. There, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
+- **The cap.** `AK_PROC_CAP` sets it, default 4096, counted the way cgroup `pids.max` counts. `0` turns containment off.
+- **Task count only.** CPU, memory and disk are not capped. Files, credentials and the network stay reachable ([safety](safety.md)).
 
-`RLIMIT_NPROC` is the hard backstop, set to the cap plus the larger of the cap and 1024, since Linux 5.14 counts it per user namespace.
-A check at the cap fails with `check ... hit the process cap of N`.
-A worker run at the cap fails its lane without a relaunch, since the next run would likely run away too.
+Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`.
+Each check starts in its own namespace from the supervisor.
+At the cap the kernel kills the whole run.
+As a hard backstop, `RLIMIT_NPROC` is set to the cap plus the larger of the cap and 1024.
+Linux 5.14 and later count that limit per user namespace.
 
-A cgroup per run would be the natural tool, but in a container `/sys/fs/cgroup` is often read-only.
-Containment can't catch work handed to a daemon outside the namespace (`hc run`, an existing tmux server, `docker run`).
-It caps only the number of tasks, not CPU, memory or disk.
-Where the host doesn't allow unprivileged user namespaces, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
+- A check at the cap fails with `check ... hit the process cap of N`.
+- A worker run at the cap fails its lane with no relaunch. The next run would likely run away too.
+- Work handed to a daemon outside the namespace escapes the cap. Examples are `hc run`, an existing tmux server and `docker run`.
+- A cgroup per run would be the natural tool. In a container `/sys/fs/cgroup` is often read-only, so the kernel does not use one.
 
 ## How workers get their login
 
@@ -708,7 +709,7 @@ Daily feeds are planned, not built.
 | firstmate | A Go supervisor, not a model session. Its watcher is free while waiting, each wake a model turn ([cost](#supervision-cost)). One binary, one SQLite file, driven from your chat. Both follow enrolled PRs. agent-kernel also posts and resolves thread replies after a verified push. |
 | plain Claude Code | Background sessions stop unless a supervisor reconnects within about a minute. Here workers run with no supervisor up and are adopted ([liveness](#liveness)). Lane per task in SQLite, idle nudges, kernel-run tests and lint before the PR, review iteration by [following the PR](#following-a-pr). |
 | Copilot CLI | Subagents and local sessions stop on quit. `/delegate` uses GitHub's cloud agent. Lanes keep going after you quit, work stays local, checks run before the PR. |
-| Infinitary | Desktop and mobile app, model first mate on your machines. Here: your chat, localhost [dashboard](dashboard.md) that fits a phone, `ak status`, [board](#the-board), no remote workers. Code supervisor, queryable SQLite state. |
+| Infinitary | Desktop and mobile app, model first mate on your machines. Here: your chat, localhost [dashboard](usage.md#dashboard) that fits a phone, `ak status`, [board](#the-board), no remote workers. Code supervisor, queryable SQLite state. |
 | super-board | GitHub Projects board, can merge through a gate. Here state is local, gates run locally, and nothing merges on its own. Your assistant can merge while you're away ([away preset](attention.md#away-presets)). |
 | Cloud agents (Copilot coding agent, Codex, Devin, Cursor) | Hosted sandbox, opens a PR. Here your machine, tools and checks, no hosted service, and no sandbox yet ([safety](safety.md)). |
 
