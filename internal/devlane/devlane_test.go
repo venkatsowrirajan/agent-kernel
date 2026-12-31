@@ -1186,6 +1186,7 @@ func TestBriefVoiceRule(t *testing.T) {
 		"review severities": {l: with(lane("review", "", ""), func(l *store.Lane) { withPR(l); l.Severities = true })},
 		"unblocked":         {l: lane("dev", DeliverPR, ""), unblocked: &reason},
 		"report unblocked":  {l: lane("report", "none", ""), unblocked: &reason},
+		"pr review":         {l: with(lane("report", "none", ""), func(l *store.Lane) { l.PR, l.PRReviewOf = 1, "l0" })},
 	}
 	// Each case runs with and without a starting skill, which adds a ## Skill
 	// section after the task, or for a review lane starts How to review.
@@ -1223,10 +1224,12 @@ func TestBriefVoiceRule(t *testing.T) {
 					}
 				}
 			}
-			// Dev lanes, follow rounds and steers get both work rules, review
-			// lanes only the one on long test runs, report lanes neither.
+			// Dev lanes, follow rounds and steers get both work rules. Review
+			// lanes and the kernel's PR reviews get only the one on long test
+			// runs, other report lanes neither.
 			dev := c.l.Pack == "dev"
-			if strings.Contains(b, siblingRule) != dev || strings.Contains(b, longTestRule) != (dev || c.l.Pack == "review") {
+			tests := dev || c.l.Pack == "review" || c.l.PRReviewOf != ""
+			if strings.Contains(b, siblingRule) != dev || strings.Contains(b, longTestRule) != tests {
 				t.Errorf("%s brief has the wrong work rules:\n%s", name, b)
 			}
 			if strings.HasPrefix(name, "follow") && !strings.Contains(b, "## Follow-up on") {

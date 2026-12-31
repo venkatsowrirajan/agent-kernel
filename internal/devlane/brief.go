@@ -111,14 +111,19 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 			start = fmt.Sprintf("at the head of PR #%d as it was when the lane started (its base is %s)", l.PR,
 				ResolveBase(l.BaseBranch).Name())
 		}
+		tests := ""
+		if l.PRReviewOf != "" {
+			// The kernel's PR reviews run tests and mutants like a review lane.
+			tests = longTestRule
+		}
 		fmt.Fprintf(&b, `## Workspace
 
 - You are in a git worktree of %s at %s, %s, so you can read and run the code.
 - Work only inside this worktree. Investigate or answer; do not change the code for the task.
 - Your findings are the whole deliverable: the kernel stores the summary you pass to complete and shows it to the captain. Write it for a reader who will not see your session: the answer, the evidence (file:line, commands and their output), and anything you could not settle.
 - Do not commit, push or open a PR. Remove any scratch files you create, so the worktree is as you found it.
-%s
-`, l.Repo, l.Worktree, start, tmpRule)
+%s%s
+`, l.Repo, l.Worktree, start, tmpRule, tests)
 		if l.PR > 0 && prDir != "" {
 			fmt.Fprintf(&b, `## Pull request
 
