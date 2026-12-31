@@ -56,9 +56,11 @@ func restore(q store.Q, now int64, old *store.Memory, hit *Note) (Result, error)
 		}
 	}
 	status, source, lane := Active, FromUser, old.LaneID
-	// A confirmed worker note compaction replaced comes back confirmed when
-	// the user restores it, so undoing a compaction leaves it as it was.
-	undo := hit == nil && old.Source == FromWorker && old.ConfirmedAt != 0 && strings.HasPrefix(old.ArchiveReason, compactedInto)
+	// A worker note compaction replaced comes back confirmed when the user
+	// restores it, so undoing a compaction leaves it as it was. Compaction
+	// takes only active notes, so the user confirmed it, even one confirmed
+	// before confirmed_at existed (ConfirmedAt 0).
+	undo := hit == nil && old.Source == FromWorker && strings.HasPrefix(old.ArchiveReason, compactedInto)
 	switch {
 	case hit != nil || old.Source == FromWorker && !undo:
 		status, source = Unreviewed, FromWorker

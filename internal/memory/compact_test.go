@@ -163,6 +163,32 @@ func TestCompactRejects(t *testing.T) {
 	}
 }
 
+// A worker note confirmed before confirmed_at existed (ConfirmedAt 0) still
+// comes back confirmed when a compaction is undone.
+func TestCompactUndoOldConfirmation(t *testing.T) {
+	s := open(t)
+	smallRepo(t, s, "")
+	w := learned(t, s, 1, "Run go test ./internal/supervisor with -timeout 35m on the kernel host, in the background.")
+	w.ConfirmedAt = 0
+	if err := store.SaveMemory(s.DB, &w); err != nil {
+		t.Fatal(err)
+	}
+	pass := compact(t, s, Proposal{IDs: []int64{w.ID}, Text: "Run go test ./internal/supervisor with -timeout 35m, in the background."})
+	if len(pass.Applied) != 1 {
+		t.Fatalf("pass %+v", pass)
+	}
+	if _, err := Forget(s.DB, 3, []int64{pass.Applied[0].New.ID}, "undo compaction", ByUser); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Restore(s.DB, 3, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Note.Status != Active || r.Note.Text != w.Text {
+		t.Fatalf("restored %+v, want it active", r.Note)
+	}
+}
+
 // Off for the repo, or everywhere, compaction refuses and changes nothing.
 func TestCompactOff(t *testing.T) {
 	s := open(t)
