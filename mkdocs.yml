@@ -57,12 +57,11 @@ validation:
     unrecognized_links: warn
 
 # docs/requirements.txt pins the toolchain and isn't a page. The site
-# documents only what's shipped, so design docs (mocks included) and the
-# known-gaps list stay in the repo but out of the site.
+# documents only what's shipped, so design docs (mocks included)
+# stay in the repo but out of the site.
 exclude_docs: |
   /requirements.txt
   /design/
-  /known-gaps.md
 
 # llms.txt is a plain-text index for agents. It ships with the site as a
 # static file, not as a nav page.
@@ -79,7 +78,7 @@ nav:
       - Away and notifications: attention.md
       - Repos and workspaces: repos.md
       - Memory: memory.md
-      - Safety: safety.md
+      - Safety and known gaps: safety.md
       - Setup details: setup.md
       - Troubleshooting: troubleshooting.md
       - Worker login: worker-login.md

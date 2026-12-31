@@ -485,7 +485,7 @@ func (f *fleet) pr(key string) string {
 
 // prCreates counts the `gh pr create` calls for head, refused ones included.
 // More than one means a delivery created without finding the PR first, or
-// raced an orphaned call (docs/known-gaps.md).
+// raced an orphaned call (docs/safety.md#known-gaps).
 func (f *fleet) prCreates(head string) int {
 	b, _ := os.ReadFile(filepath.Join(f.tmp, "gh", "calls.log"))
 	n := 0

@@ -6,7 +6,7 @@
 
 - [Home](https://venkatsowrirajan.github.io/agent-kernel/): what agent-kernel is and how a task runs.
 - [Quickstart](https://venkatsowrirajan.github.io/agent-kernel/quickstart.html): install the plugin and get a first PR.
-- [Safety](https://venkatsowrirajan.github.io/agent-kernel/safety.html): what workers can reach and which calls stay with the user.
+- [Safety and known gaps](https://venkatsowrirajan.github.io/agent-kernel/safety.html): what workers can reach, which calls stay with the user, and the known gaps ordered by risk.
 
 ## Use
 
