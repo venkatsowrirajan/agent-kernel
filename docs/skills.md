@@ -170,7 +170,11 @@ An Attention section follows, for the same window. It counts how often your answ
 
 It then shows the p50 and p90 wait per group. The groups are blocking, ready and housekeeping. The wait runs from an attention item being recorded to it clearing. Items recorded before this measure existed are left out. Human review minutes per PR print as "not measured". The kernel cannot see them. `-json` carries the same numbers under `attention`.
 
-To see which skills runs actually used, run `ak metrics -skills`. It counts each skill call, and the calls that failed, per skill, lane kind and harness ([cli](cli.md#metrics)).
+### Skills used
+
+To see which skills runs actually used, run `ak metrics -skills`. It counts each skill call, and the calls that failed, per skill, lane kind and harness ([cli](cli.md#metrics)). From chat, the captain's `metrics` tool with `skills` does the same.
+
+The kernel reads skill use from each run's transcript after the run ends. One skill, review-core, is never called: the review skills tell the worker to read its `SKILL.md` instead. A successful read of that file counts as a use. The worker can write its own transcript, so treat the counts as its own report, not proof.
 
 ## Mining failures into skill fixes
 
