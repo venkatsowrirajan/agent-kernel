@@ -76,6 +76,11 @@ Captain:
   submit -repo DIR -kind report TASK...
                             queue a question; the worker reports findings
                             and commits nothing
+  submit -every WHEN|-at TIME [-name N] [-key K] [submit flags] TASK...
+                            schedule the task instead of queueing it now: WHEN
+                            is daily HH:MM, weekdays HH:MM, mon HH:MM or a
+                            duration of 30m or more; -at runs it once; a
+                            -key already used returns that schedule
   status [-json]            list lanes
   bearings [-json] [-repo R] [-since D]
                             whole current state: Your call, Recently landed,
@@ -205,6 +210,9 @@ Captain:
                             brief carries; ak memory -h says more
   todo add|ls|done [flags] [args]
                             captain work kept between sessions; ak todo -h
+  schedule list [-all]|pause ID|resume ID|remove ID
+                            schedules made by submit -every or -at; ak
+                            schedule -h says more
   events [-status S] [-lane L] [-n N]
   mcp-captain [-no-autostart] [-session-backend B] [-workspace W]
                             captain MCP server on stdio, for Claude Code or
@@ -306,7 +314,7 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	flush := func() {}
 	switch cmd {
-	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "merge", "doc":
+	case "status", "show", "attention", "events", "catchup", "bearings", "mode", "board", "memory", "repo", "workspace", "skills", "ruling", "scorecard", "metrics", "mine", "todo", "schedule", "merge", "doc":
 		flush = cleanStdout()
 	}
 	var err error
@@ -370,6 +378,8 @@ func main() {
 		err = memoryCmd(args)
 	case "todo":
 		err = todoCmd(args)
+	case "schedule":
+		err = scheduleCmd(args)
 	case "doc":
 		err = docCmd(args)
 	case "repo":
@@ -870,7 +880,18 @@ func submit(args []string) error {
 	follow := fs.String("follow", "", "pr delivery: on or off, whether the kernel follows the PR until it merges (default: the repo's setting, else on)")
 	workspace := fs.String("workspace", "", "the workspace the lane goes in (ak workspace list), or default (default: the one the repo is homed in, else default)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for the supervisor to accept it")
+	every := fs.String("every", "", "schedule it instead: daily HH:MM, weekdays HH:MM, a day and a time such as mon 09:00, or a duration of 30m or more")
+	at := fs.String("at", "", "schedule it once instead: HH:MM, YYYY-MM-DD HH:MM, RFC 3339 or a duration from now such as 90m")
+	name := fs.String("name", "", "with -every or -at: the schedule's name")
+	key := fs.String("key", "", "with -every or -at: an idempotency key; a key already used returns that schedule and makes no other")
 	fs.Parse(args)
+	scheduled := *every != "" || *at != ""
+	if !scheduled && (*name != "" || *key != "") {
+		return errors.New("-name and -key go with -every or -at")
+	}
+	if scheduled && os.Getenv("AK_TOKEN") != "" {
+		return errors.New("schedules are made at the user's word, and this is a worker run (AK_TOKEN is set)")
+	}
 	task := strings.Join(fs.Args(), " ")
 	if *file != "" || task == "-" {
 		src := os.Stdin
@@ -914,6 +935,15 @@ func submit(args []string) error {
 		Model: *model, ReviewHarness: *reviewHarness, ReviewModel: *reviewModel,
 		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort, Workspace: *workspace}
 	gh := envOr("AK_GH", "gh")
+	if scheduled {
+		svc := &captain.Service{S: s, Home: home(), CLI: true, Setup: &captain.Setup{Home: home(), GH: gh}}
+		out, err := svc.Schedule(cmd, *every, *at, *name, *key)
+		if err != nil {
+			return err
+		}
+		fmt.Println(out)
+		return nil
+	}
 	if err := supervisor.CheckAccount(s.DB, gh, cmd); err != nil {
 		return err
 	}

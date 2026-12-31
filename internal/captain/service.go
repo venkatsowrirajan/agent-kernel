@@ -1190,7 +1190,8 @@ var cliNames = strings.NewReplacer("answer_question", "ak answer", "check_setup"
 	"add_todo", "ak todo add", "list_todos", "ak todo ls", "done_todo", "ak todo done",
 	"register_doc", "ak doc add -file", "doc_answers", "ak doc show", "close_doc", "ak doc close",
 	"forget_memory", "ak memory forget", "confirm_memory", "ak memory confirm", "revise_memory", "ak memory revise",
-	"restore_memory", "ak memory restore", "compact_memory", "ak memory compact")
+	"restore_memory", "ak memory restore", "compact_memory", "ak memory compact", "list_schedules", "ak schedule list",
+	"set_schedule", "ak schedule pause|resume|remove")
 
 // ForCLI names the ak command for each captain tool text mentions.
 func ForCLI(s string) string { return cliNames.Replace(s) }

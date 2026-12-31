@@ -6,13 +6,19 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/venkatsowrirajan/agent-kernel/internal/captain"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
+	"github.com/venkatsowrirajan/agent-kernel/internal/store"
+	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
 // rpc is a raw JSON-RPC client for `ak mcp-captain` over stdio, as Claude Code
@@ -128,7 +134,7 @@ func TestCaptainMCPStdio(t *testing.T) {
 
 	var list struct{ Tools []struct{ Name string } }
 	json.Unmarshal(r.request("tools/list", map[string]any{}), &list)
-	if len(list.Tools) != 56 {
+	if len(list.Tools) != 58 {
 		t.Fatalf("%d tools: %+v", len(list.Tools), list.Tools)
 	}
 	if out, isErr := r.tool("check_setup", nil); isErr || !strings.Contains(out, "ok    worker login") ||
@@ -204,6 +210,89 @@ func TestCaptainMCPBackend(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("supervisor not on hc:\n%s", log)
+		}
+	}
+}
+
+// TestMCPCaptainSchedule makes a schedule through submit_task, once per key,
+// then lists, pauses, resumes and removes it as the CLI does. A worker's MCP
+// server has no tool that makes or changes one.
+func TestMCPCaptainSchedule(t *testing.T) {
+	d := newDemo(t, "TZ=America/Los_Angeles")
+	r := startCaptain(t, d, "-no-autostart")
+	args := map[string]any{"repo": d.repo, "task": "summarize yesterday's merges", "kind": "report",
+		"every": "weekdays 08:00", "name": "digest", "key": "k1"}
+	out, isErr := r.tool("submit_task", args)
+	m := scheduleID.FindStringSubmatch(out)
+	if isErr || m == nil || !strings.Contains(out, `"digest": active, weekdays 08:00 in America/Los_Angeles, next run 20`) {
+		t.Fatalf("submit_task every: %v\n%s", isErr, out)
+	}
+	id := m[1]
+	if out, isErr := r.tool("submit_task", args); isErr || !strings.Contains(out, `key "k1" already exists`) ||
+		scheduleID.FindStringSubmatch(out)[1] != id {
+		t.Fatalf("submit_task every again: %v\n%s", isErr, out)
+	}
+	if out, isErr := r.tool("submit_task", map[string]any{"repo": d.repo, "task": "x", "key": "k2"}); !isErr ||
+		!strings.Contains(out, "go with every or at") {
+		t.Fatalf("submit_task key alone: %v\n%s", isErr, out)
+	}
+	n, _ := strconv.ParseInt(id, 10, 64)
+	for _, c := range []struct{ action, want string }{
+		{"pause", `"digest": paused`}, {"resume", `"digest": active`}, {"remove", `"digest": removed`},
+	} {
+		if out, isErr := r.tool("set_schedule", map[string]any{"id": n, "action": c.action}); isErr ||
+			!strings.Contains(out, c.want) {
+			t.Fatalf("set_schedule %s: %v\n%s", c.action, isErr, out)
+		}
+	}
+	if out, _ := r.tool("list_schedules", nil); out != "no schedules." {
+		t.Fatalf("list_schedules:\n%s", out)
+	}
+	if out, _ := r.tool("list_schedules", map[string]any{"all": true}); !strings.Contains(out, "schedule "+id+` "digest": removed`) {
+		t.Fatalf("list_schedules all:\n%s", out)
+	}
+	s, err := store.Open(supervisor.DBPath(d.home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, action := range []string{supervisor.AuditSchedulePause, supervisor.AuditScheduleResume, supervisor.AuditScheduleRemove} {
+		if rows, err := store.AuditSince(s.DB, 0, action); err != nil || len(rows) != 1 || rows[0].Actor != "captain" {
+			t.Errorf("%s audit: %+v, %v", action, rows, err)
+		}
+	}
+
+	// A dev lane's worker server.
+	l := &store.Lane{ID: "lw", Pack: "dev", State: "running", Delivery: "local"}
+	if err := store.InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	run := &store.Run{LaneID: l.ID, Incarnation: 1, Token: "wtok", Phase: store.PhaseLive}
+	if err := store.InsertRun(s.DB, run); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := worker.NewServer(worker.Local{S: s, Token: run.Token}, "test", worker.Pack{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, st := mcp.NewInMemoryTransports()
+	ss, err := srv.Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil || len(tools.Tools) == 0 {
+		t.Fatalf("worker tools: %v", err)
+	}
+	for _, tl := range tools.Tools {
+		if strings.Contains(tl.Name, "schedule") || tl.Name == "submit_task" {
+			t.Errorf("a worker has %s", tl.Name)
 		}
 	}
 }
