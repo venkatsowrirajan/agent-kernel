@@ -38,6 +38,19 @@ const tmpRule = "- If TMPDIR and GOTMPDIR name a dir whose name starts with ak-r
 	"When $TMPDIR is this run's own dir, leave what's in it for the kernel to clean up " +
 	"when the run ends. If something must be deleted, use its literal path.\n"
 
+// siblingRule holds the Workspace line that asks a coding worker to check
+// every path to the behavior it fixes. Fixes that covered one caller and left
+// a retry or redrive path broken kept coming back from review.
+const siblingRule = "- Before you commit a fix, find every path that reaches the behavior you changed (other callers, retries " +
+	"and redrives, other entry points). Fix and test each one, or say why it is unaffected in the PR description, or " +
+	"in your complete summary when there is no PR.\n"
+
+// longTestRule holds the Workspace line on slow test runs. Go's default
+// 10-minute test timeout killed long packages, and a worker silent through
+// a long run looked idle until the kernel nudged it.
+const longTestRule = "- Run a slow test package in the background with an explicit timeout, such as `go test -timeout 30m`, " +
+	"and send a progress report at least every 5 minutes while you wait.\n"
+
 // Brief is the prompt a worker starts with, written for the lane's kind.
 // answered carries the captain's answers to earlier questions, messages the
 // captain's messages no worker has acknowledged, mem the memory section (or
@@ -98,14 +111,19 @@ func BriefPR(l *store.Lane, incarnation int, answered []store.Decision, messages
 			start = fmt.Sprintf("at the head of PR #%d as it was when the lane started (its base is %s)", l.PR,
 				ResolveBase(l.BaseBranch).Name())
 		}
+		tests := ""
+		if l.PRReviewOf != "" {
+			// The kernel's PR reviews run tests and mutants like a review lane.
+			tests = longTestRule
+		}
 		fmt.Fprintf(&b, `## Workspace
 
 - You are in a git worktree of %s at %s, %s, so you can read and run the code.
 - Work only inside this worktree. Investigate or answer; do not change the code for the task.
 - Your findings are the whole deliverable: the kernel stores the summary you pass to complete and shows it to the captain. Write it for a reader who will not see your session: the answer, the evidence (file:line, commands and their output), and anything you could not settle.
 - Do not commit, push or open a PR. Remove any scratch files you create, so the worktree is as you found it.
-%s
-`, l.Repo, l.Worktree, start, tmpRule)
+%s%s
+`, l.Repo, l.Worktree, start, tmpRule, tests)
 		if l.PR > 0 && prDir != "" {
 			fmt.Fprintf(&b, `## Pull request
 
@@ -128,8 +146,8 @@ If headRefOid is not your worktree's HEAD, the PR moved after the lane started; 
 - Commit your finished change on %s and leave the worktree clean (no uncommitted or untracked files).
 - Do not push, open a PR, or merge. %s
 - If the task turns out to need no change (already done, or not a real problem), commit nothing and report complete with no_change, saying why.
-%s
-`, l.Repo, l.Worktree, l.Branch, ResolveBase(l.BaseBranch).Name(), l.Branch, afterComplete[modeOf(l)], tmpRule)
+%s%s%s
+`, l.Repo, l.Worktree, l.Branch, ResolveBase(l.BaseBranch).Name(), l.Branch, afterComplete[modeOf(l)], tmpRule, siblingRule, longTestRule)
 		b.WriteString(checksBrief(checks))
 		b.WriteString(pausedNote(l))
 		if modeOf(l) == DeliverPR {
@@ -432,7 +450,7 @@ Another worker made a change for the task below. Review the change with fresh ey
 - git diff %s...HEAD shows the change, and git log %s..HEAD its commits.
 %s- Read the code around it, and run the tests or anything else that helps you judge it.
 - Do not commit, push or open a PR. The kernel removes this worktree when you finish.
-%s
+%s%s
 %s## How to review
 
 %s
@@ -449,7 +467,7 @@ Report through the ak MCP tools. If they are unavailable, "$AK_BIN" worker -h li
 
 Every call carries this run's token. If a call says the token is stale, another run has replaced you: stop at once and change nothing.
 `, l.ID, incarnation, strings.TrimSpace(l.Task), direction,
-		l.Repo, l.Worktree, l.StartAt, base, base, delta, tmpRule, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
+		l.Repo, l.Worktree, l.StartAt, base, base, delta, tmpRule, longTestRule, pausedNote(l), reviewHowFor(skill), reviewDescription(l), voiceRule, request)
 }
 
 // skillBrief tells the worker to start with the pack skill, or is "" with
