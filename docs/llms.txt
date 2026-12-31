@@ -10,8 +10,8 @@
 
 ## Use
 
-- [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): what to ask for in chat, including tasks, reports, PR babysitting and the dashboard.
-- [Away and notifications](https://venkatsowrirajan.github.io/agent-kernel/attention.html): attention items, catch-up, away and quiet modes and notifications.
+- [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): run, follow and schedule work from chat, including tasks, reports, PR babysitting and the dashboard.
+- [Away and notifications](https://venkatsowrirajan.github.io/agent-kernel/attention.html): what needs you, the attention budget, catch-up, away and quiet modes and notifications.
 - [Checks and review](https://venkatsowrirajan.github.io/agent-kernel/checks-and-review.html): checks before delivery, optional fresh-worker review and the judge.
 - [Repos and workspaces](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery, GitHub accounts, and grouping repos with defaults and caps.
 - [Memory](https://venkatsowrirajan.github.io/agent-kernel/memory.html): user, workspace and repo notes later workers read.
@@ -20,7 +20,7 @@
 - [Worker login](https://venkatsowrirajan.github.io/agent-kernel/worker-login.html): how Claude Code and Copilot CLI workers get their login.
 - [Configuration](https://venkatsowrirajan.github.io/agent-kernel/configuration.html): environment settings, and how to pick a harness and model.
 - [Meta Muse](https://venkatsowrirajan.github.io/agent-kernel/muse-cli.html): the experimental Muse harness, its roles, bridge protocol and limits.
-- [Reference](https://venkatsowrirajan.github.io/agent-kernel/cli.html): the ak commands beyond their help text.
+- [Reference](https://venkatsowrirajan.github.io/agent-kernel/cli.html): the ak commands beyond their help text, plus bearings, captain tool examples, notification kinds and dashboard messages.
 
 ## Contributing
 

@@ -61,7 +61,7 @@ The captain hears that a lane needs the user through a background watch, and tha
 - desktop on Linux: `export AK_NOTIFY_CMD='jq -r "\(.kind): \(.title // .text)" | xargs -0 notify-send agent-kernel'`
 - phone through ntfy: `export AK_NOTIFY_CMD='jq -r "\(.kind): \(.title // .text)" | curl -s -d @- https://ntfy.sh/<a long private topic>'`
 
-Item text can hold a worker's words and repo names, so a public push service sees them; suggest a private topic or a self-hosted server. Help the user pick one and add the export to the shell profile that starts the front end. The supervisor keeps the environment it started with, so ask before you stop a running one (`kill <pid>` from `check_setup`), then restart the front end from a shell that has the variable. docs/attention.md in the agent-kernel repo has the JSON fields.
+Item text can hold a worker's words and repo names, so a public push service sees them; suggest a private topic or a self-hosted server. Help the user pick one and add the export to the shell profile that starts the front end. The supervisor keeps the environment it started with, so ask before you stop a running one (`kill <pid>` from `check_setup`), then restart the front end from a shell that has the variable. docs/attention.md in the agent-kernel repo has the JSON fields, and docs/cli.md (Notification kinds) lists every kind.
 
 ## Without the plugin
 
