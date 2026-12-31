@@ -57,12 +57,11 @@ validation:
     unrecognized_links: warn
 
 # docs/requirements.txt pins the toolchain and isn't a page. The site
-# documents only what's shipped, so design docs (mocks included), the sandbox
-# design and the known-gaps list stay in the repo but out of the site.
+# documents only what's shipped, so design docs (mocks included) and the
+# known-gaps list stay in the repo but out of the site.
 exclude_docs: |
   /requirements.txt
   /design/
-  /sandbox.md
   /known-gaps.md
 
 # llms.txt is a plain-text index for agents. It ships with the site as a

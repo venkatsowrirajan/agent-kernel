@@ -251,11 +251,21 @@ A worker could plant config that makes the kernel's own `git` calls run its code
 
 ## Process containment
 
-Every lane run and every check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once. When a run ends, the kernel kills everything left in its namespace. That keeps a runaway in one lane, like a test shim that forks without end, from loading the whole host. It isn't a sandbox: a run still reads your files and credentials and reaches the network ([safety](safety.md)).
+Each lane run and each check runs in a Linux user namespace of its own, with a cap on how many processes and threads it can have at once. When a run ends, the kernel kills everything left in its namespace. That keeps a runaway in one lane, like a test shim that forks without end, from loading the whole host. It is not a sandbox.
 
-Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`, and each check starts in its own namespace straight from the supervisor. The cap is `AK_PROC_CAP` (default 4096), counted the way cgroup `pids.max` counts. The kernel kills the whole run at the cap, and `RLIMIT_NPROC` at twice the cap is the hard backstop, since Linux 5.14 counts it per user namespace. A check at the cap fails with `check ... hit the process cap of N`. A worker run at the cap fails its lane without a relaunch, since the next run would likely run away too.
+- **Linux only.** macOS has no user namespaces, and some Linux hosts refuse unprivileged ones. There, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
+- **The cap.** `AK_PROC_CAP` sets it, default 4096, counted the way cgroup `pids.max` counts. `0` turns containment off.
+- **Task count only.** CPU, memory and disk are not capped. Files, credentials and the network stay reachable ([safety](safety.md)).
 
-A cgroup per run would be the natural tool, but in a container `/sys/fs/cgroup` is often read-only. Containment can't catch work handed to a daemon outside the namespace (`hc run`, an existing tmux server, `docker run`), and it caps only the number of tasks, not CPU, memory or disk. Where the host doesn't allow unprivileged user namespaces, `ak doctor`, `check_setup` and `ensure_setup` warn under `containment`, and lanes run with no cap.
+Worker sessions start under `ak contain -cap N -reason <run dir>/proc-cap --`.
+Each check starts in its own namespace from the supervisor.
+At the cap the kernel kills the whole run. As a hard backstop, `RLIMIT_NPROC` is set to twice the cap.
+Linux 5.14 and later count that limit per user namespace.
+
+- A check at the cap fails with `check ... hit the process cap of N`.
+- A worker run at the cap fails its lane with no relaunch. The next run would likely run away too.
+- Work handed to a daemon outside the namespace escapes the cap. Examples are `hc run`, an existing tmux server and `docker run`.
+- A cgroup per run would be the natural tool. In a container `/sys/fs/cgroup` is often read-only, so the kernel does not use one.
 
 ## How workers get their login
 
