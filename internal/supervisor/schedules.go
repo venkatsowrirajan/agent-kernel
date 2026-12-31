@@ -268,9 +268,9 @@ func scheduleItems(q store.Q, now int64) ([]AttentionItem, error) {
 				Kind: AttnSchedulePaused, Schedule: &ScheduleItem{ID: s.ID, WorkspaceID: s.WorkspaceID, At: s.UpdatedAt,
 					Text: pausedText(s)}})
 		}
-		// A done or removed schedule fires no more, so its run of refusals
-		// is over, though nothing zeroes the count.
-		if s.Refusals == 0 || s.State != store.ScheduleActive && s.State != store.SchedulePaused {
+		// Removing a schedule settles its refusals, though nothing zeroes
+		// the count.
+		if s.Refusals == 0 || s.State == store.ScheduleRemoved {
 			continue
 		}
 		rows, err := store.LastScheduleAudits(q, AuditScheduleRefused, s.ID, s.Refusals)
@@ -278,6 +278,11 @@ func scheduleItems(q store.Q, now int64) ([]AttentionItem, error) {
 			return nil, err
 		}
 		for _, a := range rows {
+			// A done schedule fires no more, so no slot ends its run of
+			// refusals: its items age out like news.
+			if s.State == store.ScheduleDone && a.At <= now-NewsWindow {
+				continue
+			}
 			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d:%s", a.Action, s.ID, a.After),
 				Kind: a.Action, Schedule: &ScheduleItem{ID: s.ID, WorkspaceID: s.WorkspaceID, At: a.At, Text: a.Detail}})
 		}

@@ -418,8 +418,9 @@ func TestScheduleRefused(t *testing.T) {
 	}
 }
 
-// A schedule that ends, a one-shot done or a schedule removed, closes its
-// refused items, since it fires no more.
+// A one-shot is done once its slot fires, so its refused item stays for
+// NewsWindow and then closes. A removed schedule's refused item closes at
+// once.
 func TestScheduleRefusedEnds(t *testing.T) {
 	for _, c := range []struct{ name, spec string }{{"done one-shot", "at 1h"}, {"removed", "daily 08:00"}} {
 		t.Run(c.name, func(t *testing.T) {
@@ -430,18 +431,26 @@ func TestScheduleRefusedEnds(t *testing.T) {
 			}
 			e.tickAt(at(0, 8))
 			e.tick()
-			// A one-shot is done once its slot fires, before the refusal.
+			if got := e.refusedItems(id); fmt.Sprint(got) != fmt.Sprint([]int64{at(0, 8)}) {
+				t.Fatalf("refused items %v", got)
+			}
 			if e.sched(id).State == store.ScheduleActive {
-				if got := e.refusedItems(id); len(got) != 1 {
-					t.Fatalf("refused items %v", got)
-				}
 				if err := e.sv.S.Tx(func(tx *sql.Tx) error {
 					return store.SetScheduleState(tx, e.clk.Now(), id, store.ScheduleRemoved)
 				}); err != nil {
 					t.Fatal(err)
 				}
+			} else {
+				if s := e.sched(id); s.State != store.ScheduleDone {
+					t.Fatalf("schedule %+v", s)
+				}
+				e.clk.Add(NewsWindow - 60)
+				if got := e.refusedItems(id); len(got) != 1 {
+					t.Fatalf("refused items before the window ends %v", got)
+				}
+				e.clk.Add(60)
 			}
-			if s := e.sched(id); s.Refusals != 1 || s.State == store.ScheduleActive {
+			if s := e.sched(id); s.Refusals != 1 {
 				t.Fatalf("schedule %+v", s)
 			}
 			if items := e.scheduleAttention(); len(items) != 0 {
