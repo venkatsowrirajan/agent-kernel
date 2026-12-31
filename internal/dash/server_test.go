@@ -405,3 +405,37 @@ func TestOpener(t *testing.T) {
 		t.Fatalf("opener still there after Remove: %v", err)
 	}
 }
+
+// Every page links the favicon, and /favicon.ico serves it instead of
+// 404ing, without the cookie (the login page needs it too).
+func TestFaviconLinkedAndServed(t *testing.T) {
+	r := newRig(t)
+	for _, path := range []string{"/", "/lanes", "/memory", "/metrics"} {
+		if body := r.page(path); !strings.Contains(body, `<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">`) {
+			t.Errorf("GET %s: no favicon link", path)
+		}
+	}
+	// The denied page (no cookie) and the login page carry it too.
+	if w := r.do(req{method: "GET", path: "/", cookie: "-"}); !strings.Contains(w.Body.String(), `rel="icon"`) {
+		t.Errorf("denied page: no favicon link")
+	}
+	if w := r.do(req{method: "GET", path: "/login?t=" + r.token(), cookie: "-"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `rel="icon"`) {
+		t.Errorf("login page: %d, no favicon link", w.Code)
+	}
+	for _, path := range []string{"/static/favicon.svg", "/favicon.ico"} {
+		w := r.do(req{method: "GET", path: path, cookie: "-"})
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<svg") {
+			t.Errorf("GET %s: %d, body %.80q", path, w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
+			t.Errorf("GET %s: Content-Type %q, want image/svg+xml", path, ct)
+		}
+	}
+	var buf strings.Builder
+	if err := redirectPage.Execute(&buf, "http://127.0.0.1:1/login?t=x"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `rel="icon"`) {
+		t.Errorf("redirect page: no favicon link")
+	}
+}
