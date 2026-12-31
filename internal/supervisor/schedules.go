@@ -223,3 +223,70 @@ func scheduleOf(ev *store.Event) int64 {
 	json.Unmarshal(ev.Payload, &c)
 	return c.Schedule
 }
+
+// Attention kinds of schedules: the kernel refused a slot's submit, skipped
+// a slot for a lane still open, or paused a schedule after refusals.
+const (
+	AttnScheduleRefused = AuditScheduleRefused
+	AttnScheduleSkipped = AuditScheduleSkipped
+	AttnSchedulePaused  = AuditSchedulePaused
+)
+
+// ScheduleItem is what a schedule's attention item says, in the kernel's
+// words.
+type ScheduleItem struct {
+	ID          int64
+	WorkspaceID int64
+	Lane        string // the lane that blocked a skipped slot
+	At          int64  // when it happened
+	Text        string
+}
+
+// scheduleItems are the schedule audit rows of the last NewsWindow, one per
+// refused slot, per lane that blocked slots and per pause.
+func scheduleItems(q store.Q, now int64) ([]AttentionItem, error) {
+	after, err := store.AuditBefore(q, now-NewsWindow)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := store.AuditSince(q, after, AuditScheduleRefused, AuditScheduleSkipped, AuditSchedulePaused)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	var items []AttentionItem
+	seen := map[string]bool{}
+	for _, a := range rows {
+		key := fmt.Sprintf("%s:%s:%s", a.Action, a.Before, a.After)
+		switch a.Action {
+		case AuditScheduleSkipped:
+			key = fmt.Sprintf("%s:%s:%s", a.Action, a.Before, a.LaneID)
+		case AuditSchedulePaused:
+			key = fmt.Sprintf("%s:%s:%d", a.Action, a.Before, a.ID)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		id, _ := strconv.ParseInt(a.Before, 10, 64)
+		s, err := store.GetSchedule(q, id)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, AttentionItem{Key: key, Kind: a.Action, Schedule: &ScheduleItem{ID: id,
+			WorkspaceID: s.WorkspaceID, Lane: a.LaneID, At: a.At, Text: a.Detail}})
+	}
+	return items, nil
+}
+
+// ScheduleNext is what the captain does about a schedule item of kind.
+func ScheduleNext(kind string) string {
+	switch kind {
+	case AttnScheduleSkipped:
+		return "nothing to undo: the schedule opens no lane while its last one is open, and fires again at its " +
+			"next slot. Tell the user if that lane looks stuck."
+	case AttnSchedulePaused:
+		return "fix what the kernel named, then ask the user whether to resume the schedule. It opens no lane until then."
+	}
+	return fmt.Sprintf("fix what the kernel named before the next slot. After %d refused slots in a row the kernel "+
+		"pauses the schedule.", store.RefuseLimit)
+}

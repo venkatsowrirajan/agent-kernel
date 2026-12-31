@@ -241,7 +241,8 @@ func (s *Snapshot) In(name string) (in *Snapshot, ok bool) {
 		return it.Lane != nil && !supervisor.InWorkspace(&it.Lane.Lane, id) ||
 			it.Memory != nil && it.Memory.Scope == memory.Workspace && it.Memory.WorkspaceID != id ||
 			it.Outbox != nil && !supervisor.NoteIn(it.Outbox, id) ||
-			it.Budget != nil && it.Budget.WorkspaceID != id
+			it.Budget != nil && it.Budget.WorkspaceID != id ||
+			it.Schedule != nil && it.Schedule.WorkspaceID != id
 	})
 	cp.Decisions = slices.DeleteFunc(slices.Clone(s.Decisions), func(d Decision) bool {
 		return other[d.Lane] || d.Doc != nil && d.Doc.WorkspaceID != store.NoWorkspace && d.Doc.WorkspaceID != id ||

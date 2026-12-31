@@ -230,6 +230,9 @@ func (b *builder) card(it supervisor.AttentionItem) (Decision, error) {
 		if err := b.stuckSend(&d, e, v); err != nil {
 			return d, err
 		}
+	case it.Schedule != nil:
+		// Schedules change only in chat for now, so the card only reports.
+		d.ReadOnly, d.Question = true, kernel(it.Schedule.Text)
 	case it.Outbox != nil:
 		// Resending a note is for the captain, so the card only reports.
 		r := it.Outbox

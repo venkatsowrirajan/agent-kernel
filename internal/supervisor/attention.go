@@ -99,6 +99,8 @@ type AttentionItem struct {
 	// Budget is the workspace an attention_budget item is about. Such an
 	// item has no lane.
 	Budget *BudgetEpisode
+	// Schedule is what a schedule item says. Such an item has no lane view.
+	Schedule *ScheduleItem
 	// Since is when it started waiting on you (see SinceOf), for the order.
 	Since int64
 }
@@ -115,7 +117,7 @@ func (it AttentionItem) Pushed() bool { return it.Kind != AttnPaused }
 // actions instead.
 func (it AttentionItem) Held(mode string) bool {
 	return mode != store.Present && (it.Kind == AttnSilent || it.Kind == AttnMemory || it.Kind == AttnMoves ||
-		it.Kind == AttnDashAction || it.Kind == AttnModelMismatch)
+		it.Kind == AttnDashAction || it.Kind == AttnModelMismatch || it.Kind == AttnScheduleSkipped)
 }
 
 // Routine reports whether the item is only a followed PR's progress: its
@@ -147,6 +149,8 @@ func (it AttentionItem) Workspace() int64 {
 		return it.Outbox.WorkspaceID
 	case it.Budget != nil:
 		return it.Budget.WorkspaceID
+	case it.Schedule != nil:
+		return it.Schedule.WorkspaceID
 	}
 	return 0
 }
@@ -221,6 +225,10 @@ func (it AttentionItem) Note() Note {
 	if r := it.Outbox; r != nil {
 		// The error can carry the command's output.
 		n.Lane, n.Text, n.WorkerWords = r.LaneID, NotifyFailedText(r), true
+		return n
+	}
+	if sc := it.Schedule; sc != nil {
+		n.Lane, n.Text = sc.Lane, sc.Text
 		return n
 	}
 	if e := it.Event; e != nil {
@@ -559,7 +567,8 @@ func AttentionIn(s *store.Store, now, busyStale, ws int64) (items []AttentionIte
 			it.Message != nil && it.Message.WorkspaceID != store.NoWorkspace && it.Message.WorkspaceID != ws ||
 			it.Doc != nil && it.Doc.WorkspaceID != store.NoWorkspace && it.Doc.WorkspaceID != ws ||
 			it.Outbox != nil && !NoteIn(it.Outbox, ws) ||
-			it.Budget != nil && it.Budget.WorkspaceID != ws
+			it.Budget != nil && it.Budget.WorkspaceID != ws ||
+			it.Schedule != nil && it.Schedule.WorkspaceID != ws
 	}), busy, nil
 }
 
@@ -726,6 +735,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 	}
 	items = append(items, judged...)
 	if judged, err = budgetItems(q); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
+	if judged, err = scheduleItems(q, now); err != nil {
 		return nil, 0, err
 	}
 	items = append(items, judged...)

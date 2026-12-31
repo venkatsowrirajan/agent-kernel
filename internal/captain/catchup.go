@@ -505,6 +505,10 @@ func (c *Service) fill(b *Brief, after, ws int64, includeWindow ...int64) error 
 			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, At: d.AnsweredAt, Next: c.next(it, false)})
 			continue
 		}
+		if sc := it.Schedule; sc != nil {
+			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: sc.Text, At: sc.At, Next: c.next(it, false)})
+			continue
+		}
 		if r := it.Outbox; r != nil {
 			b.Open = append(b.Open, BriefItem{Kind: it.Kind, Text: it.Note().Text, At: r.UpdatedAt, Next: c.next(it, false),
 				WorkerWords: true})
