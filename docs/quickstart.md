@@ -1,18 +1,18 @@
 # Quickstart
 
-This page takes you from install to your first PR from agent-kernel in about five minutes.
+Install the plugin, ask your chat for a task, and get a PR back. A worker does the task in its own git worktree. You review and merge.
 
 ## You need
 
-- A Unix system, like macOS or Linux. It doesn't build on Windows.
+- macOS or Linux. It doesn't build on Windows.
 - `git` 2.38 or newer, and `tmux`.
-- Claude Code or Copilot CLI.
-- Go 1.26 or newer, since the plugin builds agent-kernel from source.
+- Claude Code or Copilot CLI, logged in.
+- Go 1.26 or newer. The plugin builds agent-kernel from source.
 - A logged-in `gh`, for PRs.
 
 ## Install
 
-Install the plugin into the assistant you use:
+Run the pair for the assistant you use:
 
 ```sh
 # Claude Code
@@ -24,43 +24,38 @@ copilot plugin marketplace add venkatsowrirajan/agent-kernel
 copilot plugin install agent-kernel@agent-kernel
 ```
 
-Then add these to the shell profile that starts your assistant, and start it again from a new shell:
+Then start a new session.
 
-```sh
-# Only if you use Copilot CLI and not Claude Code. Workers default to Claude Code.
-export AK_HARNESS=copilot
+Two settings go in the shell profile that starts your assistant. Add one only if it applies to you, then start the assistant again from a new shell:
 
-# Only if your Claude Code or Copilot CLI is older than the version agent-kernel
-# was verified on, or a newer minor or major.
-export AK_ALLOW_UNVERIFIED=1
-```
+- You use Copilot CLI and not Claude Code: `export AK_HARNESS=copilot`. Workers default to Claude Code.
+- Your assistant's version is outside the verified range: `export AK_ALLOW_UNVERIFIED=1`.
 
-Both assistants update themselves, so yours is probably newer than the verified version. A newer patch of it runs with a warning in setup and in each task's status. Without `AK_ALLOW_UNVERIFIED=1`, an older version or a newer minor or major fails setup, and every task is refused.
+The version rule:
 
-To update later, run the pair for your assistant, then start a new session:
-
-```sh
-claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user
-copilot plugin marketplace update agent-kernel && copilot plugin update agent-kernel@agent-kernel
-```
+- A verified version runs. The setup check names the verified versions.
+- A newer patch of the newest verified version runs too. It warns in setup and in each lane's status.
+- Any other version is refused without `AK_ALLOW_UNVERIFIED=1`.
 
 ## Ask for your first task
 
-Pick a repo with an `origin` remote. A task starts from origin's default branch (or `main`), so push anything the worker should see. Then ask in your chat:
+Pick a repo with an `origin` remote. A lane branches from origin's default branch, or `main` when origin names none. Push the commits the worker should see. Uncommitted changes stay out.
+
+Then ask in your chat:
 
 > Using agent-kernel, start a task on ~/src/app to fix the flaky retry test.
 
-You don't run any commands yourself. The first time, the plugin builds agent-kernel, which can take a minute or two. Its setup skill then fixes what's missing. It asks before it installs anything, clones a repo, stops a process or spends a model call on a login check.
+You run no commands for the task. The first time, the plugin builds agent-kernel. That can take a minute or two. Its setup skill then checks the rest and fixes what it can. It asks before it installs anything, clones a repo, stops a process, or spends a model call on a login check.
 
 ## What you'll see
 
 Your chat replies with a lane id, and you can keep talking to it. A lane is one task: a worker in its own git worktree, on a branch named `ak/<lane>`. The kernel keeps running in the background after your assistant exits.
 
 1. The worker does the task. If it has a question, your chat asks you.
-2. When it's done, the kernel runs the repo's tests and lint itself.
-3. It pushes the branch, opens a PR and your chat gives you the link.
-4. Review comments, red CI and conflicts on the PR go back to the same worker, up to 5 rounds.
-5. You merge. Once the PR merges, the kernel removes the worktree and branch.
+2. When it's done, the kernel runs the repo's checks itself. It uses checks you saved, or test and lint commands it finds in the repo. If it finds none, it asks you instead of delivering unchecked. [Checks and review](checks-and-review.md) has the details.
+3. Once the checks pass, it pushes the branch and opens a PR. Your chat gives you the link.
+4. Review comments, failing CI, and conflicts on the PR go back to the same worker. By default it gets up to 5 fix rounds. Then it stops and asks you.
+5. You merge. The kernel never merges. Once the PR merges, it removes the worktree and branch.
 
 While it runs, try:
 
@@ -68,14 +63,28 @@ While it runs, try:
 
 > Open the dashboard.
 
-The second gives you a link to a page on localhost with every lane and everything that needs you. The link works once, within 2 minutes.
+The second gives you a link to a page on localhost. It shows every lane and everything that needs you. The link works once, within 2 minutes.
 
 ## Captain session
 
-Plain `claude` or `copilot` with the plugin keeps all its tools, and you can still hand it work for lanes. On Claude Code you can also start a captain session, which sends repo work to lanes and has no Edit, Write or Bash:
+A plain `claude` or `copilot` session with the plugin keeps all its tools. It can still hand work to lanes.
+
+On Claude Code you can also start a captain session. It sends repo work to lanes. It has the agent-kernel tools plus Read, Grep, and Glob. It has no Edit, Write, or Bash. The plugin ships no captain for Copilot CLI.
 
 ```sh
 claude --agent agent-kernel:captain
+```
+
+## Update later
+
+Run the pair for your assistant, then start a new session:
+
+```sh
+# Claude Code
+claude plugin marketplace update agent-kernel && claude plugin update agent-kernel@agent-kernel -s user
+
+# Copilot CLI
+copilot plugin marketplace update agent-kernel && copilot plugin update agent-kernel@agent-kernel
 ```
 
 ## Next
@@ -84,3 +93,4 @@ claude --agent agent-kernel:captain
 - [Away and notifications](attention.md): step away and get a push when something needs you.
 - [Repos and workspaces](repos.md): register repos and group them.
 - [Safety](safety.md): what workers can reach, and what stays with you.
+- [Setup details](setup.md): the launcher, updates, and what setup checks.
