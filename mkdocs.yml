@@ -65,6 +65,11 @@ exclude_docs: |
   /sandbox.md
   /known-gaps.md
 
+# llms.txt is a plain-text index for agents. It ships with the site as a
+# static file, not as a nav page.
+not_in_nav: |
+  /llms.txt
+
 # "Use" is what a user needs and "Contributing" is for people working on the
 # kernel.
 nav:
@@ -74,7 +79,7 @@ nav:
       - Run tasks: usage.md
       - Dashboard: dashboard.md
       - Away and notifications: attention.md
-      - Repos and workspaces: repos.md
+      - Repos: repos.md
       - Memory: memory.md
       - Safety: safety.md
       - Setup details: setup.md
