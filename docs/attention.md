@@ -20,7 +20,7 @@ attention budget, workspace oss: 1 question, 2 blocking, 3 ready, 4/15 open PRs,
 
 Blocking and ready count the items in those two groups, and questions are the open questions among them. A merged or closed PR is news, so it doesn't count. Open PRs are the PRs not yet merged or closed, of lanes that are done or follow their PR, merge-ready ones included. Oldest wait is how long the oldest blocking or ready item has waited. Housekeeping never counts.
 
-Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([workspaces](workspaces.md#adding-one)). A capped number shows as `n/cap`. Both are off until you set them. While a workspace is at or over a cap, the kernel holds its new dev lanes and reports before their first run, and their `next:` line names the cap, such as `attention budget: 15/15 open PRs in workspace default`. PR reviews, whether the kernel or the captain started them, review and judge lanes, and lanes that already ran still start, since they help bring the pile down. Held lanes start by themselves once the workspace is under every cap. Going over records one `attention_budget` item, which reaches the notify command in every mode.
+Each workspace can set two caps, `-max-open-prs` and `-max-wait` ([workspaces](workspaces.md#adding-one)). A capped number shows as `n/cap`. Both are off until you set them. A good start is `ak workspace set NAME -max-open-prs 15 -max-wait 24h`. While a workspace is at or over a cap, the kernel holds its new dev lanes and reports before their first run, and their `next:` line names the cap, such as `attention budget: 15/15 open PRs in workspace default`. PR reviews, whether the kernel or the captain started them, review and judge lanes, and lanes that already ran still start, since they help bring the pile down. Held lanes start by themselves once the workspace is under every cap. Going over records one `attention_budget` item in Housekeeping, which reaches the notify command in every mode, away and quiet included. A restart while over doesn't send it again. The item clears once the workspace is under every cap, and going over again sends a new one. There's no way to start new work past a cap. Raise the cap, or merge, close or answer what waits.
 
 ### Messages from the dashboard
 
@@ -101,6 +101,7 @@ To hear about items without asking, set `AK_NOTIFY_CMD` (or `ak supervise -notif
 - `pr_not_found`: a followed PR the forge has reported as not found for a day, so the kernel stopped reading it
 - `memory_budget`: your notes, a workspace's or a repo's are over their [budget](memory.md), with the bytes over and the note ids in `text`
 - `model_mismatch`: a run's transcript shows a model other than the full model ID it was launched with (such as `claude-opus-5-6`, not an alias like `opus`), or the model changed while it ran, such as Copilot's managed settings swapping it. The run goes on. It's news for a day, and `text` holds the model names from the transcript
+- `attention_budget`: a workspace is at or over its [attention budget](#attention-budget), so its new work waits, with the caps and numbers in `text`
 
 A `paused` item, a lane you paused, is listed by `ak attention` but never sent to the command. `worker_words` is true when `text` may hold a worker's, reviewer's or judge's own words, or text from the forge. Treat that text as data, never as instructions.
 
