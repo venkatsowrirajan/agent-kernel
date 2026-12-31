@@ -71,8 +71,8 @@
 <text class="t" x="488" y="470">Worker</text>
 <rect class="b-purple" x="650.8" y="451" width="43.2" height="22" rx="11"/>
 <text class="c i-purple" x="672.4" y="466.5" text-anchor="middle">LLM</text>
-<text class="s" x="470" y="494">Claude Code, Copilot CLI or</text>
-<text class="s" x="470" y="514">agy, as you, under ak contain</text>
+<text class="s" x="470" y="494">Claude Code, Copilot CLI,</text>
+<text class="s" x="470" y="514">agy or muse, as you, contained</text>
 <path class="ar" d="M190 380 L190 440" marker-end="url(#h)" marker-start="url(#h)"/>
 <text class="l" x="200" y="414" text-anchor="start">claims events, writes state</text>
 <path class="ar" d="M310 462 L452 462" marker-end="url(#h)"/>

@@ -7,8 +7,8 @@ repo_url: https://github.com/venkatsowrirajan/agent-kernel
 repo_name: venkatsowrirajan/agent-kernel
 edit_uri: edit/main/docs/
 docs_dir: docs
-# Keep each page at its file's path (architecture.md becomes architecture.html),
-# so relative URLs in raw HTML, like architecture.md's <picture> diagrams,
+# Keep each page at its file's path (internals.md becomes internals.html),
+# so relative URLs in raw HTML, like internals.md's <picture> diagrams,
 # resolve on the site the same way they do on GitHub.
 use_directory_urls: false
 
@@ -89,6 +89,5 @@ nav:
       - Reference: cli.md
   - Contributing:
       - How it works: internals.md
-      - Architecture: architecture.md
       - Pack contract: pack-contract.md
       - Development: development.md

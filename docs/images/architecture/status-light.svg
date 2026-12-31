@@ -16,7 +16,7 @@
 <rect class="card" x="20" y="54" width="330" height="76" rx="14"/>
 <circle class="d-green" cx="43" cy="76" r="5"/>
 <text class="t" x="56" y="82">Dashboard</text>
-<text class="s" x="38" y="105">ak dash: decisions, lanes, notes, metrics</text>
+<text class="s" x="38" y="105">ak dash: Decisions, Memory, Activity</text>
 <rect class="card" x="370" y="54" width="330" height="76" rx="14"/>
 <circle class="d-green" cx="393" cy="76" r="5"/>
 <text class="t" x="406" y="82">Workspaces</text>
@@ -50,7 +50,7 @@
 <rect class="card" x="20" y="448" width="330" height="76" rx="14"/>
 <circle class="d-amber" cx="43" cy="470" r="5"/>
 <text class="t" x="56" y="476">Scheduler</text>
-<text class="s" x="38" y="499">timers for runs and judges only</text>
+<text class="s" x="38" y="499">run and judge timers, schedules</text>
 <rect class="card" x="370" y="448" width="330" height="76" rx="14"/>
 <circle class="d-amber" cx="393" cy="470" r="5"/>
 <text class="t" x="406" y="476">Event sources</text>
@@ -62,7 +62,7 @@
 <text class="s" x="38" y="629">workers run as you (#10)</text>
 <rect class="card dash" x="370" y="578" width="330" height="76" rx="14"/>
 <text class="t" x="388" y="606">Codex, OpenCode workers</text>
-<text class="s" x="388" y="629">today: Claude Code, Copilot CLI, agy</text>
+<text class="s" x="388" y="629">today: Claude, Copilot, agy, muse</text>
 <rect class="card dash" x="20" y="666" width="330" height="76" rx="14"/>
 <text class="t" x="38" y="694">Message outbox, pacing</text>
 <text class="s" x="38" y="717">no phone channel</text>

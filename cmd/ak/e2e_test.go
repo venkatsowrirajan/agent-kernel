@@ -40,7 +40,7 @@ func endToEndTmux(t *testing.T, env []string) {
 // TestSupervisionSendsNoPrompt runs the end-to-end lane through a claude that
 // logs its arguments. The kernel starts claude only for worker sessions,
 // login checks and version checks. It never sends a prompt itself (-p), so
-// supervision costs no tokens. docs/architecture.md cites this.
+// supervision costs no tokens. docs/internals.md cites this.
 func TestSupervisionSendsNoPrompt(t *testing.T) {
 	needTmux(t)
 	dir := t.TempDir()
