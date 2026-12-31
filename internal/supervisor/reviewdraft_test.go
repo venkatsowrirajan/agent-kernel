@@ -60,7 +60,8 @@ func (c *draftCase) status(st func(*devlane.PRStatus)) devlane.PRStatus {
 }
 
 // finish ends the newest review with a verdict whose first finding has
-// severity sev (and a nit), and returns that review lane.
+// severity sev (and a nit), and returns that review lane. With sev nit the
+// reviewer approves, so the verdict is clean.
 func (c *draftCase) finish(sev string) *store.Lane {
 	e := c.e
 	e.t.Helper()
@@ -73,9 +74,13 @@ func (c *draftCase) finish(sev string) *store.Lane {
 	if len(runs) == 0 {
 		e.t.Fatalf("review %s never ran: %s", r.ID, r.OutcomeReason)
 	}
+	report := verdictReport(r.StartAt, sev)
+	if sev == "nit" {
+		report = strings.Replace(report, `"verdict":"request_changes"`, `"verdict":"approve"`, 1)
+	}
 	e.hook(runs[len(runs)-1], adapter.HookBusy)
 	e.declare(runs[len(runs)-1], worker.Declaration{Kind: worker.Complete,
-		Note: verdictReport(r.StartAt, sev) + "\n" + reviewEntry(r.StartAt, "Reviewed.")})
+		Note: report + "\n" + reviewEntry(r.StartAt, "Reviewed.")})
 	e.tick()
 	return e.want(r.ID, "done")
 }
