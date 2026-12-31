@@ -340,8 +340,9 @@ func TestCollectReadsFinishedPRs(t *testing.T) {
 	}
 }
 
-// schedules adds four schedules: Morning digest, active, and a paused one
-// with no name list, and a removed and a done one don't.
+// schedules adds four schedules. The lists show two of them, the active
+// Morning digest and an unnamed paused one, and leave out the other two,
+// Gone (removed) and Once (done).
 func (f *fixture) schedules() {
 	f.t.Helper()
 	for _, n := range []struct{ name, spec, state string }{
