@@ -13,7 +13,7 @@ Workers are not sandboxed. They run on your machine, as you, with your credentia
 - `ak adopt -review` follows a PR only to review it, a fork's too, and only when you ask. The kernel then reviews each new head the author pushes, on its own. That review builds and tests the PR's code on your machine, as you, with your credentials. Enroll only PRs whose code you're willing to run ([review-only follow](checks-and-review.md#review-only-follow)).
 - The kernel's own `git` calls run none of your hooks, so a `pre-push` secret scanner doesn't check a delivery push. In a lane worktree they also turn off your filters and merge drivers, so git-crypt, transcrypt and nbstripout don't apply there. The standard git-lfs filter still runs ([git guards](internals.md#git-guards-in-lane-worktrees)).
 
-Future work: a sandbox that keeps workers away from your credentials.
+Future work: a [sandbox](internals.md#sandbox-design) that keeps workers away from your credentials.
 
 ## What stays with you
 
