@@ -1,0 +1,32 @@
+# agent-kernel
+
+> A local kernel that runs coding agents in lanes and never merges. A task asked for in Claude Code or Copilot CLI chat becomes a lane: a worker in its own git worktree, the repo's checks, and a PR, pushed branch or local result for the user to review. Workers run as the user, with the user's credentials, so read Safety before installing.
+
+## Start here
+
+- [Home](https://venkatsowrirajan.github.io/agent-kernel/): what agent-kernel is and how a task runs.
+- [Quickstart](https://venkatsowrirajan.github.io/agent-kernel/quickstart.html): install the plugin and get a first PR.
+- [Safety](https://venkatsowrirajan.github.io/agent-kernel/safety.html): what workers can reach and which calls stay with the user.
+
+## Use
+
+- [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): what to ask for in chat, including tasks, reports and PR babysitting.
+- [Dashboard](https://venkatsowrirajan.github.io/agent-kernel/dashboard.html): every lane and what needs the user, on a local page.
+- [Away and notifications](https://venkatsowrirajan.github.io/agent-kernel/attention.html): attention items, catch-up, away and quiet modes and notifications.
+- [Checks and review](https://venkatsowrirajan.github.io/agent-kernel/checks-and-review.html): checks before delivery, optional fresh-worker review and the judge.
+- [Repos](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery modes and GitHub accounts.
+- [Workspaces](https://venkatsowrirajan.github.io/agent-kernel/workspaces.html): group repos by body of work, with accounts, defaults and lane caps.
+- [Memory](https://venkatsowrirajan.github.io/agent-kernel/memory.html): user, workspace and repo notes later workers read.
+- [Skills](https://venkatsowrirajan.github.io/agent-kernel/skills.html): pin the worker skills pack and what lanes load.
+- [Setup details](https://venkatsowrirajan.github.io/agent-kernel/setup.html): the plugin launcher, captain mode, setup checks and the supervisor.
+- [Worker login](https://venkatsowrirajan.github.io/agent-kernel/worker-login.html): how Claude Code and Copilot CLI workers get their login.
+- [Configuration](https://venkatsowrirajan.github.io/agent-kernel/configuration.html): environment settings and harness and model selection.
+- [Meta Muse](https://venkatsowrirajan.github.io/agent-kernel/muse-cli.html): the experimental Muse harness, its roles, bridge protocol and limits.
+- [Reference](https://venkatsowrirajan.github.io/agent-kernel/cli.html): the ak commands beyond their help text.
+
+## Contributing
+
+- [How it works](https://venkatsowrirajan.github.io/agent-kernel/internals.html): lane states, events, the supervisor, delivery and PR following.
+- [Architecture](https://venkatsowrirajan.github.io/agent-kernel/architecture.html): diagrams of the system as built, and what is not built yet.
+- [Pack contract](https://venkatsowrirajan.github.io/agent-kernel/pack-contract.html): what a skills pack may rely on and what the kernel reads from it.
+- [Development](https://venkatsowrirajan.github.io/agent-kernel/development.html): tests, CI, writing tests and building the docs site.
