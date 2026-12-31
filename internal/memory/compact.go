@@ -41,6 +41,9 @@ func (c Change) Undo() string {
 	return fmt.Sprintf("forget #%d, restore %s", c.New.ID, strings.Join(ids, " "))
 }
 
+// compactedInto starts the archive reason of a note compaction replaced.
+const compactedInto = "compacted into #"
+
 // Rejection is a proposal a guard refused, and why.
 type Rejection struct {
 	IDs []int64
@@ -134,17 +137,83 @@ func facts(text string) []string {
 }
 
 // exact reports whether word w names something exact: it holds a digit or
-// one of / _ # = @ ., or mixes case past its first letter, like a Go name.
+// one of / _ # = @ ., is a flag like -timeout, is all capitals like TMPDIR,
+// or mixes case past its first letter, like a Go name.
 func exact(w string) bool {
 	if strings.ContainsAny(w, "0123456789/_#=@.") {
 		return true
 	}
-	upper, lower := false, false
-	for i, r := range w {
-		upper = upper || i > 0 && unicode.IsUpper(r)
-		lower = lower || unicode.IsLower(r)
+	if f := strings.TrimLeft(w, "-"); f != w && f != "" {
+		return true
 	}
-	return upper && lower && len(w) >= 4
+	upper, lower, inner := 0, 0, false
+	for i, r := range w {
+		if unicode.IsUpper(r) {
+			upper++
+			inner = inner || i > 0
+		}
+		if unicode.IsLower(r) {
+			lower++
+		}
+	}
+	return upper >= 2 && lower == 0 || inner && lower > 0 && len(w) >= 4
+}
+
+// KeptWords is the share of each note's content words a compacted note must
+// keep, so a merge never quietly turns into a forget.
+const KeptWords = 0.6
+
+// stopwords aren't content words.
+var stopwords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`the and for are but not you all any can had has have her was one our out
+		with that this from they will would there their what when which who how its into than then them
+		these those some such only also just more most other over very each been being does did doing
+		about after before because while where your yours should could must may might shall`) {
+		stopwords[w] = true
+	}
+}
+
+// contentWords are text's distinct lower-case words of three or more
+// letters or digits, without stopwords.
+func contentWords(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if len([]rune(w)) >= 3 && !stopwords[w] {
+			out[w] = true
+		}
+	}
+	return out
+}
+
+// lostFact is a fact or too many content words of old that text drops, as a
+// reason to refuse, or "" when text keeps them. A fact counts as kept only
+// as a whole token of text, so 11 isn't kept by 110.
+func lostFact(old *store.Memory, text string) string {
+	kept := map[string]bool{}
+	for _, f := range facts(text) {
+		kept[f] = true
+	}
+	for _, f := range facts(old.Text) {
+		if !kept[f] {
+			return fmt.Sprintf("the new text drops %q, which #%d names", f, old.ID)
+		}
+	}
+	words, now := contentWords(old.Text), contentWords(text)
+	n := 0
+	for w := range words {
+		if now[w] {
+			n++
+		}
+	}
+	if len(words) > 0 && float64(n) < KeptWords*float64(len(words)) {
+		return fmt.Sprintf("the new text keeps %d of #%d's %d content words, under %d%%", n, old.ID, len(words),
+			int(KeptWords*100))
+	}
+	return ""
 }
 
 // Compact applies the proposals that pass every guard, each as its own
@@ -249,19 +318,15 @@ func compactOne(q store.Q, now int64, k key, p Proposal, used map[int64]bool) (*
 	if err != nil {
 		return nil, "", err
 	}
-	for _, o := range olds {
-		for _, f := range facts(o.Text) {
-			if !strings.Contains(text, f) {
-				return nil, fmt.Sprintf("the new text drops %q, which #%d names", f, o.ID), nil
-			}
+	for i := range olds {
+		if why := lostFact(&olds[i], text); why != "" {
+			return nil, why, nil
 		}
 	}
+	// The user's, as a revise is: every note it replaces was confirmed.
 	m := store.Memory{Scope: k.scope, Repo: k.repo, Text: text, Norm: Normalize(text), Tier: olds[0].Tier,
-		Until: olds[0].Until, Status: Active, Source: olds[0].Source, CreatedAt: now, WorkspaceID: k.ws}
+		Until: olds[0].Until, Status: Active, Source: FromUser, CreatedAt: now, WorkspaceID: k.ws}
 	for _, o := range olds {
-		if o.Source == FromUser {
-			m.Source = FromUser
-		}
 		// A merge isn't a confirmation, so the clocks keep the notes' latest.
 		m.ReinforcedAt, m.ConfirmedAt = max(m.ReinforcedAt, o.ReinforcedAt), max(m.ConfirmedAt, o.ConfirmedAt)
 		m.Reinforced += o.Reinforced
@@ -286,7 +351,7 @@ func compactOne(q store.Q, now int64, k key, p Proposal, used map[int64]bool) (*
 	c := &Change{New: m}
 	for i := range olds {
 		used[olds[i].ID] = true
-		if err := archive(q, now, &olds[i], fmt.Sprintf("compacted into #%d", m.ID), m.ID); err != nil {
+		if err := archive(q, now, &olds[i], fmt.Sprintf("%s%d", compactedInto, m.ID), m.ID); err != nil {
 			return nil, "", err
 		}
 		c.From = append(c.From, olds[i])

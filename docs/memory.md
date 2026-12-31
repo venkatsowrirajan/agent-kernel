@@ -59,10 +59,11 @@ When a scope is over its budget, the assistant merges and shortens its notes wit
 
 - It forgets nothing. Every proposal replaces notes with one new note, and an empty text is refused.
 - It leaves alone a pinned note, a note about a decision or a merge or review policy, and a worker's note you haven't reviewed. Pinning is the marker to rely on. The kernel also skips a note whose text says "decision", "policy", "merge rule" or "review rule", in case it isn't pinned yet.
-- It keeps every number, path, flag, `#id`, code span and Go-style name the old notes hold, word for word.
+- It keeps every number, path, flag, `#id`, code span, all-caps name and Go-style name the old notes hold, each as a whole word. So `11` isn't kept by `110`.
+- It keeps at least 60% of each old note's content words, so a merge can't quietly turn into a forget.
 - The new note is smaller than the notes it replaces, and they all share one tier and `until`.
 
-The result is a receipt: one line for you, then each new note's id and how to undo it. To undo one, forget the new note and restore each old one with `restore_memory`. The old notes are archived as "compacted into #N", so `list_memory` with archived shows them too.
+The result is a receipt: one line for you, then each new note's id and how to undo it. To undo one, forget the new note and restore each old one with `restore_memory`. A worker's note you had confirmed comes back confirmed. The old notes are archived as "compacted into #N", so `list_memory` with archived shows them too.
 
 What compaction can't fix still needs you. If the scope is still over after a pass, the `memory_budget` item stays open and names the notes only you can change. Forgetting a note always waits for your word.
 

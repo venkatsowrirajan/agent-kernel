@@ -48,26 +48,31 @@ func compact(t *testing.T, s *store.Store, ps ...Proposal) Pass {
 }
 
 // One pass brings a repo over its budget back within it, records what
-// each new note replaced, and undoing it brings back the notes as they were.
+// each new note replaced, and undoing it brings back the notes as they were,
+// a confirmed worker note still confirmed.
 func TestCompactBringsScopeWithinBudget(t *testing.T) {
 	s := open(t)
 	smallRepo(t, s, "")
-	pad := strings.Repeat("Tests here are slow and need patience, so plan for it. ", 6)
-	a := repoNote(t, s, "Run go test ./internal/x with -timeout 35m. "+pad)
-	b := repoNote(t, s, "Set AK_TEST_CHROME for dash browser tests. "+pad)
-	c := repoNote(t, s, "TestLoadLanes flakes under load; replay with AK_LOAD_SEED. "+pad)
+	const slow = "Run go test ./internal/supervisor with -timeout 35m, since a full run of that package takes about " +
+		"eleven minutes on the kernel host and the default timeout of ten minutes kills it before it ends. The same " +
+		"holds for ./internal/devlane, so give both packages the longer timeout whenever you test them in full. " +
+		"cmd/ak needs about five and a half minutes, which fits the default, but a loaded host can stretch it."
+	a := repoNote(t, s, slow)
+	b := repoNote(t, s, slow+" Run them in the background.")
+	c := learned(t, s, 1, "In the background: "+slow)
 	before := liveTexts(t, s)
 	if o, err := overage(s.DB, 1, key{Repo, repo, 0}); err != nil || o == nil || !o.Compact {
 		t.Fatalf("overage before %+v %v, want over with compaction on", o, err)
 	}
-	pass := compact(t, s,
-		Proposal{IDs: []int64{a.ID, b.ID}, Text: "Run go test ./internal/x with -timeout 35m, and set AK_TEST_CHROME for dash browser tests."},
-		Proposal{IDs: []int64{c.ID}, Text: "TestLoadLanes flakes under load; replay with AK_LOAD_SEED."})
-	if len(pass.Applied) != 2 || len(pass.Rejected) != 0 || pass.Over != nil {
+	pass := compact(t, s, Proposal{IDs: []int64{a.ID, b.ID, c.ID}, Text: slow + " Run them in the background."})
+	if len(pass.Applied) != 1 || len(pass.Rejected) != 0 || pass.Over != nil {
 		t.Fatalf("pass %+v", pass)
 	}
 	ch := pass.Applied[0]
-	if want := fmt.Sprintf("forget #%d, restore #%d #%d", ch.New.ID, a.ID, b.ID); ch.Undo() != want {
+	if ch.New.Source != FromUser {
+		t.Fatalf("the merged note's source is %q, want the user's", ch.New.Source)
+	}
+	if want := fmt.Sprintf("forget #%d, restore #%d #%d #%d", ch.New.ID, a.ID, b.ID, c.ID); ch.Undo() != want {
 		t.Fatalf("undo %q, want %q", ch.Undo(), want)
 	}
 	if old := get(t, s, a.ID); old.Status != Archived || old.ReplacedBy != ch.New.ID {
@@ -86,6 +91,11 @@ func TestCompactBringsScopeWithinBudget(t *testing.T) {
 	}
 	if after := liveTexts(t, s); !slices.Equal(after, before) {
 		t.Fatalf("after undo %q, want %q", after, before)
+	}
+	// The worker's note the user confirmed comes back confirmed, not unreviewed.
+	ms, err := store.ListMemory(s.DB, key{Repo, repo, 0}.filter(Unreviewed))
+	if err != nil || len(ms) != 0 {
+		t.Fatalf("unreviewed after undo: %+v %v", ms, err)
 	}
 }
 
@@ -135,6 +145,9 @@ func TestCompactRejects(t *testing.T) {
 	}{
 		{"forget", Proposal{IDs: []int64{a.ID}}, "forget"},
 		{"drops a fact", Proposal{IDs: []int64{a.ID, b.ID}, Text: "Full runs of ./internal/supervisor are slow."}, `"11"`},
+		{"changes a number", Proposal{IDs: []int64{a.ID}, Text: "Full runs of ./internal/supervisor take 110 min."}, `"11"`},
+		{"drops a flag", Proposal{IDs: []int64{b.ID}, Text: "Give runs 35m."}, `"-timeout"`},
+		{"a stub", Proposal{IDs: []int64{a.ID}, Text: "ok ./internal/supervisor 11"}, "content words"},
 		{"grows", Proposal{IDs: []int64{b.ID}, Text: "Give long test runs -timeout 35m, since some of them really do take a very long time to finish."}, "not smaller"},
 		{"twice", Proposal{IDs: []int64{b.ID, b.ID}, Text: "-timeout 35m"}, "twice"},
 	} {
@@ -172,8 +185,8 @@ func TestCompactOff(t *testing.T) {
 }
 
 func TestFacts(t *testing.T) {
-	got := facts("Run `go test ./x` with -timeout 35m; see #605, AK_HOME and ParseRepoConfig. Use rg, not PR text.")
-	want := []string{"go test ./x", "35m", "#605", "AK_HOME", "ParseRepoConfig"}
+	got := facts("Run `go test ./x` with -timeout 35m; see #605, AK_HOME and ParseRepoConfig. Use rg --files in TMPDIR, not PR text - or A.")
+	want := []string{"go test ./x", "-timeout", "35m", "#605", "AK_HOME", "ParseRepoConfig", "--files", "TMPDIR", "PR"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("facts %q, want %q", got, want)
 	}

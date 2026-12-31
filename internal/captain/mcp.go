@@ -717,7 +717,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.ReviseMemory(in.IDs, in.Text, in.Tier, in.Until))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "compact_memory", Annotations: change,
-		Description: "Bring a scope over its memory budget back within it without asking the user: merge and shorten notes, keeping every fact. The kernel applies each proposal that passes its guards and rejects the rest: no forgets, no pinned note, no note about a decision or a merge or review policy, no unreviewed worker note, every number, path, flag, id and code name kept, and a smaller result. The result is a receipt with each new id and its undo. Forgets and changes to notes it leaves alone still need the user's OK. Refused when compaction is off for the scope."},
+		Description: "Bring a scope over its memory budget back within it without asking the user: merge and shorten notes, keeping every fact. The kernel applies each proposal that passes its guards and rejects the rest: no forgets, no pinned note, no note about a decision or a merge or review policy, no unreviewed worker note, every number, path, flag, id, all-caps name and code name kept as a whole word, at least 60% of each note's content words kept, and a smaller result. The result is a receipt with each new id and its undo. Forgets and changes to notes it leaves alone still need the user's OK. Refused when compaction is off for the scope."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in MemoryCompactArg) (*mcp.CallToolResult, any, error) {
 			ps := make([]memory.Proposal, len(in.Proposals))
 			for i, p := range in.Proposals {

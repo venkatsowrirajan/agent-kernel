@@ -648,8 +648,9 @@ func TestCompactMemory(t *testing.T) {
 	const key = "github.com/o/r"
 	var ids []int64
 	for i := 0; i < 14; i++ {
+		// One content word, repeated, so a merge can keep every note's words.
 		r, err := memory.Add(s.DB, now, memory.Note{Scope: memory.Repo, Repo: key,
-			Text: strings.Repeat(string(rune('a'+i)), 900)})
+			Text: strings.Repeat(strings.Repeat(string(rune('a'+i)), 4)+" ", 180)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -663,7 +664,7 @@ func TestCompactMemory(t *testing.T) {
 	c.ok("needs_attention", nil, "next: propose to the user merging")
 	c.ok("repo_checks", map[string]any{"repo": repo, "memory_compact": "on"}, "memory_compact: on")
 	c.ok("compact_memory", map[string]any{"proposals": []map[string]any{
-		{"ids": ids[:4], "text": "Short merged note."},
+		{"ids": ids[:4], "text": "aaaa bbbb cccc dddd"},
 		{"ids": ids[4:5], "text": ""},
 	}}, "receipt: compacted 4 notes of memory for "+key+" into 1",
 		fmt.Sprintf("undo: forget #%d, restore #%d #%d #%d #%d", ids[13]+1, ids[0], ids[1], ids[2], ids[3]),
