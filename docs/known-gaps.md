@@ -62,7 +62,7 @@
 - **LFS.** The kernel fetches and pushes a lane's LFS objects in your checkout, under your config, so an `lfs.url` a worker commits is ignored, and an object only that URL has fails the checkout.
 - **Changed git pointers.** The kernel runs no git in a lane worktree whose git pointer files or `config.worktree` were changed, since a worker could aim git at a config that runs its code. Checks, delivery and cleanup fail with `the worktree's git pointers changed` until you fix or remove the worktree. `gh` still reads the pointers unchecked.
 - **Unsent notes.** Notes for `AK_NOTIFY_CMD` go through an outbox ([notifications](attention.md#notifications)), and a failed or unknown note waits for `resend_notifications`. But `silent` and `memory_budget` items held in away or quiet mode are never sent, not even as a digest when you are back.
-- **Remote access.** There is no phone channel or remote access yet. The [dashboard](dashboard.md) serves only localhost.
+- **Remote access.** There is no phone channel or remote access yet. The [dashboard](usage.md#dashboard) serves only localhost.
 - **Race detector.** It needs cgo, so `go test ./...` does not run it. Run it by hand ([development](development.md)).
 
 The hc backend and memory have gaps of their own, in [setup](setup.md#herdr-core-backend) and [memory](memory.md#gaps).

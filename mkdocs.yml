@@ -76,7 +76,6 @@ nav:
       - Home: index.md
       - Quickstart: quickstart.md
       - Run tasks: usage.md
-      - Dashboard: dashboard.md
       - Away and notifications: attention.md
       - Repos: repos.md
       - Memory: memory.md

@@ -67,7 +67,7 @@ A few commands are for the plugin, not for you. `ak session-context` is its Sess
 
 `ak dash restart` and `ak upgrade` keep the running dash's address. So a dash that fell back to a free port stays there after 43781 frees up. To move it back, run `ak dash stop`, then `ak dash`. `ak dash login`, `status`, `stop` and `restart` manage the running dash. A restart makes new secrets, so old logins end.
 
-The dashboard reads `ak.db` read-only and works with no supervisor. A lane action queues an event the supervisor applies or refuses, the same as the CLI. It refuses any request whose `Host` isn't a loopback name with its port, so an SSH forward works but a proxy that rewrites `Host` doesn't. Anyone with an account on the machine can reach the port, so don't run it on a shared host. [The dashboard](dashboard.md) says what each tab shows.
+The dashboard reads `ak.db` read-only and works with no supervisor. A lane action queues an event the supervisor applies or refuses, the same as the CLI. It refuses any request whose `Host` isn't a loopback name with its port, so an SSH forward works but a proxy that rewrites `Host` doesn't. Anyone with an account on the machine can reach the port, so don't run it on a shared host. [The dashboard](usage.md#dashboard) says what each tab shows.
 
 ## submit
 

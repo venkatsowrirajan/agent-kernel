@@ -178,7 +178,7 @@ func TestTabs(t *testing.T) {
 		}
 	}
 	if body := r.page("/"); strings.Contains(body, "Map") {
-		t.Error("the header has a Map tab, which dashboard.md doesn't list")
+		t.Error("the header has a Map tab, which usage.md doesn't list")
 	}
 	for _, p := range []string{"/map", "/lanes/", "/nope"} {
 		if w := r.do(req{method: "GET", path: p}); w.Code != http.StatusNotFound {

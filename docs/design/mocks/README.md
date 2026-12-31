@@ -1,6 +1,6 @@
 # Dashboard mocks
 
-Static HTML mocks for the [`ak dash`](../dashboard.md) pages. Open any file in a browser. They hold sample data only.
+Static HTML mocks for the [`ak dash`](../usage.md#dashboard) pages. Open any file in a browser. They hold sample data only.
 
 [v2/](v2/README.md) is the user-approved design. Every tab of `ak dash` is built from it, the Metrics tab included. The dashboard's CSS and tests cite its README.
 

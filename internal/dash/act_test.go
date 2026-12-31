@@ -70,7 +70,7 @@ func TestButtonsFollowLaneTable(t *testing.T) {
 	}
 }
 
-// The buttons each state shows, as dashboard.md's Acting table lists them.
+// The buttons each state shows, as usage.md's Dashboard section lists them.
 func TestButtonsTable(t *testing.T) {
 	pr := "https://github.com/o/r/pull/1"
 	for _, c := range []struct {

@@ -10,8 +10,7 @@
 
 ## Use
 
-- [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): what to ask for in chat, including tasks, reports and PR babysitting.
-- [Dashboard](https://venkatsowrirajan.github.io/agent-kernel/dashboard.html): every lane and what needs the user, on a local page.
+- [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): what to ask for in chat, including tasks, reports, PR babysitting and the dashboard.
 - [Away and notifications](https://venkatsowrirajan.github.io/agent-kernel/attention.html): attention items, catch-up, away and quiet modes and notifications.
 - [Checks and review](https://venkatsowrirajan.github.io/agent-kernel/checks-and-review.html): checks before delivery, optional fresh-worker review and the judge.
 - [Repos](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery modes and GitHub accounts.
