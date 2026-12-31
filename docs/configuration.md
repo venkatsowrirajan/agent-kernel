@@ -5,7 +5,7 @@ Set these variables where you start Claude Code or Copilot CLI. With the plugin,
 | Variable | What it does |
 |---|---|
 | `AK_HOME` | state directory |
-| `AK_ALLOW_UNVERIFIED` | `1` launches harness versions outside the verified list. The list is Claude Code 2.1.332, 2.1.349 and 2.1.351, agy 1.2.0 and 1.2.1, Copilot CLI 1.0.123-2, and muse-cli 0.1.0. A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning. The `muse` harness is experimental |
+| `AK_ALLOW_UNVERIFIED` | `1` launches harness versions outside the verified list. The list is Claude Code 2.1.332, 2.1.349 and 2.1.351, agy 1.2.0 and 1.2.1, Copilot CLI 1.0.123-2, and muse-cli 0.1.0. A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 runs without it, with a warning |
 | `AK_CLAUDE` | the `claude` binary, or a launcher script that execs it ([worker login](worker-login.md)) |
 | `AK_COPILOT`, `AK_AGY`, `AK_MUSE`, `AK_GH` | the `copilot`, `agy`, `muse-cli` and `gh` binaries |
 | `AK_HARNESS` | default harness for new lanes: `claude-code` (the default), `copilot`, `agy` or `muse`. `ak supervise -harness` overrides it |
@@ -53,16 +53,16 @@ The environment defaults are the supervisor's, from when it started. A front end
 
 Model IDs and efforts pass through unchanged. For example, `AK_HARNESS=copilot AK_COPILOT_MODEL=gemini-4-neon AK_COPILOT_REASONING_EFFORT=high` gives Copilot `--reasoning-effort high`, and Copilot checks it against the model. Claude Code gets `--effort LEVEL`. `agy` and `muse` can't select a model or effort. They ignore the defaults and refuse a lane that sets one.
 
-`muse` is Meta Muse through the `demo/muse-cli` bridge shim. The shim hands the prompt and worktree to a Muse agent through files in `$MUSE_BRIDGE_DIR`, then reports the agent's result back. The `muse` harness has no skills pack, resume or model selection, so it can't review yet. [muse-cli](muse-cli.md) has its roles (worker and captain) and the bridge protocol.
+`muse` is Meta Muse through the `demo/muse-cli` bridge shim. It is experimental. The shim hands the prompt and worktree to a Muse agent through files in `$MUSE_BRIDGE_DIR`, then reports the agent's result back. The `muse` harness has no skills pack, resume or model selection, so it can't review yet. [muse-cli](muse-cli.md) has its roles (worker and captain) and the bridge protocol.
 
 Reviewers resolve separately. Each of the reviewer's harness, model and effort comes from the first of these that sets it:
 
-1. `-review-harness`, `-review-model` and `-review-effort` on `ak submit`, `ak lane-checks` or `ak checks`
-2. the repo, then the workspace
+1. `-review-harness`, `-review-model` and `-review-effort` on `ak submit` or `ak lane-checks`
+2. the repo's settings (the same flags on `ak checks`), then the workspace's
 3. `AK_REVIEW_HARNESS`, `AK_REVIEW_MODEL` and `AK_REVIEW_REASONING_EFFORT`
 4. the review harness's own model and effort variables, then `AK_MODEL` and `AK_REASONING_EFFORT`
 
-With none of these set, a review runs on the reviewed lane's harness with that harness's defaults. It never takes the worker's own model or effort. See [review by a fresh worker](checks-and-review.md#review-by-a-fresh-worker).
+With none of these set, a review runs on the reviewed lane's harness with that harness's defaults. It never takes a model or effort set on the worker's lane. See [review by a fresh worker](checks-and-review.md#review-by-a-fresh-worker).
 
 Repo defaults live in the registry, not the checkout. An empty value clears one, as in `ak repo add -path DIR -model ""`. An omitted one keeps it. When you switch a repo to `agy` or `muse`, clear its model and effort in the same call.
 
