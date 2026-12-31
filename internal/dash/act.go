@@ -30,9 +30,9 @@ var pageKinds = map[string]string{
 }
 
 // buttons are the commands a lane's card offers in its state, in order, by
-// the list in usage.md's Dashboard section. Each is a lane.Table rule with
-// actor Captain from the lane's state, or steer. Review and judge lanes get
-// none, since they are the kernel's own.
+// the list in usage.md's Dashboard section, under Acting from the page. Each
+// is a lane.Table rule with actor Captain from the lane's state, or steer.
+// Review and judge lanes get none, since they are the kernel's own.
 func buttons(v *supervisor.LaneView) []string {
 	if v == nil || reviewOrJudge(v) {
 		return nil
