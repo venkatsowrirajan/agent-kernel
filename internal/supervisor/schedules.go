@@ -192,9 +192,14 @@ func (sv *Supervisor) scheduleRefused(tx *sql.Tx, ev *store.Event, id int64, why
 		return err
 	}
 	row.Action = AuditSchedulePaused
-	row.Detail = fmt.Sprintf("the kernel paused schedule %d%s after %d refused slots in a row; resuming it "+
-		"starts the count again", id, named(s), store.RefuseLimit)
+	row.Detail = pausedText(s)
 	return store.Audit(tx, row)
+}
+
+// pausedText says the kernel paused s after refused slots.
+func pausedText(s store.Schedule) string {
+	return fmt.Sprintf("the kernel paused schedule %d%s after %d refused slots in a row; resuming it starts the "+
+		"count again", s.ID, named(s), store.RefuseLimit)
 }
 
 // slotTime is slot in s's zone, for the audit and attention text.
@@ -242,38 +247,57 @@ type ScheduleItem struct {
 	Text        string
 }
 
-// scheduleItems are the schedule audit rows of the last NewsWindow, one per
-// refused slot, per lane that blocked slots and per pause.
+// scheduleItems are the schedule items open now. A refused slot's item
+// stays while the slot is one of its schedule's refusals in a row, so a
+// resume or a slot that opens a lane closes it. A schedule the kernel paused
+// has one item while it stays paused. A lane that blocked slots has one item
+// for NewsWindow.
 func scheduleItems(q store.Q, now int64) ([]AttentionItem, error) {
+	list, err := store.ListSchedules(q)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[int64]store.Schedule{}
+	var items []AttentionItem
+	for _, s := range list {
+		byID[s.ID] = s
+		if s.State == store.SchedulePaused && s.Refusals >= store.RefuseLimit {
+			// The pause stamped updated_at, and a paused schedule changes
+			// no more until the user acts on it.
+			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d:%d", AttnSchedulePaused, s.ID, s.UpdatedAt),
+				Kind: AttnSchedulePaused, Schedule: &ScheduleItem{ID: s.ID, WorkspaceID: s.WorkspaceID, At: s.UpdatedAt,
+					Text: pausedText(s)}})
+		}
+		if s.Refusals == 0 {
+			continue
+		}
+		rows, err := store.LastScheduleAudits(q, AuditScheduleRefused, s.ID, s.Refusals)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range rows {
+			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%d:%s", a.Action, s.ID, a.After),
+				Kind: a.Action, Schedule: &ScheduleItem{ID: s.ID, WorkspaceID: s.WorkspaceID, At: a.At, Text: a.Detail}})
+		}
+	}
 	after, err := store.AuditBefore(q, now-NewsWindow)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.AuditSince(q, after, AuditScheduleRefused, AuditScheduleSkipped, AuditSchedulePaused)
-	if err != nil || len(rows) == 0 {
+	rows, err := store.AuditSince(q, after, AuditScheduleSkipped)
+	if err != nil {
 		return nil, err
 	}
-	var items []AttentionItem
 	seen := map[string]bool{}
 	for _, a := range rows {
-		key := fmt.Sprintf("%s:%s:%s", a.Action, a.Before, a.After)
-		switch a.Action {
-		case AuditScheduleSkipped:
-			key = fmt.Sprintf("%s:%s:%s", a.Action, a.Before, a.LaneID)
-		case AuditSchedulePaused:
-			key = fmt.Sprintf("%s:%s:%d", a.Action, a.Before, a.ID)
-		}
+		id, _ := strconv.ParseInt(a.Before, 10, 64)
+		key := fmt.Sprintf("%s:%d:%s", a.Action, id, a.LaneID)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		id, _ := strconv.ParseInt(a.Before, 10, 64)
-		s, err := store.GetSchedule(q, id)
-		if err != nil {
-			return nil, err
-		}
 		items = append(items, AttentionItem{Key: key, Kind: a.Action, Schedule: &ScheduleItem{ID: id,
-			WorkspaceID: s.WorkspaceID, Lane: a.LaneID, At: a.At, Text: a.Detail}})
+			WorkspaceID: byID[id].WorkspaceID, Lane: a.LaneID, At: a.At, Text: a.Detail}})
 	}
 	return items, nil
 }

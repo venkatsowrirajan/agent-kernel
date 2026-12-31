@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +26,11 @@ func mustZone(name string) *time.Location {
 }
 
 // scheduleEnv is an env whose clock reads monday7.
-func scheduleEnv(t *testing.T) *env {
+func scheduleEnv(t *testing.T) *env { return scheduleEnvWith(t, nil) }
+
+func scheduleEnvWith(t *testing.T, tweak func(*Config)) *env {
 	parallelForgeTest(t)
-	e := newEnv(t, hooked, nil)
+	e := newEnv(t, hooked, tweak)
 	e.clk.Add(monday7 - e.clk.Now())
 	return e
 }
@@ -265,9 +269,14 @@ func (e *env) attnRecorded(prefix string) int {
 
 // A slot that comes due while the schedule's last lane is open opens no
 // lane. The skip is audited, and the lane that blocked it gets one item
-// however many slots it blocks.
+// however many slots it blocks. It needs nothing, so away mode holds its
+// note.
 func TestScheduleOverlapSkips(t *testing.T) {
-	e := scheduleEnv(t)
+	e := scheduleEnvWith(t, func(c *Config) { c.NotifyCmd = "cat >> " + filepath.Join(t.TempDir(), "notes") })
+	if err := store.SetPresence(e.sv.S.DB, store.Presence{Workspace: 0, Mode: store.Away,
+		Since: e.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	id := e.schedule("daily 08:00", "digest")
 	e.tickAt(at(0, 8))
 	first := e.scheduled(id)[0].ID
@@ -285,6 +294,11 @@ func TestScheduleOverlapSkips(t *testing.T) {
 	}
 	if n := e.attnRecorded(AttnScheduleSkipped); n != 1 {
 		t.Fatalf("%d skip items recorded", n)
+	}
+	var notes, held int
+	if err := e.sv.S.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(state = ?), 0) FROM outbox WHERE kind = ?`,
+		store.NoteHeld, AttnScheduleSkipped).Scan(&notes, &held); err != nil || notes != 1 || held != 1 {
+		t.Fatalf("skip notes %d, %d held, want 1 held: %v", notes, held, err)
 	}
 	if s := e.sched(id); s.NextAt != at(3, 8) || s.LastLane != first {
 		t.Fatalf("schedule %+v", s)
@@ -316,51 +330,90 @@ func TestScheduleLaneOpen(t *testing.T) {
 	}
 }
 
+// refusedItems lists the open refused items' slots.
+func (e *env) refusedItems(id int64) []int64 {
+	e.t.Helper()
+	var out []int64
+	for k := range e.scheduleAttention() {
+		var sid, slot int64
+		if _, err := fmt.Sscanf(k, AttnScheduleRefused+":%d:%d", &sid, &slot); err == nil && sid == id {
+			out = append(out, slot)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // A slot whose submit the kernel refuses raises an item quoting why, and
-// the next slot still fires. After store.RefuseLimit refusals in a row the
-// schedule pauses, which raises an item too. Resuming starts the count again.
+// the next slot still fires. A slot that opens a lane ends the run of
+// refusals and closes their items. After store.RefuseLimit refusals in a row
+// the schedule pauses, which raises an item that stays while it is paused.
+// Resuming starts the count again and closes the items.
 func TestScheduleRefused(t *testing.T) {
 	e := scheduleEnv(t)
 	id := e.schedule("daily 08:00", "digest")
 	gone := e.repo + ".gone"
-	if err := os.Rename(e.repo, gone); err != nil {
-		t.Fatal(err)
-	}
-	for day := range store.RefuseLimit {
-		e.tickAt(at(day, 8))
-		e.tick()
-		key := fmt.Sprintf("%s:%d:%d", AttnScheduleRefused, id, at(day, 8))
-		if text := e.scheduleAttention()[key]; !strings.Contains(text, "refused") || !strings.Contains(text, "repo") {
-			t.Fatalf("day %d item %q in %q", day, text, e.scheduleAttention())
+	refuse := func(days ...int) {
+		t.Helper()
+		if err := os.Rename(e.repo, gone); err != nil {
+			t.Fatal(err)
+		}
+		for _, day := range days {
+			e.tickAt(at(day, 8))
+			e.tick()
+			key := fmt.Sprintf("%s:%d:%d", AttnScheduleRefused, id, at(day, 8))
+			if text := e.scheduleAttention()[key]; !strings.Contains(text, "refused") || !strings.Contains(text, "repo") {
+				t.Fatalf("day %d item %q in %q", day, text, e.scheduleAttention())
+			}
+		}
+		if err := os.Rename(gone, e.repo); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if n := e.attnRecorded(AttnScheduleRefused); n != store.RefuseLimit {
+	refuse(0, 1)
+	e.tickAt(at(2, 8))
+	opened := e.scheduled(id)
+	if len(opened) != 1 || len(e.refusedItems(id)) != 0 {
+		t.Fatalf("%d lanes, refused items %v", len(opened), e.refusedItems(id))
+	}
+	e.cancel(opened[0].ID)
+	refuse(3, 4)
+	if s := e.sched(id); s.State != store.ScheduleActive || s.Refusals != 2 {
+		t.Fatalf("after a lane opened between refusals: %+v", s)
+	}
+	if got := e.refusedItems(id); fmt.Sprint(got) != fmt.Sprint([]int64{at(3, 8), at(4, 8)}) {
+		t.Fatalf("refused items %v", got)
+	}
+	refuse(5)
+	if n := e.attnRecorded(AttnScheduleRefused); n != 5 {
 		t.Fatalf("%d refused items recorded", n)
 	}
 	s := e.sched(id)
 	if s.State != store.SchedulePaused || s.Refusals != store.RefuseLimit {
 		t.Fatalf("schedule %+v", s)
 	}
-	if e.attnRecorded(AttnSchedulePaused) != 1 {
-		t.Fatalf("pause items %q", e.scheduleAttention())
+	e.tickAt(at(8, 8))
+	if got := e.scheduled(id); len(got) != 1 {
+		t.Fatalf("paused schedule opened %d lanes", len(got)-1)
 	}
-	e.tickAt(at(3, 8))
-	if got := e.scheduled(id); len(got) != 0 {
-		t.Fatalf("paused schedule opened %d lanes", len(got))
-	}
-	if err := os.Rename(gone, e.repo); err != nil {
-		t.Fatal(err)
+	paused := fmt.Sprintf("%s:%d:", AttnSchedulePaused, id)
+	if n, items := e.attnRecorded(AttnSchedulePaused), fmt.Sprint(e.scheduleAttention()); n != 1 ||
+		!strings.Contains(items, paused) {
+		t.Fatalf("%d pause items recorded, open %s", n, items)
 	}
 	if err := e.sv.S.Tx(func(tx *sql.Tx) error {
 		return store.SetScheduleState(tx, e.clk.Now(), id, store.ScheduleActive)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if s := e.sched(id); s.Refusals != 0 || s.NextAt != at(4, 8) {
+	if s := e.sched(id); s.Refusals != 0 || s.NextAt != at(9, 8) {
 		t.Fatalf("resumed %+v", s)
 	}
-	e.tickAt(at(4, 8))
-	if got := e.scheduled(id); len(got) != 1 {
+	if items := e.scheduleAttention(); len(items) != 0 {
+		t.Fatalf("items after resume %q", items)
+	}
+	e.tickAt(at(9, 8))
+	if got := e.scheduled(id); len(got) != 2 {
 		t.Fatalf("%d lanes after resume", len(got))
 	}
 }

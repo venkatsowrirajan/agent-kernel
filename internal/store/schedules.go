@@ -260,3 +260,14 @@ func ScheduleOpened(q Q, id int64) error {
 	_, err := q.Exec(`UPDATE schedules SET refusals = 0 WHERE id = ?`, id)
 	return err
 }
+
+// LastScheduleAudits lists the newest n audit rows of action about schedule
+// id, oldest first. Schedule rows keep the schedule's id in Before.
+func LastScheduleAudits(q Q, action string, id int64, n int) ([]AuditRow, error) {
+	rows, err := q.Query(`SELECT * FROM (SELECT `+auditCols+` FROM audit WHERE action = ? AND before = ?
+		ORDER BY id DESC LIMIT ?) ORDER BY id`, action, fmt.Sprint(id), n)
+	if err != nil {
+		return nil, err
+	}
+	return scanAudit(rows)
+}
