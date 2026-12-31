@@ -190,11 +190,11 @@ Each new head the kernel reads gets one factory-reviewer review lane, whoever pu
 
 Each finished review becomes a draft GitHub review on the head it reviewed:
 
-- A verdict with no `blocking`, `should_fix` or `ask_user` finding drafts an approval, with its nits as line comments.
+- A clean verdict drafts an approval, with its nits as line comments. Clean means the reviewer approved, with no `blocking`, `should_fix` or `ask_user` finding and no path left unreviewed.
 - Any other verdict drafts a comment, with the findings as line comments where they fall on the diff.
 - The kernel never requests changes on these PRs.
 
-An approval waits for CI at its head. A head with no checks counts as green. While CI runs the draft waits, and nothing times it out. A fork PR whose workflows wait for a maintainer's OK keeps waiting. When CI fails, the draft becomes a comment that names the failing checks.
+An approval waits for CI at its head. A head with no checks counts as green. A head whose checks were all skipped, cancelled or neutral waits like a running one, since its tests never ran. While CI runs the draft waits, and nothing times it out. A fork PR whose workflows wait for a maintainer's OK keeps waiting. When CI fails, the draft becomes a comment that names the failing checks.
 
 The repo setting `review_post` (`repo_checks`, `ak checks -review-post`) says what happens to a ready draft. With `ask`, the default, it waits for you. With `auto`, it posts on its own. Even under `auto`, a draft with an `ask_user` finding waits for you.
 
