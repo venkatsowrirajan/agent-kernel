@@ -408,3 +408,33 @@ func TestReviewDraftRetire(t *testing.T) {
 		})
 	}
 }
+
+// Unfollowing the PR retires its drafts, held or waiting for CI, so none
+// posts or stays in needs_attention.
+func TestReviewDraftRetireUnfollow(t *testing.T) {
+	pending := func(s *devlane.PRStatus) { s.Runs = []devlane.CIRun{{Name: "ci", Result: devlane.CIPending}} }
+	for _, tc := range []struct {
+		name, sev, status string
+		st                func(*devlane.PRStatus)
+	}{
+		{"held", "blocking", "approval", nil},
+		{"ci_wait", "nit", "ci_wait", pending},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newDraftCase(t, "", tc.st)
+			r := c.finish(tc.sev)
+			if e, _ := c.draft(); e.Status != tc.status {
+				t.Fatalf("draft %s, want %s", e.Status, tc.status)
+			}
+			if got := c.e.send(CmdFollow, c.l.ID, Command{Follow: devlane.FollowOff}); !strings.Contains(got, "won't follow") {
+				t.Fatalf("unfollow: %q", got)
+			}
+			if e, d := c.draft(); e.Status != "stale" || !strings.Contains(d.Why, "stopped following") || c.attention() != nil {
+				t.Fatalf("draft after unfollow: %s %+v", e.Status, d)
+			}
+			if got, _ := c.e.postReview(r.ID, Command{}); !strings.Contains(got, "retired and never posts") || len(c.posted()) != 0 {
+				t.Fatalf("post after unfollow: %q, posts %v", got, c.posted())
+			}
+		})
+	}
+}

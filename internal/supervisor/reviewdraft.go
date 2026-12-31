@@ -189,6 +189,20 @@ func (sv *Supervisor) retireDraft(tx *sql.Tx, l *store.Lane, e store.Effect) err
 	return sv.finishDraft(tx, l, e.ID, "stale", "", d)
 }
 
+// retireDrafts makes all of lane l's open drafts stale.
+func (sv *Supervisor) retireDrafts(tx *sql.Tx, l *store.Lane) error {
+	effs, err := store.LaneEffects(tx, l.ID)
+	if err != nil {
+		return err
+	}
+	for _, e := range effs {
+		if err := sv.retireDraft(tx, l, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // openDraft is effect e's draft when it may still post.
 func openDraft(e store.Effect) (reviewDraft, bool) {
 	var d reviewDraft

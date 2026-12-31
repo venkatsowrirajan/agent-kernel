@@ -1252,6 +1252,10 @@ func (sv *Supervisor) follow(ev *store.Event, l *store.Lane, on bool, note strin
 		result := "the kernel won't follow lane " + l.ID + "'s PR"
 		return outcome{result, func(tx *sql.Tx) error {
 			l.Follow = devlane.FollowOff
+			// No read settles or posts a review-only lane's drafts now.
+			if err := sv.retireDrafts(tx, l); err != nil {
+				return err
+			}
 			if followed(l) {
 				l.OutcomeReason = ""
 				return sv.move(tx, l, lane.Unfollow, lane.Captain, ev.ID, 0, "unfollowed")
