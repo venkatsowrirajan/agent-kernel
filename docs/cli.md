@@ -40,7 +40,7 @@ bin/ak todo add -repo ~/src/app -blocker o/app#12 "Follow up after the PR merges
 bin/ak todo ls                     # open captain work and blocker readiness
 bin/ak todo done 1                 # keep the todo with its completion time
 bin/ak doc add -file ~/.cache/ak-briefs/plan.md   # ask the user through a decision doc
-bin/ak repo add -path ~/src/app -delivery local   # register a repo. Its dev lanes stay local
+bin/ak repo add -path ~/src/app -delivery local   # register a repo, its dev lanes kept local
 bin/ak repo add -origin git@github.com:o/web.git  # the kernel clones and manages it
 bin/ak repo list
 bin/ak repo remove web
@@ -49,13 +49,13 @@ bin/ak merge list                  # grants, pause and the kernel's merge record
 bin/ak workspace add work -dirs ~/src -account github.com=octo   # repos under ~/src are homed in work
 bin/ak workspace list
 bin/ak workspace set work -max-live 4  # cap work's live lanes under AK_MAX_LIVE
-bin/ak workspace set work -max-open-prs 15 -max-wait 24h  # attention budget caps. 0 clears one
+bin/ak workspace set work -max-open-prs 15 -max-wait 24h  # attention budget caps, 0 clears one
 bin/ak workspace adopt work          # home repos under work's dirs there, with their open lanes
 ```
 
-Lane commands such as `pause`, `resume`, `cancel`, `retry` and `discard` go to the database as events. So do `redrive <event>` and `notify resend <note>`. The CLI then waits for the supervisor's verdict. With no supervisor running, the event stays queued.
+Lane commands such as `pause`, `resume`, `cancel`, `retry` and `discard` go to the database as events. So do `redrive <event>` and `notify resend <note>`. The CLI then waits for the supervisor's verdict. With no supervisor running, the event stays queued. `submit`, `adopt`, `follow`, `checks` and `lane-checks` queue events too, like the lane commands.
 
-Other commands need no supervisor. `catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly. Read-only commands such as `status`, `show`, `scorecard` and `metrics` need no supervisor either.
+`catchup`, `mode`, `away-action`, `board`, `memory`, `todo`, `doc`, `repo` and `merge` write to the database directly and need no supervisor. So do read-only commands such as `status`, `show`, `scorecard` and `metrics`.
 
 A few commands are for the plugin, not for you. `ak session-context` is its SessionStart, PreCompact and Copilot CLI prompt hooks, which print the routing rule, your notes and, after a compaction, a snapshot of the kernel. `ak statusline` is a status line command that prints the mode and how many items need you, like `ak: captain@work, 1 need you` ([the status line](setup.md#the-status-line)). `ak mcp-captain` is the captain MCP server, and `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](workspaces.md#which-workspace-a-captain-session-serves)).
 
@@ -63,7 +63,7 @@ A few commands are for the plugin, not for you. `ak session-context` is its Sess
 
 `ak dash` runs the dashboard as a headless service, one per `AK_HOME`. It runs in its own process, so it outlives the shell that started it. If none is serving, `ak dash` starts one, logging to `$AK_HOME/dash.log`. It then prints a login address whose token works once, within 2 minutes. Run `ak dash` again for another address.
 
-`-open` opens the address in your browser through a 0600 redirect page, so the token never shows in a process's argv. The dash serves on `127.0.0.1:43781`, so the address stays the same across restarts. If another process holds that port, it serves on a free port instead and says so in its output and in `dash.log`. `-addr` picks another loopback address, used as given with no fallback. `AK_DASH_ADDR` changes the default.
+`-open` opens the address in your browser through a 0600 redirect page, so the token never shows in a process's argv. The dash serves on `127.0.0.1:43781`, so the address stays the same across restarts. If another process holds that port, such as another user's dash on a shared host, it serves on a free port instead and says so in its output and in `dash.log`. `-addr` picks another loopback address, used as given with no fallback. `AK_DASH_ADDR` changes the default.
 
 `ak dash restart` and `ak upgrade` keep the running dash's address. So a dash that fell back to a free port stays there after 43781 frees up. To move it back, run `ak dash stop`, then `ak dash`. `ak dash login`, `status`, `stop` and `restart` manage the running dash. A restart makes new secrets, so old logins end.
 
@@ -80,7 +80,7 @@ The dashboard reads `ak.db` read-only and works with no supervisor. A lane actio
 - `pull/N/head` starts from PR N's head.
 - `<remote>/<branch>` starts from a branch of another remote of the repo, such as your fork. If origin already has a branch by that name, origin's wins.
 
-The kernel settles which one at submit, asking origin itself. It keeps a remote's branch as `refs/remotes/<remote>/<branch>`, so a remote added or removed later does not move the lane. You can give that form too. The kernel fetches either base into its own ref under `refs/ak/base/`. It never changes your git config.
+The kernel decides at submit whether `<remote>/<branch>` means origin's branch or the remote's, asking origin itself. It keeps a remote's branch as `refs/remotes/<remote>/<branch>`, so a remote added or removed later does not move the lane. You can give that form too. The kernel fetches either base into its own ref under `refs/ak/base/`. It never changes your git config.
 
 A PR cannot target either base. A dev lane on one needs `-deliver local` or `push`. It lands once its work is on that base. For a PR's head, that means the work was pushed to the PR's branch or merged with the PR. The kernel never pushes to that branch. Push there yourself.
 
@@ -88,7 +88,7 @@ A PR cannot target either base. A dev lane on one needs `-deliver local` or `pus
 
 `-every WHEN` or `-at TIME` makes a [schedule](usage.md#schedules) instead of starting the lane now. `WHEN` is `daily 08:00`, `weekdays 08:00`, a day and a time such as `mon 09:00`, or a duration of 30m or more such as `6h`. `-at` runs once, at `09:00` (the next one), `2027-01-05 09:00`, an RFC 3339 time or a duration from now such as `90m`. Times are in your zone, from `TZ`, else `/etc/localtime`, else UTC.
 
-`-name` names the schedule. `-key K` makes it safe to retry: a key already used prints that schedule and makes no other. The submit's checks run when you make it, and it prints the schedule's id and next run.
+`-name` names the schedule. `-key K` makes it safe to retry: a key already used prints that schedule and makes no other. The submit's checks run when you make the schedule, and it prints the schedule's id and next run.
 
 ## checks and lane-checks
 
@@ -102,7 +102,7 @@ A PR cannot target either base. A dev lane on one needs `-deliver local` or `pus
 - the repo's reviewer harness, model and effort
 - the repo's [memory](memory.md) budgets
 
-`-diff-exclude GLOB` leaves paths out of the line count. `default` restores the lockfile globs. `''` alone counts every path. `ak lane-checks LANE` changes one lane's checks, review and reviewer. `-review repo` goes back to the repo's setting.
+`-diff-exclude GLOB` leaves paths out of the line count. `-diff-exclude default` restores the lockfile globs, and `-diff-exclude ''` alone counts every path. `ak lane-checks LANE` changes one lane's checks, review and reviewer. `-review repo` goes back to the repo's setting.
 
 With `-pr-replies ask`, `ak approve-replies LANE REPLY_ID...` posts the queued replies you approve, using the IDs `ak show` lists.
 
@@ -128,9 +128,9 @@ The kernel does not merge PRs yet. These commands set and read the approval the 
 
 `ak repo merge -name NAME -mode off|shadow|on` sets a repo's merge grant. With no `-mode`, it prints the grant's history. `shadow` will record what the kernel would merge, without merging it. You set a grant yourself, or your captain session sets it by running this command. The captain has no MCP tool for it. The command refuses in a worker run (`AK_TOKEN` set), so workers cannot set one.
 
-Grants are append-only. Each one is written with a `merge_grant` audit row. A grant with no matching audit row reads as off. So does one set before its repo was removed, re-added, renamed or replaced by another checkout under that name.
+Grants are append-only, and each one is written with a `merge_grant` audit row. A grant with no matching audit row reads as off, and so does one set before its repo was removed, re-added, renamed or replaced by another checkout under that name.
 
-A grant says how PRs merge while the captain is away. It is not a security boundary. A worker can still write `ak.db` or run `gh pr merge` with your login. Every catch-up's header names each repo whose grant is not off. It flags a grant with no matching audit row. It also says when merges are paused.
+A grant says how PRs merge while the captain is away. It is not a security boundary. A worker can still write `ak.db` or run `gh pr merge` with your login. Every catch-up's header names each repo whose grant is not off, flags a grant with no matching audit row, and says when merges are paused.
 
 `ak merge list [-repo NAME]` shows each repo's grant, whether merges are paused, and the kernel's merge records, newest first. `ak merge show ID` prints one record. `ak merge pause` holds every repo's merges until `ak merge resume`. Anyone can pause, but a worker run can't resume.
 
@@ -144,7 +144,7 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 
 `ak schedule list` shows each schedule's id, name, state, when, zone, next run in its zone and last lane. `-all` adds removed ones.
 
-`ak schedule pause ID` stops it opening lanes. `ak schedule resume ID` starts it again at the first slot after now, with no catch-up for slots missed while paused. `ak schedule remove ID` ends it. Each change leaves an audit row. A worker run can list schedules but can't make or change one.
+`ak schedule pause ID` stops a schedule from opening lanes. `ak schedule resume ID` starts it again at the first slot after now, with no catch-up for slots missed while paused. `ak schedule remove ID` ends it. Each change leaves an audit row. A worker run can list schedules but can't make or change one.
 
 ## doc
 
@@ -162,7 +162,7 @@ A todo is ready when it has no blocker, when its blocker lane's PR merged, when 
 
 ## scorecard
 
-`ak scorecard` scores dev lanes by the skills version they loaded, over all time unless `-since T` (the `ak metrics -since` forms) narrows it. `-failures` also lists each lane that went wrong, and `-json` prints JSON. [Scorecard](skills.md#scorecard) says what each number means.
+`ak scorecard` scores dev lanes by the skills version they loaded, over all time unless `-since T` (the `ak metrics -since` forms) limits it to lanes created since T. `-failures` also lists each lane that went wrong, and `-json` prints JSON. [Scorecard](skills.md#scorecard) says what each number means.
 
 ## metrics
 
