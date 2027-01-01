@@ -89,11 +89,11 @@ func (ch WorkspaceChange) apply(w *store.Workspace) error {
 			*f.to = strings.TrimSpace(*f.from)
 		}
 	}
-	if err := supervisor.ValidateReviewHarness(d.ReviewHarness); err != nil {
-		return err
-	}
 	for _, hm := range [][3]string{{d.Harness, d.Model, d.ReasoningEffort},
 		{d.ReviewHarness, d.ReviewModel, d.ReviewReasoningEffort}} {
+		if err := supervisor.ValidateHarness(hm[0]); err != nil {
+			return err
+		}
 		if err := supervisor.ValidateHarnessModel(hm[0], hm[1]); err != nil {
 			return err
 		}

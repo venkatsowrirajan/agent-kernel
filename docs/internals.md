@@ -23,7 +23,7 @@ Your chat gives it tasks. It runs each task as a lane, checks the result and del
   A workspace at or over its [attention budget](attention.md#attention-budget) has its new dev lanes and reports (not PR reviews) held.
 - Workers report through their own MCP server and hooks over `ak.sock`, and the supervisor inserts each report as an event.
   A dev worker also records its `ruling`s there.
-  `agy` reports through `ak worker` instead, and `muse` through its bridge.
+  `agy` reports through `ak worker` instead.
 - When something needs you, the supervisor runs `AK_NOTIFY_CMD` ([notifications](attention.md#notifications)).
 
 ### The judge
@@ -48,9 +48,8 @@ Under an [away preset](attention.md#away-presets), your chat may merge a PR whos
   <img alt="A lane's run. The supervisor launches the worker, takes its reports over ak.sock, then runs checks, an optional review lane, delivery and PR following. The kernel never merges." src="images/architecture/lane-run-light.svg">
 </picture>
 
-- The worker is Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse-cli.md) bridge.
+- The worker is Claude Code, Copilot CLI or `agy`.
   It runs in tmux or [hc](setup.md#herdr-core-backend), in its own worktree on branch `ak/<lane>`.
-  `review_harness: muse` is refused.
 - Status comes from worker MCP calls and hooks, plus a pid check on each tick.
   The supervisor arms timers for launch grace, the Claude Code trust dialog and idle checks per run, and a deadline per judge lane.
 - Where the host allows it, every run and every check runs under [process containment](#process-containment).
@@ -82,7 +81,7 @@ The [code map](#code-map) lists the packages not named here.
 |---|---|---|
 | Lane | One task. A `dev` lane changes code and delivers it. A `report` lane ends with findings. The kernel makes `review` lanes to review a change before delivery and `judge` lanes to make one decision. A review-only lane (`ak adopt -review`) follows someone else's PR only to review it, and never pushes ([review-only follow](checks-and-review.md#review-only-follow)). | `internal/lane/lane.go` |
 | Run | One worker session of a lane, with its own token and run dir. A relaunch, an answer or a fix round starts a new run. | `internal/supervisor/runs.go` |
-| Worker | Claude Code, Copilot CLI, `agy` or `muse`, started by its adapter in tmux or hc. It reports through the worker MCP tools and hooks, or the adapter's stand-in for them. | `internal/adapter/`, `internal/session/`, `internal/worker/` |
+| Worker | Claude Code, Copilot CLI or `agy`, started by its adapter in tmux or hc. It reports through the worker MCP tools and hooks, or the adapter's stand-in for them. | `internal/adapter/`, `internal/session/`, `internal/worker/` |
 | Supervisor | `ak supervise`. Each tick it fires due timers, handles events, checks runs, reads the forge, launches queued lanes and sends notes. | `internal/supervisor/supervisor.go` |
 | Captain session | Your chat. `ak mcp-captain` gives it tools such as `submit_task`, `answer_question`, `steer_lane` and `needs_attention`. | `internal/captain/mcp.go` |
 | Attention item | Something for you: a question, a failure, a report, red CI, a PR ready to merge or a workspace at or over its attention budget. | `internal/supervisor/attention.go` |
@@ -648,7 +647,7 @@ A supervisor told to stop during the login check launches nothing more and leave
 At start the supervisor writes `$AK_HOME/supervisor-fingerprint.json`.
 It records the resolved `ak`, that build's VCS revision (plus a hash of the binary for a build with uncommitted changes, or a hash of the plugin's `ak.stamp` when there's no revision), and the settings it keeps for life.
 
-Those settings are the session backend, `AK_HARNESS`, `AK_ALLOW_UNVERIFIED`, `AK_CLAUDE`, `AK_COPILOT`, `AK_AGY`, `AK_MUSE`, `AK_GH`, the names `AK_PASS_ENV` lists, `AK_MAX_LIVE`, `AK_MAX_CHECKS`, `AK_GO_P`, `AK_PROC_CAP`, the launch gate's `AK_LAUNCH_*` limits, the model, effort and review variables, `AK_UNMERGED_CLEANUP_DAYS`, `AK_EVENT_RETENTION_DAYS`, and hashes of `GH_CONFIG_DIR` and `AK_NOTIFY_CMD`.
+Those settings are the session backend, `AK_HARNESS`, `AK_ALLOW_UNVERIFIED`, `AK_CLAUDE`, `AK_COPILOT`, `AK_AGY`, `AK_GH`, the names `AK_PASS_ENV` lists, `AK_MAX_LIVE`, `AK_MAX_CHECKS`, `AK_GO_P`, `AK_PROC_CAP`, the launch gate's `AK_LAUNCH_*` limits, the model, effort and review variables, `AK_UNMERGED_CLEANUP_DAYS`, `AK_EVENT_RETENTION_DAYS`, and hashes of `GH_CONFIG_DIR` and `AK_NOTIFY_CMD`.
 It holds no secret value.
 
 `check_setup`, `ak doctor` and `ensure_setup` compare it with what a supervisor started now would get, from the `ak` `ensure_setup` would start and the caller's environment on each call.
@@ -736,10 +735,8 @@ Where it's weaker:
 
 - **Rules first.** A case the rules don't cover goes to you, where firstmate's model would decide.
   The exception is a repo that turns on the [judge](checks-and-review.md#the-judge) ([#187](https://github.com/venkatsowrirajan/agent-kernel/issues/187)).
-- **Harness gaps.** Claude Code and Copilot CLI can pick a model and reasoning effort. `agy` and `muse` can't.
-  The `agy` adapter has only run against a fake.
-  `muse` is a bridge with no skills pack, resume or interrupt, so it can't review yet.
-  Neither runs a judge. Codex and OpenCode workers aren't built.
+- **Harness gaps.** Claude Code and Copilot CLI can pick a model and reasoning effort. `agy` can't.
+  The `agy` adapter has only run against a fake, and it runs no judge. Codex and OpenCode workers aren't built.
 - **No credential boundary yet** ([safety](safety.md)).
 
 ### Supervision cost
@@ -777,7 +774,6 @@ Workers, review and your own chat cost the rest, and they cost tokens on agent-k
 | `internal/adapter/claude` | launch script, hook mapping, workspace trust, version check |
 | `internal/adapter/agy` | the same for agy, plus busy and idle off its screen |
 | `internal/adapter/copilot` | the same for Copilot CLI, hooks as a plugin from the run dir |
-| `internal/adapter/muse` | muse via the Claude Code surface ([muse-cli](muse-cli.md)). Experimental: no resume, model, effort or skills pack |
 | `internal/adapter/term` | shared session plumbing: env FIFO, exit, trust checks |
 | `internal/app` | kernel to app interface |
 | `internal/contain` | user namespace and process cap ([containment](#process-containment)) |

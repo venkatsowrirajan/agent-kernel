@@ -37,8 +37,8 @@ func (sv *Supervisor) startReview(ev *store.Event, l *store.Lane, head string, t
 	if err != nil {
 		return app.Step{}, nil, err
 	}
-	// Review settings can change after submit, as when a muse lane's repo
-	// turns review on. No retry fixes that, so the lane parks for the captain.
+	// A reviewer can be refused after submit, as when an older lane or repo
+	// still names a removed harness. No retry fixes that, so the lane parks for the captain.
 	if err := validateReviewers(models); err != nil {
 		return sv.reviewerPark(ev, l, head, err)
 	}

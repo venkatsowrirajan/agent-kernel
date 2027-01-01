@@ -106,7 +106,7 @@ func (d launchDefaults) defaultModel(harness string) string {
 // envModel is the model the AK_* environment names for harness, and
 // SourceEnv, or "" and SourceDefault when it names none.
 func (d launchDefaults) envModel(harness string) (string, string) {
-	if harness == "agy" || harness == "muse" {
+	if harness == "agy" {
 		return "", store.SourceDefault
 	}
 	key := map[string]string{"copilot": "AK_COPILOT_MODEL", "claude-code": "AK_CLAUDE_MODEL"}[harness]
@@ -114,7 +114,7 @@ func (d launchDefaults) envModel(harness string) (string, string) {
 }
 
 func (d launchDefaults) envEffort(harness string) (string, string) {
-	if harness == "agy" || harness == "muse" {
+	if harness == "agy" {
 		return "", store.SourceDefault
 	}
 	key := map[string]string{"copilot": "AK_COPILOT_REASONING_EFFORT", "claude-code": "AK_CLAUDE_REASONING_EFFORT"}[harness]
@@ -161,8 +161,8 @@ func pick(layers ...layer) (string, string) {
 // each came from.
 func (d launchDefaults) resolveLaunch(c *Command, rc devlane.RepoConfig) {
 	c.Harness = firstOf(c.Harness, firstOf(rc.Harness, firstOf(d.WS.Harness, d.Harness)))
-	if c.Harness == "agy" || c.Harness == "muse" {
-		// agy and muse pick their own, and a set value is refused later.
+	if c.Harness == "agy" {
+		// agy picks its own, and a set value is refused later.
 		_, c.ModelSource = pick(layer{c.Model, store.SourceLane})
 		_, c.EffortSource = pick(layer{c.ReasoningEffort, store.SourceLane})
 		return
@@ -195,6 +195,9 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 	checkReview := hasReviewer(*c) || (c.Kind == "" || c.Kind == lane.KindDev) &&
 		c.Review != ReviewOff && (c.Review == ReviewOn || rc.ReviewOn())
 	d.resolveLaunch(c, rc)
+	if err := ValidateHarness(c.Harness); err != nil {
+		return nil, err
+	}
 	if err := ValidateHarnessModel(c.Harness, c.Model); err != nil {
 		return nil, err
 	}
@@ -217,7 +220,7 @@ func (d launchDefaults) resolveCommand(q store.Q, c *Command) ([]store.ReviewMod
 
 // resolveReviewEffort is a reviewer's effort and where it came from.
 func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig, harness string) (string, string) {
-	if effort != "" || harness == "agy" || harness == "muse" {
+	if effort != "" || harness == "agy" {
 		return pick(layer{effort, store.SourceLane})
 	}
 	env, envSource := d.envEffort(harness)
@@ -231,7 +234,7 @@ func (d launchDefaults) resolveReviewEffort(effort string, rc devlane.RepoConfig
 func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConfig, workerHarness string) (string, string, string) {
 	harness = firstOf(harness, firstOf(rc.ReviewHarness, firstOf(d.WS.ReviewHarness,
 		firstOf(d.Env["AK_REVIEW_HARNESS"], workerHarness))))
-	if model != "" || harness == "agy" || harness == "muse" {
+	if model != "" || harness == "agy" {
 		model, source := pick(layer{model, store.SourceLane})
 		return harness, model, source
 	}
@@ -241,22 +244,22 @@ func (d launchDefaults) resolveReview(harness, model string, rc devlane.RepoConf
 	return harness, model, source
 }
 
-// ValidateReviewHarness refuses a reviewer harness that cannot load the
-// factory skills pack, so review lanes are not refused later at launch.
-func ValidateReviewHarness(harness string) error {
+// ValidateHarness refuses a harness this kernel no longer has, so a lane or
+// config that still names one fails with the supported list.
+func ValidateHarness(harness string) error {
 	if harness == "muse" {
-		return fmt.Errorf("review_harness muse can't review yet (the muse harness can't load the factory skills pack); use copilot or claude-code, or turn review off")
+		return fmt.Errorf("harness muse was removed; use claude-code, copilot or agy")
 	}
 	return nil
 }
 
 // validateReviewers refuses a resolved rotation with a reviewer that can't
 // review. Callers run it only where a review will actually start, because the
-// reviewer falls back to the worker harness and a muse worker with review off
+// reviewer falls back to the worker harness and a worker with review off
 // must still launch.
 func validateReviewers(models []store.ReviewModel) error {
 	for _, m := range models {
-		if err := ValidateReviewHarness(m.Harness); err != nil {
+		if err := ValidateHarness(m.Harness); err != nil {
 			return err
 		}
 	}
@@ -267,7 +270,7 @@ func validateReviewers(models []store.ReviewModel) error {
 func ValidateHarnessModel(harness, model string) error {
 	switch harness {
 	case "", "claude-code", "copilot":
-	case "agy", "muse":
+	case "agy":
 		if model != "" {
 			return fmt.Errorf("harness %s can't pick a model, so drop model %q or choose copilot or claude-code", harness, model)
 		}
@@ -281,7 +284,7 @@ func ValidateHarnessModel(harness, model string) error {
 
 // ValidateHarnessEffort leaves supported harnesses to validate their own levels.
 func ValidateHarnessEffort(harness, effort string) error {
-	if (harness == "agy" || harness == "muse") && effort != "" {
+	if harness == "agy" && effort != "" {
 		return fmt.Errorf("harness %s can't pick reasoning effort, so drop reasoning_effort %q or choose copilot or claude-code", harness, effort)
 	}
 	return nil

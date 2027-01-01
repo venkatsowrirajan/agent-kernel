@@ -16,11 +16,10 @@ Set these variables where you start Claude Code or Copilot CLI. The plugin passe
 | `AK_CLAUDE` | `claude` | The `claude` binary, or a launcher script that execs it |
 | `AK_COPILOT` | `copilot` | The `copilot` binary |
 | `AK_AGY` | `agy` | The `agy` binary |
-| `AK_MUSE` | `muse-cli` | The `muse-cli` binary |
 | `AK_GH` | `gh` | The `gh` binary |
 | `AK_ALLOW_UNVERIFIED` | off | `1` launches harness versions outside the verified list |
 
-- Harnesses are `claude-code`, `copilot`, `agy` and `muse`.
+- Harnesses are `claude-code`, `copilot` and `agy`.
 - `ak supervise -harness` overrides `AK_HARNESS`.
 - A per-harness model or effort wins over the shared one.
 - Workers log in the way you do. The supervisor passes its login variables through a FIFO, so values never touch disk. See [worker login](setup.md#worker-login), and [launchers](setup.md#launchers) for a launcher script in `AK_CLAUDE`.
@@ -32,7 +31,6 @@ The kernel launches only these harness versions unless `AK_ALLOW_UNVERIFIED=1`:
 - Claude Code 2.1.332, 2.1.349 and 2.1.351.
 - Copilot CLI 1.0.123-2.
 - agy 1.2.0 and 1.2.1.
-- muse-cli 0.1.0.
 
 A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 also runs, with a warning.
 
@@ -57,25 +55,18 @@ Each of harness, model and reasoning effort comes from the first of these that s
 
 - Model IDs and efforts pass through unchanged.
 - Copilot gets `--reasoning-effort LEVEL` and checks it against the model. Claude Code gets `--effort LEVEL`.
-- `agy` and `muse` can't select a model or effort. They ignore defaults and refuse a lane that sets one.
+- `agy` can't select a model or effort. It ignores defaults and refuses a lane that sets one.
 
 For example, this gives Copilot `--reasoning-effort high`:
 
 `AK_HARNESS=copilot AK_COPILOT_MODEL=gemini-4-neon AK_COPILOT_REASONING_EFFORT=high`
-
-### The muse harness
-
-- `muse` is Meta Muse through the `demo/muse-cli` bridge shim. It is experimental.
-- The shim hands the prompt and worktree to a Muse agent through files in `$MUSE_BRIDGE_DIR`, then reports the result back.
-- It has no skills pack, resume or model selection, so it can't review yet.
-- [muse-cli](muse-cli.md) has its roles (worker and captain) and the bridge protocol.
 
 ### Repo defaults
 
 - Repo defaults live in the registry, not the checkout.
 - An empty value clears one, as in `ak repo add -path DIR -model ""`.
 - An omitted one keeps it.
-- When you switch a repo to `agy` or `muse`, clear its model and effort in the same call.
+- When you switch a repo to `agy`, clear its model and effort in the same call.
 
 ## Review
 

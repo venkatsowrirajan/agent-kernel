@@ -28,7 +28,6 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/agy"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/claude"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/copilot"
-	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/muse"
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter/term"
 	"github.com/venkatsowrirajan/agent-kernel/internal/app"
 	"github.com/venkatsowrirajan/agent-kernel/internal/apps/factory"
@@ -575,15 +574,15 @@ func attach(h string, r *store.Run) (cmd, detach string) {
 // fingerprintFlags are the supervise flags that override a fingerprinted
 // setting, by the setting's variable.
 var fingerprintFlags = map[string]string{"session-backend": "AK_SESSION_BACKEND", "harness": "AK_HARNESS",
-	"allow-unverified": "AK_ALLOW_UNVERIFIED", "claude": "AK_CLAUDE", "copilot": "AK_COPILOT", "agy": "AK_AGY", "muse": "AK_MUSE",
+	"allow-unverified": "AK_ALLOW_UNVERIFIED", "claude": "AK_CLAUDE", "copilot": "AK_COPILOT", "agy": "AK_AGY",
 	"gh": "AK_GH", "pass-env": "AK_PASS_ENV", "max-live": "AK_MAX_LIVE", "max-checks": "AK_MAX_CHECKS", "notify-cmd": "AK_NOTIFY_CMD"}
 
 // superviseOpts are the values ak supervise's flags parse into.
 type superviseOpts struct {
-	interval, notifyTimeout, deliverTimeout, prepTimeout, followEvery, restartWait   *time.Duration
-	maxLive, maxChecks                                                               *int
-	allow, restart                                                                   *bool
-	claudeBin, harness, agyBin, copilotBin, museBin, gh, backend, passEnv, notifyCmd *string
+	interval, notifyTimeout, deliverTimeout, prepTimeout, followEvery, restartWait *time.Duration
+	maxLive, maxChecks                                                             *int
+	allow, restart                                                                 *bool
+	claudeBin, harness, agyBin, copilotBin, gh, backend, passEnv, notifyCmd        *string
 }
 
 // superviseFlags defines ak supervise's flags, whose defaults come from the
@@ -600,12 +599,10 @@ func superviseFlags() (fs *flag.FlagSet, f superviseOpts, envErr map[string]erro
 		fmt.Sprintf("lanes' checks running at once, the rest waiting their turn (default $AK_MAX_CHECKS, else %d)", supervisor.DefaultMaxChecks))
 	f.allow = fs.Bool("allow-unverified", os.Getenv("AK_ALLOW_UNVERIFIED") == "1", "launch harness versions outside the verified range")
 	f.claudeBin = fs.String("claude", envOr("AK_CLAUDE", "claude"), "claude binary")
-	f.harness = fs.String("harness", supervisor.DefaultHarness(), "default worker harness: claude-code, copilot, agy or muse")
+	f.harness = fs.String("harness", supervisor.DefaultHarness(), "default worker harness: claude-code, copilot or agy")
 	f.agyBin = fs.String("agy", envOr("AK_AGY", "agy"), "agy binary, for lanes submitted with -harness agy; the default is skipped if not on PATH")
 	f.copilotBin = fs.String("copilot", envOr("AK_COPILOT", "copilot"),
 		"copilot binary, for lanes submitted with -harness copilot; the default is skipped if not on PATH")
-	f.museBin = fs.String("muse", envOr("AK_MUSE", "muse-cli"),
-		"muse-cli binary, for lanes submitted with -harness muse; the default is skipped if not on PATH")
 	f.gh = fs.String("gh", envOr("AK_GH", "gh"), "gh binary")
 	f.backend = fs.String("session-backend", envOr("AK_SESSION_BACKEND", "tmux"), "where new runs start: tmux or hc")
 	f.passEnv = fs.String("pass-env", os.Getenv("AK_PASS_ENV"),
@@ -636,7 +633,7 @@ func flagFingerprint(fs *flag.FlagSet, getenv func(string) string, h, self strin
 
 func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, opened func()) error {
 	fs, f, envErr := superviseFlags()
-	interval, maxLive, allow, claudeBin, harness, agyBin, copilotBin, museBin := f.interval, f.maxLive, f.allow, f.claudeBin, f.harness, f.agyBin, f.copilotBin, f.museBin
+	interval, maxLive, allow, claudeBin, harness, agyBin, copilotBin := f.interval, f.maxLive, f.allow, f.claudeBin, f.harness, f.agyBin, f.copilotBin
 	gh, backend, passEnv, notifyCmd, notifyTimeout, deliverTimeout := f.gh, f.backend, f.passEnv, f.notifyCmd, f.notifyTimeout, f.deliverTimeout
 	prepTimeout, followEvery, restart, restartWait := f.prepTimeout, f.followEvery, f.restart, f.restartWait
 	if err := fs.Parse(args); err != nil {
@@ -734,13 +731,6 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	case *copilotBin != "copilot" || *harness == "copilot":
 		return fmt.Errorf("copilot binary: %w", err)
 	}
-	musePath, err := term.ResolveBin(*museBin)
-	switch {
-	case err == nil:
-		harnesses = append(harnesses, muse.New(ad.Backend, ad.Others, musePath, pass))
-	case *museBin != "muse-cli" || *harness == "muse":
-		return fmt.Errorf("muse binary: %w", err)
-	}
 	var primary adapter.Adapter
 	if claudeFound {
 		harnesses = append(harnesses, ad)
@@ -754,7 +744,7 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 		}
 	}
 	if primary == nil {
-		return fmt.Errorf("default harness %q is not available, choose claude-code, copilot, agy or muse and install its binary", *harness)
+		return fmt.Errorf("default harness %q is not available, choose claude-code, copilot or agy and install its binary", *harness)
 	}
 	harnesses = others
 	fp := flagFingerprint(fs, os.Getenv, h, self)
@@ -847,10 +837,6 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness agy start through %s\n", a.Bin)
 		case *copilot.Adapter:
 			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness copilot start through %s\n", a.Bin)
-		case *claude.Adapter:
-			if a.Name() == muse.Name {
-				fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness muse start through %s\n", a.Bin)
-			}
 		}
 	}
 	return runUntilRestart(ctx, sv, interval, h, cfg.AKBin, usr1)
@@ -3146,12 +3132,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 		a := &agy.Adapter{Bin: envOr("AK_AGY", "agy")}
 		setup.Harness, setup.HarnessBin = setupHarness{a}, os.Getenv("AK_AGY")
 		setup.Probe, setup.VerifiedVersions = nil, agy.VerifiedVersions
-	case "muse":
-		a := muse.New(nil, nil, envOr("AK_MUSE", "muse-cli"), pass)
-		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_MUSE")
-		setup.Probe, setup.VerifiedVersions = nil, muse.VerifiedVersions
 	default:
-		setup.Config = fmt.Errorf("unknown default harness %q, want claude-code, copilot, agy or muse", harnessName)
+		setup.Config = fmt.Errorf("unknown default harness %q, want claude-code, copilot or agy", harnessName)
 	}
 	return setup
 }

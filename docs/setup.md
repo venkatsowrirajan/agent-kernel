@@ -84,12 +84,10 @@ won't start when it can't find that binary (default `claude`).
 - With `AK_HARNESS=copilot`, the setup checks test Copilot's login. A lane on
   another harness has its login checked when it launches.
 
-### agy and muse workers
+### agy workers
 
 - `agy` needs no exported key, and workers get only the proxy variables.
   The kernel doesn't check an agy login before launch, so sign in yourself first.
-- `muse` is experimental and runs `muse-cli`. It gets Claude Code's login
-  variables, and `muse-cli auth status` checks the login. See [muse-cli](muse-cli.md).
 
 ### Launchers
 

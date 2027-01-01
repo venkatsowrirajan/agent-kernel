@@ -97,7 +97,7 @@ A PR cannot target either base, so a dev lane on one needs `-deliver local` or `
 
 #### Harness
 
-- `-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse ([muse-cli](muse-cli.md)).
+- `-harness copilot` or `-harness agy` runs the worker on Copilot CLI or Google Antigravity's `agy`.
 - The supervisor must have found that binary when it started, or the submit is refused.
 - `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's.
 - [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.
@@ -340,7 +340,7 @@ What it reports:
 
 #### Usage and recording gaps
 
-- No usage row counts as not recorded: runs from before usage was kept, agy or muse runs, and runs not read yet.
+- No usage row counts as not recorded: runs from before usage was kept, agy runs, and runs not read yet.
 - Queue wait and supervisor starts are recorded from the first supervisor start that records them. That start is neither planned nor a crash. Earlier windows say "not recorded".
 - A supervisor that fails to start doesn't count as a clean stop, so the start after it counts as a crash.
 - After a Claude Code or Copilot run, the kernel reads its transcript off the tick, one usage row per run. A resumed session is split by time, so each message counts once.

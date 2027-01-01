@@ -324,7 +324,7 @@ func ValidateReviewOptions(models []store.ReviewModel, rounds int) error {
 		if strings.TrimSpace(m.Model) == "" {
 			return fmt.Errorf("review_models needs a nonempty model in every entry")
 		}
-		if err := ValidateReviewHarness(m.Harness); err != nil {
+		if err := ValidateHarness(m.Harness); err != nil {
 			return err
 		}
 		if err := ValidateHarnessModel(m.Harness, m.Model); err != nil {

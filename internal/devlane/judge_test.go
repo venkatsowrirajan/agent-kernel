@@ -28,10 +28,8 @@ func TestJudgeConfigValidate(t *testing.T) {
 			t.Errorf("%+v validated", c)
 		}
 	}
-	for _, h := range []string{"agy", "muse"} {
-		if err := (&JudgeConfig{Harness: h}).Validate(); err == nil {
-			t.Errorf("judge harness %s validated", h)
-		}
+	if err := (&JudgeConfig{Harness: "agy"}).Validate(); err == nil {
+		t.Error("judge harness agy validated")
 	}
 	if err := (&JudgeConfig{}).Validate(); err != nil {
 		t.Errorf("empty block: %v", err)

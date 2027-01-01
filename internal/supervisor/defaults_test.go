@@ -354,7 +354,6 @@ func TestReasoningEffortDefaults(t *testing.T) {
 		{"repo", Command{Harness: "copilot"}, devlane.RepoConfig{ReasoningEffort: "xhigh"}, "xhigh", "repo"},
 		{"lane", Command{Harness: "copilot", ReasoningEffort: "max"}, devlane.RepoConfig{ReasoningEffort: "low"}, "max", "lane"},
 		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
-		{"muse", Command{Harness: "muse"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			environmentDefaults("").resolveLaunch(&tt.cmd, tt.repo)
@@ -413,28 +412,6 @@ func TestLaneModelSurvivesRuns(t *testing.T) {
 	if err := ValidateHarnessModel("agy", "model"); err == nil {
 		t.Fatal("agy accepted a model")
 	}
-	if err := ValidateHarnessModel("muse", "model"); err == nil {
-		t.Fatal("muse accepted a model")
-	}
-	if err := ValidateHarnessEffort("muse", "high"); err == nil {
-		t.Fatal("muse accepted an effort")
-	}
-	if err := ValidateHarnessModel("muse", ""); err != nil {
-		t.Fatalf("muse with no model refused: %v", err)
-	}
-	// A muse lane inherits no model or effort from repo or env defaults,
-	// and a lane-set value survives resolveLaunch so validation refuses it.
-	t.Setenv("AK_MODEL", "global")
-	c := Command{Harness: "muse"}
-	environmentDefaults("").resolveLaunch(&c, devlane.RepoConfig{Model: "repo", ReasoningEffort: "high"})
-	if c.Model != "" || c.ReasoningEffort != "" {
-		t.Fatalf("muse inherited defaults: %+v", c)
-	}
-	c = Command{Harness: "muse", Model: "lane"}
-	environmentDefaults("").resolveLaunch(&c, devlane.RepoConfig{})
-	if c.Model != "lane" {
-		t.Fatalf("muse lane model dropped before validation: %+v", c)
-	}
 }
 
 func TestReviewDefaults(t *testing.T) {
@@ -465,28 +442,8 @@ func TestReviewDefaults(t *testing.T) {
 	check("", "", "copilot", "global-model", "env")
 	t.Setenv("AK_MODEL", "")
 	check("", "", "copilot", "", "default")
-	// Muse cannot review yet: refused up front, not at review launch.
-	if err := ValidateReviewHarness("muse"); err == nil {
-		t.Fatal("muse accepted as review harness")
-	}
-	for _, h := range []string{"", "copilot", "claude-code", "agy"} {
-		if err := ValidateReviewHarness(h); err != nil {
-			t.Fatalf("review harness %q refused: %v", h, err)
-		}
-	}
 	if err := ValidateReviewOptions([]store.ReviewModel{{Harness: "muse", Model: "m"}}, 0); err == nil {
-		t.Fatal("muse accepted in review rotation")
-	}
-	// A muse reviewer inherits no model from repo or env defaults.
-	t.Setenv("AK_MODEL", "global-model")
-	t.Setenv("AK_REVIEW_MODEL", "global-review")
-	rc = devlane.RepoConfig{ReviewModel: "repo-review"}
-	check("muse", "", "muse", "", "default")
-	if err := ValidateHarnessModel("muse", "model"); err == nil {
-		t.Fatal("muse accepted a model")
-	}
-	if err := ValidateHarnessEffort("muse", "high"); err == nil {
-		t.Fatal("muse accepted an effort")
+		t.Fatal("removed harness muse accepted in review rotation")
 	}
 }
 
@@ -536,7 +493,6 @@ func TestReviewReasoningEffortDefaults(t *testing.T) {
 	check("", "copilot", "xhigh", "repo")
 	check("none", "copilot", "none", "lane")
 	check("", "agy", "", "default")
-	check("", "muse", "", "default")
 	t.Setenv("AK_REVIEW_REASONING_EFFORT", "")
 	t.Setenv("AK_REASONING_EFFORT", "")
 	rc = devlane.RepoConfig{}
@@ -909,10 +865,10 @@ func TestAgyIgnoresModelDefaults(t *testing.T) {
 	}
 }
 
-// TestMuseLaneWithoutReview pins that the muse review refusal applies only
-// where a review will run. The reviewer falls back to the worker harness, so
-// a muse dev lane with review off, or a muse report lane, must still resolve.
-func TestMuseLaneWithoutReview(t *testing.T) {
+// TestRemovedHarness pins that a lane or config naming the removed muse
+// harness fails with the supported harnesses. A reviewer is checked only
+// where a review will run, so a review-off lane still resolves.
+func TestRemovedHarness(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, hooked, nil)
 	d := e.sv.defaults
@@ -921,18 +877,21 @@ func TestMuseLaneWithoutReview(t *testing.T) {
 		_, err := d.resolveCommand(e.sv.S.DB, &c)
 		return err
 	}
-	if err := resolve(Command{Harness: "muse", Review: ReviewOff}); err != nil {
-		t.Fatalf("muse dev lane with review off refused: %v", err)
+	const want = "harness muse was removed; use claude-code, copilot or agy"
+	for _, c := range []Command{{Harness: "muse", Review: ReviewOff}, {Harness: "muse", Kind: "report"},
+		{Review: ReviewOn, ReviewHarness: "muse"}} {
+		if err := resolve(c); err == nil || err.Error() != want {
+			t.Fatalf("%+v: got %v, want %q", c, err, want)
+		}
 	}
-	if err := resolve(Command{Harness: "muse", Kind: "report"}); err != nil {
-		t.Fatalf("muse report lane refused: %v", err)
+	if err := ValidateHarness("muse"); err == nil || err.Error() != want {
+		t.Fatalf("repo or workspace harness muse: got %v", err)
 	}
-	if err := resolve(Command{Harness: "muse", Review: ReviewOn}); err == nil {
-		t.Fatal("muse dev lane with review on and a muse reviewer accepted")
+	e.repoChecks(devlane.RepoConfig{Harness: "muse"})
+	if err := resolve(Command{Review: ReviewOff}); err == nil || err.Error() != want {
+		t.Fatalf("stored repo harness muse: got %v", err)
 	}
-	if err := resolve(Command{Harness: "muse", Review: ReviewOn, ReviewHarness: "claude-code"}); err != nil {
-		t.Fatalf("muse dev lane with a claude-code reviewer refused: %v", err)
-	}
+	e.repoChecks(devlane.RepoConfig{})
 	d.Env = map[string]string{"AK_REVIEW_HARNESS": "muse"}
 	if err := resolve(Command{Harness: "claude-code", Review: ReviewOff}); err != nil {
 		t.Fatalf("AK_REVIEW_HARNESS=muse refused a review-off lane: %v", err)

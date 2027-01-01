@@ -7,7 +7,7 @@ A skills pack is a set of skills, the instructions workers follow, grouped into 
 - Dev lanes load the `dev` role.
 - Report and review lanes load the `review` role.
 - A PR review the kernel starts on a followed PR loads `review.pr` when the pack has it, and `review` when it doesn't.
-- Judge and `muse` lanes load no pack. The `muse` harness cannot load one.
+- Judge lanes load no pack.
 
 An older pin, such as v0.1.0, may have no `review` role. Report lanes then use your own setup, and review lanes do not launch.
 

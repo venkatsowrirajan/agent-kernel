@@ -362,7 +362,7 @@ func (s *Setup) harnessCheck(add, info func(name, status, detail, fix string)) b
 	}
 	switch {
 	case err != nil:
-		key := map[string]string{"claude-code": "AK_CLAUDE", "copilot": "AK_COPILOT", "agy": "AK_AGY", "muse": "AK_MUSE"}[name]
+		key := map[string]string{"claude-code": "AK_CLAUDE", "copilot": "AK_COPILOT", "agy": "AK_AGY"}[name]
 		add(name, Fail, err.Error(), "install the default harness's binary, or point "+key+" at it")
 		return false
 	case verified:

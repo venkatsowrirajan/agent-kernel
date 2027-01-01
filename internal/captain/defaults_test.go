@@ -239,3 +239,17 @@ func TestRepoChecksDocsSkip(t *testing.T) {
 		t.Fatalf("settings %+v %v", rc, err)
 	}
 }
+
+// A config that names the removed muse harness is refused with the
+// supported harnesses.
+func TestRepoDefaultsRefuseRemovedHarness(t *testing.T) {
+	c, _, _, _, repo := repoKit(t)
+	for _, tt := range []struct{ tool, path, harness string }{
+		{"add_repo", "path", "harness"}, {"repo_checks", "repo", "review_harness"},
+	} {
+		out, isErr := c.call(tt.tool, map[string]any{tt.path: repo, tt.harness: "muse"})
+		if !isErr || !strings.Contains(out, "harness muse was removed; use claude-code, copilot or agy") {
+			t.Errorf("%s %s muse: %s", tt.tool, tt.harness, out)
+		}
+	}
+}

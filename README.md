@@ -67,8 +67,6 @@ Workers run as you, with all your credentials, and there is no sandbox yet. Read
 
 Future work: the kernel merging PRs itself, behind gates you set ([merge](docs/cli.md#merge)).
 
-Meta Muse (`muse`) is an experimental worker harness with fewer features than the others. See [muse-cli](docs/muse-cli.md).
-
 ## Documentation
 
 The docs site is at [venkatsowrirajan.github.io/agent-kernel](https://venkatsowrirajan.github.io/agent-kernel/). Start with [Quickstart](docs/quickstart.md). Then:

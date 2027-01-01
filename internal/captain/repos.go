@@ -243,6 +243,9 @@ func applyRepoDefaults(rc *devlane.RepoConfig, in RepoAdd) error {
 	if in.ReasoningEffort != nil {
 		rc.ReasoningEffort = *in.ReasoningEffort
 	}
+	if err := supervisor.ValidateHarness(rc.Harness); err != nil {
+		return err
+	}
 	if err := supervisor.ValidateHarnessModel(rc.Harness, rc.Model); err != nil {
 		return err
 	}

@@ -84,7 +84,6 @@ nav:
       - Checks and review: checks-and-review.md
       - Skills: skills.md
       - Configuration: configuration.md
-      - Meta Muse: muse-cli.md
       - Reference: cli.md
   - Contributing:
       - How it works: internals.md
