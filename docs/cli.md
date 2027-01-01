@@ -517,6 +517,7 @@ Remove a lane's worktree and branch once the work has landed.
 - The kernel runs it when a followed PR merges, and `AK_UNMERGED_CLEANUP_DAYS` after one closes unmerged ([housekeeping](configuration.md#housekeeping)).
 - It passes only on a clean tree.
 - A `pr` or `push` lane passes when its head is on an origin branch, in a merged PR, or in the base by content. So it passes right after delivery.
+- It also passes when each commit not on origin already has its change in the base or the merged PR, even if the commit ids differ. That covers a squash merge, or a fix that landed through another PR. Otherwise the refusal names up to five commits that are missing, with how many files differ for each.
 - A `local` lane passes once its work is in the base branch.
 - On a `pull/N/head` or `<remote>/<branch>` base, the base is fetched again first. The lane passes once its work is on that branch.
 - A report lane skips the landed check.

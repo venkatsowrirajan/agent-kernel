@@ -742,6 +742,9 @@ const shortFollowing = "the worker fixes new reviews, failing checks and conflic
 // standard text of a kind is one line; detail gives it in full.
 func (c *Service) guidance(v supervisor.LaneView, detail bool) string {
 	g := c.nextStep(v, detail)
+	if hold := supervisor.RoundHold(&v.Lane); hold != "" {
+		g = hold + ". " + g
+	}
 	if len(v.Unread) > 0 && lane.State(v.State) == lane.Done {
 		if v.Unread[len(v.Unread)-1].Via == "prompt" {
 			g = "the worker's prompt carried your message but it never acknowledged it; check the work includes it, " +
@@ -905,6 +908,10 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 		}
 		switch v.FollowEnd {
 		case "merged":
+			if strings.Contains(v.OutcomeReason, devlane.MissingCommits) {
+				return fmt.Sprintf("%s. The PR merged without those commits: tell the user, and land them in a "+
+					"follow-up PR (submit_task naming them), then cleanup_lane. discard_lane would drop them.", reason)
+			}
 			if strings.Contains(v.OutcomeReason, "cleanup refused") {
 				return fmt.Sprintf("%s. Fix that, then cleanup_lane; the branch is merged, so nothing is lost.", reason)
 			}

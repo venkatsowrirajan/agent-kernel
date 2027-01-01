@@ -448,6 +448,7 @@ One more parks the lane with reason `follow`, and so does a head the kernel didn
 
 When a normal followed PR merges, the lane goes to `done`. A `kernel.cleanup` event then runs the usual cleanup with its guards.
 A refused cleanup leaves a `cleanup_refused` item.
+If the PR merged while the lane still had commits whose changes aren't on the base, such as a fix round still verifying, the item is urgent and its reason names those commits. Land them in a follow-up PR, then clean up. Discarding the lane drops them.
 A PR closed without merging leaves the lane `done` with its worktree and a `pr_closed` item, and the kernel cleans it up through the same guards after a grace period ([housekeeping](configuration.md#housekeeping)).
 A round never opens a new PR: before it pushes, the kernel reads the PR, and if it merged or closed meanwhile the round ends without pushing.
 `follow_lane` (`ak follow LANE`) starts following a `done` lane with a PR, and `-off` stops.
@@ -487,7 +488,7 @@ A captain's own review is never closed this way.
 
 Fix rounds, rebases and conflict repairs all push new heads.
 So on every tick the kernel works out, from stored state alone, whether the PR's review covers its current head.
-It looks at lanes in `following`, lanes parked with reason `follow`, and lanes parked on a question mid-round.
+It looks at lanes in `following`, lanes parked with reason `follow`, and lanes in a fix round (queued, running, verifying, or parked on a question).
 A head counts as reviewed when a finished report lane on the PR started at it.
 
 - `unreviewed_head`: "PR N head abc1234 has no review (last review at def5678)".
@@ -498,6 +499,8 @@ A head counts as reviewed when a finished report lane on the PR started at it.
   When that review stored no typed verdict, it reads "PR N: review ran, no verdict recorded for abc1234 (lane lXXXXXX: "reason")" instead, with the audit's reason.
   It shows while the review of the current head is `done` and nothing newer is running.
   Cleaning up the review lane says you've handled it.
+  While a fix round is under way, it adds that the PR is not ready to merge until the kernel pushes the round's commits, and it shows again when the round starts. `show_lane` and the status say the same.
+  A lane queued, running or verifying in a round gets no `unreviewed_head` item, since the round will move the head.
 
 The kernel doesn't act on either item and never merges.
 

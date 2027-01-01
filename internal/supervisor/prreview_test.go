@@ -102,7 +102,20 @@ func TestPRReviewItems(t *testing.T) {
 			head: "h3", stable: "h3", want: "unreviewed_head: PR 7 head h3 has no review (never reviewed)"},
 		{name: "review done while parked in a follow round", state: "parked", reason: lane.ReasonDecision,
 			round: "review", head: "h3", stable: "h3", reports: []store.Lane{rl("l1", "done", "h3", "x", 10)},
-			want: "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review"},
+			want: "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review; " +
+				"a review fix round is under way on the lane, so the PR is not ready to merge until the kernel " +
+				"pushes its commits"},
+		{name: "review done while verifying a follow round", state: "verifying", round: "review", head: "h3",
+			stable: "h3", reports: []store.Lane{rl("l1", "done", "h3", "x", 10)},
+			want: "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review; " +
+				"the lane is verifying new commits for its PR, so the PR is not ready to merge until the kernel " +
+				"pushes them"},
+		{name: "review done while running a follow round", state: "running", round: "review", head: "h3",
+			stable: "h3", reports: []store.Lane{rl("l1", "done", "h3", "x", 10)},
+			want: "review_unacted: review of PR 7 at h3 finished (lane l1); act or re-review; " +
+				"a review fix round is under way on the lane, so the PR is not ready to merge until the kernel " +
+				"pushes its commits"},
+		{name: "no review while running a follow round", state: "running", round: "review", head: "h3", stable: "h3"},
 		{name: "review done with no verdict", state: "following", head: "h3", stable: "h3",
 			reports: []store.Lane{rl("l1", "done", "h3", "x", 10)}, noVerdict: true,
 			want: "review_unacted: PR 7: review ran, no verdict recorded for h3 (lane l1); act or re-review"},

@@ -46,6 +46,24 @@ func MergeAdvisable(l *store.Lane) bool {
 	return s == lane.Done || s == lane.Following
 }
 
+// RoundHold says why lane l's PR is not ready to merge while a fix round on
+// it has work the PR doesn't have yet, or "" when no round is under way. A
+// merge then would leave the round's commits behind, for cleanup to find.
+// MergeGates' lane gate holds the kernel's own merge in the same state.
+func RoundHold(l *store.Lane) string {
+	if l.PRURL == "" || l.FollowRound == "" || l.FollowEnd != "" {
+		return ""
+	}
+	switch lane.State(l.State) {
+	case lane.Verifying:
+		return "the lane is verifying new commits for its PR, so the PR is not ready to merge until the kernel pushes them"
+	case lane.Queued, lane.Running, lane.Parked:
+		return "a " + l.FollowRound + " fix round is under way on the lane, so the PR is not ready to merge until " +
+			"the kernel pushes its commits"
+	}
+	return ""
+}
+
 // What a green PR's merge item leads with when the kernel doesn't recommend
 // merging it. The dashboard's merge card reads the same words (dash's
 // KindName), so chat and the dashboard never disagree.

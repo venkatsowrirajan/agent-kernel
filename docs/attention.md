@@ -21,7 +21,7 @@ The captain is the chat session that runs lanes for you ([quickstart](quickstart
 
 The first wait returns open items it can wake for. Later waits return only unseen items.
 It gives up after `timeout_seconds` (default 600, at most 1740).
-An urgent item (a worker question, a blocked, stale, failed or silent lane, a lane parked on its PR, a dead event, an unread steer message, or a dashboard message or doc answer) returns at once.
+An urgent item (a worker question, a blocked, stale, failed or silent lane, a lane parked on its PR, a dead event, an unread steer message, a dashboard message or doc answer, or a PR that merged without commits its lane still has) returns at once.
 Any other item starts a settle window of 60 seconds, and what lands in it comes back in the same wake.
 Each new item extends the window, up to twice its length, and an urgent one ends it at once.
 `ak attention -wait -settle D` sets the window, and `-settle 0` returns at once.
