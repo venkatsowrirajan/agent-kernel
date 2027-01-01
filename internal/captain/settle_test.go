@@ -248,3 +248,22 @@ func TestInformationalRefollow(t *testing.T) {
 		t.Error("a question is informational")
 	}
 }
+
+// A first read (cursor 0) returns whatever is open at once, even when it is
+// only informational.
+func TestWaitFirstReadInformational(t *testing.T) {
+	k := newSettleKit(t, time.Hour)
+	k.add(&store.Lane{ID: "lmerged", Pack: lane.KindDev, State: string(lane.Done), FollowEnd: "merged",
+		PRURL: "https://example.invalid/pull/1", Repo: "/r"})
+	select {
+	case r := <-k.wait(0, time.Hour):
+		if r.err != nil || !slices.Equal(r.lanes, []string{"lmerged"}) {
+			t.Fatalf("got %v, %v; want the merged PR", r.lanes, r.err)
+		}
+		if r.cursor != k.cursor() {
+			t.Errorf("cursor %d, want %d", r.cursor, k.cursor())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a first read with only a merged PR open waited")
+	}
+}

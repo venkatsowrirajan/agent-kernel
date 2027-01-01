@@ -1254,9 +1254,6 @@ func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Durati
 		poll = time.Second
 	}
 	settle := c.Settle
-	if cursor == 0 {
-		settle = 0
-	}
 	deadline := time.Now().Add(timeout)
 	var first, until time.Time // the settle window, zero until an item wakes the wait
 	seen := map[string]bool{}
@@ -1264,6 +1261,10 @@ func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Durati
 		items, next, err := c.newAttention(cursor, ws)
 		if err != nil {
 			return nil, cursor, err
+		}
+		if cursor == 0 && len(items) > 0 {
+			// A first read returns whatever is open, informational or not.
+			return items, next, nil
 		}
 		w, err := c.wake(items)
 		if err != nil {
