@@ -534,10 +534,10 @@ func TestSupportsNoServer(t *testing.T) {
 	}
 
 	a := &Adapter{}
-	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}, false, ""); strings.Contains(s, "--no-server") || strings.Contains(s, "--settings") || strings.Contains(s, "--model") || strings.Contains(s, "--effort") {
-		t.Errorf("launchScript with no optional flags unexpected:\n%s", s)
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Model: "gemini-3.8-flash", ReasoningEffort: "high"}, false, ""); strings.Contains(s, "--no-server") || strings.Contains(s, "--settings") || strings.Contains(s, "--model") || strings.Contains(s, "--effort") {
+		t.Errorf("launchScript on < 1.6.0 should omit v1.6 flags:\n%s", s)
 	}
-	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Model: "gemini-3.8-flash", ReasoningEffort: "high"}, true, `{"trustedWorkspaces":["/w"]}`); !strings.Contains(s, `--no-server --settings '{"trustedWorkspaces":["/w"]}' --model 'gemini-3.8-flash' --effort 'high' --prompt-interactive`) {
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Model: "gemini-3.8-flash", ReasoningEffort: "high"}, true, `{"trustedWorkspaces":["/w"]}`); !strings.Contains(s, `--no-server --model 'gemini-3.8-flash' --effort 'high' --settings '{"trustedWorkspaces":["/w"]}' --prompt-interactive`) {
 		t.Errorf("launchScript with v1.6 flags unexpected:\n%s", s)
 	}
 
@@ -565,13 +565,16 @@ func TestSupportsNoServer(t *testing.T) {
 		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: c.worktree, Prompt: "hi"}
+		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: c.worktree, Prompt: "hi", Model: "gemini-3.8-flash", ReasoningEffort: "high"}
 		if err := (&Adapter{Bin: bin}).Prepare(spec); err != nil {
 			t.Fatalf("%s Prepare: %v", c.name, err)
 		}
 		got := read(t, spec.RunDir, "launch.sh")
 		if strings.Contains(got, "--no-server") != c.wantNoServer {
 			t.Errorf("%s launch.sh --no-server = %v, want %v:\n%s", c.name, strings.Contains(got, "--no-server"), c.wantNoServer, got)
+		}
+		if strings.Contains(got, "--model") != c.wantNoServer || strings.Contains(got, "--effort") != c.wantNoServer {
+			t.Errorf("%s launch.sh --model/--effort mismatch (want %v):\n%s", c.name, c.wantNoServer, got)
 		}
 		if strings.Contains(got, "--settings") != c.wantSettings {
 			t.Errorf("%s launch.sh --settings = %v, want %v:\n%s", c.name, strings.Contains(got, "--settings"), c.wantSettings, got)

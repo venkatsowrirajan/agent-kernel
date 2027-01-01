@@ -239,15 +239,15 @@ func (a *Adapter) launchScript(s adapter.LaunchSpec, noServer bool, settingsJSON
 	var flags []string
 	if noServer {
 		flags = append(flags, "--no-server")
+		if s.Model != "" {
+			flags = append(flags, "--model", term.Shq(s.Model))
+		}
+		if s.ReasoningEffort != "" {
+			flags = append(flags, "--effort", term.Shq(s.ReasoningEffort))
+		}
 	}
 	if settingsJSON != "" {
 		flags = append(flags, "--settings", term.Shq(settingsJSON))
-	}
-	if s.Model != "" {
-		flags = append(flags, "--model", term.Shq(s.Model))
-	}
-	if s.ReasoningEffort != "" {
-		flags = append(flags, "--effort", term.Shq(s.ReasoningEffort))
 	}
 	extraFlags := ""
 	if len(flags) > 0 {

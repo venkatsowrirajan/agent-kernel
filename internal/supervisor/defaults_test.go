@@ -342,6 +342,7 @@ func TestReasoningEffortDefaults(t *testing.T) {
 	t.Setenv("AK_REASONING_EFFORT", "medium")
 	t.Setenv("AK_COPILOT_REASONING_EFFORT", "high")
 	t.Setenv("AK_CLAUDE_REASONING_EFFORT", "low")
+	t.Setenv("AK_AGY_REASONING_EFFORT", "xhigh")
 	for _, tt := range []struct {
 		name string
 		cmd  Command
@@ -353,6 +354,7 @@ func TestReasoningEffortDefaults(t *testing.T) {
 		{"claude", Command{Harness: "claude-code"}, devlane.RepoConfig{}, "low", "env"},
 		{"repo", Command{Harness: "copilot"}, devlane.RepoConfig{ReasoningEffort: "xhigh"}, "xhigh", "repo"},
 		{"lane", Command{Harness: "copilot", ReasoningEffort: "max"}, devlane.RepoConfig{ReasoningEffort: "low"}, "max", "lane"},
+		{"agy env", Command{Harness: "agy"}, devlane.RepoConfig{}, "xhigh", "env"},
 		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, "high", "repo"},
 		{"muse", Command{Harness: "muse"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
 	} {
