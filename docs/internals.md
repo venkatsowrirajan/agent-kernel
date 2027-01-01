@@ -86,7 +86,7 @@ The [code map](#code-map) lists the packages not named here.
 | Supervisor | `ak supervise`. Each tick it fires due timers, handles events, checks runs, reads the forge, launches queued lanes and sends notes. | `internal/supervisor/supervisor.go` |
 | Captain session | Your chat. `ak mcp-captain` gives it tools such as `submit_task`, `answer_question`, `steer_lane` and `needs_attention`. | `internal/captain/mcp.go` |
 | Attention item | Something for you: a question, a failure, a report, red CI, a PR ready to merge or a workspace at or over its attention budget. | `internal/supervisor/attention.go` |
-| Cursor watch | `ak attention -wait -since <cursor>`, which the captain runs in the background. It exits when an item newer than the cursor opens. | `internal/captain/watch.go` |
+| Cursor watch | `ak attention -wait -since <cursor>`, which the captain runs in the background. It exits when an item newer than the cursor opens: at once for an urgent one, after a settle window for others, and never for informational news alone. | `internal/captain/watch.go` |
 | Event | One row in `events` for each command, worker report, hook, timer and kernel step. The supervisor claims and handles them. | `internal/store/store.go`, `internal/supervisor/events.go` |
 | Outbox | A note per new attention item. The supervisor runs `AK_NOTIFY_CMD` with each one. | `internal/supervisor/outbox.go`, `internal/supervisor/notify.go` |
 | Timer | A row in `timers` that fires as an event: launch grace, trust check, idle check, judge deadline and a schedule's next slot. | `internal/store/store.go`, `internal/supervisor/runs.go` |

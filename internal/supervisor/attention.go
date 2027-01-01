@@ -124,12 +124,42 @@ func (it AttentionItem) Held(mode string) bool {
 
 // Routine reports whether the item is only a followed PR's progress: its
 // lane pushed a fix round and went back to following. The captain has
-// nothing to do about it, so a watch doesn't wake for it, but
-// needs_attention and the catch-up still list it. Review results, red
-// checks and merge-ready PRs come as their own items.
+// nothing to do about it, so neither a watch (see Informational) nor the
+// MCP log push wakes for it, but needs_attention and the catch-up still
+// list it. Review results, red checks and merge-ready PRs come as their own
+// items.
 func (it AttentionItem) Routine() bool {
 	return it.Kind == AttnReview && it.Lane != nil &&
 		lane.State(it.Lane.State) == lane.Following && it.Lane.FollowRounds > 0
+}
+
+// Urgent reports whether the item has someone waiting on the captain: a
+// worker's question, a blocked, stale, failed or silent lane, a lane parked
+// on its PR, a dead event, a message no worker read, or the user's own
+// message or doc answers. A watch returns it at once rather than settle.
+func (it AttentionItem) Urgent() bool {
+	switch it.Kind {
+	case AttnQuestion, AttnBlocked, AttnStale, AttnFollow, AttnFailed, AttnSilent, AttnUnread, AttnDead,
+		AttnDashMessage, AttnDocAnswer:
+		return true
+	}
+	return false
+}
+
+// Informational reports whether the item is news the captain has nothing to
+// do about, so a watch doesn't wake for it alone: a followed PR went back to
+// following after a fix or steer round, a PR merged and following ended, or
+// a PR review finished whose review lane brings its own report item.
+// needs_attention and the catch-up still list it, and a watch returns it
+// with the next item that wakes it.
+func Informational(q store.Q, it AttentionItem) (bool, error) {
+	switch {
+	case it.Routine(), it.Kind == AttnMerged, it.Kind == AttnReviewUnacted:
+		return true, nil
+	case it.Kind == AttnReview && it.Lane != nil && lane.State(it.Lane.State) == lane.Following:
+		return store.Refollowed(q, it.Lane.ID)
+	}
+	return false, nil
 }
 
 // Workspace is the workspace whose mode holds the item: its lane's, a

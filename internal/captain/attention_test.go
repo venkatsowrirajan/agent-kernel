@@ -643,9 +643,10 @@ func TestLaunchHoldAdvice(t *testing.T) {
 	}
 }
 
-// A followed PR's fix round is progress, not something to act on: the watch
-// sleeps through it while needs_attention and the catch-up still list it,
-// and every item that needs the captain wakes it in each mode.
+// A followed PR's fix round is progress, not something to act on: it never
+// wakes the watch on its own but comes back with the items that do, while
+// needs_attention and the catch-up still list it, and every item that needs
+// the captain wakes it in each mode.
 func TestWaitSkipsRoutineFollowing(t *testing.T) {
 	for _, mode := range []string{store.Present, store.Quiet, store.Away} {
 		t.Run(mode, func(t *testing.T) {
@@ -693,8 +694,8 @@ func TestWaitSkipsRoutineFollowing(t *testing.T) {
 					woke[it.Lane.ID] = true
 				}
 			}
-			if woke["lfol0"] {
-				t.Errorf("the fix round woke the watch: %+v", got)
+			if !woke["lfol0"] {
+				t.Errorf("the fix round didn't come back with the wake: %+v", got)
 			}
 			// A first delivery, a question, a failure and a done PR still wake it.
 			for _, id := range []string{"lfol1", "lask", "lfail", "ldone"} {
@@ -707,7 +708,7 @@ func TestWaitSkipsRoutineFollowing(t *testing.T) {
 				t.Fatalf("wait text: %v\n%s", err, out)
 			}
 			// An empty wait counts what still needs the captain, without the fix round.
-			want := fmt.Sprintf("%d earlier item(s) still need you", len(got))
+			want := fmt.Sprintf("%d earlier item(s) still need you", len(got)-1)
 			if out, err := svc.FormatNew(nil, time.Second, false, supervisor.AnyWorkspace); err != nil ||
 				!strings.Contains(out, want) {
 				t.Fatalf("empty wait, want %q: %v\n%s", want, err, out)

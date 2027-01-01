@@ -91,9 +91,12 @@ Captain:
   attention [-detail] [-json]
                             what needs you now, and a cursor for -wait;
                             -detail gives each full next step
-  attention -wait [-since CURSOR] [-timeout D] [-captain] [-session N] [-detail] [-json]
+  attention -wait [-since CURSOR] [-timeout D] [-settle D] [-captain] [-session N] [-detail] [-json]
                             block until something new needs you; exits 124
-                            when the timeout passes with nothing new;
+                            when the timeout passes with nothing new; an
+                            urgent item returns at once, others after a -settle
+                            window (default 1m) that batches what lands with
+                            them, and news with nothing to do waits for them;
                             -captain keeps the MCP tool names in next steps;
                             -session records the watch for the dashboard
   catchup [-since T] [-keep-mark] [-json]
@@ -1489,6 +1492,7 @@ func attention(args []string) error {
 	wait := fs.Bool("wait", false, "block until something new needs you")
 	since := fs.Int64("since", 0, "with -wait: only items after this cursor (0: every open item the supervisor recorded; a paused lane is never one)")
 	timeout := fs.Duration("timeout", 10*time.Minute, "with -wait: give up after this long")
+	settle := fs.Duration("settle", captain.DefaultSettle, "with -wait: after the first new item that isn't urgent, keep collecting this long and return them together (0: return at once)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	asCaptain := fs.Bool("captain", false, "name the captain's MCP tools in next steps, for a captain's background watch")
 	detail := fs.Bool("detail", false, "give the full next step for each item rather than one line")
@@ -1503,7 +1507,7 @@ func attention(args []string) error {
 	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
-		if !*wait && (f.Name == "since" || f.Name == "timeout" || f.Name == "session") {
+		if !*wait && (f.Name == "since" || f.Name == "timeout" || f.Name == "session" || f.Name == "settle") {
 			err = fmt.Errorf("-%s needs -wait", f.Name)
 		}
 	})
@@ -1515,7 +1519,7 @@ func attention(args []string) error {
 		return err
 	}
 	defer s.Close()
-	svc := &captain.Service{S: s, Home: home()}
+	svc := &captain.Service{S: s, Home: home(), Settle: *settle}
 	ws, err := svc.ScopeID(*workspace)
 	if err != nil {
 		return err
@@ -1579,7 +1583,11 @@ func attention(args []string) error {
 		fmt.Println("\nno supervisor is running, so nothing new will be recorded; `ak supervise` starts one.")
 		return nil
 	}
-	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, captain.WatchCommand(home(), cursor, *asCaptain, *workspace, *session))
+	watch := captain.WatchCommand(home(), cursor, *asCaptain, *workspace, *session)
+	if *settle != captain.DefaultSettle {
+		watch += " -settle " + settle.String()
+	}
+	fmt.Printf("\ncursor %d: `%s` waits for anything newer.\n", cursor, watch)
 	return waitTimedOut(*wait, items, *timeout)
 }
 
@@ -2629,7 +2637,7 @@ func mcpCaptain(args []string) error {
 	}
 	setup := newSetup(h, b, self)
 	setup.NoAutostart = *noStart
-	svc := &captain.Service{S: s, Home: h, LogPath: st.LogPath(), Wait: *wait,
+	svc := &captain.Service{S: s, Home: h, LogPath: st.LogPath(), Wait: *wait, Settle: captain.DefaultSettle,
 		Attach:  func(r *store.Run) (string, string) { return attach(h, r) },
 		Setup:   setup,
 		Ensurer: newEnsurer(setup, self, svArgs, *noStart, 4*time.Minute),

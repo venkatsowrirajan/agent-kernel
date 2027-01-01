@@ -114,3 +114,12 @@ func SinceMove(q Q, laneID string, actions ...string) ([]AuditRow, error) {
 	}
 	return out, rows.Err()
 }
+
+// Refollowed reports whether the lane moved into following more than once:
+// it went back to following after a fix or steer round.
+func Refollowed(q Q, laneID string) (bool, error) {
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM audit WHERE lane_id = ? AND after = 'following' AND before != after`,
+		laneID).Scan(&n)
+	return n > 1, err
+}
