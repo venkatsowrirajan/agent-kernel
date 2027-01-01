@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -453,20 +454,25 @@ func TestLoginReachesCaptain(t *testing.T) {
 // A submit that would start the supervisor is refused on any failing check it
 // depends on; gh matters only to pr lanes, and warnings never refuse.
 func TestPreflight(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
 	home := t.TempDir()
 	ghErr := errors.New("`gh auth status` failed: You are not logged into any GitHub hosts.")
 	s := &Setup{Home: home, Bin: os.Args[0], Harness: &harness{ver: "2.1.332", login: loggedIn},
 		GHAuth: func() error { return ghErr },
-		Tools: []Tool{{Name: "git", Bin: "git"}, {Name: "gh", Bin: "git", Scope: ScopePR},
+		Tools: []Tool{{Name: "git", Bin: git}, {Name: "gh", Bin: git, Scope: ScopePR},
 			{Name: "tmux", Bin: "ak-test-no-such-tmux", Fix: "install tmux"}}}
 	c := &Service{Home: home, Setup: s, Ensure: func() (int, error) { return 0, nil }}
 
-	_, err := c.preflight(false, true)
+	_, err = c.preflight(false, true)
 	if err == nil || err.Error() != "not submitted, nothing was queued:\n- tmux: ak-test-no-such-tmux not found. fix: install tmux\n"+
 		"Fix these, then call check_setup to confirm and submit again." {
 		t.Fatalf("%v", err)
 	}
-	s.Tools[2].Bin = "git"
+	s.Tools[2].Bin = git
 	if warn, err := c.preflight(false, true); err != nil || warn != "" {
 		t.Fatalf("push lane: %q %v", warn, err)
 	}
@@ -478,7 +484,7 @@ func TestPreflight(t *testing.T) {
 	if _, err := c.preflight(false, true); err != nil {
 		t.Fatalf("a push lane needs no gh: %v", err)
 	}
-	s.Tools[1].Bin = "git"
+	s.Tools[1].Bin = git
 	asked := false
 	s.GHAuth = func() error { asked = true; return ghErr }
 	if _, err := c.preflight(false, true); err != nil || asked {
