@@ -13,7 +13,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/worker"
 )
 
-const skillsUsage = "usage: ak skills pin [-repo URL] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin | ak skills contract [-json]"
+const skillsUsage = "usage: ak skills pin [-repo URL] [-path DIR] TAG | ak skills show | ak skills next SKILL [OUTCOME] | ak skills unpin | ak skills contract [-json]"
 
 func skillsCmd(args []string) error {
 	if len(args) == 0 {
@@ -31,8 +31,9 @@ func skillsCmd(args []string) error {
 	}
 	fs := flag.NewFlagSet("skills "+args[0], flag.ExitOnError)
 	repo := fs.String("repo", "", "the skills repo's git URL (default "+skills.DefaultRepo+")")
+	path := fs.String("path", "", "the pack's dir in the repo, such as apps/factory (default the repo's root)")
 	sub, rest := args[0], args[1:]
-	// The tag may come before or after -repo.
+	// The tag may come before or after the flags.
 	var tag string
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		tag, rest = rest[0], rest[1:]
@@ -44,9 +45,9 @@ func skillsCmd(args []string) error {
 		rest = fs.Args()
 	}
 	switch {
-	case sub == "show" && tag == "" && *repo == "":
-	case sub == "next" && tag != "" && *repo == "" && len(rest) <= 1:
-	case (sub == "pin" && tag != "" || sub == "unpin" && tag == "" && *repo == "") && len(rest) == 0:
+	case sub == "show" && tag == "" && *repo == "" && *path == "":
+	case sub == "next" && tag != "" && *repo == "" && *path == "" && len(rest) <= 1:
+	case (sub == "pin" && tag != "" || sub == "unpin" && tag == "" && *repo == "" && *path == "") && len(rest) == 0:
 		if os.Getenv("AK_TOKEN") != "" {
 			return errors.New("ak skills " + sub + " changes the skills every new worker loads, at the user's word, " +
 				"and this is a worker run (AK_TOKEN is set)")
@@ -67,7 +68,7 @@ func skillsCmd(args []string) error {
 	case "next":
 		text, err = c.SkillsNext(tag, strings.Join(rest, ""))
 	default:
-		text, err = c.PinSkills(tag, *repo)
+		text, err = c.PinSkills(tag, *repo, *path)
 	}
 	if err != nil {
 		return err

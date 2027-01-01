@@ -312,3 +312,53 @@ func TestScheduleGuard(t *testing.T) {
 		check(st+" slot event", st == "dead" || st == "done")
 	}
 }
+
+// olderThanPaths is BumpEpoch from before skills paths: it claims every
+// epoch but skills_path_epoch. It may not lead while the pin names a path,
+// or an open lane recorded one, since it would load the repo's root.
+func TestSkillsPathGuard(t *testing.T) {
+	const olderThanPaths = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch,
+		workspace_account_epoch, schedule_epoch) VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1, verify_epoch = epoch + 1,
+		judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1, account_epoch = epoch + 1,
+		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1,
+		workspace_account_epoch = epoch + 1, schedule_epoch = epoch + 1`
+	s := open(t)
+	check := func(what string, ok bool) {
+		t.Helper()
+		_, err := s.DB.Exec(olderThanPaths)
+		if ok != (err == nil) || !ok && !strings.Contains(err.Error(), "older than the skills pack") {
+			t.Errorf("%s: %v", what, err)
+		}
+		if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
+			t.Errorf("%s, a leader that loads paths: %v", what, err)
+		}
+		if l, err := CurrentLeader(s.DB); err != nil || !l.SkillsPath {
+			t.Errorf("%s: leader %+v %v, want skills paths claimed", what, l, err)
+		}
+	}
+	check("no pin", true)
+	pin := func(v string) {
+		t.Helper()
+		if err := SetMeta(s.DB, "skills_pin", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pin(`{"repo":"r","tag":"v1","sha":"abc"}`)
+	check("a pin of the repo's root", true)
+	pin(`{"repo":"r","tag":"v1","sha":"abc","path":"apps/factory"}`)
+	check("a pin with a path", false)
+	if err := ClearMeta(s.DB, "skills_pin"); err != nil {
+		t.Fatal(err)
+	}
+	l := &Lane{ID: "l1", Title: "t", State: "running", Skills: "v1@abc", SkillsRepo: "r", SkillsPath: "apps/factory"}
+	if err := InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	check("an open lane with a path", false)
+	if _, err := s.DB.Exec(`UPDATE lanes SET state = 'closed'`); err != nil {
+		t.Fatal(err)
+	}
+	check("a closed lane with a path", true)
+}

@@ -124,7 +124,7 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 		if dir != "" && start.Name == "" {
 			// A pin from before pinning checked the graph can name no
 			// review skill: say which move is missing.
-			if _, graph, err := skills.PackStarts(skills.Dir(sv.cfg.Home, pack.pin)); graph && err != nil {
+			if _, graph, err := skills.PackStarts(skills.PackRoot(sv.cfg.Home, pack.pin)); graph && err != nil {
 				graphWhy = err.Error()
 			}
 		}
@@ -141,7 +141,7 @@ func (f *factory) launchPack(l *store.Lane, r app.Run) (dir string, start app.Sk
 			return errPinMoved
 		}
 		if dir != "" {
-			l.Skills, l.SkillsRepo, l.SkillsStart = pack.version, pack.pin.Repo, starts
+			l.Skills, l.SkillsRepo, l.SkillsPath, l.SkillsStart = pack.version, pack.pin.Repo, pack.pin.Path, starts
 		}
 		return nil
 	}
@@ -181,10 +181,10 @@ func CheckReportSkill(q store.Q, home, skill string) error {
 		return fmt.Errorf("skill %s needs a skills pack, and none is pinned; pin one with pin_skills "+
 			"(ak skills pin TAG), or submit without skill", skill)
 	}
-	dir := skills.Dir(home, p)
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
+	if _, err := os.Stat(skills.Dir(home, p)); os.IsNotExist(err) {
 		return nil
 	}
+	dir := skills.PackRoot(home, p)
 	if _, err := skills.ReportRole(dir, skill); err != nil {
 		return fmt.Errorf("skills pack %s can't start a report with skill %s: %w", skills.Short(p.Version()), skill, err)
 	}
@@ -200,7 +200,7 @@ func (f *factory) packStarts(pack lanePack) map[string]string {
 	if m := f.sv.cfg.StartSkills; m != nil {
 		return m
 	}
-	m, _, err := skills.PackStarts(skills.Dir(f.sv.cfg.Home, pack.pin))
+	m, _, err := skills.PackStarts(skills.PackRoot(f.sv.cfg.Home, pack.pin))
 	if err != nil {
 		f.sv.logGraphOnce(pack.version, "the kernel's built-in start skills apply: %v", err)
 		return skills.Starts
@@ -219,12 +219,7 @@ type lanePack struct {
 // The launch selects the plugin once the clone is ready and records a version
 // only if that plugin exists. A refused launch takes the pin again next try.
 func (sv *Supervisor) laneSkills(q store.Q, l *store.Lane, a adapter.Adapter, inc int) (lanePack, error) {
-	if tag, sha, ok := skills.ParseVersion(l.Skills); ok {
-		repo := l.SkillsRepo
-		if repo == "" {
-			repo = skills.DefaultRepo
-		}
-		p := skills.Pin{Repo: repo, Tag: tag, SHA: sha}
+	if p, ok := skills.LanePin(l); ok {
 		return lanePack{l.Skills, p}, nil
 	}
 	if inc != 1 || l.Skills != "" || skills.KindRole(l.Pack) == "" || !a.Caps().LoadSkills {

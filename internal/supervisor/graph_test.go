@@ -159,7 +159,7 @@ func TestGraphReviewSkillMissing(t *testing.T) {
 		t.Fatal("build's next isn't in the fixture")
 	}
 	url, sha := skillstest.GraphRepo(t, registry)
-	if _, err := skills.Fetch(e.cfg.Home, url, "graph"); err == nil {
+	if _, err := skills.Fetch(e.cfg.Home, url, "", "graph"); err == nil {
 		t.Fatal("pinning took a graph whose dev start skill ends")
 	}
 	// Clone and save it as an older kernel would have.

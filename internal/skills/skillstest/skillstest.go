@@ -233,3 +233,23 @@ func CaptainRepo(t testing.TB) (url, sha string) {
 	git(t, repo, "tag", "captain")
 	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
 }
+
+// SubdirRepo makes a skills repo whose tag sub holds WritePack's pack with
+// Registry under apps/factory, and nothing a pin can load at its root. Next
+// to the pack are link, a symlink to apps/factory, and notadir, a file. It
+// returns the repo's file URL and the tag's commit.
+func SubdirRepo(t testing.TB) (url, sha string) {
+	t.Helper()
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "-b", "main")
+	write(t, filepath.Join(repo, "README.md"), "the kernel\n")
+	WritePack(t, filepath.Join(repo, "apps", "factory"), Registry)
+	write(t, filepath.Join(repo, "notadir"), "a file\n")
+	if err := os.Symlink(filepath.Join("apps", "factory"), filepath.Join(repo, "link")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-qm", "pack in a subdir")
+	git(t, repo, "tag", "sub")
+	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
+}

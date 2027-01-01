@@ -281,6 +281,7 @@ type BoardArg struct {
 type SkillsArg struct {
 	Tag     string `json:"tag,omitempty" jsonschema:"a tag of the skills repo to pin, such as v0.1.0; empty reports the current pin"`
 	Repo    string `json:"repo,omitempty" jsonschema:"the skills repo's git URL; default https://github.com/venkatsowrirajan/software-factory-skills"`
+	Path    string `json:"path,omitempty" jsonschema:"the pack's dir in the repo, such as apps/factory; default the repo's root"`
 	Unpin   bool   `json:"unpin,omitempty" jsonschema:"clear the pin instead, so lanes that launch from now on load no skills pack. It takes no tag or repo"`
 	Next    string `json:"next,omitempty" jsonschema:"a skill, such as plan: report the moves the pinned pack's skill graph takes after it instead of pinning. It takes no tag, repo or unpin"`
 	Outcome string `json:"outcome,omitempty" jsonschema:"with next, the outcome the skill ended with, such as done, changes or split. Default done"`
@@ -644,20 +645,20 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 		Description: "Pin a version of the skills pack workers load, or report the pin. Off by default: with no pin, workers launch with no pack. Pinning clones the tag into the kernel's home once and checks the roles in its registry.json (an older pack with no roles needs valid worker skills in its factory-worker plugin). Each launch builds a plugin named factory from the lane's role: dev lanes load the dev role, report lanes the review role when present, otherwise none, or the role that carries the skill they were submitted with. A review lane needs the review role and refuses to launch without it. Judge lanes load no pack. Each lane keeps the version it first launched with, so a new pin or an unpin changes only lanes that launch after it. With unpin it clears the pin, and new lanes go back to no pack. Pin, change or unpin only when the user asks. With next (and outcome) it changes nothing and reports the moves the pinned pack's skill graph takes after that skill ends that way: defaults first, moves that need the user's yes marked [needs user], and a loop's cap. Use next after a captain skill such as clarify or plan to see where the work goes."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in SkillsArg) (*mcp.CallToolResult, any, error) {
 			switch {
-			case in.Next != "" && (in.Tag != "" || in.Repo != "" || in.Unpin):
-				return text("", fmt.Errorf("next takes no tag, repo or unpin"))
+			case in.Next != "" && (in.Tag != "" || in.Repo != "" || in.Path != "" || in.Unpin):
+				return text("", fmt.Errorf("next takes no tag, repo, path or unpin"))
 			case in.Next != "":
 				return text(c.SkillsNext(in.Next, in.Outcome))
 			case in.Outcome != "":
 				return text("", fmt.Errorf("outcome needs next"))
 			}
 			if in.Unpin {
-				if in.Tag != "" || in.Repo != "" {
-					return text("", fmt.Errorf("unpin takes no tag or repo"))
+				if in.Tag != "" || in.Repo != "" || in.Path != "" {
+					return text("", fmt.Errorf("unpin takes no tag, repo or path"))
 				}
 				return text(c.UnpinSkills())
 			}
-			return text(c.PinSkills(in.Tag, in.Repo))
+			return text(c.PinSkills(in.Tag, in.Repo, in.Path))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "scorecard", Annotations: readOnly,
 		Description: "Score the dev lanes by the skills version they loaded (none for no pack): lanes, the share whose checks passed the first time, blocking review findings per PR, follow rounds per merged PR, questions per PR, and rulings made and undone. The per-PR ratios count only lanes that reached a PR. failures still lists a lane without one. A ratio is - when there was nothing to divide by. Also count report and review lanes with recorded runs, grouped by kind and skills version. These lanes aren't added to dev counts, but different reviewer versions can affect blocking findings. Check them before comparing worker versions. Use since to narrow a long history. Use it when the user asks how a skills version is doing or to compare versions."},

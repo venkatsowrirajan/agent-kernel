@@ -74,6 +74,42 @@ func TestLaneKeepsItsSkills(t *testing.T) {
 	}
 }
 
+// A lane launched from a pack in a dir of its repo records that dir, and
+// keeps loading the pack from it after a re-pin and a lost clone.
+func TestLaneKeepsItsSkillsPath(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, skilled, nil)
+	url, sha := skillstest.SubdirRepo(t)
+	p, err := skills.Fetch(e.cfg.Home, url, "apps/factory", "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := skills.Save(e.sv.S.DB, p); err != nil {
+		t.Fatal(err)
+	}
+	id := e.submit("task")
+	e.tick()
+	r1 := e.launches(1)
+	if l := e.lane(id); l.Skills != "sub@"+sha || l.SkillsPath != "apps/factory" || !built(r1.Spec) {
+		t.Fatalf("lane skills %q path %q, spec %q", l.Skills, l.SkillsPath, r1.Spec.Skills)
+	}
+	if g, ok, err := LaneGraph(e.cfg.Home, e.lane(id)); err != nil || !ok || g.ReviewSkill() != "review" {
+		t.Fatalf("lane graph %+v %v %v", g, ok, err)
+	}
+
+	// A pin of a root pack, and the lane's clone gone.
+	b, _ := json.Marshal(skills.Pin{Repo: "file:///nonexistent", Tag: "sub", SHA: strings.Repeat("1", 40)})
+	store.SetMeta(e.sv.S.DB, skills.MetaKey, string(b))
+	os.RemoveAll(skills.Dir(e.cfg.Home, p))
+	e.declare(r1, worker.Declaration{Kind: worker.Fail, Note: "broke"})
+	e.tick()
+	e.send(CmdRetry, id, Command{})
+	r2 := e.launches(2)
+	if l := e.lane(id); l.Skills != p.Version() || l.SkillsRepo != url || l.SkillsPath != "apps/factory" || !built(r2.Spec) {
+		t.Fatalf("after a re-pin: lane skills %q path %q, spec %q", l.Skills, l.SkillsPath, r2.Spec.Skills)
+	}
+}
+
 // After an unpin a launched lane keeps its version and a new lane gets none.
 func TestUnpinKeepsLaunchedLanes(t *testing.T) {
 	t.Parallel()
@@ -386,7 +422,7 @@ func TestLegacyPinIgnoresInvalidReviewer(t *testing.T) {
 	// Its review has no factory-reviewer to run, so it refuses rather than
 	// review without one.
 	e.reviewRefused(id, e.launches(2), "the skills pack "+skills.Short(p.Version())+" has no valid factory-reviewer review role")
-	if _, err := skills.Fetch(e.cfg.Home, url, "wip"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {
+	if _, err := skills.Fetch(e.cfg.Home, url, "", "wip"); err == nil || !strings.Contains(err.Error(), "factory-reviewer") {
 		t.Fatalf("new pin accepted an invalid reviewer: %v", err)
 	}
 	report := e.submitReport("investigate")
