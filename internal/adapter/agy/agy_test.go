@@ -278,7 +278,7 @@ func TestLaunchWithTmux(t *testing.T) {
 		t.Fatalf("after launch: %q\n%s", got, f.a.Capture(h))
 	}
 	run := spec.RunDir
-	if got, want := read(t, run, "args"), "--no-server\n--prompt-interactive\n"+spec.Prompt+"\n--dangerously-skip-permissions\n"; got != want {
+	if got, want := read(t, run, "args"), "--prompt-interactive\n"+spec.Prompt+"\n--dangerously-skip-permissions\n"; got != want {
 		t.Fatalf("args:\n%s\nwant:\n%s", got, want)
 	}
 	if got := read(t, run, "login"); got != "proxy=http://proxy 'q' extra=x stale=unset\n" {
@@ -414,6 +414,7 @@ func TestExitEndsDetachedProcesses(t *testing.T) {
 	}
 	f := newFake(t)
 	os.WriteFile(f.bin, []byte(`#!/bin/bash
+if [ "$1" = --version ]; then echo "1.2.1"; exit 0; fi
 setsid sleep 600 & a=$!
 nohup sleep 600 >/dev/null 2>&1 & b=$!
 # Leaves the worktree and ignores SIGTERM, so only SIGKILL ends it.
@@ -508,6 +509,62 @@ func TestNewerPatch(t *testing.T) {
 	}
 }
 
+func TestSupportsNoServer(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		want    bool
+	}{
+		{"1.2.0", false},
+		{"1.2.1", false},
+		{"1.5.9", false},
+		{"1.6.0", true},
+		{"1.6.7", true},
+		{"1.6.0-rc1", true},
+		{"2.0.0", true},
+		{"", false},
+		{"not-a-version", false},
+		{"1.6", false},
+	} {
+		if got := supportsNoServer(c.version); got != c.want {
+			t.Errorf("supportsNoServer(%q) = %v, want %v", c.version, got, c.want)
+		}
+	}
+
+	a := &Adapter{}
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}, false); strings.Contains(s, "--no-server") {
+		t.Errorf("launchScript with noServer=false contains --no-server:\n%s", s)
+	}
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}, true); !strings.Contains(s, "--no-server --prompt-interactive") {
+		t.Errorf("launchScript with noServer=true missing --no-server:\n%s", s)
+	}
+
+	_, wt := scratch(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, c := range []struct {
+		name    string
+		script  string
+		wantHas bool
+	}{
+		{"1.2.1", `echo "1.2.1"`, false},
+		{"1.6.7", `echo "1.6.7"`, true},
+		{"unknown", `exit 1`, false},
+	} {
+		bin := filepath.Join(t.TempDir(), "agy")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: wt, Prompt: "hi"}
+		if err := (&Adapter{Bin: bin}).Prepare(spec); err != nil {
+			t.Fatalf("%s Prepare: %v", c.name, err)
+		}
+		got := read(t, spec.RunDir, "launch.sh")
+		if strings.Contains(got, "--no-server") != c.wantHas {
+			t.Errorf("%s launch.sh --no-server = %v, want %v:\n%s", c.name, strings.Contains(got, "--no-server"), c.wantHas, got)
+		}
+	}
+}
+
 func TestCheckLogin(t *testing.T) {
 	writeBin := func(script string) string {
 		p := filepath.Join(t.TempDir(), "agy")
@@ -529,10 +586,42 @@ func TestCheckLogin(t *testing.T) {
 		t.Errorf("signed out: %+v", l)
 	}
 
-	// Older agy without login --status: exit 1 with unknown flag reports LoginUnknown.
-	a = &Adapter{Bin: writeBin(`echo "unknown flag: --status" >&2; exit 1`)}
-	if l := a.CheckLogin(); l.State != adapter.LoginUnknown || !strings.Contains(l.Detail, "not supported") {
-		t.Errorf("unsupported flag: %+v", l)
+	// Older agy without login --status: exit 1 or 2 with unsupported-flag output reports LoginUnknown.
+	for _, code := range []int{1, 2} {
+		for _, msg := range []string{
+			"unknown flag: --status",
+			"unknown command \"login\"",
+			"flag provided but not defined: -status",
+			"Usage: agy [flags]",
+		} {
+			a = &Adapter{Bin: writeBin(fmt.Sprintf("printf '%%s\\n' %q >&2; exit %d", msg, code))}
+			if l := a.CheckLogin(); l.State != adapter.LoginUnknown || !strings.Contains(l.Detail, "not supported") {
+				t.Errorf("exit %d %q: %+v", code, msg, l)
+			}
+		}
+	}
+
+	// authEnv strips dropped vars (even when listed in Pass) while keeping DefaultPassEnv and Pass.
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("TMUX_PANE", "%9")
+	t.Setenv("HTTPS_PROXY", "http://proxy.example.invalid")
+	t.Setenv("CUSTOM_AGY_VAR", "ok")
+	pass, _ := PassPatterns("CUSTOM_AGY_VAR,CLAUDECODE")
+	envMap := map[string]string{}
+	for _, kv := range (&Adapter{Pass: pass}).authEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		envMap[k] = v
+	}
+	for _, dropped := range []string{"CLAUDECODE", "TMUX_PANE"} {
+		if _, ok := envMap[dropped]; ok {
+			t.Errorf("authEnv kept dropped var %s", dropped)
+		}
+	}
+	if envMap["HTTPS_PROXY"] != "http://proxy.example.invalid" {
+		t.Errorf("authEnv missing DefaultPassEnv HTTPS_PROXY: %q", envMap["HTTPS_PROXY"])
+	}
+	if envMap["CUSTOM_AGY_VAR"] != "ok" {
+		t.Errorf("authEnv missing Pass var CUSTOM_AGY_VAR: %q", envMap["CUSTOM_AGY_VAR"])
 	}
 
 	// Unexpected exit code: LoginUnknown.

@@ -3114,15 +3114,6 @@ func newSetup(h, backend, self string) *captain.Setup {
 	return setup
 }
 
-type setupHarness struct{ adapter.Adapter }
-
-func (s setupHarness) CheckLogin() adapter.Login {
-	if a, ok := s.Adapter.(adapter.LoginChecker); ok {
-		return a.CheckLogin()
-	}
-	return adapter.Login{State: adapter.LoginUnknown, Detail: "this harness cannot check its stored login"}
-}
-
 // pinned reports whether home's store has a skills pin. It never creates
 // or upgrades the store.
 func pinned(home string) bool {
