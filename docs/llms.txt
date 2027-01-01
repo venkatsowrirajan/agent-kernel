@@ -1,6 +1,6 @@
 # agent-kernel
 
-> A local kernel that runs coding agents in lanes and never merges. A task asked for in Claude Code or Copilot CLI chat becomes a lane: a worker on its own branch in its own git worktree. A dev lane passes the repo's checks and ends in a PR by default, or a pushed branch or local result. A report lane ends with findings and no commit. Workers run as the user, with the user's credentials, so read Safety before installing.
+> A local kernel that runs coding agents in lanes. The kernel never merges. The user merges, or their assistant merges a clean PR under an away preset the user picked. A task asked for in Claude Code or Copilot CLI chat becomes a lane: a worker on its own branch in its own git worktree. A dev lane passes the repo's checks and ends in a PR by default, or a pushed branch or local result. A report lane ends with findings and no commit. Workers run as the user, with the user's credentials, so read Safety before installing.
 
 ## Start here
 
@@ -12,7 +12,8 @@
 
 - [Run tasks](https://venkatsowrirajan.github.io/agent-kernel/usage.html): run, follow and schedule work from chat, including tasks, reports, PR babysitting and the dashboard.
 - [Away and notifications](https://venkatsowrirajan.github.io/agent-kernel/attention.html): what needs you, the attention budget, catch-up, away and quiet modes and notifications.
-- [Checks and review](https://venkatsowrirajan.github.io/agent-kernel/checks-and-review.html): checks before delivery, optional fresh-worker review and the judge.
+- [Checks and review](https://venkatsowrirajan.github.io/agent-kernel/checks-and-review.html): checks before delivery, optional fresh-worker review and the judge, which settles routine calls.
+- [Troubleshooting](https://venkatsowrirajan.github.io/agent-kernel/troubleshooting.html): fixes for common setup and run problems.
 - [Repos and workspaces](https://venkatsowrirajan.github.io/agent-kernel/repos.html): the repo registry, delivery, GitHub accounts, and grouping repos with defaults and caps.
 - [Memory](https://venkatsowrirajan.github.io/agent-kernel/memory.html): user, workspace and repo notes later workers read.
 - [Skills](https://venkatsowrirajan.github.io/agent-kernel/skills.html): pin the worker skills pack and what lanes load.
