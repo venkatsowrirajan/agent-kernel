@@ -55,7 +55,7 @@ func TestPinRefusesATagWithoutTheWorkerPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PinTag(s.DB, home, repo, "bare"); err == nil || !strings.Contains(err.Error(), "has no roles in registry.json") {
+	if _, err := PinTag(s.DB, home, repo, "bare"); err == nil || !strings.Contains(err.Error(), "no registry.json in") {
 		t.Fatalf("pinned a tag with no pack: %v", err)
 	}
 	if got, _, _ := Current(s.DB); got != first {

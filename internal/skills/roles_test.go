@@ -137,6 +137,9 @@ func TestRefusesLegacyPack(t *testing.T) {
 		}
 	}
 	check("validate", validate(dir, p.Tag))
+	if !strings.Contains(validate(dir, p.Tag).Error(), "the pack has no roles in registry.json") {
+		t.Fatalf("a registry with no roles: %v", validate(dir, p.Tag))
+	}
 	if !strings.HasPrefix(validate(dir, p.Tag).Error(), "tag v0.2.0: ") {
 		t.Fatalf("validate names no tag: %v", validate(dir, p.Tag))
 	}
@@ -152,6 +155,9 @@ func TestRefusesLegacyPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("no registry", validate(dir, p.Tag))
+	if err := validate(dir, p.Tag); !strings.Contains(err.Error(), "no registry.json in "+dir) {
+		t.Fatalf("no registry names no registry.json: %v", err)
+	}
 }
 
 func TestBuildRefusesSymlinks(t *testing.T) {
