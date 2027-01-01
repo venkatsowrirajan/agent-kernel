@@ -15,13 +15,10 @@ past that.
 
 | You've hit this | With agent-kernel |
 |---|---|
-| You have a second task, but the session is busy with the first. You open another terminal and track both in your head. | Each task is its own lane. You start many and check them all from one chat. Building agent-kernel itself, the kernel ran 1,254 lanes: 281 coding lanes and 973 report lanes. |
-| By default, subagents share your checkout and your session. Two of them step on each other, and half-done work lands in your tree. | Every lane gets its own worktree and branch, so your checkout stays yours. The 281 coding lanes opened 273 PRs. |
-| You come back and the agent stalled long ago. "Tests pass" never ran the tests. Review comments still sit on the PR. | The kernel nudges a stalled worker, runs your checks itself and carries review comments and red CI back to the worker. It ran the checks after 992 worker runs, and 100 of those came back red. It started 706 fix rounds on open PRs and 552 fresh review lanes. |
+| You have a second task, but the session is busy with the first. You open another terminal and track both in your head. | Each task is its own lane. You start many and check them all from one chat. |
+| By default, subagents share your checkout and your session. Two of them step on each other, and half-done work lands in your tree. | Every lane gets its own worktree and branch, so your checkout stays yours. |
+| You come back and the agent stalled long ago. "Tests pass" never ran the tests. Review comments still sit on the PR. | The kernel nudges a stalled worker, runs your checks itself and carries review comments and red CI back to the worker. |
 | You close the session and the work stops until you resume it. | State lives in the kernel. Lanes keep running after your chat closes, and a new session picks up where you left off. |
-
-The numbers are the kernel's own lanes on the agent-kernel repo, from
-2026-12-23 to 2026-12-31.
 
 ## What the kernel adds
 
