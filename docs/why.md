@@ -10,9 +10,6 @@ matter: what merges, what gets deleted and what leaves your machine.
 
 ## Where one session starts to hurt
 
-Claude Code is great for one task you're watching. It starts to hurt
-past that.
-
 | You've hit this | With agent-kernel |
 |---|---|
 | You have a second task, but the session is busy with the first. You open another terminal and track both in your head. | Each task is its own lane. You start many and check them all from one chat. |
@@ -39,8 +36,9 @@ The supervisor is plain Go code. Its state lives in one SQLite file,
 
 So supervision is cheap:
 
-- By default, supervision spends no model tokens. Waiting, polling and
-  bookkeeping are code, so they cost nothing per hour.
+- By default, supervision spends no model tokens. The optional
+  [judge](checks-and-review.md#the-judge) is the exception. Waiting,
+  polling and bookkeeping are code, so they cost nothing per hour.
 - Worker and review sessions still cost what they cost. More lanes
   means more model use in parallel.
 
@@ -54,8 +52,8 @@ So supervision is cheap:
   worker's session. See
   [review by a fresh worker](checks-and-review.md#review-by-a-fresh-worker).
 - Reviewers can rotate across models. A head counts as clean only when
-  the last two distinct models find nothing blocking on that exact
-  commit. See [reviewer rotation](checks-and-review.md#reviewer-rotation).
+  the last two distinct models, or the only model, find nothing
+  blocking on that exact commit. See [reviewer rotation](checks-and-review.md#reviewer-rotation).
 
 Review before delivery is off unless you turn it on, since each round
 costs a second session. Once a PR is open, a fresh reviewer reviews
