@@ -70,7 +70,7 @@ func Dir(home string, p Pin) string {
 }
 
 // LaneRole selects and validates the role a lane loads from a checked clone.
-// Legacy pins with no valid reviewer return no role for report and review
+// A pin with no valid review role returns no role for report and review
 // lanes. requireReviewer preserves a reviewer version recorded by an earlier run.
 func LaneRole(home string, p Pin, kind string, requireReviewer bool) (string, error) {
 	role := KindRole(kind)

@@ -244,6 +244,8 @@ func TestBoundSessionSubmits(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(skills, legacyWorkerSkills, "implement", "SKILL.md"), []byte("implement\n"), 0o644)
+	os.WriteFile(filepath.Join(skills, "registry.json"), []byte(`{"skills": [{"name": "implement", "plugin": "factory-worker"}],
+  "roles": {"dev": {"skills": ["implement"]}}}`), 0o644)
 	git(t, skills, "init", "-q", "-b", "main")
 	git(t, skills, "add", ".")
 	git(t, skills, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init")

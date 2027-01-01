@@ -10,15 +10,19 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
-	"github.com/venkatsowrirajan/agent-kernel/internal/skills"
 	"github.com/venkatsowrirajan/agent-kernel/internal/skills/skillstest"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
 )
 
-// legacyWorkerSkills is where a v0.4.1 pack, with no roles in its
-// registry, keeps its worker skills.
-var legacyWorkerSkills = filepath.Join("plugins", skills.Plugin, "skills")
+// legacyWorkerSkills is where a v0.4.1 pack keeps its worker skills: in a
+// plugin its registry names, not at skills/<name>.
+var legacyWorkerSkills = filepath.Join("plugins", "factory-worker", "skills")
+
+// v041Registry is a v0.4.1-shaped registry.json whose dev role holds
+// implement and pr-fix from the factory-worker plugin.
+const v041Registry = `{"skills": [{"name": "implement", "plugin": "factory-worker"}, {"name": "pr-fix", "plugin": "factory-worker"}],
+  "roles": {"dev": {"skills": ["implement", "pr-fix"]}}}`
 
 // skillsKernel is a store with no supervisor and a v0.4.1-layout skills repo
 // checkout holding the implement and pr-fix worker skills.
@@ -41,6 +45,9 @@ func skillsKernelLayout(t *testing.T, flat bool) (*Service, string) {
 				t.Fatal(err)
 			}
 			os.WriteFile(filepath.Join(repo, legacyWorkerSkills, sk, "SKILL.md"), []byte(sk+"\n"), 0o644)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "registry.json"), []byte(v041Registry), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 	git(t, repo, "init", "-q", "-b", "main")
@@ -253,36 +260,6 @@ func TestMineRecordsWithTheSubmit(t *testing.T) {
 	}
 	if rows, _, _ := store.ListMined(c.S.DB); len(rows) != 0 {
 		t.Fatalf("drop kept %+v", rows)
-	}
-}
-
-func TestImportMineMark(t *testing.T) {
-	c, repo := skillsKernel(t)
-	addLane(t, c.S, store.Lane{ID: "a1", FirstCheck: "fail", CreatedAt: c.now() - 3600})
-	addLane(t, c.S, store.Lane{ID: "b1", FirstCheck: "fail", CreatedAt: c.now() - 3600})
-	path := filepath.Join(t.TempDir(), ".mine-mark")
-	os.WriteFile(path, []byte(`{"mark":"2027-01-15T08:00:00Z","seen":{"a1:first_check":"2027-01-15T08:00:00Z"},
-		"submitted":[{"skill":"unattributed","fingerprint":"x","lane":"lold","at":"2027-01-15T08:00:00Z","items":["b1:first_check"]}]}`), 0o644)
-	out, err := c.ImportMineMark(path)
-	if err != nil || !strings.Contains(out, "imported 1 mined items and 1 submitted lanes") {
-		t.Fatalf("%q %v", out, err)
-	}
-	if _, mark, _ := store.ListMined(c.S.DB); mark != 1_800_000_000 { // 2027-01-15T08:00:00Z
-		t.Fatalf("mark %d", mark)
-	}
-	// a1 was mined and b1 already sent to unattributed: nothing to send, and
-	// the import's lane is known as the miner's own.
-	out, err = c.Mine(MineOptions{Repo: repo, Since: "2d"})
-	if err != nil || out != "unattributed: already submitted.\n" || len(submits(t, c.S)) != 0 {
-		t.Fatalf("after import %q %v", out, err)
-	}
-	// An old mark file holds just the time.
-	os.WriteFile(path, []byte("2027-01-16T08:00:00Z\n"), 0o644)
-	if _, err := c.ImportMineMark(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, mark, _ := store.ListMined(c.S.DB); mark != 1_800_000_000+86400 {
-		t.Fatalf("mark %d", mark)
 	}
 }
 

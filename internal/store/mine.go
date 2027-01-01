@@ -86,21 +86,3 @@ func (s *Store) FinishMine(items []string, at, cut int64) error {
 		return SetMeta(tx, MineMark, strconv.FormatInt(at, 10))
 	})
 }
-
-// ImportMined adds rows kept outside the store, such as an old .mine-mark,
-// keeping any row already here, and moves the mark up to mark.
-func (s *Store) ImportMined(rows []Mined, mark int64) error {
-	return s.Tx(func(tx *sql.Tx) error {
-		for _, m := range rows {
-			if _, err := tx.Exec(`INSERT INTO mined (item, skill, lane_id, at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING`,
-				m.Item, m.Skill, m.LaneID, m.At); err != nil {
-				return err
-			}
-		}
-		_, cur, err := ListMined(tx)
-		if err != nil || mark <= cur {
-			return err
-		}
-		return SetMeta(tx, MineMark, strconv.FormatInt(mark, 10))
-	})
-}

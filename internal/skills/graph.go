@@ -88,7 +88,7 @@ type Entry struct {
 // kernel doesn't know; for the latter g.Version names it. A graph of a known
 // version with a bad shape is an error, so pinning refuses it.
 func ReadGraph(dir string) (g Graph, ok bool, err error) {
-	reg, _, err := readRegistry(dir)
+	reg, err := readRegistry(dir)
 	if err != nil || reg.Graph == nil || string(reg.Graph) == "null" {
 		return Graph{}, false, err
 	}

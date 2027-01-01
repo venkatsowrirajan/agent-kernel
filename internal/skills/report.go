@@ -21,7 +21,7 @@ func ReportRole(dir, skill string) (string, error) {
 	if !ValidName(skill) {
 		return "", fmt.Errorf("skill name %q isn't [a-z0-9-]", skill)
 	}
-	reg, _, err := readRegistry(dir)
+	reg, err := readRegistry(dir)
 	if err != nil {
 		return "", err
 	}

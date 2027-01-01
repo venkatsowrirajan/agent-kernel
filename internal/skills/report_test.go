@@ -73,18 +73,6 @@ func TestReportRoleRefuses(t *testing.T) {
 	}
 }
 
-// A legacy pack finds the skill in its role's plugin.
-func TestReportRoleLegacy(t *testing.T) {
-	home, p := legacyPack(t, Plugin, ReviewerPlugin, CaptainPlugin)
-	if role, err := ReportRole(Dir(home, p), "clarify"); role != RoleCaptain || err != nil {
-		t.Fatalf("role %q, %v", role, err)
-	}
-	home, p = legacyPack(t, Plugin)
-	if role, err := ReportRole(Dir(home, p), "implement"); role != RoleDev || err != nil {
-		t.Fatalf("no reviewer: role %q, %v", role, err)
-	}
-}
-
 // A report lane's own skill is its start, recorded whatever the plugin
 // says, and a report lane with none keeps today's starts.
 func TestRecordReportSkill(t *testing.T) {

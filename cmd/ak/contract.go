@@ -32,13 +32,12 @@ type packContract struct {
 }
 
 type contractLayout struct {
-	Registry       string            `json:"registry"`
-	RegistrySchema int               `json:"registry_schema"`
-	Skill          string            `json:"skill"`
-	Frontmatter    []string          `json:"frontmatter"`
-	LegacySkill    string            `json:"legacy_skill"`
-	LegacyPlugins  map[string]string `json:"legacy_plugins"`
-	PluginName     string            `json:"plugin_name"`
+	Registry       string   `json:"registry"`
+	RegistrySchema int      `json:"registry_schema"`
+	Skill          string   `json:"skill"`
+	Frontmatter    []string `json:"frontmatter"`
+	PluginSkill    string   `json:"plugin_skill"`
+	PluginName     string   `json:"plugin_name"`
 }
 
 type contractRole struct {
@@ -119,8 +118,7 @@ func buildContract() (packContract, error) {
 			RegistrySchema: skills.RegistrySchema,
 			Skill:          "skills/<name>/SKILL.md",
 			Frontmatter:    []string{"name", "description"},
-			LegacySkill:    "plugins/<plugin>/skills/<name>/SKILL.md",
-			LegacyPlugins:  skills.LegacyPlugins(),
+			PluginSkill:    "plugins/<plugin>/skills/<name>/SKILL.md",
 			PluginName:     skills.PackName,
 		},
 		Starts: []contractStart{},
@@ -202,8 +200,8 @@ func skillsContract(w io.Writer, asJSON bool) error {
 	}
 	fmt.Fprintf(w, "skills pack contract %d (supports %s). docs/pack-contract.md says what each part means.\n",
 		c.Contract, joinInts(c.Supports))
-	fmt.Fprintf(w, "layout: %s schema %d, %s (legacy %s), plugin %s\n",
-		c.Layout.Registry, c.Layout.RegistrySchema, c.Layout.Skill, c.Layout.LegacySkill, c.Layout.PluginName)
+	fmt.Fprintf(w, "layout: %s schema %d, %s (or %s), plugin %s\n",
+		c.Layout.Registry, c.Layout.RegistrySchema, c.Layout.Skill, c.Layout.PluginSkill, c.Layout.PluginName)
 	for _, r := range c.Roles {
 		if len(r.Lanes) > 0 {
 			fmt.Fprintf(w, "role %s: %s lanes\n", r.Role, strings.Join(r.Lanes, ", "))

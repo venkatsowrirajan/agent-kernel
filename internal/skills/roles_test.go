@@ -49,20 +49,14 @@ func rolesPack(t *testing.T) (string, Pin) {
 	return home, p
 }
 
-// legacyPack is a clone with no roles: plugins/<plugin>/skills only, each
-// plugin with hooks, agents, commands and MCP servers of its own.
-func legacyPack(t *testing.T, plugins ...string) (string, Pin) {
+// legacyPack is a clone from before roles, as v0.2.0 was: a registry with
+// no roles, and the dev skills in plugins/factory-worker/skills.
+func legacyPack(t *testing.T) (string, Pin) {
 	t.Helper()
 	home, p := t.TempDir(), Pin{Tag: "v0.2.0", SHA: "0123456789abcdef"}
 	dir := Dir(home, p)
 	put(t, filepath.Join(dir, "registry.json"), `{"skills": [{"name": "implement", "plugin": "factory-worker"}]}`, 0o644)
-	skill := map[string]string{Plugin: "implement", ReviewerPlugin: "review", CaptainPlugin: "clarify"}
-	for _, pl := range plugins {
-		put(t, filepath.Join(dir, "plugins", pl, "skills", skill[pl], "SKILL.md"), skillMD(skill[pl]), 0o644)
-		for _, x := range pluginExtras {
-			put(t, filepath.Join(dir, "plugins", pl, x), "{}\n", 0o644)
-		}
-	}
+	put(t, filepath.Join(dir, "plugins", "factory-worker", "skills", "implement", "SKILL.md"), skillMD("implement"), 0o644)
 	return home, p
 }
 
@@ -130,35 +124,34 @@ func TestBuildRolesPack(t *testing.T) {
 	}
 }
 
-func TestBuildLegacyPack(t *testing.T) {
-	home, p := legacyPack(t, Plugin, ReviewerPlugin, CaptainPlugin)
-	dst := filepath.Join(t.TempDir(), "pack")
-	for role, skill := range map[string]string{RoleDev: "implement", RoleReview: "review", RoleCaptain: "clarify"} {
-		if err := Build(home, p, role, dst); err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Join(files(t, dst), " "); got != ".claude-plugin/plugin.json skills/"+skill+"/SKILL.md" {
-			t.Fatalf("%s built %s", role, got)
-		}
-		checkManifest(t, dst)
-	}
-	for kind, want := range map[string]string{"dev": RoleDev, "report": RoleReview, "review": RoleReview, "judge": ""} {
-		if role, err := LaneRole(home, p, kind, false); role != want || err != nil {
-			t.Fatalf("%s lane: %q, %v", kind, role, err)
+// A pack with no roles, or with no registry at all, is refused with the
+// contract that dropped it and the oldest one the kernel supports.
+func TestRefusesLegacyPack(t *testing.T) {
+	home, p := legacyPack(t)
+	dir := Dir(home, p)
+	check := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "Skills pack contract 2 dropped packs with no roles") ||
+			!strings.Contains(err.Error(), "the oldest this kernel supports is contract 1 with a roles map") {
+			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	if err := validate(Dir(home, p), p.Tag); err != nil {
+	check("validate", validate(dir, p.Tag))
+	if !strings.HasPrefix(validate(dir, p.Tag).Error(), "tag v0.2.0: ") {
+		t.Fatalf("validate names no tag: %v", validate(dir, p.Tag))
+	}
+	check("build", Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")))
+	_, err := HasRole(dir, RoleReview)
+	check("HasRole", err)
+	_, err = ReportRole(dir, "implement")
+	check("ReportRole", err)
+	_, _, err = PackStarts(dir)
+	check("PackStarts", err)
+
+	if err := os.Remove(filepath.Join(dir, "registry.json")); err != nil {
 		t.Fatal(err)
 	}
-
-	// A legacy pack with no reviewer plugin loads none for review lanes.
-	home, p = legacyPack(t, Plugin)
-	if role, err := LaneRole(home, p, "report", false); role != "" || err != nil {
-		t.Fatalf("report lane with no reviewer: %q, %v", role, err)
-	}
-	if has, err := HasRole(Dir(home, p), RoleReview); has || err != nil {
-		t.Fatalf("reviewer: %v, %v", has, err)
-	}
+	check("no registry", validate(dir, p.Tag))
 }
 
 func TestBuildRefusesSymlinks(t *testing.T) {
@@ -199,27 +192,6 @@ func TestBuildRefusesSymlinks(t *testing.T) {
 		})
 	}
 
-	home, p := legacyPack(t, Plugin)
-	skill := filepath.Join(Dir(home, p), "plugins", Plugin, "skills", "linked")
-	os.Symlink("implement", skill)
-	if err := Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")); err == nil ||
-		!strings.Contains(err.Error(), "symlink") {
-		t.Fatalf("legacy pack built with a symlinked skill: %v", err)
-	}
-
-	// A legacy plugin dir that links out of the clone is refused too, though
-	// everything under it is plain.
-	home, p = legacyPack(t, Plugin)
-	plugin := filepath.Join(Dir(home, p), "plugins", Plugin)
-	outside := filepath.Join(t.TempDir(), "evil")
-	if err := os.Rename(plugin, outside); err != nil {
-		t.Fatal(err)
-	}
-	os.Symlink(outside, plugin)
-	if err := Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")); err == nil ||
-		!strings.Contains(err.Error(), "plugins/factory-worker is a symlink") {
-		t.Fatalf("legacy pack built from a linked plugin dir: %v", err)
-	}
 }
 
 func TestBuildRefusesBadNames(t *testing.T) {
@@ -249,12 +221,6 @@ func TestBuildRefusesBadNames(t *testing.T) {
 		t.Fatalf("followed plugin ../../../evil: %v", err)
 	}
 
-	home, p = legacyPack(t, Plugin)
-	put(t, filepath.Join(Dir(home, p), "plugins", Plugin, "skills", "Bad_Name", "SKILL.md"), skillMD("bad"), 0o644)
-	if err := Build(home, p, RoleDev, filepath.Join(t.TempDir(), "pack")); err == nil ||
-		!strings.Contains(err.Error(), "isn't [a-z0-9-]") {
-		t.Fatalf("legacy pack built a bad name: %v", err)
-	}
 }
 
 // A role naming a skill with no dir, or a skill with bad frontmatter, is

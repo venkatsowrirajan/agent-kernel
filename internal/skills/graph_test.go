@@ -93,9 +93,8 @@ func TestGraphAbsentOrUnknown(t *testing.T) {
 			}
 		})
 	}
-	g, ok, err := ReadGraph(t.TempDir())
-	if err != nil || ok || g.Version != 0 {
-		t.Fatalf("no registry: %+v, %v, %v", g, ok, err)
+	if _, ok, err := ReadGraph(t.TempDir()); err == nil || ok {
+		t.Fatalf("no registry: %v, %v", ok, err)
 	}
 }
 

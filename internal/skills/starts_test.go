@@ -45,10 +45,10 @@ func TestPackStarts(t *testing.T) {
 	if err != nil || got[StartReview] != "check" || got[startChanges] != "" {
 		t.Fatalf("a review with no changes move: %v, %v", got, err)
 	}
-	// A legacy pack with no registry takes the built-in map.
-	home, p := legacyPack(t, Plugin)
+	// A roles pack with no graph takes the built-in map.
+	home, p := rolesPack(t)
 	if got, graph, err := PackStarts(Dir(home, p)); err != nil || graph || !maps.Equal(got, Starts) {
-		t.Fatalf("legacy pack: %v, %v, %v", got, graph, err)
+		t.Fatalf("pack with no graph: %v, %v, %v", got, graph, err)
 	}
 }
 
@@ -101,15 +101,20 @@ func TestPinRefusesStartsAndContract(t *testing.T) {
 			}
 		})
 	}
-	// No contract reads as 1, and so does no registry at all.
+	// No contract reads as 1. No registry at all is a pack from before roles.
 	for name, dir := range map[string]string{
 		"no contract": graphPack(t, strings.Replace(skillstest.Renamed, `"contract": 1,`, "", 1)),
 		"contract 1":  graphPack(t, skillstest.Renamed),
-		"no registry": t.TempDir(),
 	} {
 		if v, err := ReadContract(dir); v != 1 || err != nil {
 			t.Errorf("%s: ReadContract = %d, %v", name, v, err)
 		}
+	}
+	if v, err := ReadContract(graphPack(t, strings.Replace(skillstest.Renamed, `"contract": 1,`, `"contract": 2,`, 1))); v != 2 || err != nil {
+		t.Errorf("contract 2: ReadContract = %d, %v", v, err)
+	}
+	if _, err := ReadContract(t.TempDir()); err == nil || !strings.Contains(err.Error(), "no roles") {
+		t.Errorf("no registry: ReadContract = %v", err)
 	}
 	if err := validate(graphPack(t, strings.Replace(skillstest.Renamed, `"contract": 1,`, "", 1)), "v7"); err != nil {
 		t.Fatalf("a pack with no contract: %v", err)
@@ -198,6 +203,7 @@ func TestContractSchemaEntry(t *testing.T) {
 	for name, registry := range map[string]string{
 		"renamed":       skillstest.Renamed,
 		"null contract": strings.Replace(skillstest.Renamed, `"contract": 1`, `"contract": null`, 1),
+		"contract 2":    strings.Replace(skillstest.Renamed, `"contract": 1`, `"contract": 2`, 1),
 		"null entry":    strings.Replace(skillstest.Renamed, `"entry": {"on": ["pr_review"]}`, `"entry": null`, 1),
 		"null on":       strings.Replace(skillstest.Renamed, `"entry": {"on": ["pr_review"]}`, `"entry": {"on": null}, "Ent": 1`, 1),
 	} {
@@ -210,6 +216,8 @@ func TestContractSchemaEntry(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ old, new string }{
 		"contract 3":          {`"contract": 1`, `"contract": 3`},
+		"no roles":            {`"roles":`, `"Xroles":`},
+		"null roles":          {`"roles": {`, `"roles": null, "x": {`},
 		"contract a string":   {`"contract": 1`, `"contract": "1"`},
 		"Contract":            {`"contract": 1`, `"Contract": 1`},
 		"entry not an object": {`"entry": {"on": ["pr_review"]}`, `"entry": ["pr_review"]`},

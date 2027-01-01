@@ -16,7 +16,7 @@ import (
 var updateContract = flag.Bool("update-contract", false, "rewrite testdata/skills-contract.json from ak skills contract -json")
 
 // The golden file pins the published contract. A change to it is a change
-// to what packs may rely on: within contract 1 the kernel only adds, and a
+// to what packs may rely on: within a contract the kernel only adds, and a
 // rename or removal bumps skills.ContractVersion (docs/pack-contract.md).
 // Rewrite it with go test ./cmd/ak -run Contract -update-contract.
 func TestSkillsContractGolden(t *testing.T) {

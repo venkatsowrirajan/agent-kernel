@@ -82,66 +82,58 @@ type registrySkill struct {
 	Next   json.RawMessage `json:"next"`
 }
 
-// readRegistry reads the clone's registry.json. ok is false for a legacy
-// pack: no registry, or one with no roles.
-func readRegistry(dir string) (reg registry, ok bool, err error) {
+// readRegistry reads the clone's registry.json. A pack with no registry, or
+// one with no roles, is refused: contract 2 dropped that layout.
+func readRegistry(dir string) (reg registry, err error) {
 	path := filepath.Join(dir, "registry.json")
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return reg, false, nil
+		return reg, errNoRoles
 	} else if err != nil {
-		return reg, false, err
+		return reg, err
 	} else if !info.Mode().IsRegular() {
-		return reg, false, fmt.Errorf("registry.json is not a regular file")
+		return reg, fmt.Errorf("registry.json is not a regular file")
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return reg, false, err
+		return reg, err
 	}
 	if err := json.Unmarshal(b, &reg); err != nil {
-		return reg, false, fmt.Errorf("registry.json: %w", err)
+		return reg, fmt.Errorf("registry.json: %w", err)
 	}
 	if err := exactKeys(b, reflect.TypeFor[registry]()); err != nil {
-		return registry{}, false, fmt.Errorf("registry.json: %w", err)
+		return registry{}, fmt.Errorf("registry.json: %w", err)
 	}
-	return reg, reg.Roles != nil, nil
+	if reg.Roles == nil {
+		return registry{}, errNoRoles
+	}
+	return reg, nil
 }
 
-// HasRole reports whether the clone at dir carries role: a role in its
-// registry, or else the role's legacy plugin dir.
+// errNoRoles refuses a pack from before roles, such as
+// software-factory-skills v0.1.0 or v0.2.0.
+var errNoRoles = fmt.Errorf("the pack has no roles in registry.json. Skills pack contract %d dropped packs with no roles, "+
+	"and the oldest this kernel supports is contract %d with a roles map (software-factory-skills v0.3.0 or later)",
+	ContractVersion, ContractSupports[0])
+
+// HasRole reports whether the clone at dir carries role in its registry.
 func HasRole(dir, role string) (bool, error) {
-	reg, roles, err := readRegistry(dir)
+	reg, err := readRegistry(dir)
 	if err != nil {
 		return false, err
 	}
-	if roles {
-		_, ok := reg.Roles[role]
-		return ok, nil
-	}
-	plugin := legacyPlugins[role]
-	if plugin == "" {
-		return false, nil
-	}
-	if _, err := os.Lstat(filepath.Join(dir, "plugins", plugin)); os.IsNotExist(err) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	return true, nil
+	_, ok := reg.Roles[role]
+	return ok, nil
 }
 
 // RoleSkills lists the skills role carries in the clone at dir, sorted by
-// name. A pack with roles finds each skill at skills/<name>, or else in the
-// plugin its registry entry names. A legacy pack carries every skill dir in
-// the role's plugin that holds a SKILL.md. Every path is checked with Lstat,
-// and a symlink or a name outside [a-z0-9-] is refused.
+// name. It finds each skill at skills/<name>, or else in the plugin its
+// registry entry names. Every path is checked with Lstat, and a symlink or
+// a name outside [a-z0-9-] is refused.
 func RoleSkills(dir, role string) ([]Skill, error) {
-	reg, roles, err := readRegistry(dir)
+	reg, err := readRegistry(dir)
 	if err != nil {
 		return nil, err
-	}
-	if !roles {
-		return legacySkills(dir, role)
 	}
 	r, ok := reg.Roles[role]
 	if !ok {
@@ -172,54 +164,6 @@ func RoleSkills(dir, role string) ([]Skill, error) {
 		out = append(out, Skill{name, rel})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
-}
-
-func legacySkills(dir, role string) ([]Skill, error) {
-	plugin := legacyPlugins[role]
-	if plugin == "" {
-		return nil, invalidPluginError(fmt.Sprintf("the pack has no role %s", role))
-	}
-	rel := filepath.Join("plugins", plugin, "skills")
-	empty := invalidPluginError(fmt.Sprintf("no skills in %s", filepath.ToSlash(rel)))
-	if _, err := os.Lstat(filepath.Join(dir, rel)); os.IsNotExist(err) {
-		return nil, empty
-	}
-	if err := noLinks(dir, rel); err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(filepath.Join(dir, rel))
-	if err != nil {
-		return nil, err
-	} else if !info.IsDir() {
-		return nil, empty
-	}
-	entries, err := os.ReadDir(filepath.Join(dir, rel))
-	if err != nil {
-		return nil, err
-	}
-	var out []Skill
-	for _, e := range entries {
-		srel := filepath.Join(rel, e.Name())
-		if e.Type()&fs.ModeSymlink != 0 {
-			return nil, fmt.Errorf("%s is a symlink", filepath.ToSlash(srel))
-		}
-		if !e.IsDir() {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(dir, srel, "SKILL.md")); os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-		if !ValidName(e.Name()) {
-			return nil, fmt.Errorf("%s: skill name %q isn't [a-z0-9-]", filepath.ToSlash(rel), e.Name())
-		}
-		out = append(out, Skill{e.Name(), srel})
-	}
-	if len(out) == 0 {
-		return nil, empty
-	}
 	return out, nil
 }
 

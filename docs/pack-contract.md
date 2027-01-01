@@ -26,7 +26,7 @@ ak skills contract -json
 
 ## Versioning
 
-The version is the integer `contract` in the JSON. It is 1 today.
+The version is the integer `contract` in the JSON. It is 2 today.
 A pack names its version in `registry.json` `contract`:
 
 | Pack `contract` | Result |
@@ -39,12 +39,21 @@ A pack names its version in `registry.json` `contract`:
 
 - The kernel only adds: a tool, a field, or a run-dir file.
 - Renaming or removing anything bumps the version.
-- `supports` lists versions the kernel reads. Today `[1]`, since there is no earlier version.
-  After a bump it also reads the version before its own.
+- `supports` lists versions the kernel reads: its own and the one before.
+  Today `[1, 2]`.
+
+### Contract 2
+
+- Removed packs with no roles, the layout of software-factory-skills v0.1.0 and v0.2.0.
+- Removed `layout.legacy_skill` and `layout.legacy_plugins` from the JSON.
+  `layout.plugin_skill` names the plugin path.
+- A pack needs a `roles` map in `registry.json` under either version.
+  `ak skills pin` refuses a pack without one, and the error names
+  contract 1 with a `roles` map as the oldest this kernel supports.
 
 ### Other versions
 
-`graph.version` versions the skill graph inside contract 1.
+`graph.version` versions the skill graph inside the contract.
 The verdict `schema` versions that format.
 `contract` versions the whole agreement.
 
@@ -56,17 +65,10 @@ A pack is a git repo pinned by tag. The kernel reads:
   Its `roles` map names each role's skills:
   `{"dev": {"skills": ["implement", ...]}}`.
 - `skills/<name>/SKILL.md` per named skill. If absent,
-  `plugins/<plugin>/skills/<name>/SKILL.md`, with `<plugin>`
-  from the skill's registry `skills` entry.
+  `plugins/<plugin>/skills/<name>/SKILL.md` (`layout.plugin_skill`),
+  with `<plugin>` from the skill's registry `skills` entry.
 
-### Legacy packs
-
-No registry, or no `roles`: each role loads every skill under
-one `plugins/<plugin>/skills/`:
-
-- `dev`: `factory-worker`
-- `review`: `factory-reviewer`
-- `captain`: `factory-captain`
+A pack with no registry, or no `roles` in it, is refused.
 
 ### Names
 
