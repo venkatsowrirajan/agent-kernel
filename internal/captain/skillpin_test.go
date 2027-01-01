@@ -238,7 +238,7 @@ func TestPinSkillsPath(t *testing.T) {
 	c.ok("pin_skills", map[string]any{"tag": "sub", "repo": url, "path": "apps/factory"},
 		"skills: pinned sub@"+sha[:7]+" from "+url+", dir apps/factory.")
 	p, _, _ := skills.Current(s.DB)
-	c.ok("pin_skills", nil, "skills: sub@"+sha[:7]+" from "+url+", dir apps/factory\n", "clone: "+skills.PackRoot(home, p)+"\n")
+	c.ok("pin_skills", nil, "skills: sub@"+sha[:7]+" from "+url+", dir apps/factory\n", "clone: "+skills.Dir(home, p)+"\n")
 	for _, args := range []map[string]any{{"path": "apps/factory"}, {"unpin": true, "path": "x"}, {"next": "plan", "path": "x"}} {
 		if out, isErr := c.call("pin_skills", args); !isErr {
 			t.Fatalf("%v: %s", args, out)

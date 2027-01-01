@@ -1422,8 +1422,8 @@ func TestSessionContext(t *testing.T) {
 		context, _ := hookRun(env, `{"source":"compact"}`)
 		return context
 	}
-	// The banner names the mode from the hook input's agent_type, as Claude
-	// Code sends it, on every source the matcher covers.
+	// The banner is the full session's on every source the matcher covers.
+	// The hook input's agent_type is ignored, even when it names a captain.
 	for _, c := range []struct{ input, want string }{
 		{`{"hook_event_name":"SessionStart","source":"startup","agent_type":"agent-kernel:captain"}`, fullBanner},
 		{`{"hook_event_name":"SessionStart","source":"resume","agent_type":"captain"}`, fullBanner},
@@ -1518,10 +1518,11 @@ func TestSessionContext(t *testing.T) {
 	}
 }
 
-// The status line command names the mode from the host's status line input
-// and adds how many lanes need the user from a read-only look at ak.db. It
-// never makes the kernel home, calls the forge or starts a supervisor, and
-// falls back to the mode alone when it can't read the database.
+// The status line command prints the full mode, ignoring the agent the host's
+// status line input names, and adds how many lanes need the user from a
+// read-only look at ak.db. It never makes the kernel home, calls the forge or
+// starts a supervisor, and falls back to the mode alone when it can't read the
+// database.
 func TestStatusLine(t *testing.T) {
 	dir := t.TempDir()
 	home := filepath.Join(dir, "ak")
@@ -1549,7 +1550,7 @@ func TestStatusLine(t *testing.T) {
 		{`{"agent":{"name":"agent-kernel:captain"}}`, nil, "ak: full\n"},
 		{`{"agent":{"name":"captain"}}`, nil, "ak: full\n"},
 		{`{"agent":{"name":"probe:reviewer"}}`, nil, "ak: full\n"},
-		// agent_type wins when the two disagree.
+		// agent_type and agent.name are ignored, even when they disagree.
 		{`{"agent_type":"agent-kernel:captain","agent":{"name":"probe:reviewer"}}`, nil, "ak: full\n"},
 		{`{"agent_type":"probe:reviewer","agent":{"name":"agent-kernel:captain"}}`, nil, "ak: full\n"},
 		{`{"session_id":"s","model":{"id":"m"}}`, nil, "ak: full\n"},

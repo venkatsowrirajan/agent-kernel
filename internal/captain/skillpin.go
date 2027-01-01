@@ -112,7 +112,7 @@ func (c *Service) SkillsText() (string, error) {
 		return fmt.Sprintf("skills: none pinned. New workers launch with no skills pack.\n"+
 			"next: pin_skills TAG pins a tag of %s.\n", skills.DefaultRepo), nil
 	}
-	return fmt.Sprintf("skills: %s from %s\nclone: %s\n%s", skills.Short(p.Version()), pinSource(p), skills.PackRoot(c.Home, p), contractLine()), nil
+	return fmt.Sprintf("skills: %s from %s\nclone: %s\n%s", skills.Short(p.Version()), pinSource(p), skills.Dir(c.Home, p), contractLine()), nil
 }
 
 // SkillsNext reports the moves the pinned pack's skill graph takes after

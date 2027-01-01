@@ -82,13 +82,14 @@ type registrySkill struct {
 	Next   json.RawMessage `json:"next"`
 }
 
-// readRegistry reads the clone's registry.json. A pack with no registry, or
-// one with no roles, is refused: contract 2 dropped that layout.
+// readRegistry reads the clone's registry.json. A dir with no registry, or
+// a registry with no roles, is refused: contract 2 dropped packs with no
+// roles.
 func readRegistry(dir string) (reg registry, err error) {
 	path := filepath.Join(dir, "registry.json")
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return reg, errNoRoles
+		return reg, fmt.Errorf("no registry.json in %s. %s", dir, contractHint)
 	} else if err != nil {
 		return reg, err
 	} else if !info.Mode().IsRegular() {
@@ -112,7 +113,11 @@ func readRegistry(dir string) (reg registry, err error) {
 
 // errNoRoles refuses a pack from before roles, such as
 // software-factory-skills v0.1.0 or v0.2.0.
-var errNoRoles = fmt.Errorf("the pack has no roles in registry.json. Skills pack contract %d dropped packs with no roles, "+
+var errNoRoles = errors.New("the pack has no roles in registry.json. " + contractHint)
+
+// contractHint says which packs the kernel reads, for a refusal of one
+// with no roles or no registry.
+var contractHint = fmt.Sprintf("Skills pack contract %d dropped packs with no roles, "+
 	"and the oldest this kernel supports is contract %d with a roles map (software-factory-skills v0.3.0 or later)",
 	ContractVersion, ContractSupports[0])
 
