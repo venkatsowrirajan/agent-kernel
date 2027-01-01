@@ -4,10 +4,8 @@
 //
 // Operating facts (launch flags, resume, interrupt, the session log, the
 // device-code sign-in screen, credentials and the foreign-context kill
-// switch) are from firstmate's verification of Muse Code 0.1.0-R708.1 on
-// macOS arm64, recorded in the firstmate repo's docs/verification/muse.md and
-// .agents/skills/harness-adapters/references/harness/muse.md. This adapter
-// has not yet run against a live muse.
+// switch) were verified against Muse Code 0.1.0-R708.1 on macOS arm64. This
+// adapter has not yet run against a live muse.
 package muse
 
 import (

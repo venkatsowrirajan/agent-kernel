@@ -28,10 +28,10 @@ const repoRoot = "../.."
 // name may not exist yet. Only their paths and sections are checked.
 var designDocs = []string{"docs/design/"}
 
-// notOurDocs are docs/ paths the code names in other repos: the agy and muse
-// adapters cite the firstmate repo's docs, and the PR template lookup tries the
+// notOurDocs are docs/ paths the code names in other repos: the agy adapter
+// cites the firstmate repo's docs, and the PR template lookup tries the
 // places GitHub reads a template from in the repo a lane works on.
-var notOurDocs = []string{"docs/verification/agy.md", "docs/verification/muse.md", "docs/pull_request_template.md"}
+var notOurDocs = []string{"docs/verification/agy.md", "docs/pull_request_template.md"}
 
 // TestDocsPathsResolve checks that every docs/ path named in Go comments,
 // non-test Go strings, the docs, the plugins and the CI config exists, with
