@@ -49,8 +49,13 @@ func TestDetectMarkerNotAFile(t *testing.T) {
 				write(filepath.Join(dir, "package.json"), `{"scripts":{"test":"jest"}}`)
 				want = []string{"npm test"}
 			case "GNUmakefile", "makefile":
-				// make would read this one, not Makefile.
-				write(filepath.Join(dir, "Makefile"), "test:\n\ttrue\n")
+				// make would read this one, not Makefile. On a case-insensitive
+				// filesystem makefile and Makefile are the same entry, so writing
+				// Makefile would block on the FIFO or fail on the dir.
+				mk := filepath.Join(dir, "Makefile")
+				if _, err := os.Lstat(mk); errors.Is(err, os.ErrNotExist) {
+					write(mk, "test:\n\ttrue\n")
+				}
 			}
 			if cmds, _, _ := Detect(dir); !slices.Equal(cmds, want) {
 				t.Errorf("%s as a %s: %q, want %q", name, kind, cmds, want)

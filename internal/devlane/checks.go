@@ -381,7 +381,17 @@ func Detect(dir string) (cmds, found []string, missing []MissingTool) {
 		cmds, found = append(cmds, c...), append(found, file)
 	}
 
+	// Match exact entry names so a case-insensitive filesystem (macOS APFS)
+	// does not report Makefile as makefile.
+	entries, _ := os.ReadDir(dir)
+	names := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		names[e.Name()] = true
+	}
 	for _, mk := range []string{"GNUmakefile", "makefile", "Makefile"} {
+		if !names[mk] {
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(dir, mk)); err != nil {
 			continue
 		}
