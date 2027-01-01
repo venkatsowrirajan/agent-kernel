@@ -37,6 +37,7 @@ agent-kernel runs coding tasks in the background while you keep working in Claud
 
 ## Start here
 
+- [Why agent-kernel](why.md): what it adds over vanilla Claude Code, and when vanilla is enough.
 - [Quickstart](quickstart.md): install the plugin and get your first PR.
 - [Safety](safety.md): workers run as you, with your credentials. Read this before you install.
 

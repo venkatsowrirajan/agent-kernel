@@ -21,6 +21,7 @@ There is no hosted service.
 - You merge, or your assistant does under an [away preset](docs/attention.md#away-presets) you pick.
 - You also decide what gets deleted and what leaves your machine.
 
+[Why agent-kernel](docs/why.md) compares it with vanilla Claude Code.
 [VISION.md](VISION.md) says what it is for and where it is going.
 It is inspired by [firstmate](https://github.com/kunchenguid/firstmate).
 
