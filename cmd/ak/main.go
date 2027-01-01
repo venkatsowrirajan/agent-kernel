@@ -149,7 +149,6 @@ Captain:
                             and an eval task. The store keeps what was mined,
                             so a run sends only new evidence. -n prints the
                             briefs and submits nothing
-  mine -import FILE         carry over a tools/mine .mine-mark file
   ruling undo ID            mark a worker's ruling (ak show lists them) undone;
                             the lane's change still holds it until you steer
                             or retry the lane
@@ -1879,10 +1878,9 @@ func mine(args []string) error {
 	since := fs.String("since", "", "mine lanes created since this (any ak scorecard -since form), instead of the mark less -lookback")
 	lookback := fs.Duration("lookback", captain.MineLookback, "how far before the mark to look again, for older lanes that went wrong since")
 	dry := fs.Bool("n", false, "print the briefs, submit nothing and leave the mark")
-	imp := fs.String("import", "", "carry over a tools/mine .mine-mark file and exit")
 	fs.Parse(args)
-	if fs.NArg() > 0 || (*repo == "") == (*imp == "") {
-		return errors.New("usage: ak mine -repo R [-since T] [-lookback D] [-n], or ak mine -import FILE")
+	if fs.NArg() > 0 || *repo == "" {
+		return errors.New("usage: ak mine -repo R [-since T] [-lookback D] [-n]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -1890,13 +1888,8 @@ func mine(args []string) error {
 	}
 	defer s.Close()
 	svc := &captain.Service{S: s, Home: home(), CLI: true}
-	var text string
-	if *imp != "" {
-		text, err = svc.ImportMineMark(*imp)
-	} else {
-		text, err = svc.Mine(captain.MineOptions{Repo: *repo, Since: *since, Lookback: *lookback, Dry: *dry,
-			GH: envOr("AK_GH", "gh")})
-	}
+	text, err := svc.Mine(captain.MineOptions{Repo: *repo, Since: *since, Lookback: *lookback, Dry: *dry,
+		GH: envOr("AK_GH", "gh")})
 	fmt.Print(text)
 	return err
 }

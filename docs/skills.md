@@ -9,7 +9,7 @@ A skills pack is a set of skills, the instructions workers follow, grouped into 
 - A PR review the kernel starts on a followed PR loads `review.pr` when the pack has it, and `review` when it doesn't.
 - Judge and `muse` lanes load no pack. The `muse` harness cannot load one.
 
-An older pin, such as v0.1.0, may have no `review` role. Report lanes then use your own setup, and review lanes do not launch.
+A pack may have no `review` role. Report lanes then use your own setup, and review lanes do not launch.
 
 ## Pinning
 
@@ -79,6 +79,8 @@ Pack layout and author rules: [skills pack contract](pack-contract.md).
 Each launch builds a plugin named `factory` from the role's skills.
 Claude Code invokes `factory:implement`. Copilot and `agy` invoke `implement`.
 Build and role-mapping rules: [pack contract](pack-contract.md#roles).
+
+A pack with no roles in `registry.json`, such as v0.1.0 or v0.2.0, can't be pinned. The error names the oldest contract this kernel supports, which is contract 1 with a `roles` map.
 
 ## The captain's skills
 
@@ -189,7 +191,7 @@ ak mine -repo software-factory-skills -since 30d -n
 
 `ak mine` turns failed lanes into fix lanes on the skills repo, one PR lane per skill. Evidence that names no skill goes to `unattributed`. Each brief asks for the smallest fix plus an eval that fails before it and passes after. Nothing merges on its own.
 
-`ak mine` keeps a mark, the time its last run started. A run looks at lanes created from 7 days before the mark. `-lookback` changes that span, and `-since` sets the start directly. It sends only evidence it hasn't sent before, and forgets sent evidence after 90 days. `-n` prints the briefs, submits nothing and leaves the mark alone. `ak mine -import FILE` reads the `.mine-mark` file the pack's old `tools/mine` kept.
+`ak mine` keeps a mark, the time its last run started. A run looks at lanes created from 7 days before the mark. `-lookback` changes that span, and `-since` sets the start directly. It sends only evidence it hasn't sent before, and forgets sent evidence after 90 days. `-n` prints the briefs, submits nothing and leaves the mark alone.
 
 ## Worker homes
 

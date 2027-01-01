@@ -39,7 +39,7 @@ func TestPinClonesTheTagAndSavesIt(t *testing.T) {
 	if p != (Pin{Repo: repo, Tag: "good", SHA: sha, Reviewer: ReviewerAbsent}) {
 		t.Fatalf("pin %+v, want the tag's commit %s", p, sha)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "implement", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Join(Dir(home, p), "plugins", "factory-worker"), "skills", "implement", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := Current(s.DB)
@@ -55,7 +55,7 @@ func TestPinRefusesATagWithoutTheWorkerPack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PinTag(s.DB, home, repo, "bare"); err == nil || !strings.Contains(err.Error(), "plugins/factory-worker/skills") {
+	if _, err := PinTag(s.DB, home, repo, "bare"); err == nil || !strings.Contains(err.Error(), "has no roles in registry.json") {
 		t.Fatalf("pinned a tag with no pack: %v", err)
 	}
 	if got, _, _ := Current(s.DB); got != first {
@@ -103,6 +103,10 @@ func TestLaneDirLegacyReviewer(t *testing.T) {
 			p := Pin{Tag: "test", SHA: "abcdef"}
 			path := filepath.Join(Dir(home, p), "plugins", ReviewerPlugin, "skills", "review", "SKILL.md")
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(Dir(home, p), "registry.json"), []byte(`{"skills": [{"name": "review", "plugin": "`+
+				ReviewerPlugin+`"}], "roles": {"review": {"skills": ["review"]}}}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			switch invalid {
@@ -161,7 +165,7 @@ func TestEnsureReclonesAMissingVersion(t *testing.T) {
 	if err := Ensure(context.Background(), home, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "implement", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Join(Dir(home, p), "plugins", "factory-worker"), "skills", "implement", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	// A clone of another commit isn't the lane's version.
@@ -207,7 +211,7 @@ func TestUnpin(t *testing.T) {
 	if _, ok, _ := Current(s.DB); ok {
 		t.Fatal("still pinned")
 	}
-	if _, err := os.Stat(filepath.Join(Dir(home, p), "plugins", Plugin)); err != nil {
+	if _, err := os.Stat(filepath.Join(Dir(home, p), "plugins", "factory-worker")); err != nil {
 		t.Fatalf("unpin removed the clone lanes still use: %v", err)
 	}
 }
@@ -220,7 +224,7 @@ func TestDirtyCloneRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skill := filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "implement", "SKILL.md")
+	skill := filepath.Join(filepath.Join(Dir(home, p), "plugins", "factory-worker"), "skills", "implement", "SKILL.md")
 	orig, _ := os.ReadFile(skill)
 	for name, dirty := range map[string]func() func(){
 		"modified": func() func() {
@@ -228,7 +232,7 @@ func TestDirtyCloneRefused(t *testing.T) {
 			return func() { os.WriteFile(skill, orig, 0o644) }
 		},
 		"untracked": func() func() {
-			extra := filepath.Join(filepath.Join(Dir(home, p), "plugins", Plugin), "skills", "extra", "SKILL.md")
+			extra := filepath.Join(filepath.Join(Dir(home, p), "plugins", "factory-worker"), "skills", "extra", "SKILL.md")
 			os.MkdirAll(filepath.Dir(extra), 0o755)
 			os.WriteFile(extra, []byte("---\nname: extra\ndescription: more\n---\n"), 0o644)
 			return func() { os.RemoveAll(filepath.Dir(extra)) }
@@ -287,8 +291,10 @@ func TestVersionText(t *testing.T) {
 func otherRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "plugins", Plugin, "skills", "implement"), 0o755)
-	os.WriteFile(filepath.Join(dir, "plugins", Plugin, "skills", "implement", "SKILL.md"),
+	os.WriteFile(filepath.Join(dir, "registry.json"), []byte(`{"skills": [{"name": "implement", "plugin": "factory-worker"}],
+  "roles": {"dev": {"skills": ["implement"]}}}`), 0o644)
+	os.MkdirAll(filepath.Join(dir, "plugins", "factory-worker", "skills", "implement"), 0o755)
+	os.WriteFile(filepath.Join(dir, "plugins", "factory-worker", "skills", "implement", "SKILL.md"),
 		[]byte("---\nname: implement\ndescription: something else\n---\n"), 0o644)
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-qm", "other"},
 		{"tag", "-a", "-m", "good", "good"}} {

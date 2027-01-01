@@ -3,10 +3,7 @@ package captain
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -198,8 +195,7 @@ func workerSkills(dir string) ([]skills.Skill, error) {
 // mineItems names each piece of evidence on f the same way every run: the
 // failed first check, each blocking finding and question by a hash of its
 // text (and which repeat of that text it is), and each undone ruling by its
-// id. A later finding on a lane already mined is a new item. The names
-// match tools/mine's .mine-mark, so ImportMineMark carries it over.
+// id. A later finding on a lane already mined is a new item.
 func mineItems(f store.LaneFailure) []string {
 	var out []string
 	if f.FirstCheck == "fail" {
@@ -323,77 +319,4 @@ func mineBrief(skill, rel string, fs []store.LaneFailure) string {
 
 func mineQuote(s string) string {
 	return "> " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  > ")
-}
-
-// ImportMineMark carries over the state tools/mine kept in .mine-mark, so
-// the first run here doesn't send what it already sent.
-func (c *Service) ImportMineMark(path string) (string, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	var st struct {
-		Mark      string            `json:"mark"`
-		Seen      map[string]string `json:"seen"`
-		Submitted []struct {
-			Skill string   `json:"skill"`
-			Lane  string   `json:"lane"`
-			At    string   `json:"at"`
-			Items []string `json:"items"`
-		} `json:"submitted"`
-	}
-	text := strings.TrimSpace(string(b))
-	if !strings.HasPrefix(text, "{") {
-		st.Mark = text // an old mark file holds just the time
-	} else if err := json.Unmarshal(b, &st); err != nil {
-		return "", fmt.Errorf("%s: %w", path, err)
-	}
-	unix := func(s string) (int64, error) {
-		if s == "" {
-			return 0, nil
-		}
-		t, err := time.Parse(time.RFC3339, s)
-		if err != nil {
-			return 0, fmt.Errorf("%s: bad time %q", path, s)
-		}
-		return t.Unix(), nil
-	}
-	mark, err := unix(st.Mark)
-	if err != nil {
-		return "", err
-	}
-	var rows []store.Mined
-	for it, at := range st.Seen {
-		t, err := unix(at)
-		if err != nil {
-			return "", err
-		}
-		rows = append(rows, store.Mined{Item: it, At: t})
-	}
-	sent := 0
-	for _, s := range st.Submitted {
-		t, err := unix(s.At)
-		if err != nil {
-			return "", err
-		}
-		if s.Skill == "" {
-			return "", errors.New(path + ": a submission with no skill")
-		}
-		for _, it := range s.Items {
-			rows = append(rows, store.Mined{Item: it, Skill: s.Skill, LaneID: s.Lane, At: t})
-		}
-		sent++
-	}
-	if err := c.S.ImportMined(rows, mark); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("mine: imported %d mined items and %d submitted lanes from %s, mark %s.\n",
-		len(st.Seen), sent, path, orDash(st.Mark)), nil
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
 }

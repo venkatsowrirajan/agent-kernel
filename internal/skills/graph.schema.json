@@ -1,8 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "registry.json skill graph, version 1",
-  "description": "The parts of a pack's registry.json the kernel reads for its skill graph. A key that matches one of these ignoring case must match it exactly. A graph with another version is ignored, not refused, and the kernel reads no skill's next without a version 1 graph.",
-  "type": ["object", "null"],
+  "description": "The parts of a pack's registry.json the kernel reads for its skill graph. A key that matches one of these ignoring case must match it exactly. A registry with no roles is refused, since contract 2 dropped packs with no roles. A graph with another version is ignored, not refused, and the kernel reads no skill's next without a version 1 graph.",
+  "type": "object",
+  "required": ["roles"],
   "propertyNames": {
     "anyOf": [
       {"enum": ["contract", "graph", "skills", "roles"]},
@@ -16,11 +17,11 @@
   "properties": {
     "contract": {
       "description": "The contract version the pack is written for. Absent or null is 1. The kernel refuses a pin of any version it doesn't support.",
-      "enum": [1, null]
+      "enum": [1, 2, null]
     },
     "graph": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/graphV1"}, {"$ref": "#/$defs/graphLater"}]},
     "skills": {"type": ["array", "null"], "items": {"$ref": "#/$defs/skill"}},
-    "roles": {"type": ["object", "null"], "additionalProperties": {"$ref": "#/$defs/role"}}
+    "roles": {"type": "object", "additionalProperties": {"$ref": "#/$defs/role"}}
   },
   "if": {
     "required": ["graph"],

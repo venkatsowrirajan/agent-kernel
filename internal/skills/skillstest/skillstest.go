@@ -12,8 +12,8 @@ import (
 )
 
 // Repo makes a skills pack repo in a temp dir. Its annotated tag good holds a
-// factory-worker plugin with the skill implement, and its tag bare holds no
-// plugin. It returns the repo's file URL and good's commit.
+// dev role with the skill implement in the factory-worker plugin, and its
+// tag bare holds no pack. It returns the repo's file URL and good's commit.
 func Repo(t testing.TB) (url, sha string) {
 	t.Helper()
 	repo := t.TempDir()
@@ -22,6 +22,7 @@ func Repo(t testing.TB) (url, sha string) {
 	git(t, repo, "add", ".")
 	git(t, repo, "commit", "-qm", "no pack")
 	git(t, repo, "tag", "bare")
+	write(t, filepath.Join(repo, "registry.json"), devRegistry)
 	write(t, filepath.Join(repo, "plugins", "factory-worker", "skills", "implement", "SKILL.md"),
 		"---\nname: implement\ndescription: write the code\n---\nDo it.\n")
 	git(t, repo, "add", ".")
@@ -30,12 +31,23 @@ func Repo(t testing.TB) (url, sha string) {
 	return "file://" + repo, git(t, repo, "rev-parse", "HEAD")
 }
 
-// ReviewerRepo adds a reviewer plugin with the skills review and review-pr
-// to Repo, tagged reviewer.
+// devRegistry is Repo's registry.json: a dev role with implement.
+const devRegistry = `{"skills": [{"name": "implement", "plugin": "factory-worker"}],
+  "roles": {"dev": {"skills": ["implement"]}}}`
+
+// reviewerRegistry is ReviewerRepo's registry.json: devRegistry and a
+// review role with review and review-pr.
+const reviewerRegistry = `{"skills": [{"name": "implement", "plugin": "factory-worker"},
+    {"name": "review", "plugin": "factory-reviewer"}, {"name": "review-pr", "plugin": "factory-reviewer"}],
+  "roles": {"dev": {"skills": ["implement"]}, "review": {"skills": ["review", "review-pr"]}}}`
+
+// ReviewerRepo adds a review role with the skills review and review-pr, in
+// the factory-reviewer plugin, to Repo, tagged reviewer.
 func ReviewerRepo(t testing.TB) (url, sha string) {
 	t.Helper()
 	url, _ = Repo(t)
 	repo := strings.TrimPrefix(url, "file://")
+	write(t, filepath.Join(repo, "registry.json"), reviewerRegistry)
 	write(t, filepath.Join(repo, "plugins", "factory-reviewer", "skills", "review", "SKILL.md"),
 		"---\nname: review\ndescription: review the code\n---\nReview it.\n")
 	write(t, filepath.Join(repo, "plugins", "factory-reviewer", "skills", "review-pr", "SKILL.md"),
@@ -46,8 +58,8 @@ func ReviewerRepo(t testing.TB) (url, sha string) {
 	return url, git(t, repo, "rev-parse", "HEAD")
 }
 
-// OddRepo adds tag odd to Repo. Its factory-worker plugin has the skill
-// pr-fix, and an implement dir whose SKILL.md names the skill write-code.
+// OddRepo adds tag odd to Repo. Its dev role adds the skill pr-fix, and its
+// implement dir whose SKILL.md names the skill write-code.
 // The pack is valid, so it reaches a lane's built plugin, but implement
 // isn't the skill its dir says.
 func OddRepo(t testing.TB) (url, sha string) {
@@ -55,6 +67,8 @@ func OddRepo(t testing.TB) (url, sha string) {
 	url, _ = Repo(t)
 	repo := strings.TrimPrefix(url, "file://")
 	skills := filepath.Join(repo, "plugins", "factory-worker", "skills")
+	write(t, filepath.Join(repo, "registry.json"), `{"skills": [{"name": "implement", "plugin": "factory-worker"},
+    {"name": "pr-fix", "plugin": "factory-worker"}], "roles": {"dev": {"skills": ["implement", "pr-fix"]}}}`)
 	write(t, filepath.Join(skills, "implement", "SKILL.md"), "---\nname: write-code\ndescription: write the code\n---\nDo it.\n")
 	write(t, filepath.Join(skills, "pr-fix", "SKILL.md"), "---\nname: pr-fix\ndescription: fix the PR\n---\nFix it.\n")
 	git(t, repo, "add", "-A")
