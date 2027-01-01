@@ -23,20 +23,10 @@ ak skills unpin
 ```
 
 From chat, use the captain tool `pin_skills`. The default repo is https://github.com/venkatsowrirajan/software-factory-skills.
+A pack can live in a dir of its repo: name it with `-path` (`path` in `pin_skills`). With no path, the pack is the repo's root.
 
-With a pin, `ak skills show` prints the pin, clone dir, and a `contract:` line.
+With a pin, `ak skills show` prints the pin, its repo and any dir (`from <repo>, dir apps/factory`), the clone dir, and a `contract:` line.
 With no pin, it prints `skills: none pinned` and no contract line.
-
-### A pack in a dir of its repo
-
-A pack can live in a dir of its repo, not at its root. Name the dir with `-path` (`path` in `pin_skills`).
-The kernel then reads `registry.json` and the skills from that dir, and `ak skills show` prints `from <repo>, dir apps/factory`.
-With no path, the pack is the repo's root, as before.
-
-The path is plain names joined by `/`, such as `apps/factory`.
-A pin refuses `..`, a leading or trailing `/`, and a name that starts with a dot.
-It also refuses a path that isn't in the tag, isn't a dir, or goes through a symlink.
-Each launch checks the path again, so a worker never loads from outside the pinned dir.
 
 ### What pinning checks
 
@@ -47,12 +37,13 @@ The pin saves only if all checks pass:
 - `dev` has skills, each `SKILL.md` with `name` and `description`.
 - `review`, if present, passes the same check. `captain` is not checked.
 - The contract version is supported. The skill graph, if any, is well formed.
+- A path is plain names joined by `/`, such as `apps/factory`, and is a dir in the tag. A `..` or dot name, a leading or trailing `/`, a missing dir, a file or a symlink is refused. Each launch checks the path again.
 
 ### Refusals
 
 - **Dirty clone:** a launch is refused when the clone has modified, untracked or ignored files, since workers load whatever is there. The error names up to three. Move the dir aside and the next launch clones it again.
 - **Older supervisor:** pinning is refused while an older `ak` supervisor runs. Restart it with this `ak`, then pin again.
-- **Supervisor without paths:** a pin with a path is refused while a supervisor from an `ak` that predates paths runs, since it would load the repo's root. Such an `ak` also can't start supervising while a pin or an open lane names a path.
+- **Supervisor without paths:** a pin with a path is refused while an `ak` supervisor from before paths runs, since it would load the repo's root. Such an `ak` can't start supervising while a pin or open lane names a path.
 
 ### Which version a lane keeps
 
