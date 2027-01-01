@@ -28,3 +28,6 @@ internal/contain TestMainTopKilled
 internal/contain TestCapFitsInheritedLimit
 internal/contain TestMainKeepsChildSignals
 internal/contain TestBoxPinsNamespace
+
+# APFS rejects non-UTF-8 filenames (EILSEQ).
+internal/devlane TestDiffSizeOddPathBytes

@@ -607,6 +607,30 @@ func removeLeftoverTmp(path string) {
 	}
 }
 
+// parseCheckPID reads a checks.pid file written as "<pid> <start>\n<tag>\n"
+// (or legacy single-line "<pid> <start>" / "<pid> <start> <tag>"). Putting
+// the tag on its own line keeps start intact when proc.StartTime contains
+// spaces, as macOS ps lstart does.
+func parseCheckPID(b []byte) (pg int, start, tag string, ok bool) {
+	s := strings.TrimSpace(string(b))
+	pidStr, rest, found := strings.Cut(s, " ")
+	if !found {
+		return 0, "", "", false
+	}
+	pg, err := strconv.Atoi(pidStr)
+	if err != nil || pg <= 1 {
+		return 0, "", "", false
+	}
+	rest = strings.TrimSpace(rest)
+	if line1, line2, hasNL := strings.Cut(rest, "\n"); hasNL {
+		return pg, strings.TrimSpace(line1), strings.TrimSpace(line2), true
+	}
+	if st, t, hasTag := strings.Cut(rest, " "); hasTag && !strings.Contains(t, " ") {
+		return pg, st, t, true
+	}
+	return pg, rest, "", true
+}
+
 // KillLeftoverChecks stops the process group recorded in pidPath, if it is
 // still there, and removes the file and the TMPDIR recorded next to it.
 func KillLeftoverChecks(pidPath string) {
@@ -617,19 +641,17 @@ func KillLeftoverChecks(pidPath string) {
 	}
 	defer os.Remove(pidPath)
 	// A crash between creating the file and writing it leaves it empty.
-	f := strings.Fields(string(b))
-	if len(f) < 2 {
+	pg, start, tag, ok := parseCheckPID(b)
+	if !ok {
 		return
 	}
-	if pg, err := strconv.Atoi(f[0]); err == nil && pg > 1 {
-		// A live leader with another start time means the pid was reused. A
-		// dead leader's id stays reserved while its group has members.
-		if st := proc.StartTime(pg); st == "" || st == f[1] {
-			syscall.Kill(-pg, syscall.SIGKILL)
-		}
+	// A live leader with another start time means the pid was reused. A
+	// dead leader's id stays reserved while its group has members.
+	if st := proc.StartTime(pg); st == "" || st == start {
+		syscall.Kill(-pg, syscall.SIGKILL)
 	}
-	if len(f) == 3 {
-		proc.Kill(func() []proc.P { return proc.WithEnvNS(CheckTagEnv, f[2]) }, time.Second)
+	if tag != "" {
+		proc.Kill(func() []proc.P { return proc.WithEnvNS(CheckTagEnv, tag) }, time.Second)
 	}
 }
 
@@ -708,7 +730,7 @@ func runChecks(ctx context.Context, dir string, cmds []string, note, logPath str
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		capHit, err := runContained(cmd, limit, func(pg int) {
-			os.WriteFile(pidPath, []byte(fmt.Sprintf("%d %s %s\n", pg, proc.StartTime(pg), tag)), 0o600)
+			os.WriteFile(pidPath, []byte(fmt.Sprintf("%d %s\n%s\n", pg, proc.StartTime(pg), tag)), 0o600)
 		})
 		os.Remove(pidPath)
 		if errors.Is(err, errNotStarted) {

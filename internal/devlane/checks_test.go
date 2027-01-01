@@ -515,6 +515,31 @@ func TestKillLeftoverChecks(t *testing.T) {
 	}
 }
 
+func TestParseCheckPID(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		pg    int
+		start string
+		tag   string
+		ok    bool
+	}{
+		{"12345 987654\nabc123\n", 12345, "987654", "abc123", true},
+		{"12345 Fri Jan  1 13:08:40 2027\nabc123\n", 12345, "Fri Jan  1 13:08:40 2027", "abc123", true},
+		{"12345 987654\n", 12345, "987654", "", true},
+		{"12345 Fri Jan  1 13:08:40 2027\n", 12345, "Fri Jan  1 13:08:40 2027", "", true},
+		{"12345 987654 abc123\n", 12345, "987654", "abc123", true},
+		{"", 0, "", "", false},
+		{"1 abc", 0, "", "", false},
+		{"notapid abc", 0, "", "", false},
+	} {
+		pg, start, tag, ok := parseCheckPID([]byte(c.in))
+		if pg != c.pg || start != c.start || tag != c.tag || ok != c.ok {
+			t.Errorf("parseCheckPID(%q) = (%d, %q, %q, %v), want (%d, %q, %q, %v)",
+				c.in, pg, start, tag, ok, c.pg, c.start, c.tag, c.ok)
+		}
+	}
+}
+
 func TestTailBuffer(t *testing.T) {
 	tb := &tailBuffer{max: 10}
 	tb.Write([]byte("aaaa\nbbbb\ncccc\ndddd\n"))
