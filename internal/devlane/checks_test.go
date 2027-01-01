@@ -524,6 +524,7 @@ func TestParseCheckPID(t *testing.T) {
 		ok    bool
 	}{
 		{"12345 987654\nabc123\n", 12345, "987654", "abc123", true},
+		{"12345 \nabc123\n", 12345, "", "abc123", true},
 		{"12345 Fri Jan  1 13:08:40 2027\nabc123\n", 12345, "Fri Jan  1 13:08:40 2027", "abc123", true},
 		{"12345 987654\n", 12345, "987654", "", true},
 		{"12345 Fri Jan  1 13:08:40 2027\n", 12345, "Fri Jan  1 13:08:40 2027", "", true},

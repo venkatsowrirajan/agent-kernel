@@ -613,7 +613,8 @@ func removeLeftoverTmp(path string) {
 // spaces, as macOS ps lstart does.
 func parseCheckPID(b []byte) (pg int, start, tag string, ok bool) {
 	s := strings.TrimSpace(string(b))
-	pidStr, rest, found := strings.Cut(s, " ")
+	line1, line2, hasNL := strings.Cut(s, "\n")
+	pidStr, rest, found := strings.Cut(line1, " ")
 	if !found {
 		return 0, "", "", false
 	}
@@ -622,8 +623,8 @@ func parseCheckPID(b []byte) (pg int, start, tag string, ok bool) {
 		return 0, "", "", false
 	}
 	rest = strings.TrimSpace(rest)
-	if line1, line2, hasNL := strings.Cut(rest, "\n"); hasNL {
-		return pg, strings.TrimSpace(line1), strings.TrimSpace(line2), true
+	if hasNL {
+		return pg, rest, strings.TrimSpace(line2), true
 	}
 	if st, t, hasTag := strings.Cut(rest, " "); hasTag && !strings.Contains(t, " ") {
 		return pg, st, t, true
