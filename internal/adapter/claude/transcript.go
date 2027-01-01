@@ -11,9 +11,9 @@ import (
 // where Claude Code names the project for the worktree's absolute path with
 // every character but a letter or digit turned into "-". A pinned run's
 // config dir is WorkerHome, any other the one the supervisor's environment
-// names. A bridge harness keeps none the kernel knows.
+// names.
 func (a *Adapter) TranscriptPath(s adapter.LaunchSpec) string {
-	if a.Bridge || s.HarnessSessionID == "" {
+	if s.HarnessSessionID == "" {
 		return ""
 	}
 	dir := WorkerHome(s.AKHome)

@@ -62,7 +62,7 @@ agent-kernel runs coding tasks in the background while you keep working in Claud
 - [Setup details](setup.md): worker login, the plugin launcher, sessions and the supervisor.
 - [Configuration](configuration.md): environment settings, and how to pick a harness and model.
 - [Reference](cli.md): the `ak` commands.
-- [Meta Muse](muse-cli.md): the experimental Muse harness and its bridge protocol.
+- [Meta Muse](muse.md): the experimental Muse Code harness and its limits.
 
 ## Contributing
 

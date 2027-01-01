@@ -357,6 +357,18 @@ type ScreenLiveness interface {
 	ScreenContent(screen string) string
 }
 
+// LogLiveness is implemented by adapters whose harness has no hooks but
+// writes a session log that brackets each turn. The kernel reads it for each
+// live run, as it reads a ScreenLiveness screen, and an adapter with both is
+// read through its log.
+type LogLiveness interface {
+	// LogState reads the log of run h, prepared in runDir: HookBusy,
+	// HookIdle, or "" when the log does not say yet. mark changes whenever
+	// the worker does something, so a busy run whose mark changes records
+	// activity.
+	LogState(h Handle, runDir string) (state, mark string)
+}
+
 // Patcher is implemented by adapters that run a newer patch of their newest
 // verified major.minor, with a warning, instead of refusing it.
 type Patcher interface {
