@@ -353,7 +353,7 @@ func TestReasoningEffortDefaults(t *testing.T) {
 		{"claude", Command{Harness: "claude-code"}, devlane.RepoConfig{}, "low", "env"},
 		{"repo", Command{Harness: "copilot"}, devlane.RepoConfig{ReasoningEffort: "xhigh"}, "xhigh", "repo"},
 		{"lane", Command{Harness: "copilot", ReasoningEffort: "max"}, devlane.RepoConfig{ReasoningEffort: "low"}, "max", "lane"},
-		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
+		{"agy", Command{Harness: "agy"}, devlane.RepoConfig{ReasoningEffort: "high"}, "high", "repo"},
 		{"muse", Command{Harness: "muse"}, devlane.RepoConfig{ReasoningEffort: "high"}, "", "default"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
