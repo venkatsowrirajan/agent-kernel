@@ -115,14 +115,24 @@ func writeBinding(runDir string, b binding) error {
 
 func sessionsDir(data string) string { return filepath.Join(data, "muse", "sessions") }
 
-// findLog is the one session log of a fresh run, or "" while there is none
-// or more than one could be it: a main log written since the run was
-// prepared whose workspace is the run's worktree.
-func findLog(b binding) string {
+// findLog is the one session log of the fresh run prepared in runDir, or ""
+// while there is none or more than one could be it: a main log written since
+// the run was prepared whose workspace is the run's worktree. Mtimes are
+// compared in whole seconds, so a log an earlier run of the lane bound is
+// skipped by name: it may have been written in the second this run was
+// prepared.
+func findLog(b binding, runDir string) string {
+	bound := map[string]bool{}
+	siblings, _ := filepath.Glob(filepath.Join(filepath.Dir(runDir), "*", bindingFile))
+	for _, p := range siblings {
+		if sb, err := readBinding(filepath.Dir(p)); err == nil && filepath.Dir(p) != runDir && sb.Log != "" {
+			bound[sb.Log] = true
+		}
+	}
 	logs, _ := filepath.Glob(filepath.Join(sessionsDir(b.Data), "*", "*", "*", "*", "session.jsonl"))
 	var found []string
 	for _, p := range logs {
-		if fi, err := os.Stat(p); err != nil || fi.ModTime().Unix() < b.Since {
+		if fi, err := os.Stat(p); err != nil || fi.ModTime().Unix() < b.Since || bound[p] {
 			continue
 		}
 		if slices.Contains(b.Roots, workspaceRoot(p)) {
@@ -180,7 +190,7 @@ func (a *Adapter) LogState(_ adapter.Handle, runDir string) (state, mark string)
 		return "", ""
 	}
 	if b.Log == "" {
-		if b.Log = findLog(b); b.Log == "" {
+		if b.Log = findLog(b, runDir); b.Log == "" {
 			return "", ""
 		}
 		// Pin it, so later polls and a resume name this session.

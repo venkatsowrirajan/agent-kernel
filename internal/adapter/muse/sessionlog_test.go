@@ -126,3 +126,25 @@ func TestResumeLog(t *testing.T) {
 		t.Fatalf("no session: %q", got)
 	}
 }
+
+// A log an earlier run of the lane bound is never a fresh run's, even when
+// it was last written in the second the fresh run was prepared.
+func TestLogStateSkipsSiblingLog(t *testing.T) {
+	data, lane, wt := t.TempDir(), t.TempDir(), t.TempDir()
+	run1, run2 := filepath.Join(lane, "1"), filepath.Join(lane, "2")
+	os.MkdirAll(run1, 0o700)
+	os.MkdirAll(run2, 0o700)
+	now := time.Now().Unix()
+	old := writeLog(t, data, "2027/01/01", "88888888-8888-4888-8888-888888888888", wt)
+	appendLog(t, old, fmt.Sprintf(started, "cut-off"))
+	writeBinding(run1, binding{Session: "s", Data: data, Roots: []string{wt}, Since: now - 60, Log: old})
+	writeBinding(run2, binding{Session: "s", Data: data, Roots: []string{wt}, Since: now})
+	p := writeLog(t, data, "2027/01/01", "99999999-9999-4999-8999-999999999999", wt)
+	appendLog(t, p, fmt.Sprintf(started, "r1"))
+	if s, _ := (&Adapter{}).LogState(adapter.Handle{}, run2); s != adapter.HookBusy {
+		t.Fatalf("state %q", s)
+	}
+	if b, _ := readBinding(run2); b.Log != p {
+		t.Fatalf("pinned %q, want %q", b.Log, p)
+	}
+}
