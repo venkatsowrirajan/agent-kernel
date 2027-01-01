@@ -860,7 +860,10 @@ var ErrInconclusive = errors.New("landed check inconclusive")
 //  3. a merged PR for the branch whose head contains HEAD, or whose merge
 //     commit already has HEAD's changes, is landed;
 //  4. HEAD's content already in origin/<base> (squash merge) is landed;
-//  5. anything else is not landed, and an error (ErrInconclusive) is too.
+//  5. every commit not on origin whose change is already in origin/<base>
+//     or the merged PR (see commitsMissing) is landed;
+//  6. anything else is not landed, and the reason names the commits
+//     missing. An error (ErrInconclusive) is not landed too.
 //
 // A local lane was never pushed, so after step 1 it is landed only when the
 // local <base> or origin/<base> holds HEAD's work, by ancestry or content.
@@ -951,6 +954,10 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 	if unpushed == "" {
 		return Landed{true, "HEAD is reachable from origin"}, nil
 	}
+	// Where a commit's changes may already be: the base, and a merged PR's
+	// head and merge commit.
+	targets := []string{b.Ref}
+	var prHead string
 	if forge != nil {
 		if pr, err := forge.FindPR(ctx, w.Dir, branch); err == nil && pr != nil && pr.State == "MERGED" {
 			if pr.HeadRefOid != "" && (pr.HeadRefOid == head || w.gitOK("merge-base", "--is-ancestor", head, pr.HeadRefOid)) {
@@ -967,6 +974,11 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 					return Landed{true, fmt.Sprintf("merged PR %s's merge commit %s has HEAD's changes",
 						pr.URL, pr.MergeCommit.Oid[:7])}, nil
 				}
+				targets = append(targets, pr.MergeCommit.Oid)
+			}
+			if isOid(pr.HeadRefOid) {
+				prHead = pr.HeadRefOid
+				targets = append(targets, prHead)
 			}
 		}
 	}
@@ -975,7 +987,139 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 	} else if ok {
 		return Landed{true, "HEAD's changes are already on " + b.Name()}, nil
 	}
-	return Landed{false, fmt.Sprintf("%d commit(s) not on origin and not merged", len(strings.Fields(unpushed)))}, nil
+	if !gitenv.NoLazyFetch() {
+		return Landed{false, fmt.Sprintf("%d commit(s) not on origin and not merged", len(strings.Fields(unpushed)))}, nil
+	}
+	missing, err := commitsMissing(w, prHead, targets)
+	if err != nil {
+		return Landed{}, err
+	}
+	if len(missing) == 0 {
+		return Landed{true, "the changes of every commit not on origin are already on " + b.Name() +
+			" or in its merged PR"}, nil
+	}
+	return Landed{false, fmt.Sprintf("%d %s %s: %s", len(missing), MissingCommits, b.Name(),
+		listMissing(missing))}, nil
+}
+
+// MissingCommits is the words in a not-landed reason that list the lane's
+// commits whose changes are on neither the base nor its merged PR.
+const MissingCommits = "commit(s) with changes not on"
+
+// missingCommit is a commit whose changes no target has, and how many
+// files of the base differ from it.
+type missingCommit struct {
+	sha   string
+	files int
+}
+
+// commitsMissing checks each commit on HEAD that no origin branch and no
+// merged PR head prHead holds, oldest first, the way a rebase drops a
+// commit already upstream: picking it onto a target changes nothing. A
+// squash merge, or the same change landed by another PR, passes even when
+// main later changed those lines again or the branch as a whole no longer
+// merges cleanly. It returns the commits no target has, each with how many
+// files of targets[0], the base, differ from its change. Callers
+// check gitenv.NoLazyFetch first: merge-tree --merge-base needs git 2.40,
+// and a missing object must read as missing rather than be fetched.
+func commitsMissing(w Worktree, prHead string, targets []string) ([]missingCommit, error) {
+	run := func(extra []string, args ...string) (string, error) {
+		return w.gitEnvCtx(context.Background(), append(extra, pinned...), args...)
+	}
+	var trees, have []string
+	for _, t := range targets {
+		if tree, err := run(nil, "rev-parse", "--verify", "-q", t+"^{tree}"); err == nil {
+			trees, have = append(trees, tree), append(have, t)
+		}
+	}
+	args := []string{"rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"}
+	if prHead != "" {
+		if _, err := run(nil, "rev-parse", "--verify", "-q", prHead+"^{commit}"); err == nil {
+			args = append(args, prHead)
+		}
+	}
+	list, err := run(nil, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	var missing []missingCommit
+	for _, c := range strings.Fields(list) {
+		m := missingCommit{sha: c}
+		landed := false
+		if _, err := run(nil, "rev-parse", "--verify", "-q", c+"^1"); err == nil {
+			for i, t := range have {
+				ok, files, err := picksEmpty(w, c, t, trees[i])
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					landed = true
+					break
+				}
+				if i == 0 {
+					m.files = files
+				}
+			}
+		}
+		if !landed {
+			missing = append(missing, m)
+		}
+	}
+	return missing, nil
+}
+
+// picksEmpty reports whether picking commit c onto target, whose tree is
+// tree, changes nothing. If it would, files is how many paths it changes or
+// conflicts on.
+func picksEmpty(w Worktree, c, target, tree string) (bool, int, error) {
+	env := append([]string{"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"}, pinned...)
+	out, err := w.gitEnvCtx(context.Background(), env, "merge-tree", "--write-tree", "--name-only",
+		"--merge-base", c+"^1", target, c)
+	var ee *exec.ExitError
+	conflict := errors.As(err, &ee) && ee.ExitCode() == 1
+	if err != nil && !conflict {
+		return false, 0, fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	// The tree, then the conflicted files, then a blank line and messages.
+	lines := strings.Split(out, "\n")
+	if conflict {
+		files := 0
+		for _, f := range lines[1:] {
+			if f == "" {
+				break
+			}
+			files++
+		}
+		return false, files, nil
+	}
+	if lines[0] == tree {
+		return true, 0, nil
+	}
+	diff, err := w.gitEnvCtx(context.Background(), pinned, "diff-tree", "-r", "-z", "--name-only", tree, lines[0])
+	if err != nil {
+		return false, 0, fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	return false, strings.Count(diff, "\x00"), nil
+}
+
+// listMissing names up to five commits, each with how many files differ.
+// It counts files rather than naming them, since the worker chose the names.
+func listMissing(ms []missingCommit) string {
+	var parts []string
+	for i, m := range ms {
+		if i == 5 {
+			return strings.Join(parts, ", ") + fmt.Sprintf(" and %d more", len(ms)-5)
+		}
+		s := m.sha[:7]
+		switch {
+		case m.files == 1:
+			s += " (1 file differs)"
+		case m.files > 1:
+			s += fmt.Sprintf(" (%d files differ)", m.files)
+		}
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // mayOpenSubmodule reports whether merge-tree of commits head and other
