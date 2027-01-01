@@ -90,7 +90,7 @@ Ordered by risk, highest first. The Herdr Core (hc) session backend and memory h
 - **agy.** Verified on agy 1.6.7, and earlier built from notes on 1.2.0 and 1.2.1.
   A newer 1.6.7 patch runs with a warning. Others need `AK_ALLOW_UNVERIFIED=1`.
   Workers on agy 1.6.0+ start with `--no-server` so they do not attach to a shared local CLI server, and pass session-only trust via `--settings` without mutating `~/.gemini/antigravity-cli/settings.json`. Older versions (1.2.0 and 1.2.1) still write `trustedWorkspaces` into `settings.json`.
-  Model and reasoning effort pass through `--model` and `--effort` (`AK_AGY_MODEL`, `AK_AGY_REASONING_EFFORT`). On agy 1.6.7, invalid or conflicting values exit 1 with stderr starting `error: invalid model selection (`.
+  Model and reasoning effort pass through `--model` and `--effort` (`AK_AGY_MODEL`, `AK_AGY_REASONING_EFFORT`), which require agy 1.6.0+. On older versions or when `agy --version` fails, launch is refused before starting the worker. On agy 1.6.7, invalid or conflicting values exit 1 with stderr starting `error: invalid model selection (`.
   No hooks wired up yet. Liveness is its status row, read every 5 seconds, so a shorter turn can go unseen.
   agy 1.4.x hooks are issue [#95](https://github.com/venkatsowrirajan/agent-kernel/issues/95). Relaunch starts fresh.
   Login is checked via `agy login --status` without copying raw account output into status details.

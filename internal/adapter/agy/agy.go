@@ -271,14 +271,21 @@ exec %s %s--prompt-interactive "$(cat %s)" --dangerously-skip-permissions
 
 // Prepare writes the run's files and prepares trust for the worktree. On agy
 // 1.6.0+, trust is passed via session-only --settings so settings.json is left
-// untouched; older versions call Trust. A refusal here fails the launch before
-// any process starts.
+// untouched; older versions call Trust and refuse explicit model or effort
+// settings (as does a failed version probe). A refusal here fails the launch
+// before any process starts.
 func (a *Adapter) Prepare(s adapter.LaunchSpec) error {
 	if err := os.MkdirAll(s.RunDir, 0o700); err != nil {
 		return err
 	}
-	v, _ := a.Version()
+	v, verr := a.Version()
 	v16 := supportsNoServer(v)
+	if !v16 && (s.Model != "" || s.ReasoningEffort != "") {
+		if verr != nil {
+			return fmt.Errorf("agy: --model and --effort require agy 1.6.0+, but version probe failed: %w; clear model/effort or fix %s --version", verr, a.bin())
+		}
+		return fmt.Errorf("agy: --model and --effort require agy 1.6.0+ (detected %q); clear model/effort or upgrade agy", v)
+	}
 	var settingsJSON string
 	if v16 {
 		var err error

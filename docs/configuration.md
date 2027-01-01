@@ -59,7 +59,7 @@ Each of harness, model and reasoning effort comes from the first of these that s
 
 - Model IDs and efforts pass through unchanged.
 - Copilot gets `--reasoning-effort LEVEL` and checks it against the model. Claude Code and agy get `--effort LEVEL`.
-- On agy 1.6.7, an invalid `--model`, an invalid `--effort` or a conflicting `--model` and `--effort` exits 1 with stderr starting `error: invalid model selection (`.
+- Selecting `--model` or `--effort` on agy requires agy 1.6.0+. On older versions (or when `agy --version` fails), launch is refused before starting the worker. On agy 1.6.7, an invalid `--model`, an invalid `--effort` or a conflicting `--model` and `--effort` exits 1 with stderr starting `error: invalid model selection (`.
 - `muse` can't select a model or effort. It ignores defaults and refuses a lane that sets one.
 
 For example, this gives Copilot `--reasoning-effort high`:

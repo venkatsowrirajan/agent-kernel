@@ -565,7 +565,11 @@ func TestSupportsNoServer(t *testing.T) {
 		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: c.worktree, Prompt: "hi", Model: "gemini-3.8-flash", ReasoningEffort: "high"}
+		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: c.worktree, Prompt: "hi"}
+		if c.wantNoServer {
+			spec.Model = "gemini-3.8-flash"
+			spec.ReasoningEffort = "high"
+		}
 		if err := (&Adapter{Bin: bin}).Prepare(spec); err != nil {
 			t.Fatalf("%s Prepare: %v", c.name, err)
 		}
@@ -588,6 +592,51 @@ func TestSupportsNoServer(t *testing.T) {
 		_, err := os.Stat(store)
 		if (err == nil) != c.wantStore {
 			t.Errorf("%s settings.json exists = %v, want %v", c.name, err == nil, c.wantStore)
+		}
+	}
+
+	// agy < 1.6.0 and failed version probes refuse explicit model or effort
+	// settings before writing launch.sh or mutating settings.json.
+	for _, vc := range []struct {
+		name    string
+		script  string
+		wantErr string
+	}{
+		{"1.2.1", `echo "1.2.1"`, `detected "1.2.1"`},
+		{"probe failed", `exit 1`, "version probe failed"},
+	} {
+		for _, fc := range []struct {
+			flag   string
+			model  string
+			effort string
+		}{
+			{"model", "gemini-3.8-flash", ""},
+			{"effort", "", "high"},
+			{"both", "gemini-3.8-flash", "high"},
+		} {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			bin := filepath.Join(t.TempDir(), "agy")
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+vc.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			runDir := filepath.Join(t.TempDir(), "run")
+			err := (&Adapter{Bin: bin}).Prepare(adapter.LaunchSpec{
+				LaneID: "l1", RunDir: runDir, Worktree: wt, Prompt: "hi",
+				Model: fc.model, ReasoningEffort: fc.effort,
+			})
+			if err == nil {
+				t.Fatalf("%s (%s): Prepare accepted model/effort without agy 1.6.0+", vc.name, fc.flag)
+			}
+			if !strings.Contains(err.Error(), "1.6.0+") || !strings.Contains(err.Error(), vc.wantErr) {
+				t.Errorf("%s (%s): unexpected error %q (want 1.6.0+ and %q)", vc.name, fc.flag, err, vc.wantErr)
+			}
+			if _, serr := os.Stat(filepath.Join(runDir, "launch.sh")); !os.IsNotExist(serr) {
+				t.Errorf("%s (%s): refused Prepare wrote launch.sh: %v", vc.name, fc.flag, serr)
+			}
+			if _, serr := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")); !os.IsNotExist(serr) {
+				t.Errorf("%s (%s): refused Prepare created settings.json: %v", vc.name, fc.flag, serr)
+			}
 		}
 	}
 
