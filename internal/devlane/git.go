@@ -990,7 +990,7 @@ func CheckLanded(ctx context.Context, w Worktree, remote, base, branch, mode str
 	if !gitenv.NoLazyFetch() {
 		return Landed{false, fmt.Sprintf("%d commit(s) not on origin and not merged", len(strings.Fields(unpushed)))}, nil
 	}
-	missing, err := commitsMissing(w, prHead, targets)
+	missing, err := commitsMissing(w, head, prHead, targets)
 	if err != nil {
 		return Landed{}, err
 	}
@@ -1013,16 +1013,17 @@ type missingCommit struct {
 	files int
 }
 
-// commitsMissing checks each commit on HEAD that no origin branch and no
+// commitsMissing checks each commit on head that no origin branch and no
 // merged PR head prHead holds, oldest first, the way a rebase drops a
 // commit already upstream: picking it onto a target changes nothing. A
 // squash merge, or the same change landed by another PR, passes even when
 // main later changed those lines again or the branch as a whole no longer
 // merges cleanly. It returns the commits no target has, each with how many
-// files of targets[0], the base, differ from its change. Callers
-// check gitenv.NoLazyFetch first: merge-tree --merge-base needs git 2.40,
-// and a missing object must read as missing rather than be fetched.
-func commitsMissing(w Worktree, prHead string, targets []string) ([]missingCommit, error) {
+// files of targets[0], the base, differ from its change, or 0 when the base
+// has no tree here. Callers check gitenv.NoLazyFetch first: merge-tree
+// --merge-base needs git 2.40, and a missing object must read as missing
+// rather than be fetched.
+func commitsMissing(w Worktree, head, prHead string, targets []string) ([]missingCommit, error) {
 	run := func(extra []string, args ...string) (string, error) {
 		return w.gitEnvCtx(context.Background(), append(extra, pinned...), args...)
 	}
@@ -1032,7 +1033,7 @@ func commitsMissing(w Worktree, prHead string, targets []string) ([]missingCommi
 			trees, have = append(trees, tree), append(have, t)
 		}
 	}
-	args := []string{"rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"}
+	args := []string{"rev-list", "--reverse", head, "--not", "--remotes=origin"}
 	if prHead != "" {
 		if _, err := run(nil, "rev-parse", "--verify", "-q", prHead+"^{commit}"); err == nil {
 			args = append(args, prHead)
@@ -1056,7 +1057,7 @@ func commitsMissing(w Worktree, prHead string, targets []string) ([]missingCommi
 					landed = true
 					break
 				}
-				if i == 0 {
+				if t == targets[0] {
 					m.files = files
 				}
 			}
