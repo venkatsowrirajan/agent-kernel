@@ -410,8 +410,11 @@ func TestLaneModelSurvivesRuns(t *testing.T) {
 	if e.lane(id).ReasoningEffort != "high" {
 		t.Fatal("effort not stored on lane")
 	}
-	if err := ValidateHarnessModel("agy", "model"); err == nil {
-		t.Fatal("agy accepted a model")
+	if err := ValidateHarnessModel("agy", "model"); err != nil {
+		t.Fatalf("agy refused a model: %v", err)
+	}
+	if err := ValidateHarnessEffort("agy", "high"); err != nil {
+		t.Fatalf("agy refused an effort: %v", err)
 	}
 	if err := ValidateHarnessModel("muse", "model"); err == nil {
 		t.Fatal("muse accepted a model")
@@ -535,7 +538,7 @@ func TestReviewReasoningEffortDefaults(t *testing.T) {
 	rc.ReviewReasoningEffort = "xhigh"
 	check("", "copilot", "xhigh", "repo")
 	check("none", "copilot", "none", "lane")
-	check("", "agy", "", "default")
+	check("", "agy", "xhigh", "repo")
 	check("", "muse", "", "default")
 	t.Setenv("AK_REVIEW_REASONING_EFFORT", "")
 	t.Setenv("AK_REASONING_EFFORT", "")
@@ -543,39 +546,45 @@ func TestReviewReasoningEffortDefaults(t *testing.T) {
 	check("", "copilot", "", "default")
 }
 
-func TestSubmitRejectsAgyReasoningEffort(t *testing.T) {
+func TestSubmitAcceptsAgyReasoningEffort(t *testing.T) {
 	t.Setenv("AK_REVIEW_HARNESS", "agy")
-	e := newEnv(t, hooked, nil)
+	t.Setenv("AK_AGY_REASONING_EFFORT", "medium")
+	e, agy := newScreenEnv(t, func(c *Config) {
+		c.Harnesses[0].(*screenStub).name = "agy"
+	})
+	agy.Capability.PickModel = true
+	agy.Capability.PickReasoningEffort = true
 	for _, c := range []Command{
 		{Harness: "agy", ReasoningEffort: "high"},
 		{ReviewHarness: "agy", ReviewReasoningEffort: "high"},
 		{ReviewReasoningEffort: "high"},
 	} {
 		c.Repo, c.Task = e.repo, "task"
-		if _, _, err := Submit(e.sv.S, e.clk.Now(), "", c); err == nil || !strings.Contains(err.Error(), "can't pick reasoning effort") {
-			t.Fatalf("explicit agy effort: %+v, err %v", c, err)
+		if _, _, err := Submit(e.sv.S, e.clk.Now(), "", c); err != nil {
+			t.Fatalf("explicit agy effort refused: %+v, err %v", c, err)
 		}
 	}
 }
 
-func TestSubmitRejectsAgyModel(t *testing.T) {
+func TestSubmitAcceptsAgyModel(t *testing.T) {
 	t.Setenv("AK_MODEL", "global-model")
+	t.Setenv("AK_AGY_MODEL", "agy-model")
 	t.Setenv("AK_REVIEW_MODEL", "global-review-model")
 	t.Setenv("AK_REVIEW_HARNESS", "agy")
-	e := newEnv(t, hooked, nil)
+	e, agy := newScreenEnv(t, func(c *Config) {
+		c.Harnesses[0].(*screenStub).name = "agy"
+	})
+	agy.Capability.PickModel = true
+	agy.Capability.PickReasoningEffort = true
 	for _, c := range []Command{
-		{Harness: "agy", Model: "gpt-6.3-astra"},
+		{Harness: "agy", Model: "gemini-3.8-flash"},
 		{ReviewHarness: "agy", ReviewModel: "review-model"},
 		{ReviewModel: "review-model"},
 	} {
 		c.Repo, c.Task = e.repo, "task"
-		if _, _, err := Submit(e.sv.S, e.clk.Now(), "", c); err == nil || !strings.Contains(err.Error(), "can't pick a model") {
-			t.Fatalf("expected explicit agy model refusal for %+v, got %v", c, err)
+		if _, _, err := Submit(e.sv.S, e.clk.Now(), "", c); err != nil {
+			t.Fatalf("explicit agy model refused for %+v: %v", c, err)
 		}
-	}
-	events, err := store.ListEvents(e.sv.S.DB, "", "", 10)
-	if err != nil || len(events) != 0 {
-		t.Fatalf("refusal queued work: %+v %v", events, err)
 	}
 }
 
@@ -832,28 +841,37 @@ func TestOldSupervisorRefusesClearingReviewerOverrides(t *testing.T) {
 	}
 }
 
-func TestAgyIgnoresModelDefaults(t *testing.T) {
+func TestAgyUsesModelAndEffortDefaults(t *testing.T) {
 	for _, tt := range []struct {
-		name        string
-		model       string
-		reviewModel string
-		repo        devlane.RepoConfig
-		cmd         Command
-		workerModel string
+		name         string
+		model        string
+		agyModel     string
+		reviewModel  string
+		agyEffort    string
+		repo         devlane.RepoConfig
+		cmd          Command
+		workerModel  string
+		workerEffort string
+		reviewM      string
+		reviewE      string
 	}{
-		{name: "worker global review off", model: "gpt-x", reviewModel: "global-review",
-			cmd: Command{Harness: "agy", Review: ReviewOff}},
-		{name: "worker repo", repo: devlane.RepoConfig{Harness: "stub", Model: "repo-worker", ReviewModel: "repo-review"},
-			cmd: Command{Harness: "agy", Review: ReviewOn}},
+		{name: "worker global", model: "gpt-x", agyModel: "agy-default", agyEffort: "low",
+			cmd: Command{Harness: "agy", Review: ReviewOff}, workerModel: "agy-default", workerEffort: "low"},
+		{name: "worker fallback global", model: "gpt-x",
+			cmd: Command{Harness: "agy", Review: ReviewOff}, workerModel: "gpt-x", workerEffort: "high"},
+		{name: "worker repo", repo: devlane.RepoConfig{Harness: "stub", Model: "repo-worker", ReasoningEffort: "medium", ReviewModel: "repo-review", ReviewReasoningEffort: "xhigh"},
+			cmd: Command{Harness: "agy", Review: ReviewOn}, workerModel: "repo-worker", workerEffort: "medium",
+			reviewM: "repo-review", reviewE: "xhigh"},
 		{name: "review global", model: "global-worker", reviewModel: "global-review",
-			cmd: Command{ReviewHarness: "agy", Review: ReviewOn}, workerModel: "global-worker"},
-		{name: "review repo", repo: devlane.RepoConfig{Model: "repo-worker", ReviewHarness: "agy", ReviewModel: "repo-review"},
-			cmd: Command{Review: ReviewOn}, workerModel: "repo-worker"},
+			cmd: Command{ReviewHarness: "agy", Review: ReviewOn}, workerModel: "global-worker", workerEffort: "high",
+			reviewM: "global-review", reviewE: "max"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("AK_MODEL", tt.model)
+			t.Setenv("AK_AGY_MODEL", tt.agyModel)
 			t.Setenv("AK_REVIEW_MODEL", tt.reviewModel)
 			t.Setenv("AK_REASONING_EFFORT", "high")
+			t.Setenv("AK_AGY_REASONING_EFFORT", tt.agyEffort)
 			t.Setenv("AK_REVIEW_REASONING_EFFORT", "max")
 			t.Setenv("AK_REVIEW_HARNESS", "")
 			e, agy := newScreenEnv(t, func(c *Config) {
@@ -862,7 +880,8 @@ func TestAgyIgnoresModelDefaults(t *testing.T) {
 			e.ad.Capability.PickModel = true
 			e.ad.Capability.PickReasoningEffort = true
 			agy.Capability = hooked
-			tt.repo.ReasoningEffort, tt.repo.ReviewReasoningEffort = "medium", "xhigh"
+			agy.Capability.PickModel = true
+			agy.Capability.PickReasoningEffort = true
 			e.repoChecks(tt.repo)
 			c := tt.cmd
 			c.Task, c.Repo, c.NoChecks = "task", e.repo, true
@@ -882,8 +901,8 @@ func TestAgyIgnoresModelDefaults(t *testing.T) {
 			if r.Spec.Model != tt.workerModel || e.lane(id).Model != tt.workerModel {
 				t.Fatalf("worker model: lane %q, spec %q, want %q", e.lane(id).Model, r.Spec.Model, tt.workerModel)
 			}
-			if c.Harness == "agy" && (r.Spec.ReasoningEffort != "" || e.lane(id).ReasoningEffort != "") {
-				t.Fatal("agy worker inherited reasoning effort")
+			if r.Spec.ReasoningEffort != tt.workerEffort || e.lane(id).ReasoningEffort != tt.workerEffort {
+				t.Fatalf("worker effort: lane %q, spec %q, want %q", e.lane(id).ReasoningEffort, r.Spec.ReasoningEffort, tt.workerEffort)
 			}
 			if c.Review == ReviewOff {
 				return
@@ -901,9 +920,9 @@ func TestAgyIgnoresModelDefaults(t *testing.T) {
 				t.Fatalf("agy launches %+v", reviews)
 			}
 			rv := e.lane(e.lane(id).ReviewLane)
-			if rv.Harness != "agy" || rv.Model != "" || reviews[want-1].Spec.Model != "" ||
-				rv.ReasoningEffort != "" || reviews[want-1].Spec.ReasoningEffort != "" {
-				t.Fatalf("agy review inherited a model: lane %+v, spec model %q", rv, reviews[want-1].Spec.Model)
+			if rv.Harness != "agy" || rv.Model != tt.reviewM || reviews[want-1].Spec.Model != tt.reviewM ||
+				rv.ReasoningEffort != tt.reviewE || reviews[want-1].Spec.ReasoningEffort != tt.reviewE {
+				t.Fatalf("agy review: lane %+v, spec %+v, want model %q effort %q", rv, reviews[want-1].Spec, tt.reviewM, tt.reviewE)
 			}
 		})
 	}

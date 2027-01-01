@@ -15,8 +15,10 @@ import (
 // agy asks "Do you trust the contents of this project?" in a folder it has
 // not seen, and an unanswered dialog sends the turn into agy's scratch
 // directory instead of the worktree. It skips the dialog for a folder listed
-// in trustedWorkspaces in its settings, so Trust lists the worktree there
-// before launch; Launch answers the dialog if it renders anyway.
+// in trustedWorkspaces in its settings. On agy 1.6.0+, Prepare passes those
+// paths through --settings for that session only; on older versions, Trust
+// writes them into settings.json. Launch answers the dialog if it renders
+// anyway.
 
 // Profile is ~/.gemini/antigravity-cli, with settings.json the trust store.
 // Where in ~/.gemini agy keeps its login is unverified, and no variable is
@@ -32,23 +34,51 @@ func (a *Adapter) Profile(env []string) (adapter.Profile, error) {
 	return p, nil
 }
 
-// Trust adds worktree, which must be the top of a linked git worktree, to
-// trustedWorkspaces in store, a Profile's TrustStore. agy compares the
-// logical working directory, so both the path as given and its resolved form
-// are listed. Other keys and entries are kept as they are.
-func Trust(store, worktree string) error {
+// trustedWorkspaces returns the resolved and (when different) logical paths
+// for worktree, which must be the top of a linked git worktree. agy compares
+// the logical working directory, so both forms are listed.
+func trustedWorkspaces(worktree string) ([]string, error) {
 	real, err := term.LinkedWorktree(worktree)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	logical, err := filepath.Abs(worktree)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	want := []string{real}
 	if logical != real {
 		want = append(want, logical)
 	}
+	return want, nil
+}
+
+// sessionTrustSettings builds the session-only --settings JSON that trusts
+// worktree for agy 1.6.0+ without mutating the user's settings.json.
+func sessionTrustSettings(worktree string) (string, error) {
+	want, err := trustedWorkspaces(worktree)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(struct {
+		TrustedWorkspaces []string `json:"trustedWorkspaces"`
+	}{TrustedWorkspaces: want})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// Trust adds worktree, which must be the top of a linked git worktree, to
+// trustedWorkspaces in store, a Profile's TrustStore. agy compares the
+// logical working directory, so both the path as given and its resolved form
+// are listed. Other keys and entries are kept as they are.
+func Trust(store, worktree string) error {
+	want, err := trustedWorkspaces(worktree)
+	if err != nil {
+		return err
+	}
+	real := want[0]
 	if err := os.MkdirAll(filepath.Dir(store), 0o700); err != nil {
 		return err
 	}

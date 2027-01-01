@@ -15,15 +15,11 @@ import (
 func TestRepoChecksValidatesSavedReviewHarness(t *testing.T) {
 	c, s, _, _, repo := repoKit(t)
 	c.ok("repo_checks", map[string]any{"repo": repo, "review_harness": "agy"}, "review harness: agy")
-	for _, field := range []string{"review_model", "review_reasoning_effort"} {
-		out, isErr := c.call("repo_checks", map[string]any{"repo": repo, field: "unsupported"})
-		if !isErr || !strings.Contains(out, "can't pick") {
-			t.Errorf("%s accepted with saved agy review harness: %s", field, out)
-		}
-	}
+	c.ok("repo_checks", map[string]any{"repo": repo, "review_model": "gemini-3.8-flash", "review_reasoning_effort": "high"},
+		"review harness: agy, model: gemini-3.8-flash, reasoning effort: high")
 	rc, err := devlane.LoadRepoConfig(s.DB, repo)
-	if err != nil || rc.ReviewHarness != "agy" || rc.ReviewModel != "" || rc.ReviewReasoningEffort != "" {
-		t.Fatalf("refused change altered settings: %+v %v", rc, err)
+	if err != nil || rc.ReviewHarness != "agy" || rc.ReviewModel != "gemini-3.8-flash" || rc.ReviewReasoningEffort != "high" {
+		t.Fatalf("agy reviewer settings not saved: %+v %v", rc, err)
 	}
 }
 
@@ -32,18 +28,10 @@ func TestRepoChecksValidatesSavedReviewerSettings(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			c, s, _, _, repo := repoKit(t)
 			c.ok("repo_checks", map[string]any{"repo": repo, field: "saved"}, "saved.")
-			before, err := devlane.LoadRepoConfig(s.DB, repo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "review_harness": "agy"})
-			if !isErr || !strings.Contains(out, "can't pick") {
-				t.Fatalf("agy accepted with saved %s: %s", field, out)
-			}
+			c.ok("repo_checks", map[string]any{"repo": repo, "review_harness": "agy"}, "review harness: agy")
 			after, err := devlane.LoadRepoConfig(s.DB, repo)
-			if err != nil || after.ReviewHarness != before.ReviewHarness || after.ReviewModel != before.ReviewModel ||
-				after.ReviewReasoningEffort != before.ReviewReasoningEffort {
-				t.Fatalf("refused change altered settings: %+v %v", after, err)
+			if err != nil || after.ReviewHarness != "agy" {
+				t.Fatalf("agy review harness not saved with %s: %+v %v", field, after, err)
 			}
 		})
 	}
@@ -51,14 +39,12 @@ func TestRepoChecksValidatesSavedReviewerSettings(t *testing.T) {
 
 func TestInvalidRepoReviewerDoesNotRegister(t *testing.T) {
 	c, s, _, _, repo := repoKit(t)
-	for _, field := range []string{"review_model", "review_reasoning_effort"} {
-		out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "review_harness": "agy", field: "unsupported"})
-		if !isErr || !strings.Contains(out, "can't pick") {
-			t.Fatalf("invalid reviewer accepted: %s", out)
-		}
-		if _, err := store.RepoAt(s.DB, repo); !errors.Is(err, store.ErrNotFound) {
-			t.Fatalf("refused reviewer registered a repo: %v", err)
-		}
+	out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "review_harness": "muse"})
+	if !isErr || !strings.Contains(out, "can't review yet") {
+		t.Fatalf("invalid reviewer accepted: %s", out)
+	}
+	if _, err := store.RepoAt(s.DB, repo); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("refused reviewer registered a repo: %v", err)
 	}
 }
 
@@ -100,22 +86,14 @@ func TestRepoDefaultsMCPClearAndOmit(t *testing.T) {
 	}
 }
 
-func TestRepoDefaultsClearWhenSwitchingToAgy(t *testing.T) {
-	for _, role := range []string{"worker", "reviewer"} {
-		t.Run(role, func(t *testing.T) {
-			c, _, _, _, repo := repoKit(t)
-			tool, path, harness, model, effort := "add_repo", "path", "harness", "model", "reasoning_effort"
-			if role == "reviewer" {
-				tool, path, harness, model, effort = "repo_checks", "repo", "review_harness", "review_model", "review_reasoning_effort"
-			}
-			c.ok(tool, map[string]any{path: repo, harness: "copilot", model: "saved", effort: "high"})
-			if out, isErr := c.call(tool, map[string]any{path: repo, harness: "agy"}); !isErr || !strings.Contains(out, "can't pick") {
-				t.Fatalf("agy accepted saved model and effort: %s", out)
-			}
-			c.ok(tool, map[string]any{path: repo, harness: "agy", model: "", effort: ""},
-				"harness: agy, model: harness default, reasoning effort: harness default")
-		})
+func TestRepoDefaultsClearWhenSwitchingToMuse(t *testing.T) {
+	c, _, _, _, repo := repoKit(t)
+	c.ok("add_repo", map[string]any{"path": repo, "harness": "copilot", "model": "saved", "reasoning_effort": "high"})
+	if out, isErr := c.call("add_repo", map[string]any{"path": repo, "harness": "muse"}); !isErr || !strings.Contains(out, "can't pick") {
+		t.Fatalf("muse accepted saved model and effort: %s", out)
 	}
+	c.ok("add_repo", map[string]any{"path": repo, "harness": "muse", "model": "", "reasoning_effort": ""},
+		"harness: muse, model: harness default, reasoning effort: harness default")
 }
 
 func TestLaneChecksMCPClearsReviewerOverrides(t *testing.T) {

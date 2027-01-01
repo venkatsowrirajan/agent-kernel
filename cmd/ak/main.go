@@ -277,8 +277,9 @@ picks and may update the claude it runs), AK_AGY (agy, for lanes submitted with
 without it), AK_COPILOT (copilot, for -harness copilot, skipped the same way),
 AK_GH, AK_ALLOW_UNVERIFIED=1,
 AK_HARNESS (default harness, else claude-code), AK_MODEL (default model),
-AK_COPILOT_MODEL, AK_CLAUDE_MODEL (per-harness model defaults),
+AK_COPILOT_MODEL, AK_CLAUDE_MODEL, AK_AGY_MODEL (per-harness model defaults),
 AK_REASONING_EFFORT, AK_COPILOT_REASONING_EFFORT, AK_CLAUDE_REASONING_EFFORT,
+AK_AGY_REASONING_EFFORT,
 AK_REVIEW_REASONING_EFFORT (review effort override),
 AK_REVIEW_HARNESS, AK_REVIEW_MODEL (review defaults),
 AK_MAX_LIVE (-max-live's default, else 20, also for a supervisor the MCP
