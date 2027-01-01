@@ -21,14 +21,15 @@ const (
 
 // prReviewItems works out, for each PR the kernel follows (following,
 // parked on its PR, or parked on a question in a follow round), whether its current head lacks a review or has one
-// nobody acted on. Like forgeItems, it reads only stored state: the forge
+// nobody acted on. A lane in a follow round gets the finished review's item
+// too, which says the PR is not ready to merge (RoundHold). Like forgeItems, it reads only stored state: the forge
 // poller's cached read and the report lanes on the PR. An item shows while what it's about holds, and its key
 // names the lane and the head or review, so it reaches the captain once.
 func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 	var prLanes []*LaneView
 	for i := range views {
 		v := &views[i]
-		if watchingFollow(&v.Lane) && v.ReviewOf == "" && v.JudgeOf == "" {
+		if (watchingFollow(&v.Lane) || RoundHold(&v.Lane) != "") && v.ReviewOf == "" && v.JudgeOf == "" {
 			prLanes = append(prLanes, v)
 		}
 	}
@@ -80,12 +81,20 @@ func prReviewItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
 			case err != nil:
 				return nil, err
 			}
-			items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%s", AttnReviewUnacted, v.ID, r.done.ID),
+			key := fmt.Sprintf("%s:%s:%s", AttnReviewUnacted, v.ID, r.done.ID)
+			if hold := RoundHold(&v.Lane); hold != "" {
+				// A new key, so the item reaches the captain again once
+				// the round starts.
+				lead += "; " + hold
+				key += ":round"
+			}
+			items = append(items, AttentionItem{Key: key,
 				Kind: AttnReviewUnacted, Lane: v, Judge: &JudgeItem{
 					Verdict: store.Verdict{LaneID: v.ID, CreatedAt: r.done.UpdatedAt}, Lead: lead}})
-		case r.inHand || f.StableHead != st.Head:
+		case r.inHand || f.StableHead != st.Head || !watchingFollow(&v.Lane):
 			// A review at this head is on its way, or the head only just
-			// moved: a fix round or rebase may push again.
+			// moved or a running round will move it: a fix round or
+			// rebase may push again.
 		default:
 			since := "never reviewed"
 			if r.last != nil {

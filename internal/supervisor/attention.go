@@ -136,12 +136,17 @@ func (it AttentionItem) Routine() bool {
 // Urgent reports whether the item has someone waiting on the captain: a
 // worker's question, a blocked, stale, failed or silent lane, a lane parked
 // on its PR, a dead event, a message no worker read, or the user's own
-// message or doc answers. A watch returns it at once rather than settle.
+// message or doc answers. A PR that merged without commits its lane still
+// has is urgent too, so they land in a follow-up while the work is fresh. A
+// watch returns it at once rather than settle.
 func (it AttentionItem) Urgent() bool {
 	switch it.Kind {
 	case AttnQuestion, AttnBlocked, AttnStale, AttnFollow, AttnFailed, AttnSilent, AttnUnread, AttnDead,
 		AttnDashMessage, AttnDocAnswer:
 		return true
+	case AttnCleanupRefused:
+		return it.Lane != nil && it.Lane.FollowEnd == "merged" &&
+			strings.Contains(it.Lane.OutcomeReason, devlane.MissingCommits)
 	}
 	return false
 }

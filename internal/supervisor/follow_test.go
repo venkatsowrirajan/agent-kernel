@@ -1494,6 +1494,7 @@ func TestFollowRoundPREnded(t *testing.T) {
 			r2 := e.launches(2)
 			e.hook(r2, adapter.HookBusy)
 			e.commit(r2, "renamed.txt")
+			nit := git(t, r2.Spec.Worktree, "rev-parse", "--short=7", "HEAD")
 			st.State = state
 			ff.set(l.PRURL, st)
 			git(t, e.origin, "branch", "-D", l.Branch)
@@ -1515,6 +1516,24 @@ func TestFollowRoundPREnded(t *testing.T) {
 			}
 			if len(ff.posts()) != 0 {
 				t.Fatalf("posts %q", ff.posts())
+			}
+			if state != "MERGED" {
+				return
+			}
+			// The merge left the round's commit behind: an urgent item
+			// names it, so it lands in a follow-up.
+			items, _, err := Attention(e.sv.S, e.clk.Now(), DefaultBusyStale)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var it *AttentionItem
+			for i := range items {
+				if items[i].Lane != nil && items[i].Lane.ID == l.ID {
+					it = &items[i]
+				}
+			}
+			if it == nil || it.Kind != AttnCleanupRefused || !it.Urgent() || !strings.Contains(it.Lane.OutcomeReason, nit) {
+				t.Fatalf("item %+v, want an urgent cleanup_refused naming %s", it, nit)
 			}
 		})
 	}
