@@ -100,6 +100,8 @@ Try asking:
 
 That one gives you a one-time link to a page on localhost, good for 2 minutes. It shows every lane and everything that needs you.
 
+A plain `claude` or `copilot` session with the plugin keeps all its tools and can hand work to lanes with the agent-kernel MCP tools.
+
 ## Update later
 
 Run the two commands for the assistant you use:
@@ -113,19 +115,6 @@ copilot plugin marketplace update agent-kernel && copilot plugin update agent-ke
 ```
 
 Then start a new session.
-
-## Captain session
-
-Optional, and Claude Code only. A captain session sends repo work to lanes.
-
-```sh
-claude --agent agent-kernel:captain
-```
-
-- It can read files and use the agent-kernel tools.
-- It has no Edit, Write, or Bash. [Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) lists its tools.
-
-A plain `claude` or `copilot` session keeps all its tools and can still hand work to lanes.
 
 ## Next
 

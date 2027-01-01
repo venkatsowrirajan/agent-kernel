@@ -55,9 +55,8 @@ Each review waits as a draft until you OK it, by default.
 
 ## Keep the captain safe
 
-The captain's chat runs as you too.
-[Captain mode](setup.md#captain-mode-and-the-sessionstart-hook) (`claude --agent agent-kernel:captain`) limits it to agent-kernel tools, Read, Grep, Glob and read-only integration tools, with no Edit, Write or Bash.
-Read and Grep can still reach `~/.ssh` and `~/.config/gh`.
+The captain's chat runs as you too, with all its usual tools.
+It can still reach `~/.ssh` and `~/.config/gh`.
 
 - Do not sandbox the captain's process, or turn on Copilot CLI's sandbox in a captain.
   The kernel it starts would be boxed too and could not push or open PRs.
@@ -110,9 +109,7 @@ Ordered by risk, highest first. The Herdr Core (hc) session backend and memory h
 - **Captain id and name.** The id comes only from the captain MCP server's environment, read once at start.
   agy sets none. A server from another harness's shell shows an unknown harness.
   A conversation switch without an MCP restart keeps the old id.
-  Banner and `ak statusline` know only `agent-kernel:captain` or `captain`. A renamed copy of the captain agent shows as a full session.
-- **Names and instructions.** Integration tools assume MCP servers named `slack`, `jira`, `linear`, `datadog`.
-  When the launcher hands a session to the real server, the client keeps the launcher's short MCP instructions.
+- **MCP instructions.** When the launcher hands a session to the real server, the client keeps the launcher's short MCP instructions.
   A session started before `ak` was first built gets the full text at its next resume, clear or compaction.
 
 ### Workers can stall or linger

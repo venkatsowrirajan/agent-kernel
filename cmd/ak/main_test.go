@@ -1425,8 +1425,8 @@ func TestSessionContext(t *testing.T) {
 	// The banner names the mode from the hook input's agent_type, as Claude
 	// Code sends it, on every source the matcher covers.
 	for _, c := range []struct{ input, want string }{
-		{`{"hook_event_name":"SessionStart","source":"startup","agent_type":"agent-kernel:captain"}`, captainBanner},
-		{`{"hook_event_name":"SessionStart","source":"resume","agent_type":"captain"}`, captainBanner},
+		{`{"hook_event_name":"SessionStart","source":"startup","agent_type":"agent-kernel:captain"}`, fullBanner},
+		{`{"hook_event_name":"SessionStart","source":"resume","agent_type":"captain"}`, fullBanner},
 		{`{"hook_event_name":"SessionStart","source":"clear"}`, fullBanner},
 		{`{"hook_event_name":"SessionStart","source":"compact","agent_type":"probe:reviewer"}`, fullBanner},
 		{`not json`, fullBanner},
@@ -1467,8 +1467,8 @@ func TestSessionContext(t *testing.T) {
 	}
 
 	// After a compaction the context adds the kernel snapshot, read from
-	// ak.db; on the other sources it doesn't. Only a captain session's
-	// snapshot has the watch line, here the one for no supervisor.
+	// ak.db; on the other sources it doesn't. A session with no captain
+	// session row gets no watch line (TestSessionSnapshotWorkspace covers one).
 	const snapshot = "The kernel's state when this session was compacted (call bearings for the full view):\n" +
 		"Your call:\n  None.\nUnderway:\n  None.\n"
 	got := hookOut(env)
@@ -1478,12 +1478,6 @@ func TestSessionContext(t *testing.T) {
 	}
 	if strings.Contains(got, "watch: ") || strings.Contains(got, "attention -wait") {
 		t.Fatalf("a plain session's snapshot has a watch line: %q", got)
-	}
-	for _, agent := range []string{"agent-kernel:captain", "captain"} {
-		got, _ := hookRun(env, `{"source":"compact","agent_type":"`+agent+`"}`)
-		if !strings.Contains(got, snapshot+"watch: none. No supervisor is running") {
-			t.Fatalf("captain %s compact: %q", agent, got)
-		}
 	}
 	for _, source := range []string{"startup", "resume", "clear"} {
 		if got, _ := hookRun(env, `{"source":"`+source+`"}`); strings.Contains(got, "compacted") {
@@ -1503,10 +1497,8 @@ func TestSessionContext(t *testing.T) {
 	}
 	os.WriteFile(db, saved, 0o600)
 
-	// The PreCompact hook prints the summary instructions as plain text in a
-	// captain session, but not in a full session, which needs the tool
-	// output they drop, not under Copilot CLI, which only notifies the hook,
-	// and not in a worker.
+	// pre-compact prints nothing in any session. An older hooks.json may
+	// still run it as the PreCompact hook.
 	payload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""}`
 	captainPayload := `{"session_id":"s","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":"","agent_type":"agent-kernel:captain"}`
 	for _, c := range []struct {
@@ -1514,7 +1506,7 @@ func TestSessionContext(t *testing.T) {
 		payload string
 		want    string
 	}{
-		{nil, captainPayload, captain.CompactInstructions},
+		{nil, captainPayload, ""},
 		{nil, payload, ""},
 		{[]string{"COPILOT_CLI=1"}, captainPayload, ""},
 		{[]string{"AK_TOKEN=" + testenv.Token(t)}, captainPayload, ""},
@@ -1523,10 +1515,6 @@ func TestSessionContext(t *testing.T) {
 		if code != 0 || stderr != "" || out != c.want || len(out) >= 10_000 {
 			t.Fatalf("pre-compact %v %s: code %d, stderr %q, out %q", c.env, c.payload, code, stderr, out)
 		}
-	}
-	if !strings.Contains(captain.CompactInstructions, "Keep in the summary") ||
-		!strings.Contains(captain.CompactInstructions, "Drop from the summary") {
-		t.Fatalf("PreCompact text: %q", captain.CompactInstructions)
 	}
 }
 
@@ -1557,12 +1545,12 @@ func TestStatusLine(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{captainIn, nil, "ak: captain\n"},
-		{`{"agent":{"name":"agent-kernel:captain"}}`, nil, "ak: captain\n"},
-		{`{"agent":{"name":"captain"}}`, nil, "ak: captain\n"},
+		{captainIn, nil, "ak: full\n"},
+		{`{"agent":{"name":"agent-kernel:captain"}}`, nil, "ak: full\n"},
+		{`{"agent":{"name":"captain"}}`, nil, "ak: full\n"},
 		{`{"agent":{"name":"probe:reviewer"}}`, nil, "ak: full\n"},
 		// agent_type wins when the two disagree.
-		{`{"agent_type":"agent-kernel:captain","agent":{"name":"probe:reviewer"}}`, nil, "ak: captain\n"},
+		{`{"agent_type":"agent-kernel:captain","agent":{"name":"probe:reviewer"}}`, nil, "ak: full\n"},
 		{`{"agent_type":"probe:reviewer","agent":{"name":"agent-kernel:captain"}}`, nil, "ak: full\n"},
 		{`{"session_id":"s","model":{"id":"m"}}`, nil, "ak: full\n"},
 		{``, nil, "ak: full\n"},
@@ -1598,11 +1586,11 @@ func TestStatusLine(t *testing.T) {
 	// The read has a time budget, so a loaded host can drop the count once.
 	got := ""
 	for range 5 {
-		if got = line(env, captainIn); got == "ak: captain, 1 need you\n" {
+		if got = line(env, captainIn); got == "ak: full, 1 need you\n" {
 			break
 		}
 	}
-	if got != "ak: captain, 1 need you\n" {
+	if got != "ak: full, 1 need you\n" {
 		t.Fatalf("with a parked lane: %q", got)
 	}
 	for range 5 {
@@ -1639,7 +1627,7 @@ func TestStatusLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if got := line(env, captainIn); got != "ak: captain\n" {
+	if got := line(env, captainIn); got != "ak: full\n" {
 		t.Fatalf("older database: %q", got)
 	}
 	// The command's time budget can cut a slow upgrade short, so call the
@@ -1662,7 +1650,7 @@ func TestStatusLine(t *testing.T) {
 	if err := os.WriteFile(supervisor.DBPath(home), []byte("not a database"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := line(env, captainIn); got != "ak: captain\n" {
+	if got := line(env, captainIn); got != "ak: full\n" {
 		t.Fatalf("unreadable database: %q", got)
 	}
 	if b, err := os.ReadFile(called); err == nil {
@@ -1730,16 +1718,16 @@ func TestStatusLineWorkspace(t *testing.T) {
 		args             []string
 		want             string
 	}{
-		{"AK_WORKSPACE", "work", input("s1", "/elsewhere"), nil, "ak: captain@work, 1 need you\n"},
-		{"directory", "", input("s1", filepath.Join(src, "oss", "repo")), nil, "ak: captain@oss, 2 need you\n"},
+		{"AK_WORKSPACE", "work", input("s1", "/elsewhere"), nil, "ak: full@work, 1 need you\n"},
+		{"directory", "", input("s1", filepath.Join(src, "oss", "repo")), nil, "ak: full@oss, 2 need you\n"},
 		{"directory from cwd", "", `{"cwd":"` + filepath.Join(src, "oss") + `"}`, nil, "ak: full@oss, 2 need you\n"},
 		// The row the captain MCP server wrote wins over the directory.
-		{"stored binding", "", input(bound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain@work, 1 need you\n"},
-		{"unbound", "", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
+		{"stored binding", "", input(bound.SessionID, filepath.Join(src, "oss")), nil, "ak: full@work, 1 need you\n"},
+		{"unbound", "", input("s1", "/elsewhere"), nil, "ak: full, 4 need you\n"},
 		// Its server left it unbound, so neither AK_WORKSPACE nor its directory binds it.
-		{"stored unbound", "work", input(unbound.SessionID, filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
-		{"AK_WORKSPACE default", "default", input("s1", filepath.Join(src, "oss")), nil, "ak: captain, 4 need you\n"},
-		{"unknown workspace", "nope", input("s1", "/elsewhere"), nil, "ak: captain, 4 need you\n"},
+		{"stored unbound", "work", input(unbound.SessionID, filepath.Join(src, "oss")), nil, "ak: full, 4 need you\n"},
+		{"AK_WORKSPACE default", "default", input("s1", filepath.Join(src, "oss")), nil, "ak: full, 4 need you\n"},
+		{"unknown workspace", "nope", input("s1", "/elsewhere"), nil, "ak: full, 4 need you\n"},
 		{"copilot", "oss", `{"session_id":"s1"}`, []string{"copilot"}, "ak: oss, 2 need you\n"},
 	}
 	for _, c := range cases {
@@ -1781,7 +1769,7 @@ func TestCopilotSessionContext(t *testing.T) {
 			t.Fatalf("hook output %q: %v", out, err)
 		}
 		if strings.Contains(v.AdditionalContext, "when this session was compacted") {
-			// Copilot's hook input names no captain agent: no watch line.
+			// Copilot's snapshot isn't keyed to a captain session: no watch line.
 			if strings.Contains(v.AdditionalContext, "watch: ") {
 				t.Fatalf("a Copilot snapshot has a watch line: %q", v.AdditionalContext)
 			}
@@ -1990,9 +1978,10 @@ func TestAttentionWatchWorkspace(t *testing.T) {
 	}
 }
 
-// After a compaction, a captain session bound to work gets a snapshot of work's
-// lanes only and a watch line for work that records itself against the
-// session. An unbound one gets every lane.
+// After a compaction, a session whose captain MCP server bound it to work gets
+// a snapshot of work's lanes only and a watch line for work that records
+// itself against the session. The hook input names no agent: the stored row
+// alone decides. A session with no row gets every lane and no watch line.
 func TestSessionSnapshotWorkspace(t *testing.T) {
 	home := t.TempDir()
 	env := []string{"AK_HOME=" + home, "AK_TOKEN="}
@@ -2028,7 +2017,7 @@ func TestSessionSnapshotWorkspace(t *testing.T) {
 	}
 	snapshot := func(session string) string {
 		t.Helper()
-		out, stderr, code := ak(t, env, `{"source":"compact","agent_type":"captain","session_id":"`+session+`"}`,
+		out, stderr, code := ak(t, env, `{"source":"compact","session_id":"`+session+`"}`,
 			"session-context")
 		if code != 0 {
 			t.Fatalf("session-context: code %d, %s", code, stderr)

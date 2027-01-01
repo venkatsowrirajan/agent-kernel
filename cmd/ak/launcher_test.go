@@ -636,11 +636,8 @@ func TestSessionStartHook(t *testing.T) {
 	if _, ok := hooks.Hooks["UserPromptSubmit"]; ok {
 		t.Fatalf("hooks.json has UserPromptSubmit, which Claude Code runs too: %s", b)
 	}
-	// Claude Code's PreCompact, on manual and auto compactions, prints what
-	// the summary should keep. Copilot runs it too, and ak prints nothing there.
-	if pc := hooks.Hooks["PreCompact"]; len(pc) != 1 || pc[0].Matcher != "manual|auto" || len(pc[0].Hooks) != 1 ||
-		!strings.HasSuffix(pc[0].Hooks[0].Command, "${CLAUDE_PLUGIN_ROOT}/scripts/ak-session-start\" pre-compact") {
-		t.Fatalf("hooks.json PreCompact: %s", b)
+	if _, ok := hooks.Hooks["PreCompact"]; ok {
+		t.Fatalf("hooks.json has PreCompact: %s", b)
 	}
 	script, _ := filepath.Abs("../../plugins/agent-kernel/scripts/ak-session-start")
 	dir := t.TempDir()

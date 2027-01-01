@@ -133,9 +133,6 @@ func TestSessionContextSnapshot(t *testing.T) {
 	if strings.Contains(plain, "SNAPSHOT") || len(plain) > maxSessionContext {
 		t.Fatalf("without a snapshot: %d bytes", len(plain))
 	}
-	if len(CompactInstructions) >= 10_000 {
-		t.Fatalf("PreCompact text is %d bytes", len(CompactInstructions))
-	}
 }
 
 // A clip that cuts a multibyte rune leaves valid UTF-8 within n bytes.

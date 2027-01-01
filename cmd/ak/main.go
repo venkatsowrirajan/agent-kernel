@@ -258,9 +258,9 @@ Worker side (run by the kernel inside a session):
   session-context [pre-compact|prompt|compact]
                             the plugin's SessionStart hook: prints the routing
                             rule and the user's notes as hook output, and after
-                            a compaction a short kernel snapshot; pre-compact is
-                            its PreCompact hook, which prints what the summary
-                            should keep; prompt and compact are its Copilot CLI
+                            a compaction a short kernel snapshot; pre-compact
+                            prints nothing and is kept for older hooks.json
+                            files; prompt and compact are its Copilot CLI
                             hooks, which give the context once per session and
                             again, with the snapshot, after a compaction
   statusline [copilot]      a status line command: reads the host's status line
@@ -2694,8 +2694,7 @@ var hookWait = adapter.HookWait
 // lane's worker or judge (AK_TOKEN set) it writes nothing: the routing rule
 // is for the user's own sessions. SessionStart never creates the kernel home.
 // Besides the model's context it gives the user a one-line banner, the
-// systemMessage, that names the session's mode from the hook input's
-// agent_type.
+// systemMessage, with the workspace the session serves, if any.
 //
 // Copilot CLI ignores SessionStart's additionalContext, so the plugin also
 // runs "session-context prompt" on Copilot's userPromptSubmitted and
@@ -2703,21 +2702,14 @@ var hookWait = adapter.HookWait
 // The prompt path creates AK_HOME/session-context for its markers.
 //
 // After a compaction (SessionStart's source compact) the context also holds a
-// short kernel snapshot, and "session-context pre-compact", Claude Code's
-// PreCompact hook, prints what the summary should keep and drop. Claude Code
-// adds that plain text to the summarizer's instructions. It prints it only
-// in a captain session: a full session does its own work inline and needs
-// the tool output and PR status the text says to drop. Copilot CLI runs
-// PreCompact too, but only as a notification, so there it prints nothing.
+// short kernel snapshot. "session-context pre-compact" prints nothing: an
+// older hooks.json may still run it as Claude Code's PreCompact hook.
 func sessionContext(args []string, in io.Reader, out io.Writer) {
 	b, _ := io.ReadAll(io.LimitReader(in, 1<<20))
 	if os.Getenv("AK_TOKEN") != "" {
 		return
 	}
 	if len(args) > 0 && args[0] == "pre-compact" {
-		if os.Getenv("COPILOT_CLI") != "1" && captainAgent(b) {
-			io.WriteString(out, captain.CompactInstructions)
-		}
 		return
 	}
 	if len(args) > 0 {
@@ -2728,33 +2720,18 @@ func sessionContext(args []string, in io.Reader, out io.Writer) {
 		Source string `json:"source"`
 	}
 	json.Unmarshal(b, &start)
-	captainMode := captainAgent(b)
 	cs := hookSession(b)
-	banner := sessionBanner(captainMode) + bannerWorkspace(cs)
-	var self *store.CaptainSession
-	if captainMode {
-		self = &cs
-	}
+	banner := fullBanner + bannerWorkspace(cs)
 	b, err := json.Marshal(map[string]any{"systemMessage": banner,
 		"hookSpecificOutput": map[string]string{
-			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", self)}})
+			"hookEventName": "SessionStart", "additionalContext": sessionContextText(start.Source == "compact", &cs)}})
 	if err == nil {
 		out.Write(append(b, '\n'))
 	}
 }
 
-// The banners the SessionStart hook shows the user, one per mode.
-const (
-	captainBanner = "agent-kernel: captain session. Work goes to lanes. This session can't merge, push or run commands."
-	fullBanner    = "agent-kernel: full session. Routing is on, and this session can also merge and run commands."
-)
-
-func sessionBanner(captainMode bool) string {
-	if captainMode {
-		return captainBanner
-	}
-	return fullBanner
-}
+// fullBanner is the banner the SessionStart hook shows the user.
+const fullBanner = "agent-kernel: full session. Routing is on, and this session can also merge and run commands."
 
 // hookSession is the Claude Code session a SessionStart payload is from.
 func hookSession(payload []byte) store.CaptainSession {
@@ -2783,35 +2760,15 @@ func bannerWorkspace(cs store.CaptainSession) string {
 	return captain.BindingBanner(s.DB, cs, captain.WantFrom("", os.Getenv), now())
 }
 
-// captainAgent reports whether a Claude Code hook or status line input is
-// from a session started with --agent agent-kernel:captain. Claude Code puts
-// the agent in agent_type (hooks and status line) and agent.name (status
-// line), and leaves both out of a plain session. A captain.md copied to
-// ~/.claude/agents keeps the bare name captain.
-func captainAgent(input []byte) bool {
-	var in struct {
-		AgentType string `json:"agent_type"`
-		Agent     struct {
-			Name string `json:"name"`
-		} `json:"agent"`
-	}
-	json.Unmarshal(input, &in)
-	switch cmp.Or(in.AgentType, in.Agent.Name) {
-	case "agent-kernel:captain", "captain":
-		return true
-	}
-	return false
-}
-
 // statusLineBudget bounds the lane count's read, so a busy database never
 // holds up the host's status line.
 const statusLineBudget = 500 * time.Millisecond
 
-// statusLine is a status line command. It prints the session's mode, as the
-// banner names it, and how many items need the user, as ak attention lists
-// them. A session bound to a workspace, by its captain MCP server, by
-// AK_WORKSPACE or by its directory, gets "@" and the workspace's name after
-// the mode ("captain@work"), and the count covers only that workspace's
+// statusLine is a status line command. It prints the session's mode and how
+// many items need the user, as ak attention lists them. A session bound to
+// a workspace, by its MCP server, by AK_WORKSPACE or by its directory, gets
+// "@" and the workspace's name after the mode ("full@work"), and the count
+// covers only that workspace's
 // lanes. Under Copilot CLI ("statusline copilot"), whose status line input
 // doesn't name the agent, it leaves the mode out and prints the workspace
 // alone. The count comes from opening ak.db with mode=ro, which
@@ -2825,11 +2782,8 @@ func statusLine(args []string, in io.Reader, out io.Writer) {
 		return
 	}
 	mode := "full"
-	switch {
-	case len(args) > 0 && args[0] == "copilot":
+	if len(args) > 0 && args[0] == "copilot" {
 		mode = ""
-	case captainAgent(b):
-		mode = "captain"
 	}
 	harness := "claude-code"
 	if mode == "" {
@@ -2914,9 +2868,10 @@ func needYouIn(cs store.CaptainSession, want captain.Want) needYou {
 }
 
 // sessionContextText is the session's context, with the kernel snapshot
-// when the session was just compacted. Only a captain session's snapshot
-// has the watch line, and a captain session's is scoped to the workspace
-// its MCP server bound it to. self is that session, nil for any other.
+// when the session was just compacted. self is the session, nil when the
+// hook input can't name it. A session whose captain MCP server stored a row
+// for it gets a snapshot scoped to the workspace that row binds, and the
+// watch line. Any other session gets the whole kernel and no watch line.
 func sessionContextText(compacted bool, self *store.CaptainSession) string {
 	var snapshot func(int) string
 	if compacted {
@@ -2948,16 +2903,16 @@ func kernelSnapshot(self *store.CaptainSession) func(int) string {
 		return func(int) string { return captain.SnapshotUnavailable }
 	}
 	watch := ""
-	if self != nil {
+	if row != 0 {
 		watch = captain.SnapshotWatch(home(), cursor, captain.Leader(home()) != nil, workspace, row)
 	}
 	return func(budget int) string { return captain.Snapshot(b, watch, budget) }
 }
 
 // readSnapshot reads the attention cursor and the bearings snapshot, scoped
-// to the workspace self is bound to, that workspace's name ("" for none),
-// and self's captain session row (0 for none) for its watch to record
-// itself against.
+// to the workspace self's stored row binds, that workspace's name ("" for
+// none), and self's captain session row (0 when its captain MCP server
+// stored none) for its watch to record itself against.
 func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int64, string, int64, error) {
 	s, err := store.OpenReadOnly(db)
 	if err != nil {
@@ -2978,7 +2933,7 @@ func readSnapshot(db string, self *store.CaptainSession) (*bearings.Report, int6
 		o.Workspace, name = &w.ID, w.Name
 	}
 	var row int64
-	if self != nil {
+	if self != nil && self.SessionID != "" {
 		if row, err = store.CaptainSessionRow(s.DB, *self); err != nil {
 			return nil, 0, "", 0, err
 		}
@@ -2997,8 +2952,8 @@ const sessionMarkerAge = 7 * 24 * time.Hour
 // the kernel home, records that it was given. preCompact also leaves a
 // ".compacted" flag next to it, so that the next prompt adds the kernel
 // snapshot, as SessionStart does under Claude Code: Copilot has no hook after
-// a compaction, and its preCompact output can't steer the summary. Its hook
-// input doesn't name a captain agent, so the snapshot has no watch line. Only
+// a compaction, and its preCompact output can't steer the summary. The
+// snapshot isn't keyed to a captain session there, so it has no watch line. Only
 // Copilot runs these hooks (Claude Code ignores the camelCase event names),
 // and COPILOT_CLI guards against any other host. Errors print nothing.
 func copilotSessionContext(event string, payload []byte, out io.Writer) {

@@ -45,28 +45,8 @@ func SessionContext(s *store.Store, now int64, snapshot func(budget int) string)
 	return out + notes
 }
 
-// CompactInstructions is what the plugin's PreCompact hook prints in a
-// captain session, which Claude Code adds to the summarizer's instructions. The kernel state comes
-// back from the store after the compaction, so the summary keeps only what
-// lives in chat alone.
-const CompactInstructions = `agent-kernel: after this compaction the session gets a fresh snapshot of the kernel's state from its store: open decisions, lanes in flight, the attention cursor and the watch command. So the summary need not carry them.
-
-Keep in the summary what lives only in this chat:
-- Decisions and answers the user gave in chat that aren't saved yet (not passed to a lane, answer_question, a todo or a memory note), in their own words where the wording matters.
-- Reasoning in progress: what you were weighing, what you planned to do next and why.
-- Commitments to the user: what you said you would do, check or report back on.
-- The user's current goal and any instruction meant for this session only.
-
-Drop from the summary:
-- Tool output, logs, diffs and command results.
-- Findings, reports, review verdicts and PR details already stored in lanes.
-- Lane lists and states, PR and CI status, attention items, the cursor and the watch command: bearings and needs_attention read them again.
-
-Name lanes by id so their state can be read again.
-`
-
 // SnapshotUnavailable stands in for the snapshot when ak.db can't be read,
-// since the PreCompact text told the summary to drop that state.
+// so the session knows to read the kernel's state again.
 const SnapshotUnavailable = "\n\nThe kernel's state couldn't be read after this compaction: call bearings and needs_attention for it.\n"
 
 // SnapshotWatch is the snapshot's watch line for a captain session: the

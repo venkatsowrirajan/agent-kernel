@@ -55,8 +55,8 @@ bin/ak merge list                  # grants, pause and the kernel's merge record
 
 A few commands are for the plugin, not for you.
 
-- `ak session-context`: SessionStart, PreCompact and Copilot CLI prompt hooks. Prints the routing rule, your notes and, after a compaction, a kernel snapshot.
-- `ak statusline`: prints the mode and how many items need you, like `ak: captain@work, 1 need you` ([the status line](setup.md#the-status-line)).
+- `ak session-context`: SessionStart and Copilot CLI prompt hooks. Prints the routing rule, your notes and, after a compaction, a kernel snapshot.
+- `ak statusline`: prints the mode and how many items need you, like `ak: full@work, 1 need you` ([the status line](setup.md#the-status-line)).
 - `ak mcp-captain`: the captain MCP server. `-workspace NAME` binds its session to a workspace ([which workspace a captain session serves](repos.md#which-workspace-a-captain-session-serves)).
 
 ## Run work
@@ -497,7 +497,7 @@ The kernel does not merge PRs yet. These commands set and read the approval the 
 
 - `ak repo merge -name NAME -mode off|shadow|on` sets a repo's merge grant. With no `-mode`, it prints the grant's history.
 - Future work: in `shadow`, the kernel will record what it would merge, without merging it.
-- You set a grant yourself, or your captain session sets it by running this command. The captain has no MCP tool for it.
+- You set a grant yourself, or your session sets it by running this command. There is no MCP tool for it.
 - The command refuses in a worker run (`AK_TOKEN` set), so workers cannot set one.
 - `ak merge list [-repo NAME]` shows each repo's grant, whether merges are paused, and the kernel's merge records, newest first.
 - `ak merge show ID` prints one record.
