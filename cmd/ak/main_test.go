@@ -1519,9 +1519,10 @@ func TestSessionContext(t *testing.T) {
 }
 
 // The status line command prints the full mode, ignoring the agent the host's
-// status line input names, and adds how many lanes need the user from a read-only look at ak.db. It
-// never makes the kernel home, calls the forge or starts a supervisor, and
-// falls back to the mode alone when it can't read the database.
+// status line input names, and adds how many lanes need the user from a
+// read-only look at ak.db. It never makes the kernel home, calls the forge or
+// starts a supervisor, and falls back to the mode alone when it can't read the
+// database.
 func TestStatusLine(t *testing.T) {
 	dir := t.TempDir()
 	home := filepath.Join(dir, "ak")
