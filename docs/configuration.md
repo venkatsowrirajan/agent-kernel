@@ -34,7 +34,7 @@ The kernel launches only these harness versions unless `AK_ALLOW_UNVERIFIED=1`:
 - agy 1.2.0 and 1.2.1.
 - muse 0.1.0.
 
-A newer patch of Claude Code 2.1.351, Copilot CLI 1.0.123-2 or muse 0.1.0 also runs, with a warning.
+A newer patch of Claude Code 2.1.351, Copilot CLI 1.0.123-2, agy 1.2.1 or muse 0.1.0 also runs, with a warning.
 
 ### How worker defaults resolve
 

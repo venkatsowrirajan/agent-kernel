@@ -3099,9 +3099,10 @@ func newSetup(h, backend, self string) *captain.Setup {
 		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_COPILOT")
 		setup.Probe, setup.VerifiedVersions = a.CheckLogin, copilot.VerifiedVersions
 	case "agy":
-		a := &agy.Adapter{Bin: envOr("AK_AGY", "agy")}
-		setup.Harness, setup.HarnessBin = setupHarness{a}, os.Getenv("AK_AGY")
-		setup.Probe, setup.VerifiedVersions = nil, agy.VerifiedVersions
+		p, _ := agy.PassPatterns(os.Getenv("AK_PASS_ENV"))
+		a := &agy.Adapter{Bin: envOr("AK_AGY", "agy"), Pass: p}
+		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_AGY")
+		setup.Probe, setup.VerifiedVersions = a.CheckLogin, agy.VerifiedVersions
 	case "muse":
 		p, _ := muse.PassPatterns(os.Getenv("AK_PASS_ENV"))
 		a := &muse.Adapter{Bin: envOr("AK_MUSE", "muse"), Pass: p}
@@ -3111,15 +3112,6 @@ func newSetup(h, backend, self string) *captain.Setup {
 		setup.Config = fmt.Errorf("unknown default harness %q, want claude-code, copilot, agy or muse", harnessName)
 	}
 	return setup
-}
-
-type setupHarness struct{ adapter.Adapter }
-
-func (s setupHarness) CheckLogin() adapter.Login {
-	if a, ok := s.Adapter.(adapter.LoginChecker); ok {
-		return a.CheckLogin()
-	}
-	return adapter.Login{State: adapter.LoginUnknown, Detail: "this harness cannot check its stored login"}
 }
 
 // pinned reports whether home's store has a skills pin. It never creates

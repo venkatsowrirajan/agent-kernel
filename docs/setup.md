@@ -87,7 +87,9 @@ won't start when it can't find that binary (default `claude`).
 ### agy and muse workers
 
 - `agy` needs no exported key, and workers get only the proxy variables.
-  The kernel doesn't check an agy login before launch, so sign in yourself first.
+  On agy 1.6.0+, workers launch with `--no-server` so they do not attach to a shared local
+  CLI server. Before launch (and in setup checks when `AK_HARNESS=agy`), the
+  kernel runs `agy login --status`.
 - `muse` is experimental and runs Meta's Muse Code CLI. Workers get
   `META_API_KEY` and the proxy variables, and the kernel checks for that key or
   a stored `muse` login before launch. See [Meta Muse](muse.md#login).
