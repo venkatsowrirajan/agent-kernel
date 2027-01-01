@@ -139,6 +139,6 @@ See [running it daily](setup.md#running-it-daily).
 
 Run `ak attention`.
 
-The status line gives the database 500ms. When that runs out or the read fails, it shows only the session's [mode](setup.md#the-two-modes-and-the-banner).
+The status line gives the database 500ms. When that runs out or the read fails, it shows only the session's [mode](setup.md#the-banner).
 
 `ak attention` lists the same items without that limit.
