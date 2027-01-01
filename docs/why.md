@@ -36,9 +36,9 @@ The supervisor is plain Go code. Its state lives in one SQLite file,
 
 So supervision is cheap:
 
-- By default, supervision spends no model tokens. The optional
-  [judge](checks-and-review.md#the-judge) is the exception. Waiting,
-  polling and bookkeeping are code, so they cost nothing per hour.
+- Without the optional [judge](checks-and-review.md#the-judge),
+  supervision spends no model tokens. Waiting, polling and bookkeeping
+  are code, so they cost nothing per hour.
 - Worker and review sessions still cost what they cost. More lanes
   means more model use in parallel.
 
@@ -118,8 +118,8 @@ The kernel earns its setup when tasks queue up or run long.
   you allowed merges. Each such merge is logged. See
   [what stays with you](safety.md#what-stays-with-you).
 
-Start with the [quickstart](quickstart.md) if the shape fits. Stay in
-vanilla Claude Code if it does not.
-
 For firstmate, Copilot CLI and cloud agents, see
 [compared with other tools](internals.md#compared-with-other-tools).
+
+Start with the [quickstart](quickstart.md) if the shape fits. Stay in
+vanilla Claude Code if it does not.
