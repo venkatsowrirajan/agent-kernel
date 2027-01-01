@@ -94,7 +94,7 @@ func TestPinSubdirRefused(t *testing.T) {
 	url, _ := skillstest.SubdirRepo(t)
 	home := t.TempDir()
 	for path, want := range map[string]string{
-		"":                     "no skills in plugins/factory-worker/skills",
+		"":                     "has no roles in registry.json",
 		"missing":              `path "missing" isn't in tag sub`,
 		"notadir":              `path "notadir" in tag sub isn't a dir`,
 		"link":                 `path "link" in tag sub is a symlink`,
