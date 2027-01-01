@@ -1187,6 +1187,8 @@ func TestBriefVoiceRule(t *testing.T) {
 		"unblocked":         {l: lane("dev", DeliverPR, ""), unblocked: &reason},
 		"report unblocked":  {l: lane("report", "none", ""), unblocked: &reason},
 		"pr review":         {l: with(lane("report", "none", ""), func(l *store.Lane) { l.PR, l.PRReviewOf = 1, "l0" })},
+		// The captain submits a PR review by hand with -pr, so it has no PRReviewOf.
+		"captain pr review": {l: with(lane("report", "none", ""), func(l *store.Lane) { l.PR = 1 })},
 	}
 	// Each case runs with and without a starting skill, which adds a ## Skill
 	// section after the task, or for a review lane starts How to review.
@@ -1225,10 +1227,10 @@ func TestBriefVoiceRule(t *testing.T) {
 				}
 			}
 			// Dev lanes, follow rounds and steers get both work rules. Review
-			// lanes and the kernel's PR reviews get only the one on long test
-			// runs, other report lanes neither.
+			// lanes and PR reviews, whether the kernel or the captain started
+			// them, get only the one on long test runs, other report lanes neither.
 			dev := c.l.Pack == "dev"
-			tests := dev || c.l.Pack == "review" || c.l.PRReviewOf != ""
+			tests := dev || c.l.Pack == "review" || c.l.PR > 0
 			if strings.Contains(b, siblingRule) != dev || strings.Contains(b, longTestRule) != tests {
 				t.Errorf("%s brief has the wrong work rules:\n%s", name, b)
 			}
