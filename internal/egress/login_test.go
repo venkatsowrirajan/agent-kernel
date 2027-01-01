@@ -29,6 +29,7 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 		gotPath   string
 		gotCount  int
 	)
+	chunk1Read := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		gotAPIKey = r.Header.Get("X-Api-Key")
@@ -39,10 +40,17 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
 			flusher := w.(http.Flusher)
-			for i := 1; i <= 3; i++ {
+			fmt.Fprintf(w, "data: chunk-1\n\n")
+			flusher.Flush()
+			select {
+			case <-chunk1Read:
+			case <-time.After(5 * time.Second):
+				t.Errorf("timed out waiting for client to read chunk-1")
+				return
+			}
+			for i := 2; i <= 3; i++ {
 				fmt.Fprintf(w, "data: chunk-%d\n\n", i)
 				flusher.Flush()
-				time.Sleep(15 * time.Millisecond)
 			}
 			return
 		}
@@ -99,21 +107,18 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 	// Confirm SSE chunks arrive incrementally without waiting for full body.
 	scanner := bufio.NewScanner(resp.Body)
 	var chunks []string
-	var firstAt time.Time
-	start := time.Now()
 	for scanner.Scan() {
 		line := scanner.Text()
 		if strings.HasPrefix(line, "data: ") {
-			if firstAt.IsZero() {
-				firstAt = time.Now()
-			}
 			chunks = append(chunks, line)
+			if line == "data: chunk-1" {
+				close(chunk1Read)
+			}
 		}
 	}
 	if len(chunks) != 3 {
 		t.Fatalf("got %d SSE chunks %v, want 3", len(chunks), chunks)
 	}
-	_ = firstAt.Sub(start)
 
 	// 2. Disallowed Host header must be rejected with 403 and never forward creds.
 	badReq, _ := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+"/v1/models", nil)
@@ -178,5 +183,195 @@ func TestLoginProxySSRFBlockedByDefault(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestLoginProxyJoinsBasePathAndQuery(t *testing.T) {
+	var gotPath, gotQuery string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	lp, err := NewLoginProxy(LoginConfig{
+		Upstreams: []string{upstream.URL + "/prefix/v2?api-version=2026"},
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, upURL.Host)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy: %v", err)
+	}
+	defer lp.Close()
+
+	resp, err := http.Get("http://" + lp.Addr() + "/chat?foo=bar")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if gotPath != "/prefix/v2/chat" {
+		t.Errorf("upstream path = %q, want /prefix/v2/chat", gotPath)
+	}
+	if gotQuery != "api-version=2026&foo=bar" {
+		t.Errorf("upstream query = %q, want api-version=2026&foo=bar", gotQuery)
+	}
+}
+
+func TestLoginProxySameHostDifferentPorts(t *testing.T) {
+	up1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "from-up1")
+	}))
+	defer up1.Close()
+	up2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "from-up2")
+	}))
+	defer up2.Close()
+
+	u1, _ := url.Parse(up1.URL)
+	u2, _ := url.Parse(up2.URL)
+
+	lp, err := NewLoginProxy(LoginConfig{
+		Upstreams: []string{
+			"http://api.example.test:8081",
+			"http://api.example.test:8082",
+		},
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			switch addr {
+			case "api.example.test:8081":
+				return d.DialContext(ctx, network, u1.Host)
+			case "api.example.test:8082":
+				return d.DialContext(ctx, network, u2.Host)
+			default:
+				return nil, fmt.Errorf("unexpected addr %s", addr)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy: %v", err)
+	}
+	defer lp.Close()
+
+	for _, tc := range []struct {
+		host string
+		want string
+	}{
+		{"api.example.test:8081", "from-up1"},
+		{"api.example.test:8082", "from-up2"},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+"/ping", nil)
+		req.Host = tc.host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", tc.host, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != tc.want {
+			t.Errorf("host %s: status=%d body=%q, want 200 %q", tc.host, resp.StatusCode, string(body), tc.want)
+		}
+	}
+
+	// Same host on an unlisted port must be denied.
+	req, _ := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+"/ping", nil)
+	req.Host = "api.example.test:9999"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET unlisted port: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("unlisted port status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestLoginProxyCloseWithOpenSSE(t *testing.T) {
+	started := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher := w.(http.Flusher)
+		fmt.Fprintf(w, "data: open\n\n")
+		flusher.Flush()
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	lp, err := NewLoginProxy(LoginConfig{
+		Upstreams: []string{upstream.URL},
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, upURL.Host)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy: %v", err)
+	}
+
+	resp, err := http.Get("http://" + lp.Addr() + "/stream")
+	if err != nil {
+		t.Fatalf("GET stream: %v", err)
+	}
+	defer resp.Body.Close()
+	<-started
+
+	closed := make(chan error, 1)
+	go func() {
+		closed <- lp.Close()
+	}()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Close() hung with an open SSE stream")
+	}
+}
+
+func TestLoginProxyRejectsUserinfoAndMatchesSelfHost(t *testing.T) {
+	if _, err := NewLoginProxy(LoginConfig{
+		Upstreams: []string{"https://user:pass@api.example.com"},
+	}); err == nil {
+		t.Errorf("NewLoginProxy accepted upstream URL with userinfo, want error")
+	}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "self-ok")
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	lp, err := NewLoginProxy(LoginConfig{
+		Upstreams: []string{upstream.URL},
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, upURL.Host)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy: %v", err)
+	}
+	defer lp.Close()
+
+	_, port, err := net.SplitHostPort(lp.Addr())
+	if err != nil {
+		t.Fatalf("SplitHostPort(%q): %v", lp.Addr(), err)
+	}
+	if !lp.isSelfHost("LOCALHOST:" + port) {
+		t.Errorf("isSelfHost(LOCALHOST:%s) = false, want true", port)
+	}
+	unixLP := &LoginProxy{socketPath: "/tmp/test.sock"}
+	if !unixLP.isSelfHost("LocalHost") || !unixLP.isSelfHost("UNIX") {
+		t.Errorf("unix isSelfHost should match localhost and unix case-insensitively")
 	}
 }

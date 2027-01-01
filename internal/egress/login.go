@@ -60,6 +60,7 @@ type LoginProxy struct {
 	defaultTarget *url.URL
 	allowByHost   map[string]*url.URL
 	injectHeaders map[string]string
+	cancelBase    context.CancelFunc
 
 	mu        sync.Mutex
 	closed    bool
@@ -74,16 +75,19 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 
 	allowByHost := make(map[string]*url.URL, len(cfg.Upstreams))
 	allowHosts := make([]string, 0, len(cfg.Upstreams))
+	seenHosts := make(map[string]struct{}, len(cfg.Upstreams))
 	var first *url.URL
 	for _, raw := range cfg.Upstreams {
 		u, err := parseUpstreamURL(raw)
 		if err != nil {
 			return nil, fmt.Errorf("invalid upstream %q: %w", raw, err)
 		}
-		h, _ := hostAndPort(u.Host, defaultPortForScheme(u.Scheme))
-		norm := strings.ToLower(strings.TrimSuffix(h, "."))
-		allowByHost[norm] = u
-		allowHosts = append(allowHosts, norm)
+		normHost, _, key := normalizeHostPort(u.Host, defaultPortForScheme(u.Scheme))
+		allowByHost[key] = u
+		if _, ok := seenHosts[normHost]; !ok {
+			seenHosts[normHost] = struct{}{}
+			allowHosts = append(allowHosts, normHost)
+		}
 		if first == nil {
 			first = u
 		}
@@ -95,9 +99,8 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid default upstream %q: %w", cfg.DefaultUpstream, err)
 		}
-		h, _ := hostAndPort(u.Host, defaultPortForScheme(u.Scheme))
-		norm := strings.ToLower(strings.TrimSuffix(h, "."))
-		if _, ok := allowByHost[norm]; !ok {
+		_, _, key := normalizeHostPort(u.Host, defaultPortForScheme(u.Scheme))
+		if _, ok := allowByHost[key]; !ok {
 			return nil, fmt.Errorf("default upstream %q is not in Upstreams allowlist", cfg.DefaultUpstream)
 		}
 		defaultTarget = u
@@ -134,6 +137,8 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 		idleTimeout = 60 * time.Second
 	}
 
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+
 	lp := &LoginProxy{
 		laneID:        cfg.LaneID,
 		audit:         auditSink{fn: cfg.Audit, w: cfg.AuditWriter},
@@ -142,6 +147,7 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 		defaultTarget: defaultTarget,
 		allowByHost:   allowByHost,
 		injectHeaders: inject,
+		cancelBase:    cancelBase,
 		serveDone:     make(chan struct{}),
 	}
 	lp.transport = &http.Transport{
@@ -156,6 +162,7 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 		Handler:           lp,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 
 	go func() {
@@ -185,9 +192,13 @@ func (lp *LoginProxy) Close() error {
 	lp.closed = true
 	lp.mu.Unlock()
 
+	lp.cancelBase()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := lp.server.Shutdown(ctx)
+	if err != nil {
+		_ = lp.server.Close()
+	}
 	lp.transport.CloseIdleConnections()
 	<-lp.serveDone
 	if lp.socketPath != "" {
@@ -246,6 +257,12 @@ func (lp *LoginProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = target.Scheme
 			pr.Out.URL.Host = target.Host
+			pr.Out.URL.Path, pr.Out.URL.RawPath = joinURLPath(target, pr.Out.URL)
+			if target.RawQuery == "" || pr.Out.URL.RawQuery == "" {
+				pr.Out.URL.RawQuery = target.RawQuery + pr.Out.URL.RawQuery
+			} else {
+				pr.Out.URL.RawQuery = target.RawQuery + "&" + pr.Out.URL.RawQuery
+			}
 			pr.Out.Host = target.Host
 			stripHopByHopHeaders(pr.Out.Header)
 			pr.Out.Header.Del("Proxy-Authorization")
@@ -285,33 +302,42 @@ func (lp *LoginProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (lp *LoginProxy) selectUpstream(r *http.Request) (*url.URL, string) {
 	if r.URL != nil && r.URL.Host != "" {
-		h, p := hostAndPort(r.URL.Host, defaultPortForScheme(r.URL.Scheme))
-		norm := strings.ToLower(strings.TrimSuffix(h, "."))
-		if u, ok := lp.allowByHost[norm]; ok {
+		_, _, key := normalizeHostPort(r.URL.Host, defaultPortForScheme(r.URL.Scheme))
+		if u, ok := lp.allowByHost[key]; ok {
 			return u, ""
 		}
 		if lp.isSelfHost(r.URL.Host) {
 			return lp.defaultTarget, ""
 		}
-		return nil, net.JoinHostPort(norm, p)
+		return nil, key
 	}
 
 	if r.Host == "" || lp.isSelfHost(r.Host) {
 		return lp.defaultTarget, ""
 	}
-	h, p := hostAndPort(r.Host, "80")
-	norm := strings.ToLower(strings.TrimSuffix(h, "."))
-	if u, ok := lp.allowByHost[norm]; ok {
+	_, _, key := normalizeHostPort(r.Host, "80")
+	if u, ok := lp.allowByHost[key]; ok {
 		return u, ""
 	}
-	return nil, net.JoinHostPort(norm, p)
+	return nil, key
 }
 
 func (lp *LoginProxy) isSelfHost(host string) bool {
 	if lp.socketPath != "" {
-		return host == "localhost" || host == "unix"
+		return strings.EqualFold(host, "localhost") || strings.EqualFold(host, "unix")
 	}
-	return strings.EqualFold(host, lp.Addr())
+	addr := lp.Addr()
+	if strings.EqualFold(host, addr) {
+		return true
+	}
+	lh, lpPort, err1 := net.SplitHostPort(addr)
+	hh, hpPort, err2 := net.SplitHostPort(host)
+	if err1 == nil && err2 == nil && lpPort == hpPort {
+		if (lh == "127.0.0.1" || lh == "::1") && strings.EqualFold(hh, "localhost") {
+			return true
+		}
+	}
+	return false
 }
 
 func parseUpstreamURL(raw string) (*url.URL, error) {
@@ -325,7 +351,47 @@ func parseUpstreamURL(raw string) (*url.URL, error) {
 	if u.Host == "" {
 		return nil, errors.New("missing host")
 	}
+	if u.User != nil {
+		return nil, errors.New("userinfo not allowed in upstream URL")
+	}
 	return u, nil
+}
+
+func normalizeHostPort(hostport, defaultPort string) (host, port, key string) {
+	h, p := hostAndPort(hostport, defaultPort)
+	host = strings.ToLower(strings.TrimSuffix(h, "."))
+	return host, p, net.JoinHostPort(host, p)
+}
+
+func singleJoiningSlash(a, b string) string {
+	aslash := strings.HasSuffix(a, "/")
+	bslash := strings.HasPrefix(b, "/")
+	switch {
+	case aslash && bslash:
+		return a + b[1:]
+	case !aslash && !bslash:
+		return a + "/" + b
+	}
+	return a + b
+}
+
+func joinURLPath(a, b *url.URL) (path, rawpath string) {
+	if a.RawPath == "" && b.RawPath == "" {
+		return singleJoiningSlash(a.Path, b.Path), ""
+	}
+	apath := a.EscapedPath()
+	bpath := b.EscapedPath()
+
+	aslash := strings.HasSuffix(apath, "/")
+	bslash := strings.HasPrefix(bpath, "/")
+
+	switch {
+	case aslash && bslash:
+		return a.Path + b.Path[1:], apath + bpath[1:]
+	case !aslash && !bslash:
+		return a.Path + "/" + b.Path, apath + "/" + bpath
+	}
+	return a.Path + b.Path, apath + bpath
 }
 
 func defaultPortForScheme(scheme string) string {

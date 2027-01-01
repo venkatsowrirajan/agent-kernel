@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -80,6 +82,29 @@ type Proxy struct {
 
 func listen(listenAddr, socketPath string) (net.Listener, string, error) {
 	if socketPath != "" {
+		dir := filepath.Dir(socketPath)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, "", err
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			return nil, "", err
+		}
+		if !info.IsDir() {
+			return nil, "", fmt.Errorf("socket parent %q is not a directory", dir)
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(dir, 0o700); err != nil {
+				return nil, "", err
+			}
+			info, err = os.Stat(dir)
+			if err != nil {
+				return nil, "", err
+			}
+			if info.Mode().Perm()&0o077 != 0 {
+				return nil, "", fmt.Errorf("socket parent %q must not be accessible to group or others (mode %o)", dir, info.Mode().Perm())
+			}
+		}
 		_ = os.Remove(socketPath)
 		ln, err := net.Listen("unix", socketPath)
 		if err != nil {
@@ -298,9 +323,17 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request, target str
 		return
 	}
 
-	p.trackConn(clientConn)
-	p.trackConn(upstream)
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		_ = clientConn.Close()
+		_ = upstream.Close()
+		return
+	}
+	p.conns[clientConn] = struct{}{}
+	p.conns[upstream] = struct{}{}
 	p.wg.Add(1)
+	p.mu.Unlock()
 	go func() {
 		defer p.wg.Done()
 		defer p.untrackConn(clientConn)
@@ -408,17 +441,6 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, target string
 		BytesIn:   inCount.Load(),
 		BytesOut:  bytesOut,
 	})
-}
-
-func (p *Proxy) trackConn(c net.Conn) {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		_ = c.Close()
-		return
-	}
-	p.conns[c] = struct{}{}
-	p.mu.Unlock()
 }
 
 func (p *Proxy) untrackConn(c net.Conn) {

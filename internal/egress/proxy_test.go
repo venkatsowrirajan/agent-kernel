@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -313,7 +314,12 @@ func TestProxyCONNECTTunnelAndSSRF(t *testing.T) {
 }
 
 func TestProxyUnixSocket(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "egress.sock")
+	dir, err := os.MkdirTemp("/tmp", "eg-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sockPath := filepath.Join(dir, "e.sock")
 	policy, err := NewPolicy(PolicyConfig{Allow: []string{"example.com"}})
 	if err != nil {
 		t.Fatalf("NewPolicy: %v", err)
@@ -330,6 +336,16 @@ func TestProxyUnixSocket(t *testing.T) {
 
 	if p.SocketPath() != sockPath {
 		t.Fatalf("SocketPath = %q, want %q", p.SocketPath(), sockPath)
+	}
+	if dirInfo, err := os.Stat(dir); err != nil {
+		t.Fatalf("stat socket dir: %v", err)
+	} else if dirInfo.Mode().Perm() != 0o700 {
+		t.Errorf("socket dir mode = %o, want 0700", dirInfo.Mode().Perm())
+	}
+	if sockInfo, err := os.Stat(sockPath); err != nil {
+		t.Fatalf("stat socket: %v", err)
+	} else if sockInfo.Mode().Perm() != 0o600 {
+		t.Errorf("socket mode = %o, want 0600", sockInfo.Mode().Perm())
 	}
 
 	conn, err := net.DialTimeout("unix", sockPath, 5*time.Second)
