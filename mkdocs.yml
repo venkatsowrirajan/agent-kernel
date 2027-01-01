@@ -73,6 +73,7 @@ not_in_nav: |
 nav:
   - Use:
       - Home: index.md
+      - Why agent-kernel: why.md
       - Quickstart: quickstart.md
       - Run tasks: usage.md
       - Away and notifications: attention.md
