@@ -35,6 +35,26 @@ func TestDefaultHarnessSetup(t *testing.T) {
 	}
 }
 
+func TestAgySetupProbe(t *testing.T) {
+	t.Setenv("AK_HARNESS", "agy")
+	bin := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = login ] && [ \"$2\" = --status ]; then echo \"Signed in as user@example.com.\"; exit 0; fi\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AK_AGY", bin)
+	s := newSetup(t.TempDir(), "tmux", "/bin/true")
+	if s.Harness.Name() != "agy" {
+		t.Fatalf("setup checked %s instead of agy", s.Harness.Name())
+	}
+	if s.Probe == nil {
+		t.Fatal("setup.Probe is nil for agy")
+	}
+	l := s.Probe()
+	if l.State != "ok" || strings.Contains(l.Detail, "user@example.com") {
+		t.Fatalf("unexpected probe result: %+v", l)
+	}
+}
+
 func TestSuperviseDefaultHarnessBinary(t *testing.T) {
 	t.Setenv("AK_HARNESS", "copilot")
 	t.Setenv("AK_COPILOT", filepath.Join(t.TempDir(), "missing-copilot"))

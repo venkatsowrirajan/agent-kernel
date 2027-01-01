@@ -3099,9 +3099,10 @@ func newSetup(h, backend, self string) *captain.Setup {
 		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_COPILOT")
 		setup.Probe, setup.VerifiedVersions = a.CheckLogin, copilot.VerifiedVersions
 	case "agy":
-		a := &agy.Adapter{Bin: envOr("AK_AGY", "agy")}
-		setup.Harness, setup.HarnessBin = setupHarness{a}, os.Getenv("AK_AGY")
-		setup.Probe, setup.VerifiedVersions = nil, agy.VerifiedVersions
+		p, _ := agy.PassPatterns(os.Getenv("AK_PASS_ENV"))
+		a := &agy.Adapter{Bin: envOr("AK_AGY", "agy"), Pass: p}
+		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_AGY")
+		setup.Probe, setup.VerifiedVersions = a.CheckLogin, agy.VerifiedVersions
 	case "muse":
 		p, _ := muse.PassPatterns(os.Getenv("AK_PASS_ENV"))
 		a := &muse.Adapter{Bin: envOr("AK_MUSE", "muse"), Pass: p}

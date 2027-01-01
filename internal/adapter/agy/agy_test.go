@@ -1,6 +1,7 @@
 package agy
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -277,7 +278,7 @@ func TestLaunchWithTmux(t *testing.T) {
 		t.Fatalf("after launch: %q\n%s", got, f.a.Capture(h))
 	}
 	run := spec.RunDir
-	if got, want := read(t, run, "args"), "--prompt-interactive\n"+spec.Prompt+"\n--dangerously-skip-permissions\n"; got != want {
+	if got, want := read(t, run, "args"), "--no-server\n--prompt-interactive\n"+spec.Prompt+"\n--dangerously-skip-permissions\n"; got != want {
 		t.Fatalf("args:\n%s\nwant:\n%s", got, want)
 	}
 	if got := read(t, run, "login"); got != "proxy=http://proxy 'q' extra=x stale=unset\n" {
@@ -492,5 +493,73 @@ func TestAgySkillCaps(t *testing.T) {
 	}
 	if why := c.Refuses(adapter.LaunchSpec{Skills: "/run/pack"}); why != "" {
 		t.Fatalf("refused a pack: %s", why)
+	}
+}
+
+func TestNewerPatch(t *testing.T) {
+	a := &Adapter{}
+	if v, ok := a.NewerPatch("1.2.2"); !ok || v != "1.2.1" {
+		t.Errorf("NewerPatch(1.2.2) = %q %v, want 1.2.1 true", v, ok)
+	}
+	for _, v := range []string{"1.2.1", "1.2.0", "1.3.0", "1.6.7", "not-a-version"} {
+		if got, ok := a.NewerPatch(v); ok {
+			t.Errorf("NewerPatch(%q) = %q true, want false", v, got)
+		}
+	}
+}
+
+func TestCheckLogin(t *testing.T) {
+	writeBin := func(script string) string {
+		p := filepath.Join(t.TempDir(), "agy")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Signed in: returns LoginOK without echoing the raw email address.
+	a := &Adapter{Bin: writeBin(`echo "Signed in as user@example.com (Google OAuth)."`)}
+	if l := a.CheckLogin(); l.State != adapter.LoginOK || strings.Contains(l.Detail, "user@example.com") {
+		t.Errorf("signed in: %+v", l)
+	}
+
+	// Signed out: exit 1 reports LoginMissing.
+	a = &Adapter{Bin: writeBin(`echo "Not signed in."; exit 1`)}
+	if l := a.CheckLogin(); l.State != adapter.LoginMissing || !strings.Contains(l.Detail, "agy login") {
+		t.Errorf("signed out: %+v", l)
+	}
+
+	// Older agy without login --status: exit 1 with unknown flag reports LoginUnknown.
+	a = &Adapter{Bin: writeBin(`echo "unknown flag: --status" >&2; exit 1`)}
+	if l := a.CheckLogin(); l.State != adapter.LoginUnknown || !strings.Contains(l.Detail, "not supported") {
+		t.Errorf("unsupported flag: %+v", l)
+	}
+
+	// Unexpected exit code: LoginUnknown.
+	a = &Adapter{Bin: writeBin(`echo "boom"; exit 2`)}
+	if l := a.CheckLogin(); l.State != adapter.LoginUnknown || strings.Contains(l.Detail, "boom") {
+		t.Errorf("exit 2: %+v", l)
+	}
+
+	// Missing binary: LoginUnknown.
+	a = &Adapter{Bin: filepath.Join(t.TempDir(), "missing-agy")}
+	if l := a.CheckLogin(); l.State != adapter.LoginUnknown || !strings.Contains(l.Detail, "agy login --status:") {
+		t.Errorf("missing bin: %+v", l)
+	}
+
+	// Canceled context: stopped LoginUnknown.
+	a = &Adapter{Bin: writeBin(`sleep 5`)}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if l := a.CheckLoginContext(ctx); l.State != adapter.LoginUnknown || !strings.Contains(l.Detail, "stopped") {
+		t.Errorf("canceled: %+v", l)
+	}
+
+	// Timeout: LoginUnknown with no answer message.
+	old := checkTimeout
+	checkTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { checkTimeout = old })
+	if l := a.CheckLogin(); l.State != adapter.LoginUnknown || !strings.Contains(l.Detail, "no answer within") {
+		t.Errorf("timeout: %+v", l)
 	}
 }

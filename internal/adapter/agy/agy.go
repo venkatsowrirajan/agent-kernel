@@ -37,8 +37,11 @@ var DefaultPassEnv = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_pro
 	"WRITE_LIKE_ME_RULES"}
 
 var (
-	_ adapter.Adapter        = (*Adapter)(nil)
-	_ adapter.ScreenLiveness = (*Adapter)(nil)
+	_ adapter.Adapter             = (*Adapter)(nil)
+	_ adapter.ScreenLiveness      = (*Adapter)(nil)
+	_ adapter.LoginChecker        = (*Adapter)(nil)
+	_ adapter.ContextLoginChecker = (*Adapter)(nil)
+	_ adapter.Patcher             = (*Adapter)(nil)
 )
 
 type Adapter struct {
@@ -112,6 +115,65 @@ func (a *Adapter) Verified(v string) bool {
 	return false
 }
 
+// NewerPatch reports the newest verified version when v is a newer patch of
+// it, which runs with a warning.
+func (a *Adapter) NewerPatch(v string) (string, bool) { return adapter.NewerPatch(v, VerifiedVersions) }
+
+// CheckLogin asks `agy login --status` whether a worker started from this
+// supervisor's environment would be signed in.
+func (a *Adapter) CheckLogin() adapter.Login { return a.CheckLoginContext(context.Background()) }
+
+// CheckLoginContext is CheckLogin, stopped when ctx ends.
+func (a *Adapter) CheckLoginContext(ctx context.Context) adapter.Login {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	cmd := term.Bounded(ctx, a.bin(), "login", "--status")
+	cmd.Env = a.authEnv()
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return adapter.Login{State: adapter.LoginUnknown, Detail: fmt.Sprintf("agy login --status: no answer within %s", checkTimeout)}
+		}
+		return adapter.Login{State: adapter.LoginUnknown, Detail: "agy login --status stopped: " + ctx.Err().Error()}
+	}
+	return parseLoginStatus(out, err)
+}
+
+// parseLoginStatus maps `agy login --status` (exit 0 when signed in, 1
+// otherwise) to a Login without copying raw output into Detail, since agy
+// prints the account email address when signed in.
+func parseLoginStatus(out []byte, err error) adapter.Login {
+	if err == nil {
+		return adapter.Login{State: adapter.LoginOK, Detail: "agy reports a signed-in account"}
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		s := string(out)
+		if strings.Contains(s, "unknown flag") ||
+			strings.Contains(s, "unknown command") ||
+			strings.Contains(s, "flag provided but not defined") ||
+			strings.Contains(s, "Usage:") {
+			return adapter.Login{State: adapter.LoginUnknown, Detail: "agy login --status is not supported by this version"}
+		}
+		return adapter.Login{State: adapter.LoginMissing, Detail: "agy reports no login; run `agy login`"}
+	}
+	return adapter.Login{State: adapter.LoginUnknown, Detail: fmt.Sprintf("agy login --status: %v", err)}
+}
+
+// authEnv is what a worker would see: the supervisor's environment minus
+// variables the launch script drops, plus the login set.
+func (a *Adapter) authEnv() []string {
+	pats := a.patterns()
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !term.Matches(k, pats) && !term.Dropped(k) {
+			env = append(env, kv)
+		}
+	}
+	return append(env, a.loginEnv()...)
+}
+
 // The status row agy pins to the foot of the pane. "Generating..." is not a
 // signal: it is free-floating output a worker could print itself.
 const (
@@ -162,7 +224,7 @@ func (a *Adapter) launchScript(s adapter.LaunchSpec) string {
 # The worker reports through "$AK_BIN" worker, which reads these.
 export AK_HOME=%s AK_LANE=%s AK_TOKEN=%s AK_BIN=%s AK_RUN_DIR=%s
 %scd %s || exit 1
-exec %s --prompt-interactive "$(cat %s)" --dangerously-skip-permissions
+exec %s --no-server --prompt-interactive "$(cat %s)" --dangerously-skip-permissions
 `, s.LaneID, s.Incarnation, term.DropLine(),
 		term.UnsetScript(a.patterns()), term.EnvLine(s.RunDir), term.Shq(s.AKHome), term.Shq(s.LaneID), term.Shq(s.Token),
 		term.Shq(s.AKBin), term.Shq(s.RunDir), term.ScratchLine(s.Scratch)+term.PathLine(s.GHShim)+s.Go.Script(), term.Shq(s.Worktree), term.Shq(a.bin()), run("prompt.md"))
