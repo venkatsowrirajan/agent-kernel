@@ -23,7 +23,7 @@ Your chat gives it tasks. It runs each task as a lane, checks the result and del
   A workspace at or over its [attention budget](attention.md#attention-budget) has its new dev lanes and reports (not PR reviews) held.
 - Workers report through their own MCP server and hooks over `ak.sock`, and the supervisor inserts each report as an event.
   A dev worker also records its `ruling`s there.
-  `agy` reports through `ak worker` instead, and `muse` through its bridge.
+  `agy` and `muse` report through `ak worker` instead.
 - When something needs you, the supervisor runs `AK_NOTIFY_CMD` ([notifications](attention.md#notifications)).
 
 ### The judge
@@ -48,7 +48,7 @@ Under an [away preset](attention.md#away-presets), your chat may merge a PR whos
   <img alt="A lane's run. The supervisor launches the worker, takes its reports over ak.sock, then runs checks, an optional review lane, delivery and PR following. The kernel never merges." src="images/architecture/lane-run-light.svg">
 </picture>
 
-- The worker is Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse-cli.md) bridge.
+- The worker is Claude Code, Copilot CLI, `agy` or the experimental [`muse`](muse.md).
   It runs in tmux or [hc](setup.md#herdr-core-backend), in its own worktree on branch `ak/<lane>`.
   `review_harness: muse` is refused.
 - Status comes from worker MCP calls and hooks, plus a pid check on each tick.
@@ -738,7 +738,7 @@ Where it's weaker:
   The exception is a repo that turns on the [judge](checks-and-review.md#the-judge) ([#187](https://github.com/venkatsowrirajan/agent-kernel/issues/187)).
 - **Harness gaps.** Claude Code and Copilot CLI can pick a model and reasoning effort. `agy` and `muse` can't.
   The `agy` adapter has only run against a fake.
-  `muse` is a bridge with no skills pack, resume or interrupt, so it can't review yet.
+  `muse` has no skills pack, so it can't review yet.
   Neither runs a judge. Codex and OpenCode workers aren't built.
 - **No credential boundary yet** ([safety](safety.md)).
 
@@ -777,7 +777,7 @@ Workers, review and your own chat cost the rest, and they cost tokens on agent-k
 | `internal/adapter/claude` | launch script, hook mapping, workspace trust, version check |
 | `internal/adapter/agy` | the same for agy, plus busy and idle off its screen |
 | `internal/adapter/copilot` | the same for Copilot CLI, hooks as a plugin from the run dir |
-| `internal/adapter/muse` | muse via the Claude Code surface ([muse-cli](muse-cli.md)). Experimental: no resume, model, effort or skills pack |
+| `internal/adapter/muse` | Meta's Muse Code CLI ([Meta Muse](muse.md)). Busy and idle from its session log. Experimental: no skills pack |
 | `internal/adapter/term` | shared session plumbing: env FIFO, exit, trust checks |
 | `internal/app` | kernel to app interface |
 | `internal/contain` | user namespace and process cap ([containment](#process-containment)) |

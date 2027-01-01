@@ -16,7 +16,7 @@ Set these variables where you start Claude Code or Copilot CLI. The plugin passe
 | `AK_CLAUDE` | `claude` | The `claude` binary, or a launcher script that execs it |
 | `AK_COPILOT` | `copilot` | The `copilot` binary |
 | `AK_AGY` | `agy` | The `agy` binary |
-| `AK_MUSE` | `muse-cli` | The `muse-cli` binary |
+| `AK_MUSE` | `muse` | The `muse` binary |
 | `AK_GH` | `gh` | The `gh` binary |
 | `AK_ALLOW_UNVERIFIED` | off | `1` launches harness versions outside the verified list |
 
@@ -32,9 +32,9 @@ The kernel launches only these harness versions unless `AK_ALLOW_UNVERIFIED=1`:
 - Claude Code 2.1.332, 2.1.349 and 2.1.351.
 - Copilot CLI 1.0.123-2.
 - agy 1.2.0 and 1.2.1.
-- muse-cli 0.1.0.
+- muse 0.1.0.
 
-A newer patch of Claude Code 2.1.351 or Copilot CLI 1.0.123-2 also runs, with a warning.
+A newer patch of Claude Code 2.1.351, Copilot CLI 1.0.123-2 or muse 0.1.0 also runs, with a warning.
 
 ### How worker defaults resolve
 
@@ -65,10 +65,9 @@ For example, this gives Copilot `--reasoning-effort high`:
 
 ### The muse harness
 
-- `muse` is Meta Muse through the `demo/muse-cli` bridge shim. It is experimental.
-- The shim hands the prompt and worktree to a Muse agent through files in `$MUSE_BRIDGE_DIR`, then reports the result back.
-- It has no skills pack, resume or model selection, so it can't review yet.
-- [muse-cli](muse-cli.md) has its roles (worker and captain) and the bridge protocol.
+- `muse` is Meta's Muse Code CLI. It is experimental.
+- It has no skills pack, so it can't review yet.
+- [Meta Muse](muse.md) has its login, how the kernel drives it and its limits.
 
 ### Repo defaults
 

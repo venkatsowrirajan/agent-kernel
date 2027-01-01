@@ -63,7 +63,7 @@ var FingerprintSettings = []Setting{
 	{Name: "AK_CLAUDE", Default: "claude"},
 	{Name: "AK_COPILOT", Default: "copilot"},
 	{Name: "AK_AGY", Default: "agy"},
-	{Name: "AK_MUSE", Default: "muse-cli"},
+	{Name: "AK_MUSE", Default: "muse"},
 	{Name: "AK_GH", Default: "gh"},
 	{Name: "AK_PASS_ENV"},
 	{Name: "GH_CONFIG_DIR", Hashed: true},

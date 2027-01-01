@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/adapter"
@@ -316,4 +317,69 @@ func TestDuplicateHarnessName(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	e.open()
+}
+
+// logStub is a harness with no hooks whose turns show in a session log, as
+// muse's do. It also has a screen, which the log wins over.
+type logStub struct {
+	*screenStub
+	mu          sync.Mutex
+	state, mark string
+	dirs        []string
+}
+
+func (a *logStub) LogState(_ adapter.Handle, runDir string) (string, string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.dirs = append(a.dirs, runDir)
+	return a.state, a.mark
+}
+
+func (a *logStub) set(state, mark string) {
+	a.mu.Lock()
+	a.state, a.mark = state, mark
+	a.mu.Unlock()
+}
+
+// A harness with a session log gets busy, idle and activity from it, read
+// for the run's own run dir, and the screen doesn't count.
+func TestLogLiveness(t *testing.T) {
+	lg := &logStub{screenStub: &screenStub{Adapter: &stub.Adapter{}, name: "loggy"}}
+	e := newEnv(t, hooked, func(c *Config) { c.Harnesses = []adapter.Adapter{lg} })
+	t.Cleanup(func() {
+		for _, r := range lg.Launches() {
+			r.Crash()
+		}
+	})
+	id := e.submitHarness("task", "loggy")
+	lg.show("IDLE")
+	e.tick()
+	run := e.run(e.lane(id).CurrentRunID)
+	e.look()
+	if run = e.run(run.ID); run.LastHookAt != 0 {
+		t.Fatalf("a log with no run yet recorded %q", run.Busy)
+	}
+	lg.set(adapter.HookBusy, "10")
+	e.look()
+	if run = e.run(run.ID); run.Busy != adapter.HookBusy {
+		t.Fatalf("busy log recorded %q", run.Busy)
+	}
+	first := run.LastActivityAt
+	lg.set(adapter.HookBusy, "20")
+	e.clk.Add(screenActivityEvery)
+	e.tick()
+	e.tick()
+	if got := e.run(run.ID).LastActivityAt; got <= first {
+		t.Fatalf("a growing log recorded no activity (%d, was %d)", got, first)
+	}
+	lg.set(adapter.HookIdle, "30")
+	e.look()
+	if run = e.run(run.ID); run.Busy != adapter.HookIdle {
+		t.Fatalf("idle log recorded %q", run.Busy)
+	}
+	lg.mu.Lock()
+	defer lg.mu.Unlock()
+	if want := filepath.Join(e.cfg.Home, "runs", id, "1"); lg.dirs[0] != want {
+		t.Fatalf("read run dir %q, want %q", lg.dirs[0], want)
+	}
 }

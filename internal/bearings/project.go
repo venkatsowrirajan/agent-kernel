@@ -143,7 +143,7 @@ func harnessWarning(r *store.Run) string {
 	case "agy":
 		a = &agy.Adapter{}
 	case "muse":
-		a = muse.New(nil, nil, "", nil)
+		a = &muse.Adapter{}
 	default:
 		return ""
 	}

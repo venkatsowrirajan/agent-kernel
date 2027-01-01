@@ -97,7 +97,7 @@ A PR cannot target either base, so a dev lane on one needs `-deliver local` or `
 
 #### Harness
 
-- `-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse ([muse-cli](muse-cli.md)).
+- `-harness copilot`, `-harness agy` or `-harness muse` runs the worker on Copilot CLI, Google Antigravity's `agy` or Meta Muse Code ([Meta Muse](muse.md)).
 - The supervisor must have found that binary when it started, or the submit is refused.
 - `-review-harness`, `-review-model` and `-review-effort` pick the reviewer's.
 - [Configuration](configuration.md#harness-and-model-selection) has how harness, model and effort are picked.

@@ -1213,7 +1213,7 @@ func (sv *Supervisor) pollBusy(r *store.Run, now int64) error {
 type screenRead struct {
 	at      int64
 	state   string // the state it last recorded
-	content string // ScreenContent of the last capture
+	content string // ScreenContent of the last capture, or the LogState mark
 }
 
 const (
@@ -1224,15 +1224,17 @@ const (
 	screenActivityEvery = 60
 )
 
-// pollScreen gives a run whose harness has no hooks the hooks its screen
-// implies: busy or idle when the status row changes, and activity now and
-// then while a busy screen's content keeps changing. These drive launch
-// grace, idle checks and nudges as real hooks would. A screen that shows neither state
-// (a dialog, or output that scrolled the row away) records nothing.
+// pollScreen gives a run whose harness has no hooks the hooks its session
+// log or screen implies: busy or idle when the state changes, and activity
+// now and then while a busy run's log or screen content keeps changing.
+// These drive launch grace, idle checks and nudges as real hooks would. A
+// log or screen that shows neither state (a dialog, output that scrolled the
+// status row away, a log not written yet) records nothing.
 func (sv *Supervisor) pollScreen(r *store.Run, now int64) error {
 	a := sv.adapterOf(r)
-	sl, ok := a.(adapter.ScreenLiveness)
-	if !ok || a.Caps().HookLiveness {
+	ll, fromLog := a.(adapter.LogLiveness)
+	sl, fromScreen := a.(adapter.ScreenLiveness)
+	if !(fromLog || fromScreen) || a.Caps().HookLiveness {
 		return nil
 	}
 	if sv.screens == nil {
@@ -1246,11 +1248,17 @@ func (sv *Supervisor) pollScreen(r *store.Run, now int64) error {
 	} else if now-last.at < screenEvery {
 		return nil
 	}
-	screen := a.Capture(handleOf(r))
-	content := sl.ScreenContent(screen)
+	var kind, content string
+	source := "screen"
+	if fromLog {
+		kind, content = ll.LogState(handleOf(r), sv.runDir(r.LaneID, r.Incarnation))
+		source = "log"
+	} else {
+		screen := a.Capture(handleOf(r))
+		kind, content = sl.ScreenState(screen), sl.ScreenContent(screen)
+	}
 	changed := content != last.content
 	last.at, last.content = now, content
-	kind := sl.ScreenState(screen)
 	switch {
 	case kind == "":
 		return nil
@@ -1260,7 +1268,7 @@ func (sv *Supervisor) pollScreen(r *store.Run, now int64) error {
 	default:
 		return nil
 	}
-	if err := worker.Hook(sv.S, now, r.Token, kind, "screen", ""); err != nil && !errors.Is(err, worker.ErrStale) {
+	if err := worker.Hook(sv.S, now, r.Token, kind, source, ""); err != nil && !errors.Is(err, worker.ErrStale) {
 		return err
 	}
 	if kind != adapter.HookActivity {
@@ -1771,14 +1779,15 @@ func (sv *Supervisor) armIdle(q store.Q, r *store.Run, hookEvent, at int64, suff
 }
 
 // hasLiveness reports whether the kernel learns when a's workers are busy or
-// idle, from hooks or from the screen. Without it there is no launch grace,
+// idle, from hooks, its session log or the screen. Without it there is no launch grace,
 // idle check or nudge, and the doorbell rings even before the first turn.
 func hasLiveness(a adapter.Adapter) bool {
 	if a.Caps().HookLiveness {
 		return true
 	}
-	_, ok := a.(adapter.ScreenLiveness)
-	return ok
+	_, screen := a.(adapter.ScreenLiveness)
+	_, log := a.(adapter.LogLiveness)
+	return screen || log
 }
 
 // answeredDecisions is a lane's answered questions, oldest first.

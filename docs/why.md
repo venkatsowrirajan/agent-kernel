@@ -110,8 +110,8 @@ The kernel earns its setup when tasks queue up or run long.
 - There is no phone channel and no remote dashboard. The dashboard
   serves on localhost only. A notify command can send to your phone,
   but it cannot answer for you.
-- The `muse` harness is experimental: no resume, interrupt or review
-  yet. See [Meta Muse](muse-cli.md#limits).
+- The `muse` harness is experimental: no skills pack or review
+  yet. See [Meta Muse](muse.md#limits).
 - Gated merge is not built, and the kernel never merges. Under the
   `merge-approved` or `decide` away preset, your assistant may merge a
   PR whose exact head has a clean review and green CI, in a repo where

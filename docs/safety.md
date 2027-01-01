@@ -9,10 +9,10 @@ The kernel never merges. Discarding work, closing PRs and deleting branches stay
   Nothing stops it reading them, pushing elsewhere or changing the kernel's state.
   A careless or prompt-injected worker can do any of that.
 - Claude Code and `agy` (Google Antigravity's agent CLI) start with `--dangerously-skip-permissions`.
-  Copilot CLI starts with `--yolo`.
-- A `muse` worker hands work to a Muse agent through a bridge directory (default `$AK_HOME/muse-bridge`).
-  The kernel does not start or contain that agent.
-  Whoever can write that directory can complete the lane ([muse-cli](muse-cli.md)).
+  Copilot CLI and `muse` (Meta's Muse Code CLI) start with `--yolo`.
+- A `muse` worker's model runs on Meta-hosted inference. The kernel sets
+  `MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL=on`, so muse doesn't send your `~/.claude` rules there
+  ([Meta Muse](muse.md#how-the-kernel-drives-it)).
 - Without a [skills pin](skills.md), a Copilot worker loads your plugins, hooks and MCP servers.
   `--yolo` approves their tools, so it uses your integrations as you, `github-mcp-server` and your GitHub token included.
 - With a pin, it runs in a separate worker home without them.
@@ -102,10 +102,9 @@ Ordered by risk, highest first. The Herdr Core (hc) session backend and memory h
   The plugin re-adds the text on the first prompt, and after compaction on the next.
   Copilot takes no compaction guidance from a hook, has no event after a compaction and shows nothing a hook prints. So after a compaction there is no mode banner or watch line.
   `ak statusline copilot` shows no mode. Checked on 1.0.130-9.
-- **muse.** Experimental bridge, not a native CLI. Verified on muse-cli 0.1.0 only.
-  No skills pack, resume, interrupt, model or effort choice. Steering at the shim is lost.
-  Relaunch starts fresh. Judge tiers refuse it.
-  `review_harness` refuses `muse` unconditionally, so it cannot review. See [muse-cli](muse-cli.md).
+- **muse.** Experimental. Verified on muse 0.1.0, and not yet run against a live muse here.
+  No skills pack, model or effort choice. Judge tiers refuse it.
+  `review_harness` refuses `muse` unconditionally, so it cannot review. See [Meta Muse](muse.md).
 - **Captain id and name.** The id comes only from the captain MCP server's environment, read once at start.
   agy sets none. A server from another harness's shell shows an unknown harness.
   A conversation switch without an MCP restart keeps the old id.

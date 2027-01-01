@@ -119,7 +119,7 @@ You don't run any commands. Open a chat and ask:
 - Workers run as you, with all your credentials. There is no sandbox yet.
   Read [Safety](docs/safety.md) before you install. It lists the [known gaps](docs/safety.md#known-gaps).
 - Meta Muse (`muse`) is an experimental worker harness with fewer features than the others.
-  It can't review PRs yet. See [muse-cli](docs/muse-cli.md).
+  It can't review PRs yet. See [Meta Muse](docs/muse.md).
 
 Future work: the kernel merging PRs itself, behind gates you set ([merge](docs/cli.md#merge)).
 

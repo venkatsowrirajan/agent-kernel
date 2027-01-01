@@ -607,8 +607,8 @@ func superviseFlags() (fs *flag.FlagSet, f superviseOpts, envErr map[string]erro
 	f.agyBin = fs.String("agy", envOr("AK_AGY", "agy"), "agy binary, for lanes submitted with -harness agy; the default is skipped if not on PATH")
 	f.copilotBin = fs.String("copilot", envOr("AK_COPILOT", "copilot"),
 		"copilot binary, for lanes submitted with -harness copilot; the default is skipped if not on PATH")
-	f.museBin = fs.String("muse", envOr("AK_MUSE", "muse-cli"),
-		"muse-cli binary, for lanes submitted with -harness muse; the default is skipped if not on PATH")
+	f.museBin = fs.String("muse", envOr("AK_MUSE", "muse"),
+		"muse binary, for lanes submitted with -harness muse; the default is skipped if not on PATH")
 	f.gh = fs.String("gh", envOr("AK_GH", "gh"), "gh binary")
 	f.backend = fs.String("session-backend", envOr("AK_SESSION_BACKEND", "tmux"), "where new runs start: tmux or hc")
 	f.passEnv = fs.String("pass-env", os.Getenv("AK_PASS_ENV"),
@@ -693,6 +693,7 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	}
 	agyPass, _ := agy.PassPatterns(*passEnv)
 	copilotPass, _ := copilot.PassPatterns(*passEnv)
+	musePass, _ := muse.PassPatterns(*passEnv)
 
 	if _, bad := hcEnv(); len(bad) > 0 {
 		return fmt.Errorf("AK_HC_ENV: not NAME=VALUE, or an HC_* name: %s", strings.Join(bad, ", "))
@@ -740,8 +741,8 @@ func superviseMain(args []string, usr1 <-chan os.Signal, restartErr string, open
 	musePath, err := term.ResolveBin(*museBin)
 	switch {
 	case err == nil:
-		harnesses = append(harnesses, muse.New(ad.Backend, ad.Others, musePath, pass))
-	case *museBin != "muse-cli" || *harness == "muse":
+		harnesses = append(harnesses, &muse.Adapter{Backend: ad.Backend, Others: ad.Others, Bin: musePath, Pass: musePass})
+	case *museBin != "muse" || *harness == "muse":
 		return fmt.Errorf("muse binary: %w", err)
 	}
 	var primary adapter.Adapter
@@ -850,10 +851,8 @@ func superviseOnce(ctx context.Context, cfg supervisor.Config, ad *claude.Adapte
 			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness agy start through %s\n", a.Bin)
 		case *copilot.Adapter:
 			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness copilot start through %s\n", a.Bin)
-		case *claude.Adapter:
-			if a.Name() == muse.Name {
-				fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness muse start through %s\n", a.Bin)
-			}
+		case *muse.Adapter:
+			fmt.Fprintf(os.Stderr, "ak: lanes submitted with -harness muse start through %s\n", a.Bin)
 		}
 	}
 	return runUntilRestart(ctx, sv, interval, h, cfg.AKBin, usr1)
@@ -3104,7 +3103,8 @@ func newSetup(h, backend, self string) *captain.Setup {
 		setup.Harness, setup.HarnessBin = setupHarness{a}, os.Getenv("AK_AGY")
 		setup.Probe, setup.VerifiedVersions = nil, agy.VerifiedVersions
 	case "muse":
-		a := muse.New(nil, nil, envOr("AK_MUSE", "muse-cli"), pass)
+		p, _ := muse.PassPatterns(os.Getenv("AK_PASS_ENV"))
+		a := &muse.Adapter{Bin: envOr("AK_MUSE", "muse"), Pass: p}
 		setup.Harness, setup.HarnessBin = a, os.Getenv("AK_MUSE")
 		setup.Probe, setup.VerifiedVersions = nil, muse.VerifiedVersions
 	default:

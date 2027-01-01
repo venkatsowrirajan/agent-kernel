@@ -88,8 +88,9 @@ won't start when it can't find that binary (default `claude`).
 
 - `agy` needs no exported key, and workers get only the proxy variables.
   The kernel doesn't check an agy login before launch, so sign in yourself first.
-- `muse` is experimental and runs `muse-cli`. It gets Claude Code's login
-  variables, and `muse-cli auth status` checks the login. See [muse-cli](muse-cli.md).
+- `muse` is experimental and runs Meta's Muse Code CLI. Workers get
+  `META_API_KEY` and the proxy variables, and the kernel checks for that key or
+  a stored `muse` login before launch. See [Meta Muse](muse.md#login).
 
 ### Launchers
 
