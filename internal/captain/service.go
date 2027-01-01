@@ -73,6 +73,10 @@ type Service struct {
 	Ensurer *Ensurer
 	// Poll is how often a wait for attention checks the store; default 1s.
 	Poll time.Duration
+	// Settle is how long a wait for attention keeps collecting after the
+	// first item that wakes it and isn't urgent (see WaitNew); 0 returns at
+	// once.
+	Settle time.Duration
 	// User owns the last-seen mark a catch-up reads and moves; default is
 	// CurrentUser.
 	User string
@@ -1229,30 +1233,83 @@ var ErrSupervisorGone = errors.New("the supervisor stopped, so nothing new will 
 // supervisor is still running.
 const leaderEvery = 5
 
-// WaitNew waits until an attention item recorded after cursor is open, ctx
-// ends or timeout passes. It returns the items, oldest first, and the cursor
-// to pass next time. Cursor 0 returns whatever is open now. It waits only
-// on items in workspace ws (supervisor.AttentionIn).
+// DefaultSettle is how long a watch keeps collecting after the first item
+// that wakes it, so items landing a few seconds apart come back together.
+const DefaultSettle = time.Minute
+
+// WaitNew waits until an attention item recorded after cursor wakes the
+// captain, ctx ends or timeout passes. It returns the items, ranked, and the
+// cursor to pass next time. Cursor 0 returns whatever is open now. It waits
+// only on items in workspace ws (supervisor.AttentionIn).
+//
+// An urgent item (supervisor.AttentionItem.Urgent) returns at once with
+// everything collected so far. Any other item that wakes the captain starts
+// a settle window of c.Settle, which each later such item extends, up to
+// twice c.Settle after the first. An informational item
+// (supervisor.Informational) wakes nothing, but comes back with the next
+// items that do: on a timeout the cursor stops just before it.
 func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Duration, ws int64) ([]supervisor.AttentionItem, int64, error) {
 	poll := c.Poll
 	if poll == 0 {
 		poll = time.Second
 	}
+	settle := c.Settle
 	deadline := time.Now().Add(timeout)
+	var first, until time.Time // the settle window, zero until an item wakes the wait
+	seen := map[string]bool{}
 	for n := 1; ; n++ {
 		items, next, err := c.newAttention(cursor, ws)
-		if err != nil || len(items) > 0 {
-			return items, next, err
+		if err != nil {
+			return nil, cursor, err
 		}
-		cursor = next
+		if cursor == 0 && len(items) > 0 {
+			// A first read returns whatever is open, informational or not.
+			return items, next, nil
+		}
+		w, err := c.wake(items)
+		if err != nil {
+			return nil, cursor, err
+		}
+		if w.urgent {
+			return items, next, nil
+		}
+		now := time.Now()
+		switch {
+		case !w.wakes:
+			// What woke the wait cleared before the window ended.
+			first, until = time.Time{}, time.Time{}
+		case first.IsZero():
+			first, until = now, now.Add(settle)
+		case slices.ContainsFunc(items, func(it supervisor.AttentionItem) bool { return !seen[it.Key] }):
+			until = now.Add(settle)
+			if limit := first.Add(2 * settle); until.After(limit) {
+				until = limit
+			}
+		}
+		for _, it := range items {
+			seen[it.Key] = true
+		}
+		if w.wakes && !now.Before(until) {
+			return items, next, nil
+		}
+		resume := next
+		if w.held > 0 {
+			resume = w.held - 1
+		}
 		// A supervisor that dies mid-wait records nothing more, so the
 		// wait ends rather than sitting out its timeout.
-		if n%leaderEvery == 0 && c.Home != "" && Leader(c.Home) == nil {
-			return nil, cursor, ErrSupervisorGone
+		if !w.wakes && n%leaderEvery == 0 && c.Home != "" && Leader(c.Home) == nil {
+			return nil, resume, ErrSupervisorGone
 		}
 		wait := min(poll, time.Until(deadline))
+		if w.wakes {
+			wait = min(wait, time.Until(until))
+		}
 		if wait <= 0 {
-			return nil, cursor, nil
+			if w.wakes {
+				return items, next, nil
+			}
+			return nil, resume, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -1262,8 +1319,37 @@ func (c *Service) WaitNew(ctx context.Context, cursor int64, timeout time.Durati
 	}
 }
 
+// wakeup is what a wait's items say about ending it.
+type wakeup struct {
+	urgent bool  // an item has someone waiting on the captain
+	wakes  bool  // an item isn't informational
+	held   int64 // the id of the oldest informational item, or 0
+}
+
+// wake sorts items into what ends a wait and what waits for company.
+func (c *Service) wake(items []supervisor.AttentionItem) (wakeup, error) {
+	var w wakeup
+	for _, it := range items {
+		info, err := supervisor.Informational(c.S.DB, it)
+		if err != nil {
+			return w, err
+		}
+		switch {
+		case info:
+			if w.held == 0 || it.ID < w.held {
+				w.held = it.ID
+			}
+		case it.Urgent():
+			w.urgent, w.wakes = true, true
+		default:
+			w.wakes = true
+		}
+	}
+	return w, nil
+}
+
 // newAttention is supervisor.NewAttention without the items away and quiet
-// modes hold back, or a followed PR's routine progress.
+// modes hold back.
 func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, int64, error) {
 	items, next, err := supervisor.NewAttention(c.S, c.now(), supervisor.DefaultBusyStale, cursor, ws)
 	if err != nil || len(items) == 0 {
@@ -1275,7 +1361,7 @@ func (c *Service) newAttention(cursor, ws int64) ([]supervisor.AttentionItem, in
 	}
 	out := items[:0]
 	for _, it := range items {
-		if !it.Held(store.ModeIn(modes, it.Workspace())) && !it.Routine() {
+		if !it.Held(store.ModeIn(modes, it.Workspace())) {
 			out = append(out, it)
 		}
 	}
@@ -1340,8 +1426,14 @@ func (c *Service) FormatNew(items []supervisor.AttentionItem, waited time.Durati
 			moves++
 		case it.Pushed() && it.Held(mode):
 			silent++
-		case it.Pushed() && !it.Routine():
-			shown++
+		case it.Pushed():
+			info, err := supervisor.Informational(c.S.DB, it)
+			if err != nil {
+				return "", err
+			}
+			if !info {
+				shown++
+			}
 		}
 	}
 	if shown > 0 {

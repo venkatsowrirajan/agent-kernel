@@ -531,7 +531,7 @@ func TestCLI(t *testing.T) {
 		!strings.Contains(out, "`ak supervise` starts one") || strings.Contains(out, "-wait") {
 		t.Fatalf("attention: code %d\n%s", code, out)
 	}
-	for _, f := range [][]string{{"-since", "5"}, {"-timeout", "1s"}} {
+	for _, f := range [][]string{{"-since", "5"}, {"-timeout", "1s"}, {"-settle", "1s"}} {
 		if _, stderr, code := ak(t, env, "", append([]string{"attention"}, f...)...); code != 1 ||
 			!strings.Contains(stderr, f[0]+" needs -wait") {
 			t.Fatalf("attention %s without -wait: code %d, stderr %q", f[0], code, stderr)

@@ -219,7 +219,7 @@ Post the replies and reviews the kernel drafted.
 See what needs you, and what happened while you were away.
 
 - `ak bearings` is the whole current state, read-only ([bearings snapshot](#bearings-snapshot)).
-- `ak attention` lists what needs you now. `-wait` blocks until something new does. Each answer ends with a cursor and the command that waits for anything newer.
+- `ak attention` lists what needs you now. `-wait` blocks until something new does, then collects for a `-settle` window (default 1m) before it returns, except for urgent items ([what needs you](attention.md#what-needs-you)). Each answer ends with a cursor and the command that waits for anything newer.
 - `ak catchup` covers what happened since your last catch-up and moves your mark. `-since 3h` looks back from a time you name. `-keep-mark` leaves the mark alone. Open captain todos always show, whatever the window.
 - `ak mode` shows or sets your presence ([away and quiet](attention.md#away-and-quiet)). `ak mode away -note TEXT` stores your mandate word for word, and `-preset` adds a [named one](attention.md#away-presets). Your own CLI commands still work while you're away.
 - `ak away-action` records an action taken outside the kernel against the mandate.

@@ -538,7 +538,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 			return text(c.AttentionWatch(in.Detail, in.Workspace))
 		})
 	addTool(srv, kernelTools, &mcp.Tool{Name: "wait_attention", Annotations: change,
-		Description: "Block until something new needs the user (a worker question, a blocked, stale or failed lane, a PR ready for review, a finished report, a silent worker, a steer message the worker never read, or a dead event), or until timeout_seconds pass, and return the new items with what to do next. The first call returns every open item the supervisor has recorded (a paused lane is no news, so only needs_attention lists it); later calls return only items not shown yet. It blocks the chat: call it only when the user says they'll wait, or when you have no background shell. Otherwise run the watch command submit_task and needs_attention print as a background shell command. Starts the kernel's supervisor if none is running."},
+		Description: "Block until something new needs the user (a worker question, a blocked, stale or failed lane, a PR ready for review, a finished report, a silent worker, a steer message the worker never read, or a dead event), or until timeout_seconds pass, and return the new items with what to do next. The first call returns every open item the supervisor has recorded (a paused lane is no news, so only needs_attention lists it); later calls return only items not shown yet. An urgent item (question, failure, blocked or stale lane, dead event) returns at once; others wait up to about a minute for items landing with them, and news with nothing to do comes back only with the next items that wake it. It blocks the chat: call it only when the user says they'll wait, or when you have no background shell. Otherwise run the watch command submit_task and needs_attention print as a background shell command. Starts the kernel's supervisor if none is running."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in WaitArg) (*mcp.CallToolResult, any, error) {
 			return text(c.WaitAttention(ctx, waitFor(in.TimeoutSeconds), in.Detail, in.Workspace))
 		})
@@ -914,6 +914,9 @@ func pushLogs(ctx context.Context, srv *mcp.Server, c *Service, every time.Durat
 		}
 		cursor = next
 		for _, it := range items {
+			if it.Routine() {
+				continue
+			}
 			for ss := range srv.Sessions() {
 				ss.Log(ctx, &mcp.LoggingMessageParams{Level: "notice", Logger: "agent-kernel", Data: notice(it)})
 			}

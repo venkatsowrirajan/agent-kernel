@@ -21,7 +21,18 @@ The captain is the chat session that runs lanes for you ([quickstart](quickstart
 
 The first wait returns open items it can wake for. Later waits return only unseen items.
 It gives up after `timeout_seconds` (default 600, at most 1740).
-Routine followed-PR progress does not wake it, but `needs_attention`, catch-up and notify list it.
+An urgent item (a worker question, a blocked, stale, failed or silent lane, a lane parked on its PR, a dead event, an unread steer message, or a dashboard message or doc answer) returns at once.
+Any other item starts a settle window of 60 seconds, and what lands in it comes back in the same wake.
+Each new item extends the window, up to twice its length, and an urgent one ends it at once.
+`ak attention -wait -settle D` sets the window, and `-settle 0` returns at once.
+
+Some items are news with nothing to do, so they never wake a wait on their own:
+
+- a followed PR back to following after a fix or steer round
+- a PR that merged, so following ended
+- a PR review that finished, since its review lane's own item already woke you
+
+They come back with the next wake, and `needs_attention`, catch-up and notify still list them.
 
 `wait_attention` blocks the chat, so a captain with a shell watches in the background instead.
 Each result ends with a `watch:` line holding a command, such as `ak attention -wait -captain -since <cursor> -timeout 2h`.
