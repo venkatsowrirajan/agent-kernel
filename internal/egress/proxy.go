@@ -72,6 +72,7 @@ type Proxy struct {
 	server     *http.Server
 	transport  *http.Transport
 	dialAddr   func(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error)
+	cancelBase context.CancelFunc
 
 	mu        sync.Mutex
 	closed    bool
@@ -83,27 +84,24 @@ type Proxy struct {
 func listen(listenAddr, socketPath string) (net.Listener, string, error) {
 	if socketPath != "" {
 		dir := filepath.Dir(socketPath)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, "", err
+		info, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, "", err
+			}
+			info, err = os.Lstat(dir)
 		}
-		info, err := os.Stat(dir)
 		if err != nil {
 			return nil, "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, "", fmt.Errorf("socket parent %q must not be a symlink", dir)
 		}
 		if !info.IsDir() {
 			return nil, "", fmt.Errorf("socket parent %q is not a directory", dir)
 		}
 		if info.Mode().Perm()&0o077 != 0 {
-			if err := os.Chmod(dir, 0o700); err != nil {
-				return nil, "", err
-			}
-			info, err = os.Stat(dir)
-			if err != nil {
-				return nil, "", err
-			}
-			if info.Mode().Perm()&0o077 != 0 {
-				return nil, "", fmt.Errorf("socket parent %q must not be accessible to group or others (mode %o)", dir, info.Mode().Perm())
-			}
+			return nil, "", fmt.Errorf("socket parent %q has mode %04o; use a 0700 directory", dir, info.Mode().Perm())
 		}
 		_ = os.Remove(socketPath)
 		ln, err := net.Listen("unix", socketPath)
@@ -153,6 +151,8 @@ func NewProxy(cfg Config) (*Proxy, error) {
 		dialAddr = cfg.dialOverride
 	}
 
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+
 	p := &Proxy{
 		laneID:     cfg.LaneID,
 		policy:     cfg.Policy,
@@ -161,6 +161,7 @@ func NewProxy(cfg Config) (*Proxy, error) {
 		ln:         ln,
 		socketPath: socketPath,
 		dialAddr:   dialAddr,
+		cancelBase: cancelBase,
 		conns:      make(map[net.Conn]struct{}),
 		serveDone:  make(chan struct{}),
 	}
@@ -179,6 +180,7 @@ func NewProxy(cfg Config) (*Proxy, error) {
 		Handler:           p,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 
 	go func() {
@@ -212,9 +214,13 @@ func (p *Proxy) Close() error {
 	}
 	p.mu.Unlock()
 
+	p.cancelBase()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := p.server.Shutdown(ctx)
+	if err != nil {
+		_ = p.server.Close()
+	}
 	for _, c := range active {
 		_ = c.Close()
 	}
@@ -428,7 +434,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, target string
 	stripHopByHopHeaders(resp.Header)
 	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
-	bytesOut, _ := io.Copy(w, resp.Body)
+	bytesOut, _ := copyStreaming(w, resp.Body)
 
 	p.audit.emit(AuditEvent{
 		Time:      time.Now().UTC(),
@@ -565,6 +571,38 @@ func stripHopByHopHeaders(h http.Header) {
 	}
 	for _, name := range hopByHopHeaders {
 		h.Del(name)
+	}
+}
+
+func copyStreaming(w http.ResponseWriter, r io.Reader) (int64, error) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		return io.Copy(w, r)
+	}
+	flusher.Flush()
+	buf := make([]byte, 32*1024)
+	var total int64
+	for {
+		nr, rerr := r.Read(buf)
+		if nr > 0 {
+			nw, werr := w.Write(buf[:nr])
+			if nw > 0 {
+				total += int64(nw)
+				flusher.Flush()
+			}
+			if werr != nil {
+				return total, werr
+			}
+			if nr != nw {
+				return total, io.ErrShortWrite
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				return total, nil
+			}
+			return total, rerr
+		}
 	}
 }
 

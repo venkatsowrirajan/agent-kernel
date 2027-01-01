@@ -375,3 +375,40 @@ func TestLoginProxyRejectsUserinfoAndMatchesSelfHost(t *testing.T) {
 		t.Errorf("unix isSelfHost should match localhost and unix case-insensitively")
 	}
 }
+
+func TestLoginProxySelectUpstreamPortlessHTTPSFallback(t *testing.T) {
+	u, err := url.Parse("https://api.example.com")
+	if err != nil {
+		t.Fatalf("parse URL: %v", err)
+	}
+	lp := &LoginProxy{
+		socketPath: "/tmp/test.sock",
+		allowByHost: map[string]*url.URL{
+			"api.example.com:443": u,
+		},
+	}
+
+	// Portless Host falls back to port 443 when an https entry exists.
+	req, _ := http.NewRequest(http.MethodGet, "/v1/models", nil)
+	req.Host = "api.example.com"
+	got, denied := lp.selectUpstream(req)
+	if got != u || denied != "" {
+		t.Errorf("portless Host: got=%v denied=%q, want %v \"\"", got, denied, u)
+	}
+
+	// Explicit port 80 does not fall back to 443.
+	req80, _ := http.NewRequest(http.MethodGet, "/v1/models", nil)
+	req80.Host = "api.example.com:80"
+	got, denied = lp.selectUpstream(req80)
+	if got != nil || denied != "api.example.com:80" {
+		t.Errorf("explicit port 80: got=%v denied=%q, want nil api.example.com:80", got, denied)
+	}
+
+	// Unknown host is still denied.
+	reqOther, _ := http.NewRequest(http.MethodGet, "/v1/models", nil)
+	reqOther.Host = "other.example.com"
+	got, denied = lp.selectUpstream(reqOther)
+	if got != nil || denied != "other.example.com:80" {
+		t.Errorf("unknown host: got=%v denied=%q, want nil other.example.com:80", got, denied)
+	}
+}

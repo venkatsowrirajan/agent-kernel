@@ -319,6 +319,12 @@ func (lp *LoginProxy) selectUpstream(r *http.Request) (*url.URL, string) {
 	if u, ok := lp.allowByHost[key]; ok {
 		return u, ""
 	}
+	if _, _, err := net.SplitHostPort(r.Host); err != nil {
+		_, _, tlsKey := normalizeHostPort(r.Host, "443")
+		if u, ok := lp.allowByHost[tlsKey]; ok && strings.EqualFold(u.Scheme, "https") {
+			return u, ""
+		}
+	}
 	return nil, key
 }
 

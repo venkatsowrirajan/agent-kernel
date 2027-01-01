@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -361,5 +362,109 @@ func TestProxyUnixSocket(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestProxyUnixSocketRejectsOpenParentDir(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "eg-open-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatalf("Chmod: %v", err)
+	}
+
+	policy, err := NewPolicy(PolicyConfig{Allow: []string{"example.com"}})
+	if err != nil {
+		t.Fatalf("NewPolicy: %v", err)
+	}
+	_, err = NewProxy(Config{
+		SocketPath: filepath.Join(dir, "e.sock"),
+		Policy:     policy,
+	})
+	if err == nil {
+		t.Fatalf("NewProxy accepted 0755 socket parent dir, want error")
+	}
+	if !strings.Contains(err.Error(), "0700") {
+		t.Errorf("error = %q, want mention of 0700 directory", err.Error())
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat dir: %v", err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Errorf("dir mode changed to %o, want unchanged 0755", info.Mode().Perm())
+	}
+
+	// Symlink parent directory must also be rejected.
+	linkDir := filepath.Join(dir, "link")
+	realDir := filepath.Join(dir, "real")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatalf("Symlink: %v", err)
+	}
+	_, err = NewProxy(Config{
+		SocketPath: filepath.Join(linkDir, "e.sock"),
+		Policy:     policy,
+	})
+	if err == nil {
+		t.Fatalf("NewProxy accepted symlink socket parent dir, want error")
+	}
+}
+
+func TestProxyCloseWithOpenHTTPStream(t *testing.T) {
+	started := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher := w.(http.Flusher)
+		fmt.Fprintf(w, "data: open\n\n")
+		flusher.Flush()
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	policy, err := NewPolicy(PolicyConfig{Allow: []string{"stream.example.test"}})
+	if err != nil {
+		t.Fatalf("NewPolicy: %v", err)
+	}
+	p, err := NewProxy(Config{
+		Policy: policy,
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error) {
+			conn, err := testAllowDialer(upURL.Host)(ctx, network, addr)
+			return conn, netip.MustParseAddr("93.184.216.34"), err
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewProxy: %v", err)
+	}
+
+	proxyURL, _ := url.Parse("http://" + p.Addr())
+	client := &http.Client{
+		Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)},
+	}
+	resp, err := client.Get("http://stream.example.test/stream")
+	if err != nil {
+		t.Fatalf("GET stream: %v", err)
+	}
+	defer resp.Body.Close()
+	<-started
+
+	closed := make(chan error, 1)
+	go func() {
+		closed <- p.Close()
+	}()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Close() hung with an open HTTP stream")
 	}
 }
