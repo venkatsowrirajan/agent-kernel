@@ -49,8 +49,13 @@ func TestDetectMarkerNotAFile(t *testing.T) {
 				write(filepath.Join(dir, "package.json"), `{"scripts":{"test":"jest"}}`)
 				want = []string{"npm test"}
 			case "GNUmakefile", "makefile":
-				// make would read this one, not Makefile.
-				write(filepath.Join(dir, "Makefile"), "test:\n\ttrue\n")
+				// make would read this one, not Makefile. On a case-insensitive
+				// filesystem makefile and Makefile are the same entry, so writing
+				// Makefile would block on the FIFO or fail on the dir.
+				mk := filepath.Join(dir, "Makefile")
+				if _, err := os.Lstat(mk); errors.Is(err, os.ErrNotExist) {
+					write(mk, "test:\n\ttrue\n")
+				}
 			}
 			if cmds, _, _ := Detect(dir); !slices.Equal(cmds, want) {
 				t.Errorf("%s as a %s: %q, want %q", name, kind, cmds, want)
@@ -507,6 +512,32 @@ func TestKillLeftoverChecks(t *testing.T) {
 			t.Fatal("a process of the group is still there")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestParseCheckPID(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		pg    int
+		start string
+		tag   string
+		ok    bool
+	}{
+		{"12345 987654\nabc123\n", 12345, "987654", "abc123", true},
+		{"12345 \nabc123\n", 12345, "", "abc123", true},
+		{"12345 Fri Jan  1 13:08:40 2027\nabc123\n", 12345, "Fri Jan  1 13:08:40 2027", "abc123", true},
+		{"12345 987654\n", 12345, "987654", "", true},
+		{"12345 Fri Jan  1 13:08:40 2027\n", 12345, "Fri Jan  1 13:08:40 2027", "", true},
+		{"12345 987654 abc123\n", 12345, "987654", "abc123", true},
+		{"", 0, "", "", false},
+		{"1 abc", 0, "", "", false},
+		{"notapid abc", 0, "", "", false},
+	} {
+		pg, start, tag, ok := parseCheckPID([]byte(c.in))
+		if pg != c.pg || start != c.start || tag != c.tag || ok != c.ok {
+			t.Errorf("parseCheckPID(%q) = (%d, %q, %q, %v), want (%d, %q, %q, %v)",
+				c.in, pg, start, tag, ok, c.pg, c.start, c.tag, c.ok)
+		}
 	}
 }
 

@@ -28,3 +28,7 @@ internal/contain TestMainTopKilled
 internal/contain TestCapFitsInheritedLimit
 internal/contain TestMainKeepsChildSignals
 internal/contain TestBoxPinsNamespace
+
+# APFS rejects non-UTF-8 filenames (EILSEQ). Unused until internal/devlane
+# is re-enabled on macOS CI (.github/workflows/ci.yml).
+internal/devlane TestDiffSizeOddPathBytes

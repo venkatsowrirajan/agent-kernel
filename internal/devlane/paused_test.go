@@ -71,7 +71,12 @@ func TestCleanPausedRebaseIsNotLanded(t *testing.T) {
 	f := newFixture(t)
 	wt := f.worktree(t, "q")
 	commit(t, wt, "q.txt", "q\n")
-	rebaseOnto(t, wt, []string{"GIT_SEQUENCE_EDITOR=sed -i 1ibreak"}, "-i")
+	ed := filepath.Join(f.tmp, "seq-ed.sh")
+	write(t, ed, "#!/bin/sh\n{ echo break; cat \"$1\"; } > \"$1.new\" && mv \"$1.new\" \"$1\"\n")
+	if err := os.Chmod(ed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rebaseOnto(t, wt, []string{"GIT_SEQUENCE_EDITOR=" + ed}, "-i")
 	if st := must(t, wt, "status", "--porcelain"); st != "" {
 		t.Fatalf("not clean: %q", st)
 	}

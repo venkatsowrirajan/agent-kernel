@@ -62,7 +62,11 @@ type fixture struct {
 // plays "someone else pushing to main", and the target repo clone.
 func newFixture(t *testing.T) *fixture {
 	isolateGit(t)
-	f := &fixture{tmp: t.TempDir()}
+	tmp := t.TempDir()
+	if real, err := filepath.EvalSymlinks(tmp); err == nil {
+		tmp = real
+	}
+	f := &fixture{tmp: tmp}
 	f.origin = filepath.Join(f.tmp, "origin.git")
 	f.seed = filepath.Join(f.tmp, "seed")
 	f.repo = filepath.Join(f.tmp, "repo")

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -146,6 +147,9 @@ func TestRecountFailsClosed(t *testing.T) {
 // A path with a control character and a byte that isn't UTF-8 comes back
 // from git's quoting exactly, so its lines count as text.
 func TestDiffSizeOddPathBytes(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("APFS rejects non-UTF-8 filenames (EILSEQ)")
+	}
 	f := newFixture(t)
 	wt := f.worktree(t, "odd")
 	write(t, filepath.Join(wt, ".gitattributes"), "* binary\n")

@@ -41,7 +41,12 @@ type launchEnv struct {
 // source a test names.
 func newLaunchEnv(t *testing.T, bin string) *launchEnv {
 	dir := t.TempDir()
-	e := &launchEnv{dir: dir, bin: bin, akHome: filepath.Join(dir, "akhome"), src: filepath.Join(dir, "src"),
+	src := filepath.Join(dir, "src")
+	os.MkdirAll(filepath.Join(src, "cmd", "ak"), 0o755)
+	if real, err := filepath.EvalSymlinks(src); err == nil {
+		src = real
+	}
+	e := &launchEnv{dir: dir, bin: bin, akHome: filepath.Join(dir, "akhome"), src: src,
 		script: filepath.Join(dir, "plugins", "p", "scripts", "ak-mcp")}
 	b, err := os.ReadFile("../../plugins/agent-kernel/scripts/ak-mcp")
 	if err != nil {
@@ -49,7 +54,6 @@ func newLaunchEnv(t *testing.T, bin string) *launchEnv {
 	}
 	os.MkdirAll(filepath.Dir(e.script), 0o755)
 	os.WriteFile(e.script, b, 0o755)
-	os.MkdirAll(filepath.Join(e.src, "cmd", "ak"), 0o755)
 	os.WriteFile(filepath.Join(e.src, "go.mod"), []byte("module github.com/venkatsowrirajan/agent-kernel\n\ngo 1.26\n"), 0o644)
 	goBin := filepath.Join(dir, "gobin")
 	os.MkdirAll(goBin, 0o755)
