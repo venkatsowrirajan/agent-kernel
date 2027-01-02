@@ -253,11 +253,10 @@ collide. The Herdr app doesn't show the kernel's core, so run
 
 ## The skills
 
-The plugin ships seven skills:
+The plugin ships six skills:
 
 - `agent-kernel` runs lanes.
-- `agent-kernel-bearings` shows where things stand.
-- `agent-kernel-catch-up` says what changed.
+- `agent-kernel-catch-up` shows where things stand and what changed.
 - `agent-kernel-away` sets the away modes.
 - `agent-kernel-memory` manages notes.
 - `agent-kernel-stow` writes a session digest.

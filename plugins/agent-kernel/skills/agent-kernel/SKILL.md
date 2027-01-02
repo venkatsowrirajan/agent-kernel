@@ -42,7 +42,7 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "which workspace is this?", "make this session the oss captain" | `whoami`, `bind_workspace` (`default` unbinds) |
 | "what's going on in oss?", "show me everything" (from a bound session) | the read tool with `workspace: "oss"` or `workspace: "all"` |
 | "remove the web repo" | `remove_repo`, only at the user's word |
-| "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "how are my tasks going?" | `bearings` for the whole current state (the agent-kernel-bearings skill) |
+| "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "how are my tasks going?" | `bearings` for the whole current state (the agent-kernel-catch-up skill) |
 | "anything need me?" | `needs_attention` for open attention items only |
 | "tell me when it's done" | a background watch (Watch below); `wait_attention` if the user says they'll wait |
 | "catch me up", "where did I leave off?", "what did I miss?" | `catch_up` for what changed since the last look (the agent-kernel-catch-up skill) |
