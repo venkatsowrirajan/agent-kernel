@@ -301,7 +301,7 @@ func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 		{"symlinked worktree parent", parentLink, filepath.Join(parentLink, "secret-file"), []string{"--ro-bind", "/dev/null", filepath.Join(parentLink, "secret-file")}},
 		{"canonical path, symlinked worktree", parentLink, maskedFile, []string{"--ro-bind", "/dev/null", filepath.Join(parentLink, "secret-file")}},
 		{"symlink in symlinked worktree", parentLink, filepath.Join(parentLink, "dir-link"), []string{"--tmpfs", filepath.Join(parentLink, "secret-dir")}},
-		{"nested grant wins", dir, nestedFile, []string{"--ro-bind", "/dev/null", filepath.Join(nestedLink, "token")}},
+		{"aliased grant masks every path", dir, nestedFile, []string{"--ro-bind", "/dev/null", nestedFile, "--ro-bind", "/dev/null", filepath.Join(nestedLink, "token")}},
 		{"target outside grants", dir, outsideLink, []string{"--ro-bind", "/dev/null", outsideReal}},
 		{"dangling symlink", dir, dangling, nil},
 		{"missing", dir, missing, nil},
@@ -331,6 +331,208 @@ func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 	}); err == nil {
 		t.Fatalf("expected error when the masked path cannot be resolved")
 	}
+}
+
+// TestBuildBwrapArgsMasksEveryExposedPath combines the masking cases that
+// each broke on their own: a symlinked worktree parent, masked paths given
+// through absolute symlinks, and files visible through several grants
+// (nested and aliased). It models bwrap's mount table from the argv and
+// checks every path at which the sandbox exposes a masked file.
+func TestBuildBwrapArgsMasksEveryExposedPath(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(rel string, dir bool) string {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if dir {
+			if err := os.MkdirAll(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(p, []byte("top-secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	link := func(rel, target string) string {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Host layout: the worktree lives at real/wt and is reached through the
+	// symlinked parent wt-parent. Inside it, cache is also granted on its own
+	// (nested), and alias/cache-link is a grant that points back at it.
+	wtReal := mk("real/wt", true)
+	wtParent := link("wt-parent", filepath.Join(root, "real"))
+	wt := filepath.Join(wtParent, "wt")
+	envFile := mk("real/wt/.env", false)
+	secretDir := mk("real/wt/secret", true)
+	mk("real/wt/secret/key", false)
+	token := mk("real/wt/cache/token", false)
+	nested := filepath.Join(wt, "cache")
+	alias := link("alias/cache-link", filepath.Join(wtReal, "cache"))
+	envLink := link("links/env", envFile)
+	secretLink := link("links/secret", secretDir)
+	tokenLink := link("links/token", token)
+
+	cases := []struct {
+		name   string
+		masked []string
+		files  []string // host files that must be hidden wherever exposed
+	}{
+		{"canonical paths", []string{envFile, secretDir, token}, []string{envFile, secretDir, token}},
+		{"through symlinked parent", []string{filepath.Join(wt, ".env"), filepath.Join(wt, "secret"), filepath.Join(wt, "cache", "token")}, []string{envFile, secretDir, token}},
+		{"absolute symlinks", []string{envLink, secretLink, tokenLink}, []string{envFile, secretDir, token}},
+		{"through an aliased grant", []string{filepath.Join(alias, "token")}, []string{token}},
+		{"through a nested grant", []string{filepath.Join(nested, "token")}, []string{token}},
+		{"every name at once", []string{envFile, envLink, filepath.Join(wt, ".env"), tokenLink, filepath.Join(alias, "token"), secretLink}, []string{envFile, secretDir, token}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args, err := BuildBwrapArgs(Spec{
+				Mode:        ModeWorkspaceWrite,
+				Network:     NetProxyOnly,
+				Worktree:    wt,
+				CacheDirs:   []string{nested, alias},
+				MaskedPaths: tc.masked,
+			})
+			if err != nil {
+				t.Fatalf("BuildBwrapArgs error = %v", err)
+			}
+			mounts := parseMounts(t, args)
+			for _, f := range tc.files {
+				exposed := exposedAt(t, mounts, f)
+				// token shows through the worktree, the nested grant and the alias.
+				want := 1
+				if f == token {
+					want = 3
+				}
+				if len(exposed) != want {
+					t.Fatalf("%s: exposed at %v, want %d paths", f, exposed, want)
+				}
+				for _, p := range exposed {
+					if !hiddenAt(mounts, p) {
+						t.Errorf("%s is readable in the sandbox at %s\nargs: %v", f, p, args)
+					}
+				}
+			}
+			// Mask destinations hold no host symlinks, which bwrap before
+			// 0.12.0 can't follow. Grant paths are real dirs inside the box.
+			for _, m := range mounts {
+				if !m.mask {
+					continue
+				}
+				if hasSymlinkBelowGrant(t, mounts, m.dest) {
+					t.Errorf("mask destination %s runs through a symlink", m.dest)
+				}
+			}
+		})
+	}
+}
+
+type mount struct {
+	src, dest string
+	mask      bool
+	dir       bool
+}
+
+// parseMounts reads the bind and tmpfs mounts from bwrap argv, in order.
+func parseMounts(t *testing.T, args []string) []mount {
+	t.Helper()
+	var out []mount
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--bind", "--ro-bind", "--ro-bind-try":
+			src, dest := args[i+1], args[i+2]
+			out = append(out, mount{src: src, dest: dest, mask: src == "/dev/null"})
+			i += 2
+		case "--tmpfs":
+			out = append(out, mount{dest: args[i+1], mask: true, dir: true})
+			i++
+		case "--setenv":
+			i += 2
+		case "--proc", "--dev", "--chdir":
+			i++
+		case "--":
+			return out
+		}
+	}
+	return out
+}
+
+// exposedAt lists the sandbox paths where host file f shows up through a
+// bind mount whose source resolves to a directory containing f.
+func exposedAt(t *testing.T, mounts []mount, f string) []string {
+	t.Helper()
+	var out []string
+	for _, m := range mounts {
+		if m.src == "" || m.mask {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(m.src)
+		if err != nil {
+			continue
+		}
+		if pathWithin(f, real) {
+			out = append(out, m.dest+strings.TrimPrefix(f, real))
+		}
+	}
+	return out
+}
+
+// hiddenAt reports whether sandbox path p is covered by a mask: the mount
+// that wins at p (deepest destination, then last) must be a mask, and a file
+// mask must sit exactly at p.
+func hiddenAt(mounts []mount, p string) bool {
+	win := -1
+	for i, m := range mounts {
+		if !pathWithin(p, m.dest) {
+			continue
+		}
+		if win < 0 || len(m.dest) >= len(mounts[win].dest) {
+			win = i
+		}
+	}
+	if win < 0 {
+		return false
+	}
+	m := mounts[win]
+	return m.mask && (m.dir || m.dest == p)
+}
+
+// hasSymlinkBelowGrant reports whether dest, below the grant mount that
+// contains it, passes through a symlink on the host. The grant path itself is
+// created as a real directory inside the sandbox, so only the part under it
+// matters.
+func hasSymlinkBelowGrant(t *testing.T, mounts []mount, dest string) bool {
+	t.Helper()
+	for _, m := range mounts {
+		if m.mask || m.src == "" || !pathWithin(dest, m.dest) || dest == m.dest {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(m.src)
+		if err != nil {
+			continue
+		}
+		cur := real
+		for _, part := range strings.Split(strings.TrimPrefix(dest, m.dest+"/"), "/") {
+			cur = filepath.Join(cur, part)
+			info, err := os.Lstat(cur)
+			if err == nil && info.Mode()&os.ModeSymlink != 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TestBwrapLive runs real bwrap. It skips where bwrap can't create a sandbox,

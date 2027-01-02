@@ -131,12 +131,24 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	masked := make(map[string]bool)
 	for _, p := range sortedUniqueStrings(spec.MaskedPaths) {
 		m, err := maskArgs(p, grants)
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, m...)
+		// Two masked names can resolve to the same file: mount it once.
+		for i := 0; i < len(m); {
+			n := 2
+			if m[i] == "--ro-bind" {
+				n = 3
+			}
+			if dest := m[i+n-1]; !masked[dest] {
+				masked[dest] = true
+				args = append(args, m[i:i+n]...)
+			}
+			i += n
+		}
 	}
 
 	// Pass only allowlisted environment variables in deterministic key order.
@@ -199,14 +211,15 @@ func resolveGrants(spec Spec) ([]resolvedGrant, error) {
 
 // maskArgs returns the bwrap arguments that hide masked path p.
 //
-// The mount destination must hold no symlinks: bwrap before 0.12.0 resolves
+// A mount destination must hold no symlinks: bwrap before 0.12.0 resolves
 // absolute symlinks in a destination against its setup root, where they
 // don't exist, and the launch dies. So maskArgs resolves p on the host and
-// maps the target back under the grant that contains it, the one with the
-// longest resolved path, since that bind is the one visible there. Grants are
-// bound at their unresolved paths, so a symlinked worktree parent gets the
-// mask under the path the sandbox sees, not on a stub at the resolved path.
-// A target under no grant is masked at its resolved path.
+// maps the target back under every grant that contains it. One file can be
+// visible through several grants (a nested grant, or a grant that is a
+// symlink into another), and each of those paths gets its own mask. Grants
+// are bound at their unresolved paths, so a symlinked worktree parent gets
+// the mask under the path the sandbox sees, not on a stub at the resolved
+// path. A target under no grant is masked at its resolved path.
 //
 // A directory gets --tmpfs and anything else gets --ro-bind /dev/null. A
 // path that does not exist (or a dangling symlink) is skipped. Masking it
@@ -228,19 +241,24 @@ func maskArgs(p string, grants []resolvedGrant) ([]string, error) {
 		}
 		return nil, fmt.Errorf("stat masked path %q: %w", p, err)
 	}
-	dest := target
-	best := -1
+	var dests []string
 	for _, g := range grants {
-		if !pathWithin(target, g.real) || len(g.real) <= best {
-			continue
+		if pathWithin(target, g.real) {
+			dests = append(dests, g.dest+strings.TrimPrefix(target, g.real))
 		}
-		best = len(g.real)
-		dest = g.dest + strings.TrimPrefix(target, g.real)
 	}
-	if info.IsDir() {
-		return []string{"--tmpfs", dest}, nil
+	if len(dests) == 0 {
+		dests = []string{target}
 	}
-	return []string{"--ro-bind", "/dev/null", dest}, nil
+	var out []string
+	for _, dest := range sortedUniqueStrings(dests) {
+		if info.IsDir() {
+			out = append(out, "--tmpfs", dest)
+		} else {
+			out = append(out, "--ro-bind", "/dev/null", dest)
+		}
+	}
+	return out, nil
 }
 
 type envKV struct {
