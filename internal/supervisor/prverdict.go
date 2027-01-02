@@ -16,7 +16,9 @@ import (
 // a valid block keeps its prose and stores no verdict, and drops any the
 // lane stored before, so a stale verdict never outlives a newer report.
 func (sv *Supervisor) recordPRVerdict(tx store.Q, l *store.Lane, runID, eventID int64, report string) error {
-	v, err := worker.ParsePRVerdict(report, l.StartAt)
+	v, err := worker.ParsePRVerdictWith(report, l.StartAt, func(sha string) (string, error) {
+		return devlane.ResolveCommit(l.Repo, sha)
+	})
 	if v == nil {
 		if err := store.ClearPRVerdict(tx, l.ID); err != nil {
 			return err
@@ -30,6 +32,39 @@ func (sv *Supervisor) recordPRVerdict(tx store.Q, l *store.Lane, runID, eventID 
 		return err
 	}
 	return sv.audit(tx, l, runID, eventID, "pr_verdict", v.Summary())
+}
+
+// AttnVerdictRejected is a PR review lane whose report held a verdict block
+// the kernel rejected, so it stored no typed verdict and the merge gate has
+// nothing to read. It shows until a later report of the lane stores one or
+// cleanup closes the lane.
+const AttnVerdictRejected = "verdict_rejected"
+
+// verdictRejectedItems are the done PR review lanes whose newest verdict
+// audit row is a rejection, one item each. Words is the parse error, which
+// can quote the reviewer's JSON.
+func verdictRejectedItems(q store.Q, views []LaneView) ([]AttentionItem, error) {
+	var items []AttentionItem
+	for i := range views {
+		v := &views[i]
+		if v.Pack != lane.KindReport || v.PR <= 0 || v.State != string(lane.Done) {
+			continue
+		}
+		a, err := store.VerdictRejection(q, v.ID)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			continue
+		}
+		items = append(items, AttentionItem{Key: fmt.Sprintf("%s:%s:%d", AttnVerdictRejected, v.ID, a.ID),
+			Kind: AttnVerdictRejected, Lane: v, Judge: &JudgeItem{
+				Verdict: store.Verdict{LaneID: v.ID, CreatedAt: a.At},
+				Lead: fmt.Sprintf("review lane %s of PR #%d at %s stored no typed verdict: the kernel rejected its block",
+					v.ID, v.PR, short(v.StartAt)),
+				Words: a.Detail}})
+	}
+	return items, nil
 }
 
 // HeadVerdict is the newest typed review verdict stored on PR pr of l's repo

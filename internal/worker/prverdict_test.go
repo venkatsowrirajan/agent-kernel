@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -34,8 +35,10 @@ var goodWheres = []string{"a.go", ".", "a.go:3-9", "a.go:3-3", "dir/a.go:12", " 
 // badVerdicts are reports ParsePRVerdict refuses, given head, with an error
 // that holds want.
 var badVerdicts = map[string]struct{ report, head, want string }{
-	"wrong head":      {verdictBlock(goodApprove), vBase, "but the lane reviewed"},
-	"short head":      {verdictBlock(strings.Replace(goodApprove, vHead, vHead[:12], 1)), vHead, "full lowercase hex"},
+	"wrong head":     {verdictBlock(goodApprove), vBase, "but the lane reviewed"},
+	"six-digit head": {verdictBlock(strings.Replace(goodApprove, vHead, vHead[:6], 1)), vHead, "7 to 40 digits"},
+	"padded wrong head": {verdictBlock(strings.Replace(goodApprove, vHead, vHead[:8]+strings.Repeat("0", 32), 1)), vBase,
+		"but the lane reviewed"},
 	"no kernel head":  {verdictBlock(goodApprove), "", "no recorded head"},
 	"two blocks":      {verdictBlock(goodApprove) + verdictBlock(goodApprove), vHead, "2 verdict blocks; it must hold exactly one"},
 	"malformed":       {verdictBlock(`{"schema":1,"head_sha":`), vHead, "malformed"},
@@ -223,5 +226,60 @@ func TestPRVerdictOmittedCoverageList(t *testing.T) {
 	if v, err := ParsePRVerdict(verdictBlock(approve), vHead); v != nil || err == nil ||
 		!strings.Contains(err.Error(), "approve needs at least one reviewed path") {
 		t.Fatalf("approve with no reviewed list: %v %v", v, err)
+	}
+}
+
+// The kernel knows the reviewed head, and git knows the base, so a reviewer
+// that writes either as a prefix, or pads a prefix with zeros, still gets
+// its verdict stored, on the full SHAs. A SHA that names another commit, or
+// no single one, is still refused.
+func TestPRVerdictSHAs(t *testing.T) {
+	other := "89abcdef00000000000000000000000000000001" // shares vBase's first 8 digits
+	repo := []string{vHead, vBase, other}
+	commits := func(sha string) (string, error) {
+		var found []string
+		for _, c := range repo {
+			if strings.HasPrefix(c, sha) {
+				found = append(found, c)
+			}
+		}
+		if len(found) != 1 {
+			return "", fmt.Errorf("%d commits", len(found))
+		}
+		return found[0], nil
+	}
+	padded := func(sha string, n int) string { return sha[:n] + strings.Repeat("0", 40-n) }
+	for name, c := range map[string]struct{ head, base string }{
+		"full":        {vHead, vBase},
+		"short head":  {vHead[:7], vBase},
+		"padded head": {padded(vHead, 8), vBase},
+		"short base":  {vHead, vBase[:10]},
+		"padded base": {vHead, padded(vBase, 10)},
+		"padded both": {padded(vHead, 12), padded(vBase, 12)},
+	} {
+		body := strings.Replace(strings.Replace(goodApprove, vHead, c.head, 1), vBase, c.base, 1)
+		v, err := ParsePRVerdictWith(verdictBlock(body), vHead, commits)
+		if err != nil || v == nil || v.HeadSHA != vHead || v.BaseSHA != vBase {
+			t.Errorf("%s: %+v %v, want head %s and base %s", name, v, err, vHead, vBase)
+		}
+	}
+	for name, c := range map[string]struct{ head, base, want string }{
+		"ambiguous base":  {vHead, vBase[:8], `base_sha "89abcdef" names no single commit`},
+		"unknown base":    {vHead, "fedcba9", `base_sha "fedcba9" names no single commit`},
+		"wrong full base": {vHead, strings.Repeat("f", 40), "names no single commit"},
+		// Padding past an ambiguous prefix can't pick one commit.
+		"padded ambiguous base": {vHead, padded(vBase, 8), "names no single commit"},
+		"wrong head":            {vBase, vBase, "but the lane reviewed " + vHead},
+		"wrong short head":      {vBase[:7], vBase, "but the lane reviewed"},
+		"short base, no git":    {vHead, vBase[:10], "isn't a full lowercase hex commit"},
+	} {
+		var cs Commits = commits
+		if strings.HasSuffix(name, "no git") {
+			cs = nil
+		}
+		body := strings.Replace(strings.Replace(goodApprove, vHead, c.head, 1), vBase, c.base, 1)
+		if v, err := ParsePRVerdictWith(verdictBlock(body), vHead, cs); v != nil || err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %+v %v, want an error with %q", name, v, err, c.want)
+		}
 	}
 }

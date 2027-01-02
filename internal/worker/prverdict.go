@@ -31,7 +31,17 @@ var (
 	prRisks      = []string{"low", "medium", "high"}
 	prIntents    = []string{"stated", "missing"}
 	shaRE        = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// A reviewer may write a commit as a prefix of at least 7 hex digits,
+	// or pad one with zeros to 40.
+	shaPrefixRE = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
+
+// minPrefix is the fewest hex digits a reviewer's SHA needs to name a commit.
+const minPrefix = 7
+
+// Commits resolves a commit SHA or a prefix of one to the full SHA of the
+// one commit it names, and errs when it names none or several.
+type Commits func(prefix string) (string, error)
 
 // ParsePRVerdict finds the typed verdict block a PR review's report holds
 // and parses it strictly. The report holds exactly one block, anywhere. head is the PR head the kernel fetched for the
@@ -41,6 +51,17 @@ var (
 // "```json review-verdict" and closes with a line of exactly "```". Other
 // fenced blocks, such as quoted JSON with a schema key, are never verdicts.
 func ParsePRVerdict(report, head string) (*store.PRVerdict, error) {
+	return ParsePRVerdictWith(report, head, nil)
+}
+
+// ParsePRVerdictWith is ParsePRVerdict that also reads the block's SHAs
+// loosely, as the kernel knows the commits they mean. A head_sha that is a
+// prefix of head, or such a prefix padded with zeros to 40 digits, is
+// stored as head. A base_sha is resolved by commits: a full SHA must name a
+// commit, a prefix must name exactly one, and a padded one is read as the
+// prefix before its zeros. With commits nil, base_sha must be a full SHA,
+// which is then taken as written.
+func ParsePRVerdictWith(report, head string, commits Commits) (*store.PRVerdict, error) {
 	blocks, err := verdictBlocks(report)
 	if err != nil {
 		return nil, err
@@ -85,18 +106,65 @@ func ParsePRVerdict(report, head string) (*store.PRVerdict, error) {
 	if head == "" {
 		return nil, errors.New("the kernel has no recorded head for this review")
 	}
-	if v.HeadSHA != strings.ToLower(head) {
+	head = strings.ToLower(head)
+	if !sameCommit(v.HeadSHA, head) {
 		return nil, fmt.Errorf("the verdict is for head %s, but the lane reviewed %s", v.HeadSHA, head)
 	}
+	v.HeadSHA = head
+	base, err := resolveBase(v.BaseSHA, commits)
+	if err != nil {
+		return nil, fmt.Errorf("malformed verdict block: %v", err)
+	}
+	v.BaseSHA = base
 	return &v, nil
+}
+
+// sameCommit reports whether sha, as a reviewer wrote it, names full: it is
+// full, a prefix of it, or a prefix of it padded with zeros to 40 digits.
+// The shared prefix must be minPrefix digits or more.
+func sameCommit(sha, full string) bool {
+	if sha == full {
+		return true
+	}
+	n := 0
+	for n < len(sha) && n < len(full) && sha[n] == full[n] {
+		n++
+	}
+	if n < minPrefix {
+		return false
+	}
+	return n == len(sha) || len(sha) == 40 && strings.Trim(sha[n:], "0") == ""
+}
+
+// resolveBase is the full SHA of the commit base_sha names. See
+// ParsePRVerdictWith.
+func resolveBase(sha string, commits Commits) (string, error) {
+	if commits == nil {
+		if !shaRE.MatchString(sha) {
+			return "", fmt.Errorf("base_sha %q isn't a full lowercase hex commit", sha)
+		}
+		return sha, nil
+	}
+	full, err := commits(sha)
+	if err == nil {
+		return full, nil
+	}
+	// A padded prefix names no commit in full, so try the digits before the
+	// zeros. They must still name exactly one commit.
+	if p := strings.TrimRight(sha, "0"); len(sha) == 40 && len(p) >= minPrefix && p != sha {
+		if full, perr := commits(p); perr == nil {
+			return full, nil
+		}
+	}
+	return "", fmt.Errorf("base_sha %q names no single commit in the repo (%v)", sha, err)
 }
 
 func checkPRVerdict(v *store.PRVerdict) error {
 	switch {
-	case !shaRE.MatchString(v.HeadSHA):
-		return fmt.Errorf("head_sha %q isn't a full lowercase hex commit", v.HeadSHA)
-	case !shaRE.MatchString(v.BaseSHA):
-		return fmt.Errorf("base_sha %q isn't a full lowercase hex commit", v.BaseSHA)
+	case !shaPrefixRE.MatchString(v.HeadSHA):
+		return fmt.Errorf("head_sha %q isn't a lowercase hex commit of 7 to 40 digits", v.HeadSHA)
+	case !shaPrefixRE.MatchString(v.BaseSHA):
+		return fmt.Errorf("base_sha %q isn't a lowercase hex commit of 7 to 40 digits", v.BaseSHA)
 	case !slices.Contains(prVerdicts, v.Verdict):
 		return fmt.Errorf("verdict %q isn't approve or request_changes", v.Verdict)
 	case !slices.Contains(prIntents, v.Intent):

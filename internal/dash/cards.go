@@ -349,7 +349,7 @@ var icons = map[string]string{
 	supervisor.AttnSilent: "clock", supervisor.AttnFollow: "pr", "pr_reminder": "pr", "pr_replies": "pr",
 	supervisor.AttnBaseRed: "pr", supervisor.AttnMerged: "merge", supervisor.AttnPRClosed: "pr",
 	supervisor.AttnPRNotFound: "pr", supervisor.AttnRerunNeeded: "pr", supervisor.AttnCleanupRefused: "alert", KindDoc: "note",
-	supervisor.AttnReviewDraft: "eye",
+	supervisor.AttnReviewDraft: "eye", supervisor.AttnVerdictRejected: "eye",
 }
 
 // Icon is the sprite icon on the card's tile, by kind.

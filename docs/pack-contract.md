@@ -294,6 +294,11 @@ but such a block does not match the schema.
 ### Checks only the kernel makes
 
 - `head_sha` is the PR head the kernel fetched for the review.
+  The kernel also reads a prefix of it, or a prefix padded with
+  zeros, as that head, though such a block does not match the schema.
+- `base_sha` names one commit in the repo. The kernel reads a
+  prefix, or a prefix padded with zeros, as the one commit git
+  finds for it.
 - A `path:start-end` range must not end before it starts.
   The schema cannot check that.
 

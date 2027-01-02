@@ -1161,6 +1161,26 @@ func TestBriefByKind(t *testing.T) {
 	}
 }
 
+// A PR review's brief hands the worker the full head SHA to copy into its
+// verdict block, and says how to get the base's when git can't read it at
+// launch. A report with no PR has no verdict block, so no SHAs.
+func TestBriefVerdictSHAs(t *testing.T) {
+	head := strings.Repeat("ab", 20)
+	l := &store.Lane{ID: "l1", Pack: "report", Task: "Review it", Repo: "/r", Worktree: filepath.Join(t.TempDir(), "none"),
+		Branch: "ak/l1", BaseBranch: "main", Delivery: "none", PR: 7, StartAt: head}
+	rep := Brief(l, 1, nil, nil, "")
+	for _, want := range []string{"## Verdict SHAs", "- head_sha: " + head + ", ",
+		"- base_sha: the full SHA of the origin/main commit you reviewed against (git rev-parse origin/main)"} {
+		if !strings.Contains(rep, want) {
+			t.Errorf("PR review brief lacks %q:\n%s", want, rep)
+		}
+	}
+	l.PR, l.StartAt = 0, ""
+	if rep := Brief(l, 1, nil, nil, ""); strings.Contains(rep, "Verdict SHAs") {
+		t.Errorf("report brief with no PR has verdict SHAs:\n%s", rep)
+	}
+}
+
 // Every brief a worker writes prose from asks once for the voice pass, in
 // every branch the brief can take, and the PR section does not repeat it.
 func TestBriefVoiceRule(t *testing.T) {

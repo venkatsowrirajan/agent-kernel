@@ -3098,7 +3098,11 @@ func TestReportLanePR(t *testing.T) {
 		t.Fatalf("lane %+v", l)
 	}
 	dir := filepath.Join(r.Spec.RunDir, devlane.PRPackDir)
-	for _, want := range []string{"at the head of PR #7", "## Pull request", dir, devlane.PRPackDiff} {
+	// The brief hands the reviewer the full head and base SHAs for its
+	// verdict block.
+	base := git(t, l.Worktree, "rev-parse", "origin/main")
+	for _, want := range []string{"at the head of PR #7", "## Pull request", dir, devlane.PRPackDiff, "## Verdict SHAs",
+		"- head_sha: " + head + ", ", "- base_sha: " + base + ", the tip of origin/main"} {
 		if !strings.Contains(r.Spec.Prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, r.Spec.Prompt)
 		}

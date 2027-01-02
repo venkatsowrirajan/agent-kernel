@@ -216,3 +216,20 @@ func VerdictAudit(q Q, lane string) (string, error) {
 	}
 	return detail, err
 }
+
+// VerdictRejection is lane's newest pr_verdict_rejected audit row, or nil
+// when its newest verdict row is another action or it has none.
+func VerdictRejection(q Q, lane string) (*AuditRow, error) {
+	var a AuditRow
+	err := q.QueryRow(`SELECT id, at, action, detail FROM audit WHERE lane_id = ?
+		AND action IN ('pr_verdict', 'pr_verdict_rejected', 'pr_verdict_missing') ORDER BY id DESC LIMIT 1`,
+		lane).Scan(&a.ID, &a.At, &a.Action, &a.Detail)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && a.Action != "pr_verdict_rejected" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.LaneID = lane
+	return &a, nil
+}
