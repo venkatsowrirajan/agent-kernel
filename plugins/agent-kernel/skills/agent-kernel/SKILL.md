@@ -40,12 +40,12 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "which repos do you know?" | `list_repos` |
 | "add a workspace for my work repos", "which workspaces are there?" | `add_workspace` (`name`, `dirs`, `accounts`, `scope`, defaults, `max_live`), `list_workspaces`, `show_workspace` |
 | "which workspace is this?", "make this session the oss captain" | `whoami`, `bind_workspace` (`default` unbinds) |
-| "what's going on in oss?", "show me everything" (from a bound session) | the read tool with `workspace: "oss"` or `workspace: "all"` |
+| "what's going on in oss?", "show me every workspace" (from a bound session) | the read tool with `workspace: "oss"` or `workspace: "all"` |
 | "remove the web repo" | `remove_repo`, only at the user's word |
-| "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "how are my tasks going?" | `bearings` for the whole current state (the agent-kernel-catch-up skill) |
+| "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "how are my tasks going?", "full", "everything", `/agent-kernel:catch-up full` | `bearings` for the whole current state, moving no mark (the agent-kernel-catch-up skill's full view) |
 | "anything need me?" | `needs_attention` for open attention items only |
 | "tell me when it's done" | a background watch (Watch below); `wait_attention` if the user says they'll wait |
-| "catch me up", "where did I leave off?", "what did I miss?" | `catch_up` for what changed since the last look (the agent-kernel-catch-up skill) |
+| "catch me up", "where did I leave off?", "what did I miss?", "since 3h", a bare `/agent-kernel:catch-up` | `catch_up` for what changed since the last look, with `since` when the user names a time (the agent-kernel-catch-up skill's default) |
 | "I'm going afk", "quiet mode", "I'm back" | `set_mode` `away` / `quiet` / `present` (the agent-kernel-away skill) |
 | an answer to a worker's question | `answer_question` |
 | "also add tests", "use v2 instead" (about a lane) | `steer_lane` |
@@ -68,7 +68,7 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 
 A workspace groups the repos of one body of work, such as one employer's, with its own GitHub account, worker defaults, live-lane cap, notes and away mode. `default` holds every repo not homed in a named one. With no named workspace, ignore all of this. A session serves at most one workspace: the one `AK_WORKSPACE` or `ak mcp-captain -workspace` named when it started, else the one it served before, else the one whose dirs hold its directory. `whoami` says which, and the server's instructions name it. The user starts one session per workspace (`AK_WORKSPACE=work claude`). No tool changes or adopts a workspace: for that, give the user `ak workspace set NAME` with the flags they want, or `ak workspace adopt NAME` to home the repos already under its dirs there, with their open lanes. Only one live session serves a workspace, so a `bind_workspace` to one another session holds is refused, naming that session: relay that rather than retrying.
 
-- **Reads.** A bound session's `list_lanes`, `needs_attention`, `wait_attention`, `catch_up`, `bearings` and `list_todos` cover its own workspace. Pass `workspace` with a name, or `all`, only when the user asks about another workspace or everything. `show_lane` shows any lane. Its watch command carries `-workspace`, so keep it as given.
+- **Reads.** A bound session's `list_lanes`, `needs_attention`, `wait_attention`, `catch_up`, `bearings` and `list_todos` cover its own workspace. Pass `workspace` with a name, or `all`, only when the user asks about another workspace or every workspace. `show_lane` shows any lane. Its watch command carries `-workspace`, so keep it as given.
 - **Writes.** A bound session changes only its own workspace's lanes and todos. A lane command on another workspace's lane is refused with where to make the change: relay that, and don't try to route around it. An unbound session reads and changes every workspace.
 - **Submits.** A lane goes in `submit_task`'s `workspace` when set, else its repo's home, else the session's workspace, else `default`. The result names it. Leave `workspace` unset unless the user names one.
 - **Repos.** `add_repo` homes a repo in the workspace whose dirs hold its path, or in `workspace` when given. An `origin` clone with `workspace` goes under that workspace's first dir. The workspace's account then runs the kernel's GitHub calls for it, so `account` is needed only for a repo that differs.

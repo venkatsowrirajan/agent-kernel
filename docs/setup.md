@@ -256,7 +256,9 @@ collide. The Herdr app doesn't show the kernel's core, so run
 The plugin ships six skills:
 
 - `agent-kernel` runs lanes.
-- `agent-kernel-catch-up` shows where things stand and what changed.
+- `agent-kernel-catch-up` says what changed since you last looked. Pass
+  `since 3h` for another window, or `full` (or `all`) for the whole current
+  state.
 - `agent-kernel-away` sets the away modes.
 - `agent-kernel-memory` manages notes.
 - `agent-kernel-stow` writes a session digest.
