@@ -150,9 +150,10 @@ func resolveBase(sha string, commits Commits) (string, error) {
 		return full, nil
 	}
 	// A padded prefix names no commit in full, so try the digits before the
-	// zeros. They must still name exactly one commit.
-	if p := strings.TrimRight(sha, "0"); len(sha) == 40 && len(p) >= minPrefix && p != sha {
-		if full, perr := commits(p); perr == nil {
+	// zeros. The real prefix can end in zeros too, so keep at least
+	// minPrefix digits. They must still name exactly one commit.
+	if p := strings.TrimRight(sha, "0"); len(sha) == 40 && p != sha {
+		if full, perr := commits(sha[:max(len(p), minPrefix)]); perr == nil {
 			return full, nil
 		}
 	}

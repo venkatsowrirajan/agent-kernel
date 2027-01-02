@@ -235,7 +235,10 @@ func TestPRVerdictOmittedCoverageList(t *testing.T) {
 // no single one, is still refused.
 func TestPRVerdictSHAs(t *testing.T) {
 	other := "89abcdef00000000000000000000000000000001" // shares vBase's first 8 digits
-	repo := []string{vHead, vBase, other}
+	// zeroBase's prefix ends in zeros of its own, so padding it hides where
+	// the prefix stops.
+	zeroBase := "cf1e980012345678901234567890123456789012"
+	repo := []string{vHead, vBase, other, zeroBase}
 	commits := func(sha string) (string, error) {
 		var found []string
 		for _, c := range repo {
@@ -250,17 +253,22 @@ func TestPRVerdictSHAs(t *testing.T) {
 	}
 	padded := func(sha string, n int) string { return sha[:n] + strings.Repeat("0", 40-n) }
 	for name, c := range map[string]struct{ head, base string }{
-		"full":        {vHead, vBase},
-		"short head":  {vHead[:7], vBase},
-		"padded head": {padded(vHead, 8), vBase},
-		"short base":  {vHead, vBase[:10]},
-		"padded base": {vHead, padded(vBase, 10)},
-		"padded both": {padded(vHead, 12), padded(vBase, 12)},
+		"full":                               {vHead, vBase},
+		"short head":                         {vHead[:7], vBase},
+		"padded head":                        {padded(vHead, 8), vBase},
+		"short base":                         {vHead, vBase[:10]},
+		"padded base":                        {vHead, padded(vBase, 10)},
+		"padded both":                        {padded(vHead, 12), padded(vBase, 12)},
+		"padded base whose prefix ends in 0": {vHead, padded(zeroBase, 8)},
 	} {
 		body := strings.Replace(strings.Replace(goodApprove, vHead, c.head, 1), vBase, c.base, 1)
 		v, err := ParsePRVerdictWith(verdictBlock(body), vHead, commits)
-		if err != nil || v == nil || v.HeadSHA != vHead || v.BaseSHA != vBase {
-			t.Errorf("%s: %+v %v, want head %s and base %s", name, v, err, vHead, vBase)
+		want := vBase
+		if strings.HasPrefix(c.base, zeroBase[:6]) {
+			want = zeroBase
+		}
+		if err != nil || v == nil || v.HeadSHA != vHead || v.BaseSHA != want {
+			t.Errorf("%s: %+v %v, want head %s and base %s", name, v, err, vHead, want)
 		}
 	}
 	for name, c := range map[string]struct{ head, base, want string }{
