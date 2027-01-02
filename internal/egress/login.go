@@ -10,30 +10,45 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
+// Upstream is one model API the login proxy may reach, with the credentials
+// that go to it and nowhere else.
+type Upstream struct {
+	// URL is the upstream API base URL. It must use https.
+	URL string
+	// Headers are set on every request sent to this upstream. Any
+	// client-supplied copy of these header names is stripped first.
+	Headers map[string]string
+}
+
 // LoginConfig configures a credential-injecting reverse proxy for model APIs.
 type LoginConfig struct {
 	// LaneID is included in audit records.
 	LaneID string
 	// ListenAddr specifies the TCP address to bind. Defaults to "127.0.0.1:0".
-	// Ignored when SocketPath is set.
+	// Ignored when SocketPath is set. A TCP listener needs AuthToken.
 	ListenAddr string
 	// SocketPath binds a Unix domain socket instead of a TCP listener.
 	SocketPath string
-	// Upstreams is the explicit allowlist of upstream API base URLs (scheme http or https).
-	// Credentials are never sent to any host outside this list.
-	Upstreams []string
-	// DefaultUpstream selects which allowlisted upstream is used when a request
-	// arrives addressed to the proxy's own listener. Defaults to Upstreams[0].
+	// AuthToken, when non-empty, requires Proxy-Authorization with a matching
+	// Bearer token or Basic password (compared in constant time). It is
+	// required unless SocketPath is set, since any local process can reach a
+	// TCP loopback port.
+	AuthToken string
+	// Upstreams is the explicit allowlist of upstream APIs. Credentials are
+	// never sent to any host outside this list, and each upstream's Headers
+	// go only to that upstream. Two upstreams may not share a host and port.
+	Upstreams []Upstream
+	// DefaultUpstream selects which allowlisted upstream URL is used when a
+	// request arrives addressed to the proxy's own listener. Defaults to
+	// Upstreams[0].
 	DefaultUpstream string
-	// InjectHeaders specifies headers to set on every outbound upstream request.
-	// Any client-supplied copy of these header names is stripped first.
-	InjectHeaders map[string]string
 	// Audit receives structured audit events.
 	Audit func(AuditEvent)
 	// AuditWriter receives one JSON line per audit event (optional).
@@ -45,6 +60,16 @@ type LoginConfig struct {
 
 	// dialOverride replaces Policy.DialContext for in-process tests only.
 	dialOverride func(ctx context.Context, network, addr string) (net.Conn, error)
+	// allowHTTP lets in-process tests use plain http upstreams such as
+	// httptest.NewServer. Production upstreams must use https, so injected
+	// credentials never travel in cleartext.
+	allowHTTP bool
+}
+
+// upstreamTarget is a parsed Upstream.
+type upstreamTarget struct {
+	url     *url.URL
+	headers map[string]string
 }
 
 // LoginProxy is a credential-injecting reverse proxy that enforces an explicit
@@ -57,9 +82,9 @@ type LoginProxy struct {
 	socketPath    string
 	server        *http.Server
 	transport     *http.Transport
-	defaultTarget *url.URL
-	allowByHost   map[string]*url.URL
-	injectHeaders map[string]string
+	authToken     string
+	defaultTarget *upstreamTarget
+	allowByHost   map[string]*upstreamTarget
 	cancelBase    context.CancelFunc
 
 	mu        sync.Mutex
@@ -72,41 +97,61 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 	if len(cfg.Upstreams) == 0 {
 		return nil, errors.New("at least one upstream URL is required")
 	}
+	if cfg.SocketPath == "" && cfg.AuthToken == "" {
+		return nil, errors.New("a TCP login proxy needs an AuthToken; set AuthToken or use SocketPath")
+	}
 
-	allowByHost := make(map[string]*url.URL, len(cfg.Upstreams))
+	allowByHost := make(map[string]*upstreamTarget, len(cfg.Upstreams))
 	allowHosts := make([]string, 0, len(cfg.Upstreams))
+	var ports []uint16
 	seenHosts := make(map[string]struct{}, len(cfg.Upstreams))
-	var first *url.URL
-	for _, raw := range cfg.Upstreams {
-		u, err := parseUpstreamURL(raw)
+	seenPorts := make(map[uint16]struct{}, len(cfg.Upstreams))
+	var first *upstreamTarget
+	for _, up := range cfg.Upstreams {
+		u, err := parseUpstreamURL(up.URL, cfg.allowHTTP)
 		if err != nil {
-			return nil, fmt.Errorf("invalid upstream %q: %w", raw, err)
+			return nil, fmt.Errorf("invalid upstream %q: %w", up.URL, err)
 		}
-		normHost, _, key := normalizeHostPort(u.Host, defaultPortForScheme(u.Scheme))
-		allowByHost[key] = u
+		normHost, portStr, key := normalizeHostPort(u.Host, defaultPortForScheme(u.Scheme))
+		if _, dup := allowByHost[key]; dup {
+			return nil, fmt.Errorf("invalid upstream %q: another upstream already uses %s", up.URL, key)
+		}
+		port, err := strconv.ParseUint(portStr, 10, 16)
+		if err != nil || port == 0 {
+			return nil, fmt.Errorf("invalid upstream %q: bad port %q", up.URL, portStr)
+		}
+		t := &upstreamTarget{url: u, headers: canonicalHeaders(up.Headers)}
+		allowByHost[key] = t
 		if _, ok := seenHosts[normHost]; !ok {
 			seenHosts[normHost] = struct{}{}
 			allowHosts = append(allowHosts, normHost)
 		}
+		if _, ok := seenPorts[uint16(port)]; !ok {
+			seenPorts[uint16(port)] = struct{}{}
+			ports = append(ports, uint16(port))
+		}
 		if first == nil {
-			first = u
+			first = t
 		}
 	}
 
 	defaultTarget := first
 	if cfg.DefaultUpstream != "" {
-		u, err := parseUpstreamURL(cfg.DefaultUpstream)
+		u, err := parseUpstreamURL(cfg.DefaultUpstream, cfg.allowHTTP)
 		if err != nil {
 			return nil, fmt.Errorf("invalid default upstream %q: %w", cfg.DefaultUpstream, err)
 		}
 		_, _, key := normalizeHostPort(u.Host, defaultPortForScheme(u.Scheme))
-		if _, ok := allowByHost[key]; !ok {
+		t, ok := allowByHost[key]
+		if !ok {
 			return nil, fmt.Errorf("default upstream %q is not in Upstreams allowlist", cfg.DefaultUpstream)
 		}
-		defaultTarget = u
+		defaultTarget = t
 	}
 
-	policy, err := NewPolicy(PolicyConfig{Allow: allowHosts})
+	// The login transport dials only the listed upstreams, so the port
+	// policy is exactly their ports.
+	policy, err := NewPolicy(PolicyConfig{Allow: allowHosts, Ports: PortPolicy{Connect: ports}})
 	if err != nil {
 		return nil, err
 	}
@@ -114,13 +159,6 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 	ln, socketPath, err := listen(cfg.ListenAddr, cfg.SocketPath)
 	if err != nil {
 		return nil, err
-	}
-
-	inject := make(map[string]string, len(cfg.InjectHeaders))
-	for k, v := range cfg.InjectHeaders {
-		if ck := http.CanonicalHeaderKey(strings.TrimSpace(k)); ck != "" {
-			inject[ck] = v
-		}
 	}
 
 	dialCtx := policy.DialContext
@@ -144,9 +182,9 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 		audit:         auditSink{fn: cfg.Audit, w: cfg.AuditWriter},
 		ln:            ln,
 		socketPath:    socketPath,
+		authToken:     cfg.AuthToken,
 		defaultTarget: defaultTarget,
 		allowByHost:   allowByHost,
-		injectHeaders: inject,
 		cancelBase:    cancelBase,
 		serveDone:     make(chan struct{}),
 	}
@@ -208,21 +246,36 @@ func (lp *LoginProxy) Close() error {
 }
 
 func (lp *LoginProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	target, deniedHost := lp.selectUpstream(r)
-	if target == nil {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	deny := func(target, reason string, code int) {
+		http.Error(w, http.StatusText(code), code)
 		lp.audit.emit(AuditEvent{
 			Time:      time.Now().UTC(),
 			LaneID:    lp.laneID,
 			Component: "login",
 			Method:    r.Method,
-			Target:    deniedHost,
+			Target:    target,
 			Allowed:   false,
-			Reason:    "host_denied",
-			Status:    http.StatusForbidden,
+			Reason:    reason,
+			Status:    code,
 		})
+	}
+	// Model API clients never send Origin. A browser always does on a
+	// cross-origin POST, so a web page can't spend the lane's credentials.
+	if len(r.Header.Values("Origin")) > 0 {
+		deny(r.Host, "origin_denied", http.StatusForbidden)
 		return
 	}
+	if lp.authToken != "" && !checkProxyAuth(r.Header.Get("Proxy-Authorization"), lp.authToken) {
+		deny(r.Host, "auth_required", http.StatusUnauthorized)
+		return
+	}
+
+	up, deniedHost := lp.selectUpstream(r)
+	if up == nil {
+		deny(deniedHost, "host_denied", http.StatusForbidden)
+		return
+	}
+	target := up.url
 
 	host, port := hostAndPort(target.Host, defaultPortForScheme(target.Scheme))
 	normTarget := net.JoinHostPort(host, port)
@@ -266,7 +319,7 @@ func (lp *LoginProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Host = target.Host
 			stripHopByHopHeaders(pr.Out.Header)
 			pr.Out.Header.Del("Proxy-Authorization")
-			for k, v := range lp.injectHeaders {
+			for k, v := range up.headers {
 				pr.Out.Header.Del(k)
 				pr.Out.Header.Set(k, v)
 			}
@@ -300,7 +353,7 @@ func (lp *LoginProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (lp *LoginProxy) selectUpstream(r *http.Request) (*url.URL, string) {
+func (lp *LoginProxy) selectUpstream(r *http.Request) (*upstreamTarget, string) {
 	if r.URL != nil && r.URL.Host != "" {
 		_, _, key := normalizeHostPort(r.URL.Host, defaultPortForScheme(r.URL.Scheme))
 		if u, ok := lp.allowByHost[key]; ok {
@@ -321,7 +374,7 @@ func (lp *LoginProxy) selectUpstream(r *http.Request) (*url.URL, string) {
 	}
 	if _, _, err := net.SplitHostPort(r.Host); err != nil {
 		_, _, tlsKey := normalizeHostPort(r.Host, "443")
-		if u, ok := lp.allowByHost[tlsKey]; ok && strings.EqualFold(u.Scheme, "https") {
+		if u, ok := lp.allowByHost[tlsKey]; ok && strings.EqualFold(u.url.Scheme, "https") {
 			return u, ""
 		}
 	}
@@ -346,13 +399,13 @@ func (lp *LoginProxy) isSelfHost(host string) bool {
 	return false
 }
 
-func parseUpstreamURL(raw string) (*url.URL, error) {
+func parseUpstreamURL(raw string, allowHTTP bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, err
 	}
-	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
-		return nil, fmt.Errorf("unsupported scheme %q", u.Scheme)
+	if !strings.EqualFold(u.Scheme, "https") && !(allowHTTP && strings.EqualFold(u.Scheme, "http")) {
+		return nil, fmt.Errorf("unsupported scheme %q; upstreams must use https", u.Scheme)
 	}
 	if u.Host == "" {
 		return nil, errors.New("missing host")
@@ -361,6 +414,16 @@ func parseUpstreamURL(raw string) (*url.URL, error) {
 		return nil, errors.New("userinfo not allowed in upstream URL")
 	}
 	return u, nil
+}
+
+func canonicalHeaders(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		if ck := http.CanonicalHeaderKey(strings.TrimSpace(k)); ck != "" {
+			out[ck] = v
+		}
+	}
+	return out
 }
 
 func normalizeHostPort(hostport, defaultPort string) (host, port, key string) {
