@@ -42,10 +42,10 @@ If the only agent-kernel tool is `check_setup`, the plugin is still getting its 
 | "which workspace is this?", "make this session the oss captain" | `whoami`, `bind_workspace` (`default` unbinds) |
 | "what's going on in oss?", "show me everything" (from a bound session) | the read tool with `workspace: "oss"` or `workspace: "all"` |
 | "remove the web repo" | `remove_repo`, only at the user's word |
-| "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "how are my tasks going?" | `bearings` for the whole current state (the agent-kernel-catch-up skill) |
+| "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "how are my tasks going?", "full", "everything", `/agent-kernel:catch-up full` | `bearings` for the whole current state, moving no mark (the agent-kernel-catch-up skill's full view) |
 | "anything need me?" | `needs_attention` for open attention items only |
 | "tell me when it's done" | a background watch (Watch below); `wait_attention` if the user says they'll wait |
-| "catch me up", "where did I leave off?", "what did I miss?" | `catch_up` for what changed since the last look (the agent-kernel-catch-up skill) |
+| "catch me up", "where did I leave off?", "what did I miss?", "since 3h", a bare `/agent-kernel:catch-up` | `catch_up` for what changed since the last look, with `since` when the user names a time (the agent-kernel-catch-up skill's default) |
 | "I'm going afk", "quiet mode", "I'm back" | `set_mode` `away` / `quiet` / `present` (the agent-kernel-away skill) |
 | an answer to a worker's question | `answer_question` |
 | "also add tests", "use v2 instead" (about a lane) | `steer_lane` |
