@@ -1,10 +1,10 @@
 # Why agent-kernel?
 
-Vanilla Claude Code is one agent in one session, in the checkout you
-opened, with you watching. agent-kernel is for the work that does not
-fit that shape.
+A vanilla agent CLI (Claude Code, Copilot CLI, or `agy`) is one agent in
+one session, in the checkout you opened, with you watching. agent-kernel
+is for the work that does not fit that shape.
 
-It does not replace Claude Code. You still ask in your chat. Each task
+It does not replace that CLI. You still ask in your chat. Each task
 becomes a lane that runs in the background. You keep the calls that
 matter: what merges, what gets deleted and what leaves your machine.
 
@@ -16,6 +16,7 @@ matter: what merges, what gets deleted and what leaves your machine.
 | By default, subagents share your checkout and your session. Two of them step on each other, and half-done work lands in your tree. | Every lane gets its own worktree and branch, so your checkout stays yours. |
 | You come back and the agent stalled long ago. "Tests pass" never ran the tests. Review comments still sit on the PR. | The kernel nudges a stalled worker, runs your checks itself and carries review comments and red CI back to the worker. |
 | You close the session and the work stops until you resume it. | State lives in the kernel. Lanes keep running after your chat closes, and a new session picks up where you left off. |
+| Notes in `CLAUDE.md` or `AGENTS.md` go stale, or a worker writes something untrusted into them. | Cross-session memory lives outside the repo. Worker notes wait for your OK, secrets are refused, unused notes age out and byte budgets keep briefs focused. |
 
 ## What the kernel adds
 
@@ -47,6 +48,13 @@ So supervision is cheap:
 - The kernel runs the repo's checks itself, in the lane's worktree.
   It does not take the worker's word that tests passed. See
   [which checks run](checks-and-review.md#which-checks-run).
+- Checks are pinned once per repo (`repo_checks`, stored outside the
+  worktree), throttled with `AK_MAX_CHECKS` so heavy builds do not
+  overload the machine, and logged per run in `checks.log`.
+- On large OSS repos (such as Apache Spark or Celeborn), pin a fast
+  local gate (compile, style, and affected tests) and let upstream CI
+  run the full matrix via PR following, with per-lane `checks`
+  overrides or `skip_checks` when needed.
 - With review on, a fresh worker reviews the change. It is told the
   task, your messages and the change, and nothing from the first
   worker's session. See
@@ -59,6 +67,22 @@ Review before delivery is off unless you turn it on, since each round
 costs a second session. Once a PR is open, a fresh reviewer reviews
 each new head by default. See
 [reviewing each new head](internals.md#reviewing-each-new-head).
+
+### Curated cross-session memory
+
+Unlike vanilla markdown auto-memory (`CLAUDE.md`, `AGENTS.md`), notes
+live in `ak.db` under `AK_HOME` and are curated before reuse. See
+[memory](memory.md).
+
+- Worker notes stay `unreviewed` and out of briefs until you confirm
+  them, blocking prompt-injection persistence.
+- Anything that looks like a secret or private key is refused on save.
+- `memory_used` tracks hits and resets the clock, while unused notes
+  age out and get archived rather than lingering forever.
+- Strict per-scope byte budgets keep briefs focused, and
+  `category: test` notes move into repo docs in batches once confirmed.
+- Memory uses scoped injection (user, workspace, repo) and dedup, not
+  vector or semantic search.
 
 ### PR following
 
@@ -89,7 +113,7 @@ the next one adopts the live workers, timers included. See
 - The [scorecard](skills.md#scorecard) groups lanes by skills pack
   version, so a pack change is judged on results, not feel.
 
-## When vanilla Claude Code is enough
+## When a vanilla agent CLI is enough
 
 Skip the kernel when the task fits one session:
 
@@ -122,4 +146,4 @@ For firstmate, Copilot CLI and cloud agents, see
 [compared with other tools](internals.md#compared-with-other-tools).
 
 Start with the [quickstart](quickstart.md) if the shape fits. Stay in
-vanilla Claude Code if it does not.
+your vanilla CLI if it does not.
