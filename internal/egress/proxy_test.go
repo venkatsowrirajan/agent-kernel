@@ -758,3 +758,72 @@ func TestProxyCONNECTHalfClosedTunnelKeepsSlowStream(t *testing.T) {
 		t.Errorf("half-closed tunnel delivered %q, want %q", got, want.String())
 	}
 }
+
+func TestProxyCONNECTDuringCloseAuditsTunnelClosed(t *testing.T) {
+	// Hold the upstream dial until Close has marked the proxy closed, so the
+	// handler emits tunnel_open and then finds it can't track the tunnel.
+	upLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen upstream: %v", err)
+	}
+	defer upLn.Close()
+
+	dialing := make(chan struct{})
+	release := make(chan struct{})
+	policy, err := NewPolicy(PolicyConfig{Allow: []string{"late.example.test"}})
+	if err != nil {
+		t.Fatalf("NewPolicy: %v", err)
+	}
+	audit := &auditCollector{}
+	p, err := NewProxy(Config{
+		Policy:    policy,
+		AuthToken: "tok-late",
+		Audit:     audit.record,
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error) {
+			close(dialing)
+			<-release
+			conn, err := testAllowDialer(upLn.Addr().String())(context.Background(), network, addr)
+			return conn, netip.MustParseAddr("93.184.216.34"), err
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewProxy: %v", err)
+	}
+
+	conn, err := net.DialTimeout("tcp", p.Addr(), 5*time.Second)
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "CONNECT late.example.test:443 HTTP/1.1\r\nHost: late.example.test:443\r\nProxy-Authorization: Bearer tok-late\r\n\r\n")
+	<-dialing
+
+	closed := make(chan error, 1)
+	go func() { closed <- p.Close() }()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		p.mu.Lock()
+		isClosed := p.closed
+		p.mu.Unlock()
+		if isClosed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Close never marked the proxy closed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("Close hung")
+	}
+
+	var reasons []string
+	for _, ev := range audit.snapshot() {
+		reasons = append(reasons, ev.Reason)
+	}
+	if strings.Join(reasons, " ") != "tunnel_open tunnel_closed" {
+		t.Errorf("audit reasons = %v, want [tunnel_open tunnel_closed]", reasons)
+	}
+}
