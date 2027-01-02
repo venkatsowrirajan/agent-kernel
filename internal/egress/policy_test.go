@@ -156,6 +156,14 @@ func TestCheckAddrSSRF(t *testing.T) {
 		"fe80::1",
 		"fe80::1%eth0",
 
+		// Zoned addresses the prefix list can't see: netip.Prefix.Contains
+		// never matches a zoned address, so only the zone check stops them.
+		"64:ff9b::a9fe:a9fe%eth0",
+		"2001:db8::1%eth0",
+
+		// Deprecated site-local, which IsGlobalUnicast accepts.
+		"fec0::1",
+
 		// CGNAT / shared address space (includes Alibaba metadata).
 		"100.64.0.1",
 		"100.100.100.200",
@@ -228,10 +236,11 @@ func TestPolicyDialContextPreventsRebinding(t *testing.T) {
 
 	t.Run("dials resolved IP directly", func(t *testing.T) {
 		var lookups int
-		var dialedAddr string
+		var dialedAddr, lookedUp string
 		p, err := NewPolicy(PolicyConfig{
 			Allow: []string{"rebind.example.com"},
 			LookupAddr: func(ctx context.Context, host string) ([]netip.Addr, error) {
+				lookedUp = host
 				lookups++
 				if lookups > 1 {
 					return []netip.Addr{privateAddr}, nil
@@ -255,6 +264,10 @@ func TestPolicyDialContextPreventsRebinding(t *testing.T) {
 		_ = conn.Close()
 		if lookups != 1 {
 			t.Errorf("lookups = %d, want 1", lookups)
+		}
+		// An absolute name keeps resolv.conf search domains out of the lookup.
+		if lookedUp != "rebind.example.com." {
+			t.Errorf("looked up %q, want rebind.example.com.", lookedUp)
 		}
 		if dialedAddr != "93.184.216.34:443" {
 			t.Errorf("dialedAddr = %q, want 93.184.216.34:443", dialedAddr)
@@ -287,4 +300,75 @@ func TestPolicyDialContextPreventsRebinding(t *testing.T) {
 			t.Errorf("DialRaw was called despite SSRF-blocked IP")
 		}
 	})
+}
+
+func TestPolicyPortPolicy(t *testing.T) {
+	newPolicy := func(t *testing.T, ports PortPolicy, dialed *[]string) *Policy {
+		t.Helper()
+		p, err := NewPolicy(PolicyConfig{
+			Allow: []string{"github.com"},
+			Ports: ports,
+			LookupAddr: func(ctx context.Context, host string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("140.82.112.3")}, nil
+			},
+			DialRaw: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				*dialed = append(*dialed, addr)
+				c1, c2 := net.Pipe()
+				_ = c2.Close()
+				return c1, nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewPolicy: %v", err)
+		}
+		return p
+	}
+
+	tests := []struct {
+		name  string
+		ports PortPolicy
+		http  bool
+		port  string
+		want  bool
+	}{
+		{"connect 443", PortPolicy{}, false, "443", true},
+		{"connect 80", PortPolicy{}, false, "80", false},
+		{"connect ssh", PortPolicy{}, false, "22", false},
+		{"connect smtp", PortPolicy{}, false, "25", false},
+		{"connect redis", PortPolicy{}, false, "6379", false},
+		{"http 80", PortPolicy{}, true, "80", true},
+		{"http 443", PortPolicy{}, true, "443", true},
+		{"http 8080", PortPolicy{}, true, "8080", false},
+		{"http 22", PortPolicy{}, true, "22", false},
+		{"custom connect", PortPolicy{Connect: []uint16{8443}}, false, "8443", true},
+		{"custom connect drops default", PortPolicy{Connect: []uint16{8443}}, false, "443", false},
+		{"custom http", PortPolicy{HTTP: []uint16{8080}}, true, "8080", true},
+		{"custom http drops default", PortPolicy{HTTP: []uint16{8080}}, true, "80", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var dialed []string
+			p := newPolicy(t, tc.ports, &dialed)
+			ctx := context.Background()
+			if tc.http {
+				ctx = withHTTPDial(ctx)
+			}
+			conn, _, err := p.DialAddr(ctx, "tcp", net.JoinHostPort("github.com", tc.port))
+			if conn != nil {
+				_ = conn.Close()
+			}
+			if tc.want {
+				if err != nil {
+					t.Fatalf("DialAddr port %s: %v, want allowed", tc.port, err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrPortDenied) {
+				t.Errorf("DialAddr port %s err = %v, want ErrPortDenied", tc.port, err)
+			}
+			if len(dialed) != 0 {
+				t.Errorf("DialRaw called for denied port: %v", dialed)
+			}
+		})
+	}
 }

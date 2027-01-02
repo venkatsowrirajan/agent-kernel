@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,7 +20,18 @@ var (
 	ErrHostInvalid = errors.New("invalid host")
 	// ErrSSRFBlocked is returned when a resolved IP address falls in a blocked range.
 	ErrSSRFBlocked = errors.New("destination IP blocked by SSRF guard")
+	// ErrPortDenied is returned when a destination port is not permitted by the port policy.
+	ErrPortDenied = errors.New("port not allowed")
 )
+
+// PortPolicy lists the destination ports each kind of dial may reach.
+type PortPolicy struct {
+	// Connect lists the ports a CONNECT tunnel or any other raw dial may reach.
+	// Defaults to 443.
+	Connect []uint16
+	// HTTP lists the ports plain HTTP forwarding may reach. Defaults to 80 and 443.
+	HTTP []uint16
+}
 
 // PolicyConfig configures an egress allowlist Policy and SSRF-safe dialer.
 type PolicyConfig struct {
@@ -33,6 +45,9 @@ type PolicyConfig struct {
 	DialRaw func(ctx context.Context, network, addr string) (net.Conn, error)
 	// DialTimeout sets the dial timeout when DialRaw is nil (default 10s).
 	DialTimeout time.Duration
+	// Ports limits the destination ports DialAddr may reach. An empty list
+	// takes its default, so no dial is ever open to every port.
+	Ports PortPolicy
 }
 
 // Policy enforces hostname allowlisting and SSRF checks on outbound connections.
@@ -41,6 +56,8 @@ type Policy struct {
 	exactIPs       map[netip.Addr]struct{}
 	wildcards      []string // stored as ".domain" lowercase without trailing dot
 	allowPublicWeb bool
+	connectPorts   map[string]struct{}
+	httpPorts      map[string]struct{}
 	lookupAddr     func(ctx context.Context, host string) ([]netip.Addr, error)
 	dialRaw        func(ctx context.Context, network, addr string) (net.Conn, error)
 }
@@ -63,7 +80,7 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("224.0.0.0/4"),
 	netip.MustParsePrefix("240.0.0.0/4"),
 
-	// IPv6 unspecified, loopback, IPv4-compatible, IPv4-translated, NAT64, discard, Teredo, IANA special-use, documentation, 6to4, ULA (incl. fd00:ec2::254), link-local, multicast.
+	// IPv6 unspecified, loopback, IPv4-compatible, IPv4-translated, NAT64, discard, Teredo, IANA special-use, documentation, 6to4, ULA (incl. fd00:ec2::254), link-local, deprecated site-local, multicast.
 	netip.MustParsePrefix("::/96"),
 	netip.MustParsePrefix("::/128"),
 	netip.MustParsePrefix("::1/128"),
@@ -81,6 +98,7 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("5f00::/16"),
 	netip.MustParsePrefix("fc00::/7"),
 	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("fec0::/10"),
 	netip.MustParsePrefix("ff00::/8"),
 }
 
@@ -90,6 +108,8 @@ func NewPolicy(cfg PolicyConfig) (*Policy, error) {
 		exactHosts:     make(map[string]struct{}),
 		exactIPs:       make(map[netip.Addr]struct{}),
 		allowPublicWeb: cfg.AllowPublicWeb,
+		connectPorts:   portSet(cfg.Ports.Connect, 443),
+		httpPorts:      portSet(cfg.Ports.HTTP, 80, 443),
 		lookupAddr:     cfg.LookupAddr,
 		dialRaw:        cfg.DialRaw,
 	}
@@ -130,6 +150,37 @@ func NewPolicy(cfg PolicyConfig) (*Policy, error) {
 		p.exactHosts[host] = struct{}{}
 	}
 	return p, nil
+}
+
+func portSet(ports []uint16, defaults ...uint16) map[string]struct{} {
+	if len(ports) == 0 {
+		ports = defaults
+	}
+	set := make(map[string]struct{}, len(ports))
+	for _, p := range ports {
+		set[strconv.Itoa(int(p))] = struct{}{}
+	}
+	return set
+}
+
+type dialKindKey struct{}
+
+// withHTTPDial marks ctx so DialAddr applies the plain HTTP port list
+// instead of the CONNECT one.
+func withHTTPDial(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dialKindKey{}, true)
+}
+
+// checkPort verifies port is in the list for the kind of dial ctx carries.
+func (p *Policy) checkPort(ctx context.Context, port string) error {
+	ports, kind := p.connectPorts, "CONNECT"
+	if plain, _ := ctx.Value(dialKindKey{}).(bool); plain {
+		ports, kind = p.httpPorts, "HTTP"
+	}
+	if _, ok := ports[port]; !ok {
+		return fmt.Errorf("%w: %s to port %q", ErrPortDenied, kind, port)
+	}
+	return nil
 }
 
 // CheckHost verifies host is well-formed and permitted by the allowlist.
@@ -188,12 +239,16 @@ func (p *Policy) DialContext(ctx context.Context, network, addr string) (net.Con
 	return conn, err
 }
 
-// DialAddr dials addr after enforcing allowlisting and SSRF checks and returns
-// the resolved IP that was dialed.
+// DialAddr dials addr after enforcing the port policy, allowlisting and SSRF
+// checks, and returns the resolved IP that was dialed. A dial uses the CONNECT
+// port list unless its context comes from withHTTPDial.
 func (p *Policy) DialAddr(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, netip.Addr{}, fmt.Errorf("%w: %v", ErrHostInvalid, err)
+	}
+	if err := p.checkPort(ctx, port); err != nil {
+		return nil, netip.Addr{}, err
 	}
 	if err := p.CheckHost(host); err != nil {
 		return nil, netip.Addr{}, err
@@ -207,7 +262,9 @@ func (p *Policy) DialAddr(ctx context.Context, network, addr string) (net.Conn, 
 		if err != nil {
 			return nil, netip.Addr{}, err
 		}
-		addrs, err = p.lookupAddr(ctx, norm)
+		// The trailing dot makes the name absolute, so resolv.conf search
+		// domains never apply to it.
+		addrs, err = p.lookupAddr(ctx, norm+".")
 		if err != nil {
 			return nil, netip.Addr{}, fmt.Errorf("resolve %s: %w", norm, err)
 		}

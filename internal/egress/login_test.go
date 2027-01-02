@@ -4,16 +4,36 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+const testLoginToken = "login-proxy-test-token"
+
+// loginGet sends an authenticated GET to lp, with Host set to host when it
+// isn't empty.
+func loginGet(lp *LoginProxy, path, host string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if host != "" {
+		req.Host = host
+	}
+	req.Header.Set("Proxy-Authorization", "Bearer "+testLoginToken)
+	return http.DefaultClient.Do(req)
+}
 
 func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 	const (
@@ -63,11 +83,15 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 	audit := &auditCollector{}
 	lp, err := NewLoginProxy(LoginConfig{
 		LaneID:    "lane-login-1",
-		Upstreams: []string{upstream.URL},
-		InjectHeaders: map[string]string{
-			"Authorization": injectedBearer,
-			"x-api-key":     injectedAPIKey,
-		},
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{
+			URL: upstream.URL,
+			Headers: map[string]string{
+				"Authorization": injectedBearer,
+				"x-api-key":     injectedAPIKey,
+			},
+		}},
+		allowHTTP:   true,
 		Audit:       audit.record,
 		AuditWriter: audit,
 		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -82,6 +106,7 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 
 	// 1. Streaming SSE request with spoofed client headers.
 	req, _ := http.NewRequest(http.MethodPost, "http://"+lp.Addr()+"/v1/stream", strings.NewReader(`{"prompt":"hi"}`))
+	req.Header.Set("Proxy-Authorization", "Bearer "+testLoginToken)
 	req.Header.Set("Authorization", clientFakeAuth)
 	req.Header.Add("x-api-key", clientFakeKey)
 	resp, err := http.DefaultClient.Do(req)
@@ -123,6 +148,7 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 	// 2. Disallowed Host header must be rejected with 403 and never forward creds.
 	badReq, _ := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+"/v1/models", nil)
 	badReq.Host = "evil.example.com"
+	badReq.Header.Set("Proxy-Authorization", "Bearer "+testLoginToken)
 	badResp, err := http.DefaultClient.Do(badReq)
 	if err != nil {
 		t.Fatalf("disallowed host request: %v", err)
@@ -134,7 +160,7 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 
 	// 3. Audit log must never contain injected or client secret values.
 	raw := audit.rawString()
-	for _, secret := range []string{injectedBearer, injectedAPIKey, clientFakeAuth, clientFakeKey, "real-upstream-secret", "sk-ant-real", "/v1/stream"} {
+	for _, secret := range []string{injectedBearer, injectedAPIKey, clientFakeAuth, clientFakeKey, testLoginToken, "real-upstream-secret", "sk-ant-real", "/v1/stream"} {
 		if strings.Contains(raw, secret) {
 			t.Errorf("login audit log leaked %q: %s", secret, raw)
 		}
@@ -167,16 +193,19 @@ func TestLoginProxyInjectsAndStripsHeadersAndStreamsSSE(t *testing.T) {
 
 func TestLoginProxySSRFBlockedByDefault(t *testing.T) {
 	lp, err := NewLoginProxy(LoginConfig{
-		LaneID:        "lane-ssrf",
-		Upstreams:     []string{"http://169.254.169.254"},
-		InjectHeaders: map[string]string{"Authorization": "Bearer top-secret"},
+		LaneID:    "lane-ssrf",
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{
+			URL:     "https://169.254.169.254",
+			Headers: map[string]string{"Authorization": "Bearer top-secret"},
+		}},
 	})
 	if err != nil {
 		t.Fatalf("NewLoginProxy: %v", err)
 	}
 	defer lp.Close()
 
-	resp, err := http.Get("http://" + lp.Addr() + "/latest/meta-data/")
+	resp, err := loginGet(lp, "/latest/meta-data/", "")
 	if err != nil {
 		t.Fatalf("GET: %v", err)
 	}
@@ -197,7 +226,9 @@ func TestLoginProxyJoinsBasePathAndQuery(t *testing.T) {
 	upURL, _ := url.Parse(upstream.URL)
 
 	lp, err := NewLoginProxy(LoginConfig{
-		Upstreams: []string{upstream.URL + "/prefix/v2?api-version=2026"},
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{URL: upstream.URL + "/prefix/v2?api-version=2026"}},
+		allowHTTP: true,
 		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, network, upURL.Host)
@@ -208,7 +239,7 @@ func TestLoginProxyJoinsBasePathAndQuery(t *testing.T) {
 	}
 	defer lp.Close()
 
-	resp, err := http.Get("http://" + lp.Addr() + "/chat?foo=bar")
+	resp, err := loginGet(lp, "/chat?foo=bar", "")
 	if err != nil {
 		t.Fatalf("GET: %v", err)
 	}
@@ -238,10 +269,12 @@ func TestLoginProxySameHostDifferentPorts(t *testing.T) {
 	u2, _ := url.Parse(up2.URL)
 
 	lp, err := NewLoginProxy(LoginConfig{
-		Upstreams: []string{
-			"http://api.example.test:8081",
-			"http://api.example.test:8082",
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{
+			{URL: "http://api.example.test:8081"},
+			{URL: "http://api.example.test:8082"},
 		},
+		allowHTTP: true,
 		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var d net.Dialer
 			switch addr {
@@ -266,9 +299,7 @@ func TestLoginProxySameHostDifferentPorts(t *testing.T) {
 		{"api.example.test:8081", "from-up1"},
 		{"api.example.test:8082", "from-up2"},
 	} {
-		req, _ := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+"/ping", nil)
-		req.Host = tc.host
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := loginGet(lp, "/ping", tc.host)
 		if err != nil {
 			t.Fatalf("GET %s: %v", tc.host, err)
 		}
@@ -280,9 +311,7 @@ func TestLoginProxySameHostDifferentPorts(t *testing.T) {
 	}
 
 	// Same host on an unlisted port must be denied.
-	req, _ := http.NewRequest(http.MethodGet, "http://"+lp.Addr()+"/ping", nil)
-	req.Host = "api.example.test:9999"
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := loginGet(lp, "/ping", "api.example.test:9999")
 	if err != nil {
 		t.Fatalf("GET unlisted port: %v", err)
 	}
@@ -307,7 +336,9 @@ func TestLoginProxyCloseWithOpenSSE(t *testing.T) {
 	upURL, _ := url.Parse(upstream.URL)
 
 	lp, err := NewLoginProxy(LoginConfig{
-		Upstreams: []string{upstream.URL},
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{URL: upstream.URL}},
+		allowHTTP: true,
 		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, network, upURL.Host)
@@ -317,7 +348,7 @@ func TestLoginProxyCloseWithOpenSSE(t *testing.T) {
 		t.Fatalf("NewLoginProxy: %v", err)
 	}
 
-	resp, err := http.Get("http://" + lp.Addr() + "/stream")
+	resp, err := loginGet(lp, "/stream", "")
 	if err != nil {
 		t.Fatalf("GET stream: %v", err)
 	}
@@ -340,7 +371,8 @@ func TestLoginProxyCloseWithOpenSSE(t *testing.T) {
 
 func TestLoginProxyRejectsUserinfoAndMatchesSelfHost(t *testing.T) {
 	if _, err := NewLoginProxy(LoginConfig{
-		Upstreams: []string{"https://user:pass@api.example.com"},
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{URL: "https://user:pass@api.example.com"}},
 	}); err == nil {
 		t.Errorf("NewLoginProxy accepted upstream URL with userinfo, want error")
 	}
@@ -352,7 +384,9 @@ func TestLoginProxyRejectsUserinfoAndMatchesSelfHost(t *testing.T) {
 	upURL, _ := url.Parse(upstream.URL)
 
 	lp, err := NewLoginProxy(LoginConfig{
-		Upstreams: []string{upstream.URL},
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{URL: upstream.URL}},
+		allowHTTP: true,
 		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, network, upURL.Host)
@@ -383,8 +417,8 @@ func TestLoginProxySelectUpstreamPortlessHTTPSFallback(t *testing.T) {
 	}
 	lp := &LoginProxy{
 		socketPath: "/tmp/test.sock",
-		allowByHost: map[string]*url.URL{
-			"api.example.com:443": u,
+		allowByHost: map[string]*upstreamTarget{
+			"api.example.com:443": {url: u},
 		},
 	}
 
@@ -392,7 +426,7 @@ func TestLoginProxySelectUpstreamPortlessHTTPSFallback(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "/v1/models", nil)
 	req.Host = "api.example.com"
 	got, denied := lp.selectUpstream(req)
-	if got != u || denied != "" {
+	if got == nil || got.url != u || denied != "" {
 		t.Errorf("portless Host: got=%v denied=%q, want %v \"\"", got, denied, u)
 	}
 
@@ -410,5 +444,213 @@ func TestLoginProxySelectUpstreamPortlessHTTPSFallback(t *testing.T) {
 	got, denied = lp.selectUpstream(reqOther)
 	if got != nil || denied != "other.example.com:80" {
 		t.Errorf("unknown host: got=%v denied=%q, want nil other.example.com:80", got, denied)
+	}
+}
+
+func TestLoginProxyHeadersGoOnlyToTheirUpstream(t *testing.T) {
+	type seen struct{ auth, apiKey string }
+	var mu sync.Mutex
+	got := map[string]seen{}
+	record := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			got[name] = seen{r.Header.Get("Authorization"), r.Header.Get("X-Api-Key")}
+			mu.Unlock()
+		}
+	}
+	openai := httptest.NewServer(record("openai"))
+	defer openai.Close()
+	anthropic := httptest.NewServer(record("anthropic"))
+	defer anthropic.Close()
+	oURL, _ := url.Parse(openai.URL)
+	aURL, _ := url.Parse(anthropic.URL)
+
+	lp, err := NewLoginProxy(LoginConfig{
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{
+			{URL: "http://api.openai.test", Headers: map[string]string{"Authorization": "Bearer OPENAI"}},
+			{URL: "http://api.anthropic.test", Headers: map[string]string{"X-Api-Key": "ANTHROPIC"}},
+		},
+		allowHTTP: true,
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			switch addr {
+			case "api.openai.test:80":
+				return d.DialContext(ctx, network, oURL.Host)
+			case "api.anthropic.test:80":
+				return d.DialContext(ctx, network, aURL.Host)
+			}
+			return nil, fmt.Errorf("unexpected addr %s", addr)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy: %v", err)
+	}
+	defer lp.Close()
+
+	for _, host := range []string{"api.openai.test", "api.anthropic.test"} {
+		resp, err := loginGet(lp, "/v1/models", host)
+		if err != nil {
+			t.Fatalf("GET %s: %v", host, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: status %d, want 200", host, resp.StatusCode)
+		}
+	}
+	want := map[string]seen{
+		"openai":    {auth: "Bearer OPENAI"},
+		"anthropic": {apiKey: "ANTHROPIC"},
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s upstream got %+v, want %+v", name, got[name], w)
+		}
+	}
+}
+
+func TestLoginProxyClientAuth(t *testing.T) {
+	if _, err := NewLoginProxy(LoginConfig{
+		Upstreams: []Upstream{{URL: "https://api.example.com"}},
+	}); err == nil {
+		t.Errorf("NewLoginProxy accepted a TCP listener with no AuthToken, want error")
+	}
+	sock := filepath.Join(socketDir(t), "l.sock")
+	unixLP, err := NewLoginProxy(LoginConfig{
+		SocketPath: sock,
+		Upstreams:  []Upstream{{URL: "https://api.example.com"}},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy on a socket with no AuthToken: %v", err)
+	}
+	unixLP.Close()
+
+	var hits atomic.Int32
+	var gotProxyAuth atomic.Value
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		gotProxyAuth.Store(r.Header.Get("Proxy-Authorization"))
+	}))
+	defer upstream.Close()
+	upURL, _ := url.Parse(upstream.URL)
+
+	audit := &auditCollector{}
+	lp, err := NewLoginProxy(LoginConfig{
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{URL: upstream.URL, Headers: map[string]string{"Authorization": "Bearer secret"}}},
+		allowHTTP: true,
+		Audit:     audit.record,
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, upURL.Host)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy: %v", err)
+	}
+	defer lp.Close()
+
+	tests := []struct {
+		name       string
+		proxyAuth  string
+		origin     string
+		wantStatus int
+		wantReason string
+	}{
+		{"no token", "", "", http.StatusUnauthorized, "auth_required"},
+		{"wrong token", "Bearer nope", "", http.StatusUnauthorized, "auth_required"},
+		{"browser origin", "Bearer " + testLoginToken, "https://evil.example", http.StatusForbidden, "origin_denied"},
+		{"null origin", "Bearer " + testLoginToken, "null", http.StatusForbidden, "origin_denied"},
+	}
+	for _, tc := range tests {
+		req, _ := http.NewRequest(http.MethodPost, "http://"+lp.Addr()+"/v1/messages", strings.NewReader("{}"))
+		if tc.proxyAuth != "" {
+			req.Header.Set("Proxy-Authorization", tc.proxyAuth)
+		}
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.wantStatus {
+			t.Errorf("%s: status %d, want %d", tc.name, resp.StatusCode, tc.wantStatus)
+		}
+		events := audit.snapshot()
+		if last := events[len(events)-1]; last.Allowed || last.Reason != tc.wantReason {
+			t.Errorf("%s: audit %+v, want denied %s", tc.name, last, tc.wantReason)
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("upstream got %d requests from unauthenticated or browser clients, want 0", n)
+	}
+
+	resp, err := loginGet(lp, "/v1/models", "")
+	if err != nil {
+		t.Fatalf("authenticated GET: %v", err)
+	}
+	resp.Body.Close()
+	if n := hits.Load(); resp.StatusCode != http.StatusOK || n != 1 {
+		t.Errorf("authenticated GET: status %d hits %d, want 200 and 1", resp.StatusCode, n)
+	}
+	if got := gotProxyAuth.Load(); got != "" {
+		t.Errorf("upstream got the proxy token in Proxy-Authorization %q", got)
+	}
+}
+
+func TestNewLoginProxyRejectsBadUpstreams(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  LoginConfig
+	}{
+		{"plain http upstream", LoginConfig{
+			Upstreams: []Upstream{{URL: "http://api.example.com"}},
+		}},
+		{"plain http default", LoginConfig{
+			Upstreams:       []Upstream{{URL: "https://api.example.com"}},
+			DefaultUpstream: "http://api.example.com:443",
+		}},
+		{"duplicate host and port", LoginConfig{
+			Upstreams: []Upstream{
+				{URL: "https://api.example.com/v1", Headers: map[string]string{"X-Api-Key": "a"}},
+				{URL: "https://API.example.com:443/v2", Headers: map[string]string{"X-Api-Key": "b"}},
+			},
+		}},
+	}
+	for _, tc := range tests {
+		tc.cfg.AuthToken = testLoginToken
+		lp, err := NewLoginProxy(tc.cfg)
+		if err == nil {
+			lp.Close()
+			t.Errorf("%s: NewLoginProxy succeeded, want error", tc.name)
+		}
+	}
+
+	// The same host on two ports is still two upstreams.
+	lp, err := NewLoginProxy(LoginConfig{
+		AuthToken: testLoginToken,
+		Upstreams: []Upstream{{URL: "https://api.example.com"}, {URL: "https://api.example.com:8443"}},
+	})
+	if err != nil {
+		t.Fatalf("NewLoginProxy with one host on two ports: %v", err)
+	}
+	defer lp.Close()
+
+	// The login dialer's port list is exactly the upstreams' ports. The port
+	// check runs before DNS, so a cancelled context keeps this offline.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		port       string
+		wantDenied bool
+	}{{"443", false}, {"8443", false}, {"22", true}, {"80", true}} {
+		_, err := lp.transport.DialContext(ctx, "tcp", "api.example.com:"+tc.port)
+		if denied := errors.Is(err, ErrPortDenied); denied != tc.wantDenied {
+			t.Errorf("dial port %s: err %v, want port denied %v", tc.port, err, tc.wantDenied)
+		}
 	}
 }

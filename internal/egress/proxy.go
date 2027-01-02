@@ -39,14 +39,16 @@ type Config struct {
 	// LaneID is included in audit records.
 	LaneID string
 	// ListenAddr specifies the TCP address to bind. Defaults to "127.0.0.1:0".
-	// Ignored when SocketPath is set.
+	// Ignored when SocketPath is set. A TCP listener needs AuthToken.
 	ListenAddr string
 	// SocketPath binds a Unix domain socket instead of a TCP listener.
 	SocketPath string
-	// Policy enforces host allowlisting and SSRF checks. Required.
+	// Policy enforces host allowlisting, port and SSRF checks. Required.
 	Policy *Policy
 	// AuthToken, when non-empty, requires Proxy-Authorization with a matching
-	// Bearer token or Basic password (compared in constant time).
+	// Bearer token or Basic password (compared in constant time). It is
+	// required unless SocketPath is set, since any local process can reach a
+	// TCP loopback port and would be audited as this lane.
 	AuthToken string
 	// Audit receives structured audit events.
 	Audit func(AuditEvent)
@@ -59,7 +61,13 @@ type Config struct {
 
 	// dialOverride replaces Policy.DialAddr for in-process tests only.
 	dialOverride func(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error)
+	// halfCloseIdle overrides defaultHalfCloseIdle for tests.
+	halfCloseIdle time.Duration
 }
+
+// defaultHalfCloseIdle is how long a CONNECT tunnel may sit idle after one
+// direction has ended before the proxy closes both sides.
+const defaultHalfCloseIdle = 30 * time.Second
 
 // Proxy is a pure-Go HTTP and plain CONNECT allowlist proxy with SSRF checks.
 type Proxy struct {
@@ -72,6 +80,7 @@ type Proxy struct {
 	server     *http.Server
 	transport  *http.Transport
 	dialAddr   func(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error)
+	halfIdle   time.Duration
 	cancelBase context.CancelFunc
 
 	mu        sync.Mutex
@@ -103,7 +112,17 @@ func listen(listenAddr, socketPath string) (net.Listener, string, error) {
 		if info.Mode().Perm()&0o077 != 0 {
 			return nil, "", fmt.Errorf("socket parent %q has mode %04o; use a 0700 directory", dir, info.Mode().Perm())
 		}
-		_ = os.Remove(socketPath)
+		// Replace only a stale socket, never a file someone else put there.
+		if fi, err := os.Lstat(socketPath); err == nil {
+			if fi.Mode()&os.ModeSocket == 0 {
+				return nil, "", fmt.Errorf("socket path %q exists and is not a socket", socketPath)
+			}
+			if err := os.Remove(socketPath); err != nil {
+				return nil, "", err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, "", err
+		}
 		ln, err := net.Listen("unix", socketPath)
 		if err != nil {
 			return nil, "", err
@@ -131,6 +150,9 @@ func NewProxy(cfg Config) (*Proxy, error) {
 	if cfg.Policy == nil {
 		return nil, errors.New("egress policy is required")
 	}
+	if cfg.SocketPath == "" && cfg.AuthToken == "" {
+		return nil, errors.New("a TCP egress proxy needs an AuthToken; set AuthToken or use SocketPath")
+	}
 
 	ln, socketPath, err := listen(cfg.ListenAddr, cfg.SocketPath)
 	if err != nil {
@@ -150,6 +172,10 @@ func NewProxy(cfg Config) (*Proxy, error) {
 	if cfg.dialOverride != nil {
 		dialAddr = cfg.dialOverride
 	}
+	halfIdle := cfg.halfCloseIdle
+	if halfIdle <= 0 {
+		halfIdle = defaultHalfCloseIdle
+	}
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 
@@ -161,6 +187,7 @@ func NewProxy(cfg Config) (*Proxy, error) {
 		ln:         ln,
 		socketPath: socketPath,
 		dialAddr:   dialAddr,
+		halfIdle:   halfIdle,
 		cancelBase: cancelBase,
 		conns:      make(map[net.Conn]struct{}),
 		serveDone:  make(chan struct{}),
@@ -168,7 +195,8 @@ func NewProxy(cfg Config) (*Proxy, error) {
 	p.transport = &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			conn, _, err := p.dialAddr(ctx, network, addr)
+			// This transport only forwards plain HTTP, so it takes the HTTP port list.
+			conn, _, err := p.dialAddr(withHTTPDial(ctx), network, addr)
 			return conn, err
 		},
 		TLSHandshakeTimeout:   10 * time.Second,
@@ -323,17 +351,39 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request, target str
 	// Clear any server deadline so long-lived tunnels are not cut off.
 	_ = clientConn.SetDeadline(time.Time{})
 
-	if _, err := io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+	// Audit the tunnel when it opens, so a long-lived tunnel, or one still
+	// open when the proxy dies, is on record. Every tunnel_open gets a
+	// tunnel_closed, which adds the bytes.
+	tunnelEvent := func(reason string, bytesIn, bytesOut int64) {
+		p.audit.emit(AuditEvent{
+			Time:      time.Now().UTC(),
+			LaneID:    p.laneID,
+			Component: "egress",
+			Method:    r.Method,
+			Target:    net.JoinHostPort(host, port),
+			Allowed:   true,
+			Reason:    reason,
+			Status:    http.StatusOK,
+			BytesIn:   bytesIn,
+			BytesOut:  bytesOut,
+		})
+	}
+	tunnelEvent("tunnel_open", 0, 0)
+	abort := func() {
 		_ = clientConn.Close()
 		_ = upstream.Close()
+		tunnelEvent("tunnel_closed", 0, 0)
+	}
+
+	if _, err := io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		abort()
 		return
 	}
 
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		_ = clientConn.Close()
-		_ = upstream.Close()
+		abort()
 		return
 	}
 	p.conns[clientConn] = struct{}{}
@@ -351,18 +401,8 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request, target str
 		if buf != nil && buf.Reader.Buffered() > 0 {
 			clientReader = io.MultiReader(buf.Reader, clientConn)
 		}
-		bytesIn, bytesOut := relayBidirectional(clientConn, clientReader, upstream)
-		p.audit.emit(AuditEvent{
-			Time:      time.Now().UTC(),
-			LaneID:    p.laneID,
-			Component: "egress",
-			Method:    r.Method,
-			Target:    net.JoinHostPort(host, port),
-			Allowed:   true,
-			Status:    http.StatusOK,
-			BytesIn:   bytesIn,
-			BytesOut:  bytesOut,
-		})
+		bytesIn, bytesOut := relayBidirectional(clientConn, clientReader, upstream, p.halfIdle)
+		tunnelEvent("tunnel_closed", bytesIn, bytesOut)
 	}()
 }
 
@@ -459,25 +499,42 @@ type closeWriter interface {
 	CloseWrite() error
 }
 
-func relayBidirectional(clientConn net.Conn, clientReader io.Reader, upstream net.Conn) (bytesIn, bytesOut int64) {
+// relayBidirectional copies both ways between the client and upstream. Once
+// one direction ends, the other must see data at least every idle, or both
+// sides are closed, so a half-closed tunnel can't hold goroutines and fds.
+func relayBidirectional(clientConn net.Conn, clientReader io.Reader, upstream net.Conn, idle time.Duration) (bytesIn, bytesOut int64) {
+	var halfClosed atomic.Bool
 	var wg sync.WaitGroup
+	relay := func(dst net.Conn, src io.Reader, srcConn, otherSrc net.Conn, n *int64) {
+		defer wg.Done()
+		buf := make([]byte, 32*1024)
+		for {
+			if halfClosed.Load() {
+				_ = srcConn.SetReadDeadline(time.Now().Add(idle))
+			}
+			nr, rerr := src.Read(buf)
+			if nr > 0 {
+				nw, werr := dst.Write(buf[:nr])
+				atomic.AddInt64(n, int64(nw))
+				if werr != nil {
+					break
+				}
+			}
+			if rerr != nil {
+				break
+			}
+		}
+		if cw, ok := dst.(closeWriter); ok {
+			_ = cw.CloseWrite()
+		}
+		// The other direction may be blocked in Read with no deadline yet.
+		if !halfClosed.Swap(true) {
+			_ = otherSrc.SetReadDeadline(time.Now().Add(idle))
+		}
+	}
 	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		n, _ := io.Copy(upstream, clientReader)
-		atomic.StoreInt64(&bytesIn, n)
-		if cw, ok := upstream.(closeWriter); ok {
-			_ = cw.CloseWrite()
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		n, _ := io.Copy(clientConn, upstream)
-		atomic.StoreInt64(&bytesOut, n)
-		if cw, ok := clientConn.(closeWriter); ok {
-			_ = cw.CloseWrite()
-		}
-	}()
+	go relay(upstream, clientReader, clientConn, upstream, &bytesIn)
+	go relay(clientConn, upstream, upstream, clientConn, &bytesOut)
 	wg.Wait()
 	return atomic.LoadInt64(&bytesIn), atomic.LoadInt64(&bytesOut)
 }
@@ -507,7 +564,7 @@ func checkProxyAuth(header, want string) bool {
 }
 
 func isPolicyError(err error) bool {
-	return errors.Is(err, ErrHostDenied) || errors.Is(err, ErrHostInvalid) || errors.Is(err, ErrSSRFBlocked)
+	return errors.Is(err, ErrHostDenied) || errors.Is(err, ErrHostInvalid) || errors.Is(err, ErrSSRFBlocked) || errors.Is(err, ErrPortDenied)
 }
 
 func denyReason(err error) string {
@@ -518,6 +575,8 @@ func denyReason(err error) string {
 		return "host_denied"
 	case errors.Is(err, ErrHostInvalid):
 		return "invalid_host"
+	case errors.Is(err, ErrPortDenied):
+		return "port_denied"
 	default:
 		return "dial_failed"
 	}
