@@ -223,6 +223,60 @@ func TestRepoDefaultsCLIClearAndOmit(t *testing.T) {
 	}
 }
 
+func TestRepoDefaultsEgressAllow(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"AK_HOME=" + home, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", filepath.Join(home, "origin.git")}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git: %v %s", err, out)
+		}
+	}
+
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo); code != 0 || !strings.Contains(out, "egress_allow: none") {
+		t.Fatalf("initial checks: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-egress-allow", "proxy.golang.org", "-egress-allow", "*.npmjs.org"); code != 0 ||
+		!strings.Contains(out, "egress_allow: proxy.golang.org, *.npmjs.org") {
+		t.Fatalf("set egress-allow: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	// Omitting -egress-allow preserves the saved list.
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-timeout", "10"); code != 0 ||
+		!strings.Contains(out, "egress_allow: proxy.golang.org, *.npmjs.org") {
+		t.Fatalf("omit egress-allow: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	// Invalid host pattern is rejected and leaves the saved list untouched.
+	if _, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-egress-allow", "bad host.com"); code == 0 ||
+		!strings.Contains(stderr, "egress_allow") {
+		t.Fatalf("invalid egress-allow: code=%d stderr=%s", code, stderr)
+	}
+	s, err := store.Open(supervisor.DBPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err := devlane.LoadRepoConfig(s.DB, repo); err != nil || !reflect.DeepEqual(got.EgressAllow, []string{"proxy.golang.org", "*.npmjs.org"}) {
+		t.Fatalf("after invalid flag: got %+v %v", got, err)
+	}
+
+	// Empty -egress-allow clears the list and omits it from stored JSON.
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-egress-allow", ""); code != 0 ||
+		!strings.Contains(out, "egress_allow: none") {
+		t.Fatalf("clear egress-allow: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+	if r, err := store.RepoAt(s.DB, repo); err != nil || strings.Contains(r.Config, "egress_allow") {
+		t.Fatalf("after clear, stored JSON = %q (err=%v)", r.Config, err)
+	}
+}
+
 // A supervisor holds the leader lock before it creates ak.db, so a check in
 // that window takes the default harness and isn't a config error.
 func TestSetupLeaderBeforeDB(t *testing.T) {

@@ -168,6 +168,16 @@ The four `AK_LAUNCH_*` limits are the [launch gate](internals.md#the-launch-gate
 - With compaction off, merging notes over budget waits for your approval.
 - A repo turns compaction off for itself with `ak checks -memory-compact off`.
 
+## Egress allowlist
+
+Per-repo `egress_allow` lists exact hostnames, `*.domain` wildcards, or IP literals for the standalone egress proxy (`internal/egress`).
+It is saved in the repo registry via `ak checks -egress-allow HOST` or the `repo_checks` MCP tool and is not wired into live worker launches yet.
+
+- Repeat `-egress-allow` to set multiple entries.
+- Pass `-egress-allow ''` alone (or `[]` in `repo_checks`) to clear the list.
+- Omit it to leave the saved list unchanged.
+- Invalid, empty, or malformed host patterns (such as `*`, ports, or leading dots) are rejected on save.
+
 ## Session and board
 
 | Variable | Default | What it does |

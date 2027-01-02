@@ -12,6 +12,8 @@ Only groundwork:
 - [The ak.sock broker](../internals.md#the-aksock-broker): worker-side commands stay out of `ak.db`.
 - `Adapter.Profile` (`internal/adapter/adapter.go`): each harness's config dirs and login variables.
 - [Process containment](../internals.md#process-containment): Linux task cap only. It hides nothing.
+- Egress and login proxies (`internal/egress`): standalone allowlist proxy with SSRF guards and credential-injecting login reverse proxy, not yet wired into live worker launches.
+- Per-repo `egress_allow` config (`ak checks -egress-allow`, `repo_checks`): stored and validated in the repo registry, not yet enforced at launch.
 
 ## What it must stop
 

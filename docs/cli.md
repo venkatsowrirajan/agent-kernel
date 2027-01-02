@@ -483,11 +483,13 @@ Set what a repo's lanes run, and whether their work is reviewed.
 - how replies to review threads go out ([following a PR](internals.md#following-a-pr))
 - the repo's reviewer harness, model and effort
 - the repo's [memory](memory.md) budgets
+- the repo's `egress_allow` allowlist (stored now, not wired into live worker launches yet)
 
 Key flags:
 
 - `-diff-exclude GLOB` leaves paths out of the line count. `-diff-exclude default` restores the lockfile globs. `-diff-exclude ''` alone counts every path.
 - `-review-post ask|auto` says whether a review the kernel drafts on someone else's PR waits for you (`ask`, the default) or posts on its own (`auto`), except one with an `ask_user` finding ([review-only follow](checks-and-review.md#review-only-follow)).
+- `-egress-allow HOST` adds an exact hostname, `*.domain` wildcard, or IP literal to the repo's egress allowlist. Repeat it to set multiple entries. Passing `-egress-allow ''` alone clears the list. Leaving the flag out preserves it. Not wired into live worker launches yet.
 
 `ak lane-checks LANE` changes one lane's checks, review and reviewer. `-review repo` goes back to the repo's setting.
 

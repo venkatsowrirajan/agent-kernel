@@ -217,3 +217,33 @@ func TestRepoChecksDocsSkip(t *testing.T) {
 		t.Fatalf("settings %+v %v", rc, err)
 	}
 }
+
+func TestRepoChecksEgressAllow(t *testing.T) {
+	c, s, _, _, repo := repoKit(t)
+	c.ok("repo_checks", map[string]any{"repo": repo}, "egress_allow: none")
+
+	c.ok("repo_checks", map[string]any{"repo": repo, "egress_allow": []string{"proxy.golang.org", "*.npmjs.org", "93.184.216.34"}},
+		"egress_allow: proxy.golang.org, *.npmjs.org, 93.184.216.34", "saved.")
+
+	// Omitted field preserves existing allowlist.
+	c.ok("repo_checks", map[string]any{"repo": repo, "timeout_minutes": 10},
+		"egress_allow: proxy.golang.org, *.npmjs.org, 93.184.216.34", "time limit: 10m0s")
+
+	// Invalid entries are rejected and preserve existing allowlist.
+	for _, bad := range [][]string{{""}, {"*"}, {"bad host.com"}, {"example.com:443"}, {".example.com"}} {
+		if out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "egress_allow": bad}); !isErr || !strings.Contains(out, "egress_allow") {
+			t.Fatalf("egress_allow %v accepted: isErr=%v out=%s", bad, isErr, out)
+		}
+	}
+	rc, err := devlane.LoadRepoConfig(s.DB, repo)
+	if err != nil || len(rc.EgressAllow) != 3 {
+		t.Fatalf("after invalid calls, got %+v %v", rc, err)
+	}
+
+	// Empty list clears it.
+	c.ok("repo_checks", map[string]any{"repo": repo, "egress_allow": []string{}}, "egress_allow: none", "saved.")
+	rc, err = devlane.LoadRepoConfig(s.DB, repo)
+	if err != nil || len(rc.EgressAllow) != 0 {
+		t.Fatalf("after clear, got %+v %v", rc, err)
+	}
+}

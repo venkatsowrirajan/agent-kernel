@@ -1113,14 +1113,15 @@ func repoChecks(args []string) error {
 	memCompact := fs.String("memory-compact", "", "on: let compact_memory merge and shorten the repo's notes, keeping every fact, with no approval step (the default); off: leave every merge for you")
 	var diffExclude multi
 	fs.Var(&diffExclude, "diff-exclude", "a path glob the diff limit doesn't count, like go.sum or vendor/** (repeatable; replaces the default lockfile globs, which 'default' stands for; '' alone counts every path)")
-	var docsPaths, testChecks multi
+	var docsPaths, testChecks, egressAllow multi
 	fs.Var(&docsPaths, "docs-path", "a glob of paths that hold only docs, like docs/**/*.md, /GLOB to match from the repo root only, like /*.md, or !GLOB to leave paths out (repeatable; replaces the saved ones; '' alone turns the docs-only skip off)")
 	fs.Var(&testChecks, "test-check", "a saved check command a lane changing only docs paths skips (repeatable; replaces the saved ones; '' alone clears them)")
+	fs.Var(&egressAllow, "egress-allow", "an exact hostname, '*.domain' wildcard, or IP literal allowed by the egress proxy (repeatable; replaces the saved list; '' alone clears it; not wired into live worker launches yet)")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		return errors.New("usage: ak checks [-repo DIR] [-set CMD]... [-auto] [-off] [-timeout MIN] [-review on|off] " +
 			"[-follow on|off] [-follow-rounds N] [-pr-review on|off] [-review-post ask|auto] [-diff-limit N] [-diff-exclude GLOB]... [-docs-path GLOB]... [-test-check CMD]... " +
-			"[-memory-budget N] [-memory-unreviewed-budget N] [-memory-compact on|off]")
+			"[-egress-allow HOST]... [-memory-budget N] [-memory-unreviewed-budget N] [-memory-compact on|off]")
 	}
 	s, err := openStore()
 	if err != nil {
@@ -1152,6 +1153,8 @@ func repoChecks(args []string) error {
 			ch.DocsPaths = nonEmpty(docsPaths)
 		case "test-check":
 			ch.TestChecks = nonEmpty(testChecks)
+		case "egress-allow":
+			ch.EgressAllow = nonEmpty(egressAllow)
 		}
 	})
 	out, err := captain.RepoChecks(s, home(), now(), *repo, ch)

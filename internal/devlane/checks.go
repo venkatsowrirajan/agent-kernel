@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/egress"
 	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -83,6 +84,9 @@ type RepoConfig struct {
 	// NoMemoryCompact keeps compaction (memory.Compact) off the repo's
 	// notes, so merges there wait for the user.
 	NoMemoryCompact bool `json:"no_memory_compact,omitempty"`
+	// EgressAllow lists exact hostnames, "*.domain" wildcards, or IP literals
+	// permitted by the egress proxy (not wired into live worker launches yet).
+	EgressAllow []string `json:"egress_allow,omitempty"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -95,7 +99,8 @@ func (c RepoConfig) IsZero() bool {
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
 		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0 &&
-		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview && c.ReviewPost == "" && !c.NoMemoryCompact
+		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview && c.ReviewPost == "" && !c.NoMemoryCompact &&
+		len(c.EgressAllow) == 0
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say
@@ -162,6 +167,15 @@ func ParseRepoConfig(r *store.Repo) (RepoConfig, error) {
 	return c, nil
 }
 
+// ValidEgressAllow checks per-repo egress allowlist entries using egress.NewPolicy.
+// Accepted entries are exact hostnames, "*.domain" wildcards, or IP literals.
+func ValidEgressAllow(patterns []string) error {
+	if _, err := egress.NewPolicy(egress.PolicyConfig{Allow: patterns}); err != nil {
+		return fmt.Errorf("egress_allow: %w (use hostnames, *.domain wildcards, or IP literals)", err)
+	}
+	return nil
+}
+
 // SaveRepoConfig sets the settings of the repo at repo.
 func SaveRepoConfig(s *store.Store, now int64, repo string, c RepoConfig) error {
 	_, err := UpdateRepoConfig(s, now, repo, func(rc *RepoConfig) { *rc = c })
@@ -223,6 +237,9 @@ func UpdateRepoConfigChecked(s *store.Store, now int64, repo string, change func
 			return err
 		}
 		if err := change(&c); err != nil {
+			return err
+		}
+		if err := ValidEgressAllow(c.EgressAllow); err != nil {
 			return err
 		}
 		if c.Account != r.Account {
