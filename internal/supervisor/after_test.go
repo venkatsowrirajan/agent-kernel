@@ -195,7 +195,8 @@ func TestAfterParksOnStopped(t *testing.T) {
 	}
 }
 
-// A lane that was done and then cleaned up counts as done, and a dev lane
+// A lane cleaned up from done or following counts as done, one cleaned up
+// after it failed or was cancelled counts as that, and a dev lane
 // that delivered its PR counts as done while the kernel follows it.
 func TestAfterEnd(t *testing.T) {
 	s := budgetStore(t)
@@ -203,31 +204,36 @@ func TestAfterEnd(t *testing.T) {
 	for _, c := range []struct {
 		state   lane.State
 		closeBy string
+		from    lane.State
 		done    bool
 		stopped string
 	}{
-		{lane.Queued, "", false, ""},
-		{lane.Running, "", false, ""},
-		{lane.Parked, "", false, ""},
-		{lane.Verifying, "", false, ""},
-		{lane.Done, "", true, ""},
-		{lane.Following, "", true, ""},
-		{lane.Failed, "", false, "failed"},
-		{lane.Cancelled, "", false, "cancelled"},
-		{lane.Closed, string(lane.Cleanup), true, ""},
-		{lane.Closed, string(lane.Discard), false, "discarded"},
+		{lane.Queued, "", "", false, ""},
+		{lane.Running, "", "", false, ""},
+		{lane.Parked, "", "", false, ""},
+		{lane.Verifying, "", "", false, ""},
+		{lane.Done, "", "", true, ""},
+		{lane.Following, "", "", true, ""},
+		{lane.Failed, "", "", false, "failed"},
+		{lane.Cancelled, "", "", false, "cancelled"},
+		{lane.Closed, string(lane.Cleanup), lane.Done, true, ""},
+		{lane.Closed, string(lane.Cleanup), lane.Following, true, ""},
+		{lane.Closed, string(lane.Cleanup), lane.Failed, false, "failed"},
+		{lane.Closed, string(lane.Cleanup), lane.Cancelled, false, "cancelled"},
+		{lane.Closed, string(lane.Discard), lane.Done, false, "discarded"},
+		{lane.Closed, string(lane.Discard), lane.Failed, false, "discarded"},
 	} {
-		id := "l" + string(c.state) + c.closeBy
+		id := "l" + string(c.state) + c.closeBy + string(c.from)
 		l := prLane(t, q, id, 0, c.state, false)
 		if c.closeBy != "" {
 			if err := store.Audit(q, store.AuditRow{At: 1, Actor: "captain", LaneID: id, Action: c.closeBy,
-				Before: "done", After: "closed"}); err != nil {
+				Before: string(c.from), After: "closed"}); err != nil {
 				t.Fatal(err)
 			}
 		}
 		done, stopped, err := afterEnd(q, &l.Lane)
 		if err != nil || done != c.done || stopped != c.stopped {
-			t.Errorf("%s %s: done %v stopped %q err %v", c.state, c.closeBy, done, stopped, err)
+			t.Errorf("%s %s from %s: done %v stopped %q err %v", c.state, c.closeBy, c.from, done, stopped, err)
 		}
 	}
 }

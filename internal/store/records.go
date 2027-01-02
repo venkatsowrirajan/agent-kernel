@@ -883,16 +883,16 @@ func SubmitPending(q Q, laneID string) (bool, error) {
 	return n > 0, err
 }
 
-// ClosedBy is the event that closed lane id last: cleanup, discard, or ""
-// when no move into closed is on record.
-func ClosedBy(q Q, laneID string) (string, error) {
-	var action string
-	err := q.QueryRow(`SELECT action FROM audit WHERE lane_id = ? AND after = 'closed' AND before != after
-		ORDER BY id DESC LIMIT 1`, laneID).Scan(&action)
+// ClosedBy is the event that closed lane id last (cleanup or discard) and
+// the state it closed from, or "" for both when no move into closed is on
+// record.
+func ClosedBy(q Q, laneID string) (action, from string, err error) {
+	err = q.QueryRow(`SELECT action, before FROM audit WHERE lane_id = ? AND after = 'closed' AND before != after
+		ORDER BY id DESC LIMIT 1`, laneID).Scan(&action, &from)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", "", nil
 	}
-	return action, err
+	return action, from, err
 }
 
 // ResumedFromBlock reports whether the lane's latest park was a worker's

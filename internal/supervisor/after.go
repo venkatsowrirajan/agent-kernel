@@ -38,14 +38,17 @@ func afterEnd(q store.Q, p *store.Lane) (done bool, stopped string, err error) {
 	case lane.Cancelled:
 		return false, "cancelled", nil
 	case lane.Closed:
-		// A lane cleaned up after it was done had finished; one discarded
-		// had not, or was thrown away after.
-		by, err := store.ClosedBy(q, p.ID)
-		if err != nil {
+		// Cleanup closes failed and cancelled lanes too, so only one
+		// cleaned up from done or following had finished. A discarded lane
+		// was thrown away, finished or not.
+		by, from, err := store.ClosedBy(q, p.ID)
+		switch {
+		case err != nil:
 			return false, "", err
-		}
-		if by == string(lane.Cleanup) {
+		case by == string(lane.Cleanup) && (from == string(lane.Done) || from == string(lane.Following)):
 			return true, "", nil
+		case by == string(lane.Cleanup) && (from == string(lane.Failed) || from == string(lane.Cancelled)):
+			return false, from, nil
 		}
 		return false, "discarded", nil
 	}
