@@ -168,6 +168,10 @@ The four `AK_LAUNCH_*` limits are the [launch gate](internals.md#the-launch-gate
 - With compaction off, merging notes over budget waits for your approval.
 - A repo turns compaction off for itself with `ak checks -memory-compact off`.
 
+## Egress allowlist
+
+Per-repo `egress_allow` is stored in the repo registry for future launch wiring and is not enforced yet.
+
 ## Session and board
 
 | Variable | Default | What it does |

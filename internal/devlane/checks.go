@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/venkatsowrirajan/agent-kernel/internal/contain"
+	"github.com/venkatsowrirajan/agent-kernel/internal/egress"
 	"github.com/venkatsowrirajan/agent-kernel/internal/goenv"
 	"github.com/venkatsowrirajan/agent-kernel/internal/proc"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
@@ -83,6 +85,9 @@ type RepoConfig struct {
 	// NoMemoryCompact keeps compaction (memory.Compact) off the repo's
 	// notes, so merges there wait for the user.
 	NoMemoryCompact bool `json:"no_memory_compact,omitempty"`
+	// EgressAllow lists exact hostnames, "*.domain" wildcards, or IP literals
+	// permitted by the egress proxy (not wired into live worker launches yet).
+	EgressAllow []string `json:"egress_allow,omitempty"`
 	// Account is the gh login the kernel's GitHub calls and git pushes and
 	// fetches for this repo run as; "" for gh's active account. See
 	// UseAccounts. It is the registry's account column, not in the JSON.
@@ -95,7 +100,8 @@ func (c RepoConfig) IsZero() bool {
 		c.ReviewHarness == "" && c.ReviewModel == "" && c.ReasoningEffort == "" && c.ReviewReasoningEffort == "" &&
 		len(c.ReviewModels) == 0 && c.ReviewRounds == 0 && c.PRReplies == "" && c.ReplyAgeSeconds == 0 &&
 		c.DiffLines == 0 && c.DiffExclude == nil && len(c.DocsPaths) == 0 && len(c.TestChecks) == 0 &&
-		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview && c.ReviewPost == "" && !c.NoMemoryCompact
+		c.MemoryBudget == 0 && c.MemoryUnreviewedBudget == 0 && !c.NoPRReview && c.ReviewPost == "" && !c.NoMemoryCompact &&
+		len(c.EgressAllow) == 0
 }
 
 // ReviewOn reports whether the repo's lanes are reviewed unless they say
@@ -162,6 +168,52 @@ func ParseRepoConfig(r *store.Repo) (RepoConfig, error) {
 	return c, nil
 }
 
+// commonPublicSuffixes lists multi-label public suffixes that wildcards in
+// egress_allow cannot cover (single-label TLDs are always rejected).
+var commonPublicSuffixes = map[string]struct{}{
+	"ac.jp": {}, "ac.uk": {}, "appspot.com": {}, "amazonaws.com": {},
+	"cloudfront.net": {}, "co.id": {}, "co.il": {}, "co.in": {}, "co.jp": {},
+	"co.kr": {}, "co.nz": {}, "co.th": {}, "co.uk": {}, "co.za": {},
+	"com.ar": {}, "com.au": {}, "com.br": {}, "com.cn": {}, "com.hk": {},
+	"com.mx": {}, "com.my": {}, "com.ph": {}, "com.pl": {}, "com.sg": {},
+	"com.tr": {}, "com.tw": {}, "com.vn": {}, "github.io": {}, "gitlab.io": {},
+	"go.jp": {}, "gov.uk": {}, "herokuapp.com": {}, "ne.jp": {},
+	"net.au": {}, "net.br": {}, "net.cn": {}, "net.in": {}, "net.nz": {},
+	"net.uk": {}, "netlify.app": {}, "or.jp": {}, "org.au": {}, "org.br": {},
+	"org.cn": {}, "org.il": {}, "org.in": {}, "org.nz": {}, "org.uk": {},
+	"org.za": {}, "pages.dev": {}, "vercel.app": {},
+}
+
+// ValidEgressAllow checks per-repo egress allowlist entries using egress.NewPolicy,
+// rejects IP literals blocked by egress.CheckAddr (loopback, private,
+// link-local, metadata, zoned, and other non-global ranges), and rejects
+// single-label TLD and common multi-label public-suffix wildcards (such as
+// "*.com" or "*.co.uk").
+// Accepted entries are exact hostnames, "*.domain" wildcards, or allowed IP literals.
+func ValidEgressAllow(patterns []string) error {
+	if _, err := egress.NewPolicy(egress.PolicyConfig{Allow: patterns}); err != nil {
+		return fmt.Errorf("egress_allow: %w (use hostnames, *.domain wildcards, or IP literals)", err)
+	}
+	for _, raw := range patterns {
+		if strings.HasPrefix(raw, "*.") {
+			domain := strings.TrimSuffix(strings.ToLower(strings.TrimPrefix(raw, "*.")), ".")
+			if !strings.Contains(domain, ".") {
+				return fmt.Errorf("egress_allow: %q: TLD wildcards are not allowed", raw)
+			}
+			if _, ok := commonPublicSuffixes[domain]; ok {
+				return fmt.Errorf("egress_allow: %q: public-suffix wildcards are not allowed", raw)
+			}
+			continue
+		}
+		if addr, err := netip.ParseAddr(raw); err == nil {
+			if err := egress.CheckAddr(addr); err != nil {
+				return fmt.Errorf("egress_allow: %q: %w", raw, err)
+			}
+		}
+	}
+	return nil
+}
+
 // SaveRepoConfig sets the settings of the repo at repo.
 func SaveRepoConfig(s *store.Store, now int64, repo string, c RepoConfig) error {
 	_, err := UpdateRepoConfig(s, now, repo, func(rc *RepoConfig) { *rc = c })
@@ -222,8 +274,14 @@ func UpdateRepoConfigChecked(s *store.Store, now int64, repo string, change func
 		if c, err = ParseRepoConfig(r); err != nil {
 			return err
 		}
+		oldEgress := slices.Clone(c.EgressAllow)
 		if err := change(&c); err != nil {
 			return err
+		}
+		if !slices.Equal(oldEgress, c.EgressAllow) {
+			if err := ValidEgressAllow(c.EgressAllow); err != nil {
+				return err
+			}
 		}
 		if c.Account != r.Account {
 			if err := store.SetRepoAccount(tx, repo, c.Account); err != nil {

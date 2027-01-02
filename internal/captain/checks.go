@@ -35,6 +35,7 @@ type RepoChange struct {
 	DiffExclude           []string // nil keeps them, empty counts every path
 	DocsPaths             []string // nil keeps them, empty turns the docs-only skip off
 	TestChecks            []string // nil keeps them, empty clears them
+	EgressAllow           []string // nil keeps them, empty clears them
 	// MemoryBudget and MemoryUnreviewedBudget are the repo's memory budgets
 	// in bytes: nil keeps one, 0 restores the kernel-wide default.
 	MemoryBudget           *int
@@ -107,6 +108,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 	if err := devlane.ValidTestChecks(ch.TestChecks); err != nil {
 		return "", err
 	}
+	if err := devlane.ValidEgressAllow(ch.EgressAllow); err != nil {
+		return "", err
+	}
 	if ch.MemoryBudget != nil {
 		if err := memory.CheckRepoBudget("memory_budget", *ch.MemoryBudget, memory.MaxRepoBudget); err != nil {
 			return "", err
@@ -122,7 +126,7 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 		ch.ReviewHarness != nil || ch.ReviewModel != nil || ch.ReviewReasoningEffort != nil ||
 		ch.ReviewModels != nil || ch.ReviewRounds > 0 || ch.ReviewRoundsSet ||
 		ch.PRReplies != "" || ch.ReviewPost != "" || ch.ReplyAgeSeconds != nil || ch.DiffLimit != nil || ch.DiffExclude != nil ||
-		ch.DocsPaths != nil || ch.TestChecks != nil ||
+		ch.DocsPaths != nil || ch.TestChecks != nil || ch.EgressAllow != nil ||
 		ch.MemoryBudget != nil || ch.MemoryUnreviewedBudget != nil || ch.MemoryCompact != ""
 	var rc devlane.RepoConfig
 	if changed {
@@ -194,6 +198,9 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			}
 			if ch.TestChecks != nil {
 				rc.TestChecks = ch.TestChecks
+			}
+			if ch.EgressAllow != nil {
+				rc.EgressAllow = ch.EgressAllow
 			}
 			if ch.MemoryBudget != nil {
 				rc.MemoryBudget = *ch.MemoryBudget
@@ -273,6 +280,11 @@ func RepoChecks(s *store.Store, home string, now int64, repo string, ch RepoChan
 			"except one with an ask_user finding\n")
 	} else {
 		b.WriteString("review_post: ask; a review the kernel drafts on someone else's PR waits for your post_review\n")
+	}
+	if len(rc.EgressAllow) == 0 {
+		b.WriteString("egress_allow: none (not wired into worker launches yet)\n")
+	} else {
+		fmt.Fprintf(&b, "egress_allow: %s (not wired into worker launches yet)\n", strings.Join(rc.EgressAllow, ", "))
 	}
 	if changed {
 		b.WriteString("saved. Lanes of this repo that verify from now on use it, unless the lane has its own setting " +

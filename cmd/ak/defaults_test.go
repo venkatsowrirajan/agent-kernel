@@ -15,6 +15,7 @@ import (
 	"github.com/venkatsowrirajan/agent-kernel/internal/lock"
 	"github.com/venkatsowrirajan/agent-kernel/internal/store"
 	"github.com/venkatsowrirajan/agent-kernel/internal/supervisor"
+	"github.com/venkatsowrirajan/agent-kernel/internal/testenv"
 )
 
 func TestDefaultHarnessSetup(t *testing.T) {
@@ -220,6 +221,69 @@ func TestRepoDefaultsCLIClearAndOmit(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("clear %v: got %+v, want %+v (%v)", clear, got, want, err)
 		}
+	}
+}
+
+func TestRepoDefaultsEgressAllow(t *testing.T) {
+	h := testenv.NewHome(t)
+	h.CheckDB(t, h.DBPath())
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{h.Env(), "AK_TOKEN=", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", filepath.Join(h.Dir, "origin.git")}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git: %v %s", err, out)
+		}
+	}
+
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo); code != 0 || !strings.Contains(out, "egress_allow: none") {
+		t.Fatalf("initial checks: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-egress-allow", "proxy.golang.org", "-egress-allow", "*.npmjs.org"); code != 0 ||
+		!strings.Contains(out, "egress_allow: proxy.golang.org, *.npmjs.org") {
+		t.Fatalf("set egress-allow: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	// Worker runs (AK_TOKEN set) cannot set or clear egress-allow.
+	workerEnv := append(append([]string{}, env...), "AK_TOKEN=worker-token")
+	for _, args := range [][]string{
+		{"checks", "-repo", repo, "-egress-allow", "example.com"},
+		{"checks", "-repo", repo, "-egress-allow", ""},
+	} {
+		if _, stderr, code := ak(t, workerEnv, "", args...); code == 0 || !strings.Contains(stderr, "AK_TOKEN is set") {
+			t.Fatalf("worker %v: code=%d stderr=%s, want AK_TOKEN refusal", args, code, stderr)
+		}
+	}
+
+	// Omitting -egress-allow preserves the saved list.
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-timeout", "10"); code != 0 ||
+		!strings.Contains(out, "egress_allow: proxy.golang.org, *.npmjs.org") {
+		t.Fatalf("omit egress-allow: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	// Invalid host pattern is rejected and leaves the saved list untouched.
+	if _, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-egress-allow", "bad host.com"); code == 0 ||
+		!strings.Contains(stderr, "egress_allow") {
+		t.Fatalf("invalid egress-allow: code=%d stderr=%s", code, stderr)
+	}
+	s, err := store.Open(h.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err := devlane.LoadRepoConfig(s.DB, repo); err != nil || !reflect.DeepEqual(got.EgressAllow, []string{"proxy.golang.org", "*.npmjs.org"}) {
+		t.Fatalf("after invalid flag: got %+v %v", got, err)
+	}
+
+	// Empty -egress-allow clears the list and omits it from stored JSON.
+	if out, stderr, code := ak(t, env, "", "checks", "-repo", repo, "-egress-allow", ""); code != 0 ||
+		!strings.Contains(out, "egress_allow: none") {
+		t.Fatalf("clear egress-allow: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+	if r, err := store.RepoAt(s.DB, repo); err != nil || strings.Contains(r.Config, "egress_allow") {
+		t.Fatalf("after clear, stored JSON = %q (err=%v)", r.Config, err)
 	}
 }
 

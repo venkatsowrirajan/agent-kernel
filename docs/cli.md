@@ -483,6 +483,7 @@ Set what a repo's lanes run, and whether their work is reviewed.
 - how replies to review threads go out ([following a PR](internals.md#following-a-pr))
 - the repo's reviewer harness, model and effort
 - the repo's [memory](memory.md) budgets
+- the repo's `egress_allow` allowlist (stored now, not wired into live worker launches yet)
 
 Key flags:
 
