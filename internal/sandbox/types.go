@@ -103,8 +103,8 @@ type Spec struct {
 	ProxyPorts []int
 	// ProxySockets lists Unix domain sockets allowed when Network is NetProxyOnly.
 	ProxySockets []string
-	EnvAllow       []string
-	Command        []string
+	EnvAllow     []string
+	Command      []string
 }
 
 // Runner probes a sandbox backend and wraps a command to run inside it.
