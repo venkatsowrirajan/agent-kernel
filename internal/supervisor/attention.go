@@ -777,6 +777,10 @@ func AttentionFrom(q store.Q, views []LaneView, now int64, deadLimit int) (items
 		return nil, 0, err
 	}
 	items = append(items, judged...)
+	if judged, err = verdictRejectedItems(q, views); err != nil {
+		return nil, 0, err
+	}
+	items = append(items, judged...)
 	if judged, err = mismatchItems(q, views, now); err != nil {
 		return nil, 0, err
 	}

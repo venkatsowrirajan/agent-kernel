@@ -202,9 +202,13 @@ This applies only when the last check is a plain `go test -json`: `go test` with
 Start a PR review report lane with `ak submit -kind report -pr N`. It ends with a fenced `json review-verdict` block, schema 1. The block holds the head and base SHAs, the verdict, a risk level and findings by severity: `blocking`, `should_fix`, `nit` or `ask_user`.
 
 - The kernel stores the verdict only for the head it fetched, and refuses a malformed block.
+- The brief hands the reviewer the full head and base SHAs to copy.
+  A `head_sha` that is a prefix of the reviewed head, or such a prefix padded with zeros, is stored as that head.
+  A `base_sha` prefix, or a padded one, is stored as the one commit git finds for it. One that names another commit, or no single commit, is refused.
+- A refused block raises a `verdict_rejected` item that names the review lane, the PR and the parse error, so you can review the head again.
 - It refuses an approval with a `blocking`, `should_fix` or `ask_user` finding, or with paths left unreviewed.
 - A review with no verdict holds the merge advice for that head.
-- `show_lane` prints the counts and risk. The audit says why a block was refused.
+- `show_lane` prints the counts and risk. The audit and the `verdict_rejected` item say why a block was refused.
 - When the base moves, the kernel runs a [merged-tree check](internals.md#merged-tree-check-after-a-base-move).
 
 ### PR read, log, posting details

@@ -130,7 +130,7 @@ func TestFormatJudgeModes(t *testing.T) {
 		ParkedReason: lane.ReasonDecision}}
 	var items []supervisor.AttentionItem
 	for _, kind := range []string{"pr_replies", "pr_reminder", supervisor.AttnBaseRed, supervisor.AttnPRNotFound,
-		supervisor.AttnMergeReady, supervisor.AttnUnreviewedHead, supervisor.AttnReviewUnacted} {
+		supervisor.AttnMergeReady, supervisor.AttnUnreviewedHead, supervisor.AttnReviewUnacted, supervisor.AttnVerdictRejected} {
 		items = append(items, supervisor.AttentionItem{Kind: kind, Lane: v, Judge: &supervisor.JudgeItem{Lead: kind}})
 	}
 	for _, class := range []string{supervisor.ClassCIRed, supervisor.ClassMergeConflict, supervisor.ClassReviewDone, ""} {

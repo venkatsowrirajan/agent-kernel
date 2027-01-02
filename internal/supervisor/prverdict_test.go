@@ -2,7 +2,10 @@ package supervisor
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -27,7 +30,9 @@ func TestMergeReadyVerdict(t *testing.T) {
 	e.forgeTick()
 	check := func(lead, line string) {
 		t.Helper()
-		items := e.forgeItems()
+		// The fork's checkout below isn't a git repo, so git can't find its
+		// base and the kernel rejects its verdict, in an item of its own.
+		items := slices.DeleteFunc(e.forgeItems(), func(it AttentionItem) bool { return it.Kind == AttnVerdictRejected })
 		if len(items) != 1 || items[0].Kind != AttnMergeReady || !strings.HasSuffix(items[0].Note().Text, lead) {
 			t.Fatalf("items %q, want a merge_ready lead ending %q", itemText(items), lead)
 		}
@@ -62,9 +67,14 @@ func TestMergeReadyVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := "```json review-verdict\n" + string(b) + "\n```\n"
+	// The kernel asks git in the review lane's checkout for the base.
+	wt := filepath.Join(l.Repo, ".claude", "worktrees", "x")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range []*store.Lane{
 		{ID: "fork", Pack: lane.KindReport, State: "done", Repo: t.TempDir(), OriginURL: "git@github.com:p/r.git", PR: n, StartAt: head},
-		{ID: "rpt", Pack: lane.KindReport, State: "done", Repo: filepath.Join(l.Repo, ".claude", "worktrees", "x"),
+		{ID: "rpt", Pack: lane.KindReport, State: "done", Repo: wt,
 			OriginURL: l.OriginURL, PR: n, StartAt: head},
 	} {
 		if err := store.InsertLane(e.sv.S.DB, r); err != nil {
@@ -104,12 +114,22 @@ func TestMergeReadyNoVerdict(t *testing.T) {
 	if err := e.sv.recordPRVerdict(e.sv.S.DB, r, 0, 0, "```json review-verdict\n{\"schema\":1}\n```\n"); err != nil {
 		t.Fatal(err)
 	}
-	why := `"malformed verdict block: head_sha \"\" isn't a full lowercase hex commit"`
+	parseErr := `malformed verdict block: head_sha "" isn't a lowercase hex commit of 7 to 40 digits`
+	why := strconv.Quote(parseErr)
 	words := "review ran, no verdict recorded for " + short(head) + " (lane rpt: " + why + ")"
 	items := e.forgeItems()
-	if len(items) != 1 || items[0].Kind != AttnMergeReady || !strings.HasSuffix(items[0].Note().Text, "; "+words) ||
+	slices.SortFunc(items, func(a, b AttentionItem) int { return strings.Compare(a.Kind, b.Kind) })
+	if len(items) != 2 || items[0].Kind != AttnMergeReady || !strings.HasSuffix(items[0].Note().Text, "; "+words) ||
 		items[0].Judge.NoVerdict == nil || items[0].Judge.Hold != GreenNoVerdict {
 		t.Fatalf("items %q, want a merge_ready lead ending %q", itemText(items), words)
+	}
+	// The rejection is an item of its own too, naming the review lane, the
+	// PR and the whole parse error, so the captain can review again.
+	rejected := "review lane rpt of PR #" + strconv.Itoa(n) + " at " + short(head) +
+		" stored no typed verdict: the kernel rejected its block: " + parseErr
+	if it := items[1]; it.Kind != AttnVerdictRejected || it.Lane.ID != "rpt" || it.Note().Text != rejected ||
+		!it.Note().WorkerWords {
+		t.Fatalf("items %q, want a %s item %q", itemText(items), AttnVerdictRejected, rejected)
 	}
 	if got, err := PRVerdictLine(e.sv.S.DB, l); err != nil || got != "review verdict: "+words {
 		t.Fatalf("PR lane's verdict line %q %v", got, err)
@@ -134,6 +154,11 @@ func TestMergeReadyNoVerdict(t *testing.T) {
 	if got, err := PRVerdictLine(e.sv.S.DB, l); err != nil || got != "review verdict: "+words {
 		t.Fatalf("PR lane's verdict line %q %v", got, err)
 	}
+	for _, it := range e.forgeItems() {
+		if it.Kind == AttnVerdictRejected {
+			t.Fatalf("a report with no block still has a %s item: %q", AttnVerdictRejected, it.Note().Text)
+		}
+	}
 }
 
 // cleanReview stores a clean typed verdict on head of l's PR from a PR
@@ -148,7 +173,9 @@ func (e *env) review(l *store.Lane, id, head string, clean bool) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	v := store.PRVerdict{Schema: 1, HeadSHA: head, BaseSHA: head, Verdict: "approve", Intent: "stated",
+	// The base is a commit git finds in the repo, as the kernel checks.
+	base := git(e.t, l.Repo, "rev-parse", "main")
+	v := store.PRVerdict{Schema: 1, HeadSHA: head, BaseSHA: base, Verdict: "approve", Intent: "stated",
 		Risk: &store.PRRisk{Level: "low", Reason: "r"}, Findings: []store.PRFinding{},
 		Coverage: &store.PRCoverage{Reviewed: []string{"hello.txt"}, Unreviewed: []string{}}}
 	if !clean {
@@ -232,5 +259,77 @@ func TestMergeReadyNeedsReview(t *testing.T) {
 				t.Fatalf("after a clean review: hold %q, text %q", it.Judge.Hold, it.Note().Text)
 			}
 		})
+	}
+}
+
+// A reviewer's slip in a kernel-known SHA doesn't lose the verdict. A head
+// prefix is read as the head the lane reviewed, and a base prefix, or one
+// padded with zeros, as the one commit git finds for it. A SHA naming
+// another commit is still rejected, with an item that says why.
+func TestRecordPRVerdictSHAs(t *testing.T) {
+	e, pf := newForgeEnv(t)
+	pf.forge.urlBase = "https://github.com/o/r"
+	l, head := e.delivered()
+	_, _, n, err := devlane.ParsePRURL(l.PRURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := git(t, l.Repo, "rev-parse", "main")
+	r := &store.Lane{ID: "rpt", Pack: lane.KindReport, State: "done", Repo: l.Repo, OriginURL: l.OriginURL, PR: n,
+		StartAt: head, Report: "findings"}
+	if err := store.InsertLane(e.sv.S.DB, r); err != nil {
+		t.Fatal(err)
+	}
+	report := func(h, b string) string {
+		return "```json review-verdict\n" + `{"schema":1,"head_sha":"` + h + `","base_sha":"` + b +
+			`","verdict":"approve","intent":"stated","risk":{"level":"low","reason":"r"},"findings":[],` +
+			`"coverage":{"reviewed":["hello.txt"]}}` + "\n```\n"
+	}
+	rejected := func() []AttentionItem {
+		var out []AttentionItem
+		for _, it := range e.forgeItems() {
+			if it.Kind == AttnVerdictRejected {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	padded := base[:8] + strings.Repeat("0", 32)
+	for _, c := range [][2]string{{head, padded}, {head[:7], base[:10]}, {head[:9] + strings.Repeat("0", 31), base}} {
+		if err := e.sv.recordPRVerdict(e.sv.S.DB, r, 0, 0, report(c[0], c[1])); err != nil {
+			t.Fatal(err)
+		}
+		v, err := HeadVerdict(e.sv.S.DB, l, n, head)
+		if err != nil || v == nil || v.Verdict.HeadSHA != head || v.Verdict.BaseSHA != base {
+			t.Fatalf("head %s, base %s: stored %+v %v, want head %s and base %s", c[0], c[1], v, err, head, base)
+		}
+		if items := rejected(); len(items) != 0 {
+			t.Fatalf("head %s, base %s: items %q", c[0], c[1], itemText(items))
+		}
+	}
+	for _, c := range []struct{ head, base, want string }{
+		{strings.Repeat("a", 40), base, "but the lane reviewed " + head},
+		{head, strings.Repeat("f", 40), "names no single commit"},
+		{head, "fedcba9", "names no single commit"},
+	} {
+		if err := e.sv.recordPRVerdict(e.sv.S.DB, r, 0, 0, report(c.head, c.base)); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := HeadVerdict(e.sv.S.DB, l, n, head); v != nil || err != nil {
+			t.Fatalf("head %s, base %s: stored %+v %v", c.head, c.base, v, err)
+		}
+		items := rejected()
+		if len(items) != 1 || !strings.Contains(items[0].Note().Text, "review lane rpt of PR #"+strconv.Itoa(n)) ||
+			!strings.Contains(items[0].Note().Text, c.want) {
+			t.Fatalf("head %s, base %s: items %q, want one naming lane rpt and %q", c.head, c.base, itemText(items), c.want)
+		}
+	}
+	// Cleanup closes the lane, which ends the item.
+	r.State = string(lane.Closed)
+	if err := store.SaveLane(e.sv.S.DB, r, e.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if items := rejected(); len(items) != 0 {
+		t.Fatalf("closed lane: items %q", itemText(items))
 	}
 }

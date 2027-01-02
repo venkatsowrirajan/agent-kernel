@@ -293,6 +293,7 @@ Fields named here, such as `pr_url` and `text`, are fields of the JSON item.
 | `pr_replies` | Review-thread replies waiting for your approval under `pr_replies` `ask`. |
 | `review_post` | A draft review of a review-only PR. It waits for your `post_review`, or for CI before an approval, and names the review lane ([review-only follow](checks-and-review.md#review-only-follow)). |
 | `pr_reminder` | Review threads still unanswered after `reply_age_seconds`, named in `text`. |
+| `verdict_rejected` | A PR review lane's verdict block was refused, so no typed verdict gates that head. `text` names the lane, the PR and the parse error. Review the head again. Cleanup of the review lane clears it. |
 | `pr_not_found` | A followed PR reported as not found for a day, so the kernel stopped reading it. |
 
 #### Other news

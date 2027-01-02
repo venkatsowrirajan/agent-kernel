@@ -84,6 +84,9 @@ func projectCalls(q store.Q, b *Report, views []supervisor.LaneView, ready map[s
 			}
 			it.Options = []string{"show_lane", "cleanup_lane", "leave open"}
 			it.Recommendation = "Read the findings, then clean up when finished with them."
+		case supervisor.AttnVerdictRejected:
+			it.Options = []string{"submit_task", "cleanup_lane", "leave open"}
+			it.Recommendation = "Review the PR's head again: the kernel rejected this review's verdict block, so no typed verdict gates the merge."
 		case supervisor.AttnUnreviewedHead:
 			it.Options = []string{"submit_task", "leave unreviewed"}
 			it.Recommendation = "Review the PR's current head with a report lane before deciding on it."

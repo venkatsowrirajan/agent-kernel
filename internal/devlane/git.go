@@ -249,6 +249,20 @@ func DefaultBranch(repo string) string {
 	return "main"
 }
 
+// ResolveCommit is the full SHA of the one commit in repo that sha, a full
+// SHA or a prefix of one, names. It errs when sha names no commit, or
+// several, or repo can't be read. The caller checks that sha is hex, so it
+// can't be read as an option or a revision expression.
+func ResolveCommit(repo, sha string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := gitCtx(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", sha+"^{commit}")
+	if err != nil {
+		return "", errors.New("git resolves it to no single commit")
+	}
+	return out, nil
+}
+
 // FileAt returns the file at path in commit ref of repo, as cat-file reads
 // the blob: no textconv or other filter runs.
 func FileAt(repo, ref, path string) (string, error) {
