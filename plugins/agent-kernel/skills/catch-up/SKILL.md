@@ -1,6 +1,6 @@
 ---
 name: agent-kernel-catch-up
-description: Show what changed in the user's agent-kernel work since they last looked, or the whole current state, and walk them through what waits on them. Use for "catch me up", "where did I leave off", "what happened while I was away", "recap", "what's waiting on me", "what did I miss since yesterday", "since 3h", when the user says they are back, and for the full view after a break or context reset: "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "full", "from the beginning", "everything", or /agent-kernel:catch-up with `all` or `full`.
+description: Show what changed in the user's agent-kernel work since they last looked, or the whole current state, and walk them through what waits on them. Use for "catch me up", "where did I leave off", "what happened while I was away", "recap", "what's waiting on me", "what did I miss since yesterday", "since 3h", when the user says they are back, and for the full view after a break or context reset, such as "bearings", "status", "latest status", "what's pending", "pending decisions", "where are we", "full", "from the beginning", "everything", or /agent-kernel:catch-up with `all` or `full`.
 ---
 
 # Bearings and catching up
