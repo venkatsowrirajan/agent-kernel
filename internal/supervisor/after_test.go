@@ -287,7 +287,7 @@ func TestAfterRefused(t *testing.T) {
 		t.Fatalf("after a pending submit: %v", err)
 	}
 	wait := store.Lane{ID: "lwait", State: string(lane.Queued), After: "lpend"}
-	if why, err := AfterText(q, &wait); err != nil || why != "waits for lane lpend, whose submit the supervisor hasn't taken yet" {
+	if why, err := afterText(q, &wait); err != nil || why != "waits for lane lpend, whose submit the supervisor hasn't taken yet" {
 		t.Fatalf("waits %q %v", why, err)
 	}
 }

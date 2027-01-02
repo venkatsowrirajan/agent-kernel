@@ -59,61 +59,55 @@ func waitsAfter(l *store.Lane) bool {
 	return l.After != "" && (l.AfterState == store.AfterWaiting || l.AfterState == store.AfterAsked)
 }
 
-// AfterText is why queued lane l waits for its after lane, or "" when it
-// doesn't. Status and the launch pass both use it, so they agree.
-func AfterText(q store.Q, l *store.Lane) (string, error) {
+// afterCheck reads queued lane l's after lane: done when it finished,
+// stopped (failed, cancelled, discarded or "is gone") when it never will,
+// else why l waits.
+func afterCheck(q store.Q, l *store.Lane) (done bool, stopped, why string, err error) {
+	p, err := store.GetLane(q, l.After)
+	if errors.Is(err, store.ErrNotFound) {
+		// Its submit may run off the tick, as a PR lane's does.
+		if pending, err := store.SubmitPending(q, l.After); err != nil || pending {
+			return false, "", AfterWait + l.After + ", whose submit the supervisor hasn't taken yet", err
+		}
+		return false, "is gone", "", nil
+	} else if err != nil {
+		return false, "", "", err
+	}
+	if done, stopped, err = afterEnd(q, p); err != nil || done || stopped != "" {
+		return done, stopped, "", err
+	}
+	return false, "", fmt.Sprintf("%s%s to finish (it is %s)", AfterWait, p.ID, p.State), nil
+}
+
+// afterText is why queued lane l waits for its after lane, or "" when it
+// doesn't. Status shows it from the lane rows, so it shows with no leader.
+func afterText(q store.Q, l *store.Lane) (string, error) {
 	if l.State != string(lane.Queued) || !waitsAfter(l) {
 		return "", nil
 	}
-	p, err := store.GetLane(q, l.After)
-	if errors.Is(err, store.ErrNotFound) {
-		if pending, err := store.SubmitPending(q, l.After); err != nil || pending {
-			return AfterWait + l.After + ", whose submit the supervisor hasn't taken yet", err
-		}
-		return AfterWait + l.After + ", which is gone", nil
-	} else if err != nil {
-		return "", err
+	_, stopped, why, err := afterCheck(q, l)
+	if stopped != "" {
+		why = fmt.Sprintf("%s%s, which %s", AfterWait, l.After, stopped)
 	}
-	done, stopped, err := afterEnd(q, p)
-	switch {
-	case err != nil:
-		return "", err
-	case done:
-		return "", nil
-	case stopped != "":
-		return fmt.Sprintf("%s%s, which %s", AfterWait, p.ID, stopped), nil
-	}
-	return fmt.Sprintf("%s%s to finish (it is %s)", AfterWait, p.ID, p.State), nil
+	return why, err
 }
 
 // holdAfter checks queued lane l's after lane in the launch pass. It
 // returns why the lane waits, or "" when it may launch. A lane whose after
-// lane stopped parks with a question, and held says it left the queue.
+// lane stopped parks with a question, and parked says it left the queue.
 func (sv *Supervisor) holdAfter(l *store.Lane) (why string, parked bool, err error) {
 	if !waitsAfter(l) {
 		return "", false, nil
 	}
-	p, err := store.GetLane(sv.S.DB, l.After)
-	stopped := "is gone"
-	if err == nil {
-		var done bool
-		if done, stopped, err = afterEnd(sv.S.DB, p); err != nil {
-			return "", false, err
-		}
-		if done {
-			// Kept, so a later move of that lane (a follow-up round sends it
-			// back to the queue) can't hold this one again.
-			l.AfterState = store.AfterMet
-			return "", false, store.SaveLane(sv.S.DB, l, sv.now())
-		}
-		if stopped == "" {
-			return fmt.Sprintf("%s%s to finish (it is %s)", AfterWait, p.ID, p.State), false, nil
-		}
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "", false, err
-	} else if pending, err := store.SubmitPending(sv.S.DB, l.After); err != nil || pending {
-		// Its submit runs off the tick, as a PR lane's does.
-		return AfterWait + l.After + ", whose submit the supervisor hasn't taken yet", false, err
+	done, stopped, why, err := afterCheck(sv.S.DB, l)
+	switch {
+	case err != nil || why != "":
+		return why, false, err
+	case done:
+		// Kept, so a later move of that lane (a follow-up round sends it
+		// back to the queue) can't hold this one again.
+		l.AfterState = store.AfterMet
+		return "", false, store.SaveLane(sv.S.DB, l, sv.now())
 	}
 	return "", true, sv.S.Tx(func(tx *sql.Tx) error { return sv.parkAfter(tx, l, stopped) })
 }

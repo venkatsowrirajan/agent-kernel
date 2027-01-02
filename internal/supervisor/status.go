@@ -205,7 +205,7 @@ func (v *LaneView) NoteQueued(q store.Q, now int64) error {
 		return nil
 	}
 	// From the lane rows, so it shows with no leader running too.
-	if why, err := AfterText(q, &v.Lane); err != nil || why != "" {
+	if why, err := afterText(q, &v.Lane); err != nil || why != "" {
 		v.LaunchHold, v.Activity = why, why
 		return err
 	}
