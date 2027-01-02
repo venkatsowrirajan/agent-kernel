@@ -235,6 +235,11 @@ func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(dir, "missing", "file")
+	// A symlinked parent, as when the worktree path runs through a symlink.
+	parentLink := filepath.Join(dir, "parent-link")
+	if err := os.Symlink(dir, parentLink); err != nil {
+		t.Fatal(err)
+	}
 
 	build := func(masked ...string) []string {
 		t.Helper()
@@ -258,8 +263,10 @@ func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 	}{
 		{"directory", maskedDir, []string{"--tmpfs", maskedDir}},
 		{"file", maskedFile, []string{"--ro-bind", "/dev/null", maskedFile}},
-		{"symlink to directory", dirLink, []string{"--tmpfs", maskedDir}},
-		{"symlink to file", fileLink, []string{"--ro-bind", "/dev/null", maskedFile}},
+		// The mask goes at the path as given, the resolved target picks its kind.
+		{"symlink to directory", dirLink, []string{"--tmpfs", dirLink}},
+		{"symlink to file", fileLink, []string{"--ro-bind", "/dev/null", fileLink}},
+		{"symlinked parent", filepath.Join(parentLink, "secret-file"), []string{"--ro-bind", "/dev/null", filepath.Join(parentLink, "secret-file")}},
 		{"dangling symlink", dangling, nil},
 		{"missing", missing, nil},
 	}
@@ -312,19 +319,15 @@ func TestBwrapLive(t *testing.T) {
 	}
 	t.Setenv("AK_SANDBOX_LEAK", "leaked")
 
-	run := func(t *testing.T, mode Mode, script string) (string, error) {
+	runIn := func(t *testing.T, mode Mode, worktree string, masked []string, script string) (string, error) {
 		t.Helper()
 		// NetOn, because ProbeBwrap does not check --unshare-net yet.
 		r := BwrapRunner{Spec: Spec{
-			Mode:     mode,
-			Network:  NetOn,
-			Worktree: wt,
-			MaskedPaths: []string{
-				filepath.Join(wt, "link"),
-				filepath.Join(wt, "secret.env"),
-				filepath.Join(wt, "missing.env"),
-			},
-			EnvAllow: []string{"PATH=/usr/bin:/bin"},
+			Mode:        mode,
+			Network:     NetOn,
+			Worktree:    worktree,
+			MaskedPaths: masked,
+			EnvAllow:    []string{"PATH=/usr/bin:/bin"},
 		}}
 		argv, err := r.Wrap([]string{"/bin/sh", "-c", script})
 		if err != nil {
@@ -332,6 +335,14 @@ func TestBwrapLive(t *testing.T) {
 		}
 		out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
 		return string(out), err
+	}
+	run := func(t *testing.T, mode Mode, script string) (string, error) {
+		t.Helper()
+		return runIn(t, mode, wt, []string{
+			filepath.Join(wt, "link"),
+			filepath.Join(wt, "secret.env"),
+			filepath.Join(wt, "missing.env"),
+		}, script)
 	}
 
 	t.Run("read-only", func(t *testing.T) {
@@ -365,6 +376,23 @@ func TestBwrapLive(t *testing.T) {
 		// Skipped missing masked paths leave no stub on the host.
 		if _, err := os.Lstat(filepath.Join(wt, "missing.env")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("missing masked path left a host stub: %v", err)
+		}
+	})
+
+	t.Run("symlinked worktree parent", func(t *testing.T) {
+		// The worktree is reached through a symlink, so grants and masks are
+		// bound at the unresolved path inside the sandbox.
+		wtLink := filepath.Join(base, "wt-link")
+		if err := os.Symlink(wt, wtLink); err != nil {
+			t.Fatal(err)
+		}
+		masked := []string{filepath.Join(wtLink, "secret.env"), filepath.Join(wtLink, "secret-dir")}
+		out, err := runIn(t, ModeReadOnly, wtLink, masked, `cat secret.env; ls secret-dir; true`)
+		if err != nil {
+			t.Fatalf("sandboxed run failed (%v): %s", err, out)
+		}
+		if strings.Contains(out, "top-secret") || strings.Contains(out, "key") {
+			t.Fatalf("masked content visible through symlinked parent: %q", out)
 		}
 	})
 }

@@ -159,21 +159,18 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 	return args, nil
 }
 
-// maskArgs returns the bwrap arguments that hide masked path p. It resolves
-// symlinks and masks the target: a directory gets --tmpfs and anything else
-// gets --ro-bind /dev/null. A path that does not exist (or a dangling symlink)
-// is skipped. Masking it would make bwrap create a mount point, which fails
-// inside a read-only bind and leaves an empty stub on the host inside a
+// maskArgs returns the bwrap arguments that hide masked path p. The mask is
+// mounted at p itself, the path as the sandbox sees it, because grants are
+// bound at their unresolved paths too. Masking the resolved path instead
+// would miss when a parent of p is a symlink: the mask would land on a stub
+// outside the bound tree while p stays readable. The resolved target (via
+// os.Stat) only picks the kind of mask: a directory gets --tmpfs and anything
+// else gets --ro-bind /dev/null. A path that does not exist (or a dangling
+// symlink) is skipped. Masking it would make bwrap create a mount point, which
+// fails inside a read-only bind and leaves an empty stub on the host inside a
 // writable one. Other errors fail closed.
 func maskArgs(p string) ([]string, error) {
-	target, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("resolve masked path %q: %w", p, err)
-	}
-	info, err := os.Stat(target)
+	info, err := os.Stat(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -181,9 +178,9 @@ func maskArgs(p string) ([]string, error) {
 		return nil, fmt.Errorf("stat masked path %q: %w", p, err)
 	}
 	if info.IsDir() {
-		return []string{"--tmpfs", target}, nil
+		return []string{"--tmpfs", p}, nil
 	}
-	return []string{"--ro-bind", "/dev/null", target}, nil
+	return []string{"--ro-bind", "/dev/null", p}, nil
 }
 
 type envKV struct {
