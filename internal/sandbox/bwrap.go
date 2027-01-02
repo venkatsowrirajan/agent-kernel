@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,14 @@ const defaultBwrapBin = "bwrap"
 // BuildBwrapArgs constructs deterministic bubblewrap argv for spec.
 // It denies $HOME and $AK_HOME by default, clears the environment, and passes
 // only EnvAllow entries. It refuses ModeOff and any invalid spec.
+//
+// In NetProxyOnly mode, bwrap uses --unshare-net and binds only ProxySockets;
+// Spec.ProxyPorts applies to Seatbelt only and is ignored here.
+//
+// BuildBwrapArgs inspects MaskedPaths on the host with os.Lstat to decide
+// whether to mask each path with --tmpfs (directories) or --ro-bind /dev/null
+// (non-directories and paths that do not exist on the host). Unexpected lstat
+// errors are returned to the caller.
 func BuildBwrapArgs(spec Spec) ([]string, error) {
 	if err := spec.Validate(); err != nil {
 		return nil, err
@@ -110,6 +119,8 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 	}
 
 	// Proxy Unix sockets must stay reachable when running in proxy-only mode.
+	// Spec.ProxyPorts applies to Seatbelt only; bwrap isolates the net namespace
+	// with --unshare-net and reaches proxies via ProxySockets.
 	if spec.Network == NetProxyOnly {
 		for _, p := range sortedUniqueStrings(spec.ProxySockets) {
 			args = append(args, "--bind", p, p)
@@ -117,9 +128,19 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 	}
 
 	// Mask explicitly denied paths after all binds so they cover paths inside
-	// otherwise allowed prefixes.
+	// otherwise allowed prefixes. Inspect each path on the host with os.Lstat:
+	// directories get --tmpfs, non-directories and missing paths get
+	// --ro-bind /dev/null, and unexpected errors fail closed.
 	for _, p := range sortedUniqueStrings(spec.MaskedPaths) {
-		if info, err := os.Stat(p); err == nil && info.IsDir() {
+		info, err := os.Lstat(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				args = append(args, "--ro-bind", "/dev/null", p)
+				continue
+			}
+			return nil, fmt.Errorf("stat masked path %q: %w", p, err)
+		}
+		if info.IsDir() {
 			args = append(args, "--tmpfs", p)
 		} else {
 			args = append(args, "--ro-bind", "/dev/null", p)

@@ -104,6 +104,7 @@ func TestSpecValidate(t *testing.T) {
 		{"env missing equals", func(s *Spec) { s.EnvAllow = []string{"PATH"} }},
 		{"env empty key", func(s *Spec) { s.EnvAllow = []string{"=val"} }},
 		{"env bad key", func(s *Spec) { s.EnvAllow = []string{"1BAD=val"} }},
+		{"env duplicate key", func(s *Spec) { s.EnvAllow = []string{"HOME=/safe", "HOME=/home/victim"} }},
 		{"env nul value", func(s *Spec) { s.EnvAllow = []string{"FOO=a\x00b"} }},
 		{"empty command[0]", func(s *Spec) { s.Command = []string{""} }},
 		{"nul in command arg", func(s *Spec) { s.Command = []string{"echo", "a\x00b"} }},

@@ -2,21 +2,24 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
 const defaultSeatbeltBin = "/usr/bin/sandbox-exec"
 
 // BuildSeatbeltProfile constructs a strict macOS Seatbelt (SBPL) profile for
-// spec. It starts with (deny default), hides $HOME and $AK_HOME unless specific
-// subpaths are granted, applies MaskedPaths last so they override allowed
-// prefixes, and limits outbound network in proxy-only mode to ProxyPorts and
-// ProxySockets (plus AKSock when set).
+// spec. It starts with (deny default), resolves symlinks on emitted paths so
+// they match Seatbelt's canonical path checks, hides $HOME and $AK_HOME unless
+// specific subpaths are granted, limits outbound network in proxy-only mode to
+// ProxyPorts and ProxySockets (plus AKSock when set), and applies MaskedPaths
+// last for both file I/O and Unix socket outbound connects.
 func BuildSeatbeltProfile(spec Spec) (string, error) {
 	if err := spec.Validate(); err != nil {
 		return "", err
@@ -47,8 +50,17 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 
 	// Read-only system libraries, frameworks, and runtime metadata.
 	// Modern macOS dyld/libSystem requires file-read* on "/" itself (not just metadata).
+	// Allow literal reads on macOS's standard root symlinks (/etc, /tmp, /var) so
+	// processes can resolve them without granting access to /private/tmp or /private/var.
 	b.WriteString("(allow file-read* (literal \"/\"))\n")
 	b.WriteString("(allow file-read*\n")
+	for _, p := range []string{"/etc", "/tmp", "/var"} {
+		q, err := sbplString(p)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "    (literal %s)\n", q)
+	}
 	for _, p := range []string{
 		"/System",
 		"/usr",
@@ -75,20 +87,47 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 	if spec.AKHome != "" {
 		denyPrefixes = append(denyPrefixes, spec.AKHome)
 	}
-	for _, p := range sortedUniqueStrings(denyPrefixes) {
+	canonDeny, err := canonicalPaths(denyPrefixes)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range canonDeny {
 		q, err := sbplString(p)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "(deny file-read* file-write* (subpath %s))\n", q)
 	}
-	if len(denyPrefixes) > 0 {
+	if len(canonDeny) > 0 {
 		b.WriteByte('\n')
 	}
 
+	// Allow reading symlink nodes themselves when an allowed path differs from
+	// its canonical target, so tools opening the symlinked path can traverse it
+	// while Seatbelt still enforces all rules on the canonical target.
+	allowSymlinkTraversal := func(orig, canon string) error {
+		cleaned := filepath.Clean(orig)
+		if cleaned == canon {
+			return nil
+		}
+		q, err := sbplString(cleaned)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "(allow file-read* (literal %s))\n", q)
+		return nil
+	}
+
 	// Toolchains are read-only.
-	for _, p := range sortedUniqueStrings(spec.Toolchains) {
-		q, err := sbplString(p)
+	for _, orig := range sortedUniqueStrings(spec.Toolchains) {
+		cp, err := canonicalPath(orig)
+		if err != nil {
+			return "", err
+		}
+		if err := allowSymlinkTraversal(orig, cp); err != nil {
+			return "", err
+		}
+		q, err := sbplString(cp)
 		if err != nil {
 			return "", err
 		}
@@ -96,7 +135,14 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 	}
 
 	// Worktree: read-write in workspace-write mode, read-only in read-only mode.
-	wt, err := sbplString(filepath.Clean(spec.Worktree))
+	canonWT, err := canonicalPath(spec.Worktree)
+	if err != nil {
+		return "", err
+	}
+	if err := allowSymlinkTraversal(spec.Worktree, canonWT); err != nil {
+		return "", err
+	}
+	wt, err := sbplString(canonWT)
 	if err != nil {
 		return "", err
 	}
@@ -107,35 +153,70 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 	}
 
 	if spec.RunDir != "" {
-		q, err := sbplString(filepath.Clean(spec.RunDir))
+		cp, err := canonicalPath(spec.RunDir)
+		if err != nil {
+			return "", err
+		}
+		if err := allowSymlinkTraversal(spec.RunDir, cp); err != nil {
+			return "", err
+		}
+		q, err := sbplString(cp)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "(allow file-read* (subpath %s))\n", q)
 	}
 	if spec.AKSock != "" {
-		q, err := sbplString(filepath.Clean(spec.AKSock))
+		cp, err := canonicalPath(spec.AKSock)
+		if err != nil {
+			return "", err
+		}
+		if err := allowSymlinkTraversal(spec.AKSock, cp); err != nil {
+			return "", err
+		}
+		q, err := sbplString(cp)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "(allow file-read* file-write* (literal %s))\n", q)
 	}
 	if spec.AgentConfigDir != "" {
-		q, err := sbplString(filepath.Clean(spec.AgentConfigDir))
+		cp, err := canonicalPath(spec.AgentConfigDir)
+		if err != nil {
+			return "", err
+		}
+		if err := allowSymlinkTraversal(spec.AgentConfigDir, cp); err != nil {
+			return "", err
+		}
+		q, err := sbplString(cp)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "(allow file-read* file-write* (subpath %s))\n", q)
 	}
 	if spec.ScratchDir != "" {
-		q, err := sbplString(filepath.Clean(spec.ScratchDir))
+		cp, err := canonicalPath(spec.ScratchDir)
+		if err != nil {
+			return "", err
+		}
+		if err := allowSymlinkTraversal(spec.ScratchDir, cp); err != nil {
+			return "", err
+		}
+		q, err := sbplString(cp)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "(allow file-read* file-write* (subpath %s))\n", q)
 	}
-	for _, p := range sortedUniqueStrings(spec.CacheDirs) {
-		q, err := sbplString(p)
+	for _, orig := range sortedUniqueStrings(spec.CacheDirs) {
+		cp, err := canonicalPath(orig)
+		if err != nil {
+			return "", err
+		}
+		if err := allowSymlinkTraversal(orig, cp); err != nil {
+			return "", err
+		}
+		q, err := sbplString(cp)
 		if err != nil {
 			return "", err
 		}
@@ -160,7 +241,11 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 		if spec.AKSock != "" {
 			sockets = append(sockets, spec.AKSock)
 		}
-		for _, sock := range sortedUniqueStrings(sockets) {
+		canonSockets, err := canonicalPaths(sockets)
+		if err != nil {
+			return "", err
+		}
+		for _, sock := range canonSockets {
 			q, err := sbplString(sock)
 			if err != nil {
 				return "", err
@@ -170,7 +255,12 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 	}
 
 	// Emit MaskedPaths last because Seatbelt applies the last matching rule.
-	masked := sortedUniqueStrings(spec.MaskedPaths)
+	// Also deny network-outbound to Unix sockets at masked paths so NetOn mode
+	// cannot connect to a masked socket.
+	masked, err := canonicalPaths(spec.MaskedPaths)
+	if err != nil {
+		return "", err
+	}
 	if len(masked) > 0 {
 		b.WriteByte('\n')
 		for _, p := range masked {
@@ -179,10 +269,69 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 				return "", err
 			}
 			fmt.Fprintf(&b, "(deny file-read* file-write* (subpath %s))\n", q)
+			fmt.Fprintf(&b, "(deny network-outbound (remote unix-socket (path-literal %s)))\n", q)
 		}
 	}
 
 	return b.String(), nil
+}
+
+// canonicalPath resolves symlinks in p for Seatbelt, which evaluates canonical
+// paths (for example /tmp -> /private/tmp and /var -> /private/var on macOS).
+// For paths that do not exist yet, it walks up to the deepest existing ancestor,
+// resolves symlinks on that ancestor, and reattaches the remaining components.
+func canonicalPath(p string) (string, error) {
+	cleaned := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return filepath.Clean(resolved), nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("resolve symlinks for %q: %w", p, err)
+	}
+
+	var tail []string
+	cur := cleaned
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cleaned, nil
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, resolved)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Clean(filepath.Join(parts...)), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("resolve symlinks for %q: %w", p, err)
+		}
+	}
+}
+
+func canonicalPaths(in []string) ([]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		cp, err := canonicalPath(s)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := seen[cp]; ok {
+			continue
+		}
+		seen[cp] = struct{}{}
+		out = append(out, cp)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // sbplString quotes s as an SBPL string literal. It rejects NUL and ASCII

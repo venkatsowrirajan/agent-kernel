@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,8 +68,12 @@ func TestBuildSeatbeltProfileModesAndNetwork(t *testing.T) {
 	// Masked path must appear after worktree allow rule so Seatbelt denies it.
 	allowIdx := strings.Index(prof, `(allow file-read* file-write* (subpath "/Users/alice/.agent-kernel/worktrees/lane1"))`)
 	denyIdx := strings.Index(prof, `(deny file-read* file-write* (subpath "/Users/alice/.agent-kernel/worktrees/lane1/.env"))`)
+	denySockIdx := strings.Index(prof, `(deny network-outbound (remote unix-socket (path-literal "/Users/alice/.agent-kernel/worktrees/lane1/.env")))`)
 	if denyIdx < 0 || denyIdx < allowIdx {
 		t.Fatalf("masked path deny must follow worktree allow (allow=%d deny=%d):\n%s", allowIdx, denyIdx, prof)
+	}
+	if denySockIdx < 0 || denySockIdx < allowIdx {
+		t.Fatalf("masked path unix-socket deny must follow worktree allow (allow=%d denySock=%d):\n%s", allowIdx, denySockIdx, prof)
 	}
 
 	// Read-only + NetOn.
@@ -85,8 +90,13 @@ func TestBuildSeatbeltProfileModesAndNetwork(t *testing.T) {
 	if strings.Contains(roProf, `(allow file-read* file-write* (subpath "/Users/alice/.agent-kernel/worktrees/lane1"))`) {
 		t.Fatalf("read-only must not allow rw worktree:\n%s", roProf)
 	}
-	if !strings.Contains(roProf, "(allow network-outbound)") || strings.Contains(roProf, "(deny network*)") {
+	netOnIdx := strings.Index(roProf, "(allow network-outbound)")
+	roDenySockIdx := strings.Index(roProf, `(deny network-outbound (remote unix-socket (path-literal "/Users/alice/.agent-kernel/worktrees/lane1/.env")))`)
+	if netOnIdx < 0 || strings.Contains(roProf, "(deny network*)") {
 		t.Fatalf("NetOn should allow outbound network:\n%s", roProf)
+	}
+	if roDenySockIdx < 0 || roDenySockIdx < netOnIdx {
+		t.Fatalf("NetOn must still deny masked unix socket after allow network-outbound:\n%s", roProf)
 	}
 
 	if _, err := BuildSeatbeltProfile(Spec{Mode: ModeOff}); !errors.Is(err, ErrInvalidSpec) {
@@ -157,5 +167,60 @@ func TestWriteSeatbeltProfileAndRunnerWrap(t *testing.T) {
 	}
 	if argv[0] != defaultSeatbeltBin || argv[1] != "-f" || argv[3] != "--" || argv[4] != "/usr/bin/true" {
 		t.Fatalf("unexpected Wrap argv: %v", argv)
+	}
+}
+
+func TestCanonicalPathAndSymlinkProfile(t *testing.T) {
+	base := t.TempDir()
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realDir := filepath.Join(realBase, "real")
+	if err := os.Mkdir(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(realBase, "link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+
+	gotExisting, err := canonicalPath(linkDir)
+	if err != nil {
+		t.Fatalf("canonicalPath(existing) error = %v", err)
+	}
+	if gotExisting != realDir {
+		t.Fatalf("canonicalPath(existing) = %q, want %q", gotExisting, realDir)
+	}
+
+	missingChild := filepath.Join(linkDir, "not-yet", "secret.env")
+	gotMissing, err := canonicalPath(missingChild)
+	if err != nil {
+		t.Fatalf("canonicalPath(missing) error = %v", err)
+	}
+	wantMissing := filepath.Join(realDir, "not-yet", "secret.env")
+	if gotMissing != wantMissing {
+		t.Fatalf("canonicalPath(missing) = %q, want %q", gotMissing, wantMissing)
+	}
+
+	spec := Spec{
+		Mode:         ModeWorkspaceWrite,
+		Network:      NetProxyOnly,
+		Worktree:     linkDir,
+		MaskedPaths:  []string{missingChild},
+		ProxySockets: []string{filepath.Join(linkDir, "proxy.sock")},
+	}
+	prof, err := BuildSeatbeltProfile(spec)
+	if err != nil {
+		t.Fatalf("BuildSeatbeltProfile error = %v", err)
+	}
+	if !strings.Contains(prof, `(allow file-read* file-write* (subpath "`+realDir+`"))`) {
+		t.Fatalf("expected canonical worktree path %s in profile:\n%s", realDir, prof)
+	}
+	if !strings.Contains(prof, `(deny file-read* file-write* (subpath "`+wantMissing+`"))`) {
+		t.Fatalf("expected canonical masked path %s in profile:\n%s", wantMissing, prof)
+	}
+	if !strings.Contains(prof, `(allow network-outbound (remote unix-socket (path-literal "`+filepath.Join(realDir, "proxy.sock")+`")))`) {
+		t.Fatalf("expected canonical proxy socket path in profile:\n%s", prof)
 	}
 }

@@ -193,6 +193,41 @@ func TestBwrapRunnerWrap(t *testing.T) {
 	}
 }
 
+func TestBuildBwrapArgsMaskedPathsLstat(t *testing.T) {
+	dir := t.TempDir()
+	maskedDir := filepath.Join(dir, "secret-dir")
+	if err := os.Mkdir(maskedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	maskedFile := filepath.Join(dir, "secret-file")
+	if err := os.WriteFile(maskedFile, []byte("shh"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	spec := Spec{
+		Mode:        ModeWorkspaceWrite,
+		Network:     NetProxyOnly,
+		Worktree:    dir,
+		MaskedPaths: []string{maskedDir, maskedFile},
+	}
+	args, err := BuildBwrapArgs(spec)
+	if err != nil {
+		t.Fatalf("BuildBwrapArgs error = %v", err)
+	}
+	if pairIndex(args, "--tmpfs", maskedDir) < 0 {
+		t.Fatalf("directory masked path should use --tmpfs: %v", args)
+	}
+	if !hasTriple(args, "--ro-bind", "/dev/null", maskedFile) {
+		t.Fatalf("file masked path should use --ro-bind /dev/null: %v", args)
+	}
+
+	// Unexpected lstat error (masked path under a regular file -> ENOTDIR) must fail closed.
+	spec.MaskedPaths = []string{filepath.Join(maskedFile, "child")}
+	if _, err := BuildBwrapArgs(spec); err == nil {
+		t.Fatalf("expected error when os.Lstat fails with non-ENOENT")
+	}
+}
+
 func hasTriple(args []string, a, b, c string) bool {
 	return tripleIndex(args, a, b, c) >= 0
 }

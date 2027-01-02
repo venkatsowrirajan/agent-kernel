@@ -98,8 +98,11 @@ type Spec struct {
 	CacheDirs      []string
 	Toolchains     []string
 	MaskedPaths    []string
-	ProxyPorts     []int
-	ProxySockets   []string
+	// ProxyPorts lists localhost TCP ports allowed when Network is NetProxyOnly.
+	// Applies to Seatbelt only; Linux bwrap uses ProxySockets with --unshare-net.
+	ProxyPorts []int
+	// ProxySockets lists Unix domain sockets allowed when Network is NetProxyOnly.
+	ProxySockets []string
 	EnvAllow       []string
 	Command        []string
 }
@@ -177,10 +180,16 @@ func (s Spec) Validate() error {
 		}
 	}
 
+	seenEnv := make(map[string]struct{}, len(s.EnvAllow))
 	for i, entry := range s.EnvAllow {
-		if _, _, err := parseEnvEntry(entry); err != nil {
+		k, _, err := parseEnvEntry(entry)
+		if err != nil {
 			return fmt.Errorf("%w: env_allow[%d]: %v", ErrInvalidSpec, i, err)
 		}
+		if _, dup := seenEnv[k]; dup {
+			return fmt.Errorf("%w: env_allow[%d]: duplicate key %q", ErrInvalidSpec, i, k)
+		}
+		seenEnv[k] = struct{}{}
 	}
 
 	if len(s.Command) > 0 && s.Command[0] == "" {
