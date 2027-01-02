@@ -51,6 +51,6 @@ Call `set_mode` with `mode: quiet`. The user stays at the keyboard. From now on 
 
 ## "I'm back"
 
-Call `set_mode` with `mode: present`. Leaving away mode returns the brief for the time away. Relay its first sections in order: actions and the mandate sentence each relied on, judgement calls under `decide` with their reasons, what waited for the user and why, then the mandate words (including replaced versions). Then follow the agent-kernel-catch-up skill from step 2 for the remaining status and open questions. Mention any answer the kernel's judge gave. Leaving quiet mode returns no brief.
+Call `set_mode` with `mode: present`. Leaving away mode returns the brief for the time away. Relay its first sections in order: actions and the mandate sentence each relied on, judgement calls under `decide` with their reasons, what waited for the user and why, then the mandate words (including replaced versions). Then follow the agent-kernel-catch-up skill from its catch-up brief (step 2) for the remaining status and open questions. Mention any answer the kernel's judge gave. Leaving quiet mode returns no brief.
 
 If the user sends a new message after the one that set away mode, they are back: call `set_mode` with `present` before anything else, unless they're explicitly refreshing away mode or replacing its mandate. An automatic worker wake is not the user's return.
