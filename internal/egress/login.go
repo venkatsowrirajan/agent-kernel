@@ -105,7 +105,6 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 	allowHosts := make([]string, 0, len(cfg.Upstreams))
 	var ports []uint16
 	seenHosts := make(map[string]struct{}, len(cfg.Upstreams))
-	seenPorts := make(map[uint16]struct{}, len(cfg.Upstreams))
 	var first *upstreamTarget
 	for _, up := range cfg.Upstreams {
 		u, err := parseUpstreamURL(up.URL, cfg.allowHTTP)
@@ -126,10 +125,7 @@ func NewLoginProxy(cfg LoginConfig) (*LoginProxy, error) {
 			seenHosts[normHost] = struct{}{}
 			allowHosts = append(allowHosts, normHost)
 		}
-		if _, ok := seenPorts[uint16(port)]; !ok {
-			seenPorts[uint16(port)] = struct{}{}
-			ports = append(ports, uint16(port))
-		}
+		ports = append(ports, uint16(port))
 		if first == nil {
 			first = t
 		}
