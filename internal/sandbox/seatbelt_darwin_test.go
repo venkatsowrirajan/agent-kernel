@@ -4,11 +4,13 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -218,6 +220,94 @@ func TestSeatbeltNetProxyOnlyAndMaskedSocket(t *testing.T) {
 	}
 	if out, err := runDialHelper(netOnProf, helperBin, "unix", blockedSock); err == nil {
 		t.Fatalf("expected NetOn masked unix socket %s to fail, got %s", blockedSock, out)
+	}
+
+	// Masking a directory must also block connects to sockets inside it, as
+	// with a tmux socket directory. An unmasked sibling stays reachable.
+	maskedDir := filepath.Join(sockDir, "masked")
+	if err := os.Mkdir(maskedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	innerSock := filepath.Join(maskedDir, "inner.sock")
+	innerUnix, err := net.Listen("unix", innerSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer innerUnix.Close()
+	go acceptDrain(innerUnix)
+
+	dirSpec := netOnSpec
+	dirSpec.MaskedPaths = []string{maskedDir}
+	dirProf, err := WriteSeatbeltProfile(dirSpec)
+	if err != nil {
+		t.Fatalf("WriteSeatbeltProfile(masked dir) error = %v", err)
+	}
+	if out, err := runDialHelper(dirProf, helperBin, "unix", allowedSock); err != nil {
+		t.Fatalf("expected NetOn unmasked unix socket %s to connect (%v): %s", allowedSock, err, out)
+	}
+	if out, err := runDialHelper(dirProf, helperBin, "unix", innerSock); err == nil {
+		t.Fatalf("expected NetOn socket %s inside masked dir to fail, got %s", innerSock, out)
+	}
+}
+
+// TestSeatbeltShellSignalsChild checks that a sandboxed shell can signal its
+// own child, which (allow signal (target self)) used to refuse.
+func TestSeatbeltShellSignalsChild(t *testing.T) {
+	spec := Spec{
+		Mode:     ModeReadOnly,
+		Network:  NetProxyOnly,
+		Worktree: t.TempDir(),
+		RunDir:   t.TempDir(),
+	}
+	profPath, err := WriteSeatbeltProfile(spec)
+	if err != nil {
+		t.Fatalf("WriteSeatbeltProfile error = %v", err)
+	}
+	script := `/bin/sleep 30 & p=$!; kill $p || exit 7; wait $p; [ $? -eq 143 ] || exit 8`
+	if out, err := runUnderSeatbelt(profPath, "/bin/sh", "-c", script); err != nil {
+		t.Fatalf("sandboxed shell could not signal its child (%v): %s", err, out)
+	}
+}
+
+// TestSeatbeltRunnerClearsEnv checks that SeatbeltRunner passes only EnvAllow
+// to the sandboxed command, not the caller's environment.
+func TestSeatbeltRunnerClearsEnv(t *testing.T) {
+	t.Setenv("AK_SANDBOX_LEAK", "leaked")
+	r := SeatbeltRunner{Spec: Spec{
+		Mode:     ModeReadOnly,
+		Network:  NetProxyOnly,
+		Worktree: t.TempDir(),
+		RunDir:   t.TempDir(),
+		EnvAllow: []string{"PATH=/usr/bin:/bin", "AK_SANDBOX_OK=yes"},
+	}}
+	argv, err := r.Wrap([]string{"/usr/bin/env"})
+	if err != nil {
+		t.Fatalf("Wrap error = %v", err)
+	}
+	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sandboxed env failed (%v): %s", err, out)
+	}
+	got := string(out)
+	if strings.Contains(got, "AK_SANDBOX_LEAK") {
+		t.Fatalf("host environment leaked into sandbox:\n%s", got)
+	}
+	if !strings.Contains(got, "AK_SANDBOX_OK=yes") || !strings.Contains(got, "PATH=/usr/bin:/bin") {
+		t.Fatalf("EnvAllow entries missing:\n%s", got)
+	}
+}
+
+func TestProbeSeatbeltFailingBinary(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "sandbox-exec-fail")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'sandbox_apply: Operation not permitted' >&2\nexit 71\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := ProbeSeatbelt(context.Background(), bin)
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("ProbeSeatbelt(failing) error = %v, want ErrUnavailable", err)
+	}
+	if !strings.Contains(err.Error(), "Operation not permitted") {
+		t.Fatalf("ProbeSeatbelt(failing) error should include detail: %v", err)
 	}
 }
 

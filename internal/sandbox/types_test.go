@@ -79,6 +79,20 @@ func TestSpecValidate(t *testing.T) {
 		t.Fatalf("ModeOff without worktree or network should validate: %v", err)
 	}
 
+	// A writable grant inside a read-only one is fine, as is a sibling that
+	// shares a name prefix, and a proxy socket path only matters in proxy-only.
+	for name, mutate := range map[string]func(*Spec){
+		"writable under read-only": func(s *Spec) { s.Mode = ModeReadOnly; s.CacheDirs = []string{"/work/repo/.cache"} },
+		"prefix sibling":           func(s *Spec) { s.CacheDirs = []string{"/opt/g"} },
+		"proxy socket with net on": func(s *Spec) { s.Network = NetOn; s.ProxySockets = []string{"/opt"} },
+	} {
+		s := base()
+		mutate(&s)
+		if err := s.Validate(); err != nil {
+			t.Fatalf("%s: Validate() error = %v", name, err)
+		}
+	}
+
 	cases := []struct {
 		name   string
 		mutate func(*Spec)
@@ -99,6 +113,18 @@ func TestSpecValidate(t *testing.T) {
 		{"relative proxy socket", func(s *Spec) { s.ProxySockets = []string{"proxy.sock"} }},
 		{"control char in path", func(s *Spec) { s.Worktree = "/work/\nrepo" }},
 		{"nul in path", func(s *Spec) { s.Worktree = "/work/\x00repo" }},
+		{"del char in path", func(s *Spec) { s.Toolchains = []string{"/opt/go\x7f"} }},
+		{"dotdot to root", func(s *Spec) { s.CacheDirs = []string{"/usr/.."} }},
+		{"dotdot to parent", func(s *Spec) { s.ScratchDir = "/run/lane/tmp/../.." }},
+		{"trailing slash", func(s *Spec) { s.RunDir = "/run/lane/" }},
+		{"root path", func(s *Spec) { s.MaskedPaths = []string{"/"} }},
+		{"root worktree", func(s *Spec) { s.Worktree = "/" }},
+		{"cache dir contains toolchain", func(s *Spec) { s.CacheDirs = []string{"/opt"} }},
+		{"scratch dir contains run dir", func(s *Spec) { s.ScratchDir = "/run" }},
+		{"agent config equals run dir", func(s *Spec) { s.AgentConfigDir = "/run/lane" }},
+		{"writable worktree contains run dir", func(s *Spec) { s.RunDir = "/work/repo/.run" }},
+		{"cache dir contains read-only worktree", func(s *Spec) { s.Mode = ModeReadOnly; s.CacheDirs = []string{"/work"} }},
+		{"proxy socket dir contains toolchain", func(s *Spec) { s.ProxySockets = []string{"/opt"} }},
 		{"port zero", func(s *Spec) { s.ProxyPorts = []int{0} }},
 		{"port too high", func(s *Spec) { s.ProxyPorts = []int{70000} }},
 		{"env missing equals", func(s *Spec) { s.EnvAllow = []string{"PATH"} }},

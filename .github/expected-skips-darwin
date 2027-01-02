@@ -32,3 +32,7 @@ internal/contain TestBoxPinsNamespace
 # APFS rejects non-UTF-8 filenames (EILSEQ). Unused until internal/devlane
 # is re-enabled on macOS CI (.github/workflows/ci.yml).
 internal/devlane TestDiffSizeOddPathBytes
+
+# Runs real bwrap, which needs unprivileged user namespaces (and on macOS
+# doesn't exist). Skips when ProbeBwrap fails.
+internal/sandbox TestBwrapLive

@@ -89,3 +89,7 @@ internal/contain TestBoxPinsNamespace
 internal/devlane TestChecksProcessCap
 internal/devlane TestChecksReapBackgroundChild
 internal/devlane TestKillLeftoverContainedChecks
+
+# Runs real bwrap, which needs unprivileged user namespaces (and on macOS
+# doesn't exist). Skips when ProbeBwrap fails.
+internal/sandbox TestBwrapLive

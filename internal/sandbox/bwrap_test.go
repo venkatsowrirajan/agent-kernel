@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -32,6 +33,12 @@ func bwrapTestSpec() Spec {
 
 func TestBuildBwrapArgsModesAndNetwork(t *testing.T) {
 	spec := bwrapTestSpec()
+	// Masked paths that do not exist are skipped, so mask a real file.
+	secret := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(secret, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec.MaskedPaths = []string{secret}
 	args, err := BuildBwrapArgs(spec)
 	if err != nil {
 		t.Fatalf("BuildBwrapArgs error = %v", err)
@@ -120,6 +127,18 @@ func TestBuildBwrapArgsModesAndNetwork(t *testing.T) {
 	if hasTriple(roArgs, "--bind", ro.Worktree, ro.Worktree) {
 		t.Fatalf("read-only must not --bind worktree rw: %v", roArgs)
 	}
+
+	// DNS config is visible only with network on, and proxy sockets only in
+	// proxy-only mode.
+	if !hasTriple(roArgs, "--ro-bind-try", "/etc/resolv.conf", "/etc/resolv.conf") {
+		t.Fatalf("NetOn should bind /etc/resolv.conf: %v", roArgs)
+	}
+	if slices.Contains(args, "/etc/resolv.conf") {
+		t.Fatalf("proxy-only must not bind /etc/resolv.conf: %v", args)
+	}
+	if slices.Contains(roArgs, "/tmp/ak-run-1/proxy.sock") {
+		t.Fatalf("NetOn must not bind ProxySockets: %v", roArgs)
+	}
 }
 
 func TestBuildBwrapArgsRefusesOffAndDeterminism(t *testing.T) {
@@ -193,7 +212,7 @@ func TestBwrapRunnerWrap(t *testing.T) {
 	}
 }
 
-func TestBuildBwrapArgsMaskedPathsLstat(t *testing.T) {
+func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 	dir := t.TempDir()
 	maskedDir := filepath.Join(dir, "secret-dir")
 	if err := os.Mkdir(maskedDir, 0o700); err != nil {
@@ -203,29 +222,151 @@ func TestBuildBwrapArgsMaskedPathsLstat(t *testing.T) {
 	if err := os.WriteFile(maskedFile, []byte("shh"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	dirLink := filepath.Join(dir, "dir-link")
+	if err := os.Symlink(maskedDir, dirLink); err != nil {
+		t.Fatal(err)
+	}
+	fileLink := filepath.Join(dir, "file-link")
+	if err := os.Symlink(maskedFile, fileLink); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(dir, "dangling")
+	if err := os.Symlink(filepath.Join(dir, "nowhere"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing", "file")
 
-	spec := Spec{
-		Mode:        ModeWorkspaceWrite,
+	build := func(masked ...string) []string {
+		t.Helper()
+		args, err := BuildBwrapArgs(Spec{
+			Mode:        ModeReadOnly,
+			Network:     NetProxyOnly,
+			Worktree:    dir,
+			MaskedPaths: masked,
+		})
+		if err != nil {
+			t.Fatalf("BuildBwrapArgs(%v) error = %v", masked, err)
+		}
+		return args
+	}
+	base := build()
+
+	cases := []struct {
+		name string
+		path string
+		want []string
+	}{
+		{"directory", maskedDir, []string{"--tmpfs", maskedDir}},
+		{"file", maskedFile, []string{"--ro-bind", "/dev/null", maskedFile}},
+		{"symlink to directory", dirLink, []string{"--tmpfs", maskedDir}},
+		{"symlink to file", fileLink, []string{"--ro-bind", "/dev/null", maskedFile}},
+		{"dangling symlink", dangling, nil},
+		{"missing", missing, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := build(tc.path)
+			// The mask goes right before --chdir, after every bind.
+			chdir := slices.Index(args, "--chdir")
+			got := args[len(base)-2 : chdir]
+			if len(tc.want) == 0 && len(got) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("mask args = %v, want %v\nall: %v", got, tc.want, args)
+			}
+		})
+	}
+
+	// An unexpected error (masked path under a regular file: ENOTDIR) fails closed.
+	if _, err := BuildBwrapArgs(Spec{
+		Mode:        ModeReadOnly,
 		Network:     NetProxyOnly,
 		Worktree:    dir,
-		MaskedPaths: []string{maskedDir, maskedFile},
+		MaskedPaths: []string{filepath.Join(maskedFile, "child")},
+	}); err == nil {
+		t.Fatalf("expected error when the masked path cannot be resolved")
 	}
-	args, err := BuildBwrapArgs(spec)
-	if err != nil {
-		t.Fatalf("BuildBwrapArgs error = %v", err)
+}
+
+// TestBwrapLive runs real bwrap. It skips where bwrap can't create a sandbox,
+// such as hosts and CI runners without unprivileged user namespaces.
+func TestBwrapLive(t *testing.T) {
+	if err := ProbeBwrap(context.Background(), ""); err != nil {
+		t.Skipf("bwrap unavailable: %v", err)
 	}
-	if pairIndex(args, "--tmpfs", maskedDir) < 0 {
-		t.Fatalf("directory masked path should use --tmpfs: %v", args)
+	base := t.TempDir()
+	wt := filepath.Join(base, "wt")
+	secretDir := filepath.Join(wt, "secret-dir")
+	if err := os.MkdirAll(secretDir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if !hasTriple(args, "--ro-bind", "/dev/null", maskedFile) {
-		t.Fatalf("file masked path should use --ro-bind /dev/null: %v", args)
+	if err := os.WriteFile(filepath.Join(secretDir, "key"), []byte("top-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "secret.env"), []byte("top-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretDir, filepath.Join(wt, "link")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AK_SANDBOX_LEAK", "leaked")
+
+	run := func(t *testing.T, mode Mode, script string) (string, error) {
+		t.Helper()
+		// NetOn, because ProbeBwrap does not check --unshare-net yet.
+		r := BwrapRunner{Spec: Spec{
+			Mode:     mode,
+			Network:  NetOn,
+			Worktree: wt,
+			MaskedPaths: []string{
+				filepath.Join(wt, "link"),
+				filepath.Join(wt, "secret.env"),
+				filepath.Join(wt, "missing.env"),
+			},
+			EnvAllow: []string{"PATH=/usr/bin:/bin"},
+		}}
+		argv, err := r.Wrap([]string{"/bin/sh", "-c", script})
+		if err != nil {
+			t.Fatalf("Wrap error = %v", err)
+		}
+		out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+		return string(out), err
 	}
 
-	// Unexpected lstat error (masked path under a regular file -> ENOTDIR) must fail closed.
-	spec.MaskedPaths = []string{filepath.Join(maskedFile, "child")}
-	if _, err := BuildBwrapArgs(spec); err == nil {
-		t.Fatalf("expected error when os.Lstat fails with non-ENOENT")
-	}
+	t.Run("read-only", func(t *testing.T) {
+		// A missing masked path inside a read-only worktree must not stop the launch.
+		out, err := run(t, ModeReadOnly, `cat secret.env; ls secret-dir; echo "env=$AK_SANDBOX_LEAK"; if touch new.txt 2>/dev/null; then echo wrote; fi`)
+		if err != nil {
+			t.Fatalf("sandboxed run failed (%v): %s", err, out)
+		}
+		if strings.Contains(out, "top-secret") || strings.Contains(out, "key") {
+			t.Fatalf("masked content visible: %q", out)
+		}
+		if strings.Contains(out, "leaked") {
+			t.Fatalf("host environment leaked: %q", out)
+		}
+		if strings.Contains(out, "wrote") {
+			t.Fatalf("read-only worktree was writable: %q", out)
+		}
+	})
+
+	t.Run("workspace-write", func(t *testing.T) {
+		out, err := run(t, ModeWorkspaceWrite, `echo hi > new.txt && cat link/key 2>/dev/null; true`)
+		if err != nil {
+			t.Fatalf("sandboxed run failed (%v): %s", err, out)
+		}
+		if strings.Contains(out, "top-secret") {
+			t.Fatalf("masked content visible through symlink: %q", out)
+		}
+		if data, err := os.ReadFile(filepath.Join(wt, "new.txt")); err != nil || string(data) != "hi\n" {
+			t.Fatalf("worktree write = %q, %v", data, err)
+		}
+		// Skipped missing masked paths leave no stub on the host.
+		if _, err := os.Lstat(filepath.Join(wt, "missing.env")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("missing masked path left a host stub: %v", err)
+		}
+	})
 }
 
 func hasTriple(args []string, a, b, c string) bool {

@@ -14,6 +14,24 @@ import (
 
 const defaultSeatbeltBin = "/usr/bin/sandbox-exec"
 
+// envBin clears the environment before sandbox-exec runs, so the sandboxed
+// command sees only Spec.EnvAllow, as bwrap's --clearenv gives on Linux.
+const envBin = "/usr/bin/env"
+
+// seatbeltMachServices lists the launchd services a sandboxed command may look
+// up. The names are plain ASCII, so %q quotes them as valid SBPL strings.
+var seatbeltMachServices = []string{
+	"com.apple.bsd.dirhelper",
+	"com.apple.logd",
+	"com.apple.securityd.xpc",
+	"com.apple.SecurityServer",
+	"com.apple.system.logger",
+	"com.apple.system.notification_center",
+	"com.apple.system.opendirectoryd.libinfo",
+	"com.apple.system.opendirectoryd.membership",
+	"com.apple.trustd.agent",
+}
+
 // BuildSeatbeltProfile constructs a strict macOS Seatbelt (SBPL) profile for
 // spec. It starts with (deny default), resolves symlinks on emitted paths so
 // they match Seatbelt's canonical path checks, hides $HOME and $AK_HOME unless
@@ -32,12 +50,22 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 	b.WriteString("(version 1)\n")
 	b.WriteString("(deny default)\n\n")
 
-	// Basic process execution, self-signals, sysctl reads, and Mach lookups.
+	// Basic process execution, signals within the sandbox (so shells can
+	// signal their children), and sysctl reads.
 	b.WriteString("(allow process-fork)\n")
 	b.WriteString("(allow process-exec)\n")
-	b.WriteString("(allow signal (target self))\n")
-	b.WriteString("(allow sysctl-read)\n")
-	b.WriteString("(allow mach-lookup)\n\n")
+	b.WriteString("(allow signal (target same-sandbox))\n")
+	b.WriteString("(allow sysctl-read)\n\n")
+
+	// Mach lookups only for the launchd services that command-line tools
+	// need (logging, notifications, user and group lookups, keychain and
+	// certificate trust). Everything else, such as LaunchServices and the
+	// pasteboard, stays denied.
+	b.WriteString("(allow mach-lookup\n")
+	for _, name := range seatbeltMachServices {
+		fmt.Fprintf(&b, "    (global-name %q)\n", name)
+	}
+	b.WriteString(")\n\n")
 
 	// Standard device nodes needed by shells and language runtimes.
 	b.WriteString("(allow file-read* file-write*\n")
@@ -255,8 +283,9 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 	}
 
 	// Emit MaskedPaths last because Seatbelt applies the last matching rule.
-	// Also deny network-outbound to Unix sockets at masked paths so NetOn mode
-	// cannot connect to a masked socket.
+	// Also deny network-outbound to Unix sockets at or under masked paths so
+	// NetOn mode cannot connect to a masked socket or to any socket inside a
+	// masked directory.
 	masked, err := canonicalPaths(spec.MaskedPaths)
 	if err != nil {
 		return "", err
@@ -269,7 +298,7 @@ func BuildSeatbeltProfile(spec Spec) (string, error) {
 				return "", err
 			}
 			fmt.Fprintf(&b, "(deny file-read* file-write* (subpath %s))\n", q)
-			fmt.Fprintf(&b, "(deny network-outbound (remote unix-socket (path-literal %s)))\n", q)
+			fmt.Fprintf(&b, "(deny network-outbound (remote unix-socket (subpath %s)))\n", q)
 		}
 	}
 
@@ -430,11 +459,18 @@ func (r SeatbeltRunner) Probe(ctx context.Context) error {
 	return ProbeSeatbelt(ctx, r.Bin)
 }
 
-// Wrap returns the full argv that executes cmd under sandbox-exec.
+// Wrap returns the full argv that executes cmd under sandbox-exec with an
+// environment holding only Spec.EnvAllow, sorted by key:
+//
+//	/usr/bin/env -i K=V ... /usr/bin/sandbox-exec -f <profile> -- cmd...
+//
 // If ProfilePath is empty, it writes a new 0600 profile file via WriteSeatbeltProfile.
 func (r SeatbeltRunner) Wrap(cmd []string) ([]string, error) {
 	if len(cmd) == 0 {
 		return nil, fmt.Errorf("%w: command is empty", ErrInvalidSpec)
+	}
+	if err := r.Spec.Validate(); err != nil {
+		return nil, err
 	}
 	profilePath := r.ProfilePath
 	if profilePath == "" {
@@ -452,5 +488,15 @@ func (r SeatbeltRunner) Wrap(cmd []string) ([]string, error) {
 	if bin == "" {
 		bin = defaultSeatbeltBin
 	}
-	return append([]string{bin}, args...), nil
+	env := append([]string(nil), r.Spec.EnvAllow...)
+	sort.Slice(env, func(i, j int) bool {
+		ki, _, _ := strings.Cut(env[i], "=")
+		kj, _, _ := strings.Cut(env[j], "=")
+		return ki < kj
+	})
+	argv := make([]string, 0, 3+len(env)+len(args))
+	argv = append(argv, envBin, "-i")
+	argv = append(argv, env...)
+	argv = append(argv, bin)
+	return append(argv, args...), nil
 }

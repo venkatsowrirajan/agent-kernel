@@ -116,8 +116,9 @@ type Runner interface {
 
 // Validate checks that s is complete and safe to enforce. It refuses unknown
 // modes, unknown network settings, relative paths, missing worktrees on
-// non-off modes, invalid proxy ports, malformed env allowlist entries, and
-// control characters in paths or arguments.
+// non-off modes, paths that are not clean or are "/", writable grants that
+// contain a read-only grant, invalid proxy ports, malformed env allowlist
+// entries, and control characters in paths or arguments.
 func (s Spec) Validate() error {
 	if _, err := ParseMode(string(s.Mode)); err != nil {
 		return err
@@ -174,6 +175,12 @@ func (s Spec) Validate() error {
 		}
 	}
 
+	if s.Mode != ModeOff {
+		if err := s.validateGrantOverlap(); err != nil {
+			return err
+		}
+	}
+
 	for i, port := range s.ProxyPorts {
 		if port < 1 || port > 65535 {
 			return fmt.Errorf("%w: proxy_ports[%d]=%d out of range (1-65535)", ErrInvalidSpec, i, port)
@@ -218,7 +225,66 @@ func validateAbsPath(field, p string) error {
 	if !filepath.IsAbs(p) {
 		return fmt.Errorf("%w: %s must be absolute: %q", ErrInvalidSpec, field, p)
 	}
+	// A path with "..", "." or extra slashes can clean to a parent or to "/"
+	// (for example "/usr/.." binds the whole root), so require the clean form.
+	if filepath.Clean(p) != p {
+		return fmt.Errorf("%w: %s must be a clean path: %q (clean form %q)", ErrInvalidSpec, field, p, filepath.Clean(p))
+	}
+	if p == "/" {
+		return fmt.Errorf("%w: %s must not be the filesystem root", ErrInvalidSpec, field)
+	}
 	return nil
+}
+
+type grant struct {
+	field string
+	path  string
+}
+
+// validateGrantOverlap refuses a writable grant that equals or contains a
+// read-only grant. bwrap would mount the writable parent over the read-only
+// child, and Seatbelt allows add up, so the read-only grant would be writable
+// on both backends. A writable grant inside a read-only one is fine.
+func (s Spec) validateGrantOverlap() error {
+	var rw, ro []grant
+	if s.Mode == ModeWorkspaceWrite {
+		rw = append(rw, grant{"worktree", s.Worktree})
+	} else {
+		ro = append(ro, grant{"worktree", s.Worktree})
+	}
+	if s.RunDir != "" {
+		ro = append(ro, grant{"run_dir", s.RunDir})
+	}
+	for i, p := range s.Toolchains {
+		ro = append(ro, grant{fmt.Sprintf("toolchains[%d]", i), p})
+	}
+	for _, g := range []grant{{"ak_sock", s.AKSock}, {"agent_config_dir", s.AgentConfigDir}, {"scratch_dir", s.ScratchDir}} {
+		if g.path != "" {
+			rw = append(rw, g)
+		}
+	}
+	for i, p := range s.CacheDirs {
+		rw = append(rw, grant{fmt.Sprintf("cache_dirs[%d]", i), p})
+	}
+	if s.Network == NetProxyOnly {
+		for i, p := range s.ProxySockets {
+			rw = append(rw, grant{fmt.Sprintf("proxy_sockets[%d]", i), p})
+		}
+	}
+	for _, w := range rw {
+		for _, r := range ro {
+			if pathWithin(r.path, w.path) {
+				return fmt.Errorf("%w: writable %s %q contains read-only %s %q", ErrInvalidSpec, w.field, w.path, r.field, r.path)
+			}
+		}
+	}
+	return nil
+}
+
+// pathWithin reports whether p equals dir or lies under it. Both are clean
+// absolute paths.
+func pathWithin(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, dir+"/")
 }
 
 func hasControlChar(s string) bool {

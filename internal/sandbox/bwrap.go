@@ -20,10 +20,8 @@ const defaultBwrapBin = "bwrap"
 // In NetProxyOnly mode, bwrap uses --unshare-net and binds only ProxySockets;
 // Spec.ProxyPorts applies to Seatbelt only and is ignored here.
 //
-// BuildBwrapArgs inspects MaskedPaths on the host with os.Lstat to decide
-// whether to mask each path with --tmpfs (directories) or --ro-bind /dev/null
-// (non-directories and paths that do not exist on the host). Unexpected lstat
-// errors are returned to the caller.
+// BuildBwrapArgs inspects MaskedPaths on the host (see maskArgs), so its
+// output depends on which masked paths exist when it runs.
 func BuildBwrapArgs(spec Spec) ([]string, error) {
 	if err := spec.Validate(); err != nil {
 		return nil, err
@@ -128,23 +126,13 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 	}
 
 	// Mask explicitly denied paths after all binds so they cover paths inside
-	// otherwise allowed prefixes. Inspect each path on the host with os.Lstat:
-	// directories get --tmpfs, non-directories and missing paths get
-	// --ro-bind /dev/null, and unexpected errors fail closed.
+	// otherwise allowed prefixes. See maskArgs for how each path is handled.
 	for _, p := range sortedUniqueStrings(spec.MaskedPaths) {
-		info, err := os.Lstat(p)
+		m, err := maskArgs(p)
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				args = append(args, "--ro-bind", "/dev/null", p)
-				continue
-			}
-			return nil, fmt.Errorf("stat masked path %q: %w", p, err)
+			return nil, err
 		}
-		if info.IsDir() {
-			args = append(args, "--tmpfs", p)
-		} else {
-			args = append(args, "--ro-bind", "/dev/null", p)
-		}
+		args = append(args, m...)
 	}
 
 	// Pass only allowlisted environment variables in deterministic key order.
@@ -169,6 +157,33 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 		args = append(args, spec.Command...)
 	}
 	return args, nil
+}
+
+// maskArgs returns the bwrap arguments that hide masked path p. It resolves
+// symlinks and masks the target: a directory gets --tmpfs and anything else
+// gets --ro-bind /dev/null. A path that does not exist (or a dangling symlink)
+// is skipped. Masking it would make bwrap create a mount point, which fails
+// inside a read-only bind and leaves an empty stub on the host inside a
+// writable one. Other errors fail closed.
+func maskArgs(p string) ([]string, error) {
+	target, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("resolve masked path %q: %w", p, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("stat masked path %q: %w", p, err)
+	}
+	if info.IsDir() {
+		return []string{"--tmpfs", target}, nil
+	}
+	return []string{"--ro-bind", "/dev/null", target}, nil
 }
 
 type envKV struct {

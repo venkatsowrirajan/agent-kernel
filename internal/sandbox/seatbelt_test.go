@@ -1,10 +1,12 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -68,7 +70,7 @@ func TestBuildSeatbeltProfileModesAndNetwork(t *testing.T) {
 	// Masked path must appear after worktree allow rule so Seatbelt denies it.
 	allowIdx := strings.Index(prof, `(allow file-read* file-write* (subpath "/Users/alice/.agent-kernel/worktrees/lane1"))`)
 	denyIdx := strings.Index(prof, `(deny file-read* file-write* (subpath "/Users/alice/.agent-kernel/worktrees/lane1/.env"))`)
-	denySockIdx := strings.Index(prof, `(deny network-outbound (remote unix-socket (path-literal "/Users/alice/.agent-kernel/worktrees/lane1/.env")))`)
+	denySockIdx := strings.Index(prof, `(deny network-outbound (remote unix-socket (subpath "/Users/alice/.agent-kernel/worktrees/lane1/.env")))`)
 	if denyIdx < 0 || denyIdx < allowIdx {
 		t.Fatalf("masked path deny must follow worktree allow (allow=%d deny=%d):\n%s", allowIdx, denyIdx, prof)
 	}
@@ -91,7 +93,7 @@ func TestBuildSeatbeltProfileModesAndNetwork(t *testing.T) {
 		t.Fatalf("read-only must not allow rw worktree:\n%s", roProf)
 	}
 	netOnIdx := strings.Index(roProf, "(allow network-outbound)")
-	roDenySockIdx := strings.Index(roProf, `(deny network-outbound (remote unix-socket (path-literal "/Users/alice/.agent-kernel/worktrees/lane1/.env")))`)
+	roDenySockIdx := strings.Index(roProf, `(deny network-outbound (remote unix-socket (subpath "/Users/alice/.agent-kernel/worktrees/lane1/.env")))`)
 	if netOnIdx < 0 || strings.Contains(roProf, "(deny network*)") {
 		t.Fatalf("NetOn should allow outbound network:\n%s", roProf)
 	}
@@ -165,8 +167,62 @@ func TestWriteSeatbeltProfileAndRunnerWrap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Wrap error = %v", err)
 	}
-	if argv[0] != defaultSeatbeltBin || argv[1] != "-f" || argv[3] != "--" || argv[4] != "/usr/bin/true" {
-		t.Fatalf("unexpected Wrap argv: %v", argv)
+	// The environment is cleared and rebuilt from EnvAllow, sorted by key,
+	// before sandbox-exec runs.
+	wantArgv := []string{envBin, "-i", "HOME=/Users/alice", "PATH=/usr/bin:/bin", defaultSeatbeltBin, "-f", argv[6], "--", "/usr/bin/true"}
+	if !reflect.DeepEqual(argv, wantArgv) {
+		t.Fatalf("Wrap argv = %v, want %v", argv, wantArgv)
+	}
+
+	// No EnvAllow still clears the environment.
+	r.Spec.EnvAllow = nil
+	r.ProfilePath = path
+	argv, err = r.Wrap([]string{"/usr/bin/true"})
+	if err != nil {
+		t.Fatalf("Wrap(no env) error = %v", err)
+	}
+	if want := []string{envBin, "-i", defaultSeatbeltBin, "-f", path, "--", "/usr/bin/true"}; !reflect.DeepEqual(argv, want) {
+		t.Fatalf("Wrap(no env) argv = %v, want %v", argv, want)
+	}
+
+	// A preset ProfilePath does not skip spec validation.
+	r.Spec.EnvAllow = []string{"BAD"}
+	if _, err := r.Wrap([]string{"/usr/bin/true"}); !errors.Is(err, ErrInvalidSpec) {
+		t.Fatalf("Wrap(bad env) error = %v, want ErrInvalidSpec", err)
+	}
+}
+
+func TestSeatbeltProfileMachAndSignals(t *testing.T) {
+	prof, err := BuildSeatbeltProfile(seatbeltTestSpec())
+	if err != nil {
+		t.Fatalf("BuildSeatbeltProfile error = %v", err)
+	}
+	if strings.Contains(prof, "(allow mach-lookup)\n") {
+		t.Fatalf("mach-lookup must be limited to named services:\n%s", prof)
+	}
+	for _, want := range []string{
+		"(allow mach-lookup\n",
+		`(global-name "com.apple.system.logger")`,
+		`(global-name "com.apple.trustd.agent")`,
+		"(allow signal (target same-sandbox))",
+	} {
+		if !strings.Contains(prof, want) {
+			t.Fatalf("profile missing %s:\n%s", want, prof)
+		}
+	}
+	for _, banned := range []string{"com.apple.coreservices.launchservicesd", "com.apple.pasteboard", "(target self)"} {
+		if strings.Contains(prof, banned) {
+			t.Fatalf("profile must not contain %s:\n%s", banned, prof)
+		}
+	}
+}
+
+func TestProbeSeatbeltOffDarwin(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		return // TestProbeSeatbeltLive and TestProbeSeatbeltFailingBinary cover darwin.
+	}
+	if err := ProbeSeatbelt(context.Background(), "/usr/bin/true"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("ProbeSeatbelt off darwin error = %v, want ErrUnavailable", err)
 	}
 }
 
@@ -222,5 +278,12 @@ func TestCanonicalPathAndSymlinkProfile(t *testing.T) {
 	}
 	if !strings.Contains(prof, `(allow network-outbound (remote unix-socket (path-literal "`+filepath.Join(realDir, "proxy.sock")+`")))`) {
 		t.Fatalf("expected canonical proxy socket path in profile:\n%s", prof)
+	}
+	// The symlink node itself is readable so tools can traverse it.
+	if !strings.Contains(prof, `(allow file-read* (literal "`+linkDir+`"))`) {
+		t.Fatalf("expected symlink traversal allow for %s in profile:\n%s", linkDir, prof)
+	}
+	if strings.Contains(prof, `(allow file-read* (literal "`+realDir+`"))`) {
+		t.Fatalf("canonical path needs no traversal allow:\n%s", prof)
 	}
 }
