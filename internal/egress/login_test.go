@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -637,5 +638,19 @@ func TestNewLoginProxyRejectsBadUpstreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLoginProxy with one host on two ports: %v", err)
 	}
-	lp.Close()
+	defer lp.Close()
+
+	// The login dialer's port list is exactly the upstreams' ports. The port
+	// check runs before DNS, so a cancelled context keeps this offline.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		port       string
+		wantDenied bool
+	}{{"443", false}, {"8443", false}, {"22", true}, {"80", true}} {
+		_, err := lp.transport.DialContext(ctx, "tcp", "api.example.com:"+tc.port)
+		if denied := errors.Is(err, ErrPortDenied); denied != tc.wantDenied {
+			t.Errorf("dial port %s: err %v, want port denied %v", tc.port, err, tc.wantDenied)
+		}
+	}
 }
