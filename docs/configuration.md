@@ -176,7 +176,7 @@ It is saved in the repo registry via `ak checks -egress-allow HOST` or the `repo
 - Repeat `-egress-allow` to set multiple entries.
 - Pass `-egress-allow ''` alone (or `[]` in `repo_checks`) to clear the list.
 - Omit it to leave the saved list unchanged.
-- Invalid, empty, or malformed host patterns (such as `*`, ports, or leading dots) are rejected on save.
+- Invalid, empty, malformed host patterns (such as `*`, ports, or leading dots), or blocked IP literals (such as loopback, private, link-local, or metadata addresses) are rejected on save.
 
 ## Session and board
 

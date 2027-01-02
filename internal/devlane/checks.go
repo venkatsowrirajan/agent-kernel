@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -167,11 +168,20 @@ func ParseRepoConfig(r *store.Repo) (RepoConfig, error) {
 	return c, nil
 }
 
-// ValidEgressAllow checks per-repo egress allowlist entries using egress.NewPolicy.
-// Accepted entries are exact hostnames, "*.domain" wildcards, or IP literals.
+// ValidEgressAllow checks per-repo egress allowlist entries using egress.NewPolicy
+// and rejects IP literals blocked by egress.CheckAddr (loopback, private,
+// link-local, metadata, and other non-global ranges).
+// Accepted entries are exact hostnames, "*.domain" wildcards, or allowed IP literals.
 func ValidEgressAllow(patterns []string) error {
 	if _, err := egress.NewPolicy(egress.PolicyConfig{Allow: patterns}); err != nil {
 		return fmt.Errorf("egress_allow: %w (use hostnames, *.domain wildcards, or IP literals)", err)
+	}
+	for _, raw := range patterns {
+		if addr, err := netip.ParseAddr(raw); err == nil {
+			if err := egress.CheckAddr(addr); err != nil {
+				return fmt.Errorf("egress_allow: %q: %w", raw, err)
+			}
+		}
 	}
 	return nil
 }

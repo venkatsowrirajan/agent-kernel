@@ -288,7 +288,7 @@ func TestRepoConfigEgressAllow(t *testing.T) {
 	if err := ValidEgressAllow([]string{"registry.npmjs.org", "*.golang.org", "93.184.216.34"}); err != nil {
 		t.Fatalf("ValidEgressAllow valid: %v", err)
 	}
-	for _, pat := range []string{"", "*", "*.", "bad host.com", "example.com:443", ".example.com", "https://example.com"} {
+	for _, pat := range []string{"", "*", "*.", "bad host.com", "example.com:443", ".example.com", "https://example.com", "127.0.0.1", "169.254.169.254", "10.0.0.1", "::1"} {
 		if err := ValidEgressAllow([]string{pat}); err == nil || !strings.Contains(err.Error(), "egress_allow") {
 			t.Errorf("ValidEgressAllow(%q) = %v, want egress_allow error", pat, err)
 		}
