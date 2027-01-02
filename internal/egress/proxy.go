@@ -352,30 +352,38 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request, target str
 	_ = clientConn.SetDeadline(time.Time{})
 
 	// Audit the tunnel when it opens, so a long-lived tunnel, or one still
-	// open when the proxy dies, is on record. Its close event adds the bytes.
-	tunnelTarget := net.JoinHostPort(host, port)
-	p.audit.emit(AuditEvent{
-		Time:      time.Now().UTC(),
-		LaneID:    p.laneID,
-		Component: "egress",
-		Method:    r.Method,
-		Target:    tunnelTarget,
-		Allowed:   true,
-		Reason:    "tunnel_open",
-		Status:    http.StatusOK,
-	})
-
-	if _, err := io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+	// open when the proxy dies, is on record. Every tunnel_open gets a
+	// tunnel_closed, which adds the bytes.
+	tunnelEvent := func(reason string, bytesIn, bytesOut int64) {
+		p.audit.emit(AuditEvent{
+			Time:      time.Now().UTC(),
+			LaneID:    p.laneID,
+			Component: "egress",
+			Method:    r.Method,
+			Target:    net.JoinHostPort(host, port),
+			Allowed:   true,
+			Reason:    reason,
+			Status:    http.StatusOK,
+			BytesIn:   bytesIn,
+			BytesOut:  bytesOut,
+		})
+	}
+	tunnelEvent("tunnel_open", 0, 0)
+	abort := func() {
 		_ = clientConn.Close()
 		_ = upstream.Close()
+		tunnelEvent("tunnel_closed", 0, 0)
+	}
+
+	if _, err := io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		abort()
 		return
 	}
 
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		_ = clientConn.Close()
-		_ = upstream.Close()
+		abort()
 		return
 	}
 	p.conns[clientConn] = struct{}{}
@@ -394,18 +402,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request, target str
 			clientReader = io.MultiReader(buf.Reader, clientConn)
 		}
 		bytesIn, bytesOut := relayBidirectional(clientConn, clientReader, upstream, p.halfIdle)
-		p.audit.emit(AuditEvent{
-			Time:      time.Now().UTC(),
-			LaneID:    p.laneID,
-			Component: "egress",
-			Method:    r.Method,
-			Target:    tunnelTarget,
-			Allowed:   true,
-			Reason:    "tunnel_closed",
-			Status:    http.StatusOK,
-			BytesIn:   bytesIn,
-			BytesOut:  bytesOut,
-		})
+		tunnelEvent("tunnel_closed", bytesIn, bytesOut)
 	}()
 }
 

@@ -698,3 +698,63 @@ func TestProxyCONNECTAuditsOpenAndClosesHalfClosedTunnel(t *testing.T) {
 	}
 	t.Fatalf("half-closed tunnel still open after 5s, audit reasons %v", reasons())
 }
+
+func TestProxyCONNECTHalfClosedTunnelKeepsSlowStream(t *testing.T) {
+	// The client half-closes right away. The upstream keeps streaming a chunk
+	// every 40ms for well past the 100ms idle deadline, so each read has to
+	// push the deadline out again or the tunnel is cut mid-stream.
+	const chunks = 10
+	upLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen upstream: %v", err)
+	}
+	defer upLn.Close()
+	go func() {
+		c, err := upLn.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for i := 0; i < chunks; i++ {
+			if _, err := fmt.Fprintf(c, "chunk-%d;", i); err != nil {
+				return
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+	}()
+
+	policy, err := NewPolicy(PolicyConfig{Allow: []string{"stream.example.test"}})
+	if err != nil {
+		t.Fatalf("NewPolicy: %v", err)
+	}
+	p, err := NewProxy(Config{
+		Policy:        policy,
+		AuthToken:     "tok-slow",
+		halfCloseIdle: 100 * time.Millisecond,
+		dialOverride: func(ctx context.Context, network, addr string) (net.Conn, netip.Addr, error) {
+			conn, err := testAllowDialer(upLn.Addr().String())(ctx, network, addr)
+			return conn, netip.MustParseAddr("93.184.216.34"), err
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewProxy: %v", err)
+	}
+	defer p.Close()
+
+	conn, br, status := connectVia(t, p.Addr(), "stream.example.test:443", "tok-slow")
+	if status != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want 200", status)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("CloseWrite: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got, _ := io.ReadAll(br)
+	var want strings.Builder
+	for i := 0; i < chunks; i++ {
+		fmt.Fprintf(&want, "chunk-%d;", i)
+	}
+	if string(got) != want.String() {
+		t.Errorf("half-closed tunnel delivered %q, want %q", got, want.String())
+	}
+}
