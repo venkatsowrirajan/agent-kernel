@@ -87,11 +87,12 @@ Ordered by risk, highest first. The Herdr Core (hc) session backend and memory h
   A newer 2.1.351 patch runs with a warning. Others need `AK_ALLOW_UNVERIFIED=1`.
   A launcher swapping `claude` after the check is not caught.
   `account_on_hold`, `verification_required` and expired OAuth have never been produced in a test.
-- **agy.** Built from notes on agy 1.2.0 and 1.2.1, and run only against a fake.
-  A newer 1.2.1 patch runs with a warning. Others need `AK_ALLOW_UNVERIFIED=1`.
-  Workers on agy 1.6.0+ start with `--no-server` so they do not attach to a shared local CLI server.
-  No hooks. Liveness is its status row, read every 5 seconds, so a shorter turn can go unseen.
-  agy 1.4.x hooks are issue [#95](https://github.com/venkatsowrirajan/agent-kernel/issues/95). Relaunch starts fresh. No model choice.
+- **agy.** Verified on agy 1.6.7, and earlier built from notes on 1.2.0 and 1.2.1.
+  A newer 1.6.7 patch runs with a warning. Others need `AK_ALLOW_UNVERIFIED=1`.
+  Workers on agy 1.6.0+ start with `--no-server` so they do not attach to a shared local CLI server, and pass session-only trust via `--settings` without mutating `~/.gemini/antigravity-cli/settings.json`. Older versions (1.2.0 and 1.2.1) still write `trustedWorkspaces` into `settings.json`.
+  Model and reasoning effort pass through `--model` and `--effort` (`AK_AGY_MODEL`, `AK_AGY_REASONING_EFFORT`), which require agy 1.6.0+. On older versions or when `agy --version` fails, launch is refused before starting the worker. On agy 1.6.7, invalid or conflicting values exit 1 with stderr starting `error: invalid model selection (`.
+  No hooks wired up yet. Liveness is its status row, read every 5 seconds, so a shorter turn can go unseen.
+  agy 1.4.x hooks are issue [#95](https://github.com/venkatsowrirajan/agent-kernel/issues/95). Relaunch starts fresh.
   Login is checked via `agy login --status` without copying raw account output into status details.
   Reports through `ak worker`, skills through `ak worker skill`, runs in your agy home with your settings.
 - **Copilot.** Verified on 1.0.123-2 only. A newer patch, such as 1.0.130-9, warns and runs.

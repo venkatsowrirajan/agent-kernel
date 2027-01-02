@@ -28,10 +28,15 @@ func TestJudgeConfigValidate(t *testing.T) {
 			t.Errorf("%+v validated", c)
 		}
 	}
-	for _, h := range []string{"agy", "muse"} {
-		if err := (&JudgeConfig{Harness: h}).Validate(); err == nil {
-			t.Errorf("judge harness %s validated", h)
-		}
+	if err := (&JudgeConfig{Harness: "agy"}).Validate(); err == nil {
+		t.Error("judge harness agy validated")
+	} else if strings.Contains(err.Error(), "no model selection") {
+		t.Errorf("judge harness agy error still claims no model selection: %v", err)
+	}
+	if err := (&JudgeConfig{Harness: "muse"}).Validate(); err == nil {
+		t.Error("judge harness muse validated")
+	} else if !strings.Contains(err.Error(), "no model selection") {
+		t.Errorf("judge harness muse error missing no model selection: %v", err)
 	}
 	if err := (&JudgeConfig{}).Validate(); err != nil {
 		t.Errorf("empty block: %v", err)

@@ -10,9 +10,11 @@ Set these variables where you start Claude Code or Copilot CLI. The plugin passe
 | `AK_MODEL` | harness picks | Default model for new lanes |
 | `AK_COPILOT_MODEL` | `AK_MODEL` | Default model on Copilot lanes |
 | `AK_CLAUDE_MODEL` | `AK_MODEL` | Default model on Claude Code lanes |
+| `AK_AGY_MODEL` | `AK_MODEL` | Default model on agy lanes |
 | `AK_REASONING_EFFORT` | harness picks | Default reasoning effort for new lanes |
 | `AK_COPILOT_REASONING_EFFORT` | `AK_REASONING_EFFORT` | Default effort on Copilot lanes |
 | `AK_CLAUDE_REASONING_EFFORT` | `AK_REASONING_EFFORT` | Default effort on Claude Code lanes |
+| `AK_AGY_REASONING_EFFORT` | `AK_REASONING_EFFORT` | Default effort on agy lanes |
 | `AK_CLAUDE` | `claude` | The `claude` binary, or a launcher script that execs it |
 | `AK_COPILOT` | `copilot` | The `copilot` binary |
 | `AK_AGY` | `agy` | The `agy` binary |
@@ -31,10 +33,10 @@ The kernel launches only these harness versions unless `AK_ALLOW_UNVERIFIED=1`:
 
 - Claude Code 2.1.332, 2.1.349 and 2.1.351.
 - Copilot CLI 1.0.123-2.
-- agy 1.2.0 and 1.2.1.
+- agy 1.2.0, 1.2.1 and 1.6.7.
 - muse 0.1.0.
 
-A newer patch of Claude Code 2.1.351, Copilot CLI 1.0.123-2, agy 1.2.1 or muse 0.1.0 also runs, with a warning.
+A newer patch of Claude Code 2.1.351, Copilot CLI 1.0.123-2, agy 1.6.7 or muse 0.1.0 also runs, with a warning.
 
 ### How worker defaults resolve
 
@@ -56,8 +58,9 @@ Each of harness, model and reasoning effort comes from the first of these that s
 ### Model and effort values
 
 - Model IDs and efforts pass through unchanged.
-- Copilot gets `--reasoning-effort LEVEL` and checks it against the model. Claude Code gets `--effort LEVEL`.
-- `agy` and `muse` can't select a model or effort. They ignore defaults and refuse a lane that sets one.
+- Copilot gets `--reasoning-effort LEVEL` and checks it against the model. Claude Code and agy get `--effort LEVEL`.
+- Selecting `--model` or `--effort` on agy requires agy 1.6.0+. On older versions (or when `agy --version` fails), launch is refused before starting the worker. On agy 1.6.7, an invalid `--model`, an invalid `--effort` or a conflicting `--model` and `--effort` exits 1 with stderr starting `error: invalid model selection (`.
+- `muse` can't select a model or effort. It ignores defaults and refuses a lane that sets one.
 
 For example, this gives Copilot `--reasoning-effort high`:
 
@@ -74,7 +77,7 @@ For example, this gives Copilot `--reasoning-effort high`:
 - Repo defaults live in the registry, not the checkout.
 - An empty value clears one, as in `ak repo add -path DIR -model ""`.
 - An omitted one keeps it.
-- When you switch a repo to `agy` or `muse`, clear its model and effort in the same call.
+- When you switch a repo to `muse`, clear its model and effort in the same call.
 
 ## Review
 

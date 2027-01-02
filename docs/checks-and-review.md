@@ -118,7 +118,7 @@ The judge settles routine decisions without you. It is off by default. A repo tu
 
 - Each class runs the tiers it lists, in the order rule, cheap, strong. A class that isn't listed runs only the rule tier.
 - `"judge": {}` turns on the rule tier alone.
-- Model tiers run on `claude-code` or `copilot` only. `agy` and `muse` are refused, since neither can pick a model or run without tools. On Copilot CLI the default models are `claude-haiku-5.5` and `claude-opus-5.5`.
+- Model tiers run on `claude-code` or `copilot` only. `agy` is refused because it can't run without built-in tools, and `muse` is refused because it can neither pick a model nor run without tools. On Copilot CLI the default models are `claude-haiku-5.5` and `claude-opus-5.5`.
 - An unsure cheap verdict goes to the strong tier. A judge that hasn't answered within 2 minutes is closed.
 - The kernel checks every verdict against hard rules before it acts.
 - `escalate` does what the kernel does without a judge and raises a `judge` item with the reason. The [appendix](#judge-verdicts) lists each verdict's hard rules.

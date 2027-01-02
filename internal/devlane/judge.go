@@ -70,7 +70,10 @@ var tierOrder = []string{TierRule, TierCheap, TierStrong}
 // Validate checks that every class is known and lists its tiers once each,
 // in order.
 func (j *JudgeConfig) Validate() error {
-	if j.Harness == "agy" || j.Harness == "muse" {
+	switch j.Harness {
+	case "agy":
+		return fmt.Errorf("judge: harness %s can't run model tiers (no tool-less mode); use claude-code or copilot", j.Harness)
+	case "muse":
 		return fmt.Errorf("judge: harness %s can't run model tiers (no model selection, no tool-less mode); use claude-code or copilot", j.Harness)
 	}
 	for class, c := range j.Classes {

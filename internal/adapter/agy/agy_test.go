@@ -486,23 +486,26 @@ func (b recBackend) Kill(string) error                   { return nil }
 func (b recBackend) Attach(string) string                { return "" }
 
 // agy loads no plugin, so the kernel serves its pack through the skill tool,
-// and a launch with a pack isn't refused.
+// and a launch with a pack isn't refused. It also picks model and effort.
 func TestAgySkillCaps(t *testing.T) {
 	c := (&Adapter{}).Caps()
 	if !c.LoadSkills || !c.ServeSkills || c.SkillTool != "skill" || c.SkillNamespaced {
 		t.Fatalf("caps %+v", c)
 	}
-	if why := c.Refuses(adapter.LaunchSpec{Skills: "/run/pack"}); why != "" {
-		t.Fatalf("refused a pack: %s", why)
+	if !c.PickModel || !c.PickReasoningEffort {
+		t.Fatalf("expected PickModel and PickReasoningEffort: %+v", c)
+	}
+	if why := c.Refuses(adapter.LaunchSpec{Skills: "/run/pack", Model: "gemini-3.8-flash", ReasoningEffort: "high"}); why != "" {
+		t.Fatalf("refused a supported launch spec: %s", why)
 	}
 }
 
 func TestNewerPatch(t *testing.T) {
 	a := &Adapter{}
-	if v, ok := a.NewerPatch("1.2.2"); !ok || v != "1.2.1" {
-		t.Errorf("NewerPatch(1.2.2) = %q %v, want 1.2.1 true", v, ok)
+	if v, ok := a.NewerPatch("1.6.8"); !ok || v != "1.6.7" {
+		t.Errorf("NewerPatch(1.6.8) = %q %v, want 1.6.7 true", v, ok)
 	}
-	for _, v := range []string{"1.2.1", "1.2.0", "1.3.0", "1.6.7", "not-a-version"} {
+	for _, v := range []string{"1.6.7", "1.2.1", "1.2.2", "1.2.0", "1.3.0", "1.7.0", "not-a-version"} {
 		if got, ok := a.NewerPatch(v); ok {
 			t.Errorf("NewerPatch(%q) = %q true, want false", v, got)
 		}
@@ -531,37 +534,128 @@ func TestSupportsNoServer(t *testing.T) {
 	}
 
 	a := &Adapter{}
-	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}, false); strings.Contains(s, "--no-server") {
-		t.Errorf("launchScript with noServer=false contains --no-server:\n%s", s)
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Model: "gemini-3.8-flash", ReasoningEffort: "high"}, false, ""); strings.Contains(s, "--no-server") || strings.Contains(s, "--settings") || strings.Contains(s, "--model") || strings.Contains(s, "--effort") {
+		t.Errorf("launchScript on < 1.6.0 should omit v1.6 flags:\n%s", s)
 	}
-	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w"}, true); !strings.Contains(s, "--no-server --prompt-interactive") {
-		t.Errorf("launchScript with noServer=true missing --no-server:\n%s", s)
+	if s := a.launchScript(adapter.LaunchSpec{LaneID: "l1", RunDir: "/r", Worktree: "/w", Model: "gemini-3.8-flash", ReasoningEffort: "high"}, true, `{"trustedWorkspaces":["/w"]}`); !strings.Contains(s, `--no-server --model 'gemini-3.8-flash' --effort 'high' --settings '{"trustedWorkspaces":["/w"]}' --prompt-interactive`) {
+		t.Errorf("launchScript with v1.6 flags unexpected:\n%s", s)
 	}
 
-	_, wt := scratch(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	repo, wt := scratch(t)
+	link := filepath.Join(t.TempDir(), "wt-link")
+	if err := os.Symlink(wt, link); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
-		name    string
-		script  string
-		wantHas bool
+		name         string
+		script       string
+		worktree     string
+		wantNoServer bool
+		wantSettings bool
+		wantStore    bool
 	}{
-		{"1.2.1", `echo "1.2.1"`, false},
-		{"1.6.7", `echo "1.6.7"`, true},
-		{"unknown", `exit 1`, false},
+		{"1.2.1", `echo "1.2.1"`, wt, false, false, true},
+		{"1.6.7", `echo "1.6.7"`, link, true, true, false},
+		{"unknown", `exit 1`, wt, false, false, true},
 	} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		store := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 		bin := filepath.Join(t.TempDir(), "agy")
 		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: wt, Prompt: "hi"}
+		spec := adapter.LaunchSpec{LaneID: "l1", RunDir: filepath.Join(t.TempDir(), "run"), Worktree: c.worktree, Prompt: "hi"}
+		if c.wantNoServer {
+			spec.Model = "gemini-3.8-flash"
+			spec.ReasoningEffort = "high"
+		}
 		if err := (&Adapter{Bin: bin}).Prepare(spec); err != nil {
 			t.Fatalf("%s Prepare: %v", c.name, err)
 		}
 		got := read(t, spec.RunDir, "launch.sh")
-		if strings.Contains(got, "--no-server") != c.wantHas {
-			t.Errorf("%s launch.sh --no-server = %v, want %v:\n%s", c.name, strings.Contains(got, "--no-server"), c.wantHas, got)
+		if strings.Contains(got, "--no-server") != c.wantNoServer {
+			t.Errorf("%s launch.sh --no-server = %v, want %v:\n%s", c.name, strings.Contains(got, "--no-server"), c.wantNoServer, got)
 		}
+		if strings.Contains(got, "--model") != c.wantNoServer || strings.Contains(got, "--effort") != c.wantNoServer {
+			t.Errorf("%s launch.sh --model/--effort mismatch (want %v):\n%s", c.name, c.wantNoServer, got)
+		}
+		if strings.Contains(got, "--settings") != c.wantSettings {
+			t.Errorf("%s launch.sh --settings = %v, want %v:\n%s", c.name, strings.Contains(got, "--settings"), c.wantSettings, got)
+		}
+		if c.wantSettings {
+			wantJSON := fmt.Sprintf(`{"trustedWorkspaces":[%q,%q]}`, wt, link)
+			if !strings.Contains(got, term.Shq(wantJSON)) {
+				t.Errorf("%s launch.sh missing session trust JSON %s:\n%s", c.name, wantJSON, got)
+			}
+		}
+		_, err := os.Stat(store)
+		if (err == nil) != c.wantStore {
+			t.Errorf("%s settings.json exists = %v, want %v", c.name, err == nil, c.wantStore)
+		}
+	}
+
+	// agy < 1.6.0 and failed version probes refuse explicit model or effort
+	// settings before writing launch.sh or mutating settings.json.
+	for _, vc := range []struct {
+		name    string
+		script  string
+		wantErr string
+	}{
+		{"1.2.1", `echo "1.2.1"`, `detected "1.2.1"`},
+		{"probe failed", `exit 1`, "version probe failed"},
+	} {
+		for _, fc := range []struct {
+			flag   string
+			model  string
+			effort string
+		}{
+			{"model", "gemini-3.8-flash", ""},
+			{"effort", "", "high"},
+			{"both", "gemini-3.8-flash", "high"},
+		} {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			bin := filepath.Join(t.TempDir(), "agy")
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+vc.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			runDir := filepath.Join(t.TempDir(), "run")
+			err := (&Adapter{Bin: bin}).Prepare(adapter.LaunchSpec{
+				LaneID: "l1", RunDir: runDir, Worktree: wt, Prompt: "hi",
+				Model: fc.model, ReasoningEffort: fc.effort,
+			})
+			if err == nil {
+				t.Fatalf("%s (%s): Prepare accepted model/effort without agy 1.6.0+", vc.name, fc.flag)
+			}
+			if !strings.Contains(err.Error(), "1.6.0+") || !strings.Contains(err.Error(), vc.wantErr) {
+				t.Errorf("%s (%s): unexpected error %q (want 1.6.0+ and %q)", vc.name, fc.flag, err, vc.wantErr)
+			}
+			if _, serr := os.Stat(filepath.Join(runDir, "launch.sh")); !os.IsNotExist(serr) {
+				t.Errorf("%s (%s): refused Prepare wrote launch.sh: %v", vc.name, fc.flag, serr)
+			}
+			if _, serr := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")); !os.IsNotExist(serr) {
+				t.Errorf("%s (%s): refused Prepare created settings.json: %v", vc.name, fc.flag, serr)
+			}
+		}
+	}
+
+	// agy 1.6.7 still refuses a non-worktree directory before writing launch.sh.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	bin := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 1.6.7\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(t.TempDir(), "run")
+	if err := (&Adapter{Bin: bin}).Prepare(adapter.LaunchSpec{LaneID: "l1", RunDir: runDir, Worktree: repo, Prompt: "hi"}); err == nil {
+		t.Fatal("1.6.7 Prepare accepted primary checkout")
+	}
+	if _, err := os.Stat(filepath.Join(runDir, "launch.sh")); !os.IsNotExist(err) {
+		t.Fatalf("refused 1.6.7 Prepare wrote launch.sh: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")); !os.IsNotExist(err) {
+		t.Fatalf("refused 1.6.7 Prepare created settings.json: %v", err)
 	}
 }
 
