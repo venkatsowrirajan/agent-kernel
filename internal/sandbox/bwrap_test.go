@@ -33,9 +33,22 @@ func bwrapTestSpec() Spec {
 
 func TestBuildBwrapArgsModesAndNetwork(t *testing.T) {
 	spec := bwrapTestSpec()
-	// Masked paths that do not exist are skipped, so mask a real file.
-	secret := filepath.Join(t.TempDir(), ".env")
+	// Masked paths that do not exist are skipped, so mask a real file. Reach
+	// it through a symlinked dir, as macOS's t.TempDir does through /var. No
+	// grant holds it, so the mask goes at the resolved path.
+	base := t.TempDir()
+	if err := os.Mkdir(filepath.Join(base, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "real"), filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(base, "link", ".env")
 	if err := os.WriteFile(secret, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secretReal, err := filepath.EvalSymlinks(secret)
+	if err != nil {
 		t.Fatal(err)
 	}
 	spec.MaskedPaths = []string{secret}
@@ -93,7 +106,7 @@ func TestBuildBwrapArgsModesAndNetwork(t *testing.T) {
 	}
 
 	// Masked path must appear after worktree bind.
-	maskIdx := tripleIndex(args, "--ro-bind", "/dev/null", spec.MaskedPaths[0])
+	maskIdx := tripleIndex(args, "--ro-bind", "/dev/null", secretReal)
 	if maskIdx < 0 || maskIdx < wtBindIdx {
 		t.Fatalf("masked path should be applied after worktree bind: %v", args)
 	}
