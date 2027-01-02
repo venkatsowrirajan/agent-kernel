@@ -29,6 +29,9 @@ Tool examples: [captain tool calls](cli.md#captain-tool-calls).
   "Find out why X" or "review this" gives a report lane: findings, no commit.
   "Review PR #12" starts at the PR's head, with its description, diff and comments in the run dir.
   "No PR, just push it" or "keep it local" changes delivery.
+- **Chains.** "Plan it, then build what the plan says" gives a report lane and a dev lane that waits for it.
+  The build lane starts once the plan is done, with the plan's findings quoted in its brief.
+  If the plan fails or you cancel it, the build lane asks whether to start anyway ([waiting for another lane](cli.md#waiting-for-another-lane)).
 - **Making it the default.** Say "send dev work and reviews to agent-kernel from now on".
   It saves that as a note. Then "review PR #12" or "fix X in ~/src/app" goes to a lane.
   "Do it inline" keeps one in chat. "Forget that" turns it off.

@@ -110,6 +110,16 @@ type Run struct {
 	// named plugin, or "" when it can't. A plan that loads a plugin dir
 	// names its starting skill in the brief this way.
 	SkillCall func(plugin, skill string) string
+	// After is the lane this one was submitted to wait for, nil for none.
+	After *After
+}
+
+// After is a lane another waited for, as that lane's brief quotes it.
+type After struct {
+	Lane, Kind, State string
+	// Text is the summary or findings its worker ended with: a worker's
+	// words, which the brief quotes as data.
+	Text string
 }
 
 // Skill is a skill a run's prompt tells the worker to start with: its

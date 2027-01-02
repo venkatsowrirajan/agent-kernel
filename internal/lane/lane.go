@@ -91,9 +91,12 @@ const (
 	ReviewLimit    Event = "review_limit"
 	ReviewContinue Event = "review_continue"
 	ReviewAbort    Event = "review_abort"
+	// AfterStopped parks a queued lane whose after lane failed, was
+	// cancelled or was discarded, with a question to the captain.
+	AfterStopped Event = "after_stopped"
 )
 
-var Events = []Event{ReviewLimit, ReviewContinue, ReviewAbort, Submit, Launch, LaunchRefused, Pause, Cancel, Progress, NeedsDecision, Blocked,
+var Events = []Event{ReviewLimit, ReviewContinue, ReviewAbort, AfterStopped, Submit, Launch, LaunchRefused, Pause, Cancel, Progress, NeedsDecision, Blocked,
 	Complete, Report, Fail, RunLost, RunLostFinal, StalePark, HarnessFailed, Answer, Resume, VerifyPass, VerifyReject,
 	VerifyRejectFinal, NoChange, Retry, Cleanup, Discard, Follow, Unfollow, FollowUp, FollowStop, PRMerged, PRClosed}
 
@@ -137,6 +140,7 @@ var Table = []Rule{
 	{Queued, Pause, Captain, Parked, ReasonPaused},
 	{Queued, Cancel, Captain, Cancelled, ""},
 	{Queued, Discard, Captain, Closed, ""},
+	{Queued, AfterStopped, Kernel, Parked, ReasonDecision},
 
 	{Running, Progress, Worker, Running, ""},
 	{Running, NeedsDecision, Worker, Parked, ReasonDecision},

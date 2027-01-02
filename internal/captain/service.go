@@ -799,6 +799,10 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 				"The lane holds a worker slot meanwhile and starts once it is ready; nothing to do."
 		}
 		switch {
+		case strings.HasPrefix(v.LaunchHold, supervisor.AfterWait):
+			return "the lane " + v.LaunchHold + ". It starts by itself once that lane is done, with its summary " +
+				"quoted in the brief, and parks with a question if that lane fails, is cancelled or discarded. " +
+				"Nothing to do; cancel_lane drops it."
 		case v.LaunchHold == "held: "+supervisor.Settling:
 			return v.LaunchHold + ", so the last start shows in the load before the next; nothing to do."
 		case strings.HasPrefix(v.LaunchHold, "held: "):
@@ -826,6 +830,10 @@ func (c *Service) nextStep(v supervisor.LaneView, detail bool) string {
 	case lane.Parked:
 		switch v.ParkedReason {
 		case lane.ReasonDecision:
+			if v.AfterState == store.AfterAsked {
+				return fmt.Sprintf("the lane never started: %s. Ask the user, then answer_question with %s or %s.",
+					v.OutcomeReason, supervisor.AfterStart, supervisor.AfterCancel)
+			}
 			return "the worker is waiting on this question. Ask the user, then pass their reply to answer_question."
 		case lane.ReasonBlocked:
 			return fmt.Sprintf("the worker is blocked: %s. Once that is fixed, resume_lane; or cancel_lane.", reason)

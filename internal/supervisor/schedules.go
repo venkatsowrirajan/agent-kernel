@@ -82,6 +82,10 @@ func SetSchedule(s *store.Store, now, id int64, action, actor string) (store.Sch
 // it opens. A key already stored returns that schedule's id with made
 // false. The row and its first slot's timer land together.
 func AddSchedule(s *store.Store, now int64, gh string, c Command, n store.NewSchedule) (id int64, made bool, err error) {
+	if c.After != "" {
+		// Each slot would wait for the same lane, and start at once once it is done.
+		return 0, false, errors.New("after doesn't go with a schedule: each slot opens a new lane now")
+	}
 	if c, err = PrepareSubmit(s, gh, c); err != nil {
 		return 0, false, err
 	}

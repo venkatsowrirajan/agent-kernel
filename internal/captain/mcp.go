@@ -64,6 +64,7 @@ type RepoTask struct {
 	Skill                 string   `json:"skill,omitempty" jsonschema:"report lanes only; a skill of the pinned skills pack for the worker to start with, such as clarify, plan, to-tickets or investigate. The lane loads the first of the review, dev and captain roles that carries it. Default: the review role"`
 	Follow                string   `json:"follow,omitempty" jsonschema:"pr delivery only; on or off: whether the kernel follows the PR after opening it, sending the worker back for review comments, failing checks and conflicts and cleaning up once it merges; default: the repo's setting (repo_checks), else on"`
 	MovesMemory           []int64  `json:"moves_memory,omitempty" jsonschema:"pr delivery only; ids of the repo's notes pending a docs move (a memory_docs item lists them) that this lane moves into the repo's docs. When its PR merges, the kernel archives them as moved to docs"`
+	After                 string   `json:"after,omitempty" jsonschema:"a lane id, such as l3fa2c1: the new lane waits in the queue until that lane is done (a dev lane delivered, a report lane finished), then starts with its summary or findings quoted in the brief. If that lane fails, is cancelled or discarded, the new lane parks with a question: start anyway, or cancel. Use it to chain a build lane after a plan lane. Not with every or at"`
 	Every                 string   `json:"every,omitempty" jsonschema:"make a schedule instead of starting now: daily HH:MM, weekdays HH:MM, a day and a time such as mon 09:00, or a duration of 30m or more. Times are in the user's zone. Each slot opens one lane with this task, and skips while the last one is open"`
 	At                    string   `json:"at,omitempty" jsonschema:"make a one-shot schedule instead of starting now: HH:MM (the next one), YYYY-MM-DD HH:MM, RFC 3339 or a duration from now such as 90m"`
 	Name                  string   `json:"name,omitempty" jsonschema:"with every or at: the schedule's name"`
@@ -432,7 +433,7 @@ func NewServer(c *Service, version string) (*mcp.Server, error) {
 				Follow: in.Follow, Model: in.Model, ReviewHarness: in.ReviewHarness, ReviewModel: in.ReviewModel,
 				ReasoningEffort: in.ReasoningEffort, ReviewReasoningEffort: in.ReviewReasoningEffort,
 				ReviewModels: in.ReviewModels, ReviewRounds: in.ReviewRounds, Workspace: in.Workspace,
-				MovesMemory: in.MovesMemory}
+				MovesMemory: in.MovesMemory, After: in.After}
 			if in.Every != "" || in.At != "" {
 				return text(c.Schedule(cmd, in.Every, in.At, in.Name, in.Key))
 			}

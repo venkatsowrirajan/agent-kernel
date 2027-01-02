@@ -74,7 +74,7 @@ func Open(path string) (*Store, error) {
 // until you do. Open stamps it into meta as SchemaGenMeta, so a read-only
 // opener can tell a database another ak made. user_version can't: it stays
 // at 1 while tables arrive through CREATE ... IF NOT EXISTS.
-const SchemaGen = 33
+const SchemaGen = 34
 
 // SchemaGenMeta is the meta key holding the newest SchemaGen that opened
 // the database.
@@ -402,6 +402,11 @@ var added = []struct{ table, column, def string }{
 	{"lanes", "skills_path", "TEXT NOT NULL DEFAULT ''"},
 	// A leader that loads a pack from a dir of its repo; see skillsPathGuard.
 	{"leader", "skills_path_epoch", "INTEGER NOT NULL DEFAULT 0"},
+	// See Lane.After. Lanes from before wait for none.
+	{"lanes", "after_lane", "TEXT NOT NULL DEFAULT ''"},
+	{"lanes", "after_state", "TEXT NOT NULL DEFAULT ''"},
+	// A leader that holds a lane for its after lane; see afterGuard.
+	{"leader", "after_epoch", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func (s *Store) addColumns() error {
@@ -542,7 +547,13 @@ func (s *Store) addColumns() error {
 		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_skills_path`); err != nil {
 			return err
 		}
-		_, err = tx.Exec(skillsPathGuard)
+		if _, err := tx.Exec(skillsPathGuard); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS leader_after`); err != nil {
+			return err
+		}
+		_, err = tx.Exec(afterGuard)
 		return err
 	})
 }
@@ -705,6 +716,18 @@ const skillsPathGuard = `CREATE TRIGGER IF NOT EXISTS leader_skills_path BEFORE 
 		OR EXISTS (SELECT 1 FROM lanes WHERE state != 'closed' AND skills_path != ''))
 	BEGIN SELECT RAISE(ABORT, 'this ak is older than the skills pack in ak.db: it lives in a dir of its repo, '
 		|| 'and this ak would load the repo''s root instead; supervise with a newer ak'); END`
+
+// afterGuard is kindsGuard for after: an ak older than after_epoch would
+// launch a lane submitted with after at once, before the lane it waits for
+// is done, and without that lane's summary. A queued lane still waiting
+// counts, as does a submit naming one not yet handled.
+const afterGuard = `CREATE TRIGGER IF NOT EXISTS leader_after BEFORE INSERT ON leader
+	WHEN NEW.after_epoch != NEW.epoch AND (
+		EXISTS (SELECT 1 FROM lanes WHERE state NOT IN ('done', 'failed', 'cancelled', 'closed') AND after_lane != '')
+		OR EXISTS (SELECT 1 FROM events WHERE status IN ('pending', 'claimed', 'dead') AND type = 'captain.submit'
+			AND COALESCE(json_extract(payload, '$.after'), '') != ''))
+	BEGIN SELECT RAISE(ABORT, 'this ak is older than the lanes in ak.db: some wait for another lane to finish, '
+		|| 'and it would start them at once; supervise with a newer ak'); END`
 
 func (s *Store) Close() error { return s.DB.Close() }
 

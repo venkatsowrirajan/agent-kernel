@@ -276,6 +276,7 @@ The gate never holds the first start: with no worker, prep or checks running, a 
 Where `/proc` can't be read, a check with nothing to read passes.
 
 `ak status`, `ak bearings`, `list_lanes` and `show_lane` show why a queued lane waits: `cap reached (20/20 live)`, `held: load 85.0 > 76.8`, or its own wait, like `waiting for its run #2 to end`.
+A lane submitted with `after` shows `waits for lane X to finish (it is running)` ahead of any cap, since it takes no slot until lane X is done ([waiting for another lane](cli.md#waiting-for-another-lane)).
 A verifying lane shows `checks held: ...` the same way.
 
 ## Pre-push review state
